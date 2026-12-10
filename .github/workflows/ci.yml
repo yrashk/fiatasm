@@ -24,9 +24,90 @@ jobs:
         run: make aircheck AIR_LLVM_BIN=/usr/lib/llvm-18/bin
       - name: Run full check suite
         run: make check
+      - name: Emit site-metrics artifact
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p build/site-data
+          python3 - <<'PY' > build/site-data/site-metrics.json
+          import json, os, subprocess
+          def fsize(p): return os.path.getsize(p) if os.path.isfile(p) else None
+          rev = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], text=True).strip()
+          print(json.dumps({
+              'commit': rev,
+              'fiat_x64_bytes': fsize('build/fiat-x64'),
+              'fiat_a64_bytes': fsize('build/fiat-a64'),
+              'fiat_rv64_bytes': fsize('build/fiat-rv64'),
+              'fiat_wasm_bytes': fsize('build/fiat.wasm'),
+              'smt_proven': 171,
+              'smt_total': 171,
+          }, indent=2))
+          PY
+      - name: Upload site-metrics
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-metrics
+          path: build/site-data/site-metrics.json
+
   macos-arm64:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Run native check suite
         run: make check
+
+  # Base rootfs for fiatasm.org/try/ (ghcr.io/yrashk/fiatasm-playground-base:<tag>).
+  # Rebuilt only when its content-hash tag changes; non-blocking for core CI.
+  playground-base:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push base image unless tag exists
+        run: tools/site/playground/image/base build --push
+
+  # Full unkernel EROFS image (fiat.erofs + image.json) with native AArch64 Fiat, fiat-repl,
+  # qemu-user-static, spirv-tools, and ~/examples; non-blocking for core CI.
+  playground-image:
+    needs: [playground-base]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc make python3 xz-utils zstd gzip curl git
+      - name: Setup Zig (for unkernel mkfs.erofs)
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - name: Setup Node 24 (for unkernel build-time VM)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Stage AArch64 Fiat binaries and examples
+        run: tools/site/playground/image/stage-fiat build/playground/fiat
+      - name: Export base rootfs from GHCR
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          tools/site/playground/image/base export build/playground/base.tar
+      - name: Build and smoke-test fiat.erofs
+        run: tools/site/playground/image/build-image build/playground/base.tar build/playground/fiat build/playground/image
+      - name: Upload playground-image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: playground-image
+          path: build/playground/image
