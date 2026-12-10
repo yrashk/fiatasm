@@ -1,0 +1,165 @@
+; tensor-a64.fi – Linux AArch64 FP CPU backend for the portable fake tensor ISA.
+;
+; Layer: lowering ruleset (`ts.*` -> `lib/a64.fi` scalar FP + `lib/elf-obj.fi` ET_REL .o).
+; C ABI (AAPCS64):
+;   void <kernel>(buf0 [x0], buf1 [x1], ..., buf_{K-1}, long n)
+;   where `n` is the total number of 1D dispatch elements (matching Metal threads).
+;   Uses x10 = n, x11 = tid, x12..x15 = scratch, and f0..f7 (overlaying d0..d7) for f32.
+
+include "../../lib/a64.fi"
+let ELF_MACHINE = 183           ; EM_AARCH64
+include "../../lib/elf-obj.fi"
+
+let ts.i32        = 0
+let ts.f32        = 1
+let ts.read       = 0
+let ts.write      = 1
+let ts.read_write = 2
+
+ghost ts_nbuf[0] = 0
+ghost ts_nf[0] = 0
+
+@says "lower structured tensor kernel block to an AAPCS64 ELF64 .o function with a 1D tid loop"
+rule
+    ts.kernel name
+        bufs...
+    ts.constants
+        consts...
+    ts.body
+        body...
+    ts.end
+=>
+    ghost ts_nbuf[0] = 0
+    ghost ts_nf[0] = 0
+    obj.func name
+    bufs...
+    consts...
+    let .nreg : reg = ts_nbuf[0]
+    mov x10, .nreg
+    mov x11, 0                  ; tid = 0
+.loop_top:
+    cmp x11, x10
+    b.ge .loop_end
+    body...
+    add x11, x11, 1
+    b .loop_top
+.loop_end:
+    ret
+    obj.end
+end
+
+rule ts.buf id, name, scalar, access
+    assert scalar == ts.f32, "tensor-a64 currently supports ts.f32 buffers"
+    let .slot = ts_nbuf[0]
+    assert .slot < 4, "tensor-a64 supports up to 4 buffers"
+    let id : reg = .slot        ; x0..x3
+    ghost ts_nbuf[0] = .slot + 1
+end
+
+rule ts.tile_dim n
+    assert n >= 1, "ts.tile_dim requires n >= 1"
+end
+
+@says "load 32-bit float from [addr] into sreg via ldr4 + fmov to matching dreg"
+rule ts.a64_load_f32 d_idx, addr_reg
+    let .d : freg = d_idx
+    ldr4 x12, [addr_reg + 0]
+    fmov .d, x12
+end
+
+@says "store 32-bit float from sreg to [addr] via fmov from matching dreg + str4"
+rule ts.a64_store_f32 s_idx, addr_reg
+    let .d : freg = s_idx
+    fmov x12, .d
+    str4 x12, [addr_reg + 0]
+end
+
+rule ts.load0 dst, buf
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    ts.a64_load_f32 dst, buf
+end
+
+rule ts.load dst, buf
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    lsl x13, x11, 2
+    add x13, buf, x13
+    ts.a64_load_f32 dst, x13
+end
+
+rule ts.store buf, val
+    lsl x13, x11, 2
+    add x13, buf, x13
+    ts.a64_store_f32 val, x13
+end
+
+rule ts.fadd dst, a, b
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    fadd dst, a, b
+end
+
+rule ts.fsub dst, a, b
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    fsub dst, a, b
+end
+
+rule ts.fmul dst, a, b
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    fmul dst, a, b
+end
+
+rule ts.fma dst, a, b, c
+    assert ts_nf[0] < 8, "tensor-a64 uses caller-saved f0..f7"
+    let dst : sreg = ts_nf[0]
+    ghost ts_nf[0] = ts_nf[0] + 1
+    fmul dst, a, b
+    fadd dst, dst, c
+end
+
+@says "native AArch64 scalar FP NxN matmul tile with runtime k-loop over 0..N-1"
+rule ts.matmul_tile out, a, b, n
+    assert n >= 1, "ts.matmul_tile requires n >= 1"
+    ; x14 = N, x15 = row = tid / N, x9 = row * N, x7 = col = tid - row * N
+    mov x14, n
+    udiv x15, x11, x14
+    mul x9, x15, x14            ; row * N (index into A)
+    sub x7, x11, x9             ; col     (index into B)
+    ; k = 0 initializes f2 = A[row*N] * B[col]
+    lsl x13, x9, 2
+    add x13, a, x13
+    ts.a64_load_f32 2, x13
+    lsl x13, x7, 2
+    add x13, b, x13
+    ts.a64_load_f32 1, x13
+    fmul f2, f2, f1
+    ; Loop k = 1..N-1 in x6
+    mov x6, 1
+.mm_k_loop:
+    cmp x6, x14
+    b.ge .mm_k_done
+    add x9, x9, 1
+    add x7, x7, x14
+    lsl x13, x9, 2
+    add x13, a, x13
+    ts.a64_load_f32 0, x13
+    lsl x13, x7, 2
+    add x13, b, x13
+    ts.a64_load_f32 1, x13
+    fmul f0, f0, f1
+    fadd f2, f2, f0
+    add x6, x6, 1
+    b .mm_k_loop
+.mm_k_done:
+    lsl x13, x11, 2
+    add x13, out, x13
+    ts.a64_store_f32 2, x13
+end

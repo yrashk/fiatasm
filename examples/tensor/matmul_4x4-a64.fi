@@ -1,0 +1,6 @@
+; matmul_4x4-a64.fi – Lower matmul_4x4.fi to a native AArch64 FP ELF64 .o object.
+;
+; Build: build/fiat0 examples/tensor/matmul_4x4-a64.fi build/matmul_4x4-a64.o
+
+include "tensor-a64.fi"
+include "matmul_4x4.fi"

@@ -1,0 +1,6 @@
+; matmul_4x4-x64.fi – Lower matmul_4x4.fi to a native x86-64 SSE2 ELF64 .o object.
+;
+; Build: build/fiat0 examples/tensor/matmul_4x4-x64.fi build/matmul_4x4-x64.o
+
+include "tensor-x64.fi"
+include "matmul_4x4.fi"

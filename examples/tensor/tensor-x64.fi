@@ -1,0 +1,186 @@
+; tensor-x64.fi – Linux x86-64 SSE2 CPU backend for the portable fake tensor ISA.
+;
+; Layer: lowering ruleset (`ts.*` -> `lib/x64.fi` SSE2 + `lib/elf-obj.fi` ET_REL .o).
+; C ABI (SysV AMD64):
+;   void <kernel>(buf0 [rdi], buf1 [rsi], ..., buf_{K-1}, long n)
+;   where `n` is the total number of 1D dispatch elements (matching Metal threads).
+;   Prologue saves rbx/r12–r15 and copies buffers 0..3 into r12..r15 and `n` into rbx,
+;   leaving rax/rcx/rdx/rsi/rdi/r8–r11 free for indexing and inner loops.
+
+include "../../lib/x64.fi"
+let ELF_MACHINE = 62            ; EM_X86_64
+include "../../lib/elf-obj.fi"
+
+let ts.i32        = 0
+let ts.f32        = 1
+let ts.read       = 0
+let ts.write      = 1
+let ts.read_write = 2
+
+ghost ts_nbuf[0] = 0
+ghost ts_nxmm[0] = 0
+
+@says "lower structured tensor kernel block to a SysV AMD64 ELF64 .o function with a 1D tid loop"
+rule
+    ts.kernel name
+        bufs...
+    ts.constants
+        consts...
+    ts.body
+        body...
+    ts.end
+=>
+    ghost ts_nbuf[0] = 0
+    ghost ts_nxmm[0] = 0
+    obj.func name
+    bufs...
+    consts...
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    if ts_nbuf[0] >= 1
+        mov r12, rdi
+    end
+    if ts_nbuf[0] >= 2
+        mov r13, rsi
+    end
+    if ts_nbuf[0] >= 3
+        mov r14, rdx
+    end
+    if ts_nbuf[0] >= 4
+        mov r15, rcx
+    end
+    ; Dispatch count `n` arrives in the argument register immediately after the last buffer
+    if ts_nbuf[0] == 1
+        mov rbx, rsi
+    end
+    if ts_nbuf[0] == 2
+        mov rbx, rdx
+    end
+    if ts_nbuf[0] == 3
+        mov rbx, rcx
+    end
+    if ts_nbuf[0] == 4
+        mov rbx, r8
+    end
+    xor r10, r10                ; tid = 0
+.loop_top:
+    cmp r10, rbx
+    jge .loop_end
+    body...
+    add r10, 1
+    jmp .loop_top
+.loop_end:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+    obj.end
+end
+
+rule ts.buf id, name, scalar, access
+    assert scalar == ts.f32, "tensor-x64 currently supports ts.f32 buffers"
+    let .slot = ts_nbuf[0]
+    assert .slot < 4, "tensor-x64 supports up to 4 buffers"
+    let id : reg = 12 + .slot   ; r12=12, r13=13, r14=14, r15=15
+    ghost ts_nbuf[0] = .slot + 1
+end
+
+rule ts.tile_dim n
+    assert n >= 1, "ts.tile_dim requires n >= 1"
+end
+
+rule ts.load0 dst, buf
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    movss dst, [buf + 0]
+end
+
+rule ts.load dst, buf
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    lea r11, [buf + r10*4 + 0]
+    movss dst, [r11 + 0]
+end
+
+rule ts.store buf, val
+    lea r11, [buf + r10*4 + 0]
+    movss [r11 + 0], val
+end
+
+rule ts.fadd dst, a, b
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    movss dst, a
+    addss dst, b
+end
+
+rule ts.fsub dst, a, b
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    movss dst, a
+    subss dst, b
+end
+
+rule ts.fmul dst, a, b
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    movss dst, a
+    mulss dst, b
+end
+
+rule ts.fma dst, a, b, c
+    assert ts_nxmm[0] < 16, "tensor-x64 ran out of xmm registers"
+    let dst : xmm = ts_nxmm[0]
+    ghost ts_nxmm[0] = ts_nxmm[0] + 1
+    movss dst, a
+    mulss dst, b
+    addss dst, c
+end
+
+@says "native x86-64 SSE2 NxN matmul tile with runtime k-loop over 0..N-1"
+rule ts.matmul_tile out, a, b, n
+    assert n >= 1, "ts.matmul_tile requires n >= 1"
+    ; Compute row = tid / n (rax) and col = tid % n (rdx)
+    mov rax, r10
+    xor rdx, rdx
+    mov rcx, n
+    div rcx
+    ; r8 = row * n (base index in A), r9 = col (initial index in B)
+    mov r8, rax
+    imul r8, rcx
+    mov r9, rdx
+    ; k = 0 initializes accumulator xmm2 = A[row*n + 0] * B[0*n + col]
+    lea r11, [a + r8*4 + 0]
+    movss xmm2, [r11 + 0]
+    lea r11, [b + r9*4 + 0]
+    movss xmm1, [r11 + 0]
+    mulss xmm2, xmm1
+    ; Loop k = 1..n-1
+    mov rsi, 1                  ; k = 1
+.mm_k_loop:
+    cmp rsi, rcx
+    jge .mm_k_done
+    add r8, 1                   ; row*n + k
+    add r9, rcx                 ; k*n + col
+    lea r11, [a + r8*4 + 0]
+    movss xmm0, [r11 + 0]
+    lea r11, [b + r9*4 + 0]
+    movss xmm1, [r11 + 0]
+    mulss xmm0, xmm1
+    addss xmm2, xmm0
+    add rsi, 1
+    jmp .mm_k_loop
+.mm_k_done:
+    lea r11, [out + r10*4 + 0]
+    movss [r11 + 0], xmm2
+end
