@@ -82,7 +82,7 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
         *build_isa_pages(ROOT, isa_rows),
         build_rules_page(ROOT, out_dir, all_rules, all_regs, rule_stats),
         verify_page(metrics),
-        build_issues_page(gh_data),
+        build_issues_page(gh_data, out_dir),
         contribute_page(isa_rows, gh_data),
     ]
 
