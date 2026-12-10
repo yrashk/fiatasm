@@ -287,10 +287,16 @@ if (app) {
     }
   }
 
+  let pty = null;
+
+  function stripAnsi(s) {
+    return s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+  }
+
   async function bootUnkernelVm() {
     if (vm || vmBooting) return;
     vmBooting = true;
-    vmStatusEl.textContent = 'booting unkernel...';
+    vmStatusEl.textContent = 'loading unkernel...';
     bootVmBtn.disabled = true;
     termPane.classList.remove('is-hidden');
     termPrint('\n[unkernel] Loading AArch64 Linux kernel in WebAssembly...\n');
@@ -307,17 +313,45 @@ if (app) {
     }
 
     try {
-      const mod = await import(cfg.unkernel_sdk_url);
-      const createVm = mod.createVM || mod.Unkernel || mod.default;
-      if (typeof createVm !== 'function') throw new Error('unkernel web.mjs did not export createVM');
-      vm = await createVm({
-        image: cfg.image_url,
-        onStdout: (chunk) => termPrint(typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk)),
+      const sdkHref = new URL(cfg.unkernel_sdk_url, window.location.href).href;
+      const distroHref = new URL(cfg.image_url, window.location.href).href;
+      const sdk = await import(sdkHref);
+      if (typeof sdk.checkSupport === 'function') {
+        const sup = await sdk.checkSupport();
+        if (!sup.ok) {
+          throw new Error(`Browser lacks required WebAssembly JSPI support (${(sup.problems || []).join(', ') || 'use Chrome/Edge 137+ or Firefox 153+'})`);
+        }
+      }
+      const dec = new TextDecoder();
+      const instance = await sdk.createKernel({
+        distro: distroHref,
+        disks: [{ kind: 'data', template: 'bundled', mode: 'snapshot', snapshotLimit: -1 }],
+        memoryMiB: 512,
+        onProgress: (p) => {
+          if (p && p.stage) vmStatusEl.textContent = `VM: ${p.stage}...`;
+        },
+        onOutput: (bytes) => {
+          if (bytes) termPrint(stripAnsi(dec.decode(bytes)));
+        },
       });
-      vmStatusEl.textContent = `VM ready (${cfg.image_name || 'fiat.erofs'})`;
-      termPrint('[unkernel] Linux VM ready.\n');
+      vm = instance;
+      pty = await instance.spawn(undefined, undefined, { cols: 100, rows: 28 });
+      if (pty && typeof pty.onData === 'function') {
+        pty.onData((chunk) => termPrint(stripAnsi(typeof chunk === 'string' ? chunk : dec.decode(chunk))));
+      } else if (pty && pty.stdout && typeof pty.stdout.getReader === 'function') {
+        (async () => {
+          const reader = pty.stdout.getReader();
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value) termPrint(stripAnsi(typeof value === 'string' ? value : dec.decode(value)));
+          }
+        })().catch(() => {});
+      }
+      vmStatusEl.textContent = `VM ready (${cfg.image_name || 'Linux'})`;
+      termPrint('\n[unkernel] AArch64 Linux VM ready.\n');
     } catch (err) {
-      termPrint(`[unkernel] Boot failed: ${err.message}\n`);
+      termPrint(`[unkernel] Boot failed: ${err && err.message ? err.message : err}\n`);
       vmStatusEl.textContent = 'VM boot error';
       bootVmBtn.disabled = false;
     } finally {
@@ -327,11 +361,17 @@ if (app) {
 
   function sendToTerminal(cmd) {
     termPane.classList.remove('is-hidden');
-    termPrint(`$ ${cmd}\n`);
-    if (vm && typeof vm.write === 'function') {
-      vm.write(cmd + '\n');
+    if (pty && typeof pty.write === 'function') {
+      pty.write(cmd + '\n');
+    } else if (vm && typeof vm.exec === 'function') {
+      termPrint(`$ ${cmd}\n`);
+      vm.exec('/bin/sh', ['-c', cmd]).then((res) => {
+        const dec = new TextDecoder();
+        if (res && res.stdout) termPrint(typeof res.stdout === 'string' ? res.stdout : dec.decode(res.stdout));
+        if (res && res.stderr) termPrint(typeof res.stderr === 'string' ? res.stderr : dec.decode(res.stderr));
+      }).catch((e) => termPrint(`[exec error] ${e.message}\n`));
     } else {
-      termPrint('  (VM not booted yet – click "Boot Linux VM" in the toolbar)\n');
+      termPrint(`$ ${cmd}\n  (VM not booted yet – click "Boot Linux VM" in the toolbar)\n`);
     }
   }
 
