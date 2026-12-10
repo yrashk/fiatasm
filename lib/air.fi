@@ -59,6 +59,26 @@ rule air.bc.vbr w, v
     end
 end
 
+@says "forward-reference safe VBR: optimistic 0 in round 1 when operand is unknown"
+@from "LLVM Bitcode File Format, Bitstream Format / Variable Width Integers"
+rule air.bc.vbr.fwd w, v
+| v == 0
+    air.bc.bits w, 0
+|
+    air.bc.vbr w, v
+end
+
+@says "signed VBR encoding for relative PHI value IDs (low bit is sign; optimistic 0 in round 1)"
+@from "LLVM Bitcode File Format, Bitstream Format / Signed VBR; FUNCTION_BLOCK Contents (PHI)"
+rule air.bc.svbr w, d
+| d == 0
+    air.bc.bits w, 0
+|
+    let .neg = d < 0
+    let .mag = d * (1 - 2 * .neg)
+    air.bc.vbr w, (.mag << 1) | .neg
+end
+
 @says "extend a VBR with zero groups to align the following string bytes"
 @from "LLVM Bitcode File Format, Bitstream Format / Variable Width Integers"
 rule air.bc.groups w, v, n
@@ -394,12 +414,15 @@ rule
     ghost air_state[0] = 0
     ghost air_state[2] = 0
     args...
+    let air.entry = 0
     let air.tid = air_module_values + air_state[0]
     ghost air_value_type[air.tid] = air.i32
     ghost air_state[1] = air.tid + 1
     ghost air_state[4] = 0
     ghost air_state[5] = 1
     ghost air_state[6] = 0
+    ghost air_state[7] = 0
+    ghost air_state[8] = 0
     ghost air_bc[0] = 0
     ghost air_bc[1] = 0
     ghost air_bc[2] = 2
@@ -435,8 +458,8 @@ rule
             air.bc.end
             ghost air_state[2] = 2
             code...
-            assert air_state[4], "AIR kernel needs air.ret"
-            if air_state[5] > 1
+            assert air_state[4], "AIR kernel needs a terminator (air.ret, air.br, or air.cbr)"
+            if air_state[7]
                 air.bc.rec 10    ; shared guard exit
             end
         air.bc.end
@@ -445,7 +468,8 @@ rule
 .bitcode_end:
     fill (-(ty_size[AirBitcodeWrapper] + .bitcode_end - .bitcode)) & 15
     ghost air_summary[0] = air_state[6]
-    ghost air_summary[1] = air_state[5] + (air_state[5] > 1)
+    ghost air_summary[1] = air_state[5] + air_state[7]
+    ghost air_summary[2] = air_state[1]
     ghost air_state[2] = 3
 end
 
@@ -502,7 +526,36 @@ end
 @from "LLVM Language Reference, Function Structure"
 rule air.in.body
     assert air_state[2] == 2, "AIR instructions belong after air.body"
-    assert !air_state[4], "AIR instruction after air.ret"
+    assert !air_state[4], "AIR instruction after terminator"
+    ghost air_state[8] = 0
+end
+
+@says "verify target is a valid basic block ID (defers round-1 forward labels)"
+@from "LLVM Language Reference, Functions (Basic Blocks)"
+rule air.require.block target
+| target == 0x7fffffffffffffff
+    assert 1
+|
+    assert (target >= 0) & (target < last(air_summary[1])), "AIR branch target must be a valid block"
+end
+
+@says "verify phi incoming value exists in the function with matching type (defers round-1 forward refs)"
+@from "LLVM Language Reference, phi Instruction"
+rule air.require.phi id, type
+| id == 0x7fffffffffffffff
+    assert 1
+|
+    assert (id >= air_module_values) & (id < last(air_summary[2])), "AIR phi operand must be a function value"
+    assert last(air_value_type[id]) == type, "AIR phi operand has wrong type"
+end
+
+@says "verify two phi predecessor blocks are distinct (defers round-1 forward labels)"
+@from "LLVM Language Reference, phi Instruction"
+rule air.require.distinct a, b
+| (a - b) == 0x7fffffffffffffff
+    assert 1
+|
+    assert a != b, "AIR phi incoming blocks must differ"
 end
 
 ; ---- Scalar compute instructions ----
@@ -604,6 +657,64 @@ rule air.guard condition
     let .continue = air_state[5]
     air.bc.rec 11, .continue, last(air_summary[1]) - 1, air_state[1] - condition
     ghost air_state[5] = .continue + 1
+    ghost air_state[7] = 1
+end
+
+@says "open a new basic block after a terminator; decrees its block ID for branches and phis"
+@from "LLVM Language Reference, Functions (Basic Blocks)"
+rule air.block id
+    assert air_state[2] == 2, "AIR blocks belong after air.body"
+    assert air_state[4], "previous AIR block needs a terminator before air.block"
+    let id = air_state[5]
+    ghost air_state[5] = id + 1
+    ghost air_state[4] = 0
+    ghost air_state[8] = 1
+end
+
+@says "unconditional branch to target basic block"
+@from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+rule air.br target
+    air.in.body
+    air.require.block target
+    air.bc.head 11, 1
+    air.bc.vbr.fwd 6, target
+    ghost air_state[4] = 1
+end
+
+@says "conditional branch on i1 condition to yes/no basic blocks"
+@from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+rule air.cbr condition, yes, no
+    air.in.body
+    air.require condition, air.i1
+    air.require.block yes
+    air.require.block no
+    air.bc.head 11, 3
+    air.bc.vbr.fwd 6, yes
+    air.bc.vbr.fwd 6, no
+    air.bc.vbr 6, air_state[1] - condition
+    ghost air_state[4] = 1
+end
+
+@says "two-incoming SSA phi node at the start of a basic block; uses signed VBR relative value IDs"
+@from "LLVM Language Reference, phi Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (PHI)"
+rule air.phi out, type, v0, bb0, v1, bb1
+    assert air_state[2] == 2, "AIR instructions belong after air.body"
+    assert !air_state[4], "AIR instruction after terminator"
+    assert air_state[8], "AIR phi must appear at the start of a non-entry basic block"
+    assert (type == air.i32) | (type == air.f32), "AIR phi type must be i32 or f32"
+    air.require.phi v0, type
+    air.require.phi v1, type
+    air.require.block bb0
+    air.require.block bb1
+    air.require.distinct bb0, bb1
+    let .next = air_state[1]
+    air.bc.head 16, 5
+    air.bc.vbr 6, type
+    air.bc.svbr 6, .next - v0
+    air.bc.vbr.fwd 6, bb0
+    air.bc.svbr 6, .next - v1
+    air.bc.vbr.fwd 6, bb1
+    air.ssa out, type
 end
 
 @says "grid and computed indices are unsigned i32; widen before forming the address"

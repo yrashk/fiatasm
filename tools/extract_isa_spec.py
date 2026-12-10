@@ -854,11 +854,13 @@ def extract_air():
     supported = (
         'add', 'sub', 'mul', 'udiv', 'sdiv', 'urem', 'srem',
         'shl', 'lshr', 'ashr', 'and', 'or', 'xor',
-        'fadd', 'fsub', 'fmul', 'fdiv', 'frem', 'load', 'store', 'icmp', 'select', 'ret',
+        'fadd', 'fsub', 'fmul', 'fdiv', 'frem', 'load', 'store', 'icmp', 'select', 'phi', 'ret',
     )
     catalog = {mnemonic for family in families for mnemonic in family['instructions']}
     aliases = {f'air.{name}': [name] for name in supported}
     aliases['air.guard'] = ['br']
+    aliases['air.br'] = ['br']
+    aliases['air.cbr'] = ['br']
     if len(catalog) != 65 or not set(supported + ('br',)) <= catalog:
         raise ValueError('unexpected LLVM 13.0.1 instruction catalog')
 
@@ -873,9 +875,10 @@ def extract_air():
         'internal_prefixes': ['air.bc.', 'air.md.', 'air.module.', 'air.type.'],
         'internal_rules': [
             'air.address', 'air.binary', 'air.in.body', 'air.metadata',
-            'air.require', 'air.ssa', 'air.types',
+            'air.require', 'air.require.block', 'air.require.distinct', 'air.require.phi',
+            'air.ssa', 'air.types',
         ],
-        'pseudo_rules': ['air.kernel', 'air.buffer', 'air.const.i32', 'air.const.f32'],
+        'pseudo_rules': ['air.kernel', 'air.buffer', 'air.const.i32', 'air.const.f32', 'air.block'],
         'mnemonic_aliases': aliases,
         'spec_source': {
             'extractor': 'tools/extract_isa_spec.py air',

@@ -49,7 +49,7 @@ rule
 end
 
 rule ts.buf id, name, scalar, access
-    assert scalar == ts.f32, "tensor-a64 currently supports ts.f32 buffers"
+    assert (scalar == ts.f32) | (scalar == ts.i32), "tensor-a64 supports ts.f32 and ts.i32 buffers"
     let .slot = ts_nbuf[0]
     assert .slot < 4, "tensor-a64 supports up to 4 buffers"
     let id : reg = .slot        ; x0..x3
@@ -58,6 +58,9 @@ end
 
 rule ts.tile_dim n
     assert n >= 1, "ts.tile_dim requires n >= 1"
+end
+
+rule ts.matmul_consts
 end
 
 @says "load 32-bit float from [addr] into sreg via ldr4 + fmov to matching dreg"
@@ -162,4 +165,45 @@ rule ts.matmul_tile out, a, b, n
     lsl x13, x11, 2
     add x13, out, x13
     ts.a64_store_f32 2, x13
+end
+
+@says "native AArch64 scalar FP arbitrary M x K x N matmul with bounds check (dims = [M, K, N] u32)"
+rule ts.matmul out, a, b, dims
+    ; Load M (x12), K (x15), N (x14) as zero-extended u32
+    ldr4 x12, [dims + 0]
+    ldr4 x15, [dims + 4]
+    ldr4 x14, [dims + 8]
+    mul x13, x12, x14           ; total = M * N
+    cmp x11, x13
+    b.ge .mm_skip
+    ; Compute row = tid / N (x12), col = tid - row * N (x7), a_idx = row * K (x9)
+    udiv x12, x11, x14
+    mul x13, x12, x14
+    sub x7, x11, x13            ; col (index into B)
+    mul x9, x12, x15            ; row * K (index into A)
+    ; Zero accumulator f2 = +0.0f
+    mov x12, 0
+    fmov d2, x12
+    ; Loop k = 0..K-1 in x6
+    mov x6, 0
+.mm_loop:
+    cmp x6, x15
+    b.ge .mm_done
+    lsl x13, x9, 2
+    add x13, a, x13
+    ts.a64_load_f32 0, x13
+    lsl x13, x7, 2
+    add x13, b, x13
+    ts.a64_load_f32 1, x13
+    fmul f0, f0, f1
+    fadd f2, f2, f0
+    add x9, x9, 1
+    add x7, x7, x14
+    add x6, x6, 1
+    b .mm_loop
+.mm_done:
+    lsl x13, x11, 2
+    add x13, out, x13
+    ts.a64_store_f32 2, x13
+.mm_skip:
 end

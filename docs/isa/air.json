@@ -18,6 +18,9 @@
     "air.in.body",
     "air.metadata",
     "air.require",
+    "air.require.block",
+    "air.require.distinct",
+    "air.require.phi",
     "air.ssa",
     "air.types"
   ],
@@ -25,7 +28,8 @@
     "air.kernel",
     "air.buffer",
     "air.const.i32",
-    "air.const.f32"
+    "air.const.f32",
+    "air.block"
   ],
   "mnemonic_aliases": {
     "air.add": [
@@ -94,10 +98,19 @@
     "air.select": [
       "select"
     ],
+    "air.phi": [
+      "phi"
+    ],
     "air.ret": [
       "ret"
     ],
     "air.guard": [
+      "br"
+    ],
+    "air.br": [
+      "br"
+    ],
+    "air.cbr": [
       "br"
     ]
   },

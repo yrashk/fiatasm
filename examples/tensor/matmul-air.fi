@@ -1,0 +1,6 @@
+; matmul-air.fi – Lower matmul.fi to Apple Metal AIR 2.5 GPU bitcode (with CFG loop + phis).
+;
+; Build: build/fiat0 examples/tensor/matmul-air.fi build/matmul_dyn.air
+
+include "tensor-air.fi"
+include "matmul.fi"

@@ -109,7 +109,71 @@ int main(int argc, char **argv) {
             const size_t sizes[] = {sizeof a, sizeof b};
             return dispatch_and_check(gpu, "matmul_4x4", argv[2], ptrs, sizes, 2, ref, 16);
         }
-        fputs("unknown kernel (expected tensor_axpy or matmul_4x4)\n", stderr);
+        if (strcmp(argv[1], "matmul_dyn") == 0) {
+            const uint32_t dims[3] = {3, 5, 4};
+            const float da[15] = {
+                 1.0f, -2.0f,  3.0f,  0.5f,  4.0f,
+                -1.5f,  2.5f,  0.0f,  1.0f, -3.0f,
+                 2.0f,  1.0f, -1.0f,  3.5f,  0.25f
+            };
+            const float db[20] = {
+                 0.5f,  1.0f, -0.5f,  2.0f,
+                 1.5f, -1.0f,  2.0f,  0.0f,
+                -2.0f,  0.5f,  1.0f, -1.5f,
+                 0.0f,  2.0f, -1.0f,  0.5f,
+                 1.0f,  0.25f, 0.5f,  1.0f
+            };
+            float ref[12] = {0};
+            for (int r = 0; r < 3; r++) {
+                for (int col = 0; col < 4; col++) {
+                    float sum = 0.0f;
+                    for (int k = 0; k < 5; k++) sum += da[r * 5 + k] * db[k * 4 + col];
+                    ref[r * 4 + col] = sum;
+                }
+            }
+            /* Note: matmul_dyn binds a=0, b=1, c=2, dims=3; dispatch 12 threads */
+            NSError *error = nil;
+            NSURL *url = [NSURL fileURLWithPath:@(argv[2])];
+            id<MTLLibrary> lib = [gpu newLibraryWithURL:url error:&error];
+            if (!lib) { NSLog(@"Metal library load failed: %@", error); return 1; }
+            id<MTLFunction> fn = [lib newFunctionWithName:@"matmul_dyn"];
+            if (!fn) { fputs("Metal: missing matmul_dyn entry\n", stderr); return 1; }
+            id<MTLComputePipelineState> pso = [gpu newComputePipelineStateWithFunction:fn error:&error];
+            if (!pso) { NSLog(@"Metal pipeline failed: %@", error); return 1; }
+            MTLResourceOptions opts = MTLResourceStorageModeShared;
+            id<MTLBuffer> ba = [gpu newBufferWithBytes:da length:sizeof da options:opts];
+            id<MTLBuffer> bb = [gpu newBufferWithBytes:db length:sizeof db options:opts];
+            id<MTLBuffer> bc = [gpu newBufferWithLength:16 * sizeof(float) options:opts];
+            id<MTLBuffer> bd = [gpu newBufferWithBytes:dims length:sizeof dims options:opts];
+            float *cptr = (float *)bc.contents;
+            for (int i = 0; i < 16; i++) cptr[i] = -999.0f;
+            id<MTLCommandQueue> q = [gpu newCommandQueue];
+            id<MTLCommandBuffer> cmd = [q commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+            [enc setComputePipelineState:pso];
+            [enc setBuffer:ba offset:0 atIndex:0];
+            [enc setBuffer:bb offset:0 atIndex:1];
+            [enc setBuffer:bc offset:0 atIndex:2];
+            [enc setBuffer:bd offset:0 atIndex:3];
+            NSUInteger tg = MIN((NSUInteger)16, pso.threadExecutionWidth);
+            [enc dispatchThreads:MTLSizeMake(16, 1, 1) threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
+            [enc endEncoding];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            if (cmd.status != MTLCommandBufferStatusCompleted) {
+                NSLog(@"Metal dispatch failed: %@", cmd.error); return 1;
+            }
+            for (int i = 0; i < 16; i++) {
+                float want = (i < 12) ? ref[i] : -999.0f;
+                if (fabsf(cptr[i] - want) > 1e-4f) {
+                    fprintf(stderr, "matmul_dyn[%d]: got %f, want %f\n", i, cptr[i], want);
+                    return 1;
+                }
+            }
+            printf("tensor-metal ok: matmul_dyn(3x5x4) matched reference on %s\n", gpu.name.UTF8String);
+            return 0;
+        }
+        fputs("unknown kernel (expected tensor_axpy, matmul_4x4, or matmul_dyn)\n", stderr);
         return 2;
     }
 }

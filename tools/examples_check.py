@@ -254,7 +254,7 @@ def check_tensor(tmp):
         or shutil.which("llvm-dis")
     )
     outs = {}
-    for k in ("axpy", "matmul_4x4"):
+    for k in ("axpy", "matmul_4x4", "matmul"):
         for t in ("air", "x64", "a64"):
             p = os.path.join(tmp, f"tensor_{k}_{t}")
             assemble(f"examples/tensor/{k}-{t}.fi", p)
@@ -266,20 +266,30 @@ def check_tensor(tmp):
         assert "@tensor_axpy" in ir_axpy and "fmul float" in ir_axpy and "!air.kernel" in ir_axpy
         ir_mm = run([llvm_dis, outs[("matmul_4x4", "air")], "-o", "-"])
         assert "@matmul_4x4" in ir_mm and "fadd float" in ir_mm and "!air.kernel" in ir_mm
+        ir_dyn = run([llvm_dis, outs[("matmul", "air")], "-o", "-"])
+        assert "@matmul_dyn" in ir_dyn and "phi i32" in ir_dyn and "phi float" in ir_dyn and "!air.kernel" in ir_dyn
         notes.append("llvm-dis AIR")
     if IS_LINUX_X64:
         exe = os.path.join(tmp, "tensor-cpu-x64")
-        run(["cc", "-O2", "examples/tensor/run_cpu.c", outs[("axpy", "x64")], outs[("matmul_4x4", "x64")], "-o", exe])
+        run([
+            "cc", "-O2", "examples/tensor/run_cpu.c",
+            outs[("axpy", "x64")], outs[("matmul_4x4", "x64")], outs[("matmul", "x64")],
+            "-o", exe,
+        ])
         got = run([exe]).strip()
         assert got.startswith("tensor-cpu ok:"), f"unexpected x64 tensor output: {got!r}"
         notes.append("x64")
     if SYS == "Linux" and A64_GCC and QA:
         exe = os.path.join(tmp, "tensor-cpu-a64")
-        run([A64_GCC, "-O2", "-static", "examples/tensor/run_cpu.c", outs[("axpy", "a64")], outs[("matmul_4x4", "a64")], "-o", exe])
+        run([
+            A64_GCC, "-O2", "-static", "examples/tensor/run_cpu.c",
+            outs[("axpy", "a64")], outs[("matmul_4x4", "a64")], outs[("matmul", "a64")],
+            "-o", exe,
+        ])
         got = run([QA, exe]).strip()
         assert got.startswith("tensor-cpu ok:"), f"unexpected a64 tensor output: {got!r}"
         notes.append("a64")
-    print(f"ok  examples/tensor (6 builds byte-identical, verified: {', '.join(notes) or 'assembled'})")
+    print(f"ok  examples/tensor (9 builds byte-identical, verified: {', '.join(notes) or 'assembled'})")
 
 
 def main():

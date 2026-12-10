@@ -115,7 +115,7 @@ class Bitcode:
         return records, blocks
 
 
-def check_module(binary, name, buffers, block_count=1, predicates=False):
+def check_module(binary, name, buffers, block_count=1, predicates=False, guard_exit=None):
     reader = Bitcode(binary)
     records, outer = reader.block(2, len(reader.data) * 8)
     assert records == [] and set(outer) == {8, 23}
@@ -160,7 +160,8 @@ def check_module(binary, name, buffers, block_count=1, predicates=False):
         "uint", "air.arg_name", "tid",
     ]
     instructions, function_blocks = blocks[12]
-    returns = 1 if block_count == 1 else 2
+    has_guard_exit = (block_count > 1) if guard_exit is None else guard_exit
+    returns = 2 if has_guard_exit else 1
     assert instructions[0] == [1, block_count] and instructions[-returns:] == [[10]] * returns
     return instructions[1:-returns], function_blocks[11][0]
 
@@ -270,6 +271,21 @@ def check_limits(host, directory):
     check_module(binary, kernel, [(name, 4, "air.read") for name in names])
 
 
+def check_loop(host, directory):
+    matmul = ROOT / "examples/tensor/matmul-air.fi"
+    binary = directory / "matmul_dyn.air"
+    raw = assemble(host, matmul, binary)
+    check_module(
+        raw,
+        "matmul_dyn",
+        [("a", 5, "air.read"), ("b", 5, "air.read"), ("c", 5, "air.read_write"), ("dims", 4, "air.read")],
+        block_count=6,
+        predicates=True,
+        guard_exit=False,
+    )
+    return binary
+
+
 def check_rejections(host, directory):
     source = EXAMPLE.read_text().split("\n\n", 1)[1]
     failures = (
@@ -299,8 +315,38 @@ def check_rejections(host, directory):
         ("bright, white, zero", "bright, white, in_bounds"),
         ("air.ret", "air.ret\n    air.guard bright"),
     )
+    loop_template = """air.kernel "bad_cfg"
+    air.buffer x, "x", air.i32, air.read
+    air.buffer out, "out", air.i32, air.write
+air.constants
+    air.const.i32 zero, 0
+    air.const.i32 one, 1
+    air.const.f32 fzero, 0
+air.body
+    air.br hdr
+air.block hdr
+    air.phi k, air.i32, zero, air.entry, k_next, hdr
+    air.add k_next, k, one
+    air.icmp lt, air.ult, k_next, one
+    air.cbr lt, hdr, done
+air.block done
+    air.store out, air.tid, k_next
+    air.ret
+air.finish
+"""
+    cfg_failures = (
+        ("air.br hdr", ""),  # air.block without preceding terminator
+        ("air.br hdr", "air.phi bad, air.i32, zero, air.entry, one, hdr\n    air.br hdr"),  # phi in entry
+        ("air.add k_next, k, one", "air.add k_next, k, one\n    air.phi late, air.i32, zero, air.entry, k_next, hdr"),  # phi after non-phi
+        ("air.phi k, air.i32, zero, air.entry, k_next, hdr", "air.phi k, air.i32, fzero, air.entry, k_next, hdr"),  # phi type mismatch
+        ("air.phi k, air.i32, zero, air.entry, k_next, hdr", "air.phi k, air.i32, zero, air.entry, k_next, air.entry"),  # duplicate phi block
+        ("air.br hdr", "air.br 99"),  # out-of-range block ID
+        ("air.cbr lt, hdr, done", "air.cbr k_next, hdr, done"),  # non-i1 condition
+        ("air.br hdr", "air.br hdr\n    air.add dead, zero, one"),  # instruction after br
+    )
     cases = [source.replace(valid, invalid, 1) for valid, invalid in failures]
     cases.extend(threshold.replace(valid, invalid, 1) for valid, invalid in predicate_failures)
+    cases.extend(loop_template.replace(valid, invalid, 1) for valid, invalid in cfg_failures)
     for index, body in enumerate(cases):
         candidate = source_file(directory, f"reject{index}", body)
         for assembler in (FIAT0, host):
@@ -308,7 +354,7 @@ def check_rejections(host, directory):
             assert run.returncode and b"assert" in run.stderr, (candidate, assembler, run.stderr)
 
 
-def check_llvm(llvm_bin, vector, axpy, threshold, operations, directory):
+def check_llvm(llvm_bin, vector, axpy, threshold, operations, matmul_dyn, directory):
     def compare(binary, signature, instructions):
         reference = directory / f"{binary.stem}.reference.bc"
         body = "\n  ".join([*instructions, "ret void"])
@@ -400,7 +446,44 @@ def check_llvm(llvm_bin, vector, axpy, threshold, operations, directory):
         *store("pick.float", "float", "floats", "%float.sel"),
     ])
     compare(operations, "@operations(ptr addrspace(1) %ints, ptr addrspace(1) %floats, i32 %tid)", body)
-    print("AIR: LLVM matched all three examples, scalar operations, predicates and selects with zero IR differences")
+    compare(
+        matmul_dyn,
+        "@matmul_dyn(ptr addrspace(1) %a, ptr addrspace(1) %b, ptr addrspace(1) %c, "
+        "ptr addrspace(1) %dims, i32 %tid)",
+        [
+            *load("m", "i32", "dims", "0"),
+            *load("kdim", "i32", "dims", "1"),
+            *load("n", "i32", "dims", "2"),
+            "%total = mul i32 %m, %n",
+            "%in_bounds = icmp ult i32 %tid, %total",
+            "br i1 %in_bounds, label %work, label %exit",
+            "work:",
+            "%row = udiv i32 %tid, %n",
+            "%col = urem i32 %tid, %n",
+            "%row_base = mul i32 %row, %kdim",
+            "br label %hdr",
+            "hdr:",
+            "%k = phi i32 [ 0, %work ], [ %k_next, %body ]",
+            "%acc = phi float [ 0.000000e+00, %work ], [ %acc_next, %body ]",
+            "%k_lt = icmp ult i32 %k, %kdim",
+            "br i1 %k_lt, label %body, label %done",
+            "body:",
+            "%a_idx = add i32 %row_base, %k",
+            *load("av", "float", "a", "%a_idx"),
+            "%b_row = mul i32 %k, %n",
+            "%b_idx = add i32 %b_row, %col",
+            *load("bv", "float", "b", "%b_idx"),
+            "%prod = fmul float %av, %bv",
+            "%acc_next = fadd float %acc, %prod",
+            "%k_next = add i32 %k, 1",
+            "br label %hdr",
+            "done:",
+            *store("out", "float", "c", "%acc"),
+            "br label %exit",
+            "exit:",
+        ],
+    )
+    print("AIR: LLVM matched all examples, CFG loop with phis, scalar operations, predicates and selects with zero IR differences")
 
 
 def metal_tool(name):
@@ -483,11 +566,12 @@ def main():
         assert [entry[0] for entry in instructions] == [3, 43, 20, 3, 43, 20, 3, 43, 20, 2, 2, 3, 43, 44]
         threshold = check_threshold(host, directory)
         operations = check_operations(host, directory)
+        matmul_dyn = check_loop(host, directory)
         check_limits(host, directory)
         check_rejections(host, directory)
-        print("AIR: checked bitcode, ABI, scalar operations, predicates, guards, limits, rejection and byte identity")
+        print("AIR: checked bitcode, ABI, scalar operations, predicates, guards, CFG/phi loops, limits, rejection and byte identity")
         if options.llvm_bin:
-            check_llvm(options.llvm_bin, vector, axpy, threshold, operations, directory)
+            check_llvm(options.llvm_bin, vector, axpy, threshold, operations, matmul_dyn, directory)
         if options.metal or options.gpu:
             check_metal(vector, axpy, threshold, operations, directory, options.gpu)
 

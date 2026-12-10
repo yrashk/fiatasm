@@ -1,0 +1,6 @@
+; matmul-a64.fi – Lower matmul.fi to a native AArch64 FP ELF64 .o object.
+;
+; Build: build/fiat0 examples/tensor/matmul-a64.fi build/matmul_dyn-a64.o
+
+include "tensor-a64.fi"
+include "matmul.fi"

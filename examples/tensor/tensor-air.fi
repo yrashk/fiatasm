@@ -90,3 +90,54 @@ rule ts.matmul_tile out, a, b, n
     air.fmul .acc0, .a0, .b0
     ts.air_mm_step out, a, b, .row_base, .col, n, 1, .acc0
 end
+
+@says "constants needed by dynamic-dimension ts.matmul (0, 1, 2 i32 and 0.0f)"
+rule ts.matmul_consts
+    air.const.i32 .c0, 0
+    air.const.i32 .c1, 1
+    air.const.i32 .c2, 2
+    air.const.f32 .fz, 0
+    ghost ts_ci[0] = .c0
+    ghost ts_ci[1] = .c1
+    ghost ts_ci[2] = .c2
+    ghost ts_cf[0] = .fz
+end
+
+@says "arbitrary M x K x N f32 matrix multiply using explicit AIR basic blocks, br/cbr, and phi nodes"
+rule ts.matmul out, a, b, dims
+    air.load .m_dim, dims, ts_ci[0]
+    air.load .k_dim, dims, ts_ci[1]
+    air.load .n_dim, dims, ts_ci[2]
+    air.mul  .total, .m_dim, .n_dim
+    air.icmp .in_bounds, air.ult, air.tid, .total
+    air.cbr  .in_bounds, .work, .exit_blk
+
+air.block .work
+    air.udiv .row,      air.tid, .n_dim
+    air.urem .col,      air.tid, .n_dim
+    air.mul  .row_base, .row,    .k_dim
+    air.br   .loop_hdr
+
+air.block .loop_hdr
+    air.phi  .k,   air.i32, ts_ci[0], .work, .k_next,   .loop_body
+    air.phi  .acc, air.f32, ts_cf[0], .work, .acc_next, .loop_body
+    air.icmp .k_lt, air.ult, .k, .k_dim
+    air.cbr  .k_lt, .loop_body, .loop_done
+
+air.block .loop_body
+    air.add  .a_idx, .row_base, .k
+    air.load .a_val, a, .a_idx
+    air.mul  .b_row, .k, .n_dim
+    air.add  .b_idx, .b_row, .col
+    air.load .b_val, b, .b_idx
+    air.fmul .prod,  .a_val, .b_val
+    air.fadd .acc_next, .acc, .prod
+    air.add  .k_next,   .k,   ts_ci[1]
+    air.br   .loop_hdr
+
+air.block .loop_done
+    air.store out, air.tid, .acc
+    air.br    .exit_blk
+
+air.block .exit_blk
+end

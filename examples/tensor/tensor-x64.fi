@@ -83,7 +83,7 @@ rule
 end
 
 rule ts.buf id, name, scalar, access
-    assert scalar == ts.f32, "tensor-x64 currently supports ts.f32 buffers"
+    assert (scalar == ts.f32) | (scalar == ts.i32), "tensor-x64 supports ts.f32 and ts.i32 buffers"
     let .slot = ts_nbuf[0]
     assert .slot < 4, "tensor-x64 supports up to 4 buffers"
     let id : reg = 12 + .slot   ; r12=12, r13=13, r14=14, r15=15
@@ -92,6 +92,9 @@ end
 
 rule ts.tile_dim n
     assert n >= 1, "ts.tile_dim requires n >= 1"
+end
+
+rule ts.matmul_consts
 end
 
 rule ts.load0 dst, buf
@@ -183,4 +186,45 @@ rule ts.matmul_tile out, a, b, n
 .mm_k_done:
     lea r11, [out + r10*4 + 0]
     movss [r11 + 0], xmm2
+end
+
+@says "native x86-64 SSE2 arbitrary M x K x N matmul with bounds check (dims = [M, K, N] u32)"
+rule ts.matmul out, a, b, dims
+    ; Load M (eax), K (esi), N (ecx) as zero-extended u32
+    mov eax, [dims + 0]
+    mov esi, [dims + 4]
+    mov ecx, [dims + 8]
+    imul rax, rcx               ; total = M * N
+    cmp r10, rax
+    jge .mm_skip
+    ; Compute row = tid / N (rax), col = tid % N (rdx)
+    mov rax, r10
+    xor rdx, rdx
+    div rcx
+    mov r8, rax
+    imul r8, rsi                ; r8 = row * K (index into A)
+    mov r9, rdx                 ; r9 = col     (index into B)
+    ; Zero accumulator xmm2 = +0.0f
+    xor rdi, rdi
+    push rdi
+    movss xmm2, [rsp + 0]
+    pop rdi
+    ; Loop k = 0..K-1 in rdi
+.mm_loop:
+    cmp rdi, rsi
+    jge .mm_done
+    lea r11, [a + r8*4 + 0]
+    movss xmm0, [r11 + 0]
+    lea r11, [b + r9*4 + 0]
+    movss xmm1, [r11 + 0]
+    mulss xmm0, xmm1
+    addss xmm2, xmm0
+    add r8, 1
+    add r9, rcx
+    add rdi, 1
+    jmp .mm_loop
+.mm_done:
+    lea r11, [out + r10*4 + 0]
+    movss [r11 + 0], xmm2
+.mm_skip:
 end
