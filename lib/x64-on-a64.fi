@@ -4,13 +4,13 @@
 ; Scope:
 ;   - 64-bit GPRs (rax..r15 -> x0..x15), 32-bit zero-extending GPRs (eax..r15d),
 ;     16-bit (ax..r15w) and 8-bit (al..r15b) memory ops.
-;   - Integer ALU (add, sub, and, or, xor, imul, neg, not, shl, shr, sar, test, cmp).
+;   - Integer ALU (add, sub, and, or, xor, imul, neg, not, test, cmp, immediate shifts).
 ;   - Signed & unsigned conditional branches (je, jne, jl, jge, jle, jg, jb, jae, jbe, ja).
 ;   - Stack & nested calls (push, pop, call, ret) with 16-byte SP alignment.
 ;   - Strict refusal (`assert`) whenever flags cannot be vouched for.
 ;
 ; Flag discipline (ghost registers, SPEC §5.2):
-;   fl  – known (1) when AArch64 NZCV holds exact x86 comparison flags (after `cmp`)
+;   fl  – 1 for comparison flags from `cmp`, 0 when only NZCV.Z is vouched for (after `test`)
 ;   zr  – known (register) when x86 ZF mirrors whether that register is zero
 ;   Both ghosts are automatically forgotten at every label (control-flow merge).
 
@@ -218,20 +218,22 @@ rule not d:reg
     x.wrote d
 end
 
-rule shl d:reg, n
-    lsl d, d, n
-    x.result d
+@says "x86 masks a 64-bit shift count to six bits; a zero count preserves the destination and flags"
+@from "Intel SDM vol 2B, SAL/SAR/SHL/SHR"
+rule x.shift op, d:reg, n
+    assert (n >= -128) & (n <= 255), "shift count must fit an immediate byte"
+    if (n & 63) != 0
+        op d, d, n & 63
+        x.result d
+    end
 end
 
-rule shr d:reg, n
-    lsr d, d, n
-    x.result d
-end
+@says "a runtime count can be zero, so its effect on flags cannot be tracked here"
+rule x.shift op, d:reg, c:reg8 => assert 0, "variable shift counts are unsupported"
 
-rule sar d:reg, n
-    asr d, d, n
-    x.result d
-end
+rule shl d:reg, n => x.shift lsl, d, n
+rule shr d:reg, n => x.shift lsr, d, n
+rule sar d:reg, n => x.shift asr, d, n
 
 @says "x86 imul leaves ZF undefined; forget both flag ghosts"
 rule imul d:reg, s:reg
@@ -239,10 +241,11 @@ rule imul d:reg, s:reg
     x.clobber_flags
 end
 
-@says "x86 test a, b: compute a & b into x16 scratch so ZF mirrors x16; full cmp flags unknown"
+@says "AArch64 TST puts (a & b) == 0 in NZCV.Z, independent of the registers used by later moves"
 rule test a:reg, b:reg
-    and x16, a, b
-    x.result x16
+    tst a, b
+    ghost fl = 0
+    ghost zr = ?
 end
 
 @says "compare sets AArch64 NZCV; `fl` becomes known"
@@ -280,13 +283,17 @@ rule mfence => dmb.ish
 
 ; ---- Branches ----
 
-@says "ordered/signed/unsigned branch: requires `fl` (live NZCV from cmp)"
+@says "ordered branches require live comparison flags from cmp"
 rule x.j cc, t
-    assert known(fl), "flags are not known here"
+    if known(fl)
+        assert fl == 1, "flags are not known here"
+    else
+        assert 0, "flags are not known here"
+    end
     cc t
 end
 
-@says "zero-flag branch: use NZCV if `fl` is known, else cbz/cbnz on `zr`"
+@says "zero-flag branch: use NZCV.Z when cmp or test established it, otherwise use cbz/cbnz on zr"
 rule x.jz with, without, t
     if known(fl)
         with t

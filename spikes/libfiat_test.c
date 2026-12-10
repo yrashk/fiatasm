@@ -64,6 +64,35 @@ static long rss_pages(void) {
   return rss;
 }
 
+/* The resident CLI enables this private library switch. */
+extern void fiat_memo_enable(fiat *, int);
+
+static void check_memo_relocs(void) {
+  fiat *cold = fiat_new(NULL), *warm = fiat_new(NULL);
+  assert(cold && warm);
+  fiat_memo_enable(warm, 1);
+  const char *body = "org 64\nL:\nrule pointers => emit 2, L, L + 2\npointers\n";
+  for (int i = 0; i < 3; i++) {
+    /* Move the cell in the output while org keeps its absolute address fixed. */
+    const char *prefix = i == 0 ? "" : "fill 3\n";
+    const char *expected = i == 0 ? "0 2\n2 2\n" : "3 2\n5 2\n";
+    char source[128];
+    snprintf(source, sizeof source, "%s%s", prefix, body);
+    assert(fiat_put(cold, "rel.fi", source, (int64_t)strlen(source)) == 0);
+    assert(fiat_put(warm, "rel.fi", source, (int64_t)strlen(source)) == 0);
+    assert(fiat_build(cold, "rel.fi") == 0 && fiat_build(warm, "rel.fi") == 0);
+    fiat_bytes a = fiat_out(cold), b = fiat_out(warm);
+    assert(a.size == b.size && memcmp(a.data, b.data, (size_t)a.size) == 0);
+    a = fiat_relocs(cold);
+    b = fiat_relocs(warm);
+    assert(a.size == (int64_t)strlen(expected) && memcmp(a.data, expected, (size_t)a.size) == 0);
+    assert(a.size == b.size && memcmp(a.data, b.data, (size_t)a.size) == 0);
+    if (i == 2) assert(strstr((const char *)fiat_stats(warm).data, "executed 0\n"));
+  }
+  fiat_free(warm);
+  fiat_free(cold);
+}
+
 int main(int argc, char **argv) {
   int iters = (argc > 1) ? atoi(argv[1]) : 10000;
   const char *ref_path = (argc > 2) ? argv[2] : "build/fiat-x64";
@@ -106,6 +135,7 @@ int main(int argc, char **argv) {
          (long long)out.size, ref_path, (long long)trace_hits);
 
   /* 2. Relocs (k=1 emits), fiat_tune, fiat_drop */
+  check_memo_relocs();
   const char *rel_src =
     "rule put x => emit 1, x\n"
     "org 0x400000\n"

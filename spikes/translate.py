@@ -63,10 +63,41 @@ for why, src in (
     ('after a fused compare', 'cmp rax, 0\nje x\njl x\nx:\n'),
     ('unsigned jb after add (no cmp)', 'add rax, rbx\njb x\nx:\n'),
     ('unsigned jb after test (no cmp)', 'test rax, rbx\njb x\nx:\n'),
+    ('variable shift count', 'shl rax, cl\n'),
 ):
     try: asm('x64-on-a64', src); ok = False
     except RuntimeError as e: ok = 'assert failed' in str(e)
     bad += not ok; print('ok ' if ok else 'BAD', 'refuses:', why)
+
+FLAG_CASES = [
+    ('test across a byte load', 'test rdi, rdi\nmov al, [rsi + 0]\n', 0),
+    ('test across a load using address scratch', 'test rdi, rdi\nmov rbx, [rsi + 257]\n', 0),
+]
+for op in ('shl', 'shr', 'sar'):
+    for count in (0, 64):
+        FLAG_CASES.append((f'{op} {count} preserves cmp', f'cmp rdi, 1\nmov rax, 9\n{op} rax, {count}\n', 1))
+
+FLAG_BRANCH = '''    je equal
+    mov rax, 9
+    jmp done
+equal:
+    mov rax, 7
+done:
+'''
+for why, src, di in FLAG_CASES:
+    x, _ = run('x64', src + FLAG_BRANCH, 0, di)
+    a, _ = run('x64-on-a64', src + FLAG_BRANCH, 0, di)
+    ok = x == a == 7
+    bad += not ok
+    print('ok ' if ok else 'BAD', f'{why}: x64={x}, a64={a}')
+
+for op, expected in (('shl', 16), ('shr', 4), ('sar', 4)):
+    src = f'mov rax, 8\n{op} rax, 65\n'
+    x, _ = run('x64', src, 0, 0)
+    a, _ = run('x64-on-a64', src, 0, 0)
+    ok = x == a == expected
+    bad += not ok
+    print('ok ' if ok else 'BAD', f'{op} 65 uses count 1: x64={x}, a64={a}')
 
 # M6b gate: 10,000 random inputs across 64/32/16/8-bit ops, unsigned/signed branches,
 # test/bit ops, push/pop, and nested call/ret.

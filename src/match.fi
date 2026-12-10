@@ -486,6 +486,9 @@ inst_toks:
     ld1 r2, [r1 + 0]
     jne r2, '.', .next_i
 
+    ; Keep the locality of the source token after qualifying its name.
+    set r2, TOK_ID_LOCAL
+    st [r3 + TOK_N], r2
     ; Rewrite local name: if *path != 0 -> "~<cell><path><name>", else "<scope><name>"
     ; Pop [hasd, d, path] to inspect path
     pop r4                                  ; hasd
@@ -988,6 +991,13 @@ shape_allowed:
     call eval_span
     ld r0, [s4 + VAL_ST]
     jne r0, VAL_INT, .ret0
+    if HAS_MEMO
+        ld r0, [s4 + VAL_K]
+        jeq r0, 0, .guard_noabs
+        set r0, 1
+        st [ctx + CTX_MEMO_ABSPOS], r0
+    .guard_noabs:
+    end
     ld r0, [s4 + VAL_V]
     jeq r0, 0, .ret0
 .ret1:

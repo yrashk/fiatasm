@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-10. Wake the daemon's main poll loop through a pipe on shutdown (`#70`). Shutting down the listening socket from a worker can leave macOS blocked in `accept`. Revisit when the daemon has a shared event loop for other wakeups.
+- 2026-12-10. Restrict daemon cutoffs to source-only builds (`#64`). The cutoff follows literal `include`, `with` and `use` paths and shares overlay lookup with libfiat. A possible `file()` read takes the build path because the filename can come from an expression. Revisit when the engine reports actual input reads to the daemon.
+- 2026-12-10. Keep memo entries that refer to invocation-private names at their originating cell index (`#56`). Those names encode their cell index. Recording their reads and decrees lets forward references settle and preserves reuse at the same index. Revisit if private names can be stored relative to an invocation.
+- 2026-12-10. Track the translated x86 `test` zero flag in AArch64 NZCV.Z (`#63`). Later loads can reuse the scratch register that previously held the claim. Only `cmp` certifies the comparison flags needed for ordered branches. Revisit when the translator can represent more x86 flags.
 - 2026-12-10. Place REPL compile scratch after the shared context layout and use the cold core in the REPL (`#51`). Each inspection and submission starts from a fresh child, so the persistent memo arena belongs to the resident CLI.
 - 2026-12-10. Enable Darwin feature declarations for the libfiat executable mapping and select cold parsing in the block-dump harness (`#51`). Both gates now build against the memo-enabled core layout.
 - 2026-12-10. Save both overlay loop pointers across `DEV_TRACE` (`#51`). The C ABI lets devices clobber temporary registers. `make search` caught the failure with tracing enabled.

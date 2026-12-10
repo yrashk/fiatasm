@@ -299,7 +299,10 @@ eval_binary:
         or r0, r4
         jeq r0, 0, .disp_no_abs
         jne s1, 1, .disp_abs
-        jeq r3, r4, .disp_no_abs
+        jne r3, r4, .disp_abs
+        ; Translation preserves equality. Signed ordering can change when one operand wraps.
+        jeq r1, '=', .disp_no_abs
+        jeq r1, '!', .disp_no_abs
     .disp_abs:
         set r0, 1
         st [ctx + CTX_MEMO_ABSPOS], r0
@@ -457,6 +460,29 @@ eval_binary:
 
 ; ---- Atom evaluation ----
 
+; unit_image(sym=r0, out_val=r1) – read bytes imported by use. Preserves s0..s4.
+unit_image:
+    begin
+    as r0, *Sym
+    get r2, r0, Sym.hasunit
+    jeq r2, 0, .unknown
+    as r1, *Val
+    set.t r2, VAL_BYTES, t.i64
+    set r1, Val.st, r2
+    set.t r2, 0, t.i64
+    set r1, Val.k, r2
+    as r2, t.ptr
+    set r1, Val.cls, r2
+    get r2, r0, Sym.unitn
+    set r1, Val.v, r2
+    get r2, r0, Sym.unit
+    set r1, Val.b, r2
+    return
+.unknown:
+    mov r0, r1
+    call val_zero
+    return
+
 ; eval_atom(ex=r0, out_val=r1) – evaluate one primary/unary expression. Preserves s0..s4.
 eval_atom:
     begin
@@ -573,6 +599,13 @@ eval_atom:
     set r3, -1
     xor r3, r2
 .u_set:
+    if HAS_MEMO
+        ld r0, [s1 + VAL_K]
+        jeq r0, 0, .unary_noabs
+        set r0, 1
+        st [ctx + CTX_MEMO_ABSPOS], r0
+    .unary_noabs:
+    end
     set r0, 0
     st [s1 + VAL_K], r0
     st [s1 + VAL_V], r3
@@ -628,18 +661,15 @@ eval_atom:
     ld r1, [ctx + CTX_OP_RP]
     call ex_close
     jeq s4, 0, .done
-    ld r0, [s4 + SYM_HASUNIT]
-    jeq r0, 0, .done
-    set r0, VAL_BYTES
-    st [s1 + VAL_ST], r0
-    set r0, 0
-    st [s1 + VAL_K], r0
-    ld r0, [s4 + SYM_UNITN]
-    st [s1 + VAL_V], r0
-    ld r0, [s4 + SYM_UNIT]
-    st [s1 + VAL_B], r0
-    set r0, 0
-    st [s1 + VAL_CLS], r0
+    mov r0, s4
+    mov r1, s1
+    call unit_image
+    if HAS_MEMO
+        mov r0, s4
+        mov r1, s1
+        set r2, MEMO_READ_UNIT
+        call memo_add_sym_read
+    end
     jmp .done
 
 .do_kl:
@@ -659,7 +689,14 @@ eval_atom:
     ; Check nm.k == ID && nm.v->ghost != 0
     ld r0, [r2 + TOK_K]
     jne r0, TOK_ID_K, .kl_not_ghost
-    ld s4, [r2 + TOK_V]                     ; s4 = ghost Sym*
+    ld s4, [r2 + TOK_V]                     ; s4 = queried Sym*
+    if HAS_MEMO
+        ld r2, [s4 + SYM_GHOST]
+        add r2, MEMO_READ_GHOST_CLASS         ; 0 -> absent, 1 -> present
+        set r1, 0
+        mov r0, s4
+        call memo_add_sym_read
+    end
     ld r0, [s4 + SYM_GHOST]
     jeq r0, 0, .kl_not_ghost
 

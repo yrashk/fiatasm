@@ -38,7 +38,7 @@ static void put(Buf *b, const void *d, size_t n) {
 typedef struct Sym Sym; typedef struct Tok Tok; typedef struct Rule Rule; typedef struct Node Node; typedef struct Shape Shape;
 enum { NUM, STR, ID, OP, POS, GRP };
 typedef struct { Tok *t; int n; } Span;
-struct Tok { int k, n; i64 v; union { Sym *s; const char *b; Tok *g; } u; };   /* n: length of STR or GRP */
+struct Tok { int k, n; i64 v; union { Sym *s; const char *b; Tok *g; } u; };   /* n: STR length, GRP count, or rewritten local ID */
 enum { UNK, INT, BYTES };
 typedef struct { int st, k; i64 v; const char *b; Sym *cls; } Val;
 struct Sym {
@@ -431,7 +431,7 @@ static Span inst(Span t, Cap *caps, int hasd, i64 d, const char *path) {
     } else if (x.k == OP && x.u.s == o_dollar && hasd) { x = (Tok){0}; x.k = POS; x.v = d; }
     else if (x.k == ID && x.u.s->name[0] == '.') {
       char b[4400]; int l = *path ? snprintf(b, sizeof b, "~%d%s%s", cell, path, x.u.s->name) : snprintf(b, sizeof b, "%s%s", scope->name, x.u.s->name);
-      x.u.s = intern(b, l);
+      x.u.s = intern(b, l); x.n = 1;
     }
     o[i] = x;
   }
@@ -582,7 +582,7 @@ static void exec(Node *n, Cap *caps, i64 d, const char *path, int depth) {
   Sym *h = t.t[0].u.s; Span r = cut(t, 1, t.n);
   if (t.n == 2 && is(t.t[1], OP, o_colon)) {
     decree(h, pos, 1, 0); flow++;
-    if (!*path && !strchr(h->name, '.')) scope = h;
+    if (!*path && !t.t[0].n) scope = h;
   } else if (h == k_let) {
     Sym *cls = 0; i = 2; if (t.n > 3 && is(t.t[2], OP, o_colon)) { cls = t.t[3].u.s; i = 4; }
     if (i >= t.n || !is(t.t[i], OP, o_eq) || t.t[1].k != ID) { ERR("let NAME [: CLASS] = EXPR"); return; }
@@ -601,7 +601,7 @@ static void exec(Node *n, Cap *caps, i64 d, const char *path, int depth) {
     }
   } else if (h == k_fill) {
     if (!num(eval(item(r, &i)), &v) || v < 0 || v > 1 << 26) { ERR("fill: bad count"); v = 0; }
-    x = 0; if (i <= r.n) num(eval(item(r, &i)), &x);
+    x = 0; if (i <= r.n && !num(eval(item(r, &i)), &x)) ERR("fill: unknown byte");
     char c = (char)x; pos += v; while (v--) put(&out, &c, 1);
   } else if (h == k_org) { if (num(eval(r), &v)) { org = v; has_org = 1; } else ERR("org: unknown"); }
   else if (h == k_assert) { if (!num(eval(item(r, &i)), &v)) ERR("assert: unknown"); else if (!v) ERR("assert failed"); }

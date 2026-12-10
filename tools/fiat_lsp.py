@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fiat Language Server (LSP 3.17 over stdio, backed by resident fiat0 --session).
+"""Fiat Language Server (LSP 3.17 over stdio, backed by build/fiat --session).
 
 Supports:
   - initialize / initialized / shutdown / exit
@@ -8,11 +8,33 @@ Supports:
   - textDocument/definition -> jump to label/let/rule definition
   - textDocument/documentSymbol -> labels, rules, and lets
 """
-import json, os, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 from urllib.parse import urlparse, unquote
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_FIAT = os.path.join(ROOT, 'build', 'fiat')
+
+SOURCE_SPACE = b' \t\r'
+LITERAL = rb"""(?:"[^"]*"|'[^']')"""
+QUOTES_AND_COMMENTS = re.compile(LITERAL + rb"""|["';]""")
+FILE_WORD = re.compile(rb'(?<![A-Za-z_.])file(?![A-Za-z0-9_.])')
+PATH_DIRECTIVE = re.compile(rb'^(?:include|use|with)[ \t\r]*"([^"]*)"')
+
+def source_code(line):
+    # SPEC §2 permits raw strings and exactly one byte in character literals.
+    if b'"' not in line and b"'" not in line:
+        return line.partition(b';')[0].strip(SOURCE_SPACE)
+    for match in QUOTES_AND_COMMENTS.finditer(line):
+        if match.group() == b';':
+            return line[:match.start()].strip(SOURCE_SPACE)
+        if match.end() - match.start() == 1:
+            return None
+    return line.strip(SOURCE_SPACE)
+
+def overlay_path(path):
+    # Match libfiat's lexical normalization for overlays only. Disk reads must
+    # keep the original path because symlinks can change how '..' resolves.
+    return os.path.normpath('/' + path.lstrip('/') if path.startswith('/') else path)
 
 def uri_to_path(uri):
     if uri.startswith('file://'):
@@ -47,53 +69,65 @@ class FiatLSP:
     def __init__(self, fiat_bin=DEFAULT_FIAT):
         self.p = subprocess.Popen([fiat_bin, '--session'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.docs = {}       # path -> text
+        self.sources = {}    # normalized path -> bytes sent to --session
         self.last_bytes = {} # root -> bytes
         self.last_stats = {} # root -> dict
-        self.last_hash = {}  # root -> int
+        self.last_hash = {}  # root -> source tree fingerprint of successful build
 
     def close(self):
         if self.p.poll() is None:
             self.p.terminate()
             self.p.wait()
 
-    def token_hash(self, path, depth=0):
-        import hashlib
-        if depth > 16:
-            return b''
-        text = self.docs.get(path)
-        if text is None:
-            try: text = open(path, errors='replace').read()
-            except OSError: return None
-        h = hashlib.blake2b(digest_size=16)
-        base_dir = os.path.dirname(path)
-        for raw in text.splitlines():
-            s = raw.split(';', 1)[0].strip()
-            if not s:
-                continue
-            if s.startswith('include '):
-                m = re.match(r'^include\s+"([^"]+)"', s)
-                if m:
-                    inc = m.group(1)
-                    inc_p = inc if os.path.isabs(inc) else os.path.normpath(os.path.join(base_dir, inc))
-                    sub = self.token_hash(inc_p, depth + 1)
-                    if sub is None:
-                        return None
-                    h.update(sub)
-            h.update(s.encode('utf-8'))
-            h.update(b'\n')
-        return h.digest()
-
     def session_put(self, path, text):
         b = text.encode('utf-8')
         self.p.stdin.write(f'PUT {path} {len(b)}\n'.encode() + b)
         self.p.stdin.flush()
+        self.sources[overlay_path(path)] = b
+
+    def source_hash(self, path, depth=0):
+        # Only ordinary source trees can use this cutoff. Resolve literal
+        # source dependencies and defer dynamically opened files to the engine.
+        if depth > 64:
+            return None
+        text = self.sources.get(overlay_path(path))
+        if text is None:
+            try:
+                with open(path, 'rb') as source:
+                    text = source.read()
+            except OSError:
+                return None
+        h = hashlib.blake2b(digest_size=16)
+        h.update(os.fsencode(path) + b'\0')
+        for raw in text.split(b'\n'):
+            line = raw.lstrip(SOURCE_SPACE)
+            if not line or line.startswith(b';'):
+                continue
+            code = source_code(line)
+            if code is None:
+                return None
+            if b'file' in code and FILE_WORD.search(re.sub(LITERAL, b' ', code)):
+                return None
+            h.update(b'S' + code + b'\n')
+            if code.startswith((b'include', b'use', b'with')):
+                directive = PATH_DIRECTIVE.match(code)
+                if directive:
+                    target = directive[1]
+                    if not target or b'\0' in target:
+                        return None
+                    child = os.path.join(os.path.dirname(path), os.fsdecode(target))
+                    sub = self.source_hash(child, depth + 1)
+                    if sub is None:
+                        return None
+                    h.update(b'D' + sub)
+        return h.digest()
 
     def session_build(self, root):
-        th = self.token_hash(root)
-        if th is not None and root in self.last_hash and self.last_hash[root] == th and root in self.last_bytes:
-            st = dict(self.last_stats[root], executed=0)
-            self.last_stats[root] = st
-            return True, b'', st
+        signature = self.source_hash(root)
+        if signature is not None and self.last_hash.get(root) == signature:
+            stats = dict(self.last_stats[root], executed=0)
+            self.last_stats[root] = stats
+            return True, b'', stats
         self.p.stdin.write(f'BUILD {root}\n'.encode())
         self.p.stdin.flush()
         hdr = self.p.stdout.readline().decode().split()
@@ -101,11 +135,12 @@ class FiatLSP:
         payload = self.p.stdout.read(n)
         stats = {'rounds': rds, 'cells': cells, 'executed': ex, 'reused': reused}
         self.last_stats[root] = stats
+        self.last_hash.pop(root, None)
         if status == 'OK':
             self.last_bytes[root] = payload
-            self.last_hash[root] = th
+            if signature is not None and signature == self.source_hash(root):
+                self.last_hash[root] = signature
             return True, b'', stats
-        self.last_hash.pop(root, None)
         return False, payload, stats
 
     def parse_diags(self, err_bytes, fallback_path):

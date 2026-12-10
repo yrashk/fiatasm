@@ -149,6 +149,15 @@ static int find_vfile(fiat *f, const char *norm) {
   return -1;
 }
 
+/* Borrow the overlay selected by host_open, for the daemon's input check. */
+fiat_bytes fiat_overlay_input(fiat *f, const char *path) {
+  char *norm = norm_path(path);
+  int idx = find_vfile(f, norm);
+  free(norm);
+  if (idx < 0) return (fiat_bytes){0};
+  return (fiat_bytes){f->vfiles[idx].data, f->vfiles[idx].size};
+}
+
 /* ---- Host device callbacks routed through tls_fiat ---- */
 
 static int64_t host_open(const char *path, int64_t flags) {
@@ -159,15 +168,13 @@ static int64_t host_open(const char *path, int64_t flags) {
     return OUT_HANDLE;
   }
   if (flags == 0) {
-    char *np = norm_path(path);
-    int idx = find_vfile(f, np);
-    free(np);
-    if (idx >= 0) {
+    fiat_bytes input = fiat_overlay_input(f, path);
+    if (input.data) {
       for (int i = 0; i < MAX_VOPEN; i++) {
         if (!f->vopen[i].active) {
           f->vopen[i].active = 1;
-          f->vopen[i].data = f->vfiles[idx].data;
-          f->vopen[i].size = f->vfiles[idx].size;
+          f->vopen[i].data = input.data;
+          f->vopen[i].size = input.size;
           f->vopen[i].pos = 0;
           return VFILE_BASE + i;
         }

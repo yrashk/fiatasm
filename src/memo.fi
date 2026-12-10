@@ -59,11 +59,17 @@ let CFL_NEXT = fld_off[CellFloor.next]
 let CFL_SIZE = ty_size[CellFloor]
 
 ; ---- Live per-cell dependency buffers (recorded during a cache miss) ----
+let MEMO_READ_NAME        = 0               ; ordinary symbol value
+let MEMO_READ_UNIT        = 1               ; bytes(unit)
+let MEMO_READ_GHOST_CLASS = 2               ; base plus Sym.ghost (0 or 1)
+
 struct LiveSymDep
-    field LiveSymDep.sym :: *Sym
+    field LiveSymDep.sym  :: *Sym
+    field LiveSymDep.kind :: t.i64
     field LiveSymDep.val :: Val                 ; 40 bytes (k=1 v is relative to cell_pos0)
 struct.end
 let LSD_SYM  = fld_off[LiveSymDep.sym]
+let LSD_KIND = fld_off[LiveSymDep.kind]
 let LSD_VAL  = fld_off[LiveSymDep.val]
 let LSD_SIZE = ty_size[LiveSymDep]
 
@@ -95,7 +101,7 @@ let LFD_SUF   = fld_off[LiveFDep.suf]
 let LFD_FLOOR = fld_off[LiveFDep.floor]
 let LFD_SIZE  = ty_size[LiveFDep]
 
-; ---- Persistent self-contained MemoEntry (224 bytes header + trailing arrays/strings) ----
+; ---- Persistent self-contained MemoEntry (header plus trailing arrays/strings) ----
 struct MemoEntry
     field MemoEntry.next        :: t.ptr
     field MemoEntry.key         :: t.u64
@@ -126,7 +132,10 @@ struct MemoEntry
     field MemoEntry.data_off    :: t.i64
     field MemoEntry.errs_len    :: t.i64
     field MemoEntry.errs_off    :: t.i64
-    field MemoEntry.pad         :: t.i64
+    field MemoEntry.errs_at     :: t.u64        ; location embedded in rendered errors
+    field MemoEntry.relocs_len  :: t.i64
+    field MemoEntry.relocs_off  :: t.i64
+    field MemoEntry.private_id  :: t.i64        ; cell index + 1 if a private name was used
 struct.end
 let ME_NEXT        = fld_off[MemoEntry.next]
 let ME_KEY         = fld_off[MemoEntry.key]
@@ -157,12 +166,22 @@ let ME_DATA_LEN    = fld_off[MemoEntry.data_len]
 let ME_DATA_OFF    = fld_off[MemoEntry.data_off]
 let ME_ERRS_LEN    = fld_off[MemoEntry.errs_len]
 let ME_ERRS_OFF    = fld_off[MemoEntry.errs_off]
+let ME_ERRS_AT     = fld_off[MemoEntry.errs_at]
+let ME_RELOCS_LEN  = fld_off[MemoEntry.relocs_len]
+let ME_RELOCS_OFF  = fld_off[MemoEntry.relocs_off]
+let ME_PRIVATE_ID  = fld_off[MemoEntry.private_id]
 let ME_SIZE        = ty_size[MemoEntry]
 
 ; ---- Persistent dependency records (offsets relative to MemoEntry*) ----
+struct MemoReloc
+    field MemoReloc.offset :: t.i64         ; relative to the cell's first output byte
+    field MemoReloc.width  :: t.i64
+struct.end
+
 struct PersSymDep
     field PersSymDep.name_off :: t.i64
     field PersSymDep.name_len :: t.i64
+    field PersSymDep.kind     :: t.i64
     field PersSymDep.st       :: t.i64
     field PersSymDep.k        :: t.i64
     field PersSymDep.v        :: t.i64
@@ -172,6 +191,7 @@ struct PersSymDep
 struct.end
 let PSD_NAME_OFF = fld_off[PersSymDep.name_off]
 let PSD_NAME_LEN = fld_off[PersSymDep.name_len]
+let PSD_KIND     = fld_off[PersSymDep.kind]
 let PSD_ST       = fld_off[PersSymDep.st]
 let PSD_K        = fld_off[PersSymDep.k]
 let PSD_V        = fld_off[PersSymDep.v]
@@ -242,6 +262,8 @@ memo_fnv_u64:
 memo_fnv_bytes:
     begin
     set r3, 0x100000001b3
+    xor r0, r2                              ; frame this byte string with its length
+    mul r0, r3
     set r4, 0
 .loop:
     jae r4, r2, .done
@@ -265,6 +287,9 @@ memo_hash_toks:
     mov s0, r0                              ; h
     mov s1, r1                              ; Tok*
     mov s2, r2                              ; nt
+    mov r1, s2                              ; frame each child list, including empty lists
+    call memo_fnv_u64
+    mov s0, r0
     set s3, 0                               ; i
 .loop:
     jae s3, s2, .done
@@ -335,6 +360,9 @@ memo_hash_pat:
     mov s0, r0                              ; h
     mov s1, r1                              ; Pat*
     mov s2, r2                              ; np
+    mov r1, s2                              ; frame each child list, including empty lists
+    call memo_fnv_u64
+    mov s0, r0
     set s3, 0
 .loop:
     jae s3, s2, .done
@@ -396,6 +424,9 @@ memo_hash_nodes:
     mov s0, r0                              ; h
     mov s1, r1                              ; Node*
     mov s2, r2                              ; count
+    mov r1, s2                              ; frame each child list, including empty lists
+    call memo_fnv_u64
+    mov s0, r0
     set s3, 0
 .loop:
     jae s3, s2, .done
@@ -466,6 +497,10 @@ memo_hash_rule:
     call memo_hash_pat
     mov s1, r0
     ld s2, [s0 + RULE_NA]
+    mov r0, s1
+    mov r1, s2
+    call memo_fnv_u64
+    mov s1, r0
     set s3, 0
 .arm_loop:
     jae s3, s2, .done
@@ -724,6 +759,7 @@ memo_c_reset:
     st [ctx + CTX_MEMO_ABSPOS], r0
     st [ctx + CTX_MEMO_FLOWI], r0
     st [ctx + CTX_MEMO_UNCACH], r0
+    st [ctx + CTX_MEMO_PRIVATE], r0
     st [ctx + CTX_MEMO_READS + BUF_LEN], r0
     st [ctx + CTX_MEMO_DEFS + BUF_LEN], r0
     st [ctx + CTX_MEMO_GREADS + BUF_LEN], r0
@@ -731,21 +767,37 @@ memo_c_reset:
     st [ctx + CTX_MEMO_GWRITES + BUF_LEN], r0
     st [ctx + CTX_MEMO_RDEPS + BUF_LEN], r0
     st [ctx + CTX_MEMO_FLOORS + BUF_LEN], r0
+    st [ctx + CTX_MEMO_RELOCS + BUF_LEN], r0
+    ld r0, [ctx + CTX_OUT + BUF_LEN]
+    st [ctx + CTX_MEMO_OUT0], r0
     return
 
-; memo_add_read(r0 = Sym*, r1 = Val*)
+; memo_add_read(r0 = Sym*, r1 = Val*) – record a normal symbol read. Preserves s0..s4.
 memo_add_read:
+    set r2, MEMO_READ_NAME
+    jmp memo_add_sym_read
+
+; memo_add_sym_read(r0 = Sym*, r1 = Val* or 0 for classification, r2 = read kind).
+; Preserves s0..s4.
+memo_add_sym_read:
     begin
-    ld r2, [ctx + CTX_MEMO_REC]
-    jeq r2, 0, .fast_ret
-    ld r2, [r0 + SYM_NAME]
-    ld1 r2, [r2 + 0]
-    jeq r2, 126, .fast_ret                  ; skip '~' rule-local names
+    ld r3, [ctx + CTX_MEMO_REC]
+    jeq r3, 0, .fast_ret
+    ld r3, [r0 + SYM_NAME]
+    ld1 r3, [r3 + 0]
+    jne r3, '~', .record
+    ld r3, [ctx + CTX_CELL]                  ; private spellings include this cell index
+    add r3, 1
+    st [ctx + CTX_MEMO_PRIVATE], r3
+.record:
     push s0
     push s1
+    push s2
     mov s0, r0                              ; Sym*
     mov s1, r1                              ; Val*
-    ; Skip if already defined in this cell
+    mov s2, r2                              ; dependency kind
+    ; Only an ordinary name read is satisfied by a decree in this cell.
+    jne s2, MEMO_READ_NAME, .chk_read_init
     ld r2, [ctx + CTX_MEMO_DEFS + BUF_DATA]
     ld r3, [ctx + CTX_MEMO_DEFS + BUF_LEN]
     set r4, 0
@@ -766,8 +818,11 @@ memo_add_read:
     jae r4, r3, .append
     mov r5, r2
     add r5, r4
-    ld r5, [r5 + LSD_SYM]
-    jeq r5, s0, .done
+    ld r6, [r5 + LSD_SYM]
+    jne r6, s0, .next_read
+    ld r6, [r5 + LSD_KIND]
+    jeq r6, s2, .done
+.next_read:
     add r4, LSD_SIZE
     jmp .chk_read
 .append:
@@ -782,11 +837,17 @@ memo_add_read:
     add r3, LSD_SIZE
     st [ctx + CTX_MEMO_READS + BUF_LEN], r3
     st [r4 + LSD_SYM], s0
+    st [r4 + LSD_KIND], s2
     push r4
     mov r0, r4
     add r0, LSD_VAL
     mov r1, s1
+    jeq r1, 0, .clear_val
     call val_copy
+    jmp .val_ready
+.clear_val:
+    call val_zero                           ; classification lives in the kind
+.val_ready:
     pop r4
     ld r0, [r4 + LSD_VAL + VAL_ST]
     jne r0, VAL_INT, .done
@@ -797,6 +858,7 @@ memo_add_read:
     sub r0, r1
     st [r4 + LSD_VAL + VAL_V], r0
 .done:
+    pop s2
     pop s1
     pop s0
 .fast_ret:
@@ -809,7 +871,11 @@ memo_add_def:
     jeq r4, 0, .fast_ret
     ld r4, [r0 + SYM_NAME]
     ld1 r4, [r4 + 0]
-    jeq r4, 126, .fast_ret                  ; skip '~' rule-local names
+    jne r4, '~', .record
+    ld r4, [ctx + CTX_CELL]                  ; private spellings include this cell index
+    add r4, 1
+    st [ctx + CTX_MEMO_PRIVATE], r4
+.record:
     push s0
     push s1
     push s2
@@ -829,6 +895,8 @@ memo_add_def:
     add r5, LSD_SIZE
     st [ctx + CTX_MEMO_DEFS + BUF_LEN], r5
     st [r0 + LSD_SYM], s0
+    set r1, MEMO_READ_NAME
+    st [r0 + LSD_KIND], r1
     set r1, VAL_INT
     st [r0 + LSD_VAL + VAL_ST], r1
     st [r0 + LSD_VAL + VAL_K], s2
@@ -949,6 +1017,45 @@ memo_add_gread:
 .fast_ret:
     return
 
+; memo_forget_gregs() – a label invalidates preceding register writes in this cell.
+; Memory survives labels. Compact only its writes in place. Preserves s0..s4.
+memo_forget_gregs:
+    begin
+    ld r0, [ctx + CTX_MEMO_REC]
+    jeq r0, 0, .ret
+    set r0, 1
+    st [ctx + CTX_MEMO_FLOWI], r0
+    push s0
+    push s1
+    push s2
+    ld s0, [ctx + CTX_MEMO_GWRITES + BUF_DATA]   ; next entry to read
+    mov s1, s0                                  ; next memory write to keep
+    ld s2, [ctx + CTX_MEMO_GWRITES + BUF_LEN]
+    add s2, s0
+.loop:
+    jae s0, s2, .done
+    ld r0, [s0 + LGD_IS_MEM]
+    jeq r0, 0, .next
+    jeq s0, s1, .kept
+    mov r0, s1
+    mov r1, s0
+    set r2, LGD_SIZE
+    call mem_copy
+.kept:
+    add s1, LGD_SIZE
+.next:
+    add s0, LGD_SIZE
+    jmp .loop
+.done:
+    ld r0, [ctx + CTX_MEMO_GWRITES + BUF_DATA]
+    sub s1, r0
+    st [ctx + CTX_MEMO_GWRITES + BUF_LEN], s1
+    pop s2
+    pop s1
+    pop s0
+.ret:
+    return
+
 ; memo_add_gwrite(r0 = Sym*, r1 = ix, r2 = is_mem, r3 = Val*)
 memo_add_gwrite:
     begin
@@ -1014,6 +1121,31 @@ memo_add_gwrite:
     pop s1
     pop s0
 .fast_ret:
+    return
+
+; memo_add_reloc(r0 = width) – record the current emit's cell-relative offset.
+; Only records during a miss. Preserves s0..s4.
+memo_add_reloc:
+    begin
+    ld r1, [ctx + CTX_MEMO_REC]
+    jeq r1, 0, .ret
+    push r0
+    mov r0, ctx
+    add r0, CTX_MEMO_RELOCS
+    set r1, ty_size[MemoReloc]
+    call buf_grow
+    ld r1, [ctx + CTX_MEMO_RELOCS + BUF_LEN]
+    ld r0, [ctx + CTX_MEMO_RELOCS + BUF_DATA]
+    add r0, r1
+    add r1, ty_size[MemoReloc]
+    st [ctx + CTX_MEMO_RELOCS + BUF_LEN], r1
+    ld r1, [ctx + CTX_OUT + BUF_LEN]
+    ld r2, [ctx + CTX_MEMO_OUT0]
+    sub r1, r2
+    st [r0 + fld_off[MemoReloc.offset]], r1
+    pop r1
+    st [r0 + fld_off[MemoReloc.width]], r1
+.ret:
     return
 
 ; memo_add_rdep(r0 = Sym* head)
@@ -1270,6 +1402,23 @@ memo_val_matches:
     pop s0
     return
 
+; memo_diag_location() -> r0 = hash of file spelling and line used by err_begin.
+; Called only when a saved cell has diagnostics. Preserves s0..s4.
+memo_diag_location:
+    begin
+    ld r0, [ctx + CTX_AT_FILE]
+    jeq r0, 0, .line
+    push r0
+    call cstr_len
+    mov r2, r0
+    pop r1
+    set r0, 0xcbf29ce484222325
+    call memo_fnv_bytes
+.line:
+    ld r1, [ctx + CTX_AT_LINE]
+    call memo_fnv_u64
+    return
+
 ; memo_valid(r0 = MemoEntry*) -> r0 = 1 if valid else 0
 memo_valid:
     begin
@@ -1279,6 +1428,19 @@ memo_valid:
     push s3
     push s4
     mov s0, r0                              ; MemoEntry* e
+    ; Spellings of invocation-private ~ labels include the originating cell index.
+    ld r0, [s0 + ME_PRIVATE_ID]
+    jeq r0, 0, .chk_abspos
+    ld r1, [ctx + CTX_CELL]
+    add r1, 1
+    jne r0, r1, .fail
+.chk_abspos:
+    ld r0, [s0 + ME_ERRS_LEN]
+    jeq r0, 0, .chk_pos
+    call memo_diag_location
+    ld r1, [s0 + ME_ERRS_AT]
+    jne r0, r1, .fail
+.chk_pos:
     ; 1. Check abspos
     ld r0, [s0 + ME_ABSPOS_USED]
     jeq r0, 0, .chk_reads
@@ -1305,14 +1467,28 @@ memo_valid:
     add r0, r1
     ld r1, [s2 + PSD_NAME_LEN]
     call sym_intern
+    ld r4, [s2 + PSD_KIND]
     mov r1, s4
+    jeq r4, MEMO_READ_UNIT, .rd_unit
+    ld r2, [r0 + SYM_GHOST]
+    jeq r4, MEMO_READ_NAME, .rd_name
+    sub r4, MEMO_READ_GHOST_CLASS
+    jne r2, r4, .fail
+    jmp .rd_next
+.rd_name:
+    jne r2, 0, .fail
     call name_read
+    jmp .rd_cmp
+.rd_unit:
+    call unit_image
+.rd_cmp:
     mov r0, s0
     mov r1, s2
     add r1, PSD_ST
     mov r2, s4
     call memo_val_matches
     jeq r0, 0, .fail
+.rd_next:
     add s2, PSD_SIZE
     add s3, 1
     jmp .rd_loop
@@ -1459,6 +1635,30 @@ memo_replay:
     push s4
     mov s0, r0                              ; MemoEntry* e
 
+    ; Relocations use output offsets, independent of the logical org address.
+    ld r0, [ctx + 8*DEV_TRACE]
+    jeq r0, 0, .output
+    ld s3, [s0 + ME_RELOCS_LEN]
+    jeq s3, 0, .output
+    ld s1, [s0 + ME_RELOCS_OFF]
+    add s1, s0
+    ld s2, [ctx + CTX_OUT + BUF_LEN]
+.reloc:
+    set r0, TRACE_RELOC
+    st [ctx + CTX_TRACE_BUF], r0
+    ld r0, [s1 + fld_off[MemoReloc.offset]]
+    add r0, s2
+    st [ctx + CTX_TRACE_BUF + 8], r0
+    ld r0, [s1 + fld_off[MemoReloc.width]]
+    st [ctx + CTX_TRACE_BUF + 16], r0
+    mov r0, ctx
+    add r0, CTX_TRACE_BUF
+    set r1, 24
+    dev DEV_TRACE
+    add s1, ty_size[MemoReloc]
+    sub s3, ty_size[MemoReloc]
+    jne s3, 0, .reloc
+.output:
     ; 1. Output bytes
     ld r2, [s0 + ME_DATA_LEN]
     jeq r2, 0, .do_flow
@@ -1632,7 +1832,7 @@ memo_replay:
     jmp .fl_loop
 
 .do_scope:
-    ; 6. Restore scope, org, and errors
+    ; 6. Restore scope, org and diagnostics
     mov r0, s0
     ld r1, [s0 + ME_SCOPE_OFF]
     add r0, r1
@@ -1698,7 +1898,7 @@ memo_blob_put:
     return
 
 ; memo_save(r0 = u64 key, r1 = out0, r2 = err0)
-;   Packs live per-cell dependencies, output bytes, and errors into one contiguous
+;   Packs live per-cell dependencies, relocation offsets, and output bytes into one contiguous
 ;   MemoEntry in the active half-space and links it into MemoHdr.tab.
 memo_save:
     begin
@@ -1885,6 +2085,8 @@ memo_save:
     ld r0, [ctx + CTX_ERRS + BUF_LEN]
     sub r0, s2
     add s3, r0
+    ld r0, [ctx + CTX_MEMO_RELOCS + BUF_LEN]
+    add s3, r0
     ; Align total_sz up to 8 bytes
     add s3, 7
     and s3, -8
@@ -1913,6 +2115,8 @@ memo_save:
     pop r6
 
     ; Populate scalar header fields
+    ld r0, [ctx + CTX_MEMO_PRIVATE]
+    st [r6 + ME_PRIVATE_ID], r0
     st [r6 + ME_KEY], s0
     st [r6 + ME_TOTAL_SZ], s3
     ld r0, [ctx + CTX_MEMO_BASE]
@@ -1988,8 +2192,15 @@ memo_save:
     mul r1, PFD_SIZE
     add r0, r1
 
-    mov s4, r0                              ; s4 = byte cursor for strings & output/errs
-    mov s3, r6                              ; s3 = MemoEntry* e (preserved across calls!)
+    st [r6 + ME_RELOCS_OFF], r0
+    ld r2, [ctx + CTX_MEMO_RELOCS + BUF_LEN]
+    st [r6 + ME_RELOCS_LEN], r2
+    mov s4, r0
+    add s4, r2                              ; cursor after fixed-size, aligned arrays
+    mov s3, r6                              ; MemoEntry*
+    add r0, s3
+    ld r1, [ctx + CTX_MEMO_RELOCS + BUF_DATA]
+    call mem_copy
 
     ; Write scope string
     st [s3 + ME_SCOPE_OFF], s4
@@ -2021,8 +2232,8 @@ memo_save:
     ld r3, [ctx + CTX_ERRS + BUF_LEN]
     sub r3, s2
     st [s3 + ME_ERRS_LEN], r3
-    st [s3 + ME_ERRS_OFF], s4
     jeq r3, 0, .wr_reads
+    st [s3 + ME_ERRS_OFF], s4
     mov r0, s3
     mov r1, s4
     ld r2, [ctx + CTX_ERRS + BUF_DATA]
@@ -2030,6 +2241,8 @@ memo_save:
     set r4, 0
     call memo_blob_put
     mov s4, r0
+    call memo_diag_location
+    st [s3 + ME_ERRS_AT], r0
 
 .wr_reads:
     ; Pack c_reads -> PersSymDep[]
@@ -2202,6 +2415,8 @@ memo_pack_symdeps:
     mov s1, r0
     pop r6
     pop r5
+    ld r0, [r5 + LSD_KIND]
+    st [s4 + PSD_KIND], r0
     ; Val fields
     ld r0, [r5 + LSD_VAL + VAL_ST]
     st [s4 + PSD_ST], r0
