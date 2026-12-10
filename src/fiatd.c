@@ -6,12 +6,14 @@
  *
  * Each connection owns an isolated `fiat *` engine and overlay table so two
  * clients never observe each other's overlays. Early cutoff hashes the
- * comment-and-whitespace-stripped token stream of root + includes so editing
- * a comment triggers 0 rebuilds.
+ * comment-insensitive source tree so editing a comment triggers 0 rebuilds.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "../include/fiat.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,8 +33,26 @@ enum {
 };
 enum { ST_OK = 0, ST_BAD = 1, ST_FAIL = 2, ST_CANCEL = 3 };
 
-static volatile sig_atomic_t g_stop = 0;
-static void on_sig(int s) { (void)s; g_stop = 1; }
+/* Both signal handlers and client threads wake the main thread through this pipe.
+   Its write end stays open until process exit, so a late writer cannot hit a reused fd. */
+static volatile sig_atomic_t g_stop_fd = -1;
+
+static void request_stop(void) {
+  int saved = errno;
+  const char wake = 0;
+  /* EAGAIN means the pipe already contains a wakeup. */
+  while (write(g_stop_fd, &wake, 1) < 0 && errno == EINTR) {}
+  errno = saved;
+}
+
+static void on_sig(int s) { (void)s; request_stop(); }
+
+static int set_nonblocking(int fd, int enabled) {
+  int flags = fcntl(fd, F_GETFL);
+  if (flags < 0) return -1;
+  int wanted = enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK;
+  return wanted == flags ? 0 : fcntl(fd, F_SETFL, wanted);
+}
 
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -78,138 +98,112 @@ static int send_frame(int fd, uint32_t id, uint8_t status, const void *payload, 
   return 0;
 }
 
-/* ---- Per-connection overlay mirror for comment-insensitive export hashing ---- */
-typedef struct { char *path; uint8_t *data; size_t size; } Ov;
+/* ---- Per-connection early cutoff for source-only builds ---- */
+extern fiat_bytes fiat_overlay_input(fiat *f, const char *path);
+
 typedef struct {
   fiat *eng;
-  Ov *ovs; int novs, ocap;
   char *last_root;
   uint64_t last_hash;
   int have_good;
   uint64_t builds, cutoffs;
 } Conn;
 
-static void conn_put(Conn *c, const char *path, const uint8_t *data, size_t n) {
-  for (int i = 0; i < c->novs; i++) {
-    if (!strcmp(c->ovs[i].path, path)) {
-      free(c->ovs[i].data);
-      c->ovs[i].data = malloc(n + 1);
-      if (n) memcpy(c->ovs[i].data, data, n);
-      c->ovs[i].data[n] = 0;
-      c->ovs[i].size = n;
-      return;
-    }
-  }
-  if (c->novs == c->ocap) {
-    c->ocap = c->ocap ? c->ocap * 2 : 8;
-    c->ovs = realloc(c->ovs, (size_t)c->ocap * sizeof(Ov));
-  }
-  char *pc = malloc(strlen(path) + 1); strcpy(pc, path);
-  uint8_t *dc = malloc(n + 1); if (n) memcpy(dc, data, n); dc[n] = 0;
-  c->ovs[c->novs++] = (Ov){pc, dc, n};
-}
-
-static void conn_drop(Conn *c, const char *path) {
-  for (int i = 0; i < c->novs; i++) {
-    if (!strcmp(c->ovs[i].path, path)) {
-      free(c->ovs[i].path); free(c->ovs[i].data);
-      c->ovs[i] = c->ovs[--c->novs];
-      return;
-    }
-  }
-}
-
 static uint64_t fnv_mix(uint64_t h, uint8_t b) { return (h ^ b) * 1099511628211ULL; }
 
-/* Hash a file's non-comment, non-blank-whitespace tokens + recursively hash `include "..."` targets. */
+static int source_space(uint8_t ch) { return ch == ' ' || ch == '\t' || ch == '\r'; }
+
+static int is_path_directive(const uint8_t *head, size_t n) {
+  return (n == 7 && !memcmp(head, "include", 7)) ||
+         (n == 4 && !memcmp(head, "with", 4)) ||
+         (n == 3 && !memcmp(head, "use", 3));
+}
+
 static int hash_unit(Conn *c, const char *path, uint64_t *h, int depth) {
-  if (depth > 32) return 0;
-  uint8_t *buf = NULL; size_t n = 0; int owned = 0;
-  for (int i = 0; i < c->novs; i++) {
-    if (!strcmp(c->ovs[i].path, path)) { buf = c->ovs[i].data; n = c->ovs[i].size; break; }
-  }
+  if (depth > 64) return -1;
+  fiat_bytes overlay = fiat_overlay_input(c->eng, path);
+  const uint8_t *buf = overlay.data;
+  size_t n = (size_t)overlay.size;
+  uint8_t *owned = NULL;
   if (!buf) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
-    fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
-    if (sz < 0) { fclose(fp); return -1; }
-    buf = malloc((size_t)sz + 1);
-    n = fread(buf, 1, (size_t)sz, fp);
-    buf[n] = 0; fclose(fp); owned = 1;
+    long sz = fseek(fp, 0, SEEK_END) == 0 ? ftell(fp) : -1;
+    if (sz < 0 || fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return -1; }
+    owned = malloc(sz ? (size_t)sz : 1);
+    if (!owned) { fclose(fp); return -1; }
+    n = fread(owned, 1, (size_t)sz, fp);
+    int complete = n == (size_t)sz && fgetc(fp) == EOF && !ferror(fp);
+    fclose(fp);
+    if (!complete) { free(owned); return -1; }
+    buf = owned;
   }
 
-  /* Strip `;...` comments and normalize whitespace outside strings */
-  size_t i = 0;
-  char dir[512];
-  const char *sl = strrchr(path, '/');
-  size_t dlen = sl ? (size_t)(sl - path + 1) : 0;
-  if (dlen >= sizeof dir) dlen = sizeof dir - 1;
-  memcpy(dir, path, dlen); dir[dlen] = 0;
-
-  while (i < n) {
-    /* Process one line */
-    size_t ls = i;
+  /* Preserve file boundaries even when a dependency is empty. */
+  for (const char *p = path; *p; p++) *h = fnv_mix(*h, (uint8_t)*p);
+  *h = fnv_mix(*h, 0);
+  const char *slash = strrchr(path, '/');
+  size_t dirlen = slash ? (size_t)(slash - path + 1) : 0;
+  int rc = 0;
+  for (size_t i = 0; i < n;) {
+    size_t start = i;
     while (i < n && buf[i] != '\n') i++;
-    size_t le = i;
-    if (i < n && buf[i] == '\n') i++;
+    size_t end = i;
+    if (i < n) i++;
+    while (start < end && source_space(buf[start])) start++;
+    if (start == end || buf[start] == ';') continue;
 
-    /* Skip leading whitespace */
-    while (ls < le && (buf[ls] == ' ' || buf[ls] == '\t' || buf[ls] == '\r')) ls++;
-    if (ls == le || buf[ls] == ';') continue;
+    /* Follow literal source dependencies, including within isolated units.
+       Allow a tab or an immediately adjacent string after the directive. */
+    size_t arg = start;
+    while (arg < end && !source_space(buf[arg]) && buf[arg] != '"') arg++;
+    if (is_path_directive(buf + start, arg - start)) {
+      while (arg < end && source_space(buf[arg])) arg++;
+      if (arg < end && buf[arg] == '"') {
+        size_t first = ++arg;
+        while (arg < end && buf[arg] != '"') arg++;
+        size_t len = arg - first;
+        if (arg == end || !len || memchr(buf + first, 0, len)) { rc = -1; break; }
+        size_t prefix = buf[first] == '/' ? 0 : dirlen;
+        char *child = malloc(prefix + len + 1);
+        if (!child) { rc = -1; break; }
+        memcpy(child, path, prefix);
+        memcpy(child + prefix, buf + first, len);
+        child[prefix + len] = 0;
+        rc = hash_unit(c, child, h, depth + 1);
+        free(child);
+        if (rc != 0) break;
+      }
+    }
 
-    /* Detect include "..." or with "..." to hash transitive dependencies */
-    size_t kwlen = 0;
-    if (le - ls > 9 && !memcmp(buf + ls, "include ", 8)) kwlen = 8;
-    else if (le - ls > 6 && !memcmp(buf + ls, "with ", 5)) kwlen = 5;
-    if (kwlen) {
-      size_t q = ls + kwlen;
-      while (q < le && (buf[q] == ' ' || buf[q] == '\t')) q++;
-      if (q < le && buf[q] == '"') {
-        size_t q2 = q + 1;
-        while (q2 < le && buf[q2] != '"') q2++;
-        if (q2 < le) {
-          char inc[512];
-          size_t il = q2 - (q + 1);
-          if (buf[q + 1] == '/') {
-            if (il >= sizeof inc) il = sizeof inc - 1;
-            memcpy(inc, buf + q + 1, il); inc[il] = 0;
-          } else {
-            size_t dl = strlen(dir);
-            if (dl >= sizeof inc) dl = sizeof inc - 1;
-            if (il >= sizeof inc - dl) il = sizeof inc - dl - 1;
-            memcpy(inc, dir, dl);
-            memcpy(inc + dl, buf + q + 1, il);
-            inc[dl + il] = 0;
-          }
-          hash_unit(c, inc, h, depth + 1);
+    /* A file() path can come from an expression or a capture. Until we can
+       track the resulting read, only take a cutoff for source-only builds.
+       Ignore comments and literal contents using the language's quote rules. */
+    size_t k = start;
+    while (k < end && buf[k] != ';') {
+      if (buf[k] == '"' || buf[k] == '\'') {
+        uint8_t quote = buf[k++];
+        if (quote == '\'') {
+          if (end - k < 2 || buf[k + 1] != quote) { rc = -1; break; }
+          k += 2;
+        } else {
+          while (k < end && buf[k] != quote) k++;
+          if (k == end) { rc = -1; break; }
+          k++;
         }
-      }
-    }
-
-    int in_str = 0;
-    for (size_t k = ls; k < le; k++) {
-      uint8_t ch = buf[k];
-      if (in_str) {
-        *h = fnv_mix(*h, ch);
-        if (ch == '\\' && k + 1 < le) { *h = fnv_mix(*h, buf[++k]); }
-        else if (ch == '"') in_str = 0;
       } else {
-        if (ch == ';') break;
-        if (ch == '"') { in_str = 1; *h = fnv_mix(*h, ch); }
-        else if (ch == ' ' || ch == '\t' || ch == '\r') { *h = fnv_mix(*h, ' '); }
-        else *h = fnv_mix(*h, ch);
+        if (end - k >= 4 && !memcmp(buf + k, "file", 4)) { rc = -1; break; }
+        k++;
       }
     }
+    if (rc != 0) break;
+    while (k > start && source_space(buf[k - 1])) k--;
+    for (size_t j = start; j < k; j++) *h = fnv_mix(*h, buf[j]);
     *h = fnv_mix(*h, '\n');
   }
-  if (owned) free(buf);
-  return 0;
+  free(owned);
+  return rc;
 }
-
-#include <fcntl.h>
-#include <pthread.h>
-
-static int g_listen_fd = -1;
 
 static int64_t fs_open(const char *p, int64_t fl) { return open(p, fl ? (O_WRONLY|O_CREAT|O_TRUNC) : O_RDONLY, 0755); }
 static int64_t fs_read(int64_t h, void *b, int64_t n) { return read((int)h, b, (size_t)n); }
@@ -255,14 +249,12 @@ static void handle_client(int cfd) {
         const char *path = (const char *)pay;
         const uint8_t *text = nul + 1;
         size_t tlen = plen - (size_t)(text - pay);
-        fiat_put(c.eng, path, text, (int64_t)tlen);
-        conn_put(&c, path, text, tlen);
-        send_frame(cfd, id, ST_OK, NULL, 0);
+        int64_t rc = fiat_put(c.eng, path, text, (int64_t)tlen);
+        send_frame(cfd, id, rc == 0 ? ST_OK : ST_BAD, NULL, 0);
       }
     } else if (op == OP_DROP) {
       const char *path = (const char *)pay;
       fiat_drop(c.eng, path);
-      conn_drop(&c, path);
       send_frame(cfd, id, ST_OK, NULL, 0);
     } else if (op == OP_BUILD) {
       const char *root = (const char *)pay;
@@ -274,13 +266,19 @@ static void handle_client(int cfd) {
         send_frame(cfd, id, ST_OK, rep, 4);
       } else {
         c.builds++;
+        c.have_good = 0;
         int64_t rc = fiat_build(c.eng, root);
         if (rc == 0) {
-          c.have_good = 1;
-          c.last_hash = h;
-          free(c.last_root);
-          c.last_root = malloc(strlen(root) + 1);
-          strcpy(c.last_root, root);
+          uint64_t after = 14695981039346656037ULL;
+          if (hok == 0 && hash_unit(&c, root, &after, 0) == 0 && after == h) {
+            char *saved_root = strdup(root);
+            if (saved_root) {
+              free(c.last_root);
+              c.last_root = saved_root;
+              c.last_hash = h;
+              c.have_good = 1;
+            }
+          }
           uint8_t rep[4]; wr32(rep, 0);
           send_frame(cfd, id, ST_OK, rep, 4);
         } else {
@@ -309,8 +307,7 @@ static void handle_client(int cfd) {
       send_frame(cfd, id, ST_OK, NULL, 0);
     } else if (op == OP_SHUT) {
       send_frame(cfd, id, ST_OK, NULL, 0);
-      g_stop = 1;
-      if (g_listen_fd >= 0) shutdown(g_listen_fd, SHUT_RDWR);
+      request_stop();
       free(pay);
       break;
     } else {
@@ -319,8 +316,6 @@ static void handle_client(int cfd) {
     free(pay);
   }
 
-  for (int i = 0; i < c.novs; i++) { free(c.ovs[i].path); free(c.ovs[i].data); }
-  free(c.ovs);
   free(c.last_root);
   fiat_free(c.eng);
 }
@@ -340,13 +335,24 @@ int main(int argc, char **argv) {
     sock_path = ".fiat/sock";
   }
 
+  int wake[2];
+  if (pipe(wake) != 0 || set_nonblocking(wake[1], 1) != 0) {
+    perror("fiatd: shutdown pipe"); return 1;
+  }
+  g_stop_fd = wake[1];
   signal(SIGPIPE, SIG_IGN);
-  signal(SIGINT, on_sig);
-  signal(SIGTERM, on_sig);
+  struct sigaction stop = {0};
+  stop.sa_handler = on_sig;
+  sigemptyset(&stop.sa_mask);
+  if (sigaction(SIGINT, &stop, NULL) != 0 || sigaction(SIGTERM, &stop, NULL) != 0) {
+    perror("fiatd: sigaction"); return 1;
+  }
 
   int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (sfd < 0) { perror("fiatd: socket"); return 1; }
-  g_listen_fd = sfd;
+  if (set_nonblocking(sfd, 1) != 0) {
+    perror("fiatd: nonblocking listener"); close(sfd); return 1;
+  }
   struct sockaddr_un addr;
   memset(&addr, 0, sizeof addr);
   addr.sun_family = AF_UNIX;
@@ -363,22 +369,36 @@ int main(int argc, char **argv) {
     perror("fiatd: listen"); unlink(sock_path); close(sfd); return 1;
   }
 
-  while (!g_stop) {
+  struct pollfd inputs[] = {{wake[0], POLLIN, 0}, {sfd, POLLIN, 0}};
+  int status = 0;
+  for (;;) {
+    if (poll(inputs, 2, -1) < 0) {
+      if (errno == EINTR) continue;
+      perror("fiatd: poll"); status = 1; break;
+    }
+    if (inputs[0].revents) break;
+    if (!(inputs[1].revents & POLLIN)) {
+      fprintf(stderr, "fiatd: socket listener stopped\n"); status = 1; break;
+    }
+
     int cfd = accept(sfd, NULL, NULL);
     if (cfd < 0) {
-      if (errno == EINTR) continue;
-      break;
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK ||
+          errno == ECONNABORTED) continue;
+      perror("fiatd: accept"); status = 1; break;
     }
+
+    /* BSD sockets can inherit O_NONBLOCK. Protocol IO runs on blocking worker sockets. */
     pthread_t th;
-    if (pthread_create(&th, NULL, client_thread, (void *)(intptr_t)cfd) == 0) {
+    if (set_nonblocking(cfd, 0) == 0 &&
+        pthread_create(&th, NULL, client_thread, (void *)(intptr_t)cfd) == 0) {
       pthread_detach(th);
     } else {
-      handle_client(cfd);
       close(cfd);
     }
   }
 
   close(sfd);
   unlink(sock_path);
-  return 0;
+  return status;
 }

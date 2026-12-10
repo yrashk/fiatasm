@@ -46,11 +46,12 @@ let TOK_ID_K   = 2                          ; identifier (TOK_V = Sym*)
 let TOK_OP_K   = 3                          ; operator (TOK_V = Sym*)
 let TOK_POS_K  = 4                          ; captured $ position (TOK_V = i64)
 let TOK_GRP_K  = 5                          ; grouped multi-token capture (TOK_V = Tok*, TOK_N = count)
+let TOK_ID_LOCAL = 1                        ; TOK_N marker for a rewritten local identifier
 
 struct Tok
     field Tok.k :: t.i64                          ; token kind (0..5)
     field Tok.v :: t.i64                          ; payload (i64 / Sym* / char* / Tok*)
-    field Tok.n :: t.i64                          ; length for STR or token count for GRP
+    field Tok.n :: t.i64                          ; STR length, GRP count, or ID locality marker
 struct.end
 let TOK_K      = fld_off[Tok.k]
 let TOK_V      = fld_off[Tok.v]
@@ -427,7 +428,7 @@ let TRACE_ANNOT    = 7                      ; [tag, file, line, key_sym, val_ptr
 let TRACE_FLOOR_Q  = 8                      ; [tag, dyn_path_ptr] -> floor+1 or 0                        (16 bytes)
 let TRACE_MEMO_STATS = 9                    ; [tag, cells, executed, reused]                             (32 bytes)
 
-; ---- SPEC §10.1 incremental cell memo state (0x560..0x680, used when HAS_MEMO) ----
+; ---- SPEC §10.1 incremental cell memo state (used when HAS_MEMO) ----
 let CTX_MEMO_BASE   = 0x560                 ; persistent MemoHdr* (0 = memo disabled)
 let CTX_MEMO_SIZE   = 0x568                 ; persistent memo region byte size
 let CTX_CELL_POS0   = 0x570                 ; pos at start of current top-level cell
@@ -449,4 +450,12 @@ let CTX_MEMO_RDEPS  = 0x638                 ; Buf (24B): LiveRDep array
 let CTX_MEMO_FLOORS = 0x650                 ; Buf (24B): LiveFDep array
 let CTX_MEMO_SHHASH = 0x668                 ; u64 running shape-set hash for current round
 
-let CTX_CORE_END    = 0x680                 ; first offset available to core hosts
+let CTX_MEMO_PRIVATE = 0x670                ; cell index + 1 when tracking a private name
+
+if HAS_MEMO
+    let CTX_MEMO_RELOCS = 0x678             ; Buf (24B): MemoReloc array
+    let CTX_MEMO_OUT0   = 0x690             ; output length at the current cell's start
+    let CTX_CORE_END    = 0x6A0
+else
+    let CTX_CORE_END    = 0x680             ; first offset available to standalone hosts
+end

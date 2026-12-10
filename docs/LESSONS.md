@@ -68,3 +68,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **Intercepting new directive keywords in `load()` breaks rule bodies that use the same word as a parameter.** `load()` runs before block parsing, so matching `with` there intercepted `with t` inside `rule x.jz with, without, t` (`lib/x64-on-a64.fi`).
   - Do: handle top-level directives like `with "path"` in `parse()` / `parse_blocks()` under `!inner` (using `Line.w.file` / `LINE_FILE` for relative paths) so rule bodies remain unaffected.
   - Learned during issue #26 (`with "path"`).
+
+- **Use the ordinary CLI as the cold oracle for session tests.** A fresh or reset `--session` can reuse cells between settling rounds. Run the existing conformance cases through the session path first, then compare edit sequences against `build/fiat IN OUT` with memo disabled. A comparison between two session builds can miss the same bug on both sides (`#56`, `#59`).
+
+- **Assemble the standalone probes after changing the context layout.** `spikes/memcheck.fi`, `spikes/lexdump.fi` and `spikes/blockdump.fi` include `src/state.fi` directly. Linux runs the probes. On macOS, build their x64 and arm64 binaries to catch missing configuration declarations before CI.

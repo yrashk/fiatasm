@@ -683,13 +683,13 @@ apply_rule:
     jmp .r_loop
 
 .no_rule:
-    pop r5                                  ; hits
+    pop s3                                  ; hits, needed after err_begin
     pop r0                                  ; discard idx
     pop r0                                  ; discard here
     pop r0                                  ; discard fl
     pop r0                                  ; discard depth
     call err_begin
-    jne r5, 0, .no_arm_msg
+    jne s3, 0, .no_arm_msg
     lea r0, str_no_rule
     jmp .emit_nr
 .no_arm_msg:
@@ -792,6 +792,13 @@ set_ghost:
     call err_msg
     jmp .done
 .ix_ok:
+    if HAS_MEMO
+        ld r0, [r5 + VAL_K]
+        jeq r0, 0, .ghost_ix_noabs
+        set r0, 1
+        st [ctx + CTX_MEMO_ABSPOS], r0
+    .ghost_ix_noabs:
+    end
     ld s4, [r5 + VAL_V]                     ; ix
 
 .chk_eq:
@@ -1043,7 +1050,7 @@ exec_node:
     ld r1, [ctx + CTX_OP_COLON]
     jne r0, r1, .not_label
 
-    ; decree(h, pos, 1, 0); flow++; if (!*path && !strchr(h->name, '.')) scope = h;
+    ; Decree the label, then forget the ghost registers at this control-flow entry.
     mov r0, s2
     ld r1, [ctx + CTX_POS]
     set r2, 1
@@ -1053,20 +1060,12 @@ exec_node:
     add r0, 1
     st [ctx + CTX_FLOW], r0
     if HAS_MEMO
-        set r0, 1
-        st [ctx + CTX_MEMO_FLOWI], r0
+        call memo_forget_gregs
     end
     ld1 r0, [s3 + 0]
     jne r0, 0, .exit                        ; inside rule invocation
-    ; Check if s2->name contains '.'
-    ld r1, [s2 + SYM_NAME]
-.chk_dot:
-    ld1 r2, [r1 + 0]
-    jeq r2, 0, .set_scope
-    jeq r2, '.', .exit
-    add r1, 1
-    jmp .chk_dot
-.set_scope:
+    ld r0, [s0 + TOK_N]                     ; original identifier was local
+    jeq r0, TOK_ID_LOCAL, .exit
     st [ctx + CTX_SCOPE], s2
     jmp .exit
 
@@ -1187,6 +1186,13 @@ exec_node:
     call eval_span
     ld r0, [s4 + 24 + VAL_ST]
     jne r0, VAL_INT, .bad_w
+    if HAS_MEMO
+        ld r0, [s4 + 24 + VAL_K]
+        jeq r0, 0, .width_noabs
+        set r0, 1
+        st [ctx + CTX_MEMO_ABSPOS], r0
+    .width_noabs:
+    end
     ld s3, [s4 + 24 + VAL_V]                ; s3 = width W
     jeq s3, 1, .w_ok
     jeq s3, 2, .w_ok
@@ -1271,6 +1277,10 @@ exec_node:
     ld r0, [s4 + 24 + VAL_K]
     jne r0, 1, .emit_do
     push r5
+    if HAS_MEMO
+        mov r0, s3
+        call memo_add_reloc
+    end
     set r0, TRACE_RELOC
     st [ctx + CTX_TRACE_BUF + 0], r0
     ld r0, [ctx + CTX_OUT + BUF_LEN]
@@ -1361,7 +1371,7 @@ exec_node:
     add r2, 24
     call eval_span
     ld r0, [s4 + 24 + VAL_ST]
-    jne r0, VAL_INT, .fill_emit
+    jne r0, VAL_INT, .fill_byte_unknown
     if HAS_MEMO
         ld r0, [s4 + 24 + VAL_K]
         jeq r0, 0, .fill2_noabs
@@ -1371,6 +1381,10 @@ exec_node:
     end
     ld s3, [s4 + 24 + VAL_V]
     and s3, 255
+    jmp .fill_emit
+.fill_byte_unknown:
+    lea r0, str_fill_byte_unk
+    call err_msg
 .fill_emit:
     ld r0, [ctx + CTX_POS]
     add r0, s2
@@ -1539,6 +1553,8 @@ str_emit_unk:
     emit 1, "emit: unknown value", 0
 str_fill_bad:
     emit 1, "fill: bad count", 0
+str_fill_byte_unk:
+    emit 1, "fill: unknown byte", 0
 str_org_unk:
     emit 1, "org: unknown", 0
 str_as_unk:

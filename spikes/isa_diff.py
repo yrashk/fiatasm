@@ -282,7 +282,38 @@ A64_BAD = [
     'fadd d0, f1, f2',
 ]
 
-bad = 0
+def check_x64_relative_offsets():
+    # ORG sets the target address without padding the output.
+    base = 0x100000000
+    cases = (
+        ('jmp.short target', 'eb', 1),
+        ('jmp.near target', 'e9', 4),
+        ('jmp target', 'e9', 4),
+        ('jne target', '0f85', 4),
+        ('call target', 'e8', 4),
+        ('mov rax, [rip + target]', '488b05', 4),
+        ('mov [rip + target], r12', '4c8925', 4),
+        ('lea rax, target', '488d05', 4),
+    )
+    failures = 0
+    for stmt, prefix, width in cases:
+        opcode = bytes.fromhex(prefix)
+        limit = 1 << (width * 8 - 1)
+        for delta in (-limit - 1, -limit, limit - 1, limit):
+            target = base + len(opcode) + width + delta
+            in_range = -limit <= delta < limit
+            expected = opcode + delta.to_bytes(width, 'little', signed=True) if in_range else None
+            try:
+                actual = asm_fiat('x64', [stmt, f'org {target}', 'target:'], base)
+            except RuntimeError as exc:
+                actual = None if 'assert failed' in str(exc) else str(exc).strip()
+            if actual != expected:
+                print(f'BAD x64 {stmt}, displacement {delta}: expected {expected!r}, got {actual!r}')
+                failures += 1
+    print(f'{"ok " if failures == 0 else "BAD"} x64 signed relative offsets ({failures} failures)')
+    return failures
+
+bad = check_x64_relative_offsets()
 for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BAD)):
     f_bytes = asm_fiat(arch, [a for a, _ in pairs])
     g_bytes = asm_gas(arch, [b for _, b in pairs])

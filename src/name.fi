@@ -220,6 +220,10 @@ decree:
     jne r5, r4, .fresh
 
     ; Decreed twice in same round: record error, later value stands (SPEC §3)
+    if HAS_MEMO
+        set r0, 1                           ; decree reproduces this error on replay
+        st [ctx + CTX_MEMO_UNCACH], r0
+    end
     call err_begin
     get r0, s0, Sym.name
     call err_cstr

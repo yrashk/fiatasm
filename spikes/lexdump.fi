@@ -7,6 +7,7 @@
 ;   I<text>  for ID
 ;   O<text>  for OP
 
+let HAS_MEMO = 0
 include "../src/state.fi"
 include "../src/mem.fi"
 include "../src/lex.fi"

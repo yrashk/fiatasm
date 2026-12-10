@@ -212,6 +212,7 @@ end
 rule x.jcc cc, t
 | fits(8, t - $ - 2) => emit 1, 0x70|cc, t - $ - 2
 |
+    assert fits(32, t - $ - 6), "conditional jump displacement must fit signed 32 bits"
     emit 1, 0x0F, 0x80|cc
     emit 4, t - $ - 6
 end
@@ -254,6 +255,7 @@ rule mov [b:reg + i:reg * s + o], sreg:reg => x.sib_rm 0x48, 0x89, sreg, b, i, s
 @says "64-bit RIP-relative load [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (RIP-relative)"
 rule mov d:reg, ["rip" + t]
+    assert fits(32, t - $ - 7), "RIP-relative load displacement must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2), 0x8B, 5|((d&7)<<3)
     emit 4, t - $ - 7
 end
@@ -261,6 +263,7 @@ end
 @says "64-bit RIP-relative store [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (RIP-relative)"
 rule mov ["rip" + t], s:reg
+    assert fits(32, t - $ - 7), "RIP-relative store displacement must fit signed 32 bits"
     emit 1, 0x48|((s>>3)<<2), 0x89, 5|((s&7)<<3)
     emit 4, t - $ - 7
 end
@@ -352,6 +355,7 @@ rule movsx d:reg, s:reg32 => x.rr 0x63, d, s
 @says "RIP-relative effective address (ModRM mod=00 rm=101); disp32 from next instruction"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (RIP-relative)"
 rule lea d:reg, t
+    assert fits(32, t - $ - 7), "RIP-relative address displacement must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2), 0x8D, 5|((d&7)<<3)
     emit 4, t - $ - 7
 end
@@ -633,9 +637,13 @@ rule push r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7)
 rule pop  r:reg => emit 1, 0x40|(r>>3), 0x58|(r&7)
 
 @from "Intel SDM vol 2A, JMP: EB cb"
-rule jmp.short t => emit 1, 0xEB, t - $ - 2
+rule jmp.short t
+    assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"
+    emit 1, 0xEB, t - $ - 2
+end
 @from "Intel SDM vol 2A, JMP: E9 cd"
 rule jmp.near t
+    assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"
     emit 1, 0xE9
     emit 4, t - $ - 5
 end
@@ -648,6 +656,7 @@ end
 
 @from "Intel SDM vol 2A, CALL: E8 cd"
 rule call t
+    assert fits(32, t - $ - 5), "call displacement must fit signed 32 bits"
     emit 1, 0xE8
     emit 4, t - $ - 5
 end

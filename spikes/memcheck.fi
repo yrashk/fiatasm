@@ -3,6 +3,7 @@
 ; Layer: portable Lira.
 ; Prints "mem ok\n" and exits 0 on success; exits 1 on any mismatch.
 
+let HAS_MEMO = 0
 include "../src/state.fi"
 include "../src/mem.fi"
 

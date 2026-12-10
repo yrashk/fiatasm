@@ -91,6 +91,37 @@ def check_lsp():
             db = recv_lsp(p)
             assert len(db['params']['diagnostics']) >= 1 and 'unknown' in db['params']['diagnostics'][0]['message']
 
+            edits = [
+                ('emit 1, "x;y"\n', False),
+                ('emit 1, "x;y", missing\n', True),
+                ("emit 1, ';'\n", False),
+                ("emit 1, ';', missing\n", True),
+            ]
+            for version, (text, expect_error) in enumerate(edits, start=3):
+                send_lsp(p, {'jsonrpc': '2.0', 'method': 'textDocument/didChange',
+                             'params': {'textDocument': {'uri': doc_uri, 'version': version},
+                                        'contentChanges': [{'text': text}]}})
+                diagnostics = recv_lsp(p)['params']['diagnostics']
+                if expect_error:
+                    assert any('unknown' in d['message'] for d in diagnostics)
+                else:
+                    assert diagnostics == []
+
+            # A comment edit cannot skip a build that reads a binary input.
+            tile = os.path.join(tmp, 'tile.bin')
+            with open(tile, 'wb') as f:
+                f.write(b'A')
+            source = f'emit 1, file("{tile}")\n'
+            send_lsp(p, {'jsonrpc': '2.0', 'method': 'textDocument/didChange',
+                         'params': {'textDocument': {'uri': doc_uri, 'version': 7},
+                                    'contentChanges': [{'text': source}]}})
+            assert recv_lsp(p)['params']['diagnostics'] == []
+            os.unlink(tile)
+            send_lsp(p, {'jsonrpc': '2.0', 'method': 'textDocument/didChange',
+                         'params': {'textDocument': {'uri': doc_uri, 'version': 8},
+                                    'contentChanges': [{'text': source + '; edit\n'}]}})
+            assert any('cannot read' in d['message'] for d in recv_lsp(p)['params']['diagnostics'])
+
         send_lsp(p, {'jsonrpc': '2.0', 'id': 4, 'method': 'shutdown', 'params': None})
         recv_lsp(p)
         send_lsp(p, {'jsonrpc': '2.0', 'method': 'exit', 'params': None})

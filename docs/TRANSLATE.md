@@ -5,7 +5,9 @@
 ## 1. Flag semantics (implemented)
 
 - Ghost `fl = 1` means AArch64 `NZCV` holds exact comparison flags from `cmp` (where `b.eq`, `b.ne`, `b.lt`, `b.ge`, `b.le`, `b.gt`, `b.lo`, `b.hs`, `b.ls`, `b.hi` match x86 `je`, `jne`, `jl`, `jge`, `jle`, `jg`, `jb`, `jae`, `jbe`, `ja`).
-- Ghost `zr = reg` means x86 `ZF` mirrors whether `reg == 0` (set by `add`, `sub`, `and`, `or`, `xor`, `neg`, `test`).
+- Ghost `fl = 0` means `NZCV.Z` holds x86 `ZF` after `test`. This supports `je` and `jne`.
+- Ghost `zr = reg` means x86 `ZF` mirrors whether `reg == 0` (set by `add`, `sub`, `and`, `or`, `xor`, `neg`, and nonzero immediate shifts).
+- A 64-bit immediate shift masks its count to six bits. A masked count of zero preserves the destination and the existing flag ghosts. Register-count shifts are rejected.
 - Both ghosts are automatically forgotten at every label (`SPEC.md` §5.2). Any conditional jump whose flags cannot be vouched for fails at assembly time with `assert`.
 - Arithmetic instructions (`add`, `sub`) do **not** vouch for carry/overflow (`CF`/`OF`), so unsigned/signed ordered jumps after `add`/`sub` are refused unless preceded by `cmp`.
 

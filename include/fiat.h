@@ -20,6 +20,8 @@ typedef struct fiat_dev {
 
 typedef struct fiat fiat;                /* one engine: memo + overlay. not thread safe  */
 typedef struct { const uint8_t *data; int64_t size; } fiat_bytes;   /* valid until next call */
+/* A trace callback receives the full execution tree. While installed, builds execute every
+ * cell and report zero reused cells. The resident memo remains available for untraced builds. */
 fiat      *fiat_new  (fiat_dev *dev);
 int64_t    fiat_put  (fiat *, const char *path, const void *text, int64_t n); /* overlay  */
 int64_t    fiat_drop (fiat *, const char *path);                              /* un-overlay */

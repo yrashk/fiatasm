@@ -30,7 +30,7 @@ build/fiat0-san: seed/fiat0.c
 ifeq ($(HOST),Darwin-arm64)
 HOST_FIAT = $(MAC)
 LIBFIAT_ARCH = a64
-CHECKS = machocheck wasm aircheck examples-check twins settle replcheck
+CHECKS = machocheck wasm aircheck examples-check twins settle replcheck m7
 REPL_SRC = src/fiat-repl-macos-arm64.fi
 REPL_ASM = $(MAC)
 REPL_VERIFY = codesign --verify --strict $(REPL)
@@ -232,6 +232,7 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
 m7: build/fiat
+	python3 tests/run.py build/fiat --session
 	python3 spikes/m7_check.py
 build/fiatd: src/fiatd.c include/fiat.h build/libfiat.a
 	$(CC) -std=c99 -O2 -Wall -Wextra -pthread src/fiatd.c build/libfiat.a -o $@

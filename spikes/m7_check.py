@@ -7,6 +7,7 @@
 4. Live trace host (tools/trace.py tree, hist, watch --once).
 """
 import os, random, subprocess, sys, tempfile
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIAT = os.path.join(ROOT, 'build', 'fiat')
@@ -40,6 +41,60 @@ class Session:
     def close(self):
         self.p.terminate()
         self.p.wait()
+
+def check_builtin_and_position_dependencies():
+    def check_edits(label, versions, unit_versions=None, reused_on_edit=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'main.fi'
+            unit = root.with_name('unit.fi')
+            out = root.with_suffix('.bin')
+            session = Session()
+            try:
+                for i, source in enumerate(versions):
+                    root.write_text(source)
+                    session.put(str(root), source)
+                    if unit_versions is not None:
+                        contents = unit_versions[i]
+                        unit.write_text(contents)
+                        session.put(str(unit), contents)
+                    cold = subprocess.run([FIAT, str(root), str(out)], capture_output=True)
+                    warm = session.build(str(root))
+                    if cold.returncode == 0:
+                        assert warm[0] == 'OK' and warm[5] == out.read_bytes(), (label, warm, out.read_bytes())
+                    else:
+                        assert warm[0] == 'ERR' and b'unknown value' in warm[5], (label, warm, cold.stderr)
+                    if reused_on_edit and i:
+                        assert warm[3] == 1 and warm[4] > 0, (label, warm)
+            finally:
+                session.close()
+
+    unit = 'use "unit.fi" as U\nemit 1, bytes(U)\n'
+    check_edits('unit image', [unit, unit, unit.split('\n', 1)[1], unit],
+                ['emit 1, 7\n', 'emit 1, 8\n', '', ''])
+    read_known = 'emit 1, known(g)\n'
+    check_edits('known classification', [read_known, 'ghost g = 9\n' + read_known, read_known])
+    read_last = 'emit 1, last(g)\n'
+    check_edits('last classification', ['ghost g = 9\n' + read_last, read_last, 'ghost g = 3\n' + read_last])
+    unary = 'emit 1, -$, ~$, !$\n'
+    check_edits('unary', ['org 0\n' + unary, 'org 1\n' + unary])
+    for label, body in (
+        ('emit width', 'emit $, 1\n'),
+        ('ghost index', 'ghost g[$ - 1] = 1\nemit 1, known(g[0])\n'),
+    ):
+        check_edits(label, ['org 1\n' + body, 'org 2\n' + body])
+    check_edits('nested shape guard', [
+        'rule word => emit 1, 1\nrule\nword\n=> if $\nemit 1, 2\nend\n'
+        'rule outer\nword\nend\n' + org + '\nouter\n'
+        for org in ('org 0', 'org 1')
+    ])
+    signed_edge = 'org 0x7fffffffffffffff\n'
+    order = 'emit 1, $ < ($ + 1)\n'
+    check_edits('signed position ordering', ['org 0\n' + order, signed_edge + order])
+    relative = 'emit 1, $ - $, $ == ($ + 1), $ != ($ + 1)\n'
+    check_edits('relative expression', ['org 0\n' + relative, signed_edge + relative],
+                reused_on_edit=True)
+    print('ok  m7 built-in and absolute-position dependencies agree with ordinary builds')
+
 
 def check_one_line_edit():
     inc = Session()
@@ -139,6 +194,58 @@ def check_eviction():
     finally:
         s.close()
 
+def check_cell_replay():
+    """Compare resident replay, including diagnostics, with the ordinary CLI."""
+    session = Session()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, 'replay.fi')
+            output = os.path.join(tmp, 'replay.bin')
+
+            def check(source, expected):
+                with open(src, 'w') as f:
+                    f.write(source)
+                run = subprocess.run([FIAT, src, output], capture_output=True)
+                if run.returncode:
+                    cold = run.stderr.removeprefix(b'fiat: ')
+                    status = 'ERR'
+                else:
+                    with open(output, 'rb') as f:
+                        cold = f.read()
+                    status = 'OK'
+                assert cold == expected, (source, cold, expected)
+                session.put(src, source)
+                reply = session.build(src)
+                assert (reply[0], reply[5]) == (status, cold), (source, reply, cold)
+                return reply
+
+            check('if 1\n emit 1, 7\nelse\n emit 1, 8\nend\n', bytes([7]))
+            check('if 1\n emit 1, 7\n emit 1, 8\nelse\nend\n', bytes([7, 8]))
+
+            with open(os.path.join(ROOT, 'tests', 'cases.txt')) as f:
+                cases = f.read()
+            for name in ('rule-local-labels', 'shape-own-labels'):
+                body = cases.split(f'=== {name}\n', 1)[1].split('\n=== ', 1)[0]
+                source, expected = body.split('\n---\n')
+                expected = bytes.fromhex(expected)
+                check(source + '\n', expected)
+                check('emit 1, 99\n' + source + '\n', bytes([99]) + expected)
+
+            ghosts = ('rule setfacts\n ghost before = 1\n ghost m[0] = 7\n'
+                      'join:\n ghost after = 2\n ghost m[1] = 8\nend\nsetfacts\n'
+                      'emit 1, known(before), after, m[0], m[1]\n')
+            check(ghosts, bytes([0, 2, 7, 8]))
+            assert check(ghosts, bytes([0, 2, 7, 8]))[3] == 0
+
+            check('let x = 1\nlet x = 2\n', f'{src}:2: x decreed twice\n'.encode())
+            check('let x = 2\n', b'')
+            check('assert 0\n', f'{src}:1: assert failed\n'.encode())
+            check('\n\nassert 0\n', f'{src}:3: assert failed\n'.encode())
+        print('ok  m7 branch edits, private labels, ghost barriers and diagnostics match cold')
+    finally:
+        session.close()
+
+
 def check_trace_tool():
     with tempfile.TemporaryDirectory() as tmp:
         tr = os.path.join(tmp, 'lux.trace')
@@ -155,7 +262,9 @@ def check_trace_tool():
         print('ok  m7 tools/trace.py: tree (filtered), hist, and watch --once verified')
 
 n_edits = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
+check_builtin_and_position_dependencies()
 check_one_line_edit()
 check_edit_fuzz(n_edits)
 check_eviction()
+check_cell_replay()
 check_trace_tool()

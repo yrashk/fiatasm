@@ -825,3 +825,32 @@ go b, 42
 ---
 2a
 
+=== fill-default-byte
+fill 3
+---
+000000
+=== fill-forward-byte
+fill 2, payload
+let payload = 3
+---
+0303
+=== fill-unknown-byte
+fill 2, missing
+--- ! fill: unknown byte
+=== dotted-global-labels
+first.part:
+.loop:
+emit 1, .loop
+.tail:
+emit 1, .tail, .loop
+second.part:
+.loop:
+emit 1, .loop, first.part.tail
+---
+0001000301
+=== unknown-rule-vs-guard
+rule test x
+| 0 => emit 1, 1
+end
+test 1
+--- ! no arm applies: test

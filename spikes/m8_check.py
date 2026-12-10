@@ -41,6 +41,23 @@ def wait_sock(path):
         time.sleep(0.02)
     raise RuntimeError(f'fiatd socket did not appear: {path}')
 
+def check_dependency(sock, tmp, filename, source, before, after):
+    root = os.path.join(tmp, 'dep.fi')
+    dep = os.path.join(tmp, filename)
+    with open(root, 'w') as f:
+        f.write(source)
+    with open(dep, 'wb') as f:
+        f.write(before)
+    rid = 100
+    for contents in (before, after):
+        with open(dep, 'wb') as f:
+            f.write(contents)
+        subprocess.run([FIAT0, root, root + '.cold'], check=True, cwd=tmp)
+        assert rpc(sock, rid, OP_BUILD, root.encode())[0] == 0
+        with open(root + '.cold', 'rb') as f:
+            assert rpc(sock, rid + 1, OP_OUT) == (0, f.read()), f'stale output after changing {filename}'
+        rid += 2
+
 with tempfile.TemporaryDirectory() as tmp:
     sock_path = os.path.join(tmp, 'fiat.sock')
     lux_src = os.path.join(ROOT, 'spikes', 'lux-x64.fi')
@@ -49,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ref_bytes = open(ref_bin, 'rb').read()
 
     # Start fiatd
-    d = subprocess.Popen([FIATD, sock_path])
+    d = subprocess.Popen([FIATD, sock_path], cwd=tmp)
     try:
         wait_sock(sock_path)
         mode = stat.S_IMODE(os.stat(sock_path).st_mode)
@@ -81,6 +98,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert out1 == out2, 'comment edit changed bytes'
         assert b'builds 1\ncutoffs 1\n' in tr, f'expected early cutoff (1 build, 1 cutoff), got:\n{tr.decode()}'
         print('ok  m8 fiatd socket 0600 + comment-edit early cutoff (builds=1, cutoffs=1)')
+
+        check_dependency(s1, tmp, 'unit.fi', 'use\t"unit.fi" as U\nemit 1, U.value\n',
+                         b'let value = 7\n', b'let value = 8\n')
+        check_dependency(s1, tmp, 'tile.bin', 'emit 1, file("tile.bin")\n', b'A', b'B')
+        print('ok  m8 file and unit dependency edits match cold output')
 
         # 3. Client isolation: s1 puts a modified prog_path; s2 must NOT see s1's overlay
         assert rpc(s1, 8, OP_PUT, prog_path.encode() + b'\x00' + f'include "{x64_path}"\norg 0x400000\nmov rax, 99\nret\n'.encode())[0] == 0
