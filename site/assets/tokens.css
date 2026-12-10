@@ -1,0 +1,70 @@
+/* fiatasm.org – Obsidian Mint (dark default) & Technical Paper (light) tokens */
+
+:root {
+  color-scheme: dark;
+  --bg: #0D0F0E;
+  --bg-grid: rgba(255, 255, 255, 0.028);
+  --surface: #151816;
+  --surface-2: #1C201D;
+  --surface-hover: #212622;
+  --border: #262A27;
+  --border-strong: #353B36;
+  --ink: #ECEEEB;
+  --ink-muted: #8E9690;
+  --ink-dim: #666E68;
+  --accent: #E05A47;
+  --accent-hover: #EC6D5B;
+  --accent-soft: rgba(224, 90, 71, 0.14);
+  --gold: #D4AE5E;
+  --gold-soft: rgba(212, 174, 94, 0.13);
+  --ok: #3FB984;
+  --ok-soft: rgba(63, 185, 132, 0.13);
+  --warn: #E29B3B;
+  --warn-soft: rgba(226, 155, 59, 0.14);
+  --code-bg: #101311;
+  --tok-kw: #E05A47;
+  --tok-at: #D4AE5E;
+  --tok-str: #7EC89B;
+  --tok-num: #7AB6E8;
+  --tok-cls: #C698F5;
+  --tok-cmt: #666E68;
+  --tok-lbl: #E8C574;
+  --radius: 4px;
+  --radius-sm: 3px;
+  --font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --max-w: 1240px;
+  --header-h: 54px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F5F6F4;
+  --bg-grid: rgba(18, 20, 19, 0.042);
+  --surface: #FFFFFF;
+  --surface-2: #ECEEEB;
+  --surface-hover: #E3E7E2;
+  --border: #D7DBD6;
+  --border-strong: #BCC3BC;
+  --ink: #121413;
+  --ink-muted: #525A55;
+  --ink-dim: #77807A;
+  --accent: #B83B2A;
+  --accent-hover: #9E2E1F;
+  --accent-soft: rgba(184, 59, 42, 0.10);
+  --gold: #8A6518;
+  --gold-soft: rgba(138, 101, 24, 0.11);
+  --ok: #1B6B4A;
+  --ok-soft: rgba(27, 107, 74, 0.10);
+  --warn: #A35D08;
+  --warn-soft: rgba(163, 93, 8, 0.11);
+  --code-bg: #F0F2EF;
+  --tok-kw: #B83B2A;
+  --tok-at: #8A6518;
+  --tok-str: #1B6B4A;
+  --tok-num: #1F5B99;
+  --tok-cls: #6E3FA3;
+  --tok-cmt: #77807A;
+  --tok-lbl: #8A6518;
+}
