@@ -1,0 +1,13 @@
+; packet_filter.fi – EM_BPF ELF64 relocatable object (.o) wrapping filter_body.fi.
+;
+; Layer: eBPF + ELF64 ET_REL (`lib/ebpf.fi` + `lib/elf-obj.fi`).
+; Build: build/fiat0 examples/ebpf/packet_filter.fi build/packet_filter.o
+; Inspect: readelf -h -S -s build/packet_filter.o
+
+include "../../lib/ebpf.fi"
+let ELF_MACHINE = 247           ; EM_BPF
+include "../../lib/elf-obj.fi"
+
+obj.func "xdp_size_filter"
+include "filter_body.fi"
+obj.end

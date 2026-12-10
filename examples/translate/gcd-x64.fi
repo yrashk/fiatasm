@@ -1,0 +1,7 @@
+; gcd-x64.fi – Assemble gcd_body.fi as native x86-64 machine code.
+;
+; Build: build/fiat0 examples/translate/gcd-x64.fi build/gcd-x64.bin
+
+include "../../lib/x64.fi"
+org 0x400000
+include "gcd_body.fi"

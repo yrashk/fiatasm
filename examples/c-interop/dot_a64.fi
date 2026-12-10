@@ -1,0 +1,34 @@
+; dot_a64.fi – Native AArch64 dot product object (ET_REL .o) linked with C.
+;
+; Layer: native AArch64 + ELF64 ET_REL (`lib/a64.fi` + `lib/elf-obj.fi`).
+; ABI: AAPCS64:
+;   long fiat_dot_scaled(const long *a [x0], const long *b [x1], long n [x2])
+;   Computes sum(a[i] * b[i]) for i in 0..n-1, then calls C helper `c_postprocess(sum)`.
+
+include "../../lib/a64.fi"
+let ELF_MACHINE = 183           ; EM_AARCH64
+include "../../lib/elf-obj.fi"
+
+obj.extern sym_post, "c_postprocess"
+
+obj.func "fiat_dot_scaled"
+    push x30
+    mov x9, 0                   ; acc = 0
+loop_dot:
+    cmp x2, 0
+    b.le done_dot
+    ldr x10, [x0 + 0]
+    ldr x11, [x1 + 0]
+    mul x10, x10, x11
+    add x9, x9, x10
+    add x0, x0, 8
+    add x1, x1, 8
+    sub x2, x2, 1
+    b loop_dot
+done_dot:
+    mov x0, x9
+    obj.call_a64 sym_post
+    pop x30
+    ret
+
+obj.end

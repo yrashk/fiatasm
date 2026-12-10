@@ -1,0 +1,19 @@
+; gcd_body.fi – Pure x86-64 Euclid GCD routine assembled for both x86-64 and AArch64.
+;
+; Layer: x86-64 native instructions (assembled natively by lib/x64.fi or
+;        statically translated to AArch64 by lib/x64-on-a64.fi).
+; Inputs:  rdi = a (> 0), rsi = b (> 0)
+; Output:  rax = gcd(a, b)
+
+    mov rax, rdi
+    mov rbx, rsi
+gcd_loop:
+    cmp rax, rbx
+    je gcd_done
+    jg gcd_sub_a
+    sub rbx, rax
+    jmp gcd_loop
+gcd_sub_a:
+    sub rax, rbx
+    jmp gcd_loop
+gcd_done:

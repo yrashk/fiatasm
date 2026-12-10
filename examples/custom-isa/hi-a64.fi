@@ -1,0 +1,11 @@
+; hi-a64.fi – Linux AArch64 wrapper for examples/custom-isa/hi.fi.
+;
+; Build: build/fiat0 examples/custom-isa/hi-a64.fi build/hi-a64
+
+include "../../lib/lira-a64.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+include "hi.fi"
+
+image_end:
+let bss_end = image_end + 0x10000

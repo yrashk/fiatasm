@@ -1,0 +1,64 @@
+; fib.fi – Iterative Fibonacci WebAssembly 2.0 module using lib/wasm.fi.
+;
+; Layer: WebAssembly 2.0 binary module.
+; Export: `fib(n: i32) -> i32` returning the n-th Fibonacci number (fib(10) = 55).
+; Build: build/fiat0 examples/wasm/fib.fi build/fib.wasm
+
+include "../../lib/wasm.fi"
+
+wasm
+
+; Type section: type 0 = (i32) -> (i32)
+section 1, t1 - t0
+t0:
+    emit 1, 1
+    emit 1, 0x60, 1, i32, 1, i32
+t1:
+
+; Function section: func 0 has type 0
+section 3, f1 - f0
+f0:
+    emit 1, 1, 0
+f1:
+
+; Export section: "fib" -> func 0
+section 7, e1 - e0
+e0:
+    emit 1, 1
+    name "fib"
+    emit 1, 0x00, 0
+e1:
+
+; Code section: func 0 (locals: 0=n, 1=a, 2=b, 3=tmp)
+section 10, c1 - c0
+c0:
+    emit 1, 1
+    uleb b1 - b0
+b0:
+    emit 1, 1, 3, i32        ; 3 local i32s: a=0, b=0, tmp=0
+    i32.const 1
+    local.set 2              ; b = 1
+    block void
+    loop void
+        local.get 0
+        i32.eqz
+        br_if 1              ; if n == 0, break
+        local.get 1
+        local.get 2
+        i32.add
+        local.set 3          ; tmp = a + b
+        local.get 2
+        local.set 1          ; a = b
+        local.get 3
+        local.set 2          ; b = tmp
+        local.get 0
+        i32.const 1
+        i32.sub
+        local.set 0          ; n -= 1
+        br 0
+    finish
+    finish
+    local.get 1              ; return a
+    finish
+b1:
+c1:

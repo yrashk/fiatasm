@@ -1,0 +1,69 @@
+; bf.fi – A Brainfuck-to-Lira compiler in ~50 lines of Fiat rules.
+;
+; Layer: custom DSL rules lowering directly to portable Lira (`s0` = tape pointer).
+; Demonstrates how Fiat's ghost memory (`bf_sp`, `bf_stk`, `bf_open`, `bf_close`)
+; pairs arbitrary nested loops at assembly time with zero core changes.
+
+ghost bf_sp[0] = 0
+ghost bf_id[0] = 0
+
+@says "record the current cursor as the loop-exit target after the back-edge jump"
+rule bf.mark_close id
+    ghost bf_close[id] = $
+end
+
+@says "allocate a zeroed 4 KiB tape via DEV_MEM and point s0 at cell 0"
+rule bf.begin
+main:
+    begin
+    set r0, 4096
+    dev DEV_MEM
+    mov s0, r0
+end
+
+@says "verify all loops closed and return from main"
+rule bf.finish
+    assert bf_sp[0] == 0, "unclosed bf.loop"
+    return
+end
+
+rule bf.add n
+    ld1 r0, [s0 + 0]
+    add r0, n
+    st1 [s0 + 0], r0
+end
+
+rule bf.sub n
+    ld1 r0, [s0 + 0]
+    sub r0, n
+    st1 [s0 + 0], r0
+end
+
+rule bf.next => add s0, 1
+rule bf.prev => sub s0, 1
+
+@says "emit current tape byte to stdout via DEV_WRITE"
+rule bf.out
+    set r0, 1
+    mov r1, s0
+    set r2, 1
+    dev DEV_WRITE
+end
+
+@says "open a Brainfuck [ loop: push loop id onto ghost stack and jump past matching ] if cell == 0"
+rule bf.loop
+    ghost bf_id[0] = bf_id[0] + 1
+    ghost bf_stk[bf_sp[0]] = bf_id[0]
+    ghost bf_sp[0] = bf_sp[0] + 1
+    ghost bf_open[bf_id[0]] = $
+    ld1 r0, [s0 + 0]
+    jeq r0, 0, last(bf_close[bf_id[0]])
+end
+
+@says "close a Brainfuck ] loop: pop ghost stack, jump back to [, and mark exit address"
+rule bf.end
+    assert bf_sp[0] > 0, "unmatched bf.end"
+    ghost bf_sp[0] = bf_sp[0] - 1
+    jmp bf_open[bf_stk[bf_sp[0]]]
+    bf.mark_close bf_stk[bf_sp[0]]
+end

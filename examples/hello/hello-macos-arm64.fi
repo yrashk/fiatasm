@@ -1,0 +1,23 @@
+; hello-macos-arm64.fi – Standalone Apple silicon Mach-O wrapper for hello.fi.
+;
+; Layer: target composition (lira-a64 + macho + macos + hello).
+; Build (macOS):
+;   build/fiat0 examples/hello/hello-macos-arm64.fi build/hello-macos
+;   chmod 755 build/hello-macos
+;   codesign --force --sign - --timestamp=none --identifier fiat-hello build/hello-macos
+;   ./build/hello-macos
+
+include "../../lib/lira-a64.fi"
+include "../../lib/std.fi"
+include "../../lib/macho.fi"
+include "../../lib/macos.fi"
+include "hello.fi"
+
+macho.text_end:
+align MACHO_PAGE
+macho.data:
+fill MACHO_PAGE
+macho.binds:
+macos.binds
+align 8
+macho.end:
