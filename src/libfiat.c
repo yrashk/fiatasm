@@ -468,7 +468,8 @@ int64_t fiat_build_argv(fiat *f, int argc, const char *const *argv) {
   d->mem   = host_mem;
   d->dir   = host_dir;
   d->trace = host_trace;
-  if (f->memo_on && f->memo_mem) {
+  /* Execute traced cells so callbacks see nested rules, current locations, and floor queries. */
+  if (f->memo_on && f->memo_mem && !(f->user_dev && f->user_dev->trace)) {
     *(int64_t *)((uint8_t *)ctx_page + 0x560) = (int64_t)(intptr_t)f->memo_mem;
     *(int64_t *)((uint8_t *)ctx_page + 0x568) = (int64_t)f->memo_sz;
   }

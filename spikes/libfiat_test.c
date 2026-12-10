@@ -93,6 +93,60 @@ static void check_memo_relocs(void) {
   fiat_free(cold);
 }
 
+/* The final round must expose the nested rule tree and the current addresses. */
+typedef struct { int64_t tag, address, offset, line; } RuleEvent;
+static RuleEvent rule_events[4];
+static size_t nrule_events;
+
+static int64_t record_rules(const void *record, int64_t size) {
+  const int64_t *r = record;
+  if (r[0] == 1) nrule_events = 0;                   /* TRACE_ROUND */
+  if (r[0] == 4 && size >= 80 && r[1] == 1) {       /* TRACE_ENTER rule */
+    assert(nrule_events < 4);
+    rule_events[nrule_events++] = (RuleEvent){4, r[2], r[3], r[5]};
+  } else if (r[0] == 5 && size >= 24 && r[2] == 1) { /* TRACE_LEAVE rule */
+    assert(nrule_events < 4);
+    rule_events[nrule_events++] = (RuleEvent){5, 0, r[1], 0};
+  }
+  return 0;
+}
+
+static void check_memo_rule_trace(void) {
+  fiat_dev dev = {0};
+  fiat *engine = fiat_new(&dev);
+  assert(engine);
+  const char *body = "rule word => emit 2, target\nrule pair\n emit 1, 7\n word\nend\ntarget:\npair\n";
+  for (int moved = 0; moved <= 1; moved++) {
+    char source[128];
+    snprintf(source, sizeof source, "%s%s", moved ? "fill 3\n" : "", body);
+    assert(fiat_put(engine, "trace.fi", source, (int64_t)strlen(source)) == 0);
+    int offset = moved ? 3 : 0;
+    const RuleEvent expected[] = {
+      {4, offset, offset, 2 + moved}, {4, offset + 1, offset + 1, 1 + moved},
+      {5, 0, offset + 3, 0}, {5, 0, offset + 3, 0}
+    };
+    fiat_memo_enable(engine, 1);
+    dev.trace = NULL;
+    assert(fiat_build(engine, "trace.fi") == 0);     /* populate this engine's memo */
+    for (int memo = 0; memo <= 1; memo++) {
+      fiat_memo_enable(engine, memo);
+      dev.trace = record_rules;
+      assert(fiat_build(engine, "trace.fi") == 0);
+      assert(nrule_events == 4 && !memcmp(rule_events, expected, sizeof expected));
+      assert(strstr((const char *)fiat_stats(engine).data, "reused 0\n"));
+      fiat_bytes out = fiat_out(engine);
+      assert(out.size == offset + 3 && out.data[offset] == 7 &&
+             out.data[offset + 1] == offset && out.data[offset + 2] == 0);
+      fiat_bytes reloc = fiat_relocs(engine);
+      assert(reloc.size == 4 && !memcmp(reloc.data, moved ? "4 2\n" : "1 2\n", 4));
+    }
+    dev.trace = NULL;
+    assert(fiat_build(engine, "trace.fi") == 0);
+    assert(strstr((const char *)fiat_stats(engine).data, "executed 0\n"));
+  }
+  fiat_free(engine);
+}
+
 int main(int argc, char **argv) {
   int iters = (argc > 1) ? atoi(argv[1]) : 10000;
   const char *ref_path = (argc > 2) ? argv[2] : "build/fiat-x64";
@@ -136,6 +190,7 @@ int main(int argc, char **argv) {
 
   /* 2. Relocs (k=1 emits), fiat_tune, fiat_drop */
   check_memo_relocs();
+  check_memo_rule_trace();
   const char *rel_src =
     "rule put x => emit 1, x\n"
     "org 0x400000\n"

@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-10. Execute every cell when libfiat has a public trace callback (`#71`). The callback needs nested rule events with current locations and can answer floor queries. Ordinary sessions still reuse cells. Revisit when the memo can replay the full trace tree and validate callback-dependent decisions.
 - 2026-12-10. Wake the daemon's main poll loop through a pipe on shutdown (`#70`). Shutting down the listening socket from a worker can leave macOS blocked in `accept`. Revisit when the daemon has a shared event loop for other wakeups.
 - 2026-12-10. Restrict daemon cutoffs to source-only builds (`#64`). The cutoff follows literal `include`, `with` and `use` paths and shares overlay lookup with libfiat. A possible `file()` read takes the build path because the filename can come from an expression. Revisit when the engine reports actual input reads to the daemon.
 - 2026-12-10. Keep memo entries that refer to invocation-private names at their originating cell index (`#56`). Those names encode their cell index. Recording their reads and decrees lets forward references settle and preserves reuse at the same index. Revisit if private names can be stored relative to an invocation.
