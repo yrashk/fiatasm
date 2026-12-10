@@ -254,9 +254,10 @@ def check_tensor(tmp):
         or ("/usr/lib/llvm-18/bin/llvm-dis" if os.path.exists("/usr/lib/llvm-18/bin/llvm-dis") else None)
         or shutil.which("llvm-dis")
     )
+    spirv_val = shutil.which("spirv-val")
     outs = {}
     for k in ("axpy", "matmul_4x4", "matmul"):
-        for t in ("air", "x64", "a64"):
+        for t in ("air", "spirv", "x64", "a64"):
             p = os.path.join(tmp, f"tensor_{k}_{t}")
             assemble(f"examples/tensor/{k}-{t}.fi", p)
             outs[(k, t)] = p
@@ -270,6 +271,10 @@ def check_tensor(tmp):
         ir_dyn = run([llvm_dis, outs[("matmul", "air")], "-o", "-"])
         assert "@matmul_dyn" in ir_dyn and "phi i32" in ir_dyn and "phi float" in ir_dyn and "!air.kernel" in ir_dyn
         notes.append("llvm-dis AIR")
+    if spirv_val:
+        for k in ("axpy", "matmul_4x4", "matmul"):
+            run([spirv_val, "--target-env", "vulkan1.1", outs[(k, "spirv")]])
+        notes.append("spirv-val")
     if IS_LINUX_X64:
         exe = os.path.join(tmp, "tensor-cpu-x64")
         run([
@@ -290,7 +295,7 @@ def check_tensor(tmp):
         got = run([QA, exe]).strip()
         assert got.startswith("tensor-cpu ok:"), f"unexpected a64 tensor output: {got!r}"
         notes.append("a64")
-    print(f"ok  examples/tensor (9 builds byte-identical, verified: {', '.join(notes) or 'assembled'})")
+    print(f"ok  examples/tensor (12 builds byte-identical, verified: {', '.join(notes) or 'assembled'})")
 
 
 def main():

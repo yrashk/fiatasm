@@ -1,0 +1,430 @@
+; spirv.fi – Khronos SPIR-V 1.3 (Vulkan 1.1 GLCompute) native target library.
+;
+; Layer: native SPIR-V binary word stream (`emit 4, ...`).
+; ABI: emits a valid Vulkan 1.1 GLCompute module (`OpCapability Shader`,
+;      `OpMemoryModel Logical GLSL450`, `LocalSize 64 1 1`), with typed 32-bit
+;      storage buffers (`spv.u32`, `spv.f32`) bound at DescriptorSet 0 in
+;      declaration order and `spv.tid` loaded from `gl_GlobalInvocationID.x`.
+;
+; Every public instruction rule carries `@from` citing Khronos SPIR-V 1.6.
+; Validated offline by `spirv-val --target-env vulkan1.1` (`spikes/spirv_check.py`).
+
+; Element scalar types and buffer access modes.
+let spv.u32        = 1
+let spv.f32        = 2
+let spv.bool       = 3
+let spv.read       = 0
+let spv.write      = 1
+let spv.read_write = 2
+
+; Fixed pre-allocated type, constant, and built-in IDs (1..18).
+; User buffer vars, user constants, labels, and SSA values start at ID 19.
+let spv_id_void       = 1
+let spv_id_fn_ty      = 2
+let spv_id_bool       = 3
+let spv_id_u32        = 4
+let spv_id_f32        = 5
+let spv_id_v3u32      = 6
+let spv_id_ptr_in_v3  = 7
+let spv_id_ptr_in_u32 = 8
+let spv_id_arr_u32    = 9
+let spv_id_arr_f32    = 10
+let spv_id_st_u32     = 11
+let spv_id_st_f32     = 12
+let spv_id_ptr_sb_stu = 13
+let spv_id_ptr_sb_stf = 14
+let spv_id_ptr_sb_u32 = 15
+let spv_id_ptr_sb_f32 = 16
+let spv_id_c0         = 17
+let spv_id_gid        = 18
+let spv_id_fn         = 19
+let spv_id_first_dyn  = 20
+
+; Ghost state:
+;   spv_st[0]: buffer count
+;   spv_st[1]: next SSA ID
+;   spv_st[2]: section phase (0=buffers, 1=constants, 2=body, 3=finished)
+;   spv_st[3]: terminated flag (1 after br/cbr/ret, 0 inside open block)
+;   spv_st[4]: phi-allowed flag (1 right after spv.label, 0 after non-phi op)
+;   spv_bound[0]: final SSA bound (1 + max ID), read via last(spv_bound[0])
+;   spv_vty[id]: scalar type of SSA value (spv.u32, spv.f32, spv.bool)
+;   spv_bty[i]:  scalar type of buffer i (spv.u32, spv.f32)
+;   spv_bacc[i]: access mode of buffer i (spv.read, spv.write, spv.read_write)
+;   spv_bvar[i]: OpVariable ID of buffer i
+;   spv_bidx[id]: buffer slot index for variable ID
+
+; ---- Internal encoding helpers ----
+
+@says "allocate next SSA ID and record its scalar type"
+@from "Khronos SPIR-V Specification 1.6, §2.2 Terms (Result <id>)"
+rule spv.alloc id, ty
+    let id = spv_st[1]
+    ghost spv_vty[id] = ty
+    ghost spv_st[1] = id + 1
+end
+
+@says "emit OpDecorate for each declared storage buffer (DescriptorSet 0, Binding i, access)"
+@from "Khronos SPIR-V Specification 1.6, §3.42.6 OpDecorate"
+rule spv.emit_buf_decs i
+    if i < spv_st[0]
+        let .var = spv_bvar[i]
+        emit 4, (4 << 16) | 71, .var, 34, 0     ; OpDecorate %var DescriptorSet 0
+        emit 4, (4 << 16) | 71, .var, 33, i     ; OpDecorate %var Binding i
+        if spv_bacc[i] == spv.read
+            emit 4, (3 << 16) | 71, .var, 24    ; OpDecorate %var NonWritable
+        end
+        if spv_bacc[i] == spv.write
+            emit 4, (3 << 16) | 71, .var, 25    ; OpDecorate %var NonReadable
+        end
+        spv.emit_buf_decs i + 1
+    end
+end
+
+@says "emit OpVariable StorageBuffer for each declared buffer"
+@from "Khronos SPIR-V Specification 1.6, §3.42.8 OpVariable"
+rule spv.emit_buf_vars i
+    if i < spv_st[0]
+        let .pty = spv_id_ptr_sb_stu + (spv_bty[i] == spv.f32)
+        emit 4, (4 << 16) | 59, .pty, spv_bvar[i], 12   ; OpVariable %pty %var StorageBuffer
+        spv.emit_buf_vars i + 1
+    end
+end
+
+@says "verify an instruction appears inside an open basic block and clear phi-allowed flag"
+@from "Khronos SPIR-V Specification 1.6, §2.16.1 Universal Validation Rules"
+rule spv.in_body
+    assert spv_st[2] == 2, "SPIR-V instructions belong after spv.body"
+    assert !spv_st[3], "SPIR-V instruction after block terminator"
+    ghost spv_st[4] = 0
+end
+
+@says "verify operand is a prior SSA value of the expected scalar type"
+@from "Khronos SPIR-V Specification 1.6, §2.16.1 Universal Validation Rules"
+rule spv.require id, ty
+    assert (id >= spv_id_c0) & (id < spv_st[1]), "SPIR-V operand must be a prior SSA value"
+    assert spv_vty[id] == ty, "SPIR-V operand has wrong type"
+end
+
+@says "verify phi incoming value exists in the module with matching type (defers round-1 forward refs)"
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpPhi"
+rule spv.require_phi id, ty
+| id == 0x7fffffffffffffff
+    assert 1
+|
+    assert (id >= spv_id_c0) & (id < last(spv_bound[0])), "SPIR-V phi operand must be a valid SSA value"
+    assert last(spv_vty[id]) == ty, "SPIR-V phi operand has wrong type"
+end
+
+@says "verify branch or phi block label is a valid label ID (defers round-1 forward labels)"
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpLabel"
+rule spv.require_label id
+| id == 0x7fffffffffffffff
+    assert 1
+|
+    assert (id >= spv_id_first_dyn) & (id < last(spv_bound[0])), "SPIR-V target must be a valid label"
+    assert last(spv_vty[id]) == 99, "SPIR-V target is not a label"
+end
+
+@says "verify two phi predecessor labels differ (defers round-1 forward labels)"
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpPhi"
+rule spv.require_distinct a, b
+| (a - b) == 0x7fffffffffffffff
+    assert 1
+|
+    assert a != b, "SPIR-V phi predecessor labels must differ"
+end
+
+@says "emit a binary arithmetic or comparison instruction"
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 Arithmetic / §3.42.15 Relational"
+rule spv.binop op, out, res_ty, op_ty, a, b
+    spv.in_body
+    spv.require a, op_ty
+    spv.require b, op_ty
+    let .tid = spv_id_bool
+    if res_ty == spv.u32
+        let .rt = spv_id_u32
+        spv.alloc out, res_ty
+        emit 4, (5 << 16) | op, .rt, out, a, b
+    else
+        if res_ty == spv.f32
+            let .rt = spv_id_f32
+            spv.alloc out, res_ty
+            emit 4, (5 << 16) | op, .rt, out, a, b
+        else
+            spv.alloc out, spv.bool
+            emit 4, (5 << 16) | op, .tid, out, a, b
+        end
+    end
+end
+
+; ---- Module & declaration rules ----
+
+@says "structured Vulkan 1.1 / SPIR-V 1.3 GLCompute kernel with storage buffers and constants"
+@from "Khronos SPIR-V Specification 1.6, §2.3 Physical Layout / §2.4 Logical Layout"
+rule
+    spv.kernel name
+    bufs...
+    spv.constants
+    consts...
+    spv.body
+    code...
+    spv.finish
+=>
+    assert len(name) > 0, "SPIR-V kernel needs a name"
+    ghost spv_st[0] = 0
+    ghost spv_st[1] = spv_id_first_dyn
+    ghost spv_st[2] = 0
+    ghost spv_st[3] = 0
+    ghost spv_st[4] = 0
+    ghost spv_vty[spv_id_c0] = spv.u32
+
+    ; Collect buffer declarations first (assigns OpVariable IDs)
+    bufs...
+
+    ; 1. 5-word SPIR-V 1.3 header
+    emit 4, 0x07230203, 0x00010300, 0, last(spv_bound[0]), 0
+
+    ; 2. Capabilities & Memory Model
+    emit 4, (2 << 16) | 17, 1                   ; OpCapability Shader
+    emit 4, (3 << 16) | 14, 0, 1                ; OpMemoryModel Logical GLSL450
+
+    ; 3. Entry Point & Execution Mode (LocalSize 64, 1, 1)
+    let .name_words = (len(name) / 4) + 1
+    emit 4, ((4 + .name_words) << 16) | 15, 5, spv_id_fn
+    emit 1, name
+    fill 4 - (len(name) & 3)
+    emit 4, spv_id_gid
+    emit 4, (6 << 16) | 16, spv_id_fn, 17, 64, 1, 1     ; OpExecutionMode LocalSize 64 1 1
+
+    ; 4. Annotations (BuiltIn, ArrayStride, Block, Offset, DescriptorSet, Binding)
+    emit 4, (4 << 16) | 71, spv_id_gid, 11, 28          ; OpDecorate %gid BuiltIn GlobalInvocationId
+    emit 4, (4 << 16) | 71, spv_id_arr_u32, 6, 4        ; OpDecorate %arr_u32 ArrayStride 4
+    emit 4, (4 << 16) | 71, spv_id_arr_f32, 6, 4        ; OpDecorate %arr_f32 ArrayStride 4
+    emit 4, (3 << 16) | 71, spv_id_st_u32,  2           ; OpDecorate %st_u32 Block
+    emit 4, (3 << 16) | 71, spv_id_st_f32,  2           ; OpDecorate %st_f32 Block
+    emit 4, (5 << 16) | 72, spv_id_st_u32,  0, 35, 0    ; OpMemberDecorate %st_u32 0 Offset 0
+    emit 4, (5 << 16) | 72, spv_id_st_f32,  0, 35, 0    ; OpMemberDecorate %st_f32 0 Offset 0
+    spv.emit_buf_decs 0
+
+    ; 5. Types
+    emit 4, (2 << 16) | 19, spv_id_void                         ; OpTypeVoid
+    emit 4, (3 << 16) | 33, spv_id_fn_ty, spv_id_void           ; OpTypeFunction () -> void
+    emit 4, (2 << 16) | 20, spv_id_bool                         ; OpTypeBool
+    emit 4, (4 << 16) | 21, spv_id_u32, 32, 0                   ; OpTypeInt 32 0 (u32)
+    emit 4, (3 << 16) | 22, spv_id_f32, 32                      ; OpTypeFloat 32 (f32)
+    emit 4, (4 << 16) | 23, spv_id_v3u32, spv_id_u32, 3         ; OpTypeVector %u32 3
+    emit 4, (4 << 16) | 32, spv_id_ptr_in_v3,  1, spv_id_v3u32  ; OpTypePointer Input %v3u32
+    emit 4, (4 << 16) | 32, spv_id_ptr_in_u32, 1, spv_id_u32    ; OpTypePointer Input %u32
+    emit 4, (3 << 16) | 29, spv_id_arr_u32, spv_id_u32          ; OpTypeRuntimeArray %u32
+    emit 4, (3 << 16) | 29, spv_id_arr_f32, spv_id_f32          ; OpTypeRuntimeArray %f32
+    emit 4, (3 << 16) | 30, spv_id_st_u32,  spv_id_arr_u32      ; OpTypeStruct %arr_u32
+    emit 4, (3 << 16) | 30, spv_id_st_f32,  spv_id_arr_f32      ; OpTypeStruct %arr_f32
+    emit 4, (4 << 16) | 32, spv_id_ptr_sb_stu, 12, spv_id_st_u32
+    emit 4, (4 << 16) | 32, spv_id_ptr_sb_stf, 12, spv_id_st_f32
+    emit 4, (4 << 16) | 32, spv_id_ptr_sb_u32, 12, spv_id_u32
+    emit 4, (4 << 16) | 32, spv_id_ptr_sb_f32, 12, spv_id_f32
+
+    ; 6. Constants & Global Variables
+    emit 4, (4 << 16) | 43, spv_id_u32, spv_id_c0, 0            ; OpConstant %u32 0
+    ghost spv_st[2] = 1
+    consts...
+    emit 4, (4 << 16) | 59, spv_id_ptr_in_v3, spv_id_gid, 1     ; OpVariable Input %gid
+    spv.emit_buf_vars 0
+
+    ; 7. Entry function definition
+    emit 4, (5 << 16) | 54, spv_id_void, spv_id_fn, 0, spv_id_fn_ty     ; OpFunction
+    spv.alloc spv.entry, 99
+    emit 4, (2 << 16) | 248, spv.entry                                  ; OpLabel %entry
+    ; Load spv.tid = gl_GlobalInvocationID.x
+    spv.alloc .gid_ptr, 0
+    emit 4, (5 << 16) | 65, spv_id_ptr_in_u32, .gid_ptr, spv_id_gid, spv_id_c0  ; OpAccessChain
+    spv.alloc spv.tid, spv.u32
+    emit 4, (4 << 16) | 61, spv_id_u32, spv.tid, .gid_ptr                       ; OpLoad
+
+    ghost spv_st[2] = 2
+    code...
+    assert spv_st[3], "SPIR-V kernel needs a block terminator (spv.ret, spv.br, or spv.cbr)"
+    emit 4, (1 << 16) | 56                                              ; OpFunctionEnd
+
+    ghost spv_bound[0] = spv_st[1]
+    ghost spv_st[2] = 3
+end
+
+@says "declare a Vulkan StorageBuffer binding in DescriptorSet 0 (binding index = declaration order)"
+@from "Khronos SPIR-V Specification 1.6, §3.42.8 OpVariable / §3.7 Storage Class (StorageBuffer)"
+rule spv.buffer id, scalar, access
+    assert spv_st[2] == 0, "spv.buffer belongs before spv.constants"
+    assert (scalar == spv.u32) | (scalar == spv.f32), "SPIR-V buffer elements must be spv.u32 or spv.f32"
+    assert (access >= spv.read) & (access <= spv.read_write), "invalid SPIR-V buffer access"
+    let .slot = spv_st[0]
+    assert .slot < 32, "SPIR-V kernel supports up to 32 buffers"
+    spv.alloc id, 50 + scalar
+    ghost spv_bty[.slot] = scalar
+    ghost spv_bacc[.slot] = access
+    ghost spv_bvar[.slot] = id
+    ghost spv_bidx[id] = .slot
+    ghost spv_st[0] = .slot + 1
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.7 OpConstant"
+rule spv.const.u32 id, val
+    assert spv_st[2] == 1, "spv.const.u32 belongs in spv.constants"
+    assert (val >= 0) & (val <= 0xffffffff), "SPIR-V u32 constant out of range"
+    spv.alloc id, spv.u32
+    emit 4, (4 << 16) | 43, spv_id_u32, id, val
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.7 OpConstant"
+rule spv.const.f32 id, bits
+    assert spv_st[2] == 1, "spv.const.f32 belongs in spv.constants"
+    assert (bits >= 0) & (bits <= 0xffffffff), "SPIR-V f32 bit pattern out of range"
+    spv.alloc id, spv.f32
+    emit 4, (4 << 16) | 43, spv_id_f32, id, bits
+end
+
+; ---- Memory instructions (OpAccessChain + OpLoad / OpStore) ----
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.8 OpAccessChain / OpLoad"
+rule spv.load out, buf, idx
+    spv.in_body
+    spv.require idx, spv.u32
+    let .ty = spv_vty[buf] - 50
+    assert (.ty == spv.u32) | (.ty == spv.f32), "spv.load requires a declared buffer"
+    assert spv_bacc[spv_bidx[buf]] != spv.write, "spv.load cannot read a write-only buffer"
+    let .pty = spv_id_ptr_sb_u32 + (.ty == spv.f32)
+    let .ety = spv_id_u32 + (.ty == spv.f32)
+    spv.alloc .ptr, 0
+    emit 4, (6 << 16) | 65, .pty, .ptr, buf, spv_id_c0, idx     ; OpAccessChain
+    spv.alloc out, .ty
+    emit 4, (4 << 16) | 61, .ety, out, .ptr                     ; OpLoad
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.8 OpAccessChain / OpStore"
+rule spv.store buf, idx, val
+    spv.in_body
+    spv.require idx, spv.u32
+    let .ty = spv_vty[buf] - 50
+    assert (.ty == spv.u32) | (.ty == spv.f32), "spv.store requires a declared buffer"
+    assert spv_bacc[spv_bidx[buf]] != spv.read, "spv.store cannot write a read-only buffer"
+    spv.require val, .ty
+    let .pty = spv_id_ptr_sb_u32 + (.ty == spv.f32)
+    spv.alloc .ptr, 0
+    emit 4, (6 << 16) | 65, .pty, .ptr, buf, spv_id_c0, idx     ; OpAccessChain
+    emit 4, (3 << 16) | 62, .ptr, val                           ; OpStore
+end
+
+; ---- Arithmetic & Relational instructions ----
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpIAdd"
+rule spv.iadd out, a, b => spv.binop 128, out, spv.u32, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpISub"
+rule spv.isub out, a, b => spv.binop 130, out, spv.u32, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpIMul"
+rule spv.imul out, a, b => spv.binop 132, out, spv.u32, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpUDiv"
+rule spv.udiv out, a, b => spv.binop 134, out, spv.u32, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpUMod"
+rule spv.umod out, a, b => spv.binop 137, out, spv.u32, spv.u32, a, b
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFAdd"
+rule spv.fadd out, a, b => spv.binop 129, out, spv.f32, spv.f32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFSub"
+rule spv.fsub out, a, b => spv.binop 131, out, spv.f32, spv.f32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFMul"
+rule spv.fmul out, a, b => spv.binop 133, out, spv.f32, spv.f32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFDiv"
+rule spv.fdiv out, a, b => spv.binop 136, out, spv.f32, spv.f32, a, b
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpIEqual"
+rule spv.ieq out, a, b => spv.binop 170, out, spv.bool, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpINotEqual"
+rule spv.ine out, a, b => spv.binop 171, out, spv.bool, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpUGreaterThan"
+rule spv.ugt out, a, b => spv.binop 172, out, spv.bool, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpUGreaterThanEqual"
+rule spv.uge out, a, b => spv.binop 174, out, spv.bool, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpULessThan"
+rule spv.ult out, a, b => spv.binop 176, out, spv.bool, spv.u32, a, b
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpULessThanEqual"
+rule spv.ule out, a, b => spv.binop 178, out, spv.bool, spv.u32, a, b
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.15 OpSelect"
+rule spv.select out, cond, yes, no
+    spv.in_body
+    spv.require cond, spv.bool
+    let .ty = spv_vty[yes]
+    assert (.ty == spv.u32) | (.ty == spv.f32), "spv.select values must be spv.u32 or spv.f32"
+    spv.require yes, .ty
+    spv.require no, .ty
+    let .rt = spv_id_u32 + (.ty == spv.f32)
+    spv.alloc out, .ty
+    emit 4, (6 << 16) | 169, .rt, out, cond, yes, no
+end
+
+; ---- Control-Flow instructions ----
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpLabel"
+rule spv.label id
+    assert spv_st[2] == 2, "spv.label belongs after spv.body"
+    assert spv_st[3], "previous SPIR-V block needs a terminator before spv.label"
+    spv.alloc id, 99
+    emit 4, (2 << 16) | 248, id
+    ghost spv_st[3] = 0
+    ghost spv_st[4] = 1
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpSelectionMerge"
+rule spv.selection_merge merge_lbl
+    spv.in_body
+    spv.require_label merge_lbl
+    emit 4, (3 << 16) | 247, merge_lbl, 0       ; SelectionControl None
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpLoopMerge"
+rule spv.loop_merge merge_lbl, cont_lbl
+    spv.in_body
+    spv.require_label merge_lbl
+    spv.require_label cont_lbl
+    emit 4, (4 << 16) | 246, merge_lbl, cont_lbl, 0     ; LoopControl None
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpBranch"
+rule spv.br target
+    spv.in_body
+    spv.require_label target
+    emit 4, (2 << 16) | 249, target
+    ghost spv_st[3] = 1
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpBranchConditional"
+rule spv.cbr cond, yes, no
+    spv.in_body
+    spv.require cond, spv.bool
+    spv.require_label yes
+    spv.require_label no
+    emit 4, (4 << 16) | 250, cond, yes, no
+    ghost spv_st[3] = 1
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpPhi"
+rule spv.phi out, ty, v0, bb0, v1, bb1
+    assert spv_st[2] == 2, "spv.phi belongs after spv.body"
+    assert !spv_st[3], "SPIR-V instruction after block terminator"
+    assert spv_st[4], "spv.phi must appear at the start of a non-entry block"
+    assert (ty == spv.u32) | (ty == spv.f32), "spv.phi type must be spv.u32 or spv.f32"
+    spv.require_phi v0, ty
+    spv.require_phi v1, ty
+    spv.require_label bb0
+    spv.require_label bb1
+    spv.require_distinct bb0, bb1
+    let .rt = spv_id_u32 + (ty == spv.f32)
+    spv.alloc out, ty
+    emit 4, (7 << 16) | 245, .rt, out, v0, bb0, v1, bb1
+end
+
+@from "Khronos SPIR-V Specification 1.6, §3.42.17 OpReturn"
+rule spv.ret
+    spv.in_body
+    emit 4, (1 << 16) | 253
+    ghost spv_st[3] = 1
+end

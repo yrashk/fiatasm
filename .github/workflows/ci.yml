@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc make python3 python3-pip nodejs qemu-user-static gcc-aarch64-linux-gnu z3
-          sudo apt-get install -y -qq --no-install-recommends llvm-18
+          sudo apt-get install -y -qq --no-install-recommends llvm-18 spirv-tools
           python3 -m pip install --break-system-packages -q unicorn
       - name: Check Metal AIR against LLVM 18
         run: make aircheck AIR_LLVM_BIN=/usr/lib/llvm-18/bin
