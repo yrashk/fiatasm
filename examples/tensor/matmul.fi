@@ -1,0 +1,18 @@
+; matmul.fi – Target-independent arbitrary-size M x K x N f32 matrix multiply.
+;
+; Layer: portable fake tensor ISA (`ts.*`), lowered by tensor-air.fi (Metal GPU
+;        using explicit basic blocks, br/cbr, and phi nodes), tensor-x64.fi
+;        (x86-64 SSE2), or tensor-a64.fi (AArch64 FP).
+; Buffers: a (M*K f32), b (K*N f32), c (M*N f32), dims ([M, K, N] u32).
+; Excess threads (tid >= M*N) leave c[tid] untouched.
+
+ts.kernel "matmul_dyn"
+    ts.buf a,    "a",    ts.f32, ts.read
+    ts.buf b,    "b",    ts.f32, ts.read
+    ts.buf c,    "c",    ts.f32, ts.write
+    ts.buf dims, "dims", ts.i32, ts.read
+ts.constants
+    ts.matmul_consts
+ts.body
+    ts.matmul c, a, b, dims
+ts.end
