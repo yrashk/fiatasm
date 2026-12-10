@@ -560,3 +560,5 @@ rule push r:reg => emit 4, 0xF81F0FE0|r
 @says "pop 1 register with 16-byte SP alignment: LDR r, [sp], #16"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index)"
 rule pop  r:reg => emit 4, 0xF84107E0|r
+
+include "gen/a64-ext.fi"

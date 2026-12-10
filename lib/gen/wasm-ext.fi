@@ -1,0 +1,590 @@
+; gen/wasm-ext.fi – Auto-generated WebAssembly 2.0 numeric, conversion & SIMD v128 opcodes.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/WebAssembly/spec (vendored in third_party/isa-specs/wasm/)
+; Generator: python3 tools/gen_isa_rules.py wasm
+; Layer:     native target rules (WebAssembly 2.0 binary opcodes), included by `lib/wasm.fi`.
+; Note:      never shadows hand-written rules in `lib/wasm.fi` (byte identity preserved).
+
+; ---- Remaining i32 / i64 Sign-Extension, Truncation & Reinterpret ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.extend16_s: 0xC1)"
+rule i32.extend16_s => emit 1, 0xC1
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.extend8_s: 0xC0)"
+rule i32.extend8_s => emit 1, 0xC0
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.reinterpret_f32: 0xBC)"
+rule i32.reinterpret_f32 => emit 1, 0xBC
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f32_s: 0xA8)"
+rule i32.trunc_f32_s => emit 1, 0xA8
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f32_u: 0xA9)"
+rule i32.trunc_f32_u => emit 1, 0xA9
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f64_s: 0xAA)"
+rule i32.trunc_f64_s => emit 1, 0xAA
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f64_u: 0xAB)"
+rule i32.trunc_f64_u => emit 1, 0xAB
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f32_s: 0xFC 0x00)"
+rule i32.trunc_sat_f32_s => emit 1, 0xFC, 0x00
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f32_u: 0xFC 0x01)"
+rule i32.trunc_sat_f32_u => emit 1, 0xFC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f64_s: 0xFC 0x02)"
+rule i32.trunc_sat_f64_s => emit 1, 0xFC, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f64_u: 0xFC 0x03)"
+rule i32.trunc_sat_f64_u => emit 1, 0xFC, 0x03
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend16_s: 0xC3)"
+rule i64.extend16_s => emit 1, 0xC3
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend32_s: 0xC4)"
+rule i64.extend32_s => emit 1, 0xC4
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend8_s: 0xC2)"
+rule i64.extend8_s => emit 1, 0xC2
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.reinterpret_f64: 0xBD)"
+rule i64.reinterpret_f64 => emit 1, 0xBD
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f32_s: 0xAE)"
+rule i64.trunc_f32_s => emit 1, 0xAE
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f32_u: 0xAF)"
+rule i64.trunc_f32_u => emit 1, 0xAF
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f64_s: 0xB0)"
+rule i64.trunc_f64_s => emit 1, 0xB0
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f64_u: 0xB1)"
+rule i64.trunc_f64_u => emit 1, 0xB1
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f32_s: 0xFC 0x04)"
+rule i64.trunc_sat_f32_s => emit 1, 0xFC, 0x04
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f32_u: 0xFC 0x05)"
+rule i64.trunc_sat_f32_u => emit 1, 0xFC, 0x05
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f64_s: 0xFC 0x06)"
+rule i64.trunc_sat_f64_s => emit 1, 0xFC, 0x06
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f64_u: 0xFC 0x07)"
+rule i64.trunc_sat_f64_u => emit 1, 0xFC, 0x07
+
+; ---- f32 / f64 Floating-Point Arithmetic, Comparisons & Conversions ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.abs: 0x8B)"
+rule f32.abs => emit 1, 0x8B
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.add: 0x92)"
+rule f32.add => emit 1, 0x92
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ceil: 0x8D)"
+rule f32.ceil => emit 1, 0x8D
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i32_s: 0xB2)"
+rule f32.convert_i32_s => emit 1, 0xB2
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i32_u: 0xB3)"
+rule f32.convert_i32_u => emit 1, 0xB3
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i64_s: 0xB4)"
+rule f32.convert_i64_s => emit 1, 0xB4
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i64_u: 0xB5)"
+rule f32.convert_i64_u => emit 1, 0xB5
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.copysign: 0x98)"
+rule f32.copysign => emit 1, 0x98
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.demote_f64: 0xB6)"
+rule f32.demote_f64 => emit 1, 0xB6
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.div: 0x95)"
+rule f32.div => emit 1, 0x95
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.eq: 0x5B)"
+rule f32.eq => emit 1, 0x5B
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.floor: 0x8E)"
+rule f32.floor => emit 1, 0x8E
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ge: 0x60)"
+rule f32.ge => emit 1, 0x60
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.gt: 0x5E)"
+rule f32.gt => emit 1, 0x5E
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.le: 0x5F)"
+rule f32.le => emit 1, 0x5F
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.lt: 0x5D)"
+rule f32.lt => emit 1, 0x5D
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.max: 0x97)"
+rule f32.max => emit 1, 0x97
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.min: 0x96)"
+rule f32.min => emit 1, 0x96
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.mul: 0x94)"
+rule f32.mul => emit 1, 0x94
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ne: 0x5C)"
+rule f32.ne => emit 1, 0x5C
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.nearest: 0x90)"
+rule f32.nearest => emit 1, 0x90
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.neg: 0x8C)"
+rule f32.neg => emit 1, 0x8C
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.reinterpret_i32: 0xBE)"
+rule f32.reinterpret_i32 => emit 1, 0xBE
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.sqrt: 0x91)"
+rule f32.sqrt => emit 1, 0x91
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.sub: 0x93)"
+rule f32.sub => emit 1, 0x93
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.trunc: 0x8F)"
+rule f32.trunc => emit 1, 0x8F
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.abs: 0x99)"
+rule f64.abs => emit 1, 0x99
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.add: 0xA0)"
+rule f64.add => emit 1, 0xA0
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ceil: 0x9B)"
+rule f64.ceil => emit 1, 0x9B
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i32_s: 0xB7)"
+rule f64.convert_i32_s => emit 1, 0xB7
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i32_u: 0xB8)"
+rule f64.convert_i32_u => emit 1, 0xB8
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i64_s: 0xB9)"
+rule f64.convert_i64_s => emit 1, 0xB9
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i64_u: 0xBA)"
+rule f64.convert_i64_u => emit 1, 0xBA
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.copysign: 0xA6)"
+rule f64.copysign => emit 1, 0xA6
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.div: 0xA3)"
+rule f64.div => emit 1, 0xA3
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.eq: 0x61)"
+rule f64.eq => emit 1, 0x61
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.floor: 0x9C)"
+rule f64.floor => emit 1, 0x9C
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ge: 0x66)"
+rule f64.ge => emit 1, 0x66
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.gt: 0x64)"
+rule f64.gt => emit 1, 0x64
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.le: 0x65)"
+rule f64.le => emit 1, 0x65
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.lt: 0x63)"
+rule f64.lt => emit 1, 0x63
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.max: 0xA5)"
+rule f64.max => emit 1, 0xA5
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.min: 0xA4)"
+rule f64.min => emit 1, 0xA4
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.mul: 0xA2)"
+rule f64.mul => emit 1, 0xA2
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ne: 0x62)"
+rule f64.ne => emit 1, 0x62
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.nearest: 0x9E)"
+rule f64.nearest => emit 1, 0x9E
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.neg: 0x9A)"
+rule f64.neg => emit 1, 0x9A
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.promote_f32: 0xBB)"
+rule f64.promote_f32 => emit 1, 0xBB
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.reinterpret_i64: 0xBF)"
+rule f64.reinterpret_i64 => emit 1, 0xBF
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.sqrt: 0x9F)"
+rule f64.sqrt => emit 1, 0x9F
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.sub: 0xA1)"
+rule f64.sub => emit 1, 0xA1
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.trunc: 0x9D)"
+rule f64.trunc => emit 1, 0x9D
+
+; ---- Vector SIMD v128 Instructions (0xFD prefix) ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.abs: 0xFD 0xE0)"
+rule f32x4.abs => emit 1, 0xFD, 0xE0, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.add: 0xFD 0xE4)"
+rule f32x4.add => emit 1, 0xFD, 0xE4, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ceil: 0xFD 0x67)"
+rule f32x4.ceil => emit 1, 0xFD, 0x67
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.convert_i32x4_s: 0xFD 0xFA)"
+rule f32x4.convert_i32x4_s => emit 1, 0xFD, 0xFA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.convert_i32x4_u: 0xFD 0xFB)"
+rule f32x4.convert_i32x4_u => emit 1, 0xFD, 0xFB, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.demote_f64x2_zero: 0xFD 0x5E)"
+rule f32x4.demote_f64x2_zero => emit 1, 0xFD, 0x5E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.div: 0xFD 0xE7)"
+rule f32x4.div => emit 1, 0xFD, 0xE7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.eq: 0xFD 0x41)"
+rule f32x4.eq => emit 1, 0xFD, 0x41
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.floor: 0xFD 0x68)"
+rule f32x4.floor => emit 1, 0xFD, 0x68
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ge: 0xFD 0x46)"
+rule f32x4.ge => emit 1, 0xFD, 0x46
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.gt: 0xFD 0x44)"
+rule f32x4.gt => emit 1, 0xFD, 0x44
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.le: 0xFD 0x45)"
+rule f32x4.le => emit 1, 0xFD, 0x45
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.lt: 0xFD 0x43)"
+rule f32x4.lt => emit 1, 0xFD, 0x43
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.max: 0xFD 0xE9)"
+rule f32x4.max => emit 1, 0xFD, 0xE9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.min: 0xFD 0xE8)"
+rule f32x4.min => emit 1, 0xFD, 0xE8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.mul: 0xFD 0xE6)"
+rule f32x4.mul => emit 1, 0xFD, 0xE6, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ne: 0xFD 0x42)"
+rule f32x4.ne => emit 1, 0xFD, 0x42
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.nearest: 0xFD 0x6A)"
+rule f32x4.nearest => emit 1, 0xFD, 0x6A
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.neg: 0xFD 0xE1)"
+rule f32x4.neg => emit 1, 0xFD, 0xE1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.pmax: 0xFD 0xEB)"
+rule f32x4.pmax => emit 1, 0xFD, 0xEB, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.pmin: 0xFD 0xEA)"
+rule f32x4.pmin => emit 1, 0xFD, 0xEA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.relaxed_madd: 0xFD 0x105)"
+rule f32x4.relaxed_madd => emit 1, 0xFD, 0x85, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.relaxed_max: 0xFD 0x10E)"
+rule f32x4.relaxed_max => emit 1, 0xFD, 0x8E, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.relaxed_min: 0xFD 0x10D)"
+rule f32x4.relaxed_min => emit 1, 0xFD, 0x8D, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.relaxed_nmadd: 0xFD 0x106)"
+rule f32x4.relaxed_nmadd => emit 1, 0xFD, 0x86, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.sqrt: 0xFD 0xE3)"
+rule f32x4.sqrt => emit 1, 0xFD, 0xE3, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.sub: 0xFD 0xE5)"
+rule f32x4.sub => emit 1, 0xFD, 0xE5, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.trunc: 0xFD 0x69)"
+rule f32x4.trunc => emit 1, 0xFD, 0x69
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.abs: 0xFD 0xEC)"
+rule f64x2.abs => emit 1, 0xFD, 0xEC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.add: 0xFD 0xF0)"
+rule f64x2.add => emit 1, 0xFD, 0xF0, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ceil: 0xFD 0x74)"
+rule f64x2.ceil => emit 1, 0xFD, 0x74
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.convert_low_i32x4_s: 0xFD 0xFE)"
+rule f64x2.convert_low_i32x4_s => emit 1, 0xFD, 0xFE, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.convert_low_i32x4_u: 0xFD 0xFF)"
+rule f64x2.convert_low_i32x4_u => emit 1, 0xFD, 0xFF, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.div: 0xFD 0xF3)"
+rule f64x2.div => emit 1, 0xFD, 0xF3, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.eq: 0xFD 0x47)"
+rule f64x2.eq => emit 1, 0xFD, 0x47
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.floor: 0xFD 0x75)"
+rule f64x2.floor => emit 1, 0xFD, 0x75
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ge: 0xFD 0x4C)"
+rule f64x2.ge => emit 1, 0xFD, 0x4C
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.gt: 0xFD 0x4A)"
+rule f64x2.gt => emit 1, 0xFD, 0x4A
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.le: 0xFD 0x4B)"
+rule f64x2.le => emit 1, 0xFD, 0x4B
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.lt: 0xFD 0x49)"
+rule f64x2.lt => emit 1, 0xFD, 0x49
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.max: 0xFD 0xF5)"
+rule f64x2.max => emit 1, 0xFD, 0xF5, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.min: 0xFD 0xF4)"
+rule f64x2.min => emit 1, 0xFD, 0xF4, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.mul: 0xFD 0xF2)"
+rule f64x2.mul => emit 1, 0xFD, 0xF2, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ne: 0xFD 0x48)"
+rule f64x2.ne => emit 1, 0xFD, 0x48
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.nearest: 0xFD 0x94)"
+rule f64x2.nearest => emit 1, 0xFD, 0x94, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.neg: 0xFD 0xED)"
+rule f64x2.neg => emit 1, 0xFD, 0xED, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.pmax: 0xFD 0xF7)"
+rule f64x2.pmax => emit 1, 0xFD, 0xF7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.pmin: 0xFD 0xF6)"
+rule f64x2.pmin => emit 1, 0xFD, 0xF6, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.promote_low_f32x4: 0xFD 0x5F)"
+rule f64x2.promote_low_f32x4 => emit 1, 0xFD, 0x5F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.relaxed_madd: 0xFD 0x107)"
+rule f64x2.relaxed_madd => emit 1, 0xFD, 0x87, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.relaxed_max: 0xFD 0x110)"
+rule f64x2.relaxed_max => emit 1, 0xFD, 0x90, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.relaxed_min: 0xFD 0x10F)"
+rule f64x2.relaxed_min => emit 1, 0xFD, 0x8F, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.relaxed_nmadd: 0xFD 0x108)"
+rule f64x2.relaxed_nmadd => emit 1, 0xFD, 0x88, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.sqrt: 0xFD 0xEF)"
+rule f64x2.sqrt => emit 1, 0xFD, 0xEF, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.sub: 0xFD 0xF1)"
+rule f64x2.sub => emit 1, 0xFD, 0xF1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.trunc: 0xFD 0x7A)"
+rule f64x2.trunc => emit 1, 0xFD, 0x7A
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.abs: 0xFD 0x80)"
+rule i16x8.abs => emit 1, 0xFD, 0x80, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.add: 0xFD 0x8E)"
+rule i16x8.add => emit 1, 0xFD, 0x8E, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.add_sat_s: 0xFD 0x8F)"
+rule i16x8.add_sat_s => emit 1, 0xFD, 0x8F, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.add_sat_u: 0xFD 0x90)"
+rule i16x8.add_sat_u => emit 1, 0xFD, 0x90, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.all_true: 0xFD 0x83)"
+rule i16x8.all_true => emit 1, 0xFD, 0x83, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.avgr_u: 0xFD 0x9B)"
+rule i16x8.avgr_u => emit 1, 0xFD, 0x9B, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.bitmask: 0xFD 0x84)"
+rule i16x8.bitmask => emit 1, 0xFD, 0x84, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.eq: 0xFD 0x2D)"
+rule i16x8.eq => emit 1, 0xFD, 0x2D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extadd_pairwise_i8x16_s: 0xFD 0x7C)"
+rule i16x8.extadd_pairwise_i8x16_s => emit 1, 0xFD, 0x7C
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extadd_pairwise_i8x16_u: 0xFD 0x7D)"
+rule i16x8.extadd_pairwise_i8x16_u => emit 1, 0xFD, 0x7D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extend_high_i8x16_s: 0xFD 0x88)"
+rule i16x8.extend_high_i8x16_s => emit 1, 0xFD, 0x88, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extend_high_i8x16_u: 0xFD 0x8A)"
+rule i16x8.extend_high_i8x16_u => emit 1, 0xFD, 0x8A, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extend_low_i8x16_s: 0xFD 0x87)"
+rule i16x8.extend_low_i8x16_s => emit 1, 0xFD, 0x87, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extend_low_i8x16_u: 0xFD 0x89)"
+rule i16x8.extend_low_i8x16_u => emit 1, 0xFD, 0x89, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extmul_high_i8x16_s: 0xFD 0x9D)"
+rule i16x8.extmul_high_i8x16_s => emit 1, 0xFD, 0x9D, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extmul_high_i8x16_u: 0xFD 0x9F)"
+rule i16x8.extmul_high_i8x16_u => emit 1, 0xFD, 0x9F, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extmul_low_i8x16_s: 0xFD 0x9C)"
+rule i16x8.extmul_low_i8x16_s => emit 1, 0xFD, 0x9C, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.extmul_low_i8x16_u: 0xFD 0x9E)"
+rule i16x8.extmul_low_i8x16_u => emit 1, 0xFD, 0x9E, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.ge_s: 0xFD 0x35)"
+rule i16x8.ge_s => emit 1, 0xFD, 0x35
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.ge_u: 0xFD 0x36)"
+rule i16x8.ge_u => emit 1, 0xFD, 0x36
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.gt_s: 0xFD 0x31)"
+rule i16x8.gt_s => emit 1, 0xFD, 0x31
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.gt_u: 0xFD 0x32)"
+rule i16x8.gt_u => emit 1, 0xFD, 0x32
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.le_s: 0xFD 0x33)"
+rule i16x8.le_s => emit 1, 0xFD, 0x33
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.le_u: 0xFD 0x34)"
+rule i16x8.le_u => emit 1, 0xFD, 0x34
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.lt_s: 0xFD 0x2F)"
+rule i16x8.lt_s => emit 1, 0xFD, 0x2F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.lt_u: 0xFD 0x30)"
+rule i16x8.lt_u => emit 1, 0xFD, 0x30
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.max_s: 0xFD 0x98)"
+rule i16x8.max_s => emit 1, 0xFD, 0x98, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.max_u: 0xFD 0x99)"
+rule i16x8.max_u => emit 1, 0xFD, 0x99, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.min_s: 0xFD 0x96)"
+rule i16x8.min_s => emit 1, 0xFD, 0x96, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.min_u: 0xFD 0x97)"
+rule i16x8.min_u => emit 1, 0xFD, 0x97, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.mul: 0xFD 0x95)"
+rule i16x8.mul => emit 1, 0xFD, 0x95, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.narrow_i32x4_s: 0xFD 0x85)"
+rule i16x8.narrow_i32x4_s => emit 1, 0xFD, 0x85, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.narrow_i32x4_u: 0xFD 0x86)"
+rule i16x8.narrow_i32x4_u => emit 1, 0xFD, 0x86, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.ne: 0xFD 0x2E)"
+rule i16x8.ne => emit 1, 0xFD, 0x2E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.neg: 0xFD 0x81)"
+rule i16x8.neg => emit 1, 0xFD, 0x81, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.q15mulr_sat_s: 0xFD 0x82)"
+rule i16x8.q15mulr_sat_s => emit 1, 0xFD, 0x82, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.relaxed_dot_i8x16_i7x16_s: 0xFD 0x112)"
+rule i16x8.relaxed_dot_i8x16_i7x16_s => emit 1, 0xFD, 0x92, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.relaxed_laneselect: 0xFD 0x10A)"
+rule i16x8.relaxed_laneselect => emit 1, 0xFD, 0x8A, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.relaxed_q15mulr_s: 0xFD 0x111)"
+rule i16x8.relaxed_q15mulr_s => emit 1, 0xFD, 0x91, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.shl: 0xFD 0x8B)"
+rule i16x8.shl => emit 1, 0xFD, 0x8B, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.shr_s: 0xFD 0x8C)"
+rule i16x8.shr_s => emit 1, 0xFD, 0x8C, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.shr_u: 0xFD 0x8D)"
+rule i16x8.shr_u => emit 1, 0xFD, 0x8D, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.sub: 0xFD 0x91)"
+rule i16x8.sub => emit 1, 0xFD, 0x91, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.sub_sat_s: 0xFD 0x92)"
+rule i16x8.sub_sat_s => emit 1, 0xFD, 0x92, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.sub_sat_u: 0xFD 0x93)"
+rule i16x8.sub_sat_u => emit 1, 0xFD, 0x93, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.abs: 0xFD 0xA0)"
+rule i32x4.abs => emit 1, 0xFD, 0xA0, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.add: 0xFD 0xAE)"
+rule i32x4.add => emit 1, 0xFD, 0xAE, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.all_true: 0xFD 0xA3)"
+rule i32x4.all_true => emit 1, 0xFD, 0xA3, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.bitmask: 0xFD 0xA4)"
+rule i32x4.bitmask => emit 1, 0xFD, 0xA4, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.dot_i16x8_s: 0xFD 0xBA)"
+rule i32x4.dot_i16x8_s => emit 1, 0xFD, 0xBA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.eq: 0xFD 0x37)"
+rule i32x4.eq => emit 1, 0xFD, 0x37
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extadd_pairwise_i16x8_s: 0xFD 0x7E)"
+rule i32x4.extadd_pairwise_i16x8_s => emit 1, 0xFD, 0x7E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extadd_pairwise_i16x8_u: 0xFD 0x7F)"
+rule i32x4.extadd_pairwise_i16x8_u => emit 1, 0xFD, 0x7F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extend_high_i16x8_s: 0xFD 0xA8)"
+rule i32x4.extend_high_i16x8_s => emit 1, 0xFD, 0xA8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extend_high_i16x8_u: 0xFD 0xAA)"
+rule i32x4.extend_high_i16x8_u => emit 1, 0xFD, 0xAA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extend_low_i16x8_s: 0xFD 0xA7)"
+rule i32x4.extend_low_i16x8_s => emit 1, 0xFD, 0xA7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extend_low_i16x8_u: 0xFD 0xA9)"
+rule i32x4.extend_low_i16x8_u => emit 1, 0xFD, 0xA9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extmul_high_i16x8_s: 0xFD 0xBD)"
+rule i32x4.extmul_high_i16x8_s => emit 1, 0xFD, 0xBD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extmul_high_i16x8_u: 0xFD 0xBF)"
+rule i32x4.extmul_high_i16x8_u => emit 1, 0xFD, 0xBF, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extmul_low_i16x8_s: 0xFD 0xBC)"
+rule i32x4.extmul_low_i16x8_s => emit 1, 0xFD, 0xBC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.extmul_low_i16x8_u: 0xFD 0xBE)"
+rule i32x4.extmul_low_i16x8_u => emit 1, 0xFD, 0xBE, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.ge_s: 0xFD 0x3F)"
+rule i32x4.ge_s => emit 1, 0xFD, 0x3F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.ge_u: 0xFD 0x40)"
+rule i32x4.ge_u => emit 1, 0xFD, 0x40
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.gt_s: 0xFD 0x3B)"
+rule i32x4.gt_s => emit 1, 0xFD, 0x3B
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.gt_u: 0xFD 0x3C)"
+rule i32x4.gt_u => emit 1, 0xFD, 0x3C
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.le_s: 0xFD 0x3D)"
+rule i32x4.le_s => emit 1, 0xFD, 0x3D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.le_u: 0xFD 0x3E)"
+rule i32x4.le_u => emit 1, 0xFD, 0x3E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.lt_s: 0xFD 0x39)"
+rule i32x4.lt_s => emit 1, 0xFD, 0x39
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.lt_u: 0xFD 0x3A)"
+rule i32x4.lt_u => emit 1, 0xFD, 0x3A
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.max_s: 0xFD 0xB8)"
+rule i32x4.max_s => emit 1, 0xFD, 0xB8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.max_u: 0xFD 0xB9)"
+rule i32x4.max_u => emit 1, 0xFD, 0xB9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.min_s: 0xFD 0xB6)"
+rule i32x4.min_s => emit 1, 0xFD, 0xB6, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.min_u: 0xFD 0xB7)"
+rule i32x4.min_u => emit 1, 0xFD, 0xB7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.mul: 0xFD 0xB5)"
+rule i32x4.mul => emit 1, 0xFD, 0xB5, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.ne: 0xFD 0x38)"
+rule i32x4.ne => emit 1, 0xFD, 0x38
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.neg: 0xFD 0xA1)"
+rule i32x4.neg => emit 1, 0xFD, 0xA1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_dot_i8x16_i7x16_add_s: 0xFD 0x113)"
+rule i32x4.relaxed_dot_i8x16_i7x16_add_s => emit 1, 0xFD, 0x93, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_laneselect: 0xFD 0x10B)"
+rule i32x4.relaxed_laneselect => emit 1, 0xFD, 0x8B, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_trunc_f32x4_s: 0xFD 0x101)"
+rule i32x4.relaxed_trunc_f32x4_s => emit 1, 0xFD, 0x81, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_trunc_f32x4_u: 0xFD 0x102)"
+rule i32x4.relaxed_trunc_f32x4_u => emit 1, 0xFD, 0x82, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_trunc_f64x2_s_zero: 0xFD 0x103)"
+rule i32x4.relaxed_trunc_f64x2_s_zero => emit 1, 0xFD, 0x83, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.relaxed_trunc_f64x2_u_zero: 0xFD 0x104)"
+rule i32x4.relaxed_trunc_f64x2_u_zero => emit 1, 0xFD, 0x84, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.shl: 0xFD 0xAB)"
+rule i32x4.shl => emit 1, 0xFD, 0xAB, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.shr_s: 0xFD 0xAC)"
+rule i32x4.shr_s => emit 1, 0xFD, 0xAC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.shr_u: 0xFD 0xAD)"
+rule i32x4.shr_u => emit 1, 0xFD, 0xAD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.sub: 0xFD 0xB1)"
+rule i32x4.sub => emit 1, 0xFD, 0xB1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.trunc_sat_f32x4_s: 0xFD 0xF8)"
+rule i32x4.trunc_sat_f32x4_s => emit 1, 0xFD, 0xF8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.trunc_sat_f32x4_u: 0xFD 0xF9)"
+rule i32x4.trunc_sat_f32x4_u => emit 1, 0xFD, 0xF9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.trunc_sat_f64x2_s_zero: 0xFD 0xFC)"
+rule i32x4.trunc_sat_f64x2_s_zero => emit 1, 0xFD, 0xFC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.trunc_sat_f64x2_u_zero: 0xFD 0xFD)"
+rule i32x4.trunc_sat_f64x2_u_zero => emit 1, 0xFD, 0xFD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.abs: 0xFD 0xC0)"
+rule i64x2.abs => emit 1, 0xFD, 0xC0, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.add: 0xFD 0xCE)"
+rule i64x2.add => emit 1, 0xFD, 0xCE, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.all_true: 0xFD 0xC3)"
+rule i64x2.all_true => emit 1, 0xFD, 0xC3, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.bitmask: 0xFD 0xC4)"
+rule i64x2.bitmask => emit 1, 0xFD, 0xC4, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.eq: 0xFD 0xD6)"
+rule i64x2.eq => emit 1, 0xFD, 0xD6, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extend_high_i32x4_s: 0xFD 0xC8)"
+rule i64x2.extend_high_i32x4_s => emit 1, 0xFD, 0xC8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extend_high_i32x4_u: 0xFD 0xCA)"
+rule i64x2.extend_high_i32x4_u => emit 1, 0xFD, 0xCA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extend_low_i32x4_s: 0xFD 0xC7)"
+rule i64x2.extend_low_i32x4_s => emit 1, 0xFD, 0xC7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extend_low_i32x4_u: 0xFD 0xC9)"
+rule i64x2.extend_low_i32x4_u => emit 1, 0xFD, 0xC9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extmul_high_i32x4_s: 0xFD 0xDD)"
+rule i64x2.extmul_high_i32x4_s => emit 1, 0xFD, 0xDD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extmul_high_i32x4_u: 0xFD 0xDF)"
+rule i64x2.extmul_high_i32x4_u => emit 1, 0xFD, 0xDF, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extmul_low_i32x4_s: 0xFD 0xDC)"
+rule i64x2.extmul_low_i32x4_s => emit 1, 0xFD, 0xDC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.extmul_low_i32x4_u: 0xFD 0xDE)"
+rule i64x2.extmul_low_i32x4_u => emit 1, 0xFD, 0xDE, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.ge_s: 0xFD 0xDB)"
+rule i64x2.ge_s => emit 1, 0xFD, 0xDB, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.gt_s: 0xFD 0xD9)"
+rule i64x2.gt_s => emit 1, 0xFD, 0xD9, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.le_s: 0xFD 0xDA)"
+rule i64x2.le_s => emit 1, 0xFD, 0xDA, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.lt_s: 0xFD 0xD8)"
+rule i64x2.lt_s => emit 1, 0xFD, 0xD8, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.mul: 0xFD 0xD5)"
+rule i64x2.mul => emit 1, 0xFD, 0xD5, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.ne: 0xFD 0xD7)"
+rule i64x2.ne => emit 1, 0xFD, 0xD7, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.neg: 0xFD 0xC1)"
+rule i64x2.neg => emit 1, 0xFD, 0xC1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.relaxed_laneselect: 0xFD 0x10C)"
+rule i64x2.relaxed_laneselect => emit 1, 0xFD, 0x8C, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.shl: 0xFD 0xCB)"
+rule i64x2.shl => emit 1, 0xFD, 0xCB, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.shr_s: 0xFD 0xCC)"
+rule i64x2.shr_s => emit 1, 0xFD, 0xCC, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.shr_u: 0xFD 0xCD)"
+rule i64x2.shr_u => emit 1, 0xFD, 0xCD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.sub: 0xFD 0xD1)"
+rule i64x2.sub => emit 1, 0xFD, 0xD1, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.abs: 0xFD 0x60)"
+rule i8x16.abs => emit 1, 0xFD, 0x60
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.add: 0xFD 0x6E)"
+rule i8x16.add => emit 1, 0xFD, 0x6E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.add_sat_s: 0xFD 0x6F)"
+rule i8x16.add_sat_s => emit 1, 0xFD, 0x6F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.add_sat_u: 0xFD 0x70)"
+rule i8x16.add_sat_u => emit 1, 0xFD, 0x70
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.all_true: 0xFD 0x63)"
+rule i8x16.all_true => emit 1, 0xFD, 0x63
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.avgr_u: 0xFD 0x7B)"
+rule i8x16.avgr_u => emit 1, 0xFD, 0x7B
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.bitmask: 0xFD 0x64)"
+rule i8x16.bitmask => emit 1, 0xFD, 0x64
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.eq: 0xFD 0x23)"
+rule i8x16.eq => emit 1, 0xFD, 0x23
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.ge_s: 0xFD 0x2B)"
+rule i8x16.ge_s => emit 1, 0xFD, 0x2B
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.ge_u: 0xFD 0x2C)"
+rule i8x16.ge_u => emit 1, 0xFD, 0x2C
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.gt_s: 0xFD 0x27)"
+rule i8x16.gt_s => emit 1, 0xFD, 0x27
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.gt_u: 0xFD 0x28)"
+rule i8x16.gt_u => emit 1, 0xFD, 0x28
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.le_s: 0xFD 0x29)"
+rule i8x16.le_s => emit 1, 0xFD, 0x29
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.le_u: 0xFD 0x2A)"
+rule i8x16.le_u => emit 1, 0xFD, 0x2A
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.lt_s: 0xFD 0x25)"
+rule i8x16.lt_s => emit 1, 0xFD, 0x25
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.lt_u: 0xFD 0x26)"
+rule i8x16.lt_u => emit 1, 0xFD, 0x26
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.max_s: 0xFD 0x78)"
+rule i8x16.max_s => emit 1, 0xFD, 0x78
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.max_u: 0xFD 0x79)"
+rule i8x16.max_u => emit 1, 0xFD, 0x79
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.min_s: 0xFD 0x76)"
+rule i8x16.min_s => emit 1, 0xFD, 0x76
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.min_u: 0xFD 0x77)"
+rule i8x16.min_u => emit 1, 0xFD, 0x77
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.narrow_i16x8_s: 0xFD 0x65)"
+rule i8x16.narrow_i16x8_s => emit 1, 0xFD, 0x65
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.narrow_i16x8_u: 0xFD 0x66)"
+rule i8x16.narrow_i16x8_u => emit 1, 0xFD, 0x66
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.ne: 0xFD 0x24)"
+rule i8x16.ne => emit 1, 0xFD, 0x24
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.neg: 0xFD 0x61)"
+rule i8x16.neg => emit 1, 0xFD, 0x61
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.popcnt: 0xFD 0x62)"
+rule i8x16.popcnt => emit 1, 0xFD, 0x62
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.relaxed_laneselect: 0xFD 0x109)"
+rule i8x16.relaxed_laneselect => emit 1, 0xFD, 0x89, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.relaxed_swizzle: 0xFD 0x100)"
+rule i8x16.relaxed_swizzle => emit 1, 0xFD, 0x80, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.shl: 0xFD 0x6B)"
+rule i8x16.shl => emit 1, 0xFD, 0x6B
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.shr_s: 0xFD 0x6C)"
+rule i8x16.shr_s => emit 1, 0xFD, 0x6C
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.shr_u: 0xFD 0x6D)"
+rule i8x16.shr_u => emit 1, 0xFD, 0x6D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.sub: 0xFD 0x71)"
+rule i8x16.sub => emit 1, 0xFD, 0x71
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.sub_sat_s: 0xFD 0x72)"
+rule i8x16.sub_sat_s => emit 1, 0xFD, 0x72
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.sub_sat_u: 0xFD 0x73)"
+rule i8x16.sub_sat_u => emit 1, 0xFD, 0x73
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.swizzle: 0xFD 0x0E)"
+rule i8x16.swizzle => emit 1, 0xFD, 0x0E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.and: 0xFD 0x4E)"
+rule v128.and => emit 1, 0xFD, 0x4E
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.andnot: 0xFD 0x4F)"
+rule v128.andnot => emit 1, 0xFD, 0x4F
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.any_true: 0xFD 0x53)"
+rule v128.any_true => emit 1, 0xFD, 0x53
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.bitselect: 0xFD 0x52)"
+rule v128.bitselect => emit 1, 0xFD, 0x52
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.not: 0xFD 0x4D)"
+rule v128.not => emit 1, 0xFD, 0x4D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.or: 0xFD 0x50)"
+rule v128.or => emit 1, 0xFD, 0x50
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.xor: 0xFD 0x51)"
+rule v128.xor => emit 1, 0xFD, 0x51

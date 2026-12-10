@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "updater": "python3 tools/update_isa_specs.py --all",
+  "isas": {
+    "rv64": {
+      "upstream": "https://github.com/riscv/riscv-opcodes",
+      "revision": "master",
+      "license": "BSD-3-Clause",
+      "files": {
+        "rv64/LICENSE": {
+          "bytes": 1481,
+          "sha256": "1b24700313c5720c31e52f914d80c3e652f4b0abd4410d37755165d73d79acc4"
+        },
+        "rv64/arg_lut.csv": {
+          "bytes": 2204,
+          "sha256": "695a42cf3a52b4928385302a32a3f5d53569f8bacea663bb1326975b14f27c77"
+        },
+        "rv64/extensions/rv_i": {
+          "bytes": 4415,
+          "sha256": "146e297ddbe346f325d993aaf56d7006f1bfde39df584b888b221543def17b97"
+        },
+        "rv64/extensions/rv64_i": {
+          "bytes": 947,
+          "sha256": "262cbd0884fe1383fcb7c42070cbc73e309d0452ff8d00b38452a4dee7cfa7f5"
+        },
+        "rv64/extensions/rv_m": {
+          "bytes": 432,
+          "sha256": "1a53ea03820b7044de4f0f04d207c1e4fc0ced46deb2c6ed4a3ca268fa37ddbe"
+        },
+        "rv64/extensions/rv64_m": {
+          "bytes": 297,
+          "sha256": "112bf223a31b7cc51761ce1572a8a35c2502ab2c5a6e318db80c0601b587480e"
+        },
+        "rv64/extensions/rv_a": {
+          "bytes": 858,
+          "sha256": "d9eaa988c4779ca352d9da9eabacf6c71771d0b81e04b234302627f69e0863d9"
+        },
+        "rv64/extensions/rv64_a": {
+          "bytes": 885,
+          "sha256": "819e0487131bc97cfc0b6f3de62390f2f9936b43e80aef7c6cec14fbe7c7a1b6"
+        },
+        "rv64/extensions/rv_f": {
+          "bytes": 3050,
+          "sha256": "1e6f67b38e8f5e0163695b9d8118578962fdd99d8ec1db1ed11da3dea179f093"
+        },
+        "rv64/extensions/rv64_f": {
+          "bytes": 320,
+          "sha256": "452172165923f2e0e5c20c22e93a4b8fc35f4c2d93b73ae9d231da21faad354e"
+        },
+        "rv64/extensions/rv_d": {
+          "bytes": 2091,
+          "sha256": "924de36aace5f0d50cb8b1a503cab161354f04ee90a62f760b97f22b107f0d23"
+        },
+        "rv64/extensions/rv64_d": {
+          "bytes": 465,
+          "sha256": "2112d5ec2c20c7eb09406d8e3b3f9d258a264202f139aa4ba409e58ddb270218"
+        },
+        "rv64/extensions/rv_c": {
+          "bytes": 1499,
+          "sha256": "f97db59ffe15873bf4af8ab53694f703a90d582c2602ee876d8578824b1feda8"
+        },
+        "rv64/extensions/rv64_c": {
+          "bytes": 673,
+          "sha256": "1c51536f890d0ab1dec9b75980ef1e71ce03194eeb99f294c86d1b337807f284"
+        },
+        "rv64/extensions/rv_zicsr": {
+          "bytes": 940,
+          "sha256": "dd8cc0e2c32fb5658d4aa719cef6ab1b714e2145ba071c9aeb382d9963e4901f"
+        },
+        "rv64/extensions/rv_zifencei": {
+          "bytes": 73,
+          "sha256": "be2d8f7286e06fadafffbde14656e6adb3f923ce704ea0829229d3a3b5f35758"
+        },
+        "rv64/extensions/rv_zba": {
+          "bytes": 174,
+          "sha256": "a4dc32354f28ce2922669e996dc5aca19fcf0170282c35c276f8e86c5afe867f"
+        },
+        "rv64/extensions/rv64_zba": {
+          "bytes": 379,
+          "sha256": "d3d241bcde645b474166472415975d8be36af1c14f138b7b18f0b24d1867794d"
+        },
+        "rv64/extensions/rv_zbb": {
+          "bytes": 854,
+          "sha256": "f5d7d97b8d5d74135170cc13ba935bf97f39eac03893428604df71c9f8b64c13"
+        },
+        "rv64/extensions/rv64_zbb": {
+          "bytes": 730,
+          "sha256": "45d3514729cd135ee08ede34d9787f0a647dfed10a571b163b4b37b9ea03e3bd"
+        },
+        "rv64/extensions/rv_zbc": {
+          "bytes": 171,
+          "sha256": "c19faceec45364bd4939e9e127e71c93757b15d321a67cc41016f64e25a074cb"
+        },
+        "rv64/extensions/rv_zbs": {
+          "bytes": 210,
+          "sha256": "065aa2c1e7f68e23767786300a2270e5aef2a48fae5063a02b6587f27cb90df5"
+        },
+        "rv64/extensions/rv64_zbs": {
+          "bytes": 256,
+          "sha256": "3c4d8806c79e081e3aec154b7c45aed78c41f7270ca33e4ffd73b20cbb40bf49"
+        },
+        "rv64/extensions/rv_v": {
+          "bytes": 26407,
+          "sha256": "b552c027ecff20f95dced8e3ef51ddafff55c6bd6b5d5a06556c9a7675d66303"
+        }
+      }
+    },
+    "a64": {
+      "upstream": "https://developer.arm.com/-/media/developer/products/architecture/armv9-a-architecture/2023-12/ISA_A64_xml_A_profile-2023-12.tar.gz",
+      "revision": "2023-12",
+      "upstream_tarball_sha256": "9515a8fed1ebdb85a52901e283911b025a98b8b7390eacbadc05588a21d23024",
+      "license": "Arm Architecture XML notice (see a64/notice.xml)",
+      "xml_file_count": 2133,
+      "files": {
+        "a64/notice.xml": {
+          "bytes": 3610,
+          "sha256": "ae721f6dd543e980d2357bc0a3278e493a5840cbb7846c3ef70b4838d41139c9"
+        },
+        "a64/a64-xml.tar.xz": {
+          "bytes": 1602044,
+          "sha256": "bd08e6973e36130c17ed5e274ad0abd87b8088114af552f4825642a3aec5154f"
+        }
+      }
+    },
+    "x64": {
+      "upstream": "https://github.com/intelxed/xed",
+      "revision": "main",
+      "license": "Apache-2.0",
+      "files": {
+        "x64/LICENSE": {
+          "bytes": 10027,
+          "sha256": "7330526e510d83ee5da23f9653b67024fefab6d0a56bfa76dfdf2497aef647c6"
+        },
+        "x64/datafiles/xed-isa.txt": {
+          "bytes": 448354,
+          "sha256": "44a31f98153312d14d1733af4716bf3c18225cba67d17d0f02cd8ca534303516"
+        },
+        "x64/datafiles/hswbmi/hsw-bmi-vex-isa.xed.txt": {
+          "bytes": 13701,
+          "sha256": "745bf4b6fcf73ac078a90583adaeadfe6e045876bff679a3d93c2ff9e507b754"
+        },
+        "x64/datafiles/hswbmi/tzcnt-isa.xed.txt": {
+          "bytes": 1769,
+          "sha256": "f5a4c03e13b868e5c989be92070d70170aefc34e93d363c4b95e419bf1031f54"
+        },
+        "x64/datafiles/hsw/lzcnt-isa.xed.txt": {
+          "bytes": 2065,
+          "sha256": "f4e46b329cee34c129b63ec0978eaec9099ff64f8e021c321ea0dc7f93bfffa0"
+        },
+        "x64/datafiles/avx/avx-isa.txt": {
+          "bytes": 142558,
+          "sha256": "22a61d5f82257fe90d4957a24e419af373a95241a5411de0d8e4aa92b52cb3bb"
+        },
+        "x64/datafiles/hswavx/hsw-int256-isa.txt": {
+          "bytes": 54698,
+          "sha256": "26dfa675f3ee155b87f592ffaa5ef7240ab3711069a33e4a03bfa0d3dc59583e"
+        },
+        "x64/datafiles/hswavx/hsw-vshift-isa.txt": {
+          "bytes": 3905,
+          "sha256": "0564fe8ba214d09ca73ff7427330c712d05d76f7a6d32579f80158e4aa75a863"
+        },
+        "x64/datafiles/hswavx/avx-fma-isa.xed.txt": {
+          "bytes": 39700,
+          "sha256": "bc78973b7b4085ba4ce753168bb5cbaaa18c4790daf24cfcb42d0959902edb51"
+        },
+        "x64/datafiles/hswavx/gather-isa.txt": {
+          "bytes": 7720,
+          "sha256": "6423c45bdc01aef80dcdee42d4a409f5f791ef3f6d1030fb6f27c60c2485ef1d"
+        },
+        "x64/datafiles/avx512f/avx512-foundation-isa.xed.txt": {
+          "bytes": 458470,
+          "sha256": "e9bc0522be4c1a3a3d938eab334c47e306fe759cccf376b9dfb2b9cf7aee0038"
+        }
+      }
+    },
+    "wasm": {
+      "upstream": "https://github.com/WebAssembly/spec",
+      "revision": "main",
+      "license": "Apache-2.0",
+      "files": {
+        "wasm/LICENSE": {
+          "bytes": 577,
+          "sha256": "c06a930f71554662be662d09287c7588b2d9e1aff7a84da503d10ea09a7117c3"
+        },
+        "wasm/lexer.mll": {
+          "bytes": 36847,
+          "sha256": "3c5faa6337be64928a6aa81c2c325ac194b6505ea159ba2dfd8a5ffc96f2ae33"
+        },
+        "wasm/mnemonics.ml": {
+          "bytes": 28444,
+          "sha256": "9de079e1c4c31b18f32bf98c86591f34839c9a1d4202aec509a9117be3c5ae6b"
+        },
+        "wasm/encode.ml": {
+          "bytes": 45555,
+          "sha256": "489fc430c7cc1654953be8f98f2c912efb39b07d66e95d0ff3fdcfac1a564b94"
+        }
+      }
+    }
+  }
+}

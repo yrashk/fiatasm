@@ -1,0 +1,1393 @@
+; gen/x64-ext.fi – Auto-generated x86-64 VEX extension encodings (BMI1/2, AVX, AVX2, FMA3).
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/intelxed/xed (Apache-2.0, datafiles/)
+; Generator: python3 tools/gen_isa_rules.py x64
+; Layer:     native ISA extension rules (VEX 2/3-byte reg-reg forms), included by `lib/x64.fi`.
+; Registers: adds `ymm0`..`ymm15` (class `ymm`, encoding 0..15) alongside `reg`/`reg32`/`xmm`.
+; Note:      never shadows hand-written rules in `lib/x64.fi` (byte identity preserved).
+
+; ---- 256-bit YMM registers (class `ymm`, encoding 0..15) ----
+
+let ymm0  : ymm = 0
+let ymm1  : ymm = 1
+let ymm2  : ymm = 2
+let ymm3  : ymm = 3
+let ymm4  : ymm = 4
+let ymm5  : ymm = 5
+let ymm6  : ymm = 6
+let ymm7  : ymm = 7
+let ymm8  : ymm = 8
+let ymm9  : ymm = 9
+let ymm10 : ymm = 10
+let ymm11 : ymm = 11
+let ymm12 : ymm = 12
+let ymm13 : ymm = 13
+let ymm14 : ymm = 14
+let ymm15 : ymm = 15
+
+; ---- Internal VEX encoding helpers ----
+
+@says "VEX prefix (2-byte C5 when map=0F, W=0, rm<8; else 3-byte C4) + opcode + ModRM(mod=11)"
+@from "Intel SDM vol 2A, §2.3.5 The VEX Prefix"
+rule x.vex m, w, l, pp, op, r, v, b
+    if (m == 1) & (w == 0) & (b < 8)
+        emit 1, 0xC5, (((~(r >> 3)) & 1) << 7) | (((~v) & 15) << 3) | (l << 2) | pp, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    else
+        emit 1, 0xC4, (((~(r >> 3)) & 1) << 7) | 0x40 | (((~(b >> 3)) & 1) << 5) | m, (w << 7) | (((~v) & 15) << 3) | (l << 2) | pp, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+end
+
+@says "VEX prefix + opcode + ModRM(mod=11) + imm8"
+@from "Intel SDM vol 2A, §2.3.5 The VEX Prefix"
+rule x.vex.i8 m, w, l, pp, op, r, v, b, imm
+    x.vex m, w, l, pp, op, r, v, b
+    emit 1, imm & 0xFF
+end
+
+; ---- Intel SDM Vol 2A–2C (BMI1/BMI2) (bmi) ----
+
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
+rule rorx o0:reg32, o1:reg32, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 3, 0xF0, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
+rule rorx o0:reg, o1:reg, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 1, 0, 3, 0xF0, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
+rule pdep o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
+rule pdep o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PEXT, Intel XED BMI2)"
+rule pext o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PEXT, Intel XED BMI2)"
+rule pext o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
+rule andn o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
+rule andn o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
+rule blsr o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 1, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
+rule blsr o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 1, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
+rule blsmsk o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 2, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
+rule blsmsk o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 2, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
+rule blsi o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 3, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
+rule blsi o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 3, o0, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
+rule bzhi o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF5, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
+rule bzhi o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF5, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BEXTR, Intel XED BMI1)"
+rule bextr o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BEXTR, Intel XED BMI1)"
+rule bextr o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
+rule shlx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 1, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
+rule shlx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 1, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
+rule sarx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
+rule sarx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
+rule shrx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
+rule shrx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF7, o0, o2, o1
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (MULX, Intel XED BMI2)"
+rule mulx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (BMI1/BMI2) (MULX, Intel XED BMI2)"
+rule mulx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF6, o0, o1, o2
+
+; ---- Intel SDM Vol 2A–2C (AVX) (avx) ----
+
+@from "Intel SDM Vol 2A–2C (AVX) (VBLENDPD, Intel XED AVX)"
+rule vblendpd o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x0D, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VBLENDPD, Intel XED AVX)"
+rule vblendpd o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x0D, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VBLENDPS, Intel XED AVX)"
+rule vblendps o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x0C, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VBLENDPS, Intel XED AVX)"
+rule vblendps o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x0C, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VCMPPD, Intel XED AVX)"
+rule vcmppd o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0xC2, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VCMPPD, Intel XED AVX)"
+rule vcmppd o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0xC2, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VCMPPS, Intel XED AVX)"
+rule vcmpps o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 0, 0xC2, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VCMPPS, Intel XED AVX)"
+rule vcmpps o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 0, 0xC2, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VEXTRACTF128, Intel XED AVX)"
+rule vextractf128 o0:xmm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x19, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VDPPD, Intel XED AVX)"
+rule vdppd o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x41, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VDPPS, Intel XED AVX)"
+rule vdpps o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x40, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VDPPS, Intel XED AVX)"
+rule vdpps o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x40, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VEXTRACTPS, Intel XED AVX)"
+rule vextractps o0:reg32, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x17, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
+rule vpermilpd o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x05, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
+rule vpermilpd o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x05, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
+rule vpermilps o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x04, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
+rule vpermilps o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x04, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPERM2F128, Intel XED AVX)"
+rule vperm2f128 o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x06, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VINSERTF128, Intel XED AVX)"
+rule vinsertf128 o0:ymm, o1:ymm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x18, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VINSERTPS, Intel XED AVX)"
+rule vinsertps o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x21, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSHUFD, Intel XED AVX)"
+rule vpshufd o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSHUFHW, Intel XED AVX)"
+rule vpshufhw o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 2, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSHUFLW, Intel XED AVX)"
+rule vpshuflw o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 3, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLDQ, Intel XED AVX)"
+rule vpsrldq o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x73, 3, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLDQ, Intel XED AVX)"
+rule vpslldq o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x73, 7, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPALIGNR, Intel XED AVX)"
+rule vpalignr o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x0F, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPBLENDW, Intel XED AVX)"
+rule vpblendw o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x0E, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VROUNDPD, Intel XED AVX)"
+rule vroundpd o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x09, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VROUNDPD, Intel XED AVX)"
+rule vroundpd o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x09, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VROUNDPS, Intel XED AVX)"
+rule vroundps o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x08, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VROUNDPS, Intel XED AVX)"
+rule vroundps o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x08, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VSHUFPD, Intel XED AVX)"
+rule vshufpd o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0xC6, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VSHUFPD, Intel XED AVX)"
+rule vshufpd o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0xC6, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VSHUFPS, Intel XED AVX)"
+rule vshufps o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 0, 0xC6, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VSHUFPS, Intel XED AVX)"
+rule vshufps o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 0, 0xC6, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VMPSADBW, Intel XED AVX)"
+rule vmpsadbw o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x42, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLW, Intel XED AVX)"
+rule vpsllw o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x71, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLD, Intel XED AVX)"
+rule vpslld o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x72, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLQ, Intel XED AVX)"
+rule vpsllq o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x73, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRAW, Intel XED AVX)"
+rule vpsraw o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x71, 4, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRAD, Intel XED AVX)"
+rule vpsrad o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x72, 4, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLW, Intel XED AVX)"
+rule vpsrlw o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x71, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLD, Intel XED AVX)"
+rule vpsrld o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x72, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLQ, Intel XED AVX)"
+rule vpsrlq o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0x73, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPEXTRB, Intel XED AVX)"
+rule vpextrb o0:reg32, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x14, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPEXTRW, Intel XED AVX)"
+rule vpextrw o0:reg32, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0xC5, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPEXTRQ, Intel XED AVX)"
+rule vpextrq o0:reg, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 1, 0, 1, 0x16, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPEXTRD, Intel XED AVX)"
+rule vpextrd o0:reg32, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x16, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPINSRB, Intel XED AVX)"
+rule vpinsrb o0:xmm, o1:xmm, o2:reg32, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x20, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPINSRW, Intel XED AVX)"
+rule vpinsrw o0:xmm, o1:xmm, o2:reg32, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 0, 1, 0xC4, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPINSRD, Intel XED AVX)"
+rule vpinsrd o0:xmm, o1:xmm, o2:reg32, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x22, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPINSRQ, Intel XED AVX)"
+rule vpinsrq o0:xmm, o1:xmm, o2:reg, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 1, 0, 1, 0x22, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPESTRI, Intel XED AVX)"
+rule vpcmpestri o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x61, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPISTRI, Intel XED AVX)"
+rule vpcmpistri o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x63, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPESTRM, Intel XED AVX)"
+rule vpcmpestrm o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x60, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPISTRM, Intel XED AVX)"
+rule vpcmpistrm o0:xmm, o1:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x62, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX) (VADDPD, Intel XED AVX)"
+rule vaddpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x58, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDPD, Intel XED AVX)"
+rule vaddpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x58, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDPS, Intel XED AVX)"
+rule vaddps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x58, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDPS, Intel XED AVX)"
+rule vaddps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x58, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDSUBPD, Intel XED AVX)"
+rule vaddsubpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDSUBPD, Intel XED AVX)"
+rule vaddsubpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDSUBPS, Intel XED AVX)"
+rule vaddsubps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 3, 0xD0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VADDSUBPS, Intel XED AVX)"
+rule vaddsubps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 3, 0xD0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDPD, Intel XED AVX)"
+rule vandpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x54, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDPD, Intel XED AVX)"
+rule vandpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x54, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDPS, Intel XED AVX)"
+rule vandps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x54, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDPS, Intel XED AVX)"
+rule vandps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x54, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDNPD, Intel XED AVX)"
+rule vandnpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x55, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDNPD, Intel XED AVX)"
+rule vandnpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x55, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDNPS, Intel XED AVX)"
+rule vandnps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x55, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VANDNPS, Intel XED AVX)"
+rule vandnps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x55, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTDQ2PD, Intel XED AVX)"
+rule vcvtdq2pd o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0xE6, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTDQ2PD, Intel XED AVX)"
+rule vcvtdq2pd o0:ymm, o1:xmm => x.vex 1, 0, 1, 2, 0xE6, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTDQ2PS, Intel XED AVX)"
+rule vcvtdq2ps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTDQ2PS, Intel XED AVX)"
+rule vcvtdq2ps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTPS2DQ, Intel XED AVX)"
+rule vcvtps2dq o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTPS2DQ, Intel XED AVX)"
+rule vcvtps2dq o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTTPS2DQ, Intel XED AVX)"
+rule vcvttps2dq o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTTPS2DQ, Intel XED AVX)"
+rule vcvttps2dq o0:ymm, o1:ymm => x.vex 1, 0, 1, 2, 0x5B, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTPS2PD, Intel XED AVX)"
+rule vcvtps2pd o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x5A, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VCVTPS2PD, Intel XED AVX)"
+rule vcvtps2pd o0:ymm, o1:xmm => x.vex 1, 0, 1, 0, 0x5A, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VDIVPD, Intel XED AVX)"
+rule vdivpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VDIVPD, Intel XED AVX)"
+rule vdivpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VDIVPS, Intel XED AVX)"
+rule vdivps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VDIVPS, Intel XED AVX)"
+rule vdivps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHADDPD, Intel XED AVX)"
+rule vhaddpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x7C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHADDPD, Intel XED AVX)"
+rule vhaddpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x7C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHADDPS, Intel XED AVX)"
+rule vhaddps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 3, 0x7C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHADDPS, Intel XED AVX)"
+rule vhaddps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 3, 0x7C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHSUBPD, Intel XED AVX)"
+rule vhsubpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x7D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHSUBPD, Intel XED AVX)"
+rule vhsubpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x7D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHSUBPS, Intel XED AVX)"
+rule vhsubps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 3, 0x7D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VHSUBPS, Intel XED AVX)"
+rule vhsubps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 3, 0x7D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
+rule vpermilpd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x0D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
+rule vpermilpd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x0D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
+rule vpermilps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x0C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
+rule vpermilps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x0C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPTEST, Intel XED AVX)"
+rule vptest o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x17, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPTEST, Intel XED AVX)"
+rule vptest o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x17, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VTESTPS, Intel XED AVX)"
+rule vtestps o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x0E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VTESTPS, Intel XED AVX)"
+rule vtestps o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x0E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VTESTPD, Intel XED AVX)"
+rule vtestpd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x0F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VTESTPD, Intel XED AVX)"
+rule vtestpd o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x0F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMAXPD, Intel XED AVX)"
+rule vmaxpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMAXPD, Intel XED AVX)"
+rule vmaxpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMAXPS, Intel XED AVX)"
+rule vmaxps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMAXPS, Intel XED AVX)"
+rule vmaxps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMINPD, Intel XED AVX)"
+rule vminpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMINPD, Intel XED AVX)"
+rule vminpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMINPS, Intel XED AVX)"
+rule vminps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMINPS, Intel XED AVX)"
+rule vminps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVAPD, Intel XED AVX)"
+rule vmovapd o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x28, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVAPD, Intel XED AVX)"
+rule vmovapd o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x28, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVAPS, Intel XED AVX)"
+rule vmovaps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x28, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVAPS, Intel XED AVX)"
+rule vmovaps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x28, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVD, Intel XED AVX)"
+rule vmovd o0:xmm, o1:reg32 => x.vex 1, 0, 0, 1, 0x6E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVD, Intel XED AVX)"
+rule vmovd o0:reg32, o1:xmm => x.vex 1, 0, 0, 1, 0x7E, o1, 0, o0
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVQ, Intel XED AVX)"
+rule vmovq o0:xmm, o1:reg => x.vex 1, 1, 0, 1, 0x6E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVQ, Intel XED AVX)"
+rule vmovq o0:reg, o1:xmm => x.vex 1, 1, 0, 1, 0x7E, o1, 0, o0
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVQ, Intel XED AVX)"
+rule vmovq o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0x7E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDDUP, Intel XED AVX)"
+rule vmovddup o0:xmm, o1:xmm => x.vex 1, 0, 0, 3, 0x12, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDDUP, Intel XED AVX)"
+rule vmovddup o0:ymm, o1:ymm => x.vex 1, 0, 1, 3, 0x12, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDQA, Intel XED AVX)"
+rule vmovdqa o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x6F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDQA, Intel XED AVX)"
+rule vmovdqa o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x6F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDQU, Intel XED AVX)"
+rule vmovdqu o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0x6F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVDQU, Intel XED AVX)"
+rule vmovdqu o0:ymm, o1:ymm => x.vex 1, 0, 1, 2, 0x6F, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVSHDUP, Intel XED AVX)"
+rule vmovshdup o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0x16, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVSHDUP, Intel XED AVX)"
+rule vmovshdup o0:ymm, o1:ymm => x.vex 1, 0, 1, 2, 0x16, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVSLDUP, Intel XED AVX)"
+rule vmovsldup o0:xmm, o1:xmm => x.vex 1, 0, 0, 2, 0x12, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVSLDUP, Intel XED AVX)"
+rule vmovsldup o0:ymm, o1:ymm => x.vex 1, 0, 1, 2, 0x12, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPOR, Intel XED AVX)"
+rule vpor o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPAND, Intel XED AVX)"
+rule vpand o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPANDN, Intel XED AVX)"
+rule vpandn o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDF, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPXOR, Intel XED AVX)"
+rule vpxor o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEF, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPABSB, Intel XED AVX)"
+rule vpabsb o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x1C, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPABSW, Intel XED AVX)"
+rule vpabsw o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x1D, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPABSD, Intel XED AVX)"
+rule vpabsd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x1E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPHMINPOSUW, Intel XED AVX)"
+rule vphminposuw o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x41, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPACKSSWB, Intel XED AVX)"
+rule vpacksswb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x63, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPACKSSDW, Intel XED AVX)"
+rule vpackssdw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x6B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPACKUSWB, Intel XED AVX)"
+rule vpackuswb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x67, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPACKUSDW, Intel XED AVX)"
+rule vpackusdw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x2B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLW, Intel XED AVX)"
+rule vpsllw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLD, Intel XED AVX)"
+rule vpslld o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSLLQ, Intel XED AVX)"
+rule vpsllq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLW, Intel XED AVX)"
+rule vpsrlw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLD, Intel XED AVX)"
+rule vpsrld o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRLQ, Intel XED AVX)"
+rule vpsrlq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRAW, Intel XED AVX)"
+rule vpsraw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSRAD, Intel XED AVX)"
+rule vpsrad o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDB, Intel XED AVX)"
+rule vpaddb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDW, Intel XED AVX)"
+rule vpaddw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFD, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDD, Intel XED AVX)"
+rule vpaddd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDQ, Intel XED AVX)"
+rule vpaddq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDSB, Intel XED AVX)"
+rule vpaddsb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDSW, Intel XED AVX)"
+rule vpaddsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xED, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDUSB, Intel XED AVX)"
+rule vpaddusb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPADDUSW, Intel XED AVX)"
+rule vpaddusw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDD, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPAVGB, Intel XED AVX)"
+rule vpavgb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPAVGW, Intel XED AVX)"
+rule vpavgw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPEQB, Intel XED AVX)"
+rule vpcmpeqb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x74, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPEQW, Intel XED AVX)"
+rule vpcmpeqw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x75, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPEQD, Intel XED AVX)"
+rule vpcmpeqd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x76, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPEQQ, Intel XED AVX)"
+rule vpcmpeqq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x29, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPGTB, Intel XED AVX)"
+rule vpcmpgtb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x64, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPGTW, Intel XED AVX)"
+rule vpcmpgtw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x65, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPGTD, Intel XED AVX)"
+rule vpcmpgtd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x66, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPCMPGTQ, Intel XED AVX)"
+rule vpcmpgtq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x37, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHADDW, Intel XED AVX)"
+rule vphaddw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x01, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHADDD, Intel XED AVX)"
+rule vphaddd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x02, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHADDSW, Intel XED AVX)"
+rule vphaddsw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x03, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHSUBW, Intel XED AVX)"
+rule vphsubw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x05, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHSUBD, Intel XED AVX)"
+rule vphsubd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x06, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPHSUBSW, Intel XED AVX)"
+rule vphsubsw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x07, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULHUW, Intel XED AVX)"
+rule vpmulhuw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULHRSW, Intel XED AVX)"
+rule vpmulhrsw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x0B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULHW, Intel XED AVX)"
+rule vpmulhw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULLW, Intel XED AVX)"
+rule vpmullw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULLD, Intel XED AVX)"
+rule vpmulld o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x40, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULUDQ, Intel XED AVX)"
+rule vpmuludq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMULDQ, Intel XED AVX)"
+rule vpmuldq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x28, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSADBW, Intel XED AVX)"
+rule vpsadbw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSHUFB, Intel XED AVX)"
+rule vpshufb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x00, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSIGNB, Intel XED AVX)"
+rule vpsignb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x08, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSIGNW, Intel XED AVX)"
+rule vpsignw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x09, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSIGND, Intel XED AVX)"
+rule vpsignd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x0A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBSB, Intel XED AVX)"
+rule vpsubsb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBSW, Intel XED AVX)"
+rule vpsubsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBUSB, Intel XED AVX)"
+rule vpsubusb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBUSW, Intel XED AVX)"
+rule vpsubusw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBB, Intel XED AVX)"
+rule vpsubb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBW, Intel XED AVX)"
+rule vpsubw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBD, Intel XED AVX)"
+rule vpsubd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPSUBQ, Intel XED AVX)"
+rule vpsubq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKHBW, Intel XED AVX)"
+rule vpunpckhbw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x68, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKHWD, Intel XED AVX)"
+rule vpunpckhwd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x69, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKHDQ, Intel XED AVX)"
+rule vpunpckhdq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x6A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKHQDQ, Intel XED AVX)"
+rule vpunpckhqdq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x6D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKLBW, Intel XED AVX)"
+rule vpunpcklbw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x60, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKLWD, Intel XED AVX)"
+rule vpunpcklwd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x61, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKLDQ, Intel XED AVX)"
+rule vpunpckldq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x62, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPUNPCKLQDQ, Intel XED AVX)"
+rule vpunpcklqdq o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x6C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVLHPS, Intel XED AVX)"
+rule vmovlhps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x16, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVHLPS, Intel XED AVX)"
+rule vmovhlps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x12, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VRCPPS, Intel XED AVX)"
+rule vrcpps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x53, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VRCPPS, Intel XED AVX)"
+rule vrcpps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x53, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VRSQRTPS, Intel XED AVX)"
+rule vrsqrtps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x52, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VRSQRTPS, Intel XED AVX)"
+rule vrsqrtps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x52, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VSQRTPD, Intel XED AVX)"
+rule vsqrtpd o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x51, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VSQRTPD, Intel XED AVX)"
+rule vsqrtpd o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x51, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VSQRTPS, Intel XED AVX)"
+rule vsqrtps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x51, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VSQRTPS, Intel XED AVX)"
+rule vsqrtps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x51, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKHPD, Intel XED AVX)"
+rule vunpckhpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x15, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKHPD, Intel XED AVX)"
+rule vunpckhpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x15, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKHPS, Intel XED AVX)"
+rule vunpckhps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x15, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKHPS, Intel XED AVX)"
+rule vunpckhps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x15, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VSUBPD, Intel XED AVX)"
+rule vsubpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VSUBPD, Intel XED AVX)"
+rule vsubpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VSUBPS, Intel XED AVX)"
+rule vsubps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VSUBPS, Intel XED AVX)"
+rule vsubps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMULPD, Intel XED AVX)"
+rule vmulpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x59, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMULPD, Intel XED AVX)"
+rule vmulpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x59, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMULPS, Intel XED AVX)"
+rule vmulps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x59, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMULPS, Intel XED AVX)"
+rule vmulps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x59, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VORPD, Intel XED AVX)"
+rule vorpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x56, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VORPD, Intel XED AVX)"
+rule vorpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x56, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VORPS, Intel XED AVX)"
+rule vorps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x56, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VORPS, Intel XED AVX)"
+rule vorps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x56, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXSB, Intel XED AVX)"
+rule vpmaxsb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXSW, Intel XED AVX)"
+rule vpmaxsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXSD, Intel XED AVX)"
+rule vpmaxsd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXUB, Intel XED AVX)"
+rule vpmaxub o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXUW, Intel XED AVX)"
+rule vpmaxuw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMAXUD, Intel XED AVX)"
+rule vpmaxud o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINSB, Intel XED AVX)"
+rule vpminsb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x38, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINSW, Intel XED AVX)"
+rule vpminsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINSD, Intel XED AVX)"
+rule vpminsd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x39, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINUB, Intel XED AVX)"
+rule vpminub o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINUW, Intel XED AVX)"
+rule vpminuw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMINUD, Intel XED AVX)"
+rule vpminud o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMADDWD, Intel XED AVX)"
+rule vpmaddwd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VPMADDUBSW, Intel XED AVX)"
+rule vpmaddubsw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x04, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKLPD, Intel XED AVX)"
+rule vunpcklpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x14, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKLPD, Intel XED AVX)"
+rule vunpcklpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x14, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKLPS, Intel XED AVX)"
+rule vunpcklps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x14, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VUNPCKLPS, Intel XED AVX)"
+rule vunpcklps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x14, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VXORPD, Intel XED AVX)"
+rule vxorpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x57, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VXORPD, Intel XED AVX)"
+rule vxorpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x57, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VXORPS, Intel XED AVX)"
+rule vxorps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x57, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VXORPS, Intel XED AVX)"
+rule vxorps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x57, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVUPD, Intel XED AVX)"
+rule vmovupd o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x10, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVUPD, Intel XED AVX)"
+rule vmovupd o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x10, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVUPS, Intel XED AVX)"
+rule vmovups o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x10, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVUPS, Intel XED AVX)"
+rule vmovups o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x10, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVMSKPD, Intel XED AVX)"
+rule vmovmskpd o0:reg32, o1:xmm => x.vex 1, 0, 0, 1, 0x50, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVMSKPD, Intel XED AVX)"
+rule vmovmskpd o0:reg32, o1:ymm => x.vex 1, 0, 1, 1, 0x50, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVMSKPS, Intel XED AVX)"
+rule vmovmskps o0:reg32, o1:xmm => x.vex 1, 0, 0, 0, 0x50, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMOVMSKPS, Intel XED AVX)"
+rule vmovmskps o0:reg32, o1:ymm => x.vex 1, 0, 1, 0, 0x50, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVMSKB, Intel XED AVX)"
+rule vpmovmskb o0:reg32, o1:xmm => x.vex 1, 0, 0, 1, 0xD7, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXBW, Intel XED AVX)"
+rule vpmovsxbw o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x20, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXBD, Intel XED AVX)"
+rule vpmovsxbd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x21, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXBQ, Intel XED AVX)"
+rule vpmovsxbq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x22, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXWD, Intel XED AVX)"
+rule vpmovsxwd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x23, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXWQ, Intel XED AVX)"
+rule vpmovsxwq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x24, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVSXDQ, Intel XED AVX)"
+rule vpmovsxdq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x25, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXBW, Intel XED AVX)"
+rule vpmovzxbw o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x30, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXBD, Intel XED AVX)"
+rule vpmovzxbd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x31, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXBQ, Intel XED AVX)"
+rule vpmovzxbq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x32, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXWD, Intel XED AVX)"
+rule vpmovzxwd o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x33, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXWQ, Intel XED AVX)"
+rule vpmovzxwq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x34, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VPMOVZXDQ, Intel XED AVX)"
+rule vpmovzxdq o0:xmm, o1:xmm => x.vex 2, 0, 0, 1, 0x35, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX) (VMASKMOVDQU, Intel XED AVX)"
+rule vmaskmovdqu o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0xF7, o0, 0, o1
+
+; ---- Intel SDM Vol 2A–2C (AVX2) (avx2) ----
+
+@from "Intel SDM Vol 2A–2C (AVX2) (VPALIGNR, Intel XED AVX2)"
+rule vpalignr o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x0F, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDW, Intel XED AVX2)"
+rule vpblendw o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x0E, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VMPSADBW, Intel XED AVX2)"
+rule vmpsadbw o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x42, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFD, Intel XED AVX2)"
+rule vpshufd o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFHW, Intel XED AVX2)"
+rule vpshufhw o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 2, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFLW, Intel XED AVX2)"
+rule vpshuflw o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 3, 0x70, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLDQ, Intel XED AVX2)"
+rule vpsrldq o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x73, 3, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLDQ, Intel XED AVX2)"
+rule vpslldq o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x73, 7, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLW, Intel XED AVX2)"
+rule vpsllw o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x71, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLD, Intel XED AVX2)"
+rule vpslld o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x72, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLQ, Intel XED AVX2)"
+rule vpsllq o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x73, 6, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRAW, Intel XED AVX2)"
+rule vpsraw o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x71, 4, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRAD, Intel XED AVX2)"
+rule vpsrad o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x72, 4, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLW, Intel XED AVX2)"
+rule vpsrlw o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x71, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLD, Intel XED AVX2)"
+rule vpsrld o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x72, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLQ, Intel XED AVX2)"
+rule vpsrlq o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 1, 0, 1, 1, 0x73, 2, o0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VINSERTI128, Intel XED AVX2)"
+rule vinserti128 o0:ymm, o1:ymm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x38, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VEXTRACTI128, Intel XED AVX2)"
+rule vextracti128 o0:xmm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x39, o1, 0, o0, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPERM2I128, Intel XED AVX2)"
+rule vperm2i128 o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x46, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPERMQ, Intel XED AVX2)"
+rule vpermq o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 1, 1, 1, 0x00, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPERMPD, Intel XED AVX2)"
+rule vpermpd o0:ymm, o1:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 1, 1, 1, 0x01, o0, 0, o1, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDD, Intel XED AVX2)"
+rule vpblendd o0:xmm, o1:xmm, o2:xmm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 0, 1, 0x02, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDD, Intel XED AVX2)"
+rule vpblendd o0:ymm, o1:ymm, o2:ymm, imm
+    assert imm >= 0
+    assert imm < 256
+    x.vex.i8 3, 0, 1, 1, 0x02, o0, o1, o2, imm
+end
+@from "Intel SDM Vol 2A–2C (AVX2) (VPABSB, Intel XED AVX2)"
+rule vpabsb o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x1C, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPABSW, Intel XED AVX2)"
+rule vpabsw o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x1D, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPABSD, Intel XED AVX2)"
+rule vpabsd o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x1E, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPACKSSWB, Intel XED AVX2)"
+rule vpacksswb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x63, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPACKSSDW, Intel XED AVX2)"
+rule vpackssdw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x6B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPACKUSWB, Intel XED AVX2)"
+rule vpackuswb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x67, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPACKUSDW, Intel XED AVX2)"
+rule vpackusdw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x2B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLW, Intel XED AVX2)"
+rule vpsllw o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xF1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLD, Intel XED AVX2)"
+rule vpslld o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xF2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSLLQ, Intel XED AVX2)"
+rule vpsllq o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xF3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLW, Intel XED AVX2)"
+rule vpsrlw o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xD1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLD, Intel XED AVX2)"
+rule vpsrld o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xD2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRLQ, Intel XED AVX2)"
+rule vpsrlq o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xD3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRAW, Intel XED AVX2)"
+rule vpsraw o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xE1, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSRAD, Intel XED AVX2)"
+rule vpsrad o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xE2, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDB, Intel XED AVX2)"
+rule vpaddb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDW, Intel XED AVX2)"
+rule vpaddw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFD, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDD, Intel XED AVX2)"
+rule vpaddd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDQ, Intel XED AVX2)"
+rule vpaddq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDSB, Intel XED AVX2)"
+rule vpaddsb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDSW, Intel XED AVX2)"
+rule vpaddsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xED, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDUSB, Intel XED AVX2)"
+rule vpaddusb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPADDUSW, Intel XED AVX2)"
+rule vpaddusw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDD, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPAVGB, Intel XED AVX2)"
+rule vpavgb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE0, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPAVGW, Intel XED AVX2)"
+rule vpavgw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE3, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPEQB, Intel XED AVX2)"
+rule vpcmpeqb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x74, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPEQW, Intel XED AVX2)"
+rule vpcmpeqw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x75, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPEQD, Intel XED AVX2)"
+rule vpcmpeqd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x76, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPEQQ, Intel XED AVX2)"
+rule vpcmpeqq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x29, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPGTB, Intel XED AVX2)"
+rule vpcmpgtb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x64, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPGTW, Intel XED AVX2)"
+rule vpcmpgtw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x65, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPGTD, Intel XED AVX2)"
+rule vpcmpgtd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x66, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPCMPGTQ, Intel XED AVX2)"
+rule vpcmpgtq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x37, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHADDW, Intel XED AVX2)"
+rule vphaddw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x01, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHADDD, Intel XED AVX2)"
+rule vphaddd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x02, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHADDSW, Intel XED AVX2)"
+rule vphaddsw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x03, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHSUBW, Intel XED AVX2)"
+rule vphsubw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x05, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHSUBD, Intel XED AVX2)"
+rule vphsubd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x06, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPHSUBSW, Intel XED AVX2)"
+rule vphsubsw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x07, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMADDWD, Intel XED AVX2)"
+rule vpmaddwd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMADDUBSW, Intel XED AVX2)"
+rule vpmaddubsw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x04, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXSB, Intel XED AVX2)"
+rule vpmaxsb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXSW, Intel XED AVX2)"
+rule vpmaxsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXSD, Intel XED AVX2)"
+rule vpmaxsd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXUB, Intel XED AVX2)"
+rule vpmaxub o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXUW, Intel XED AVX2)"
+rule vpmaxuw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMAXUD, Intel XED AVX2)"
+rule vpmaxud o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3F, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINSB, Intel XED AVX2)"
+rule vpminsb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x38, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINSW, Intel XED AVX2)"
+rule vpminsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINSD, Intel XED AVX2)"
+rule vpminsd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x39, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINUB, Intel XED AVX2)"
+rule vpminub o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINUW, Intel XED AVX2)"
+rule vpminuw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMINUD, Intel XED AVX2)"
+rule vpminud o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULHUW, Intel XED AVX2)"
+rule vpmulhuw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULHRSW, Intel XED AVX2)"
+rule vpmulhrsw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x0B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULHW, Intel XED AVX2)"
+rule vpmulhw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULLW, Intel XED AVX2)"
+rule vpmullw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD5, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULLD, Intel XED AVX2)"
+rule vpmulld o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x40, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULUDQ, Intel XED AVX2)"
+rule vpmuludq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF4, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMULDQ, Intel XED AVX2)"
+rule vpmuldq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x28, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSADBW, Intel XED AVX2)"
+rule vpsadbw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFB, Intel XED AVX2)"
+rule vpshufb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x00, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSIGNB, Intel XED AVX2)"
+rule vpsignb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x08, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSIGNW, Intel XED AVX2)"
+rule vpsignw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x09, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSIGND, Intel XED AVX2)"
+rule vpsignd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x0A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBSB, Intel XED AVX2)"
+rule vpsubsb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBSW, Intel XED AVX2)"
+rule vpsubsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBUSB, Intel XED AVX2)"
+rule vpsubusb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBUSW, Intel XED AVX2)"
+rule vpsubusw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBB, Intel XED AVX2)"
+rule vpsubb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBW, Intel XED AVX2)"
+rule vpsubw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF9, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBD, Intel XED AVX2)"
+rule vpsubd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPSUBQ, Intel XED AVX2)"
+rule vpsubq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKHBW, Intel XED AVX2)"
+rule vpunpckhbw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x68, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKHWD, Intel XED AVX2)"
+rule vpunpckhwd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x69, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKHDQ, Intel XED AVX2)"
+rule vpunpckhdq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x6A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKHQDQ, Intel XED AVX2)"
+rule vpunpckhqdq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x6D, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKLBW, Intel XED AVX2)"
+rule vpunpcklbw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x60, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKLWD, Intel XED AVX2)"
+rule vpunpcklwd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x61, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKLDQ, Intel XED AVX2)"
+rule vpunpckldq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x62, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPUNPCKLQDQ, Intel XED AVX2)"
+rule vpunpcklqdq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x6C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPOR, Intel XED AVX2)"
+rule vpor o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPAND, Intel XED AVX2)"
+rule vpand o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDB, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPANDN, Intel XED AVX2)"
+rule vpandn o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDF, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPXOR, Intel XED AVX2)"
+rule vpxor o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEF, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVMSKB, Intel XED AVX2)"
+rule vpmovmskb o0:reg32, o1:ymm => x.vex 1, 0, 1, 1, 0xD7, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXBW, Intel XED AVX2)"
+rule vpmovsxbw o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x20, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXBD, Intel XED AVX2)"
+rule vpmovsxbd o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x21, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXBQ, Intel XED AVX2)"
+rule vpmovsxbq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x22, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXWD, Intel XED AVX2)"
+rule vpmovsxwd o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x23, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXWQ, Intel XED AVX2)"
+rule vpmovsxwq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x24, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVSXDQ, Intel XED AVX2)"
+rule vpmovsxdq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x25, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXBW, Intel XED AVX2)"
+rule vpmovzxbw o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x30, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXBD, Intel XED AVX2)"
+rule vpmovzxbd o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x31, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXBQ, Intel XED AVX2)"
+rule vpmovzxbq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x32, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXWD, Intel XED AVX2)"
+rule vpmovzxwd o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x33, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXWQ, Intel XED AVX2)"
+rule vpmovzxwq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x34, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPMOVZXDQ, Intel XED AVX2)"
+rule vpmovzxdq o0:ymm, o1:xmm => x.vex 2, 0, 1, 1, 0x35, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (AVX2) (VPERMD, Intel XED AVX2)"
+rule vpermd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x36, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2) (VPERMPS, Intel XED AVX2)"
+rule vpermps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x16, o0, o1, o2
+
+; ---- Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (vshift) ----
+
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSLLVD, Intel XED AVX2)"
+rule vpsllvd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x47, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSLLVD, Intel XED AVX2)"
+rule vpsllvd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x47, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSLLVQ, Intel XED AVX2)"
+rule vpsllvq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x47, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSLLVQ, Intel XED AVX2)"
+rule vpsllvq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x47, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRLVD, Intel XED AVX2)"
+rule vpsrlvd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x45, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRLVD, Intel XED AVX2)"
+rule vpsrlvd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x45, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRLVQ, Intel XED AVX2)"
+rule vpsrlvq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x45, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRLVQ, Intel XED AVX2)"
+rule vpsrlvq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x45, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRAVD, Intel XED AVX2)"
+rule vpsravd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x46, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (AVX2 Variable Shifts) (VPSRAVD, Intel XED AVX2)"
+rule vpsravd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x46, o0, o1, o2
+
+; ---- Intel SDM Vol 2A–2C (FMA3) (fma) ----
+
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD132PD, Intel XED FMA)"
+rule vfmadd132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x98, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD132PD, Intel XED FMA)"
+rule vfmadd132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x98, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD132PS, Intel XED FMA)"
+rule vfmadd132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x98, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD132PS, Intel XED FMA)"
+rule vfmadd132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x98, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD213PD, Intel XED FMA)"
+rule vfmadd213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xA8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD213PD, Intel XED FMA)"
+rule vfmadd213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xA8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD213PS, Intel XED FMA)"
+rule vfmadd213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xA8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD213PS, Intel XED FMA)"
+rule vfmadd213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xA8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD231PD, Intel XED FMA)"
+rule vfmadd231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xB8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD231PD, Intel XED FMA)"
+rule vfmadd231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xB8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD231PS, Intel XED FMA)"
+rule vfmadd231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xB8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADD231PS, Intel XED FMA)"
+rule vfmadd231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xB8, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB132PD, Intel XED FMA)"
+rule vfmaddsub132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x96, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB132PD, Intel XED FMA)"
+rule vfmaddsub132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x96, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB213PD, Intel XED FMA)"
+rule vfmaddsub213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xA6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB213PD, Intel XED FMA)"
+rule vfmaddsub213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xA6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB231PD, Intel XED FMA)"
+rule vfmaddsub231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xB6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB231PD, Intel XED FMA)"
+rule vfmaddsub231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xB6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB132PS, Intel XED FMA)"
+rule vfmaddsub132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x96, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB132PS, Intel XED FMA)"
+rule vfmaddsub132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x96, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB213PS, Intel XED FMA)"
+rule vfmaddsub213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xA6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB213PS, Intel XED FMA)"
+rule vfmaddsub213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xA6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB231PS, Intel XED FMA)"
+rule vfmaddsub231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xB6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMADDSUB231PS, Intel XED FMA)"
+rule vfmaddsub231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xB6, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD132PD, Intel XED FMA)"
+rule vfmsubadd132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x97, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD132PD, Intel XED FMA)"
+rule vfmsubadd132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x97, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD213PD, Intel XED FMA)"
+rule vfmsubadd213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xA7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD213PD, Intel XED FMA)"
+rule vfmsubadd213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xA7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD231PD, Intel XED FMA)"
+rule vfmsubadd231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xB7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD231PD, Intel XED FMA)"
+rule vfmsubadd231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xB7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD132PS, Intel XED FMA)"
+rule vfmsubadd132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x97, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD132PS, Intel XED FMA)"
+rule vfmsubadd132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x97, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD213PS, Intel XED FMA)"
+rule vfmsubadd213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xA7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD213PS, Intel XED FMA)"
+rule vfmsubadd213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xA7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD231PS, Intel XED FMA)"
+rule vfmsubadd231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xB7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUBADD231PS, Intel XED FMA)"
+rule vfmsubadd231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xB7, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB132PD, Intel XED FMA)"
+rule vfmsub132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x9A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB132PD, Intel XED FMA)"
+rule vfmsub132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x9A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB132PS, Intel XED FMA)"
+rule vfmsub132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x9A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB132PS, Intel XED FMA)"
+rule vfmsub132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x9A, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB213PD, Intel XED FMA)"
+rule vfmsub213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xAA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB213PD, Intel XED FMA)"
+rule vfmsub213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xAA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB213PS, Intel XED FMA)"
+rule vfmsub213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xAA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB213PS, Intel XED FMA)"
+rule vfmsub213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xAA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB231PD, Intel XED FMA)"
+rule vfmsub231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xBA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB231PD, Intel XED FMA)"
+rule vfmsub231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xBA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB231PS, Intel XED FMA)"
+rule vfmsub231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFMSUB231PS, Intel XED FMA)"
+rule vfmsub231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xBA, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD132PD, Intel XED FMA)"
+rule vfnmadd132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x9C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD132PD, Intel XED FMA)"
+rule vfnmadd132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x9C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD132PS, Intel XED FMA)"
+rule vfnmadd132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x9C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD132PS, Intel XED FMA)"
+rule vfnmadd132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x9C, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD213PD, Intel XED FMA)"
+rule vfnmadd213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xAC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD213PD, Intel XED FMA)"
+rule vfnmadd213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xAC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD213PS, Intel XED FMA)"
+rule vfnmadd213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xAC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD213PS, Intel XED FMA)"
+rule vfnmadd213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xAC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD231PD, Intel XED FMA)"
+rule vfnmadd231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xBC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD231PD, Intel XED FMA)"
+rule vfnmadd231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xBC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD231PS, Intel XED FMA)"
+rule vfnmadd231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMADD231PS, Intel XED FMA)"
+rule vfnmadd231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xBC, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB132PD, Intel XED FMA)"
+rule vfnmsub132pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0x9E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB132PD, Intel XED FMA)"
+rule vfnmsub132pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0x9E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB132PS, Intel XED FMA)"
+rule vfnmsub132ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x9E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB132PS, Intel XED FMA)"
+rule vfnmsub132ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x9E, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB213PD, Intel XED FMA)"
+rule vfnmsub213pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xAE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB213PD, Intel XED FMA)"
+rule vfnmsub213pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xAE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB213PS, Intel XED FMA)"
+rule vfnmsub213ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xAE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB213PS, Intel XED FMA)"
+rule vfnmsub213ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xAE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB231PD, Intel XED FMA)"
+rule vfnmsub231pd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xBE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB231PD, Intel XED FMA)"
+rule vfnmsub231pd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 1, 1, 1, 0xBE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB231PS, Intel XED FMA)"
+rule vfnmsub231ps o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBE, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (FMA3) (VFNMSUB231PS, Intel XED FMA)"
+rule vfnmsub231ps o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0xBE, o0, o1, o2

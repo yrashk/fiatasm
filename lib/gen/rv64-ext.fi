@@ -1,0 +1,713 @@
+; gen/rv64-ext.fi – Auto-generated RISC-V 64 extension encodings.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/riscv/riscv-opcodes (vendored in third_party/isa-specs/rv64/)
+; Generator: python3 tools/gen_isa_rules.py rv64
+; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.
+; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).
+; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).
+
+; ---- Floating-point registers (class `freg`, encoding 0..31) ----
+
+let f0  : freg = 0
+let f1  : freg = 1
+let f2  : freg = 2
+let f3  : freg = 3
+let f4  : freg = 4
+let f5  : freg = 5
+let f6  : freg = 6
+let f7  : freg = 7
+let f8  : freg = 8
+let f9  : freg = 9
+let f10 : freg = 10
+let f11 : freg = 11
+let f12 : freg = 12
+let f13 : freg = 13
+let f14 : freg = 14
+let f15 : freg = 15
+let f16 : freg = 16
+let f17 : freg = 17
+let f18 : freg = 18
+let f19 : freg = 19
+let f20 : freg = 20
+let f21 : freg = 21
+let f22 : freg = 22
+let f23 : freg = 23
+let f24 : freg = 24
+let f25 : freg = 25
+let f26 : freg = 26
+let f27 : freg = 27
+let f28 : freg = 28
+let f29 : freg = 29
+let f30 : freg = 30
+let f31 : freg = 31
+
+; ---- RV64I Base Integer (remaining) (rv_i) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
+rule fence => emit 4, 0x0000000F | (0xF << 24) | (0xF << 20)
+@from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
+rule fence pred, succ
+    assert pred >= 0
+    assert pred < 16
+    assert succ >= 0
+    assert succ < 16
+    emit 4, 0x0000000F | ((pred & 0xF) << 24) | ((succ & 0xF) << 20)
+end
+@from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (EBREAK, riscv-opcodes:rv_i)"
+rule ebreak => emit 4, 0x00100073
+
+; ---- RV64I 64-bit Word Operations (rv64_i) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (ADDIW, riscv-opcodes:rv64_i)"
+rule addiw d:reg, s1:reg, imm
+    assert fits(12, imm)
+    emit 4, 0x0000001B | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SLLIW, riscv-opcodes:rv64_i)"
+rule slliw d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 32
+    emit 4, 0x0000101B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRLIW, riscv-opcodes:rv64_i)"
+rule srliw d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 32
+    emit 4, 0x0000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRAIW, riscv-opcodes:rv64_i)"
+rule sraiw d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 32
+    emit 4, 0x4000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (ADDW, riscv-opcodes:rv64_i)"
+rule addw d:reg, s1:reg, s2:reg => emit 4, 0x0000003B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SUBW, riscv-opcodes:rv64_i)"
+rule subw d:reg, s1:reg, s2:reg => emit 4, 0x4000003B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SLLW, riscv-opcodes:rv64_i)"
+rule sllw d:reg, s1:reg, s2:reg => emit 4, 0x0000103B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRLW, riscv-opcodes:rv64_i)"
+rule srlw d:reg, s1:reg, s2:reg => emit 4, 0x0000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRAW, riscv-opcodes:rv64_i)"
+rule sraw d:reg, s1:reg, s2:reg => emit 4, 0x4000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- M Extension (Multiply/Divide High) (rv_m) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULH, riscv-opcodes:rv_m)"
+rule mulh d:reg, s1:reg, s2:reg => emit 4, 0x02001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHSU, riscv-opcodes:rv_m)"
+rule mulhsu d:reg, s1:reg, s2:reg => emit 4, 0x02002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHU, riscv-opcodes:rv_m)"
+rule mulhu d:reg, s1:reg, s2:reg => emit 4, 0x02003033 | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- RV64M 32-bit Word Multiply/Divide (rv64_m) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULW, riscv-opcodes:rv64_m)"
+rule mulw d:reg, s1:reg, s2:reg => emit 4, 0x0200003B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (DIVW, riscv-opcodes:rv64_m)"
+rule divw d:reg, s1:reg, s2:reg => emit 4, 0x0200403B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (DIVUW, riscv-opcodes:rv64_m)"
+rule divuw d:reg, s1:reg, s2:reg => emit 4, 0x0200503B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (REMW, riscv-opcodes:rv64_m)"
+rule remw d:reg, s1:reg, s2:reg => emit 4, 0x0200603B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (REMUW, riscv-opcodes:rv64_m)"
+rule remuw d:reg, s1:reg, s2:reg => emit 4, 0x0200703B | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- A Extension (32-bit Atomics) (rv_a) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.W, riscv-opcodes:rv_a)"
+rule lr.w d:reg, [s1:reg] => emit 4, 0x1000202F | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.W, riscv-opcodes:rv_a)"
+rule sc.w d:reg, s2:reg, [s1:reg] => emit 4, 0x1800202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.W, riscv-opcodes:rv_a)"
+rule amoswap.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0800202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.W, riscv-opcodes:rv_a)"
+rule amoadd.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.W, riscv-opcodes:rv_a)"
+rule amoxor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x2000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.W, riscv-opcodes:rv_a)"
+rule amoand.w d:reg, s2:reg, [s1:reg] => emit 4, 0x6000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.W, riscv-opcodes:rv_a)"
+rule amoor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x4000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.W, riscv-opcodes:rv_a)"
+rule amomin.w d:reg, s2:reg, [s1:reg] => emit 4, 0x8000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.W, riscv-opcodes:rv_a)"
+rule amomax.w d:reg, s2:reg, [s1:reg] => emit 4, 0xA000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.W, riscv-opcodes:rv_a)"
+rule amominu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xC000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.W, riscv-opcodes:rv_a)"
+rule amomaxu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xE000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- RV64A (64-bit Atomics) (rv64_a) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.D, riscv-opcodes:rv64_a)"
+rule lr.d d:reg, [s1:reg] => emit 4, 0x1000302F | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.D, riscv-opcodes:rv64_a)"
+rule sc.d d:reg, s2:reg, [s1:reg] => emit 4, 0x1800302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.D, riscv-opcodes:rv64_a)"
+rule amoswap.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0800302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.D, riscv-opcodes:rv64_a)"
+rule amoadd.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.D, riscv-opcodes:rv64_a)"
+rule amoxor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x2000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.D, riscv-opcodes:rv64_a)"
+rule amoand.d d:reg, s2:reg, [s1:reg] => emit 4, 0x6000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.D, riscv-opcodes:rv64_a)"
+rule amoor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x4000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.D, riscv-opcodes:rv64_a)"
+rule amomin.d d:reg, s2:reg, [s1:reg] => emit 4, 0x8000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.D, riscv-opcodes:rv64_a)"
+rule amomax.d d:reg, s2:reg, [s1:reg] => emit 4, 0xA000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.D, riscv-opcodes:rv64_a)"
+rule amominu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xC000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.D, riscv-opcodes:rv64_a)"
+rule amomaxu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xE000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- F Extension (Single-Precision FP) (rv_f) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLW, riscv-opcodes:rv_f)"
+rule flw d:freg, [s1:reg + imm]
+    assert fits(12, imm)
+    emit 4, 0x00002007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSW, riscv-opcodes:rv_f)"
+rule fsw [s1:reg + imm], s2:freg
+    assert fits(12, imm)
+    emit 4, 0x00002027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMADD.S, riscv-opcodes:rv_f)"
+rule fmadd.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x00000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMADD.S, riscv-opcodes:rv_f)"
+rule fmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x00000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMSUB.S, riscv-opcodes:rv_f)"
+rule fmsub.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x00000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMSUB.S, riscv-opcodes:rv_f)"
+rule fmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x00000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMSUB.S, riscv-opcodes:rv_f)"
+rule fnmsub.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0000004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMSUB.S, riscv-opcodes:rv_f)"
+rule fnmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x0000004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMADD.S, riscv-opcodes:rv_f)"
+rule fnmadd.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0000004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMADD.S, riscv-opcodes:rv_f)"
+rule fnmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x0000004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FADD.S, riscv-opcodes:rv_f)"
+rule fadd.s d:freg, s1:freg, s2:freg => emit 4, 0x00000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FADD.S, riscv-opcodes:rv_f)"
+rule fadd.s d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x00000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSUB.S, riscv-opcodes:rv_f)"
+rule fsub.s d:freg, s1:freg, s2:freg => emit 4, 0x08000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSUB.S, riscv-opcodes:rv_f)"
+rule fsub.s d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x08000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMUL.S, riscv-opcodes:rv_f)"
+rule fmul.s d:freg, s1:freg, s2:freg => emit 4, 0x10000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMUL.S, riscv-opcodes:rv_f)"
+rule fmul.s d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x10000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FDIV.S, riscv-opcodes:rv_f)"
+rule fdiv.s d:freg, s1:freg, s2:freg => emit 4, 0x18000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FDIV.S, riscv-opcodes:rv_f)"
+rule fdiv.s d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x18000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSQRT.S, riscv-opcodes:rv_f)"
+rule fsqrt.s d:freg, s1:freg => emit 4, 0x58000053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSQRT.S, riscv-opcodes:rv_f)"
+rule fsqrt.s d:freg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x58000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJ.S, riscv-opcodes:rv_f)"
+rule fsgnj.s d:freg, s1:freg, s2:freg => emit 4, 0x20000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJN.S, riscv-opcodes:rv_f)"
+rule fsgnjn.s d:freg, s1:freg, s2:freg => emit 4, 0x20001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJX.S, riscv-opcodes:rv_f)"
+rule fsgnjx.s d:freg, s1:freg, s2:freg => emit 4, 0x20002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMIN.S, riscv-opcodes:rv_f)"
+rule fmin.s d:freg, s1:freg, s2:freg => emit 4, 0x28000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMAX.S, riscv-opcodes:rv_f)"
+rule fmax.s d:freg, s1:freg, s2:freg => emit 4, 0x28001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.W.S, riscv-opcodes:rv_f)"
+rule fcvt.w.s d:reg, s1:freg => emit 4, 0xC0000053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.W.S, riscv-opcodes:rv_f)"
+rule fcvt.w.s d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.WU.S, riscv-opcodes:rv_f)"
+rule fcvt.wu.s d:reg, s1:freg => emit 4, 0xC0100053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.WU.S, riscv-opcodes:rv_f)"
+rule fcvt.wu.s d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.X.W, riscv-opcodes:rv_f)"
+rule fmv.x.w d:reg, s1:freg => emit 4, 0xE0000053 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FEQ.S, riscv-opcodes:rv_f)"
+rule feq.s d:reg, s1:freg, s2:freg => emit 4, 0xA0002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLT.S, riscv-opcodes:rv_f)"
+rule flt.s d:reg, s1:freg, s2:freg => emit 4, 0xA0001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLE.S, riscv-opcodes:rv_f)"
+rule fle.s d:reg, s1:freg, s2:freg => emit 4, 0xA0000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCLASS.S, riscv-opcodes:rv_f)"
+rule fclass.s d:reg, s1:freg => emit 4, 0xE0001053 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.W, riscv-opcodes:rv_f)"
+rule fcvt.s.w d:freg, s1:reg => emit 4, 0xD0000053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.W, riscv-opcodes:rv_f)"
+rule fcvt.s.w d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.WU, riscv-opcodes:rv_f)"
+rule fcvt.s.wu d:freg, s1:reg => emit 4, 0xD0100053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.WU, riscv-opcodes:rv_f)"
+rule fcvt.s.wu d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.W.X, riscv-opcodes:rv_f)"
+rule fmv.w.x d:freg, s1:reg => emit 4, 0xF0000053 | (s1 << 15) | (d << 7)
+
+; ---- RV64F (64-bit Int <-> Single FP) (rv64_f) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.L.S, riscv-opcodes:rv64_f)"
+rule fcvt.l.s d:reg, s1:freg => emit 4, 0xC0200053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.L.S, riscv-opcodes:rv64_f)"
+rule fcvt.l.s d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.LU.S, riscv-opcodes:rv64_f)"
+rule fcvt.lu.s d:reg, s1:freg => emit 4, 0xC0300053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.LU.S, riscv-opcodes:rv64_f)"
+rule fcvt.lu.s d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.L, riscv-opcodes:rv64_f)"
+rule fcvt.s.l d:freg, s1:reg => emit 4, 0xD0200053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.L, riscv-opcodes:rv64_f)"
+rule fcvt.s.l d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.LU, riscv-opcodes:rv64_f)"
+rule fcvt.s.lu d:freg, s1:reg => emit 4, 0xD0300053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.LU, riscv-opcodes:rv64_f)"
+rule fcvt.s.lu d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+
+; ---- D Extension (Double-Precision FP) (rv_d) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLD, riscv-opcodes:rv_d)"
+rule fld d:freg, [s1:reg + imm]
+    assert fits(12, imm)
+    emit 4, 0x00003007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSD, riscv-opcodes:rv_d)"
+rule fsd [s1:reg + imm], s2:freg
+    assert fits(12, imm)
+    emit 4, 0x00003027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMADD.D, riscv-opcodes:rv_d)"
+rule fmadd.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x02000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMADD.D, riscv-opcodes:rv_d)"
+rule fmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x02000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMSUB.D, riscv-opcodes:rv_d)"
+rule fmsub.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x02000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMSUB.D, riscv-opcodes:rv_d)"
+rule fmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x02000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMSUB.D, riscv-opcodes:rv_d)"
+rule fnmsub.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0200004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMSUB.D, riscv-opcodes:rv_d)"
+rule fnmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x0200004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMADD.D, riscv-opcodes:rv_d)"
+rule fnmadd.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0200004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMADD.D, riscv-opcodes:rv_d)"
+rule fnmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x0200004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FADD.D, riscv-opcodes:rv_d)"
+rule fadd.d d:freg, s1:freg, s2:freg => emit 4, 0x02000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FADD.D, riscv-opcodes:rv_d)"
+rule fadd.d d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x02000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSUB.D, riscv-opcodes:rv_d)"
+rule fsub.d d:freg, s1:freg, s2:freg => emit 4, 0x0A000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSUB.D, riscv-opcodes:rv_d)"
+rule fsub.d d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x0A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMUL.D, riscv-opcodes:rv_d)"
+rule fmul.d d:freg, s1:freg, s2:freg => emit 4, 0x12000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMUL.D, riscv-opcodes:rv_d)"
+rule fmul.d d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x12000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FDIV.D, riscv-opcodes:rv_d)"
+rule fdiv.d d:freg, s1:freg, s2:freg => emit 4, 0x1A000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FDIV.D, riscv-opcodes:rv_d)"
+rule fdiv.d d:freg, s1:freg, s2:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x1A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSQRT.D, riscv-opcodes:rv_d)"
+rule fsqrt.d d:freg, s1:freg => emit 4, 0x5A000053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSQRT.D, riscv-opcodes:rv_d)"
+rule fsqrt.d d:freg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x5A000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJ.D, riscv-opcodes:rv_d)"
+rule fsgnj.d d:freg, s1:freg, s2:freg => emit 4, 0x22000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJN.D, riscv-opcodes:rv_d)"
+rule fsgnjn.d d:freg, s1:freg, s2:freg => emit 4, 0x22001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJX.D, riscv-opcodes:rv_d)"
+rule fsgnjx.d d:freg, s1:freg, s2:freg => emit 4, 0x22002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMIN.D, riscv-opcodes:rv_d)"
+rule fmin.d d:freg, s1:freg, s2:freg => emit 4, 0x2A000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMAX.D, riscv-opcodes:rv_d)"
+rule fmax.d d:freg, s1:freg, s2:freg => emit 4, 0x2A001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.S.D, riscv-opcodes:rv_d)"
+rule fcvt.s.d d:freg, s1:freg => emit 4, 0x40100053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.S.D, riscv-opcodes:rv_d)"
+rule fcvt.s.d d:freg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x40100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.S, riscv-opcodes:rv_d)"
+rule fcvt.d.s d:freg, s1:freg => emit 4, 0x42000053 | (s1 << 15) | (0 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.S, riscv-opcodes:rv_d)"
+rule fcvt.d.s d:freg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0x42000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FEQ.D, riscv-opcodes:rv_d)"
+rule feq.d d:reg, s1:freg, s2:freg => emit 4, 0xA2002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLT.D, riscv-opcodes:rv_d)"
+rule flt.d d:reg, s1:freg, s2:freg => emit 4, 0xA2001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLE.D, riscv-opcodes:rv_d)"
+rule fle.d d:reg, s1:freg, s2:freg => emit 4, 0xA2000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCLASS.D, riscv-opcodes:rv_d)"
+rule fclass.d d:reg, s1:freg => emit 4, 0xE2001053 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.W.D, riscv-opcodes:rv_d)"
+rule fcvt.w.d d:reg, s1:freg => emit 4, 0xC2000053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.W.D, riscv-opcodes:rv_d)"
+rule fcvt.w.d d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.WU.D, riscv-opcodes:rv_d)"
+rule fcvt.wu.d d:reg, s1:freg => emit 4, 0xC2100053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.WU.D, riscv-opcodes:rv_d)"
+rule fcvt.wu.d d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.W, riscv-opcodes:rv_d)"
+rule fcvt.d.w d:freg, s1:reg => emit 4, 0xD2000053 | (s1 << 15) | (0 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.W, riscv-opcodes:rv_d)"
+rule fcvt.d.w d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.WU, riscv-opcodes:rv_d)"
+rule fcvt.d.wu d:freg, s1:reg => emit 4, 0xD2100053 | (s1 << 15) | (0 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.WU, riscv-opcodes:rv_d)"
+rule fcvt.d.wu d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+
+; ---- RV64D (64-bit Int <-> Double FP) (rv64_d) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.L.D, riscv-opcodes:rv64_d)"
+rule fcvt.l.d d:reg, s1:freg => emit 4, 0xC2200053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.L.D, riscv-opcodes:rv64_d)"
+rule fcvt.l.d d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.LU.D, riscv-opcodes:rv64_d)"
+rule fcvt.lu.d d:reg, s1:freg => emit 4, 0xC2300053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.LU.D, riscv-opcodes:rv64_d)"
+rule fcvt.lu.d d:reg, s1:freg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xC2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.X.D, riscv-opcodes:rv64_d)"
+rule fmv.x.d d:reg, s1:freg => emit 4, 0xE2000053 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.L, riscv-opcodes:rv64_d)"
+rule fcvt.d.l d:freg, s1:reg => emit 4, 0xD2200053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.L, riscv-opcodes:rv64_d)"
+rule fcvt.d.l d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.LU, riscv-opcodes:rv64_d)"
+rule fcvt.d.lu d:freg, s1:reg => emit 4, 0xD2300053 | (s1 << 15) | (7 << 12) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.LU, riscv-opcodes:rv64_d)"
+rule fcvt.d.lu d:freg, s1:reg, rm
+    assert rm >= 0
+    assert rm <= 7
+    emit 4, 0xD2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.D.X, riscv-opcodes:rv64_d)"
+rule fmv.d.x d:freg, s1:reg => emit 4, 0xF2000053 | (s1 << 15) | (d << 7)
+
+; ---- Zicsr (Control and Status Registers) (rv_zicsr) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRW, riscv-opcodes:rv_zicsr)"
+rule csrrw d:reg, csr, s1:reg
+    assert csr >= 0
+    assert csr < 4096
+    emit 4, 0x00001073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRS, riscv-opcodes:rv_zicsr)"
+rule csrrs d:reg, csr, s1:reg
+    assert csr >= 0
+    assert csr < 4096
+    emit 4, 0x00002073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRC, riscv-opcodes:rv_zicsr)"
+rule csrrc d:reg, csr, s1:reg
+    assert csr >= 0
+    assert csr < 4096
+    emit 4, 0x00003073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRWI, riscv-opcodes:rv_zicsr)"
+rule csrrwi d:reg, csr, zimm
+    assert csr >= 0
+    assert csr < 4096
+    assert zimm >= 0
+    assert zimm < 32
+    emit 4, 0x00005073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRSI, riscv-opcodes:rv_zicsr)"
+rule csrrsi d:reg, csr, zimm
+    assert csr >= 0
+    assert csr < 4096
+    assert zimm >= 0
+    assert zimm < 32
+    emit 4, 0x00006073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRCI, riscv-opcodes:rv_zicsr)"
+rule csrrci d:reg, csr, zimm
+    assert csr >= 0
+    assert csr < 4096
+    assert zimm >= 0
+    assert zimm < 32
+    emit 4, 0x00007073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
+end
+
+; ---- Zifencei (Instruction-Fetch Fence) (rv_zifencei) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §6 Zifencei (FENCE.I, riscv-opcodes:rv_zifencei)"
+rule fence.i => emit 4, 0x0000100F
+
+; ---- Zba (Address Generation Bitmanip) (rv_zba) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH1ADD, riscv-opcodes:rv_zba)"
+rule sh1add d:reg, s1:reg, s2:reg => emit 4, 0x20002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH2ADD, riscv-opcodes:rv_zba)"
+rule sh2add d:reg, s1:reg, s2:reg => emit 4, 0x20004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH3ADD, riscv-opcodes:rv_zba)"
+rule sh3add d:reg, s1:reg, s2:reg => emit 4, 0x20006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- RV64 Zba (Word Address Generation) (rv64_zba) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (ADD.UW, riscv-opcodes:rv64_zba)"
+rule add.uw d:reg, s1:reg, s2:reg => emit 4, 0x0800003B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH1ADD.UW, riscv-opcodes:rv64_zba)"
+rule sh1add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000203B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH2ADD.UW, riscv-opcodes:rv64_zba)"
+rule sh2add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000403B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH3ADD.UW, riscv-opcodes:rv64_zba)"
+rule sh3add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000603B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SLLI.UW, riscv-opcodes:rv64_zba)"
+rule slli.uw d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x0800101B | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end
+
+; ---- Zbb (Basic Bit Manipulation) (rv_zbb) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ANDN, riscv-opcodes:rv_zbb)"
+rule andn d:reg, s1:reg, s2:reg => emit 4, 0x40007033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ORN, riscv-opcodes:rv_zbb)"
+rule orn d:reg, s1:reg, s2:reg => emit 4, 0x40006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (XNOR, riscv-opcodes:rv_zbb)"
+rule xnor d:reg, s1:reg, s2:reg => emit 4, 0x40004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CLZ, riscv-opcodes:rv_zbb)"
+rule clz d:reg, s1:reg => emit 4, 0x60001013 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CTZ, riscv-opcodes:rv_zbb)"
+rule ctz d:reg, s1:reg => emit 4, 0x60101013 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CPOP, riscv-opcodes:rv_zbb)"
+rule cpop d:reg, s1:reg => emit 4, 0x60201013 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MAX, riscv-opcodes:rv_zbb)"
+rule max d:reg, s1:reg, s2:reg => emit 4, 0x0A006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MAXU, riscv-opcodes:rv_zbb)"
+rule maxu d:reg, s1:reg, s2:reg => emit 4, 0x0A007033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MIN, riscv-opcodes:rv_zbb)"
+rule min d:reg, s1:reg, s2:reg => emit 4, 0x0A004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MINU, riscv-opcodes:rv_zbb)"
+rule minu d:reg, s1:reg, s2:reg => emit 4, 0x0A005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (SEXT.B, riscv-opcodes:rv_zbb)"
+rule sext.b d:reg, s1:reg => emit 4, 0x60401013 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (SEXT.H, riscv-opcodes:rv_zbb)"
+rule sext.h d:reg, s1:reg => emit 4, 0x60501013 | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROL, riscv-opcodes:rv_zbb)"
+rule rol d:reg, s1:reg, s2:reg => emit 4, 0x60001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROR, riscv-opcodes:rv_zbb)"
+rule ror d:reg, s1:reg, s2:reg => emit 4, 0x60005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ORC.B, riscv-opcodes:rv_zbb)"
+rule orc.b d:reg, s1:reg => emit 4, 0x28705013 | (s1 << 15) | (d << 7)
+
+; ---- RV64 Zbb (Word Bit Manipulation) (rv64_zbb) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CLZW, riscv-opcodes:rv64_zbb)"
+rule clzw d:reg, s1:reg => emit 4, 0x6000101B | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CTZW, riscv-opcodes:rv64_zbb)"
+rule ctzw d:reg, s1:reg => emit 4, 0x6010101B | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CPOPW, riscv-opcodes:rv64_zbb)"
+rule cpopw d:reg, s1:reg => emit 4, 0x6020101B | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROLW, riscv-opcodes:rv64_zbb)"
+rule rolw d:reg, s1:reg, s2:reg => emit 4, 0x6000103B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORW, riscv-opcodes:rv64_zbb)"
+rule rorw d:reg, s1:reg, s2:reg => emit 4, 0x6000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORIW, riscv-opcodes:rv64_zbb)"
+rule roriw d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 32
+    emit 4, 0x6000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORI, riscv-opcodes:rv64_zbb)"
+rule rori d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x60005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (REV8, riscv-opcodes:rv64_zbb)"
+rule rev8 d:reg, s1:reg => emit 4, 0x6B805013 | (s1 << 15) | (d << 7)
+
+; ---- Zbc (Carry-Less Multiplication) (rv_zbc) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMUL, riscv-opcodes:rv_zbc)"
+rule clmul d:reg, s1:reg, s2:reg => emit 4, 0x0A001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMULR, riscv-opcodes:rv_zbc)"
+rule clmulr d:reg, s1:reg, s2:reg => emit 4, 0x0A002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMULH, riscv-opcodes:rv_zbc)"
+rule clmulh d:reg, s1:reg, s2:reg => emit 4, 0x0A003033 | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- Zbs (Single-Bit Instructions) (rv_zbs) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BCLR, riscv-opcodes:rv_zbs)"
+rule bclr d:reg, s1:reg, s2:reg => emit 4, 0x48001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BEXT, riscv-opcodes:rv_zbs)"
+rule bext d:reg, s1:reg, s2:reg => emit 4, 0x48005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BINV, riscv-opcodes:rv_zbs)"
+rule binv d:reg, s1:reg, s2:reg => emit 4, 0x68001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BSET, riscv-opcodes:rv_zbs)"
+rule bset d:reg, s1:reg, s2:reg => emit 4, 0x28001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+
+; ---- RV64 Zbs (Single-Bit Immediate) (rv64_zbs) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BCLRI, riscv-opcodes:rv64_zbs)"
+rule bclri d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x48001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BEXTI, riscv-opcodes:rv64_zbs)"
+rule bexti d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x48005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BINVI, riscv-opcodes:rv64_zbs)"
+rule binvi d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x68001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BSETI, riscv-opcodes:rv64_zbs)"
+rule bseti d:reg, s1:reg, n
+    assert n >= 0
+    assert n < 64
+    emit 4, 0x28001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
+end

@@ -151,17 +151,17 @@ check: fiat0 lint conform fiat selfhost cross $(CHECKS)
 	@echo ALL GREEN
 conform: fiat0
 	python3 tests/run.py $(F)
-build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi build/fiat0
+build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
-build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi build/fiat0
+build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
-build/fiat-rv64: src/fiat-rv64.fi src/*.fi lib/*.fi build/fiat0
+build/fiat-rv64: src/fiat-rv64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
-$(MAC).unsigned: $(MAC_SRC) src/*.fi lib/*.fi build/fiat0
+$(MAC).unsigned: $(MAC_SRC) src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
-build/%: spikes/%.fi lib/*.fi build/fiat0
+build/%: spikes/%.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
-build/%.bin: spikes/%.fi lib/*.fi build/fiat0
+build/%.bin: spikes/%.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
 lux: build/lux-x64 build/lux-a64
 	test "`build/lux-x64`" = "fiat lux"
@@ -197,8 +197,16 @@ observe: build/fiat build/fiat-x64
 lint:
 	python3 tools/lint.py
 	python3 tools/isa_coverage.py --check
+regen-isa:
+	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm
+	python3 tools/gen_isa_rules.py --all
+update-isa-specs:
+	python3 tools/update_isa_specs.py --all --regen
+gen-isa: build/fiat0
+	python3 spikes/gen_isa_diff.py
 isa: build/fiat0 build/fiat
 	python3 spikes/isa_diff.py
+	python3 spikes/gen_isa_diff.py
 aircheck: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) $(if $(AIR_LLVM_BIN),--llvm-bin "$(AIR_LLVM_BIN)")
 air-metal: build/fiat0 $(HOST_FIAT)
@@ -275,4 +283,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: fiat0 smoke check lint isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
+.PHONY: fiat0 smoke check lint regen-isa update-isa-specs gen-isa isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck

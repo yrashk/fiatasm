@@ -321,3 +321,5 @@ rule bgeu a:reg, b:reg, t => rv.bcc 7, a, b, t
 rule ecall => emit 4, 0x00000073
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 NOP (ADDI x0, x0, 0)"
 rule nop   => emit 4, 0x00000013
+
+include "gen/rv64-ext.fi"

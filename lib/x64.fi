@@ -705,3 +705,5 @@ rule jge t => x.jcc 13, t
 rule jle t => x.jcc 14, t
 @from "Intel SDM vol 2A, Jcc (JG: cc=15)"
 rule jg  t => x.jcc 15, t
+
+include "gen/x64-ext.fi"

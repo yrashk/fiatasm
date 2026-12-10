@@ -29,14 +29,38 @@ VALID_KINDS = {'host', 'target'}
 VALID_STATUSES = {'implemented', 'planned'}
 
 
-def parse_fi(path):
+GEN_INCLUDE_RE = re.compile(r'^\s*include\s+"(gen/[^"]+)"')
+
+
+def _read_fi_lines(path, follow_gen=True, seen=None):
+    if seen is None:
+        seen = set()
+    real = os.path.realpath(path)
+    if real in seen:
+        return []
+    seen.add(real)
+    lines = open(path, encoding='utf-8').read().splitlines()
+    if not follow_gen:
+        return lines
+    out = []
+    base_dir = os.path.dirname(os.path.abspath(path))
+    for line in lines:
+        out.append(line)
+        m = GEN_INCLUDE_RE.match(line.split(';', 1)[0])
+        if m:
+            inc = os.path.join(base_dir, m.group(1))
+            if os.path.isfile(inc):
+                out.extend(_read_fi_lines(inc, follow_gen=True, seen=seen))
+    return out
+
+
+def parse_fi(path, follow_gen=True):
     """Extract rule heads, exact operand-form signatures, register classes, and @from count from a .fi file."""
-    text = open(path, encoding='utf-8').read()
     rule_forms = {}
     reg_classes = {}
     froms = []
     first_pattern = False
-    for line in text.splitlines():
+    for line in _read_fi_lines(path, follow_gen=follow_gen):
         source = line.split(';', 1)[0].strip()
         if not source:
             continue
