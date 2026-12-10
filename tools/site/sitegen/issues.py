@@ -1,0 +1,251 @@
+"""GitHub Issues & PRs dependency graph builder (--fetch) and /issues/ page renderer.
+
+Ported and adapted from yrashk/ycxx's sitegen/issues.py:
+- Directed edges: `closes` (Fixes/Closes/Resolves #N), `sub` (sub-issues), `mention` (#N in body/comments).
+- Emits build/site/issues/graph.json for site/assets/graph.js (D3 force-directed canvas).
+- Caches raw fetch in build/site-data/issues-raw.json so offline rebuilds reuse the last fetch.
+"""
+
+from html import escape
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from .layout import Page, REPO_URL
+
+REPO = 'yrashk/fiatasm'
+REF_RE = re.compile(r'(?:(?<![\w/#])#|\byrashk/fiatasm#|https://github\.com/yrashk/fiatasm/(?:issues|pull)/)(\d{1,5})\b')
+CLOSE_RE = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:yrashk/fiatasm)?#(\d{1,5})\b', re.I)
+
+
+def _gh_pages(path: str) -> list[dict]:
+    sep = '&' if '?' in path else '?'
+    page = 1
+    out: list[dict] = []
+    while True:
+        p = subprocess.run(
+            ['gh', 'api', f'{path}{sep}per_page=100&page={page}'],
+            capture_output=True,
+            text=True,
+        )
+        if p.returncode != 0:
+            raise RuntimeError((p.stderr or p.stdout).strip()[:300])
+        batch = json.loads(p.stdout)
+        if not batch:
+            return out
+        out.extend(batch)
+        if len(batch) < 100:
+            return out
+        page += 1
+
+
+def _status_of(it: dict) -> str:
+    labels = it.get('labels', [])
+    if it.get('pr'):
+        if it.get('merged_at'):
+            return 'merged'
+        return 'closed' if it.get('state') == 'closed' else 'pr-open'
+    if it.get('state') == 'closed':
+        return 'closed'
+    if 'status:claimed' in labels:
+        return 'claimed'
+    if 'status:needs-decision' in labels:
+        return 'needs-decision'
+    return 'open'
+
+
+def build_graph_data(raw: dict) -> dict:
+    items = raw.get('items', [])
+    comments = raw.get('comments', [])
+    subs = raw.get('subs', {})
+
+    comment_text: dict[int, list[str]] = {}
+    for c in comments:
+        comment_text.setdefault(c['issue'], []).append(c.get('body') or '')
+
+    known = {i['number'] for i in items}
+    nodes = []
+    edges_set: set[tuple[int, int, str]] = set()
+
+    for it in items:
+        num = it['number']
+        labels = it.get('labels', [])
+        areas = sorted(lb[5:] for lb in labels if lb.startswith('area:'))
+        kinds = [lb[5:] for lb in labels if lb.startswith('kind:')]
+        kind = kinds[0] if kinds else ('bug' if 'bug' in labels else '')
+        body = it.get('body') or ''
+        ctexts = comment_text.get(num, [])
+        total_chars = len(body) + sum(len(t) for t in ctexts)
+
+        nodes.append({
+            'n': num,
+            'title': it.get('title', ''),
+            'pr': bool(it.get('pr')),
+            'status': _status_of(it),
+            'areas': areas,
+            'kind': kind,
+            'created': it.get('created_at', ''),
+            'text': total_chars,
+        })
+
+        closed_targets = {int(m.group(1)) for m in CLOSE_RE.finditer(body)}
+        for t in closed_targets:
+            if t in known and t != num:
+                edges_set.add((num, t, 'closes'))
+
+        all_refs = {int(m.group(1)) for m in REF_RE.finditer(body)}
+        for ct in ctexts:
+            all_refs.update(int(m.group(1)) for m in REF_RE.finditer(ct))
+        for t in all_refs:
+            if t in known and t != num and t not in closed_targets:
+                edges_set.add((num, t, 'mention'))
+
+    for parent_s, children in subs.items():
+        p = int(parent_s)
+        for ch in children:
+            if p in known and ch in known and p != ch:
+                edges_set.add((p, ch, 'sub'))
+
+    edges = [[a, b, k] for (a, b, k) in sorted(edges_set)]
+    return {'nodes': nodes, 'edges': edges}
+
+
+def fetch_github_items(repo: Path, do_fetch: bool) -> dict:
+    cache = repo / 'build' / 'site-data' / 'issues-raw.json'
+    if do_fetch:
+        try:
+            raw_items = _gh_pages(f'repos/{REPO}/issues?state=all')
+            raw_comments = _gh_pages(f'repos/{REPO}/issues/comments?sort=created&direction=asc')
+            items = [{
+                'number': i['number'],
+                'title': i.get('title', ''),
+                'state': i.get('state', 'open'),
+                'created_at': i.get('created_at', ''),
+                'updated_at': i.get('updated_at', ''),
+                'html_url': i.get('html_url', ''),
+                'body': i.get('body') or '',
+                'labels': [lb['name'] for lb in i.get('labels', [])],
+                'pr': 'pull_request' in i,
+                'merged_at': (i.get('pull_request') or {}).get('merged_at'),
+            } for i in raw_items]
+            comments = [{
+                'issue': int(c['issue_url'].rsplit('/', 1)[1]),
+                'body': c.get('body') or '',
+            } for c in raw_comments]
+            data = {'fetched': True, 'items': items, 'comments': comments, 'subs': {}}
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(data), encoding='utf-8')
+            return data
+        except Exception as exc:
+            print(f'site: warning: failed to fetch GitHub issues ({exc}); using cache/offline fallback', flush=True)
+
+    if cache.is_file():
+        try:
+            return json.loads(cache.read_text(encoding='utf-8'))
+        except Exception:
+            pass
+    return {'fetched': False, 'items': [], 'comments': [], 'subs': {}}
+
+
+def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
+    issues_dir = out_dir / 'issues'
+    issues_dir.mkdir(parents=True, exist_ok=True)
+    graph = build_graph_data(gh_data)
+    (issues_dir / 'graph.json').write_text(json.dumps(graph, separators=(',', ':')), encoding='utf-8')
+
+    items = gh_data.get('items', [])
+    open_issues = [i for i in items if not i.get('pr') and i.get('state') == 'open']
+    closed_issues = [i for i in items if not i.get('pr') and i.get('state') == 'closed']
+    prs = [i for i in items if i.get('pr')]
+    open_prs = [p for p in prs if p.get('state') == 'open']
+
+    rows = []
+    md_lines = [
+        '# Issues & Pull Requests',
+        '',
+        f'- Open issues: **{len(open_issues)}**',
+        f'- Closed issues: **{len(closed_issues)}**',
+        f'- Pull requests: **{len(prs)}** ({len(open_prs)} open)',
+        f'- Graph nodes / edges: **{len(graph["nodes"])}** / **{len(graph["edges"])}**',
+        '',
+    ]
+    for it in open_issues:
+        labels = ' '.join(f'<span class="badge">{escape(lb)}</span>' for lb in it.get('labels', []))
+        rows.append(
+            f'<tr><td class="num"><a href="{escape(it["html_url"])}" target="_blank" rel="noopener">#{it["number"]}</a></td>'
+            f'<td><a href="{escape(it["html_url"])}" target="_blank" rel="noopener">{escape(it["title"])}</a></td>'
+            f'<td>{labels}</td>'
+            f'<td class="mono" style="font-size:12px;color:var(--ink-muted)">{escape(it.get("updated_at", "")[:10])}</td></tr>'
+        )
+        md_lines.append(f'- #{it["number"]}: [{it["title"]}]({it["html_url"]})')
+
+    body = f'''
+<p class="kicker">0x07 // ISSUES &amp; PRS GRAPH</p>
+<h1>Issues &amp; Pull Requests</h1>
+<p class="lead">Every issue and PR in <code>yrashk/fiatasm</code> and the directed links between them (<code>closes</code>, <code>sub</code>, <code>mention</code>). Circles are issues; squares are pull requests.</p>
+
+<div class="metrics-grid">
+  <div class="metric-card"><div class="metric-val">{len(open_issues)}</div><div class="metric-label">Open issues</div><div class="metric-sub">active backlog</div></div>
+  <div class="metric-card"><div class="metric-val">{len(prs)}</div><div class="metric-label">Pull requests</div><div class="metric-sub">{len(open_prs)} open &middot; {len(prs) - len(open_prs)} closed/merged</div></div>
+  <div class="metric-card"><div class="metric-val">{len(graph["edges"])}</div><div class="metric-label">Cross-reference links</div><div class="metric-sub">closes, sub-issues &amp; mentions</div></div>
+  <div class="metric-card"><div class="metric-val"><a href="{REPO_URL}/issues/new" target="_blank" rel="noopener">+ New</a></div><div class="metric-label">File an issue</div><div class="metric-sub">GitHub tracker</div></div>
+</div>
+
+<div class="graph-controls">
+  <input id="gq" type="search" placeholder="Find #N or title..." aria-label="Search graph">
+  <label><input type="checkbox" id="g-open" checked> open</label>
+  <label><input type="checkbox" id="g-closed" checked> closed</label>
+  <label><input type="checkbox" id="g-pr" checked> PRs</label>
+  <label><input type="checkbox" id="g-iso" checked> isolated</label>
+  <label><input type="checkbox" id="l-closes" checked> closes</label>
+  <label><input type="checkbox" id="l-sub" checked> sub</label>
+  <label><input type="checkbox" id="l-mention" checked> mention</label>
+  <select id="ga" aria-label="Filter by area"><option value="">All areas</option></select>
+  <select id="gc" aria-label="Color by">
+    <option value="status">Color: status</option>
+    <option value="area">Color: area</option>
+    <option value="kind">Color: kind</option>
+  </select>
+  <select id="gs" aria-label="Size by">
+    <option value="links">Size: links</option>
+    <option value="content">Size: content</option>
+  </select>
+  <button type="button" class="copy-mini" id="greset">reset view</button>
+  <span id="gcount" style="margin-left:auto"></span>
+</div>
+
+<div class="graph-stage" id="gwrap" data-src="graph.json">
+  <canvas id="gcanvas"></canvas>
+  <div class="graph-legend" id="glegend"></div>
+  <div class="graph-hint" id="ghint">laying out graph...</div>
+  <div class="graph-tip" id="gtip" hidden></div>
+  <aside class="graph-pin" id="gpin" hidden></aside>
+</div>
+
+<h2>Open Issues</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th class="num">#</th><th>Title</th><th>Labels</th><th>Updated</th></tr></thead>
+    <tbody>{"".join(rows) or '<tr><td colspan="4" class="mono">No open issues cached – run <code>tools/site/build --fetch</code>.</td></tr>'}</tbody>
+  </table>
+</div>
+'''
+
+    return Page(
+        path='issues/',
+        title='Issues & PRs',
+        description='Interactive D3 force-directed dependency graph of yrashk/fiatasm issues and pull requests.',
+        nav='issues',
+        body=body,
+        markdown='\n'.join(md_lines),
+        css=['graph.css'],
+        js=[
+            'vendor/d3-dispatch.min.js',
+            'vendor/d3-quadtree.min.js',
+            'vendor/d3-timer.min.js',
+            'vendor/d3-force.min.js',
+            'graph.js',
+        ],
+        wide=True,
+    )

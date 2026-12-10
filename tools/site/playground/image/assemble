@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Merge staged Fiat prefix (/opt/fiat) and ~/examples into base.tar -> merged.tar."""
+
+import os
+from pathlib import Path
+import sys
+import tarfile
+
+
+def add_tree(tf: tarfile.TarFile, src: Path, arc_prefix: str, uid: int = 0, gid: int = 0) -> None:
+    for root, dirs, files in os.walk(src):
+        dirs.sort()
+        files.sort()
+        rel_dir = Path(root).relative_to(src)
+        target_dir = f'{arc_prefix}/{rel_dir}' if str(rel_dir) != '.' else arc_prefix
+        ti = tarfile.TarInfo(target_dir)
+        ti.type = tarfile.DIRTYPE
+        ti.mode = 0o755
+        ti.uid = uid
+        ti.gid = gid
+        tf.addfile(ti)
+        for name in files:
+            p = Path(root) / name
+            info = tf.gettarinfo(str(p), arcname=f'{target_dir}/{name}')
+            info.uid = uid
+            info.gid = gid
+            with p.open('rb') as f:
+                tf.addfile(info, f)
+
+
+def add_symlink(tf: tarfile.TarFile, name: str, target: str) -> None:
+    ti = tarfile.TarInfo(name)
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = target
+    ti.mode = 0o777
+    tf.addfile(ti)
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        raise SystemExit('usage: assemble BASE.tar STAGED_FIAT_DIR OUT.tar')
+    base_tar, staged_dir, out_tar = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    out_tar.parent.mkdir(parents=True, exist_ok=True)
+
+    with tarfile.open(base_tar, 'r:*') as src_tf, tarfile.open(out_tar, 'w') as dst_tf:
+        for member in src_tf.getmembers():
+            f = src_tf.extractfile(member) if member.isfile() else None
+            dst_tf.addfile(member, f)
+
+        add_tree(dst_tf, staged_dir, 'opt/fiat', uid=0, gid=0)
+        add_tree(dst_tf, staged_dir / 'examples', 'home/user/examples', uid=1000, gid=1000)
+
+        for exe in ('fiat', 'fiat-a64', 'fiat0', 'fiat-repl', 'fiatd', 'fiat-client', 'fiat-qemu'):
+            add_symlink(dst_tf, f'usr/local/bin/{exe}', f'/opt/fiat/bin/{exe}')
+
+    print(f'assemble: wrote {out_tar}', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    main()

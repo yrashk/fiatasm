@@ -1,0 +1,93 @@
+name: Pages
+
+# Publishes fiatasm.org to GitHub Pages via tools/site/build.
+# PRs run an offline build + internal link check without deploying.
+# Repository settings: Pages source "GitHub Actions", custom domain fiatasm.org (site/CNAME).
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'site/**'
+      - 'tools/site/**'
+      - 'docs/**'
+      - 'lib/**'
+      - 'examples/**'
+      - 'README.md'
+      - 'SPEC.md'
+      - 'STATUS.md'
+      - 'PLAN.md'
+      - 'DECISIONS.md'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'tools/site/**'
+      - 'docs/**'
+      - 'lib/**'
+      - 'examples/**'
+      - 'README.md'
+      - 'SPEC.md'
+      - 'STATUS.md'
+      - 'PLAN.md'
+      - 'DECISIONS.md'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master, main]
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check playground image definition
+        run: tools/site/playground/image/base check
+
+      - name: Build fiat.wasm for /try/ Instant Wasm assembler
+        run: make fiat0 build/fiat.wasm
+
+      - name: Build fiatasm.org (tools/site/build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 tools/site/build
+          else
+            python3 tools/site/build --fetch
+          fi
+
+      - if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,56 @@
+# fiatasm.org guides & reference manifest (tools/site/build).
+# Every docs/*.md file must be registered here; the site build fails if any doc is omitted.
+
+[[guide]]
+slug = 'types'
+path = 'docs/TYPES.md'
+title = 'High-Level Assembly (lib/types.fi)'
+summary = 'Zero-cost structs, enums, bitfields, flow-sensitive TAL, trait/impl vtables, and :op combinators over portable Lira.'
+
+[[guide]]
+slug = 'specialization'
+path = 'docs/SPECIALIZATION.md'
+title = 'Native Specialization in Lira'
+summary = 'Mixing portable Lira with native assembly directly – three patterns, tradeoffs, and invariants.'
+
+[[guide]]
+slug = 'translate'
+path = 'docs/TRANSLATE.md'
+title = 'Static x86-64 to AArch64 Translation'
+summary = 'Translating x86-64 assembly to AArch64 machine code with ordinary rules and ghost flags.'
+
+[[guide]]
+slug = 'isa-protocol'
+path = 'docs/ISA_PROTOCOL.md'
+title = 'ISA Contribution Protocol'
+summary = 'End-to-end playbook for adding missing instruction coverage or a new target/host ISA with Schema v2 manifests.'
+
+[[guide]]
+slug = 'lessons'
+path = 'docs/LESSONS.md'
+title = 'Engineering Lessons'
+summary = 'Recurring pitfalls and recoveries captured across Fiat development.'
+
+[[document]]
+slug = 'spec'
+path = 'SPEC.md'
+title = 'Language & ABI Specification'
+summary = 'Normative specification of Fiat syntax, rule precedence, settling, ratchets, ghosts, devices, and incremental memo.'
+
+[[document]]
+slug = 'status'
+path = 'STATUS.md'
+title = 'Implementation Status'
+summary = 'Single source of truth for completed milestones, binaries, libraries, and known limitations.'
+
+[[document]]
+slug = 'plan'
+path = 'PLAN.md'
+title = 'Milestones & Gates'
+summary = 'Project roadmap, milestone gates, and growth waves.'
+
+[[document]]
+slug = 'decisions'
+path = 'DECISIONS.md'
+title = 'Architecture Decisions'
+summary = 'Recorded design decisions, rationale, and failed approaches.'

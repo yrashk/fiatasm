@@ -1,0 +1,11 @@
+syntax on
+filetype plugin indent on
+set background=dark
+set number
+set expandtab
+set shiftwidth=4
+set tabstop=4
+augroup fiat_ft
+  autocmd!
+  autocmd BufRead,BufNewFile *.fi setfiletype fiat
+augroup END

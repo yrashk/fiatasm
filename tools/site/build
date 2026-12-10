@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Build fiatasm.org static site into build/site/.
+
+Usage:
+  tools/site/build                     # offline build (safe for PRs)
+  tools/site/build --fetch             # include GitHub API issues/PRs
+  tools/site/build --serve [PORT]      # build and serve locally for preview
+"""
+
+import argparse
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import re
+import shutil
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from sitegen.isa import build_isa_pages, load_isa_coverage  # noqa: E402
+from sitegen.issues import build_issues_page, fetch_github_items  # noqa: E402
+from sitegen.layout import render_page, write_llms_txt, write_meta_files, write_pages  # noqa: E402
+from sitegen.metrics import collect_metrics  # noqa: E402
+from sitegen.pages import (  # noqa: E402
+    contribute_page,
+    guide_and_spec_pages,
+    home_page,
+    not_found_page,
+    verify_page,
+)
+from sitegen.playground import build_playground_page  # noqa: E402
+from sitegen.rules import build_rules_page, collect_rules  # noqa: E402
+
+
+def check_internal_links(out_dir: Path) -> list[str]:
+    errors = []
+    href_re = re.compile(r'href="([^"]+)"')
+    for html_file in sorted(out_dir.rglob('*.html')):
+        text = html_file.read_text(encoding='utf-8')
+        for href in href_re.findall(text):
+            if not href or href.startswith(('http://', 'https://', 'mailto:', '#', 'javascript:')):
+                continue
+            path_part = href.split('#', 1)[0].split('?', 1)[0]
+            if not path_part:
+                continue
+            if path_part.startswith('/'):
+                target = out_dir / path_part.lstrip('/')
+            else:
+                target = (html_file.parent / path_part).resolve()
+            if target.is_dir():
+                target = target / 'index.html'
+            if not target.exists():
+                rel = html_file.relative_to(out_dir)
+                errors.append(f'{rel}: broken internal link -> {href}')
+    return errors
+
+
+def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = None) -> None:
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Copy CNAME and static assets
+    cname = ROOT / 'site' / 'CNAME'
+    if cname.is_file():
+        shutil.copy2(cname, out_dir / 'CNAME')
+    assets_src = ROOT / 'site' / 'assets'
+    if assets_src.is_dir():
+        shutil.copytree(assets_src, out_dir / 'assets')
+
+    # Gather data from repo
+    isa_rows = load_isa_coverage(ROOT)
+    all_rules, all_regs, rule_stats = collect_rules(ROOT)
+    metrics = collect_metrics(ROOT, isa_rows, rule_stats)
+    gh_data = fetch_github_items(ROOT, do_fetch)
+
+    # Assemble all pages
+    pages = [
+        home_page(metrics, isa_rows),
+        build_playground_page(ROOT, out_dir, metrics, do_fetch, playground_image),
+        *guide_and_spec_pages(ROOT),
+        *build_isa_pages(ROOT, isa_rows),
+        build_rules_page(ROOT, out_dir, all_rules, all_regs, rule_stats),
+        verify_page(metrics),
+        build_issues_page(gh_data, out_dir),
+        contribute_page(isa_rows, gh_data),
+    ]
+
+    write_pages(out_dir, pages)
+    write_llms_txt(out_dir, pages)
+    write_meta_files(out_dir, pages)
+
+    # Root-level 404.html for GitHub Pages
+    nf = not_found_page()
+    nf.path = ''
+    (out_dir / '404.html').write_text(render_page(nf), encoding='utf-8')
+
+    # Verify all internal links
+    link_errors = check_internal_links(out_dir)
+    if link_errors:
+        for e in link_errors[:30]:
+            print(f'LINK ERROR: {e}', file=sys.stderr)
+        raise SystemExit(f'site: {len(link_errors)} broken internal link(s)')
+
+    print(
+        f'site: built {len(pages)} pages ({rule_stats["rule_count"]} rules, '
+        f'{len(isa_rows)} ISAs) -> {out_dir.relative_to(ROOT)} (0 broken links)'
+    )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description='Build fiatasm.org static site.')
+    ap.add_argument('--out', default=str(ROOT / 'build' / 'site'), help='Output directory')
+    ap.add_argument('--fetch', action='store_true', help='Fetch live GitHub issues/PRs and unkernel SDK')
+    ap.add_argument('--playground-image', default='', help='Directory containing fiat.erofs and image.json')
+    ap.add_argument('--serve', nargs='?', const=8080, type=int, help='Serve build/site locally on PORT')
+    args = ap.parse_args()
+
+    out_dir = Path(args.out)
+    img_dir = Path(args.playground_image) if args.playground_image else None
+    build_site(out_dir, args.fetch, img_dir)
+
+    if args.serve is not None:
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, directory=str(out_dir), **kw)
+
+        srv = ThreadingHTTPServer(('127.0.0.1', args.serve), Handler)
+        print(f'site: serving http://127.0.0.1:{args.serve}/ (Ctrl-C to stop)')
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

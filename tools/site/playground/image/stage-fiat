@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Stage AArch64 Linux Fiat binaries, libraries, headers, src, and examples into build/playground/fiat.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../.." && pwd)
+out=${1:-$root/build/playground/fiat}
+
+rm -rf "$out"
+mkdir -p "$out/bin" "$out/include"
+
+cd "$root"
+make fiat0 build/fiat-a64 build/fiat-x64 build/fiat-rv64 build/fiat.wasm
+make LIBFIAT_ARCH=a64 build/libfiat.a build/fiat build/fiatd build/fiat-client
+make build/fiat-repl-linux-a64 build/fiat-repl-linux-x64 build/fiat-repl-linux-rv64 build/fiat-qemu
+
+cp -p build/fiat-a64 "$out/bin/fiat-a64"
+cp -p build/fiat "$out/bin/fiat"
+cp -p build/fiat0 "$out/bin/fiat0"
+cp -p build/fiatd "$out/bin/fiatd"
+cp -p build/fiat-client "$out/bin/fiat-client"
+cp -p build/fiat.wasm "$out/bin/fiat.wasm"
+cp -p build/fiat-repl-linux-a64 "$out/bin/fiat-repl"
+cp -p build/fiat-repl-linux-a64 "$out/bin/fiat-repl-linux-a64"
+cp -p build/fiat-repl-linux-x64 "$out/bin/fiat-repl-linux-x64"
+cp -p build/fiat-repl-linux-rv64 "$out/bin/fiat-repl-linux-rv64"
+cp -p build/fiat-qemu "$out/bin/fiat-qemu"
+cp -p build/libfiat.a "$out/libfiat.a"
+cp -p include/fiat.h "$out/include/fiat.h"
+cp -R lib src examples "$out/"
+
+echo "stage-fiat: staged AArch64 Fiat prefix -> $out" >&2
