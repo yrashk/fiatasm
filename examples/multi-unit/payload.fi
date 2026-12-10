@@ -1,0 +1,37 @@
+; payload.fi – Standalone WebAssembly 2.0 unit assembled in its own isolated world.
+;
+; Layer: WebAssembly 2.0 binary module (`lib/wasm.fi`).
+; Export: `answer() -> i32` returning 42.
+; Consumed by bundle-x64.fi via `use "payload.fi" as WasmPayload`.
+
+include "../../lib/wasm.fi"
+
+wasm
+
+section 1, t1 - t0
+t0:
+    emit 1, 1, 0x60, 0, 1, i32
+t1:
+
+section 3, f1 - f0
+f0:
+    emit 1, 1, 0
+f1:
+
+section 7, e1 - e0
+e0:
+    emit 1, 1
+    name "answer"
+    emit 1, 0x00, 0
+e1:
+
+section 10, c1 - c0
+c0:
+    emit 1, 1
+    uleb b1 - b0
+b0:
+    emit 1, 0
+    i32.const 42
+    finish
+b1:
+c1:

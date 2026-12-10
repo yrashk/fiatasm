@@ -1,0 +1,12 @@
+; hello-x64.fi – Standalone Linux x86-64 ELF64 wrapper for hello.fi.
+;
+; Layer: target composition (lira-x64 + elf + linux + hello).
+; Build: build/fiat0 examples/hello/hello-x64.fi build/hello-x64 && ./build/hello-x64
+
+include "../../lib/lira-x64.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+include "hello.fi"
+
+image_end:
+let bss_end = image_end + 0x10000

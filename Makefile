@@ -30,7 +30,7 @@ build/fiat0-san: seed/fiat0.c
 ifeq ($(HOST),Darwin-arm64)
 HOST_FIAT = $(MAC)
 LIBFIAT_ARCH = a64
-CHECKS = machocheck wasm aircheck twins settle replcheck m7
+CHECKS = machocheck wasm aircheck examples-check twins settle replcheck m7
 REPL_SRC = src/fiat-repl-macos-arm64.fi
 REPL_ASM = $(MAC)
 REPL_VERIFY = codesign --verify --strict $(REPL)
@@ -74,7 +74,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck m7 m8 wave3 wave4 wave6 wave7 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck twins settle semantics observe translate reverse
+CHECKS = isa elfcheck libfiat search withcheck m7 m8 wave3 wave4 wave6 wave7 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck examples-check twins settle semantics observe translate reverse
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -255,6 +255,8 @@ wave6: build/fiat
 	python3 spikes/lsp_check.py
 wave7: build/fiat
 	python3 spikes/prove_check.py
+examples-check: build/fiat0 $(HOST_FIAT) build/fiat build/libfiat.a
+	python3 tools/examples_check.py $(HOST_FIAT)
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
 clean:
@@ -262,4 +264,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: fiat0 smoke check lint isa aircheck air-metal air-gpu elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse clean replcheck
+.PHONY: fiat0 smoke check lint isa aircheck air-metal air-gpu examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse clean replcheck

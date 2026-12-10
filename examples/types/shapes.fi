@@ -1,0 +1,157 @@
+; shapes.fi – Zero-cost high-level assembly showcase using lib/types.fi.
+;
+; Layer: portable Lira + lib/types.fi (structs, enums, bitfields, TAL, traits,
+;        vtables, and :op combinators).
+; Entry: `main` verifies all computed values at runtime, prints "types ok\n",
+;        and returns (or exits non-zero on mismatch).
+;
+; All type metadata, field offsets, signature checks, and vtable layouts live
+; in compile-time ghosts and emit zero extra runtime bytes.
+
+include "../../lib/types.fi"
+
+; ---- 1. Function signatures ----
+sig AreaFn ( *t.void ) -> t.i64
+
+; ---- 2. Structs ----
+struct Circle
+    field Circle.vtab :: *t.void
+    field Circle.r    :: t.i64
+struct.end
+
+struct Rect
+    field Rect.w :: t.i64
+    field Rect.h :: t.i64
+struct.end
+
+; ---- 3. Tagged union (enum) ----
+enum Measure
+    tag Measure.Empty
+    tag Measure.Area :: t.i64
+enum.end
+
+; ---- 4. Bitfield (RGBA8888 pixel packed into t.u32) ----
+bitfield Rgba :: t.u32
+    bits Rgba.r :: 8
+    bits Rgba.g :: 8
+    bits Rgba.b :: 8
+    bits Rgba.a :: 8
+bitfield.end
+
+; ---- 5. Trait & implementations ----
+trait Shape
+    method Shape.area :: AreaFn
+trait.end
+
+; circle_area(self: *Circle) -> r * r (scaled unit area). Clobbers r1.
+fn circle_area :: AreaFn
+    as r0, *Circle
+    get r1, r0, Circle.r
+    mov r0, r1
+    mul r0, r1
+    return
+fn.end
+
+; rect_area(self: *Rect) -> w * h. Clobbers r1.
+fn rect_area :: AreaFn
+    as r0, *Rect
+    get r1, r0, Rect.h
+    get r0, r0, Rect.w
+    mul r0, r1
+    return
+fn.end
+
+; Embedded vtable for Circle ([obj + 0] holds vtable pointer).
+impl Shape for Circle, vtab_circle
+    bind Shape.area = circle_area
+impl.end
+
+; Anonymous vtable for Rect (dispatched via fat pointer).
+impl Shape for Rect
+    bind Shape.area = rect_area
+impl.end
+
+; ---- 6. Main entry point ----
+; Computes:
+;   - Circle(r=7) via embedded `vcall`        -> 49
+;   - Rect(w=6, h=9) via fat-pointer `vcall.fat` -> 54
+;   - `reduce op.add` over `[10, 20, 30]`     -> 60
+;   - `Measure.Area` enum round-trip          -> 49 + 54 + 60 = 163
+;   - `Rgba(255, 128, 64, 255)` bitfield      -> g == 128
+main:
+    begin
+    ; Embedded vtable call: Circle(7).area() == 49
+    lea.t r0, my_circle, *Circle
+    vcall r0, Shape.area
+    mov s0, r0
+
+    ; Fat-pointer vtable call: Rect(6, 9).area() == 54
+    lea.t r0, my_rect, *Rect
+    lea.vtab r4, Shape, Rect
+    vcall.fat r0, r4, Shape.area
+    add s0, r0
+
+    ; Generic reduction: 10 + 20 + 30 == 60
+    lea r1, weights
+    set r2, 3
+    reduce op.add, r0, r1, r2
+    add s0, r0
+
+    ; Tagged union round-trip in writable memory (total == 163)
+    set r0, 4096
+    dev DEV_MEM
+    mov s1, r0
+    as s1, *Measure
+    as s0, t.i64
+    enum.set s1, Measure.Area, s0
+    enum.tag r0, s1, Measure
+    jne r0, vtag_disc[Measure.Area], fail_enum
+    enum.get r0, s1, Measure.Area
+    jne r0, 163, fail_sum
+
+    ; Bitfield pack + extract green channel (128)
+    pack.start Rgba
+    pack.set Rgba.r, 255
+    pack.set Rgba.g, 128
+    pack.set Rgba.b, 64
+    pack.set Rgba.a, 255
+    pack.into r1
+    as r1, Rgba
+    bf.get r0, r1, Rgba.g
+    jne r0, 128, fail_bf
+
+    ; All checks passed
+    set r0, 1
+    lea r1, ok_msg
+    set r2, ok_msg_end - ok_msg
+    dev DEV_WRITE
+    return
+
+fail_enum:
+    set r0, 1
+    dev DEV_EXIT
+fail_sum:
+    set r0, 2
+    dev DEV_EXIT
+fail_bf:
+    set r0, 3
+    dev DEV_EXIT
+
+; ---- 7. Static initializers & data ----
+init my_circle :: Circle
+    init.set Circle.vtab, vtab_circle
+    init.set Circle.r,    7
+init.end
+
+init my_rect :: Rect
+    init.set Rect.w, 6
+    init.set Rect.h, 9
+init.end
+
+align 8
+weights:
+    emit 8, 10, 20, 30
+
+ok_msg:
+    emit 1, "types ok", 10
+ok_msg_end:

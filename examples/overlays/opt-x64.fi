@@ -1,0 +1,19 @@
+; opt-x64.fi – Non-invasive x86-64 optimization overlay applied via `--with`.
+;
+; Layer: overlay rules & peephole shapes (`SPEC.md` §§5.1, 12).
+; Overrides Lira lowering without touching the program source:
+;   1. Zero a register with 3-byte `xor d, d` instead of 7-byte `mov d, 0`.
+;   2. Fuse `set d, 0; add d, s` into a single `mov d, s`.
+
+@says "zero register with 3-byte xor d, d instead of 7-byte mov d, imm32"
+rule set d:reg, v
+| v == 0 => xor d, d
+end
+
+@says "fuse zero-then-add copy idiom into a single mov"
+rule
+    set d:reg, 0
+    add d, s:reg
+=>
+    mov d, s
+end

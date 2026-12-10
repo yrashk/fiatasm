@@ -1,0 +1,26 @@
+# Fiat examples
+
+Small, runnable programs showing how Fiat's rule-based core targets multiple
+CPUs, binary formats, GPUs, and custom languages without external assemblers or
+linkers.
+
+| Example | What it shows |
+|---|---|
+| [`hello/`](hello/) | One portable Lira source assembled to five targets (Linux x64/a64/rv64, macOS arm64, WebAssembly) + `--listing`/`--why`/`--provenance` |
+| [`types/`](types/) | Zero-cost high-level assembly (`lib/types.fi`): `struct`, `enum`, `bitfield`, TAL, `trait`/`impl` vtables, and `reduce` |
+| [`custom-isa/`](custom-isa/) | Defining your own target in ~60 lines: a Brainfuck-to-native compiler using ghost stacks for nested loops |
+| [`air/`](air/) | Apple Metal AIR 2.5 compute kernels (`vector_add`, `axpy`, bounds-checked `threshold`) + Metal GPU runner |
+| [`wasm/`](wasm/) | WebAssembly 2.0 modules (`fib`, linear memory + host import) validated and run in Node.js |
+| [`ebpf/`](ebpf/) | RFC 9669 Linux eBPF packet-length filter as `EM_BPF` ELF64 `.o` and raw bytecode + user-space VM |
+| [`c-interop/`](c-interop/) | Native `ET_REL` `.o` objects (`lib/elf-obj.fi`) with exported symbols and external C callbacks linked with `cc` |
+| [`embed-jit/`](embed-jit/) | In-process JIT compiling an in-memory Fiat string with `libfiat.a` (zero syscalls inside `libfiat`) |
+| [`overlays/`](overlays/) | Non-invasive `--with` optimization overlays and multi-statement peephole shapes |
+| [`translate/`](translate/) | Static x86-64 to AArch64 translation (`lib/x64-on-a64.fi`) from one shared x86-64 source |
+| [`elf-dwarf/`](elf-dwarf/) | W^X multi-segment ELF64 (`lib/elf-seg.fi`) with `--dwarf` debug info and `--provenance-note` |
+| [`multi-unit/`](multi-unit/) | Isolated unit worlds (`use ... as P` / `bytes(P)`): embedding a Wasm module inside a native x86-64 ELF |
+
+## Verify all examples
+
+```sh
+make examples-check
+```

@@ -1,0 +1,11 @@
+; hi-rv64.fi – Linux RISC-V 64 wrapper for examples/custom-isa/hi.fi.
+;
+; Build: build/fiat0 examples/custom-isa/hi-rv64.fi build/hi-rv64
+
+include "../../lib/lira-rv64.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+include "hi.fi"
+
+image_end:
+let bss_end = image_end + 0x10000

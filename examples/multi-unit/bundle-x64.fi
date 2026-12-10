@@ -1,0 +1,48 @@
+; bundle-x64.fi – Linux x86-64 executable embedding a separately assembled Wasm module.
+;
+; Layer: multi-unit composition (`SPEC.md` §10.2: `use "path" as P` and `bytes(P)`).
+; `payload.fi` runs in its own isolated rule/symbol world (using `lib/wasm.fi`,
+; which never collides with `lib/lira-x64.fi` here). Its assembled bytes are
+; embedded directly into this native ELF64 image and verified at runtime.
+;
+; Build: build/fiat0 examples/multi-unit/bundle-x64.fi build/bundle-x64 && ./build/bundle-x64
+
+use "payload.fi" as WasmPayload
+
+include "../../lib/lira-x64.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+
+main:
+    begin
+    ; Verify embedded payload starts with WebAssembly magic: 0x00 'a' 's' 'm' (0x6D736100 LE)
+    lea r1, embedded_wasm
+    ld4 r0, [r1 + 0]
+    set r2, 0x6D736100
+    jne r0, r2, fail
+
+    ; Verify embedded length matches compile-time len(bytes(WasmPayload))
+    set r0, embedded_wasm_end - embedded_wasm
+    set r2, len(bytes(WasmPayload))
+    jne r0, r2, fail
+
+    set r0, 1
+    lea r1, ok_msg
+    set r2, ok_msg_end - ok_msg
+    dev DEV_WRITE
+    return
+
+fail:
+    set r0, 1
+    dev DEV_EXIT
+
+embedded_wasm:
+    emit 1, bytes(WasmPayload)
+embedded_wasm_end:
+
+ok_msg:
+    emit 1, "multi-unit ok", 10
+ok_msg_end:
+
+image_end:
+let bss_end = image_end + 0x10000

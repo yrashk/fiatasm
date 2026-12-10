@@ -1,0 +1,70 @@
+; counter-x64.fi – W^X multi-segment Linux x86-64 ELF64 with .rodata, .text, .data, and .bss.
+;
+; Layer: native x86-64 + multi-segment ELF64 (`lib/x64.fi` + `lib/elf-seg.fi`).
+; Sections:
+;   - .rodata (R)  : immutable prefix message
+;   - .text   (RX) : increments byte in .data ('0' -> '1'), verifies zeroed .bss, writes output
+;   - .data   (RW) : initialized mutable counter byte
+;   - .bss    (RW) : 16 KiB zero-initialized memory (NOBITS, zero bytes on disk)
+;
+; Build with DWARF v4 debug info and provenance ELF note:
+;   build/fiat --dwarf --provenance-note examples/elf-dwarf/counter-x64.fi build/counter-x64
+;   ./build/counter-x64
+
+include "../../lib/x64.fi"
+let ELF_MACHINE = 62            ; EM_X86_64
+include "../../lib/elf-seg.fi"
+
+; ---- .rodata (R) ----
+prefix:
+    emit 1, "elf-dwarf ok: count="
+prefix_end:
+
+; ---- .text (RX) ----
+elf.text
+start:
+    ; Increment byte in writable .data ('0' -> '1')
+    mov r8, counter
+    mov al, [r8 + 0]
+    add rax, 1
+    mov [r8 + 0], al
+
+    ; Verify .bss at +8192 is zero-initialized, then stage "<digit>\n" there
+    mov r9, bss_start
+    add r9, 8192
+    mov bl, [r9 + 0]
+    cmp rbx, 0
+    jne fail
+    mov [r9 + 0], al
+    mov rcx, 10
+    mov [r9 + 1], cl
+
+    ; write(1, prefix, len)
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, prefix
+    mov rdx, prefix_end - prefix
+    syscall
+
+    ; write(1, bss_start + 8192, 2)
+    mov rax, 1
+    mov rdi, 1
+    mov rsi, r9
+    mov rdx, 2
+    syscall
+
+    ; exit(0)
+    mov rax, 60
+    mov rdi, 0
+    syscall
+
+fail:
+    mov rax, 60
+    mov rdi, 1
+    syscall
+
+; ---- .data (RW) + 16 KiB .bss (NOBITS) ----
+elf.data
+counter:
+    emit 1, 48                  ; '0'
+elf.end 16384

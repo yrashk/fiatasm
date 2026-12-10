@@ -1,0 +1,37 @@
+; sum_squares.fi – Portable Lira sum of squares (1^2 + ... + 10^2 = 385).
+;
+; Layer: portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`).
+; Entry: `main` computes sum_{i=1}^{10} i*i, checks it equals 385, prints
+;        "overlays ok\n", and returns (or exits 1 on mismatch).
+;
+; Assemble plain or with an opt-in optimization overlay:
+;   build/fiat0 examples/overlays/sum_squares-x64.fi build/sum-plain
+;   build/fiat0 --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
+
+main:
+    begin
+    set r0, 0                   ; acc = 0
+    set r1, 1                   ; i = 1
+    set r2, 11                  ; limit = 11
+loop_sq:
+    jeq r1, r2, done_sq
+    set r3, 0
+    add r3, r1                  ; copy i into r3 (fused by opt-x64.fi shape)
+    mul r3, r1                  ; r3 = i * i
+    add r0, r3                  ; acc += i * i
+    add r1, 1
+    jmp loop_sq
+done_sq:
+    jne r0, 385, fail_sq
+    set r0, 1
+    lea r1, ok_msg
+    set r2, ok_msg_end - ok_msg
+    dev DEV_WRITE
+    return
+fail_sq:
+    set r0, 1
+    dev DEV_EXIT
+
+ok_msg:
+    emit 1, "overlays ok", 10
+ok_msg_end:

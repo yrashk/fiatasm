@@ -100,5 +100,6 @@ For execution, install QEMU user mode on Linux, or run `make repl-qemu-image` on
 | `include/fiat.h` | Library ABI |
 | `tools/dis.py` | Disassembler: the same rules, run backwards |
 | `lib/x64-on-a64.fi` | Translation sketch: x86-64 source to AArch64 bytes |
+| `examples/` | Runnable examples across targets, `lib/types.fi`, custom DSLs, C interop, JIT, overlays, and multi-unit builds (`make examples-check`) |
 | `tests/` | Conformance suite, runnable against any Fiat binary |
 | `spikes/` | Experiments behind the claims in PLAN 2 |
