@@ -59,8 +59,14 @@ repl_main:
     ld r0, [s0 + RP_TTY]
     jeq r0, 0, .prompt
     call repl_banner
+    ld r0, [s0 + RP_GUEST]
+    jne r0, 0, .prompt
+    call repl_panels_refresh
+    call repl_qemu_status
+    jmp .read
 .prompt:
     call repl_panels_refresh
+.read:
     lea s1, repl_line
     mov r0, s1
     call repl_readline

@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-10. Prefer Blink for macOS x86-64 REPL guests and share backend selection between the startup summary and `:qemu` (`#77`). Blink runs the Linux guest without a VM. Keep Docker QEMU for all three ISAs and interpret with `blink -jm` until Blink's linear memory and JIT paths pass the REPL state and fault checks on Apple silicon.
 - 2026-12-10. Add explicit AIR basic blocks (`air.block`), branches (`air.br`, `air.cbr`), and two-incoming SSA `air.phi` nodes using signed VBR relative IDs and ratcheted round-1 forward-reference deferral (`#39`). Keeps `air.guard` byte-identical by gating the shared guard exit on a dedicated `air_state[7]` flag while unlocking arbitrary-size GPU loops (such as dynamic `M x K x N` matmul in `examples/tensor/`). Revisit if kernels need >2-predecessor phis or dominance checking beyond LLVM's oracle.
 - 2026-12-10. Execute every cell when libfiat has a public trace callback (`#71`). The callback needs nested rule events with current locations and can answer floor queries. Ordinary sessions still reuse cells. Revisit when the memo can replay the full trace tree and validate callback-dependent decisions.
 - 2026-12-10. Wake the daemon's main poll loop through a pipe on shutdown (`#70`). Shutting down the listening socket from a worker can leave macOS blocked in `accept`. Revisit when the daemon has a shared event loop for other wakeups.

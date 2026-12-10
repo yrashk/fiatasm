@@ -5,6 +5,38 @@
 ; registers and memory. Exiting the guest resumes the unchanged host world.
 ; All returning routines preserve s0..s4.
 
+; repl_qemu_status() – print the launcher checks in the host command area.
+repl_qemu_status:
+    begin
+    push s0
+    lea r0, repl_qemu_helper
+    call repl_sibling
+    mov s0, r0
+    set r1, 0
+    dev DEV_OPEN
+    jlt r0, 0, .missing
+    dev DEV_CLOSE
+    call repl_fork
+    jeq r0, 0, .child
+    call repl_wait
+    jeq r0, 0, .done
+    lea r0, repl_qemu_status_error
+    call repl_puts
+    jmp .done
+.child:
+    mov r0, s0
+    lea r1, repl_qemu_status_arg
+    set r2, 0
+    call repl_qemu_exec
+    set r0, 2
+    dev DEV_EXIT
+.missing:
+    lea r0, repl_qemu_status_missing
+    call repl_puts
+.done:
+    pop s0
+    return
+
 ; repl_qemu_command(name=r0) – launch a guest or show the accepted ISAs.
 repl_qemu_command:
     begin
@@ -186,7 +218,7 @@ repl_qemu_feed:
     pop s0
     return
 
-; repl_qemu_exec(helper=r0, isa=r1, guest=r2) – exec /bin/sh in the child.
+; repl_qemu_exec(helper=r0, argument=r1, guest_or_null=r2) – exec /bin/sh.
 repl_qemu_exec:
     begin
     push r0
@@ -279,6 +311,12 @@ repl_qemu_build:
     emit 1, "build/", 0
 repl_qemu_helper:
     emit 1, "fiat-qemu", 0
+repl_qemu_status_arg:
+    emit 1, "--status", 0
+repl_qemu_status_error:
+    emit 1, "  QEMU guest checks failed.", 10, 0
+repl_qemu_status_missing:
+    emit 1, "  QEMU launcher missing (run make repl-guests).", 10, 0
 repl_qemu_env:
     emit 1, "FIAT_REPL_QEMU", 0
 repl_qemu_quit:

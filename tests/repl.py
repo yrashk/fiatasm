@@ -307,6 +307,9 @@ def test_terminal(panels=False):
     try:
         header = read_until(PROMPT)
         assert b"FIAT  /  " + TITLE + b" native" in header
+        assert b"QEMU guests\r\n" in header, header
+        for isa in (b"arm64", b"x86-64", b"rv64"):
+            assert b"    " + isa.ljust(7) + b"  " in header, header
         if panels:
             assert b"REGISTERS" in header and b"MEMORY" in header
             assert b"12 B/row" in header
