@@ -16,11 +16,11 @@ For threshold it launches eight threads for five pixels and verifies that the
 three excess threads leave the output's trailing elements untouched.
 
 ```sh
-make fiat0
+make build/fiat
 xcrun --sdk macosx clang -fobjc-arc -framework Foundation -framework Metal \
   examples/air/run.m -o build/run-air-example
 for kernel in vector_add axpy threshold; do
-  build/fiat0 "examples/air/$kernel.fi" "build/$kernel.air"
+  build/fiat "examples/air/$kernel.fi" "build/$kernel.air"
   xcrun --sdk macosx metal -target air64-apple-macosx13.0 \
     "build/$kernel.air" -o "build/$kernel.metallib"
   build/run-air-example "$kernel" "build/$kernel.metallib"

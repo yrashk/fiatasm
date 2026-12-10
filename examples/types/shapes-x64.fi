@@ -1,6 +1,6 @@
 ; shapes-x64.fi – Linux x86-64 wrapper for examples/types/shapes.fi.
 ;
-; Build: build/fiat0 examples/types/shapes-x64.fi build/shapes-x64 && ./build/shapes-x64
+; Build: build/fiat examples/types/shapes-x64.fi build/shapes-x64 && ./build/shapes-x64
 
 include "../../lib/lira-x64.fi"
 include "../../lib/std.fi"

@@ -18,10 +18,10 @@ Adding future GPU targets (such as CUDA Tile IR or SPIR-V) requires only a new
 ## Build and run on CPU (Linux x86-64)
 
 ```sh
-make fiat0
-build/fiat0 examples/tensor/axpy-x64.fi build/tensor_axpy-x64.o
-build/fiat0 examples/tensor/matmul_4x4-x64.fi build/matmul_4x4-x64.o
-build/fiat0 examples/tensor/matmul-x64.fi build/matmul_dyn-x64.o
+make build/fiat
+build/fiat examples/tensor/axpy-x64.fi build/tensor_axpy-x64.o
+build/fiat examples/tensor/matmul_4x4-x64.fi build/matmul_4x4-x64.o
+build/fiat examples/tensor/matmul-x64.fi build/matmul_dyn-x64.o
 cc -O2 examples/tensor/run_cpu.c build/tensor_axpy-x64.o build/matmul_4x4-x64.o build/matmul_dyn-x64.o -o build/tensor-cpu
 ./build/tensor-cpu
 ```
@@ -29,7 +29,7 @@ cc -O2 examples/tensor/run_cpu.c build/tensor_axpy-x64.o build/matmul_4x4-x64.o 
 ## Build and inspect Metal AIR (any host with LLVM 18)
 
 ```sh
-build/fiat0 examples/tensor/matmul-air.fi build/matmul_dyn.air
+build/fiat examples/tensor/matmul-air.fi build/matmul_dyn.air
 /usr/lib/llvm-18/bin/llvm-dis build/matmul_dyn.air -o -
 ```
 
@@ -40,7 +40,7 @@ xcrun --sdk macosx clang -fobjc-arc -framework Foundation -framework Metal \
   examples/tensor/run_metal.m -o build/run-tensor-metal
 for pair in "axpy:tensor_axpy" "matmul_4x4:matmul_4x4" "matmul:matmul_dyn"; do
   src="${pair%%:*}"; fn="${pair##*:}"
-  build/fiat0 "examples/tensor/$src-air.fi" "build/$fn.air"
+  build/fiat "examples/tensor/$src-air.fi" "build/$fn.air"
   xcrun --sdk macosx metal -target air64-apple-macosx13.0 \
     "build/$fn.air" -o "build/$fn.metallib"
   build/run-tensor-metal "$fn" "build/$fn.metallib"

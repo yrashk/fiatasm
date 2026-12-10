@@ -11,9 +11,9 @@ unsound flag uses (such as relying on flags across a label) at assembly time.
 ## Build and inspect
 
 ```sh
-make fiat0
-build/fiat0 examples/translate/gcd-x64.fi build/gcd-x64.bin
-build/fiat0 examples/translate/gcd-a64.fi build/gcd-a64.bin
+make build/fiat
+build/fiat examples/translate/gcd-x64.fi build/gcd-x64.bin
+build/fiat examples/translate/gcd-a64.fi build/gcd-a64.bin
 wc -c build/gcd-x64.bin build/gcd-a64.bin
 ```
 

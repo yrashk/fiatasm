@@ -1,7 +1,7 @@
 ; hi-macos-arm64.fi – macOS arm64 wrapper for examples/custom-isa/hi.fi.
 ;
 ; Build (macOS):
-;   build/fiat0 examples/custom-isa/hi-macos-arm64.fi build/hi-macos
+;   build/fiat examples/custom-isa/hi-macos-arm64.fi build/hi-macos
 ;   chmod 755 build/hi-macos
 ;   codesign --force --sign - --timestamp=none --identifier fiat-bf build/hi-macos
 ;   ./build/hi-macos

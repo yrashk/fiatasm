@@ -2,7 +2,7 @@
 ;
 ; Layer: WebAssembly 2.0 binary module.
 ; Export: `fib(n: i32) -> i32` returning the n-th Fibonacci number (fib(10) = 55).
-; Build: build/fiat0 examples/wasm/fib.fi build/fib.wasm
+; Build: build/fiat examples/wasm/fib.fi build/fib.wasm
 
 include "../../lib/wasm.fi"
 

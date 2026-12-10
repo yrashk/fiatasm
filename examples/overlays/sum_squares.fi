@@ -5,8 +5,8 @@
 ;        "overlays ok\n", and returns (or exits 1 on mismatch).
 ;
 ; Assemble plain or with an opt-in optimization overlay:
-;   build/fiat0 examples/overlays/sum_squares-x64.fi build/sum-plain
-;   build/fiat0 --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
+;   build/fiat examples/overlays/sum_squares-x64.fi build/sum-plain
+;   build/fiat --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
 
 main:
     begin

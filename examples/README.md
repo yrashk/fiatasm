@@ -20,8 +20,14 @@ linkers.
 | [`multi-unit/`](multi-unit/) | Isolated unit worlds (`use ... as P` / `bytes(P)`): embedding a Wasm module inside a native x86-64 ELF |
 | [`tensor/`](tensor/) | Portable fake tensor/matrix ISA (`axpy`, `matmul_4x4`) lowered by swappable rulesets to Metal AIR GPU, x86-64 SSE2, and AArch64 FP |
 
-## Verify all examples
+## Build and test
+
+All examples assemble with the self-hosted Fiat binary (`build/fiat-x64`,
+`build/fiat-a64`, or `build/fiat-macos-arm64`), not the C bootstrap (`fiat0`):
 
 ```sh
-make examples-check
+make -C examples              # build all examples into examples/build/
+make -C examples test         # build and run all host-supported examples
+make -C examples test-tensor  # build and run one example group
+make examples-check           # full verification + seed byte-identity check
 ```

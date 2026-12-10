@@ -5,7 +5,7 @@
 ; which never collides with `lib/lira-x64.fi` here). Its assembled bytes are
 ; embedded directly into this native ELF64 image and verified at runtime.
 ;
-; Build: build/fiat0 examples/multi-unit/bundle-x64.fi build/bundle-x64 && ./build/bundle-x64
+; Build: build/fiat examples/multi-unit/bundle-x64.fi build/bundle-x64 && ./build/bundle-x64
 
 use "payload.fi" as WasmPayload
 

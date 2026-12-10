@@ -5,7 +5,7 @@
 ;   long fiat_dot_scaled(const long *a [rdi], const long *b [rsi], long n [rdx])
 ;   Computes sum(a[i] * b[i]) for i in 0..n-1, then calls C helper `c_postprocess(sum)`.
 ; Build:
-;   build/fiat0 examples/c-interop/dot_x64.fi build/dot_x64.o
+;   build/fiat examples/c-interop/dot_x64.fi build/dot_x64.o
 ;   cc -O2 examples/c-interop/main.c build/dot_x64.o -o build/c-interop
 ;   ./build/c-interop
 

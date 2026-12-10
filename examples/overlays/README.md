@@ -14,9 +14,9 @@ program with `--with` (or source-level `with "path"`). Neither the program
 ## Build, compare, and run
 
 ```sh
-make fiat0
-build/fiat0 examples/overlays/sum_squares-x64.fi build/sum-plain
-build/fiat0 --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
+make build/fiat
+build/fiat examples/overlays/sum_squares-x64.fi build/sum-plain
+build/fiat --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
 
 wc -c build/sum-plain build/sum-opt
 ./build/sum-plain

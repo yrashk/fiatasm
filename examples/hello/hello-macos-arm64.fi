@@ -2,7 +2,7 @@
 ;
 ; Layer: target composition (lira-a64 + macho + macos + hello).
 ; Build (macOS):
-;   build/fiat0 examples/hello/hello-macos-arm64.fi build/hello-macos
+;   build/fiat examples/hello/hello-macos-arm64.fi build/hello-macos
 ;   chmod 755 build/hello-macos
 ;   codesign --force --sign - --timestamp=none --identifier fiat-hello build/hello-macos
 ;   ./build/hello-macos

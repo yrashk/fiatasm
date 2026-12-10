@@ -1,6 +1,6 @@
 ; hi-x64.fi – Linux x86-64 wrapper for examples/custom-isa/hi.fi.
 ;
-; Build: build/fiat0 examples/custom-isa/hi-x64.fi build/hi-x64 && ./build/hi-x64
+; Build: build/fiat examples/custom-isa/hi-x64.fi build/hi-x64 && ./build/hi-x64
 
 include "../../lib/lira-x64.fi"
 include "../../lib/elf.fi"

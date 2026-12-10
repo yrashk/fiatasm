@@ -255,13 +255,19 @@ wave6: build/fiat
 	python3 spikes/lsp_check.py
 wave7: build/fiat
 	python3 spikes/prove_check.py
-examples-check: build/fiat0 $(HOST_FIAT) build/fiat build/libfiat.a
+examples: $(HOST_FIAT) build/fiat build/libfiat.a
+	$(MAKE) -C examples all
+examples-test: $(HOST_FIAT) build/fiat build/libfiat.a
+	$(MAKE) -C examples test
+examples-check: $(HOST_FIAT) build/fiat build/libfiat.a
+	$(MAKE) -C examples test
+	$(MAKE) -C examples clean
 	python3 tools/examples_check.py $(HOST_FIAT)
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
 clean:
-	rm -rf build
+	rm -rf build examples/build
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: fiat0 smoke check lint isa aircheck air-metal air-gpu examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse clean replcheck
+.PHONY: fiat0 smoke check lint isa aircheck air-metal air-gpu examples examples-test examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse clean replcheck

@@ -11,8 +11,8 @@ validated and executed in Node.js:
 ## Build and run
 
 ```sh
-make fiat0
-build/fiat0 examples/wasm/fib.fi build/fib.wasm
-build/fiat0 examples/wasm/memory_sum.fi build/memory_sum.wasm
+make build/fiat
+build/fiat examples/wasm/fib.fi build/fib.wasm
+build/fiat examples/wasm/memory_sum.fi build/memory_sum.wasm
 node examples/wasm/run.mjs build/fib.wasm build/memory_sum.wasm
 ```

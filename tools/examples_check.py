@@ -44,14 +44,15 @@ def run(cmd, cwd=ROOT):
 
 def assemble(src_rel, out_path, extra_args=()):
     src = os.path.join(ROOT, src_rel)
-    run([FIAT0, *extra_args, src, out_path])
-    b0 = open(out_path, "rb").read()
-    if os.path.exists(HOST_FIAT):
-        alt = out_path + ".self"
-        run([HOST_FIAT, *extra_args, src, alt])
-        b1 = open(alt, "rb").read()
-        assert b0 == b1, f"byte mismatch fiat0 vs {HOST_FIAT} for {src_rel}"
-    return b0
+    assert os.path.exists(HOST_FIAT), f"missing self-hosted assembler: {HOST_FIAT}"
+    run([HOST_FIAT, *extra_args, src, out_path])
+    b_self = open(out_path, "rb").read()
+    if os.path.exists(FIAT0):
+        ref = out_path + ".seed"
+        run([FIAT0, *extra_args, src, ref])
+        b_seed = open(ref, "rb").read()
+        assert b_self == b_seed, f"byte mismatch {HOST_FIAT} vs fiat0 for {src_rel}"
+    return b_self
 
 
 def sign_macos(path, ident):
