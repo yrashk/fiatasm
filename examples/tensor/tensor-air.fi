@@ -1,0 +1,92 @@
+; tensor-air.fi – Apple Metal AIR 2.5 GPU backend for the portable fake tensor ISA.
+;
+; Layer: lowering ruleset (`ts.*` -> `lib/air.fi` Metal AIR 2.5 bitcode).
+; Buffers map 1-to-1 to Metal buffer slots 0..3; `ts.matmul_tile` unrolls the
+; inner reduction over `k = 0..N-1` using recursive rules and per-invocation
+; `.local` SSA symbols (zero core or `lib/air.fi` changes).
+
+include "../../lib/air.fi"
+
+let ts.i32        = air.i32
+let ts.f32        = air.f32
+let ts.read       = air.read
+let ts.write      = air.write
+let ts.read_write = air.read_write
+
+@says "lower structured tensor kernel block directly to lib/air.fi air.kernel"
+rule
+    ts.kernel name
+        bufs...
+    ts.constants
+        consts...
+    ts.body
+        body...
+    ts.end
+=>
+    air.kernel name
+        bufs...
+    air.constants
+        consts...
+    air.body
+        body...
+        air.ret
+    air.finish
+end
+
+rule ts.buf id, name, scalar, access => air.buffer id, name, scalar, access
+
+@says "emit i32 constants 0..N inside air.constants and cache their SSA IDs in ts_ci[i]"
+rule ts.air_const_range i, n
+    if i <= n
+        air.const.i32 .c, i
+        ghost ts_ci[i] = .c
+        ts.air_const_range i + 1, n
+    end
+end
+
+rule ts.tile_dim n
+    ts.air_const_range 0, n
+end
+
+rule ts.load0 dst, buf => air.load dst, buf, ts_ci[0]
+rule ts.load  dst, buf => air.load dst, buf, air.tid
+rule ts.store buf, val => air.store buf, air.tid, val
+
+rule ts.fadd dst, a, b => air.fadd dst, a, b
+rule ts.fsub dst, a, b => air.fsub dst, a, b
+rule ts.fmul dst, a, b => air.fmul dst, a, b
+
+@says "lower fused multiply-add to air.fmul + air.fadd"
+rule ts.fma dst, a, b, c
+    air.fmul .prod, a, b
+    air.fadd dst, .prod, c
+end
+
+@says "recursive inner reduction step for ts.matmul_tile: acc += A[row_base + k] * B[k*N + col]"
+rule ts.air_mm_step out, a, b, row_base, col, n, k, acc
+    if k < n
+        air.add  .a_idx, row_base, ts_ci[k]
+        air.load .a_val, a, .a_idx
+        air.mul  .k_row, ts_ci[k], ts_ci[n]
+        air.add  .b_idx, .k_row, col
+        air.load .b_val, b, .b_idx
+        air.fmul .prod,  .a_val, .b_val
+        air.fadd .next_acc, acc, .prod
+        ts.air_mm_step out, a, b, row_base, col, n, k + 1, .next_acc
+    else
+        air.store out, air.tid, acc
+    end
+end
+
+@says "unrolled NxN f32 matrix multiply: C[row, col] = sum_{k=0}^{N-1} A[row, k] * B[k, col]"
+rule ts.matmul_tile out, a, b, n
+    assert n >= 1, "ts.matmul_tile requires n >= 1"
+    air.udiv .row,      air.tid, ts_ci[n]
+    air.urem .col,      air.tid, ts_ci[n]
+    air.mul  .row_base, .row,    ts_ci[n]
+    ; k = 0 initializes the accumulator without needing a 0.0f constant
+    air.load .a0,   a, .row_base
+    air.load .b0,   b, .col
+    air.fmul .acc0, .a0, .b0
+    ts.air_mm_step out, a, b, .row_base, .col, n, 1, .acc0
+end

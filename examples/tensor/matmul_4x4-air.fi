@@ -1,0 +1,6 @@
+; matmul_4x4-air.fi – Lower matmul_4x4.fi to Apple Metal AIR 2.5 GPU bitcode.
+;
+; Build: build/fiat0 examples/tensor/matmul_4x4-air.fi build/matmul_4x4.air
+
+include "tensor-air.fi"
+include "matmul_4x4.fi"

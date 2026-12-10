@@ -1,0 +1,6 @@
+; axpy-x64.fi – Lower axpy.fi to a native x86-64 SSE2 ELF64 .o object.
+;
+; Build: build/fiat0 examples/tensor/axpy-x64.fi build/tensor_axpy-x64.o
+
+include "tensor-x64.fi"
+include "axpy.fi"

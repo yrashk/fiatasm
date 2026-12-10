@@ -247,6 +247,41 @@ def check_multi_unit(tmp):
     print("ok  examples/multi-unit (isolated Wasm unit embedded in x64 ELF)")
 
 
+def check_tensor(tmp):
+    llvm_dis = (
+        shutil.which("llvm-dis-18")
+        or ("/usr/lib/llvm-18/bin/llvm-dis" if os.path.exists("/usr/lib/llvm-18/bin/llvm-dis") else None)
+        or shutil.which("llvm-dis")
+    )
+    outs = {}
+    for k in ("axpy", "matmul_4x4"):
+        for t in ("air", "x64", "a64"):
+            p = os.path.join(tmp, f"tensor_{k}_{t}")
+            assemble(f"examples/tensor/{k}-{t}.fi", p)
+            outs[(k, t)] = p
+
+    notes = []
+    if llvm_dis:
+        ir_axpy = run([llvm_dis, outs[("axpy", "air")], "-o", "-"])
+        assert "@tensor_axpy" in ir_axpy and "fmul float" in ir_axpy and "!air.kernel" in ir_axpy
+        ir_mm = run([llvm_dis, outs[("matmul_4x4", "air")], "-o", "-"])
+        assert "@matmul_4x4" in ir_mm and "fadd float" in ir_mm and "!air.kernel" in ir_mm
+        notes.append("llvm-dis AIR")
+    if IS_LINUX_X64:
+        exe = os.path.join(tmp, "tensor-cpu-x64")
+        run(["cc", "-O2", "examples/tensor/run_cpu.c", outs[("axpy", "x64")], outs[("matmul_4x4", "x64")], "-o", exe])
+        got = run([exe]).strip()
+        assert got.startswith("tensor-cpu ok:"), f"unexpected x64 tensor output: {got!r}"
+        notes.append("x64")
+    if SYS == "Linux" and A64_GCC and QA:
+        exe = os.path.join(tmp, "tensor-cpu-a64")
+        run([A64_GCC, "-O2", "-static", "examples/tensor/run_cpu.c", outs[("axpy", "a64")], outs[("matmul_4x4", "a64")], "-o", exe])
+        got = run([QA, exe]).strip()
+        assert got.startswith("tensor-cpu ok:"), f"unexpected a64 tensor output: {got!r}"
+        notes.append("a64")
+    print(f"ok  examples/tensor (6 builds byte-identical, verified: {', '.join(notes) or 'assembled'})")
+
+
 def main():
     check_headers()
     with tempfile.TemporaryDirectory() as tmp:
@@ -261,6 +296,7 @@ def main():
         check_translate(tmp)
         check_elf_dwarf(tmp)
         check_multi_unit(tmp)
+        check_tensor(tmp)
     print("examples-check: ALL PASS")
 
 

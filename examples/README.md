@@ -18,6 +18,7 @@ linkers.
 | [`translate/`](translate/) | Static x86-64 to AArch64 translation (`lib/x64-on-a64.fi`) from one shared x86-64 source |
 | [`elf-dwarf/`](elf-dwarf/) | W^X multi-segment ELF64 (`lib/elf-seg.fi`) with `--dwarf` debug info and `--provenance-note` |
 | [`multi-unit/`](multi-unit/) | Isolated unit worlds (`use ... as P` / `bytes(P)`): embedding a Wasm module inside a native x86-64 ELF |
+| [`tensor/`](tensor/) | Portable fake tensor/matrix ISA (`axpy`, `matmul_4x4`) lowered by swappable rulesets to Metal AIR GPU, x86-64 SSE2, and AArch64 FP |
 
 ## Verify all examples
 

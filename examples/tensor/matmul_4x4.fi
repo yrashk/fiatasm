@@ -1,0 +1,15 @@
+; matmul_4x4.fi – Target-independent 4x4 f32 matrix multiply (C = A * B).
+;
+; Layer: portable fake tensor ISA (`ts.*`), lowered by tensor-air.fi (Metal GPU),
+;        tensor-x64.fi (x86-64 SSE2), or tensor-a64.fi (AArch64 FP).
+; Dispatch: 16 elements (row-major 4x4).
+
+ts.kernel "matmul_4x4"
+    ts.buf a, "a", ts.f32, ts.read
+    ts.buf b, "b", ts.f32, ts.read
+    ts.buf c, "c", ts.f32, ts.write
+ts.constants
+    ts.tile_dim 4
+ts.body
+    ts.matmul_tile c, a, b, 4
+ts.end

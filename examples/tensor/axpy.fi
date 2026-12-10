@@ -1,0 +1,20 @@
+; axpy.fi – Target-independent f32 AXPY kernel: out[i] = alpha[0] * x[i] + y[i].
+;
+; Layer: portable fake tensor ISA (`ts.*`), lowered by tensor-air.fi (Metal GPU),
+;        tensor-x64.fi (x86-64 SSE2), or tensor-a64.fi (AArch64 FP).
+; Dispatch: N elements (alpha holds 1 float).
+
+ts.kernel "tensor_axpy"
+    ts.buf x,      "x",      ts.f32, ts.read
+    ts.buf y,      "y",      ts.f32, ts.read
+    ts.buf alpha,  "alpha",  ts.f32, ts.read
+    ts.buf output, "output", ts.f32, ts.write
+ts.constants
+    ts.tile_dim 1
+ts.body
+    ts.load0 v_alpha, alpha
+    ts.load  v_x,     x
+    ts.load  v_y,     y
+    ts.fma   v_out,   v_alpha, v_x, v_y
+    ts.store output,  v_out
+ts.end
