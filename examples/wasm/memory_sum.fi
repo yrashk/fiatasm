@@ -1,0 +1,86 @@
+; memory_sum.fi – WebAssembly 2.0 linear memory + host import example.
+;
+; Layer: WebAssembly 2.0 binary module.
+; Import: `env.scale(x: i32) -> i32`
+; Exports:
+;   - `mem`: 1-page linear memory
+;   - `sum_scaled(ptr: i32, count: i32) -> i64`: sums env.scale(mem_i32[ptr + i*4])
+; Build: build/fiat0 examples/wasm/memory_sum.fi build/memory_sum.wasm
+
+include "../../lib/wasm.fi"
+
+wasm
+
+; Type section: 0 = (i32)->i32, 1 = (i32, i32)->i64
+section 1, t1 - t0
+t0:
+    emit 1, 2
+    emit 1, 0x60, 1, i32, 1, i32
+    emit 1, 0x60, 2, i32, i32, 1, i64
+t1:
+
+; Import section: func 0 = env.scale : type 0
+section 2, imp1 - imp0
+imp0:
+    emit 1, 1
+    name "env"
+    name "scale"
+    emit 1, 0x00, 0
+imp1:
+
+; Function section: func 1 has type 1
+section 3, f1 - f0
+f0:
+    emit 1, 1, 1
+f1:
+
+; Memory section: 1 page (64 KiB)
+section 5, m1 - m0
+m0:
+    emit 1, 1, 0x00, 1
+m1:
+
+; Export section: "mem" -> memory 0, "sum_scaled" -> func 1
+section 7, e1 - e0
+e0:
+    emit 1, 2
+    name "mem"
+    emit 1, 0x02, 0
+    name "sum_scaled"
+    emit 1, 0x00, 1
+e1:
+
+; Code section: func 1 (params: 0=ptr, 1=count; local: 2=acc:i64)
+section 10, c1 - c0
+c0:
+    emit 1, 1
+    uleb b1 - b0
+b0:
+    emit 1, 1, 1, i64        ; local 2: acc (i64 = 0)
+    block void
+    loop void
+        local.get 1
+        i32.eqz
+        br_if 1
+        local.get 0
+        i32.load 2, 0        ; load i32 from [ptr]
+        w.call 0             ; env.scale(val)
+        i64.extend_i32_s
+        local.get 2
+        i64.add
+        local.set 2          ; acc += scale(val)
+        local.get 0
+        i32.const 4
+        i32.add
+        local.set 0          ; ptr += 4
+        local.get 1
+        i32.const 1
+        i32.sub
+        local.set 1          ; count -= 1
+        br 0
+    finish
+    finish
+    local.get 2
+    finish
+b1:
+c1:

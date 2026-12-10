@@ -1,0 +1,22 @@
+; hi-macos-arm64.fi – macOS arm64 wrapper for examples/custom-isa/hi.fi.
+;
+; Build (macOS):
+;   build/fiat0 examples/custom-isa/hi-macos-arm64.fi build/hi-macos
+;   chmod 755 build/hi-macos
+;   codesign --force --sign - --timestamp=none --identifier fiat-bf build/hi-macos
+;   ./build/hi-macos
+
+include "../../lib/lira-a64.fi"
+include "../../lib/std.fi"
+include "../../lib/macho.fi"
+include "../../lib/macos.fi"
+include "hi.fi"
+
+macho.text_end:
+align MACHO_PAGE
+macho.data:
+fill MACHO_PAGE
+macho.binds:
+macos.binds
+align 8
+macho.end:

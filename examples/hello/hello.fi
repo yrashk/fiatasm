@@ -1,0 +1,17 @@
+; hello.fi – Portable Lira "hello world" shared by all target wrappers.
+;
+; Layer: portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`).
+; Entry: `main` (called by `lib/linux.fi`, `lib/macos.fi`, or `src/fiat-wasm.fi`-style startup).
+; Output: writes "hello from fiat\n" to fd 1 via `DEV_WRITE` and returns.
+
+main:
+    begin
+    set r0, 1
+    lea r1, msg
+    set r2, msg_end - msg
+    dev DEV_WRITE
+    return
+
+msg:
+    emit 1, "hello from fiat", 10
+msg_end:

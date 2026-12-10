@@ -1,0 +1,20 @@
+; hello-wasm.fi – Standalone WebAssembly 2.0 wrapper for hello.fi.
+;
+; Layer: target composition (lira-wasm + hello).
+; Build: build/fiat0 examples/hello/hello-wasm.fi build/hello.wasm
+; Run:   node tools/fiat-wasm.js build/hello.wasm
+
+include "../../lib/lira-wasm.fi"
+
+wasm.module.begin
+org WASM_BASE
+data_start:
+
+start:
+    call main
+    set r0, 0
+    dev DEV_EXIT
+
+include "hello.fi"
+
+image_end:

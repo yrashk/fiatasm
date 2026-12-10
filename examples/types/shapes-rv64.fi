@@ -1,0 +1,12 @@
+; shapes-rv64.fi – Linux RISC-V 64 wrapper for examples/types/shapes.fi.
+;
+; Build: build/fiat0 examples/types/shapes-rv64.fi build/shapes-rv64
+
+include "../../lib/lira-rv64.fi"
+include "../../lib/std.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+include "shapes.fi"
+
+image_end:
+let bss_end = image_end + 0x10000

@@ -1,0 +1,18 @@
+; filter_body.fi – RFC 9669 eBPF packet-length classifier body.
+;
+; Layer: eBPF native instructions (`lib/ebpf.fi`).
+; Input: `r1` = packet length in bytes.
+; Output: `r0` = 1 (XDP_DROP) if r1 < 64 or r1 > 1500, else 2 (XDP_PASS),
+;         round-tripped through the eBPF stack frame `[r10 - 8]`.
+
+    jlt r1, 64, drop_pkt
+    jgt r1, 1500, drop_pkt
+    mov r0, 2                   ; XDP_PASS
+    ja done
+drop_pkt:
+    mov r0, 1                   ; XDP_DROP
+done:
+    stxdw [r10 + -8], r0
+    mov r0, 0
+    ldxdw r0, [r10 + -8]
+    exit

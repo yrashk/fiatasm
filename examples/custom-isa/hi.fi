@@ -1,0 +1,36 @@
+; hi.fi – Brainfuck program that computes and prints "HI!\n" using loops.
+;
+; Layer: custom Brainfuck DSL (lowered to portable Lira by bf.fi).
+
+include "bf.fi"
+
+bf.begin
+    ; cell[0] = 8; loop: cell[1] += 9, cell[2] += 4, cell[0] -= 1
+    ; -> cell[1] = 72 ('H'), cell[2] = 32 (' ')
+    bf.add 8
+    bf.loop
+        bf.next
+        bf.add 9
+        bf.next
+        bf.add 4
+        bf.prev
+        bf.prev
+        bf.sub 1
+    bf.end
+
+    ; print 'H' (72) and 'I' (73)
+    bf.next
+    bf.out
+    bf.add 1
+    bf.out
+
+    ; print '!' (32 + 1 = 33)
+    bf.next
+    bf.add 1
+    bf.out
+
+    ; print '\n' (10)
+    bf.next
+    bf.add 10
+    bf.out
+bf.finish

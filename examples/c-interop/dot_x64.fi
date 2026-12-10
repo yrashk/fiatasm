@@ -1,0 +1,38 @@
+; dot_x64.fi – Native x86-64 dot product object (ET_REL .o) linked with C.
+;
+; Layer: native x86-64 + ELF64 ET_REL (`lib/x64.fi` + `lib/elf-obj.fi`).
+; ABI: SysV AMD64:
+;   long fiat_dot_scaled(const long *a [rdi], const long *b [rsi], long n [rdx])
+;   Computes sum(a[i] * b[i]) for i in 0..n-1, then calls C helper `c_postprocess(sum)`.
+; Build:
+;   build/fiat0 examples/c-interop/dot_x64.fi build/dot_x64.o
+;   cc -O2 examples/c-interop/main.c build/dot_x64.o -o build/c-interop
+;   ./build/c-interop
+
+include "../../lib/x64.fi"
+let ELF_MACHINE = 62            ; EM_X86_64
+include "../../lib/elf-obj.fi"
+
+obj.extern sym_post, "c_postprocess"
+
+obj.func "fiat_dot_scaled"
+    push rbp
+    mov rbp, rsp
+    xor rax, rax                ; acc = 0
+    xor rcx, rcx                ; i = 0
+loop_dot:
+    cmp rcx, rdx
+    jge done_dot
+    mov r8, [rdi + rcx*8 + 0]
+    mov r9, [rsi + rcx*8 + 0]
+    imul r8, r9
+    add rax, r8
+    add rcx, 1
+    jmp loop_dot
+done_dot:
+    mov rdi, rax
+    obj.call_x64 sym_post
+    pop rbp
+    ret
+
+obj.end

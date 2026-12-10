@@ -1,0 +1,12 @@
+; hello-rv64.fi – Standalone Linux RISC-V 64 ELF64 wrapper for hello.fi.
+;
+; Layer: target composition (lira-rv64 + elf + linux + hello).
+; Build: build/fiat0 examples/hello/hello-rv64.fi build/hello-rv64
+
+include "../../lib/lira-rv64.fi"
+include "../../lib/elf.fi"
+include "../../lib/linux.fi"
+include "hello.fi"
+
+image_end:
+let bss_end = image_end + 0x10000
