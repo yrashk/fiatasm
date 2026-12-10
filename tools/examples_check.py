@@ -10,7 +10,11 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Prevent tools/dis.py from shadowing Python's stdlib `dis` (needed by unicorn -> inspect).
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _SCRIPT_DIR]
+
+ROOT = os.path.dirname(_SCRIPT_DIR)
 FIAT0 = os.path.join(ROOT, "build", "fiat0")
 FIAT_CLI = os.path.join(ROOT, "build", "fiat")
 LIBFIAT = os.path.join(ROOT, "build", "libfiat.a")
@@ -58,9 +62,9 @@ def sign_macos(path, ident):
     ])
 
 
-def run_host_target(tmp, prefix, want_out):
+def run_host_target(tmp, prefix, want_out, targets=("x64", "a64", "rv64", "macos-arm64")):
     base = prefix.replace("/", "_")
-    for t in ("x64", "a64", "rv64", "macos-arm64"):
+    for t in targets:
         out = os.path.join(tmp, f"{base}-{t}")
         assemble(f"examples/{prefix}-{t}.fi", out)
         if t == "x64" and IS_LINUX_X64:
@@ -101,8 +105,8 @@ def check_hello(tmp):
 
 
 def check_types(tmp):
-    run_host_target(tmp, "types/shapes", "types ok\n")
-    print("ok  examples/types (4 targets, byte-identical + executed)")
+    run_host_target(tmp, "types/shapes", "types ok\n", targets=("x64", "a64", "rv64"))
+    print("ok  examples/types (3 ELF targets, byte-identical + executed)")
 
 
 def check_custom_isa(tmp):

@@ -25,10 +25,7 @@ build/fiat0 examples/types/shapes-x64.fi build/shapes-x64
 # Linux AArch64 / RISC-V 64
 build/fiat0 examples/types/shapes-a64.fi build/shapes-a64
 build/fiat0 examples/types/shapes-rv64.fi build/shapes-rv64
-
-# macOS arm64
-build/fiat0 examples/types/shapes-macos-arm64.fi build/shapes-macos
-chmod 755 build/shapes-macos
-codesign --force --sign - --timestamp=none --identifier fiat-shapes build/shapes-macos
-./build/shapes-macos
 ```
+
+Static vtables emitted by `impl` store fixed link-time code addresses, so this
+example targets non-PIE ELF executables (`lib/elf.fi`).
