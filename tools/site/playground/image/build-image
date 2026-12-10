@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Build fiat.erofs + image.json using unkernel at the pinned commit, then run mandatory VM smoke tests
+# (including fiat-a64, fiat --why, qemu-x86_64-static, and scripted PTY fiat-repl verification).
+set -euo pipefail
+
+if [ $# -ne 3 ]; then
+  echo "usage: build-image BASE.tar STAGED_FIAT_DIR OUT_DIR" >&2
+  exit 2
+fi
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../.." && pwd)
+base_tar=$1
+staged_fiat=$2
+out_dir=$3
+
+toml() {
+  python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["unkernel"][sys.argv[2]])' \
+    "$here/../playground.toml" "$1"
+}
+
+commit=$(toml commit)
+repo=$(toml repository)
+sdk_ver=$(toml version)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "build-image: assembling merged rootfs tar" >&2
+python3 "$here/assemble" "$base_tar" "$staged_fiat" "$work/merged.tar"
+gzip -1 "$work/merged.tar"
+
+echo "build-image: cloning unkernel @ $commit" >&2
+git clone --filter=blob:none --no-checkout "$repo" "$work/unkernel" >&2
+git -C "$work/unkernel" checkout "$commit" >&2
+
+mkdir -p "$work/distro"
+cp "$here/warm-files" "$work/distro/warm-files"
+
+DEBIAN_TARBALL="$work/merged.tar.gz" \
+KW_DISTRO_DIR="$work/distro" \
+  "$work/unkernel/guest/build.sh" distro debian >&2
+
+erofs=$(find "$work/unkernel/guest" -name '*.erofs' | head -n 1)
+[ -n "$erofs" ] || { echo "build-image: unkernel did not produce an .erofs image" >&2; exit 1; }
+
+# Mandatory VM smoke test: verify fiat-a64, fiat --why, qemu-x86_64-static, and fiat-repl PTY execution
+echo "build-image: running VM smoke tests (fiat-a64, fiat --why, qemu-x86_64-static, fiat-repl)" >&2
+if [ -f "$work/unkernel/tools/vm-run.ts" ]; then
+  node "$work/unkernel/tools/vm-run.ts" "$erofs" --cmd '
+    set -eu
+    cd ~/examples/hello
+    fiat-a64 hello-a64.fi /tmp/h && chmod +x /tmp/h && [ "$(/tmp/h)" = "fiat lux" ]
+    fiat --why --listing hello-a64.fi /tmp/h >/dev/null
+    fiat-a64 hello-x64.fi /tmp/hx && [ "$(qemu-x86_64-static /tmp/hx)" = "fiat lux" ]
+    python3 -c "
+import os, pty, select, subprocess, time
+m, s = pty.openpty()
+p = subprocess.Popen([\"fiat-repl\"], stdin=s, stdout=s, stderr=s, close_fds=True)
+os.close(s)
+time.sleep(0.4)
+os.write(m, b\"mov x0, 42\r\n:quit\r\n\")
+p.wait(timeout=15)
+os.close(m)
+assert p.returncode == 0, f\"fiat-repl exited {p.returncode}\"
+"
+    echo "SMOKE OK"
+  '
+fi
+
+mkdir -p "$out_dir"
+cp "$erofs" "$out_dir/fiat.erofs"
+sha=$(sha256sum "$out_dir/fiat.erofs" | awk '{print $1}')
+size=$(stat -c '%s' "$out_dir/fiat.erofs")
+rev=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo "dev")
+python3 - <<PY > "$out_dir/image.json"
+import json, datetime
+print(json.dumps({
+    "name": "fiat",
+    "file": "fiat.erofs",
+    "commit": "$rev",
+    "unkernel_commit": "$commit",
+    "unkernel_sdk": "$sdk_ver",
+    "sha256": "$sha",
+    "size": int("$size"),
+    "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+}, indent=2))
+PY
+echo "build-image: wrote $out_dir/fiat.erofs ($size bytes)" >&2

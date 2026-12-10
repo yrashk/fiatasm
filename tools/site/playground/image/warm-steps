@@ -1,0 +1,11 @@
+#!/bin/sh
+# Workload traced to record warm-files for boot-ordered EROFS streaming.
+set -eu
+cd ~/examples/hello
+fiat-a64 hello-a64.fi /tmp/warm-h
+fiat --listing --why hello-a64.fi /tmp/warm-h >/dev/null
+/tmp/warm-h >/dev/null
+fiat-a64 hello-x64.fi /tmp/warm-hx
+qemu-x86_64-static /tmp/warm-hx >/dev/null
+vim -Nu /etc/vim/vimrc.local -es -c 'q!' hello-a64.fi
+rm -f /tmp/warm-h /tmp/warm-hx

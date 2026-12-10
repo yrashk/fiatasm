@@ -201,24 +201,16 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
   <div class="card">
     <p class="kicker">LAYER 2 // NATIVE ISA RULES</p>
-    <h3><code>lib/{{x64,a64,rv64,wasm,ebpf,air,spirv}}.fi</code></h3>
-    <p>Every native instruction is an ordinary rule carrying <code>@from</code> manual provenance. Variable-length encodings settle via shortest-first <code>|</code> ratchets.</p>
+    <h3><code>lib/&lt;isa&gt;.fi</code> (7 ISAs)</h3>
+    <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>spirv</code> &ndash; every native instruction is an ordinary rule carrying <code>@from</code> manual provenance and shortest-first <code>|</code> ratchets.</p>
     <a class="badge" href="isa/">Inspect ISA Coverage &rarr;</a>
   </div>
   <div class="card">
     <p class="kicker">LAYER 3 // FORMATS &amp; OVERLAYS</p>
-    <h3><code>lib/{{elf,elf-seg,elf-obj,macho}}.fi</code></h3>
+    <h3><code>lib/elf*.fi</code> &amp; <code>lib/macho.fi</code></h3>
     <p>Static &amp; relocatable ELF64, signed arm64 Mach-O, DWARF v4, provenance notes, and non-invasive <code>--with</code> tuning overlays &ndash; zero external linkers required.</p>
     <a class="badge" href="rules/">Open Rule Browser &rarr;</a>
   </div>
-</div>
-
-<h2>Milestones (<a href="spec/status/">STATUS.md</a>)</h2>
-<div class="table-wrap">
-  <table>
-    <thead><tr><th>Milestone</th><th>Status</th><th>Evidence</th></tr></thead>
-    <tbody>{"".join(milestone_rows)}</tbody>
-  </table>
 </div>
 '''
 

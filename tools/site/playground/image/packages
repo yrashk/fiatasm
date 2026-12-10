@@ -1,0 +1,13 @@
+# Extra Debian 13 arm64 packages for fiatasm.org/try/
+gcc
+libc6-dev
+make
+binutils
+nodejs
+python3
+vim
+tmux
+qemu-user-static
+spirv-tools
+file
+less

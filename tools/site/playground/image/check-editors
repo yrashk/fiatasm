@@ -1,0 +1,12 @@
+#!/bin/sh
+# Verify vim opens .fi files with Fiat syntax highlighting enabled.
+set -eu
+tmp=$(mktemp /tmp/check.XXXXXX.fi)
+trap 'rm -f "$tmp"' EXIT
+printf '; test\n@from "test"\nrule nop => emit 1, 0x90\n' > "$tmp"
+ft=$(vim -Nu /etc/vim/vimrc.local -es -c 'redir => s | silent set filetype? | redir END | call writefile([s], "/tmp/ft.out") | q!' "$tmp" >/dev/null 2>&1; cat /tmp/ft.out 2>/dev/null || true)
+rm -f /tmp/ft.out
+case "$ft" in
+  *fiat*) echo "check-editors: vim fiat filetype ok" ;;
+  *) echo "check-editors: expected filetype=fiat, got: $ft" >&2; exit 1 ;;
+esac

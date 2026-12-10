@@ -56,6 +56,7 @@ class Page:
     markdown: str
     css: list[str] = field(default_factory=list)
     js: list[str] = field(default_factory=list)
+    module_js: list[str] = field(default_factory=list)
     wide: bool = False
     llms_section: str = 'Pages'
 
@@ -97,6 +98,8 @@ def render_page(page: Page) -> str:
     js_tags = [f'<script defer src="{asset_href(root, "theme.js")}"></script>']
     for j in page.js:
         js_tags.append(f'<script defer src="{asset_href(root, j)}"></script>')
+    for mj in page.module_js:
+        js_tags.append(f'<script type="module" src="{asset_href(root, mj)}"></script>')
 
     main_cls = ' class="wide"' if page.wide else ''
     canonical = SITE_URL + page.path

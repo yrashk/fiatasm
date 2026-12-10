@@ -57,6 +57,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check playground image definition
+        run: tools/site/playground/image/base check
+
+      - name: Build fiat.wasm for /try/ Instant Wasm assembler
+        run: make fiat0 build/fiat.wasm
+
       - name: Build fiatasm.org (tools/site/build)
         env:
           GH_TOKEN: ${{ github.token }}

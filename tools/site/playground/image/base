@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# fiatasm.org/try/ playground base image builder (linux/arm64 Debian 13 + qemu-user-static + spirv-tools + gcc + node + vim).
+#
+#   base tag              content-hash tag of this definition + unkernel commit
+#   base check            fast offline PR check (parses scripts, validates pins & package list)
+#   base context DIR      stages Docker build context with unkernel's pinned Debian rootfs
+#   base build [--push]   builds linux/arm64 image as $PLAYGROUND_BASE_IMAGE:<tag>
+#   base export OUT.tar   exports image filesystem as a tar for build-image
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../.." && pwd)
+image=${PLAYGROUND_BASE_IMAGE:-ghcr.io/yrashk/fiatasm-playground-base}
+dl=${PLAYGROUND_DL:-$root/build/playground/dl}
+files=(Dockerfile packages setup-base check-editors base)
+
+toml() {
+  python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["unkernel"][sys.argv[2]])' \
+    "$here/../playground.toml" "$1"
+}
+
+definition() {
+  (cd "$here" && { printf '%s\n' "${files[@]}"; find rootfs -type f; } | LC_ALL=C sort)
+}
+
+tag() {
+  local f
+  {
+    echo "unkernel $(toml commit)"
+    while read -r f; do
+      printf '%s %s %s\n' "$f" "$([ -x "$here/$f" ] && echo x || echo -)" "$(sha256sum < "$here/$f" | cut -c1-64)"
+    done < <(definition)
+  } | sha256sum | cut -c1-16
+}
+
+fetch() {
+  if [ -f "$2" ] && echo "$3  $2" | sha256sum -c --status; then return; fi
+  mkdir -p "$(dirname "$2")"
+  curl -fsSL --retry 3 -o "$2.part" "$1"
+  echo "$3  $2.part" | sha256sum -c --status || {
+    echo "base: $1 failed SHA-256 $3" >&2
+    rm -f "$2.part"
+    exit 1
+  }
+  mv "$2.part" "$2"
+}
+
+context() {
+  local out=$1 commit repo raw url sum
+  commit=$(toml commit)
+  repo=$(toml repository)
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "base: unkernel commit must be a 40-char SHA" >&2; exit 1; }
+  raw="https://raw.githubusercontent.com/${repo#https://github.com/}/$commit"
+  rm -rf "$out"
+  mkdir -p "$out"
+  (cd "$here" && definition | while read -r f; do mkdir -p "$out/$(dirname "$f")"; cp -p "$f" "$out/$f"; done)
+  curl -fsSL --retry 3 -o "$out/.pins.sh" "$raw/guest/distro/debian/pins.sh"
+  curl -fsSL --retry 3 -o "$out/.build.sh" "$raw/guest/distro/debian/build.sh"
+  read -r url sum < <(bash -c '. "$1"; echo "$DEBIAN_URL $DEBIAN_SHA256"' _ "$out/.pins.sh")
+  [ -n "$url" ] && [ -n "$sum" ] || { echo "base: missing DEBIAN_URL/DEBIAN_SHA256" >&2; exit 1; }
+  fetch "$url" "$dl/debian-rootfs-$sum.tar.gz" "$sum"
+  cp "$dl/debian-rootfs-$sum.tar.gz" "$out/debian-rootfs.tar.gz"
+  sed -n 's/^DEBIAN_PACKAGES="\([^"]*\)"$/\1/p' "$out/.build.sh" | tr ' ' '\n' > "$out/unkernel-packages"
+  [ -s "$out/unkernel-packages" ] || { echo "base: missing DEBIAN_PACKAGES" >&2; exit 1; }
+  rm -f "$out/.pins.sh" "$out/.build.sh"
+  echo "base: context ready ($out, unkernel $commit)" >&2
+}
+
+check() {
+  local f
+  [[ $(toml commit) =~ ^[0-9a-f]{40}$ ]] || { echo "base: unkernel commit must be a 40-char SHA" >&2; exit 1; }
+  sed 's/#.*//' "$here/packages" | grep -q '[a-z]' || { echo "base: packages is empty" >&2; exit 1; }
+  grep -qx 'qemu-user-static' "$here/packages" || { echo "base: packages must include qemu-user-static" >&2; exit 1; }
+  for f in base build-image setup-base stage-fiat; do bash -n "$here/$f"; done
+  for f in check-editors warm-steps; do sh -n "$here/$f"; done
+  grep -v '^#' "$here/warm-files" | grep -q . || { echo "base: warm-files is empty" >&2; exit 1; }
+  python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$here/assemble"
+  echo "base: definition ok, tag $(tag)"
+}
+
+case ${1:-} in
+  tag) tag ;;
+  check) check ;;
+  context) [ $# = 2 ] || { echo "usage: base context DIR" >&2; exit 2; }; context "$2" ;;
+  build)
+    push=0
+    [ "${2:-}" != --push ] || push=1
+    ref="$image:$(tag)"
+    if [ "$push" = 1 ] && docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+      echo "base: $ref exists" >&2
+      echo "$ref"
+      exit 0
+    fi
+    ctx=$(mktemp -d)
+    trap 'rm -rf "$ctx"' EXIT
+    context "$ctx"
+    docker buildx build --platform linux/arm64 --provenance=false -t "$ref" \
+      "$([ "$push" = 1 ] && echo --push || echo --load)" "$ctx" >&2
+    echo "$ref"
+    ;;
+  export)
+    [ $# = 2 ] || { echo "usage: base export OUT.tar" >&2; exit 2; }
+    ref="$image:$(tag)"
+    docker image inspect "$ref" >/dev/null 2>&1 || docker pull --platform linux/arm64 "$ref" >&2
+    id=$(docker create --platform linux/arm64 "$ref")
+    docker export -o "$2" "$id"
+    docker rm "$id" >/dev/null
+    echo "base: $ref -> $2" >&2
+    ;;
+  *)
+    echo "usage: base {tag|check|context DIR|build [--push]|export OUT.tar}" >&2
+    exit 2
+    ;;
+esac

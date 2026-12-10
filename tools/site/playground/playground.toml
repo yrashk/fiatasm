@@ -1,0 +1,153 @@
+# fiatasm.org/try/: pinned unkernel runtime, preview fallback, examples catalog, and guided walkthroughs.
+
+[unkernel]
+version = "0.3.0-261208-e33fa0c"
+integrity = "sha512-6+to7Y3fOcTYrIeR5dzPgK3lRAcPTcl1NeNhL39yTIuWvCXGcv9DSfIYG0dAMlgvGYcsYO5afTVQcGSrYNs0CQ=="
+repository = "https://github.com/pithings/unkernel"
+commit = "e33fa0cd7c874eda0f3d586eb58832b14ccea7b1"
+
+[preview]
+# Until CI publishes fiat.erofs, /try/ boots unkernel's Alpine image while Instant Wasm
+# (build/fiat.wasm) handles live in-browser .fi assembly and examples/wasm execution.
+name = "alpine"
+url = "https://github.com/pithings/unkernel/releases/download/v0.3.0-261208-e33fa0c/alpine.erofs"
+sha256 = "dc82c43f120ba8e0ff9444dc80da489519c8e97fcd9c979b99630e12f297046a"
+size = 4046848
+
+[[example]]
+id = "hello"
+entry = "hello/hello-a64.fi"
+wasm_entry = "hello/hello-wasm.fi"
+shows = "One portable Lira source assembled to Linux x64/a64/rv64, macOS arm64, and WebAssembly + --listing/--why/--provenance."
+
+[[example]]
+id = "types"
+entry = "types/demo-a64.fi"
+shows = "Zero-cost high-level assembly (lib/types.fi): struct, enum, bitfield, TAL, trait/impl vtables, and :op combinators."
+
+[[example]]
+id = "custom-isa"
+entry = "custom-isa/bf-a64.fi"
+shows = "Defining a custom target in ~60 lines: a Brainfuck-to-native compiler using ghost stacks for nested loops."
+
+[[example]]
+id = "wasm"
+entry = "wasm/fib.fi"
+wasm_entry = "wasm/fib.fi"
+shows = "WebAssembly 2.0 modules (fib, linear memory + host import) validated and run in the browser or Node.js."
+
+[[example]]
+id = "ebpf"
+entry = "ebpf/filter.fi"
+shows = "RFC 9669 Linux eBPF packet-length filter as EM_BPF ELF64 .o and raw bytecode."
+
+[[example]]
+id = "overlays"
+entry = "overlays/main-a64.fi"
+shows = "Non-invasive --with optimization overlays and multi-statement peephole shapes."
+
+[[example]]
+id = "translate"
+entry = "translate/main-a64.fi"
+shows = "Static x86-64 to AArch64 translation (lib/x64-on-a64.fi) from one shared x86-64 source."
+
+[[example]]
+id = "c-interop"
+entry = "c-interop/add-a64.fi"
+shows = "Relocatable ET_REL .o objects (lib/elf-obj.fi) with exported symbols and external C callbacks linked with gcc."
+
+[[example]]
+id = "embed-jit"
+entry = "embed-jit/jit.c"
+shows = "In-process JIT compiling an in-memory Fiat string via libfiat.a with zero syscalls inside libfiat."
+
+[[example]]
+id = "elf-dwarf"
+entry = "elf-dwarf/main-a64.fi"
+shows = "W^X multi-segment ELF64 (lib/elf-seg.fi) with --dwarf debug info and --provenance-note."
+
+[[example]]
+id = "multi-unit"
+entry = "multi-unit/main-a64.fi"
+shows = "Isolated unit worlds (use ... as P / bytes(P)) embedding a Wasm module inside a native ELF."
+
+[[example]]
+id = "tensor"
+entry = "tensor/matmul-spirv.fi"
+shows = "Portable tensor/matrix ISA lowered by swappable rulesets to Metal AIR, SPIR-V 1.3, x86-64 SSE2, and AArch64 FP."
+
+[[example]]
+id = "air"
+entry = "air/vadd.fi"
+shows = "Apple Metal AIR 2.5 compute kernels (vector_add, axpy, bounds-checked threshold)."
+
+[[group]]
+id = "start"
+title = "Assemble, run, and ask --why"
+text = "Assemble portable Lira straight to native AArch64 Linux ELF (no external assembler or linker), then ask Fiat why every byte was emitted."
+
+[[group.step]]
+title = "Assemble & run examples/hello"
+text = "Assemble with the self-hosted AArch64 binary and inspect rule provenance with `fiat --listing --why`."
+commands = [
+  { cmd = "cd ~/examples/hello && fiat-a64 hello-a64.fi /tmp/hello && chmod +x /tmp/hello && /tmp/hello", needs = "image" },
+  { cmd = "cd ~/examples/hello && fiat --listing --why hello-a64.fi /tmp/hello | head -40", needs = "image" },
+]
+
+[[group.step]]
+title = "Cross-assemble to x86-64 and RISC-V 64 (and run via QEMU)"
+text = "Same portable Lira source, different Lira exchange rate: assemble x86-64 and RV64 binaries and execute them under qemu-user-static."
+commands = [
+  { cmd = "cd ~/examples/hello && fiat-a64 hello-x64.fi /tmp/hello-x64 && qemu-x86_64-static /tmp/hello-x64", needs = "image" },
+  { cmd = "cd ~/examples/hello && fiat-a64 hello-rv64.fi /tmp/hello-rv64 && qemu-riscv64-static /tmp/hello-rv64", needs = "image" },
+]
+
+[[group]]
+id = "repl"
+title = "Interactive fiat-repl (ARM64, x86-64, RV64)"
+text = "Launch the self-hosted Fiat REPL TUI to assemble and execute instructions live with register, flag, and memory panes."
+
+[[group.step]]
+title = "Launch native AArch64 fiat-repl"
+text = "Type instructions directly (`mov x0, 42`, `add x0, x0, 1`), inspect `:rules`, or switch ISAs with `:isa x86-64` and `:isa rv64` (backed by qemu-user-static)."
+commands = [
+  { cmd = "fiat-repl", needs = "image" },
+]
+
+[[group]]
+id = "wasm"
+title = "WebAssembly in VM and Browser"
+text = "Assemble WebAssembly 2.0 modules with `lib/wasm.fi` and run them either in Node.js inside the VM or directly in your browser's WebAssembly engine."
+
+[[group.step]]
+title = "Assemble and execute examples/wasm/fib.fi"
+text = "Build `fib.wasm` with Fiat and run it in Node.js (or click Run in Browser Wasm above)."
+commands = [
+  { cmd = "cd ~/examples/wasm && fiat-a64 fib.fi /tmp/fib.wasm && node -e 'const m=require(\"fs\").readFileSync(\"/tmp/fib.wasm\"); WebAssembly.instantiate(m).then(x=>console.log(\"fib(20) =\", x.instance.exports.fib(20)))'", needs = "image" },
+  { cmd = "fiat-a64 /opt/fiat/src/fiat-wasm.fi /tmp/fiat-check.wasm && cmp /opt/fiat/bin/fiat.wasm /tmp/fiat-check.wasm && echo 'WASM BYTE-IDENTICAL'", needs = "image" },
+]
+
+[[group]]
+id = "selfhost"
+title = "Self-hosting A = B = C & Resident Memo"
+text = "Verify byte-identical 3-stage self-hosting inside the browser VM and inspect incremental cell memoization."
+
+[[group.step]]
+title = "Self-host fiat-a64 in the VM"
+text = "Assemble `src/fiat-a64.fi` with itself and verify `A = B` byte-for-byte."
+commands = [
+  { cmd = "cd /opt/fiat && fiat-a64 src/fiat-a64.fi /tmp/stage-b && cmp /opt/fiat/bin/fiat-a64 /tmp/stage-b && echo 'SELF-HOST BYTE-IDENTICAL'", needs = "image" },
+  { cmd = "cd /opt/fiat && fiat --stats src/fiat-a64.fi /tmp/stage-b", needs = "image" },
+]
+
+[[group]]
+id = "gpu"
+title = "SPIR-V 1.3 & eBPF Validation"
+text = "Assemble GPU compute shaders (`lib/spirv.fi`) and validate them with Khronos `spirv-val`."
+
+[[group.step]]
+title = "Assemble and validate tensor SPIR-V matmul"
+text = "Lower the portable tensor matmul to SPIR-V 1.3 and run `spirv-val --target-env vulkan1.1` + `spirv-dis`."
+commands = [
+  { cmd = "cd ~/examples/tensor && fiat-a64 matmul-spirv.fi /tmp/matmul.spv && spirv-val --target-env vulkan1.1 /tmp/matmul.spv && spirv-dis /tmp/matmul.spv | head -35", needs = "image" },
+]
