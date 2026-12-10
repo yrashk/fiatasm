@@ -88,8 +88,17 @@
     "air.store": [
       "store"
     ],
+    "air.icmp": [
+      "icmp"
+    ],
+    "air.select": [
+      "select"
+    ],
     "air.ret": [
       "ret"
+    ],
+    "air.guard": [
+      "br"
     ]
   },
   "spec_source": {

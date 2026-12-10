@@ -2,7 +2,8 @@
 ; Layer: native AIR bytecode, emitted directly as wrapped LLVM bitcode.
 ; ABI: one kernel per file; sequential device-buffer bindings, then scalar
 ; thread_position_in_grid.x (air.tid). Values are SSA IDs. Buffers contain
-; i32 or f32 elements, aligned to four bytes. There are no machine registers.
+; i32 or f32 elements, aligned to four bytes. Comparisons yield i1 predicates.
+; Guards split the body and share an exit. There are no machine registers.
 ; Ghost memory holds bitstream state, the argument table and SSA value types.
 
 include "types.fi"
@@ -205,6 +206,7 @@ end
 
 let air.i32 = 1
 let air.f32 = 3
+let air.i1 = 8
 let air.read = 0
 let air.write = 1
 let air.read_write = 2
@@ -215,7 +217,7 @@ let air_module_values = 34
 @from "LLVM Bitcode File Format, LLVM IR Encoding / TYPE_BLOCK Contents"
 rule air.types
     air.bc.block 17
-        air.bc.rec 1, 8           ; entry count
+        air.bc.rec 1, 8 + last(air_summary[0])
         air.bc.rec 2              ; type 0: void
         air.bc.rec 7, 32          ; type 1: i32
         air.bc.rec 7, 64          ; type 2: i64
@@ -227,6 +229,9 @@ rule air.types
         air.type.params 0
         air.bc.vbr 6, 1          ; grid index: i32
         air.bc.rec 8, 6, 0       ; type 7: pointer to the function type 6
+        if last(air_summary[0])
+            air.bc.rec 7, 1       ; type 8: i1
+        end
     air.bc.end
 end
 
@@ -370,7 +375,9 @@ end
 ; ---- Compute modules and SSA values ----
 ;
 ; air_state: [0] buffer count, [1] next value ID, [2] phase (buffers,
-; constants or body, then closed), [3] latest metadata ID, [4] terminated.
+; constants or body, then closed), [3] latest metadata ID, [4] terminated,
+; [5] next continuation block, [6] whether the function needs i1.
+; air_summary: [0] the final i1 flag, [1] the final block count.
 
 @says "one AIR module with typed buffers, a constants block and one compute entry"
 @from "LLVM Bitcode File Format, Bitcode Wrapper Format / LLVM IR Blocks; Xcode metal AIR 2.5 output"
@@ -391,6 +398,8 @@ rule
     ghost air_value_type[air.tid] = air.i32
     ghost air_state[1] = air.tid + 1
     ghost air_state[4] = 0
+    ghost air_state[5] = 1
+    ghost air_state[6] = 0
     ghost air_bc[0] = 0
     ghost air_bc[1] = 0
     ghost air_bc[2] = 2
@@ -419,7 +428,7 @@ rule
         air.bc.end
         air.metadata
         air.bc.block 12
-            air.bc.rec 1, 1      ; declare one basic block
+            air.bc.rec 1, last(air_summary[1])
             air.bc.block 11
                 ghost air_state[2] = 1
                 constants...
@@ -427,11 +436,16 @@ rule
             ghost air_state[2] = 2
             code...
             assert air_state[4], "AIR kernel needs air.ret"
+            if air_state[5] > 1
+                air.bc.rec 10    ; shared guard exit
+            end
         air.bc.end
     air.bc.end
     air.bc.strtab name
 .bitcode_end:
     fill (-(ty_size[AirBitcodeWrapper] + .bitcode_end - .bitcode)) & 15
+    ghost air_summary[0] = air_state[6]
+    ghost air_summary[1] = air_state[5] + (air_state[5] > 1)
     ghost air_state[2] = 3
 end
 
@@ -542,6 +556,55 @@ rule air.fdiv out, a, b => air.binary out, a, b, 4, air.f32
 @says "floating-point remainder shares LLVM bitcode binop 6 with signed integer remainder"
 @from "LLVM Language Reference, frem Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
 rule air.frem out, a, b => air.binary out, a, b, 6, air.f32
+
+; LLVM bitcode ICmp predicate IDs.
+let air.eq = 32
+let air.ne = 33
+let air.ugt = 34
+let air.uge = 35
+let air.ult = 36
+let air.ule = 37
+let air.sgt = 38
+let air.sge = 39
+let air.slt = 40
+let air.sle = 41
+
+@says "CMP2 encodes two relative i32 IDs and the predicate, yielding i1"
+@from "LLVM Language Reference, icmp Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (CMP2)"
+rule air.icmp out, predicate, a, b
+    air.in.body
+    assert (predicate >= air.eq) & (predicate <= air.sle), "invalid AIR integer predicate"
+    air.require a, air.i32
+    air.require b, air.i32
+    let .next = air_state[1]
+    air.bc.rec 28, .next - a, .next - b, predicate
+    air.ssa out, air.i1
+    ghost air_state[6] = 1
+end
+
+@says "VSELECT lists the two same-typed values before the i1 condition"
+@from "LLVM Language Reference, select Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (VSELECT)"
+rule air.select out, condition, yes, no
+    air.in.body
+    air.require condition, air.i1
+    let .type = air_value_type[yes]
+    assert (.type == air.i32) | (.type == air.f32), "AIR select values must be i32 or f32"
+    air.require yes, .type
+    air.require no, .type
+    let .next = air_state[1]
+    air.bc.rec 29, .next - yes, .next - no, .next - condition
+    air.ssa out, .type
+end
+
+@says "a true guard falls through to the next block; false branches to the final void return"
+@from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+rule air.guard condition
+    air.in.body
+    air.require condition, air.i1
+    let .continue = air_state[5]
+    air.bc.rec 11, .continue, last(air_summary[1]) - 1, air_state[1] - condition
+    ghost air_state[5] = .continue + 1
+end
 
 @says "grid and computed indices are unsigned i32; widen before forming the address"
 @from "LLVM Language Reference, zext and getelementptr Instructions; LLVM bitcode FUNCTION_BLOCK"

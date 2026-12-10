@@ -1,0 +1,22 @@
+; axpy.fi – Compute out[i] = alpha[0] * x[i] + y[i] for float buffers.
+; Layer: native AIR bytecode. Bind x, y, alpha and out to slots 0 through 3.
+; Alpha holds one float. Dispatch one thread per x, y and out element.
+; All values are SSA and air.tid supplies the scalar thread index.
+include "../../lib/air.fi"
+
+air.kernel "axpy"
+    air.buffer x, "x", air.f32, air.read
+    air.buffer y, "y", air.f32, air.read
+    air.buffer alpha, "alpha", air.f32, air.read
+    air.buffer output, "output", air.f32, air.write
+air.constants
+    air.const.i32 zero, 0
+air.body
+    air.load scale, alpha, zero
+    air.load xi, x, air.tid
+    air.load yi, y, air.tid
+    air.fmul scaled, scale, xi
+    air.fadd result, scaled, yi
+    air.store output, air.tid, result
+    air.ret
+air.finish

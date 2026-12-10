@@ -10,11 +10,17 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FIAT0 = ROOT / "build/fiat0"
-EXAMPLE = ROOT / "spikes/air.fi"
+EXAMPLES = ROOT / "examples/air"
+EXAMPLE = EXAMPLES / "vector_add.fi"
+THRESHOLD = EXAMPLES / "threshold.fi"
+THRESHOLD_BUFFERS = [
+    ("pixels", 4, "air.read"), ("length", 4, "air.read"), ("output", 4, "air.read_write"),
+]
 TRIPLE = "air64_v25-apple-macosx13.0.0"
 METAL = ["xcrun", "--sdk", "macosx", "metal"]
 INT_OPS = "add sub mul udiv sdiv urem srem shl lshr ashr and or xor".split()
 FLOAT_OPS = "fadd fsub fmul fdiv frem".split()
+PREDICATES = "eq ne ugt uge ult ule sgt sge slt sle".split()
 
 
 class Bitcode:
@@ -109,7 +115,7 @@ class Bitcode:
         return records, blocks
 
 
-def check_module(binary, name, buffers):
+def check_module(binary, name, buffers, block_count=1, predicates=False):
     reader = Bitcode(binary)
     records, outer = reader.block(2, len(reader.data) * 8)
     assert records == [] and set(outer) == {8, 23}
@@ -118,8 +124,9 @@ def check_module(binary, name, buffers):
     assert [1, 2] in module and [2, *TRIPLE.encode()] in module
     assert set(blocks) == {11, 12, 15, 17}
     types, _ = blocks[17]
-    assert types[:7] == [[1, 8], [2], [7, 32], [7, 64], [3], [8, 1, 1], [8, 3, 1]]
+    assert types[:7] == [[1, 8 + predicates], [2], [7, 32], [7, 64], [3], [8, 1, 1], [8, 3, 1]]
     assert types[7] == [21, 0, 0, *(buffer[1] for buffer in buffers), 1]
+    assert types[8:] == ([[8, 6, 0], [7, 1]] if predicates else [[8, 6, 0]])
 
     metadata, _ = blocks[15]
     entries = [entry for entry in metadata if entry[0] in (1, 2, 3)]
@@ -153,8 +160,9 @@ def check_module(binary, name, buffers):
         "uint", "air.arg_name", "tid",
     ]
     instructions, function_blocks = blocks[12]
-    assert instructions[0] == [1, 1] and instructions[-1] == [10]
-    return instructions[1:-1], function_blocks[11][0]
+    returns = 1 if block_count == 1 else 2
+    assert instructions[0] == [1, block_count] and instructions[-returns:] == [[10]] * returns
+    return instructions[1:-returns], function_blocks[11][0]
 
 
 def assemble(host, source, output):
@@ -184,6 +192,16 @@ def check_operations(host, directory):
         operations.extend([f"air.{op} v_{op}, ia, two", f"air.store ints, air.tid, v_{op}"])
     for op in FLOAT_OPS:
         operations.extend([f"air.{op} v_{op}, fa, half", f"air.store floats, air.tid, v_{op}"])
+    for predicate in PREDICATES:
+        operations.extend([
+            f"air.icmp cmp_{predicate}, air.{predicate}, ia, two",
+            f"air.select int_{predicate}, cmp_{predicate}, ia, zero",
+            f"air.store ints, air.tid, int_{predicate}",
+        ])
+    operations.extend([
+        "air.select float_sel, cmp_sle, fa, half",
+        "air.store floats, air.tid, float_sel",
+    ])
     source = source_file(directory, "operations", """
 air.kernel "operations"
     air.buffer ints, "ints", air.i32, air.read_write
@@ -203,7 +221,7 @@ air.finish
     output = directory / "operations.air"
     instructions, constants = check_module(assemble(host, source, output), "operations", [
         ("ints", 4, "air.read_write"), ("floats", 5, "air.read_write"),
-    ])
+    ], predicates=True)
     assert constants == [
         [1, 1], [4, 0], [1, 1], [4, 4], [1, 1], [4, 0x100000001], [1, 1], [4, 3],
         [1, 3], [6, 0x3F000000], [1, 3], [6, 0x80000000],
@@ -212,6 +230,32 @@ air.finish
         *range(13), 0, 1, 2, 4, 6,
     ]
     assert [entry[2] for entry in instructions if entry[0] == 20] == [1, 3]
+    assert [entry[-1] for entry in instructions if entry[0] == 28] == list(range(32, 42))
+    assert sum(entry[0] == 29 for entry in instructions) == 11
+    return output
+
+
+def check_threshold(host, directory):
+    output = directory / "threshold.air"
+    instructions, constants = check_module(
+        assemble(host, THRESHOLD, output), "threshold", THRESHOLD_BUFFERS,
+        block_count=3, predicates=True,
+    )
+    assert constants == [[1, 1], [4, 0], [1, 1], [4, 256], [1, 1], [4, 510]]
+    assert [entry[0] for entry in instructions] == [
+        3, 43, 20, 28, 11, 3, 43, 20, 28, 29, 3, 43, 44,
+    ]
+    assert instructions[3:5] == [[28, 7, 1, 36], [11, 1, 2, 1]]
+    assert instructions[8:10] == [[28, 1, 9, 35], [29, 9, 11, 1]]
+
+    body = THRESHOLD.read_text().split("\n\n", 1)[1]
+    body = body.replace("    air.guard in_bounds", "    air.guard in_bounds\n    air.guard in_bounds")
+    source = source_file(directory, "two_guards", body)
+    instructions, _ = check_module(
+        assemble(host, source, directory / "two_guards.air"), "threshold", THRESHOLD_BUFFERS,
+        block_count=4, predicates=True,
+    )
+    assert [entry for entry in instructions if entry[0] == 11] == [[11, 1, 3, 1], [11, 2, 3, 1]]
     return output
 
 
@@ -227,7 +271,7 @@ def check_limits(host, directory):
 
 
 def check_rejections(host, directory):
-    source = EXAMPLE.read_text().split('include "../lib/air.fi"\n', 1)[1]
+    source = EXAMPLE.read_text().split("\n\n", 1)[1]
     failures = (
         ("air.fadd sum, a, b", "air.add sum, a, b"),
         ("air.store output, air.tid, sum", "air.store left, air.tid, sum"),
@@ -244,14 +288,27 @@ def check_rejections(host, directory):
         ("air.load a, left, air.tid", "air.load a, air.tid, air.tid"),
         ("air.load b, right, air.tid", "air.load b, right, a"),
     )
-    for index, (valid, invalid) in enumerate(failures):
-        candidate = source_file(directory, f"reject{index}", source.replace(valid, invalid, 1))
+    threshold = THRESHOLD.read_text().split("\n\n", 1)[1]
+    predicate_failures = (
+        ("air.ult, air.tid, count", "31, air.tid, count"),
+        ("air.ult, air.tid, count", "42, air.tid, count"),
+        ("air.uge, pixel, cutoff", "air.uge, in_bounds, cutoff"),
+        ("air.guard in_bounds", "air.guard count"),
+        ("air.select binary, bright", "air.select binary, pixel"),
+        ("bright, white, zero", "bright, in_bounds, zero"),
+        ("bright, white, zero", "bright, white, in_bounds"),
+        ("air.ret", "air.ret\n    air.guard bright"),
+    )
+    cases = [source.replace(valid, invalid, 1) for valid, invalid in failures]
+    cases.extend(threshold.replace(valid, invalid, 1) for valid, invalid in predicate_failures)
+    for index, body in enumerate(cases):
+        candidate = source_file(directory, f"reject{index}", body)
         for assembler in (FIAT0, host):
             run = subprocess.run([assembler, candidate, directory / "bad.air"], capture_output=True)
             assert run.returncode and b"assert" in run.stderr, (candidate, assembler, run.stderr)
 
 
-def check_llvm(llvm_bin, vector, operations, directory):
+def check_llvm(llvm_bin, vector, axpy, threshold, operations, directory):
     def compare(binary, signature, instructions):
         reference = directory / f"{binary.stem}.reference.bc"
         body = "\n  ".join([*instructions, "ret void"])
@@ -268,9 +325,9 @@ def check_llvm(llvm_bin, vector, operations, directory):
             f"%{name}.ptr = getelementptr {type_name}, ptr addrspace(1) %{buffer_name}, i64 %{name}.index",
         ]
 
-    def load(name, type_name, buffer_name):
+    def load(name, type_name, buffer_name, index="%tid"):
         return [
-            *address(name, type_name, buffer_name),
+            *address(name, type_name, buffer_name, index),
             f"%{name} = load {type_name}, ptr addrspace(1) %{name}.ptr, align 4",
         ]
 
@@ -291,6 +348,36 @@ def check_llvm(llvm_bin, vector, operations, directory):
             *store("out", "float", "output", "%sum"),
         ],
     )
+    compare(
+        axpy,
+        "@axpy(ptr addrspace(1) %x, ptr addrspace(1) %y, ptr addrspace(1) %alpha, "
+        "ptr addrspace(1) %output, i32 %tid)",
+        [
+            *load("scale", "float", "alpha", "0"),
+            *load("x_elem", "float", "x"),
+            *load("y_elem", "float", "y"),
+            "%scaled = fmul float %scale, %x_elem",
+            "%result = fadd float %scaled, %y_elem",
+            *store("out", "float", "output", "%result"),
+        ],
+    )
+    compare(
+        threshold,
+        "@threshold(ptr addrspace(1) %pixels, ptr addrspace(1) %length, "
+        "ptr addrspace(1) %output, i32 %tid)",
+        [
+            *load("count", "i32", "length", "0"),
+            "%in_bounds = icmp ult i32 %tid, %count",
+            "br i1 %in_bounds, label %active, label %exit",
+            "active:",
+            *load("pixel", "i32", "pixels"),
+            "%bright = icmp uge i32 %pixel, 128",
+            "%binary = select i1 %bright, i32 255, i32 0",
+            *store("out", "i32", "output", "%binary"),
+            "ret void",
+            "exit:",
+        ],
+    )
     body = [
         *load("ia", "i32", "ints"),
         *load("fa", "float", "floats"),
@@ -302,15 +389,25 @@ def check_llvm(llvm_bin, vector, operations, directory):
         body.extend([f"%{op} = {op} i32 %ia, 2", *store(op, "i32", "ints", f"%{op}")])
     for op in FLOAT_OPS:
         body.extend([f"%{op} = {op} float %fa, 0.5", *store(op, "float", "floats", f"%{op}")])
+    for predicate in PREDICATES:
+        body.extend([
+            f"%cmp.{predicate} = icmp {predicate} i32 %ia, 2",
+            f"%int.{predicate} = select i1 %cmp.{predicate}, i32 %ia, i32 0",
+            *store(f"pick.{predicate}", "i32", "ints", f"%int.{predicate}"),
+        ])
+    body.extend([
+        "%float.sel = select i1 %cmp.sle, float %fa, float 0.5",
+        *store("pick.float", "float", "floats", "%float.sel"),
+    ])
     compare(operations, "@operations(ptr addrspace(1) %ints, ptr addrspace(1) %floats, i32 %tid)", body)
-    print("AIR: LLVM matched vector_add and all 18 scalar operations with zero IR differences")
+    print("AIR: LLVM matched all three examples, scalar operations, predicates and selects with zero IR differences")
 
 
 def metal_tool(name):
     return subprocess.check_output([*METAL, f"-print-prog-name={name}"], text=True).strip()
 
 
-def check_metal(vector, operations, directory, run_gpu):
+def check_metal(vector, axpy, threshold, operations, directory, run_gpu):
     def disassemble(binary):
         return subprocess.check_output(
             [*METAL, "-x", "ir", "-target", TRIPLE, "-S", "-emit-llvm", binary, "-o", "-"],
@@ -323,33 +420,41 @@ def check_metal(vector, operations, directory, run_gpu):
     ir = disassemble(operations)
     for op in [*INT_OPS, *FLOAT_OPS]:
         assert f" = {op} {'float' if op in FLOAT_OPS else 'i32'} " in ir, op
+    for predicate in PREDICATES:
+        assert f" = icmp {predicate} i32 " in ir, predicate
+    assert any(" = select i1 " in line and ", float " in line for line in ir.splitlines())
+    assert "br i1 " in disassemble(threshold)
 
-    library = directory / "vector_add.metallib"
+    validator = metal_tool("metal-validate")
+    libraries = {}
+    for binary in (vector, axpy, threshold):
+        library = binary.with_suffix(".metallib")
+        subprocess.run([*METAL, "-target", "air64-apple-macosx13.0", binary, "-o", library], check=True)
+        subprocess.run([validator, library], check=True)
+        libraries[binary.stem] = library
     archive = directory / "vector_add.binary.metallib"
     config = directory / "vector_add.mtlp-json"
     config.write_text(json.dumps({"pipelines": {
         "compute_pipelines": [{"compute_function": "vector_add"}],
     }}))
-    subprocess.run([*METAL, "-target", "air64-apple-macosx13.0", vector, "-o", library], check=True)
-    validator = metal_tool("metal-validate")
-    subprocess.run([validator, library], check=True)
     subprocess.run([
         metal_tool("metal-tt"), "-target", "air64-apple-macosx13.0", "-arch", "applegpu_g13g",
-        "-o", archive, config, library,
+        "-o", archive, config, libraries["vector_add"],
     ], check=True)
     subprocess.run([validator, archive], check=True)
     architectures = subprocess.check_output([metal_tool("metal-lipo"), archive, "-archs"], text=True)
     assert architectures.split() == ["applegpu_g13g"]
-    print("AIR: Apple toolchain verified scalar ops, Metal library and G13 native archive")
+    print("AIR: Apple toolchain verified scalar ops, predicates, guards, Metal libraries and G13 native archive")
 
     if run_gpu:
         runner = directory / "air_gpu"
         subprocess.run([
             "xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-Wall", "-Wextra",
-            "-framework", "Foundation", "-framework", "Metal", ROOT / "spikes/air_gpu.m",
+            "-framework", "Foundation", "-framework", "Metal", EXAMPLES / "run.m",
             "-o", runner,
         ], check=True)
-        subprocess.run([runner, library], check=True)
+        for name, library in libraries.items():
+            subprocess.run([runner, name, library], check=True)
 
 
 def main():
@@ -369,14 +474,22 @@ def main():
         ])
         assert not constants
         assert [entry[0] for entry in instructions] == [3, 43, 20, 3, 43, 20, 2, 3, 43, 44]
+        axpy = directory / "axpy.air"
+        instructions, constants = check_module(assemble(host, EXAMPLES / "axpy.fi", axpy), "axpy", [
+            ("x", 5, "air.read"), ("y", 5, "air.read"), ("alpha", 5, "air.read"),
+            ("output", 5, "air.read_write"),
+        ])
+        assert constants == [[1, 1], [4, 0]]
+        assert [entry[0] for entry in instructions] == [3, 43, 20, 3, 43, 20, 3, 43, 20, 2, 2, 3, 43, 44]
+        threshold = check_threshold(host, directory)
         operations = check_operations(host, directory)
         check_limits(host, directory)
         check_rejections(host, directory)
-        print("AIR: checked bitcode, ABI, scalar operations, limits, rejection and byte identity")
+        print("AIR: checked bitcode, ABI, scalar operations, predicates, guards, limits, rejection and byte identity")
         if options.llvm_bin:
-            check_llvm(options.llvm_bin, vector, operations, directory)
+            check_llvm(options.llvm_bin, vector, axpy, threshold, operations, directory)
         if options.metal or options.gpu:
-            check_metal(vector, operations, directory, options.gpu)
+            check_metal(vector, axpy, threshold, operations, directory, options.gpu)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **Exercise terminal editing through a PTY.** Pipes cannot catch cursor, paste or terminal-mode bugs. On Darwin, termios may report the transient `PENDIN` bit after returning to canonical mode with input queued. Compare the restored settings with that bit masked.
   - Learned while testing the Fiat REPL (`#32`).
 
+- **Use ghost memory for forward references to module-wide counts and flags.** AIR's type and block tables read final values with `last(table[index])`. Indexed slots retain structural facts across labels and give the bootstrap and self-hosted assembler the same inputs.
+
 - **Fuzz harnesses that catch `Exception` hide crashes in the lab.** `spikes/twins.py` counted unexpected Python exceptions in `odd` without failing the exit code, so `fits(0, 0)`, `arg(unknown)` and `file(123)` crashed `seed/lab.py` with `ValueError`/`TypeError`/`AttributeError` while `seed/fiat0.c` handled them cleanly.
   - Do: add explicit edge-case conformance tests in `tests/cases.txt` for every built-in function's domain boundaries (unknowns, wrong types, non-positive widths). Do not rely on fuzzing alone to catch unhandled exceptions.
   - Learned during M0 handoff review.

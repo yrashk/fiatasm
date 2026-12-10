@@ -1,18 +1,4 @@
-; air.fi – Example AIR 2.5 compute kernel.
-; Layer: native AIR bytecode via lib/air.fi. Reads two f32 buffers and writes
-; their elementwise sum to a third. Buffer bindings are 0, 1 and 2; dispatch
-; width is the element count. Uses SSA IDs and the scalar grid index air.tid.
-include "../lib/air.fi"
-
-air.kernel "vector_add"
-    air.buffer left, "left", air.f32, air.read
-    air.buffer right, "right", air.f32, air.read
-    air.buffer output, "output", air.f32, air.write
-air.constants
-air.body
-    air.load a, left, air.tid
-    air.load b, right, air.tid
-    air.fadd sum, a, b
-    air.store output, air.tid, sum
-    air.ret
-air.finish
+; air.fi – Compatibility entry for the AIR vector-add fixture.
+; Layer: native AIR bytecode. The example declares buffers 0 through 2
+; and uses SSA values plus the scalar thread index for one element per thread.
+include "../examples/air/vector_add.fi"

@@ -1,0 +1,24 @@
+; threshold.fi – Turn uint pixels below 128 into 0 and the rest into 255.
+; Layer: native AIR bytecode. Bind pixels, one uint length and output to
+; slots 0 through 2. Buffers cover length elements; excess threads exit
+; before touching pixels or output. Values are SSA and air.tid is the index.
+include "../../lib/air.fi"
+
+air.kernel "threshold"
+    air.buffer pixels, "pixels", air.i32, air.read
+    air.buffer length, "length", air.i32, air.read
+    air.buffer output, "output", air.i32, air.write
+air.constants
+    air.const.i32 zero, 0
+    air.const.i32 cutoff, 128
+    air.const.i32 white, 255
+air.body
+    air.load count, length, zero
+    air.icmp in_bounds, air.ult, air.tid, count
+    air.guard in_bounds
+    air.load pixel, pixels, air.tid
+    air.icmp bright, air.uge, pixel, cutoff
+    air.select binary, bright, white, zero
+    air.store output, air.tid, binary
+    air.ret
+air.finish

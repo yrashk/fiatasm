@@ -35,19 +35,19 @@ codesign --force --sign - --timestamp=none --identifier fiatasm build/fiat-local
 
 ## Metal compute
 
-Fiat emits binary AIR 2.5 for macOS 13+. The example adds two float buffers element by element.
+Fiat emits binary AIR 2.5 for macOS 13+. The [Metal compute examples](examples/air/) include vector add, AXPY and bounds-checked thresholding.
 
 ```sh
 make fiat0
-build/fiat0 spikes/air.fi build/vector_add.air
+build/fiat0 examples/air/vector_add.fi build/vector_add.air
 xcrun --sdk macosx metal -target air64-apple-macosx13.0 build/vector_add.air -o build/vector_add.metallib
 ```
 
-Include `lib/air.fi` and declare an `air.kernel` with ordered `air.buffer` bindings. Each buffer has an `air.i32` or `air.f32` element type and `air.read`, `air.write` or `air.read_write` access. Put `air.const.i32` and `air.const.f32` declarations after `air.constants` and instructions after `air.body`. Operands are SSA values. Index buffers with `air.tid` or a computed i32 value. Finish with `air.ret` and `air.finish`. Dispatch as many threads as the buffers have elements.
+Include `lib/air.fi` and declare an `air.kernel` with ordered `air.buffer` bindings. Each buffer has an `air.i32` or `air.f32` element type and `air.read`, `air.write` or `air.read_write` access. Put `air.const.i32` and `air.const.f32` declarations after `air.constants` and instructions after `air.body`. Operands are SSA values. Index buffers with `air.tid` or a computed i32 value. Finish with `air.ret` and `air.finish`. Use `air.guard` before indexed accesses if the dispatch can exceed the element count.
 
 Run `python3 tools/isa_coverage.py --detail air` for coverage against the LLVM IR instruction catalog. `make aircheck` runs the portable gate. With LLVM 18 installed, add `AIR_LLVM_BIN=/usr/lib/llvm-18/bin` to compare the kernels with LLVM as CI does.
 
-The Metal toolchain is needed to package the AIR and for `make air-metal`. Run `make air-gpu` on a Mac with a Metal device to test the example on hardware.
+The Metal toolchain is needed to package the AIR and for `make air-metal`. Run `make air-gpu` on a Mac with a Metal device to test the examples on hardware.
 
 ## REPL
 
