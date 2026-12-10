@@ -2,22 +2,115 @@
   "schema_version": 2,
   "isa": "spirv",
   "name": "SPIR-V (Khronos Unified Core)",
-  "status": "planned",
+  "status": "implemented",
   "kind": "target",
-  "library": null,
+  "library": "lib/spirv.fi",
   "lira_library": null,
   "internal_prefixes": [],
-  "internal_rules": [],
-  "pseudo_rules": [],
-  "mnemonic_aliases": {},
+  "internal_rules": [
+    "spv.alloc",
+    "spv.binop",
+    "spv.emit_buf_decs",
+    "spv.emit_buf_vars",
+    "spv.in_body",
+    "spv.require",
+    "spv.require_distinct",
+    "spv.require_label",
+    "spv.require_phi"
+  ],
+  "pseudo_rules": [
+    "spv.kernel",
+    "spv.buffer",
+    "spv.const.u32",
+    "spv.const.f32"
+  ],
+  "mnemonic_aliases": {
+    "spv.load": [
+      "OpAccessChain",
+      "OpLoad"
+    ],
+    "spv.store": [
+      "OpAccessChain",
+      "OpStore"
+    ],
+    "spv.iadd": [
+      "OpIAdd"
+    ],
+    "spv.isub": [
+      "OpISub"
+    ],
+    "spv.imul": [
+      "OpIMul"
+    ],
+    "spv.udiv": [
+      "OpUDiv"
+    ],
+    "spv.umod": [
+      "OpUMod"
+    ],
+    "spv.fadd": [
+      "OpFAdd"
+    ],
+    "spv.fsub": [
+      "OpFSub"
+    ],
+    "spv.fmul": [
+      "OpFMul"
+    ],
+    "spv.fdiv": [
+      "OpFDiv"
+    ],
+    "spv.ieq": [
+      "OpIEqual"
+    ],
+    "spv.ine": [
+      "OpINotEqual"
+    ],
+    "spv.ugt": [
+      "OpUGreaterThan"
+    ],
+    "spv.uge": [
+      "OpUGreaterThanEqual"
+    ],
+    "spv.ult": [
+      "OpULessThan"
+    ],
+    "spv.ule": [
+      "OpULessThanEqual"
+    ],
+    "spv.select": [
+      "OpSelect"
+    ],
+    "spv.label": [
+      "OpLabel"
+    ],
+    "spv.selection_merge": [
+      "OpSelectionMerge"
+    ],
+    "spv.loop_merge": [
+      "OpLoopMerge"
+    ],
+    "spv.br": [
+      "OpBranch"
+    ],
+    "spv.cbr": [
+      "OpBranchConditional"
+    ],
+    "spv.phi": [
+      "OpPhi"
+    ],
+    "spv.ret": [
+      "OpReturn"
+    ]
+  },
   "spec_source": {
     "extractor": "tools/extract_isa_spec.py spirv",
     "upstream": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/main/include/spirv/unified1/spirv.core.grammar.json",
     "revision": "1.6 rev 9"
   },
   "oracle": {
-    "tool": "spirv-val (Khronos SPIRV-Tools)",
-    "spike": "spikes/spirv_check.py (planned)",
+    "tool": "spirv-val --target-env vulkan1.1 & spirv-dis (Khronos SPIRV-Tools)",
+    "spike": "spikes/spirv_check.py",
     "dis_roundtrip": false,
     "semantics_spike": null,
     "smt_prover": null

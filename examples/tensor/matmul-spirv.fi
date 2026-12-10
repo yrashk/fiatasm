@@ -1,0 +1,6 @@
+; matmul-spirv.fi – Lower matmul.fi to Vulkan 1.1 / SPIR-V 1.3 compute bytecode (with structured loop + phis).
+;
+; Build: build/fiat examples/tensor/matmul-spirv.fi build/matmul_dyn.spv
+
+include "tensor-spirv.fi"
+include "matmul.fi"

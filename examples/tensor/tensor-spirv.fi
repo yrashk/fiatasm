@@ -1,0 +1,146 @@
+; tensor-spirv.fi – Vulkan 1.1 / SPIR-V 1.3 GPU backend for the portable fake tensor ISA.
+;
+; Layer: lowering ruleset (`ts.*` -> `lib/spirv.fi` Vulkan 1.1 GLCompute SPIR-V).
+; Lowers the exact same `axpy.fi`, `matmul_4x4.fi`, and `matmul.fi` kernels to
+; validated SPIR-V 1.3 binaries (`spirv-val --target-env vulkan1.1`).
+
+include "../../lib/spirv.fi"
+
+let ts.i32        = spv.u32
+let ts.f32        = spv.f32
+let ts.read       = spv.read
+let ts.write      = spv.write
+let ts.read_write = spv.read_write
+
+@says "lower structured tensor kernel block directly to lib/spirv.fi spv.kernel"
+rule
+    ts.kernel name
+        bufs...
+    ts.constants
+        consts...
+    ts.body
+        body...
+    ts.end
+=>
+    spv.kernel name
+        bufs...
+    spv.constants
+        consts...
+    spv.body
+        body...
+        spv.ret
+    spv.finish
+end
+
+rule ts.buf id, name, scalar, access => spv.buffer id, scalar, access
+
+@says "emit u32 constants 0..N inside spv.constants and cache their SSA IDs in ts_ci[i]"
+rule ts.spv_const_range i, n
+    if i <= n
+        spv.const.u32 .c, i
+        ghost ts_ci[i] = .c
+        ts.spv_const_range i + 1, n
+    end
+end
+
+rule ts.tile_dim n
+    ts.spv_const_range 0, n
+end
+
+rule ts.load0 dst, buf => spv.load dst, buf, ts_ci[0]
+rule ts.load  dst, buf => spv.load dst, buf, spv.tid
+rule ts.store buf, val => spv.store buf, spv.tid, val
+
+rule ts.fadd dst, a, b => spv.fadd dst, a, b
+rule ts.fsub dst, a, b => spv.fsub dst, a, b
+rule ts.fmul dst, a, b => spv.fmul dst, a, b
+
+@says "lower fused multiply-add to spv.fmul + spv.fadd"
+rule ts.fma dst, a, b, c
+    spv.fmul .prod, a, b
+    spv.fadd dst, .prod, c
+end
+
+@says "recursive inner reduction step for ts.matmul_tile in SPIR-V"
+rule ts.spv_mm_step out, a, b, row_base, col, n, k, acc
+    if k < n
+        spv.iadd .a_idx, row_base, ts_ci[k]
+        spv.load .a_val, a, .a_idx
+        spv.imul .k_row, ts_ci[k], ts_ci[n]
+        spv.iadd .b_idx, .k_row, col
+        spv.load .b_val, b, .b_idx
+        spv.fmul .prod,  .a_val, .b_val
+        spv.fadd .next_acc, acc, .prod
+        ts.spv_mm_step out, a, b, row_base, col, n, k + 1, .next_acc
+    else
+        spv.store out, spv.tid, acc
+    end
+end
+
+@says "unrolled NxN f32 matrix multiply in SPIR-V"
+rule ts.matmul_tile out, a, b, n
+    assert n >= 1, "ts.matmul_tile requires n >= 1"
+    spv.udiv .row,      spv.tid, ts_ci[n]
+    spv.umod .col,      spv.tid, ts_ci[n]
+    spv.imul .row_base, .row,    ts_ci[n]
+    spv.load .a0,   a, .row_base
+    spv.load .b0,   b, .col
+    spv.fmul .acc0, .a0, .b0
+    ts.spv_mm_step out, a, b, .row_base, .col, n, 1, .acc0
+end
+
+@says "constants needed by dynamic-dimension ts.matmul (0, 1, 2 u32 and 0.0f)"
+rule ts.matmul_consts
+    spv.const.u32 .c0, 0
+    spv.const.u32 .c1, 1
+    spv.const.u32 .c2, 2
+    spv.const.f32 .fz, 0
+    ghost ts_ci[0] = .c0
+    ghost ts_ci[1] = .c1
+    ghost ts_ci[2] = .c2
+    ghost ts_cf[0] = .fz
+end
+
+@says "arbitrary M x K x N f32 matmul using Vulkan structured CFG (OpSelectionMerge, OpLoopMerge, OpPhi)"
+rule ts.matmul out, a, b, dims
+    spv.load .m_dim, dims, ts_ci[0]
+    spv.load .k_dim, dims, ts_ci[1]
+    spv.load .n_dim, dims, ts_ci[2]
+    spv.imul .total, .m_dim, .n_dim
+    spv.ult  .in_bounds, spv.tid, .total
+    spv.selection_merge .exit_blk
+    spv.cbr  .in_bounds, .work, .exit_blk
+
+spv.label .work
+    spv.udiv .row,      spv.tid, .n_dim
+    spv.umod .col,      spv.tid, .n_dim
+    spv.imul .row_base, .row,    .k_dim
+    spv.br   .loop_hdr
+
+spv.label .loop_hdr
+    spv.phi  .k,   spv.u32, ts_ci[0], .work, .k_next,   .loop_cont
+    spv.phi  .acc, spv.f32, ts_cf[0], .work, .acc_next, .loop_cont
+    spv.ult  .k_lt, .k, .k_dim
+    spv.loop_merge .loop_done, .loop_cont
+    spv.cbr  .k_lt, .loop_body, .loop_done
+
+spv.label .loop_body
+    spv.iadd .a_idx, .row_base, .k
+    spv.load .a_val, a, .a_idx
+    spv.imul .b_row, .k, .n_dim
+    spv.iadd .b_idx, .b_row, .col
+    spv.load .b_val, b, .b_idx
+    spv.fmul .prod,  .a_val, .b_val
+    spv.fadd .acc_next, .acc, .prod
+    spv.br   .loop_cont
+
+spv.label .loop_cont
+    spv.iadd .k_next, .k, ts_ci[1]
+    spv.br   .loop_hdr
+
+spv.label .loop_done
+    spv.store out, spv.tid, .acc
+    spv.br    .exit_blk
+
+spv.label .exit_blk
+end

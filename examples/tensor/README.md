@@ -3,17 +3,32 @@
 Defines a small target-independent tensor compute ISA (`ts.kernel`, `ts.buf`,
 `ts.load0`, `ts.load`, `ts.fma`, `ts.store`, `ts.matmul_tile`, and `ts.matmul`)
 and lowers the exact same kernel sources ([`axpy.fi`](axpy.fi),
-[`matmul_4x4.fi`](matmul_4x4.fi), and [`matmul.fi`](matmul.fi)) to three real
+[`matmul_4x4.fi`](matmul_4x4.fi), and [`matmul.fi`](matmul.fi)) to four real
 backends using pure Fiat rules:
 
 | Lowering ruleset | Target | How matrix multiply lowers |
 |---|---|---|
-| [`tensor-air.fi`](tensor-air.fi) | Apple Metal AIR 2.5 GPU (`lib/air.fi`) | `ts.matmul_tile` unrolls `k = 0..N-1`; `ts.matmul` emits a 5-block CFG loop with `air.block`, `air.br`/`air.cbr`, and `air.phi` |
+| [`tensor-air.fi`](tensor-air.fi) | Apple Metal AIR 2.5 GPU (`lib/air.fi`) | `ts.matmul_tile` unrolls `k = 0..N-1`; `ts.matmul` emits a 6-block CFG loop with `air.block`, `air.br`/`air.cbr`, and `air.phi` |
+| [`tensor-spirv.fi`](tensor-spirv.fi) | Vulkan 1.1 / SPIR-V 1.3 GPU (`lib/spirv.fi`) | `ts.matmul_tile` unrolls `k = 0..N-1`; `ts.matmul` emits a 7-block Vulkan structured CFG (`OpSelectionMerge`, `OpLoopMerge`, `OpPhi`) |
 | [`tensor-x64.fi`](tensor-x64.fi) | Linux x86-64 SSE2 `.o` (`lib/x64.fi` + `lib/elf-obj.fi`) | Runtime `tid` and `k` loops using `movss`/`mulss`/`addss` |
 | [`tensor-a64.fi`](tensor-a64.fi) | Linux AArch64 FP `.o` (`lib/a64.fi` + `lib/elf-obj.fi`) | Runtime `tid` and `k` loops using scalar `fmul`/`fadd` |
 
-Adding future GPU targets (such as CUDA Tile IR or SPIR-V) requires only a new
+Adding future GPU targets (such as CUDA Tile IR) requires only a new
 `tensor-<target>.fi` ruleset; the kernel files stay untouched.
+
+## Build and test all four targets
+
+```sh
+make -C examples/tensor test
+```
+
+## Build and inspect Vulkan SPIR-V
+
+```sh
+build/fiat examples/tensor/matmul-spirv.fi build/matmul_dyn.spv
+spirv-val --target-env vulkan1.1 build/matmul_dyn.spv
+spirv-dis build/matmul_dyn.spv
+```
 
 ## Build and run on CPU (Linux x86-64)
 
