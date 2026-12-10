@@ -138,7 +138,7 @@ repl-qemu-image:
 	docker build --tag "$(FIAT_QEMU_IMAGE)" - < tools/repl-qemu.Dockerfile
 replqemucheck: $(REPL) repl-guests
 	FIAT_QEMU_IMAGE="$(FIAT_QEMU_IMAGE)" python3 tests/repl_qemu.py $(REPL)
-replcheck: $(REPL)
+replcheck: $(REPL) build/fiat-qemu
 	$(REPL_VERIFY)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	$(F) $(REPL_SRC) "$$dir/seed"; \

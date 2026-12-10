@@ -75,7 +75,12 @@ add r0, 2
 
 Use `:target arm64`, `:target x86-64`, or `:target rv64` in an empty session to switch the active rules and completion. Other targets assemble into readable bytes without executing on the host. `:rule add*` inspects the active rules, and `:x @code` shows the result. `:reset` clears a session before switching, and `:target native` selects the host ISA.
 
-For execution, install QEMU user mode on Linux, or run `make repl-qemu-image` on macOS with Docker. `make repl` includes the three static Linux guest binaries. Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bare `:qemu` uses the selected ISA. Each guest has its own source, registers and memory. `:quit` returns to the host session.
+`make repl` includes the three static Linux guest binaries. At interactive startup the REPL checks the guest executables and reports the available backend for each ISA.
+
+- On macOS, install Blink with `brew install blink` for x86-64 execution without a Linux VM. The launcher uses Docker QEMU for arm64 and RV64, and for x86-64 when Blink is unavailable. Run `make repl-qemu-image` to prepare the Docker image. Set `FIAT_QEMU_BACKEND=docker` to select Docker even when Blink is installed.
+- On Linux, install QEMU user mode. The launcher looks for `qemu-aarch64`, `qemu-x86_64`, or `qemu-riscv64`, then looks for the matching `-static` executable.
+
+Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bare `:qemu` uses the selected ISA. Each guest has its own source, registers and memory. `:quit` returns to the host session. `FIAT_QEMU` can override the launcher with a compatible executable.
 
 ## Repository
 
