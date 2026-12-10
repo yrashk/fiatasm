@@ -1,9 +1,9 @@
 ; sum_squares-x64.fi – Linux x86-64 wrapper for examples/overlays/sum_squares.fi.
 ;
 ; Build plain:
-;   build/fiat0 examples/overlays/sum_squares-x64.fi build/sum-plain
+;   build/fiat examples/overlays/sum_squares-x64.fi build/sum-plain
 ; Build with optimization overlay:
-;   build/fiat0 --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
+;   build/fiat --with examples/overlays/opt-x64.fi examples/overlays/sum_squares-x64.fi build/sum-opt
 
 include "../../lib/lira-x64.fi"
 include "../../lib/elf.fi"

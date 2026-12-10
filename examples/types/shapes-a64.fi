@@ -1,6 +1,6 @@
 ; shapes-a64.fi – Linux AArch64 wrapper for examples/types/shapes.fi.
 ;
-; Build: build/fiat0 examples/types/shapes-a64.fi build/shapes-a64
+; Build: build/fiat examples/types/shapes-a64.fi build/shapes-a64
 
 include "../../lib/lira-a64.fi"
 include "../../lib/std.fi"

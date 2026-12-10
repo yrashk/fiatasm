@@ -1,6 +1,6 @@
 ; axpy-air.fi – Lower axpy.fi to Apple Metal AIR 2.5 GPU bitcode.
 ;
-; Build: build/fiat0 examples/tensor/axpy-air.fi build/tensor_axpy.air
+; Build: build/fiat examples/tensor/axpy-air.fi build/tensor_axpy.air
 
 include "tensor-air.fi"
 include "axpy.fi"

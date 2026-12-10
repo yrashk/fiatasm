@@ -12,7 +12,7 @@ x86-64 executable – with zero rule or symbol collisions between the two ISAs.
 ## Build and run
 
 ```sh
-make fiat0
-build/fiat0 examples/multi-unit/bundle-x64.fi build/bundle-x64
+make build/fiat
+build/fiat examples/multi-unit/bundle-x64.fi build/bundle-x64
 ./build/bundle-x64
 ```

@@ -1,6 +1,6 @@
 ; gcd-a64.fi – Statically translate gcd_body.fi (x86-64 source) to AArch64 machine code.
 ;
-; Build: build/fiat0 examples/translate/gcd-a64.fi build/gcd-a64.bin
+; Build: build/fiat examples/translate/gcd-a64.fi build/gcd-a64.bin
 
 include "../../lib/x64-on-a64.fi"
 org 0x400000

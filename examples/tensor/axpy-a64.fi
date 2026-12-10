@@ -1,6 +1,6 @@
 ; axpy-a64.fi – Lower axpy.fi to a native AArch64 FP ELF64 .o object.
 ;
-; Build: build/fiat0 examples/tensor/axpy-a64.fi build/tensor_axpy-a64.o
+; Build: build/fiat examples/tensor/axpy-a64.fi build/tensor_axpy-a64.o
 
 include "tensor-a64.fi"
 include "axpy.fi"

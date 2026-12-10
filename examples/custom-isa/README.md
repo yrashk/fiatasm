@@ -11,8 +11,8 @@ arm64.
 ## Build and run
 
 ```sh
-make fiat0
-build/fiat0 examples/custom-isa/hi-x64.fi build/hi-x64
+make build/fiat
+build/fiat examples/custom-isa/hi-x64.fi build/hi-x64
 ./build/hi-x64
 # HI!
 ```

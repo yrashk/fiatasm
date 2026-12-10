@@ -14,25 +14,25 @@ executables for five targets with zero external assembler or linker.
 ## Build and run
 
 ```sh
-make fiat0
+make build/fiat
 
 # Linux x86-64
-build/fiat0 examples/hello/hello-x64.fi build/hello-x64
+build/fiat examples/hello/hello-x64.fi build/hello-x64
 ./build/hello-x64
 
 # Linux AArch64 / RISC-V 64 (under QEMU user mode)
-build/fiat0 examples/hello/hello-a64.fi build/hello-a64
+build/fiat examples/hello/hello-a64.fi build/hello-a64
 qemu-aarch64-static build/hello-a64
 
-build/fiat0 examples/hello/hello-rv64.fi build/hello-rv64
+build/fiat examples/hello/hello-rv64.fi build/hello-rv64
 qemu-riscv64-static build/hello-rv64
 
 # WebAssembly (Node.js)
-build/fiat0 examples/hello/hello-wasm.fi build/hello.wasm
+build/fiat examples/hello/hello-wasm.fi build/hello.wasm
 node tools/fiat-wasm.js build/hello.wasm
 
 # macOS arm64
-build/fiat0 examples/hello/hello-macos-arm64.fi build/hello-macos
+build/fiat examples/hello/hello-macos-arm64.fi build/hello-macos
 chmod 755 build/hello-macos
 codesign --force --sign - --timestamp=none --identifier fiat-hello build/hello-macos
 ./build/hello-macos

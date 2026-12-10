@@ -1,7 +1,7 @@
 ; packet_filter_raw.fi – Raw RFC 9669 eBPF bytecode for user-space VM testing.
 ;
 ; Layer: raw eBPF bytecode (`lib/ebpf.fi`).
-; Build: build/fiat0 examples/ebpf/packet_filter_raw.fi build/packet_filter.bin
+; Build: build/fiat examples/ebpf/packet_filter_raw.fi build/packet_filter.bin
 ; Run:   python3 examples/ebpf/run_vm.py build/packet_filter.bin
 
 include "../../lib/ebpf.fi"

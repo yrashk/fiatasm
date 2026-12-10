@@ -16,15 +16,15 @@ bytes.
 ## Build and run
 
 ```sh
-make fiat0
+make build/fiat
 
 # Linux x86-64
-build/fiat0 examples/types/shapes-x64.fi build/shapes-x64
+build/fiat examples/types/shapes-x64.fi build/shapes-x64
 ./build/shapes-x64
 
 # Linux AArch64 / RISC-V 64
-build/fiat0 examples/types/shapes-a64.fi build/shapes-a64
-build/fiat0 examples/types/shapes-rv64.fi build/shapes-rv64
+build/fiat examples/types/shapes-a64.fi build/shapes-a64
+build/fiat examples/types/shapes-rv64.fi build/shapes-rv64
 ```
 
 Static vtables emitted by `impl` store fixed link-time code addresses, so this

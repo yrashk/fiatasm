@@ -1,7 +1,7 @@
 ; hello-a64.fi – Standalone Linux AArch64 ELF64 wrapper for hello.fi.
 ;
 ; Layer: target composition (lira-a64 + elf + linux + hello).
-; Build: build/fiat0 examples/hello/hello-a64.fi build/hello-a64
+; Build: build/fiat examples/hello/hello-a64.fi build/hello-a64
 
 include "../../lib/lira-a64.fi"
 include "../../lib/elf.fi"

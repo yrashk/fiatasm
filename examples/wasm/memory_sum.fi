@@ -5,7 +5,7 @@
 ; Exports:
 ;   - `mem`: 1-page linear memory
 ;   - `sum_scaled(ptr: i32, count: i32) -> i64`: sums env.scale(mem_i32[ptr + i*4])
-; Build: build/fiat0 examples/wasm/memory_sum.fi build/memory_sum.wasm
+; Build: build/fiat examples/wasm/memory_sum.fi build/memory_sum.wasm
 
 include "../../lib/wasm.fi"
 
