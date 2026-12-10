@@ -1,0 +1,49 @@
+# Shared foundation for per-example Makefiles under examples/*/.
+#
+# Include from any examples/<name>/Makefile via:
+#   include ../Makefile.include
+#
+# Uses the real self-hosted Fiat assembler (not the C bootstrap fiat0) and
+# writes build artifacts to $(OUT) (default: build/, gitignored).
+
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+HOST := $(shell uname -s)-$(shell uname -m)
+CC   ?= cc
+OUT  ?= build
+
+ifeq ($(HOST),Darwin-arm64)
+FIAT ?= $(ROOT)/build/fiat-macos-arm64
+FIAT_TARGET = build/fiat-macos-arm64
+else ifeq ($(HOST),Linux-aarch64)
+FIAT ?= $(ROOT)/build/fiat-a64
+FIAT_TARGET = build/fiat-a64
+else
+FIAT ?= $(ROOT)/build/fiat-x64
+FIAT_TARGET = build/fiat-x64
+endif
+
+FIAT_CLI ?= $(ROOT)/build/fiat
+LIBFIAT  ?= $(ROOT)/build/libfiat.a
+
+QA       := $(shell command -v qemu-aarch64-static || command -v qemu-aarch64 || true)
+QRV      := $(shell command -v qemu-riscv64-static || command -v qemu-riscv64 || true)
+A64_CC   := $(shell command -v aarch64-linux-gnu-gcc || true)
+LLVM_DIS := $(shell command -v llvm-dis-18 || (test -x /usr/lib/llvm-18/bin/llvm-dis && echo /usr/lib/llvm-18/bin/llvm-dis) || command -v llvm-dis || true)
+SPIRV_VAL := $(shell command -v spirv-val || true)
+
+.PHONY: all test clean
+
+$(OUT):
+	@mkdir -p $(OUT)
+
+$(FIAT):
+	$(MAKE) -C $(ROOT) $(FIAT_TARGET)
+
+$(FIAT_CLI):
+	$(MAKE) -C $(ROOT) build/fiat
+
+$(LIBFIAT):
+	$(MAKE) -C $(ROOT) build/libfiat.a
+
+clean:
+	rm -rf $(OUT)

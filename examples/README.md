@@ -22,12 +22,15 @@ linkers.
 
 ## Build and test
 
-All examples assemble with the self-hosted Fiat binary (`build/fiat-x64`,
-`build/fiat-a64`, or `build/fiat-macos-arm64`), not the C bootstrap (`fiat0`):
+Each example directory has its own `Makefile` built on the shared
+[`Makefile.include`](Makefile.include) foundation, and [`Makefile`](Makefile)
+descends into all of them. All examples assemble with the real self-hosted Fiat
+binary (`build/fiat-x64`, `build/fiat-a64`, or `build/fiat-macos-arm64`), not
+the C bootstrap (`fiat0`):
 
 ```sh
-make -C examples              # build all examples into examples/build/
+make -C examples              # build all examples
 make -C examples test         # build and run all host-supported examples
-make -C examples test-tensor  # build and run one example group
+make -C examples/tensor test  # build and run one example directly
 make examples-check           # full verification + seed byte-identity check
 ```

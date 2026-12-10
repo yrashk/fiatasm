@@ -266,7 +266,8 @@ examples-check: $(HOST_FIAT) build/fiat build/libfiat.a
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
 clean:
-	rm -rf build examples/build
+	rm -rf build
+	$(MAKE) -C examples clean
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
