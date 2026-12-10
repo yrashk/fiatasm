@@ -1,4 +1,4 @@
-"""fiatasm.org/try/ generator: bundles VFS + build/fiat.wasm, pins unkernel SDK, and renders /try/."""
+"""fiatasm.org/try/ generator: bundles VFS + build/fiat.wasm, pins unkernel SDK, and renders the ycxx-grade Samples Explorer."""
 
 import base64
 import hashlib
@@ -10,7 +10,7 @@ import tarfile
 import tomllib
 import urllib.request
 
-from .layout import Page
+from .layout import Page, REPO_URL
 
 
 def _download(url: str, dest: Path) -> None:
@@ -49,7 +49,7 @@ def _bundle_vfs(repo: Path) -> dict[str, str]:
     for p in sorted((repo / 'lib').glob('*.fi')):
         vfs[f'lib/{p.name}'] = p.read_text(encoding='utf-8')
     ex_dir = repo / 'examples'
-    text_exts = {'.fi', '.c', '.h', '.js', '.py', '.md', '.txt', ''}
+    text_exts = {'.fi', '.c', '.h', '.js', '.mjs', '.py', '.md', '.txt', '.include', ''}
     for p in sorted(ex_dir.rglob('*')):
         if not p.is_file() or p.name.startswith('.'):
             continue
@@ -69,17 +69,14 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     try_dir = out_dir / 'try'
     try_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Bundle VFS (lib/*.fi + examples/**) for Instant fiat.wasm assembly & Examples Explorer
     vfs = _bundle_vfs(repo)
     (try_dir / 'vfs.json').write_text(json.dumps(vfs, separators=(',', ':')), encoding='utf-8')
 
-    # 2. Bundle build/fiat.wasm if available
     fiat_wasm_src = repo / 'build' / 'fiat.wasm'
     has_fiat_wasm = fiat_wasm_src.is_file()
     if has_fiat_wasm:
         shutil.copy2(fiat_wasm_src, try_dir / 'fiat.wasm')
 
-    # 3. Stage unkernel SDK + EROFS image when fetched / provided
     sdk_url = ''
     image_url = ''
     image_name = ''
@@ -114,16 +111,18 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         except Exception as exc:
             print(f'site: warning: could not fetch preview image ({exc})', flush=True)
 
+    examples_map = {ex['id']: ex for ex in cfg.get('example', [])}
     client_cfg = {
+        'repo_url': REPO_URL,
         'vfs_url': 'vfs.json',
         'fiat_wasm_url': 'fiat.wasm' if has_fiat_wasm else '',
         'fiat_wasm_kib': metrics.get('fiat_wasm_kib', 41.0),
         'unkernel_sdk_url': f'./{sdk_url}' if sdk_url else '',
         'image_url': image_url,
         'image_name': image_name,
+        'examples': examples_map,
     }
 
-    # Guided walkthrough cards
     walk_cards = []
     for grp in cfg.get('group', []):
         steps_html = []
@@ -141,78 +140,114 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     body = f'''
 <p class="kicker">0x01 // INTERACTIVE PLAYGROUND</p>
 <h1>Try Fiat in Your Browser</h1>
-<p class="lead">Edit any of the {len(cfg.get("example", []))} examples and assemble instantaneously via <strong><code>fiat.wasm</code> ({metrics["fiat_wasm_kib"]} KiB)</strong>, execute <code>examples/wasm/</code> in your browser&rsquo;s WebAssembly engine, or boot the <strong>unkernel AArch64 Linux VM</strong> with <code>fiat</code>, <code>fiat-repl</code>, <code>qemu-user-static</code>, and <code>spirv-val</code>.</p>
+<p class="lead">Browse all {len(examples_map)} example projects with automatic <strong>Makefile</strong> &amp; <code>@try-*</code> directive detection, instant in-browser <code>fiat.wasm</code> assembly, browser WebAssembly execution, and an <strong>unkernel AArch64 Linux VM</strong> with <code>fiat-repl</code> and <code>qemu-user-static</code>.</p>
 
 <div id="try-app" class="try-shell" data-config="{escape(json.dumps(client_cfg))}">
-  <div class="try-bar">
-    <div class="try-modes">
-      <button type="button" class="try-mode is-active" data-try-mode="explorer">Examples Explorer</button>
-      <button type="button" class="try-mode" data-try-mode="repl">fiat-repl (TUI)</button>
-      <button type="button" class="try-mode" data-try-mode="terminal">Free Terminal</button>
-    </div>
-    <div class="try-actions">
-      <span class="badge badge-ok" id="try-vm-status">{escape(vm_badge)}</span>
-      <button type="button" class="btn btn-sm" id="try-boot-vm">Boot Linux VM</button>
-      <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download .bin</button>
-      <button type="button" class="btn btn-primary btn-sm" id="try-assemble-btn">&#9654; Assemble (Ctrl+Enter)</button>
-    </div>
-  </div>
-
-  <div class="explorer-grid" id="try-explorer-grid">
-    <div class="pane">
-      <div class="pane-head"><span>~/examples &amp; lib/</span><span>{len(vfs)} files</span></div>
-      <div class="tree-scroll" id="try-tree">Loading files...</div>
-    </div>
-
-    <div class="pane">
-      <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>Fiat (.fi)</span></div>
-      <textarea id="try-editor" class="editor-area" spellcheck="false" aria-label="Fiat source editor"></textarea>
-    </div>
-
-    <div class="pane">
-      <div class="pane-head">
-        <div class="insp-tabs">
-          <button type="button" class="insp-tab is-active" data-insp-tab="hex">Hex / Bytes</button>
-          <button type="button" class="insp-tab" data-insp-tab="wasm">Browser Wasm</button>
-          <button type="button" class="insp-tab" data-insp-tab="listing">Listing</button>
-          <button type="button" class="insp-tab" data-insp-tab="why">Why / @from</button>
-          <button type="button" class="insp-tab" data-insp-tab="trace">Trace</button>
+  <div class="sb-root" id="sb-root">
+    <div class="sb-winbar">
+      <div class="sb-winbar-left">
+        <span class="sb-dot" aria-hidden="true"></span>
+        <div class="try-modes">
+          <button type="button" class="try-mode is-active" data-try-mode="explorer">Examples Explorer</button>
+          <button type="button" class="try-mode" data-try-mode="repl">fiat-repl</button>
+          <button type="button" class="try-mode" data-try-mode="terminal">Terminal</button>
         </div>
-        <span id="try-insp-meta">ready</span>
+        <div class="sb-bc" id="sb-bc">examples / hello / <strong>hello-a64.fi</strong></div>
       </div>
-      <div class="insp-body" id="try-insp-body">Select a .fi file to assemble in WebAssembly.</div>
-      <div class="wasm-runner-bar" id="try-wasm-bar" hidden>
-        <span>Wasm export:</span>
-        <input id="wasm-fn-name" type="text" placeholder="fib" aria-label="Wasm export function name">
-        <span>args:</span>
-        <input id="wasm-fn-args" type="text" placeholder="20" aria-label="Wasm function arguments">
-        <button type="button" class="btn btn-primary btn-sm" id="wasm-run-btn">&#9654; Run in Browser Wasm</button>
+      <div class="sb-winbar-right">
+        <span class="badge badge-ok" id="try-vm-status">{escape(vm_badge)}</span>
+        <button type="button" class="copy-mini" id="sb-files-toggle">Files</button>
+        <button type="button" class="copy-mini" id="sb-term-toggle">Terminal</button>
+        <button type="button" class="copy-mini" id="sb-max-toggle">Maximize</button>
       </div>
     </div>
-  </div>
 
-  <div class="term-pane" id="try-term-pane">
-    <div class="pane-head">
-      <span>Terminal &amp; fiat-repl (unkernel AArch64 Linux + qemu-user-static)</span>
-      <span>user@fiatasm:~/examples</span>
+    <div class="sb-toolbar">
+      <div class="sb-toolbar-grp">
+        <span class="badge badge-gold" id="sb-mk-badge" hidden>Makefile detected</span>
+        <button type="button" class="btn btn-primary btn-sm" id="sb-run-make" hidden>&#9654; make test</button>
+        <button type="button" class="btn btn-sm" id="try-assemble-btn">&#9654; Assemble (fiat.wasm)</button>
+        <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download .bin</button>
+        <button type="button" class="btn btn-sm" id="try-boot-vm">Boot Linux VM</button>
+      </div>
+      <div class="sb-toolbar-grp">
+        <span class="badge" id="sb-save-state">clean</span>
+        <button type="button" class="copy-mini" id="sb-reset-btn">Reset</button>
+        <button type="button" class="copy-mini" id="sb-copy-btn">Copy</button>
+        <a class="copy-mini" id="sb-gh-link" href="{REPO_URL}/tree/master/examples" target="_blank" rel="noopener">GitHub</a>
+      </div>
     </div>
-    <div class="repl-snippets" id="try-repl-bar" hidden>
-      <span style="color:var(--ink-muted)">fiat-repl snippets:</span>
-      <button type="button" class="copy-mini" data-vm-cmd="mov x0, 42">mov x0, 42</button>
-      <button type="button" class="copy-mini" data-vm-cmd="add x0, x0, 1">add x0, x0, 1</button>
-      <button type="button" class="copy-mini" data-vm-cmd=":rules">:rules</button>
-      <button type="button" class="copy-mini" data-vm-cmd=":isa x86-64">:isa x86-64</button>
-      <button type="button" class="copy-mini" data-vm-cmd=":isa rv64">:isa rv64</button>
-      <button type="button" class="copy-mini" data-vm-cmd=":quit">:quit</button>
+
+    <div class="sb-desc">
+      <span id="sb-desc-text">Select any example or Makefile in the tree.</span>
+      <span class="mono" style="font-size:11px;color:var(--ink-dim)">Ctrl+Enter: assemble &middot; Ctrl+Shift+Enter: run Makefile</span>
     </div>
-    <div class="term-screen" id="try-term-screen">fiatasm.org playground ready.
-- Instant in-browser assembly via build/fiat.wasm ({metrics["fiat_wasm_kib"]} KiB) is active in the Explorer above.
-- Open examples/wasm/fib.fi and click "Run in Browser Wasm" to execute WebAssembly straight in your browser.
-- Click "Boot Linux VM" above to launch unkernel (AArch64 Linux with fiat, fiat-a64, fiat-repl, qemu-user-static, spirv-val).
+
+    <div class="sb-work" id="sb-work">
+      <aside class="sb-sidebar" id="sb-sidebar">
+        <div class="sb-filter-wrap">
+          <input id="sb-filter" class="sb-filter" type="search" placeholder="Filter {len(vfs)} files..." aria-label="Filter files">
+        </div>
+        <div class="tree-scroll" id="try-tree">Loading files...</div>
+      </aside>
+
+      <div class="sb-split-panes">
+        <div class="sb-editor-pane" id="sb-editor-pane">
+          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>Editable buffer</span></div>
+          <div class="editor-wrap">
+            <pre class="editor-gutter" id="sb-gutter" aria-hidden="true">1</pre>
+            <textarea id="try-editor" class="editor-area" spellcheck="false" aria-label="Source editor"></textarea>
+          </div>
+        </div>
+
+        <div class="sb-splitter" id="sb-splitter" title="Drag to resize editor and inspector"></div>
+
+        <div class="sb-inspect-pane" id="sb-inspect-pane">
+          <div class="pane-head">
+            <div class="insp-tabs">
+              <button type="button" class="insp-tab is-active" data-insp-tab="hex">Hex / Bytes</button>
+              <button type="button" class="insp-tab" data-insp-tab="wasm">Browser Wasm</button>
+              <button type="button" class="insp-tab" data-insp-tab="listing">Listing</button>
+              <button type="button" class="insp-tab" data-insp-tab="why">Why / @from</button>
+              <button type="button" class="insp-tab" data-insp-tab="trace">Trace</button>
+            </div>
+            <span id="try-insp-meta">ready</span>
+          </div>
+          <div class="insp-body" id="try-insp-body">Select a file to assemble or run its Makefile.</div>
+          <div class="wasm-runner-bar" id="try-wasm-bar" hidden>
+            <span>Export:</span>
+            <input id="wasm-fn-name" type="text" placeholder="fib" aria-label="Wasm export function name">
+            <span>Args:</span>
+            <input id="wasm-fn-args" type="text" placeholder="20" aria-label="Wasm function arguments">
+            <button type="button" class="btn btn-primary btn-sm" id="wasm-run-btn">&#9654; Run in Browser Wasm</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="term-pane" id="try-term-pane">
+      <div class="pane-head">
+        <span>Embedded Terminal &amp; fiat-repl (unkernel AArch64 Linux + qemu-user-static)</span>
+        <span>user@fiatasm:~/examples</span>
+      </div>
+      <div class="repl-snippets" id="try-repl-bar" hidden>
+        <span style="color:var(--ink-muted)">fiat-repl:</span>
+        <button type="button" class="copy-mini" data-vm-cmd="mov x0, 42">mov x0, 42</button>
+        <button type="button" class="copy-mini" data-vm-cmd="add x0, x0, 1">add x0, x0, 1</button>
+        <button type="button" class="copy-mini" data-vm-cmd=":rules">:rules</button>
+        <button type="button" class="copy-mini" data-vm-cmd=":isa x86-64">:isa x86-64</button>
+        <button type="button" class="copy-mini" data-vm-cmd=":isa rv64">:isa rv64</button>
+        <button type="button" class="copy-mini" data-vm-cmd=":quit">:quit</button>
+      </div>
+      <div class="term-screen" id="try-term-screen">fiatasm.org Samples Explorer ready.
+- Makefile detection is active: opening any file inside examples/&lt;name&gt;/ enables one-click `make test`.
+- Special comment directives supported in .fi or Makefile: `@try-cmd:`, `@try-entry:`, `@try-wasm:`.
+- Instant in-browser assembly via build/fiat.wasm ({metrics["fiat_wasm_kib"]} KiB) is active above.
 </div>
-    <div class="term-input-row">
-      <span style="color:var(--accent)">$</span>
-      <input id="try-term-input" type="text" placeholder="Type a Linux or fiat-repl command and press Enter..." aria-label="Terminal command input">
+      <div class="term-input-row">
+        <span style="color:var(--accent)">$</span>
+        <input id="try-term-input" type="text" placeholder="Type a Linux, make, or fiat-repl command and press Enter..." aria-label="Terminal command input">
+      </div>
     </div>
   </div>
 </div>
@@ -223,15 +258,15 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     md = (
         '# Try Fiat in Your Browser\n\n'
-        'Interactive playground powered by `build/fiat.wasm` (instant in-browser assembly + '
-        'browser WebAssembly execution) and unkernel (AArch64 Linux VM with `fiat`, `fiat-a64`, '
-        '`fiat-repl`, `qemu-user-static`, and `spirv-val`).\n'
+        'Samples Explorer with automatic `Makefile` and `@try-*` directive detection, '
+        'instant in-browser `fiat.wasm` assembly, browser WebAssembly execution, '
+        'and an unkernel AArch64 Linux VM with `fiat`, `fiat-repl`, and `qemu-user-static`.\n'
     )
 
     return Page(
         path='try/',
         title='Try in Browser',
-        description='Interactive Examples Explorer, instant fiat.wasm assembler, browser Wasm runner, and unkernel AArch64 Linux VM with fiat-repl.',
+        description='ycxx-style Examples Explorer with Makefile detection, instant fiat.wasm assembly, browser Wasm runner, and unkernel AArch64 Linux VM with fiat-repl.',
         nav='try',
         body=body,
         markdown=md,

@@ -1,5 +1,6 @@
-// fiatasm.org/try/ – Interactive Examples Explorer, Instant fiat.wasm assembler,
-// Browser Wasm runner, Unkernel AArch64 Linux VM loader, and fiat-repl TUI terminal.
+// fiatasm.org/try/ – ycxx-grade Samples Explorer with Makefile & special comment (@try-cmd / @try-entry / @try-wasm)
+// detection, draggable splitter, maximize/toggle panes, instant fiat.wasm assembly, browser Wasm runner,
+// unkernel AArch64 Linux VM, and interactive fiat-repl TUI.
 
 import {
   assembleInBrowser,
@@ -11,9 +12,28 @@ import {
 const app = document.getElementById('try-app');
 if (app) {
   const cfg = JSON.parse(app.dataset.config || '{}');
+  const sbRoot = document.getElementById('sb-root');
+  const sbSidebar = document.getElementById('sb-sidebar');
+  const sbFilter = document.getElementById('sb-filter');
   const treeEl = document.getElementById('try-tree');
+  const bcEl = document.getElementById('sb-bc');
+  const descEl = document.getElementById('sb-desc-text');
+  const mkBadgeEl = document.getElementById('sb-mk-badge');
+  const runMakeBtn = document.getElementById('sb-run-make');
   const editorEl = document.getElementById('try-editor');
+  const gutterEl = document.getElementById('sb-gutter');
   const fileLabelEl = document.getElementById('try-file-label');
+  const saveStateEl = document.getElementById('sb-save-state');
+  const resetBtn = document.getElementById('sb-reset-btn');
+  const copyFileBtn = document.getElementById('sb-copy-btn');
+  const ghLinkEl = document.getElementById('sb-gh-link');
+  const filesToggleBtn = document.getElementById('sb-files-toggle');
+  const termToggleBtn = document.getElementById('sb-term-toggle');
+  const maxToggleBtn = document.getElementById('sb-max-toggle');
+  const splitterEl = document.getElementById('sb-splitter');
+  const editorPane = document.getElementById('sb-editor-pane');
+  const inspectPane = document.getElementById('sb-inspect-pane');
+
   const inspBodyEl = document.getElementById('try-insp-body');
   const inspMetaEl = document.getElementById('try-insp-meta');
   const wasmBarEl = document.getElementById('try-wasm-bar');
@@ -26,10 +46,11 @@ if (app) {
   const bootVmBtn = document.getElementById('try-boot-vm');
   const termScreen = document.getElementById('try-term-screen');
   const termInput = document.getElementById('try-term-input');
-  const explorerGrid = document.getElementById('try-explorer-grid');
+  const workEl = document.getElementById('sb-work');
   const termPane = document.getElementById('try-term-pane');
   const replBar = document.getElementById('try-repl-bar');
 
+  const origVfs = {};
   let vfs = {};
   let currentPath = 'examples/hello/hello-a64.fi';
   let currentInspTab = 'hex';
@@ -37,15 +58,100 @@ if (app) {
   let vm = null;
   let vmBooting = false;
 
+  const EXAMPLE_META = cfg.examples || {};
+  const REPO_URL = cfg.repo_url || 'https://github.com/yrashk/fiatasm';
+
   function termPrint(text) {
     if (!termScreen) return;
     termScreen.textContent += text;
     termScreen.scrollTop = termScreen.scrollHeight;
   }
 
-  function renderTree() {
+  function updateGutter() {
+    if (!gutterEl || !editorEl) return;
+    const count = Math.max(1, editorEl.value.split('\n').length);
+    const nums = [];
+    for (let i = 1; i <= count; i++) nums.push(i);
+    gutterEl.textContent = nums.join('\n');
+    gutterEl.scrollTop = editorEl.scrollTop;
+  }
+
+  // Parse special comments in a file or its sibling Makefile:
+  //   ; @try-cmd: <shell command>   or   # @try-cmd: <shell command>
+  //   ; @try-entry: <relative .fi>
+  //   ; @try-wasm: <fn>(<args>)
+  function parseTryDirectives(text) {
+    const out = { cmd: '', entry: '', wasmFn: '', wasmArgs: '' };
+    if (!text) return out;
+    for (const line of text.split('\n').slice(0, 40)) {
+      let m = line.match(/^\s*[;#]\s*@try-cmd\s*:\s*(.+)$/);
+      if (m) out.cmd = m[1].trim();
+      m = line.match(/^\s*[;#]\s*@try-entry\s*:\s*(.+)$/);
+      if (m) out.entry = m[1].trim();
+      m = line.match(/^\s*[;#]\s*@try-wasm\s*:\s*([A-Za-z0-9_]+)(?:\(([^)]*)\))?/);
+      if (m) { out.wasmFn = m[1].trim(); out.wasmArgs = (m[2] || '').trim(); }
+    }
+    return out;
+  }
+
+  function dirOf(path) {
+    const i = path.lastIndexOf('/');
+    return i >= 0 ? path.slice(0, i) : '';
+  }
+
+  function detectProject(path) {
+    const dir = dirOf(path);
+    const exId = path.startsWith('examples/') ? path.split('/')[1] : '';
+    const mkPath = dir ? `${dir}/Makefile` : '';
+    const hasMakefile = Boolean(mkPath && vfs[mkPath]);
+    const fileDir = parseTryDirectives(vfs[path] || '');
+    const mkDir = hasMakefile ? parseTryDirectives(vfs[mkPath]) : {};
+    const meta = EXAMPLE_META[exId] || {};
+
+    // Determine VM run command (priority: file @try-cmd > Makefile @try-cmd > Makefile `make test` > direct fiat-a64)
+    let runCmd = fileDir.cmd || mkDir.cmd || '';
+    let runLabel = 'Run in VM';
+    if (!runCmd && hasMakefile) {
+      const mkText = vfs[mkPath];
+      const hasTest = /^test\s*:/m.test(mkText);
+      const target = hasTest ? 'test' : 'all';
+      runCmd = `cd ~/${dir} && make ${target}`;
+      runLabel = `make ${target}`;
+    } else if (!runCmd && path.endsWith('.fi')) {
+      runCmd = `fiat-a64 ~/${path} /tmp/out && ls -lh /tmp/out`;
+      runLabel = 'fiat-a64';
+    }
+
+    // Determine .fi entry file for Instant fiat.wasm assembly
+    let asmEntry = path.endsWith('.fi') ? path : '';
+    if (fileDir.entry) {
+      asmEntry = `${dir}/${fileDir.entry}`;
+    } else if (asmEntry && !/^\s*include\s+"/m.test(vfs[asmEntry] || '') && meta.entry && vfs[`examples/${meta.entry}`]) {
+      // Editing a shared/included file like hello.fi or shapes.fi -> assemble the example's entrypoint!
+      asmEntry = `examples/${meta.entry}`;
+    } else if (!asmEntry && meta.entry && vfs[`examples/${meta.entry}`]) {
+      asmEntry = `examples/${meta.entry}`;
+    }
+
+    return {
+      dir,
+      exId,
+      mkPath,
+      hasMakefile,
+      runCmd,
+      runLabel,
+      asmEntry,
+      desc: meta.shows || '',
+      wasmFn: fileDir.wasmFn || mkDir.wasmFn || '',
+      wasmArgs: fileDir.wasmArgs || mkDir.wasmArgs || '',
+    };
+  }
+
+  function renderTree(filter = '') {
+    const needle = filter.trim().toLowerCase();
     const groups = new Map();
     for (const path of Object.keys(vfs).sort()) {
+      if (needle && !path.toLowerCase().includes(needle)) continue;
       const parts = path.split('/');
       const top = parts[0] === 'examples' ? `examples/${parts[1]}` : parts[0];
       if (!groups.has(top)) groups.set(top, []);
@@ -56,9 +162,10 @@ if (app) {
     for (const [dir, files] of groups.entries()) {
       const det = document.createElement('details');
       det.className = 'tree-dir';
-      if (dir === 'examples/hello' || dir === 'examples/wasm') det.open = true;
+      if (needle || dir === dirOf(currentPath) || dir === 'examples/hello' || dir === 'examples/wasm') det.open = true;
+      const hasMk = Boolean(vfs[`${dir}/Makefile`]);
       const sum = document.createElement('summary');
-      sum.textContent = `${dir}/`;
+      sum.innerHTML = `<span>${dir}/</span>${hasMk ? '<span class="tree-mk">Makefile</span>' : ''}`;
       det.appendChild(sum);
       for (const f of files) {
         const btn = document.createElement('button');
@@ -76,27 +183,61 @@ if (app) {
   function openFile(path) {
     if (!(path in vfs)) return;
     currentPath = path;
-    fileLabelEl.textContent = path;
+    const proj = detectProject(path);
+
+    const parts = path.split('/');
+    bcEl.innerHTML = parts.map((p, idx) =>
+      idx === parts.length - 1 ? `<strong>${p}</strong>` : `<span>${p}</span><span>/</span>`
+    ).join('');
+    fileLabelEl.textContent = proj.asmEntry && proj.asmEntry !== path
+      ? `${path} (entry: ${proj.asmEntry.split('/').pop()})`
+      : path;
     editorEl.value = vfs[path];
+    updateGutter();
+    saveStateEl.textContent = vfs[path] === origVfs[path] ? 'clean' : 'modified';
+    if (ghLinkEl) ghLinkEl.href = `${REPO_URL}/blob/master/${path}`;
+    if (descEl) descEl.textContent = proj.desc || `${path} – edit directly or run via Makefile in the VM terminal.`;
+
+    if (mkBadgeEl) {
+      mkBadgeEl.hidden = !proj.hasMakefile;
+      mkBadgeEl.textContent = proj.hasMakefile ? 'Makefile detected' : '';
+    }
+    if (runMakeBtn) {
+      runMakeBtn.textContent = `\u25B6 ${proj.runLabel}`;
+      runMakeBtn.title = proj.runCmd;
+      runMakeBtn.dataset.runCmd = proj.runCmd;
+      runMakeBtn.hidden = !proj.runCmd;
+    }
+
+    if (wasmFnInput && proj.wasmFn) wasmFnInput.value = proj.wasmFn;
+    if (wasmArgInput && proj.wasmArgs) wasmArgInput.value = proj.wasmArgs;
+
     treeEl.querySelectorAll('.tree-file').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.path === path);
     });
-    if (path.endsWith('.fi')) {
-      runInstantAssemble();
+
+    if (proj.asmEntry) {
+      runInstantAssemble(proj.asmEntry);
     } else {
-      inspMetaEl.textContent = 'source file';
-      inspBodyEl.textContent = `${path} is a non-.fi file. Edit it here or run it inside the unkernel Linux VM terminal below.`;
+      inspMetaEl.textContent = proj.hasMakefile ? 'Makefile project' : 'source file';
+      inspBodyEl.textContent = proj.hasMakefile
+        ? `Detected ${proj.mkPath}.\n\nClick "${proj.runLabel}" above to run:\n  ${proj.runCmd}`
+        : `${path} – edit here or run in the unkernel Linux VM terminal below.`;
       wasmBarEl.hidden = true;
     }
   }
 
-  async function runInstantAssemble() {
-    if (!currentPath.endsWith('.fi')) return;
+  async function runInstantAssemble(entryOverride = '') {
     vfs[currentPath] = editorEl.value;
-    inspMetaEl.textContent = 'assembling with fiat.wasm...';
+    saveStateEl.textContent = vfs[currentPath] === origVfs[currentPath] ? 'clean' : 'modified';
+    const proj = detectProject(currentPath);
+    const entry = entryOverride || proj.asmEntry;
+    if (!entry) return;
+
+    inspMetaEl.textContent = `assembling ${entry.split('/').pop()}...`;
     try {
-      const res = await assembleInBrowser(vfs, currentPath, cfg.fiat_wasm_url || 'fiat.wasm');
-      lastBuild = res;
+      const res = await assembleInBrowser(vfs, entry, cfg.fiat_wasm_url || 'fiat.wasm');
+      lastBuild = { ...res, entry };
       const fmt = detectFormat(res.output);
       if (res.exitCode !== 0) {
         inspMetaEl.textContent = `error (exit ${res.exitCode}, ${res.ms} ms)`;
@@ -105,14 +246,13 @@ if (app) {
         dlBtn.disabled = true;
         return;
       }
-      inspMetaEl.textContent = `${fmt} · ${res.output.length} bytes · ${res.ms} ms (fiat.wasm)`;
+      inspMetaEl.textContent = `${fmt} · ${res.output.length} B · ${res.ms} ms`;
       dlBtn.disabled = false;
-      const isWasm = fmt.startsWith('WebAssembly');
-      wasmBarEl.hidden = !isWasm;
+      wasmBarEl.hidden = !fmt.startsWith('WebAssembly');
       renderInspector();
     } catch (e) {
       inspMetaEl.textContent = 'fiat.wasm unavailable';
-      inspBodyEl.textContent = `Instant WebAssembly assembler error: ${e.message}\n\nBoot the unkernel Linux VM below to assemble with native fiat-a64 / fiat.`;
+      inspBodyEl.textContent = `Instant WebAssembly assembler error: ${e.message}`;
     }
   }
 
@@ -133,15 +273,17 @@ if (app) {
       inspBodyEl.textContent = res.log;
       return;
     }
+    const proj = detectProject(currentPath);
     if (!vm) {
       const flag = currentInspTab === 'why' ? '--listing --why'
         : currentInspTab === 'trace' ? '--trace --stats'
         : '--listing';
       inspBodyEl.textContent =
-        `[${currentInspTab} requires the unkernel AArch64 Linux VM]\n\n` +
-        `Click "Boot Linux VM" in the top bar to run:\n` +
-        `  fiat ${flag} ~/${currentPath} /tmp/out\n\n` +
-        `Meanwhile, "Hex / Bytes" and "Browser Wasm" run instantaneously in your browser via build/fiat.wasm (${cfg.fiat_wasm_kib || 41} KiB).`;
+        `[${currentInspTab} runs inside the unkernel AArch64 Linux VM]\n\n` +
+        `Click "Boot Linux VM" in the toolbar to run:\n` +
+        `  fiat ${flag} ~/${lastBuild.entry} /tmp/out\n` +
+        (proj.hasMakefile ? `\nOr run the example's Makefile directly:\n  ${proj.runCmd}\n` : '') +
+        `\nMeanwhile, "Hex / Bytes" and "Browser Wasm" run instantaneously in your browser via build/fiat.wasm.`;
     }
   }
 
@@ -150,15 +292,15 @@ if (app) {
     vmBooting = true;
     vmStatusEl.textContent = 'booting unkernel...';
     bootVmBtn.disabled = true;
+    termPane.classList.remove('is-hidden');
     termPrint('\n[unkernel] Loading AArch64 Linux kernel in WebAssembly...\n');
 
     if (!cfg.unkernel_sdk_url || !cfg.image_url) {
       termPrint(
-        '[unkernel] Local offline build detected (no unkernel SDK / fiat.erofs bundled yet).\n' +
-        '[unkernel] Deployed builds on fiatasm.org serve the pinned unkernel SDK + fiat.erofs (AArch64 Linux + fiat + fiat-repl + qemu-user-static).\n' +
+        '[unkernel] Local offline build (run `python3 tools/site/build --fetch` to bundle unkernel SDK + image).\n' +
         '[unkernel] Instant in-browser assembly via build/fiat.wasm is active above!\n'
       );
-      vmStatusEl.textContent = 'offline preview (fiat.wasm active)';
+      vmStatusEl.textContent = 'fiat.wasm ready';
       vmBooting = false;
       bootVmBtn.disabled = false;
       return;
@@ -167,15 +309,13 @@ if (app) {
     try {
       const mod = await import(cfg.unkernel_sdk_url);
       const createVm = mod.createVM || mod.Unkernel || mod.default;
-      if (typeof createVm !== 'function') {
-        throw new Error('unkernel web.mjs did not export createVM');
-      }
+      if (typeof createVm !== 'function') throw new Error('unkernel web.mjs did not export createVM');
       vm = await createVm({
         image: cfg.image_url,
         onStdout: (chunk) => termPrint(typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk)),
       });
       vmStatusEl.textContent = `VM ready (${cfg.image_name || 'fiat.erofs'})`;
-      termPrint('[unkernel] Linux VM ready. Type commands below or click "fiat-repl" tab.\n');
+      termPrint('[unkernel] Linux VM ready.\n');
     } catch (err) {
       termPrint(`[unkernel] Boot failed: ${err.message}\n`);
       vmStatusEl.textContent = 'VM boot error';
@@ -186,11 +326,12 @@ if (app) {
   }
 
   function sendToTerminal(cmd) {
+    termPane.classList.remove('is-hidden');
     termPrint(`$ ${cmd}\n`);
     if (vm && typeof vm.write === 'function') {
       vm.write(cmd + '\n');
     } else {
-      termPrint('  (VM not booted yet – click "Boot Linux VM" in the top bar)\n');
+      termPrint('  (VM not booted yet – click "Boot Linux VM" in the toolbar)\n');
     }
   }
 
@@ -200,24 +341,60 @@ if (app) {
       const mode = btn.dataset.tryMode;
       document.querySelectorAll('[data-try-mode]').forEach((b) => b.classList.toggle('is-active', b === btn));
       if (mode === 'explorer') {
-        explorerGrid.hidden = false;
+        workEl.hidden = false;
         termPane.classList.remove('is-tall');
         replBar.hidden = true;
       } else if (mode === 'repl') {
-        explorerGrid.hidden = true;
+        workEl.hidden = true;
+        termPane.classList.remove('is-hidden');
         termPane.classList.add('is-tall');
         replBar.hidden = false;
         if (vm) sendToTerminal('fiat-repl');
         else termPrint('[fiat-repl] Click "Boot Linux VM" to launch interactive AArch64 / x86-64 / RV64 fiat-repl.\n');
       } else {
-        explorerGrid.hidden = true;
+        workEl.hidden = true;
+        termPane.classList.remove('is-hidden');
         termPane.classList.add('is-tall');
         replBar.hidden = true;
       }
     });
   });
 
-  // Inspector tabs
+  // Draggable vertical splitter between Editor and Inspector
+  if (splitterEl && editorPane && inspectPane) {
+    splitterEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      splitterEl.classList.add('is-drag');
+      splitterEl.setPointerCapture(e.pointerId);
+      const parent = splitterEl.parentElement;
+      const onMove = (ev) => {
+        const rect = parent.getBoundingClientRect();
+        const ratio = Math.min(0.8, Math.max(0.2, (ev.clientX - rect.left) / rect.width));
+        editorPane.style.flex = String(ratio);
+        inspectPane.style.flex = String(1 - ratio);
+      };
+      const onUp = () => {
+        splitterEl.classList.remove('is-drag');
+        splitterEl.removeEventListener('pointermove', onMove);
+        splitterEl.removeEventListener('pointerup', onUp);
+      };
+      splitterEl.addEventListener('pointermove', onMove);
+      splitterEl.addEventListener('pointerup', onUp);
+    });
+  }
+
+  // Sidebar / Terminal / Maximize toggles
+  if (filesToggleBtn) filesToggleBtn.addEventListener('click', () => sbSidebar.classList.toggle('is-hidden'));
+  if (termToggleBtn) termToggleBtn.addEventListener('click', () => termPane.classList.toggle('is-hidden'));
+  if (maxToggleBtn) {
+    maxToggleBtn.addEventListener('click', () => {
+      const m = sbRoot.classList.toggle('sb-max');
+      maxToggleBtn.textContent = m ? 'Restore' : 'Maximize';
+    });
+  }
+
+  if (sbFilter) sbFilter.addEventListener('input', () => renderTree(sbFilter.value));
+
   document.querySelectorAll('[data-insp-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentInspTab = btn.dataset.inspTab;
@@ -227,26 +404,58 @@ if (app) {
   });
 
   if (editorEl) {
+    editorEl.addEventListener('input', () => {
+      vfs[currentPath] = editorEl.value;
+      saveStateEl.textContent = vfs[currentPath] === origVfs[currentPath] ? 'clean' : 'modified';
+      updateGutter();
+    });
+    editorEl.addEventListener('scroll', () => {
+      if (gutterEl) gutterEl.scrollTop = editorEl.scrollTop;
+    });
     editorEl.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Enter') {
+        e.preventDefault();
+        if (runMakeBtn && runMakeBtn.dataset.runCmd) sendToTerminal(runMakeBtn.dataset.runCmd);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
         runInstantAssemble();
       }
     });
   }
-  if (assembleBtn) assembleBtn.addEventListener('click', runInstantAssemble);
-  if (wasmRunBtn) wasmRunBtn.addEventListener('click', () => {
-    currentInspTab = 'wasm';
-    document.querySelectorAll('[data-insp-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.inspTab === 'wasm'));
-    renderInspector();
-  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      if (currentPath in origVfs) {
+        vfs[currentPath] = origVfs[currentPath];
+        openFile(currentPath);
+      }
+    });
+  }
+  if (copyFileBtn) {
+    copyFileBtn.addEventListener('click', () => {
+      navigator.clipboard && navigator.clipboard.writeText(editorEl.value);
+    });
+  }
+  if (runMakeBtn) {
+    runMakeBtn.addEventListener('click', () => {
+      if (runMakeBtn.dataset.runCmd) sendToTerminal(runMakeBtn.dataset.runCmd);
+    });
+  }
+  if (assembleBtn) assembleBtn.addEventListener('click', () => runInstantAssemble());
+  if (wasmRunBtn) {
+    wasmRunBtn.addEventListener('click', () => {
+      currentInspTab = 'wasm';
+      document.querySelectorAll('[data-insp-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.inspTab === 'wasm'));
+      renderInspector();
+    });
+  }
   if (dlBtn) {
     dlBtn.addEventListener('click', () => {
       if (!lastBuild || !lastBuild.output.length) return;
       const blob = new Blob([lastBuild.output], { type: 'application/octet-stream' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = currentPath.split('/').pop().replace(/\.fi$/, '') + '.bin';
+      a.download = lastBuild.entry.split('/').pop().replace(/\.fi$/, '') + '.bin';
       a.click();
     });
   }
@@ -261,22 +470,20 @@ if (app) {
       }
     });
   }
-
   document.querySelectorAll('[data-vm-cmd]').forEach((btn) => {
     btn.addEventListener('click', () => sendToTerminal(btn.dataset.vmCmd));
   });
 
-  // Load pre-bundled VFS (lib/*.fi + examples/*)
   fetch(cfg.vfs_url || 'vfs.json')
     .then((r) => r.json())
     .then((data) => {
-      vfs = data;
+      vfs = { ...data };
+      Object.assign(origVfs, data);
       renderTree();
       const params = new URLSearchParams(window.location.search);
       const want = params.get('file') || params.get('example');
       if (want && vfs[want]) openFile(want);
       else if (want && vfs[`examples/${want}`]) openFile(`examples/${want}`);
-      else if (vfs['examples/wasm/fib.fi'] && params.get('mode') === 'wasm') openFile('examples/wasm/fib.fi');
       else openFile(vfs[currentPath] ? currentPath : Object.keys(vfs)[0]);
     })
     .catch((err) => {
