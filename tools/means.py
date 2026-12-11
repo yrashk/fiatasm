@@ -17,7 +17,7 @@ state, ('tmp', name), ('pc',), ('bin', op, a, b), ('un', op, a), ('call', f, [ar
 Semantics (SPEC 15.3): values are 64-bit and wrap. Comparisons and `>>` are signed. A shift by 64 or more gives 0
 (`>>`: the sign). `/` and `%` truncate; a zero divisor gives `undefined`. Statements run in order and a read sees
 earlier writes. `pc` reads as the address of the statement; writing it branches, otherwise execution continues after
-the bytes the statement emitted.
+the bytes the statement emitted, `pc.next`.
 usage: means.py LIB.fi [STATEMENT]   list meanings, or show the bound meaning of one statement"""
 import os, re, sys
 
@@ -259,7 +259,8 @@ HELPER_PREFIXES = {'rv', 'x', 'a', 'l', 'kw'}
 class Lib:
     """Everything tools need from a library: register classes, rules, state, attached and standalone meanings."""
 
-    def __init__(s, *paths):
+    def __init__(s, *paths, names_from=()):
+        """names_from: libraries read only for register names, constants and state (not rules or meanings)."""
         s.regs = {}      # name -> (class, value)
         s.lets = {}      # numeric constants
         s.rules = []
@@ -268,6 +269,11 @@ class Lib:
         s.scalars = {}   # scalar state -> bits
         s.slices = {}    # class -> (file, lo, bits, mode)
         s.seen = set()
+        s.names_only = False
+        for p in names_from:
+            s.names_only = True
+            s.load(p)
+        s.names_only = False
         for p in paths:
             s.load(p)
         s.by_head = {}
@@ -303,7 +309,14 @@ class Lib:
             elif h[0] == 'w' and h[1] in ('state', 'slice') and not label:
                 s.state(t, w)
             elif h == ('w', 'means') and not label:
-                i = s.means(lines, i, last)
+                if s.names_only:
+                    i = s.means(lines, i, None, keep=False)
+                else:
+                    i = s.means(lines, i, last)
+                last = None
+            elif h == ('w', 'rule') and s.names_only:
+                if len(t) == 1 or ('o', '=>') not in t:
+                    i = skip(lines, i)
                 last = None
             elif h == ('w', 'rule'):
                 if len(t) == 1:        # a shape: no meaning of its own
@@ -365,8 +378,12 @@ class Lib:
         for n in m.group(1).split(' , '):
             s.scalars[n] = int(m.group(2))
 
-    def means(s, lines, i, last):
+    def means(s, lines, i, last, keep=True):
         t, w = lines[i]
+        if not keep:           # skip it: balance if/end as the cores do
+            if len(t) == 1 or t[-1] == ('o', '=>'):
+                return skip(lines, i)
+            return i
         if ('o', '=>') in t:
             k = t.index(('o', '=>'))
             pat = pattern(t[1:k])
@@ -397,10 +414,11 @@ class Lib:
         if not t or t[0][0] != 'w':
             return None
         for r in reversed(s.by_head.get(t[0][1], ())):
-            if r.meaning:
-                c = match(r.pat, t, s.regs)
-                if c is not None:
+            c = match(r.pat, t, s.regs)
+            if c is not None:
+                if r.meaning:
                     return r.meaning, c
+                break             # the rule that applies has no meaning of its own: try standalone meanings
         for m in reversed(s.stand_head.get(t[0][1], ())):
             c = match(m.pat, t, s.regs)
             if c is not None:
@@ -418,7 +436,8 @@ class Lib:
         return ('reg', cls, v, 0, 64, 'zext')
 
     def bind(s, m, caps, labels=None):
-        """Resolve captures and names; fold constants and the zero register. Returns a list of IR statements."""
+        """Resolve captures and names; fold constants and the zero register. Returns a list of IR statements.
+        A write to the zero register is still evaluated: a load in it touches memory."""
         labels = labels or {}
         temps = set()
         capx = {}
@@ -463,6 +482,8 @@ class Lib:
                     return capture(n)
                 if n == 'pc':
                     return ('pc',)
+                if n == 'pc.next':
+                    return ('pcn',)
                 if n in s.scalars:
                     return ('st', n)
                 if n in s.regs:
@@ -533,14 +554,12 @@ class Lib:
                         r = capture(n)
                         if r[0] != 'reg':
                             raise SyntaxError(f'{m.where}: cannot write operand {n}: it is not a register')
-                        if not zero(r):
-                            out.append(('wreg', *r[1:], v))
+                        out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
                     elif n in s.scalars:
                         out.append(('wst', n, v))
                     elif n in s.regs:
                         r = s.reg(n)
-                        if not zero(r):
-                            out.append(('wreg', *r[1:], v))
+                        out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
                     else:
                         temps.add(n)
                         out.append(('wtmp', n, v))
@@ -667,6 +686,8 @@ class Concrete:
                 return str(x[1])
             if k == 'pc':
                 return str(here & M)
+            if k == 'pcn':
+                return str((here + size) & M)
             if k == 'tmp':
                 return f't_{x[1].replace(".", "_")}'
             if k == 'st':
@@ -832,7 +853,9 @@ class Smt:
         s.prefix = prefix
 
     def copy(s):
-        return Smt(s.lib, s.regs, s.scalars, s.mem, s.prefix)
+        c = Smt(s.lib, s.regs, s.scalars, s.mem, s.prefix)
+        c.size = getattr(s, 'size', 0)
+        return c
 
     def get(s, f, i):
         if (f, i) not in s.regs:
@@ -924,6 +947,8 @@ class Smt:
             return x[1]
         if k == 'pc':
             return here & M
+        if k == 'pcn':
+            return (here + s.size) & M
         if k == 'tmp':
             return tmp[x[1]]
         if k == 'st':
@@ -955,6 +980,7 @@ class Smt:
     def run(s, ir, here, size):
         """Execute; return a list of (path condition or None, Smt state, next pc value, trap)."""
         out = []
+        s.size = size
 
         def go(body, st, cond, tmp, npc, trap):
             for j, x in enumerate(body):

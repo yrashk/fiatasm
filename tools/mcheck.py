@@ -565,6 +565,7 @@ BLOCK = 256                              # dump bytes per test
 def pc_targets(m):
     """Captures a meaning branches to: {name: 'abs' | 'rel'}; 'indirect' if pc comes from a register or temp."""
     out = {}
+    caps = {it[1] for it in m.pat if it[0] == 'cap' and not it[2]}
 
     def walk(body):
         for st in body:
@@ -573,9 +574,9 @@ def pc_targets(m):
                 walk(st[3])
             elif st[0] == 'set' and st[1] == 'pc':
                 e = st[2]
-                if e[0] == 'v':
+                if e[0] == 'v' and e[1] in caps:
                     out[e[1]] = 'abs'
-                elif e[0] == 'bin' and e[1] == '+' and e[2] == ('v', 'pc') and e[3][0] == 'v' and e[3][1] != 'pc':
+                elif e[0] == 'bin' and e[1] == '+' and e[2] == ('v', 'pc') and e[3][0] == 'v' and e[3][1] in caps:
                     out[e[3][1]] = 'rel'
                 else:
                     out['?'] = 'indirect'
@@ -590,7 +591,7 @@ class Program:
         s.isa, s.lib = isa, lib
         s.at = labels_at          # address -> (line index, size)
         s.lines = lines
-        s.m = mn.Machine(lib, fill)
+        s.m = mn.Machine(lib)          # memory outside the image is .bss: zero
         base = names['image']
         for k, b in enumerate(image):
             s.m.mem.b[base + k] = b
@@ -612,8 +613,14 @@ class Program:
 
     def run(s, start, undef=lambda: 0, limit=10 ** 7):
         pc, R, S, mem = start, s.m.R, s.m.S, s.m.mem
+        lo, hi = s.names['image'], s.names['bss_end']
         for _ in range(limit):
+            mem.reads.clear()
+            mem.writes.clear()
             pc2, trap = s.step_fn(pc, undef)(R, S, mem, undef)
+            for a in mem.reads | mem.writes:
+                if not lo <= a < hi:
+                    raise RuntimeError(f'{s.lines[s.at[pc][0]]} at {pc:#x} touches unmapped {a:#x}')
             if trap == 'ecall':
                 a = R['reg']
                 n = a[17]
@@ -749,6 +756,8 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
             P.run(names['start'], undef)
         except RuntimeError as e:
             P.out += f'<{e}>'.encode()
+            if not quiet:
+                print(f'  meaning run stopped: {e}')
         results.append(bytes(P.out))
     want, alt = results
     got = q.stdout
@@ -756,7 +765,7 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     for i, (r, lines, regs) in enumerate(blocks):
         a, b, c = (x[BLOCK * i:BLOCK * (i + 1)] for x in (got, want, alt))
         if a != b:
-            regs_bad = [f'x{j + 1}' for j in range(30) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
+            regs_bad = [f'x{j}' for j in range(1, 31) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
             if regs_bad or len(a) != len(b):
                 bad.append((lines, regs, regs_bad or ['missing dump']))
     scr_q, scr_m = got[BLOCK * len(blocks):], want[BLOCK * len(blocks):]

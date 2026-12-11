@@ -63,6 +63,7 @@ end
 
 @says "capture current stack pointer into d"
 rule getsp d:reg => addi d, x2, 0
+means d = x2
 
 ; ---- Memory loads & stores (handles arbitrary offset via t1 when !fits(12, o)) ----
 
@@ -241,20 +242,46 @@ rule push s:reg
     addi x2, x2, -16
     sd [x2 + 0], s
 end
+means
+    x2 = x2 - 16
+    store(8, x2, s)
+end
 
 rule pop d:reg
     next ld d, [x2 + 0]
     addi x2, x2, 16
 end
+means
+    d = load(8, x2)
+    x2 = x2 + 16
+end
 
 rule begin  => push x1
+means
+    x2 = x2 - 16
+    store(8, x2, x1)
+end
 rule return
     pop x1
     jalr x0, x1, 0
 end
+means
+    x1 = load(8, x2)
+    x2 = x2 + 16
+    pc = x1
+end
 
 rule call  t     => jal x1, t
+means
+    x1 = pc.next
+    pc = t
+end
 rule callr r:reg => jalr x1, r, 0
+means
+    n = r                 ; read r before writing x1: they may be the same register
+    x1 = pc.next
+    pc = n
+end
 
 @says "invoke C-ABI device slot N (args already in a0..a3 = r0..r3)"
 rule dev n
@@ -274,6 +301,23 @@ rule c.enter
     push x23
     addi ctx, x10, 0
 end
+means
+    x2 = x2 - 16
+    store(8, x2, x1)
+    x2 = x2 - 16
+    store(8, x2, x18)
+    x2 = x2 - 16
+    store(8, x2, x19)
+    x2 = x2 - 16
+    store(8, x2, x20)
+    x2 = x2 - 16
+    store(8, x2, x21)
+    x2 = x2 - 16
+    store(8, x2, x22)
+    x2 = x2 - 16
+    store(8, x2, x23)
+    ctx = r0
+end
 
 @says "C-callable exit thunk: restore callee-saved regs and return r0 (a0)"
 rule c.leave
@@ -286,9 +330,21 @@ rule c.leave
     pop x1
     jalr x0, x1, 0
 end
+means
+    x23 = load(8, x2)
+    x22 = load(8, x2 + 16)
+    x21 = load(8, x2 + 32)
+    x20 = load(8, x2 + 48)
+    x19 = load(8, x2 + 64)
+    x18 = load(8, x2 + 80)
+    x1 = load(8, x2 + 96)
+    x2 = x2 + 112
+    pc = x1
+end
 
 @says "return r0 (a0) to a C caller from a leaf device shim"
 rule c.ret0 => jalr x0, x1, 0
+means pc = x1
 
 ; ---- Linux RV64 system call shims (asm-generic/unistd.h, syscall # in a7 = x17) ----
 
