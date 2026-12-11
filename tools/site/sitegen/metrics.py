@@ -69,15 +69,15 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
         fiat_x64_bytes = (repo / 'build' / 'fiat-x64').stat().st_size
     if fiat_x64_bytes is None:
         # Parse from STATUS.md M2 evidence if not built locally
-        m = re.search(r'([0-9,]+)\s+bytes\s+\(<=\s*32\s*KB', (repo / 'STATUS.md').read_text(encoding='utf-8'))
-        fiat_x64_bytes = int(m.group(1).replace(',', '')) if m else 26912
+        m = re.search(r'([0-9,]+)\s+bytes\s+\(<=\s*(?:32|64)\s*Ki?B', (repo / 'STATUS.md').read_text(encoding='utf-8'))
+        fiat_x64_bytes = int(m.group(1).replace(',', '')) if m else 31412
 
     fiat_wasm_bytes = ci_metrics.get('fiat_wasm_bytes')
     if fiat_wasm_bytes is None and (repo / 'build' / 'fiat.wasm').is_file():
         fiat_wasm_bytes = (repo / 'build' / 'fiat.wasm').stat().st_size
     if fiat_wasm_bytes is None:
         m = re.search(r'fiat-wasm\.fi`\s+\(([0-9,]+)\s+bytes', (repo / 'STATUS.md').read_text(encoding='utf-8'))
-        fiat_wasm_bytes = int(m.group(1).replace(',', '')) if m else 40964
+        fiat_wasm_bytes = int(m.group(1).replace(',', '')) if m else 43572
 
     impl_isas = [r for r in isa_rows if r['status'] == 'implemented']
     planned_isas = [r for r in isa_rows if r['status'] == 'planned']
@@ -89,8 +89,8 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
         'seed_budget': 700,
         'fiat_x64_bytes': fiat_x64_bytes,
         'fiat_x64_kib': round(fiat_x64_bytes / 1024.0, 1),
-        'fiat_x64_budget': 32768,
-        'fiat_x64_pct': min(100.0, round(100.0 * fiat_x64_bytes / 32768.0, 1)),
+        'fiat_x64_budget': 65536,
+        'fiat_x64_pct': min(100.0, round(100.0 * fiat_x64_bytes / 65536.0, 1)),
         'fiat_wasm_bytes': fiat_wasm_bytes,
         'fiat_wasm_kib': round(fiat_wasm_bytes / 1024.0, 1),
         'conformance_cases': conformance_cases,

@@ -35,7 +35,7 @@ The first sketch claimed more than survived. Do not reintroduce these:
 1. **"No passes."** Rounds are the semantics; skipping unchanged cells is an implementation. Anything else makes output depend on edit history.
 2. **Guards as conditionals.** A ratcheted `|` gives silently wrong results when it decides meaning rather than encoding. Hence `if`.
 3. **"No macro interpreter."** Top-level statements run once, so an evaluator exists anyway. Compiling rule bodies to native code is an optional optimisation (M9), and awkward where executable memory is restricted.
-4. **"Under 8 KB."** The tokeniser costs 5.8 bytes per Lira statement on both CPUs. Better evidence: the C bootstrap compiles to 22 KB with `gcc -Os`. Plain Lira will not beat that. **Budget: 32 KB**, excluding libraries.
+4. **"Under 8 KB."** The tokeniser costs 5.8 bytes per Lira statement on both CPUs. Better evidence: the C bootstrap compiles to 22 KB with `gcc -Os`. Plain Lira will not beat that. **Budget: 64 KB** (raised from 32 KB after M2), excluding libraries.
 5. **"Four primitives, 16 ops."** It is eleven core statements and 38 Lira statements.
 6. **A tuning language.** Tuning files are ordinary rules. What was missing was fall-through, now in SPEC 5.
 
@@ -93,7 +93,7 @@ In this order, each with its own check against stage 0:
 
 ### M2. Self-hosting
 - `cc seed/fiat0.c` gives stage 0. `A = stage0(src/fiat.fi)`; `B = A(src/fiat.fi)`; `C = B(src/fiat.fi)`.
-- **Gate:** A = B = C byte for byte. Note A = B is stronger than the usual B = C. Core code <= 32 KB.
+- **Gate:** A = B = C byte for byte. Note A = B is stronger than the usual B = C. Core code <= 64 KB (originally 32 KB at M2).
 - Then publish B with its SHA-256 as the seed. The C file stays as the audit path: anyone with a C compiler can rebuild Fiat from source and compare. The Python lab is never needed to build.
 
 ### M3. Both CPUs

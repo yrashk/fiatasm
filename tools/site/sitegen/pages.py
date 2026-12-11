@@ -157,7 +157,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   <div class="tel-cell">
     <span class="tel-k">Self-hosted x64</span>
     <span class="tel-v">{metrics["fiat_x64_kib"]} KiB</span>
-    <span class="tel-s">budget &le; 32 KiB &middot; wasm {metrics["fiat_wasm_kib"]} KiB</span>
+    <span class="tel-s">budget &le; 64 KiB &middot; wasm {metrics["fiat_wasm_kib"]} KiB</span>
   </div>
   <div class="tel-cell">
     <span class="tel-k">C99 Bootstrap</span>
@@ -256,7 +256,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely by decree of ordinary rules – backed by nothing but its own assembler.
 
 ## Live Metrics
-- Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 32 KiB budget)
+- Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 64 KiB budget)
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - WebAssembly host (`build/fiat.wasm`): **{metrics["fiat_wasm_kib"]} KiB**
 - Cross-build byte-identical routes: **{metrics["cross_routes_ok"]} / {metrics["cross_routes_total"]}**
@@ -414,7 +414,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{metrics["seed_lines"]} LOC</div><div class="metric-label">C99 bootstrap (seed/fiat0.c)</div><div class="metric-sub">enforced &le; {metrics["seed_budget"]} lines in Makefile</div></div>
-  <div class="metric-card"><div class="metric-val">A = B = C</div><div class="metric-label">3-stage self-hosting</div><div class="metric-sub">fiat-x64: {metrics["fiat_x64_kib"]} KiB (&le; 32 KiB)</div></div>
+  <div class="metric-card"><div class="metric-val">A = B = C</div><div class="metric-label">3-stage self-hosting</div><div class="metric-sub">fiat-x64: {metrics["fiat_x64_kib"]} KiB (&le; 64 KiB)</div></div>
   <div class="metric-card"><div class="metric-val">Z3</div><div class="metric-label">Lira operand proofs (QF_ABV)</div><div class="metric-sub">x64, a64 and rv64</div></div>
   <div class="metric-card"><div class="metric-val">30,000+</div><div class="metric-label">Differential fuzz programs</div><div class="metric-sub">0 diffs across seed &amp; self-hosted</div></div>
 </div>
@@ -439,9 +439,9 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     <p><code>spikes/isa_diff.py</code> compares x86-64 and AArch64 encodings against GNU binutils, verifies invalid-operand rejection, and round-trips through <code>tools/dis.py</code>.</p>
   </div>
   <div class="card">
-    <span class="badge badge-ok">LLVM 18 / Metal / SPIR-V</span>
+    <span class="badge badge-ok">LLVM 18 / Metal / SPIR-V / tileiras</span>
     <h3>GPU Backend Oracles</h3>
-    <p>Metal AIR 2.5 is checked against LLVM 18 bitcode + Apple Metal GPU dispatch; SPIR-V 1.3 passes <code>spirv-val --target-env vulkan1.1</code> on CI.</p>
+    <p>Metal AIR 2.5 is checked against LLVM 18 bitcode + Apple Metal GPU dispatch; SPIR-V 1.3 passes <code>spirv-val --target-env vulkan1.1</code>; CUDA Tile IR compiles real kernels to <code>sm_100</code> cubin via NVIDIA <code>tileiras</code> on CI.</p>
   </div>
   <div class="card">
     <span class="badge badge-gold">Unicorn / Node / eBPF</span>
@@ -454,7 +454,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     md = f'''# Verification & Formal Proofs
 
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
-- Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 32 KiB)
+- Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 64 KiB)
 - Cross-build matrix: 9/9 Linux routes (`{{x64, a64, rv64}}^2`) + macOS arm64 + Wasm host byte-identical
 - Conformance suite: **{metrics["conformance_cases"]}** cases; 30,000+ differential fuzz programs; 6,696 semantics cases per CPU.
 
