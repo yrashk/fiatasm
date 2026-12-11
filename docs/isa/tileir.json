@@ -2,22 +2,223 @@
   "schema_version": 2,
   "isa": "tileir",
   "name": "NVIDIA CUDA Tile IR Bytecode",
-  "status": "planned",
+  "status": "implemented",
   "kind": "target",
-  "library": null,
+  "library": "lib/tileir.fi",
   "lira_library": null,
-  "internal_prefixes": [],
+  "internal_prefixes": [
+    "tileir.field."
+  ],
   "internal_rules": [],
-  "pseudo_rules": [],
-  "mnemonic_aliases": {},
+  "pseudo_rules": [
+    "tileir.end",
+    "tileir.header",
+    "tileir.section",
+    "tileir.sleb",
+    "tileir.uleb"
+  ],
+  "mnemonic_aliases": {
+    "tileir.abs_f": [
+      "abs_f"
+    ],
+    "tileir.abs_i": [
+      "abs_i"
+    ],
+    "tileir.add_f": [
+      "add_f"
+    ],
+    "tileir.add_i": [
+      "add_i"
+    ],
+    "tileir.and_i": [
+      "and_i"
+    ],
+    "tileir.assert": [
+      "assert"
+    ],
+    "tileir.bitcast": [
+      "bitcast"
+    ],
+    "tileir.broadcast": [
+      "broadcast"
+    ],
+    "tileir.cat": [
+      "cat"
+    ],
+    "tileir.ceil": [
+      "ceil"
+    ],
+    "tileir.cmp_f": [
+      "cmp_f"
+    ],
+    "tileir.cmp_i": [
+      "cmp_i"
+    ],
+    "tileir.cos": [
+      "cos"
+    ],
+    "tileir.cos_h": [
+      "cos_h"
+    ],
+    "tileir.div_f": [
+      "div_f"
+    ],
+    "tileir.div_i": [
+      "div_i"
+    ],
+    "tileir.exp": [
+      "exp"
+    ],
+    "tileir.exp2": [
+      "exp2"
+    ],
+    "tileir.ext_i": [
+      "ext_i"
+    ],
+    "tileir.floor": [
+      "floor"
+    ],
+    "tileir.fma": [
+      "fma"
+    ],
+    "tileir.fpow_f": [
+      "fpow_f"
+    ],
+    "tileir.fto_f": [
+      "fto_f"
+    ],
+    "tileir.fto_i": [
+      "fto_i"
+    ],
+    "tileir.get_num_tile_blocks": [
+      "get_num_tile_blocks"
+    ],
+    "tileir.get_tile_block_id": [
+      "get_tile_block_id"
+    ],
+    "tileir.int_to_ptr": [
+      "int_to_ptr"
+    ],
+    "tileir.iota": [
+      "iota"
+    ],
+    "tileir.ito_f": [
+      "ito_f"
+    ],
+    "tileir.log": [
+      "log"
+    ],
+    "tileir.log2": [
+      "log2"
+    ],
+    "tileir.make_partition_view": [
+      "make_partition_view"
+    ],
+    "tileir.make_token": [
+      "make_token"
+    ],
+    "tileir.max_f": [
+      "max_f"
+    ],
+    "tileir.max_i": [
+      "max_i"
+    ],
+    "tileir.min_f": [
+      "min_f"
+    ],
+    "tileir.min_i": [
+      "min_i"
+    ],
+    "tileir.mma_f": [
+      "mma_f"
+    ],
+    "tileir.mma_i": [
+      "mma_i"
+    ],
+    "tileir.mul_f": [
+      "mul_f"
+    ],
+    "tileir.mul_i": [
+      "mul_i"
+    ],
+    "tileir.mulhi_i": [
+      "mulhi_i"
+    ],
+    "tileir.neg_f": [
+      "neg_f"
+    ],
+    "tileir.neg_i": [
+      "neg_i"
+    ],
+    "tileir.offset": [
+      "offset"
+    ],
+    "tileir.or_i": [
+      "or_i"
+    ],
+    "tileir.ptr_to_int": [
+      "ptr_to_int"
+    ],
+    "tileir.ptr_to_ptr": [
+      "ptr_to_ptr"
+    ],
+    "tileir.rem_f": [
+      "rem_f"
+    ],
+    "tileir.rem_i": [
+      "rem_i"
+    ],
+    "tileir.reshape": [
+      "reshape"
+    ],
+    "tileir.rsqrt": [
+      "rsqrt"
+    ],
+    "tileir.select": [
+      "select"
+    ],
+    "tileir.sh_li": [
+      "sh_li"
+    ],
+    "tileir.sh_ri": [
+      "sh_ri"
+    ],
+    "tileir.sin": [
+      "sin"
+    ],
+    "tileir.sin_h": [
+      "sin_h"
+    ],
+    "tileir.sqrt": [
+      "sqrt"
+    ],
+    "tileir.sub_f": [
+      "sub_f"
+    ],
+    "tileir.sub_i": [
+      "sub_i"
+    ],
+    "tileir.tan": [
+      "tan"
+    ],
+    "tileir.tan_h": [
+      "tan_h"
+    ],
+    "tileir.trunc_i": [
+      "trunc_i"
+    ],
+    "tileir.xor_i": [
+      "xor_i"
+    ]
+  },
   "spec_source": {
     "extractor": "tools/extract_isa_spec.py tileir",
     "upstream": "https://raw.githubusercontent.com/NVIDIA/cuda-tile/main/include/cuda_tile/Dialect/CudaTile/IR/BytecodeOpcodes.td",
     "revision": "main"
   },
   "oracle": {
-    "tool": "NVIDIA tileiras / cuda-tile-translate",
-    "spike": "spikes/tileir_check.py (planned)",
+    "tool": "Offline bytecode decoder; NVIDIA cuda-tile-translate / tileiras when installed",
+    "spike": "spikes/gen_isa_diff.py tileir",
     "dis_roundtrip": false,
     "semantics_spike": null,
     "smt_prover": null
@@ -25,9 +226,9 @@
   "manuals": [
     {
       "id": "cuda-tile-spec",
-      "title": "NVIDIA CUDA Tile IR Specification & cuda-tile Bytecode Reference",
-      "revision": "CUDA 13.x / cuda-tile main",
-      "url": "https://docs.nvidia.com/cuda/tile-ir/"
+      "title": "NVIDIA CUDA Tile IR Specification, \u00a75 Binary Format",
+      "revision": "CUDA 13.5 (13.1 bytecode target)",
+      "url": "https://docs.nvidia.com/cuda/tile-ir/13.5/sections/bytecode.html"
     }
   ],
   "register_classes": {
@@ -58,10 +259,6 @@
         "bitcast",
         "break",
         "broadcast",
-        "bytecode_test_evolution",
-        "bytecode_test_memory_space_attr",
-        "bytecode_test_new_attribute",
-        "bytecode_test_preview_type",
         "cat",
         "ceil",
         "cmp_f",
@@ -151,7 +348,6 @@
         "sub_i",
         "tan",
         "tan_h",
-        "test_func",
         "trunc_i",
         "unpack",
         "xor_i",
@@ -164,11 +360,9 @@
       "extension": "Preview",
       "manual_ref": "cuda-tile-spec: BytecodeOpcodes.td (PreviewOpcode)",
       "instructions": [
-        "bytecode_test_preview_attribute",
         "call",
         "extern_impl",
-        "func",
-        "preview_bytecode_test"
+        "func"
       ]
     }
   ]

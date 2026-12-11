@@ -16,6 +16,7 @@ NATIVE_ISAS = {
     'lib/ebpf.fi': 'ebpf',
     'lib/air.fi': 'air',
     'lib/spirv.fi': 'spirv',
+    'lib/tileir.fi': 'tileir',
 }
 
 LAYER_META = {

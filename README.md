@@ -102,6 +102,7 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `lib/macos.fi` `lib/macho.fi` | Apple arm64 startup and devices, dynamic Mach-O executable format |
 | `lib/wasm.fi` | WebAssembly seed |
 | `lib/air.fi` | Apple Metal AIR compute bytecode |
+| `lib/tileir.fi` | NVIDIA CUDA Tile IR bytecode envelope and generated 13.1 operations |
 | `include/fiat.h` | Library ABI |
 | `tools/dis.py` | Disassembler: the same rules, run backwards |
 | `lib/x64-on-a64.fi` | Translation sketch: x86-64 source to AArch64 bytes |
