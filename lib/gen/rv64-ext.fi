@@ -6,6 +6,7 @@
 ; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.
 ; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).
 ; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).
+; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15); F, D and CSR rules have none yet.
 
 ; ---- Floating-point registers (class `freg`, encoding 0..31) ----
 
@@ -46,6 +47,8 @@ let f31 : freg = 31
 
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
 rule fence => emit 4, 0x0000000F | (0xF << 24) | (0xF << 20)
+means
+end
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
 rule fence pred, succ
     assert pred >= 0
@@ -54,8 +57,11 @@ rule fence pred, succ
     assert succ < 16
     emit 4, 0x0000000F | ((pred & 0xF) << 24) | ((succ & 0xF) << 20)
 end
+means
+end
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (EBREAK, riscv-opcodes:rv_i)"
 rule ebreak => emit 4, 0x00100073
+means trap "ebreak"
 
 ; ---- RV64I 64-bit Word Operations (rv64_i) ----
 
@@ -64,106 +70,395 @@ rule addiw d:reg, s1:reg, imm
     assert fits(12, imm)
     emit 4, 0x0000001B | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
+means d = sext(32, s1 + imm)
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SLLIW, riscv-opcodes:rv64_i)"
 rule slliw d:reg, s1:reg, n
     assert n >= 0
     assert n < 32
     emit 4, 0x0000101B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = sext(32, s1 << n)
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRLIW, riscv-opcodes:rv64_i)"
 rule srliw d:reg, s1:reg, n
     assert n >= 0
     assert n < 32
     emit 4, 0x0000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = sext(32, lshr(zext(32, s1), n))
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRAIW, riscv-opcodes:rv64_i)"
 rule sraiw d:reg, s1:reg, n
     assert n >= 0
     assert n < 32
     emit 4, 0x4000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = sext(32, s1) >> n
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (ADDW, riscv-opcodes:rv64_i)"
 rule addw d:reg, s1:reg, s2:reg => emit 4, 0x0000003B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, s1 + s2)
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SUBW, riscv-opcodes:rv64_i)"
 rule subw d:reg, s1:reg, s2:reg => emit 4, 0x4000003B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, s1 - s2)
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SLLW, riscv-opcodes:rv64_i)"
 rule sllw d:reg, s1:reg, s2:reg => emit 4, 0x0000103B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, s1 << (s2 & 31))
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRLW, riscv-opcodes:rv64_i)"
 rule srlw d:reg, s1:reg, s2:reg => emit 4, 0x0000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, lshr(zext(32, s1), s2 & 31))
 @from "RISC-V Unprivileged ISA v20240411, §5 RV64I (SRAW, riscv-opcodes:rv64_i)"
 rule sraw d:reg, s1:reg, s2:reg => emit 4, 0x4000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, s1) >> (s2 & 31)
 
 ; ---- M Extension (Multiply/Divide High) (rv_m) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULH, riscv-opcodes:rv_m)"
 rule mulh d:reg, s1:reg, s2:reg => emit 4, 0x02001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulh(s1, s2)
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHSU, riscv-opcodes:rv_m)"
 rule mulhsu d:reg, s1:reg, s2:reg => emit 4, 0x02002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulhsu(s1, s2)
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHU, riscv-opcodes:rv_m)"
 rule mulhu d:reg, s1:reg, s2:reg => emit 4, 0x02003033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulhu(s1, s2)
 
 ; ---- RV64M 32-bit Word Multiply/Divide (rv64_m) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULW, riscv-opcodes:rv64_m)"
 rule mulw d:reg, s1:reg, s2:reg => emit 4, 0x0200003B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = sext(32, s1 * s2)
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (DIVW, riscv-opcodes:rv64_m)"
 rule divw d:reg, s1:reg, s2:reg => emit 4, 0x0200403B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if sext(32, s2) == 0
+        d = -1
+    else
+        d = sext(32, sext(32, s1) / sext(32, s2))   ; -2^31 / -1 wraps back to -2^31
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (DIVUW, riscv-opcodes:rv64_m)"
 rule divuw d:reg, s1:reg, s2:reg => emit 4, 0x0200503B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if zext(32, s2) == 0
+        d = -1
+    else
+        d = sext(32, udiv(zext(32, s1), zext(32, s2)))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (REMW, riscv-opcodes:rv64_m)"
 rule remw d:reg, s1:reg, s2:reg => emit 4, 0x0200603B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if sext(32, s2) == 0
+        d = sext(32, s1)
+    else
+        d = sext(32, sext(32, s1) % sext(32, s2))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (REMUW, riscv-opcodes:rv64_m)"
 rule remuw d:reg, s1:reg, s2:reg => emit 4, 0x0200703B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if zext(32, s2) == 0
+        d = sext(32, s1)
+    else
+        d = sext(32, urem(zext(32, s1), zext(32, s2)))
+    end
+end
 
 ; ---- A Extension (32-bit Atomics) (rv_a) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.W, riscv-opcodes:rv_a)"
 rule lr.w d:reg, [s1:reg] => emit 4, 0x1000202F | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        resv = s1
+        resv.valid = 1
+        d = sext(32, load(4, s1))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.W, riscv-opcodes:rv_a)"
 rule sc.w d:reg, s2:reg, [s1:reg] => emit 4, 0x1800202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
+        store(4, s1, s2)
+        d = 0
+    else
+        d = 1                         ; fails without touching memory, so no alignment trap (as QEMU)
+    end
+    resv.valid = 0
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.W, riscv-opcodes:rv_a)"
 rule amoswap.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0800202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        store(4, s1, x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.W, riscv-opcodes:rv_a)"
 rule amoadd.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        store(4, s1, t + x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.W, riscv-opcodes:rv_a)"
 rule amoxor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x2000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        store(4, s1, t ^ x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.W, riscv-opcodes:rv_a)"
 rule amoand.w d:reg, s2:reg, [s1:reg] => emit 4, 0x6000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        store(4, s1, t & x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.W, riscv-opcodes:rv_a)"
 rule amoor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x4000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        store(4, s1, t | x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.W, riscv-opcodes:rv_a)"
 rule amomin.w d:reg, s2:reg, [s1:reg] => emit 4, 0x8000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        if t < x
+            store(4, s1, t)
+        else
+            store(4, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.W, riscv-opcodes:rv_a)"
 rule amomax.w d:reg, s2:reg, [s1:reg] => emit 4, 0xA000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        if x < t
+            store(4, s1, t)
+        else
+            store(4, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.W, riscv-opcodes:rv_a)"
 rule amominu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xC000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        if ult(t, x)
+            store(4, s1, t)
+        else
+            store(4, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.W, riscv-opcodes:rv_a)"
 rule amomaxu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xE000202F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 3) != 0
+        trap "misaligned"
+    else
+        x = sext(32, s2)
+        t = sext(32, load(4, s1))
+        if ult(x, t)
+            store(4, s1, t)
+        else
+            store(4, s1, x)
+        end
+        d = t
+    end
+end
 
 ; ---- RV64A (64-bit Atomics) (rv64_a) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.D, riscv-opcodes:rv64_a)"
 rule lr.d d:reg, [s1:reg] => emit 4, 0x1000302F | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        resv = s1
+        resv.valid = 1
+        d = load(8, s1)
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.D, riscv-opcodes:rv64_a)"
 rule sc.d d:reg, s2:reg, [s1:reg] => emit 4, 0x1800302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
+        store(8, s1, s2)
+        d = 0
+    else
+        d = 1                         ; fails without touching memory, so no alignment trap (as QEMU)
+    end
+    resv.valid = 0
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.D, riscv-opcodes:rv64_a)"
 rule amoswap.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0800302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        store(8, s1, x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.D, riscv-opcodes:rv64_a)"
 rule amoadd.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        store(8, s1, t + x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.D, riscv-opcodes:rv64_a)"
 rule amoxor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x2000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        store(8, s1, t ^ x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.D, riscv-opcodes:rv64_a)"
 rule amoand.d d:reg, s2:reg, [s1:reg] => emit 4, 0x6000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        store(8, s1, t & x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.D, riscv-opcodes:rv64_a)"
 rule amoor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x4000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        store(8, s1, t | x)
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.D, riscv-opcodes:rv64_a)"
 rule amomin.d d:reg, s2:reg, [s1:reg] => emit 4, 0x8000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        if t < x
+            store(8, s1, t)
+        else
+            store(8, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.D, riscv-opcodes:rv64_a)"
 rule amomax.d d:reg, s2:reg, [s1:reg] => emit 4, 0xA000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        if x < t
+            store(8, s1, t)
+        else
+            store(8, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.D, riscv-opcodes:rv64_a)"
 rule amominu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xC000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        if ult(t, x)
+            store(8, s1, t)
+        else
+            store(8, s1, x)
+        end
+        d = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.D, riscv-opcodes:rv64_a)"
 rule amomaxu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xE000302F | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if (s1 & 7) != 0
+        trap "misaligned"
+    else
+        x = s2
+        t = load(8, s1)
+        if ult(x, t)
+            store(8, s1, t)
+        else
+            store(8, s1, x)
+        end
+        d = t
+    end
+end
 
 ; ---- F Extension (Single-Precision FP) (rv_f) ----
 
@@ -578,83 +873,182 @@ end
 
 @from "RISC-V Unprivileged ISA v20240411, §6 Zifencei (FENCE.I, riscv-opcodes:rv_zifencei)"
 rule fence.i => emit 4, 0x0000100F
+means
+end
 
 ; ---- Zba (Address Generation Bitmanip) (rv_zba) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH1ADD, riscv-opcodes:rv_zba)"
 rule sh1add d:reg, s1:reg, s2:reg => emit 4, 0x20002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (s1 << 1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH2ADD, riscv-opcodes:rv_zba)"
 rule sh2add d:reg, s1:reg, s2:reg => emit 4, 0x20004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (s1 << 2)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH3ADD, riscv-opcodes:rv_zba)"
 rule sh3add d:reg, s1:reg, s2:reg => emit 4, 0x20006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (s1 << 3)
 
 ; ---- RV64 Zba (Word Address Generation) (rv64_zba) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (ADD.UW, riscv-opcodes:rv64_zba)"
 rule add.uw d:reg, s1:reg, s2:reg => emit 4, 0x0800003B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + zext(32, s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH1ADD.UW, riscv-opcodes:rv64_zba)"
 rule sh1add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000203B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (zext(32, s1) << 1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH2ADD.UW, riscv-opcodes:rv64_zba)"
 rule sh2add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000403B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (zext(32, s1) << 2)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SH3ADD.UW, riscv-opcodes:rv64_zba)"
 rule sh3add.uw d:reg, s1:reg, s2:reg => emit 4, 0x2000603B | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s2 + (zext(32, s1) << 3)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zba (SLLI.UW, riscv-opcodes:rv64_zba)"
 rule slli.uw d:reg, s1:reg, n
     assert n >= 0
     assert n < 64
     emit 4, 0x0800101B | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = zext(32, s1) << n
 
 ; ---- Zbb (Basic Bit Manipulation) (rv_zbb) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ANDN, riscv-opcodes:rv_zbb)"
 rule andn d:reg, s1:reg, s2:reg => emit 4, 0x40007033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s1 & ~s2
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ORN, riscv-opcodes:rv_zbb)"
 rule orn d:reg, s1:reg, s2:reg => emit 4, 0x40006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s1 | ~s2
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (XNOR, riscv-opcodes:rv_zbb)"
 rule xnor d:reg, s1:reg, s2:reg => emit 4, 0x40004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = ~(s1 ^ s2)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CLZ, riscv-opcodes:rv_zbb)"
 rule clz d:reg, s1:reg => emit 4, 0x60001013 | (s1 << 15) | (d << 7)
+means d = clz(s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CTZ, riscv-opcodes:rv_zbb)"
 rule ctz d:reg, s1:reg => emit 4, 0x60101013 | (s1 << 15) | (d << 7)
+means d = ctz(s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CPOP, riscv-opcodes:rv_zbb)"
 rule cpop d:reg, s1:reg => emit 4, 0x60201013 | (s1 << 15) | (d << 7)
+means d = cpop(s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MAX, riscv-opcodes:rv_zbb)"
 rule max d:reg, s1:reg, s2:reg => emit 4, 0x0A006033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if s1 < s2
+        d = s2
+    else
+        d = s1
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MAXU, riscv-opcodes:rv_zbb)"
 rule maxu d:reg, s1:reg, s2:reg => emit 4, 0x0A007033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if ult(s1, s2)
+        d = s2
+    else
+        d = s1
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MIN, riscv-opcodes:rv_zbb)"
 rule min d:reg, s1:reg, s2:reg => emit 4, 0x0A004033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if s1 < s2
+        d = s1
+    else
+        d = s2
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (MINU, riscv-opcodes:rv_zbb)"
 rule minu d:reg, s1:reg, s2:reg => emit 4, 0x0A005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    if ult(s1, s2)
+        d = s1
+    else
+        d = s2
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (SEXT.B, riscv-opcodes:rv_zbb)"
 rule sext.b d:reg, s1:reg => emit 4, 0x60401013 | (s1 << 15) | (d << 7)
+means d = sext(8, s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (SEXT.H, riscv-opcodes:rv_zbb)"
 rule sext.h d:reg, s1:reg => emit 4, 0x60501013 | (s1 << 15) | (d << 7)
+means d = sext(16, s1)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROL, riscv-opcodes:rv_zbb)"
 rule rol d:reg, s1:reg, s2:reg => emit 4, 0x60001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = (s1 << (s2 & 63)) | lshr(s1, 64 - (s2 & 63))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROR, riscv-opcodes:rv_zbb)"
 rule ror d:reg, s1:reg, s2:reg => emit 4, 0x60005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = lshr(s1, s2 & 63) | (s1 << (64 - (s2 & 63)))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ORC.B, riscv-opcodes:rv_zbb)"
 rule orc.b d:reg, s1:reg => emit 4, 0x28705013 | (s1 << 15) | (d << 7)
+means
+    x = 0
+    if (s1 & 0xFF) != 0
+        x = x | 0xFF
+    end
+    if (s1 & 0xFF00) != 0
+        x = x | 0xFF00
+    end
+    if (s1 & 0xFF0000) != 0
+        x = x | 0xFF0000
+    end
+    if (s1 & 0xFF000000) != 0
+        x = x | 0xFF000000
+    end
+    if (s1 & 0xFF00000000) != 0
+        x = x | 0xFF00000000
+    end
+    if (s1 & 0xFF0000000000) != 0
+        x = x | 0xFF0000000000
+    end
+    if (s1 & 0xFF000000000000) != 0
+        x = x | 0xFF000000000000
+    end
+    if (s1 & 0xFF00000000000000) != 0
+        x = x | 0xFF00000000000000
+    end
+    d = x
+end
 
 ; ---- RV64 Zbb (Word Bit Manipulation) (rv64_zbb) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CLZW, riscv-opcodes:rv64_zbb)"
 rule clzw d:reg, s1:reg => emit 4, 0x6000101B | (s1 << 15) | (d << 7)
+means
+    if zext(32, s1) == 0
+        d = 32
+    else
+        d = clz(s1 << 32)
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CTZW, riscv-opcodes:rv64_zbb)"
 rule ctzw d:reg, s1:reg => emit 4, 0x6010101B | (s1 << 15) | (d << 7)
+means d = ctz(s1 | 0x100000000)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (CPOPW, riscv-opcodes:rv64_zbb)"
 rule cpopw d:reg, s1:reg => emit 4, 0x6020101B | (s1 << 15) | (d << 7)
+means d = cpop(zext(32, s1))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (ROLW, riscv-opcodes:rv64_zbb)"
 rule rolw d:reg, s1:reg, s2:reg => emit 4, 0x6000103B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    k = s2 & 31
+    x = zext(32, s1)
+    d = sext(32, (x << k) | lshr(x, 32 - k))
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORW, riscv-opcodes:rv64_zbb)"
 rule rorw d:reg, s1:reg, s2:reg => emit 4, 0x6000503B | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    k = s2 & 31
+    x = zext(32, s1)
+    d = sext(32, lshr(x, k) | (x << (32 - k)))
+end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORIW, riscv-opcodes:rv64_zbb)"
 rule roriw d:reg, s1:reg, n
     assert n >= 0
     assert n < 32
     emit 4, 0x6000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
+end
+means
+    x = zext(32, s1)
+    d = sext(32, lshr(x, n) | (x << (32 - n)))
 end
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (RORI, riscv-opcodes:rv64_zbb)"
 rule rori d:reg, s1:reg, n
@@ -662,28 +1056,40 @@ rule rori d:reg, s1:reg, n
     assert n < 64
     emit 4, 0x60005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = lshr(s1, n) | (s1 << (64 - n))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbb (REV8, riscv-opcodes:rv64_zbb)"
 rule rev8 d:reg, s1:reg => emit 4, 0x6B805013 | (s1 << 15) | (d << 7)
+means
+    x = s1
+    d = (lshr(x, 56) & 0xFF) | (lshr(x, 40) & 0xFF00) | (lshr(x, 24) & 0xFF0000) | (lshr(x, 8) & 0xFF000000) | ((x & 0xFF000000) << 8) | ((x & 0xFF0000) << 24) | ((x & 0xFF00) << 40) | (x << 56)
+end
 
 ; ---- Zbc (Carry-Less Multiplication) (rv_zbc) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMUL, riscv-opcodes:rv_zbc)"
 rule clmul d:reg, s1:reg, s2:reg => emit 4, 0x0A001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = clmul(s1, s2)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMULR, riscv-opcodes:rv_zbc)"
 rule clmulr d:reg, s1:reg, s2:reg => emit 4, 0x0A002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = clmulr(s1, s2)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbc (CLMULH, riscv-opcodes:rv_zbc)"
 rule clmulh d:reg, s1:reg, s2:reg => emit 4, 0x0A003033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = clmulh(s1, s2)
 
 ; ---- Zbs (Single-Bit Instructions) (rv_zbs) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BCLR, riscv-opcodes:rv_zbs)"
 rule bclr d:reg, s1:reg, s2:reg => emit 4, 0x48001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s1 & ~(1 << (s2 & 63))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BEXT, riscv-opcodes:rv_zbs)"
 rule bext d:reg, s1:reg, s2:reg => emit 4, 0x48005033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = lshr(s1, s2 & 63) & 1
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BINV, riscv-opcodes:rv_zbs)"
 rule binv d:reg, s1:reg, s2:reg => emit 4, 0x68001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s1 ^ (1 << (s2 & 63))
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BSET, riscv-opcodes:rv_zbs)"
 rule bset d:reg, s1:reg, s2:reg => emit 4, 0x28001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = s1 | (1 << (s2 & 63))
 
 ; ---- RV64 Zbs (Single-Bit Immediate) (rv64_zbs) ----
 
@@ -693,24 +1099,28 @@ rule bclri d:reg, s1:reg, n
     assert n < 64
     emit 4, 0x48001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = s1 & ~(1 << n)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BEXTI, riscv-opcodes:rv64_zbs)"
 rule bexti d:reg, s1:reg, n
     assert n >= 0
     assert n < 64
     emit 4, 0x48005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = lshr(s1, n) & 1
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BINVI, riscv-opcodes:rv64_zbs)"
 rule binvi d:reg, s1:reg, n
     assert n >= 0
     assert n < 64
     emit 4, 0x68001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = s1 ^ (1 << n)
 @from "RISC-V Unprivileged ISA v20240411, §28.4 Zbs (BSETI, riscv-opcodes:rv64_zbs)"
 rule bseti d:reg, s1:reg, n
     assert n >= 0
     assert n < 64
     emit 4, 0x28001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+means d = s1 | (1 << n)
 
 ; ---- Compressed 16-bit Instructions (RV64C: rv_c + rv64_c) ----
 
@@ -723,6 +1133,7 @@ rule c.addi4spn d:reg, imm
     assert (imm & 3) == 0
     emit 2, 0x0000 | (((imm >> 3) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 6) & 0xF) << 7) | (((imm >> 4) & 3) << 11) | ((d - 8) << 2)
 end
+means d = x2 + imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.lw d:reg, [s1:reg + imm]
     assert d >= 8
@@ -734,6 +1145,7 @@ rule c.lw d:reg, [s1:reg + imm]
     assert (imm & 3) == 0
     emit 2, 0x4000 | (((imm >> 6) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((d - 8) << 2)
 end
+means d = sext(32, load(4, s1 + imm))
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.sw [s1:reg + imm], s2:reg
     assert s1 >= 8
@@ -745,8 +1157,11 @@ rule c.sw [s1:reg + imm], s2:reg
     assert (imm & 3) == 0
     emit 2, 0xC000 | (((imm >> 6) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((s2 - 8) << 2)
 end
+means store(4, s1 + imm, s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.nop => emit 2, 0x0001
+means
+end
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.addi d:reg, imm
     assert d != 0
@@ -755,6 +1170,7 @@ rule c.addi d:reg, imm
     assert imm != 0
     emit 2, 0x0001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
 end
+means d = d + imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.li d:reg, imm
     assert d != 0
@@ -762,6 +1178,7 @@ rule c.li d:reg, imm
     assert imm < 32
     emit 2, 0x4001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
 end
+means d = imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.addi16sp imm
     assert imm >= -512
@@ -770,6 +1187,7 @@ rule c.addi16sp imm
     assert (imm & 15) == 0
     emit 2, 0x6101 | (((imm >> 9) & 1) << 12) | (((imm >> 4) & 1) << 6) | (((imm >> 6) & 1) << 5) | (((imm >> 7) & 3) << 3) | (((imm >> 5) & 1) << 2)
 end
+means x2 = x2 + imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.lui d:reg, imm
     assert d != 0
@@ -779,6 +1197,7 @@ rule c.lui d:reg, imm
     assert imm != 0
     emit 2, 0x6001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
 end
+means d = sext(18, (imm & 63) << 12)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.andi d:reg, imm
     assert d >= 8
@@ -787,6 +1206,7 @@ rule c.andi d:reg, imm
     assert imm < 32
     emit 2, 0x8801 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
 end
+means d = d & imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.sub d:reg, s2:reg
     assert d >= 8
@@ -795,6 +1215,7 @@ rule c.sub d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x8C01 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = d - s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.xor d:reg, s2:reg
     assert d >= 8
@@ -803,6 +1224,7 @@ rule c.xor d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x8C21 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = d ^ s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.or d:reg, s2:reg
     assert d >= 8
@@ -811,6 +1233,7 @@ rule c.or d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x8C41 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = d | s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.and d:reg, s2:reg
     assert d >= 8
@@ -819,6 +1242,7 @@ rule c.and d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x8C61 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = d & s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.j off
     assert off >= -2048
@@ -826,6 +1250,7 @@ rule c.j off
     assert (off & 1) == 0
     emit 2, 0xA001 | (((off >> 11) & 1) << 12) | (((off >> 4) & 1) << 11) | (((off >> 8) & 3) << 9) | (((off >> 10) & 1) << 8) | (((off >> 6) & 1) << 7) | (((off >> 7) & 1) << 6) | (((off >> 1) & 7) << 3) | (((off >> 5) & 1) << 2)
 end
+means pc = pc + off
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.beqz s1:reg, off
     assert s1 >= 8
@@ -834,6 +1259,11 @@ rule c.beqz s1:reg, off
     assert off < 256
     assert (off & 1) == 0
     emit 2, 0xC001 | (((off >> 8) & 1) << 12) | (((off >> 3) & 3) << 10) | (((off >> 6) & 3) << 5) | (((off >> 1) & 3) << 3) | (((off >> 5) & 1) << 2) | ((s1 - 8) << 7)
+end
+means
+    if s1 == 0
+        pc = pc + off
+    end
 end
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.bnez s1:reg, off
@@ -844,6 +1274,11 @@ rule c.bnez s1:reg, off
     assert (off & 1) == 0
     emit 2, 0xE001 | (((off >> 8) & 1) << 12) | (((off >> 3) & 3) << 10) | (((off >> 6) & 3) << 5) | (((off >> 1) & 3) << 3) | (((off >> 5) & 1) << 2) | ((s1 - 8) << 7)
 end
+means
+    if s1 != 0
+        pc = pc + off
+    end
+end
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.lwsp d:reg, imm
     assert d != 0
@@ -852,23 +1287,32 @@ rule c.lwsp d:reg, imm
     assert (imm & 3) == 0
     emit 2, 0x4002 | (((imm >> 5) & 1) << 12) | (((imm >> 2) & 7) << 4) | (((imm >> 6) & 3) << 2) | (d << 7)
 end
+means d = sext(32, load(4, x2 + imm))
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.jr s1:reg
     assert s1 != 0
     emit 2, 0x8002 | (s1 << 7)
 end
+means pc = s1 & -2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.mv d:reg, s2:reg
     assert d != 0
     assert s2 != 0
     emit 2, 0x8002 | (d << 7) | (s2 << 2)
 end
+means d = s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.ebreak => emit 2, 0x9002
+means trap "ebreak"
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.jalr s1:reg
     assert s1 != 0
     emit 2, 0x9002 | (s1 << 7)
+end
+means
+    n = s1 & -2          ; read s1 before writing x1: they may be the same register
+    x1 = pc + 2
+    pc = n
 end
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.add d:reg, s2:reg
@@ -876,6 +1320,7 @@ rule c.add d:reg, s2:reg
     assert s2 != 0
     emit 2, 0x9002 | (d << 7) | (s2 << 2)
 end
+means d = d + s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
 rule c.swsp s2:reg, imm
     assert imm >= 0
@@ -883,6 +1328,7 @@ rule c.swsp s2:reg, imm
     assert (imm & 3) == 0
     emit 2, 0xC002 | (((imm >> 2) & 0xF) << 9) | (((imm >> 6) & 3) << 7) | (s2 << 2)
 end
+means store(4, x2 + imm, s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.ld d:reg, [s1:reg + imm]
     assert d >= 8
@@ -894,6 +1340,7 @@ rule c.ld d:reg, [s1:reg + imm]
     assert (imm & 7) == 0
     emit 2, 0x6000 | (((imm >> 6) & 3) << 5) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((d - 8) << 2)
 end
+means d = load(8, s1 + imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.sd [s1:reg + imm], s2:reg
     assert s1 >= 8
@@ -905,6 +1352,7 @@ rule c.sd [s1:reg + imm], s2:reg
     assert (imm & 7) == 0
     emit 2, 0xE000 | (((imm >> 6) & 3) << 5) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((s2 - 8) << 2)
 end
+means store(8, s1 + imm, s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.addiw d:reg, imm
     assert d != 0
@@ -912,6 +1360,7 @@ rule c.addiw d:reg, imm
     assert imm < 32
     emit 2, 0x2001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
 end
+means d = sext(32, d + imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.srli d:reg, imm
     assert d >= 8
@@ -920,6 +1369,7 @@ rule c.srli d:reg, imm
     assert imm < 64
     emit 2, 0x8001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
 end
+means d = lshr(d, imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.srai d:reg, imm
     assert d >= 8
@@ -928,6 +1378,7 @@ rule c.srai d:reg, imm
     assert imm < 64
     emit 2, 0x8401 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
 end
+means d = d >> imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.subw d:reg, s2:reg
     assert d >= 8
@@ -936,6 +1387,7 @@ rule c.subw d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x9C01 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = sext(32, d - s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.addw d:reg, s2:reg
     assert d >= 8
@@ -944,6 +1396,7 @@ rule c.addw d:reg, s2:reg
     assert s2 < 16
     emit 2, 0x9C21 | ((d - 8) << 7) | ((s2 - 8) << 2)
 end
+means d = sext(32, d + s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.slli d:reg, imm
     assert d != 0
@@ -951,6 +1404,7 @@ rule c.slli d:reg, imm
     assert imm < 64
     emit 2, 0x0002 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
 end
+means d = d << imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.ldsp d:reg, imm
     assert d != 0
@@ -959,6 +1413,7 @@ rule c.ldsp d:reg, imm
     assert (imm & 7) == 0
     emit 2, 0x6002 | (((imm >> 5) & 1) << 12) | (((imm >> 3) & 3) << 5) | (((imm >> 6) & 7) << 2) | (d << 7)
 end
+means d = load(8, x2 + imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
 rule c.sdsp s2:reg, imm
     assert imm >= 0
@@ -966,3 +1421,4 @@ rule c.sdsp s2:reg, imm
     assert (imm & 7) == 0
     emit 2, 0xE002 | (((imm >> 3) & 7) << 10) | (((imm >> 6) & 7) << 7) | (s2 << 2)
 end
+means store(8, x2 + imm, s2)

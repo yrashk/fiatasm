@@ -1,0 +1,865 @@
+#!/usr/bin/env python3
+"""Check meanings against emulators running the bytes Fiat emitted (SPEC 15.4).
+
+For each test: assemble a statement with Fiat (a rule may emit several instructions), run exactly those bytes in an
+emulator from a chosen state, run the meaning OF THE STATEMENT AS WRITTEN from the same state, and compare the end
+state: registers, scalar state the emulator exposes, every byte either side wrote, the next pc and any trap. The
+decoder is never involved, so a wrong encoding cannot hide behind the meaning of the instruction it decodes to.
+
+Inputs, per meaning: edge values; for every path through the meaning, a state reaching it (Z3); for every plausible
+mistake (signed/unsigned, arithmetic/logical shift, sign/zero extension, a width off by one, a dropped mask), a state
+telling the meaning apart from the mistake (Z3); then random states.
+
+Oracles (tiers in SPEC 15.4): `unicorn` runs each test in process. `qemu` builds one program of many tests, runs it
+under qemu-user and compares a register dump with a simulator made of meanings (`tools/sim.py`). Unicorn is QEMU code,
+so the two share bugs: they are one oracle used two ways.
+
+usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
+       mcheck.py ISA --plant     plant known mistakes in meanings and encodings; each must be caught"""
+import argparse, os, random, re, subprocess, sys, tempfile, time
+from collections import Counter, defaultdict
+
+import importlib.util
+# tools/dis.py would shadow the standard library's dis, which unicorn needs
+sys.path = [p for p in sys.path if os.path.abspath(p or '.') != os.path.dirname(os.path.abspath(__file__))]
+_spec = importlib.util.spec_from_file_location('fiat_means', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'means.py'))
+mn = importlib.util.module_from_spec(_spec)
+sys.modules['fiat_means'] = mn
+_spec.loader.exec_module(mn)
+
+ROOT = mn.ROOT
+FIAT = os.path.join(ROOT, 'build', 'fiat')
+M = mn.M
+EDGE = [0, 1, -1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 255, 256, 2047, 2048, -2048, -2049,
+        4095, 4096, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x7FFFFFFFFFFFFFFF,
+        -0x8000000000000000, 0x5555555555555555, -0x5555555555555556, 0xFF, 0xFFFF, 0x8000, 0x80]
+SCR, SCR_SIZE = 0x30000000, 0x10000
+
+
+def fill(a):
+    """Content of memory never written: the same function of the address in emulator and meaning."""
+    a &= M
+    return ((a * 0x9E3779B1) >> 11 ^ a >> 3 ^ a) & 0xFF
+
+# ---------------------------------------------------------------- ISA descriptions
+
+
+class Isa:
+    def __init__(s, name, lib, keep=None):
+        s.name, s.libpath = name, lib
+        s.lib = mn.Lib(lib)
+        s.keep = keep or {lib}
+
+    def rules(s):
+        """Instruction rules with a meaning, in the ISA's own files."""
+        files = {os.path.normpath(f) for f in s.keep}
+        return [r for r in s.lib.rules if r.meaning and not r.helper and
+                (os.path.normpath(r.file) in files or os.path.dirname(os.path.normpath(r.file)).endswith('gen'))]
+
+
+class Rv64(Isa):
+    code = 0x10000
+    files = {'reg': 32}
+    reserved_qemu = {31}           # holds the dump pointer in the qemu tier
+
+    def __init__(s, lib=None):
+        super().__init__('rv64', lib or os.path.join(ROOT, 'lib', 'rv64.fi'))
+        from unicorn import UC_ARCH_RISCV, UC_MODE_RISCV64
+        from unicorn import riscv_const as R
+        s.uc_arch, s.uc_mode, s.R = UC_ARCH_RISCV, UC_MODE_RISCV64, R
+
+    def uc_reg(s, f, i):
+        return s.R.UC_RISCV_REG_X0 + i
+
+    def uc_pc(s):
+        return s.R.UC_RISCV_REG_PC
+
+    # Unicorn exception causes as interrupt numbers
+    def trap_of(s, intno):
+        return {2: 'illegal', 3: 'ebreak', 4: 'misaligned', 6: 'misaligned', 8: 'ecall', 11: 'ecall'}.get(intno, f'cause{intno}')
+
+    def regs(s, cls):
+        return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r'x\d+', n)]
+
+    def quirk(s, t):
+        """Why the emulator cannot judge this test, or None."""
+        if t.rule.head in ('sc.w', 'sc.d') and len(t.lines) == 1:
+            base = int(re.search(r'\[x(\d+)\]', t.lines[0]).group(1))
+            if base and t.regs['reg', base] == M:
+                return 'QEMU marks "no reservation" as address -1, so SC to -1 looks reserved'
+        return None
+
+    def prelude(s, rule, stmt, rnd):
+        """Statements to run first, so that a rule's state-dependent paths are reached."""
+        if rule.head in ('sc.w', 'sc.d') and rnd.random() < .7:
+            base = re.search(r'\[(x\d+)\]', stmt).group(1)
+            other = base if rnd.random() < .7 else f'x{rnd.randrange(1, 31)}'
+            return [f'lr.{rule.head[-1]} x{rnd.randrange(1, 31)}, [{other}]']
+        return []
+
+
+ISAS = {'rv64': Rv64}
+
+# ---------------------------------------------------------------- assembling
+
+
+def assemble(isa, stmts, lib=None):
+    """Assemble each statement (a list of lines) at its own label. Returns [(bytes, address) or None]."""
+    lib = lib or isa.libpath
+    todo = list(range(len(stmts)))
+    out = [None] * len(stmts)
+    with tempfile.TemporaryDirectory() as td:
+        while todo:
+            src = [f'include "{lib}"', f'org {isa.code}']
+            where = {}
+            for i in todo:
+                src.append(f'mc{i}:')
+                for line in stmts[i]:
+                    where[len(src) + 1] = i
+                    src.append(line)
+            src.append('mc_end:')
+            open(f'{td}/t.fi', 'w').write('\n'.join(src) + '\n')
+            p = subprocess.run([FIAT, '--names', f'{td}/n', f'{td}/t.fi', f'{td}/o'], capture_output=True, text=True)
+            if p.returncode:
+                bad = {where[int(m.group(1))] for m in re.finditer(r't\.fi:(\d+):', p.stderr) if int(m.group(1)) in where}
+                if not bad:
+                    raise RuntimeError(p.stderr[-2000:])
+                todo = [i for i in todo if i not in bad]
+                continue
+            names = {}
+            for line in open(f'{td}/n'):
+                n, v, *_ = line.split()
+                names[n] = int(v)
+            img = open(f'{td}/o', 'rb').read()
+            order = todo + ['end']
+            for a, b in zip(order, order[1:]):
+                lo, hi = names[f'mc{a}'], names[f'mc_end' if b == 'end' else f'mc{b}']
+                out[a] = (img[lo - isa.code:hi - isa.code], lo)
+            break
+    return out
+
+# ---------------------------------------------------------------- tests
+
+
+class Test:
+    def __init__(s, rule, lines, regs, why):
+        s.rule, s.lines, s.regs, s.why = rule, lines, regs, why
+        s.code = s.at = None
+
+
+def operand(rnd, cls_regs, cap, cls):
+    if cls:
+        return rnd.choice(cls_regs[cls])
+    r = rnd.random()
+    if r < .3:
+        return str(rnd.choice(EDGE))
+    if r < .55:
+        return f'$ + {rnd.choice([0, 2, 4, 6, 8, 12, 16, 32, -2, -4, -8, -16, 2046, -2048, 4094, -4096, 4096, 256, -256, 0x7FFFE, -0x80000, 0xFFFFE, -0x100000])}'
+    if r < .8:
+        return str(rnd.randrange(-4096, 4096))
+    return str(rnd.getrandbits(rnd.choice([5, 6, 12, 20, 32, 64])) - (rnd.random() < .3) * (1 << 63))
+
+
+def statement(rule, rnd, cls_regs):
+    parts = []
+    for item in rule.pat:
+        if item[0] == 'lit':
+            parts.append(mn.text([item[1]]))
+        else:
+            parts.append(operand(rnd, cls_regs, item[1], item[2]))
+    head, rest = parts[0], ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')
+    return f'{head} {rest}'.strip()
+
+
+def rand_regs(isa, rnd, addr_bias=.4):
+    regs = {}
+    for f, n in isa.files.items():
+        for i in range(n):
+            r = rnd.random()
+            if r < .3:
+                v = rnd.choice(EDGE)
+            elif r < .3 + addr_bias:
+                v = SCR + rnd.randrange(SCR_SIZE) & ~rnd.choice([0, 0, 1, 3, 7])
+            else:
+                v = rnd.getrandbits(64)
+            regs[f, i] = v & M
+    return regs
+
+# ---------------------------------------------------------------- running
+
+
+class Machine(mn.Machine):
+    pass
+
+
+def run_meaning(isa, lib, t, undef):
+    """Execute the meanings of the test's statements, as written, over the bytes they emitted."""
+    m = mn.Machine(lib, fill)
+    for (f, i), v in t.regs.items():
+        if f in m.R:
+            m.R[f][i] = v
+    for k, b in enumerate(t.code):
+        m.mem.b[t.at + k] = b
+    m.mem.writes = set()
+    sizes, addr, labels = t.sizes, t.at, {}
+    pc, trap, steps = t.at, None, 0
+    while t.at <= pc < t.at + len(t.code) and steps < 64:
+        k = t.starts.index(pc) if pc in t.starts else None
+        if k is None:
+            return m, pc, f'pc {pc:#x} inside a statement'
+        found = lib.find(t.lines[k])
+        if not found:
+            return m, pc, f'no meaning: {t.lines[k]}'
+        ir = lib.bind(found[0], found[1], {'$': pc})
+        pc, trap = mn.Concrete.build(ir, pc, sizes[k], m.bits)(m.R, m.S, m.mem, undef)
+        steps += 1
+        if trap:
+            pc = t.starts[k]
+            break
+    return m, pc, trap
+
+
+def run_unicorn(isa, t):
+    from unicorn import Uc, UcError, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, \
+        UC_MEM_FETCH_UNMAPPED
+    u = Uc(isa.uc_arch, isa.uc_mode)
+    lo, hi = t.at & ~0xFFF, (t.at + len(t.code) + 0xFFF) & ~0xFFF
+    page = bytearray(fill(a) for a in range(lo, hi))
+    page[t.at - lo:t.at - lo + len(t.code)] = t.code
+    u.mem_map(lo, hi - lo)
+    u.mem_write(lo, bytes(page))
+    for (f, i), v in t.regs.items():
+        u.reg_write(isa.uc_reg(f, i), v)
+    end = t.at + len(t.code)
+    st = {'trap': None, 'left': None, 'writes': set(), 'bad': None}
+
+    def on_code(uc, addr, size, _):
+        if not t.at <= addr < end:
+            st['left'] = addr
+            uc.emu_stop()
+
+    def on_intr(uc, intno, _):
+        st['trap'] = isa.trap_of(intno)
+        uc.emu_stop()
+
+    def on_unmapped(uc, kind, addr, size, value, _):
+        if kind == UC_MEM_FETCH_UNMAPPED:
+            st['left'] = addr
+            return False
+        base = addr & ~0xFFF
+        for p in range(base, (addr + size + 0xFFF) & ~0xFFF, 0x1000):
+            try:
+                uc.mem_map(p, 0x1000)
+                uc.mem_write(p, bytes(fill(a) for a in range(p, p + 0x1000)))
+            except UcError:
+                st['bad'] = f'cannot map {addr:#x}'
+                return False
+        return True
+
+    def on_write(uc, kind, addr, size, value, _):
+        for k in range(size):
+            st['writes'].add((addr + k) & M)
+
+    u.hook_add(UC_HOOK_CODE, on_code)
+    u.hook_add(UC_HOOK_INTR, on_intr)
+    u.hook_add(UC_HOOK_MEM_UNMAPPED, on_unmapped)
+    u.hook_add(UC_HOOK_MEM_WRITE, on_write)
+    try:
+        u.emu_start(t.at, end, count=64)
+    except UcError as e:
+        if st['left'] is None and st['trap'] is None:
+            return None, st['bad'] or f'unicorn: {e}'
+    pc = st['left'] if st['left'] is not None else u.reg_read(isa.uc_pc())
+    if st['trap']:
+        pc = u.reg_read(isa.uc_pc())
+    regs = {(f, i): u.reg_read(isa.uc_reg(f, i)) for f, n in isa.files.items() for i in range(n)}
+    return (regs, pc, st['trap'], st['writes'], u), st['bad']
+
+
+def compare(isa, lib, t):
+    """None if the meaning agrees with Unicorn; else a description. Raises Skip for tests the oracle cannot run."""
+    q = isa.quirk(t)
+    if q:
+        raise Skip(q)
+    got, bad = run_unicorn(isa, t)
+    if got is None:
+        raise Skip(bad)
+    uregs, upc, utrap, uwrites, u = got
+    if utrap == 'illegal':
+        raise Skip('the emulator does not know this instruction')
+    a, apc, atrap = run_meaning(isa, lib, t, lambda: 0)
+    b, _, _ = run_meaning(isa, lib, t, lambda: M)
+    if atrap and atrap.startswith('pc '):
+        raise Skip('a branch into the middle of its own statement')
+    if atrap and atrap.startswith('no meaning'):
+        return atrap
+    if any(x >> 47 for x in a.mem.reads | a.mem.writes):
+        raise Skip('an address beyond the emulator\'s physical address width')
+    diffs = []
+    for (f, i), v in sorted(uregs.items()):
+        mv = a.R[f][i]
+        if mv != b.R[f][i]:
+            continue          # undefined: any value is right
+        if mv != v:
+            diffs.append(f'{f}{i}: emulator {v:#x}, meaning {mv:#x}')
+    for x in sorted(uwrites | a.mem.writes):
+        uv = u.mem_read(x, 1)[0]
+        mv = a.mem.b.get(x, fill(x))
+        if uv != mv:
+            diffs.append(f'byte {x:#x}: emulator {uv:#04x}, meaning {mv:#04x}')
+            break
+    if (utrap or None) != (atrap or None):
+        diffs.append(f'trap: emulator {utrap}, meaning {atrap}')
+    elif not utrap and apc != upc:
+        diffs.append(f'next pc: emulator {upc:#x}, meaning {apc:#x}')
+    return '; '.join(diffs) or None
+
+
+class Skip(Exception):
+    pass
+
+# ---------------------------------------------------------------- Z3 inputs
+
+
+def z3_models(queries):
+    """queries: list of (decls set, formula, names). Returns a list of {name: value} or None per query."""
+    if not queries:
+        return []
+    lines = ['(set-logic QF_ABV)']
+    for decls, formula, names in queries:
+        lines.append('(push)')
+        lines += [f'(declare-const {d} (_ BitVec 64))' for d in sorted(decls)]
+        lines.append('(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))')
+        lines.append(f'(assert {formula})')
+        lines.append('(check-sat)')
+        lines.append(f'(get-value ({" ".join(names)}))' if names else '(echo "none")')
+        lines.append('(pop)')
+    p = subprocess.run(['z3', '-t:4000', '-smt2', '-in'], input='\n'.join(lines) + '\n', capture_output=True, text=True)
+    out, res = p.stdout, []
+    chunks = re.split(r'^(sat|unsat|unknown|timeout)$', out, flags=re.M)
+    # chunks: ['', verdict, rest, verdict, rest, ...]
+    for k in range(1, len(chunks), 2):
+        if chunks[k] != 'sat':
+            res.append(None)
+            continue
+        vals = {m.group(1): int(m.group(2), 16) for m in re.finditer(r'\((\w+) #x([0-9a-f]+)\)', chunks[k + 1])}
+        res.append(vals)
+    while len(res) < len(queries):
+        res.append(None)
+    return res
+
+
+def decls_of(*terms):
+    out = set()
+    for t in terms:
+        out |= set(re.findall(r'\b((?:init_|undef_)[\w.]+)', str(t)))
+    return {d for d in out if d != 'init_mem'}
+
+
+def smt_paths(isa, lib, ir, here, size):
+    s = mn.Smt(lib, prefix='init_')
+    return s.run(ir, here, size)
+
+
+def state_diff(isa, pa, pb):
+    """Formula: the end states of two path sets differ."""
+    terms = []
+    for ca, sa, npa, ta in pa:
+        for cb, sb, npb, tb in pb:
+            ks = set(sa.regs) | set(sb.regs)
+            d = [f'(distinct {mn.Smt.term(sa.get(*k))} {mn.Smt.term(sb.get(*k))})' for k in sorted(ks)]
+            d.append(f'(distinct {mn.Smt.term(npa)} {mn.Smt.term(npb)})')
+            if sa.mem != sb.mem:
+                d.append(f'(not (= {sa.mem} {sb.mem}))')
+            if ta != tb:
+                d = ['true']
+            conds = [c for c in (ca, cb) if c]
+            terms.append(f'(and {" ".join(conds) or "true"} (or false {" ".join(d)}))')
+    return f'(or false {" ".join(terms)})'
+
+
+def mutants(ir):
+    """One-site mistakes, as alternative IRs."""
+    swaps = {('bin', '<'): ('call', 'ult'), ('bin', '>>'): ('call', 'lshr'), ('bin', '/'): ('call', 'udiv'),
+             ('bin', '%'): ('call', 'urem'), ('call', 'ult'): ('bin', '<'), ('call', 'lshr'): ('bin', '>>'),
+             ('call', 'udiv'): ('bin', '/'), ('call', 'urem'): ('bin', '%'), ('call', 'mulh'): ('call', 'mulhu'),
+             ('call', 'mulhu'): ('call', 'mulh'), ('call', 'sext'): ('call', 'zext'), ('call', 'zext'): ('call', 'sext'),
+             ('bin', '<='): ('call', 'ule'), ('call', 'ule'): ('bin', '<=')}
+    sites = []
+
+    def walk_e(e, put):
+        if e[0] in ('bin', 'call'):
+            key = (e[0], e[1])
+            args = list(e[2:]) if e[0] == 'bin' else list(e[2])
+            if key in swaps:
+                k2, f2 = swaps[key]
+                sites.append(lambda put=put, e=e, k2=k2, f2=f2, args=args:
+                             put((k2, f2, *args) if k2 == 'bin' else (k2, f2, list(args))))
+            if e[0] == 'call' and e[1] in ('sext', 'zext') and args[0][0] == 'k':
+                for dn in (-1, 1):
+                    n = args[0][1] + dn
+                    if 1 <= n <= 64:
+                        sites.append(lambda put=put, e=e, n=n, args=args: put(('call', e[1], [('k', n), args[1]])))
+            if e[0] == 'bin' and e[1] == '&':
+                sites.append(lambda put=put, a=args[0]: put(a))
+                sites.append(lambda put=put, a=args[1]: put(a))
+            for j, a in enumerate(args):
+                if e[0] == 'bin':
+                    walk_e(a, lambda x, put=put, e=e, j=j: put(tuple(e[:2 + j]) + (x,) + tuple(e[3 + j:])))
+                else:
+                    walk_e(a, lambda x, put=put, e=e, j=j: put(('call', e[1], e[2][:j] + [x] + e[2][j + 1:])))
+        elif e[0] == 'un':
+            walk_e(e[2], lambda x, put=put, e=e: put(('un', e[1], x)))
+
+    def walk_s(body, put):
+        for j, st in enumerate(body):
+            def put_st(new, j=j, put=put, body=body):
+                return put(body[:j] + [new] + body[j + 1:])
+            k = st[0]
+            if k == 'if':
+                walk_e(st[1], lambda x, st=st, p=put_st: p(('if', x, st[2], st[3])))
+                walk_s(st[2], lambda b, st=st, p=put_st: p(('if', st[1], b, st[3])))
+                walk_s(st[3], lambda b, st=st, p=put_st: p(('if', st[1], st[2], b)))
+            elif k == 'store':
+                for a in (1, 2, 3):
+                    walk_e(st[a], lambda x, st=st, a=a, p=put_st: p(st[:a] + (x,) + st[a + 1:]))
+            elif k in ('wpc', 'wtmp', 'wst', 'wreg'):
+                walk_e(st[-1], lambda x, st=st, p=put_st: p(st[:-1] + (x,)))
+    walk_s(list(ir), lambda b: b)
+    return [f() for f in sites]
+
+
+def z3_tests(isa, lib, rule, stmt, at, size, rnd):
+    """Initial register states for every path, and for every mutant a state telling it apart."""
+    found = lib.find(stmt)
+    if not found:
+        return []
+    ir = lib.bind(found[0], found[1], {'$': at})
+    try:
+        base = smt_paths(isa, lib, ir, at, size)
+    except (ValueError, KeyError):
+        return []
+    queries = []
+    names = [f'init_r{i}' for i in range(isa.files['reg'])]
+    for c, _, _, _ in base:
+        if c:
+            queries.append((decls_of(c) | set(names), c, names))
+    for mut in mutants(ir)[:24]:
+        try:
+            other = smt_paths(isa, lib, mut, at, size)
+        except (ValueError, KeyError, IndexError, TypeError):
+            continue
+        f = state_diff(isa, base, other)
+        queries.append((decls_of(f) | set(names), f, names))
+    out = []
+    for vals in z3_models(queries):
+        if vals:
+            regs = rand_regs(isa, rnd)
+            for k, v in vals.items():
+                m = re.fullmatch(r'init_r(\d+)', k)
+                if m:
+                    regs['reg', int(m.group(1))] = v
+            out.append(regs)
+    return out
+
+# ---------------------------------------------------------------- the check
+
+
+def make_tests(isa, rules, n, rnd, use_z3=True, reserved=()):
+    cls_regs = {}
+    for r in rules:
+        for it in r.pat:
+            if it[0] == 'cap' and it[2] and it[2] not in cls_regs:
+                cls_regs[it[2]] = [x for x in isa.regs(it[2]) if isa.lib.regs[x][1] not in reserved] or isa.regs(it[2])
+    per = max(1, n // max(1, len(rules)))
+    tests, count = [], Counter()
+    for attempt in range(12):
+        want = []
+        for r in rules:
+            short = per - count[r.where]
+            for _ in range(short * (2 + attempt) if short > 0 else 0):
+                s = statement(r, rnd, cls_regs)
+                want.append((r, isa.prelude(r, s, rnd) + [s]))
+        if not want:
+            break
+        for (r, lines), res in zip(want, assemble(isa, [w[1] for w in want])):
+            if res is None or count[r.where] >= per:
+                continue
+            count[r.where] += 1
+            t = Test(r, lines, rand_regs(isa, rnd), 'random')
+            t.code, t.at = res
+            tests.append(t)
+    # sizes and starts of each line
+    sized = assemble(isa, [[l] for t in tests for l in t.lines])
+    k = 0
+    for t in tests:
+        t.sizes, t.starts, at = [], [], t.at
+        for _ in t.lines:
+            b, _ = sized[k] if sized[k] else (b'', 0)
+            k += 1
+            t.sizes.append(len(b))
+            t.starts.append(at)
+            at += len(b)
+    tests = [t for t in tests if sum(t.sizes) == len(t.code)]
+    # edge and solver-chosen states for a sample of each rule's statements
+    extra = []
+    by_rule = defaultdict(list)
+    for t in tests:
+        by_rule[t.rule.where].append(t)
+    for where, ts in by_rule.items():
+        for t in ts[:3]:
+            for v in (0, 1, M, 1 << 63, (1 << 63) - 1):
+                e = Test(t.rule, t.lines, {k: v for k in t.regs}, 'edge')
+                e.code, e.at, e.sizes, e.starts = t.code, t.at, t.sizes, t.starts
+                extra.append(e)
+            if use_z3:
+                for regs in z3_tests(isa, isa.lib, t.rule, t.lines[-1], t.starts[-1], t.sizes[-1], rnd):
+                    if t.lines[:-1]:
+                        continue
+                    e = Test(t.rule, t.lines, regs, 'z3')
+                    e.code, e.at, e.sizes, e.starts = t.code, t.at, t.sizes, t.starts
+                    extra.append(e)
+    return tests + extra
+
+
+def check(isa, n, seed, heads=None, use_z3=True, lib=None, quiet=False):
+    rnd = random.Random(seed)
+    rules = [r for r in isa.rules() if not heads or r.head in heads]
+    tests = make_tests(isa, rules, n, rnd, use_z3)
+    lib = lib or isa.lib
+    bad, skipped, kinds, why = [], Counter(), Counter(), Counter()
+    skipped_heads = defaultdict(set)
+    ran = 0
+    for t in tests:
+        try:
+            d = compare(isa, lib, t)
+        except Skip as e:
+            skipped[str(e)] += 1
+            skipped_heads[str(e)].add(t.rule.head)
+            continue
+        ran += 1
+        kinds[t.rule.head] += 1
+        why[t.why] += 1
+        if d:
+            bad.append((t, d))
+    if not quiet:
+        print(f'mcheck {isa.name}: {ran} tests ({", ".join(f"{k} {v}" for k, v in sorted(why.items()))}) '
+              f'over {len(kinds)} rules; {len(bad)} differ from Unicorn')
+        for reason, c in skipped.most_common():
+            hs = sorted(skipped_heads[reason])
+            print(f'  skipped {c}: {reason} ({" ".join(hs[:12])}{" ..." if len(hs) > 12 else ""})')
+        untested = sorted({r.head for r in rules} - set(kinds))
+        if untested:
+            print(f'  not run by this oracle: {" ".join(untested)}')
+        for t, d in bad[:10]:
+            regs = ', '.join(f'x{i}={v:#x}' for (f, i), v in sorted(t.regs.items()) if any(f'x{i}' in re.findall(r'x\d+', l) for l in t.lines))
+            print(f'  DIFFER {" / ".join(t.lines)}  [{t.code.hex()}] ({t.why}; {regs}): {d}')
+    return ran, bad, set(kinds)
+
+# ---------------------------------------------------------------- the QEMU tier: one program, many tests
+
+QSCR, QSIZE = 0x401000, 0x10000         # scratch memory inside the image, filled with fill(address)
+BLOCK = 256                              # dump bytes per test
+
+
+def pc_targets(m):
+    """Captures a meaning branches to: {name: 'abs' | 'rel'}; 'indirect' if pc comes from a register or temp."""
+    out = {}
+
+    def walk(body):
+        for st in body:
+            if st[0] == 'if':
+                walk(st[2])
+                walk(st[3])
+            elif st[0] == 'set' and st[1] == 'pc':
+                e = st[2]
+                if e[0] == 'v':
+                    out[e[1]] = 'abs'
+                elif e[0] == 'bin' and e[1] == '+' and e[2] == ('v', 'pc') and e[3][0] == 'v' and e[3][1] != 'pc':
+                    out[e[3][1]] = 'rel'
+                else:
+                    out['?'] = 'indirect'
+    walk(m.body)
+    return out
+
+
+class Program:
+    """Execute a program's own statements by meaning, from the source (no decoder): the assembly direction."""
+
+    def __init__(s, isa, lib, lines, image, names, labels_at):
+        s.isa, s.lib = isa, lib
+        s.at = labels_at          # address -> (line index, size)
+        s.lines = lines
+        s.m = mn.Machine(lib, fill)
+        base = names['image']
+        for k, b in enumerate(image):
+            s.m.mem.b[base + k] = b
+        s.names = names
+        s.out = bytearray()
+        s.cache = {}
+
+    def step_fn(s, pc, undef):
+        if pc not in s.cache:
+            if pc not in s.at:
+                raise RuntimeError(f'pc {pc:#x} is not the start of a statement')
+            k, size = s.at[pc]
+            found = s.lib.find(s.lines[k])
+            if not found:
+                raise RuntimeError(f'no meaning: {s.lines[k]}')
+            ir = s.lib.bind(found[0], found[1], {**s.names, '$': pc})
+            s.cache[pc] = mn.Concrete.build(ir, pc, size, s.m.bits)
+        return s.cache[pc]
+
+    def run(s, start, undef=lambda: 0, limit=10 ** 7):
+        pc, R, S, mem = start, s.m.R, s.m.S, s.m.mem
+        for _ in range(limit):
+            pc2, trap = s.step_fn(pc, undef)(R, S, mem, undef)
+            if trap == 'ecall':
+                a = R['reg']
+                n = a[17]
+                if n == 64:
+                    s.out += bytes(mem.load(1, a[11] + k) for k in range(a[12]))
+                    a[10] = a[12]
+                elif n == 93:
+                    return a[10]
+                else:
+                    raise RuntimeError(f'syscall {n}')
+            elif trap:
+                raise RuntimeError(f'trap {trap} at {pc:#x}')
+            pc = pc2
+        raise RuntimeError('step limit')
+
+
+def qemu_tests(isa, rules, n, rnd):
+    """Blocks for one program: (rule, lines, regs). Targets become labels; memory falls inside the scratch area."""
+    cls_regs = {}
+    for r in rules:
+        for it in r.pat:
+            if it[0] == 'cap' and it[2] and it[2] not in cls_regs:
+                cls_regs[it[2]] = [x for x in isa.regs(it[2]) if isa.lib.regs[x][1] not in isa.reserved_qemu]
+    usable = []
+    for r in rules:
+        tg = pc_targets(r.meaning)
+        if 'indirect' in tg.values() or any(r.head == h for h in ('ecall', 'ebreak', 'c.ebreak')):
+            continue
+        usable.append((r, tg))
+    blocks, tries = [], 0
+    while len(blocks) < n and tries < n * 40:
+        tries += 1
+        r, tg = rnd.choice(usable)
+        i = len(blocks)
+        parts = []
+        for item in r.pat:
+            if item[0] == 'lit':
+                parts.append(mn.text([item[1]]))
+            elif item[1] in tg:
+                parts.append(f'T{i}' if tg[item[1]] == 'abs' else f'T{i} - $')
+            else:
+                parts.append(operand(rnd, cls_regs, item[1], item[2]))
+        stmt = (parts[0] + ' ' + ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')).strip()
+        lines = isa.prelude(r, stmt, rnd) + [stmt]
+        if tg:
+            lines += ['addi x30, x0, 77', f'T{i}:']
+        blocks.append((r, lines))
+    return blocks
+
+
+def fit_regs(isa, lib, lines, rnd):
+    """Registers for a block such that its meaning touches only scratch memory."""
+    for _ in range(40):
+        regs = {}
+        for i in range(1, 31):
+            r = rnd.random()
+            regs[i] = (QSCR + 4096 + rnd.randrange(QSIZE - 8192) if r < .6 else rnd.choice(EDGE) if r < .8
+                       else rnd.getrandbits(64)) & M
+        m = mn.Machine(lib, fill)
+        for i, v in regs.items():
+            m.R['reg'][i] = v
+        ok = True
+        try:
+            for l in lines:
+                if l.endswith(':') or l.startswith('addi x30'):
+                    continue
+                found = lib.find(l.replace('$', '0'))
+                if not found:
+                    break
+                lab = {f'T{k}': 0 for k in range(100000)} if 'T' in l else {}
+                ir = lib.bind(found[0], found[1], {'$': 0, **{w: 0 for w in re.findall(r'T\d+', l)}})
+                _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
+                if trap:
+                    ok = False
+        except (KeyError, RuntimeError):
+            ok = False
+        acc = m.mem.reads | m.mem.writes
+        if ok and all(QSCR <= a < QSCR + QSIZE for a in acc):
+            return regs
+    return None
+
+
+def check_qemu(isa, n, seed, heads=None, quiet=False):
+    rnd = random.Random(seed)
+    rules = [r for r in isa.rules() if not heads or r.head in heads]
+    lib = isa.lib
+    blocks = []
+    cand = qemu_tests(isa, rules, n * 2, rnd)
+    valid = assemble(isa, [lines for _, lines in cand])
+    cand = [c for c, v in zip(cand, valid) if v is not None][:n]
+    for r, lines in cand:
+        regs = fit_regs(isa, lib, lines, rnd)
+        if regs is not None:
+            blocks.append((r, lines, regs))
+    with tempfile.TemporaryDirectory() as td:
+        open(f'{td}/scr.bin', 'wb').write(bytes(fill(a) for a in range(QSCR, QSCR + QSIZE)))
+        src = [f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
+               f'fill {QSCR} - $', 'scr:', f'emit 1, file("{td}/scr.bin")', 'start:']
+        body = []
+        for i, (r, lines, regs) in enumerate(blocks):
+            body += [f'li x{k}, {v}' for k, v in regs.items()]
+            body += lines
+            body += [f'li x31, dump + {BLOCK * i}'] + [f'sd [x31 + {8 * j}], x{j}' for j in range(1, 31)]
+        body += [f'li x10, 1', 'li x11, dump', f'li x12, {BLOCK * len(blocks)}', 'li x17, 64', 'ecall',
+                 'li x10, 1', f'li x11, {QSCR}', f'li x12, {QSIZE}', 'li x17, 64', 'ecall',
+                 'li x10, 0', 'li x17, 93', 'ecall']
+        lab = []
+        for k, l in enumerate(body):
+            lab.append(l if l.endswith(':') else f'Q{k}:\n{l}')
+        src += lab + ['image_end:', 'let dump = (image_end + 4095) & -4096',
+                      f'let bss_end = dump + {BLOCK * len(blocks) + 4096}']
+        open(f'{td}/q.fi', 'w').write('\n'.join(src) + '\n')
+        p = subprocess.run([FIAT, '--names', f'{td}/n', f'{td}/q.fi', f'{td}/q.elf'], capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError(p.stderr[-3000:])
+        os.chmod(f'{td}/q.elf', 0o755)
+        names = {}
+        for line in open(f'{td}/n'):
+            nm, v, *_ = line.split()
+            names[nm] = int(v)
+        q = subprocess.run(['qemu-riscv64-static', '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
+        image = open(f'{td}/q.elf', 'rb').read()
+    at = {}
+    qs = sorted((v, int(k[1:])) for k, v in names.items() if re.fullmatch(r'Q\d+', k))
+    ends = [v for v, _ in qs[1:]] + [names['image_end']]
+    for (v, k), e in zip(qs, ends):
+        at[v] = (k, e - v)
+    results = []
+    for undef in (lambda: 0, lambda: M):
+        P = Program(isa, lib, body, image, names, at)
+        try:
+            P.run(names['start'], undef)
+        except RuntimeError as e:
+            P.out += f'<{e}>'.encode()
+        results.append(bytes(P.out))
+    want, alt = results
+    got = q.stdout
+    bad = []
+    for i, (r, lines, regs) in enumerate(blocks):
+        a, b, c = (x[BLOCK * i:BLOCK * (i + 1)] for x in (got, want, alt))
+        if a != b:
+            regs_bad = [f'x{j + 1}' for j in range(30) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
+            if regs_bad or len(a) != len(b):
+                bad.append((lines, regs, regs_bad or ['missing dump']))
+    scr_q, scr_m = got[BLOCK * len(blocks):], want[BLOCK * len(blocks):]
+    if scr_q != scr_m:
+        k = next((j for j in range(min(len(scr_q), len(scr_m))) if scr_q[j] != scr_m[j]), min(len(scr_q), len(scr_m)))
+        bad.append((['(scratch memory)'], {}, [f'first difference at {QSCR + k:#x}']))
+    kinds = Counter(r.head for r, _, _ in blocks)
+    if not quiet:
+        print(f'mcheck {isa.name} qemu: {len(blocks)} tests over {len(kinds)} rules in one program; {len(bad)} differ from QEMU'
+              + (f' (qemu exit {q.returncode}: {q.stderr.decode()[-200:]})' if q.returncode else ''))
+        untested = sorted({r.head for r in rules} - set(kinds))
+        if untested:
+            print(f'  not run by this oracle: {" ".join(untested)}')
+        for lines, regs, what in bad[:10]:
+            print(f'  DIFFER {" / ".join(l for l in lines if not l.endswith(":"))}: {", ".join(what)}  '
+                  f'({", ".join(f"x{k}={v:#x}" for k, v in regs.items() if any(f"x{k}" in re.findall(r"x\d+", l) for l in lines))})')
+    return len(blocks), bad, set(kinds)
+
+
+# ---------------------------------------------------------------- planted mistakes
+
+
+PLANTS = {
+    'rv64': [
+        ('meaning', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),
+        ('meaning', 'means d = ult(s, v)', 'means d = s < v', 'sltiu', 'sltiu as signed'),
+        ('meaning', 'means d = sext(16, load(2, b + o))', 'means d = load(2, b + o)', 'lh', 'lh zero-extending'),
+        ('meaning', '    n = (s + o) & -2', '    n = s + o', 'jalr', 'jalr keeping bit 0'),
+        ('meaning', 'means\n    if b == 0\n        d = -1', 'means\n    if b == 0\n        d = 0', 'div', 'div by zero giving 0'),
+        ('meaning', 'means d = sext(32, imm & 0xFFFFF000)', 'means d = imm & 0xFFFFF000', 'lui', 'lui zero-extending'),
+        ('meaning', 'means d = a - b', 'means d = b - a', 'sub', 'sub reversed'),
+        ('meaning', "    'sraw': 'd = sext(32, s1) >> (s2 & 31)'", None, 'sraw', 'sraw masking 63 (generated)'),
+        ('encoding', 'rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t', 'rule bge  a:reg, b:reg, t => rv.bcc 4, a, b, t', 'bge', 'bge emitting blt'),
+        ('encoding', "    emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13", "    emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13", 'srai', 'srai emitting srli'),
+        ('encoding', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, b, a', 'sltu', 'sltu with operands swapped'),
+    ],
+}
+
+
+def plant(isa_cls, n, seed):
+    """Each planted mistake must make the check fail."""
+    ok = True
+    src = os.path.join(ROOT, 'lib', 'rv64.fi')
+    gen = os.path.join(ROOT, 'lib', 'gen', 'rv64-ext.fi')
+    for kind, old, new, head, what in PLANTS[isa_cls().name]:
+        with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'lib')) as td:
+            text = open(src).read()
+            gtext = open(gen).read()
+            if head == 'sraw':
+                gtext = gtext.replace('means d = sext(32, s1) >> (s2 & 31)', 'means d = sext(32, s1) >> (s2 & 63)')
+                assert 's2 & 63' in gtext
+            else:
+                assert text.count(old) == 1, what
+                text = text.replace(old, new)
+            os.makedirs(f'{td}/gen')
+            open(f'{td}/rv64.fi', 'w').write(text.replace('include "types.fi"', f'include "{ROOT}/lib/types.fi"'))
+            open(f'{td}/gen/rv64-ext.fi', 'w').write(gtext)
+            isa = isa_cls(f'{td}/rv64.fi')
+            caught = False
+            for s in range(seed, seed + 3):
+                ran, bad, _ = check(isa, n, s, {head}, quiet=True)
+                if bad:
+                    caught = True
+                    print(f'  caught   {what}: {len(bad)}/{ran} tests differ (seed {s})')
+                    break
+            if not caught:
+                ok = False
+                print(f'  MISSED   {what}')
+    return ok
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Check meanings against emulators')
+    ap.add_argument('isa', choices=sorted(ISAS))
+    ap.add_argument('--tests', type=int, default=3000)
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--rule', action='append')
+    ap.add_argument('--lib')
+    ap.add_argument('--no-z3', action='store_true')
+    ap.add_argument('--oracle', choices=['unicorn', 'qemu', 'both'], default='both')
+    ap.add_argument('--plant', action='store_true')
+    a = ap.parse_args()
+    t0 = time.time()
+    if a.plant:
+        ok = plant(ISAS[a.isa], 60, a.seed)
+        print(f'mcheck {a.isa}: planted mistakes {"all caught" if ok else "NOT all caught"} ({time.time() - t0:.0f}s)')
+        sys.exit(0 if ok else 1)
+    isa = ISAS[a.isa](a.lib)
+    heads = set(a.rule) if a.rule else None
+    failed, seen = False, set()
+    if a.oracle in ('unicorn', 'both'):
+        ran, bad, kinds = check(isa, a.tests, a.seed, heads, not a.no_z3)
+        failed |= bool(bad) or not ran
+        seen |= kinds
+    if a.oracle in ('qemu', 'both'):
+        ran, bad, kinds = check_qemu(isa, a.tests, a.seed, heads)
+        failed |= bool(bad) or not ran
+        seen |= kinds
+    rules = [r for r in isa.rules() if not heads or r.head in heads]
+    never = sorted({r.head for r in rules} - seen)
+    print(f'mcheck {isa.name}: {len(seen)}/{len({r.head for r in rules})} instructions with meanings checked by an oracle'
+          + (f'; never checked: {" ".join(never)}' if never else '') + f' ({time.time() - t0:.0f}s)')
+    sys.exit(1 if failed or never else 0)
+
+
+if __name__ == '__main__':
+    main()

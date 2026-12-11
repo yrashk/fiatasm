@@ -141,6 +141,278 @@ def _rv_shift(var, hi, lo, mask_needed=False):
     return f'({expr} << {lo})' if lo else expr
 
 
+# ---- Meanings for generated rules (SPEC 15) ----
+# Written by hand, keyed by rule head, and attached after every generated rule with that head.
+# Operands mean what the encoding stores. Checked by `tools/mcheck.py` against emulators.
+# Heads with no entry (F/D floating point, CSR access) have no meaning yet: see `tools/means.py LIB`.
+
+RV64_MEANS = {
+    'ebreak': 'trap "ebreak"',
+    'fence': '',
+    'fence.i': '',
+    'addiw': 'd = sext(32, s1 + imm)',
+    'slliw': 'd = sext(32, s1 << n)',
+    'srliw': 'd = sext(32, lshr(zext(32, s1), n))',
+    'sraiw': 'd = sext(32, s1) >> n',
+    'addw': 'd = sext(32, s1 + s2)',
+    'subw': 'd = sext(32, s1 - s2)',
+    'sllw': 'd = sext(32, s1 << (s2 & 31))',
+    'srlw': 'd = sext(32, lshr(zext(32, s1), s2 & 31))',
+    'sraw': 'd = sext(32, s1) >> (s2 & 31)',
+    'mulh': 'd = mulh(s1, s2)',
+    'mulhsu': 'd = mulhsu(s1, s2)',
+    'mulhu': 'd = mulhu(s1, s2)',
+    'mulw': 'd = sext(32, s1 * s2)',
+    'divw': '''
+if sext(32, s2) == 0
+    d = -1
+else
+    d = sext(32, sext(32, s1) / sext(32, s2))   ; -2^31 / -1 wraps back to -2^31
+end''',
+    'divuw': '''
+if zext(32, s2) == 0
+    d = -1
+else
+    d = sext(32, udiv(zext(32, s1), zext(32, s2)))
+end''',
+    'remw': '''
+if sext(32, s2) == 0
+    d = sext(32, s1)
+else
+    d = sext(32, sext(32, s1) % sext(32, s2))
+end''',
+    'remuw': '''
+if zext(32, s2) == 0
+    d = sext(32, s1)
+else
+    d = sext(32, urem(zext(32, s1), zext(32, s2)))
+end''',
+    'sh1add': 'd = s2 + (s1 << 1)',
+    'sh2add': 'd = s2 + (s1 << 2)',
+    'sh3add': 'd = s2 + (s1 << 3)',
+    'add.uw': 'd = s2 + zext(32, s1)',
+    'sh1add.uw': 'd = s2 + (zext(32, s1) << 1)',
+    'sh2add.uw': 'd = s2 + (zext(32, s1) << 2)',
+    'sh3add.uw': 'd = s2 + (zext(32, s1) << 3)',
+    'slli.uw': 'd = zext(32, s1) << n',
+    'andn': 'd = s1 & ~s2',
+    'orn': 'd = s1 | ~s2',
+    'xnor': 'd = ~(s1 ^ s2)',
+    'clz': 'd = clz(s1)',
+    'ctz': 'd = ctz(s1)',
+    'cpop': 'd = cpop(s1)',
+    'max': '''
+if s1 < s2
+    d = s2
+else
+    d = s1
+end''',
+    'maxu': '''
+if ult(s1, s2)
+    d = s2
+else
+    d = s1
+end''',
+    'min': '''
+if s1 < s2
+    d = s1
+else
+    d = s2
+end''',
+    'minu': '''
+if ult(s1, s2)
+    d = s1
+else
+    d = s2
+end''',
+    'sext.b': 'd = sext(8, s1)',
+    'sext.h': 'd = sext(16, s1)',
+    'rol': 'd = (s1 << (s2 & 63)) | lshr(s1, 64 - (s2 & 63))',
+    'ror': 'd = lshr(s1, s2 & 63) | (s1 << (64 - (s2 & 63)))',
+    'rori': 'd = lshr(s1, n) | (s1 << (64 - n))',
+    'orc.b': '''
+x = 0
+if (s1 & 0xFF) != 0
+    x = x | 0xFF
+end
+if (s1 & 0xFF00) != 0
+    x = x | 0xFF00
+end
+if (s1 & 0xFF0000) != 0
+    x = x | 0xFF0000
+end
+if (s1 & 0xFF000000) != 0
+    x = x | 0xFF000000
+end
+if (s1 & 0xFF00000000) != 0
+    x = x | 0xFF00000000
+end
+if (s1 & 0xFF0000000000) != 0
+    x = x | 0xFF0000000000
+end
+if (s1 & 0xFF000000000000) != 0
+    x = x | 0xFF000000000000
+end
+if (s1 & 0xFF00000000000000) != 0
+    x = x | 0xFF00000000000000
+end
+d = x''',
+    'clzw': '''
+if zext(32, s1) == 0
+    d = 32
+else
+    d = clz(s1 << 32)
+end''',
+    'ctzw': 'd = ctz(s1 | 0x100000000)',
+    'cpopw': 'd = cpop(zext(32, s1))',
+    'rolw': '''
+k = s2 & 31
+x = zext(32, s1)
+d = sext(32, (x << k) | lshr(x, 32 - k))''',
+    'rorw': '''
+k = s2 & 31
+x = zext(32, s1)
+d = sext(32, lshr(x, k) | (x << (32 - k)))''',
+    'roriw': '''
+x = zext(32, s1)
+d = sext(32, lshr(x, n) | (x << (32 - n)))''',
+    'rev8': '''
+x = s1
+d = (lshr(x, 56) & 0xFF) | (lshr(x, 40) & 0xFF00) | (lshr(x, 24) & 0xFF0000) | (lshr(x, 8) & 0xFF000000) | ((x & 0xFF000000) << 8) | ((x & 0xFF0000) << 24) | ((x & 0xFF00) << 40) | (x << 56)''',
+    'clmul': 'd = clmul(s1, s2)',
+    'clmulr': 'd = clmulr(s1, s2)',
+    'clmulh': 'd = clmulh(s1, s2)',
+    'bclr': 'd = s1 & ~(1 << (s2 & 63))',
+    'bext': 'd = lshr(s1, s2 & 63) & 1',
+    'binv': 'd = s1 ^ (1 << (s2 & 63))',
+    'bset': 'd = s1 | (1 << (s2 & 63))',
+    'bclri': 'd = s1 & ~(1 << n)',
+    'bexti': 'd = lshr(s1, n) & 1',
+    'binvi': 'd = s1 ^ (1 << n)',
+    'bseti': 'd = s1 | (1 << n)',
+    'lr.w': '''
+if (s1 & 3) != 0
+    trap "misaligned"
+else
+    resv = s1
+    resv.valid = 1
+    d = sext(32, load(4, s1))
+end''',
+    'lr.d': '''
+if (s1 & 7) != 0
+    trap "misaligned"
+else
+    resv = s1
+    resv.valid = 1
+    d = load(8, s1)
+end''',
+    'sc.w': '''
+if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
+    store(4, s1, s2)
+    d = 0
+else
+    d = 1                         ; fails without touching memory, so no alignment trap (as QEMU)
+end
+resv.valid = 0''',
+    'sc.d': '''
+if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
+    store(8, s1, s2)
+    d = 0
+else
+    d = 1                         ; fails without touching memory, so no alignment trap (as QEMU)
+end
+resv.valid = 0''',
+    'c.addi4spn': 'd = x2 + imm',
+    'c.lw': 'd = sext(32, load(4, s1 + imm))',
+    'c.ld': 'd = load(8, s1 + imm)',
+    'c.sw': 'store(4, s1 + imm, s2)',
+    'c.sd': 'store(8, s1 + imm, s2)',
+    'c.nop': '',
+    'c.addi': 'd = d + imm',
+    'c.addiw': 'd = sext(32, d + imm)',
+    'c.li': 'd = imm',
+    'c.addi16sp': 'x2 = x2 + imm',
+    'c.lui': 'd = sext(18, (imm & 63) << 12)',
+    'c.srli': 'd = lshr(d, imm)',
+    'c.srai': 'd = d >> imm',
+    'c.slli': 'd = d << imm',
+    'c.andi': 'd = d & imm',
+    'c.sub': 'd = d - s2',
+    'c.xor': 'd = d ^ s2',
+    'c.or': 'd = d | s2',
+    'c.and': 'd = d & s2',
+    'c.subw': 'd = sext(32, d - s2)',
+    'c.addw': 'd = sext(32, d + s2)',
+    'c.j': 'pc = pc + off',
+    'c.beqz': '''
+if s1 == 0
+    pc = pc + off
+end''',
+    'c.bnez': '''
+if s1 != 0
+    pc = pc + off
+end''',
+    'c.lwsp': 'd = sext(32, load(4, x2 + imm))',
+    'c.ldsp': 'd = load(8, x2 + imm)',
+    'c.swsp': 'store(4, x2 + imm, s2)',
+    'c.sdsp': 'store(8, x2 + imm, s2)',
+    'c.jr': 'pc = s1 & -2',
+    'c.jalr': '''
+n = s1 & -2          ; read s1 before writing x1: they may be the same register
+x1 = pc + 2
+pc = n''',
+    'c.mv': 'd = s2',
+    'c.add': 'd = d + s2',
+    'c.ebreak': 'trap "ebreak"',
+}
+
+# Atomic memory operations: one shape, eleven operations, two widths. `x` is read before `d` is written.
+_AMO_OP = {'swap': 'x', 'add': 't + x', 'xor': 't ^ x', 'and': 't & x', 'or': 't | x'}
+for _w, _n, _ext in (('w', 4, 'sext(32, {})'), ('d', 8, '{}')):
+    for _op in ('swap', 'add', 'xor', 'and', 'or', 'min', 'max', 'minu', 'maxu'):
+        _x = _ext.format('s2')
+        _t = _ext.format(f'load({_n}, s1)')
+        if _op in _AMO_OP:
+            _body = f'    store({_n}, s1, {_AMO_OP[_op]})'
+        else:
+            _cmp = {'min': 't < x', 'max': 'x < t', 'minu': 'ult(t, x)', 'maxu': 'ult(x, t)'}[_op]
+            _body = f'    if {_cmp}\n        store({_n}, s1, t)\n    else\n        store({_n}, s1, x)\n    end'
+        RV64_MEANS[f'amo{_op}.{_w}'] = (f'\nif (s1 & {_n - 1}) != 0\n    trap "misaligned"\nelse\n'
+                                        f'    x = {_x}\n    t = {_t}\n{_body}\n    d = t\nend')
+
+
+def attach_means(text, table):
+    """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
+    lines = text.split('\n')
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        code = line.split(';')[0].strip()
+        if code.startswith('rule '):
+            if '=>' not in code:
+                depth = 1
+                while depth:
+                    i += 1
+                    out.append(lines[i])
+                    t = lines[i].split(';')[0].strip()
+                    if t.startswith('if '):
+                        depth += 1
+                    elif t == 'end':
+                        depth -= 1
+            body = table.get(code[5:].split('=>')[0].split()[0])
+            if body is not None:
+                body = body.strip('\n')
+                if body and '\n' not in body:
+                    out.append(f'means {body}')
+                else:
+                    out.append('means')
+                    out.extend(f'    {b}' for b in body.split('\n') if body)
+                    out.append('end')
+        i += 1
+    return '\n'.join(out)
+
+
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -155,6 +427,7 @@ def generate_rv64(cache_dir, online=False):
         '; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.',
         '; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).',
         '; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).',
+        '; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15); F, D and CSR rules have none yet.',
         '',
         '; ---- Floating-point registers (class `freg`, encoding 0..31) ----',
         '',
@@ -624,7 +897,7 @@ def generate_rv64(cache_dir, online=False):
         out.extend(c_lines)
         out.append('')
 
-    return '\n'.join(out), total_mnems, total_rules, test_cases
+    return attach_means('\n'.join(out), RV64_MEANS), total_mnems, total_rules, test_cases
 
 
 def generate_rv64_vec(cache_dir, online=False):
