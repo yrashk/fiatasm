@@ -291,9 +291,10 @@ examples-check: $(HOST_FIAT) build/fiat build/libfiat.a
 	python3 tools/examples_check.py $(HOST_FIAT)
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
-ssacheck: build/fiat0 build/fiat-x64
+ssacheck: build/fiat0 build/fiat-x64 build/fiat
 	python3 tests/ssa/run.py --self $(F)
 	python3 spikes/ssa_fuzz.py $(F) 40 1
+	python3 spikes/prove_ssa.py build/fiat
 site:
 	python3 tools/site/build
 clean:

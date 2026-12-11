@@ -7,11 +7,11 @@ tools/ssa_means.py, which the Z3 prover (spikes/prove_ssa.py) uses too.
 
 A value of type iN is an integer of N bits, held here as its 64-bit sign extension (the same
 representation docs/SSA.md promises across calls). Device 1 (write) appends to the output;
-device 4 (exit) stops the program.
+device 4 (exit) stops the program; device 0 (read) reads standard input.
 
-Usage: tools/ssa_interp.py FILE.ssa [FUNC]
+Usage: tools/ssa_interp.py [-q] FILE.ssa [FUNC]
 Prints what the program writes, then FUNC() (default `test`) as a signed decimal, as
-tests/ssa/harness.fi does.
+tests/ssa/harness.fi does; with -q, only what it writes.
 """
 import os, re, sys
 
@@ -21,7 +21,7 @@ import ssa_means as m
 TYPES = {'void': 0, 'i8': 8, 'i16': 16, 'i32': 32, 'i64': 64, 'ptr': 64}
 DATA = 0x10000          # where labels in data live, for this interpreter only
 FUNCS = 0x100000        # where function addresses live, for this interpreter only
-DEVICES = {'DEV_WRITE': 1, 'DEV_EXIT': 4}   # lib/dev.fi
+DEVICES = {'DEV_READ': 0, 'DEV_WRITE': 1, 'DEV_EXIT': 4}   # lib/dev.fi
 
 
 class Exit(Exception):
@@ -111,9 +111,6 @@ class Prog:
             blk.append((scope, line))
         self.byaddr = {self.labels[f]: f for f in self.funcs}
 
-    def mem(self, p, n):
-        return p - DATA, n
-
     def run(self, fname, args):
         f = self.funcs[fname]
         env, ty = {}, {}
@@ -140,7 +137,7 @@ class Prog:
                 if op in ('store8', 'store16', 'store32', 'store64'):
                     a = split_args(rest)
                     n = int(op[5:]) // 8
-                    p = val(a[0]) + (num(a[1]) if len(a) == 3 else 0) - DATA
+                    p = ((val(a[0]) + (num(a[1]) if len(a) == 3 else 0)) & m.M) - DATA
                     self.data[p:p + n] = (val(a[-1]) & ((1 << 8 * n) - 1)).to_bytes(n, 'little')
                 elif op == 'do':
                     self.define('call' if not rest.startswith(('callr ', 'dev ')) else rest.split()[0],
@@ -194,7 +191,7 @@ class Prog:
         if op in ('call', 'callr', 'dev'):
             if op == 'dev':
                 n, a = call_parts(rest)
-                r = self.device(DEVICES.get(n) or num(n), [val(v) for v in a])
+                r = self.device(DEVICES[n] if n in DEVICES else num(n), [val(v) for v in a])
             else:
                 g, a = call_parts(rest)
                 target = self.byaddr[val(g)] if op == 'callr' else g
@@ -204,21 +201,18 @@ class Prog:
         if op == 'copy':
             t = ty[loc(a[0])]; return val(a[0]), t
         if op == 'select':
-            t = ty[loc(a[1])]; return (val(a[1]) if val(a[0]) else val(a[2])), t
+            t = ty[loc(a[1])]; return m.select(m.W(val(a[0])), m.W(val(a[1])), m.W(val(a[2]))).v, t
         if op in ('zext', 'sext', 'trunc'):
             n = ty[loc(a[0])]
             t = T(n if op == 'trunc' else 64)
-            v = val(a[0]) & ((1 << n) - 1) if op == 'zext' else val(a[0])
-            return m.norm(v, t), t
+            return m.convert(op, m.W(val(a[0])), n, t).v, t
         if op in m.UNARY:
             t = T(64); return m.norm(m.UNARY[op](val(a[0])), t), t
         if op.lstrip('s').startswith('load'):
             n = int(op.lstrip('s')[4:]) // 8
-            p = val(a[0]) + (num(a[1]) if len(a) > 1 else 0) - DATA
+            p = ((val(a[0]) + (num(a[1]) if len(a) > 1 else 0)) & m.M) - DATA
             v = int.from_bytes(self.data[p:p + n], 'little')
-            if op.startswith('s'):
-                v = m.norm(v, 8 * n)
-            t = T(64); return m.norm(v, t), t
+            t = T(64); return m.loaded(m.W(v), n, op.startswith('s'), t).v, t
         if op in m.BINARY:
             n = ty[loc(a[0])]
             b = val(a[1]) if isval(a[1]) else m.norm(num(a[1]), n)
@@ -229,6 +223,11 @@ class Prog:
         raise ValueError(f'unknown op {op}')
 
     def device(self, n, args):
+        if n == 0:
+            fd, p, k = args
+            got = sys.stdin.buffer.read(k) if fd == 0 else b''
+            self.data[p - DATA:p - DATA + len(got)] = got
+            return len(got)
         if n == 1:
             fd, p, k = args
             self.out += self.data[p - DATA:p - DATA + k]
@@ -239,13 +238,16 @@ class Prog:
 
 
 def main():
-    prog = Prog(open(sys.argv[1]).read())
+    args = sys.argv[1:]
+    quiet = args[0] == '-q'
+    args = args[quiet:]
+    prog = Prog(open(args[0]).read())
     try:
-        r = prog.run(sys.argv[2] if len(sys.argv) > 2 else 'test', [])
+        r = prog.run(args[1] if len(args) > 1 else 'test', [])
     except Exit as e:
         sys.stdout.buffer.write(bytes(prog.out))
         sys.exit(e.args[0])
-    sys.stdout.buffer.write(bytes(prog.out) + b'%d\n' % m.s64(r))
+    sys.stdout.buffer.write(bytes(prog.out) + (b'' if quiet else b'%d\n' % m.s64(r)))
 
 
 if __name__ == '__main__':

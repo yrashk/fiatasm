@@ -156,6 +156,21 @@ def unary(op, a):
 
 UNARY_OPS = ['zext8', 'zext16', 'zext32', 'sext8', 'sext16', 'sext32']
 
+
+def convert(op, a, n, t):
+    """Meaning of `def x : iT = op a` for op in zext, sext, trunc, where a has type iN."""
+    return norm(zx(a, n), t) if op == 'zext' else norm(a, t)
+
+
+def loaded(v, nbytes, signed, t):
+    """Meaning of `def x : iT = [s]loadK p, o` given v, the nbytes at p + o zero-extended."""
+    return norm(norm(v, 8 * nbytes) if signed else v, t)
+
+
+def select(c, a, b):
+    """Meaning of `def x = select c, a, b`."""
+    return If(c != word(0, c), a, b)
+
 # Integer forms for the interpreter.
 BINARY = {op: (lambda op: lambda a, b, n: binary(op, W(a), W(b), n).v)(op) for op in OPS}
 UNARY = {op: (lambda op: lambda a: unary(op, W(a)).v)(op) for op in UNARY_OPS}

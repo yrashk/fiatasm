@@ -15,12 +15,18 @@
 ;     `last(ssa.lu[v])` tells a use whether it is the final one.
 ;   - Allocation is linear scan over a pool of ten registers. When the pool is full, the
 ;     value whose interval ends last goes to a frame slot (Poletto and Sarkar).
+;   - Types: a value of type iN (8, 16, 32, 64; ptr is 64) is held as the 64-bit sign
+;     extension of its N bits. `ssa.fix` restores that form after any operation that could
+;     break it; unsigned operations on narrow values zero-extend a copy (`ssa.zx`).
 ;   - All library state is ghost memory under `ssa.`; names starting with `ssa.` are reserved.
+;   - Every rule here is proved against `tools/ssa_means.py` by `spikes/prove_ssa.py`, which
+;     fails if some rule fires in no proved case.
 ;
 ; Register and ABI contract (portable Lira names only):
 ;   - Pool, in allocation order: r1 r2 r3 r4 r5 s0 s1 s2 s3 s4 (register indexes 1-5, 7-11).
 ;   - Scratch: r0 and r6 (indexes 0 and 6). They never hold a value between statements.
-;   - Calls follow Lira's convention: arguments in r0-r3, result in r0, r0-r6 volatile.
+;   - Calls follow Lira's convention: arguments in r0-r5 (devices r0-r3), result in r0,
+;     r0-r6 volatile.
 ;     SSA functions preserve every s-register they use, and assume their callees do too.
 ;   - Frame: after `begin`, the function pushes the s-registers it uses, then reserves K
 ;     slots by K pushes. Slot m is at [sp + 8*m] (`getsp`); push slots are at least 8 bytes.
@@ -336,6 +342,7 @@ rule ssa.mov d:reg, s:reg
 end
 
 ; ---- Lists: `ssa.each H, (a, b, ...)` runs `H a`, `H b`, ... in order ----
+; At most 10 items: the longest list the language allows (block parameters).
 
 rule ssa.each h, ( )
 end
@@ -425,34 +432,7 @@ rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh , xi , xj )
     h xj
 end
 
-rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh , xi , xj , xk )
-    h xa
-    h xb
-    h xc
-    h xd
-    h xe
-    h xf
-    h xg
-    h xh
-    h xi
-    h xj
-    h xk
-end
 
-rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh , xi , xj , xk , xl )
-    h xa
-    h xb
-    h xc
-    h xd
-    h xe
-    h xf
-    h xg
-    h xh
-    h xi
-    h xj
-    h xk
-    h xl
-end
 
 @says "release, after their final use, every value with id lo or above"
 rule ssa.done.from lo

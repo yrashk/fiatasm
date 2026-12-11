@@ -103,7 +103,9 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **A bare word in a rule pattern is a capture.** `rule def x = const c` matched every three-token `def`. Quote words that must match literally: `rule def x = "const" c`. Lowering looked plausible until the disassembly showed every definition taking the last rule. Disassemble the first program a new library produces.
 
-- **A capture that follows another word is substituted in parentheses.** `ssa.each h ps` received `((a, b))`. Put a comma before a captured list: `ssa.each h, ps` keeps it a whole operand, so `( a , b )` patterns match.
+- **A multi-token capture is substituted in parentheses** (`SPEC.md` §4). `ssa.each h ps` received `((a, b))`, and `def x : "i8" = a` forwarding `def x = a` turned `const 5` into `(const 5)`. Put a comma before a captured list (`ssa.each h, ps`), and capture the op word on its own (`def x : "i8" = o a, b`). For a fresh name inside a rule, use a rule-private local (`.k`): `x.k` is one token, not `x` plus `.k`.
 
-- **Compute test answers with the reference interpreter, not by hand.** Four of seven hand-written SSA answers were wrong while all four targets agreed. Write the interpreter from the meanings first and let it set `; expect:`.
+- **Compute test answers with the reference interpreter, not by hand.** Four of seven hand-written SSA answers were wrong while all four targets agreed. Write the interpreter from the meanings first and let it set `; expect:`. For new programs, also check the answer with an independent few lines of Python.
+
+- **A prover that has run silently for minutes is stuck on one query.** Print each case with its time (`-v`), find the slow one, and look at both sides after `z3.simplify`. In `spikes/prove_ssa.py`, a reload came back as concatenated bytes and a 64-bit multiply then defeated bit-blasting. Keeping whole values in a shadow fixed it, and narrow results proved fast once split into their low bits and their sign-extended form.
 

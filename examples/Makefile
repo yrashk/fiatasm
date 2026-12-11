@@ -7,7 +7,7 @@
 #   make -C examples test-tensor  # build and run one example directory
 #   make -C examples clean        # clean all example build/ directories
 
-SUBDIRS = hello types custom-isa air wasm ebpf c-interop embed-jit overlays translate elf-dwarf multi-unit tensor
+SUBDIRS = hello bf types custom-isa air wasm ebpf c-interop embed-jit overlays translate elf-dwarf multi-unit tensor
 
 .PHONY: all test clean $(SUBDIRS) $(addprefix test-,$(SUBDIRS))
 
