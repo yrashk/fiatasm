@@ -2,7 +2,8 @@
 """Run every SSA program in tests/ssa on every target and compare the outputs.
 
 Each `tests/ssa/*.ssa` defines `func test() : i64` and states its answer on a line
-`; expect: N`, which tools/ssa_interp.py must also compute. The program is assembled for x86-64, AArch64, RISC-V 64 (ELF, Linux) and
+`; expect: N`. tools/ssa_interp.py must compute N as the last line, and every target must
+print exactly what the interpreter prints. The program is assembled for x86-64, AArch64, RISC-V 64 (ELF, Linux) and
 WebAssembly (lira-wasm, run by Node). Every target must print the expected answer.
 With --self, the self-hosted build/fiat-x64 must also give the same bytes as fiat0.
 
@@ -73,10 +74,11 @@ def main():
         m = re.search(r'^; expect: (-?\d+)$', open(path).read(), re.M)
         if not m:
             print(f'FAIL {prog}: no "; expect: N" line'); bad += 1; continue
-        want = m.group(1)
-        ref = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'ssa_interp.py'), path], capture_output=True, text=True)
-        if ref.stdout.strip() != want:
-            print(f'FAIL {prog}: interpreter says {ref.stdout.strip() or ref.stderr.strip()!r}, file expects {want}'); bad += 1
+        ref = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'ssa_interp.py'), path], capture_output=True)
+        want = ref.stdout
+        last = want.decode('latin-1').rstrip('\n').split('\n')[-1]
+        if ref.returncode or last != m.group(1):
+            print(f'FAIL {prog}: interpreter says {last!r} (exit {ref.returncode}) {ref.stderr.decode()[-300:]}, file expects {m.group(1)}'); bad += 1
         for isa, runner in RUNNERS.items():
             if None in runner:
                 print(f'SKIP {prog} {isa}: no runner'); continue
@@ -94,13 +96,13 @@ def main():
                     print(f'FAIL {prog} {isa}: fiat-x64 differs from fiat0 {r2.stderr.strip()}'); bad += 1
             os.chmod(out, 0o755)
             try:
-                r = subprocess.run(runner + [out], capture_output=True, text=True, timeout=60)
-                got = r.stdout.strip()
+                r = subprocess.run(runner + [out], capture_output=True, timeout=60)
+                got = r.stdout
             except subprocess.TimeoutExpired:
                 got = 'timeout'
             runs += 1
             if got != want:
-                print(f'FAIL {prog} {isa}: want {want} got {got!r} (exit {r.returncode})'); bad += 1
+                print(f'FAIL {prog} {isa}: want {want[-200:]!r} got {got[-200:]!r} (exit {r.returncode})'); bad += 1
     shutil.rmtree(tmp)
     print(f'ssa: {len(progs)} programs, {runs} runs, {bad} failures')
     sys.exit(1 if bad else 0)

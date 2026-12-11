@@ -1,0 +1,27 @@
+; 16-bit loads and stores, zero- and sign-extended, plus i16 arithmetic.
+; expect: 131069
+test:
+func () : i64
+    def .p = addr .buf
+    def .a : i16 = const 0x7fff
+    def .b = add .a, 1
+    store16 .p, .b
+    store16 .p, 2, .a
+    def .l = load16 .p
+    def .s = sload16 .p
+    def .m = sload16 .p, 2
+    def .s64 = sext .b
+    def .e = eq .s, .s64
+    def .t1 = add .l, .m
+    def .t2 = add .t1, .e
+    def .t3 = add .t2, .m
+    def .t4 = sub .t3, 32768
+    def .t5 = add .t4, 32768
+    def .t6 = add .t5, .s
+    def .t7 = add .t6, 32768
+    def .t8 = add .t7, 32766
+    ret .t8
+endf
+.buf:
+    fill 8
+    align 4

@@ -1,0 +1,22 @@
+; A multiway branch with block arguments, in a loop over 0..9.
+; expect: 144
+test:
+func () : i64
+    def .z = const 0
+    br .loop(.z, .z)
+block .loop(.i : i64, .acc : i64)
+    def .done = eq .i, 10
+    brif .done, .out(.acc), .body(.i, .acc)
+block .body(.j : i64, .a : i64)
+    switch .j
+    case 0, .add(.j, .a, 100)
+    case 3, .add(.j, .a, 30)
+    case 7, .add(.j, .j, .a)
+    default .add(.j, .a, 1)
+block .add(.k : i64, .b : i64, .c : i64)
+    def .s = add .b, .c
+    def .k1 = add .k, 1
+    br .loop(.k1, .s)
+block .out(.r : i64)
+    ret .r
+endf

@@ -2,83 +2,49 @@
 """Reference interpreter for Fiat's SSA language (docs/SSA.md), written from its meanings.
 
 It shares no code with lib/ssa.fi, so it is an independent oracle: tests/ssa/run.py and
-spikes/ssa_fuzz.py compare every target's output with it.
+spikes/ssa_fuzz.py compare every target's output with it. The meanings themselves live in
+tools/ssa_means.py, which the Z3 prover (spikes/prove_ssa.py) uses too.
 
-Usage: tools/ssa_interp.py FILE.ssa [FUNC]   – prints FUNC() (default `test`) as a signed decimal.
+A value of type iN is an integer of N bits, held here as its 64-bit sign extension (the same
+representation docs/SSA.md promises across calls). Device 1 (write) appends to the output;
+device 4 (exit) stops the program.
+
+Usage: tools/ssa_interp.py FILE.ssa [FUNC]
+Prints what the program writes, then FUNC() (default `test`) as a signed decimal, as
+tests/ssa/harness.fi does.
 """
-import re, sys
+import os, re, sys
 
-M = (1 << 64) - 1
-MIN = 1 << 63
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ssa_means as m
 
-
-def s64(x):
-    x &= M
-    return x - (1 << 64) if x & MIN else x
-
-
-def u64(x):
-    return x & M
+TYPES = {'void': 0, 'i8': 8, 'i16': 16, 'i32': 32, 'i64': 64, 'ptr': 64}
+DATA = 0x10000          # where labels in data live, for this interpreter only
+FUNCS = 0x100000        # where function addresses live, for this interpreter only
+DEVICES = {'DEV_WRITE': 1, 'DEV_EXIT': 4}   # lib/dev.fi
 
 
-def sdiv(a, b):
-    a, b = s64(a), s64(b)
-    if b == 0:
-        return M
-    q = abs(a) // abs(b)
-    return u64(-q if (a < 0) != (b < 0) else q)
-
-
-def srem(a, b):
-    a, b = s64(a), s64(b)
-    if b == 0:
-        return u64(a)
-    r = abs(a) % abs(b)
-    return u64(-r if a < 0 else r)
-
-
-def sext(x, n):
-    x &= (1 << n) - 1
-    return u64(x - (1 << n) if x >> (n - 1) else x)
-
-
-BIN = {
-    'add': lambda a, b: u64(a + b), 'sub': lambda a, b: u64(a - b),
-    'mul': lambda a, b: u64(a * b), 'and': lambda a, b: a & b,
-    'or': lambda a, b: a | b, 'xor': lambda a, b: a ^ b,
-    'shl': lambda a, b: u64(a << (b & 63)), 'shr': lambda a, b: a >> (b & 63),
-    'sar': lambda a, b: u64(s64(a) >> (b & 63)),
-    'udiv': lambda a, b: a // b if b else M, 'urem': lambda a, b: a % b if b else a,
-    'sdiv': sdiv, 'srem': srem,
-    'eq': lambda a, b: int(a == b), 'ne': lambda a, b: int(a != b),
-    'slt': lambda a, b: int(s64(a) < s64(b)), 'sle': lambda a, b: int(s64(a) <= s64(b)),
-    'sgt': lambda a, b: int(s64(a) > s64(b)), 'sge': lambda a, b: int(s64(a) >= s64(b)),
-    'ult': lambda a, b: int(a < b), 'ule': lambda a, b: int(a <= b),
-    'ugt': lambda a, b: int(a > b), 'uge': lambda a, b: int(a >= b),
-}
-UN = {f'zext{n}': (lambda n: lambda a: a & ((1 << n) - 1))(n) for n in (8, 16, 32)}
-UN.update({f'sext{n}': (lambda n: lambda a: sext(a, n))(n) for n in (8, 16, 32)})
-LOAD = {'load8': (1, 0), 'load32': (4, 0), 'load64': (8, 0), 'sload8': (1, 1), 'sload32': (4, 1)}
-STORE = {'store8': 1, 'store32': 4, 'store64': 8}
+class Exit(Exception):
+    pass
 
 
 def num(t):
-    t = t.replace('_', '')
+    t = t.strip().replace('_', '')
     if t.startswith("'"):
         return ord(t[1])
-    neg = t.startswith('-')
-    t = t.lstrip('-')
-    v = int(t, 0)
-    return u64(-v if neg else v)
+    return eval(t, {'__builtins__': {}}) & m.M      # numbers and constant arithmetic
 
 
 def split_args(s):
-    out, d, cur = [], 0, ''
+    out, d, cur, q = [], 0, '', False
     for ch in s:
-        if ch == ',' and d == 0:
+        if ch == '"':
+            q = not q
+        if ch == ',' and d == 0 and not q:
             out.append(cur.strip()); cur = ''
             continue
-        d += ch in '([' ; d -= ch in ')]'
+        d += ch in '(['
+        d -= ch in ')]'
         cur += ch
     if cur.strip():
         out.append(cur.strip())
@@ -86,37 +52,52 @@ def split_args(s):
 
 
 def call_parts(s):
-    m = re.fullmatch(r'([\w.]+)\s*\((.*)\)', s.strip())
-    return m.group(1), split_args(m.group(2))
+    g = re.fullmatch(r'([\w.]+)\s*\((.*)\)', s.strip())
+    return g.group(1), split_args(g.group(2))
+
+
+def param(p):
+    name, ty = [x.strip() for x in p.split(':')]
+    return name, TYPES[ty]
 
 
 class Prog:
     def __init__(self, text):
-        self.funcs, self.data, self.labels = {}, bytearray(), {}
-        scope, cur, blk, lab = '', None, None, None
+        self.funcs, self.data, self.labels, self.out = {}, bytearray(), {}, bytearray()
+        scope, cur, blk = '', None, None
         for raw in text.splitlines():
             line = raw.split(';', 1)[0].strip()
             if not line:
                 continue
-            if re.fullmatch(r'[\w][\w.]*:', line):
-                scope = lab = line[:-1]
+            if re.fullmatch(r'[A-Za-z_][\w.]*:', line):
+                scope = line[:-1]
                 continue
             if re.fullmatch(r'\.[\w.]*:', line):
-                self.labels[scope + line[:-1]] = len(self.data)
+                self.labels[scope + line[:-1]] = DATA + len(self.data)
                 continue
             if line.startswith('fill '):
-                self.data += bytes(num(line.split()[1]))
+                self.data += bytes(num(line.split(None, 1)[1]))
+                continue
+            if line.startswith('emit '):
+                w, *items = split_args(line[5:])
+                for it in items:
+                    if it.startswith('"'):
+                        for ch in it[1:-1]:
+                            self.data += ord(ch).to_bytes(num(w), 'little')
+                    else:
+                        self.data += (num(it) & ((1 << 8 * num(w)) - 1)).to_bytes(num(w), 'little')
                 continue
             if line.startswith('align '):
-                n = num(line.split()[1])
-                self.data += bytes(-len(self.data) % n)
+                self.data += bytes(-len(self.data) % num(line.split()[1]))
                 continue
-            loc = lambda w: scope + w if w.startswith('.') else w
+            loc = (lambda sc: lambda w: sc + w if w.startswith('.') else w)(scope)
             if line.startswith('func '):
-                m = re.fullmatch(r'func\s*\((.*)\)(\s*:\s*\w+)?', line)
-                params = [loc(p.split(':')[0].strip()) for p in split_args(m.group(1))]
-                cur = {'params': params, 'blocks': {}, 'entry': [], 'scope': scope}
-                self.funcs[lab] = cur
+                g = re.fullmatch(r'func\s*\((.*)\)(\s*:\s*(\w+))?', line)
+                ps = [param(p) for p in split_args(g.group(1))]
+                cur = {'params': [(loc(n), w) for n, w in ps], 'blocks': {}, 'entry': [],
+                       'rt': TYPES[g.group(3)] if g.group(3) else 0}
+                self.funcs[scope] = cur
+                self.labels[scope] = FUNCS + len(self.funcs)
                 blk = cur['entry']
                 continue
             if line == 'endf':
@@ -125,89 +106,146 @@ class Prog:
             if line.startswith('block '):
                 name, ps = call_parts(line[6:])
                 blk = []
-                cur['blocks'][loc(name)] = ([loc(p.split(':')[0].strip()) for p in ps], blk)
+                cur['blocks'][loc(name)] = ([(loc(n), w) for n, w in map(param, ps)], blk)
                 continue
             blk.append((scope, line))
+        self.byaddr = {self.labels[f]: f for f in self.funcs}
 
-    def addr(self, name):
-        return 0x10000 + self.labels[name]
+    def mem(self, p, n):
+        return p - DATA, n
 
     def run(self, fname, args):
         f = self.funcs[fname]
-        env = dict(zip(f['params'], args))
-        body = f['entry']
-        steps = 0
+        env, ty = {}, {}
+        for (n, w), a in zip(f['params'], args):
+            env[n], ty[n] = m.norm(a, w), w
+        body, steps, sw = f['entry'], 0, None
         while True:
             for scope, line in body:
                 steps += 1
-                if steps > 10_000_000:
+                if steps > 20_000_000:
                     raise RuntimeError('too many steps')
                 loc = lambda w: scope + w if w.startswith('.') else w
-                val = lambda w: env[loc(w)] if (w.startswith('.') or w[0].isalpha()) and loc(w) in env else num(w)
-                m = re.fullmatch(r'def\s+([\w.]+)(\s*:\s*\w+)?\s*=\s*(\w+)\s*(.*)', line)
-                if m:
-                    x, op, rest = loc(m.group(1)), m.group(3), m.group(4)
-                    if op == 'const':
-                        env[x] = num(rest)
-                    elif op == 'copy':
-                        env[x] = val(rest)
-                    elif op == 'addr':
-                        env[x] = self.addr(loc(rest))
-                    elif op == 'call':
-                        g, a = call_parts(rest)
-                        env[x] = self.run(g, [val(v) for v in a])
-                    elif op == 'select':
-                        c, a, b = split_args(rest)
-                        env[x] = val(a) if val(c) else val(b)
-                    elif op in BIN:
-                        a, b = split_args(rest)
-                        env[x] = BIN[op](val(a), val(b))
-                    elif op in UN:
-                        env[x] = UN[op](val(rest))
-                    elif op in LOAD:
-                        a = split_args(rest)
-                        p = val(a[0]) + (num(a[1]) if len(a) > 1 else 0) - 0x10000
-                        n, sx = LOAD[op]
-                        v = int.from_bytes(self.data[p:p + n], 'little')
-                        env[x] = sext(v, 8 * n) if sx else v
-                    else:
-                        raise ValueError(f'unknown op {op}')
+                isval = lambda w: loc(w) in env
+                val = lambda w: env[loc(w)] if isval(w) else num(w)
+                g = re.fullmatch(r'def\s+([\w.]+)(\s*:\s*(\w+))?\s*=\s*(\w+)\s*(.*)', line)
+                if g:
+                    x, want, op, rest = loc(g.group(1)), g.group(3), g.group(4), g.group(5)
+                    want = TYPES[want] if want else None
+                    v, t = self.define(op, rest, val, isval, ty, loc, want)
+                    env[x], ty[x] = v, t
                     continue
                 w = line.split(None, 1)
                 op, rest = w[0], (w[1] if len(w) > 1 else '')
-                if op in STORE:
+                if op in ('store8', 'store16', 'store32', 'store64'):
                     a = split_args(rest)
-                    p = val(a[0]) + (num(a[1]) if len(a) == 3 else 0) - 0x10000
-                    n = STORE[op]
+                    n = int(op[5:]) // 8
+                    p = val(a[0]) + (num(a[1]) if len(a) == 3 else 0) - DATA
                     self.data[p:p + n] = (val(a[-1]) & ((1 << 8 * n) - 1)).to_bytes(n, 'little')
                 elif op == 'do':
-                    g, a = call_parts(rest)
-                    self.run(g, [val(v) for v in a])
+                    self.define('call' if not rest.startswith(('callr ', 'dev ')) else rest.split()[0],
+                                rest if not rest.startswith(('callr ', 'dev ')) else rest.split(None, 1)[1],
+                                val, isval, ty, loc, None)
                 elif op == 'ret':
                     return 0 if rest == 'void' else val(rest)
                 elif op == 'unreachable':
-                    raise RuntimeError('unreachable')
+                    raise Exit(134)
+                elif op == 'switch':
+                    sw = rest.strip()
+                elif op == 'case':
+                    k, target = split_args(rest)
+                    if val(sw) == m.norm(num(k), ty[loc(sw)]):
+                        body, env = self.jump(f, target, val, loc, env, ty)
+                        sw = None
+                        break
+                elif op == 'default':
+                    body, env = self.jump(f, rest, val, loc, env, ty)
+                    sw = None
+                    break
                 elif op in ('br', 'brif'):
                     if op == 'brif':
                         c, t, e = split_args(rest)
                         target = t if val(c) else e
                     else:
                         target = rest
-                    name, a = call_parts(target)
-                    vals = [val(v) for v in a]
-                    params, body = f['blocks'][loc(name)]
-                    env = dict(env)
-                    env.update(zip(params, vals))
+                    body, env = self.jump(f, target, val, loc, env, ty)
                     break
                 else:
                     raise ValueError(f'unknown statement {line}')
             else:
                 raise RuntimeError('fell off a block')
 
+    def jump(self, f, target, val, loc, env, ty):
+        name, a = call_parts(target)
+        params, body = f['blocks'][loc(name)]
+        vals = [m.norm(val(v), w) for v, (_, w) in zip(a, params)]
+        env = dict(env)
+        env.update({n: v for (n, _), v in zip(params, vals)})
+        ty.update(dict(params))
+        return body, env
+
+    def define(self, op, rest, val, isval, ty, loc, want):
+        """The value and type of `def x [: want] = op rest`."""
+        T = lambda dflt: want or dflt
+        if op == 'const':
+            t = T(64); return m.norm(num(rest), t), t
+        if op == 'addr':
+            t = T(64); return m.norm(self.labels[loc(rest)], t), t
+        if op in ('call', 'callr', 'dev'):
+            if op == 'dev':
+                n, a = call_parts(rest)
+                r = self.device(DEVICES.get(n) or num(n), [val(v) for v in a])
+            else:
+                g, a = call_parts(rest)
+                target = self.byaddr[val(g)] if op == 'callr' else g
+                r = self.run(target, [val(v) for v in a])
+            t = T(64); return m.norm(r, t), t
+        a = split_args(rest)
+        if op == 'copy':
+            t = ty[loc(a[0])]; return val(a[0]), t
+        if op == 'select':
+            t = ty[loc(a[1])]; return (val(a[1]) if val(a[0]) else val(a[2])), t
+        if op in ('zext', 'sext', 'trunc'):
+            n = ty[loc(a[0])]
+            t = T(n if op == 'trunc' else 64)
+            v = val(a[0]) & ((1 << n) - 1) if op == 'zext' else val(a[0])
+            return m.norm(v, t), t
+        if op in m.UNARY:
+            t = T(64); return m.norm(m.UNARY[op](val(a[0])), t), t
+        if op.lstrip('s').startswith('load'):
+            n = int(op.lstrip('s')[4:]) // 8
+            p = val(a[0]) + (num(a[1]) if len(a) > 1 else 0) - DATA
+            v = int.from_bytes(self.data[p:p + n], 'little')
+            if op.startswith('s'):
+                v = m.norm(v, 8 * n)
+            t = T(64); return m.norm(v, t), t
+        if op in m.BINARY:
+            n = ty[loc(a[0])]
+            b = val(a[1]) if isval(a[1]) else m.norm(num(a[1]), n)
+            r = m.BINARY[op](val(a[0]), b, n)
+            if op in m.COMPARE:
+                t = T(64); return m.norm(r, t), t
+            return r, n
+        raise ValueError(f'unknown op {op}')
+
+    def device(self, n, args):
+        if n == 1:
+            fd, p, k = args
+            self.out += self.data[p - DATA:p - DATA + k]
+            return k
+        if n == 4:
+            raise Exit(args[0])
+        raise ValueError(f'device {n} is not modelled')
+
 
 def main():
     prog = Prog(open(sys.argv[1]).read())
-    print(s64(prog.run(sys.argv[2] if len(sys.argv) > 2 else 'test', [])))
+    try:
+        r = prog.run(sys.argv[2] if len(sys.argv) > 2 else 'test', [])
+    except Exit as e:
+        sys.stdout.buffer.write(bytes(prog.out))
+        sys.exit(e.args[0])
+    sys.stdout.buffer.write(bytes(prog.out) + b'%d\n' % m.s64(r))
 
 
 if __name__ == '__main__':
