@@ -1003,7 +1003,10 @@ class Smt:
             return a[0] if a[1] == 0 else f'(bvlshr {T[0]} {T[1]})'
         if f in ('udiv', 'urem'):
             s.undef_when.append(f'(= {T[1]} {bv(0)})')
-            return f'(ite (= {T[1]} {bv(0)}) {s.fresh()} ({"bvudiv" if f == "udiv" else "bvurem"} {T[0]} {T[1]}))'
+            # a - (a / b) * b is bvurem for every b in SMT-LIB, and lets Z3 cancel a quotient a target also computes
+            q = f'(bvudiv {T[0]} {T[1]})'
+            v = q if f == 'udiv' else f'(bvsub {T[0]} (bvmul {q} {T[1]}))'
+            return f'(ite (= {T[1]} {bv(0)}) {s.fresh()} {v})'
         if f in ('mulh', 'mulhu', 'mulhsu'):
             x = 'sign' if f in ('mulh', 'mulhsu') else 'zero'
             y = 'sign' if f == 'mulh' else 'zero'

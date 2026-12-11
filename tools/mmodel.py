@@ -54,9 +54,11 @@ class State:
 class Model:
     """decode(code, end_pc, origin) from the rules and meanings of one native library."""
 
-    def __init__(s, lib_path, nregs, sp_reg, zero_reg=None, step_limit=4096):
+    def __init__(s, lib_path, nregs, sp_reg, zero_reg=None, step_limit=4096, sp_scalar=None):
+        """sp_scalar: the state scalar holding the stack pointer when it is not a register (AArch64's `sp`);
+        the merged state shows it as register sp_reg, named init_r{sp_reg} initially."""
         s.lib_path = lib_path
-        s.nregs, s.sp_reg, s.zero_reg = nregs, sp_reg, zero_reg
+        s.nregs, s.sp_reg, s.zero_reg, s.sp_scalar = nregs, sp_reg, zero_reg, sp_scalar
         s.step_limit = step_limit
         s._dis = s._lib = None
         s.cache = {}
@@ -81,11 +83,22 @@ class Model:
             s.cache[key] = (text, size, s._lib.bind(found[0], found[1], {'$': pc}))
         return s.cache[key]
 
-    def paths(s, code, origin=0):
+    def start(s, state):
+        """The Smt state a run begins in: fresh, or continuing a merged State from an earlier block."""
+        if state is None:
+            return smt_state(s._lib, s.sp_scalar, s.sp_reg)
+        regs = {('reg', i): v for i, v in state.regs.items()
+                if i != s.zero_reg and not (s.sp_scalar and i == s.sp_reg)}
+        scalars = dict(getattr(state, 'scalars', {}))
+        if s.sp_scalar:
+            scalars[s.sp_scalar] = state.regs[s.sp_reg]
+        return mn.Smt(s._lib, regs=regs, scalars=scalars, mem=state.mem)
+
+    def paths(s, code, origin=0, state=None):
         """Every path through the code: (condition or None, Smt state, exit pc)."""
         s._setup()
         end = origin + len(code)
-        work, final, steps = [(None, mn.Smt(s._lib), origin)], [], 0
+        work, final, steps = [(None, s.start(state), origin)], [], 0
         while work:
             cond, st, pc = work.pop()
             if not isinstance(pc, int) or not origin <= pc < end:
@@ -105,8 +118,9 @@ class Model:
                     work.append((both, ns, npc))
         return final
 
-    def __call__(s, code, end_pc, origin=0):
-        final = s.paths(code, origin)
+    def __call__(s, code, end_pc, origin=0, *, state=None):
+        """state: a State from an earlier block, to continue from (prove_stack follows calls this way)."""
+        final = s.paths(code, origin, state)
         out = State(s.nregs, s.sp_reg, s.zero_reg)
         out.paths = len(final)
         term = mn.Smt.term
@@ -123,7 +137,10 @@ class Model:
         for i in range(s.nregs):
             if i == s.zero_reg:
                 continue
-            out.regs[i] = merge([st.get('reg', i) for _, st, _ in final])
+            if i == s.sp_reg and s.sp_scalar:
+                out.regs[i] = merge([st.st(s.sp_scalar) for _, st, _ in final])
+            else:
+                out.regs[i] = merge([st.get('reg', i) for _, st, _ in final])
         out.mem = merge([st.mem for _, st, _ in final])
         out.cond_pc = merge([pc for _, _, pc in final])
         out.scalars = {n: merge([st.st(n) for _, st, _ in final])
@@ -135,8 +152,9 @@ class Spec:
     """What a portable statement must do, from its meaning: `expect(stmt, origin, end)` gives
     (register writes {index: term}, memory term, next pc term, assumptions), as `prove.expected`."""
 
-    def __init__(s, *lib_paths):
+    def __init__(s, *lib_paths, sp_scalar=None, sp_reg=None):
         s.lib_paths = lib_paths
+        s.sp_scalar, s.sp_reg = sp_scalar, sp_reg
         s._lib = None
 
     def expect(s, stmt, origin, end):
@@ -146,7 +164,7 @@ class Spec:
         if not found:
             raise ValueError(f'no meaning for {stmt!r}')
         ir = s._lib.bind(found[0], found[1], {'$': origin})
-        final = mn.Smt(s._lib).run(ir, origin, end - origin)
+        final = smt_state(s._lib, s.sp_scalar, s.sp_reg).run(ir, origin, end - origin)
         term = mn.Smt.term
         assumes = []
         for c, st, _, trap in final:
@@ -169,7 +187,16 @@ class Spec:
             v = merge([st.get('reg', i) for _, st, _, _ in final])
             if v != f'init_r{i}':
                 writes[i] = v
+        if s.sp_scalar and any(s.sp_scalar in st.scalars for _, st, _, _ in final):
+            v = merge([st.st(s.sp_scalar) for _, st, _, _ in final])
+            if v != f'init_r{s.sp_reg}':
+                writes[s.sp_reg] = v
         return writes, merge([st.mem for _, st, _, _ in final]), merge([npc for _, _, npc, _ in final]), assumes
+
+
+def smt_state(lib, sp_scalar=None, sp_reg=None):
+    """A fresh symbolic state; a stack pointer scalar starts as init_r{sp_reg}, as prove.py names it."""
+    return mn.Smt(lib, scalars={sp_scalar: f'init_r{sp_reg}'} if sp_scalar else None)
 
 
 def undef_decls(*formulas):

@@ -433,224 +433,13 @@ def decode_x64(code, end_pc, origin=0, *, state=None):
         st.cond_pc = bv64(end_pc)
     return st
 
-def decode_a64(code, end_pc, origin=0, *, state=None):
-    st = state if state is not None else SymState(32, sp_reg=31, zero_reg=None)
-    st.cond_pc = None
-    skip_final = None
-    # In AArch64, reg 31 is SP in load/store/add-imm and XZR in data-processing.
-    def r_zr(i):
-        return bv64(0) if i == 31 else st.r(i)
-    def set_zr(i, expr):
-        if i != 31:
-            st.set_r(i, expr)
-
-    def a64_cond(cc):
-        zf, sf, of, cf = st.flags['zf'], st.flags['sf'], st.flags['of'], st.flags['cf']
-        # Note: AArch64 C = !borrow = !cf
-        tbl = {
-            0x0: zf, 0x1: f'(not {zf})',
-            0x2: f'(not {cf})', 0x3: cf,
-            0x8: f'(not (or {cf} {zf}))', 0x9: f'(or {cf} {zf})',
-            0xA: f'(= {sf} {of})', 0xB: f'(not (= {sf} {of}))',
-            0xC: f'(and (not {zf}) (= {sf} {of}))',
-            0xD: f'(or {zf} (not (= {sf} {of})))',
-        }
-        return tbl[cc]
-
-    for off in range(0, len(code), 4):
-        w = struct.unpack_from('<I', code, off)[0]
-        if st.cond_pc is not None or skip_final is not None and w & 0xFC000000 != 0x14000000:
-            raise ValueError('unsupported AArch64 control flow')
-        rd = w & 31
-        rn = (w >> 5) & 31
-        rm = (w >> 16) & 31
-        if w == 0xD503201F:  # NOP
-            continue
-        elif (w & 0x9F000000) == 0x10000000:  # ADR
-            imm = sext(((w >> 3) & 0x1FFFFC) | ((w >> 29) & 3), 21)
-            set_zr(rd, bv64(origin + off + imm))
-        elif (w & 0x7F800000) == 0x52800000:  # MOVZ (64/32)
-            hw = (w >> 21) & 3
-            if not w >> 31 and hw >= 2:
-                raise ValueError('invalid 32-bit move-wide shift')
-            imm = (w >> 5) & 0xFFFF
-            set_zr(rd, bv64(imm << (hw * 16)))
-        elif (w & 0x7F800000) == 0x12800000:  # MOVN (64/32)
-            sf = (w >> 31) & 1
-            hw = (w >> 21) & 3
-            if not sf and hw >= 2:
-                raise ValueError('invalid 32-bit move-wide shift')
-            imm = (w >> 5) & 0xFFFF
-            val = (~(imm << (hw * 16))) & (0xFFFFFFFFFFFFFFFF if sf else 0xFFFFFFFF)
-            set_zr(rd, bv64(val))
-        elif (w & 0xFF800000) == 0xF2800000:  # MOVK (64)
-            hw = (w >> 21) & 3
-            imm = (w >> 5) & 0xFFFF
-            mask = ~(0xFFFF << (hw * 16)) & 0xFFFFFFFFFFFFFFFF
-            set_zr(rd, f'(bvor (bvand {r_zr(rd)} {bv64(mask)}) {bv64(imm << (hw * 16))})')
-        elif (w & 0xFF800000) == 0x91000000:  # ADD Xd, Xn, imm12 (SP-aware)
-            sh = 12 if ((w >> 22) & 1) else 0
-            imm = ((w >> 10) & 0xFFF) << sh
-            st.set_r(rd, f'(bvadd {st.r(rn)} {bv64(imm)})')
-        elif (w & 0xFF800000) == 0xD1000000:  # SUB Xd, Xn, imm12 (SP-aware)
-            sh = 12 if ((w >> 22) & 1) else 0
-            imm = ((w >> 10) & 0xFFF) << sh
-            st.set_r(rd, f'(bvsub {st.r(rn)} {bv64(imm)})')
-        elif (w & 0xFF800000) == 0xF1000000:  # SUBS Xd, Xn, imm12
-            sh = 12 if ((w >> 22) & 1) else 0
-            imm = ((w >> 10) & 0xFFF) << sh
-            a, b = st.r(rn), bv64(imm)
-            st.set_sub_flags(a, b)
-            set_zr(rd, f'(bvsub {a} {b})')
-        elif (w & 0xFF200000) == 0x8B000000:  # ADD Xd, Xn, Xm {, shift #imm6}
-            sh_t = (w >> 22) & 3
-            imm6 = (w >> 10) & 63
-            rhs = r_zr(rm)
-            if imm6 != 0:
-                if sh_t == 0: rhs = f'(bvshl {rhs} {bv64(imm6)})'
-                elif sh_t == 1: rhs = f'(bvlshr {rhs} {bv64(imm6)})'
-                elif sh_t == 2: rhs = f'(bvashr {rhs} {bv64(imm6)})'
-                else: raise NotImplementedError(f'a64 ADD shift {sh_t}')
-            set_zr(rd, f'(bvadd {r_zr(rn)} {rhs})')
-        elif (w & 0xFFE0FC00) == 0xCB000000:  # SUB Xd, Xn, Xm
-            set_zr(rd, f'(bvsub {r_zr(rn)} {r_zr(rm)})')
-        elif (w & 0xFFE0FC00) in (0x0B000000, 0x4B000000):  # ADD/SUB Wd, Wn, Wm
-            op = 'bvsub' if w & 0x40000000 else 'bvadd'
-            set_zr(rd, low_bits(f'({op} {r_zr(rn)} {r_zr(rm)})', 32))
-        elif (w & 0xFFE0FC00) == 0xEB000000:  # SUBS Xd, Xn, Xm (CMP when rd=31)
-            a, b = r_zr(rn), r_zr(rm)
-            st.set_sub_flags(a, b)
-            set_zr(rd, f'(bvsub {a} {b})')
-        elif (w & 0xFFE0FC00) == 0x8A000000:  # AND Xd, Xn, Xm
-            set_zr(rd, f'(bvand {r_zr(rn)} {r_zr(rm)})')
-        elif (w & 0xFFE0FC00) == 0xEA000000:  # ANDS Xd, Xn, Xm (TST when rd=31)
-            res = f'(bvand {r_zr(rn)} {r_zr(rm)})'
-            st.set_logic_flags(res)
-            st.flags['cf'] = 'true'  # NZCV.C is zero, the model stores its complement.
-            set_zr(rd, res)
-        elif (w & 0xFFE0FC00) == 0xAA000000:  # ORR Xd, Xn, Xm (MOV when rn=31)
-            set_zr(rd, f'(bvor {r_zr(rn)} {r_zr(rm)})')
-        elif (w & 0xFFE0FC00) == 0xAA200000:  # ORN Xd, Xn, Xm (MVN when rn=31)
-            set_zr(rd, f'(bvor {r_zr(rn)} (bvnot {r_zr(rm)}))')
-        elif (w & 0xFFE0FC00) == 0xCA000000:  # EOR Xd, Xn, Xm
-            set_zr(rd, f'(bvxor {r_zr(rn)} {r_zr(rm)})')
-        elif (w & 0xFF800000) in (0x92000000, 0xB2000000, 0xD2000000):  # AND/ORR/EOR imm (64-bit)
-            N = (w >> 22) & 1
-            immr = (w >> 16) & 63
-            imms = (w >> 10) & 63
-            assert N == 1, f'a64 logical imm N={N} unsupported'
-            ones = (1 << (imms + 1)) - 1
-            imm = ((ones >> immr) | ((ones << (64 - immr)) & 0xFFFFFFFFFFFFFFFF)) & 0xFFFFFFFFFFFFFFFF
-            opc_hi = w & 0xFF800000
-            if opc_hi == 0x92000000:
-                st.set_r(rd, f'(bvand {r_zr(rn)} {bv64(imm)})')
-            elif opc_hi == 0xB2000000:
-                st.set_r(rd, f'(bvor {r_zr(rn)} {bv64(imm)})')
-            else:
-                st.set_r(rd, f'(bvxor {r_zr(rn)} {bv64(imm)})')
-        elif (w & 0xFFE0FC00) == 0x9B007C00:  # MUL Xd, Xn, Xm
-            set_zr(rd, f'(bvmul {r_zr(rn)} {r_zr(rm)})')
-        elif (w & 0xFFE08000) == 0x9B000000:  # MADD Xd, Xn, Xm, Xa
-            ra = (w >> 10) & 31
-            set_zr(rd, f'(bvadd {r_zr(ra)} (bvmul {r_zr(rn)} {r_zr(rm)}))')
-        elif (w & 0xFFE08000) == 0x9B008000:  # MSUB Xd, Xn, Xm, Xa
-            ra = (w >> 10) & 31
-            set_zr(rd, f'(bvsub {r_zr(ra)} (bvmul {r_zr(rn)} {r_zr(rm)}))')
-        elif (w & 0xFFE0FC00) == 0x9AC00800:  # UDIV Xd, Xn, Xm
-            divisor = r_zr(rm)
-            set_zr(rd, f'(ite (= {divisor} {bv64(0)}) {bv64(0)} (bvudiv {r_zr(rn)} {divisor}))')
-        elif (w & 0xFFC00000) == 0xD3400000:  # UBFM (LSL / LSR)
-            immr = (w >> 16) & 63
-            imms = (w >> 10) & 63
-            if imms == 63:  # LSR immr
-                set_zr(rd, f'(bvlshr {r_zr(rn)} {bv64(immr)})')
-            elif imms + 1 == immr:  # LSL (64 - immr)
-                set_zr(rd, f'(bvshl {r_zr(rn)} {bv64(64 - immr)})')
-            elif immr == 0 and imms == 31:  # Extract the low 32 bits and zero-extend.
-                set_zr(rd, f'((_ zero_extend 32) ((_ extract 31 0) {r_zr(rn)}))')
-            else:
-                raise NotImplementedError(f'a64 UBFM immr={immr} imms={imms}')
-        elif (w & 0xFFFF0000) == 0xB3400000:  # BFM Xd, Xn, #0, #imms
-            mask = (1 << (((w >> 10) & 63) + 1)) - 1
-            set_zr(rd, f'(bvor (bvand {r_zr(rd)} {bv64(~mask)}) (bvand {r_zr(rn)} {bv64(mask)}))')
-        elif (w & 0xFFC00000) == 0x93400000:  # SBFM (ASR)
-            immr = (w >> 16) & 63
-            imms = (w >> 10) & 63
-            assert imms == 63
-            set_zr(rd, f'(bvashr {r_zr(rn)} {bv64(immr)})')
-        elif (w & 0x3F800000) == 0x39000000 or (w & 0x3FA00C00) == 0x38000000:
-            # LDR/STR scaled unsigned offset or LDUR/STUR signed byte offset.
-            nb = 1 << (w >> 30)
-            imm = ((w >> 10) & 0xFFF) * nb if w & (1 << 24) else sext((w >> 12) & 0x1FF, 9)
-            addr = f'(bvadd {st.r(rn)} {bv64(imm)})'
-            if w & (1 << 22):
-                set_zr(rd, load_le(st.mem, addr, nb))
-            else:
-                st.mem = store_le(st.mem, addr, r_zr(rd), nb)
-        elif (w & 0xFFC00000) == 0xA9400000:  # LDP Xt1, Xt2, [Xn, #simm7*8]
-            simm = sext((w >> 15) & 0x7F, 7) * 8
-            rt2 = (w >> 10) & 31
-            base = st.r(rn)
-            set_zr(rd, load_le(st.mem, f'(bvadd {base} {bv64(simm)})', 8))
-            set_zr(rt2, load_le(st.mem, f'(bvadd {base} {bv64(simm + 8)})', 8))
-        elif (w & 0xFFC00000) == 0xA9000000:  # STP Xt1, Xt2, [Xn, #simm7*8]
-            simm = sext((w >> 15) & 0x7F, 7) * 8
-            rt2 = (w >> 10) & 31
-            base = st.r(rn)
-            st.mem = store_le(st.mem, f'(bvadd {base} {bv64(simm)})', r_zr(rd), 8)
-            st.mem = store_le(st.mem, f'(bvadd {base} {bv64(simm + 8)})', r_zr(rt2), 8)
-        elif (w & 0xFFE00C00) == 0xF8000C00:  # STR Xt, [Xn, #simm9]! (pre-index)
-            simm = sext((w >> 12) & 0x1FF, 9)
-            naddr = f'(bvadd {st.r(rn)} {bv64(simm)})'
-            st.set_r(rn, naddr)
-            st.mem = store_le(st.mem, naddr, r_zr(rd), 8)
-        elif (w & 0x3FA00C00) == 0x38000400:  # LDR/STR post-index
-            nb = 1 << (w >> 30)
-            simm = sext((w >> 12) & 0x1FF, 9)
-            addr = st.r(rn)
-            if w & (1 << 22):
-                set_zr(rd, load_le(st.mem, addr, nb))
-            else:
-                st.mem = store_le(st.mem, addr, r_zr(rd), nb)
-            st.set_r(rn, f'(bvadd {addr} {bv64(simm)})')
-        elif (w & 0x7C000000) == 0x14000000:  # B/BL imm26
-            rel = sext(w & 0x3FFFFFF, 26) * 4
-            target = bv64(origin + off + rel)
-            if w >> 31:
-                st.set_r(30, bv64(origin + off + 4))
-            st.cond_pc = target if skip_final is None else f'(ite {skip_final} {bv64(end_pc)} {target})'
-        elif (w & 0xFF000010) == 0x54000000:  # B.cond imm19
-            rel = sext((w >> 5) & 0x7FFFF, 19) * 4
-            cc = w & 0xF
-            target = origin + off + rel
-            if off + 8 == len(code) and target == end_pc:
-                skip_final = a64_cond(cc)
-            else:
-                st.cond_pc = f'(ite {a64_cond(cc)} {bv64(target)} {bv64(end_pc)})'
-        elif (w & 0xFE000000) == 0xB4000000:  # CBZ/CBNZ (64-bit)
-            rel = sext((w >> 5) & 0x7FFFF, 19) * 4
-            test = 'distinct' if w & (1 << 24) else '='
-            branch = f'({test} {r_zr(rd)} {bv64(0)})'
-            target = origin + off + rel
-            if off + 8 == len(code) and target == end_pc:
-                skip_final = branch
-            else:
-                st.cond_pc = f'(ite {branch} {bv64(target)} {bv64(end_pc)})'
-        elif (w & 0xFFFFFC1F) in (0xD63F0000, 0xD65F0000):  # BLR/RET
-            st.cond_pc = r_zr(rn)
-            if w & 0x00200000:
-                st.set_r(30, bv64(origin + off + 4))
-        else:
-            raise NotImplementedError(f'a64 word 0x{w:08x} at {off}')
-    if st.cond_pc is None:
-        st.cond_pc = bv64(end_pc)
-    return st
-
-# RV64 has no hand-written model: its rules run backwards decode the bytes and its meanings
+# RV64 and AArch64 have no hand-written model: their rules run backwards decode the bytes and their meanings
 # (SPEC 15, checked against emulators by tools/mcheck.py) execute them.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mmodel  # noqa: E402
 decode_rv64 = mmodel.Model(os.path.join(ROOT, 'lib', 'rv64.fi'), 32, sp_reg=2, zero_reg=0)
+# AArch64's register 31 is XZR or SP by encoding; the meanings keep SP as the scalar `sp`, shown here as register 31
+decode_a64 = mmodel.Model(os.path.join(ROOT, 'lib', 'a64.fi'), 32, sp_reg=31, sp_scalar='sp')
 
 ARCH_INFO = {
     'x64':  (X64_LIRA,  decode_x64,  16, 4,  8),
@@ -770,9 +559,11 @@ def statement(op, args, label):
 # meanings attached in lib/lira-{arch}.fi) instead of the hand-written semantics below.
 SPEC_FROM_MEANINGS = {
     'rv64': mmodel.Spec(os.path.join(ROOT, 'lib', 'lira-rv64.fi'), os.path.join(ROOT, 'lib', 'lira-means.fi')),
+    'a64': mmodel.Spec(os.path.join(ROOT, 'lib', 'lira-a64.fi'), os.path.join(ROOT, 'lib', 'lira-means.fi'),
+                       sp_scalar='sp', sp_reg=31),
 }
 # The proof assumes Lira code pointers are instruction-aligned; JALR clears bit 0 of its target.
-ALIGNED_TARGETS = {'rv64': ('callr', 'return', 'c.leave', 'c.ret0')}
+ALIGNED_TARGETS = {'rv64': ('callr', 'return', 'c.leave', 'c.ret0')}   # AArch64 BR/BLR/RET keep every bit
 
 
 def expected(arch, op, args, origin, end):

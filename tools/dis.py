@@ -113,7 +113,11 @@ class Dis:
                             if q >> pv & 1: q ^= vec; m ^= mm
                         if q: basis.append((q.bit_length() - 1, q, m))
                     if rel and len(basis) != len(cols): continue
-                    s.t.append(dict(rule=r, len=L, f0=f0, cols=cols, basis=basis, base=b0, fl=fl, rel=rel, free=free))
+                    mask = 0
+                    for _, _, q in cols: mask |= q
+                    tops = {n: max([abs(d).bit_length() for m, d, _ in cols if m == n] or [0]) for n in free}
+                    s.t.append(dict(rule=r, len=L, f0=f0, cols=cols, basis=basis, base=b0, fl=fl, rel=rel, free=free,
+                                    mask=mask, tops=tops))
                     if split and not fixed and bias == 0:
                         c = dict(caps)[split]
                         todo += [{**zero, split: v} for v in s.regs[c] if v]
@@ -141,6 +145,38 @@ class Dis:
             if s.vmemo[key]:
                 if not plain:            # callers that only need the statement skip the preference check
                     return x, L, None
+                p = s.asm(x, pos)
+                return x, L, bool(p and p[0] == data[:L])
+        return s.enum(data, pos, plain)
+    def enum(s, data, pos, plain):
+        """Second pass for an encoding not linear in its immediate (AArch64 LSL is UBFM with immr = -n, imms = 63 - n):
+        try each value of one small free immediate, linear-solve the rest, and keep what assembles to the bytes."""
+        for t in s.t:
+            L = t['len']
+            if L > len(data) or t['rel'] or len(t['free']) != 1 or not 0 < t['tops'][t['free'][0]] <= 7: continue
+            word = int.from_bytes(data[:L], 'little')
+            if (word ^ t['f0']) & ~t['mask']: continue
+            n = t['free'][0]; key = (id(t), 'enum', bytes(data[:L]))
+            if key not in s.vmemo:
+                s.vmemo[key] = None
+                for k in range(1 << t['tops'][n]):
+                    v = dict(t['base']); v[n] = k
+                    q = word ^ t['f0']
+                    for j, (m, d, c) in enumerate(t['cols']):
+                        if m == n and k & d: q ^= c
+                    mm = 0
+                    for pv, vec, b in t['basis']:
+                        if q >> pv & 1: q ^= vec; mm ^= b
+                    for j, (m, d, _) in enumerate(t['cols']):
+                        if m != n and mm >> j & 1: v[m] += d
+                    x = s.text(t['rule'], v)
+                    if '?' in x: continue
+                    a = s.asm(x, pos, t['fl'])
+                    if a and a[0] == data[:L]:
+                        s.vmemo[key] = x; break
+            x = s.vmemo[key]
+            if x:
+                if not plain: return x, L, None
                 p = s.asm(x, pos)
                 return x, L, bool(p and p[0] == data[:L])
         return None

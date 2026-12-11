@@ -90,7 +90,16 @@ rule sar d:reg, n => asr d, d, n
 
 rule jmp   t => b t
 rule call  t => bl t
+means
+    x30 = pc.next
+    pc = t
+end
 rule callr r:reg => blr r
+means
+    n = r                 ; read r before writing x30: they may be the same register
+    x30 = pc.next
+    pc = n
+end
 
 rule jeq a:reg, b, t
     cmp a, b
@@ -129,16 +138,26 @@ end
 
 @says "Lira function prologue: save link register on 16-byte aligned stack"
 rule begin => push lr
+means
+    sp = sp - 16
+    store(8, sp, x30)
+end
 
 @says "Lira function epilogue: restore link register and return"
 rule return
     pop lr
     ret
 end
+means
+    x30 = load(8, sp)
+    sp = sp + 16
+    pc = x30
+end
 
 @says "capture current stack pointer: ADD Xd, SP, #0"
 @from "Arm ARM A-profile, C6.2 MOV (to/from SP)"
 rule getsp d:reg => emit 4, 0x910003E0|d
+means d = sp
 
 @says "call device slot n via AAPCS64 at [ctx + n*8]"
 rule dev n
@@ -158,6 +177,23 @@ rule c.enter
     push x28
     mov ctx, x0
 end
+means
+    sp = sp - 16
+    store(8, sp, x30)
+    sp = sp - 16
+    store(8, sp, x19)
+    sp = sp - 16
+    store(8, sp, x20)
+    sp = sp - 16
+    store(8, sp, x21)
+    sp = sp - 16
+    store(8, sp, x22)
+    sp = sp - 16
+    store(8, sp, x23)
+    sp = sp - 16
+    store(8, sp, x28)
+    ctx = r0
+end
 
 @says "C-callable exit thunk: restore callee-saved regs and return r0 (x0)"
 rule c.leave
@@ -170,9 +206,21 @@ rule c.leave
     pop lr
     ret
 end
+means
+    x28 = load(8, sp)
+    x23 = load(8, sp + 16)
+    x22 = load(8, sp + 32)
+    x21 = load(8, sp + 48)
+    x20 = load(8, sp + 64)
+    x19 = load(8, sp + 80)
+    x30 = load(8, sp + 96)
+    sp = sp + 112
+    pc = x30
+end
 
 @says "return r0 (x0) to a C caller from a leaf device shim"
 rule c.ret0 => ret
+means pc = x30
 
 ; ---- Linux AArch64 system call shims (AAPCS64 args in x0..x5, syscall # in x8) ----
 
