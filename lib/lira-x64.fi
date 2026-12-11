@@ -38,12 +38,52 @@ let ELF_MACHINE = 62                        ; EM_X86_64
 
 @says "d = constant. Lira never reads flags across statements, so lowering may destroy them"
 rule set d:reg, v => mov d, v
-rule ld  d:reg, [b:reg + o] => mov d, [b + o]
-rule ld4 d:reg, [b:reg + o] => mov4 d, [b + o]
-rule ld1 d:reg, [b:reg + o] => movzx1 d, [b + o]
-rule st  [b:reg + o], s:reg => mov [b + o], s
-rule st4 [b:reg + o], s:reg => mov4 [b + o], s
-rule st1 [b:reg + o], s:reg => mov1 [b + o], s
+
+@says "form base plus a full-width displacement without changing flags"
+rule l.addr tmp:reg, b:reg, o
+    mov tmp, o
+    lea tmp, [b + tmp * 1 + 0]
+end
+
+@says "x86-64 sign-extends disp32, so materialize wider Lira offsets in scratch"
+@clobbers r10, r11
+rule l.load op, d:reg, b:reg, o
+    if !fits(32, o)
+        if b == t1
+            l.addr t0, b, o
+            op d, [t0 + 0]
+        else
+            l.addr t1, b, o
+            op d, [t1 + 0]
+        end
+    else
+        op d, [b + o]
+    end
+end
+
+@says "wide stores choose scratch distinct from the address base and value"
+@clobbers r10, r11
+rule l.store op, b:reg, o, s:reg
+    if !fits(32, o)
+        if (b == t1) | (s == t1)
+            assert (b != t0) & (s != t0), "wide store needs a lowering scratch register"
+            l.addr t0, b, o
+            op [t0 + 0], s
+        else
+            l.addr t1, b, o
+            op [t1 + 0], s
+        end
+    else
+        op [b + o], s
+    end
+end
+
+rule ld  d:reg, [b:reg + o] => l.load mov, d, b, o
+rule ld4 d:reg, [b:reg + o] => l.load mov4, d, b, o
+rule ld1 d:reg, [b:reg + o] => l.load movzx1, d, b, o
+rule st  [b:reg + o], s:reg => l.store mov, b, o, s
+rule st4 [b:reg + o], s:reg => l.store mov4, b, o, s
+rule st1 [b:reg + o], s:reg => l.store mov1, b, o, s
 
 ; ---- Multiply and unsigned divide/remainder ----
 

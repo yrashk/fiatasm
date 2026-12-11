@@ -30,12 +30,12 @@ Z3 compares Fiat's emitted instruction bytes, interpreted by a CPU model, with L
 
 | Evidence | Original Wave 7 gate | Expanded gate in #79 |
 |---|---|---|
-| Assembled operand cases | 171 total, 57 per CPU, with fixed register operands and selected constants | 52,322 total across x86-64, AArch64 and RISC-V 64. Enumerates portable register pairs including aliases and shift counts from 1 to 63. Samples other constants, offsets and targets. |
-| Rule-arm coverage | The fixed cases exercised a subset of encoding paths | 162 lowering and encoder arms observed in Fiat's final-round traces. The gate fails when a required arm has no proved case. |
-| Symbolic instruction operands | Register and memory **values** were symbolic. The encoded operands were fixed per case. | Six x86-64 and AArch64 immediate-move arms additionally cover every 64-bit immediate admitted by their guards. |
-| CPU model validation | Separate execution tests covered emitted code | Unicorn independently checks the prover's CPU models. The recorded run compared 117,423 x86-64, 117,462 AArch64 and 117,436 RISC-V 64 instruction sequences. |
+| Assembled operand cases | 171 total, 57 per CPU, with fixed register operands and selected constants | 53,366 total across x86-64, AArch64 and RISC-V 64. Enumerates portable register pairs including aliases and shift counts from 1 to 63. Samples other constants, offsets and targets. |
+| Rule-arm coverage | The fixed cases exercised a subset of encoding paths | 165 lowering and encoder arms observed in Fiat's final-round traces. The gate fails when a required arm has no proved case. |
+| Symbolic instruction operands | Register and memory **values** were symbolic. The encoded operands were fixed per case. | Source-level proofs cover every 64-bit numeric operand for `set`, `add`, `sub`, `and`, `or`, `xor` and `mul` on all three CPUs, including 28 RV64 constant materialization paths. Direct jump, call and native conditional encoders are checked for symbolic target displacements and out-of-range rejection. |
+| CPU model validation | Separate execution tests covered emitted code | Unicorn independently checks the prover's CPU models. The recorded run compared 118,467 x86-64, 117,462 AArch64 and 117,436 RISC-V 64 instruction sequences. |
 
-The gate checks adjacent store forwarding and selected x86-64-to-AArch64 branches and narrow memory operations. It caught a RISC-V far branch that truncated its displacement, translated stores that could turn into loads, and a forwarding rule that reused a stale value after a stack write.
+The gate checks the six named Linux syscall shims at kernel entry and on their returning paths, the x86-64 and AArch64 `l.sys` wrappers for symbolic syscall numbers, and the call boundary for every defined device slot. It also checks adjacent store forwarding and selected x86-64-to-AArch64 branches and narrow memory operations. The checks have caught truncated branch targets, translated stores that could turn into loads, and a forwarding rule that reused a stale value after a stack write. The follow-up fixed wide x86-64 Lira memory offsets and made AArch64 direct and conditional branches reject misaligned targets.
 
 Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to reproduce the checks. See the [coverage limits](STATUS.md#known-limitations-deferred-follow-ups) and [issue #79](https://github.com/yrashk/fiatasm/issues/79).
 
@@ -71,7 +71,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 ## Known limitations & deferred follow-ups
 
 - Bare-metal AArch64 Linux verification (`#1`) is still pending.
-- Wave 7 coverage gaps (`#79`) include symbolic immediates beyond x86-64 and AArch64 immediate moves, all branch targets and displacements, device calls, syscall shims, and the remainder of the x86-64 translator. The x86-64 memory rules accept some positive offsets outside the signed 32-bit encoding range, such as `ld r0, [r1 + 2147483648]`, which encodes a negative displacement. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
+- Wave 7 coverage gaps (`#79`) include symbolic memory displacements and address materialization, end-to-end symbolic compare-and-branch sequences, symbolic device slot indices beyond the defined ABI slots, and the remainder of the x86-64 translator. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
 - The REPL has a 1 MiB image and a byte-oriented terminal editor. Source overlays and full excerpts across include boundaries are deferred to `#48`.
 - Optional compile-time effect / capability bitmasks on `sig`/`fn` in `lib/types.fi` are tracked in `#25`.
 - AIR supports one compute kernel per file with explicit blocks, branches, 2-incoming phis, and forward guards. Multi-way phis, vector values, Metal builtins, and wider GPU operations remain in `#39`.

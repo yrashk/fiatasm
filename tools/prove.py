@@ -744,7 +744,8 @@ SHORT_TARGETS = (-128, 32, 128)
 FAR_TARGET = {'x64': 512, 'a64': 1 << 21, 'rv64': 8192}
 
 # Host services need a contract for code outside the assembled instruction.
-DEFERRED = {'dev', 'l.sys', 'sys.read', 'sys.write', 'sys.close', 'sys.exit', 'sys.open', 'sys.mmap'}
+DEFERRED = {'dev'}
+SYSCALLS = ('sys.read', 'sys.write', 'sys.close', 'sys.exit', 'sys.open', 'sys.mmap')
 
 
 def inputs(arch):
@@ -756,15 +757,17 @@ def inputs(arch):
         for dst, imm in product(regs, IMMEDIATES):
             yield op, (dst, imm)
     for op in (*LOAD, *STORE):
-        offsets = OFFSETS
-        if arch != 'x64':
-            offsets += (-(1 << 40), 1 << 40)
+        offsets = OFFSETS + (-(1 << 40), 1 << 40)
+        pair_offsets = (0, -1, 40000)
+        if arch == 'x64':
+            offsets += (-(1 << 31) - 1, -(1 << 31), (1 << 31) - 1, 1 << 31)
+            pair_offsets += (1 << 40,)
         # All register pairs in each addressing form, plus boundary offsets.
         for dst, base in product(regs, repeat=2):
-            for off in (0, -1, 40000):
+            for off in pair_offsets:
                 yield op, (dst, base, off)
         for off in offsets:
-            if off not in (0, -1, 40000):
+            if off not in pair_offsets:
                 yield op, ('r0', 'r1', off)
     for op in SHIFTS:
         for dst, count in product(regs, range(1, 64)):
@@ -1057,6 +1060,9 @@ def source_arms(arch):
         # Native libraries include unrelated forms. For these helpers, require
         # the explicitly ratcheted paths used by the portable lowering.
         if path == paths[1] and (head not in native or ' |' not in pattern):
+            del entries[key]
+        elif head in SYSCALLS or head == 'l.sys':
+            # The syscall shims and wrappers have their own ABI checks.
             del entries[key]
         elif head in DEFERRED:
             deferred[key] = entries.pop(key)

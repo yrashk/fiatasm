@@ -120,20 +120,21 @@ def check_translation():
     print(f'sequences: x64-on-a64: {len(narrow)} narrow memory cases proved', flush=True)
 
 
-def check_rv_rejections():
-    library = Path(ROOT, 'lib', 'lira-rv64.fi')
-    for program in ('jeq r0, 0', 'jmp 1048576', 'jmp 3', 'jeq r0, r1, 3'):
+def check_branch_rejections(arch, programs):
+    library = Path(ROOT, 'lib', f'lira-{arch}.fi')
+    for program in programs:
         try:
             assemble_programs(library, [program], DEFAULT_FIAT)
         except ValueError as err:
             assert 'assert failed' in str(err), err
         else:
-            raise AssertionError(f'RV64 accepted invalid branch: {program}')
-    print('sequences: rv64: malformed, out-of-range and odd branch operands rejected', flush=True)
+            raise AssertionError(f'{arch} accepted invalid branch: {program}')
+    print(f'sequences: {arch}: invalid branch operands rejected', flush=True)
 
 
 if __name__ == '__main__':
     for arch in ARCH_INFO:
         check_forward(arch)
     check_translation()
-    check_rv_rejections()
+    check_branch_rejections('rv64', ('jeq r0, 0', 'jmp 1048576', 'jmp 3', 'jeq r0, r1, 3'))
+    check_branch_rejections('a64', ('jmp 1', 'call 2', 'jeq r0, r1, 3', 'jeq r0, r1, 2097153'))

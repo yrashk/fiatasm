@@ -179,7 +179,7 @@ def random_inputs(arch, count, rng):
         if op in COMPARE:
             yield op, (a, rng.choice((b, imm)), target)
         elif op in LOAD or op in STORE:
-            width = rng.choice((8, 9, 12, 15, 32) if arch == 'x64' else (8, 9, 12, 15, 32, 64))
+            width = rng.choice((8, 9, 12, 15, 32, 64))
             yield op, (a, b, signed(width))
         elif op in SHIFTS:
             yield op, (a, rng.randrange(1, 64))

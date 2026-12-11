@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Compose immediate ALU proofs with the proved constant materializers and verify branch fields at a symbolic rule address (`#79`). This follows the actual encoder expressions and checks every modeled arm, including ratcheted fallback arms. Extend the source fragment when memory and ABI boundary proofs need it.
+- 2026-12-11. Materialize full-width x86-64 Lira memory offsets in lowering scratch. Reject misaligned AArch64 direct branch targets (`#79`). The native fields otherwise truncated the requested addresses. Revisit the address sequence only if another lowering proves the same addresses and preserves valid short encodings.
 - 2026-12-11. Count proved operand cases and trace the corresponding lowering arms (`#79`). Concrete operand enumeration found an RV64 branch that selected a short encoding outside its range. Use symbolic source-level operand proofs when Fiat's guards and emitted fields can be checked together.
 - 2026-12-11. Require adjacency in the store-forwarding example (`#79`). An intervening push can write the same address without mentioning either captured register. Restore nonempty gaps when their expanded register and memory effects can be proved.
 - 2026-12-11. Cover the vendored public Tile IR catalog through 13.5 and require header `13, 5, 1` for SIMT preview (`#95`). Versioned TableGen fields select rule signatures. Verify custom records against the pinned NVIDIA translator. `cat` now writes its unsigned dimension varint so a dimension of 1 decodes as 1. Extend the preview profile only against the matching next toolchain and declaration set.
