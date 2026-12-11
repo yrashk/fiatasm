@@ -46,6 +46,12 @@ def bv64(v):
 def bv8(v):
     return f'#x{v & 0xFF:02x}'
 
+def low_bits(value, bits):
+    if bits == 64:
+        return value
+    return f'((_ zero_extend {64 - bits}) ((_ extract {bits - 1} 0) {value}))'
+
+
 def sext(val, bits):
     if val & (1 << (bits - 1)):
         return val - (1 << bits)
@@ -82,30 +88,35 @@ class SymState:
         if i != self.zero_reg:
             self.regs[i] = expr
 
-    def set_sub_flags(self, a, b):
-        res = f'(bvsub {a} {b})'
-        self.flags['zf'] = f'(= {res} {bv64(0)})'
-        self.flags['sf'] = f'(= ((_ extract 63 63) {res}) #b1)'
+    def set_sub_flags(self, a, b, bits=64):
+        res = low_bits(f'(bvsub {a} {b})', bits)
+        self.set_result_flags(res, bits)
         self.flags['cf'] = f'(bvult {a} {b})'  # x86 borrow flag (AArch64 C = !cf)
-        sa = f'((_ extract 63 63) {a})'
-        sb = f'((_ extract 63 63) {b})'
-        sr = f'((_ extract 63 63) {res})'
+        sign = bits - 1
+        sa = f'((_ extract {sign} {sign}) {a})'
+        sb = f'((_ extract {sign} {sign}) {b})'
+        sr = f'((_ extract {sign} {sign}) {res})'
         self.flags['of'] = f'(and (not (= {sa} {sb})) (not (= {sa} {sr})))'
+        return res
 
-    def set_add_flags(self, a, b):
-        res = f'(bvadd {a} {b})'
-        self.flags['zf'] = f'(= {res} {bv64(0)})'
-        self.flags['sf'] = f'(= ((_ extract 63 63) {res}) #b1)'
+    def set_add_flags(self, a, b, bits=64):
+        res = low_bits(f'(bvadd {a} {b})', bits)
+        self.set_result_flags(res, bits)
         self.flags['cf'] = f'(bvult {res} {a})'
-        sa = f'((_ extract 63 63) {a})'
-        sb = f'((_ extract 63 63) {b})'
-        sr = f'((_ extract 63 63) {res})'
+        sign = bits - 1
+        sa = f'((_ extract {sign} {sign}) {a})'
+        sb = f'((_ extract {sign} {sign}) {b})'
+        sr = f'((_ extract {sign} {sign}) {res})'
         self.flags['of'] = f'(and (= {sa} {sb}) (not (= {sa} {sr})))'
+        return res
 
-    def set_logic_flags(self, res, bits=64):
+    def set_result_flags(self, res, bits=64):
         self.flags['zf'] = f'(= {res} {bv64(0)})'
         sign = bits - 1
         self.flags['sf'] = f'(= ((_ extract {sign} {sign}) {res}) #b1)'
+
+    def set_logic_flags(self, res, bits=64):
+        self.set_result_flags(res, bits)
         self.flags['cf'] = 'false'
         self.flags['of'] = 'false'
 
@@ -181,11 +192,7 @@ def decode_x64(code, end_pc, origin=0):
 
         def read_rm(rm_op, nbytes=8):
             if rm_op[0] == 'reg':
-                v = st.r(rm_op[1])
-                if nbytes < 8:
-                    bits = nbytes * 8
-                    return f'((_ zero_extend {64 - bits}) ((_ extract {bits - 1} 0) {v}))'
-                return v
+                return low_bits(st.r(rm_op[1]), nbytes * 8)
             return load_le(st.mem, rm_op[1], nbytes)
 
         def write_rm(rm_op, val, nbytes=8):
@@ -202,6 +209,8 @@ def decode_x64(code, end_pc, origin=0):
 
         def cond_expr(cc):
             zf, sf, of, cf = st.flags['zf'], st.flags['sf'], st.flags['of'], st.flags['cf']
+            if of is None and cc in (0xC, 0xD, 0xE, 0xF):
+                raise NotImplementedError('x64 branch reads undefined shift overflow')
             tbl = {
                 0x2: cf, 0x3: f'(not {cf})',
                 0x4: zf, 0x5: f'(not {zf})',
@@ -271,19 +280,15 @@ def decode_x64(code, end_pc, origin=0):
             st.set_logic_flags(f'(bvand {read_rm(rm, nb)} {read_rm(("reg", reg), nb)})', nb * 8)
         elif op in (0x01, 0x03, 0x29, 0x2B, 0x21, 0x23, 0x09, 0x0B, 0x31, 0x33, 0x39, 0x3B):
             base = op & 0xFC
-            if not rex_w and base in (0x00, 0x28, 0x38):
-                raise NotImplementedError('x64 non-64-bit arithmetic flags')
             p, reg, rm = decode_modrm(p)
             nb = 8 if rex_w else 4
             to_reg = (op & 2) != 0
             a = read_rm(('reg', reg), nb) if to_reg else read_rm(rm, nb)
             b = read_rm(rm, nb) if to_reg else read_rm(('reg', reg), nb)
             if base == 0x00:
-                res = f'(bvadd {a} {b})'
-                st.set_add_flags(a, b)
+                res = st.set_add_flags(a, b, nb * 8)
             elif base in (0x28, 0x38):
-                res = f'(bvsub {a} {b})'
-                st.set_sub_flags(a, b)
+                res = st.set_sub_flags(a, b, nb * 8)
             elif base == 0x20:
                 res = f'(bvand {a} {b})'
                 st.set_logic_flags(res, nb * 8)
@@ -334,21 +339,28 @@ def decode_x64(code, end_pc, origin=0):
             p, reg, rm = decode_modrm(p)
             imm = code[p] & 63
             p += 1
-            a = read_rm(rm, 8)
             subop = reg & 7
-            if subop == 4:
-                write_rm(rm, f'(bvshl {a} {bv64(imm)})', 8)
-            elif subop == 5:
-                write_rm(rm, f'(bvlshr {a} {bv64(imm)})', 8)
-            elif subop == 7:
-                write_rm(rm, f'(bvashr {a} {bv64(imm)})', 8)
-            else:
+            shifts = {4: 'bvshl', 5: 'bvlshr', 7: 'bvashr'}
+            if subop not in shifts:
                 raise NotImplementedError(f'x64 C1 /{subop}')
-        elif op == 0xF7:  # NOT (/2), DIV (/6)
+            if imm:
+                value = read_rm(rm, 8)
+                result = f'({shifts[subop]} {value} {bv64(imm)})'
+                write_rm(rm, result, 8)
+                st.set_result_flags(result)
+                carry_bit = 64 - imm if subop == 4 else imm - 1
+                carry = f'(= ((_ extract {carry_bit} {carry_bit}) {value}) #b1)'
+                st.flags['cf'] = carry
+                overflow = {4: f'(distinct {st.flags["sf"]} {carry})',
+                            5: f'(= ((_ extract 63 63) {value}) #b1)', 7: 'false'}
+                st.flags['of'] = overflow[subop] if imm == 1 else None
+        elif op == 0xF7:  # NOT (/2), NEG (/3), DIV (/6)
             p, reg, rm = decode_modrm(p)
             subop = reg & 7
             if rex_w and subop == 2:  # NOT r/m64
                 write_rm(rm, f'(bvnot {read_rm(rm)})')
+            elif rex_w and subop == 3:  # NEG r/m64 is 0 - operand.
+                write_rm(rm, st.set_sub_flags(bv64(0), read_rm(rm)))
             elif rex_w and subop == 6 and st.r(2) == bv64(0):
                 den64 = read_rm(rm, 8)
                 num64 = st.r(0)
@@ -499,6 +511,9 @@ def decode_a64(code, end_pc, origin=0):
             set_zr(rd, f'(bvadd {r_zr(rn)} {rhs})')
         elif (w & 0xFFE0FC00) == 0xCB000000:  # SUB Xd, Xn, Xm
             set_zr(rd, f'(bvsub {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFFE0FC00) in (0x0B000000, 0x4B000000):  # ADD/SUB Wd, Wn, Wm
+            op = 'bvsub' if w & 0x40000000 else 'bvadd'
+            set_zr(rd, low_bits(f'({op} {r_zr(rn)} {r_zr(rm)})', 32))
         elif (w & 0xFFE0FC00) == 0xEB000000:  # SUBS Xd, Xn, Xm (CMP when rd=31)
             a, b = r_zr(rn), r_zr(rm)
             st.set_sub_flags(a, b)

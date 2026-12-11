@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Check the register class stored in a flag ghost.** A 32-bit translated `add` recorded a word register and the next `je` failed to find a `CBZ` rule. The zero-extended full register supports the branch and keeps alias invalidation based on the same register number.
+
 - **Exercise the first unencodable device displacement.** x86-64 `dev 0x10000000` emitted the bits for a signed negative displacement, even though the index was positive. Prove the scaled offset at the indirect call and preserve the existing bytes for small slots.
 
 - **Check displacement rejection as well as valid encodings.** AArch64 encoded unaligned branch targets by dropping their low bits. The translator's `CBZ` also wrapped a far target back to the branch itself. Prove native rejection and check both edges of the translated far sequence. Use a symbolic rule address so the proof can detect the wrong displacement base.
