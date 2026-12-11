@@ -156,9 +156,9 @@ code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-
   gap: 6px;
   height: 29px;
   padding: 0 9px;
-  background: var(--ok-soft);
-  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
-  color: var(--ok);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
@@ -166,7 +166,25 @@ code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-
   white-space: nowrap;
 }
 .status-pill:hover { text-decoration: none; }
-.status-dot { width: 6px; height: 6px; background: var(--ok); animation: pulse-led 2s step-end infinite; }
+.status-dot { width: 6px; height: 6px; background: var(--ink-muted); }
+.status-pill.is-ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  color: var(--ok);
+}
+.status-pill.is-ok .status-dot { background: var(--ok); animation: pulse-led 2s step-end infinite; }
+.status-pill.is-fail {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.status-pill.is-fail .status-dot { background: var(--accent); animation: pulse-led 1.2s step-end infinite; }
+.status-pill.is-pending {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: var(--warn);
+}
+.status-pill.is-pending .status-dot { background: var(--warn); animation: pulse-led 1.4s step-end infinite; }
 
 .nav-toggle { display: none; }
 

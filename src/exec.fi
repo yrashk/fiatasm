@@ -1014,7 +1014,6 @@ exec_node:
     add r6, 200
     call inst_toks
     mov s4, r0                              ; cond toks
-    ld r5, [ctx + 200]                      ; cond nt
     mov r0, ctx
     add r0, CTX_ARENA_S
     set r1, VAL_SIZE
@@ -1022,7 +1021,7 @@ exec_node:
     mov r6, r0
     push r6
     mov r0, s4
-    mov r1, r5
+    ld r1, [ctx + 200]                      ; cond nt (read after arena_alloc; DEV_MEM clobbers r5)
     mov r2, r6
     call eval_span
     pop r6

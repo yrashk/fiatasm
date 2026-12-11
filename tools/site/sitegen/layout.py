@@ -79,7 +79,7 @@ def asset_href(root: str, rel: str) -> str:
     return f'{root}assets/{rel}?v={v}' if v else f'{root}assets/{rel}'
 
 
-def render_page(page: Page) -> str:
+def render_page(page: Page, ci_status: dict | None = None) -> str:
     root = root_of(page.path)
     full_title = 'fiatasm – Assembly by decree' if not page.path else f'{page.title} – fiatasm'
 
@@ -106,6 +106,13 @@ def render_page(page: Page) -> str:
 
     main_cls = ' class="wide"' if page.wide else ''
     canonical = SITE_URL + page.path
+
+    ci = ci_status or {}
+    ci_state = ci.get('state') or 'unknown'
+    ci_label = ci.get('label') or 'CI STATUS'
+    ci_title = ci.get('title') or 'Latest CI workflow status on master'
+    ci_href = ci.get('url') or f'{root}verify/'
+    ci_ext = ' target="_blank" rel="noopener"' if ci.get('url') else ''
 
     return f'''<!doctype html>
 <html lang="en" data-theme="dark">
@@ -134,7 +141,7 @@ def render_page(page: Page) -> str:
         </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme">&#9680;</button>
         <a class="icon-btn" href="{REPO_URL}" target="_blank" rel="noopener" aria-label="GitHub repository">{GH_SVG}</a>
-        <a class="status-pill" href="{root}verify/" title="Self-hosting, cross-build, and Z3 SMT proofs"><span class="status-dot"></span>ALL GREEN</a>
+        <a class="status-pill is-{escape(ci_state)}" id="ci-status-pill" href="{escape(ci_href)}"{ci_ext} data-verify-href="{root}verify/" title="{escape(ci_title)}"><span class="status-dot"></span><span class="status-label">{escape(ci_label)}</span></a>
         <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button>
       </div>
     </div>
@@ -159,11 +166,11 @@ def render_page(page: Page) -> str:
 '''
 
 
-def write_pages(out_dir: Path, pages: list[Page]) -> None:
+def write_pages(out_dir: Path, pages: list[Page], ci_status: dict | None = None) -> None:
     for p in pages:
         target = out_dir / p.path if p.path else out_dir
         target.mkdir(parents=True, exist_ok=True)
-        (target / 'index.html').write_text(render_page(p), encoding='utf-8')
+        (target / 'index.html').write_text(render_page(p, ci_status), encoding='utf-8')
         (target / 'index.md').write_text(p.markdown.rstrip() + '\n', encoding='utf-8')
 
 

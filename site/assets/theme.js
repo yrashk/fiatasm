@@ -107,5 +107,60 @@
         });
       });
     }
+
+    // Live CI status pill refresh (cached 60s in sessionStorage to respect GitHub API rate limits)
+    const ciPill = document.getElementById('ci-status-pill');
+    if (ciPill && typeof fetch === 'function') {
+      const CACHE_KEY = 'fiat-ci-status-v1';
+      const applyCi = function (info) {
+        if (!info || !info.state) return;
+        ciPill.classList.remove('is-ok', 'is-fail', 'is-pending', 'is-unknown');
+        ciPill.classList.add('is-' + info.state);
+        const lbl = ciPill.querySelector('.status-label');
+        if (lbl && info.label) lbl.textContent = info.label;
+        if (info.title) ciPill.setAttribute('title', info.title);
+        if (info.url) {
+          ciPill.setAttribute('href', info.url);
+          ciPill.setAttribute('target', '_blank');
+          ciPill.setAttribute('rel', 'noopener');
+        } else if (ciPill.dataset.verifyHref) {
+          ciPill.setAttribute('href', ciPill.dataset.verifyHref);
+          ciPill.removeAttribute('target');
+          ciPill.removeAttribute('rel');
+        }
+      };
+      let cached = null;
+      try {
+        const raw = sessionStorage.getItem(CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.ts && (Date.now() - parsed.ts) < 60000) cached = parsed.data;
+        }
+      } catch {}
+      if (cached) {
+        applyCi(cached);
+      } else {
+        fetch('https://api.github.com/repos/yrashk/fiatasm/actions/workflows/ci.yml/runs?branch=master&per_page=1', {
+          headers: { Accept: 'application/vnd.github+json' },
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (body) {
+            const run = body && body.workflow_runs && body.workflow_runs[0];
+            if (!run) return;
+            const sha = (run.head_sha || '').slice(0, 7);
+            let info;
+            if (run.status !== 'completed') {
+              info = { state: 'pending', label: 'CI RUNNING', title: 'CI ' + run.status + ' on master (' + sha + ')', url: run.html_url || '' };
+            } else if (run.conclusion === 'success') {
+              info = { state: 'ok', label: 'ALL GREEN', title: 'CI passing on master (' + sha + ')', url: '' };
+            } else {
+              info = { state: 'fail', label: 'CI RED', title: 'CI ' + (run.conclusion || 'failed') + ' on master (' + sha + ')', url: run.html_url || '' };
+            }
+            applyCi(info);
+            try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: info })); } catch {}
+          })
+          .catch(function () {});
+      }
+    }
   });
 })();

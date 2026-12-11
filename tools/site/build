@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sitegen.isa import build_isa_pages, load_isa_coverage  # noqa: E402
-from sitegen.issues import build_issues_page, fetch_github_items  # noqa: E402
+from sitegen.issues import build_issues_page, fetch_ci_status, fetch_github_items  # noqa: E402
 from sitegen.layout import render_page, write_llms_txt, write_meta_files, write_pages  # noqa: E402
 from sitegen.metrics import collect_metrics  # noqa: E402
 from sitegen.pages import (  # noqa: E402
@@ -73,6 +73,7 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
     all_rules, all_regs, rule_stats = collect_rules(ROOT)
     metrics = collect_metrics(ROOT, isa_rows, rule_stats)
     gh_data = fetch_github_items(ROOT, do_fetch)
+    ci_status = fetch_ci_status(ROOT, do_fetch)
 
     # Assemble all pages
     pages = [
@@ -86,7 +87,7 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
         contribute_page(isa_rows, gh_data),
     ]
 
-    write_pages(out_dir, pages)
+    write_pages(out_dir, pages, ci_status)
     write_llms_txt(out_dir, pages)
     write_meta_files(out_dir, pages)
 
@@ -112,7 +113,7 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
     # Root-level 404.html for GitHub Pages
     nf = not_found_page()
     nf.path = ''
-    (out_dir / '404.html').write_text(render_page(nf), encoding='utf-8')
+    (out_dir / '404.html').write_text(render_page(nf, ci_status), encoding='utf-8')
 
     # Verify all internal links
     link_errors = check_internal_links(out_dir)
