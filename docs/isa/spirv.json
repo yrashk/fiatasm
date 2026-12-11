@@ -5,6 +5,9 @@
   "status": "implemented",
   "kind": "target",
   "library": "lib/spirv.fi",
+  "extension_libraries": [
+    "lib/gen/spirv-ext.fi"
+  ],
   "lira_library": null,
   "internal_prefixes": [],
   "internal_rules": [

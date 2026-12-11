@@ -1,0 +1,1025 @@
+; gen/spirv-ext.fi – Auto-generated Khronos SPIR-V fixed-word-count core instruction encodings.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/KhronosGroup/SPIRV-Headers (vendored in third_party/isa-specs/spirv/)
+; Generator: python3 tools/gen_isa_rules.py spirv
+; Layer:     opt-in raw SPIR-V binary word-stream rules (`emit 4, (wc << 16) | opcode, ...`).
+;            Include after `lib/spirv.fi` for direct SPIR-V instruction emission.
+
+; ---- Annotation ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpDecorate: opcode 71)"
+rule OpDecorate o0, o1 => emit 4, (3 << 16) | 71, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpMemberDecorate: opcode 72)"
+rule OpMemberDecorate o0, o1, o2 => emit 4, (4 << 16) | 72, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpDecorationGroup: opcode 73)"
+rule OpDecorationGroup id => emit 4, (2 << 16) | 73, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpDecorateId: opcode 332)"
+rule OpDecorateId o0, o1 => emit 4, (3 << 16) | 332, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpMemberDecorateIdEXT: opcode 5127)"
+rule OpMemberDecorateIdEXT o0, o1, o2 => emit 4, (4 << 16) | 5127, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpDecorateString: opcode 5632)"
+rule OpDecorateString o0, o1 => emit 4, (3 << 16) | 5632, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpMemberDecorateString: opcode 5633)"
+rule OpMemberDecorateString o0, o1, o2 => emit 4, (4 << 16) | 5633, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpAliasDomainDeclINTEL: opcode 5911)"
+rule OpAliasDomainDeclINTEL id => emit 4, (2 << 16) | 5911, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Annotation (OpAliasScopeDeclINTEL: opcode 5912)"
+rule OpAliasScopeDeclINTEL id, o1 => emit 4, (3 << 16) | 5912, id, o1
+
+; ---- Arithmetic ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSNegate: opcode 126)"
+rule OpSNegate ty, id, o2 => emit 4, (4 << 16) | 126, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFNegate: opcode 127)"
+rule OpFNegate ty, id, o2 => emit 4, (4 << 16) | 127, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpIAdd: opcode 128)"
+rule OpIAdd ty, id, o2, o3 => emit 4, (5 << 16) | 128, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFAdd: opcode 129)"
+rule OpFAdd ty, id, o2, o3 => emit 4, (5 << 16) | 129, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpISub: opcode 130)"
+rule OpISub ty, id, o2, o3 => emit 4, (5 << 16) | 130, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFSub: opcode 131)"
+rule OpFSub ty, id, o2, o3 => emit 4, (5 << 16) | 131, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpIMul: opcode 132)"
+rule OpIMul ty, id, o2, o3 => emit 4, (5 << 16) | 132, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFMul: opcode 133)"
+rule OpFMul ty, id, o2, o3 => emit 4, (5 << 16) | 133, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpUDiv: opcode 134)"
+rule OpUDiv ty, id, o2, o3 => emit 4, (5 << 16) | 134, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSDiv: opcode 135)"
+rule OpSDiv ty, id, o2, o3 => emit 4, (5 << 16) | 135, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFDiv: opcode 136)"
+rule OpFDiv ty, id, o2, o3 => emit 4, (5 << 16) | 136, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpUMod: opcode 137)"
+rule OpUMod ty, id, o2, o3 => emit 4, (5 << 16) | 137, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSRem: opcode 138)"
+rule OpSRem ty, id, o2, o3 => emit 4, (5 << 16) | 138, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSMod: opcode 139)"
+rule OpSMod ty, id, o2, o3 => emit 4, (5 << 16) | 139, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFRem: opcode 140)"
+rule OpFRem ty, id, o2, o3 => emit 4, (5 << 16) | 140, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFMod: opcode 141)"
+rule OpFMod ty, id, o2, o3 => emit 4, (5 << 16) | 141, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpVectorTimesScalar: opcode 142)"
+rule OpVectorTimesScalar ty, id, o2, o3 => emit 4, (5 << 16) | 142, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpMatrixTimesScalar: opcode 143)"
+rule OpMatrixTimesScalar ty, id, o2, o3 => emit 4, (5 << 16) | 143, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpVectorTimesMatrix: opcode 144)"
+rule OpVectorTimesMatrix ty, id, o2, o3 => emit 4, (5 << 16) | 144, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpMatrixTimesVector: opcode 145)"
+rule OpMatrixTimesVector ty, id, o2, o3 => emit 4, (5 << 16) | 145, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpMatrixTimesMatrix: opcode 146)"
+rule OpMatrixTimesMatrix ty, id, o2, o3 => emit 4, (5 << 16) | 146, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpOuterProduct: opcode 147)"
+rule OpOuterProduct ty, id, o2, o3 => emit 4, (5 << 16) | 147, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpDot: opcode 148)"
+rule OpDot ty, id, o2, o3 => emit 4, (5 << 16) | 148, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpIAddCarry: opcode 149)"
+rule OpIAddCarry ty, id, o2, o3 => emit 4, (5 << 16) | 149, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpISubBorrow: opcode 150)"
+rule OpISubBorrow ty, id, o2, o3 => emit 4, (5 << 16) | 150, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpUMulExtended: opcode 151)"
+rule OpUMulExtended ty, id, o2, o3 => emit 4, (5 << 16) | 151, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSMulExtended: opcode 152)"
+rule OpSMulExtended ty, id, o2, o3 => emit 4, (5 << 16) | 152, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFmaKHR: opcode 4427)"
+rule OpFmaKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4427, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSDot: opcode 4450)"
+rule OpSDot ty, id, o2, o3 => emit 4, (5 << 16) | 4450, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpUDot: opcode 4451)"
+rule OpUDot ty, id, o2, o3 => emit 4, (5 << 16) | 4451, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSUDot: opcode 4452)"
+rule OpSUDot ty, id, o2, o3 => emit 4, (5 << 16) | 4452, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSDotAccSat: opcode 4453)"
+rule OpSDotAccSat ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4453, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpUDotAccSat: opcode 4454)"
+rule OpUDotAccSat ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4454, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSUDotAccSat: opcode 4455)"
+rule OpSUDotAccSat ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4455, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpCooperativeMatrixMulAddKHR: opcode 4459)"
+rule OpCooperativeMatrixMulAddKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4459, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpBFloat16MulAddQCOM: opcode 4505)"
+rule OpBFloat16MulAddQCOM ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4505, ty, id, o2, o3, o4
+
+; ---- Atomic ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicLoad: opcode 227)"
+rule OpAtomicLoad ty, id, o2, o3, o4 => emit 4, (6 << 16) | 227, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicStore: opcode 228)"
+rule OpAtomicStore o0, o1, o2, o3 => emit 4, (5 << 16) | 228, o0, o1, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicExchange: opcode 229)"
+rule OpAtomicExchange ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 229, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicCompareExchange: opcode 230)"
+rule OpAtomicCompareExchange ty, id, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 230, ty, id, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicCompareExchangeWeak: opcode 231)"
+rule OpAtomicCompareExchangeWeak ty, id, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 231, ty, id, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicIIncrement: opcode 232)"
+rule OpAtomicIIncrement ty, id, o2, o3, o4 => emit 4, (6 << 16) | 232, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicIDecrement: opcode 233)"
+rule OpAtomicIDecrement ty, id, o2, o3, o4 => emit 4, (6 << 16) | 233, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicIAdd: opcode 234)"
+rule OpAtomicIAdd ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 234, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicISub: opcode 235)"
+rule OpAtomicISub ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 235, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicSMin: opcode 236)"
+rule OpAtomicSMin ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 236, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicUMin: opcode 237)"
+rule OpAtomicUMin ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 237, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicSMax: opcode 238)"
+rule OpAtomicSMax ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 238, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicUMax: opcode 239)"
+rule OpAtomicUMax ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 239, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicAnd: opcode 240)"
+rule OpAtomicAnd ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 240, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicOr: opcode 241)"
+rule OpAtomicOr ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 241, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicXor: opcode 242)"
+rule OpAtomicXor ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 242, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicFlagTestAndSet: opcode 318)"
+rule OpAtomicFlagTestAndSet ty, id, o2, o3, o4 => emit 4, (6 << 16) | 318, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicFlagClear: opcode 319)"
+rule OpAtomicFlagClear o0, o1, o2 => emit 4, (4 << 16) | 319, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicFMinEXT: opcode 5614)"
+rule OpAtomicFMinEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5614, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicFMaxEXT: opcode 5615)"
+rule OpAtomicFMaxEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5615, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Atomic (OpAtomicFAddEXT: opcode 6035)"
+rule OpAtomicFAddEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 6035, ty, id, o2, o3, o4, o5
+
+; ---- Barrier ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpControlBarrier: opcode 224)"
+rule OpControlBarrier o0, o1, o2 => emit 4, (4 << 16) | 224, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpMemoryBarrier: opcode 225)"
+rule OpMemoryBarrier o0, o1 => emit 4, (3 << 16) | 225, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpNamedBarrierInitialize: opcode 328)"
+rule OpNamedBarrierInitialize ty, id, o2 => emit 4, (4 << 16) | 328, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpMemoryNamedBarrier: opcode 329)"
+rule OpMemoryNamedBarrier o0, o1, o2 => emit 4, (4 << 16) | 329, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpControlBarrierArriveEXT: opcode 6142)"
+rule OpControlBarrierArriveEXT o0, o1, o2 => emit 4, (4 << 16) | 6142, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Barrier (OpControlBarrierWaitEXT: opcode 6143)"
+rule OpControlBarrierWaitEXT o0, o1, o2 => emit 4, (4 << 16) | 6143, o0, o1, o2
+
+; ---- Bit ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpShiftRightLogical: opcode 194)"
+rule OpShiftRightLogical ty, id, o2, o3 => emit 4, (5 << 16) | 194, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpShiftRightArithmetic: opcode 195)"
+rule OpShiftRightArithmetic ty, id, o2, o3 => emit 4, (5 << 16) | 195, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpShiftLeftLogical: opcode 196)"
+rule OpShiftLeftLogical ty, id, o2, o3 => emit 4, (5 << 16) | 196, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseOr: opcode 197)"
+rule OpBitwiseOr ty, id, o2, o3 => emit 4, (5 << 16) | 197, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseXor: opcode 198)"
+rule OpBitwiseXor ty, id, o2, o3 => emit 4, (5 << 16) | 198, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseAnd: opcode 199)"
+rule OpBitwiseAnd ty, id, o2, o3 => emit 4, (5 << 16) | 199, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpNot: opcode 200)"
+rule OpNot ty, id, o2 => emit 4, (4 << 16) | 200, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitFieldInsert: opcode 201)"
+rule OpBitFieldInsert ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 201, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitFieldSExtract: opcode 202)"
+rule OpBitFieldSExtract ty, id, o2, o3, o4 => emit 4, (6 << 16) | 202, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitFieldUExtract: opcode 203)"
+rule OpBitFieldUExtract ty, id, o2, o3, o4 => emit 4, (6 << 16) | 203, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitReverse: opcode 204)"
+rule OpBitReverse ty, id, o2 => emit 4, (4 << 16) | 204, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitCount: opcode 205)"
+rule OpBitCount ty, id, o2 => emit 4, (4 << 16) | 205, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseFunctionINTEL: opcode 6242)"
+rule OpBitwiseFunctionINTEL ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 6242, ty, id, o2, o3, o4, o5
+
+; ---- Composite ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpVectorExtractDynamic: opcode 77)"
+rule OpVectorExtractDynamic ty, id, o2, o3 => emit 4, (5 << 16) | 77, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpVectorInsertDynamic: opcode 78)"
+rule OpVectorInsertDynamic ty, id, o2, o3, o4 => emit 4, (6 << 16) | 78, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpCopyObject: opcode 83)"
+rule OpCopyObject ty, id, o2 => emit 4, (4 << 16) | 83, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpTranspose: opcode 84)"
+rule OpTranspose ty, id, o2 => emit 4, (4 << 16) | 84, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpCopyLogical: opcode 400)"
+rule OpCopyLogical ty, id, o2 => emit 4, (4 << 16) | 400, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpCompositeConstructReplicateEXT: opcode 4463)"
+rule OpCompositeConstructReplicateEXT ty, id, o2 => emit 4, (4 << 16) | 4463, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpCompositeConstructCoopMatQCOM: opcode 4540)"
+rule OpCompositeConstructCoopMatQCOM ty, id, o2 => emit 4, (4 << 16) | 4540, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpCompositeExtractCoopMatQCOM: opcode 4541)"
+rule OpCompositeExtractCoopMatQCOM ty, id, o2 => emit 4, (4 << 16) | 4541, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Composite (OpExtractSubArrayQCOM: opcode 4542)"
+rule OpExtractSubArrayQCOM ty, id, o2, o3 => emit 4, (5 << 16) | 4542, ty, id, o2, o3
+
+; ---- Constant-Creation ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantTrue: opcode 41)"
+rule OpConstantTrue ty, id => emit 4, (3 << 16) | 41, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantFalse: opcode 42)"
+rule OpConstantFalse ty, id => emit 4, (3 << 16) | 42, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantSampler: opcode 45)"
+rule OpConstantSampler ty, id, o2, o3, o4 => emit 4, (6 << 16) | 45, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantNull: opcode 46)"
+rule OpConstantNull ty, id => emit 4, (3 << 16) | 46, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpSpecConstantTrue: opcode 48)"
+rule OpSpecConstantTrue ty, id => emit 4, (3 << 16) | 48, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpSpecConstantFalse: opcode 49)"
+rule OpSpecConstantFalse ty, id => emit 4, (3 << 16) | 49, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantCompositeReplicateEXT: opcode 4461)"
+rule OpConstantCompositeReplicateEXT ty, id, o2 => emit 4, (4 << 16) | 4461, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpSpecConstantCompositeReplicateEXT: opcode 4462)"
+rule OpSpecConstantCompositeReplicateEXT ty, id, o2 => emit 4, (4 << 16) | 4462, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpConstantSizeOfEXT: opcode 5129)"
+rule OpConstantSizeOfEXT ty, id, o2 => emit 4, (4 << 16) | 5129, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Constant-Creation (OpSpecConstantArchitectureINTEL: opcode 6252)"
+rule OpSpecConstantArchitectureINTEL ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 6252, ty, id, o2, o3, o4, o5
+
+; ---- Control-Flow ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpLoopMerge: opcode 246)"
+rule OpLoopMerge o0, o1, o2 => emit 4, (4 << 16) | 246, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpSelectionMerge: opcode 247)"
+rule OpSelectionMerge o0, o1 => emit 4, (3 << 16) | 247, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpLabel: opcode 248)"
+rule OpLabel id => emit 4, (2 << 16) | 248, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpBranch: opcode 249)"
+rule OpBranch o0 => emit 4, (2 << 16) | 249, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpKill: opcode 252)"
+rule OpKill => emit 4, (1 << 16) | 252
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpReturn: opcode 253)"
+rule OpReturn => emit 4, (1 << 16) | 253
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpReturnValue: opcode 254)"
+rule OpReturnValue o0 => emit 4, (2 << 16) | 254, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpUnreachable: opcode 255)"
+rule OpUnreachable => emit 4, (1 << 16) | 255
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpLifetimeStart: opcode 256)"
+rule OpLifetimeStart o0, o1 => emit 4, (3 << 16) | 256, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpLifetimeStop: opcode 257)"
+rule OpLifetimeStop o0, o1 => emit 4, (3 << 16) | 257, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpTerminateInvocation: opcode 4416)"
+rule OpTerminateInvocation => emit 4, (1 << 16) | 4416
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpAbortKHR: opcode 5121)"
+rule OpAbortKHR o0, o1 => emit 4, (3 << 16) | 5121, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Control-Flow (OpDemoteToHelperInvocation: opcode 5380)"
+rule OpDemoteToHelperInvocation => emit 4, (1 << 16) | 5380
+
+; ---- Conversion ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertFToU: opcode 109)"
+rule OpConvertFToU ty, id, o2 => emit 4, (4 << 16) | 109, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertFToS: opcode 110)"
+rule OpConvertFToS ty, id, o2 => emit 4, (4 << 16) | 110, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertSToF: opcode 111)"
+rule OpConvertSToF ty, id, o2 => emit 4, (4 << 16) | 111, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertUToF: opcode 112)"
+rule OpConvertUToF ty, id, o2 => emit 4, (4 << 16) | 112, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpUConvert: opcode 113)"
+rule OpUConvert ty, id, o2 => emit 4, (4 << 16) | 113, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpSConvert: opcode 114)"
+rule OpSConvert ty, id, o2 => emit 4, (4 << 16) | 114, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpFConvert: opcode 115)"
+rule OpFConvert ty, id, o2 => emit 4, (4 << 16) | 115, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpQuantizeToF16: opcode 116)"
+rule OpQuantizeToF16 ty, id, o2 => emit 4, (4 << 16) | 116, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertPtrToU: opcode 117)"
+rule OpConvertPtrToU ty, id, o2 => emit 4, (4 << 16) | 117, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpSatConvertSToU: opcode 118)"
+rule OpSatConvertSToU ty, id, o2 => emit 4, (4 << 16) | 118, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpSatConvertUToS: opcode 119)"
+rule OpSatConvertUToS ty, id, o2 => emit 4, (4 << 16) | 119, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertUToPtr: opcode 120)"
+rule OpConvertUToPtr ty, id, o2 => emit 4, (4 << 16) | 120, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpPtrCastToGeneric: opcode 121)"
+rule OpPtrCastToGeneric ty, id, o2 => emit 4, (4 << 16) | 121, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpGenericCastToPtr: opcode 122)"
+rule OpGenericCastToPtr ty, id, o2 => emit 4, (4 << 16) | 122, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpGenericCastToPtrExplicit: opcode 123)"
+rule OpGenericCastToPtrExplicit ty, id, o2, o3 => emit 4, (5 << 16) | 123, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpBitcast: opcode 124)"
+rule OpBitcast ty, id, o2 => emit 4, (4 << 16) | 124, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpBitcastExtractEXT: opcode 4195)"
+rule OpBitcastExtractEXT ty, id, o2, o3 => emit 4, (5 << 16) | 4195, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpBitCastArrayQCOM: opcode 4497)"
+rule OpBitCastArrayQCOM ty, id, o2 => emit 4, (4 << 16) | 4497, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpCooperativeMatrixConvertUseEXT: opcode 5293)"
+rule OpCooperativeMatrixConvertUseEXT ty, id, o2 => emit 4, (4 << 16) | 5293, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpCooperativeMatrixTransposeNV: opcode 5390)"
+rule OpCooperativeMatrixTransposeNV ty, id, o2 => emit 4, (4 << 16) | 5390, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertFToBF16INTEL: opcode 6116)"
+rule OpConvertFToBF16INTEL ty, id, o2 => emit 4, (4 << 16) | 6116, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpConvertBF16ToFINTEL: opcode 6117)"
+rule OpConvertBF16ToFINTEL ty, id, o2 => emit 4, (4 << 16) | 6117, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpStochasticRoundFToFINTEL: opcode 6217)"
+rule OpStochasticRoundFToFINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 6217, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpClampStochasticRoundFToSINTEL: opcode 6219)"
+rule OpClampStochasticRoundFToSINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 6219, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpClampConvertFToSINTEL: opcode 6424)"
+rule OpClampConvertFToSINTEL ty, id, o2 => emit 4, (4 << 16) | 6424, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Conversion (OpRoundFToTF32INTEL: opcode 6426)"
+rule OpRoundFToTF32INTEL ty, id, o2 => emit 4, (4 << 16) | 6426, ty, id, o2
+
+; ---- Cooperative Vector ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Cooperative Vector (OpCooperativeVectorMatrixLoadEXT: opcode 5450)"
+rule OpCooperativeVectorMatrixLoadEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5450, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Cooperative Vector (OpCooperativeVectorMatrixMulEXT: opcode 5451)"
+rule OpCooperativeVectorMatrixMulEXT ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5451, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Cooperative Vector (OpCooperativeVectorMatrixMulAddEXT: opcode 5452)"
+rule OpCooperativeVectorMatrixMulAddEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5452, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Cooperative Vector (OpCooperativeVectorOuterProductEXT: opcode 5453)"
+rule OpCooperativeVectorOuterProductEXT ty, id, o2, o3 => emit 4, (5 << 16) | 5453, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Cooperative Vector (OpCooperativeVectorMatrixAccumulateEXT: opcode 5454)"
+rule OpCooperativeVectorMatrixAccumulateEXT o0, o1, o2 => emit 4, (4 << 16) | 5454, o0, o1, o2
+
+; ---- Debug ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Debug (OpSource: opcode 3)"
+rule OpSource o0, o1 => emit 4, (3 << 16) | 3, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Debug (OpLine: opcode 8)"
+rule OpLine o0, o1, o2 => emit 4, (4 << 16) | 8, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Debug (OpNoLine: opcode 317)"
+rule OpNoLine => emit 4, (1 << 16) | 317
+
+; ---- Derivative ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdx: opcode 207)"
+rule OpDPdx ty, id, o2 => emit 4, (4 << 16) | 207, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdy: opcode 208)"
+rule OpDPdy ty, id, o2 => emit 4, (4 << 16) | 208, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpFwidth: opcode 209)"
+rule OpFwidth ty, id, o2 => emit 4, (4 << 16) | 209, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdxFine: opcode 210)"
+rule OpDPdxFine ty, id, o2 => emit 4, (4 << 16) | 210, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdyFine: opcode 211)"
+rule OpDPdyFine ty, id, o2 => emit 4, (4 << 16) | 211, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpFwidthFine: opcode 212)"
+rule OpFwidthFine ty, id, o2 => emit 4, (4 << 16) | 212, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdxCoarse: opcode 213)"
+rule OpDPdxCoarse ty, id, o2 => emit 4, (4 << 16) | 213, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpDPdyCoarse: opcode 214)"
+rule OpDPdyCoarse ty, id, o2 => emit 4, (4 << 16) | 214, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Derivative (OpFwidthCoarse: opcode 215)"
+rule OpFwidthCoarse ty, id, o2 => emit 4, (4 << 16) | 215, ty, id, o2
+
+; ---- Device-Side_Enqueue ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpEnqueueMarker: opcode 291)"
+rule OpEnqueueMarker ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 291, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelNDrangeSubGroupCount: opcode 293)"
+rule OpGetKernelNDrangeSubGroupCount ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 293, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelNDrangeMaxSubGroupSize: opcode 294)"
+rule OpGetKernelNDrangeMaxSubGroupSize ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 294, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelWorkGroupSize: opcode 295)"
+rule OpGetKernelWorkGroupSize ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 295, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelPreferredWorkGroupSizeMultiple: opcode 296)"
+rule OpGetKernelPreferredWorkGroupSizeMultiple ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 296, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpRetainEvent: opcode 297)"
+rule OpRetainEvent o0 => emit 4, (2 << 16) | 297, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpReleaseEvent: opcode 298)"
+rule OpReleaseEvent o0 => emit 4, (2 << 16) | 298, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpCreateUserEvent: opcode 299)"
+rule OpCreateUserEvent ty, id => emit 4, (3 << 16) | 299, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpIsValidEvent: opcode 300)"
+rule OpIsValidEvent ty, id, o2 => emit 4, (4 << 16) | 300, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpSetUserEventStatus: opcode 301)"
+rule OpSetUserEventStatus o0, o1 => emit 4, (3 << 16) | 301, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpCaptureEventProfilingInfo: opcode 302)"
+rule OpCaptureEventProfilingInfo o0, o1, o2 => emit 4, (4 << 16) | 302, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetDefaultQueue: opcode 303)"
+rule OpGetDefaultQueue ty, id => emit 4, (3 << 16) | 303, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpBuildNDRange: opcode 304)"
+rule OpBuildNDRange ty, id, o2, o3, o4 => emit 4, (6 << 16) | 304, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelLocalSizeForSubgroupCount: opcode 325)"
+rule OpGetKernelLocalSizeForSubgroupCount ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 325, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Device-Side_Enqueue (OpGetKernelMaxNumSubgroups: opcode 326)"
+rule OpGetKernelMaxNumSubgroups ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 326, ty, id, o2, o3, o4, o5
+
+; ---- Function ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Function (OpFunction: opcode 54)"
+rule OpFunction ty, id, o2, o3 => emit 4, (5 << 16) | 54, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Function (OpFunctionParameter: opcode 55)"
+rule OpFunctionParameter ty, id => emit 4, (3 << 16) | 55, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Function (OpFunctionEnd: opcode 56)"
+rule OpFunctionEnd => emit 4, (1 << 16) | 56
+@from "Khronos SPIR-V Unified Spec, §3.42 Function (OpCooperativeMatrixReduceEXT: opcode 5366)"
+rule OpCooperativeMatrixReduceEXT ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5366, ty, id, o2, o3, o4
+
+; ---- Graph ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Graph (OpGraphConstantARM: opcode 4181)"
+rule OpGraphConstantARM ty, id, o2 => emit 4, (4 << 16) | 4181, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Graph (OpGraphARM: opcode 4183)"
+rule OpGraphARM ty, id => emit 4, (3 << 16) | 4183, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Graph (OpGraphEndARM: opcode 4186)"
+rule OpGraphEndARM => emit 4, (1 << 16) | 4186
+
+; ---- Group ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupAsyncCopy: opcode 259)"
+rule OpGroupAsyncCopy ty, id, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 259, ty, id, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupWaitEvents: opcode 260)"
+rule OpGroupWaitEvents o0, o1, o2 => emit 4, (4 << 16) | 260, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupAll: opcode 261)"
+rule OpGroupAll ty, id, o2, o3 => emit 4, (5 << 16) | 261, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupAny: opcode 262)"
+rule OpGroupAny ty, id, o2, o3 => emit 4, (5 << 16) | 262, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupBroadcast: opcode 263)"
+rule OpGroupBroadcast ty, id, o2, o3, o4 => emit 4, (6 << 16) | 263, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupIAdd: opcode 264)"
+rule OpGroupIAdd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 264, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFAdd: opcode 265)"
+rule OpGroupFAdd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 265, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFMin: opcode 266)"
+rule OpGroupFMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 266, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupUMin: opcode 267)"
+rule OpGroupUMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 267, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupSMin: opcode 268)"
+rule OpGroupSMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 268, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFMax: opcode 269)"
+rule OpGroupFMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 269, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupUMax: opcode 270)"
+rule OpGroupUMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 270, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupSMax: opcode 271)"
+rule OpGroupSMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 271, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupBallotKHR: opcode 4421)"
+rule OpSubgroupBallotKHR ty, id, o2 => emit 4, (4 << 16) | 4421, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupFirstInvocationKHR: opcode 4422)"
+rule OpSubgroupFirstInvocationKHR ty, id, o2 => emit 4, (4 << 16) | 4422, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupAllKHR: opcode 4428)"
+rule OpSubgroupAllKHR ty, id, o2 => emit 4, (4 << 16) | 4428, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupAnyKHR: opcode 4429)"
+rule OpSubgroupAnyKHR ty, id, o2 => emit 4, (4 << 16) | 4429, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupAllEqualKHR: opcode 4430)"
+rule OpSubgroupAllEqualKHR ty, id, o2 => emit 4, (4 << 16) | 4430, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupNonUniformRotateKHR: opcode 4431)"
+rule OpGroupNonUniformRotateKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4431, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupReadInvocationKHR: opcode 4432)"
+rule OpSubgroupReadInvocationKHR ty, id, o2, o3 => emit 4, (5 << 16) | 4432, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpUntypedGroupAsyncCopyKHR: opcode 4434)"
+rule OpUntypedGroupAsyncCopyKHR ty, id, o2, o3, o4, o5, o6, o7, o8 => emit 4, (10 << 16) | 4434, ty, id, o2, o3, o4, o5, o6, o7, o8
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupIAddNonUniformAMD: opcode 5000)"
+rule OpGroupIAddNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5000, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFAddNonUniformAMD: opcode 5001)"
+rule OpGroupFAddNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5001, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFMinNonUniformAMD: opcode 5002)"
+rule OpGroupFMinNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5002, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupUMinNonUniformAMD: opcode 5003)"
+rule OpGroupUMinNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5003, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupSMinNonUniformAMD: opcode 5004)"
+rule OpGroupSMinNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5004, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFMaxNonUniformAMD: opcode 5005)"
+rule OpGroupFMaxNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5005, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupUMaxNonUniformAMD: opcode 5006)"
+rule OpGroupUMaxNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5006, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupSMaxNonUniformAMD: opcode 5007)"
+rule OpGroupSMaxNonUniformAMD ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5007, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupShuffleINTEL: opcode 5571)"
+rule OpSubgroupShuffleINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 5571, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupShuffleDownINTEL: opcode 5572)"
+rule OpSubgroupShuffleDownINTEL ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5572, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupShuffleUpINTEL: opcode 5573)"
+rule OpSubgroupShuffleUpINTEL ty, id, o2, o3, o4 => emit 4, (6 << 16) | 5573, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupShuffleXorINTEL: opcode 5574)"
+rule OpSubgroupShuffleXorINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 5574, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupBlockReadINTEL: opcode 5575)"
+rule OpSubgroupBlockReadINTEL ty, id, o2 => emit 4, (4 << 16) | 5575, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupBlockWriteINTEL: opcode 5576)"
+rule OpSubgroupBlockWriteINTEL o0, o1 => emit 4, (3 << 16) | 5576, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupImageBlockReadINTEL: opcode 5577)"
+rule OpSubgroupImageBlockReadINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 5577, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupImageBlockWriteINTEL: opcode 5578)"
+rule OpSubgroupImageBlockWriteINTEL o0, o1, o2 => emit 4, (4 << 16) | 5578, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupImageMediaBlockReadINTEL: opcode 5580)"
+rule OpSubgroupImageMediaBlockReadINTEL ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5580, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupImageMediaBlockWriteINTEL: opcode 5581)"
+rule OpSubgroupImageMediaBlockWriteINTEL o0, o1, o2, o3, o4 => emit 4, (6 << 16) | 5581, o0, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupBitcastShuffleINTEL: opcode 6208)"
+rule OpSubgroupBitcastShuffleINTEL ty, id, o2 => emit 4, (4 << 16) | 6208, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupBlockPrefetchINTEL: opcode 6221)"
+rule OpSubgroupBlockPrefetchINTEL o0, o1 => emit 4, (3 << 16) | 6221, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroup2DBlockLoadINTEL: opcode 6231)"
+rule OpSubgroup2DBlockLoadINTEL o0, o1, o2, o3, o4, o5, o6, o7, o8, o9 => emit 4, (11 << 16) | 6231, o0, o1, o2, o3, o4, o5, o6, o7, o8, o9
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroup2DBlockLoadTransformINTEL: opcode 6232)"
+rule OpSubgroup2DBlockLoadTransformINTEL o0, o1, o2, o3, o4, o5, o6, o7, o8, o9 => emit 4, (11 << 16) | 6232, o0, o1, o2, o3, o4, o5, o6, o7, o8, o9
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroup2DBlockLoadTransposeINTEL: opcode 6233)"
+rule OpSubgroup2DBlockLoadTransposeINTEL o0, o1, o2, o3, o4, o5, o6, o7, o8, o9 => emit 4, (11 << 16) | 6233, o0, o1, o2, o3, o4, o5, o6, o7, o8, o9
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroup2DBlockPrefetchINTEL: opcode 6234)"
+rule OpSubgroup2DBlockPrefetchINTEL o0, o1, o2, o3, o4, o5, o6, o7, o8 => emit 4, (10 << 16) | 6234, o0, o1, o2, o3, o4, o5, o6, o7, o8
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroup2DBlockStoreINTEL: opcode 6235)"
+rule OpSubgroup2DBlockStoreINTEL o0, o1, o2, o3, o4, o5, o6, o7, o8, o9 => emit 4, (11 << 16) | 6235, o0, o1, o2, o3, o4, o5, o6, o7, o8, o9
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpSubgroupMatrixMultiplyAccumulateINTEL: opcode 6237)"
+rule OpSubgroupMatrixMultiplyAccumulateINTEL ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 6237, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupIMulKHR: opcode 6401)"
+rule OpGroupIMulKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6401, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupFMulKHR: opcode 6402)"
+rule OpGroupFMulKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6402, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupBitwiseAndKHR: opcode 6403)"
+rule OpGroupBitwiseAndKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6403, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupBitwiseOrKHR: opcode 6404)"
+rule OpGroupBitwiseOrKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6404, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupBitwiseXorKHR: opcode 6405)"
+rule OpGroupBitwiseXorKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6405, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupLogicalAndKHR: opcode 6406)"
+rule OpGroupLogicalAndKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6406, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupLogicalOrKHR: opcode 6407)"
+rule OpGroupLogicalOrKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6407, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Group (OpGroupLogicalXorKHR: opcode 6408)"
+rule OpGroupLogicalXorKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6408, ty, id, o2, o3, o4
+
+; ---- Image ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpSampledImage: opcode 86)"
+rule OpSampledImage ty, id, o2, o3 => emit 4, (5 << 16) | 86, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleImplicitLod: opcode 87)"
+rule OpImageSampleImplicitLod ty, id, o2, o3 => emit 4, (5 << 16) | 87, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleExplicitLod: opcode 88)"
+rule OpImageSampleExplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 88, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleDrefImplicitLod: opcode 89)"
+rule OpImageSampleDrefImplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 89, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleDrefExplicitLod: opcode 90)"
+rule OpImageSampleDrefExplicitLod ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 90, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleProjImplicitLod: opcode 91)"
+rule OpImageSampleProjImplicitLod ty, id, o2, o3 => emit 4, (5 << 16) | 91, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleProjExplicitLod: opcode 92)"
+rule OpImageSampleProjExplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 92, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleProjDrefImplicitLod: opcode 93)"
+rule OpImageSampleProjDrefImplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 93, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleProjDrefExplicitLod: opcode 94)"
+rule OpImageSampleProjDrefExplicitLod ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 94, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageFetch: opcode 95)"
+rule OpImageFetch ty, id, o2, o3 => emit 4, (5 << 16) | 95, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageGather: opcode 96)"
+rule OpImageGather ty, id, o2, o3, o4 => emit 4, (6 << 16) | 96, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageDrefGather: opcode 97)"
+rule OpImageDrefGather ty, id, o2, o3, o4 => emit 4, (6 << 16) | 97, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageRead: opcode 98)"
+rule OpImageRead ty, id, o2, o3 => emit 4, (5 << 16) | 98, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageWrite: opcode 99)"
+rule OpImageWrite o0, o1, o2 => emit 4, (4 << 16) | 99, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImage: opcode 100)"
+rule OpImage ty, id, o2 => emit 4, (4 << 16) | 100, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQueryFormat: opcode 101)"
+rule OpImageQueryFormat ty, id, o2 => emit 4, (4 << 16) | 101, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQueryOrder: opcode 102)"
+rule OpImageQueryOrder ty, id, o2 => emit 4, (4 << 16) | 102, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQuerySizeLod: opcode 103)"
+rule OpImageQuerySizeLod ty, id, o2, o3 => emit 4, (5 << 16) | 103, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQuerySize: opcode 104)"
+rule OpImageQuerySize ty, id, o2 => emit 4, (4 << 16) | 104, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQueryLod: opcode 105)"
+rule OpImageQueryLod ty, id, o2, o3 => emit 4, (5 << 16) | 105, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQueryLevels: opcode 106)"
+rule OpImageQueryLevels ty, id, o2 => emit 4, (4 << 16) | 106, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageQuerySamples: opcode 107)"
+rule OpImageQuerySamples ty, id, o2 => emit 4, (4 << 16) | 107, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleImplicitLod: opcode 305)"
+rule OpImageSparseSampleImplicitLod ty, id, o2, o3 => emit 4, (5 << 16) | 305, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleExplicitLod: opcode 306)"
+rule OpImageSparseSampleExplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 306, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleDrefImplicitLod: opcode 307)"
+rule OpImageSparseSampleDrefImplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 307, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleDrefExplicitLod: opcode 308)"
+rule OpImageSparseSampleDrefExplicitLod ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 308, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleProjImplicitLod: opcode 309)"
+rule OpImageSparseSampleProjImplicitLod ty, id, o2, o3 => emit 4, (5 << 16) | 309, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleProjExplicitLod: opcode 310)"
+rule OpImageSparseSampleProjExplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 310, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleProjDrefImplicitLod: opcode 311)"
+rule OpImageSparseSampleProjDrefImplicitLod ty, id, o2, o3, o4 => emit 4, (6 << 16) | 311, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseSampleProjDrefExplicitLod: opcode 312)"
+rule OpImageSparseSampleProjDrefExplicitLod ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 312, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseFetch: opcode 313)"
+rule OpImageSparseFetch ty, id, o2, o3 => emit 4, (5 << 16) | 313, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseGather: opcode 314)"
+rule OpImageSparseGather ty, id, o2, o3, o4 => emit 4, (6 << 16) | 314, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseDrefGather: opcode 315)"
+rule OpImageSparseDrefGather ty, id, o2, o3, o4 => emit 4, (6 << 16) | 315, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseTexelsResident: opcode 316)"
+rule OpImageSparseTexelsResident ty, id, o2 => emit 4, (4 << 16) | 316, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSparseRead: opcode 320)"
+rule OpImageSparseRead ty, id, o2, o3 => emit 4, (5 << 16) | 320, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpColorAttachmentReadEXT: opcode 4160)"
+rule OpColorAttachmentReadEXT ty, id, o2 => emit 4, (4 << 16) | 4160, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpDepthAttachmentReadEXT: opcode 4161)"
+rule OpDepthAttachmentReadEXT ty, id => emit 4, (3 << 16) | 4161, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpStencilAttachmentReadEXT: opcode 4162)"
+rule OpStencilAttachmentReadEXT ty, id => emit 4, (3 << 16) | 4162, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleWeightedQCOM: opcode 4480)"
+rule OpImageSampleWeightedQCOM ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4480, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBoxFilterQCOM: opcode 4481)"
+rule OpImageBoxFilterQCOM ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4481, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchSSDQCOM: opcode 4482)"
+rule OpImageBlockMatchSSDQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4482, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchSADQCOM: opcode 4483)"
+rule OpImageBlockMatchSADQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4483, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchWindowSSDQCOM: opcode 4500)"
+rule OpImageBlockMatchWindowSSDQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4500, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchWindowSADQCOM: opcode 4501)"
+rule OpImageBlockMatchWindowSADQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4501, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchGatherSSDQCOM: opcode 4502)"
+rule OpImageBlockMatchGatherSSDQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4502, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageBlockMatchGatherSADQCOM: opcode 4503)"
+rule OpImageBlockMatchGatherSADQCOM ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 4503, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageVectorReadQCOM: opcode 4537)"
+rule OpImageVectorReadQCOM ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 4537, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageVectorWriteQCOM: opcode 4538)"
+rule OpImageVectorWriteQCOM o0, o1, o2, o3, o4, o5 => emit 4, (7 << 16) | 4538, o0, o1, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageGatherQCOM: opcode 4545)"
+rule OpImageGatherQCOM ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 4545, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpImageSampleFootprintNV: opcode 5283)"
+rule OpImageSampleFootprintNV ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5283, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpConvertHandleToImageINTEL: opcode 6529)"
+rule OpConvertHandleToImageINTEL ty, id, o2 => emit 4, (4 << 16) | 6529, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpConvertHandleToSamplerINTEL: opcode 6530)"
+rule OpConvertHandleToSamplerINTEL ty, id, o2 => emit 4, (4 << 16) | 6530, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Image (OpConvertHandleToSampledImageINTEL: opcode 6531)"
+rule OpConvertHandleToSampledImageINTEL ty, id, o2 => emit 4, (4 << 16) | 6531, ty, id, o2
+
+; ---- Memory ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpVariable: opcode 59)"
+rule OpVariable ty, id, o2 => emit 4, (4 << 16) | 59, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpImageTexelPointer: opcode 60)"
+rule OpImageTexelPointer ty, id, o2, o3, o4 => emit 4, (6 << 16) | 60, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpLoad: opcode 61)"
+rule OpLoad ty, id, o2 => emit 4, (4 << 16) | 61, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpStore: opcode 62)"
+rule OpStore o0, o1 => emit 4, (3 << 16) | 62, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCopyMemory: opcode 63)"
+rule OpCopyMemory o0, o1 => emit 4, (3 << 16) | 63, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCopyMemorySized: opcode 64)"
+rule OpCopyMemorySized o0, o1, o2 => emit 4, (4 << 16) | 64, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpArrayLength: opcode 68)"
+rule OpArrayLength ty, id, o2, o3 => emit 4, (5 << 16) | 68, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpGenericPtrMemSemantics: opcode 69)"
+rule OpGenericPtrMemSemantics ty, id, o2 => emit 4, (4 << 16) | 69, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpPtrEqual: opcode 401)"
+rule OpPtrEqual ty, id, o2, o3 => emit 4, (5 << 16) | 401, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpPtrNotEqual: opcode 402)"
+rule OpPtrNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 402, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpPtrDiff: opcode 403)"
+rule OpPtrDiff ty, id, o2, o3 => emit 4, (5 << 16) | 403, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpUntypedVariableKHR: opcode 4418)"
+rule OpUntypedVariableKHR ty, id, o2 => emit 4, (4 << 16) | 4418, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpUntypedArrayLengthKHR: opcode 4425)"
+rule OpUntypedArrayLengthKHR ty, id, o2, o3, o4 => emit 4, (6 << 16) | 4425, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpUntypedPrefetchKHR: opcode 4426)"
+rule OpUntypedPrefetchKHR o0, o1 => emit 4, (3 << 16) | 4426, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeMatrixLoadKHR: opcode 4457)"
+rule OpCooperativeMatrixLoadKHR ty, id, o2, o3 => emit 4, (5 << 16) | 4457, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeMatrixStoreKHR: opcode 4458)"
+rule OpCooperativeMatrixStoreKHR o0, o1, o2 => emit 4, (4 << 16) | 4458, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpBufferPointerEXT: opcode 5119)"
+rule OpBufferPointerEXT ty, id, o2 => emit 4, (4 << 16) | 5119, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpUntypedImageTexelPointerEXT: opcode 5126)"
+rule OpUntypedImageTexelPointerEXT ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5126, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeVectorLoadNV: opcode 5302)"
+rule OpCooperativeVectorLoadNV ty, id, o2, o3 => emit 4, (5 << 16) | 5302, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeVectorStoreNV: opcode 5303)"
+rule OpCooperativeVectorStoreNV o0, o1, o2 => emit 4, (4 << 16) | 5303, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeMatrixLoadTensorNV: opcode 5367)"
+rule OpCooperativeMatrixLoadTensorNV ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 5367, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpCooperativeMatrixStoreTensorNV: opcode 5368)"
+rule OpCooperativeMatrixStoreTensorNV o0, o1, o2, o3, o4 => emit 4, (6 << 16) | 5368, o0, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpRawAccessChainNV: opcode 5398)"
+rule OpRawAccessChainNV ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 5398, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpVariableLengthArrayINTEL: opcode 5818)"
+rule OpVariableLengthArrayINTEL ty, id, o2 => emit 4, (4 << 16) | 5818, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpSaveMemoryINTEL: opcode 5819)"
+rule OpSaveMemoryINTEL ty, id => emit 4, (3 << 16) | 5819, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpRestoreMemoryINTEL: opcode 5820)"
+rule OpRestoreMemoryINTEL o0 => emit 4, (2 << 16) | 5820, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpUntypedVariableLengthArrayINTEL: opcode 6244)"
+rule OpUntypedVariableLengthArrayINTEL ty, id, o2, o3 => emit 4, (5 << 16) | 6244, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpPredicatedLoadINTEL: opcode 6258)"
+rule OpPredicatedLoadINTEL ty, id, o2, o3, o4 => emit 4, (6 << 16) | 6258, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpPredicatedStoreINTEL: opcode 6259)"
+rule OpPredicatedStoreINTEL o0, o1, o2 => emit 4, (4 << 16) | 6259, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpMaskedGatherINTEL: opcode 6428)"
+rule OpMaskedGatherINTEL ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 6428, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Memory (OpMaskedScatterINTEL: opcode 6429)"
+rule OpMaskedScatterINTEL o0, o1, o2, o3 => emit 4, (5 << 16) | 6429, o0, o1, o2, o3
+
+; ---- Miscellaneous ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpNop: opcode 0)"
+rule OpNop => emit 4, (1 << 16) | 0
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpUndef: opcode 1)"
+rule OpUndef ty, id => emit 4, (3 << 16) | 1, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpSizeOf: opcode 321)"
+rule OpSizeOf ty, id, o2 => emit 4, (4 << 16) | 321, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpCooperativeMatrixLengthKHR: opcode 4460)"
+rule OpCooperativeMatrixLengthKHR ty, id, o2 => emit 4, (4 << 16) | 4460, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpReadClockKHR: opcode 5056)"
+rule OpReadClockKHR ty, id, o2 => emit 4, (4 << 16) | 5056, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpPoisonKHR: opcode 5158)"
+rule OpPoisonKHR ty, id => emit 4, (3 << 16) | 5158, ty, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpFreezeKHR: opcode 5159)"
+rule OpFreezeKHR ty, id, o2 => emit 4, (4 << 16) | 5159, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpCooperativeMatrixGetCoordinateEXT: opcode 5363)"
+rule OpCooperativeMatrixGetCoordinateEXT ty, id, o2, o3 => emit 4, (5 << 16) | 5363, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpAssumeTrueKHR: opcode 5630)"
+rule OpAssumeTrueKHR o0 => emit 4, (2 << 16) | 5630, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpExpectKHR: opcode 5631)"
+rule OpExpectKHR ty, id, o2, o3 => emit 4, (5 << 16) | 5631, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpArithmeticFenceEXT: opcode 6145)"
+rule OpArithmeticFenceEXT ty, id, o2 => emit 4, (4 << 16) | 6145, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Miscellaneous (OpPauseINTEL: opcode 6267)"
+rule OpPauseINTEL o0 => emit 4, (2 << 16) | 6267, o0
+
+; ---- Mode-Setting ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Mode-Setting (OpMemoryModel: opcode 14)"
+rule OpMemoryModel o0, o1 => emit 4, (3 << 16) | 14, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Mode-Setting (OpExecutionMode: opcode 16)"
+rule OpExecutionMode o0, o1 => emit 4, (3 << 16) | 16, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Mode-Setting (OpCapability: opcode 17)"
+rule OpCapability o0 => emit 4, (2 << 16) | 17, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Mode-Setting (OpExecutionModeId: opcode 331)"
+rule OpExecutionModeId o0, o1 => emit 4, (3 << 16) | 331, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Mode-Setting (OpConditionalCapabilityINTEL: opcode 6250)"
+rule OpConditionalCapabilityINTEL o0, o1 => emit 4, (3 << 16) | 6250, o0, o1
+
+; ---- Non-Uniform ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformElect: opcode 333)"
+rule OpGroupNonUniformElect ty, id, o2 => emit 4, (4 << 16) | 333, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformAll: opcode 334)"
+rule OpGroupNonUniformAll ty, id, o2, o3 => emit 4, (5 << 16) | 334, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformAny: opcode 335)"
+rule OpGroupNonUniformAny ty, id, o2, o3 => emit 4, (5 << 16) | 335, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformAllEqual: opcode 336)"
+rule OpGroupNonUniformAllEqual ty, id, o2, o3 => emit 4, (5 << 16) | 336, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBroadcast: opcode 337)"
+rule OpGroupNonUniformBroadcast ty, id, o2, o3, o4 => emit 4, (6 << 16) | 337, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBroadcastFirst: opcode 338)"
+rule OpGroupNonUniformBroadcastFirst ty, id, o2, o3 => emit 4, (5 << 16) | 338, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBallot: opcode 339)"
+rule OpGroupNonUniformBallot ty, id, o2, o3 => emit 4, (5 << 16) | 339, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformInverseBallot: opcode 340)"
+rule OpGroupNonUniformInverseBallot ty, id, o2, o3 => emit 4, (5 << 16) | 340, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBallotBitExtract: opcode 341)"
+rule OpGroupNonUniformBallotBitExtract ty, id, o2, o3, o4 => emit 4, (6 << 16) | 341, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBallotBitCount: opcode 342)"
+rule OpGroupNonUniformBallotBitCount ty, id, o2, o3, o4 => emit 4, (6 << 16) | 342, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBallotFindLSB: opcode 343)"
+rule OpGroupNonUniformBallotFindLSB ty, id, o2, o3 => emit 4, (5 << 16) | 343, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBallotFindMSB: opcode 344)"
+rule OpGroupNonUniformBallotFindMSB ty, id, o2, o3 => emit 4, (5 << 16) | 344, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformShuffle: opcode 345)"
+rule OpGroupNonUniformShuffle ty, id, o2, o3, o4 => emit 4, (6 << 16) | 345, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformShuffleXor: opcode 346)"
+rule OpGroupNonUniformShuffleXor ty, id, o2, o3, o4 => emit 4, (6 << 16) | 346, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformShuffleUp: opcode 347)"
+rule OpGroupNonUniformShuffleUp ty, id, o2, o3, o4 => emit 4, (6 << 16) | 347, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformShuffleDown: opcode 348)"
+rule OpGroupNonUniformShuffleDown ty, id, o2, o3, o4 => emit 4, (6 << 16) | 348, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformIAdd: opcode 349)"
+rule OpGroupNonUniformIAdd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 349, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformFAdd: opcode 350)"
+rule OpGroupNonUniformFAdd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 350, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformIMul: opcode 351)"
+rule OpGroupNonUniformIMul ty, id, o2, o3, o4 => emit 4, (6 << 16) | 351, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformFMul: opcode 352)"
+rule OpGroupNonUniformFMul ty, id, o2, o3, o4 => emit 4, (6 << 16) | 352, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformSMin: opcode 353)"
+rule OpGroupNonUniformSMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 353, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformUMin: opcode 354)"
+rule OpGroupNonUniformUMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 354, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformFMin: opcode 355)"
+rule OpGroupNonUniformFMin ty, id, o2, o3, o4 => emit 4, (6 << 16) | 355, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformSMax: opcode 356)"
+rule OpGroupNonUniformSMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 356, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformUMax: opcode 357)"
+rule OpGroupNonUniformUMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 357, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformFMax: opcode 358)"
+rule OpGroupNonUniformFMax ty, id, o2, o3, o4 => emit 4, (6 << 16) | 358, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBitwiseAnd: opcode 359)"
+rule OpGroupNonUniformBitwiseAnd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 359, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBitwiseOr: opcode 360)"
+rule OpGroupNonUniformBitwiseOr ty, id, o2, o3, o4 => emit 4, (6 << 16) | 360, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformBitwiseXor: opcode 361)"
+rule OpGroupNonUniformBitwiseXor ty, id, o2, o3, o4 => emit 4, (6 << 16) | 361, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformLogicalAnd: opcode 362)"
+rule OpGroupNonUniformLogicalAnd ty, id, o2, o3, o4 => emit 4, (6 << 16) | 362, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformLogicalOr: opcode 363)"
+rule OpGroupNonUniformLogicalOr ty, id, o2, o3, o4 => emit 4, (6 << 16) | 363, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformLogicalXor: opcode 364)"
+rule OpGroupNonUniformLogicalXor ty, id, o2, o3, o4 => emit 4, (6 << 16) | 364, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformQuadBroadcast: opcode 365)"
+rule OpGroupNonUniformQuadBroadcast ty, id, o2, o3, o4 => emit 4, (6 << 16) | 365, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformQuadSwap: opcode 366)"
+rule OpGroupNonUniformQuadSwap ty, id, o2, o3, o4 => emit 4, (6 << 16) | 366, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformQuadAllKHR: opcode 5110)"
+rule OpGroupNonUniformQuadAllKHR ty, id, o2 => emit 4, (4 << 16) | 5110, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformQuadAnyKHR: opcode 5111)"
+rule OpGroupNonUniformQuadAnyKHR ty, id, o2 => emit 4, (4 << 16) | 5111, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Non-Uniform (OpGroupNonUniformPartitionEXT: opcode 5296)"
+rule OpGroupNonUniformPartitionEXT ty, id, o2 => emit 4, (4 << 16) | 5296, ty, id, o2
+
+; ---- Pipe ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpReadPipe: opcode 274)"
+rule OpReadPipe ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 274, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpWritePipe: opcode 275)"
+rule OpWritePipe ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 275, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpReservedReadPipe: opcode 276)"
+rule OpReservedReadPipe ty, id, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 276, ty, id, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpReservedWritePipe: opcode 277)"
+rule OpReservedWritePipe ty, id, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 277, ty, id, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpReserveReadPipePackets: opcode 278)"
+rule OpReserveReadPipePackets ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 278, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpReserveWritePipePackets: opcode 279)"
+rule OpReserveWritePipePackets ty, id, o2, o3, o4, o5 => emit 4, (7 << 16) | 279, ty, id, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpCommitReadPipe: opcode 280)"
+rule OpCommitReadPipe o0, o1, o2, o3 => emit 4, (5 << 16) | 280, o0, o1, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpCommitWritePipe: opcode 281)"
+rule OpCommitWritePipe o0, o1, o2, o3 => emit 4, (5 << 16) | 281, o0, o1, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpIsValidReserveId: opcode 282)"
+rule OpIsValidReserveId ty, id, o2 => emit 4, (4 << 16) | 282, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGetNumPipePackets: opcode 283)"
+rule OpGetNumPipePackets ty, id, o2, o3, o4 => emit 4, (6 << 16) | 283, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGetMaxPipePackets: opcode 284)"
+rule OpGetMaxPipePackets ty, id, o2, o3, o4 => emit 4, (6 << 16) | 284, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGroupReserveReadPipePackets: opcode 285)"
+rule OpGroupReserveReadPipePackets ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 285, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGroupReserveWritePipePackets: opcode 286)"
+rule OpGroupReserveWritePipePackets ty, id, o2, o3, o4, o5, o6 => emit 4, (8 << 16) | 286, ty, id, o2, o3, o4, o5, o6
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGroupCommitReadPipe: opcode 287)"
+rule OpGroupCommitReadPipe o0, o1, o2, o3, o4 => emit 4, (6 << 16) | 287, o0, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpGroupCommitWritePipe: opcode 288)"
+rule OpGroupCommitWritePipe o0, o1, o2, o3, o4 => emit 4, (6 << 16) | 288, o0, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpConstantPipeStorage: opcode 323)"
+rule OpConstantPipeStorage ty, id, o2, o3, o4 => emit 4, (6 << 16) | 323, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Pipe (OpCreatePipeFromPipeStorage: opcode 324)"
+rule OpCreatePipeFromPipeStorage ty, id, o2 => emit 4, (4 << 16) | 324, ty, id, o2
+
+; ---- Primitive ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Primitive (OpEmitVertex: opcode 218)"
+rule OpEmitVertex => emit 4, (1 << 16) | 218
+@from "Khronos SPIR-V Unified Spec, §3.42 Primitive (OpEndPrimitive: opcode 219)"
+rule OpEndPrimitive => emit 4, (1 << 16) | 219
+@from "Khronos SPIR-V Unified Spec, §3.42 Primitive (OpEmitStreamVertex: opcode 220)"
+rule OpEmitStreamVertex o0 => emit 4, (2 << 16) | 220, o0
+@from "Khronos SPIR-V Unified Spec, §3.42 Primitive (OpEndStreamPrimitive: opcode 221)"
+rule OpEndStreamPrimitive o0 => emit 4, (2 << 16) | 221, o0
+
+; ---- Relational_and_Logical ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpAny: opcode 154)"
+rule OpAny ty, id, o2 => emit 4, (4 << 16) | 154, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpAll: opcode 155)"
+rule OpAll ty, id, o2 => emit 4, (4 << 16) | 155, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIsNan: opcode 156)"
+rule OpIsNan ty, id, o2 => emit 4, (4 << 16) | 156, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIsInf: opcode 157)"
+rule OpIsInf ty, id, o2 => emit 4, (4 << 16) | 157, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIsFinite: opcode 158)"
+rule OpIsFinite ty, id, o2 => emit 4, (4 << 16) | 158, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIsNormal: opcode 159)"
+rule OpIsNormal ty, id, o2 => emit 4, (4 << 16) | 159, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSignBitSet: opcode 160)"
+rule OpSignBitSet ty, id, o2 => emit 4, (4 << 16) | 160, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLessOrGreater: opcode 161)"
+rule OpLessOrGreater ty, id, o2, o3 => emit 4, (5 << 16) | 161, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpOrdered: opcode 162)"
+rule OpOrdered ty, id, o2, o3 => emit 4, (5 << 16) | 162, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpUnordered: opcode 163)"
+rule OpUnordered ty, id, o2, o3 => emit 4, (5 << 16) | 163, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalEqual: opcode 164)"
+rule OpLogicalEqual ty, id, o2, o3 => emit 4, (5 << 16) | 164, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalNotEqual: opcode 165)"
+rule OpLogicalNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 165, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalOr: opcode 166)"
+rule OpLogicalOr ty, id, o2, o3 => emit 4, (5 << 16) | 166, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalAnd: opcode 167)"
+rule OpLogicalAnd ty, id, o2, o3 => emit 4, (5 << 16) | 167, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalNot: opcode 168)"
+rule OpLogicalNot ty, id, o2 => emit 4, (4 << 16) | 168, ty, id, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSelect: opcode 169)"
+rule OpSelect ty, id, o2, o3, o4 => emit 4, (6 << 16) | 169, ty, id, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIEqual: opcode 170)"
+rule OpIEqual ty, id, o2, o3 => emit 4, (5 << 16) | 170, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpINotEqual: opcode 171)"
+rule OpINotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 171, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpUGreaterThan: opcode 172)"
+rule OpUGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 172, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSGreaterThan: opcode 173)"
+rule OpSGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 173, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpUGreaterThanEqual: opcode 174)"
+rule OpUGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 174, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSGreaterThanEqual: opcode 175)"
+rule OpSGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 175, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpULessThan: opcode 176)"
+rule OpULessThan ty, id, o2, o3 => emit 4, (5 << 16) | 176, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSLessThan: opcode 177)"
+rule OpSLessThan ty, id, o2, o3 => emit 4, (5 << 16) | 177, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpULessThanEqual: opcode 178)"
+rule OpULessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 178, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSLessThanEqual: opcode 179)"
+rule OpSLessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 179, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdEqual: opcode 180)"
+rule OpFOrdEqual ty, id, o2, o3 => emit 4, (5 << 16) | 180, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordEqual: opcode 181)"
+rule OpFUnordEqual ty, id, o2, o3 => emit 4, (5 << 16) | 181, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdNotEqual: opcode 182)"
+rule OpFOrdNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 182, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordNotEqual: opcode 183)"
+rule OpFUnordNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 183, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdLessThan: opcode 184)"
+rule OpFOrdLessThan ty, id, o2, o3 => emit 4, (5 << 16) | 184, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordLessThan: opcode 185)"
+rule OpFUnordLessThan ty, id, o2, o3 => emit 4, (5 << 16) | 185, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdGreaterThan: opcode 186)"
+rule OpFOrdGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 186, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordGreaterThan: opcode 187)"
+rule OpFUnordGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 187, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdLessThanEqual: opcode 188)"
+rule OpFOrdLessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 188, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordLessThanEqual: opcode 189)"
+rule OpFUnordLessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 189, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdGreaterThanEqual: opcode 190)"
+rule OpFOrdGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 190, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFUnordGreaterThanEqual: opcode 191)"
+rule OpFUnordGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 191, ty, id, o2, o3
+
+; ---- Tensor ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Tensor (OpTensorReadARM: opcode 4164)"
+rule OpTensorReadARM ty, id, o2, o3 => emit 4, (5 << 16) | 4164, ty, id, o2, o3
+@from "Khronos SPIR-V Unified Spec, §3.42 Tensor (OpTensorWriteARM: opcode 4165)"
+rule OpTensorWriteARM o0, o1, o2 => emit 4, (4 << 16) | 4165, o0, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Tensor (OpTensorQuerySizeARM: opcode 4166)"
+rule OpTensorQuerySizeARM ty, id, o2, o3 => emit 4, (5 << 16) | 4166, ty, id, o2, o3
+
+; ---- Type-Declaration ----
+
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeVoid: opcode 19)"
+rule OpTypeVoid id => emit 4, (2 << 16) | 19, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeBool: opcode 20)"
+rule OpTypeBool id => emit 4, (2 << 16) | 20, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeInt: opcode 21)"
+rule OpTypeInt id, o1, o2 => emit 4, (4 << 16) | 21, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeFloat: opcode 22)"
+rule OpTypeFloat id, o1 => emit 4, (3 << 16) | 22, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeVector: opcode 23)"
+rule OpTypeVector id, o1, o2 => emit 4, (4 << 16) | 23, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeMatrix: opcode 24)"
+rule OpTypeMatrix id, o1, o2 => emit 4, (4 << 16) | 24, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeImage: opcode 25)"
+rule OpTypeImage id, o1, o2, o3, o4, o5, o6, o7 => emit 4, (9 << 16) | 25, id, o1, o2, o3, o4, o5, o6, o7
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeSampler: opcode 26)"
+rule OpTypeSampler id => emit 4, (2 << 16) | 26, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeSampledImage: opcode 27)"
+rule OpTypeSampledImage id, o1 => emit 4, (3 << 16) | 27, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeArray: opcode 28)"
+rule OpTypeArray id, o1, o2 => emit 4, (4 << 16) | 28, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeRuntimeArray: opcode 29)"
+rule OpTypeRuntimeArray id, o1 => emit 4, (3 << 16) | 29, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypePointer: opcode 32)"
+rule OpTypePointer id, o1, o2 => emit 4, (4 << 16) | 32, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeEvent: opcode 34)"
+rule OpTypeEvent id => emit 4, (2 << 16) | 34, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeDeviceEvent: opcode 35)"
+rule OpTypeDeviceEvent id => emit 4, (2 << 16) | 35, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeReserveId: opcode 36)"
+rule OpTypeReserveId id => emit 4, (2 << 16) | 36, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeQueue: opcode 37)"
+rule OpTypeQueue id => emit 4, (2 << 16) | 37, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypePipe: opcode 38)"
+rule OpTypePipe id, o1 => emit 4, (3 << 16) | 38, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeForwardPointer: opcode 39)"
+rule OpTypeForwardPointer o0, o1 => emit 4, (3 << 16) | 39, o0, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypePipeStorage: opcode 322)"
+rule OpTypePipeStorage id => emit 4, (2 << 16) | 322, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeNamedBarrier: opcode 327)"
+rule OpTypeNamedBarrier id => emit 4, (2 << 16) | 327, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeTensorARM: opcode 4163)"
+rule OpTypeTensorARM id, o1 => emit 4, (3 << 16) | 4163, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeUntypedPointerKHR: opcode 4417)"
+rule OpTypeUntypedPointerKHR id, o1 => emit 4, (3 << 16) | 4417, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeCooperativeMatrixKHR: opcode 4456)"
+rule OpTypeCooperativeMatrixKHR id, o1, o2, o3, o4, o5 => emit 4, (7 << 16) | 4456, id, o1, o2, o3, o4, o5
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeRayQueryKHR: opcode 4472)"
+rule OpTypeRayQueryKHR id => emit 4, (2 << 16) | 4472, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeBufferEXT: opcode 5115)"
+rule OpTypeBufferEXT id, o1 => emit 4, (3 << 16) | 5115, id, o1
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeHitObjectNV: opcode 5281)"
+rule OpTypeHitObjectNV id => emit 4, (2 << 16) | 5281, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeVectorIdEXT: opcode 5288)"
+rule OpTypeVectorIdEXT id, o1, o2 => emit 4, (4 << 16) | 5288, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeHitObjectEXT: opcode 5313)"
+rule OpTypeHitObjectEXT id => emit 4, (2 << 16) | 5313, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeAccelerationStructureKHR: opcode 5341)"
+rule OpTypeAccelerationStructureKHR id => emit 4, (2 << 16) | 5341, id
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeCooperativeMatrixNV: opcode 5358)"
+rule OpTypeCooperativeMatrixNV id, o1, o2, o3, o4 => emit 4, (6 << 16) | 5358, id, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeTensorLayoutNV: opcode 5370)"
+rule OpTypeTensorLayoutNV id, o1, o2 => emit 4, (4 << 16) | 5370, id, o1, o2
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeCooperativeVectorMatrixEXT: opcode 5387)"
+rule OpTypeCooperativeVectorMatrixEXT id, o1, o2, o3, o4 => emit 4, (6 << 16) | 5387, id, o1, o2, o3, o4
+@from "Khronos SPIR-V Unified Spec, §3.42 Type-Declaration (OpTypeBufferSurfaceINTEL: opcode 6086)"
+rule OpTypeBufferSurfaceINTEL id, o1 => emit 4, (3 << 16) | 6086, id, o1

@@ -1,0 +1,171 @@
+; gen/air-ext.fi – Auto-generated Apple Metal AIR 2.5 / LLVM 13.0.1 GPU bitcode instruction rules.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/llvm/llvm-project (llvmorg-13.0.1, vendored in third_party/isa-specs/air/)
+; Generator: python3 tools/gen_isa_rules.py air
+; Layer:     opt-in GPU-relevant LLVM IR bitcode rules (`air.bc.rec`); include after `lib/air.fi`.
+
+; ---- Floating-point FCmp predicates (LLVM LangRef fcmp) ----
+
+let air.fcmp.oeq = 1
+let air.fcmp.ogt = 2
+let air.fcmp.oge = 3
+let air.fcmp.olt = 4
+let air.fcmp.ole = 5
+let air.fcmp.one = 6
+let air.fcmp.ord = 7
+let air.fcmp.uno = 8
+let air.fcmp.ueq = 9
+let air.fcmp.ugt = 10
+let air.fcmp.uge = 11
+let air.fcmp.ult = 12
+let air.fcmp.ule = 13
+let air.fcmp.une = 14
+
+; ---- Unary & Floating-Point Compare (LLVMBitCodes.h) ----
+
+@from "LLVM Language Reference, fneg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNOP=56, UNOP_FNEG=0)"
+rule air.fneg out, a
+    air.in.body
+    air.require a, air.f32
+    let .next = air_state[1]
+    air.bc.rec 56, .next - a, 0
+    air.ssa out, air.f32
+end
+
+@from "LLVM Language Reference, fcmp Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMP2=28)"
+rule air.fcmp out, predicate, a, b
+    air.in.body
+    assert (predicate >= air.fcmp.oeq) & (predicate <= air.fcmp.une), "invalid AIR float predicate"
+    air.require a, air.f32
+    air.require b, air.f32
+    let .next = air_state[1]
+    air.bc.rec 28, .next - a, .next - b, predicate
+    air.ssa out, air.i1
+    ghost air_state[6] = 1
+end
+
+; ---- Conversion / Cast Operations (FUNC_CODE_INST_CAST) ----
+
+@says "emit LLVM bitcode CAST record (3): [rel_val, dest_type_id, cast_opcode]"
+@from "LLVM Bitcode File Format, FUNCTION_BLOCK Contents (FUNC_CODE_INST_CAST=3)"
+rule air.cast.raw out, val, dest_ty, opc
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 3, .next - val, dest_ty, opc
+    air.ssa out, dest_ty
+end
+
+@from "LLVM Language Reference, trunc Instruction; LLVMBitCodes.h (CAST_TRUNC=0)"
+rule air.trunc out, val, dest_ty => air.cast.raw out, val, dest_ty, 0
+@from "LLVM Language Reference, zext Instruction; LLVMBitCodes.h (CAST_ZEXT=1)"
+rule air.zext out, val, dest_ty => air.cast.raw out, val, dest_ty, 1
+@from "LLVM Language Reference, sext Instruction; LLVMBitCodes.h (CAST_SEXT=2)"
+rule air.sext out, val, dest_ty => air.cast.raw out, val, dest_ty, 2
+@from "LLVM Language Reference, fptoui Instruction; LLVMBitCodes.h (CAST_FPTOUI=3)"
+rule air.fptoui out, val, dest_ty => air.cast.raw out, val, dest_ty, 3
+@from "LLVM Language Reference, fptosi Instruction; LLVMBitCodes.h (CAST_FPTOSI=4)"
+rule air.fptosi out, val, dest_ty => air.cast.raw out, val, dest_ty, 4
+@from "LLVM Language Reference, uitofp Instruction; LLVMBitCodes.h (CAST_UITOFP=5)"
+rule air.uitofp out, val, dest_ty => air.cast.raw out, val, dest_ty, 5
+@from "LLVM Language Reference, sitofp Instruction; LLVMBitCodes.h (CAST_SITOFP=6)"
+rule air.sitofp out, val, dest_ty => air.cast.raw out, val, dest_ty, 6
+@from "LLVM Language Reference, fptrunc Instruction; LLVMBitCodes.h (CAST_FPTRUNC=7)"
+rule air.fptrunc out, val, dest_ty => air.cast.raw out, val, dest_ty, 7
+@from "LLVM Language Reference, fpext Instruction; LLVMBitCodes.h (CAST_FPEXT=8)"
+rule air.fpext out, val, dest_ty => air.cast.raw out, val, dest_ty, 8
+@from "LLVM Language Reference, ptrtoint Instruction; LLVMBitCodes.h (CAST_PTRTOINT=9)"
+rule air.ptrtoint out, val, dest_ty => air.cast.raw out, val, dest_ty, 9
+@from "LLVM Language Reference, inttoptr Instruction; LLVMBitCodes.h (CAST_INTTOPTR=10)"
+rule air.inttoptr out, val, dest_ty => air.cast.raw out, val, dest_ty, 10
+@from "LLVM Language Reference, bitcast Instruction; LLVMBitCodes.h (CAST_BITCAST=11)"
+rule air.bitcast out, val, dest_ty => air.cast.raw out, val, dest_ty, 11
+@from "LLVM Language Reference, addrspacecast Instruction; LLVMBitCodes.h (CAST_ADDRSPACECAST=12)"
+rule air.addrspacecast out, val, dest_ty => air.cast.raw out, val, dest_ty, 12
+
+; ---- Vector, Aggregate, Memory, Atomic & Terminator Operations ----
+
+@from "LLVM Language Reference, unreachable Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNREACHABLE=15)"
+rule air.unreachable
+    air.in.body
+    air.bc.head 15, 0
+    ghost air_state[4] = 1
+end
+@from "LLVM Language Reference, fence Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FENCE=36)"
+rule air.fence ordering, syncscope
+    air.in.body
+    air.bc.rec 36, ordering, syncscope
+end
+@from "LLVM Language Reference, freeze Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FREEZE=58)"
+rule air.freeze out, val, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 58, .next - val
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, extractelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTELT=6)"
+rule air.extractelement out, vec, idx, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 6, .next - vec, .next - idx
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, insertelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTELT=7)"
+rule air.insertelement out, vec, val, idx, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 7, .next - vec, .next - val, .next - idx
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, shufflevector Instruction; LLVMBitCodes.h (FUNC_CODE_INST_SHUFFLEVEC=8)"
+rule air.shufflevector out, v1, v2, mask, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 8, .next - v1, .next - v2, .next - mask
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, extractvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTVAL=26)"
+rule air.extractvalue out, agg, idx, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 26, .next - agg, idx
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, insertvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTVAL=27)"
+rule air.insertvalue out, agg, val, idx, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 27, .next - agg, .next - val, idx
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, alloca Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ALLOCA=19)"
+rule air.alloca out, ty, count_ty, count, align
+    air.in.body
+    air.bc.rec 19, ty, count_ty, count, align
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, getelementptr Instruction; LLVMBitCodes.h (FUNC_CODE_INST_GEP=43)"
+rule air.getelementptr out, inbounds, ty, ptr, idx
+    air.in.body
+    let .next = air_state[1]
+    air.bc.rec 43, inbounds, ty, .next - ptr, .next - idx
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, atomicrmw Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ATOMICRMW=59)"
+rule air.atomicrmw out, ptr, val, op, vol, ord, scope, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.head 59, 6
+    air.bc.oper .next - ptr, .next - val, op, vol
+    air.bc.oper ord, scope
+    air.ssa out, ty
+end
+@from "LLVM Language Reference, cmpxchg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMPXCHG=46)"
+rule air.cmpxchg out, ptr, cmp, val, vol, succ_ord, scope, ty
+    air.in.body
+    let .next = air_state[1]
+    air.bc.head 46, 6
+    air.bc.oper .next - ptr, .next - cmp, .next - val, vol
+    air.bc.oper succ_ord, scope
+    air.ssa out, ty
+end
