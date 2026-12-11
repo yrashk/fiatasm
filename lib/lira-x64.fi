@@ -17,6 +17,26 @@
 
 include "x64.fi"
 
+; Lira statements that pass straight through to x64.fi take these ABI meanings (SPEC 15); the rest are in
+; lira-means.fi. The return address lives on the stack: `call` pushes it, `return` pops it.
+means push r:reg =>
+    v = r
+    a = rsp - 8
+    store(8, a, v)
+    rsp = a
+end
+means pop r:reg =>
+    v = load(8, rsp)
+    rsp = rsp + 8
+    r = v
+end
+means call t =>
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = t
+end
+
 let r0  : reg = rdi
 let r1  : reg = rsi
 let r2  : reg = rdx
@@ -150,13 +170,27 @@ end
 @says "indirect call through register r"
 @from "Intel SDM vol 2A, CALL: [REX.B] FF /2 (mod=11)"
 rule callr r:reg => emit 1, 0x40|(r>>3), 0xFF, 0xD0|(r&7)
+means
+    n = r
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = n
+end
 
 @says "Lira function prologue (no-op on x86-64; return address is already on stack)"
 rule begin => fill 0
+means pc = pc.next
 @says "Lira function epilogue"
 rule return => ret
+means
+    n = load(8, rsp)
+    rsp = rsp + 8
+    pc = n
+end
 @says "capture current stack pointer (used by linux.fi startup)"
 rule getsp d:reg => mov d, rsp
+means d = rsp
 
 ; ---- Device calls and C-ABI boundary ----
 
@@ -193,6 +227,16 @@ rule c.enter
     push r15
     mov ctx, rdi
 end
+means
+    store(8, rsp - 8, rbx)
+    store(8, rsp - 16, rbp)
+    store(8, rsp - 24, r12)
+    store(8, rsp - 32, r13)
+    store(8, rsp - 40, r14)
+    store(8, rsp - 48, r15)
+    rsp = rsp - 48
+    r15 = rdi
+end
 
 @says "C-callable exit thunk: return r0 in rax and restore callee-saved regs"
 rule c.leave
@@ -205,11 +249,29 @@ rule c.leave
     pop rbx
     ret
 end
+means
+    rax = rdi
+    r15 = load(8, rsp)
+    r14 = load(8, rsp + 8)
+    r13 = load(8, rsp + 16)
+    r12 = load(8, rsp + 24)
+    rbp = load(8, rsp + 32)
+    rbx = load(8, rsp + 40)
+    n = load(8, rsp + 48)
+    rsp = rsp + 56
+    pc = n
+end
 
 @says "return r0 to a C caller from a leaf device shim"
 rule c.ret0
     mov rax, r0
     ret
+end
+means
+    rax = rdi
+    n = load(8, rsp)
+    rsp = rsp + 8
+    pc = n
 end
 
 ; ---- Linux x86-64 system call shims (C-ABI args in rdi, rsi, rdx, rcx) ----

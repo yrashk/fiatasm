@@ -152,15 +152,17 @@ class Spec:
     """What a portable statement must do, from its meaning: `expect(stmt, origin, end)` gives
     (register writes {index: term}, memory term, next pc term, assumptions), as `prove.expected`."""
 
-    def __init__(s, *lib_paths, sp_scalar=None, sp_reg=None):
+    def __init__(s, *lib_paths, sp_scalar=None, sp_reg=None, portable=False):
+        """portable: Lira statements that pass straight through to native rules take their portable meaning
+        (lira-means.fi, or one attached in lira-*.fi), never the native rule's own."""
         s.lib_paths = lib_paths
-        s.sp_scalar, s.sp_reg = sp_scalar, sp_reg
+        s.sp_scalar, s.sp_reg, s.portable = sp_scalar, sp_reg, portable
         s._lib = None
 
     def expect(s, stmt, origin, end):
         if s._lib is None:
             s._lib = mn.Lib(*s.lib_paths)
-        found = s._lib.find(stmt)
+        found = s._lib.find(stmt, portable=s.portable)
         if not found:
             raise ValueError(f'no meaning for {stmt!r}')
         ir = s._lib.bind(found[0], found[1], {'$': origin})

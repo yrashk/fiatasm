@@ -15,6 +15,20 @@
 ;   - Variable-length encodings (`x.mem`, `x.imm`, `x.jcc`, `mov`, `jmp`) use `|` arms
 ;     (shortest first) so forward references ratchet cleanly during settling.
 
+;   - Meanings (SPEC 15): every instruction rule carries one. The state below is what they read and write:
+;     RFLAGS as six bits, XMM registers as low (`xmm`) and high (`xmmh`) halves, and MXCSR. Narrow GPR
+;     classes are slices of `reg`: 32-bit writes clear the upper half, 16- and 8-bit writes keep it.
+;     Undefined flags (Intel SDM vol 1, Appendix A) read `undefined`.
+
+state reg[16]
+state cf, pf, af, zf, sf, of : 1
+state xmm[16]
+state xmmh[16]
+state mxcsr : 32
+slice reg32 = reg[0:32] write zext
+slice reg16 = reg[0:16] write merge
+slice reg8 = reg[0:8] write merge
+
 ; ---- 64-bit general-purpose registers (class `reg`, encoding 0..15) ----
 
 let rax : reg = 0
@@ -140,6 +154,7 @@ rule x.mem r, b, o
     x.sib b
     emit 1, o
 |
+    assert fits(32, o), "displacement must fit signed 32 bits"
     emit 1, 0x80|((r&7)<<3)|(b&7)
     x.sib b
     emit 4, o
@@ -156,6 +171,7 @@ end
 @from "Intel SDM vol 2A, §2.1.5 Table 2-3 (SIB Byte)"
 rule x.sib_rm w, op, r, b, i, s, o
     assert i != 4, "rsp cannot be a SIB index"
+    assert fits(32, o), "displacement must fit signed 32 bits"
     assert (s == 1) | (s == 2) | (s == 4) | (s == 8), "SIB scale must be 1, 2, 4 or 8"
     emit 1, w|((r>>3)<<2)|((i>>3)<<1)|(b>>3), op
     if fits(8, o)
@@ -237,23 +253,29 @@ rule mov d:reg, v
     emit 1, 0x48|(d>>3), 0xB8|(d&7)
     emit 8, v
 end
+means d = v
 
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r"
 rule mov d:reg, s:reg => x.rr 0x89, s, d
+means d = s
 
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r"
 rule mov d:reg, [b:reg + o] => x.rm 0x48, 0x8B, d, b, o
+means d = load(8, b + o)
 
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r"
 rule mov [b:reg + o], s:reg => x.rm 0x48, 0x89, s, b, o
+means store(8, b + o, s)
 
 @says "64-bit load with SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (SIB)"
 rule mov d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8B, d, b, i, s, o
+means d = load(8, b + i * s + o)
 
 @says "64-bit store with SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (SIB)"
 rule mov [b:reg + i:reg * s + o], sreg:reg => x.sib_rm 0x48, 0x89, sreg, b, i, s, o
+means store(8, b + i * s + o, sreg)
 
 @says "64-bit RIP-relative load [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (RIP-relative)"
@@ -262,6 +284,7 @@ rule mov d:reg, ["rip" + t]
     emit 1, 0x48|((d>>3)<<2), 0x8B, 5|((d&7)<<3)
     emit 4, t - $ - 7
 end
+means d = load(8, t)
 
 @says "64-bit RIP-relative store [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (RIP-relative)"
@@ -270,6 +293,7 @@ rule mov ["rip" + t], s:reg
     emit 1, 0x48|((s>>3)<<2), 0x89, 5|((s&7)<<3)
     emit 4, t - $ - 7
 end
+means store(8, t, s)
 
 ; 32-bit moves (zero-extend to 64-bit GPR)
 @from "Intel SDM vol 2B, MOV: B8+rd id"
@@ -277,12 +301,16 @@ rule mov d:reg32, v
     emit 1, 0x40|(d>>3), 0xB8|(d&7)
     emit 4, v
 end
+means d = v
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
 rule mov d:reg32, s:reg32 => x.rr32 0x89, s, d
+means d = s
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
 rule mov d:reg32, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
+means d = load(4, b + o)
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
 rule mov [b:reg + o], s:reg32 => x.rm 0x40, 0x89, s, b, o
+means store(4, b + o, s)
 
 ; 16-bit moves (operand-size prefix 0x66)
 @from "Intel SDM vol 2B, MOV: 66 B8+rw iw"
@@ -290,28 +318,36 @@ rule mov d:reg16, v
     emit 1, 0x66, 0x40|(d>>3), 0xB8|(d&7)
     emit 2, v
 end
+means d = v
 @from "Intel SDM vol 2B, MOV: 66 89 /r"
 rule mov d:reg16, s:reg16 => emit 1, 0x66, 0x40|((s>>3)<<2)|(d>>3), 0x89, 0xC0|((s&7)<<3)|(d&7)
+means d = s
 @from "Intel SDM vol 2B, MOV: 66 8B /r"
 rule mov d:reg16, [b:reg + o]
     emit 1, 0x66
     x.rm 0x40, 0x8B, d, b, o
 end
+means d = load(2, b + o)
 @from "Intel SDM vol 2B, MOV: 66 89 /r"
 rule mov [b:reg + o], s:reg16
     emit 1, 0x66
     x.rm 0x40, 0x89, s, b, o
 end
+means store(2, b + o, s)
 
 ; 8-bit moves (uniform REX 0x40 so spl/bpl/sil/dil are addressable)
 @from "Intel SDM vol 2B, MOV: REX B0+rb ib"
 rule mov d:reg8, v => emit 1, 0x40|(d>>3), 0xB0|(d&7), v
+means d = v
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 rule mov d:reg8, s:reg8 => x.rr32 0x88, s, d
+means d = s
 @from "Intel SDM vol 2B, MOV: REX 8A /r"
 rule mov d:reg8, [b:reg + o] => x.rm 0x40, 0x8A, d, b, o
+means d = load(1, b + o)
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 rule mov [b:reg + o], s:reg8 => x.rm 0x40, 0x88, s, b, o
+means store(1, b + o, s)
 
 ; Guard against mismatched register widths silently falling through to immediate forms
 @says "reject mismatched register sizes in mov instead of treating register encoding as an immediate"
@@ -330,30 +366,39 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 @says "32-bit load, zero-extended to 64 bits by x86-64 architecture"
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
 rule mov4 d:reg, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
+means d = load(4, b + o)
 @says "32-bit store of low dword of s"
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
 rule mov4 [b:reg + o], s:reg => x.rm 0x40, 0x89, s, b, o
+means store(4, b + o, s)
 @says "8-bit store of low byte of s (REX prefix 0x40 ensures uniform SIL/DIL/SPL/BPL)"
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 rule mov1 [b:reg + o], s:reg => x.rm 0x40, 0x88, s, b, o
+means store(1, b + o, s)
 @says "8-bit load zero-extended to 64 bits"
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
 rule movzx1 d:reg, [b:reg + o]
     emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xB6
     x.mem d, b, o
 end
+means d = load(1, b + o)
 
 ; Zero- and sign-extending register moves
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
 rule movzx d:reg, s:reg8  => x.0frr 0xB6, d, s
+means d = s
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B7 /r"
 rule movzx d:reg, s:reg16 => x.0frr 0xB7, d, s
+means d = s
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BE /r"
 rule movsx d:reg, s:reg8  => x.0frr 0xBE, d, s
+means d = sext(8, s)
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BF /r"
 rule movsx d:reg, s:reg16 => x.0frr 0xBF, d, s
+means d = sext(16, s)
 @from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
 rule movsx d:reg, s:reg32 => x.rr 0x63, d, s
+means d = sext(32, s)
 
 @says "RIP-relative effective address (ModRM mod=00 rm=101); disp32 from next instruction"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (RIP-relative)"
@@ -362,106 +407,595 @@ rule lea d:reg, t
     emit 1, 0x48|((d>>3)<<2), 0x8D, 5|((d&7)<<3)
     emit 4, t - $ - 7
 end
+means d = t
 
 @says "effective address of SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (SIB)"
 rule lea d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8D, d, b, i, s, o
+means d = b + i * s + o
 
 ; ---- Arithmetic, logic, shifts, rotates and bit operations ----
 
 @from "Intel SDM vol 2A, ADD: REX.W 81/83 /0"
 rule add d:reg, v => x.imm 0, 0x01, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = (a + b)
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, OR: REX.W 81/83 /1"
 rule or  d:reg, v => x.imm 1, 0x09, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = a | b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, AND: REX.W 81/83 /4"
 rule and d:reg, v => x.imm 4, 0x21, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = a & b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, SUB: REX.W 81/83 /5"
 rule sub d:reg, v => x.imm 5, 0x29, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = (a - b)
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2C, XOR: REX.W 81/83 /6"
 rule xor d:reg, v => x.imm 6, 0x31, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = a ^ b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, CMP: REX.W 81/83 /7"
 rule cmp d:reg, v => x.imm 7, 0x39, d, v
+means
+    if !fits(32, v)
+        r11 = v
+    end
+    a = d
+    b = v
+    r = (a - b)
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 
 @from "Intel SDM vol 2A, ADD: REX.W 01 /r"
 rule add d:reg, s:reg => x.rr 0x01, s, d
+means
+    a = d
+    b = s
+    r = (a + b)
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, OR: REX.W 09 /r"
 rule or  d:reg, s:reg => x.rr 0x09, s, d
+means
+    a = d
+    b = s
+    r = a | b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, AND: REX.W 21 /r"
 rule and d:reg, s:reg => x.rr 0x21, s, d
+means
+    a = d
+    b = s
+    r = a & b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, SUB: REX.W 29 /r"
 rule sub d:reg, s:reg => x.rr 0x29, s, d
+means
+    a = d
+    b = s
+    r = (a - b)
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2C, XOR: REX.W 31 /r"
 rule xor d:reg, s:reg => x.rr 0x31, s, d
+means
+    a = d
+    b = s
+    r = a ^ b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, CMP: REX.W 39 /r"
 rule cmp d:reg, s:reg => x.rr 0x39, s, d
+means
+    a = d
+    b = s
+    r = (a - b)
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 
 ; 32-bit register-register ALU
 @from "Intel SDM vol 2A, ADD: 01 /r (32-bit)"
 rule add d:reg32, s:reg32 => x.rr32 0x01, s, d
+means
+    a = d
+    b = s
+    r = (a + b) & 0xffffffff
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, OR: 09 /r (32-bit)"
 rule or  d:reg32, s:reg32 => x.rr32 0x09, s, d
+means
+    a = d
+    b = s
+    r = a | b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, AND: 21 /r (32-bit)"
 rule and d:reg32, s:reg32 => x.rr32 0x21, s, d
+means
+    a = d
+    b = s
+    r = a & b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, SUB: 29 /r (32-bit)"
 rule sub d:reg32, s:reg32 => x.rr32 0x29, s, d
+means
+    a = d
+    b = s
+    r = (a - b) & 0xffffffff
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2C, XOR: 31 /r (32-bit)"
 rule xor d:reg32, s:reg32 => x.rr32 0x31, s, d
+means
+    a = d
+    b = s
+    r = a ^ b
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2A, CMP: 39 /r (32-bit)"
 rule cmp d:reg32, s:reg32 => x.rr32 0x39, s, d
+means
+    a = d
+    b = s
+    r = (a - b) & 0xffffffff
+    cf = ult(a, b)
+    of = lshr((a ^ b) & (a ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 
 @from "Intel SDM vol 2A, IMUL: REX.W 0F AF /r"
 rule imul d:reg, s:reg => emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)
+means
+    r = d * s
+    h = mulh(d, s)
+    cf = h != (r >> 63)
+    of = h != (r >> 63)
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    d = r
+end
 
 @says "unsigned divide RDX:RAX by s -> quotient RAX, remainder RDX"
 @clobbers rax, rdx
 @from "Intel SDM vol 2A, DIV: REX.W F7 /6"
 rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)
+means
+    if (s == 0) | !ult(rdx, s)
+        trap "divide"
+    end
+    q = udiv128(rdx, rax, s)
+    m = urem128(rdx, rax, s)
+    cf = undefined
+    of = undefined
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = q
+    rdx = m
+end
 
 @from "Intel SDM vol 2B, NEG: REX.W F7 /3"
 rule neg d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD8|(d&7)
+means
+    a = d
+    r = -a
+    cf = a != 0
+    of = a == 0x8000000000000000
+    af = lshr(a ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
 @from "Intel SDM vol 2B, NOT: REX.W F7 /2"
 rule not d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD0|(d&7)
+means d = ~d
 @from "Intel SDM vol 2B, TEST: REX.W F7 /0 id"
 rule test d:reg, v
     assert fits(32, v), "test immediate must fit 32 signed bits"
     emit 1, 0x48|(d>>3), 0xF7, 0xC0|(d&7)
     emit 4, v
 end
+means
+    r = d & v
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 @from "Intel SDM vol 2B, TEST: REX.W 85 /r"
 rule test d:reg, s:reg => x.rr 0x85, s, d
+means
+    r = d & s
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 
 @from "Intel SDM vol 2B, SHL: REX.W C1 /4 ib"
 rule shl d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE0|(d&7), n
+means
+    c = n & 63
+    if c != 0
+        r = d << c
+        cf = lshr(d, 64 - c) & 1
+        if c == 1
+            of = lshr(r, 63) ^ cf
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, SHR: REX.W C1 /5 ib"
 rule shr d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE8|(d&7), n
+means
+    c = n & 63
+    if c != 0
+        r = lshr(d, c)
+        cf = lshr(d, c - 1) & 1
+        if c == 1
+            of = lshr(d, 63)
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, SAR: REX.W C1 /7 ib"
 rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n
+means
+    c = n & 63
+    if c != 0
+        r = d >> c
+        cf = lshr(d, c - 1) & 1
+        if c == 1
+            of = 0
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, ROL: REX.W C1 /0 ib"
 rule rol d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC0|(d&7), n
+means
+    c = n & 63
+    if c != 0
+        r = (d << c) | lshr(d, 64 - c)
+        cf = r & 1
+        if c == 1
+            of = lshr(r, 63) ^ cf
+        else
+            of = undefined
+        end
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, ROR: REX.W C1 /1 ib"
 rule ror d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC8|(d&7), n
+means
+    c = n & 63
+    if c != 0
+        r = lshr(d, c) | (d << (64 - c))
+        cf = lshr(r, 63)
+        if c == 1
+            of = (lshr(r, 63) ^ lshr(r, 62)) & 1
+        else
+            of = undefined
+        end
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, SHL: REX.W D3 /4 (by CL)"
 rule shl d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE0|(d&7)
+means
+    c = rcx & 63
+    if c != 0
+        r = d << c
+        cf = lshr(d, 64 - c) & 1
+        if c == 1
+            of = lshr(r, 63) ^ cf
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, SHR: REX.W D3 /5 (by CL)"
 rule shr d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE8|(d&7)
+means
+    c = rcx & 63
+    if c != 0
+        r = lshr(d, c)
+        cf = lshr(d, c - 1) & 1
+        if c == 1
+            of = lshr(d, 63)
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 @from "Intel SDM vol 2B, SAR: REX.W D3 /7 (by CL)"
 rule sar d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xF8|(d&7)
+means
+    c = rcx & 63
+    if c != 0
+        r = d >> c
+        cf = lshr(d, c - 1) & 1
+        if c == 1
+            of = 0
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        d = r
+    end
+end
 
 ; Bit test, scan and population count
 @from "Intel SDM vol 2A, BT: REX.W 0F A3 /r"
 rule bt  d:reg, s:reg => x.0frr 0xA3, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
 @from "Intel SDM vol 2A, BTS: REX.W 0F AB /r"
 rule bts d:reg, s:reg => x.0frr 0xAB, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d | (1 << k)
+end
 @from "Intel SDM vol 2A, BTR: REX.W 0F B3 /r"
 rule btr d:reg, s:reg => x.0frr 0xB3, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d & ~(1 << k)
+end
 @from "Intel SDM vol 2A, BTC: REX.W 0F BB /r"
 rule btc d:reg, s:reg => x.0frr 0xBB, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d ^ (1 << k)
+end
 @from "Intel SDM vol 2A, BSF: REX.W 0F BC /r"
 rule bsf d:reg, s:reg => x.0frr 0xBC, d, s
+means
+    if s == 0
+        zf = 1
+        d = undefined
+    else
+        zf = 0
+        d = ctz(s)
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
 @from "Intel SDM vol 2A, BSR: REX.W 0F BD /r"
 rule bsr d:reg, s:reg => x.0frr 0xBD, d, s
+means
+    if s == 0
+        zf = 1
+        d = undefined
+    else
+        zf = 0
+        d = 63 - clz(s)
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
 @from "Intel SDM vol 2B, POPCNT: F3 REX.W 0F B8 /r"
 rule popcnt d:reg, s:reg => emit 1, 0xF3, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xB8, 0xC0|((d&7)<<3)|(s&7)
+means
+    zf = s == 0
+    cf = 0
+    of = 0
+    sf = 0
+    af = 0
+    pf = 0
+    d = cpop(s)
+end
 
 ; ---- Conditional moves (CMOVcc) and byte set (SETcc) ----
 
@@ -469,47 +1003,167 @@ rule popcnt d:reg, s:reg => emit 1, 0xF3, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xB8, 0
 rule x.cmov cc, d, s => x.0frr 0x40|cc, d, s
 @from "Intel SDM vol 2A, CMOVB (cc=2)"
 rule cmovb  d:reg, s:reg => x.cmov 2, d, s
+means
+    if cf
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVAE (cc=3)"
 rule cmovae d:reg, s:reg => x.cmov 3, d, s
+means
+    if cf == 0
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVE (cc=4)"
 rule cmove  d:reg, s:reg => x.cmov 4, d, s
+means
+    if zf
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVNE (cc=5)"
 rule cmovne d:reg, s:reg => x.cmov 5, d, s
+means
+    if zf == 0
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVBE (cc=6)"
 rule cmovbe d:reg, s:reg => x.cmov 6, d, s
+means
+    if (cf | zf) != 0
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVA (cc=7)"
 rule cmova  d:reg, s:reg => x.cmov 7, d, s
+means
+    if (cf | zf) == 0
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVL (cc=12)"
 rule cmovl  d:reg, s:reg => x.cmov 12, d, s
+means
+    if sf != of
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVGE (cc=13)"
 rule cmovge d:reg, s:reg => x.cmov 13, d, s
+means
+    if sf == of
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVLE (cc=14)"
 rule cmovle d:reg, s:reg => x.cmov 14, d, s
+means
+    if (zf != 0) | (sf != of)
+        d = s
+    end
+end
 @from "Intel SDM vol 2A, CMOVG (cc=15)"
 rule cmovg  d:reg, s:reg => x.cmov 15, d, s
+means
+    if (zf == 0) & (sf == of)
+        d = s
+    end
+end
 
 @from "Intel SDM vol 2B, SETcc: REX 0F 90+cc /0"
 rule x.setcc cc, d => emit 1, 0x40|(d>>3), 0x0F, 0x90|cc, 0xC0|(d&7)
 @from "Intel SDM vol 2B, SETB (cc=2)"
 rule setb  d:reg8 => x.setcc 2, d
+means
+    if cf
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETAE (cc=3)"
 rule setae d:reg8 => x.setcc 3, d
+means
+    if cf == 0
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETE (cc=4)"
 rule sete  d:reg8 => x.setcc 4, d
+means
+    if zf
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETNE (cc=5)"
 rule setne d:reg8 => x.setcc 5, d
+means
+    if zf == 0
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETBE (cc=6)"
 rule setbe d:reg8 => x.setcc 6, d
+means
+    if (cf | zf) != 0
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETA (cc=7)"
 rule seta  d:reg8 => x.setcc 7, d
+means
+    if (cf | zf) == 0
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETL (cc=12)"
 rule setl  d:reg8 => x.setcc 12, d
+means
+    if sf != of
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETGE (cc=13)"
 rule setge d:reg8 => x.setcc 13, d
+means
+    if sf == of
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETLE (cc=14)"
 rule setle d:reg8 => x.setcc 14, d
+means
+    if (zf != 0) | (sf != of)
+        d = 1
+    else
+        d = 0
+    end
+end
 @from "Intel SDM vol 2B, SETG (cc=15)"
 rule setg  d:reg8 => x.setcc 15, d
+means
+    if (zf == 0) & (sf == of)
+        d = 1
+    else
+        d = 0
+    end
+end
 
 ; ---- Atomics and memory barriers ----
 
@@ -520,14 +1174,42 @@ rule xchg d:reg, s:reg
 |
     x.rr 0x87, s, d
 end
+means
+    t = d
+    d = s
+    s = t
+end
 @says "atomic exchange with memory (LOCK is implicit for XCHG with memory operand)"
 @from "Intel SDM vol 2C, XCHG: REX.W 87 /r"
 rule xchg [b:reg + o], s:reg => x.rm 0x48, 0x87, s, b, o
+means
+    a = b + o
+    t = load(8, a)
+    store(8, a, s)
+    s = t
+end
 @says "atomic compare-and-exchange [b + o] with RAX -> s"
 @from "Intel SDM vol 2A, CMPXCHG: F0 REX.W 0F B1 /r"
 rule lock.cmpxchg [b:reg + o], s:reg
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xB1
     x.mem s, b, o
+end
+means
+    a = b + o
+    m = load(8, a)
+    x = rax
+    r = x - m
+    cf = ult(x, m)
+    of = lshr((x ^ m) & (x ^ r), 63) & 1
+    af = lshr(x ^ m ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    if x == m
+        store(8, a, s)
+    else
+        rax = m
+    end
 end
 @says "atomic fetch-and-add [b + o] += s (old value returned in s)"
 @from "Intel SDM vol 2C, XADD: F0 REX.W 0F C1 /r"
@@ -535,127 +1217,585 @@ rule lock.xadd [b:reg + o], s:reg
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xC1
     x.mem s, b, o
 end
+means
+    a = b + o
+    m = load(8, a)
+    y = s
+    r = m + y
+    cf = ult(r, m)
+    of = lshr((m ^ r) & (y ^ r), 63) & 1
+    af = lshr(m ^ y ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    store(8, a, r)
+    s = m
+end
 @from "Intel SDM vol 2B, MFENCE: 0F AE F0"
 rule mfence => emit 1, 0x0F, 0xAE, 0xF0
+means pc = pc.next
 @from "Intel SDM vol 2A, LFENCE: 0F AE E8"
 rule lfence => emit 1, 0x0F, 0xAE, 0xE8
+means pc = pc.next
 @from "Intel SDM vol 2B, SFENCE: 0F AE F8"
 rule sfence => emit 1, 0x0F, 0xAE, 0xF8
+means pc = pc.next
 
 ; ---- SSE2 scalar & packed floating-point ----
 
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r"
 rule movsd d:xmm, s:xmm => x.sse 0xF2, 0x10, d, s
+means d = s
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r (load)"
 rule movsd d:xmm, [b:reg + o]
     emit 1, 0xF2, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
+end
+means
+    d = load(8, b + o)
+    xmmh[idx(d)] = 0
 end
 @from "Intel SDM vol 2B, MOVSD: F2 0F 11 /r (store)"
 rule movsd [b:reg + o], s:xmm
     emit 1, 0xF2, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
 end
+means store(8, b + o, s)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r"
 rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s
+means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r (load)"
 rule movss d:xmm, [b:reg + o]
     emit 1, 0xF3, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
+end
+means
+    d = load(4, b + o)
+    xmmh[idx(d)] = 0
 end
 @from "Intel SDM vol 2B, MOVSS: F3 0F 11 /r (store)"
 rule movss [b:reg + o], s:xmm
     emit 1, 0xF3, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
 end
+means store(4, b + o, s)
 @from "Intel SDM vol 2B, MOVQ: 66 REX.W 0F 6E /r (GPR -> XMM)"
 rule movq d:xmm, s:reg => emit 1, 0x66, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x6E, 0xC0|((d&7)<<3)|(s&7)
+means
+    d = s
+    xmmh[idx(d)] = 0
+end
 @from "Intel SDM vol 2B, MOVQ: 66 REX.W 0F 7E /r (XMM -> GPR)"
 rule movq d:reg, s:xmm => emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC0|((s&7)<<3)|(d&7)
+means d = s
 
 @from "Intel SDM vol 2A, ADDSD: F2 0F 58 /r"
 rule addsd  d:xmm, s:xmm => x.sse 0xF2, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fadd(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fadd(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2B, SUBSD: F2 0F 5C /r"
 rule subsd  d:xmm, s:xmm => x.sse 0xF2, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fsub(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsub(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2B, MULSD: F2 0F 59 /r"
 rule mulsd  d:xmm, s:xmm => x.sse 0xF2, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fmul(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fmul(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2A, DIVSD: F2 0F 5E /r"
 rule divsd  d:xmm, s:xmm => x.sse 0xF2, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fdiv(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fdiv(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2B, SQRTSD: F2 0F 51 /r"
 rule sqrtsd d:xmm, s:xmm => x.sse 0xF2, 0x51, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, s)
+        r = s | 0x8000000000000
+    else
+        r = fsqrt(64, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsqrt(64, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2B, MINSD: F2 0F 5D /r"
 rule minsd  d:xmm, s:xmm => x.sse 0xF2, 0x5D, d, s
+means
+    if flt(64, d, s)
+        r = d
+    else
+        r = s
+    end
+    e = fexc(flt(64, d, s))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 @from "Intel SDM vol 2B, MAXSD: F2 0F 5F /r"
 rule maxsd  d:xmm, s:xmm => x.sse 0xF2, 0x5F, d, s
+means
+    if flt(64, s, d)
+        r = d
+    else
+        r = s
+    end
+    e = fexc(flt(64, d, s))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 
 @from "Intel SDM vol 2A, ADDSS: F3 0F 58 /r"
 rule addss  d:xmm, s:xmm => x.sse 0xF3, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fadd(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fadd(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
 @from "Intel SDM vol 2B, SUBSS: F3 0F 5C /r"
 rule subss  d:xmm, s:xmm => x.sse 0xF3, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fsub(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fsub(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
 @from "Intel SDM vol 2B, MULSS: F3 0F 59 /r"
 rule mulss  d:xmm, s:xmm => x.sse 0xF3, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fmul(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fmul(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
 @from "Intel SDM vol 2A, DIVSS: F3 0F 5E /r"
 rule divss  d:xmm, s:xmm => x.sse 0xF3, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fdiv(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fdiv(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
 @from "Intel SDM vol 2B, SQRTSS: F3 0F 51 /r"
 rule sqrtss d:xmm, s:xmm => x.sse 0xF3, 0x51, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, b)
+        r = b | 0x400000
+    else
+        r = fsqrt(32, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fsqrt(32, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
 
 @from "Intel SDM vol 2A, ADDPD: 66 0F 58 /r"
 rule addpd d:xmm, s:xmm => x.sse 0x66, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fadd(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fadd(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fadd(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fadd(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
 @from "Intel SDM vol 2B, SUBPD: 66 0F 5C /r"
 rule subpd d:xmm, s:xmm => x.sse 0x66, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fsub(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsub(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fsub(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fsub(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
 @from "Intel SDM vol 2B, MULPD: 66 0F 59 /r"
 rule mulpd d:xmm, s:xmm => x.sse 0x66, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fmul(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fmul(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fmul(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fmul(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
 @from "Intel SDM vol 2A, DIVPD: 66 0F 5E /r"
 rule divpd d:xmm, s:xmm => x.sse 0x66, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fdiv(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fdiv(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fdiv(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fdiv(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
 @from "Intel SDM vol 2A, ANDPD: 66 0F 54 /r"
 rule andpd d:xmm, s:xmm => x.sse 0x66, 0x54, d, s
+means
+    d = d & s
+    xmmh[idx(d)] = xmmh[idx(d)] & xmmh[idx(s)]
+end
 @from "Intel SDM vol 2B, ORPD: 66 0F 56 /r"
 rule orpd  d:xmm, s:xmm => x.sse 0x66, 0x56, d, s
+means
+    d = d | s
+    xmmh[idx(d)] = xmmh[idx(d)] | xmmh[idx(s)]
+end
 @from "Intel SDM vol 2C, XORPD: 66 0F 57 /r"
 rule xorpd d:xmm, s:xmm => x.sse 0x66, 0x57, d, s
+means
+    d = d ^ s
+    xmmh[idx(d)] = xmmh[idx(d)] ^ xmmh[idx(s)]
+end
 
 @from "Intel SDM vol 2B, UCOMISD: 66 0F 2E /r"
 rule ucomisd d:xmm, s:xmm => x.sse 0x66, 0x2E, d, s
+means
+    a = d
+    b = s
+    if fisnan(64, a) | fisnan(64, b)
+        zf = 1
+        pf = 1
+        cf = 1
+    else
+        zf = feq(64, a, b)
+        pf = 0
+        cf = flt(64, a, b)
+    end
+    of = 0
+    sf = 0
+    af = 0
+    e = fexc(feq(64, a, b))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
 @from "Intel SDM vol 2B, UCOMISS: 0F 2E /r"
 rule ucomiss d:xmm, s:xmm => emit 1, 0x40|((d>>3)<<2)|(s>>3), 0x0F, 0x2E, 0xC0|((d&7)<<3)|(s&7)
+means
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        zf = 1
+        pf = 1
+        cf = 1
+    else
+        zf = feq(32, a, b)
+        pf = 0
+        cf = flt(32, a, b)
+    end
+    of = 0
+    sf = 0
+    af = 0
+    e = fexc(feq(32, a, b))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
 @from "Intel SDM vol 2A, CVTSI2SD: F2 REX.W 0F 2A /r"
 rule cvtsi2sd  d:xmm, s:reg => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2A, 0xC0|((d&7)<<3)|(s&7)
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    d = i2f(64, s, 64, 1, rm)
+    e = fexc(i2f(64, s, 64, 1, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
 @from "Intel SDM vol 2A, CVTTSD2SI: F2 REX.W 0F 2C /r"
 rule cvttsd2si d:reg, s:xmm => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2C, 0xC0|((d&7)<<3)|(s&7)
+means
+    e = fexc(f2i(64, s, 64, 1, 1))
+    if e & 16
+        r = 0x8000000000000000
+    else
+        r = f2i(64, s, 64, 1, 1)
+    end
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
 
 ; ---- Stack, misc and control flow ----
 
 @from "Intel SDM vol 2B, NOP: 90"
 rule nop => emit 1, 0x90
+means pc = pc.next
 @from "Intel SDM vol 2B, UD2: 0F 0B"
 rule ud2 => emit 1, 0x0F, 0x0B
+means trap "illegal"
 @from "Intel SDM vol 2A, CDQ: 99"
 rule cdq => emit 1, 0x99
+means edx = sext(32, eax) >> 63
 @from "Intel SDM vol 2A, CQO: REX.W 99"
 rule cqo => emit 1, 0x48, 0x99
+means rdx = rax >> 63
 
 @from "Intel SDM vol 2B, PUSH: [REX.B] 50+rd"
 rule push r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7)
+means
+    v = r
+    a = rsp - 8
+    store(8, a, v)
+    rsp = a
+end
 @from "Intel SDM vol 2B, POP: [REX.B] 58+rd"
 rule pop  r:reg => emit 1, 0x40|(r>>3), 0x58|(r&7)
+means
+    v = load(8, rsp)
+    rsp = rsp + 8
+    r = v
+end
 
 @from "Intel SDM vol 2A, JMP: EB cb"
 rule jmp.short t
     assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"
     emit 1, 0xEB, t - $ - 2
 end
+means pc = t
 @from "Intel SDM vol 2A, JMP: E9 cd"
 rule jmp.near t
     assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"
     emit 1, 0xE9
     emit 4, t - $ - 5
 end
+means pc = t
 @says "jump; displacement counts from the next instruction"
 @from "Intel SDM vol 2A, JMP: EB cb, E9 cd"
 rule jmp t
 | fits(8, t - $ - 2) => jmp.short t
 | => jmp.near t
 end
+means pc = t
 
 @from "Intel SDM vol 2A, CALL: E8 cd"
 rule call t
@@ -663,50 +1803,149 @@ rule call t
     emit 1, 0xE8
     emit 4, t - $ - 5
 end
+means
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = t
+end
 
 @from "Intel SDM vol 2A, CALL: FF /2"
 rule call [b:reg + o]
     emit 1, 0x40|(b>>3), 0xFF
     x.mem 2, b, o
 end
+means
+    n = load(8, b + o)
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = n
+end
 
 @from "Intel SDM vol 2B, RET: C3"
 rule ret => emit 1, 0xC3
+means
+    n = load(8, rsp)
+    rsp = rsp + 8
+    pc = n
+end
 @from "Intel SDM vol 2B, SYSCALL: 0F 05"
 rule syscall => emit 1, 0x0F, 0x05
+means trap "syscall"
 
 ; Conditional jumps (cc = 0..15)
 @from "Intel SDM vol 2A, Jcc (JO: cc=0)"
 rule jo  t => x.jcc 0, t
+means
+    if of
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JNO: cc=1)"
 rule jno t => x.jcc 1, t
+means
+    if of == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JB: cc=2)"
 rule jb  t => x.jcc 2, t
+means
+    if cf
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JAE: cc=3)"
 rule jae t => x.jcc 3, t
+means
+    if cf == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JE: cc=4)"
 rule je  t => x.jcc 4, t
+means
+    if zf
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JNE: cc=5)"
 rule jne t => x.jcc 5, t
+means
+    if zf == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JBE: cc=6)"
 rule jbe t => x.jcc 6, t
+means
+    if (cf | zf) != 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JA: cc=7)"
 rule ja  t => x.jcc 7, t
+means
+    if (cf | zf) == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JS: cc=8)"
 rule js  t => x.jcc 8, t
+means
+    if sf
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JNS: cc=9)"
 rule jns t => x.jcc 9, t
+means
+    if sf == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JP: cc=10)"
 rule jp  t => x.jcc 10, t
+means
+    if pf
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JNP: cc=11)"
 rule jnp t => x.jcc 11, t
+means
+    if pf == 0
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JL: cc=12)"
 rule jl  t => x.jcc 12, t
+means
+    if sf != of
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JGE: cc=13)"
 rule jge t => x.jcc 13, t
+means
+    if sf == of
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JLE: cc=14)"
 rule jle t => x.jcc 14, t
+means
+    if (zf != 0) | (sf != of)
+        pc = t
+    end
+end
 @from "Intel SDM vol 2A, Jcc (JG: cc=15)"
 rule jg  t => x.jcc 15, t
+means
+    if (zf == 0) & (sf == of)
+        pc = t
+    end
+end
 
 include "gen/x64-ext.fi"

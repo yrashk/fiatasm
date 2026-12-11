@@ -196,8 +196,10 @@ semantics reverse: build/fiat
 means: build/fiat
 	python3 tools/mcheck.py rv64 --tests 300
 	python3 tools/mcheck.py a64 --tests 300
+	python3 tools/mcheck.py x64 --tests 300
 	python3 tools/mcheck.py rv64 --plant
 	python3 tools/mcheck.py a64 --plant
+	python3 tools/mcheck.py x64 --plant
 translate: build/fiat0
 	python3 spikes/translate.py
 observe: build/fiat build/fiat-x64

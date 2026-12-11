@@ -85,12 +85,25 @@ class Isa:
         """Why QEMU cannot judge this trapping state, or None."""
         return None
 
+    def q_reject(s, rule, line, reg):
+        """Why QEMU cannot judge this block's state, or None. reg(file, number) reads the state."""
+        return None
+
     def prelude(s, rule, stmt, rnd):
         return []
 
     def make_statement(s, rule, rnd, cls_regs):
         """A whole statement for a rule whose operands constrain each other, or None."""
         return None
+
+    uc_blind = {}         # scalar: bits the Unicorn model does not maintain (compared by QEMU only)
+    canonical = False     # addresses are 48-bit canonical (x86-64)
+
+    def uc_rd(s, u, f, i):
+        return u.reg_read(s.uc_reg(f, i))
+
+    def uc_wr(s, u, f, i, v):
+        u.reg_write(s.uc_reg(f, i), v)
 
     def __init__(s, name, lib, keep=None):
         s.name, s.libpath = name, lib
@@ -417,7 +430,225 @@ means r = sp
         return a[8], a[0], a[1], a[2], lambda v: a.__setitem__(0, v)
 
 
-ISAS = {'rv64': Rv64, 'a64': A64}
+class X64(Isa):
+    code = 0x10000
+    files = {'reg': 16, 'xmm': 16, 'xmmh': 16}
+    reserved_qemu = {15}           # holds the dump pointer in the qemu tier
+    _flags = {'cf': 0, 'pf': 2, 'af': 4, 'zf': 6, 'sf': 7, 'of': 11}
+
+    def __init__(s, lib=None):
+        super().__init__('x64', lib or os.path.join(ROOT, 'lib', 'x64.fi'))
+        from unicorn import UC_ARCH_X86, UC_MODE_64
+        from unicorn import x86_const as X
+        s.uc_arch, s.uc_mode, s.X = UC_ARCH_X86, UC_MODE_64, X
+        s.uc_scalars = {**{f: 0 for f in s._flags}, 'mxcsr': X.UC_X86_REG_MXCSR}
+        s._gpr = [getattr(X, f'UC_X86_REG_{n}') for n in
+                  ('RAX', 'RCX', 'RDX', 'RBX', 'RSP', 'RBP', 'RSI', 'RDI')] + \
+                 [getattr(X, f'UC_X86_REG_R{k}') for k in range(8, 16)]
+
+    def uc_reg(s, f, i):
+        return s._gpr[i] if f == 'reg' else s.X.UC_X86_REG_XMM0 + i
+
+    def uc_rd(s, u, f, i):
+        v = u.reg_read(s.uc_reg(f, i))
+        return v >> 64 if f == 'xmmh' else v & M
+
+    def uc_wr(s, u, f, i, v):
+        if f == 'reg':
+            return u.reg_write(s.uc_reg(f, i), v)
+        old = u.reg_read(s.uc_reg(f, i))
+        new = (old & M) | v << 64 if f == 'xmmh' else (old & ~M) | v
+        u.reg_write(s.uc_reg(f, i), new)
+
+    def uc_get(s, u, name):
+        if name in s._flags:
+            return u.reg_read(s.X.UC_X86_REG_EFLAGS) >> s._flags[name] & 1
+        return u.reg_read(s.uc_scalars[name])
+
+    def uc_set(s, u, name, v):
+        if name in s._flags:
+            fl = u.reg_read(s.X.UC_X86_REG_EFLAGS) & ~(1 << s._flags[name])
+            u.reg_write(s.X.UC_X86_REG_EFLAGS, fl | (v & 1) << s._flags[name])
+        else:
+            u.reg_write(s.uc_scalars[name], v)
+
+    def rand_value(s, what, rnd):
+        if what in s._flags:
+            return rnd.randrange(2)
+        if what == 'mxcsr':
+            return 0x1F80 | rnd.randrange(4) << 13 | rnd.getrandbits(6)
+        if what in ('xmm', 'xmmh'):
+            r = rnd.random()
+            if r < .35:
+                return rnd.choice(FEDGE)
+            if r < .6:                     # a moderate single in the low half of a moderate double
+                return rnd.randrange(0x3C000000, 0x44000000) << 32 | rnd.choice([0, 1 << 31]) | \
+                    rnd.randrange(0x3A000000, 0x46000000)
+            if r < .9:
+                return rnd.choice([0, 1 << 63]) | rnd.randrange(0x3C00000000000000, 0x4400000000000000)
+            return rnd.getrandbits(64)
+        return None
+
+    uc_blind = {'mxcsr': 0x3F}
+    canonical = True
+
+    def quirk(s, t):
+        if t.rule.head == 'syscall':
+            return 'Unicorn ignores SYSCALL without a hook: checked by every QEMU program'
+        return s.q_quirk(t) or s.q_reject(t.rule, t.lines[-1], lambda f, j: t.regs[f, j])
+
+    _nanop = re.compile(r'(add|sub|mul|div)(sd|ss|pd)$')
+
+    def q_reject(s, rule, line, reg):
+        """QEMU applies the x87 rule to SSE when both operands are NaN (the larger significand); SDM vol 1
+        4.8.3.5 (Table 4-7) returns the first source operand."""
+        m = s._nanop.match(rule.head)
+        if not m:
+            return None
+        d, x = (int(j) for j in re.findall(r'xmm(\d+)', line)[:2])
+        lanes = [('xmm', 32 if m[2] == 'ss' else 64)] + ([('xmmh', 64)] if m[2] == 'pd' else [])
+        for f, w in lanes:
+            a, b = reg(f, d), reg(f, x)
+            if w == 32:
+                a, b = a & 0xFFFFFFFF, b & 0xFFFFFFFF
+            if ieee.isnan(w, a) and ieee.isnan(w, b):
+                return 'QEMU picks the x87 NaN (larger significand) for SSE; SDM 4.8.3.5 picks the first source'
+        return None
+
+    def prelude(s, rule, stmt, rnd):
+        if rule.head == 'ret':          # a return address that is somewhere: pushed from a register
+            return [f'push {rnd.choice(["rax", "rbx", "rsi", "r9", "r12"])}']
+        return []
+
+    def q_quirk(s, t):
+        mx = t.regs.get(('st', 'mxcsr'))
+        if s.fp_rule(t.rule) and mx is not None and (mx & 0x1F80 != 0x1F80 or mx & 0x8040):
+            return 'MXCSR with unmasked exceptions, DAZ or FTZ: not modelled'
+        return None
+
+    def operand(s, cap, rnd):
+        if cap == 's' and rnd.random() < .7:
+            return str(rnd.choice([1, 2, 4, 8]))
+        if cap == 'n' and rnd.random() < .6:
+            return str(rnd.choice([0, 1, 2, 31, 32, 63, 64, rnd.randrange(256)]))
+        return None
+
+    def fp_rule(s, rule):
+        return any(c == 'xmm' for it in rule.pat if it[0] == 'cap' for c in [it[2]])
+
+    def uc_pc(s):
+        return s.X.UC_X86_REG_RIP
+
+    def trap_of(s, intno):
+        return {0: 'divide', 6: 'illegal'}.get(intno, f'exception{intno}')
+
+    def regs(s, cls):
+        return [n for n, (c, v) in s.lib.regs.items() if c == cls and n not in ('ah', 'ch', 'dh', 'bh')]
+
+    signal_of = {'illegal': 4, 'divide': 8}
+    trap_only = ('ud2',)
+    no_oracle = {'syscall': 'ends every QEMU program (exit, write): checked there, not alone'}
+
+    qemu_bin, elf_machine, q_mark, q_trap = 'qemu-x86_64-static', 62, 'mov r14, 77', 'syscall'
+    q_skip = ('syscall',)
+    q_int = [i for i in range(16) if i != 15]
+    q_slots = [f'r{j}' for j in range(16)] + ['rflags', 'mxcsr'] + [f'xmm{j}' for j in range(16)] + \
+              [f'xmmh{j}' for j in range(16)] + [f'pad{j}' for j in range(14)]
+    q_helpers = '''
+@says "mcheck helpers: RFLAGS and MXCSR through the stack, the high half of an XMM register"
+rule q.flags.set r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7), 0x9D
+means
+    store(8, rsp - 8, r)
+    cf = r & 1
+    pf = lshr(r, 2) & 1
+    af = lshr(r, 4) & 1
+    zf = lshr(r, 6) & 1
+    sf = lshr(r, 7) & 1
+    of = lshr(r, 11) & 1
+end
+rule q.flags.get r:reg
+    emit 1, 0x9C, 0x40|(r>>3), 0x58|(r&7)
+    emit 1, 0x48|(r>>3), 0x81, 0xE0|(r&7)
+    emit 4, 0x8D5
+end
+means
+    v = cf | (pf << 2) | (af << 4) | (zf << 6) | (sf << 7) | (of << 11)
+    store(8, rsp - 8, v | 0x202)
+    r = v
+    cf = 0
+    of = 0
+    af = undefined
+    sf = 0
+    zf = v == 0
+    pf = (cpop(v & 255) & 1) == 0
+end
+rule q.mxcsr.set r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7), 0x0F, 0xAE, 0x14, 0x24, 0x48, 0x8D, 0x64, 0x24, 0x08
+means
+    store(8, rsp - 8, r)
+    mxcsr = r
+end
+rule q.mxcsr.get r:reg => emit 1, 0x48, 0x8D, 0x64, 0x24, 0xF8, 0x0F, 0xAE, 0x1C, 0x24, 0x40|(r>>3), 0x58|(r&7)
+means
+    store(4, rsp - 8, mxcsr)
+    r = load(8, rsp - 8)
+end
+rule q.hi.set x:xmm, r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7), 0x66, 0x40|((x>>3)<<2), 0x0F, 0x16, 0x04|((x&7)<<3), 0x24, 0x48, 0x8D, 0x64, 0x24, 0x08
+means
+    store(8, rsp - 8, r)
+    xmmh[idx(x)] = r
+end
+rule q.hi.get r:reg, x:xmm => emit 1, 0x48, 0x8D, 0x64, 0x24, 0xF8, 0x66, 0x40|((x>>3)<<2), 0x0F, 0x17, 0x04|((x&7)<<3), 0x24, 0x40|(r>>3), 0x58|(r&7)
+means
+    store(8, rsp - 8, xmmh[idx(x)])
+    r = xmmh[idx(x)]
+end
+'''
+
+    def q_fit(s, m, regs, rnd, fp):
+        regs[4] = m.R['reg'][4] = QSCR + 4096 + rnd.randrange(QSIZE - 8192) & ~15
+        regs['rflags'] = sum(rnd.randrange(2) << b for b in s._flags.values())
+        for f, b in s._flags.items():
+            m.S[f] = regs['rflags'] >> b & 1
+        if fp:
+            regs['mxcsr'] = m.S['mxcsr'] = s.rand_value('mxcsr', rnd)
+            for j in range(16):
+                regs[f'xmm{j}'] = m.R['xmm'][j] = s.rand_value('xmm', rnd)
+                regs[f'xmmh{j}'] = m.R['xmmh'][j] = s.rand_value('xmmh', rnd)
+
+    def q_load(s, regs, fused):
+        out = [f'mov rsp, {regs[4]}']
+        for j in fused:
+            if f'xmm{j}' in regs:
+                out += [f'mov rax, {regs[f"xmm{j}"]}', f'movq xmm{j}, rax', f'mov rax, {regs[f"xmmh{j}"]}',
+                        f'q.hi.set xmm{j}, rax']
+        if 'mxcsr' in regs:
+            out += [f'mov rax, {regs["mxcsr"]}', 'q.mxcsr.set rax']
+        out += [f'mov rax, {regs["rflags"] | 2}', 'q.flags.set rax']
+        names = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi'] + [f'r{k}' for k in range(8, 16)]
+        return out + [f'mov {names[k]}, {v}' for k, v in regs.items() if isinstance(k, int)]
+
+    def q_dump(s, at, regs, fused):
+        names = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi'] + [f'r{k}' for k in range(8, 16)]
+        out = [f'mov r15, {at}'] + [f'mov [r15 + {8 * j}], {names[j]}' for j in s.q_int]
+        out += [f'mov rsp, {at} + {BLOCK}']          # the block may move rsp: the helpers use the stack
+        out += ['q.flags.get rax', 'mov [r15 + 128], rax']
+        if 'mxcsr' in regs:
+            out += ['q.mxcsr.get rax', 'mov [r15 + 136], rax']
+            for j in fused:
+                out += [f'movq rax, xmm{j}', f'mov [r15 + {144 + 8 * j}], rax',
+                        f'q.hi.get rax, xmm{j}', f'mov [r15 + {272 + 8 * j}], rax']
+        return out
+
+    def q_sys(s, n, *args):
+        regs = ['rdi', 'rsi', 'rdx']
+        return [f'mov {regs[k]}, {a}' for k, a in enumerate(args)] + [f'mov rax, {({64: 1, 93: 60})[n]}', 'syscall']
+
+    def q_syscall(s, R):
+        a = R['reg']
+        return {1: 64, 60: 93}.get(a[0], a[0]), a[7], a[6], a[2], lambda v: a.__setitem__(0, v)
+
+
+ISAS = {'rv64': Rv64, 'a64': A64, 'x64': X64}
 
 # ---------------------------------------------------------------- assembling
 
@@ -568,7 +799,7 @@ def run_unicorn(isa, t):
         if f == 'st':
             isa.uc_set(u, i, v)
         else:
-            u.reg_write(isa.uc_reg(f, i), v)
+            isa.uc_wr(u, f, i, v)
     end = t.at + len(t.code)
     st = {'trap': None, 'left': None, 'writes': set(), 'bad': None}
 
@@ -611,7 +842,7 @@ def run_unicorn(isa, t):
     pc = st['left'] if st['left'] is not None else u.reg_read(isa.uc_pc())
     if st['trap']:
         pc = u.reg_read(isa.uc_pc())
-    regs = {(f, i): u.reg_read(isa.uc_reg(f, i)) for f, n in isa.files.items() for i in range(n)}
+    regs = {(f, i): isa.uc_rd(u, f, i) for f, n in isa.files.items() for i in range(n)}
     regs.update({('st', n): isa.uc_get(u, n) for n in isa.uc_scalars})
     return (regs, pc, st['trap'], st['writes'], u), st['bad']
 
@@ -633,13 +864,19 @@ def compare(isa, lib, t):
         raise Skip('a branch into the middle of its own statement')
     if atrap and atrap.startswith('no meaning'):
         return atrap
+    if any(t.at <= x < t.at + len(t.code) for x in a.mem.writes):
+        raise Skip('a store into its own code')
     if any(x >> 47 for x in a.mem.reads | a.mem.writes):
         raise Skip('an address beyond the emulator\'s physical address width')
+    if isa.canonical and not atrap and apc >> 47:
+        raise Skip('a jump outside the user half of the address space')
     diffs = []
     for (f, i), v in sorted(uregs.items(), key=str):
         if f != 'st' and i == lib.files.get(f, (0, None))[1]:
             continue          # the zero register
         mv, mv2 = (a.S[i], b.S[i]) if f == 'st' else (a.R[f][i], b.R[f][i])
+        if f == 'st' and i in isa.uc_blind:     # bits the emulator does not maintain
+            v, mv, mv2 = (x & ~isa.uc_blind[i] for x in (v, mv, mv2))
         if mv != mv2:
             continue          # undefined: any value is right
         if mv != v:
@@ -1050,6 +1287,8 @@ def qemu_tests(isa, rules, n, rnd):
             if res is None or count[r.where] >= per:
                 continue
             regs = fit_regs(isa, isa.lib, lines, rnd, isa.fp_rule(r))
+            if regs is not None and isa.q_reject(r, lines[-1], lambda f, j: regs[f'{f}{j}']):
+                regs = None
             if regs is not None:
                 count[r.where] += 1
                 blocks.append((r, lines, regs))
@@ -1170,7 +1409,7 @@ def qemu_program(isa, blocks, quiet):
                    f'fill {QSCR} - $', 'scr:', f'emit 1, file("{td}/scr.bin")', 'start:']
             body, owner = [], []
             for i, (r, lines, regs) in enumerate(blocks):
-                fused = sorted({int(x) for l in lines for x in re.findall(r'\b[fds](\d+)\b', l)})
+                fused = sorted({int(x) for l in lines for x in re.findall(r'\b(?:[fds]|xmm)(\d+)\b', l)})
                 part = isa.q_load(regs, fused) + lines + isa.q_dump(f'dump + {BLOCK * i}', regs, fused)
                 body += part
                 owner += [i] * len(part)
@@ -1309,7 +1548,7 @@ def check_faults(isa, n, seed, heads=None, quiet=False):
                                        **{('st', k): v for k, v in regs.items() if k == 'sp'}}, 'fault')
                 if isa.q_quirk(shim):
                     continue
-                fused = sorted({int(x) for l in lines for x in re.findall(r'\b[fds](\d+)\b', l)})
+                fused = sorted({int(x) for l in lines for x in re.findall(r'\b(?:[fds]|xmm)(\d+)\b', l)})
                 open(f'{td}/t.fi', 'w').write('\n'.join([
                     f'include "{libpath}"', f'let ELF_MACHINE = {isa.elf_machine}', f'include "{ROOT}/lib/elf.fi"',
                     'start:', *isa.q_load(regs, fused), *lines, *isa.q_sys(93, 0),
@@ -1336,6 +1575,25 @@ def check_faults(isa, n, seed, heads=None, quiet=False):
 
 
 PLANTS = {
+    'x64': [
+        ('x64.fi', 'cf = ult(a, b)', 'cf = ult(b, a)', 'sub', 'sub borrow reversed'),
+        ('x64.fi', '    cf = lshr(d, c - 1) & 1', '    cf = lshr(d, c) & 1', 'shr', 'shr carry off by one'),
+        ('x64.fi', '    r = d >> c', '    r = lshr(d, c)', 'sar', 'sar as logical'),
+        ('x64.fi', 'means d = sext(32, s)', 'means d = s', 'movsx', 'movsxd zero-extending'),
+        ('x64.fi', '    rax = q\n    rdx = m', '    rax = m\n    rdx = q', 'div', 'div quotient and remainder swapped'),
+        ('x64.fi', 'means\n    if sf != of\n        d = s', 'means\n    if sf == of\n        d = s', 'cmovl', 'cmovl as ge'),
+        ('x64.fi', '    a = rsp - 8\n    store(8, a, v)', '    a = rsp - 8\n    store(8, rsp, v)', 'push',
+         'push storing above the new top'),
+        ('x64.fi', 'pf = (cpop(r & 255) & 1) == 0', 'pf = (cpop(r & 255) & 1) != 0', 'add', 'parity inverted'),
+        ('x64.fi', 'slice reg32 = reg[0:32] write zext', 'slice reg32 = reg[0:32] write merge', 'mov',
+         '32-bit writes keeping the upper half'),
+        ('x64.fi', '        zf = 1\n        pf = 1\n        cf = 1', '        zf = 1\n        pf = 1\n        cf = 0', 'ucomisd',
+         'ucomisd unordered clearing CF'),
+        ('x64.fi', 'rule jge t => x.jcc 13, t', 'rule jge t => x.jcc 12, t', 'jge', 'jge emitting jl'),
+        ('x64.fi', '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = mxcsr |',
+         '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = 0x1F80 |', 'cvtsi2sd',
+         'cvtsi2sd replacing the sticky flags (QEMU only)'),
+    ],
     # (file under lib/, text, planted text, rule head, what): each must make the check fail
     'rv64': [
         ('rv64.fi', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),

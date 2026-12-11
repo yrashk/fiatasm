@@ -76,7 +76,8 @@ PREC = {'==': 1, '!=': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '|': 2, '^': 3, '&':
         '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}
 FUNCS = {'sext': 2, 'zext': 2, 'ult': 2, 'ule': 2, 'lshr': 2, 'udiv': 2, 'urem': 2, 'mulh': 2, 'mulhu': 2,
          'mulhsu': 2, 'load': 2, 'clz': 1, 'ctz': 1, 'cpop': 1, 'clmul': 2, 'clmulh': 2, 'clmulr': 2,
-         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3, 'crc32': 4}
+         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3, 'crc32': 4,
+         'udiv128': 3, 'urem128': 3, 'sdiv128': 3, 'srem128': 3}
 FUNCS.update({k: n for k, (_, n) in ieee.OPS.items()})
 
 
@@ -117,6 +118,11 @@ def parse_expr(t, where):
                 return ('call', v, args)
             if v == 'undefined':
                 return ('call', 'undefined', [])
+            if p < len(t) and t[p] == ('o', '['):        # FILE[E]: a register of a state file by number
+                p += 1
+                e = ex(1)
+                expect(']')
+                return ('file', v, e)
             return ('v', v)
         raise SyntaxError(f'{where}: unexpected {v!r} in {text(t)}')
 
@@ -168,6 +174,10 @@ def parse_stmt(t, where):
         return ('store', *(parse_expr(x, where) for x in a))
     if len(t) >= 3 and t[0][0] == 'w' and t[1] == ('o', '='):
         return ('set', t[0][1], parse_expr(t[2:], where))
+    if len(t) >= 5 and t[0][0] == 'w' and t[1] == ('o', '[') and ('o', '=') in t:
+        j = t.index(('o', '='))
+        if t[j - 1] == ('o', ']'):
+            return ('setf', t[0][1], parse_expr(t[2:j - 1], where), parse_expr(t[j + 1:], where))
     raise SyntaxError(f'{where}: not a meaning statement: {text(t)}')
 
 
@@ -422,10 +432,22 @@ class Lib:
     def meanings(s):
         return [r.meaning for r in s.rules if r.meaning] + s.standalone
 
-    def find(s, stmt):
-        """Meaning of a statement as written, and its captures. Later rules outrank earlier (SPEC 5)."""
+    def find(s, stmt, portable=False):
+        """Meaning of a statement as written, and its captures. Later rules outrank earlier (SPEC 5).
+        portable: the statement is a Lira one; its portable meaning (standalone) comes first, and only
+        meanings attached in `lira-*` files count, so a native rule it passes through to is not its own spec."""
         t = lex(stmt) if isinstance(stmt, str) else stmt
         if not t or t[0][0] != 'w':
+            return None
+        if portable:
+            for m in reversed(s.stand_head.get(t[0][1], ())):
+                c = match(m.pat, t, s.regs)
+                if c is not None:
+                    return m, c
+            for r in reversed(s.by_head.get(t[0][1], ())):
+                c = match(r.pat, t, s.regs)
+                if c is not None and r.meaning and os.path.basename(r.file).startswith('lira-'):
+                    return r.meaning, c
             return None
         for r in reversed(s.by_head.get(t[0][1], ())):
             c = match(r.pat, t, s.regs)
@@ -507,6 +529,8 @@ class Lib:
                 if n in s.lets:
                     return ('k', s.lets[n] & M)
                 raise KeyError(f'{m.where}: unknown name {n}')
+            if k == 'file':
+                return fold(filereg(e[1], e[2]))
             if k == 'un':
                 return fold(('un', e[1], expr(e[2])))
             if k == 'bin':
@@ -528,6 +552,15 @@ class Lib:
                     return fold(('call', 'fexc.' + inner[1], [expr(a) for a in inner[2]]))
                 return fold(('call', e[1], [expr(a) for a in e[2]]))
             raise ValueError(e)
+
+        def filereg(f, ie):
+            """FILE[E]: E must be a constant once captures are bound (e.g. idx(d))."""
+            if f not in s.files:
+                raise KeyError(f'{m.where}: {f}[...]: no state file {f}')
+            i = fix(expr(ie))
+            if i[0] != 'k' or not 0 <= i[1] < s.files[f][0]:
+                raise SyntaxError(f'{m.where}: {f}[...]: the index must be a constant register number')
+            return ('reg', f, i[1], 0, 64, 'zext')
 
         def zero(r):
             n = s.files.get(r[1], (0, None))[1]
@@ -564,6 +597,10 @@ class Lib:
                     out.append(st)
                 elif st[0] == 'store':
                     out.append(('store', fix(expr(st[1])), fix(expr(st[2])), fix(expr(st[3]))))
+                elif st[0] == 'setf':
+                    r = filereg(st[1], st[2])
+                    v = fix(expr(st[3]))
+                    out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
                 elif st[0] == 'if':
                     c = fix(expr(st[1]))
                     if c[0] == 'k':              # the arm not taken is never bound: its constants may be invalid
@@ -715,6 +752,19 @@ class Concrete:
             return ((sg(a[0]) * sg(a[1])) >> 64) & M
         if f == 'mulhu':
             return (a[0] * a[1]) >> 64
+        if f in ('udiv128', 'urem128', 'sdiv128', 'srem128'):   # (hi, lo, d): the 128-bit hi:lo by d, low 64 bits
+            hi, lo, d = a
+            if f[0] == 's':
+                n, d = hi << 64 | lo, sg(d)
+                n = n - (1 << 128) if n >> 127 else n
+                if d == 0:
+                    return None
+                q = abs(n) // abs(d) * (1 if (n < 0) == (d < 0) else -1)
+                return (q if f == 'sdiv128' else n - q * d) & M
+            if d == 0:
+                return None
+            n = hi << 64 | lo
+            return (n // d if f == 'udiv128' else n % d) & M
         if f == 'mulhsu':
             return ((sg(a[0]) * a[1]) >> 64) & M
         if f == 'clz':
@@ -1013,6 +1063,10 @@ class Smt:
             q = f'(bvudiv {T[0]} {T[1]})'
             v = q if f == 'udiv' else f'(bvsub {T[0]} (bvmul {q} {T[1]}))'
             return f'(ite (= {T[1]} {bv(0)}) {s.fresh()} {v})'
+        if f in ('udiv128', 'urem128', 'sdiv128', 'srem128'):
+            op = {'udiv128': 'bvudiv', 'urem128': 'bvurem', 'sdiv128': 'bvsdiv', 'srem128': 'bvsrem'}[f]
+            x = 'sign' if f[0] == 's' else 'zero'
+            return f'((_ extract 63 0) ({op} (concat {T[0]} {T[1]}) ((_ {x}_extend 64) {T[2]})))'
         if f in ('mulh', 'mulhu', 'mulhsu'):
             x = 'sign' if f in ('mulh', 'mulhsu') else 'zero'
             y = 'sign' if f == 'mulh' else 'zero'
