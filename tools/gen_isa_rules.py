@@ -378,6 +378,260 @@ def generate_rv64(cache_dir, online=False):
     return '\n'.join(out), total_mnems, total_rules, test_cases
 
 
+def generate_rv64_vec(cache_dir, online=False):
+    """Generate RVV 1.0 vector extension rules (`lib/gen/rv64-vec.fi`) from `rv_v`."""
+    lut = _parse_rv_arg_lut(cache_dir, online=online)
+    # RVV field positions (RISC-V V-extension 1.0)
+    lut.setdefault('vd', (11, 7))
+    lut.setdefault('vs3', (11, 7))
+    lut.setdefault('vs1', (19, 15))
+    lut.setdefault('vs2', (24, 20))
+    lut.setdefault('vm', (25, 25))
+    lut.setdefault('nf', (31, 29))
+    lut.setdefault('simm5', (19, 15))
+    lut.setdefault('zimm5', (19, 15))
+    lut.setdefault('zimm10', (29, 20))
+    lut.setdefault('zimm11', (30, 20))
+
+    raw = read_spec(
+        'rv64/extensions/rv_v',
+        f'{RV64_BASE_URL}/extensions/rv_v',
+        os.path.join(cache_dir, 'rv64', 'rv_v') if cache_dir else None,
+        online=online,
+    ).decode('utf-8')
+
+    out = [
+        '; gen/rv64-vec.fi – Auto-generated RISC-V 64 Vector 1.0 (RVV) encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    https://github.com/riscv/riscv-opcodes (vendored in third_party/isa-specs/rv64/extensions/rv_v)',
+        '; Generator: python3 tools/gen_isa_rules.py rv64',
+        '; Layer:     opt-in RVV 1.0 vector rules (32-bit little-endian RV64V words).',
+        ';            Include after `lib/rv64.fi` when targeting RV64V.',
+        '; Registers: adds `v0`..`v31` (class `vreg`, encoding 0..31).',
+        '',
+        '; ---- Vector registers (class `vreg`, encoding 0..31) ----',
+        '',
+    ]
+    for i in range(32):
+        out.append(f'let v{i:<2d} : vreg = {i}')
+    out.append('')
+
+    seen = set()
+    total_rules = 0
+    test_cases = []
+
+    for raw_line in raw.splitlines():
+        s = raw_line.strip()
+        if not s or s.startswith('#') or s.startswith('$'):
+            continue
+        mnem, fixed, fields = _parse_rv_line(s)
+        if not re.match(r'^[a-z][a-z0-9_.]*$', mnem) or mnem in seen:
+            continue
+        fset = tuple(fields)
+        from_str = f'RISC-V Vector 1.0 ISA ({mnem.upper()}, riscv-opcodes:rv_v)'
+        # Default unmasked (vm=1) when vm field is present
+        base_word = fixed | (1 << 25) if 'vm' in fset else fixed
+        # FP scalar operand check (`.vf`, `.wf`, `.vfm`, `vfmv.s.f`, `vfmv.v.f`, `vfmv.f.s`)
+        is_fp_s1 = mnem.endswith(('.vf', '.wf', '.vfm', '.s.f', '.v.f'))
+        # RVV multiply-accumulate instructions take (vd, s1, vs2) instead of (vd, vs2, s1)
+        is_mac = any(k in mnem for k in ('macc', 'madd', 'msac', 'msub'))
+
+        def emit_v(pat, asserts, parts, fiat_s, gas_s):
+            nonlocal total_rules
+            out.append(f'@from "{from_str}"')
+            expr = ' | '.join([f'0x{base_word:08X}'] + parts) if parts else f'0x{base_word:08X}'
+            if not asserts:
+                out.append(f'rule {mnem} {pat} => emit 4, {expr}')
+            else:
+                out.append(f'rule {mnem} {pat}')
+                for a in asserts:
+                    out.append(f'    assert {a}')
+                out.append(f'    emit 4, {expr}')
+                out.append('end')
+            total_rules += 1
+            seen.add(mnem)
+            test_cases.append((fiat_s, gas_s, 'rv_v'))
+
+        if fset in (('vm', 'vs2', 'vs1', 'vd'), ('vs2', 'vs1', 'vd')):
+            has_v0 = mnem.endswith(('vvm', 'vxm', 'vim', 'vfm'))
+            gas_tail = ', v0' if has_v0 else ''
+            if is_mac:
+                emit_v(
+                    'd:vreg, s1:vreg, s2:vreg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['vs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v8, v3, v2', f'{mnem} v8, v3, v2{gas_tail}',
+                )
+            else:
+                emit_v(
+                    'd:vreg, s2:vreg, s1:vreg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['vs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v8, v2, v3', f'{mnem} v8, v2, v3{gas_tail}',
+                )
+        elif fset in (('vm', 'vs2', 'rs1', 'vd'), ('vs2', 'rs1', 'vd')):
+            has_v0 = mnem.endswith(('vxm', 'vfm'))
+            gas_tail = ', v0' if has_v0 else ''
+            if is_fp_s1:
+                if is_mac:
+                    emit_v(
+                        'd:vreg, s1:freg, s2:vreg', [],
+                        [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                        f'{mnem} v8, f6, v2', f'{mnem} v8, f6, v2{gas_tail}',
+                    )
+                else:
+                    emit_v(
+                        'd:vreg, s2:vreg, s1:freg', [],
+                        [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                        f'{mnem} v8, v2, f6', f'{mnem} v8, v2, f6{gas_tail}',
+                    )
+            else:
+                if is_mac:
+                    emit_v(
+                        'd:vreg, s1:reg, s2:vreg', [],
+                        [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                        f'{mnem} v8, x6, v2', f'{mnem} v8, x6, v2{gas_tail}',
+                    )
+                else:
+                    emit_v(
+                        'd:vreg, s2:vreg, s1:reg', [],
+                        [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                        f'{mnem} v8, v2, x6', f'{mnem} v8, v2, x6{gas_tail}',
+                    )
+        elif fset == ('vm', 'vs2', 'fs1', 'vd'):
+            if is_mac:
+                emit_v(
+                    'd:vreg, s1:freg, s2:vreg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['fs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v8, f6, v2', f'{mnem} v8, f6, v2',
+                )
+            else:
+                emit_v(
+                    'd:vreg, s2:vreg, s1:freg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['fs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v8, v2, f6', f'{mnem} v8, v2, f6',
+                )
+        elif fset in (('vm', 'vs2', 'vd'), ('vs2', 'vd')):
+            emit_v(
+                'd:vreg, s2:vreg', [],
+                [_rv_shift('s2', *lut['vs2']), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v8, v16', f'{mnem} v8, v16',
+            )
+        elif fset == ('vs1', 'vd'):
+            emit_v(
+                'd:vreg, s1:vreg', [],
+                [_rv_shift('s1', *lut['vs1']), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, v2', f'{mnem} v4, v2',
+            )
+        elif fset in (('vm', 'vs2', 'simm5', 'vd'), ('vs2', 'simm5', 'vd')):
+            has_v0 = mnem.endswith('vim')
+            gas_tail = ', v0' if has_v0 else ''
+            emit_v(
+                'd:vreg, s2:vreg, imm', ['fits(5, imm)'],
+                [_rv_shift('s2', *lut['vs2']), _rv_shift('imm', *lut['simm5'], True), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, v2, -3', f'{mnem} v4, v2, -3{gas_tail}',
+            )
+        elif fset == ('vm', 'vs2', 'zimm5', 'vd'):
+            emit_v(
+                'd:vreg, s2:vreg, imm', ['imm >= 0', 'imm < 32'],
+                [_rv_shift('s2', *lut['vs2']), _rv_shift('imm', *lut['zimm5'], True), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, v2, 5', f'{mnem} v4, v2, 5',
+            )
+        elif fset == ('simm5', 'vd'):
+            emit_v(
+                'd:vreg, imm', ['fits(5, imm)'],
+                [_rv_shift('imm', *lut['simm5'], True), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, -3', f'{mnem} v4, -3',
+            )
+        elif fset == ('vm', 'vd'):
+            emit_v(
+                'd:vreg', [],
+                [_rv_shift('d', *lut['vd'])],
+                f'{mnem} v4', f'{mnem} v4',
+            )
+        elif fset in (('rs1', 'vd'), ('nf', 'vm', 'rs1', 'vd')):
+            if mnem in ('vmv.v.x', 'vmv.s.x'):
+                emit_v(
+                    'd:vreg, s1:reg', [],
+                    [_rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v4, x6', f'{mnem} v4, x6',
+                )
+            elif mnem in ('vfmv.v.f', 'vfmv.s.f'):
+                emit_v(
+                    'd:vreg, s1:freg', [],
+                    [_rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v4, f6', f'{mnem} v4, f6',
+                )
+            else:
+                emit_v(
+                    'd:vreg, [s1:reg]', [],
+                    [_rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                    f'{mnem} v8, [x6]', f'{mnem} v8, (x6)',
+                )
+        elif fset in (('rs1', 'vs3'), ('nf', 'vm', 'rs1', 'vs3')):
+            emit_v(
+                's3:vreg, [s1:reg]', [],
+                [_rv_shift('s1', *lut['rs1']), _rv_shift('s3', *lut['vs3'])],
+                f'{mnem} v8, [x6]', f'{mnem} v8, (x6)',
+            )
+        elif fset == ('nf', 'vm', 'rs2', 'rs1', 'vd'):
+            emit_v(
+                'd:vreg, [s1:reg], s2:reg', [],
+                [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, [x6], x7', f'{mnem} v4, (x6), x7',
+            )
+        elif fset == ('nf', 'vm', 'rs2', 'rs1', 'vs3'):
+            emit_v(
+                's3:vreg, [s1:reg], s2:reg', [],
+                [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('s3', *lut['vs3'])],
+                f'{mnem} v4, [x6], x7', f'{mnem} v4, (x6), x7',
+            )
+        elif fset == ('nf', 'vm', 'vs2', 'rs1', 'vd'):
+            emit_v(
+                'd:vreg, [s1:reg], s2:vreg', [],
+                [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['vd'])],
+                f'{mnem} v4, [x6], v2', f'{mnem} v4, (x6), v2',
+            )
+        elif fset == ('nf', 'vm', 'vs2', 'rs1', 'vs3'):
+            emit_v(
+                's3:vreg, [s1:reg], s2:vreg', [],
+                [_rv_shift('s2', *lut['vs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('s3', *lut['vs3'])],
+                f'{mnem} v4, [x6], v2', f'{mnem} v4, (x6), v2',
+            )
+        elif fset in (('vs2', 'rd'), ('vm', 'vs2', 'rd')):
+            if mnem == 'vfmv.f.s':
+                emit_v(
+                    'd:freg, s2:vreg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('d', *lut['rd'])],
+                    f'{mnem} f5, v2', f'{mnem} f5, v2',
+                )
+            else:
+                emit_v(
+                    'd:reg, s2:vreg', [],
+                    [_rv_shift('s2', *lut['vs2']), _rv_shift('d', *lut['rd'])],
+                    f'{mnem} x5, v2', f'{mnem} x5, v2',
+                )
+        elif fset == ('rs2', 'rs1', 'rd') and mnem == 'vsetvl':
+            emit_v(
+                'd:reg, s1:reg, s2:reg', [],
+                [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                'vsetvl x5, x6, x7', 'vsetvl x5, x6, x7',
+            )
+        elif fset == ('zimm11', 'rs1', 'rd') and mnem == 'vsetvli':
+            emit_v(
+                'd:reg, s1:reg, vtype', ['vtype >= 0', 'vtype < 2048'],
+                [_rv_shift('vtype', *lut['zimm11'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                'vsetvli x5, x6, 0x0D0', 'vsetvli x5, x6, e32, m1, ta, ma',
+            )
+        elif fset == ('zimm10', 'zimm5', 'rd') and mnem == 'vsetivli':
+            emit_v(
+                'd:reg, avl, vtype', ['avl >= 0', 'avl < 32', 'vtype >= 0', 'vtype < 1024'],
+                [_rv_shift('vtype', *lut['zimm10'], True), _rv_shift('avl', *lut['zimm5'], True), _rv_shift('d', *lut['rd'])],
+                'vsetivli x5, 4, 0x0D0', 'vsetivli x5, 4, e32, m1, ta, ma',
+            )
+
+    return '\n'.join(out) + '\n', len(seen), total_rules, test_cases
+
+
 # ============================================================================
 # 2. AArch64 generator (from Arm Machine Readable Architecture XML)
 # ============================================================================
@@ -673,6 +927,407 @@ def generate_a64(cache_dir, online=False):
             out.append('')
 
     return '\n'.join(out), len(mnem_set), len(seen_rules), test_cases
+
+
+A64_SIMD_FEATURES = {
+    '', 'FEAT_AdvSIMD', 'FEAT_FP', 'FEAT_FP16', 'FEAT_DotProd', 'FEAT_BF16',
+    'FEAT_I8MM', 'FEAT_FHM', 'FEAT_FCMA', 'FEAT_AES', 'FEAT_SHA1', 'FEAT_SHA256',
+    'FEAT_SHA3', 'FEAT_SHA512', 'FEAT_SM3', 'FEAT_SM4', 'FEAT_PMULL', 'FEAT_RDM',
+    'FEAT_FRINTTS', 'FEAT_JSCVT',
+    'FEAT_SVE', 'FEAT_SVE2', 'FEAT_SVE_AES', 'FEAT_SVE_BitPerm', 'FEAT_SVE_SHA3',
+    'FEAT_SVE_SM4', 'FEAT_SVE_PMULL128', 'FEAT_F32MM', 'FEAT_F64MM',
+}
+
+_A64_SIMD_TOK_RE = re.compile(
+    r'^(?:'
+    r'<(?:V|Z|P|X|W|B|H|S|D|Q)[a-z0-9]*>(?:\.(?:<T[a-z0-9]*>|16B|8B|8H|4H|4S|2S|2D|1D|1Q|B|H|S|D|Q))?'
+    r'|<V[a-z0-9]*><[a-z0-9]+>'
+    r'|<Pg>/(?:M|Z)'
+    r')$'
+)
+
+
+def _a64_parse_valuetables(root):
+    """Return list of (enclist_set_or_None, symbol_str, col_fields, rows) from <explanation> valuetables."""
+    tables = []
+    for exp in root.findall('.//explanation'):
+        sym_el = exp.find('symbol')
+        vt = exp.find('.//table[@class="valuetable"]')
+        if sym_el is None or vt is None:
+            continue
+        sym = (sym_el.text or '').strip()
+        cols = [(''.join(th.itertext())).strip() for th in vt.findall('.//thead//entry')]
+        if len(cols) < 2 or cols[-1] != sym:
+            continue
+        col_fields = cols[:-1]
+        rows = []
+        for tr in vt.findall('.//tbody//row'):
+            vals = [(''.join(td.itertext())).strip() for td in tr.findall('entry')]
+            if len(vals) != len(cols):
+                continue
+            bit_strs, out_val = vals[:-1], vals[-1]
+            if not out_val or 'RESERVED' in out_val.upper() or 'UNDEFINED' in out_val.upper():
+                continue
+            if any(not re.match(r'^[01]+$', bs) for bs in bit_strs):
+                continue
+            rows.append((tuple(int(bs, 2) for bs in bit_strs), out_val))
+        if rows:
+            enclist = exp.attrib.get('enclist', '').strip()
+            enc_set = set(re.split(r'[\s,]+', enclist)) if enclist else None
+            tables.append((enc_set, sym, col_fields, rows))
+    return tables
+
+
+def _a64_resolve_op(tok, sym_vals, var_fields):
+    """Map an Arm XML operand token + resolved symbol values -> (fiat_cls, xml_field, fiat_sample_fmt, gas_sample_fmt) or None."""
+    # Governing predicate <Pg>/M or <Pg>/Z
+    if tok == '<Pg>/M':
+        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+            return None
+        return ('pm', 'Pg', 'p{i}.m', 'p{i}/m')
+    if tok == '<Pg>/Z':
+        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+            return None
+        return ('pz', 'Pg', 'p{i}.z', 'p{i}/z')
+
+    # Scalar <V><d>, <Va><n>, <Vb><d>
+    m_v = re.match(r'^<(V[a-z0-9]*)><([a-z0-9]+)>$', tok)
+    if m_v:
+        vsym = f'<{m_v.group(1)}>'
+        sfx = m_v.group(2)
+        arr = sym_vals.get(vsym)
+        if not arr:
+            return None
+        arr_l = arr.lower()
+        cls_map = {
+            'b': ('breg', 'b{i}', 'b{i}'),
+            'h': ('hreg', 'h{i}', 'h{i}'),
+            's': ('sreg', 'f{i}', 's{i}'),
+            'd': ('freg', 'd{i}', 'd{i}'),
+            'q': ('qreg', 'q{i}', 'q{i}'),
+        }
+        if arr_l not in cls_map:
+            return None
+        fcls, fs, gs = cls_map[arr_l]
+        for cand in (f'V{sfx}', f'R{sfx}'):
+            if cand in var_fields and var_fields[cand][2] == 5:
+                return (fcls, cand, fs, gs)
+        return None
+
+    # Register with optional arrangement: <Rd>.<T> or <Zd>.S or <Hd>
+    m_r = re.match(r'^<([VZPXWBHSDQ])([a-z0-9]*)>(?:\.(<T[a-z0-9]*>|[0-9]*[BHSDQ]))?$', tok)
+    if not m_r:
+        return None
+    kind, sfx, arr_tok = m_r.group(1), m_r.group(2), m_r.group(3)
+    if arr_tok and arr_tok.startswith('<'):
+        arr = sym_vals.get(arr_tok)
+        if not arr:
+            return None
+    else:
+        arr = arr_tok
+
+    if kind == 'V':
+        if not arr:
+            return None
+        arr_l = arr.lower()
+        if arr_l not in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
+            return None
+        for cand in (f'V{sfx}', f'R{sfx}'):
+            if cand in var_fields and var_fields[cand][2] == 5:
+                return (f'v{arr_l}', cand, f'v{{i}}.{arr_l}', f'v{{i}}.{arr_l}')
+        return None
+    if kind == 'Z':
+        if not arr:
+            return None
+        arr_l = arr.lower()
+        if arr_l not in ('b', 'h', 's', 'd', 'q'):
+            return None
+        cand = f'Z{sfx}'
+        if cand in var_fields and var_fields[cand][2] == 5:
+            return (f'z{arr_l}', cand, f'z{{i}}.{arr_l}', f'z{{i}}.{arr_l}')
+        return None
+    if kind == 'P':
+        cand = f'P{sfx}'
+        if cand not in var_fields:
+            return None
+        w = var_fields[cand][2]
+        if arr:
+            arr_l = arr.lower()
+            if arr_l not in ('b', 'h', 's', 'd') or w != 4:
+                return None
+            return (f'p{arr_l}', cand, f'p{{i}}.{arr_l}', f'p{{i}}.{arr_l}')
+        if w in (3, 4):
+            return ('preg', cand, 'p{i}', 'p{i}')
+        return None
+    if kind in ('X', 'W', 'B', 'H', 'S', 'D', 'Q'):
+        if arr:
+            return None
+        cls_map = {
+            'X': ('reg', 'x{i}', 'x{i}'),
+            'W': ('wreg', 'w{i}', 'w{i}'),
+            'B': ('breg', 'b{i}', 'b{i}'),
+            'H': ('hreg', 'h{i}', 'h{i}'),
+            'S': ('sreg', 'f{i}', 's{i}'),
+            'D': ('freg', 'd{i}', 'd{i}'),
+            'Q': ('qreg', 'q{i}', 'q{i}'),
+        }
+        fcls, fs, gs = cls_map[kind]
+        for cand in (f'R{sfx}', f'V{sfx}'):
+            if cand in var_fields and var_fields[cand][2] == 5:
+                return (fcls, cand, fs, gs)
+        return None
+    return None
+
+
+def generate_a64_simd(cache_dir, online=False):
+    """Generate AArch64 NEON AdvSIMD and SVE/SVE2 register rules (`lib/gen/a64-simd.fi`) from Arm XML."""
+    raw = read_spec(
+        'a64/a64-xml.tar.xz',
+        A64_XML_URL,
+        os.path.join(cache_dir, 'a64', 'ISA_A64_xml.tar.gz') if cache_dir else None,
+        online=online,
+        timeout=120,
+    )
+    existing_base = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'a64.fi'))['rule_heads'])
+    scalar_only_classes = {'reg', 'wreg', 'freg', 'sreg'}
+
+    xml_blobs = []
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:*') as tf:
+        for member in tf:
+            if not member.isfile() or not member.name.endswith('.xml'):
+                continue
+            bn = os.path.basename(member.name)
+            if bn in ('encodingindex.xml', 'fpsimdindex.xml', 'sveindex.xml', 'mortlachindex.xml', 'notice.xml', 'shared_pseudocode.xml'):
+                continue
+            xml_blobs.append((bn, tf.extractfile(member).read()))
+
+    seen_rules = set()  # (mnem, fiat_pat)
+    buckets = {'neon': [], 'sve': []}
+    mnem_set = set()
+    test_cases = []
+
+    for bn, blob in sorted(xml_blobs, key=lambda x: x[0]):
+        try:
+            root = ET.fromstring(blob)
+        except Exception:
+            continue
+        if root.tag != 'instructionsection' or root.attrib.get('type') == 'alias':
+            continue
+        sec_id = root.attrib.get('id', bn[:-4])
+        vtables = _a64_parse_valuetables(root)
+
+        for ic in root.findall('./classes/iclass'):
+            rd = ic.find('regdiagram')
+            if rd is None or rd.attrib.get('form') != '32':
+                continue
+            ic_feats = {av.attrib.get('feature', '') for av in ic.findall('./arch_variants/arch_variant')}
+            if ic_feats and not (ic_feats & A64_SIMD_FEATURES):
+                continue
+
+            for enc in ic.findall('encoding'):
+                enc_name = enc.attrib.get('name', '')
+                enc_feats = {av.attrib.get('feature', '') for av in enc.findall('./arch_variants/arch_variant')}
+                if enc_feats and not (enc_feats & A64_SIMD_FEATURES):
+                    continue
+                at = enc.find('asmtemplate')
+                if at is None:
+                    continue
+                tmpl = ''.join(at.itertext()).strip()
+                parts = tmpl.split(None, 1)
+                mnem = parts[0].lower()
+                if not re.match(r'^[a-z][a-z0-9_]*$', mnem):
+                    continue
+                if len(parts) < 2:
+                    continue
+                ops = [o.strip() for o in re.sub(r'\s+', ' ', parts[1].strip()).split(',')]
+                if not ops or not all(_A64_SIMD_TOK_RE.match(o) for o in ops):
+                    continue
+                is_sve = any('<Z' in o or '<P' in o for o in ops)
+                is_neon = (not is_sve) and any(
+                    k in o for o in ops for k in ('<V', '<H', '<B', '<Q', '.<T', '.16B', '.8B', '.8H', '.4H', '.4S', '.2S', '.2D', '.1D', '.1Q')
+                )
+                if not (is_sve or is_neon):
+                    continue
+
+                fixed_base, var_fields = _parse_a64_bits(rd, enc)
+                if fixed_base is None:
+                    continue
+
+                # Find all <T...>/<V...> symbols referenced in ops
+                syms_needed = []
+                for o in ops:
+                    for sm in re.findall(r'<(?:T[a-z0-9]*|V[a-z0-9]*)>', o):
+                        if sm not in syms_needed:
+                            syms_needed.append(sm)
+
+                # Match valuetables for this encoding
+                sym_tables = {}
+                ok_syms = True
+                for sym in syms_needed:
+                    matched = None
+                    for enc_set, t_sym, col_fields, rows in vtables:
+                        if t_sym != sym:
+                            continue
+                        if enc_set is None or enc_name in enc_set:
+                            matched = (col_fields, rows)
+                            break
+                    if matched is None:
+                        ok_syms = False
+                        break
+                    sym_tables[sym] = matched
+                if not ok_syms:
+                    continue
+
+                # Build consistent assignments of (field_bits -> sym_vals) across all needed symbols
+                assignments = [({}, {})]  # list of (field_assign_dict, sym_val_dict)
+                for sym in syms_needed:
+                    col_fields, rows = sym_tables[sym]
+                    new_assigns = []
+                    for f_asgn, s_vals in assignments:
+                        for bit_vals, out_val in rows:
+                            nf = dict(f_asgn)
+                            consistent = True
+                            for cf, bv in zip(col_fields, bit_vals):
+                                if cf in nf and nf[cf] != bv:
+                                    consistent = False
+                                    break
+                                if cf in var_fields:
+                                    nf[cf] = bv
+                                else:
+                                    # Field already fixed in regdiagram/enc; check if box exists and matches
+                                    consistent = False
+                                    break
+                            if consistent:
+                                ns = dict(s_vals)
+                                ns[sym] = out_val
+                                new_assigns.append((nf, ns))
+                    assignments = new_assigns
+                    if not assignments:
+                        break
+
+                bkey = 'sve' if is_sve else 'neon'
+                for f_asgn, s_vals in assignments:
+                    fixed = fixed_base
+                    rem_fields = dict(var_fields)
+                    for cf, bv in f_asgn.items():
+                        hi, lo, w = rem_fields.pop(cf)
+                        fixed |= (bv << lo)
+
+                    resolved = []
+                    ok_ops = True
+                    for o in ops:
+                        res = _a64_resolve_op(o, s_vals, rem_fields)
+                        if res is None:
+                            ok_ops = False
+                            break
+                        resolved.append(res)
+                    if not ok_ops:
+                        continue
+
+                    used_fields = {r[1] for r in resolved}
+                    if used_fields != set(rem_fields.keys()):
+                        continue
+
+                    # Avoid shadowing scalar-only rules already in lib/a64.fi
+                    if mnem in existing_base and all(r[0] in scalar_only_classes for r in resolved):
+                        continue
+
+                    # Build Fiat pattern, tied-register asserts, and encoding expression
+                    fiat_pats = []
+                    tied_asserts = []
+                    first_var_for_field = {}
+                    field_terms = []
+                    fiat_samples = []
+                    gas_samples = []
+                    reg_counter = 1
+                    sample_idx_for_field = {}
+
+                    for idx, (fcls, xfield, fs_fmt, gs_fmt) in enumerate(resolved):
+                        vname = f'o{idx}'
+                        fiat_pats.append(f'{vname}:{fcls}')
+                        if xfield in first_var_for_field:
+                            tied_asserts.append(f'assert {first_var_for_field[xfield]} == {vname}')
+                            sidx = sample_idx_for_field[xfield]
+                        else:
+                            first_var_for_field[xfield] = vname
+                            hi, lo, w = rem_fields[xfield]
+                            if fcls == 'preg' and w == 3:
+                                tied_asserts.append(f'assert {vname} < 8')
+                            mask = (1 << w) - 1
+                            term = f'({vname} & 0x{mask:X})' if lo == 0 else f'(({vname} & 0x{mask:X}) << {lo})'
+                            field_terms.append(term)
+                            sidx = reg_counter
+                            reg_counter += 1
+                            sample_idx_for_field[xfield] = sidx
+                        fiat_samples.append(fs_fmt.format(i=sidx))
+                        gas_samples.append(gs_fmt.format(i=sidx))
+
+                    fiat_pat = ', '.join(fiat_pats)
+                    key = (mnem, fiat_pat)
+                    if key in seen_rules:
+                        continue
+                    seen_rules.add(key)
+
+                    expr = f'0x{fixed:08X}' + ('' if not field_terms else ' | ' + ' | '.join(field_terms))
+                    buckets[bkey].append(f'@from "Arm ARM A64 ({sec_id}, {enc_name})"')
+                    if tied_asserts:
+                        buckets[bkey].append(f'rule {mnem} {fiat_pat}')
+                        for ta in tied_asserts:
+                            buckets[bkey].append(f'    {ta}')
+                        buckets[bkey].append(f'    emit 4, {expr}')
+                        buckets[bkey].append('end')
+                    else:
+                        buckets[bkey].append(f'rule {mnem} {fiat_pat} => emit 4, {expr}')
+                    mnem_set.add(mnem)
+                    test_cases.append((f'{mnem} ' + ', '.join(fiat_samples), f'{mnem} ' + ', '.join(gas_samples), bkey))
+
+    out = [
+        '; gen/a64-simd.fi – Auto-generated AArch64 NEON AdvSIMD & SVE/SVE2 register encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    Arm Architecture Reference Manual A64 XML (vendored in third_party/isa-specs/a64/)',
+        '; Generator: python3 tools/gen_isa_rules.py a64',
+        '; Layer:     opt-in NEON AdvSIMD & SVE/SVE2 rules; include after `lib/a64.fi`.',
+        '; Registers: adds scalar `b0`..`b31` (`breg`), `h0`..`h31` (`hreg`), `q0`..`q31` (`qreg`),',
+        ';            NEON `v0.8b`..`v31.1q`, SVE `z0.b`..`z31.q`, `p0`..`p15` (`preg`),',
+        ';            and governing predicates `p0.m`..`p7.m` (`pm`) / `p0.z`..`p7.z` (`pz`).',
+        '',
+        '; ---- Scalar FP16/Byte/Quad registers ----',
+        '',
+    ]
+    for pfx, cls in (('b', 'breg'), ('h', 'hreg'), ('q', 'qreg')):
+        for i in range(32):
+            out.append(f'let {pfx}{i:<2d} : {cls} = {i}')
+    out.extend(['', '; ---- NEON vector registers (arrangement-typed) ----', ''])
+    for arr in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
+        for i in range(32):
+            out.append(f'let v{i}.{arr} : v{arr} = {i}')
+    out.extend(['', '; ---- SVE scalable vector & predicate registers ----', ''])
+    for arr in ('b', 'h', 's', 'd', 'q'):
+        for i in range(32):
+            out.append(f'let z{i}.{arr} : z{arr} = {i}')
+    for i in range(16):
+        out.append(f'let p{i:<2d} : preg = {i}')
+    for arr in ('b', 'h', 's', 'd'):
+        for i in range(16):
+            out.append(f'let p{i}.{arr} : p{arr} = {i}')
+    for i in range(8):
+        out.append(f'let p{i}.m : pm = {i}')
+    for i in range(8):
+        out.append(f'let p{i}.z : pz = {i}')
+    out.append('')
+
+    for key, title in (
+        ('neon', 'AArch64 Advanced SIMD (NEON) & FP16'),
+        ('sve', 'AArch64 Scalable Vector Extension (SVE / SVE2)'),
+    ):
+        if buckets[key]:
+            out.append(f'; ---- {title} ----')
+            out.append('')
+            out.extend(buckets[key])
+            out.append('')
+
+    return '\n'.join(out) + '\n', len(mnem_set), len(seen_rules), test_cases
 
 
 # ============================================================================
@@ -998,6 +1653,436 @@ def generate_x64(cache_dir, online=False):
     return '\n'.join(out), len(mnem_set), len(seen_rules), test_cases
 
 
+def generate_x64_sse(cache_dir, online=False):
+    """Generate SSE/SSE2/SSE3/SSSE3/SSE4 reg-reg rules (`lib/gen/x64-sse.fi`) from Intel XED."""
+    existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])
+    txt = read_spec(
+        'x64/datafiles/xed-isa.txt',
+        f'{XED_BASE_URL}/xed-isa.txt',
+        os.path.join(cache_dir, 'x64', 'xed-isa.txt') if cache_dir else None,
+        online=online,
+    ).decode('utf-8', errors='replace')
+
+    sse_reg_map = {
+        'XMM_R()': ('xmm', 'R'), 'XMM_B()': ('xmm', 'B'),
+        'GPR32_R()': ('reg32', 'R'), 'GPR32_B()': ('reg32', 'B'),
+        'GPR64_R()': ('reg', 'R'), 'GPR64_B()': ('reg', 'B'),
+        'GPR32d_R()': ('reg32', 'R'), 'GPR32d_B()': ('reg32', 'B'),
+        'GPR64q_R()': ('reg', 'R'), 'GPR64q_B()': ('reg', 'B'),
+    }
+    skip_mnems = {'pcmpestri64', 'pcmpestrm64', 'pcmpistri64', 'pcmpistrm64', 'pextrw', 'pextrw_sse4', 'cmpsd_xmm', 'movsd_xmm'}
+    entries = {}
+    order = []
+
+    for blk in txt.split('\n{\n')[1:]:
+        body = blk.split('\n}', 1)[0]
+        ic_m = re.search(r'^ICLASS\s*:\s*(\S+)', body, re.M)
+        ex_m = re.search(r'^EXTENSION\s*:\s*(\S+)', body, re.M)
+        if not ic_m or not ex_m:
+            continue
+        mnem = ic_m.group(1).lower()
+        ext = ex_m.group(1)
+        if ext not in ('SSE', 'SSE2', 'SSE3', 'SSSE3', 'SSE4'):
+            continue
+        if mnem in existing or mnem in skip_mnems or not re.match(r'^[a-z][a-z0-9_]*$', mnem):
+            continue
+
+        cur_pat = None
+        for raw_line in body.splitlines():
+            s = raw_line.strip()
+            if s.startswith('PATTERN'):
+                cur_pat = s.split(':', 1)[1].split('#', 1)[0].strip()
+            elif s.startswith('OPERANDS') and cur_pat:
+                ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
+                toks = cur_pat.split()
+                cur_pat = None
+                if 'MOD=3' not in toks or 'not64' in toks or 'MEM0' in ops_str:
+                    continue
+                if any(t in toks for t in ('UIMM16()', 'SIMM8()', 'SIMM32()')):
+                    continue
+                if 'no_refining_prefix' in toks:
+                    pp = 0
+                elif 'osz_refining_prefix' in toks or 'REFINING66()' in toks:
+                    pp = 1
+                elif 'f3_refining_prefix' in toks:
+                    pp = 2
+                elif 'f2_refining_prefix' in toks:
+                    pp = 3
+                else:
+                    continue
+                hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                if len(hexes) == 2 and hexes[0] == 0x0F:
+                    m, op = 1, hexes[1]
+                elif len(hexes) == 3 and hexes[0] == 0x0F and hexes[1] == 0x38:
+                    m, op = 2, hexes[2]
+                elif len(hexes) == 3 and hexes[0] == 0x0F and hexes[1] == 0x3A:
+                    m, op = 3, hexes[2]
+                else:
+                    continue
+                w = 1 if any(t in toks for t in ('REXW_PREFIX', 'rexw_prefix', 'W1')) else 0
+                fixed_reg = None
+                for t in toks:
+                    fm = re.match(r'^REG\[0b([01]{3})\]$', t)
+                    if fm:
+                        fixed_reg = int(fm.group(1), 2)
+                        break
+                if fixed_reg is None and 'REG[rrr]' not in toks:
+                    continue
+                if 'RM[nnn]' not in toks:
+                    continue
+                has_imm8 = 'UIMM8()' in toks
+
+                ok = True
+                fiat_ops = []
+                slot_var = {}
+                has_imm_op = False
+                for idx, tok in enumerate(ops_str.split()):
+                    if ':SUPP' in tok or ':IMPL' in tok:
+                        continue
+                    head = tok.split(':', 1)[0]
+                    if head == 'IMM0':
+                        if not has_imm8:
+                            ok = False
+                            break
+                        has_imm_op = True
+                        continue
+                    if '=' not in head:
+                        ok = False
+                        break
+                    _, rhs = head.split('=', 1)
+                    if rhs not in sse_reg_map:
+                        ok = False
+                        break
+                    fcls, slot = sse_reg_map[rhs]
+                    if slot in slot_var:
+                        ok = False
+                        break
+                    vname = f'o{idx}'
+                    slot_var[slot] = vname
+                    fiat_ops.append((vname, fcls, slot))
+
+                if not ok or not fiat_ops or has_imm8 != has_imm_op:
+                    continue
+                if fixed_reg is not None:
+                    if 'R' in slot_var:
+                        continue
+                    r_expr = str(fixed_reg)
+                else:
+                    if 'R' not in slot_var:
+                        continue
+                    r_expr = slot_var['R']
+                if 'B' not in slot_var:
+                    continue
+                b_expr = slot_var['B']
+
+                pat_parts = [f'{vn}:{fc}' for vn, fc, _ in fiat_ops]
+                if has_imm_op:
+                    pat_parts.append('imm')
+                fiat_pat = ', '.join(pat_parts)
+                key = (mnem, fiat_pat)
+                if key in entries:
+                    # Prefer canonical load form (dst in ModRM.reg) over store form (dst in ModRM.rm)
+                    if not (entries[key]['dst_slot'] == 'B' and fiat_ops[0][2] == 'R'):
+                        continue
+                else:
+                    order.append(key)
+
+                reg_pools = {'reg32': ['eax', 'ecx'], 'reg': ['rax', 'rcx'], 'xmm': ['xmm1', 'xmm2']}
+                used = {}
+                sregs = []
+                for _, fc, _ in fiat_ops:
+                    k = used.get(fc, 0)
+                    used[fc] = k + 1
+                    sregs.append(reg_pools[fc][k])
+                if has_imm_op:
+                    sregs.append('3')
+                entries[key] = {
+                    'mnem': mnem, 'ext': ext, 'fiat_pat': fiat_pat,
+                    'dst_slot': fiat_ops[0][2],
+                    'has_imm_op': has_imm_op, 'm': m, 'w': w, 'pp': pp, 'op': op,
+                    'r_expr': r_expr, 'b_expr': b_expr,
+                    'stmt': f'{mnem} ' + ', '.join(sregs),
+                }
+
+    order_sorted = sorted(order, key=lambda k: (0 if entries[k]['has_imm_op'] else 1))
+    out = [
+        '; gen/x64-sse.fi – Auto-generated x86-64 SSE / SSE2 / SSE3 / SSSE3 / SSE4 reg-reg encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    https://github.com/intelxed/xed (vendored in third_party/isa-specs/x64/datafiles/xed-isa.txt)',
+        '; Generator: python3 tools/gen_isa_rules.py x64',
+        '; Layer:     opt-in SSE–SSE4.2 reg-reg rules; include after `lib/x64.fi`.',
+        '',
+        '@says "Legacy SSE prefix (none/66/F3/F2) + optional REX + 0F/[38|3A] + op + ModRM(mod=11)"',
+        '@from "Intel SDM vol 2A, §2.1 Instruction Format (Legacy Prefixes, REX, ModRM)"',
+        'rule x.sse m, w, pp, op, r, b',
+        '    if pp == 1',
+        '        emit 1, 0x66',
+        '    end',
+        '    if pp == 2',
+        '        emit 1, 0xF3',
+        '    end',
+        '    if pp == 3',
+        '        emit 1, 0xF2',
+        '    end',
+        '    if (w != 0) | (r >= 8) | (b >= 8)',
+        '        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)',
+        '    end',
+        '    if m == 1',
+        '        emit 1, 0x0F, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 2',
+        '        emit 1, 0x0F, 0x38, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 3',
+        '        emit 1, 0x0F, 0x3A, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        'end',
+        '',
+        '@says "Legacy SSE instruction + imm8"',
+        '@from "Intel SDM vol 2A, §2.1 Instruction Format"',
+        'rule x.sse.i8 m, w, pp, op, r, b, imm',
+        '    assert imm >= 0',
+        '    assert imm < 256',
+        '    x.sse m, w, pp, op, r, b',
+        '    emit 1, imm & 0xFF',
+        'end',
+        '',
+    ]
+    mnem_set = set()
+    tests = []
+    for key in order_sorted:
+        e = entries[key]
+        out.append(f'@from "Intel SDM Vol 2A–2B ({e["mnem"].upper()}, Intel XED {e["ext"]})"')
+        if e['has_imm_op']:
+            out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.sse.i8 {e["m"]}, {e["w"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["b_expr"]}, imm')
+        else:
+            out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.sse {e["m"]}, {e["w"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["b_expr"]}')
+        mnem_set.add(e['mnem'])
+        tests.append((e['stmt'], e['stmt'], e['ext']))
+    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+
+
+def generate_x64_avx512(cache_dir, online=False):
+    """Generate AVX-512 Foundation EVEX reg-reg rules (`lib/gen/x64-avx512.fi`) from Intel XED."""
+    existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])
+    txt = read_spec(
+        'x64/datafiles/avx512f/avx512-foundation-isa.xed.txt',
+        f'{XED_BASE_URL}/avx512f/avx512-foundation-isa.xed.txt',
+        os.path.join(cache_dir, 'x64', 'avx512-foundation-isa.xed.txt') if cache_dir else None,
+        online=online,
+    ).decode('utf-8', errors='replace')
+
+    evex_reg_map = {
+        'ZMM_R3()': ('zmm', 'R'), 'ZMM_N3()': ('zmm', 'N'), 'ZMM_B3()': ('zmm', 'B'),
+        'YMM_R3()': ('ymm', 'R'), 'YMM_N3()': ('ymm', 'N'), 'YMM_B3()': ('ymm', 'B'),
+        'XMM_R3()': ('xmm', 'R'), 'XMM_N3()': ('xmm', 'N'), 'XMM_B3()': ('xmm', 'B'),
+        'GPR32_R()': ('reg32', 'R'), 'GPR32_B()': ('reg32', 'B'),
+        'GPR64_R()': ('reg', 'R'), 'GPR64_B()': ('reg', 'B'),
+        'MASK_R()': ('kreg', 'R'), 'MASK_B()': ('kreg', 'B'),
+    }
+    skip_mnems = {'vcvtpd2dq', 'vcvttpd2dq', 'vcvtpd2ps', 'vcvtpd2udq', 'vcvttpd2udq', 'vcvtqq2ps', 'vcvtuqq2ps'}
+    entries = {}
+    order = []
+
+    for blk in txt.split('\n{\n')[1:]:
+        body = blk.split('\n}', 1)[0]
+        ic_m = re.search(r'^ICLASS\s*:\s*(\S+)', body, re.M)
+        ex_m = re.search(r'^EXTENSION\s*:\s*(\S+)', body, re.M)
+        if not ic_m or not ex_m:
+            continue
+        mnem = ic_m.group(1).lower()
+        ext = ex_m.group(1)
+        if mnem in existing or mnem in skip_mnems or not re.match(r'^[a-z][a-z0-9_]*$', mnem):
+            continue
+
+        cur_pat = None
+        for raw_line in body.splitlines():
+            s = raw_line.strip()
+            if s.startswith('PATTERN'):
+                cur_pat = s.split(':', 1)[1].split('#', 1)[0].strip()
+            elif s.startswith('OPERANDS') and cur_pat:
+                ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
+                toks = cur_pat.split()
+                cur_pat = None
+                if 'EVV' not in toks or 'MOD=3' not in toks or 'not64' in toks or 'MEM0' in ops_str:
+                    continue
+                if any(t in toks for t in ('UIMM16()', 'SIMM8()', 'SIMM32()', 'BCRC=1', 'SAE()')):
+                    continue
+                if 'V0F' in toks:
+                    m = 1
+                elif 'V0F38' in toks:
+                    m = 2
+                elif 'V0F3A' in toks:
+                    m = 3
+                else:
+                    continue
+                if 'VNP' in toks:
+                    pp = 0
+                elif 'V66' in toks:
+                    pp = 1
+                elif 'VF3' in toks:
+                    pp = 2
+                elif 'VF2' in toks:
+                    pp = 3
+                else:
+                    continue
+                if 'VL128' in toks:
+                    l2 = 0
+                elif 'VL256' in toks:
+                    l2 = 1
+                elif 'VL512' in toks:
+                    l2 = 2
+                else:
+                    continue
+                w = 1 if any(t in toks for t in ('W1', 'REXW_PREFIX', 'rexw_prefix')) else 0
+                op = None
+                for t in toks:
+                    if re.match(r'^0x[0-9A-Fa-f]{2}$', t):
+                        op = int(t, 16)
+                        break
+                if op is None:
+                    continue
+                fixed_reg = None
+                for t in toks:
+                    fm = re.match(r'^REG\[0b([01]{3})\]$', t)
+                    if fm:
+                        fixed_reg = int(fm.group(1), 2)
+                        break
+                if fixed_reg is None and 'REG[rrr]' not in toks:
+                    continue
+                if 'RM[nnn]' not in toks:
+                    continue
+                has_imm8 = 'UIMM8()' in toks
+
+                ok = True
+                fiat_ops = []
+                slot_var = {}
+                has_imm_op = False
+                for idx, tok in enumerate(ops_str.split()):
+                    if ':SUPP' in tok or ':IMPL' in tok:
+                        continue
+                    head = tok.split(':', 1)[0]
+                    if head == 'IMM0':
+                        if not has_imm8:
+                            ok = False
+                            break
+                        has_imm_op = True
+                        continue
+                    if '=' not in head:
+                        ok = False
+                        break
+                    _, rhs = head.split('=', 1)
+                    if rhs in ('MASK1()', 'MASK0()'):
+                        continue
+                    if rhs not in evex_reg_map:
+                        ok = False
+                        break
+                    fcls, slot = evex_reg_map[rhs]
+                    if slot in slot_var:
+                        ok = False
+                        break
+                    vname = f'o{idx}'
+                    slot_var[slot] = vname
+                    fiat_ops.append((vname, fcls, slot))
+
+                if not ok or not fiat_ops or has_imm8 != has_imm_op:
+                    continue
+                if fixed_reg is not None:
+                    if 'R' in slot_var:
+                        continue
+                    r_expr = str(fixed_reg)
+                else:
+                    if 'R' not in slot_var:
+                        continue
+                    r_expr = slot_var['R']
+                if 'B' not in slot_var:
+                    continue
+                b_expr = slot_var['B']
+                v_expr = slot_var.get('N', '0')
+
+                pat_parts = [f'{vn}:{fc}' for vn, fc, _ in fiat_ops]
+                if has_imm_op:
+                    pat_parts.append('imm')
+                fiat_pat = ', '.join(pat_parts)
+                key = (mnem, fiat_pat)
+                if key in entries:
+                    continue
+                order.append(key)
+
+                reg_pools = {
+                    'reg32': ['eax', 'ecx', 'edx'],
+                    'reg': ['rax', 'rcx', 'rdx'],
+                    'xmm': ['xmm1', 'xmm2', 'xmm3'],
+                    'ymm': ['ymm1', 'ymm2', 'ymm3'],
+                    'zmm': ['zmm1', 'zmm2', 'zmm3'],
+                    'kreg': ['k1', 'k2', 'k3'],
+                }
+                used = {}
+                sregs = []
+                for _, fc, _ in fiat_ops:
+                    k = used.get(fc, 0)
+                    used[fc] = k + 1
+                    sregs.append(reg_pools[fc][k])
+                if has_imm_op:
+                    sregs.append('3')
+                entries[key] = {
+                    'mnem': mnem, 'ext': ext, 'fiat_pat': fiat_pat,
+                    'has_imm_op': has_imm_op, 'm': m, 'w': w, 'l2': l2, 'pp': pp, 'op': op,
+                    'r_expr': r_expr, 'v_expr': v_expr, 'b_expr': b_expr,
+                    'stmt': f'{mnem} ' + ', '.join(sregs),
+                }
+
+    order_sorted = sorted(order, key=lambda k: (0 if entries[k]['has_imm_op'] else 1))
+    out = [
+        '; gen/x64-avx512.fi – Auto-generated x86-64 AVX-512 Foundation (EVEX) reg-reg encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    https://github.com/intelxed/xed (vendored in third_party/isa-specs/x64/datafiles/avx512f/)',
+        '; Generator: python3 tools/gen_isa_rules.py x64',
+        '; Layer:     opt-in AVX-512 EVEX reg-reg rules; include after `lib/x64.fi`.',
+        '; Registers: adds `zmm0`..`zmm31` (`zmm`, 0..31) and `k0`..`k7` (`kreg`, 0..7).',
+        '',
+        '; ---- 512-bit ZMM registers (class `zmm`, encoding 0..31) ----',
+        '',
+    ]
+    for i in range(32):
+        out.append(f'let zmm{i:<2d} : zmm = {i}')
+    out.extend(['', '; ---- AVX-512 opmask registers (class `kreg`, encoding 0..7) ----', ''])
+    for i in range(8):
+        out.append(f'let k{i} : kreg = {i}')
+    out.extend([
+        '',
+        '@says "EVEX 4-byte prefix (unmasked reg-reg) + opcode + ModRM(mod=11)"',
+        '@from "Intel SDM vol 2A, §2.6.1 EVEX Prefix"',
+        'rule x.evex m, w, l2, pp, op, r, v, b',
+        '    emit 1, 0x62, (((~(r >> 3)) & 1) << 7) | (((~(b >> 4)) & 1) << 6) | (((~(b >> 3)) & 1) << 5) | (((~(r >> 4)) & 1) << 4) | m, (w << 7) | (((~v) & 15) << 3) | 4 | pp, (l2 << 5) | (((~(v >> 4)) & 1) << 3), op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        'end',
+        '',
+        '@says "EVEX 4-byte prefix + opcode + ModRM(mod=11) + imm8"',
+        '@from "Intel SDM vol 2A, §2.6.1 EVEX Prefix"',
+        'rule x.evex.i8 m, w, l2, pp, op, r, v, b, imm',
+        '    assert imm >= 0',
+        '    assert imm < 256',
+        '    x.evex m, w, l2, pp, op, r, v, b',
+        '    emit 1, imm & 0xFF',
+        'end',
+        '',
+    ])
+    mnem_set = set()
+    tests = []
+    for key in order_sorted:
+        e = entries[key]
+        out.append(f'@from "Intel SDM Vol 2A–2C ({e["mnem"].upper()}, Intel XED {e["ext"]})"')
+        if e['has_imm_op']:
+            out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.evex.i8 {e["m"]}, {e["w"]}, {e["l2"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}, imm')
+        else:
+            out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.evex {e["m"]}, {e["w"]}, {e["l2"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}')
+        mnem_set.add(e['mnem'])
+        tests.append((e['stmt'], e['stmt'], e['ext']))
+    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+
+
 # ============================================================================
 # 4. WebAssembly 2.0 generator (from WebAssembly/spec reference interpreter)
 # ============================================================================
@@ -1016,6 +2101,20 @@ def _uleb_bytes(n):
             out.append(b)
             break
     return out
+
+
+def _norm_ocaml_ast(s):
+    s = re.sub(r'\s+', ' ', s.strip())
+    # Collapse redundant double parens like `((I8x16 V128Op.Splat))`
+    while '((' in s:
+        s = re.sub(r'\(\(([^()]+)\)\)', r'(\1)', s)
+    return s
+
+
+def _find_encode_hex(enc, pat_regex):
+    m = re.search(pat_regex, enc, re.M)
+    assert m, f'pattern not found in wasm/encode.ml: {pat_regex}'
+    return int(m.group(1), 16)
 
 
 def generate_wasm(cache_dir, online=False):
@@ -1044,11 +2143,11 @@ def generate_wasm(cache_dir, online=False):
         for m in re.finditer(r'\|\s*"([a-z0-9_.]+)"\s*->\s*[A-Z0-9_]+\s+([a-z0-9_]+)\b', lex)
     }
     fn_to_ast = {
-        m.group(1): re.sub(r'\s+', ' ', m.group(2).strip())
+        m.group(1): _norm_ocaml_ast(m.group(2))
         for m in re.finditer(r'^let\s+([a-z0-9_]+)\s*=\s*(.+)$', mne, re.M)
     }
     ast_to_enc = {
-        re.sub(r'\s+', ' ', m.group(1).strip()): m.group(2).strip()
+        _norm_ocaml_ast(m.group(1)): m.group(2).strip()
         for m in re.finditer(
             r'^\s*\|\s*(.+?)\s*->\s*(op 0x[0-9a-f]+(?:;\s*u32 0x[0-9a-f]+l)?|vecop 0x[0-9a-f]+l)\s*$',
             enc, re.M,
@@ -1058,13 +2157,24 @@ def generate_wasm(cache_dir, online=False):
     buckets = {
         'i32-i64': [],
         'f32-f64': [],
+        'memory': [],
+        'ref-table': [],
         'simd': [],
     }
     mnem_set = set()
     test_cases = []
 
+    def add_rule(bkey, mnem, from_str, rule_lines):
+        if mnem in existing or mnem in mnem_set:
+            return
+        buckets[bkey].append(f'@from "{from_str}"')
+        buckets[bkey].extend(rule_lines)
+        mnem_set.add(mnem)
+        test_cases.append((mnem, mnem, bkey))
+
+    # 1. All zero-immediate opcodes joined via lexer.mll -> mnemonics.ml -> encode.ml
     for mnem, fn in sorted(mnem_to_fn.items()):
-        if mnem in existing:
+        if mnem in existing or mnem in mnem_set:
             continue
         ast = fn_to_ast.get(fn)
         if not ast or ast not in ast_to_enc:
@@ -1094,17 +2204,160 @@ def generate_wasm(cache_dir, online=False):
             bkey = 'i32-i64'
         elif mnem.startswith(('f32.', 'f64.')):
             bkey = 'f32-f64'
+        elif mnem.startswith('ref.'):
+            bkey = 'ref-table'
         else:
             bkey = 'simd'
 
         byte_list = ', '.join(f'0x{b:02X}' for b in bs)
-        buckets[bkey].append(f'@from "WebAssembly Core Spec 2.0, {sec} ({mnem}: {tag})"')
-        buckets[bkey].append(f'rule {mnem} => emit 1, {byte_list}')
-        mnem_set.add(mnem)
-        test_cases.append((mnem, mnem, bkey))
+        add_rule(bkey, mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: {tag})', [f'rule {mnem} => emit 1, {byte_list}'])
+
+    # 2. Floating-point and v128 constants (opcodes verified against encode.ml)
+    op_f32c = _find_encode_hex(enc, r'\|\s*Const \{it = F32 c; _\}\s*->\s*op 0x([0-9a-f]+)')
+    op_f64c = _find_encode_hex(enc, r'\|\s*Const \{it = F64 c; _\}\s*->\s*op 0x([0-9a-f]+)')
+    op_v128c = _find_encode_hex(enc, r'\|\s*VecConst \{it = V128 c; _\}\s*->\s*vecop 0x([0-9a-f]+)l')
+    add_rule('f32-f64', 'f32.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x{op_f32c:02X})',
+             ['rule f32.const bits', f'    emit 1, 0x{op_f32c:02X}', '    emit 4, bits', 'end'])
+    add_rule('f32-f64', 'f64.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.const: 0x{op_f64c:02X})',
+             ['rule f64.const bits', f'    emit 1, 0x{op_f64c:02X}', '    emit 8, bits', 'end'])
+    add_rule('simd', 'v128.const', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (v128.const: 0xFD 0x{op_v128c:02X})',
+             ['rule v128.const lo, hi', f'    emit 1, 0xFD, 0x{op_v128c:02X}', '    emit 8, lo, hi', 'end'])
+
+    # 3. Remaining scalar memory loads & stores (align, offset) extracted from encode.ml
+    mem_specs = [
+        ('f32.load', r'Load \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('f64.load', r'Load \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load8_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack8, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load16_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load16_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load32_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack32, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('f32.store', r'Store \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('f64.store', r'Store \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.store16', r'Store \(x, \(\{ty = I32T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store16', r'Store \(x, \(\{ty = I64T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+    ]
+    for mnem, rx in mem_specs:
+        op = _find_encode_hex(enc, rx)
+        add_rule('memory', mnem, f'WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} a, o', f'    emit 1, 0x{op:02X}', '    uleb a', '    uleb o', 'end'])
+
+    # 4. SIMD v128 memory loads & stores (align, offset) + lane loads/stores (align, offset, lane)
+    vmem_specs = [
+        ('v128.load', r'VecLoad \(x, \(\{ty = V128T; pack = None; _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load8x8_s', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack8x8, S\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load8x8_u', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack8x8, U\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load16x4_s', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack16x4, S\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load16x4_u', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack16x4, U\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load32x2_s', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack32x2, S\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load32x2_u', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtLane \(Pack32x2, U\)\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load8_splat', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack8, ExtSplat\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load16_splat', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack16, ExtSplat\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load32_splat', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack32, ExtSplat\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load64_splat', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtSplat\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load32_zero', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack32, ExtZero\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load64_zero', r'VecLoad \(x, \(\{ty = V128T; pack = Some \(Pack64, ExtZero\); _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.store', r'VecStore \(x, \(\{ty = V128T; _\} as mo\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+    ]
+    for mnem, rx in vmem_specs:
+        sub = _find_encode_hex(enc, rx)
+        bs = ', '.join(f'0x{b:02X}' for b in ([0xFD] + _uleb_bytes(sub)))
+        add_rule('memory', mnem, f'WebAssembly Core Spec 2.0, §5.4.8 Vector Memory ({mnem}: 0xFD 0x{sub:02X})',
+                 [f'rule {mnem} a, o', f'    emit 1, {bs}', '    uleb a', '    uleb o', 'end'])
+
+    vlane_mem_specs = [
+        ('v128.load8_lane', 16, r'VecLoadLane \(x, \(\{ty = V128T; pack = Pack8; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load16_lane', 8, r'VecLoadLane \(x, \(\{ty = V128T; pack = Pack16; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load32_lane', 4, r'VecLoadLane \(x, \(\{ty = V128T; pack = Pack32; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.load64_lane', 2, r'VecLoadLane \(x, \(\{ty = V128T; pack = Pack64; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.store8_lane', 16, r'VecStoreLane \(x, \(\{ty = V128T; pack = Pack8; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.store16_lane', 8, r'VecStoreLane \(x, \(\{ty = V128T; pack = Pack16; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.store32_lane', 4, r'VecStoreLane \(x, \(\{ty = V128T; pack = Pack32; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('v128.store64_lane', 2, r'VecStoreLane \(x, \(\{ty = V128T; pack = Pack64; _\} as mo\), i\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+    ]
+    for mnem, maxl, rx in vlane_mem_specs:
+        sub = _find_encode_hex(enc, rx)
+        bs = ', '.join(f'0x{b:02X}' for b in ([0xFD] + _uleb_bytes(sub)))
+        add_rule('memory', mnem, f'WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory ({mnem}: 0xFD 0x{sub:02X})',
+                 [f'rule {mnem} a, o, lane', '    assert lane >= 0', f'    assert lane < {maxl}',
+                  f'    emit 1, {bs}', '    uleb a', '    uleb o', '    emit 1, lane', 'end'])
+
+    # 5. Bulk memory (0xFC)
+    op_minit = _find_encode_hex(enc, r'MemoryInit \(x, y\)\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_ddrop = _find_encode_hex(enc, r'DataDrop x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_mcopy = _find_encode_hex(enc, r'MemoryCopy \(x, y\)\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_mfill = _find_encode_hex(enc, r'MemoryFill x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    add_rule('memory', 'memory.init', f'WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.init: 0xFC 0x{op_minit:02X})',
+             ['rule memory.init data, mem', f'    emit 1, 0xFC, 0x{op_minit:02X}', '    uleb data', '    uleb mem', 'end'])
+    add_rule('memory', 'data.drop', f'WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (data.drop: 0xFC 0x{op_ddrop:02X})',
+             ['rule data.drop data', f'    emit 1, 0xFC, 0x{op_ddrop:02X}', '    uleb data', 'end'])
+    add_rule('memory', 'memory.copy', f'WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.copy: 0xFC 0x{op_mcopy:02X})',
+             ['rule memory.copy dst, src', f'    emit 1, 0xFC, 0x{op_mcopy:02X}', '    uleb dst', '    uleb src', 'end'])
+    add_rule('memory', 'memory.fill', f'WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.fill: 0xFC 0x{op_mfill:02X})',
+             ['rule memory.fill mem', f'    emit 1, 0xFC, 0x{op_mfill:02X}', '    uleb mem', 'end'])
+
+    # 6. Reference & Table instructions
+    op_rnull = _find_encode_hex(enc, r'RefNull t\s*->\s*op 0x([0-9a-f]+)')
+    op_rfunc = _find_encode_hex(enc, r'RefFunc x\s*->\s*op 0x([0-9a-f]+)')
+    op_tget = _find_encode_hex(enc, r'TableGet x\s*->\s*op 0x([0-9a-f]+)')
+    op_tset = _find_encode_hex(enc, r'TableSet x\s*->\s*op 0x([0-9a-f]+)')
+    op_tinit = _find_encode_hex(enc, r'TableInit \(x, y\)\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_edrop = _find_encode_hex(enc, r'ElemDrop x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_tcopy = _find_encode_hex(enc, r'TableCopy \(x, y\)\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_tgrow = _find_encode_hex(enc, r'TableGrow x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_tsize = _find_encode_hex(enc, r'TableSize x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    op_tfill = _find_encode_hex(enc, r'TableFill x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
+    add_rule('ref-table', 'ref.null', f'WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.null: 0x{op_rnull:02X})',
+             [f'rule ref.null t => emit 1, 0x{op_rnull:02X}, t'])
+    add_rule('ref-table', 'ref.func', f'WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.func: 0x{op_rfunc:02X})',
+             ['rule ref.func x', f'    emit 1, 0x{op_rfunc:02X}', '    uleb x', 'end'])
+    add_rule('ref-table', 'table.get', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.get: 0x{op_tget:02X})',
+             ['rule table.get x', f'    emit 1, 0x{op_tget:02X}', '    uleb x', 'end'])
+    add_rule('ref-table', 'table.set', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.set: 0x{op_tset:02X})',
+             ['rule table.set x', f'    emit 1, 0x{op_tset:02X}', '    uleb x', 'end'])
+    add_rule('ref-table', 'table.init', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.init: 0xFC 0x{op_tinit:02X})',
+             ['rule table.init elem, tbl', f'    emit 1, 0xFC, 0x{op_tinit:02X}', '    uleb elem', '    uleb tbl', 'end'])
+    add_rule('ref-table', 'elem.drop', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (elem.drop: 0xFC 0x{op_edrop:02X})',
+             ['rule elem.drop elem', f'    emit 1, 0xFC, 0x{op_edrop:02X}', '    uleb elem', 'end'])
+    add_rule('ref-table', 'table.copy', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.copy: 0xFC 0x{op_tcopy:02X})',
+             ['rule table.copy dst, src', f'    emit 1, 0xFC, 0x{op_tcopy:02X}', '    uleb dst', '    uleb src', 'end'])
+    add_rule('ref-table', 'table.grow', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.grow: 0xFC 0x{op_tgrow:02X})',
+             ['rule table.grow tbl', f'    emit 1, 0xFC, 0x{op_tgrow:02X}', '    uleb tbl', 'end'])
+    add_rule('ref-table', 'table.size', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.size: 0xFC 0x{op_tsize:02X})',
+             ['rule table.size tbl', f'    emit 1, 0xFC, 0x{op_tsize:02X}', '    uleb tbl', 'end'])
+    add_rule('ref-table', 'table.fill', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.fill: 0xFC 0x{op_tfill:02X})',
+             ['rule table.fill tbl', f'    emit 1, 0xFC, 0x{op_tfill:02X}', '    uleb tbl', 'end'])
+
+    # 7. SIMD lane extract/replace + i8x16.shuffle
+    lane_specs = [
+        ('i8x16.extract_lane_s', 16, r'VecExtract \(V128 \(I8x16 V128Op\.\(Extract \(i, S\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i8x16.extract_lane_u', 16, r'VecExtract \(V128 \(I8x16 V128Op\.\(Extract \(i, U\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i8x16.replace_lane', 16, r'VecReplace \(V128 \(I8x16 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i16x8.extract_lane_s', 8, r'VecExtract \(V128 \(I16x8 V128Op\.\(Extract \(i, S\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i16x8.extract_lane_u', 8, r'VecExtract \(V128 \(I16x8 V128Op\.\(Extract \(i, U\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i16x8.replace_lane', 8, r'VecReplace \(V128 \(I16x8 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i32x4.extract_lane', 4, r'VecExtract \(V128 \(I32x4 V128Op\.\(Extract \(i, \(\)\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i32x4.replace_lane', 4, r'VecReplace \(V128 \(I32x4 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i64x2.extract_lane', 2, r'VecExtract \(V128 \(I64x2 V128Op\.\(Extract \(i, \(\)\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('i64x2.replace_lane', 2, r'VecReplace \(V128 \(I64x2 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('f32x4.extract_lane', 4, r'VecExtract \(V128 \(F32x4 V128Op\.\(Extract \(i, \(\)\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('f32x4.replace_lane', 4, r'VecReplace \(V128 \(F32x4 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('f64x2.extract_lane', 2, r'VecExtract \(V128 \(F64x2 V128Op\.\(Extract \(i, \(\)\)\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+        ('f64x2.replace_lane', 2, r'VecReplace \(V128 \(F64x2 V128Op\.\(Replace i\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l'),
+    ]
+    for mnem, maxl, rx in lane_specs:
+        sub = _find_encode_hex(enc, rx)
+        bs = ', '.join(f'0x{b:02X}' for b in ([0xFD] + _uleb_bytes(sub)))
+        add_rule('simd', mnem, f'WebAssembly Core Spec 2.0, §5.4.8 Vector Lane ({mnem}: 0xFD 0x{sub:02X})',
+                 [f'rule {mnem} lane', '    assert lane >= 0', f'    assert lane < {maxl}',
+                  f'    emit 1, {bs}, lane', 'end'])
+
+    op_shuf = _find_encode_hex(enc, r'VecBinary \(V128 \(I8x16 \(V128Op\.Shuffle is\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l')
+    add_rule('simd', 'i8x16.shuffle', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Shuffle (i8x16.shuffle: 0xFD 0x{op_shuf:02X})',
+             ['rule i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15',
+              f'    emit 1, 0xFD, 0x{op_shuf:02X}, l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15', 'end'])
 
     out = [
-        '; gen/wasm-ext.fi – Auto-generated WebAssembly 2.0 numeric, conversion & SIMD v128 opcodes.',
+        '; gen/wasm-ext.fi – Auto-generated WebAssembly 2.0 numeric, memory, table, reference & SIMD v128 opcodes.',
         ';',
         '; GENERATED FILE – DO NOT EDIT BY HAND.',
         '; Source:    https://github.com/WebAssembly/spec (vendored in third_party/isa-specs/wasm/)',
@@ -1115,7 +2368,9 @@ def generate_wasm(cache_dir, online=False):
     ]
     for key, title in (
         ('i32-i64', 'Remaining i32 / i64 Sign-Extension, Truncation & Reinterpret'),
-        ('f32-f64', 'f32 / f64 Floating-Point Arithmetic, Comparisons & Conversions'),
+        ('f32-f64', 'f32 / f64 Floating-Point Constants, Arithmetic, Comparisons & Conversions'),
+        ('memory', 'Memory, Bulk Memory & SIMD v128 Load/Store Instructions'),
+        ('ref-table', 'Reference & Table Instructions'),
         ('simd', 'Vector SIMD v128 Instructions (0xFD prefix)'),
     ):
         if buckets[key]:
@@ -1144,10 +2399,30 @@ def main():
     for isa in targets:
         if isa == 'rv64':
             text, mnems, rules, tests = generate_rv64(args.cache_dir, online=args.online)
+            vtext, vmnems, vrules, vtests = generate_rv64_vec(args.cache_dir, online=args.online)
+            vpath = os.path.join(GEN_DIR, 'rv64-vec.fi')
+            with open(vpath, 'w', encoding='utf-8') as f:
+                f.write(vtext)
+            print(f'wrote {os.path.relpath(vpath, ROOT)}: {vmnems} mnemonics, {vrules} rules, {len(vtests)} oracle tests')
         elif isa == 'a64':
             text, mnems, rules, tests = generate_a64(args.cache_dir, online=args.online)
+            stext, smnems, srules, stests = generate_a64_simd(args.cache_dir, online=args.online)
+            spath = os.path.join(GEN_DIR, 'a64-simd.fi')
+            with open(spath, 'w', encoding='utf-8') as f:
+                f.write(stext)
+            print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
         elif isa == 'x64':
             text, mnems, rules, tests = generate_x64(args.cache_dir, online=args.online)
+            stext, smnems, srules, stests = generate_x64_sse(args.cache_dir, online=args.online)
+            spath = os.path.join(GEN_DIR, 'x64-sse.fi')
+            with open(spath, 'w', encoding='utf-8') as f:
+                f.write(stext)
+            print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
+            atext, amnems, arules, atests = generate_x64_avx512(args.cache_dir, online=args.online)
+            apath = os.path.join(GEN_DIR, 'x64-avx512.fi')
+            with open(apath, 'w', encoding='utf-8') as f:
+                f.write(atext)
+            print(f'wrote {os.path.relpath(apath, ROOT)}: {amnems} mnemonics, {arules} rules, {len(atests)} oracle tests')
         elif isa == 'wasm':
             text, mnems, rules, tests = generate_wasm(args.cache_dir, online=args.online)
         else:

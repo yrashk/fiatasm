@@ -1,0 +1,906 @@
+; gen/rv64-vec.fi – Auto-generated RISC-V 64 Vector 1.0 (RVV) encodings.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/riscv/riscv-opcodes (vendored in third_party/isa-specs/rv64/extensions/rv_v)
+; Generator: python3 tools/gen_isa_rules.py rv64
+; Layer:     opt-in RVV 1.0 vector rules (32-bit little-endian RV64V words).
+;            Include after `lib/rv64.fi` when targeting RV64V.
+; Registers: adds `v0`..`v31` (class `vreg`, encoding 0..31).
+
+; ---- Vector registers (class `vreg`, encoding 0..31) ----
+
+let v0  : vreg = 0
+let v1  : vreg = 1
+let v2  : vreg = 2
+let v3  : vreg = 3
+let v4  : vreg = 4
+let v5  : vreg = 5
+let v6  : vreg = 6
+let v7  : vreg = 7
+let v8  : vreg = 8
+let v9  : vreg = 9
+let v10 : vreg = 10
+let v11 : vreg = 11
+let v12 : vreg = 12
+let v13 : vreg = 13
+let v14 : vreg = 14
+let v15 : vreg = 15
+let v16 : vreg = 16
+let v17 : vreg = 17
+let v18 : vreg = 18
+let v19 : vreg = 19
+let v20 : vreg = 20
+let v21 : vreg = 21
+let v22 : vreg = 22
+let v23 : vreg = 23
+let v24 : vreg = 24
+let v25 : vreg = 25
+let v26 : vreg = 26
+let v27 : vreg = 27
+let v28 : vreg = 28
+let v29 : vreg = 29
+let v30 : vreg = 30
+let v31 : vreg = 31
+
+@from "RISC-V Vector 1.0 ISA (VSETIVLI, riscv-opcodes:rv_v)"
+rule vsetivli d:reg, avl, vtype
+    assert avl >= 0
+    assert avl < 32
+    assert vtype >= 0
+    assert vtype < 1024
+    emit 4, 0xC0007057 | ((vtype & 0x3FF) << 20) | ((avl & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSETVLI, riscv-opcodes:rv_v)"
+rule vsetvli d:reg, s1:reg, vtype
+    assert vtype >= 0
+    assert vtype < 2048
+    emit 4, 0x00007057 | ((vtype & 0x7FF) << 20) | (s1 << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSETVL, riscv-opcodes:rv_v)"
+rule vsetvl d:reg, s1:reg, s2:reg => emit 4, 0x80007057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLM.V, riscv-opcodes:rv_v)"
+rule vlm.v d:vreg, [s1:reg] => emit 4, 0x02B00007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSM.V, riscv-opcodes:rv_v)"
+rule vsm.v s3:vreg, [s1:reg] => emit 4, 0x02B00027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VLE8.V, riscv-opcodes:rv_v)"
+rule vle8.v d:vreg, [s1:reg] => emit 4, 0x02000007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE16.V, riscv-opcodes:rv_v)"
+rule vle16.v d:vreg, [s1:reg] => emit 4, 0x02005007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE32.V, riscv-opcodes:rv_v)"
+rule vle32.v d:vreg, [s1:reg] => emit 4, 0x02006007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE64.V, riscv-opcodes:rv_v)"
+rule vle64.v d:vreg, [s1:reg] => emit 4, 0x02007007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSE8.V, riscv-opcodes:rv_v)"
+rule vse8.v s3:vreg, [s1:reg] => emit 4, 0x02000027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSE16.V, riscv-opcodes:rv_v)"
+rule vse16.v s3:vreg, [s1:reg] => emit 4, 0x02005027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSE32.V, riscv-opcodes:rv_v)"
+rule vse32.v s3:vreg, [s1:reg] => emit 4, 0x02006027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSE64.V, riscv-opcodes:rv_v)"
+rule vse64.v s3:vreg, [s1:reg] => emit 4, 0x02007027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VLUXEI8.V, riscv-opcodes:rv_v)"
+rule vluxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06000007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLUXEI16.V, riscv-opcodes:rv_v)"
+rule vluxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06005007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLUXEI32.V, riscv-opcodes:rv_v)"
+rule vluxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06006007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLUXEI64.V, riscv-opcodes:rv_v)"
+rule vluxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06007007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSUXEI8.V, riscv-opcodes:rv_v)"
+rule vsuxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSUXEI16.V, riscv-opcodes:rv_v)"
+rule vsuxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSUXEI32.V, riscv-opcodes:rv_v)"
+rule vsuxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSUXEI64.V, riscv-opcodes:rv_v)"
+rule vsuxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VLSE8.V, riscv-opcodes:rv_v)"
+rule vlse8.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A000007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLSE16.V, riscv-opcodes:rv_v)"
+rule vlse16.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A005007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLSE32.V, riscv-opcodes:rv_v)"
+rule vlse32.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A006007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLSE64.V, riscv-opcodes:rv_v)"
+rule vlse64.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A007007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSE8.V, riscv-opcodes:rv_v)"
+rule vsse8.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSSE16.V, riscv-opcodes:rv_v)"
+rule vsse16.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSSE32.V, riscv-opcodes:rv_v)"
+rule vsse32.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSSE64.V, riscv-opcodes:rv_v)"
+rule vsse64.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VLOXEI8.V, riscv-opcodes:rv_v)"
+rule vloxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLOXEI16.V, riscv-opcodes:rv_v)"
+rule vloxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLOXEI32.V, riscv-opcodes:rv_v)"
+rule vloxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLOXEI64.V, riscv-opcodes:rv_v)"
+rule vloxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007007 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSOXEI8.V, riscv-opcodes:rv_v)"
+rule vsoxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSOXEI16.V, riscv-opcodes:rv_v)"
+rule vsoxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSOXEI32.V, riscv-opcodes:rv_v)"
+rule vsoxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VSOXEI64.V, riscv-opcodes:rv_v)"
+rule vsoxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VLE8FF.V, riscv-opcodes:rv_v)"
+rule vle8ff.v d:vreg, [s1:reg] => emit 4, 0x03000007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE16FF.V, riscv-opcodes:rv_v)"
+rule vle16ff.v d:vreg, [s1:reg] => emit 4, 0x03005007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE32FF.V, riscv-opcodes:rv_v)"
+rule vle32ff.v d:vreg, [s1:reg] => emit 4, 0x03006007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VLE64FF.V, riscv-opcodes:rv_v)"
+rule vle64ff.v d:vreg, [s1:reg] => emit 4, 0x03007007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL1RE8.V, riscv-opcodes:rv_v)"
+rule vl1re8.v d:vreg, [s1:reg] => emit 4, 0x02800007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL1RE16.V, riscv-opcodes:rv_v)"
+rule vl1re16.v d:vreg, [s1:reg] => emit 4, 0x02805007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL1RE32.V, riscv-opcodes:rv_v)"
+rule vl1re32.v d:vreg, [s1:reg] => emit 4, 0x02806007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL1RE64.V, riscv-opcodes:rv_v)"
+rule vl1re64.v d:vreg, [s1:reg] => emit 4, 0x02807007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL2RE8.V, riscv-opcodes:rv_v)"
+rule vl2re8.v d:vreg, [s1:reg] => emit 4, 0x22800007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL2RE16.V, riscv-opcodes:rv_v)"
+rule vl2re16.v d:vreg, [s1:reg] => emit 4, 0x22805007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL2RE32.V, riscv-opcodes:rv_v)"
+rule vl2re32.v d:vreg, [s1:reg] => emit 4, 0x22806007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL2RE64.V, riscv-opcodes:rv_v)"
+rule vl2re64.v d:vreg, [s1:reg] => emit 4, 0x22807007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL4RE8.V, riscv-opcodes:rv_v)"
+rule vl4re8.v d:vreg, [s1:reg] => emit 4, 0x62800007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL4RE16.V, riscv-opcodes:rv_v)"
+rule vl4re16.v d:vreg, [s1:reg] => emit 4, 0x62805007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL4RE32.V, riscv-opcodes:rv_v)"
+rule vl4re32.v d:vreg, [s1:reg] => emit 4, 0x62806007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL4RE64.V, riscv-opcodes:rv_v)"
+rule vl4re64.v d:vreg, [s1:reg] => emit 4, 0x62807007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL8RE8.V, riscv-opcodes:rv_v)"
+rule vl8re8.v d:vreg, [s1:reg] => emit 4, 0xE2800007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL8RE16.V, riscv-opcodes:rv_v)"
+rule vl8re16.v d:vreg, [s1:reg] => emit 4, 0xE2805007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL8RE32.V, riscv-opcodes:rv_v)"
+rule vl8re32.v d:vreg, [s1:reg] => emit 4, 0xE2806007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VL8RE64.V, riscv-opcodes:rv_v)"
+rule vl8re64.v d:vreg, [s1:reg] => emit 4, 0xE2807007 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VS1R.V, riscv-opcodes:rv_v)"
+rule vs1r.v s3:vreg, [s1:reg] => emit 4, 0x02800027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VS2R.V, riscv-opcodes:rv_v)"
+rule vs2r.v s3:vreg, [s1:reg] => emit 4, 0x22800027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VS4R.V, riscv-opcodes:rv_v)"
+rule vs4r.v s3:vreg, [s1:reg] => emit 4, 0x62800027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VS8R.V, riscv-opcodes:rv_v)"
+rule vs8r.v s3:vreg, [s1:reg] => emit 4, 0xE2800027 | (s1 << 15) | (s3 << 7)
+@from "RISC-V Vector 1.0 ISA (VFADD.VF, riscv-opcodes:rv_v)"
+rule vfadd.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x02005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSUB.VF, riscv-opcodes:rv_v)"
+rule vfsub.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x0A005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMIN.VF, riscv-opcodes:rv_v)"
+rule vfmin.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x12005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMAX.VF, riscv-opcodes:rv_v)"
+rule vfmax.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x1A005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJ.VF, riscv-opcodes:rv_v)"
+rule vfsgnj.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x22005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJN.VF, riscv-opcodes:rv_v)"
+rule vfsgnjn.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x26005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJX.VF, riscv-opcodes:rv_v)"
+rule vfsgnjx.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x2A005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSLIDE1UP.VF, riscv-opcodes:rv_v)"
+rule vfslide1up.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x3A005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSLIDE1DOWN.VF, riscv-opcodes:rv_v)"
+rule vfslide1down.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x3E005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMV.S.F, riscv-opcodes:rv_v)"
+rule vfmv.s.f d:vreg, s1:freg => emit 4, 0x42005057 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMERGE.VFM, riscv-opcodes:rv_v)"
+rule vfmerge.vfm d:vreg, s2:vreg, s1:freg => emit 4, 0x5C005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMV.V.F, riscv-opcodes:rv_v)"
+rule vfmv.v.f d:vreg, s1:freg => emit 4, 0x5E005057 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFEQ.VF, riscv-opcodes:rv_v)"
+rule vmfeq.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x62005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFLE.VF, riscv-opcodes:rv_v)"
+rule vmfle.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x66005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFLT.VF, riscv-opcodes:rv_v)"
+rule vmflt.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x6E005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFNE.VF, riscv-opcodes:rv_v)"
+rule vmfne.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x72005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFGT.VF, riscv-opcodes:rv_v)"
+rule vmfgt.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x76005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFGE.VF, riscv-opcodes:rv_v)"
+rule vmfge.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x7E005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFDIV.VF, riscv-opcodes:rv_v)"
+rule vfdiv.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x82005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFRDIV.VF, riscv-opcodes:rv_v)"
+rule vfrdiv.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x86005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMUL.VF, riscv-opcodes:rv_v)"
+rule vfmul.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x92005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFRSUB.VF, riscv-opcodes:rv_v)"
+rule vfrsub.vf d:vreg, s2:vreg, s1:freg => emit 4, 0x9E005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMADD.VF, riscv-opcodes:rv_v)"
+rule vfmadd.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xA2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMADD.VF, riscv-opcodes:rv_v)"
+rule vfnmadd.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xA6005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMSUB.VF, riscv-opcodes:rv_v)"
+rule vfmsub.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xAA005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMSUB.VF, riscv-opcodes:rv_v)"
+rule vfnmsub.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xAE005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMACC.VF, riscv-opcodes:rv_v)"
+rule vfmacc.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xB2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMACC.VF, riscv-opcodes:rv_v)"
+rule vfnmacc.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xB6005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMSAC.VF, riscv-opcodes:rv_v)"
+rule vfmsac.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xBA005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMSAC.VF, riscv-opcodes:rv_v)"
+rule vfnmsac.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xBE005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWADD.VF, riscv-opcodes:rv_v)"
+rule vfwadd.vf d:vreg, s2:vreg, s1:freg => emit 4, 0xC2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWSUB.VF, riscv-opcodes:rv_v)"
+rule vfwsub.vf d:vreg, s2:vreg, s1:freg => emit 4, 0xCA005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWADD.WF, riscv-opcodes:rv_v)"
+rule vfwadd.wf d:vreg, s2:vreg, s1:freg => emit 4, 0xD2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWSUB.WF, riscv-opcodes:rv_v)"
+rule vfwsub.wf d:vreg, s2:vreg, s1:freg => emit 4, 0xDA005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMUL.VF, riscv-opcodes:rv_v)"
+rule vfwmul.vf d:vreg, s2:vreg, s1:freg => emit 4, 0xE2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMACC.VF, riscv-opcodes:rv_v)"
+rule vfwmacc.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xF2005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWNMACC.VF, riscv-opcodes:rv_v)"
+rule vfwnmacc.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xF6005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMSAC.VF, riscv-opcodes:rv_v)"
+rule vfwmsac.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xFA005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWNMSAC.VF, riscv-opcodes:rv_v)"
+rule vfwnmsac.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xFE005057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFADD.VV, riscv-opcodes:rv_v)"
+rule vfadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFREDUSUM.VS, riscv-opcodes:rv_v)"
+rule vfredusum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x06001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSUB.VV, riscv-opcodes:rv_v)"
+rule vfsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFREDOSUM.VS, riscv-opcodes:rv_v)"
+rule vfredosum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x0E001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMIN.VV, riscv-opcodes:rv_v)"
+rule vfmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFREDMIN.VS, riscv-opcodes:rv_v)"
+rule vfredmin.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x16001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMAX.VV, riscv-opcodes:rv_v)"
+rule vfmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFREDMAX.VS, riscv-opcodes:rv_v)"
+rule vfredmax.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJ.VV, riscv-opcodes:rv_v)"
+rule vfsgnj.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x22001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJN.VV, riscv-opcodes:rv_v)"
+rule vfsgnjn.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSGNJX.VV, riscv-opcodes:rv_v)"
+rule vfsgnjx.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMV.F.S, riscv-opcodes:rv_v)"
+rule vfmv.f.s d:freg, s2:vreg => emit 4, 0x42001057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFEQ.VV, riscv-opcodes:rv_v)"
+rule vmfeq.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x62001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFLE.VV, riscv-opcodes:rv_v)"
+rule vmfle.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x66001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFLT.VV, riscv-opcodes:rv_v)"
+rule vmflt.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x6E001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMFNE.VV, riscv-opcodes:rv_v)"
+rule vmfne.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x72001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFDIV.VV, riscv-opcodes:rv_v)"
+rule vfdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMUL.VV, riscv-opcodes:rv_v)"
+rule vfmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x92001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMADD.VV, riscv-opcodes:rv_v)"
+rule vfmadd.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xA2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMADD.VV, riscv-opcodes:rv_v)"
+rule vfnmadd.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xA6001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMSUB.VV, riscv-opcodes:rv_v)"
+rule vfmsub.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xAA001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMSUB.VV, riscv-opcodes:rv_v)"
+rule vfnmsub.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xAE001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMACC.VV, riscv-opcodes:rv_v)"
+rule vfmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xB2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMACC.VV, riscv-opcodes:rv_v)"
+rule vfnmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xB6001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFMSAC.VV, riscv-opcodes:rv_v)"
+rule vfmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xBA001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNMSAC.VV, riscv-opcodes:rv_v)"
+rule vfnmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xBE001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.XU.F.V, riscv-opcodes:rv_v)"
+rule vfcvt.xu.f.v d:vreg, s2:vreg => emit 4, 0x4A001057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.X.F.V, riscv-opcodes:rv_v)"
+rule vfcvt.x.f.v d:vreg, s2:vreg => emit 4, 0x4A009057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.F.XU.V, riscv-opcodes:rv_v)"
+rule vfcvt.f.xu.v d:vreg, s2:vreg => emit 4, 0x4A011057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.F.X.V, riscv-opcodes:rv_v)"
+rule vfcvt.f.x.v d:vreg, s2:vreg => emit 4, 0x4A019057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.RTZ.XU.F.V, riscv-opcodes:rv_v)"
+rule vfcvt.rtz.xu.f.v d:vreg, s2:vreg => emit 4, 0x4A031057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCVT.RTZ.X.F.V, riscv-opcodes:rv_v)"
+rule vfcvt.rtz.x.f.v d:vreg, s2:vreg => emit 4, 0x4A039057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.XU.F.V, riscv-opcodes:rv_v)"
+rule vfwcvt.xu.f.v d:vreg, s2:vreg => emit 4, 0x4A041057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.X.F.V, riscv-opcodes:rv_v)"
+rule vfwcvt.x.f.v d:vreg, s2:vreg => emit 4, 0x4A049057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.F.XU.V, riscv-opcodes:rv_v)"
+rule vfwcvt.f.xu.v d:vreg, s2:vreg => emit 4, 0x4A051057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.F.X.V, riscv-opcodes:rv_v)"
+rule vfwcvt.f.x.v d:vreg, s2:vreg => emit 4, 0x4A059057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.F.F.V, riscv-opcodes:rv_v)"
+rule vfwcvt.f.f.v d:vreg, s2:vreg => emit 4, 0x4A061057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.RTZ.XU.F.V, riscv-opcodes:rv_v)"
+rule vfwcvt.rtz.xu.f.v d:vreg, s2:vreg => emit 4, 0x4A071057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWCVT.RTZ.X.F.V, riscv-opcodes:rv_v)"
+rule vfwcvt.rtz.x.f.v d:vreg, s2:vreg => emit 4, 0x4A079057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.XU.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.xu.f.w d:vreg, s2:vreg => emit 4, 0x4A081057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.X.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.x.f.w d:vreg, s2:vreg => emit 4, 0x4A089057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.F.XU.W, riscv-opcodes:rv_v)"
+rule vfncvt.f.xu.w d:vreg, s2:vreg => emit 4, 0x4A091057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.F.X.W, riscv-opcodes:rv_v)"
+rule vfncvt.f.x.w d:vreg, s2:vreg => emit 4, 0x4A099057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.F.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.f.f.w d:vreg, s2:vreg => emit 4, 0x4A0A1057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.ROD.F.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.rod.f.f.w d:vreg, s2:vreg => emit 4, 0x4A0A9057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.RTZ.XU.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.rtz.xu.f.w d:vreg, s2:vreg => emit 4, 0x4A0B1057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFNCVT.RTZ.X.F.W, riscv-opcodes:rv_v)"
+rule vfncvt.rtz.x.f.w d:vreg, s2:vreg => emit 4, 0x4A0B9057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFSQRT.V, riscv-opcodes:rv_v)"
+rule vfsqrt.v d:vreg, s2:vreg => emit 4, 0x4E001057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFRSQRT7.V, riscv-opcodes:rv_v)"
+rule vfrsqrt7.v d:vreg, s2:vreg => emit 4, 0x4E021057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFREC7.V, riscv-opcodes:rv_v)"
+rule vfrec7.v d:vreg, s2:vreg => emit 4, 0x4E029057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFCLASS.V, riscv-opcodes:rv_v)"
+rule vfclass.v d:vreg, s2:vreg => emit 4, 0x4E081057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWADD.VV, riscv-opcodes:rv_v)"
+rule vfwadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xC2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWREDUSUM.VS, riscv-opcodes:rv_v)"
+rule vfwredusum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWSUB.VV, riscv-opcodes:rv_v)"
+rule vfwsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xCA001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWREDOSUM.VS, riscv-opcodes:rv_v)"
+rule vfwredosum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xCE001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWADD.WV, riscv-opcodes:rv_v)"
+rule vfwadd.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xD2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWSUB.WV, riscv-opcodes:rv_v)"
+rule vfwsub.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xDA001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMUL.VV, riscv-opcodes:rv_v)"
+rule vfwmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xE2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMACC.VV, riscv-opcodes:rv_v)"
+rule vfwmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xF2001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWNMACC.VV, riscv-opcodes:rv_v)"
+rule vfwnmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xF6001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWMSAC.VV, riscv-opcodes:rv_v)"
+rule vfwmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xFA001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFWNMSAC.VV, riscv-opcodes:rv_v)"
+rule vfwnmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xFE001057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VADD.VX, riscv-opcodes:rv_v)"
+rule vadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x02004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSUB.VX, riscv-opcodes:rv_v)"
+rule vsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VRSUB.VX, riscv-opcodes:rv_v)"
+rule vrsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMINU.VX, riscv-opcodes:rv_v)"
+rule vminu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x12004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMIN.VX, riscv-opcodes:rv_v)"
+rule vmin.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x16004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMAXU.VX, riscv-opcodes:rv_v)"
+rule vmaxu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMAX.VX, riscv-opcodes:rv_v)"
+rule vmax.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAND.VX, riscv-opcodes:rv_v)"
+rule vand.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x26004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VOR.VX, riscv-opcodes:rv_v)"
+rule vor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VXOR.VX, riscv-opcodes:rv_v)"
+rule vxor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VRGATHER.VX, riscv-opcodes:rv_v)"
+rule vrgather.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x32004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLIDEUP.VX, riscv-opcodes:rv_v)"
+rule vslideup.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x3A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLIDEDOWN.VX, riscv-opcodes:rv_v)"
+rule vslidedown.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x3E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VADC.VXM, riscv-opcodes:rv_v)"
+rule vadc.vxm d:vreg, s2:vreg, s1:reg => emit 4, 0x40004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADC.VXM, riscv-opcodes:rv_v)"
+rule vmadc.vxm d:vreg, s2:vreg, s1:reg => emit 4, 0x44004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADC.VX, riscv-opcodes:rv_v)"
+rule vmadc.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x46004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSBC.VXM, riscv-opcodes:rv_v)"
+rule vsbc.vxm d:vreg, s2:vreg, s1:reg => emit 4, 0x48004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSBC.VXM, riscv-opcodes:rv_v)"
+rule vmsbc.vxm d:vreg, s2:vreg, s1:reg => emit 4, 0x4C004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSBC.VX, riscv-opcodes:rv_v)"
+rule vmsbc.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x4E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMERGE.VXM, riscv-opcodes:rv_v)"
+rule vmerge.vxm d:vreg, s2:vreg, s1:reg => emit 4, 0x5C004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV.V.X, riscv-opcodes:rv_v)"
+rule vmv.v.x d:vreg, s1:reg => emit 4, 0x5E004057 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSEQ.VX, riscv-opcodes:rv_v)"
+rule vmseq.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x62004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSNE.VX, riscv-opcodes:rv_v)"
+rule vmsne.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x66004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLTU.VX, riscv-opcodes:rv_v)"
+rule vmsltu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x6A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLT.VX, riscv-opcodes:rv_v)"
+rule vmslt.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x6E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLEU.VX, riscv-opcodes:rv_v)"
+rule vmsleu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x72004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLE.VX, riscv-opcodes:rv_v)"
+rule vmsle.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x76004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSGTU.VX, riscv-opcodes:rv_v)"
+rule vmsgtu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x7A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSGT.VX, riscv-opcodes:rv_v)"
+rule vmsgt.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x7E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSADDU.VX, riscv-opcodes:rv_v)"
+rule vsaddu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSADD.VX, riscv-opcodes:rv_v)"
+rule vsadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSUBU.VX, riscv-opcodes:rv_v)"
+rule vssubu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSUB.VX, riscv-opcodes:rv_v)"
+rule vssub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLL.VX, riscv-opcodes:rv_v)"
+rule vsll.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x96004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSMUL.VX, riscv-opcodes:rv_v)"
+rule vsmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSRL.VX, riscv-opcodes:rv_v)"
+rule vsrl.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xA2004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSRA.VX, riscv-opcodes:rv_v)"
+rule vsra.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xA6004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSRL.VX, riscv-opcodes:rv_v)"
+rule vssrl.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xAA004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSRA.VX, riscv-opcodes:rv_v)"
+rule vssra.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xAE004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNSRL.WX, riscv-opcodes:rv_v)"
+rule vnsrl.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xB2004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNSRA.WX, riscv-opcodes:rv_v)"
+rule vnsra.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xB6004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNCLIPU.WX, riscv-opcodes:rv_v)"
+rule vnclipu.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xBA004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNCLIP.WX, riscv-opcodes:rv_v)"
+rule vnclip.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xBE004057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VADD.VV, riscv-opcodes:rv_v)"
+rule vadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSUB.VV, riscv-opcodes:rv_v)"
+rule vsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMINU.VV, riscv-opcodes:rv_v)"
+rule vminu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMIN.VV, riscv-opcodes:rv_v)"
+rule vmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x16000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMAXU.VV, riscv-opcodes:rv_v)"
+rule vmaxu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMAX.VV, riscv-opcodes:rv_v)"
+rule vmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAND.VV, riscv-opcodes:rv_v)"
+rule vand.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VOR.VV, riscv-opcodes:rv_v)"
+rule vor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VXOR.VV, riscv-opcodes:rv_v)"
+rule vxor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VRGATHER.VV, riscv-opcodes:rv_v)"
+rule vrgather.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x32000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VRGATHEREI16.VV, riscv-opcodes:rv_v)"
+rule vrgatherei16.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x3A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VADC.VVM, riscv-opcodes:rv_v)"
+rule vadc.vvm d:vreg, s2:vreg, s1:vreg => emit 4, 0x40000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADC.VVM, riscv-opcodes:rv_v)"
+rule vmadc.vvm d:vreg, s2:vreg, s1:vreg => emit 4, 0x44000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADC.VV, riscv-opcodes:rv_v)"
+rule vmadc.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x46000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSBC.VVM, riscv-opcodes:rv_v)"
+rule vsbc.vvm d:vreg, s2:vreg, s1:vreg => emit 4, 0x48000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSBC.VVM, riscv-opcodes:rv_v)"
+rule vmsbc.vvm d:vreg, s2:vreg, s1:vreg => emit 4, 0x4C000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSBC.VV, riscv-opcodes:rv_v)"
+rule vmsbc.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x4E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMERGE.VVM, riscv-opcodes:rv_v)"
+rule vmerge.vvm d:vreg, s2:vreg, s1:vreg => emit 4, 0x5C000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV.V.V, riscv-opcodes:rv_v)"
+rule vmv.v.v d:vreg, s1:vreg => emit 4, 0x5E000057 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSEQ.VV, riscv-opcodes:rv_v)"
+rule vmseq.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x62000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSNE.VV, riscv-opcodes:rv_v)"
+rule vmsne.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x66000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLTU.VV, riscv-opcodes:rv_v)"
+rule vmsltu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x6A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLT.VV, riscv-opcodes:rv_v)"
+rule vmslt.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x6E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLEU.VV, riscv-opcodes:rv_v)"
+rule vmsleu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x72000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSLE.VV, riscv-opcodes:rv_v)"
+rule vmsle.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x76000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSADDU.VV, riscv-opcodes:rv_v)"
+rule vsaddu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSADD.VV, riscv-opcodes:rv_v)"
+rule vsadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSUBU.VV, riscv-opcodes:rv_v)"
+rule vssubu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSUB.VV, riscv-opcodes:rv_v)"
+rule vssub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLL.VV, riscv-opcodes:rv_v)"
+rule vsll.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x96000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSMUL.VV, riscv-opcodes:rv_v)"
+rule vsmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSRL.VV, riscv-opcodes:rv_v)"
+rule vsrl.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xA2000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSRA.VV, riscv-opcodes:rv_v)"
+rule vsra.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xA6000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSRL.VV, riscv-opcodes:rv_v)"
+rule vssrl.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xAA000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSSRA.VV, riscv-opcodes:rv_v)"
+rule vssra.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xAE000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNSRL.WV, riscv-opcodes:rv_v)"
+rule vnsrl.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xB2000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNSRA.WV, riscv-opcodes:rv_v)"
+rule vnsra.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xB6000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNCLIPU.WV, riscv-opcodes:rv_v)"
+rule vnclipu.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xBA000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNCLIP.WV, riscv-opcodes:rv_v)"
+rule vnclip.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xBE000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWREDSUMU.VS, riscv-opcodes:rv_v)"
+rule vwredsumu.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC2000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWREDSUM.VS, riscv-opcodes:rv_v)"
+rule vwredsum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6000057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VADD.VI, riscv-opcodes:rv_v)"
+rule vadd.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x02003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VRSUB.VI, riscv-opcodes:rv_v)"
+rule vrsub.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x0E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VAND.VI, riscv-opcodes:rv_v)"
+rule vand.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x26003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VOR.VI, riscv-opcodes:rv_v)"
+rule vor.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x2A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VXOR.VI, riscv-opcodes:rv_v)"
+rule vxor.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x2E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VRGATHER.VI, riscv-opcodes:rv_v)"
+rule vrgather.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0x32003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSLIDEUP.VI, riscv-opcodes:rv_v)"
+rule vslideup.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0x3A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSLIDEDOWN.VI, riscv-opcodes:rv_v)"
+rule vslidedown.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0x3E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VADC.VIM, riscv-opcodes:rv_v)"
+rule vadc.vim d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x40003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMADC.VIM, riscv-opcodes:rv_v)"
+rule vmadc.vim d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x44003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMADC.VI, riscv-opcodes:rv_v)"
+rule vmadc.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x46003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMERGE.VIM, riscv-opcodes:rv_v)"
+rule vmerge.vim d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x5C003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMV.V.I, riscv-opcodes:rv_v)"
+rule vmv.v.i d:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x5E003057 | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSEQ.VI, riscv-opcodes:rv_v)"
+rule vmseq.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x62003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSNE.VI, riscv-opcodes:rv_v)"
+rule vmsne.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x66003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSLEU.VI, riscv-opcodes:rv_v)"
+rule vmsleu.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x72003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSLE.VI, riscv-opcodes:rv_v)"
+rule vmsle.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x76003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSGTU.VI, riscv-opcodes:rv_v)"
+rule vmsgtu.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x7A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMSGT.VI, riscv-opcodes:rv_v)"
+rule vmsgt.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x7E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSADDU.VI, riscv-opcodes:rv_v)"
+rule vsaddu.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x82003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSADD.VI, riscv-opcodes:rv_v)"
+rule vsadd.vi d:vreg, s2:vreg, imm
+    assert fits(5, imm)
+    emit 4, 0x86003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSLL.VI, riscv-opcodes:rv_v)"
+rule vsll.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0x96003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VMV1R.V, riscv-opcodes:rv_v)"
+rule vmv1r.v d:vreg, s2:vreg => emit 4, 0x9E003057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV2R.V, riscv-opcodes:rv_v)"
+rule vmv2r.v d:vreg, s2:vreg => emit 4, 0x9E00B057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV4R.V, riscv-opcodes:rv_v)"
+rule vmv4r.v d:vreg, s2:vreg => emit 4, 0x9E01B057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV8R.V, riscv-opcodes:rv_v)"
+rule vmv8r.v d:vreg, s2:vreg => emit 4, 0x9E03B057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSRL.VI, riscv-opcodes:rv_v)"
+rule vsrl.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xA2003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSRA.VI, riscv-opcodes:rv_v)"
+rule vsra.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xA6003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSSRL.VI, riscv-opcodes:rv_v)"
+rule vssrl.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xAA003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VSSRA.VI, riscv-opcodes:rv_v)"
+rule vssra.vi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xAE003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VNSRL.WI, riscv-opcodes:rv_v)"
+rule vnsrl.wi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xB2003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VNSRA.WI, riscv-opcodes:rv_v)"
+rule vnsra.wi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xB6003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VNCLIPU.WI, riscv-opcodes:rv_v)"
+rule vnclipu.wi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xBA003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VNCLIP.WI, riscv-opcodes:rv_v)"
+rule vnclip.wi d:vreg, s2:vreg, imm
+    assert imm >= 0
+    assert imm < 32
+    emit 4, 0xBE003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
+end
+@from "RISC-V Vector 1.0 ISA (VREDSUM.VS, riscv-opcodes:rv_v)"
+rule vredsum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x02002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDAND.VS, riscv-opcodes:rv_v)"
+rule vredand.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x06002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDOR.VS, riscv-opcodes:rv_v)"
+rule vredor.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDXOR.VS, riscv-opcodes:rv_v)"
+rule vredxor.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x0E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDMINU.VS, riscv-opcodes:rv_v)"
+rule vredminu.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x12002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDMIN.VS, riscv-opcodes:rv_v)"
+rule vredmin.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x16002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDMAXU.VS, riscv-opcodes:rv_v)"
+rule vredmaxu.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREDMAX.VS, riscv-opcodes:rv_v)"
+rule vredmax.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAADDU.VV, riscv-opcodes:rv_v)"
+rule vaaddu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x22002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAADD.VV, riscv-opcodes:rv_v)"
+rule vaadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VASUBU.VV, riscv-opcodes:rv_v)"
+rule vasubu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VASUB.VV, riscv-opcodes:rv_v)"
+rule vasub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV.X.S, riscv-opcodes:rv_v)"
+rule vmv.x.s d:reg, s2:vreg => emit 4, 0x42002057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VZEXT.VF8, riscv-opcodes:rv_v)"
+rule vzext.vf8 d:vreg, s2:vreg => emit 4, 0x4A012057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSEXT.VF8, riscv-opcodes:rv_v)"
+rule vsext.vf8 d:vreg, s2:vreg => emit 4, 0x4A01A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VZEXT.VF4, riscv-opcodes:rv_v)"
+rule vzext.vf4 d:vreg, s2:vreg => emit 4, 0x4A022057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSEXT.VF4, riscv-opcodes:rv_v)"
+rule vsext.vf4 d:vreg, s2:vreg => emit 4, 0x4A02A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VZEXT.VF2, riscv-opcodes:rv_v)"
+rule vzext.vf2 d:vreg, s2:vreg => emit 4, 0x4A032057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSEXT.VF2, riscv-opcodes:rv_v)"
+rule vsext.vf2 d:vreg, s2:vreg => emit 4, 0x4A03A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VCOMPRESS.VM, riscv-opcodes:rv_v)"
+rule vcompress.vm d:vreg, s2:vreg, s1:vreg => emit 4, 0x5E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMANDN.MM, riscv-opcodes:rv_v)"
+rule vmandn.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x62002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMAND.MM, riscv-opcodes:rv_v)"
+rule vmand.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x66002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMOR.MM, riscv-opcodes:rv_v)"
+rule vmor.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x6A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMXOR.MM, riscv-opcodes:rv_v)"
+rule vmxor.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x6E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMORN.MM, riscv-opcodes:rv_v)"
+rule vmorn.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x72002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMNAND.MM, riscv-opcodes:rv_v)"
+rule vmnand.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x76002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMNOR.MM, riscv-opcodes:rv_v)"
+rule vmnor.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x7A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMXNOR.MM, riscv-opcodes:rv_v)"
+rule vmxnor.mm d:vreg, s2:vreg, s1:vreg => emit 4, 0x7E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSBF.M, riscv-opcodes:rv_v)"
+rule vmsbf.m d:vreg, s2:vreg => emit 4, 0x5200A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSOF.M, riscv-opcodes:rv_v)"
+rule vmsof.m d:vreg, s2:vreg => emit 4, 0x52012057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMSIF.M, riscv-opcodes:rv_v)"
+rule vmsif.m d:vreg, s2:vreg => emit 4, 0x5201A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VIOTA.M, riscv-opcodes:rv_v)"
+rule viota.m d:vreg, s2:vreg => emit 4, 0x52082057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VID.V, riscv-opcodes:rv_v)"
+rule vid.v d:vreg => emit 4, 0x5208A057 | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VCPOP.M, riscv-opcodes:rv_v)"
+rule vcpop.m d:reg, s2:vreg => emit 4, 0x42082057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VFIRST.M, riscv-opcodes:rv_v)"
+rule vfirst.m d:reg, s2:vreg => emit 4, 0x4208A057 | (s2 << 20) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VDIVU.VV, riscv-opcodes:rv_v)"
+rule vdivu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VDIV.VV, riscv-opcodes:rv_v)"
+rule vdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREMU.VV, riscv-opcodes:rv_v)"
+rule vremu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREM.VV, riscv-opcodes:rv_v)"
+rule vrem.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULHU.VV, riscv-opcodes:rv_v)"
+rule vmulhu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x92002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMUL.VV, riscv-opcodes:rv_v)"
+rule vmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x96002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULHSU.VV, riscv-opcodes:rv_v)"
+rule vmulhsu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULH.VV, riscv-opcodes:rv_v)"
+rule vmulh.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADD.VV, riscv-opcodes:rv_v)"
+rule vmadd.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xA6002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNMSUB.VV, riscv-opcodes:rv_v)"
+rule vnmsub.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xAE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMACC.VV, riscv-opcodes:rv_v)"
+rule vmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xB6002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNMSAC.VV, riscv-opcodes:rv_v)"
+rule vnmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xBE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADDU.VV, riscv-opcodes:rv_v)"
+rule vwaddu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xC2002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADD.VV, riscv-opcodes:rv_v)"
+rule vwadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUBU.VV, riscv-opcodes:rv_v)"
+rule vwsubu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xCA002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUB.VV, riscv-opcodes:rv_v)"
+rule vwsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xCE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADDU.WV, riscv-opcodes:rv_v)"
+rule vwaddu.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xD2002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADD.WV, riscv-opcodes:rv_v)"
+rule vwadd.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xD6002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUBU.WV, riscv-opcodes:rv_v)"
+rule vwsubu.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xDA002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUB.WV, riscv-opcodes:rv_v)"
+rule vwsub.wv d:vreg, s2:vreg, s1:vreg => emit 4, 0xDE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMULU.VV, riscv-opcodes:rv_v)"
+rule vwmulu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xE2002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMULSU.VV, riscv-opcodes:rv_v)"
+rule vwmulsu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xEA002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMUL.VV, riscv-opcodes:rv_v)"
+rule vwmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xEE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACCU.VV, riscv-opcodes:rv_v)"
+rule vwmaccu.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xF2002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACC.VV, riscv-opcodes:rv_v)"
+rule vwmacc.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xF6002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACCSU.VV, riscv-opcodes:rv_v)"
+rule vwmaccsu.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xFE002057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAADDU.VX, riscv-opcodes:rv_v)"
+rule vaaddu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x22006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VAADD.VX, riscv-opcodes:rv_v)"
+rule vaadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x26006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VASUBU.VX, riscv-opcodes:rv_v)"
+rule vasubu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VASUB.VX, riscv-opcodes:rv_v)"
+rule vasub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMV.S.X, riscv-opcodes:rv_v)"
+rule vmv.s.x d:vreg, s1:reg => emit 4, 0x42006057 | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLIDE1UP.VX, riscv-opcodes:rv_v)"
+rule vslide1up.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x3A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VSLIDE1DOWN.VX, riscv-opcodes:rv_v)"
+rule vslide1down.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x3E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VDIVU.VX, riscv-opcodes:rv_v)"
+rule vdivu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VDIV.VX, riscv-opcodes:rv_v)"
+rule vdiv.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREMU.VX, riscv-opcodes:rv_v)"
+rule vremu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VREM.VX, riscv-opcodes:rv_v)"
+rule vrem.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULHU.VX, riscv-opcodes:rv_v)"
+rule vmulhu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x92006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMUL.VX, riscv-opcodes:rv_v)"
+rule vmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x96006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULHSU.VX, riscv-opcodes:rv_v)"
+rule vmulhsu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMULH.VX, riscv-opcodes:rv_v)"
+rule vmulh.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMADD.VX, riscv-opcodes:rv_v)"
+rule vmadd.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xA6006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNMSUB.VX, riscv-opcodes:rv_v)"
+rule vnmsub.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xAE006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VMACC.VX, riscv-opcodes:rv_v)"
+rule vmacc.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xB6006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VNMSAC.VX, riscv-opcodes:rv_v)"
+rule vnmsac.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xBE006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADDU.VX, riscv-opcodes:rv_v)"
+rule vwaddu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xC2006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADD.VX, riscv-opcodes:rv_v)"
+rule vwadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xC6006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUBU.VX, riscv-opcodes:rv_v)"
+rule vwsubu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xCA006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUB.VX, riscv-opcodes:rv_v)"
+rule vwsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xCE006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADDU.WX, riscv-opcodes:rv_v)"
+rule vwaddu.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xD2006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWADD.WX, riscv-opcodes:rv_v)"
+rule vwadd.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xD6006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUBU.WX, riscv-opcodes:rv_v)"
+rule vwsubu.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xDA006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWSUB.WX, riscv-opcodes:rv_v)"
+rule vwsub.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xDE006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMULU.VX, riscv-opcodes:rv_v)"
+rule vwmulu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xE2006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMULSU.VX, riscv-opcodes:rv_v)"
+rule vwmulsu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xEA006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMUL.VX, riscv-opcodes:rv_v)"
+rule vwmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xEE006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACCU.VX, riscv-opcodes:rv_v)"
+rule vwmaccu.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xF2006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACC.VX, riscv-opcodes:rv_v)"
+rule vwmacc.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xF6006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACCUS.VX, riscv-opcodes:rv_v)"
+rule vwmaccus.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xFA006057 | (s2 << 20) | (s1 << 15) | (d << 7)
+@from "RISC-V Vector 1.0 ISA (VWMACCSU.VX, riscv-opcodes:rv_v)"
+rule vwmaccsu.vx d:vreg, s1:reg, s2:vreg => emit 4, 0xFE006057 | (s2 << 20) | (s1 << 15) | (d << 7)

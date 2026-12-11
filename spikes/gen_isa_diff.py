@@ -62,12 +62,13 @@ def clang_assemble(target_args, asm_lines):
 
 
 def fiat_assemble(lib_rel, stmts):
+    libs = [lib_rel] if isinstance(lib_rel, str) else list(lib_rel)
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, 'in.fi')
         out = os.path.join(td, 'out.bin')
-        lib_abs = os.path.join(ROOT, lib_rel)
         with open(src, 'w', encoding='utf-8') as f:
-            f.write(f'include "{lib_abs}"\n')
+            for lr in libs:
+                f.write(f'include "{os.path.join(ROOT, lr)}"\n')
             for s in stmts:
                 f.write(s + '\n')
         r = subprocess.run([FIAT0, src, out], capture_output=True, text=True)
@@ -76,30 +77,49 @@ def fiat_assemble(lib_rel, stmts):
         return open(out, 'rb').read(), ''
 
 
-def _synth_cases_from_gen(isa):
-    """Parse lib/gen/<isa>-ext.fi directly and synthesize (fiat_stmt, oracle_stmt, head) pairs."""
-    path = os.path.join(ROOT, 'lib', 'gen', f'{isa}-ext.fi')
+def _synth_cases_from_gen(isa, gen_rel=None):
+    """Parse a lib/gen/*.fi file directly and synthesize (fiat_stmt, oracle_stmt, head) pairs."""
+    path = os.path.join(ROOT, gen_rel or os.path.join('lib', 'gen', f'{isa}-ext.fi'))
+    base_isa = isa.split('-', 1)[0]
     cases = []
+    a64_pools = {
+        'reg': (['x3', 'x4', 'x5', 'x6'], ['x3', 'x4', 'x5', 'x6']),
+        'wreg': (['w1', 'w2', 'w7', 'w8'], ['w1', 'w2', 'w7', 'w8']),
+        'freg': (['d1', 'd2', 'd3', 'd4'], ['d1', 'd2', 'd3', 'd4']),
+        'sreg': (['f1', 'f2', 'f3', 'f4'], ['s1', 's2', 's3', 's4']),
+        'breg': (['b1', 'b2', 'b3', 'b4'], ['b1', 'b2', 'b3', 'b4']),
+        'hreg': (['h1', 'h2', 'h3', 'h4'], ['h1', 'h2', 'h3', 'h4']),
+        'qreg': (['q1', 'q2', 'q3', 'q4'], ['q1', 'q2', 'q3', 'q4']),
+        'preg': (['p1', 'p2', 'p3', 'p4'], ['p1', 'p2', 'p3', 'p4']),
+        'pm': (['p1.m', 'p2.m', 'p3.m', 'p4.m'], ['p1/m', 'p2/m', 'p3/m', 'p4/m']),
+        'pz': (['p1.z', 'p2.z', 'p3.z', 'p4.z'], ['p1/z', 'p2/z', 'p3/z', 'p4/z']),
+    }
+    for arr in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
+        a64_pools[f'v{arr}'] = ([f'v{i}.{arr}' for i in range(1, 6)], [f'v{i}.{arr}' for i in range(1, 6)])
+    for arr in ('b', 'h', 's', 'd', 'q'):
+        a64_pools[f'z{arr}'] = ([f'z{i}.{arr}' for i in range(1, 6)], [f'z{i}.{arr}' for i in range(1, 6)])
+    for arr in ('b', 'h', 's', 'd'):
+        a64_pools[f'p{arr}'] = ([f'p{i}.{arr}' for i in range(1, 6)], [f'p{i}.{arr}' for i in range(1, 6)])
+
     pools = {
         'rv64': {
             'reg': (['x5', 'x6', 'x7', 'x8'], ['x5', 'x6', 'x7', 'x8']),
             'freg': (['f5', 'f6', 'f7', 'f8'], ['f5', 'f6', 'f7', 'f8']),
+            'vreg': (['v8', 'v16', 'v24', 'v0'], ['v8', 'v16', 'v24', 'v0']),
         },
-        'a64': {
-            'reg': (['x3', 'x4', 'x5', 'x6'], ['x3', 'x4', 'x5', 'x6']),
-            'wreg': (['w1', 'w2', 'w7', 'w8'], ['w1', 'w2', 'w7', 'w8']),
-            'freg': (['d1', 'd2', 'd3', 'd4'], ['d1', 'd2', 'd3', 'd4']),
-            'sreg': (['f1', 'f2', 'f3', 'f4'], ['s1', 's2', 's3', 's4']),
-        },
+        'a64': a64_pools,
         'x64': {
             'reg': (['rax', 'rcx', 'rdx', 'r9'], ['rax', 'rcx', 'rdx', 'r9']),
             'reg32': (['eax', 'ecx', 'edx', 'r9d'], ['eax', 'ecx', 'edx', 'r9d']),
             'xmm': (['xmm1', 'xmm2', 'xmm3', 'xmm10'], ['xmm1', 'xmm2', 'xmm3', 'xmm10']),
             'ymm': (['ymm1', 'ymm2', 'ymm3', 'ymm10'], ['ymm1', 'ymm2', 'ymm3', 'ymm10']),
+            'zmm': (['zmm1', 'zmm2', 'zmm3', 'zmm10'], ['zmm1', 'zmm2', 'zmm3', 'zmm10']),
+            'kreg': (['k1', 'k2', 'k3', 'k4'], ['k1', 'k2', 'k3', 'k4']),
         },
-    }[isa]
+    }[base_isa]
 
-    for line in open(path, encoding='utf-8'):
+    lines = open(path, encoding='utf-8').readlines()
+    for li, line in enumerate(lines):
         m = RULE_RE.match(line)
         if not m:
             continue
@@ -108,25 +128,39 @@ def _synth_cases_from_gen(isa):
             continue
         pat = m.group(2).split('=>', 1)[0].split(';', 1)[0].strip()
         if not pat:
-            if isa == 'rv64' and head == 'fence':
+            if base_isa == 'rv64' and head == 'fence':
                 cases.append(('fence', 'fence iorw, iorw', head))
             else:
                 cases.append((head, head, head))
             continue
 
+        # Detect tied-register asserts (e.g. `assert o0 == o2` in SVE destructive forms)
+        tied = {}
+        if '=>' not in line:
+            for nxt in lines[li + 1:li + 5]:
+                if nxt.strip() == 'end':
+                    break
+                am = re.match(r'^\s*assert\s+([A-Za-z0-9_]+)\s*==\s*([A-Za-z0-9_]+)\s*$', nxt)
+                if am:
+                    tied[am.group(2)] = am.group(1)
+
         ops = [o.strip() for o in pat.split(',')]
         used = {}
+        var_chosen = {}
 
         def take_reg(cls):
+            if base_isa == 'rv64' and cls == 'vreg' and used.get(cls, 0) == 0 and (head.startswith('vl8re') or head == 'vs8r.v'):
+                used[cls] = 1
+                return 'v8', 'v8'
             i = used.get(cls, 0)
             used[cls] = i + 1
             return pools[cls][0][i], pools[cls][1][i]
 
         # Special syntax mappings between Fiat and GNU/LLVM assembler
-        if isa == 'rv64' and head == 'fence' and ops == ['pred', 'succ']:
+        if base_isa == 'rv64' and head == 'fence' and ops == ['pred', 'succ']:
             cases.append(('fence 3, 3', 'fence rw, rw', head))
             continue
-        if isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and '+ imm]' in ops[0]:
+        if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and '+ imm]' in ops[0]:
             # FP store: fsw [s1:reg + imm], s2:freg  ->  fsw f5, 24(x5)
             f_b, g_b = take_reg('reg')
             f_s, g_s = take_reg('freg')
@@ -146,10 +180,20 @@ def _synth_cases_from_gen(isa):
                     cls = inner.split(':', 1)[1]
                     fr, gr = take_reg(cls)
                     f_ops.append(f'[{fr}]')
-                    g_ops.append(f'({gr})' if isa == 'rv64' else f'[{gr}]')
+                    g_ops.append(f'({gr})' if base_isa == 'rv64' else f'[{gr}]')
             elif ':' in op:
-                cls = op.split(':', 1)[1]
-                fr, gr = take_reg(cls)
+                vname, cls = [x.strip() for x in op.split(':', 1)]
+                if vname in tied and tied[vname] in var_chosen:
+                    fr, gr = var_chosen[tied[vname]]
+                    if cls == 'wreg' and fr.startswith('x'):
+                        fr = 'w' + fr[1:]
+                        gr = 'w' + gr[1:]
+                    elif cls == 'reg' and fr.startswith('w'):
+                        fr = 'x' + fr[1:]
+                        gr = 'x' + gr[1:]
+                else:
+                    fr, gr = take_reg(cls)
+                var_chosen[vname] = (fr, gr)
                 f_ops.append(fr)
                 g_ops.append(gr)
             elif op == 'rm':
@@ -161,8 +205,14 @@ def _synth_cases_from_gen(isa):
             elif op in ('zimm', 'n'):
                 f_ops.append('13')
                 g_ops.append('13')
-            elif op == 'imm':
-                if isa == 'a64':
+            elif op == 'vtype':
+                f_ops.append('0x0D0')
+                g_ops.append('e32, m1, ta, ma')
+            elif op == 'avl':
+                f_ops.append('4')
+                g_ops.append('4')
+            elif op in ('imm', 'uimm'):
+                if base_isa == 'a64':
                     f_ops.append('7')
                     g_ops.append('#7')
                 else:
@@ -171,13 +221,22 @@ def _synth_cases_from_gen(isa):
             else:
                 raise RuntimeError(f'unhandled operand {op!r} in {isa} rule {head}')
 
+        if base_isa == 'rv64' and any(head.startswith(p) for p in ('vadc.', 'vmadc.', 'vsbc.', 'vmsbc.', 'vmerge.', 'vfmerge.')):
+            if head.endswith(('vvm', 'vxm', 'vim', 'vfm')):
+                g_ops.append('v0')
         cases.append((f'{head} ' + ', '.join(f_ops), f'{head} ' + ', '.join(g_ops), head))
     return cases
 
 
+A64_SIMD_MARCH = (
+    'armv9-a+sve+sve2+sve2-aes+sve2-bitperm+sve2-sha3+sve2-sm4'
+    '+fp16+bf16+i8mm+dotprod+crypto+sha3+sm4+f32mm+f64mm+fcma+jscvt+rcpc+lse+flagm+fp16fml'
+)
+
 ORACLE_CONFIG = {
     'rv64': {
         'lib': 'lib/rv64.fi',
+        'gen': 'lib/gen/rv64-ext.fi',
         'clang': ['--target=riscv64-linux-gnu', '-march=rv64g_zicsr_zifencei_zba_zbb_zbc_zbs'],
         'negatives': [
             'addiw x5, x6, 4096',
@@ -190,8 +249,19 @@ ORACLE_CONFIG = {
             'fence 16, 0',
         ],
     },
+    'rv64-vec': {
+        'lib': ['lib/rv64.fi', 'lib/gen/rv64-vec.fi'],
+        'gen': 'lib/gen/rv64-vec.fi',
+        'clang': ['--target=riscv64-linux-gnu', '-march=rv64gv'],
+        'negatives': [
+            'vadd.vv x5, v2, v3',
+            'vadd.vi v1, v2, 16',
+            'vsll.vi v1, v2, 32',
+        ],
+    },
     'a64': {
         'lib': 'lib/a64.fi',
+        'gen': 'lib/gen/a64-ext.fi',
         'clang': ['--target=aarch64-linux-gnu', '-march=armv8.5-a+crc+crypto+lse+fp16+dotprod'],
         'negatives': [
             'crc32b x0, w1, w2',
@@ -199,8 +269,18 @@ ORACLE_CONFIG = {
             'brk 65536',
         ],
     },
+    'a64-simd': {
+        'lib': ['lib/a64.fi', 'lib/gen/a64-simd.fi'],
+        'gen': 'lib/gen/a64-simd.fi',
+        'clang': ['--target=aarch64-linux-gnu', f'-march={A64_SIMD_MARCH}'],
+        'negatives': [
+            'add v1.4s, v2.2d, v3.4s',
+            'add z1.s, p1.m, z2.s, z3.s',
+        ],
+    },
     'x64': {
         'lib': 'lib/x64.fi',
+        'gen': 'lib/gen/x64-ext.fi',
         'clang': ['--target=x86_64-linux-gnu', '-masm=intel', '-mbmi', '-mbmi2', '-mavx2', '-mfma', '-msse4.2', '-mpopcnt', '-mlzcnt'],
         'negatives': [
             'andn rax, ebx, rcx',
@@ -208,14 +288,34 @@ ORACLE_CONFIG = {
             'vblendpd xmm1, xmm2, xmm3, 256',
         ],
     },
+    'x64-sse': {
+        'lib': ['lib/x64.fi', 'lib/gen/x64-sse.fi'],
+        'gen': 'lib/gen/x64-sse.fi',
+        'clang': ['--target=x86_64-linux-gnu', '-masm=intel', '-msse4.2'],
+        'negatives': [
+            'addps rax, xmm1',
+            'shufps xmm1, xmm2, 256',
+        ],
+    },
+    'x64-avx512': {
+        'lib': ['lib/x64.fi', 'lib/gen/x64-avx512.fi'],
+        'gen': 'lib/gen/x64-avx512.fi',
+        'clang': ['--target=x86_64-linux-gnu', '-masm=intel', '-mavx512f', '-mavx512dq', '-mavx512bw', '-mavx512vl'],
+        'negatives': [
+            'vpaddq zmm1, xmm2, zmm3',
+            'vshuff32x4 zmm1, zmm2, zmm3, 256',
+        ],
+    },
 }
 
 
 def verify_isa(isa):
     cfg = ORACLE_CONFIG[isa]
-    cases = _synth_cases_from_gen(isa)
+    cases = _synth_cases_from_gen(isa, cfg.get('gen'))
     fiat_stmts = [c[0] for c in cases]
     gas_stmts = [c[1] for c in cases]
+    if isa.startswith('x64'):
+        gas_stmts = ['.intel_syntax noprefix'] + gas_stmts
 
     fiat_bytes, _ = fiat_assemble(cfg['lib'], fiat_stmts)
     gas_bytes, _ = clang_assemble(cfg['clang'], gas_stmts)
@@ -224,7 +324,8 @@ def verify_isa(isa):
     if fiat_bytes is None or gas_bytes is None or fiat_bytes != gas_bytes:
         for fiat_s, gas_s, head in cases:
             fb, fe = fiat_assemble(cfg['lib'], [fiat_s])
-            gb, ge = clang_assemble(cfg['clang'], [gas_s])
+            gs = (['.intel_syntax noprefix', gas_s] if isa.startswith('x64') else [gas_s])
+            gb, ge = clang_assemble(cfg['clang'], gs)
             if fb is None:
                 print(f'  FIAT FAIL [{head}]: {fiat_s!r} -> {fe}')
                 diffs += 1
@@ -252,14 +353,38 @@ def verify_wasm():
         print('gen-isa-diff [wasm]: SKIP (node not installed)')
         return True
     gen_path = os.path.join(ROOT, 'lib', 'gen', 'wasm-ext.fi')
-    ops = []
+    stmts = []
     for line in open(gen_path, encoding='utf-8'):
         m = RULE_RE.match(line)
-        if m:
-            ops.append(m.group(1))
+        if not m:
+            continue
+        head = m.group(1)
+        pat = m.group(2).split('=>', 1)[0].split(';', 1)[0].strip()
+        if not pat:
+            stmts.append(head)
+        elif pat == 'bits':
+            stmts.append(f'{head} 0')
+        elif pat == 'lo, hi':
+            stmts.append(f'{head} 0, 0')
+        elif pat == 'a, o':
+            stmts.append(f'{head} 0, 0')
+        elif pat == 'a, o, lane':
+            stmts.append(f'{head} 0, 0, 0')
+        elif pat == 'lane':
+            stmts.append(f'{head} 0')
+        elif pat == 't':
+            stmts.append(f'{head} funcref')
+        elif pat in ('x', 'mem', 'data', 'elem', 'tbl'):
+            stmts.append(f'{head} 0')
+        elif pat in ('data, mem', 'dst, src', 'elem, tbl'):
+            stmts.append(f'{head} 0, 0')
+        elif head == 'i8x16.shuffle':
+            stmts.append('i8x16.shuffle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15')
+        else:
+            raise RuntimeError(f'unhandled wasm rule pattern: {head} {pat!r}')
 
-    # Build a single minimal Wasm module with one function containing `unreachable` + every generated op
-    # (polymorphic stack typing validates every opcode byte sequence in V8's WebAssembly.validate).
+    # Build a minimal valid Wasm 2.0 module with 1 func, 1 table, 1 memory, 1 passive elem,
+    # 1 passive data segment (with DataCount section), and `unreachable; <op>` for every rule.
     lib_abs = os.path.join(ROOT, 'lib', 'wasm.fi')
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, 'all.fi')
@@ -275,17 +400,37 @@ def verify_wasm():
             'f0:',
             'emit 1, 1, 0',
             'f1:',
+            'section 4, tb1 - tb0',
+            'tb0:',
+            'emit 1, 1, 0x70, 0x00, 1',
+            'tb1:',
+            'section 5, m1 - m0',
+            'm0:',
+            'emit 1, 1, 0x00, 1',
+            'm1:',
+            'section 9, e1 - e0',
+            'e0:',
+            'emit 1, 1, 0x01, 0x00, 1, 0',
+            'e1:',
+            'section 12, dc1 - dc0',
+            'dc0:',
+            'emit 1, 1',
+            'dc1:',
             'section 10, c1 - c0',
             'c0:',
             'emit 1, 1',
             'uleb b1 - b0',
             'b0:',
             'emit 1, 0',
-        ] + [s for op in ops for s in ('unreachable', op)] + [
+        ] + [s for st in stmts for s in ('unreachable', st)] + [
             'unreachable',
             'finish',
             'b1:',
             'c1:',
+            'section 11, d1 - d0',
+            'd0:',
+            'emit 1, 1, 0x01, 0',
+            'd1:',
         ]
         with open(src, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
@@ -306,7 +451,7 @@ def verify_wasm():
             print(f'  WASM VALIDATE FAIL: {nv.stderr.strip()}')
             return False
 
-    print(f'gen-isa-diff [wasm]: {len(ops)} opcodes validated by Node.js WebAssembly.validate -> OK')
+    print(f'gen-isa-diff [wasm]: {len(stmts)} opcodes validated by Node.js WebAssembly.validate -> OK')
     return True
 
 
@@ -315,8 +460,8 @@ def main():
     ap.add_argument('isas', nargs='*')
     args = ap.parse_args()
 
-    isas = args.isas or [k for k in ('rv64', 'a64', 'x64', 'wasm')
-                         if os.path.isfile(os.path.join(ROOT, 'lib', 'gen', f'{k}-ext.fi'))]
+    isas = args.isas or [k for k in ('rv64', 'rv64-vec', 'a64', 'a64-simd', 'x64', 'x64-sse', 'x64-avx512', 'wasm')
+                         if k == 'wasm' or os.path.isfile(os.path.join(ROOT, ORACLE_CONFIG[k]['gen']))]
     ok = True
     for isa in isas:
         if isa == 'wasm':

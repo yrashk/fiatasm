@@ -1,0 +1,464 @@
+; gen/x64-sse.fi – Auto-generated x86-64 SSE / SSE2 / SSE3 / SSSE3 / SSE4 reg-reg encodings.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    https://github.com/intelxed/xed (vendored in third_party/isa-specs/x64/datafiles/xed-isa.txt)
+; Generator: python3 tools/gen_isa_rules.py x64
+; Layer:     opt-in SSE–SSE4.2 reg-reg rules; include after `lib/x64.fi`.
+
+@says "Legacy SSE prefix (none/66/F3/F2) + optional REX + 0F/[38|3A] + op + ModRM(mod=11)"
+@from "Intel SDM vol 2A, §2.1 Instruction Format (Legacy Prefixes, REX, ModRM)"
+rule x.sse m, w, pp, op, r, b
+    if pp == 1
+        emit 1, 0x66
+    end
+    if pp == 2
+        emit 1, 0xF3
+    end
+    if pp == 3
+        emit 1, 0xF2
+    end
+    if (w != 0) | (r >= 8) | (b >= 8)
+        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)
+    end
+    if m == 1
+        emit 1, 0x0F, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+    if m == 2
+        emit 1, 0x0F, 0x38, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+    if m == 3
+        emit 1, 0x0F, 0x3A, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+end
+
+@says "Legacy SSE instruction + imm8"
+@from "Intel SDM vol 2A, §2.1 Instruction Format"
+rule x.sse.i8 m, w, pp, op, r, b, imm
+    assert imm >= 0
+    assert imm < 256
+    x.sse m, w, pp, op, r, b
+    emit 1, imm & 0xFF
+end
+
+@from "Intel SDM Vol 2A–2B (PSRLW, Intel XED SSE2)"
+rule psrlw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 2, o0, imm
+@from "Intel SDM Vol 2A–2B (PSRAW, Intel XED SSE2)"
+rule psraw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 4, o0, imm
+@from "Intel SDM Vol 2A–2B (PSLLW, Intel XED SSE2)"
+rule psllw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 6, o0, imm
+@from "Intel SDM Vol 2A–2B (PSRLD, Intel XED SSE2)"
+rule psrld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 2, o0, imm
+@from "Intel SDM Vol 2A–2B (PSRAD, Intel XED SSE2)"
+rule psrad o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 4, o0, imm
+@from "Intel SDM Vol 2A–2B (PSLLD, Intel XED SSE2)"
+rule pslld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 6, o0, imm
+@from "Intel SDM Vol 2A–2B (PSRLQ, Intel XED SSE2)"
+rule psrlq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 2, o0, imm
+@from "Intel SDM Vol 2A–2B (PSRLDQ, Intel XED SSE2)"
+rule psrldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 3, o0, imm
+@from "Intel SDM Vol 2A–2B (PSLLQ, Intel XED SSE2)"
+rule psllq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 6, o0, imm
+@from "Intel SDM Vol 2A–2B (PSLLDQ, Intel XED SSE2)"
+rule pslldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 7, o0, imm
+@from "Intel SDM Vol 2A–2B (PSHUFD, Intel XED SSE2)"
+rule pshufd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0x70, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PSHUFLW, Intel XED SSE2)"
+rule pshuflw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 3, 0x70, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PSHUFHW, Intel XED SSE2)"
+rule pshufhw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0x70, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (CMPPS, Intel XED SSE)"
+rule cmpps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC2, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (SHUFPS, Intel XED SSE)"
+rule shufps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC6, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (CMPSS, Intel XED SSE)"
+rule cmpss o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0xC2, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (CMPPD, Intel XED SSE2)"
+rule cmppd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC2, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PINSRW, Intel XED SSE2)"
+rule pinsrw o0:xmm, o1:reg32, imm => x.sse.i8 1, 0, 1, 0xC4, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (SHUFPD, Intel XED SSE2)"
+rule shufpd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC6, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PALIGNR, Intel XED SSSE3)"
+rule palignr o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0F, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (BLENDPD, Intel XED SSE4)"
+rule blendpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0D, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (BLENDPS, Intel XED SSE4)"
+rule blendps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0C, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (DPPD, Intel XED SSE4)"
+rule dppd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x41, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (DPPS, Intel XED SSE4)"
+rule dpps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x40, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (EXTRACTPS, Intel XED SSE4)"
+rule extractps o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x17, o1, o0, imm
+@from "Intel SDM Vol 2A–2B (INSERTPS, Intel XED SSE4)"
+rule insertps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x21, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (MPSADBW, Intel XED SSE4)"
+rule mpsadbw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x42, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PBLENDW, Intel XED SSE4)"
+rule pblendw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0E, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PEXTRB, Intel XED SSE4)"
+rule pextrb o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x14, o1, o0, imm
+@from "Intel SDM Vol 2A–2B (PEXTRQ, Intel XED SSE4)"
+rule pextrq o0:reg, o1:xmm, imm => x.sse.i8 3, 1, 1, 0x16, o1, o0, imm
+@from "Intel SDM Vol 2A–2B (PEXTRD, Intel XED SSE4)"
+rule pextrd o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x16, o1, o0, imm
+@from "Intel SDM Vol 2A–2B (PINSRB, Intel XED SSE4)"
+rule pinsrb o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x20, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PINSRD, Intel XED SSE4)"
+rule pinsrd o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x22, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PINSRQ, Intel XED SSE4)"
+rule pinsrq o0:xmm, o1:reg, imm => x.sse.i8 3, 1, 1, 0x22, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (ROUNDPD, Intel XED SSE4)"
+rule roundpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x09, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (ROUNDPS, Intel XED SSE4)"
+rule roundps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x08, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (ROUNDSD, Intel XED SSE4)"
+rule roundsd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0B, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (ROUNDSS, Intel XED SSE4)"
+rule roundss o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0A, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PCMPESTRI, Intel XED SSE4)"
+rule pcmpestri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x61, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PCMPISTRI, Intel XED SSE4)"
+rule pcmpistri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x63, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PCMPESTRM, Intel XED SSE4)"
+rule pcmpestrm o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x60, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (PCMPISTRM, Intel XED SSE4)"
+rule pcmpistrm o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x62, o0, o1, imm
+@from "Intel SDM Vol 2A–2B (MOVHLPS, Intel XED SSE)"
+rule movhlps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x12, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVLHPS, Intel XED SSE)"
+rule movlhps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x16, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVUPS, Intel XED SSE)"
+rule movups o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x10, o0, o1
+@from "Intel SDM Vol 2A–2B (UNPCKLPS, Intel XED SSE)"
+rule unpcklps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x14, o0, o1
+@from "Intel SDM Vol 2A–2B (UNPCKHPS, Intel XED SSE)"
+rule unpckhps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x15, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVSLDUP, Intel XED SSE3)"
+rule movsldup o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x12, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVSHDUP, Intel XED SSE3)"
+rule movshdup o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x16, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVUPD, Intel XED SSE2)"
+rule movupd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x10, o0, o1
+@from "Intel SDM Vol 2A–2B (UNPCKLPD, Intel XED SSE2)"
+rule unpcklpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x14, o0, o1
+@from "Intel SDM Vol 2A–2B (UNPCKHPD, Intel XED SSE2)"
+rule unpckhpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x15, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVDDUP, Intel XED SSE3)"
+rule movddup o0:xmm, o1:xmm => x.sse 1, 0, 3, 0x12, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVMSKPS, Intel XED SSE)"
+rule movmskps o0:reg32, o1:xmm => x.sse 1, 0, 0, 0x50, o0, o1
+@from "Intel SDM Vol 2A–2B (SQRTPS, Intel XED SSE)"
+rule sqrtps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x51, o0, o1
+@from "Intel SDM Vol 2A–2B (RSQRTPS, Intel XED SSE)"
+rule rsqrtps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x52, o0, o1
+@from "Intel SDM Vol 2A–2B (RCPPS, Intel XED SSE)"
+rule rcpps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x53, o0, o1
+@from "Intel SDM Vol 2A–2B (ANDPS, Intel XED SSE)"
+rule andps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x54, o0, o1
+@from "Intel SDM Vol 2A–2B (ANDNPS, Intel XED SSE)"
+rule andnps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x55, o0, o1
+@from "Intel SDM Vol 2A–2B (ORPS, Intel XED SSE)"
+rule orps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x56, o0, o1
+@from "Intel SDM Vol 2A–2B (XORPS, Intel XED SSE)"
+rule xorps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x57, o0, o1
+@from "Intel SDM Vol 2A–2B (RSQRTSS, Intel XED SSE)"
+rule rsqrtss o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x52, o0, o1
+@from "Intel SDM Vol 2A–2B (RCPSS, Intel XED SSE)"
+rule rcpss o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x53, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVMSKPD, Intel XED SSE2)"
+rule movmskpd o0:reg32, o1:xmm => x.sse 1, 0, 1, 0x50, o0, o1
+@from "Intel SDM Vol 2A–2B (SQRTPD, Intel XED SSE2)"
+rule sqrtpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x51, o0, o1
+@from "Intel SDM Vol 2A–2B (ANDNPD, Intel XED SSE2)"
+rule andnpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x55, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKLBW, Intel XED SSE2)"
+rule punpcklbw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x60, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKLWD, Intel XED SSE2)"
+rule punpcklwd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x61, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKLDQ, Intel XED SSE2)"
+rule punpckldq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x62, o0, o1
+@from "Intel SDM Vol 2A–2B (PACKSSWB, Intel XED SSE2)"
+rule packsswb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x63, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPGTB, Intel XED SSE2)"
+rule pcmpgtb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x64, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPGTW, Intel XED SSE2)"
+rule pcmpgtw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x65, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPGTD, Intel XED SSE2)"
+rule pcmpgtd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x66, o0, o1
+@from "Intel SDM Vol 2A–2B (PACKUSWB, Intel XED SSE2)"
+rule packuswb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x67, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPEQB, Intel XED SSE2)"
+rule pcmpeqb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x74, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPEQW, Intel XED SSE2)"
+rule pcmpeqw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x75, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPEQD, Intel XED SSE2)"
+rule pcmpeqd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x76, o0, o1
+@from "Intel SDM Vol 2A–2B (ADDSUBPD, Intel XED SSE3)"
+rule addsubpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD0, o0, o1
+@from "Intel SDM Vol 2A–2B (PSRLW, Intel XED SSE2)"
+rule psrlw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD1, o0, o1
+@from "Intel SDM Vol 2A–2B (PSRLD, Intel XED SSE2)"
+rule psrld o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD2, o0, o1
+@from "Intel SDM Vol 2A–2B (PSRLQ, Intel XED SSE2)"
+rule psrlq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD3, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDQ, Intel XED SSE2)"
+rule paddq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD4, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULLW, Intel XED SSE2)"
+rule pmullw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD5, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVMSKB, Intel XED SSE2)"
+rule pmovmskb o0:reg32, o1:xmm => x.sse 1, 0, 1, 0xD7, o0, o1
+@from "Intel SDM Vol 2A–2B (ADDSUBPS, Intel XED SSE3)"
+rule addsubps o0:xmm, o1:xmm => x.sse 1, 0, 3, 0xD0, o0, o1
+@from "Intel SDM Vol 2A–2B (PAVGB, Intel XED SSE2)"
+rule pavgb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE0, o0, o1
+@from "Intel SDM Vol 2A–2B (PSRAW, Intel XED SSE2)"
+rule psraw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE1, o0, o1
+@from "Intel SDM Vol 2A–2B (PSRAD, Intel XED SSE2)"
+rule psrad o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE2, o0, o1
+@from "Intel SDM Vol 2A–2B (PAVGW, Intel XED SSE2)"
+rule pavgw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE3, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULHUW, Intel XED SSE2)"
+rule pmulhuw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE4, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULHW, Intel XED SSE2)"
+rule pmulhw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE5, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTTPD2DQ, Intel XED SSE2)"
+rule cvttpd2dq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE6, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTDQ2PD, Intel XED SSE2)"
+rule cvtdq2pd o0:xmm, o1:xmm => x.sse 1, 0, 2, 0xE6, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTPD2DQ, Intel XED SSE2)"
+rule cvtpd2dq o0:xmm, o1:xmm => x.sse 1, 0, 3, 0xE6, o0, o1
+@from "Intel SDM Vol 2A–2B (PSLLW, Intel XED SSE2)"
+rule psllw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF1, o0, o1
+@from "Intel SDM Vol 2A–2B (PSLLD, Intel XED SSE2)"
+rule pslld o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF2, o0, o1
+@from "Intel SDM Vol 2A–2B (PSLLQ, Intel XED SSE2)"
+rule psllq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF3, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULUDQ, Intel XED SSE2)"
+rule pmuludq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF4, o0, o1
+@from "Intel SDM Vol 2A–2B (PMADDWD, Intel XED SSE2)"
+rule pmaddwd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF5, o0, o1
+@from "Intel SDM Vol 2A–2B (PSADBW, Intel XED SSE2)"
+rule psadbw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF6, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVAPS, Intel XED SSE)"
+rule movaps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x28, o0, o1
+@from "Intel SDM Vol 2A–2B (COMISS, Intel XED SSE)"
+rule comiss o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x2F, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSI2SS, Intel XED SSE)"
+rule cvtsi2ss o0:xmm, o1:reg32 => x.sse 1, 0, 2, 0x2A, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSI2SS, Intel XED SSE)"
+rule cvtsi2ss o0:xmm, o1:reg => x.sse 1, 1, 2, 0x2A, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTTSS2SI, Intel XED SSE)"
+rule cvttss2si o0:reg32, o1:xmm => x.sse 1, 0, 2, 0x2C, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTTSS2SI, Intel XED SSE)"
+rule cvttss2si o0:reg, o1:xmm => x.sse 1, 1, 2, 0x2C, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSS2SI, Intel XED SSE)"
+rule cvtss2si o0:reg32, o1:xmm => x.sse 1, 0, 2, 0x2D, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSS2SI, Intel XED SSE)"
+rule cvtss2si o0:reg, o1:xmm => x.sse 1, 1, 2, 0x2D, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVAPD, Intel XED SSE2)"
+rule movapd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x28, o0, o1
+@from "Intel SDM Vol 2A–2B (COMISD, Intel XED SSE2)"
+rule comisd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x2F, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSD2SI, Intel XED SSE2)"
+rule cvtsd2si o0:reg32, o1:xmm => x.sse 1, 0, 3, 0x2D, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSD2SI, Intel XED SSE2)"
+rule cvtsd2si o0:reg, o1:xmm => x.sse 1, 1, 3, 0x2D, o0, o1
+@from "Intel SDM Vol 2A–2B (ADDPS, Intel XED SSE)"
+rule addps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x58, o0, o1
+@from "Intel SDM Vol 2A–2B (MULPS, Intel XED SSE)"
+rule mulps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x59, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTPS2PD, Intel XED SSE2)"
+rule cvtps2pd o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5A, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTDQ2PS, Intel XED SSE2)"
+rule cvtdq2ps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5B, o0, o1
+@from "Intel SDM Vol 2A–2B (SUBPS, Intel XED SSE)"
+rule subps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5C, o0, o1
+@from "Intel SDM Vol 2A–2B (MINPS, Intel XED SSE)"
+rule minps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5D, o0, o1
+@from "Intel SDM Vol 2A–2B (DIVPS, Intel XED SSE)"
+rule divps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5E, o0, o1
+@from "Intel SDM Vol 2A–2B (MAXPS, Intel XED SSE)"
+rule maxps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5F, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSS2SD, Intel XED SSE2)"
+rule cvtss2sd o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x5A, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTTPS2DQ, Intel XED SSE2)"
+rule cvttps2dq o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x5B, o0, o1
+@from "Intel SDM Vol 2A–2B (MINSS, Intel XED SSE)"
+rule minss o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x5D, o0, o1
+@from "Intel SDM Vol 2A–2B (MAXSS, Intel XED SSE)"
+rule maxss o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x5F, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTPD2PS, Intel XED SSE2)"
+rule cvtpd2ps o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5A, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTPS2DQ, Intel XED SSE2)"
+rule cvtps2dq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5B, o0, o1
+@from "Intel SDM Vol 2A–2B (MINPD, Intel XED SSE2)"
+rule minpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5D, o0, o1
+@from "Intel SDM Vol 2A–2B (MAXPD, Intel XED SSE2)"
+rule maxpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5F, o0, o1
+@from "Intel SDM Vol 2A–2B (CVTSD2SS, Intel XED SSE2)"
+rule cvtsd2ss o0:xmm, o1:xmm => x.sse 1, 0, 3, 0x5A, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVD, Intel XED SSE2)"
+rule movd o0:xmm, o1:reg32 => x.sse 1, 0, 1, 0x6E, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVD, Intel XED SSE2)"
+rule movd o0:reg32, o1:xmm => x.sse 1, 0, 1, 0x7E, o1, o0
+@from "Intel SDM Vol 2A–2B (PUNPCKHBW, Intel XED SSE2)"
+rule punpckhbw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x68, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKHWD, Intel XED SSE2)"
+rule punpckhwd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x69, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKHDQ, Intel XED SSE2)"
+rule punpckhdq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x6A, o0, o1
+@from "Intel SDM Vol 2A–2B (PACKSSDW, Intel XED SSE2)"
+rule packssdw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x6B, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKLQDQ, Intel XED SSE2)"
+rule punpcklqdq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x6C, o0, o1
+@from "Intel SDM Vol 2A–2B (PUNPCKHQDQ, Intel XED SSE2)"
+rule punpckhqdq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x6D, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVDQU, Intel XED SSE2)"
+rule movdqu o0:xmm, o1:xmm => x.sse 1, 0, 2, 0x6F, o0, o1
+@from "Intel SDM Vol 2A–2B (HADDPD, Intel XED SSE3)"
+rule haddpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x7C, o0, o1
+@from "Intel SDM Vol 2A–2B (HSUBPD, Intel XED SSE3)"
+rule hsubpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x7D, o0, o1
+@from "Intel SDM Vol 2A–2B (MOVDQA, Intel XED SSE2)"
+rule movdqa o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x6F, o0, o1
+@from "Intel SDM Vol 2A–2B (HADDPS, Intel XED SSE3)"
+rule haddps o0:xmm, o1:xmm => x.sse 1, 0, 3, 0x7C, o0, o1
+@from "Intel SDM Vol 2A–2B (HSUBPS, Intel XED SSE3)"
+rule hsubps o0:xmm, o1:xmm => x.sse 1, 0, 3, 0x7D, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBUSB, Intel XED SSE2)"
+rule psubusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD8, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBUSW, Intel XED SSE2)"
+rule psubusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD9, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINUB, Intel XED SSE2)"
+rule pminub o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDA, o0, o1
+@from "Intel SDM Vol 2A–2B (PAND, Intel XED SSE2)"
+rule pand o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDB, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDUSB, Intel XED SSE2)"
+rule paddusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDC, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDUSW, Intel XED SSE2)"
+rule paddusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDD, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXUB, Intel XED SSE2)"
+rule pmaxub o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDE, o0, o1
+@from "Intel SDM Vol 2A–2B (PANDN, Intel XED SSE2)"
+rule pandn o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDF, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBSB, Intel XED SSE2)"
+rule psubsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE8, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBSW, Intel XED SSE2)"
+rule psubsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE9, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINSW, Intel XED SSE2)"
+rule pminsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEA, o0, o1
+@from "Intel SDM Vol 2A–2B (POR, Intel XED SSE2)"
+rule por o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEB, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDSB, Intel XED SSE2)"
+rule paddsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEC, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDSW, Intel XED SSE2)"
+rule paddsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xED, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXSW, Intel XED SSE2)"
+rule pmaxsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEE, o0, o1
+@from "Intel SDM Vol 2A–2B (PXOR, Intel XED SSE2)"
+rule pxor o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEF, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBB, Intel XED SSE2)"
+rule psubb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF8, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBW, Intel XED SSE2)"
+rule psubw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF9, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBD, Intel XED SSE2)"
+rule psubd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFA, o0, o1
+@from "Intel SDM Vol 2A–2B (PSUBQ, Intel XED SSE2)"
+rule psubq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFB, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDB, Intel XED SSE2)"
+rule paddb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFC, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDW, Intel XED SSE2)"
+rule paddw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFD, o0, o1
+@from "Intel SDM Vol 2A–2B (PADDD, Intel XED SSE2)"
+rule paddd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFE, o0, o1
+@from "Intel SDM Vol 2A–2B (PHADDW, Intel XED SSSE3)"
+rule phaddw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x01, o0, o1
+@from "Intel SDM Vol 2A–2B (PHADDD, Intel XED SSSE3)"
+rule phaddd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x02, o0, o1
+@from "Intel SDM Vol 2A–2B (PHADDSW, Intel XED SSSE3)"
+rule phaddsw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x03, o0, o1
+@from "Intel SDM Vol 2A–2B (PHSUBW, Intel XED SSSE3)"
+rule phsubw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x05, o0, o1
+@from "Intel SDM Vol 2A–2B (PHSUBD, Intel XED SSSE3)"
+rule phsubd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x06, o0, o1
+@from "Intel SDM Vol 2A–2B (PHSUBSW, Intel XED SSSE3)"
+rule phsubsw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x07, o0, o1
+@from "Intel SDM Vol 2A–2B (PMADDUBSW, Intel XED SSSE3)"
+rule pmaddubsw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x04, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULHRSW, Intel XED SSSE3)"
+rule pmulhrsw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x0B, o0, o1
+@from "Intel SDM Vol 2A–2B (PSHUFB, Intel XED SSSE3)"
+rule pshufb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x00, o0, o1
+@from "Intel SDM Vol 2A–2B (PSIGNB, Intel XED SSSE3)"
+rule psignb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x08, o0, o1
+@from "Intel SDM Vol 2A–2B (PSIGNW, Intel XED SSSE3)"
+rule psignw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x09, o0, o1
+@from "Intel SDM Vol 2A–2B (PSIGND, Intel XED SSSE3)"
+rule psignd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x0A, o0, o1
+@from "Intel SDM Vol 2A–2B (PABSB, Intel XED SSSE3)"
+rule pabsb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x1C, o0, o1
+@from "Intel SDM Vol 2A–2B (PABSW, Intel XED SSSE3)"
+rule pabsw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x1D, o0, o1
+@from "Intel SDM Vol 2A–2B (PABSD, Intel XED SSSE3)"
+rule pabsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x1E, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPGTQ, Intel XED SSE4)"
+rule pcmpgtq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x37, o0, o1
+@from "Intel SDM Vol 2A–2B (BLENDVPD, Intel XED SSE4)"
+rule blendvpd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x15, o0, o1
+@from "Intel SDM Vol 2A–2B (BLENDVPS, Intel XED SSE4)"
+rule blendvps o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x14, o0, o1
+@from "Intel SDM Vol 2A–2B (PCMPEQQ, Intel XED SSE4)"
+rule pcmpeqq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x29, o0, o1
+@from "Intel SDM Vol 2A–2B (PACKUSDW, Intel XED SSE4)"
+rule packusdw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x2B, o0, o1
+@from "Intel SDM Vol 2A–2B (PBLENDVB, Intel XED SSE4)"
+rule pblendvb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x10, o0, o1
+@from "Intel SDM Vol 2A–2B (PTEST, Intel XED SSE4)"
+rule ptest o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x17, o0, o1
+@from "Intel SDM Vol 2A–2B (PHMINPOSUW, Intel XED SSE4)"
+rule phminposuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x41, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXSB, Intel XED SSE4)"
+rule pmaxsb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3C, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXSD, Intel XED SSE4)"
+rule pmaxsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3D, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXUD, Intel XED SSE4)"
+rule pmaxud o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3F, o0, o1
+@from "Intel SDM Vol 2A–2B (PMAXUW, Intel XED SSE4)"
+rule pmaxuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3E, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINSB, Intel XED SSE4)"
+rule pminsb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x38, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINSD, Intel XED SSE4)"
+rule pminsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x39, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINUD, Intel XED SSE4)"
+rule pminud o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3B, o0, o1
+@from "Intel SDM Vol 2A–2B (PMINUW, Intel XED SSE4)"
+rule pminuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3A, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULLD, Intel XED SSE4)"
+rule pmulld o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x40, o0, o1
+@from "Intel SDM Vol 2A–2B (PMULDQ, Intel XED SSE4)"
+rule pmuldq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x28, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXBW, Intel XED SSE4)"
+rule pmovsxbw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x20, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXBD, Intel XED SSE4)"
+rule pmovsxbd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x21, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXBQ, Intel XED SSE4)"
+rule pmovsxbq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x22, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXWD, Intel XED SSE4)"
+rule pmovsxwd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x23, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXWQ, Intel XED SSE4)"
+rule pmovsxwq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x24, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVSXDQ, Intel XED SSE4)"
+rule pmovsxdq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x25, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXBW, Intel XED SSE4)"
+rule pmovzxbw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x30, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXBD, Intel XED SSE4)"
+rule pmovzxbd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x31, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXBQ, Intel XED SSE4)"
+rule pmovzxbq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x32, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXWD, Intel XED SSE4)"
+rule pmovzxwd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x33, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXWQ, Intel XED SSE4)"
+rule pmovzxwq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x34, o0, o1
+@from "Intel SDM Vol 2A–2B (PMOVZXDQ, Intel XED SSE4)"
+rule pmovzxdq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x35, o0, o1

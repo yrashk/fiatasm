@@ -5,6 +5,9 @@
   "status": "implemented",
   "kind": "host",
   "library": "lib/rv64.fi",
+  "extension_libraries": [
+    "lib/gen/rv64-vec.fi"
+  ],
   "lira_library": "lib/lira-rv64.fi",
   "internal_prefixes": [
     "rv."
@@ -38,11 +41,10 @@
   "register_classes": {
     "implemented": {
       "reg": "64-bit integer registers (x0..x31)",
-      "freg": "64-bit floating-point registers (f0..f31)"
+      "freg": "64-bit floating-point registers (f0..f31)",
+      "vreg": "RVV 1.0 vector registers (v0..v31, via lib/gen/rv64-vec.fi)"
     },
-    "missing": [
-      "vreg (vector registers v0..v31 for RVV 1.0)"
-    ]
+    "missing": []
   },
   "families": [
     {
