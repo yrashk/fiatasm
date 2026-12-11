@@ -132,7 +132,7 @@ def decode_x64(code, end_pc, origin=0):
 
         op = code[p]
         p += 1
-        if prefix16 and (op != 0x89 or rex_w):
+        if prefix16 and (op not in (0x89, 0x8B) or rex_w):
             raise NotImplementedError('x64 operand-size prefix for unsupported form')
 
         def decode_modrm(pos):
@@ -182,10 +182,9 @@ def decode_x64(code, end_pc, origin=0):
         def read_rm(rm_op, nbytes=8):
             if rm_op[0] == 'reg':
                 v = st.r(rm_op[1])
-                if nbytes == 4:
-                    return f'((_ zero_extend 32) ((_ extract 31 0) {v}))'
-                if nbytes == 1:
-                    return f'((_ zero_extend 56) ((_ extract 7 0) {v}))'
+                if nbytes < 8:
+                    bits = nbytes * 8
+                    return f'((_ zero_extend {64 - bits}) ((_ extract {bits - 1} 0) {v}))'
                 return v
             return load_le(st.mem, rm_op[1], nbytes)
 
@@ -247,7 +246,15 @@ def decode_x64(code, end_pc, origin=0):
             write_rm(rm, st.r(reg), 8 if rex_w else 2 if prefix16 else 4)
         elif op == 0x8B:  # MOV r, r/m
             p, reg, rm = decode_modrm(p)
-            st.set_r(reg, read_rm(rm, 8 if rex_w else 4))
+            if prefix16:
+                write_rm(('reg', reg), read_rm(rm, 2), 2)
+            else:
+                st.set_r(reg, read_rm(rm, 8 if rex_w else 4))
+        elif op == 0x8A:  # MOV r8, r/m8
+            p, reg, rm = decode_modrm(p)
+            if not rex and (reg >= 4 or rm[0] == 'reg' and rm[1] >= 4):
+                raise NotImplementedError('x64 legacy high byte register')
+            write_rm(('reg', reg), read_rm(rm, 1), 1)
         elif op == 0x88:  # MOV r/m8, r8
             p, reg, rm = decode_modrm(p)
             if not rex and (reg >= 4 or rm[0] == 'reg' and rm[1] >= 4):
@@ -541,8 +548,13 @@ def decode_a64(code, end_pc, origin=0):
                 set_zr(rd, f'(bvlshr {r_zr(rn)} {bv64(immr)})')
             elif imms + 1 == immr:  # LSL (64 - immr)
                 set_zr(rd, f'(bvshl {r_zr(rn)} {bv64(64 - immr)})')
+            elif immr == 0 and imms == 31:  # Extract the low 32 bits and zero-extend.
+                set_zr(rd, f'((_ zero_extend 32) ((_ extract 31 0) {r_zr(rn)}))')
             else:
                 raise NotImplementedError(f'a64 UBFM immr={immr} imms={imms}')
+        elif (w & 0xFFFF0000) == 0xB3400000:  # BFM Xd, Xn, #0, #imms
+            mask = (1 << (((w >> 10) & 63) + 1)) - 1
+            set_zr(rd, f'(bvor (bvand {r_zr(rd)} {bv64(~mask)}) (bvand {r_zr(rn)} {bv64(mask)}))')
         elif (w & 0xFFC00000) == 0x93400000:  # SBFM (ASR)
             immr = (w >> 16) & 63
             imms = (w >> 10) & 63
@@ -749,7 +761,6 @@ SHORT_TARGETS = (-128, 32, 128)
 FAR_TARGET = {'x64': 512, 'a64': 1 << 21, 'rv64': 8192}
 
 # Host services need a contract for code outside the assembled instruction.
-DEFERRED = {'dev'}
 SYSCALLS = ('sys.read', 'sys.write', 'sys.close', 'sys.exit', 'sys.open', 'sys.mmap')
 
 
@@ -1041,7 +1052,6 @@ def source_arms(arch):
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
     entries = {}
-    deferred = {}
     for path in paths:
         rule = None
         depth = 0
@@ -1069,15 +1079,13 @@ def source_arms(arch):
         # the explicitly ratcheted paths used by the portable lowering.
         if path == paths[1] and (head not in native or ' |' not in pattern):
             del entries[key]
-        elif head in SYSCALLS or head == 'l.sys':
-            # The syscall shims and wrappers have their own ABI checks.
+        elif head in (*SYSCALLS, 'l.sys', 'dev', 'l.dev.call'):
+            # The syscall and device lowerings have separate ABI proofs.
             del entries[key]
-        elif head in DEFERRED:
-            deferred[key] = entries.pop(key)
         elif arch == 'rv64' and pattern == 'rule jeq a:reg, v':
             # An assert-only rejection, checked by spikes/prove_sequences.py.
             del entries[key]
-    return entries, deferred
+    return entries
 
 
 def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=False):
@@ -1087,7 +1095,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
         proved = Counter()
         failures = 0
         total = 0
-        remaining, deferred = source_arms(arch)
+        remaining = source_arms(arch)
         checked = Counter()
         while batch := list(islice(cases, 128)):
             total += len(batch)
@@ -1121,8 +1129,6 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 else:
                     failures += 1
                     print(f'  FAIL {location}: no proved case for {pattern}', file=sys.stderr)
-            for (path, line, arm), pattern in deferred.items():
-                print(f'  pending {Path(path).name}:{line} arm {arm + 1}: {pattern}')
             print(f'  {sum(key in checked for key in remaining)}/{len(remaining)} required traced arms reached')
         if verbose:
             for op, count in sorted(proved.items()):

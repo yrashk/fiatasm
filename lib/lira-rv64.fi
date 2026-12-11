@@ -258,7 +258,8 @@ rule callr r:reg => jalr x1, r, 0
 
 @says "invoke C-ABI device slot N (args already in a0..a3 = r0..r3)"
 rule dev n
-    next ld t0, [ctx + n*8]
+    assert (n >> 61) == 0, "device index must be nonnegative with a 64-bit byte offset"
+    ld t0, [ctx + n*8]
     jalr x1, t0, 0
 end
 

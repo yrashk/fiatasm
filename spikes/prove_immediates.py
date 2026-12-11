@@ -25,7 +25,7 @@ A64_REGISTER = {'add': 0x8B000000, 'sub': 0xCB000000, 'cmp': 0xEB000000,
                 'and': 0x8A000000, 'or': 0xAA000000, 'xor': 0xCA000000, 'mul': 0x9B007C00}
 OPS = {ast.BitOr: 'bvor', ast.BitXor: 'bvxor', ast.BitAnd: 'bvand',
        ast.LShift: 'bvshl', ast.RShift: 'bvashr',
-       ast.Add: 'bvadd', ast.Sub: 'bvsub'}
+       ast.Add: 'bvadd', ast.Sub: 'bvsub', ast.Mult: 'bvmul'}
 
 
 def bits(high, low, value):

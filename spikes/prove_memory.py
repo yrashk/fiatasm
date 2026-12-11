@@ -38,7 +38,7 @@ def reg_field(word, low, reg):
     return f'(= {bits(low + 4, low, word)} {bits(4, 0, reg)})'
 
 
-def rv_access(path, op, store, base, offset):
+def rv_access(path, op, store, base, offset, data=DATA):
     (width, word), = path
     if width != 4:
         raise ValueError(f'invalid RV64 {op} instruction width')
@@ -51,19 +51,19 @@ def rv_access(path, op, store, base, offset):
         displacement = bits(31, 20, 'word')
         data_at = 7
     return (f'(let ((word {word})) (and (= (bvand word {bv64(0x707f)}) {bv64(opcode)}) '
-            f'{reg_field("word", 15, base)} {reg_field("word", data_at, DATA)} '
+            f'{reg_field("word", 15, base)} {reg_field("word", data_at, data)} '
             f'(= ((_ sign_extend 52) {displacement}) {offset})))')
 
 
-def rv_address(path, scratch):
+def rv_address(path, scratch, base=BASE, offset=VALUE):
     loaded, (width, word) = path
     if not isinstance(loaded, Materialized) or width != 4:
         raise ValueError('expected RV64 li followed by ADD in wide memory access')
     # ADD writes only the private register. The base and any stored value
     # still have their incoming values, including when those operands alias.
-    return (f'(let ((word {word})) (and (= {loaded.dest} {scratch}) (= {loaded.value} {VALUE}) '
+    return (f'(let ((word {word})) (and (= {loaded.dest} {scratch}) (= {loaded.value} {offset}) '
             f'(= (bvand word {bv64(0xfe00707f)}) {bv64(0x33)}) '
-            f'{reg_field("word", 7, scratch)} {reg_field("word", 15, BASE)} '
+            f'{reg_field("word", 7, scratch)} {reg_field("word", 15, base)} '
             f'{reg_field("word", 20, scratch)}))')
 
 
@@ -107,7 +107,7 @@ def prove_rv_memory(liracode, nativecode):
         print(f'memory: rv64 {label}: symbolic registers and offset proved')
 
 
-def a64_access(path, opcode, base, shift, offset, unscaled=False):
+def a64_access(path, opcode, base, shift, offset, unscaled=False, data=DATA):
     (width, word), = path
     if width != 4:
         raise ValueError('invalid AArch64 load/store instruction width')
@@ -119,17 +119,17 @@ def a64_access(path, opcode, base, shift, offset, unscaled=False):
         imm_mask = 0xfff << 10
         decoded = f'(bvshl ((_ zero_extend 52) {bits(21, 10, "word")}) {bv64(shift)})'
     return (f'(let ((word {word})) (and (= (bvand word {bv64(~(imm_mask | 0x3ff))}) {bv64(opcode)}) '
-            f'{reg_field("word", 5, base)} {reg_field("word", 0, DATA)} (= {decoded} {offset})))')
+            f'{reg_field("word", 5, base)} {reg_field("word", 0, data)} (= {decoded} {offset})))')
 
 
-def a64_address(path, scratch):
+def a64_address(path, scratch, base=BASE, offset=VALUE):
     loaded, (width, word) = path
     if not isinstance(loaded, Materialized) or width != 4:
         raise ValueError('expected AArch64 MOV followed by ADD in wide memory access')
-    return (f'(let ((word {word})) (and (= {loaded.dest} {scratch}) (= {loaded.value} {VALUE}) '
+    return (f'(let ((word {word})) (and (= {loaded.dest} {scratch}) (= {loaded.value} {offset}) '
             f'(= (bvand word {bv64(0xffe0fc00)}) {bv64(0x8b000000)}) '
             f'{reg_field("word", 0, scratch)} {reg_field("word", 5, scratch)} '
-            f'{reg_field("word", 16, BASE)}))')
+            f'{reg_field("word", 16, base)}))')
 
 
 def prove_a64_memory(liracode, nativecode):

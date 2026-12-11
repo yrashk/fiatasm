@@ -142,6 +142,7 @@ rule getsp d:reg => emit 4, 0x910003E0|d
 
 @says "call device slot n via AAPCS64 at [ctx + n*8]"
 rule dev n
+    assert (n >> 61) == 0, "device index must be nonnegative with a 64-bit byte offset"
     ldr t0, [ctx + n*8]
     blr t0
 end

@@ -15,6 +15,7 @@ from unicorn import arm64_const, riscv_const, x86_const
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ALU, ARCH_INFO, COMPARE, LINK, LOAD, ROOT, SHIFTS, STORE, assemble, assemble_programs, inputs
+from prove_sequences import TRANSLATED_REGS
 
 MASK = (1 << 64) - 1
 CODE = 0x400000
@@ -220,6 +221,36 @@ def check_compare_zero(fiat):
     print(f'models: a64: {count} compare-with-zero far paths cross-checked in Unicorn', flush=True)
 
 
+def check_narrow_loads(arch, fiat):
+    library = Path(ROOT, 'lib', 'x64.fi' if arch == 'x64' else 'x64-on-a64.fi')
+    cases = (('al', 'rax', 0), ('sil', 'r12', 4096), ('ax', 'rax', -257), ('di', 'rdi', 8192),
+             ('r15d', 'r15', -(1 << 31)), ('eax', 'r15', (1 << 31) - 1))
+    programs = [f'mov {dest}, [{base} + {offset}]' for dest, base, offset in cases]
+    programs[-1] += '\nmov r14d, eax'
+    registers = {name: x64 if arch == 'x64' else a64 for name, x64, a64 in TRANSLATED_REGS}
+    decode = ARCH_INFO[arch][1]
+    data = bytes(range(32))
+    memory = {DATA + i: byte for i, byte in enumerate(data)}
+    for (_, base, offset), (code, _, _) in zip(cases, assemble_programs(library, programs, fiat), strict=True):
+        u, reg_ids, pc_id = emulator(arch)
+        u.mem_map(CODE, 0x1000)
+        u.mem_map(DATA, 0x1000)
+        u.mem_write(CODE, code)
+        u.mem_write(DATA, data)
+        regs = [0xfedcba9876543210 ^ index for index in range(len(reg_ids))]
+        regs[ARCH_INFO[arch][3]] = STACK
+        regs[registers[base]] = (DATA + 16 - offset) & MASK
+        for reg_id, value in zip(reg_ids, regs, strict=True):
+            u.reg_write(reg_id, value)
+        end = CODE + len(code)
+        expected_regs, expected_pc, expected_mem = compile_transition(decode(code, end, CODE))(regs, memory)
+        u.emu_start(CODE, end, count=32)
+        if (tuple(u.reg_read_batch(reg_ids)) != expected_regs or u.reg_read(pc_id) != expected_pc
+                or u.mem_read(DATA, len(data)) != bytes(expected_mem[DATA + i] for i in range(len(data)))):
+            raise AssertionError(f'{arch} narrow load decoder mismatch: {code.hex()}, {base} + {offset}')
+    print(f'models: {arch}: {len(cases)} narrow load sequences cross-checked in Unicorn', flush=True)
+
+
 def samples(arch, count, fiat):
     rng = random.Random(7901)
     proof_inputs = list(inputs(arch))
@@ -320,6 +351,8 @@ def main():
     if args.count < 0:
         ap.error('--count must be nonnegative')
     for arch in (args.arch,) if args.arch else ARCH_INFO:
+        if arch in ('x64', 'a64'):
+            check_narrow_loads(arch, args.fiat)
         if arch == 'a64':
             check_compare_zero(args.fiat)
         samples(arch, args.count, args.fiat)
