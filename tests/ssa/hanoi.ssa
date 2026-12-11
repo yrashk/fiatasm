@@ -1,0 +1,35 @@
+; Towers of Hanoi, counting moves in memory, checking each move's pegs.
+; expect: 102304072
+hanoi:
+func (.n : i64, .from : i64, .to : i64, .via : i64, .cnt : ptr) : void
+    brif .n, .rec(.n, .from, .to, .via, .cnt), .done()
+block .done()
+    ret void
+block .rec(.m : i64, .f : i64, .t : i64, .v : i64, .c : ptr)
+    def .m1 = sub .m, 1
+    do hanoi(.m1, .f, .v, .t, .c)
+    def .old = load64 .c
+    def .w = mul .f, 3
+    def .w1 = add .w, .t
+    def .new = add .old, .w1
+    store64 .c, .new
+    def .k = load64 .c, 8
+    def .k1 = add .k, 1
+    store64 .c, 8, .k1
+    do hanoi(.m1, .v, .t, .f, .c)
+    ret void
+endf
+
+test:
+func () : i64
+    def .c = addr .count
+    do hanoi(10, 0, 2, 1, .c)
+    def .s = load64 .c
+    def .k = load64 .c, 8
+    def .x = mul .k, 100000
+    def .r = add .x, .s
+    ret .r
+endf
+.count:
+    fill 16
+    align 8

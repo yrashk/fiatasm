@@ -1,0 +1,37 @@
+; Ten block parameters (the limit) and fourteen values live across calls in a loop:
+; spills, reloads and saved registers.
+; expect: 5147755420407810
+mix:
+func (.a : i64, .b : i64, .c : i64) : i64
+    def .x = mul .a, 31
+    def .y = xor .x, .b
+    def .z = add .y, .c
+    ret .z
+endf
+
+test:
+func () : i64
+    br .loop(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)
+block .loop(.a : i64, .b : i64, .c : i64, .d : i64, .e : i64, .f : i64, .g : i64, .h : i64, .i : i64, .n : i64)
+    def .stop = eq .n, 25
+    brif .stop, .out(.a, .b, .c, .d, .e, .f, .g, .h, .i), .body(.a, .b, .c, .d, .e, .f, .g, .h, .i, .n)
+block .body(.a1 : i64, .b1 : i64, .c1 : i64, .d1 : i64, .e1 : i64, .f1 : i64, .g1 : i64, .h1 : i64, .i1 : i64, .n1 : i64)
+    def .m1 = call mix(.a1, .b1, .c1)
+    def .m2 = call mix(.d1, .e1, .f1)
+    def .m3 = call mix(.g1, .h1, .i1)
+    def .m4 = call mix(.n1, .m2, .m1)
+    def .t = add .m2, .m3
+    def .u = xor .t, .m4
+    def .n2 = add .n1, 1
+    br .loop(.b1, .c1, .d1, .e1, .f1, .g1, .h1, .i1, .u, .n2)
+block .out(.a2 : i64, .b2 : i64, .c2 : i64, .d2 : i64, .e2 : i64, .f2 : i64, .g2 : i64, .h2 : i64, .i2 : i64)
+    def .s1 = xor .a2, .b2
+    def .s2 = add .s1, .c2
+    def .s3 = xor .s2, .d2
+    def .s4 = add .s3, .e2
+    def .s5 = xor .s4, .f2
+    def .s6 = add .s5, .g2
+    def .s7 = xor .s6, .h2
+    def .s8 = add .s7, .i2
+    ret .s8
+endf

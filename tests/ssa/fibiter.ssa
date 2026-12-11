@@ -1,0 +1,14 @@
+; Iterative Fibonacci, F(90).
+; expect: 2880067194370816120
+test:
+func () : i64
+    br .loop(0, 1, 90)
+block .loop(.a : i64, .b : i64, .n : i64)
+    brif .n, .step(.a, .b, .n), .out(.a)
+block .step(.x : i64, .y : i64, .k : i64)
+    def .z = add .x, .y
+    def .k1 = sub .k, 1
+    br .loop(.y, .z, .k1)
+block .out(.r : i64)
+    ret .r
+endf

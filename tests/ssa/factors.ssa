@@ -1,0 +1,39 @@
+; Count prime factors with multiplicity for 2..3000, by trial division.
+; expect: 9134
+omega:
+func (.n : i64) : i64
+    br .loop(.n, 2, 0)
+block .loop(.v : i64, .d : i64, .k : i64)
+    def .dd = mul .d, .d
+    def .big = sgt .dd, .v
+    brif .big, .last(.v, .k), .try(.v, .d, .k)
+block .try(.v1 : i64, .d1 : i64, .k1 : i64)
+    def .r = urem .v1, .d1
+    brif .r, .next(.v1, .d1, .k1), .div(.v1, .d1, .k1)
+block .div(.v2 : i64, .d2 : i64, .k2 : i64)
+    def .q = udiv .v2, .d2
+    def .k3 = add .k2, 1
+    br .loop(.q, .d2, .k3)
+block .next(.v3 : i64, .d3 : i64, .k4 : i64)
+    def .d4 = add .d3, 1
+    br .loop(.v3, .d4, .k4)
+block .last(.v4 : i64, .k5 : i64)
+    def .g = sgt .v4, 1
+    def .k6 = add .k5, .g
+    ret .k6
+endf
+
+test:
+func () : i64
+    br .loop(2, 0)
+block .loop(.i : i64, .s : i64)
+    def .e = eq .i, 3001
+    brif .e, .out(.s), .body(.i, .s)
+block .body(.j : i64, .t : i64)
+    def .w = call omega(.j)
+    def .t1 = add .t, .w
+    def .j1 = add .j, 1
+    br .loop(.j1, .t1)
+block .out(.r : i64)
+    ret .r
+endf

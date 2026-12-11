@@ -1,0 +1,53 @@
+; Bubble sort of 16 words, then a position-weighted checksum.
+; expect: 102998
+test:
+func () : i64
+    def .p = addr .arr
+    br .fill(.p, 0, 12345)
+block .fill(.a : ptr, .i : i64, .s : i64)
+    def .e = eq .i, 16
+    brif .e, .pass(.a, 0, 0), .fb(.a, .i, .s)
+block .fb(.a1 : ptr, .i1 : i64, .s1 : i64)
+    def .s2 = mul .s1, 1103515245
+    def .s3 = add .s2, 12345
+    def .v = and .s3, 1023
+    def .o = shl .i1, 3
+    def .q = add .a1, .o
+    store64 .q, .v
+    def .i2 = add .i1, 1
+    br .fill(.a1, .i2, .s3)
+block .pass(.b : ptr, .j : i64, .sw : i64)
+    def .e2 = eq .j, 15
+    brif .e2, .endpass(.b, .sw), .cmp(.b, .j, .sw)
+block .cmp(.b1 : ptr, .j1 : i64, .sw1 : i64)
+    def .o1 = shl .j1, 3
+    def .q1 = add .b1, .o1
+    def .x = load64 .q1
+    def .y = load64 .q1, 8
+    def .gt = sgt .x, .y
+    def .j2 = add .j1, 1
+    brif .gt, .swap(.b1, .q1, .x, .y, .j2, .sw1), .pass(.b1, .j2, .sw1)
+block .swap(.b2 : ptr, .q2 : ptr, .x2 : i64, .y2 : i64, .j3 : i64, .sw2 : i64)
+    store64 .q2, .y2
+    store64 .q2, 8, .x2
+    def .sw3 = add .sw2, 1
+    br .pass(.b2, .j3, .sw3)
+block .endpass(.b3 : ptr, .sw4 : i64)
+    brif .sw4, .pass(.b3, 0, 0), .sum(.b3, 0, 0)
+block .sum(.c : ptr, .k : i64, .acc : i64)
+    def .e3 = eq .k, 16
+    brif .e3, .out(.acc), .sb(.c, .k, .acc)
+block .sb(.c1 : ptr, .k1 : i64, .acc1 : i64)
+    def .o3 = shl .k1, 3
+    def .q3 = add .c1, .o3
+    def .v3 = load64 .q3
+    def .k2 = add .k1, 1
+    def .w = mul .v3, .k2
+    def .acc2 = add .acc1, .w
+    br .sum(.c1, .k2, .acc2)
+block .out(.r : i64)
+    ret .r
+endf
+.arr:
+    fill 128
+    align 8

@@ -1,0 +1,47 @@
+; Division edge cases: by zero, overflow, negative operands, narrow types.
+; expect: 8899688872080
+test:
+func () : i64
+    def .z = const 0
+    def .m = const -9223372036854775808
+    def .n1 = const -1
+    def .a = sdiv .m, .n1
+    def .b = srem .m, .n1
+    def .c = sdiv .n1, .z
+    def .d = srem .n1, .z
+    def .e = udiv .n1, .z
+    def .f = urem .n1, .z
+    def .x7 = const -7
+    def .g1 = sdiv .x7, 2
+    def .h = srem .x7, 2
+    def .k = srem .x7, -2
+    def .q : i8 = const -128
+    def .q1 : i8 = const -1
+    def .r = sdiv .q, .q1
+    def .r1 = sext .r
+    def .u : i8 = const -16
+    def .u1 : i8 = const 3
+    def .w = udiv .u, .u1
+    def .w1 = sext .w
+    def .eam = eq .a, .m
+    def .s1 = add .eam, .b
+    def .s2 = mul .s1, 10
+    def .s3 = add .s2, .c
+    def .s4 = mul .s3, 10
+    def .s5 = add .s4, .d
+    def .ee = eq .e, -1
+    def .s6 = mul .s5, 10
+    def .s7 = add .s6, .ee
+    def .s8 = add .s7, .f
+    def .s9 = mul .s8, 100
+    def .t1 = add .s9, .g1
+    def .t2 = mul .t1, 10
+    def .t3 = add .t2, .h
+    def .t4 = mul .t3, 10
+    def .t5 = add .t4, .k
+    def .t6 = mul .t5, 1000
+    def .t7 = add .t6, .r1
+    def .t8 = mul .t7, 1000
+    def .t9 = add .t8, .w1
+    ret .t9
+endf

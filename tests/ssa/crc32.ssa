@@ -1,0 +1,33 @@
+; Bitwise CRC-32 (reflected, polynomial 0xEDB88320) of a string.
+; expect: 1095738169
+test:
+func () : i64
+    def .p = addr .msg
+    br .byte(.p, 0, 0xffffffff)
+block .byte(.q : ptr, .i : i64, .c : i64)
+    def .e = eq .i, 43
+    brif .e, .out(.c), .load(.q, .i, .c)
+block .load(.q1 : ptr, .i1 : i64, .c1 : i64)
+    def .a = add .q1, .i1
+    def .b = load8 .a
+    def .x = xor .c1, .b
+    def .i2 = add .i1, 1
+    br .bit(.q1, .i2, .x, 8)
+block .bit(.q2 : ptr, .i3 : i64, .y : i64, .k : i64)
+    brif .k, .bb(.q2, .i3, .y, .k), .byte(.q2, .i3, .y)
+block .bb(.q3 : ptr, .i4 : i64, .y1 : i64, .k1 : i64)
+    def .lo = and .y1, 1
+    def .m = const 0
+    def .neg = sub .m, .lo
+    def .mask = and .neg, 0xEDB88320
+    def .sh = shr .y1, 1
+    def .y2 = xor .sh, .mask
+    def .k2 = sub .k1, 1
+    br .bit(.q3, .i4, .y2, .k2)
+block .out(.r : i64)
+    def .f = xor .r, 0xffffffff
+    ret .f
+endf
+.msg:
+    emit 1, "The quick brown fox jumps over the lazy dog"
+    align 8

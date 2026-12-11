@@ -1,0 +1,38 @@
+; Build a linked list of 20 nodes in a buffer, reverse it in place, then walk it.
+; expect: 38570
+test:
+func () : i64
+    def .base = addr .nodes
+    br .build(.base, 0, 0)
+block .build(.b : ptr, .i : i64, .head : ptr)
+    def .e = eq .i, 20
+    brif .e, .rev(.head, 0), .node(.b, .i, .head)
+block .node(.b1 : ptr, .i1 : i64, .h1 : ptr)
+    def .o = shl .i1, 4
+    def .n = add .b1, .o
+    def .sq = mul .i1, .i1
+    store64 .n, .sq
+    store64 .n, 8, .h1
+    def .i2 = add .i1, 1
+    br .build(.b1, .i2, .n)
+block .rev(.cur : ptr, .prev : ptr)
+    brif .cur, .rstep(.cur, .prev), .walk(.prev, 0, 1)
+block .rstep(.c : ptr, .p : ptr)
+    def .nx = load64 .c, 8
+    store64 .c, 8, .p
+    br .rev(.nx, .c)
+block .walk(.w : ptr, .s : i64, .k : i64)
+    brif .w, .wstep(.w, .s, .k), .out(.s)
+block .wstep(.w1 : ptr, .s1 : i64, .k1 : i64)
+    def .v = load64 .w1
+    def .vk = mul .v, .k1
+    def .s2 = add .s1, .vk
+    def .k2 = add .k1, 1
+    def .w2 = load64 .w1, 8
+    br .walk(.w2, .s2, .k2)
+block .out(.r : i64)
+    ret .r
+endf
+.nodes:
+    fill 320
+    align 8

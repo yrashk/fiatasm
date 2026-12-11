@@ -1,0 +1,23 @@
+; An i8 counter wraps from 127 to -128; an i16 accumulator wraps too.
+; expect: 4396456
+test:
+func () : i64
+    def .c : i8 = const 0
+    def .s : i16 = const 0
+    br .loop(.c, .s, 300)
+block .loop(.x : i8, .acc : i16, .n : i64)
+    brif .n, .step(.x, .acc, .n), .out(.x, .acc)
+block .step(.x1 : i8, .a1 : i16, .n1 : i64)
+    def .x2 = add .x1, 1
+    def .w : i16 = sext .x2
+    def .w1 = mul .w, 300
+    def .a2 = add .a1, .w1
+    def .n2 = sub .n1, 1
+    br .loop(.x2, .a2, .n2)
+block .out(.r : i8, .t : i16)
+    def .r1 = sext .r
+    def .t1 = sext .t
+    def .m = mul .r1, 100000
+    def .v = add .m, .t1
+    ret .v
+endf

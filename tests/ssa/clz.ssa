@@ -1,0 +1,42 @@
+; Count leading zeros by binary narrowing, summed over shifted inputs.
+; expect: 45760
+clz:
+func (.x : i64) : i64
+    brif .x, .go(.x, 0, 32), .zero()
+block .zero()
+    ret 64
+block .go(.v : i64, .n : i64, .k : i64)
+    brif .k, .step(.v, .n, .k), .done(.n)
+block .step(.v1 : i64, .n1 : i64, .k1 : i64)
+    def .s = sub .k1, 0
+    def .c = const 64
+    def .w = sub .c, .s
+    def .top = shr .v1, .w
+    def .k2 = shr .k1, 1
+    brif .top, .keep(.v1, .n1, .k2), .move(.v1, .n1, .k1, .k2)
+block .keep(.v2 : i64, .n2 : i64, .k3 : i64)
+    br .go(.v2, .n2, .k3)
+block .move(.v3 : i64, .n3 : i64, .s3 : i64, .k4 : i64)
+    def .v4 = shl .v3, .s3
+    def .n4 = add .n3, .s3
+    br .go(.v4, .n4, .k4)
+block .done(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    br .loop(1, 0, 0)
+block .loop(.x : i64, .i : i64, .s : i64)
+    def .e = eq .i, 65
+    brif .e, .out(.s), .body(.x, .i, .s)
+block .body(.y : i64, .j : i64, .t : i64)
+    def .c = call clz(.y)
+    def .cj = mul .c, .j
+    def .t1 = add .t, .cj
+    def .y1 = shl .y, 1
+    def .j1 = add .j, 1
+    br .loop(.y1, .j1, .t1)
+block .out(.r : i64)
+    ret .r
+endf

@@ -819,6 +819,15 @@ rule default t ps
     ssa.term
 end
 
+@says "ret K – return a constant, normalized to the function's type"
+rule ret c
+    let .n = ssa.rt[ssa.f[0]]
+    assert .n != 0, "ssa: ret with a value in a void function"
+    set r0, (c) << (64 - .n) >> (64 - .n)
+    ssa.epilogue
+    ssa.term
+end
+
 @says "ret V – return V in r0"
 rule ret v:ssa.val
     ssa.use v
@@ -1018,6 +1027,18 @@ rule ssa.rem0 => ssa.nop
 rule ssa.nop
 end
 
+@says "a constant divisor becomes a private value .k of a's type, then the value form applies"
+rule ssa.divk x, a, c, op
+    let .w = ssa.want[0]
+    ghost ssa.want[0] = ssa.ty[a]
+    def .k = const c
+    ghost ssa.want[0] = .w
+    def x = op a, .k
+end
+rule def x = "udiv" a:ssa.val, c => ssa.divk x, a, c, udiv
+rule def x = "urem" a:ssa.val, c => ssa.divk x, a, c, urem
+rule def x = "sdiv" a:ssa.val, c => ssa.divk x, a, c, sdiv
+rule def x = "srem" a:ssa.val, c => ssa.divk x, a, c, srem
 rule def x = "udiv" a:ssa.val, b:ssa.val => ssa.udiv x, a, b, div, ssa.div0
 rule def x = "urem" a:ssa.val, b:ssa.val => ssa.udiv x, a, b, rem, ssa.rem0
 

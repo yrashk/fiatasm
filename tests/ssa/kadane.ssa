@@ -1,0 +1,25 @@
+; Maximum subarray sum over signed bytes.
+; expect: 131
+test:
+func () : i64
+    def .p = addr .data
+    br .loop(.p, 0, 0, -1000)
+block .loop(.q : ptr, .i : i64, .cur : i64, .best : i64)
+    def .e = eq .i, 20
+    brif .e, .out(.best), .step(.q, .i, .cur, .best)
+block .step(.q1 : ptr, .i1 : i64, .c1 : i64, .b1 : i64)
+    def .a = add .q1, .i1
+    def .v = sload8 .a
+    def .s = add .c1, .v
+    def .neg = slt .s, .v
+    def .c2 = select .neg, .v, .s
+    def .gt = sgt .c2, .b1
+    def .b2 = select .gt, .c2, .b1
+    def .i2 = add .i1, 1
+    br .loop(.q1, .i2, .c2, .b2)
+block .out(.r : i64)
+    ret .r
+endf
+.data:
+    emit 1, -2, 11, -4, 13, -5, -2, 40, -70, 3, 3, 9, -1, 12, -128, 127, -3, 5, -6, 8, -1
+    align 8
