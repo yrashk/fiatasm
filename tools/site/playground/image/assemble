@@ -50,8 +50,20 @@ def main() -> None:
         add_tree(dst_tf, staged_dir, 'opt/fiat', uid=0, gid=0)
         add_tree(dst_tf, staged_dir / 'examples', 'home/user/examples', uid=1000, gid=1000)
 
+        for sub in ('lib', 'src', 'include', 'tools'):
+            add_symlink(dst_tf, f'home/user/{sub}', f'/opt/fiat/{sub}')
+
+        build_dir = tarfile.TarInfo('home/user/build')
+        build_dir.type = tarfile.DIRTYPE
+        build_dir.mode = 0o755
+        build_dir.uid = 1000
+        build_dir.gid = 1000
+        dst_tf.addfile(build_dir)
+        add_symlink(dst_tf, 'home/user/build/libfiat.a', '/opt/fiat/libfiat.a')
+
         for exe in ('fiat', 'fiat-a64', 'fiat0', 'fiat-repl', 'fiatd', 'fiat-client', 'fiat-qemu'):
             add_symlink(dst_tf, f'usr/local/bin/{exe}', f'/opt/fiat/bin/{exe}')
+            add_symlink(dst_tf, f'home/user/build/{exe}', f'/opt/fiat/bin/{exe}')
 
     print(f'assemble: wrote {out_tar}', file=sys.stderr)
 
