@@ -236,8 +236,8 @@ if (app) {
           }
         }
         const dec = new TextDecoder();
-        const instance = await sdk.createKernel({
-          distro: distroHref,
+        const bootWithUrl = (urlHref) => sdk.createKernel({
+          distro: urlHref,
           disks: [{ kind: 'data', template: 'bundled', mode: 'snapshot', snapshotLimit: -1 }],
           memoryMiB: 512,
           onProgress: (p) => {
@@ -247,6 +247,17 @@ if (app) {
             if (bytes && !pty) term.write(dec.decode(bytes));
           },
         });
+        let instance;
+        try {
+          instance = await bootWithUrl(distroHref);
+        } catch (rangeErr) {
+          // A browser holding the full image in HTTP cache can answer a Range request with 200
+          // instead of 206; bypass the cache once with a ?fresh= query param (matches ycxx).
+          if (!/range/i.test(String(rangeErr && rangeErr.message))) throw rangeErr;
+          const freshUrl = new URL(distroHref);
+          freshUrl.searchParams.set('fresh', String(Date.now()));
+          instance = await bootWithUrl(freshUrl.href);
+        }
         vm = instance;
         fitTerm();
         pty = await instance.spawn(undefined, undefined, { cols: term.cols || 100, rows: term.rows || 24 });

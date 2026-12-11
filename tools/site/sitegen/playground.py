@@ -91,10 +91,12 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     if image_dir and (image_dir / 'fiat.erofs').is_file():
         img_out = try_dir / 'image'
         img_out.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(image_dir / 'fiat.erofs', img_out / 'fiat.erofs')
+        dst = img_out / 'fiat.erofs'
+        shutil.copy2(image_dir / 'fiat.erofs', dst)
         if (image_dir / 'image.json').is_file():
             shutil.copy2(image_dir / 'image.json', img_out / 'image.json')
-        image_url = 'image/fiat.erofs'
+        img_v = hashlib.sha256(dst.read_bytes()).hexdigest()[:12]
+        image_url = f'image/fiat.erofs?v={img_v}'
         image_name = 'fiat.erofs (AArch64 Linux)'
     elif do_fetch and sdk_url and 'preview' in cfg:
         prev = cfg['preview']
@@ -106,7 +108,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
                 img_out = try_dir / 'image'
                 img_out.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(img_cache, img_out / f'{prev["name"]}.erofs')
-                image_url = f'image/{prev["name"]}.erofs'
+                image_url = f'image/{prev["name"]}.erofs?v={prev["sha256"][:12]}'
                 image_name = f'{prev["name"]}.erofs (preview)'
         except Exception as exc:
             print(f'site: warning: could not fetch preview image ({exc})', flush=True)

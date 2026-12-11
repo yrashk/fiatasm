@@ -112,7 +112,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 <section class="hero">
   <div>
     <p class="kicker">0x00 // ASSEMBLY BY DECREE</p>
-    <h1>Assembly by decree<span class="hero-dot">.</span></h1>
+    <h1>Fiat Assembler<span class="hero-dot">.</span></h1>
     <p class="lead">A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely by decree of ordinary rules &ndash; backed by nothing but its own assembler.</p>
     <div class="btn-row">
       <a class="btn btn-primary" href="try/">Try in browser &rarr;</a>
