@@ -112,7 +112,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 <section class="hero">
   <div>
     <p class="kicker">0x00 // ASSEMBLY BY DECREE</p>
-    <h1>Assembly by decree.</h1>
+    <h1>Assembly by decree<span class="hero-dot">.</span></h1>
     <p class="lead">A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely by decree of ordinary rules &ndash; backed by nothing but its own assembler.</p>
     <div class="btn-row">
       <a class="btn btn-primary" href="try/">Try in browser &rarr;</a>
@@ -125,58 +125,73 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     </div>
   </div>
 
-  <div class="decree-card">
-    <div class="decree-head">
-      <span><strong>lib/x64.fi</strong> &middot; rule add d:reg, s:reg</span>
-      <span class="badge badge-gold">SPEC &sect;3.2</span>
-    </div>
-    <div class="decree-from">@from "Intel SDM Vol. 2A, ADD – Add"</div>
-    <pre class="decree-code"><code>{hero_rule}</code></pre>
-    <div class="decree-bytes">
-      <div class="decree-bytes-label">[ lowering: <code>add rax, rcx</code> &larr; <code>add r0, r1</code> ]</div>
-      <div class="byte-row">
-        <span class="byte-chip"><strong>48</strong><span>REX.W</span></span>
-        <span class="byte-chip"><strong>01</strong><span>ADD r/m64, r64</span></span>
-        <span class="byte-chip"><strong>c8</strong><span>ModRM 11:001:000</span></span>
+  <div class="decree-card ds-panel" id="decree-instrument">
+    <div class="decree-tabs">
+      <div class="decree-tab-grp">
+        <button type="button" class="d-tab is-active" data-di-mode="x64">x86-64 ADD</button>
+        <button type="button" class="d-tab" data-di-mode="a64">AArch64 ADD</button>
+        <button type="button" class="d-tab" data-di-mode="rv64">RV64 ADD</button>
       </div>
+      <span class="badge badge-ok">&#10003; Z3 QF_ABV unsat</span>
     </div>
-    <div class="decree-foot">
-      <span class="badge badge-ok">&#10003; Z3 unsat (QF_ABV)</span>
-      <span style="color:var(--ink-muted)">byte-identical across x64 / a64 / rv64 / wasm</span>
+    <div class="decree-controls">
+      <span>LIVE ENCODE:</span>
+      <label>dst <select id="di-dst" aria-label="Destination register"></select></label>
+      <label>src <select id="di-src" aria-label="Source register"></select></label>
+      <span class="mono" style="margin-left:auto;color:var(--ink)" id="di-asm">add rax, rcx</span>
+    </div>
+    <div class="decree-from" id="di-from">@from "Intel SDM Vol. 2A, ADD – Add"</div>
+    <pre class="decree-code"><code id="di-code"></code></pre>
+    <div class="bf-wrap">
+      <div class="bf-caption"><span>CPU MANUAL BIT-FIELD ENCODING</span><span>hover bytes or fields to cross-highlight rule</span></div>
+      <div class="bf-row" id="di-bf"></div>
+    </div>
+    <div class="decree-bytes">
+      <div class="byte-row" id="di-bytes"></div>
+      <span style="color:var(--ink-muted);font-size:11px">SPEC &sect;3.2 &middot; A = B = C</span>
     </div>
   </div>
 </section>
 
-<section class="metrics-grid" aria-label="Live repository metrics">
-  <div class="metric-card">
-    <div class="metric-val">{metrics["fiat_x64_kib"]} KiB</div>
-    <div class="metric-label">Self-hosted x64 core (&le; 32 KiB)</div>
-    <div class="meter"><span style="width:{metrics["fiat_x64_pct"]}%"></span></div>
-    <div class="metric-sub">seed/fiat0.c: {metrics["seed_lines"]} / {metrics["seed_budget"]} LOC C99 &middot; wasm: {metrics["fiat_wasm_kib"]} KiB</div>
+<section class="telemetry-ribbon ds-panel" aria-label="Live repository telemetry">
+  <div class="tel-cell">
+    <span class="tel-k">Self-hosted x64</span>
+    <span class="tel-v">{metrics["fiat_x64_kib"]} KiB</span>
+    <span class="tel-s">budget &le; 32 KiB &middot; wasm {metrics["fiat_wasm_kib"]} KiB</span>
   </div>
-  <div class="metric-card">
-    <div class="metric-val">{metrics["cross_routes_ok"]} / {metrics["cross_routes_total"]}</div>
-    <div class="metric-label">Cross-build byte-identical routes</div>
-    <div class="meter"><span style="width:100%"></span></div>
-    <div class="metric-sub">{{x64, a64, rv64}}&sup2; + macOS arm64 + Wasm &middot; A = B = C</div>
+  <div class="tel-cell">
+    <span class="tel-k">C99 Bootstrap</span>
+    <span class="tel-v">{metrics["seed_lines"]} LOC</span>
+    <span class="tel-s">seed/fiat0.c &le; {metrics["seed_budget"]} lines</span>
   </div>
-  <div class="metric-card">
-    <div class="metric-val">{metrics["smt_proven"]} / {metrics["smt_total"]}</div>
-    <div class="metric-label">Z3 SMT proven Lira rules</div>
-    <div class="meter"><span style="width:100%"></span></div>
-    <div class="metric-sub">{metrics["conformance_cases"]} conformance cases &middot; 30,000+ fuzz runs</div>
+  <div class="tel-cell">
+    <span class="tel-k">Byte Identity</span>
+    <span class="tel-v">{metrics["cross_routes_ok"]} / {metrics["cross_routes_total"]}</span>
+    <span class="tel-s">x64/a64/rv64 + macOS + Wasm</span>
   </div>
-  <div class="metric-card">
-    <div class="metric-val">{metrics["isas_implemented"]} + {metrics["isas_planned"]}</div>
-    <div class="metric-label">Implemented + planned ISAs</div>
-    <div class="meter"><span style="width:88%"></span></div>
-    <div class="metric-sub">{metrics["isa_spec_covered"]} spec mnemonics &middot; {metrics["from_count"]} @from rules</div>
+  <div class="tel-cell">
+    <span class="tel-k">Formal Proofs</span>
+    <span class="tel-v">{metrics["smt_proven"]} / {metrics["smt_total"]}</span>
+    <span class="tel-s">Z3 unsat &middot; {metrics["conformance_cases"]} tests</span>
+  </div>
+  <div class="tel-cell">
+    <span class="tel-k">Decreed Rules</span>
+    <span class="tel-v">{metrics["rule_count"]}</span>
+    <span class="tel-s">{metrics["isas_implemented"]}+{metrics["isas_planned"]} ISAs &middot; {metrics["from_count"]} @from</span>
   </div>
 </section>
 
-<section class="lira-panel" aria-labelledby="lira-heading">
+<section class="xray-panel ds-panel" id="xray-panel" aria-labelledby="xray-heading">
+  <p class="kicker" style="margin-bottom:4px">0x01 // EXPLAINABLE FIRST (--WHY)</p>
+  <h2 id="xray-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Byte Provenance X-Ray</h2>
+  <p class="lead" style="margin:0 0 8px;font-size:14px">Every emitted byte knows which rule fired, which ratchet arm settled, and which manual section justified it. Hover or click any instruction in the hex ribbon:</p>
+  <div class="xray-ribbon" id="xray-ribbon"></div>
+  <div class="xray-trace" id="xray-trace"></div>
+</section>
+
+<section class="lira-panel ds-panel" aria-labelledby="lira-heading">
   <div>
-    <p class="kicker" style="margin-bottom:6px">0x01 // ETYMOLOGY &amp; ARCHITECTURE</p>
+    <p class="kicker" style="margin-bottom:6px">0x02 // ETYMOLOGY &amp; ARCHITECTURE</p>
     <h2 id="lira-heading">By decree, on Lira.</h2>
     <p>In Latin, <strong>fiat</strong> means &ldquo;let it be done&rdquo; &ndash; nothing is hardcoded in the assembler. x86-64, AArch64, RISC-V, WebAssembly, eBPF, ELF, Mach-O, Metal AIR, and SPIR-V all exist purely by decree of ordinary rules.</p>
     <p>And in Italian, fiat money was the <strong>lira</strong> &ndash; so Fiat runs on <strong>Lira</strong>. Like a fiat currency, Lira has no value of its own: it is whatever the local exchange rate says. Same portable source, one rate for x86-64, another for ARM, another for RISC-V, another for WebAssembly.</p>
@@ -184,29 +199,51 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
   <div class="exchange-box">
     <div class="exchange-bar">
-      <span class="mono" style="font-size:11.5px;color:var(--ink-muted)">LIRA EXCHANGE RATE</span>
+      <span class="mono" style="font-size:11px;color:var(--ink-muted)">LIRA // EXCHANGE RATE</span>
       <div class="exchange-tabs">{"".join(ex_tabs)}</div>
     </div>
     {"".join(ex_panels)}
   </div>
 </section>
 
+<section class="circuit-panel ds-panel" id="circuit-panel" aria-labelledby="circuit-heading">
+  <p class="kicker" style="margin-bottom:4px">0x03 // DETERMINISTIC SELF-HOSTING</p>
+  <h2 id="circuit-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Cross-Build Byte-Identity Matrix (A = B = C)</h2>
+  <p class="lead" style="margin:0;font-size:14px">Hover or select any host CPU to highlight every target binary it assembles byte-for-byte identically to every other host:</p>
+  <div class="circuit-grid">
+    <div class="circuit-hosts">
+      <button type="button" class="circuit-host is-active" data-chost="x64"><span>x86-64 Linux</span><span style="color:var(--ok)">5/5</span></button>
+      <button type="button" class="circuit-host" data-chost="a64"><span>AArch64 Linux</span><span style="color:var(--ok)">4/4</span></button>
+      <button type="button" class="circuit-host" data-chost="rv64"><span>RISC-V 64 Linux</span><span style="color:var(--ok)">4/4</span></button>
+      <button type="button" class="circuit-host" data-chost="macos"><span>Apple Silicon macOS</span><span style="color:var(--ok)">4/4</span></button>
+      <button type="button" class="circuit-host" data-chost="wasm"><span>WebAssembly (Node/Web)</span><span style="color:var(--ok)">2/2</span></button>
+    </div>
+    <div class="circuit-targets">
+      <div class="circuit-target is-lit" data-ctarget="fiat-x64"><strong>fiat-x64</strong><div style="color:var(--ink-muted);font-size:11px;margin-top:3px">ELF64 &middot; {metrics["fiat_x64_kib"]} KiB</div><div style="color:var(--ok);font-size:10.5px;margin-top:4px">&#10003; A = B = C identical</div></div>
+      <div class="circuit-target is-lit" data-ctarget="fiat-a64"><strong>fiat-a64</strong><div style="color:var(--ink-muted);font-size:11px;margin-top:3px">ELF64 &middot; AArch64</div><div style="color:var(--ok);font-size:10.5px;margin-top:4px">&#10003; byte-identical</div></div>
+      <div class="circuit-target is-lit" data-ctarget="fiat-rv64"><strong>fiat-rv64</strong><div style="color:var(--ink-muted);font-size:11px;margin-top:3px">ELF64 &middot; RV64IM</div><div style="color:var(--ok);font-size:10.5px;margin-top:4px">&#10003; byte-identical</div></div>
+      <div class="circuit-target is-lit" data-ctarget="fiat-macos-arm64"><strong>fiat-macos-arm64</strong><div style="color:var(--ink-muted);font-size:11px;margin-top:3px">Mach-O &middot; arm64</div><div style="color:var(--ok);font-size:10.5px;margin-top:4px">&#10003; unsigned identical</div></div>
+      <div class="circuit-target is-lit" data-ctarget="fiat.wasm"><strong>fiat.wasm</strong><div style="color:var(--ink-muted);font-size:11px;margin-top:3px">Wasm 2.0 &middot; {metrics["fiat_wasm_kib"]} KiB</div><div style="color:var(--ok);font-size:10.5px;margin-top:4px">&#10003; self-hosts in browser</div></div>
+    </div>
+  </div>
+</section>
+
 <h2>Three Explicit Layers</h2>
 <div class="layers-grid">
-  <div class="card">
-    <p class="kicker">LAYER 1 // PORTABLE LIRA</p>
+  <div class="card layer-card-1">
+    <p class="kicker">LAYER 01 // PORTABLE LIRA</p>
     <h3><code>src/*.fi</code> &amp; <code>lib/types.fi</code></h3>
     <p>Portable registers <code>r0</code>&ndash;<code>r6</code>, <code>s0</code>&ndash;<code>s4</code>, <code>ctx</code>, plus zero-cost structs, enums, bitfields, flow-sensitive TAL, and <code>trait</code>/<code>impl</code> vtables.</p>
     <a class="badge" href="guides/types/">Read Types Guide &rarr;</a>
   </div>
-  <div class="card">
-    <p class="kicker">LAYER 2 // NATIVE ISA RULES</p>
+  <div class="card layer-card-2">
+    <p class="kicker">LAYER 02 // NATIVE ISA RULES</p>
     <h3><code>lib/&lt;isa&gt;.fi</code> (7 ISAs)</h3>
     <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>spirv</code> &ndash; every native instruction is an ordinary rule carrying <code>@from</code> manual provenance and shortest-first <code>|</code> ratchets.</p>
     <a class="badge" href="isa/">Inspect ISA Coverage &rarr;</a>
   </div>
-  <div class="card">
-    <p class="kicker">LAYER 3 // FORMATS &amp; OVERLAYS</p>
+  <div class="card layer-card-3">
+    <p class="kicker">LAYER 03 // FORMATS &amp; OVERLAYS</p>
     <h3><code>lib/elf*.fi</code> &amp; <code>lib/macho.fi</code></h3>
     <p>Static &amp; relocatable ELF64, signed arm64 Mach-O, DWARF v4, provenance notes, and non-invasive <code>--with</code> tuning overlays &ndash; zero external linkers required.</p>
     <a class="badge" href="rules/">Open Rule Browser &rarr;</a>
@@ -238,6 +275,7 @@ In Latin, *fiat* means "let it be done" – nothing is hardcoded in the assemble
         nav='home',
         body=body,
         markdown=md,
+        js=['home.js'],
     )
 
 
