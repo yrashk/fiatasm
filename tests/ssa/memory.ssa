@@ -1,0 +1,27 @@
+; Loads and stores of 1, 4 and 8 bytes, zero- and sign-extended.
+; expect: -2147483391
+test:
+func () : i64
+    def .p = addr .buf
+    def .a = const 0x1234567890ABCDEF
+    store64 .p, .a
+    def .m = const -1
+    store8 .p, 9, .m
+    def .x = const 0x80000001
+    store32 .p, 12, .x
+    def .l8 = load8 .p, 9
+    def .s8 = sload8 .p, 9
+    def .s32 = sload32 .p, 12
+    def .l32 = load32 .p, 4
+    def .q = load64 .p
+    def .e = eq .q, .a
+    def .t1 = add .l8, .s8
+    def .t2 = add .t1, .s32
+    def .t3 = add .t2, .e
+    def .h = shr .l32, 28
+    def .t4 = add .t3, .h
+    ret .t4
+endf
+.buf:
+    fill 16
+    align 4

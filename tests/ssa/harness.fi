@@ -1,0 +1,42 @@
+; harness.fi – Test harness for SSA programs (`tests/ssa/*.ssa`).
+;
+; Layer: portable Lira (r0–r6, s0–s4, ctx).
+; Entry: `main` calls the SSA function `test` (no arguments, returns i64 in r0), prints the
+; result as a signed decimal and a newline on fd 1 via DEV_WRITE, and returns.
+; Scratch: a 32-byte buffer at `harness.buf`. Clobbers r0–r6; preserves s0–s4.
+
+main:
+    begin
+    call test
+    lea r1, harness.buf + 31
+    set r2, 10
+    st1 [r1 + 0], r2                        ; trailing newline
+    set r3, 0                               ; r3 = 1 if negative
+    jge r0, 0, .digits
+    set r3, 1
+    set r2, 0
+    sub r2, r0
+    mov r0, r2                              ; |r0|; MIN stays MIN and prints via unsigned div
+.digits:
+    sub r1, 1
+    mov r4, r0
+    set r5, 10
+    rem r4, r5                              ; unsigned: right for |MIN| = 2^63 too
+    add r4, '0'
+    st1 [r1 + 0], r4
+    div r0, r5
+    jne r0, 0, .digits
+    jeq r3, 0, .write
+    sub r1, 1
+    set r4, '-'
+    st1 [r1 + 0], r4
+.write:
+    lea r2, harness.buf + 32
+    sub r2, r1
+    set r0, 1
+    dev DEV_WRITE
+    return
+
+harness.buf:
+    fill 32
+    align 4

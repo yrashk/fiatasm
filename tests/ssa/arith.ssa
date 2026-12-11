@@ -1,0 +1,42 @@
+; Division, remainder and shift edge cases with defined results.
+; expect: 39
+test:
+func () : i64
+    def .z = const 0
+    def .seven = const 7
+    def .m7 = const -7
+    def .two = const 2
+    def .min = const -9223372036854775808
+    def .m1 = const -1
+    def .a = udiv .seven, .z
+    def .b = urem .seven, .z
+    def .c = sdiv .m7, .two
+    def .d = srem .m7, .two
+    def .e = sdiv .min, .m1
+    def .f = srem .min, .m1
+    def .g = sdiv .seven, .z
+    def .h = srem .m7, .z
+    def .sixty6 = const 66
+    def .i = shl .seven, .sixty6
+    def .j = sar .m7, 1
+    def .k = shr .m1, 63
+    def .r1 = add .a, .b
+    def .r2 = add .r1, .c
+    def .r3 = add .r2, .d
+    def .e1 = eq .e, .min
+    def .r4 = add .r3, .e1
+    def .r5 = add .r4, .f
+    def .r6 = add .r5, .g
+    def .r7 = add .r6, .h
+    def .r8 = add .r7, .i
+    def .r9 = add .r8, .j
+    def .r10 = add .r9, .k
+    def .big = ugt .m1, .seven
+    def .r11 = add .r10, .big
+    def .neg = slt .m1, .seven
+    def .r12 = add .r11, .neg
+    def .sel = select .neg, .r12, .z
+    def .r13 = add .sel, .z
+    def .r14 = add .r13, 17
+    ret .r14
+endf

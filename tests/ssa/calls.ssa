@@ -1,0 +1,37 @@
+; Values live across calls, recursion, and argument shuffles.
+; expect: 6765
+fib:
+func (.n : i64) : i64
+    def .small = slt .n, 2
+    brif .small, .base(.n), .rec(.n)
+block .base(.b : i64)
+    ret .b
+block .rec(.m : i64)
+    def .m1 = sub .m, 1
+    def .m2 = sub .m, 2
+    def .f1 = call fib(.m1)
+    def .f2 = call fib(.m2)
+    def .s = add .f1, .f2
+    ret .s
+endf
+
+pick:
+func (.a : i64, .b : i64, .c : i64, .d : i64) : i64
+    def .x = sub .d, .a
+    def .y = sub .c, .b
+    def .z = mul .x, .y
+    ret .z
+endf
+
+test:
+func () : i64
+    def .k = const 7
+    def .n = const 20
+    def .f = call fib(.n)
+    def .p = call pick(.k, .k, .k, .k)
+    def .r = add .f, .p
+    def .q = call pick(.k, .n, .f, .r)
+    def .r2 = sub .q, .q
+    def .r3 = add .r, .r2
+    ret .r3
+endf

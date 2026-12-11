@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. SSA values are block-local (`#111`, `docs/SSA.md`): a block uses only its parameters and its own definitions, and block parameter `i` always lives in pool register `i`. Every block is then straight-line code, branches need no agreement beyond those fixed homes, and loops need no lifetime extension. Producers pass live values as block arguments. Would change if the move cost at branches matters more than the simplicity, e.g. a dominance-based allocator emitted by a tool.
+- 2026-12-11. SSA names are Fiat local names (`.x`) under a function label the producer writes (`gcd:` then `func (...)`). Plain global names collided with target register names (`x1` on AArch64 and RISC-V) and across functions. Letting a rule-emitted label set the local scope would avoid the label line but changes `.x` in existing source. Would change with a core way for a rule to open a scope.
+- 2026-12-11. SSA division and shifts are total, with RISC-V's results: `x / 0 = -1`, `x % 0 = x`, `MIN / -1 = MIN`, `MIN % -1 = 0`, shift counts mod 64. Every operation then means the same on every target, and RV64 maps one to one. Would change only with a trap mechanism the language defines.
+- 2026-12-11. A rule or shape capture written after `ghost` is not a ghost; the word bound to it must already be one (`#110`). Ghost-ness stays a parse-time fact, so reads before the first write still work, and a library can no longer turn a user's word into a ghost.
 - 2026-12-11. Match native x86 MOV width checks in the AArch64 translator (`#79`). An untyped immediate capture could accept a mismatched source register, and truncation hid an out-of-range 32-bit literal. Keep the accepted bit range aligned with native `emit 4`.
 - 2026-12-11. Check device index scaling before emission and use the x86-64 full-width address helper beyond signed disp32 (`#79`). Keep the existing direct call for normal slots. Compose symbolic address proofs with assembled call-boundary and return checks. Revisit the offset domain if the device table ABI changes.
 - 2026-12-11. Prove adjacent store forwarding over a symbolic offset and verify narrow translated loads with both decoders and Unicorn (`#79`). Keep the shape adjacent. Broaden it when intervening memory and register effects can be proved.
@@ -64,6 +68,8 @@ Newest first. Date, what, why, what would change it.
 - 2026-12-11. Implement leaf-function detection and intra-block constant/copy propagation as pure Fiat rules in `lib/opt-ghost.fi` (using ghost register `opt_bb_cur` for O(1) auto-forgetting at labels and indexed ghost memory `opt_fn_calls[fid]` + `last()` for whole-function leaf detection) rather than core compiler passes. Keeps core unchanged and every optimization traceable via `--why`/`--provenance`. Would change only if compile-time settling overhead on large programs grew unacceptable.
 
 # Failed approaches
+
+- SSA values as plain global decrees (`#111`): valid on x86-64, but `x1` is an AArch64 and RISC-V register name.
 
 - Store forwarding across a gap constrained only by source token exclusions let implicit stack writes invalidate the forwarded value.
 - Floating-point division and remainder with LLVM's unsigned integer binop IDs failed Apple bitcode decoding. AIR uses the signed integer IDs for these float operations.

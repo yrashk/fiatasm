@@ -98,3 +98,10 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
   - Learned while building `lib/opt-ghost.fi`.
+
+- **A bare word in a rule pattern is a capture.** `rule def x = const c` matched every three-token `def`. Quote words that must match literally: `rule def x = "const" c`. Lowering looked plausible until the disassembly showed every definition taking the last rule. Disassemble the first program a new library produces.
+
+- **A capture that follows another word is substituted in parentheses.** `ssa.each h ps` received `((a, b))`. Put a comma before a captured list: `ssa.each h, ps` keeps it a whole operand, so `( a , b )` patterns match.
+
+- **Compute test answers with the reference interpreter, not by hand.** Four of seven hand-written SSA answers were wrong while all four targets agreed. Write the interpreter from the meanings first and let it set `; expect:`.
+
