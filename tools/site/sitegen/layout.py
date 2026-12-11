@@ -129,7 +129,7 @@ def render_page(page: Page) -> str:
       <ul class="nav-links" id="nav-links">{"".join(nav_items)}</ul>
       <div class="masthead-right">
         <button type="button" class="cmdk-trigger" id="cmdk-trigger" data-root="{root}" aria-label="Open command palette">
-          <span>Search rules, ISAs, SPEC...</span>
+          <span>Search</span>
           <span class="cmdk-kbd">&#8984;K</span>
         </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme">&#9680;</button>
