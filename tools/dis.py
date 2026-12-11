@@ -49,7 +49,7 @@ class Dis:
                     if tok.startswith('L:'): pat.append(('lit', tok[2:]))
                     elif tok.startswith('C:'): _, cap, cls = tok.split(':', 2); pat.append(('cap', cap, cls))
                     elif tok.startswith('W:'): pat.append(('cap', tok[2:], None))
-                if not re.match(r'[xa]\.', head): s.rules.append(pat)
+                if not re.match(r'(rv|x|a|l|kw)\.', head): s.rules.append(pat)   # helpers encode; they are not instructions (means.HELPER_PREFIXES)
         s.t = []
         for r in s.rules: s.learn(r)
         s.t.sort(key=lambda t: -t['len'])

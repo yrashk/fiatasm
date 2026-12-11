@@ -832,6 +832,21 @@ static int run_probe_mode(const char *lib_path) {
         continue;
       }
     }
+    /* A shape rule (`rule` alone; patterns on the following lines): the whole block goes to base_lib, so the
+       `let`s in its body are not read as top-level declarations. */
+    if (strcmp(line, "rule") == 0) {
+      bputs(&base_lib, raw); bputc(&base_lib, '\n');
+      int depth = 1;
+      while (i + 1 < sf->nlines && depth > 0) {
+        const char *r2 = sf->lines[++i];
+        bputs(&base_lib, r2); bputc(&base_lib, '\n');
+        const char *t2 = r2;
+        while (*t2 == ' ' || *t2 == '\t') t2++;
+        if ((strncmp(t2, "if ", 3) == 0 || strncmp(t2, "rule ", 5) == 0) && !strstr(t2, "=>")) depth++;
+        else if (strncmp(t2, "end", 3) == 0 && (t2[3] == 0 || t2[3] == ' ' || t2[3] == '\t' || t2[3] == ';')) depth--;
+      }
+      continue;
+    }
     /* let NAME : CLS = NUM */
     if (strncmp(line, "let ", 4) == 0) {
       bputs(&base_lib, raw); bputc(&base_lib, '\n');
