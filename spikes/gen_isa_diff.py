@@ -1088,11 +1088,35 @@ def verify_tileir():
                 continue
             raise AssertionError('accepted malformed Tile IR section framing')
 
+        vadd_path = os.path.join(ROOT, 'spikes', 'tileir_vadd.fi')
+        with tempfile.TemporaryDirectory() as td:
+            vadd_out = os.path.join(td, 'vadd.tilebc')
+            r = subprocess.run([FIAT0, vadd_path, vadd_out], capture_output=True, text=True)
+            assert r.returncode == 0, f'failed to assemble spikes/tileir_vadd.fi: {r.stderr}'
+            vadd = open(vadd_out, 'rb').read()
+        vadd_sections = tileir_sections(vadd)
+        assert set(vadd_sections) == {1, 2, 4, 5}, 'wrong sections in spikes/tileir_vadd.fi'
+        assert tileir_table(vadd_sections[1]) == [b'vadd'], 'wrong string table in spikes/tileir_vadd.fi'
+
         translator = shutil.which('cuda-tile-translate')
         assembler = shutil.which('tileiras')
+        if not assembler:
+            import site
+            roots = list(site.getsitepackages())
+            user_site = site.getusersitepackages()
+            if user_site:
+                roots.append(user_site)
+            for root in roots:
+                cand = os.path.join(root, 'nvidia', 'cu13', 'bin', 'tileiras')
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    assembler = cand
+                    break
+
+        ran_oracle = False
         if translator:
+            ran_oracle = True
             with tempfile.TemporaryDirectory() as td:
-                for label, module, flags in (('public13.1', data, []), ('preview13.5', preview, ['--preview=simt'])):
+                for label, module, flags in (('public13.1', data, []), ('vadd13.1', vadd, []), ('preview13.5', preview, ['--preview=simt'])):
                     src = os.path.join(td, f'{label}.tilebc')
                     with open(src, 'wb') as f:
                         f.write(module)
@@ -1103,19 +1127,24 @@ def verify_tileir():
                         result = subprocess.run([translator, '--cudatilebc-to-mlir', src],
                                                 capture_output=True, text=True, timeout=60)
                         assert result.returncode != 0, 'NVIDIA reader accepted preview without --preview=simt'
-            print('gen-isa-diff [tileir]: NVIDIA reader accepted the public 13.1 and SIMT preview 13.5 modules')
-        elif assembler:
-            minimal, error = fiat_assemble(lib, tileir_module([], [], [], [b'fiat_empty']))
-            assert minimal is not None, error
+            print('gen-isa-diff [tileir]: NVIDIA reader accepted the public 13.1, vadd 13.1, and SIMT preview 13.5 modules')
+        if assembler:
+            ran_oracle = True
             with tempfile.TemporaryDirectory() as td:
-                src = os.path.join(td, 'empty.tilebc')
-                with open(src, 'wb') as f:
-                    f.write(minimal)
-                cmd = [assembler, '--gpu-name', 'sm_100', src, '-o', os.path.join(td, 'empty.cubin')]
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-                assert result.returncode == 0, result.stderr
-            print(f'gen-isa-diff [tileir]: {os.path.basename(cmd[0])} accepted the minimal 13.1 module')
-        else:
+                cubin_sizes = {}
+                for label, module, sym in (('vadd', vadd, b'.text.vadd'), ('examples', data, b'.text.fiat_tileir')):
+                    src = os.path.join(td, f'{label}.tilebc')
+                    dst = os.path.join(td, f'{label}.cubin')
+                    with open(src, 'wb') as f:
+                        f.write(module)
+                    cmd = [assembler, '--gpu-name', 'sm_100', src, '-o', dst]
+                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                    assert result.returncode == 0, f'tileiras failed on {label}: {result.stderr}'
+                    cubin = open(dst, 'rb').read()
+                    assert cubin[:4] == b'\x7fELF' and sym in cubin, f'tileiras {label} output missing ELF/{sym.decode()}'
+                    cubin_sizes[label] = len(cubin)
+            print(f'gen-isa-diff [tileir]: tileiras compiled vadd ({cubin_sizes["vadd"]} B cubin) and 13.1 op corpus ({cubin_sizes["examples"]} B cubin) for sm_100')
+        if not ran_oracle:
             print('gen-isa-diff [tileir]: SKIP external oracle (cuda-tile-translate and tileiras not on PATH)')
     except (AssertionError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
         print(f'  DIFF [tileir]: {error}')
