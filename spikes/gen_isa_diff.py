@@ -162,8 +162,38 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             return pools[cls][0][i], pools[cls][1][i]
 
         # Special syntax mappings between Fiat and GNU/LLVM assembler
+        if base_isa == 'a64' and head == 'mrs':
+            cases.append(('mrs x3, 3, 3, 13, 0, 2', 'mrs x3, s3_3_c13_c0_2', head))
+            continue
+        if base_isa == 'a64' and head == 'msr':
+            cases.append(('msr 3, 3, 13, 0, 2, x3', 'msr s3_3_c13_c0_2, x3', head))
+            continue
+        if base_isa == 'a64' and head == 'sys':
+            cases.append(('sys 3, 7, 4, 1, x3', 'sys #3, c7, c4, #1, x3', head))
+            continue
+        if base_isa == 'a64' and head == 'sysl':
+            cases.append(('sysl x3, 3, 7, 4, 1', 'sysl x3, #3, c7, c4, #1', head))
+            continue
+        if base_isa == 'a64' and head in ('casp', 'caspa', 'caspal', 'caspl'):
+            p = 'x' if ':reg' in ops[0] else 'w'
+            cases.append((f'{head} {p}2, {p}3, {p}4, {p}5, [x6]', f'{head} {p}2, {p}3, {p}4, {p}5, [x6]', head))
+            continue
+        if base_isa == 'a64' and len(ops) == 3 and ops[0].startswith('o0:z') and ops[2] == '[o2:reg]':
+            # SVE predicated load/store: ld1b z1.d, p1.z, [x3] -> ld1b { z1.d }, p1/z, [x3]
+            arr_l = ops[0].split(':z', 1)[1]
+            is_z = ops[1].endswith(':pz')
+            ps, gs = ('p1.z', 'p1/z') if is_z else ('p1', 'p1')
+            cases.append((f'{head} z1.{arr_l}, {ps}, [x3]', f'{head} {{ z1.{arr_l} }}, {gs}, [x3]', head))
+            continue
+        if base_isa == 'a64' and head in ('ld1', 'ld2', 'ld3', 'ld4', 'st1', 'st2', 'st3', 'st4', 'ld1r', 'ld2r', 'ld3r', 'ld4r') and ops[-1] == '[b:reg]':
+            # NEON structure load/store: ld2 v1.4s, v2.4s, [x3] -> ld2 { v1.4s, v2.4s }, [x3]
+            arr_l = ops[0].split(':v', 1)[1]
+            nregs = len(ops) - 1
+            rs = ', '.join(f'v{1 + k}.{arr_l}' for k in range(nregs))
+            cases.append((f'{head} {rs}, [x3]', f'{head} {{ {rs} }}, [x3]', head))
+            continue
         if base_isa == 'rv64' and head == 'fence' and ops == ['pred', 'succ']:
-            cases.append(('fence 3, 3', 'fence rw, rw', head))
+            cases.append(('fence 3, 3', '.option norvc\nfence rw, rw', head))
             continue
         if base_isa == 'rv64' and head.startswith('c.'):
             if head == 'c.addi4spn':
@@ -252,7 +282,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             elif op == 'z':
                 f_ops.append('0')
                 g_ops.append('#0.0' if head.startswith('f') else '#0')
-            elif op in ('imm', 'uimm', 'idx'):
+            elif op in ('imm', 'uimm', 'idx', 'immr', 'imms', 'sh', 'mask'):
                 if base_isa == 'a64':
                     f_ops.append('3')
                     g_ops.append('#3')

@@ -1037,6 +1037,47 @@ A64_TEMPLATES = {
     '<Xt>, [<Xn|SP>{, #<pimm>}]': (
         [('t:reg', 'Rt', 'x1', 'x1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
     ),
+    '<Wd>, <Wn>, #<immr>, #<imms>': (
+        [('d:wreg', 'Rd', 'w1', 'w1'), ('n:wreg', 'Rn', 'w2', 'w2'), ('immr', 'immr', '3', '#3'), ('imms', 'imms', '7', '#7')],
+        ['immr >= 0', 'immr < 32', 'imms >= 0', 'imms < 32'],
+    ),
+    '<Xd>, <Xn>, #<immr>, #<imms>': (
+        [('d:reg', 'Rd', 'x1', 'x1'), ('n:reg', 'Rn', 'x2', 'x2'), ('immr', 'immr', '3', '#3'), ('imms', 'imms', '7', '#7')],
+        ['immr >= 0', 'immr < 64', 'imms >= 0', 'imms < 64'],
+    ),
+    '<Wn>, <Wm>, #<nzcv>, <cond>': (
+        [('n:wreg', 'Rn', 'w1', 'w1'), ('m:wreg', 'Rm', 'w2', 'w2'), ('nzcv', 'nzcv', '0', '#0'), ('cond', 'cond', '0', 'eq')],
+        ['nzcv >= 0', 'nzcv < 16', 'cond >= 0', 'cond < 16'],
+    ),
+    '<Xn>, <Xm>, #<nzcv>, <cond>': (
+        [('n:reg', 'Rn', 'x1', 'x1'), ('m:reg', 'Rm', 'x2', 'x2'), ('nzcv', 'nzcv', '0', '#0'), ('cond', 'cond', '0', 'eq')],
+        ['nzcv >= 0', 'nzcv < 16', 'cond >= 0', 'cond < 16'],
+    ),
+    '<Wn>': (
+        [('n:wreg', 'Rn', 'w1', 'w1')], [],
+    ),
+    '<Xn>, #<shift>, #<mask>': (
+        [('n:reg', 'Rn', 'x1', 'x1'), ('sh', 'imm6', '3', '#3'), ('mask', 'mask', '5', '#5')],
+        ['sh >= 0', 'sh < 64', 'mask >= 0', 'mask < 16'],
+    ),
+    '<Wt1>, <Wt2>, [<Xn|SP>{,#0}]': (
+        [('t1:wreg', 'Rt', 'w1', 'w1'), ('t2:wreg', 'Rt2', 'w2', 'w2'), ('[n:reg]', 'Rn', '[x3]', '[x3]')], [],
+    ),
+    '<Xt1>, <Xt2>, [<Xn|SP>{,#0}]': (
+        [('t1:reg', 'Rt', 'x1', 'x1'), ('t2:reg', 'Rt2', 'x2', 'x2'), ('[n:reg]', 'Rn', '[x3]', '[x3]')], [],
+    ),
+    '<Ws>, <Wt1>, <Wt2>, [<Xn|SP>{,#0}]': (
+        [('s:wreg', 'Rs', 'w1', 'w1'), ('t1:wreg', 'Rt', 'w2', 'w2'), ('t2:wreg', 'Rt2', 'w7', 'w7'), ('[n:reg]', 'Rn', '[x3]', '[x3]')], [],
+    ),
+    '<Ws>, <Xt1>, <Xt2>, [<Xn|SP>{,#0}]': (
+        [('s:wreg', 'Rs', 'w1', 'w1'), ('t1:reg', 'Rt', 'x3', 'x3'), ('t2:reg', 'Rt2', 'x4', 'x4'), ('[n:reg]', 'Rn', '[x5]', '[x5]')], [],
+    ),
+    '<Wt1>, <Wt2>, [<Xn|SP>{, #<imm>}]': (
+        [('t1:wreg', 'Rt', 'w1', 'w1'), ('t2:wreg', 'Rt2', 'w2', 'w2'), ('[n:reg]', 'Rn', '[x3]', '[x3]')], [],
+    ),
+    '<Xt1>, <Xt2>, [<Xn|SP>{, #<imm>}]': (
+        [('t1:reg', 'Rt', 'x1', 'x1'), ('t2:reg', 'Rt2', 'x2', 'x2'), ('[n:reg]', 'Rn', '[x3]', '[x3]')], [],
+    ),
     '#<imm>': (
         [('imm', 'imm16', '7', '#7')], ['imm >= 0', 'imm < 65536'],
     ),
@@ -1044,6 +1085,9 @@ A64_TEMPLATES = {
         [('imm', 'imm16', '7', '#7')], ['imm >= 0', 'imm < 65536'],
     ),
     '<option>|#<imm>': (
+        [('opt', 'CRm', '15', '#15')], ['opt >= 0', 'opt < 16'],
+    ),
+    '{<option>|#<imm>}': (
         [('opt', 'CRm', '15', '#15')], ['opt >= 0', 'opt < 16'],
     ),
 }
@@ -1171,13 +1215,9 @@ def generate_a64(cache_dir, online=False):
                     ops = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
                     # Normalize "{, #0}" / " {,#0}" -> "{,#0}"
                     ops_norm = ops.replace('{, #0}', '{,#0}').replace(' {,#0}', '{,#0}')
-                    if ops_norm not in A64_TEMPLATES:
-                        continue
-                    op_specs, asserts = A64_TEMPLATES[ops_norm]
                     fixed, var_fields = _parse_a64_bits(rd, enc)
                     if fixed is None:
                         continue
-
                     # Optional fields that default to 0 when omitted in syntax
                     opt_zero = set()
                     if '{, <shift> #<amount>}' in ops_norm:
@@ -1186,6 +1226,157 @@ def generate_a64(cache_dir, online=False):
                         opt_zero.add('imm9')
                     if '{, #<pimm>}' in ops_norm:
                         opt_zero.add('imm12')
+                    if '{, #<imm>}' in ops_norm:
+                        opt_zero.add('imm7')
+
+                    # Special core system/pair forms (clrex, hint, mrs, msr, sys, sysl, casp*)
+                    if mnem == 'clrex' and ops_norm == '{#<imm>}' and set(var_fields.keys()) == {'CRm'}:
+                        if ('clrex', 'imm') not in seen_rules:
+                            seen_rules.add(('clrex', 'imm'))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                'rule clrex imm',
+                                '    assert imm >= 0',
+                                '    assert imm < 16',
+                                f'    emit 4, 0x{fixed:08X} | ((imm & 0xF) << 8)',
+                                'end',
+                            ])
+                            mnem_set.add('clrex')
+                            test_cases.append(('clrex 3', 'clrex #3', icls))
+                        continue
+                    if mnem == 'hint' and ops_norm == '#<imm>' and set(var_fields.keys()) == {'CRm', 'op2'}:
+                        if ('hint', 'imm') not in seen_rules:
+                            seen_rules.add(('hint', 'imm'))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                'rule hint imm',
+                                '    assert imm >= 0',
+                                '    assert imm < 128',
+                                f'    emit 4, 0x{fixed:08X} | ((imm & 0x7F) << 5)',
+                                'end',
+                            ])
+                            mnem_set.add('hint')
+                            test_cases.append(('hint 3', 'hint #3', icls))
+                        continue
+                    if mnem == 'mrs' and set(var_fields.keys()) == {'o0', 'op1', 'CRn', 'CRm', 'op2', 'Rt'}:
+                        pat = 't:reg, op0, op1, crn, crm, op2'
+                        if ('mrs', pat) not in seen_rules:
+                            seen_rules.add(('mrs', pat))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                f'rule mrs {pat}',
+                                '    assert op0 >= 2',
+                                '    assert op0 < 4',
+                                '    assert op1 >= 0',
+                                '    assert op1 < 8',
+                                '    assert crn >= 0',
+                                '    assert crn < 16',
+                                '    assert crm >= 0',
+                                '    assert crm < 16',
+                                '    assert op2 >= 0',
+                                '    assert op2 < 8',
+                                f'    emit 4, 0x{fixed:08X} | (((op0 - 2) & 1) << 19) | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)',
+                                'end',
+                            ])
+                            mnem_set.add('mrs')
+                            test_cases.append(('mrs x3, 3, 3, 13, 0, 2', 'mrs x3, s3_3_c13_c0_2', icls))
+                        continue
+                    if mnem == 'msr' and set(var_fields.keys()) == {'o0', 'op1', 'CRn', 'CRm', 'op2', 'Rt'}:
+                        pat = 'op0, op1, crn, crm, op2, t:reg'
+                        if ('msr', pat) not in seen_rules:
+                            seen_rules.add(('msr', pat))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                f'rule msr {pat}',
+                                '    assert op0 >= 2',
+                                '    assert op0 < 4',
+                                '    assert op1 >= 0',
+                                '    assert op1 < 8',
+                                '    assert crn >= 0',
+                                '    assert crn < 16',
+                                '    assert crm >= 0',
+                                '    assert crm < 16',
+                                '    assert op2 >= 0',
+                                '    assert op2 < 8',
+                                f'    emit 4, 0x{fixed:08X} | (((op0 - 2) & 1) << 19) | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)',
+                                'end',
+                            ])
+                            mnem_set.add('msr')
+                            test_cases.append(('msr 3, 3, 13, 0, 2, x3', 'msr s3_3_c13_c0_2, x3', icls))
+                        continue
+                    if mnem == 'sys' and set(var_fields.keys()) == {'op1', 'CRn', 'CRm', 'op2', 'Rt'}:
+                        pat = 'op1, crn, crm, op2, t:reg'
+                        if ('sys', pat) not in seen_rules:
+                            seen_rules.add(('sys', pat))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                f'rule sys {pat}',
+                                '    assert op1 >= 0',
+                                '    assert op1 < 8',
+                                '    assert crn >= 0',
+                                '    assert crn < 16',
+                                '    assert crm >= 0',
+                                '    assert crm < 16',
+                                '    assert op2 >= 0',
+                                '    assert op2 < 8',
+                                f'    emit 4, 0x{fixed:08X} | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)',
+                                'end',
+                            ])
+                            mnem_set.add('sys')
+                            test_cases.append(('sys 3, 7, 4, 1, x3', 'sys #3, c7, c4, #1, x3', icls))
+                        continue
+                    if mnem == 'sysl' and set(var_fields.keys()) == {'op1', 'CRn', 'CRm', 'op2', 'Rt'}:
+                        pat = 't:reg, op1, crn, crm, op2'
+                        if ('sysl', pat) not in seen_rules:
+                            seen_rules.add(('sysl', pat))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                f'rule sysl {pat}',
+                                '    assert op1 >= 0',
+                                '    assert op1 < 8',
+                                '    assert crn >= 0',
+                                '    assert crn < 16',
+                                '    assert crm >= 0',
+                                '    assert crm < 16',
+                                '    assert op2 >= 0',
+                                '    assert op2 < 8',
+                                f'    emit 4, 0x{fixed:08X} | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)',
+                                'end',
+                            ])
+                            mnem_set.add('sysl')
+                            test_cases.append(('sysl x3, 3, 7, 4, 1', 'sysl x3, #3, c7, c4, #1', icls))
+                        continue
+                    if mnem in ('casp', 'caspa', 'caspal', 'caspl') and set(var_fields.keys()) == {'Rs', 'Rn', 'Rt'}:
+                        is_64 = ops_norm.startswith('<Xs>')
+                        cls = 'reg' if is_64 else 'wreg'
+                        pat = f's:{cls}, s2:{cls}, t:{cls}, t2:{cls}, [n:reg]'
+                        if (mnem, pat) not in seen_rules:
+                            seen_rules.add((mnem, pat))
+                            enc_name = enc.attrib.get('name', sec_id)
+                            buckets[icls].extend([
+                                f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"',
+                                f'rule {mnem} {pat}',
+                                '    assert (s & 1) == 0',
+                                '    assert s2 == s + 1',
+                                '    assert (t & 1) == 0',
+                                '    assert t2 == t + 1',
+                                f'    emit 4, 0x{fixed:08X} | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)',
+                                'end',
+                            ])
+                            mnem_set.add(mnem)
+                            p = 'x' if is_64 else 'w'
+                            test_cases.append((f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', icls))
+                        continue
+
+                    if ops_norm not in A64_TEMPLATES:
+                        continue
+                    op_specs, asserts = A64_TEMPLATES[ops_norm]
 
                     # Verify every variable field in the encoding is bound by op_specs or opt_zero
                     needed_fields = {f for _, f, _, _ in op_specs}
@@ -1303,15 +1494,15 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
     """Map an Arm XML operand token + resolved symbol values -> (fiat_cls, xml_field, fiat_sample_fmt, gas_sample_fmt) or None."""
     # Governing predicate <Pg>/M, <Pg>/Z, or <Pg>/<ZM>
     if tok == '<Pg>/M':
-        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+        if 'Pg' not in var_fields or var_fields['Pg'][2] not in (3, 4):
             return None
         return ('pm', 'Pg', 'p{i}.m', 'p{i}/m')
     if tok == '<Pg>/Z':
-        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+        if 'Pg' not in var_fields or var_fields['Pg'][2] not in (3, 4):
             return None
         return ('pz', 'Pg', 'p{i}.z', 'p{i}/z')
     if tok == '<Pg>/<ZM>':
-        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+        if 'Pg' not in var_fields or var_fields['Pg'][2] not in (3, 4):
             return None
         zm = sym_vals.get('<ZM>')
         if zm == 'M':
@@ -1600,7 +1791,7 @@ def generate_a64_simd(cache_dir, online=False):
                         else:
                             first_var_for_field[xfield] = vname
                             hi, lo, w = rem_fields[xfield]
-                            if fcls == 'preg' and w == 3:
+                            if fcls in ('preg', 'pm', 'pz') and w == 3:
                                 tied_asserts.append(f'assert {vname} < 8')
                             mask = (1 << w) - 1
                             term = f'({vname} & 0x{mask:X})' if lo == 0 else f'(({vname} & 0x{mask:X}) << {lo})'
@@ -1731,6 +1922,91 @@ def generate_a64_simd(cache_dir, online=False):
                             ])
                             mnem_set.add(mnem)
                             test_cases.append((f'{mnem} x3', f'{mnem} x3', 'sve'))
+                # 5. SVE Predicated Loads & Stores ({ <Zt>.<T> }, <Pg>/Z or <Pg>, [<Xn|SP>{, #<imm>...}])
+                elif ops_s.startswith('{ <Zt>.') and '[<Xn|SP>' in ops_s and 'Zt' in vf and 'Pg' in vf and 'Rn' in vf:
+                    m_sve_ls = re.match(r'^\{ <Zt>\.([BHSD]) \}, <Pg>(/Z)?, \[<Xn\|SP>(?:\{, #<imm>(?:, MUL VL)?\})?\]$', ops_s)
+                    extra_ls = set(vf.keys()) - {'Zt', 'Pg', 'Rn'}
+                    if m_sve_ls and extra_ls <= {'imm4', 'imm6'}:
+                        arr_l = m_sve_ls.group(1).lower()
+                        is_z = bool(m_sve_ls.group(2))
+                        pcls = 'pz' if is_z else 'preg'
+                        pat = f'o0:z{arr_l}, o1:{pcls}, [o2:reg]'
+                        if (mnem, pat) not in seen_rules:
+                            seen_rules.add((mnem, pat))
+                            buckets['sve'].extend([
+                                f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                                f'rule {mnem} {pat}',
+                                '    assert o1 < 8',
+                                f'    emit 4, 0x{fixed_base:08X} | (o0 & 0x1F) | ((o1 & 7) << {vf["Pg"][1]}) | ((o2 & 0x1F) << {vf["Rn"][1]})',
+                                'end',
+                            ])
+                            mnem_set.add(mnem)
+                            ps = 'p1.z' if is_z else 'p1'
+                            gs = 'p1/z' if is_z else 'p1'
+                            test_cases.append((f'{mnem} z1.{arr_l}, {ps}, [x3]', f'{mnem} {{ z1.{arr_l} }}, {gs}, [x3]', 'sve'))
+                # 6. NEON Structure Loads & Stores (LD1-4, ST1-4, LD1R-4R: { <Vt>.<T>, ... }, [<Xn|SP>])
+                elif mnem in ('ld1', 'ld2', 'ld3', 'ld4', 'st1', 'st2', 'st3', 'st4', 'ld1r', 'ld2r', 'ld3r', 'ld4r') and ops_s.endswith('}, [<Xn|SP>]'):
+                    m_ns = re.match(r'^\{ (<Vt>\.<T>(?:, <Vt[234]>\.<T>)*) \}, \[<Xn\|SP>\]$', ops_s)
+                    if m_ns and 'Rt' in vf and 'Rn' in vf:
+                        nregs = m_ns.group(1).count('<Vt')
+                        vt_t = next(((cols, rows) for es, sym, cols, rows in vtables if sym == '<T>' and (es is None or enc_name in es)), None)
+                        if vt_t:
+                            cols, rows = vt_t
+                            if set(cols) == set(vf.keys()) - {'Rt', 'Rn'}:
+                                for bvals, arr in rows:
+                                    arr_l = arr.lower()
+                                    if arr_l not in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d'):
+                                        continue
+                                    fw = fixed_base
+                                    for cf, bv in zip(cols, bvals):
+                                        fw |= (bv << vf[cf][1])
+                                    r_pats = [f'o{k}:v{arr_l}' for k in range(nregs)]
+                                    pat = ', '.join(r_pats) + ', [b:reg]'
+                                    if (mnem, pat) in seen_rules:
+                                        continue
+                                    seen_rules.add((mnem, pat))
+                                    rlines = [f'@from "Arm ARM A64 ({sec_id}, {enc_name})"']
+                                    if nregs == 1:
+                                        rlines.append(f'rule {mnem} {pat} => emit 4, 0x{fw:08X} | (o0 & 0x1F) | ((b & 0x1F) << 5)')
+                                    else:
+                                        rlines.append(f'rule {mnem} {pat}')
+                                        for k in range(1, nregs):
+                                            rlines.append(f'    assert o{k} == ((o0 + {k}) & 31)')
+                                        rlines.append(f'    emit 4, 0x{fw:08X} | (o0 & 0x1F) | ((b & 0x1F) << 5)')
+                                        rlines.append('end')
+                                    buckets['neon'].extend(rlines)
+                                    mnem_set.add(mnem)
+                                    rs = ', '.join(f'v{1 + k}.{arr_l}' for k in range(nregs))
+                                    test_cases.append((f'{mnem} {rs}, [x3]', f'{mnem} {{ {rs} }}, [x3]', 'neon'))
+                # 7. NEON Vector Immediate Shifts (<Vd>.<T>, <Vn>.<T>, #<shift>)
+                elif ops_s == '<Vd>.<T>, <Vn>.<T>, #<shift>' and set(vf.keys()) == {'Q', 'immh', 'immb', 'Rn', 'Rd'}:
+                    is_left = mnem in ('shl', 'sli', 'sqshl', 'uqshl', 'sqshlu')
+                    is_right = mnem in ('sshr', 'ushr', 'srshr', 'urshr', 'sri', 'ssra', 'usra', 'srsra', 'ursra')
+                    if is_left or is_right:
+                        for qv, esize, arr_l in ((0, 8, '8b'), (1, 16, '16b'), (0, 16, '4h'), (1, 16, '8h'), (0, 32, '2s'), (1, 32, '4s'), (1, 64, '2d')):
+                            if arr_l == '16b':
+                                esize = 8
+                            pat = f'o0:v{arr_l}, o1:v{arr_l}, sh'
+                            if (mnem, pat) in seen_rules:
+                                continue
+                            seen_rules.add((mnem, pat))
+                            fw = fixed_base | (qv << 30)
+                            if is_left:
+                                sh_min, sh_max = 0, esize - 1
+                                imm_expr = f'(({esize} + sh) << 16)'
+                            else:
+                                sh_min, sh_max = 1, esize
+                                imm_expr = f'(({2 * esize} - sh) << 16)'
+                            buckets['neon'][:0] = [
+                                f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                                f'rule {mnem} {pat}',
+                                f'    assert sh >= {sh_min}',
+                                f'    assert sh <= {sh_max}',
+                                f'    emit 4, 0x{fw:08X} | {imm_expr} | ((o1 & 0x1F) << 5) | (o0 & 0x1F)',
+                                'end',
+                            ]
+                            mnem_set.add(mnem)
+                            test_cases.append((f'{mnem} v1.{arr_l}, v2.{arr_l}, 3', f'{mnem} v1.{arr_l}, v2.{arr_l}, #3', 'neon'))
 
     out = [
         '; gen/a64-simd.fi – Auto-generated AArch64 NEON AdvSIMD & SVE/SVE2 register encodings.',
@@ -1762,9 +2038,9 @@ def generate_a64_simd(cache_dir, online=False):
     for arr in ('b', 'h', 's', 'd'):
         for i in range(16):
             out.append(f'let p{i}.{arr} : p{arr} = {i}')
-    for i in range(8):
+    for i in range(16):
         out.append(f'let p{i}.m : pm = {i}')
-    for i in range(8):
+    for i in range(16):
         out.append(f'let p{i}.z : pz = {i}')
     out.append('')
 
