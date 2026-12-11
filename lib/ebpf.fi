@@ -204,3 +204,7 @@ rule jle  d:reg, s:reg, t => bpf.jcc 0xBD, d, s, 0, t
 rule call id => bpf.insn 0x85, 0, 0, 0, id
 @from "RFC 9669, §4.3 Jump Instructions (EXIT: 0x95)"
 rule exit    => bpf.insn 0x95, 0, 0, 0, 0
+
+; ---- Auto-generated RFC 9669 v4 extensions (ALU32, signed div/mod, movsx, byteswap, JMP32, atomics) ----
+include "gen/ebpf-ext.fi"
+

@@ -12,6 +12,7 @@ Usage:
   python3 spikes/gen_isa_diff.py rv64 a64 x64   # verify selected ISAs
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -526,17 +527,231 @@ def verify_wasm():
     return True
 
 
+def verify_ebpf():
+    if not shutil.which('clang'):
+        print('gen-isa-diff [ebpf]: SKIP (clang not installed)')
+        return True
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import gen_isa_rules
+    _, _, _, tests = gen_isa_rules.generate_ebpf()
+    fiat_stmts = [c[0] for c in tests]
+    gas_stmts = [c[1] for c in tests]
+    clang_args = ['--target=bpf', '-mcpu=v4']
+
+    fiat_bytes, _ = fiat_assemble('lib/ebpf.fi', fiat_stmts)
+    gas_bytes, _ = clang_assemble(clang_args, gas_stmts)
+
+    diffs = 0
+    if fiat_bytes is None or gas_bytes is None or fiat_bytes != gas_bytes:
+        for fiat_s, gas_s, fam in tests:
+            fb, fe = fiat_assemble('lib/ebpf.fi', [fiat_s])
+            gb, ge = clang_assemble(clang_args, [gas_s])
+            if fb is None:
+                print(f'  FIAT FAIL [ebpf/{fam}]: {fiat_s!r} -> {fe}')
+                diffs += 1
+            elif gb is None:
+                print(f'  ORACLE FAIL [ebpf/{fam}]: {gas_s!r} -> {ge}')
+                diffs += 1
+            elif fb != gb:
+                print(f'  DIFF [ebpf/{fam}]: fiat={fiat_s!r} ({fb.hex()}) != oracle={gas_s!r} ({gb.hex()})')
+                diffs += 1
+
+    negatives = ['movsx r1, r2, 64', 'movsx32 r1, r2, 32']
+    neg_fail = 0
+    for neg in negatives:
+        fb, _ = fiat_assemble('lib/ebpf.fi', [neg])
+        if fb is not None:
+            print(f'  NEG FAIL [ebpf]: expected rejection for {neg!r}, got {fb.hex()}')
+            neg_fail += 1
+
+    status = 'OK' if (diffs == 0 and neg_fail == 0) else 'FAIL'
+    print(f'gen-isa-diff [ebpf]: {len(tests)} forms, {diffs} diffs, {len(negatives) - neg_fail}/{len(negatives)} negatives rejected -> {status}')
+    return diffs == 0 and neg_fail == 0
+
+
+def verify_spirv():
+    grammar_path = os.path.join(ROOT, 'third_party', 'isa-specs', 'spirv', 'spirv.core.grammar.json')
+    grammar = json.load(open(grammar_path, encoding='utf-8'))
+    opcodes = {ins['opname']: ins['opcode'] for ins in grammar['instructions']}
+
+    gen_path = os.path.join(ROOT, 'lib', 'gen', 'spirv-ext.fi')
+    stmts = []
+    expected_words = []
+    for line in open(gen_path, encoding='utf-8'):
+        m = RULE_RE.match(line)
+        if not m:
+            continue
+        head = m.group(1)
+        pat = m.group(2).split('=>', 1)[0].split(';', 1)[0].strip()
+        params = [p.strip() for p in pat.split(',') if p.strip()] if pat else []
+        wc = 1 + len(params)
+        opc = opcodes[head]
+        if params:
+            vals = list(range(1, len(params) + 1))
+            stmts.append(f'{head} ' + ', '.join(str(v) for v in vals))
+            expected_words.append((wc << 16) | opc)
+            expected_words.extend(vals)
+        else:
+            stmts.append(head)
+            expected_words.append((wc << 16) | opc)
+
+    fb, fe = fiat_assemble(['lib/spirv.fi', 'lib/gen/spirv-ext.fi'], stmts)
+    if fb is None:
+        print(f'  FIAT FAIL [spirv]: {fe}')
+        return False
+    expected_bytes = struct.pack(f'<{len(expected_words)}I', *expected_words)
+    if fb != expected_bytes:
+        print(f'  DIFF [spirv]: got {len(fb)} bytes, expected {len(expected_bytes)} bytes')
+        return False
+
+    print(f'gen-isa-diff [spirv]: {len(stmts)} forms, 0 diffs against Khronos spirv.core.grammar.json -> OK')
+    return True
+
+
+def verify_air():
+    sys.path.insert(0, os.path.join(ROOT, 'spikes'))
+    from air_check import Bitcode
+
+    bc_hdr = open(os.path.join(ROOT, 'third_party', 'isa-specs', 'air', 'LLVMBitCodes.h'), encoding='utf-8').read()
+    def find_enum(name):
+        m = re.search(rf'\b{name}\s*=\s*(\d+)', bc_hdr)
+        assert m, name
+        return int(m.group(1))
+
+    # Kernel 1: all 26 non-terminator generated air.* instructions
+    k1 = [
+        'air.kernel "test_ext"',
+        '    air.buffer a, "a", air.f32, air.read',
+        '    air.buffer b, "b", air.i32, air.read_write',
+        'air.constants',
+        'air.body',
+        '    air.load fv, a, air.tid',
+        '    air.load iv, b, air.tid',
+        '    air.fneg fn, fv',
+        '    air.fcmp fc, air.fcmp.olt, fv, fn',
+        '    air.trunc c0, iv, air.i1',
+        '    air.zext c1, fc, air.i32',
+        '    air.sext c2, fc, air.i32',
+        '    air.fptoui c3, fv, air.i32',
+        '    air.fptosi c4, fv, air.i32',
+        '    air.uitofp c5, iv, air.f32',
+        '    air.sitofp c6, iv, air.f32',
+        '    air.fptrunc c7, fv, air.f32',
+        '    air.fpext c8, fv, air.f32',
+        '    air.ptrtoint c9, a, air.i32',
+        '    air.inttoptr c10, iv, air.i32',
+        '    air.bitcast c11, iv, air.f32',
+        '    air.addrspacecast c12, a, air.i32',
+        '    air.fence 5, 1',
+        '    air.freeze fr, iv, air.i32',
+        '    air.extractelement ee, iv, iv, air.i32',
+        '    air.insertelement ie, iv, iv, iv, air.i32',
+        '    air.shufflevector sv, iv, iv, iv, air.i32',
+        '    air.extractvalue ev, iv, 0, air.i32',
+        '    air.insertvalue inv, iv, iv, 0, air.i32',
+        '    air.alloca al, air.i32, air.i32, 1, 4',
+        '    air.getelementptr gp, 1, air.i32, b, air.tid',
+        '    air.atomicrmw ar, b, iv, 1, 0, 5, 1, air.i32',
+        '    air.cmpxchg cx, b, iv, iv, 0, 5, 1, air.i32',
+        '    air.ret',
+        'air.finish',
+    ]
+    fb1, fe1 = fiat_assemble(['lib/air.fi', 'lib/gen/air-ext.fi'], k1)
+    if fb1 is None:
+        print(f'  FIAT FAIL [air/k1]: {fe1}')
+        return False
+
+    bc1 = Bitcode(fb1)
+    _, outer1 = bc1.block(2, 8 * len(bc1.data))
+    _, blocks1 = outer1[8]
+    fn_recs1, _ = blocks1[12]
+    codes1 = [(r[0], len(r) - 1) for r in fn_recs1]
+
+    expected1 = [
+        (find_enum('FUNC_CODE_INST_UNOP'), 2),
+        (find_enum('FUNC_CODE_INST_CMP2'), 3),
+        (find_enum('FUNC_CODE_INST_FENCE'), 2),
+        (find_enum('FUNC_CODE_INST_FREEZE'), 1),
+        (find_enum('FUNC_CODE_INST_EXTRACTELT'), 2),
+        (find_enum('FUNC_CODE_INST_INSERTELT'), 3),
+        (find_enum('FUNC_CODE_INST_SHUFFLEVEC'), 3),
+        (find_enum('FUNC_CODE_INST_EXTRACTVAL'), 2),
+        (find_enum('FUNC_CODE_INST_INSERTVAL'), 3),
+        (find_enum('FUNC_CODE_INST_ALLOCA'), 4),
+        (find_enum('FUNC_CODE_INST_GEP'), 4),
+        (find_enum('FUNC_CODE_INST_ATOMICRMW'), 6),
+        (find_enum('FUNC_CODE_INST_CMPXCHG'), 6),
+    ]
+    for pair in expected1:
+        if pair not in codes1:
+            print(f'  DIFF [air]: missing bitcode record (code, arity)={pair} in FUNCTION_BLOCK')
+            return False
+    cast_code = find_enum('FUNC_CODE_INST_CAST')
+    cast_opcs = sorted({r[3] for r in fn_recs1 if r[0] == cast_code})
+    if cast_opcs != list(range(13)):
+        print(f'  DIFF [air]: expected cast opcodes 0..12, got {cast_opcs}')
+        return False
+
+    # Kernel 2: air.unreachable terminator
+    k2 = [
+        'air.kernel "test_unreach"',
+        '    air.buffer a, "a", air.i32, air.read_write',
+        'air.constants',
+        'air.body',
+        '    air.unreachable',
+        'air.finish',
+    ]
+    fb2, fe2 = fiat_assemble(['lib/air.fi', 'lib/gen/air-ext.fi'], k2)
+    if fb2 is None:
+        print(f'  FIAT FAIL [air/k2]: {fe2}')
+        return False
+    bc2 = Bitcode(fb2)
+    _, outer2 = bc2.block(2, 8 * len(bc2.data))
+    _, blocks2 = outer2[8]
+    fn_recs2, _ = blocks2[12]
+    if (find_enum('FUNC_CODE_INST_UNREACHABLE'), 0) not in [(r[0], len(r) - 1) for r in fn_recs2]:
+        print('  DIFF [air]: missing FUNC_CODE_INST_UNREACHABLE record')
+        return False
+
+    # Negative check: invalid fcmp predicate rejected
+    neg_k = [
+        'air.kernel "test_neg"',
+        '    air.buffer a, "a", air.f32, air.read',
+        'air.constants',
+        'air.body',
+        '    air.load fv, a, air.tid',
+        '    air.fcmp fc, 99, fv, fv',
+        '    air.ret',
+        'air.finish',
+    ]
+    fb_neg, _ = fiat_assemble(['lib/air.fi', 'lib/gen/air-ext.fi'], neg_k)
+    if fb_neg is not None:
+        print('  NEG FAIL [air]: expected rejection for invalid fcmp predicate 99')
+        return False
+
+    print('gen-isa-diff [air]: 27 instructions, 0 diffs against LLVM 13.0.1 LLVMBitCodes.h, 1/1 negatives rejected -> OK')
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('isas', nargs='*')
     args = ap.parse_args()
 
-    isas = args.isas or [k for k in ('rv64', 'rv64-vec', 'a64', 'a64-simd', 'x64', 'x64-sse', 'x64-avx512', 'wasm')
-                         if k == 'wasm' or os.path.isfile(os.path.join(ROOT, ORACLE_CONFIG[k]['gen']))]
+    all_isas = ('rv64', 'rv64-vec', 'a64', 'a64-simd', 'x64', 'x64-sse', 'x64-avx512', 'wasm', 'ebpf', 'spirv', 'air')
+    special = {'wasm', 'ebpf', 'spirv', 'air'}
+    isas = args.isas or [k for k in all_isas
+                         if k in special or os.path.isfile(os.path.join(ROOT, ORACLE_CONFIG[k]['gen']))]
     ok = True
     for isa in isas:
         if isa == 'wasm':
             ok = verify_wasm() and ok
+        elif isa == 'ebpf':
+            ok = verify_ebpf() and ok
+        elif isa == 'spirv':
+            ok = verify_spirv() and ok
+        elif isa == 'air':
+            ok = verify_air() and ok
         else:
             if not shutil.which('clang'):
                 print(f'gen-isa-diff [{isa}]: SKIP (clang not installed)')

@@ -197,15 +197,60 @@ def update_wasm(cache_dir):
     }
 
 
+SPIRV_BASE = 'https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/main'
+SPIRV_FILES = [
+    ('LICENSE', 'LICENSE'),
+    ('spirv.core.grammar.json', 'include/spirv/unified1/spirv.core.grammar.json'),
+]
+
+
+def update_spirv(cache_dir):
+    files = {}
+    for dst_name, rel_url in SPIRV_FILES:
+        cpath = os.path.join(cache_dir, 'spirv', dst_name) if cache_dir else None
+        data = fetch_url(f'{SPIRV_BASE}/{rel_url}', cpath)
+        write_vendored(f'spirv/{dst_name}', data, files)
+    print(f'vendored spirv: {len(files)} files ({sum(v["bytes"] for v in files.values()) / 1024:.1f} KiB)')
+    return {
+        'upstream': 'https://github.com/KhronosGroup/SPIRV-Headers',
+        'revision': 'main',
+        'license': 'MIT',
+        'files': files,
+    }
+
+
+AIR_BASE = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1'
+AIR_FILES = [
+    ('LICENSE.TXT', 'llvm/LICENSE.TXT'),
+    ('Instruction.def', 'llvm/include/llvm/IR/Instruction.def'),
+    ('LLVMBitCodes.h', 'llvm/include/llvm/Bitcode/LLVMBitCodes.h'),
+]
+
+
+def update_air(cache_dir):
+    files = {}
+    for dst_name, rel_url in AIR_FILES:
+        cpath = os.path.join(cache_dir, 'air', dst_name) if cache_dir else None
+        data = fetch_url(f'{AIR_BASE}/{rel_url}', cpath)
+        write_vendored(f'air/{dst_name}', data, files)
+    print(f'vendored air: {len(files)} files ({sum(v["bytes"] for v in files.values()) / 1024:.1f} KiB)')
+    return {
+        'upstream': 'https://github.com/llvm/llvm-project',
+        'revision': 'llvmorg-13.0.1',
+        'license': 'Apache-2.0 WITH LLVM-exception',
+        'files': files,
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description='Fetch and vendor upstream machine-readable ISA specs')
-    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm'], help='ISAs to update')
+    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm', 'spirv', 'air'], help='ISAs to update')
     ap.add_argument('--all', action='store_true', help='Update all vendored ISAs')
     ap.add_argument('--from-cache', default=None, help='Optional local cache directory to reuse downloaded files')
     ap.add_argument('--regen', action='store_true', help='Regenerate lib/gen/*-ext.fi after updating specs')
     args = ap.parse_args()
 
-    targets = ['rv64', 'a64', 'x64', 'wasm'] if args.all else args.isas
+    targets = ['rv64', 'a64', 'x64', 'wasm', 'spirv', 'air'] if args.all else args.isas
     if not targets:
         ap.error('specify at least one ISA or --all')
 
@@ -226,6 +271,10 @@ def main():
             manifest['isas']['a64'] = update_a64(args.from_cache)
         elif isa == 'wasm':
             manifest['isas']['wasm'] = update_wasm(args.from_cache)
+        elif isa == 'spirv':
+            manifest['isas']['spirv'] = update_spirv(args.from_cache)
+        elif isa == 'air':
+            manifest['isas']['air'] = update_air(args.from_cache)
 
     with open(manifest_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, indent=2, sort_keys=False)

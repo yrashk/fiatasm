@@ -5,6 +5,9 @@
   "status": "implemented",
   "kind": "target",
   "library": "lib/air.fi",
+  "extension_libraries": [
+    "lib/gen/air-ext.fi"
+  ],
   "lira_library": null,
   "internal_prefixes": [
     "air.bc.",
@@ -15,6 +18,7 @@
   "internal_rules": [
     "air.address",
     "air.binary",
+    "air.cast.raw",
     "air.in.body",
     "air.metadata",
     "air.require",
@@ -86,6 +90,9 @@
     "air.frem": [
       "frem"
     ],
+    "air.fneg": [
+      "fneg"
+    ],
     "air.load": [
       "load"
     ],
@@ -94,6 +101,9 @@
     ],
     "air.icmp": [
       "icmp"
+    ],
+    "air.fcmp": [
+      "fcmp"
     ],
     "air.select": [
       "select"
@@ -112,6 +122,81 @@
     ],
     "air.cbr": [
       "br"
+    ],
+    "air.trunc": [
+      "trunc"
+    ],
+    "air.zext": [
+      "zext"
+    ],
+    "air.sext": [
+      "sext"
+    ],
+    "air.fptoui": [
+      "fptoui"
+    ],
+    "air.fptosi": [
+      "fptosi"
+    ],
+    "air.uitofp": [
+      "uitofp"
+    ],
+    "air.sitofp": [
+      "sitofp"
+    ],
+    "air.fptrunc": [
+      "fptrunc"
+    ],
+    "air.fpext": [
+      "fpext"
+    ],
+    "air.ptrtoint": [
+      "ptrtoint"
+    ],
+    "air.inttoptr": [
+      "inttoptr"
+    ],
+    "air.bitcast": [
+      "bitcast"
+    ],
+    "air.addrspacecast": [
+      "addrspacecast"
+    ],
+    "air.unreachable": [
+      "unreachable"
+    ],
+    "air.fence": [
+      "fence"
+    ],
+    "air.freeze": [
+      "freeze"
+    ],
+    "air.extractelement": [
+      "extractelement"
+    ],
+    "air.insertelement": [
+      "insertelement"
+    ],
+    "air.shufflevector": [
+      "shufflevector"
+    ],
+    "air.extractvalue": [
+      "extractvalue"
+    ],
+    "air.insertvalue": [
+      "insertvalue"
+    ],
+    "air.alloca": [
+      "alloca"
+    ],
+    "air.getelementptr": [
+      "getelementptr"
+    ],
+    "air.atomicrmw": [
+      "atomicrmw"
+    ],
+    "air.cmpxchg": [
+      "cmpxchg"
     ]
   },
   "spec_source": {

@@ -3526,16 +3526,496 @@ def generate_wasm(cache_dir, online=False):
     return '\n'.join(out), len(mnem_set), len(mnem_set), test_cases
 
 
+# ============================================================================
+# 5. Linux eBPF generator (RFC 9669 BPF ISA)
+# ============================================================================
+
+def generate_ebpf(cache_dir=None, online=False):
+    """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
+    existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))
+    out = [
+        '; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) extension encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    RFC 9669 (BPF Instruction Set Architecture, October 2024)',
+        '; Generator: python3 tools/gen_isa_rules.py ebpf',
+        '; Layer:     native eBPF ISA extension rules, included by `lib/ebpf.fi`.',
+        '; Note:      never shadows hand-written rules in `lib/ebpf.fi` (byte identity preserved).',
+        '',
+    ]
+    mnem_set = set()
+    rules = 0
+    tests = []
+
+    def emit_rule(mnem, from_str, rule_lines, test_pairs):
+        nonlocal rules
+        if mnem in existing:
+            return
+        out.append(f'@from "{from_str}"')
+        out.extend(rule_lines)
+        mnem_set.add(mnem)
+        rules += 1
+        tests.extend(test_pairs)
+
+    # 1. Remaining ALU64 (sdiv, smod, movsx)
+    out.append('; ---- Remaining 64-bit ALU (RFC 9669 §4.1) ----')
+    out.append('')
+    for mnem, op_k, op_x, gas_op in (
+        ('sdiv', 0x37, 0x3F, 's/='),
+        ('smod', 0x97, 0x9F, 's%='),
+    ):
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 imm: 0x{op_k:02X}, off=1)',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
+                  [(f'{mnem} r1, 7', f'r1 {gas_op} 7', 'alu64')])
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 reg: 0x{op_x:02X}, off=1)',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
+                  [(f'{mnem} r1, r2', f'r1 {gas_op} r2', 'alu64')])
+    emit_rule('movsx', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0xBF, off=8/16/32)',
+              ['rule movsx d:reg, s:reg, bits',
+               '    assert (bits == 8) | (bits == 16) | (bits == 32)',
+               '    bpf.insn 0xBF, d, s, bits, 0',
+               'end'],
+              [('movsx r1, r2, 8', 'r1 = (s8) r2', 'alu64')])
+    out.append('')
+
+    # 2. Remaining ALU32 (BPF_ALU = 0x04)
+    out.append('; ---- Remaining 32-bit ALU (RFC 9669 §4.1) ----')
+    out.append('')
+    alu32_bin = [
+        ('mul32', 0x24, 0x2C, '*='), ('div32', 0x34, 0x3C, '/='),
+        ('or32', 0x44, 0x4C, '|='), ('and32', 0x54, 0x5C, '&='),
+        ('lsh32', 0x64, 0x6C, '<<='), ('rsh32', 0x74, 0x7C, '>>='),
+        ('mod32', 0x94, 0x9C, '%='), ('xor32', 0xA4, 0xAC, '^='),
+        ('arsh32', 0xC4, 0xCC, 's>>='),
+    ]
+    for mnem, op_k, op_x, gas_op in alu32_bin:
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 0, v'],
+                  [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 0, 0'],
+                  [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
+    emit_rule('neg32', 'RFC 9669, §4.1 Arithmetic Instructions (NEG32: 0x84)',
+              ['rule neg32 d:reg => bpf.insn 0x84, d, 0, 0, 0'],
+              [('neg32 r1', 'w1 = -w1', 'alu32')])
+    for mnem, op_k, op_x, gas_op in (
+        ('sdiv32', 0x34, 0x3C, 's/='),
+        ('smod32', 0x94, 0x9C, 's%='),
+    ):
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X}, off=1)',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
+                  [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X}, off=1)',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
+                  [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
+    emit_rule('movsx32', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0xBC, off=8/16)',
+              ['rule movsx32 d:reg, s:reg, bits',
+               '    assert (bits == 8) | (bits == 16)',
+               '    bpf.insn 0xBC, d, s, bits, 0',
+               'end'],
+              [('movsx32 r1, r2, 8', 'w1 = (s8) w2', 'alu32')])
+    out.append('')
+
+    # 3. Byte Swap (RFC 9669 §4.2)
+    out.append('; ---- Byte Swap Instructions (RFC 9669 §4.2) ----')
+    out.append('')
+    for pfx, op in (('le', 0xD4), ('be', 0xDC), ('bswap', 0xD7)):
+        for bits in (16, 32, 64):
+            mnem = f'{pfx}{bits}'
+            emit_rule(mnem, f'RFC 9669, §4.2 Byte Swap Instructions ({mnem.upper()}: 0x{op:02X}, imm={bits})',
+                      [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, {bits}'],
+                      [(f'{mnem} r1', f'r1 = {mnem} r1', 'byteswap')])
+    out.append('')
+
+    # 4. Remaining JMP64 & all JMP32 (RFC 9669 §4.3)
+    out.append('; ---- Remaining 64-bit & 32-bit Jump Instructions (RFC 9669 §4.3) ----')
+    out.append('')
+    jmp64_rest = [
+        ('jset', 0x45, 0x4D, '&'), ('jsge', 0x75, 0x7D, 's>='),
+        ('jslt', 0xC5, 0xCD, 's<'), ('jsle', 0xD5, 0xDD, 's<='),
+    ]
+    for mnem, op_k, op_x, gas_op in jmp64_rest:
+        emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
+                  [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
+                  [(f'{mnem} r1, 7, $+8', f'if r1 {gas_op} 7 goto +0', 'jmp64')])
+        emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
+                  [f'rule {mnem} d:reg, s:reg, t => bpf.jcc 0x{op_x:02X}, d, s, 0, t'],
+                  [(f'{mnem} r1, r2, $+8', f'if r1 {gas_op} r2 goto +0', 'jmp64')])
+    emit_rule('ja32', 'RFC 9669, §4.3 Jump Instructions (JA32: 0x06, 32-bit imm offset)',
+              ['rule ja32 t',
+               '    let .d = t - ($ + 8)',
+               '    assert (.d & 7) == 0',
+               '    bpf.insn 0x06, 0, 0, 0, .d >> 3',
+               'end'],
+              [('ja32 $+8', 'gotol +0', 'jmp32')])
+    jmp32_all = [
+        ('jeq32', 0x16, 0x1E, '=='), ('jgt32', 0x26, 0x2E, '>'),
+        ('jge32', 0x36, 0x3E, '>='), ('jset32', 0x46, 0x4E, '&'),
+        ('jne32', 0x56, 0x5E, '!='), ('jsgt32', 0x66, 0x6E, 's>'),
+        ('jsge32', 0x76, 0x7E, 's>='), ('jlt32', 0xA6, 0xAE, '<'),
+        ('jle32', 0xB6, 0xBE, '<='), ('jslt32', 0xC6, 0xCE, 's<'),
+        ('jsle32', 0xD6, 0xDE, 's<='),
+    ]
+    for mnem, op_k, op_x, gas_op in jmp32_all:
+        emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
+                  [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
+                  [(f'{mnem} r1, 7, $+8', f'if w1 {gas_op} 7 goto +0', 'jmp32')])
+        emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
+                  [f'rule {mnem} d:reg, s:reg, t => bpf.jcc 0x{op_x:02X}, d, s, 0, t'],
+                  [(f'{mnem} r1, r2, $+8', f'if w1 {gas_op} w2 goto +0', 'jmp32')])
+    out.append('')
+
+    # 5. Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2)
+    out.append('; ---- Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2) ----')
+    out.append('')
+    for mnem, op, cty in (('stb', 0x72, 'u8'), ('sth', 0x6A, 'u16'), ('stw', 0x62, 'u32'), ('stdw', 0x7A, 'u64')):
+        emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} [b:reg + o], v => bpf.insn 0x{op:02X}, b, 0, o, v'],
+                  [(f'{mnem} [r1 + 8], 7', f'*({cty} *)(r1 + 8) = 7', 'load-store')])
+    for mnem, op, cty in (('ldxsb', 0x91, 's8'), ('ldxsh', 0x89, 's16'), ('ldxsw', 0x81, 's32')):
+        emit_rule(mnem, f'RFC 9669, §5.2 Sign-Extension Load Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} d:reg, [b:reg + o] => bpf.insn 0x{op:02X}, d, b, o, 0'],
+                  [(f'{mnem} r1, [r2 + 8]', f'r1 = *({cty} *)(r2 + 8)', 'load-store')])
+    out.append('')
+
+    # 6. 64-bit Atomic Operations (RFC 9669 §5.3)
+    out.append('; ---- 64-bit Atomic Operations (RFC 9669 §5.3, BPF_ATOMIC | BPF_DW | BPF_STX = 0xDB) ----')
+    out.append('')
+    atomics = [
+        ('atomic.add', 0x00, 'lock *(u64 *)(r1 + 8) += r2'),
+        ('atomic.or', 0x40, 'lock *(u64 *)(r1 + 8) |= r2'),
+        ('atomic.and', 0x50, 'lock *(u64 *)(r1 + 8) &= r2'),
+        ('atomic.xor', 0xA0, 'lock *(u64 *)(r1 + 8) ^= r2'),
+        ('atomic.xchg', 0xE1, 'r2 = xchg_64(r1 + 8, r2)'),
+        ('atomic.cmpxchg', 0xF1, 'r0 = cmpxchg_64(r1 + 8, r0, r2)'),
+    ]
+    for mnem, imm_op, gas_s in atomics:
+        emit_rule(mnem, f'RFC 9669, §5.3 Atomic Operations ({mnem}: 0xDB, imm=0x{imm_op:02X})',
+                  [f'rule {mnem} [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x{imm_op:02X}'],
+                  [(f'{mnem} [r1 + 8], r2', gas_s, 'atomic')])
+    out.append('')
+
+    return '\n'.join(out), len(mnem_set), rules, tests
+
+
+# ============================================================================
+# 6. SPIR-V Core Grammar generator (from KhronosGroup/SPIRV-Headers)
+# ============================================================================
+
+SPIRV_GRAMMAR_URL = 'https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/main/include/spirv/unified1/spirv.core.grammar.json'
+
+
+def generate_spirv(cache_dir=None, online=False):
+    """Generate fixed-word-count SPIR-V core instructions (`lib/gen/spirv-ext.fi`) from Khronos JSON grammar."""
+    raw = read_spec(
+        'spirv/spirv.core.grammar.json',
+        SPIRV_GRAMMAR_URL,
+        os.path.join(cache_dir, 'spirv', 'spirv.core.grammar.json') if cache_dir else None,
+        online=online,
+    )
+    grammar = json.loads(raw.decode('utf-8'))
+    spec_doc = json.load(open(os.path.join(ROOT, 'docs', 'isa', 'spirv.json'), encoding='utf-8'))
+    spec_mnems = {m for fam in spec_doc['families'] for m in fam['instructions']}
+
+    buckets = {}
+    seen = set()
+    rules = 0
+    tests = []
+
+    for ins in grammar['instructions']:
+        opname = ins['opname']
+        opcode = ins['opcode']
+        cls = ins.get('class', '')
+        if opname not in spec_mnems or opname in seen:
+            continue
+        if cls in ('@exclude', 'Reserved'):
+            continue
+        ops = ins.get('operands', [])
+        ok = True
+        pnames = []
+        for idx, o in enumerate(ops):
+            q = o.get('quantifier')
+            if q == '?':
+                continue
+            if q == '*':
+                ok = False
+                break
+            kind = o['kind']
+            if kind in ('LiteralString', 'LiteralContextDependentNumber', 'LiteralExtInstInteger', 'LiteralSpecConstantOpInteger') or kind.startswith('Pair'):
+                ok = False
+                break
+            if kind == 'IdResultType':
+                pnames.append('ty')
+            elif kind == 'IdResult':
+                pnames.append('id')
+            else:
+                pnames.append(f'o{idx}')
+        if not ok:
+            continue
+        seen.add(opname)
+        wc = 1 + len(pnames)
+        head_word = f'({wc} << 16) | {opcode}'
+        sec = buckets.setdefault(cls or 'Core', [])
+        sec.append(f'@from "Khronos SPIR-V Unified Spec, §3.42 {cls or "Core"} ({opname}: opcode {opcode})"')
+        if pnames:
+            pat = ', '.join(pnames)
+            sec.append(f'rule {opname} {pat} => emit 4, {head_word}, {pat}')
+            sample = f'{opname} ' + ', '.join(str(i + 1) for i in range(len(pnames)))
+        else:
+            sec.append(f'rule {opname} => emit 4, {head_word}')
+            sample = opname
+        rules += 1
+        tests.append((sample, opcode, wc))
+
+    out = [
+        '; gen/spirv-ext.fi – Auto-generated Khronos SPIR-V fixed-word-count core instruction encodings.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    https://github.com/KhronosGroup/SPIRV-Headers (vendored in third_party/isa-specs/spirv/)',
+        '; Generator: python3 tools/gen_isa_rules.py spirv',
+        '; Layer:     opt-in raw SPIR-V binary word-stream rules (`emit 4, (wc << 16) | opcode, ...`).',
+        ';            Include after `lib/spirv.fi` for direct SPIR-V instruction emission.',
+        '',
+    ]
+    for cls in sorted(buckets.keys()):
+        out.append(f'; ---- {cls} ----')
+        out.append('')
+        out.extend(buckets[cls])
+        out.append('')
+
+    return '\n'.join(out), len(seen), rules, tests
+
+
+# ============================================================================
+# 7. Apple Metal AIR / LLVM 13.0.1 Bitcode generator (from LLVM Instruction.def & LLVMBitCodes.h)
+# ============================================================================
+
+AIR_INST_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/IR/Instruction.def'
+AIR_BC_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/Bitcode/LLVMBitCodes.h'
+
+
+def generate_air(cache_dir=None, online=False):
+    """Generate remaining GPU-relevant LLVM 13.0.1 / Metal AIR 2.5 bitcode rules (`lib/gen/air-ext.fi`)."""
+    bc_hdr = read_spec(
+        'air/LLVMBitCodes.h', AIR_BC_URL,
+        os.path.join(cache_dir, 'air', 'LLVMBitCodes.h') if cache_dir else None,
+        online=online,
+    ).decode('utf-8')
+    inst_def = read_spec(
+        'air/Instruction.def', AIR_INST_URL,
+        os.path.join(cache_dir, 'air', 'Instruction.def') if cache_dir else None,
+        online=online,
+    ).decode('utf-8')
+
+    def find_enum(name):
+        m = re.search(rf'\b{name}\s*=\s*(\d+)', bc_hdr)
+        assert m, f'enum {name} not found in LLVMBitCodes.h'
+        return int(m.group(1))
+
+    # Verify instruction names exist in vendored Instruction.def
+    def_ops = {m.group(1).lower() for m in re.finditer(r'HANDLE_[A-Z_]+_INST\s*\(\s*\d+\s*,\s*(\w+)\s*,\s*\w+\s*\)', inst_def)}
+    cast_names = [
+        'trunc', 'zext', 'sext', 'fptoui', 'fptosi', 'uitofp', 'sitofp',
+        'fptrunc', 'fpext', 'ptrtoint', 'inttoptr', 'bitcast', 'addrspacecast',
+    ]
+    fc_cast = find_enum('FUNC_CODE_INST_CAST')
+    fc_unop = find_enum('FUNC_CODE_INST_UNOP')
+    fc_cmp2 = find_enum('FUNC_CODE_INST_CMP2')
+    fc_unreach = find_enum('FUNC_CODE_INST_UNREACHABLE')
+    fc_fence = find_enum('FUNC_CODE_INST_FENCE')
+    fc_extelt = find_enum('FUNC_CODE_INST_EXTRACTELT')
+    fc_inselt = find_enum('FUNC_CODE_INST_INSERTELT')
+    fc_shuf = find_enum('FUNC_CODE_INST_SHUFFLEVEC')
+    fc_extval = find_enum('FUNC_CODE_INST_EXTRACTVAL')
+    fc_insval = find_enum('FUNC_CODE_INST_INSERTVAL')
+    fc_alloca = find_enum('FUNC_CODE_INST_ALLOCA')
+    fc_gep = find_enum('FUNC_CODE_INST_GEP')
+    fc_cmpxchg = find_enum('FUNC_CODE_INST_CMPXCHG')
+    fc_atomic = find_enum('FUNC_CODE_INST_ATOMICRMW')
+    fc_freeze = find_enum('FUNC_CODE_INST_FREEZE')
+    unop_fneg = find_enum('UNOP_FNEG')
+
+    out = [
+        '; gen/air-ext.fi – Auto-generated Apple Metal AIR 2.5 / LLVM 13.0.1 GPU bitcode instruction rules.',
+        ';',
+        '; GENERATED FILE – DO NOT EDIT BY HAND.',
+        '; Source:    https://github.com/llvm/llvm-project (llvmorg-13.0.1, vendored in third_party/isa-specs/air/)',
+        '; Generator: python3 tools/gen_isa_rules.py air',
+        '; Layer:     opt-in GPU-relevant LLVM IR bitcode rules (`air.bc.rec`); include after `lib/air.fi`.',
+        '',
+        '; ---- Floating-point FCmp predicates (LLVM LangRef fcmp) ----',
+        '',
+        'let air.fcmp.oeq = 1',
+        'let air.fcmp.ogt = 2',
+        'let air.fcmp.oge = 3',
+        'let air.fcmp.olt = 4',
+        'let air.fcmp.ole = 5',
+        'let air.fcmp.one = 6',
+        'let air.fcmp.ord = 7',
+        'let air.fcmp.uno = 8',
+        'let air.fcmp.ueq = 9',
+        'let air.fcmp.ugt = 10',
+        'let air.fcmp.uge = 11',
+        'let air.fcmp.ult = 12',
+        'let air.fcmp.ule = 13',
+        'let air.fcmp.une = 14',
+        '',
+        '; ---- Unary & Floating-Point Compare (LLVMBitCodes.h) ----',
+        '',
+        f'@from "LLVM Language Reference, fneg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNOP={fc_unop}, UNOP_FNEG={unop_fneg})"',
+        'rule air.fneg out, a',
+        '    air.in.body',
+        '    air.require a, air.f32',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_unop}, .next - a, {unop_fneg}',
+        '    air.ssa out, air.f32',
+        'end',
+        '',
+        f'@from "LLVM Language Reference, fcmp Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMP2={fc_cmp2})"',
+        'rule air.fcmp out, predicate, a, b',
+        '    air.in.body',
+        '    assert (predicate >= air.fcmp.oeq) & (predicate <= air.fcmp.une), "invalid AIR float predicate"',
+        '    air.require a, air.f32',
+        '    air.require b, air.f32',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_cmp2}, .next - a, .next - b, predicate',
+        '    air.ssa out, air.i1',
+        '    ghost air_state[6] = 1',
+        'end',
+        '',
+        '; ---- Conversion / Cast Operations (FUNC_CODE_INST_CAST) ----',
+        '',
+        f'@says "emit LLVM bitcode CAST record ({fc_cast}): [rel_val, dest_type_id, cast_opcode]"',
+        f'@from "LLVM Bitcode File Format, FUNCTION_BLOCK Contents (FUNC_CODE_INST_CAST={fc_cast})"',
+        'rule air.cast.raw out, val, dest_ty, opc',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_cast}, .next - val, dest_ty, opc',
+        '    air.ssa out, dest_ty',
+        'end',
+        '',
+    ]
+    mnems = {'fneg', 'fcmp'}
+    rules = 3  # fneg, fcmp, air.cast.raw
+    tests = ['air.fneg', 'air.fcmp']
+
+    for cname in cast_names:
+        cval = find_enum(f'CAST_{cname.upper()}')
+        out.append(f'@from "LLVM Language Reference, {cname} Instruction; LLVMBitCodes.h (CAST_{cname.upper()}={cval})"')
+        out.append(f'rule air.{cname} out, val, dest_ty => air.cast.raw out, val, dest_ty, {cval}')
+        mnems.add(cname)
+        rules += 1
+        tests.append(f'air.{cname}')
+
+    out.extend([
+        '',
+        '; ---- Vector, Aggregate, Memory, Atomic & Terminator Operations ----',
+        '',
+        f'@from "LLVM Language Reference, unreachable Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNREACHABLE={fc_unreach})"',
+        'rule air.unreachable',
+        '    air.in.body',
+        f'    air.bc.head {fc_unreach}, 0',
+        '    ghost air_state[4] = 1',
+        'end',
+        f'@from "LLVM Language Reference, fence Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FENCE={fc_fence})"',
+        'rule air.fence ordering, syncscope',
+        '    air.in.body',
+        f'    air.bc.rec {fc_fence}, ordering, syncscope',
+        'end',
+        f'@from "LLVM Language Reference, freeze Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FREEZE={fc_freeze})"',
+        'rule air.freeze out, val, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_freeze}, .next - val',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, extractelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTELT={fc_extelt})"',
+        'rule air.extractelement out, vec, idx, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_extelt}, .next - vec, .next - idx',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, insertelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTELT={fc_inselt})"',
+        'rule air.insertelement out, vec, val, idx, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_inselt}, .next - vec, .next - val, .next - idx',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, shufflevector Instruction; LLVMBitCodes.h (FUNC_CODE_INST_SHUFFLEVEC={fc_shuf})"',
+        'rule air.shufflevector out, v1, v2, mask, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_shuf}, .next - v1, .next - v2, .next - mask',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, extractvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTVAL={fc_extval})"',
+        'rule air.extractvalue out, agg, idx, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_extval}, .next - agg, idx',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, insertvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTVAL={fc_insval})"',
+        'rule air.insertvalue out, agg, val, idx, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_insval}, .next - agg, .next - val, idx',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, alloca Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ALLOCA={fc_alloca})"',
+        'rule air.alloca out, ty, count_ty, count, align',
+        '    air.in.body',
+        f'    air.bc.rec {fc_alloca}, ty, count_ty, count, align',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, getelementptr Instruction; LLVMBitCodes.h (FUNC_CODE_INST_GEP={fc_gep})"',
+        'rule air.getelementptr out, inbounds, ty, ptr, idx',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.rec {fc_gep}, inbounds, ty, .next - ptr, .next - idx',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, atomicrmw Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ATOMICRMW={fc_atomic})"',
+        'rule air.atomicrmw out, ptr, val, op, vol, ord, scope, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.head {fc_atomic}, 6',
+        '    air.bc.oper .next - ptr, .next - val, op, vol',
+        '    air.bc.oper ord, scope',
+        '    air.ssa out, ty',
+        'end',
+        f'@from "LLVM Language Reference, cmpxchg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMPXCHG={fc_cmpxchg})"',
+        'rule air.cmpxchg out, ptr, cmp, val, vol, succ_ord, scope, ty',
+        '    air.in.body',
+        '    let .next = air_state[1]',
+        f'    air.bc.head {fc_cmpxchg}, 6',
+        '    air.bc.oper .next - ptr, .next - cmp, .next - val, vol',
+        '    air.bc.oper succ_ord, scope',
+        '    air.ssa out, ty',
+        'end',
+        '',
+    ])
+    for extra in ('unreachable', 'fence', 'freeze', 'extractelement', 'insertelement', 'shufflevector',
+                  'extractvalue', 'insertvalue', 'alloca', 'getelementptr', 'atomicrmw', 'cmpxchg'):
+        mnems.add(extra)
+        rules += 1
+        tests.append(f'air.{extra}')
+
+    return '\n'.join(out), len(mnems), rules, tests
+
+
 def main():
     ap = argparse.ArgumentParser(description='Generate Fiat ISA extension rules from vendored/official machine-readable specs')
-    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm'], help='ISAs to generate')
+    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air'], help='ISAs to generate')
     ap.add_argument('--all', action='store_true', help='Generate all supported ISAs')
     ap.add_argument('--online', action='store_true', help='Fetch from upstream URLs instead of third_party/isa-specs/')
     ap.add_argument('--cache-dir', default=None, help='Optional cache directory when using --online')
     ap.add_argument('--write-tests', action='store_true', help='Write oracle test corpus JSON to cache dir')
     args = ap.parse_args()
 
-    targets = ['rv64', 'a64', 'x64', 'wasm'] if args.all else args.isas
+    targets = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air'] if args.all else args.isas
     if not targets:
         ap.error('specify at least one ISA or --all')
 
@@ -3578,6 +4058,12 @@ def main():
             continue
         elif isa == 'wasm':
             text, mnems, rules, tests = generate_wasm(args.cache_dir, online=args.online)
+        elif isa == 'ebpf':
+            text, mnems, rules, tests = generate_ebpf(args.cache_dir, online=args.online)
+        elif isa == 'spirv':
+            text, mnems, rules, tests = generate_spirv(args.cache_dir, online=args.online)
+        elif isa == 'air':
+            text, mnems, rules, tests = generate_air(args.cache_dir, online=args.online)
         else:
             continue
         out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')

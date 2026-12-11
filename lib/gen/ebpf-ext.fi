@@ -1,0 +1,199 @@
+; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) extension encodings.
+;
+; GENERATED FILE – DO NOT EDIT BY HAND.
+; Source:    RFC 9669 (BPF Instruction Set Architecture, October 2024)
+; Generator: python3 tools/gen_isa_rules.py ebpf
+; Layer:     native eBPF ISA extension rules, included by `lib/ebpf.fi`.
+; Note:      never shadows hand-written rules in `lib/ebpf.fi` (byte identity preserved).
+
+; ---- Remaining 64-bit ALU (RFC 9669 §4.1) ----
+
+@from "RFC 9669, §4.1 Arithmetic Instructions (SDIV64 imm: 0x37, off=1)"
+rule sdiv d:reg, v => bpf.insn 0x37, d, 0, 1, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (SDIV64 reg: 0x3F, off=1)"
+rule sdiv d:reg, s:reg => bpf.insn 0x3F, d, s, 1, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (SMOD64 imm: 0x97, off=1)"
+rule smod d:reg, v => bpf.insn 0x97, d, 0, 1, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (SMOD64 reg: 0x9F, off=1)"
+rule smod d:reg, s:reg => bpf.insn 0x9F, d, s, 1, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0xBF, off=8/16/32)"
+rule movsx d:reg, s:reg, bits
+    assert (bits == 8) | (bits == 16) | (bits == 32)
+    bpf.insn 0xBF, d, s, bits, 0
+end
+
+; ---- Remaining 32-bit ALU (RFC 9669 §4.1) ----
+
+@from "RFC 9669, §4.1 Arithmetic Instructions (MUL32 imm: 0x24)"
+rule mul32 d:reg, v => bpf.insn 0x24, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (MUL32 reg: 0x2C)"
+rule mul32 d:reg, s:reg => bpf.insn 0x2C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (DIV32 imm: 0x34)"
+rule div32 d:reg, v => bpf.insn 0x34, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (DIV32 reg: 0x3C)"
+rule div32 d:reg, s:reg => bpf.insn 0x3C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (OR32 imm: 0x44)"
+rule or32 d:reg, v => bpf.insn 0x44, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (OR32 reg: 0x4C)"
+rule or32 d:reg, s:reg => bpf.insn 0x4C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (AND32 imm: 0x54)"
+rule and32 d:reg, v => bpf.insn 0x54, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (AND32 reg: 0x5C)"
+rule and32 d:reg, s:reg => bpf.insn 0x5C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (LSH32 imm: 0x64)"
+rule lsh32 d:reg, v => bpf.insn 0x64, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (LSH32 reg: 0x6C)"
+rule lsh32 d:reg, s:reg => bpf.insn 0x6C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (RSH32 imm: 0x74)"
+rule rsh32 d:reg, v => bpf.insn 0x74, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (RSH32 reg: 0x7C)"
+rule rsh32 d:reg, s:reg => bpf.insn 0x7C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (MOD32 imm: 0x94)"
+rule mod32 d:reg, v => bpf.insn 0x94, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (MOD32 reg: 0x9C)"
+rule mod32 d:reg, s:reg => bpf.insn 0x9C, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (XOR32 imm: 0xA4)"
+rule xor32 d:reg, v => bpf.insn 0xA4, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (XOR32 reg: 0xAC)"
+rule xor32 d:reg, s:reg => bpf.insn 0xAC, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (ARSH32 imm: 0xC4)"
+rule arsh32 d:reg, v => bpf.insn 0xC4, d, 0, 0, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (ARSH32 reg: 0xCC)"
+rule arsh32 d:reg, s:reg => bpf.insn 0xCC, d, s, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (NEG32: 0x84)"
+rule neg32 d:reg => bpf.insn 0x84, d, 0, 0, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (SDIV32 imm: 0x34, off=1)"
+rule sdiv32 d:reg, v => bpf.insn 0x34, d, 0, 1, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (SDIV32 reg: 0x3C, off=1)"
+rule sdiv32 d:reg, s:reg => bpf.insn 0x3C, d, s, 1, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (SMOD32 imm: 0x94, off=1)"
+rule smod32 d:reg, v => bpf.insn 0x94, d, 0, 1, v
+@from "RFC 9669, §4.1 Arithmetic Instructions (SMOD32 reg: 0x9C, off=1)"
+rule smod32 d:reg, s:reg => bpf.insn 0x9C, d, s, 1, 0
+@from "RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0xBC, off=8/16)"
+rule movsx32 d:reg, s:reg, bits
+    assert (bits == 8) | (bits == 16)
+    bpf.insn 0xBC, d, s, bits, 0
+end
+
+; ---- Byte Swap Instructions (RFC 9669 §4.2) ----
+
+@from "RFC 9669, §4.2 Byte Swap Instructions (LE16: 0xD4, imm=16)"
+rule le16 d:reg => bpf.insn 0xD4, d, 0, 0, 16
+@from "RFC 9669, §4.2 Byte Swap Instructions (LE32: 0xD4, imm=32)"
+rule le32 d:reg => bpf.insn 0xD4, d, 0, 0, 32
+@from "RFC 9669, §4.2 Byte Swap Instructions (LE64: 0xD4, imm=64)"
+rule le64 d:reg => bpf.insn 0xD4, d, 0, 0, 64
+@from "RFC 9669, §4.2 Byte Swap Instructions (BE16: 0xDC, imm=16)"
+rule be16 d:reg => bpf.insn 0xDC, d, 0, 0, 16
+@from "RFC 9669, §4.2 Byte Swap Instructions (BE32: 0xDC, imm=32)"
+rule be32 d:reg => bpf.insn 0xDC, d, 0, 0, 32
+@from "RFC 9669, §4.2 Byte Swap Instructions (BE64: 0xDC, imm=64)"
+rule be64 d:reg => bpf.insn 0xDC, d, 0, 0, 64
+@from "RFC 9669, §4.2 Byte Swap Instructions (BSWAP16: 0xD7, imm=16)"
+rule bswap16 d:reg => bpf.insn 0xD7, d, 0, 0, 16
+@from "RFC 9669, §4.2 Byte Swap Instructions (BSWAP32: 0xD7, imm=32)"
+rule bswap32 d:reg => bpf.insn 0xD7, d, 0, 0, 32
+@from "RFC 9669, §4.2 Byte Swap Instructions (BSWAP64: 0xD7, imm=64)"
+rule bswap64 d:reg => bpf.insn 0xD7, d, 0, 0, 64
+
+; ---- Remaining 64-bit & 32-bit Jump Instructions (RFC 9669 §4.3) ----
+
+@from "RFC 9669, §4.3 Jump Instructions (JSET imm: 0x45)"
+rule jset d:reg, v, t => bpf.jcc 0x45, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSET reg: 0x4D)"
+rule jset d:reg, s:reg, t => bpf.jcc 0x4D, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGE imm: 0x75)"
+rule jsge d:reg, v, t => bpf.jcc 0x75, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGE reg: 0x7D)"
+rule jsge d:reg, s:reg, t => bpf.jcc 0x7D, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLT imm: 0xC5)"
+rule jslt d:reg, v, t => bpf.jcc 0xC5, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLT reg: 0xCD)"
+rule jslt d:reg, s:reg, t => bpf.jcc 0xCD, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLE imm: 0xD5)"
+rule jsle d:reg, v, t => bpf.jcc 0xD5, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLE reg: 0xDD)"
+rule jsle d:reg, s:reg, t => bpf.jcc 0xDD, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JA32: 0x06, 32-bit imm offset)"
+rule ja32 t
+    let .d = t - ($ + 8)
+    assert (.d & 7) == 0
+    bpf.insn 0x06, 0, 0, 0, .d >> 3
+end
+@from "RFC 9669, §4.3 Jump Instructions (JEQ32 imm: 0x16)"
+rule jeq32 d:reg, v, t => bpf.jcc 0x16, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JEQ32 reg: 0x1E)"
+rule jeq32 d:reg, s:reg, t => bpf.jcc 0x1E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JGT32 imm: 0x26)"
+rule jgt32 d:reg, v, t => bpf.jcc 0x26, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JGT32 reg: 0x2E)"
+rule jgt32 d:reg, s:reg, t => bpf.jcc 0x2E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JGE32 imm: 0x36)"
+rule jge32 d:reg, v, t => bpf.jcc 0x36, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JGE32 reg: 0x3E)"
+rule jge32 d:reg, s:reg, t => bpf.jcc 0x3E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSET32 imm: 0x46)"
+rule jset32 d:reg, v, t => bpf.jcc 0x46, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSET32 reg: 0x4E)"
+rule jset32 d:reg, s:reg, t => bpf.jcc 0x4E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JNE32 imm: 0x56)"
+rule jne32 d:reg, v, t => bpf.jcc 0x56, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JNE32 reg: 0x5E)"
+rule jne32 d:reg, s:reg, t => bpf.jcc 0x5E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGT32 imm: 0x66)"
+rule jsgt32 d:reg, v, t => bpf.jcc 0x66, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGT32 reg: 0x6E)"
+rule jsgt32 d:reg, s:reg, t => bpf.jcc 0x6E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGE32 imm: 0x76)"
+rule jsge32 d:reg, v, t => bpf.jcc 0x76, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSGE32 reg: 0x7E)"
+rule jsge32 d:reg, s:reg, t => bpf.jcc 0x7E, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JLT32 imm: 0xA6)"
+rule jlt32 d:reg, v, t => bpf.jcc 0xA6, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JLT32 reg: 0xAE)"
+rule jlt32 d:reg, s:reg, t => bpf.jcc 0xAE, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JLE32 imm: 0xB6)"
+rule jle32 d:reg, v, t => bpf.jcc 0xB6, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JLE32 reg: 0xBE)"
+rule jle32 d:reg, s:reg, t => bpf.jcc 0xBE, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLT32 imm: 0xC6)"
+rule jslt32 d:reg, v, t => bpf.jcc 0xC6, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLT32 reg: 0xCE)"
+rule jslt32 d:reg, s:reg, t => bpf.jcc 0xCE, d, s, 0, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLE32 imm: 0xD6)"
+rule jsle32 d:reg, v, t => bpf.jcc 0xD6, d, 0, v, t
+@from "RFC 9669, §4.3 Jump Instructions (JSLE32 reg: 0xDE)"
+rule jsle32 d:reg, s:reg, t => bpf.jcc 0xDE, d, s, 0, t
+
+; ---- Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2) ----
+
+@from "RFC 9669, §5.1 Regular Load and Store Operations (STB: 0x72)"
+rule stb [b:reg + o], v => bpf.insn 0x72, b, 0, o, v
+@from "RFC 9669, §5.1 Regular Load and Store Operations (STH: 0x6A)"
+rule sth [b:reg + o], v => bpf.insn 0x6A, b, 0, o, v
+@from "RFC 9669, §5.1 Regular Load and Store Operations (STW: 0x62)"
+rule stw [b:reg + o], v => bpf.insn 0x62, b, 0, o, v
+@from "RFC 9669, §5.1 Regular Load and Store Operations (STDW: 0x7A)"
+rule stdw [b:reg + o], v => bpf.insn 0x7A, b, 0, o, v
+@from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSB: 0x91)"
+rule ldxsb d:reg, [b:reg + o] => bpf.insn 0x91, d, b, o, 0
+@from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSH: 0x89)"
+rule ldxsh d:reg, [b:reg + o] => bpf.insn 0x89, d, b, o, 0
+@from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSW: 0x81)"
+rule ldxsw d:reg, [b:reg + o] => bpf.insn 0x81, d, b, o, 0
+
+; ---- 64-bit Atomic Operations (RFC 9669 §5.3, BPF_ATOMIC | BPF_DW | BPF_STX = 0xDB) ----
+
+@from "RFC 9669, §5.3 Atomic Operations (atomic.add: 0xDB, imm=0x00)"
+rule atomic.add [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x00
+@from "RFC 9669, §5.3 Atomic Operations (atomic.or: 0xDB, imm=0x40)"
+rule atomic.or [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x40
+@from "RFC 9669, §5.3 Atomic Operations (atomic.and: 0xDB, imm=0x50)"
+rule atomic.and [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x50
+@from "RFC 9669, §5.3 Atomic Operations (atomic.xor: 0xDB, imm=0xA0)"
+rule atomic.xor [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xA0
+@from "RFC 9669, §5.3 Atomic Operations (atomic.xchg: 0xDB, imm=0xE1)"
+rule atomic.xchg [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xE1
+@from "RFC 9669, §5.3 Atomic Operations (atomic.cmpxchg: 0xDB, imm=0xF1)"
+rule atomic.cmpxchg [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xF1

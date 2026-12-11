@@ -195,6 +195,40 @@
           "sha256": "489fc430c7cc1654953be8f98f2c912efb39b07d66e95d0ff3fdcfac1a564b94"
         }
       }
+    },
+    "spirv": {
+      "upstream": "https://github.com/KhronosGroup/SPIRV-Headers",
+      "revision": "main",
+      "license": "MIT",
+      "files": {
+        "spirv/LICENSE": {
+          "bytes": 23503,
+          "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+        },
+        "spirv/spirv.core.grammar.json": {
+          "bytes": 635256,
+          "sha256": "efd18038957f4f2feccc7363022bc83f429a45eacd7502fffee980c4d50846d4"
+        }
+      }
+    },
+    "air": {
+      "upstream": "https://github.com/llvm/llvm-project",
+      "revision": "llvmorg-13.0.1",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "files": {
+        "air/LICENSE.TXT": {
+          "bytes": 15141,
+          "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+        },
+        "air/Instruction.def": {
+          "bytes": 8735,
+          "sha256": "dc3a6d98f7af51318a97c6dcbbd2e3afe05f78c6008e737cfe29d481cb8f35a3"
+        },
+        "air/LLVMBitCodes.h": {
+          "bytes": 27812,
+          "sha256": "5937fce13d5ec3ed0d01875f9e26a838ff492dadbb19d14f19b019ba1753c7c0"
+        }
+      }
     }
   }
 }
