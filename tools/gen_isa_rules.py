@@ -375,6 +375,253 @@ def generate_rv64(cache_dir, online=False):
             out.extend(section_lines)
             out.append('')
 
+    # ---- RV64C 16-bit compressed instructions (rv_c + rv64_c) ----
+    c_lines = []
+    for ext_file in ('rv_c', 'rv64_c'):
+        raw_c = read_spec(
+            f'rv64/extensions/{ext_file}',
+            f'{RV64_BASE_URL}/extensions/{ext_file}',
+            os.path.join(cache_dir, 'rv64', ext_file) if cache_dir else None,
+            online=online,
+        ).decode('utf-8')
+        for raw_line in raw_c.splitlines():
+            line = raw_line.split('#', 1)[0].strip()
+            if not line or line.startswith('$'):
+                continue
+            toks = line.split()
+            mnem = toks[0]
+            if mnem in existing or mnem in seen:
+                continue
+            fixed = 0
+            fields = []
+            for tok in toks[1:]:
+                if '=' in tok:
+                    lhs, rhs = tok.split('=', 1)
+                    val = int(rhs, 0)
+                    lo = int(lhs.split('..', 1)[1]) if '..' in lhs else int(lhs)
+                    fixed |= (val << lo)
+                else:
+                    fields.append(tok)
+            fset = tuple(fields)
+            from_str = f'RISC-V Unprivileged Spec, Ch. 16 (C-extension, {ext_file})'
+
+            def emit_c(pat, asserts, parts, gas_s, fiat_s):
+                nonlocal total_rules
+                c_lines.append(f'@from "{from_str}"')
+                expr = ' | '.join([f'0x{fixed:04X}'] + parts) if parts else f'0x{fixed:04X}'
+                if not asserts:
+                    c_lines.append(f'rule {mnem} {pat} => emit 2, {expr}' if pat else f'rule {mnem} => emit 2, {expr}')
+                else:
+                    c_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                    for a in asserts:
+                        c_lines.append(f'    assert {a}')
+                    c_lines.append(f'    emit 2, {expr}')
+                    c_lines.append('end')
+                total_rules += 1
+                test_cases.append((fiat_s, gas_s, ext_file))
+
+            if mnem == 'c.ebreak':
+                emit_c('', [], [], 'c.ebreak', 'c.ebreak')
+            elif mnem == 'c.nop':
+                emit_c('', [], [], 'c.nop', 'c.nop')
+            elif fset == ('rd_p', 'c_nzuimm10'):
+                # c.addi4spn rd', sp, nzuimm (4-byte aligned, 4..1020)
+                emit_c(
+                    'd:reg, imm',
+                    ['d >= 8', 'd < 16', 'imm > 0', 'imm < 1024', '(imm & 3) == 0'],
+                    [
+                        '(((imm >> 3) & 1) << 5)', '(((imm >> 2) & 1) << 6)',
+                        '(((imm >> 6) & 0xF) << 7)', '(((imm >> 4) & 3) << 11)',
+                        '((d - 8) << 2)',
+                    ],
+                    'c.addi4spn x8, sp, 16', 'c.addi4spn x8, 16',
+                )
+            elif fset == ('rd_p', 'rs1_p', 'c_uimm7lo', 'c_uimm7hi'):
+                # c.lw rd', uimm(rs1') (4-byte aligned, 0..124)
+                emit_c(
+                    'd:reg, [s1:reg + imm]',
+                    ['d >= 8', 'd < 16', 's1 >= 8', 's1 < 16', 'imm >= 0', 'imm < 128', '(imm & 3) == 0'],
+                    [
+                        '(((imm >> 6) & 1) << 5)', '(((imm >> 2) & 1) << 6)',
+                        '(((imm >> 3) & 7) << 10)', '((s1 - 8) << 7)', '((d - 8) << 2)',
+                    ],
+                    'c.lw x8, 24(x9)', 'c.lw x8, [x9 + 24]',
+                )
+            elif fset == ('rs1_p', 'rs2_p', 'c_uimm7lo', 'c_uimm7hi'):
+                # c.sw rs2', uimm(rs1')
+                emit_c(
+                    '[s1:reg + imm], s2:reg',
+                    ['s1 >= 8', 's1 < 16', 's2 >= 8', 's2 < 16', 'imm >= 0', 'imm < 128', '(imm & 3) == 0'],
+                    [
+                        '(((imm >> 6) & 1) << 5)', '(((imm >> 2) & 1) << 6)',
+                        '(((imm >> 3) & 7) << 10)', '((s1 - 8) << 7)', '((s2 - 8) << 2)',
+                    ],
+                    'c.sw x9, 24(x8)', 'c.sw [x8 + 24], x9',
+                )
+            elif fset == ('rd_p', 'rs1_p', 'c_uimm8lo', 'c_uimm8hi'):
+                # c.ld rd', uimm(rs1') (8-byte aligned, 0..248)
+                emit_c(
+                    'd:reg, [s1:reg + imm]',
+                    ['d >= 8', 'd < 16', 's1 >= 8', 's1 < 16', 'imm >= 0', 'imm < 256', '(imm & 7) == 0'],
+                    [
+                        '(((imm >> 6) & 3) << 5)', '(((imm >> 3) & 7) << 10)',
+                        '((s1 - 8) << 7)', '((d - 8) << 2)',
+                    ],
+                    'c.ld x8, 24(x9)', 'c.ld x8, [x9 + 24]',
+                )
+            elif fset == ('rs1_p', 'rs2_p', 'c_uimm8hi', 'c_uimm8lo'):
+                # c.sd rs2', uimm(rs1')
+                emit_c(
+                    '[s1:reg + imm], s2:reg',
+                    ['s1 >= 8', 's1 < 16', 's2 >= 8', 's2 < 16', 'imm >= 0', 'imm < 256', '(imm & 7) == 0'],
+                    [
+                        '(((imm >> 6) & 3) << 5)', '(((imm >> 3) & 7) << 10)',
+                        '((s1 - 8) << 7)', '((s2 - 8) << 2)',
+                    ],
+                    'c.sd x9, 24(x8)', 'c.sd [x8 + 24], x9',
+                )
+            elif fset in (('rd_rs1_n0', 'c_nzimm6lo', 'c_nzimm6hi'), ('rd_rs1_n0', 'c_imm6lo', 'c_imm6hi'), ('rd_n0', 'c_imm6lo', 'c_imm6hi')):
+                # c.addi / c.addiw / c.li (signed 6-bit imm -32..31, rd != 0)
+                asserts = ['d != 0', 'imm >= -32', 'imm < 32']
+                if 'c_nzimm6lo' in fset:
+                    asserts.append('imm != 0')
+                emit_c(
+                    'd:reg, imm', asserts,
+                    ['(((imm >> 5) & 1) << 12)', '((imm & 0x1F) << 2)', '(d << 7)'],
+                    f'{mnem} x5, 3', f'{mnem} x5, 3',
+                )
+            elif fset == ('c_nzimm10hi', 'c_nzimm10lo'):
+                # c.addi16sp sp, nzimm (16-byte aligned, -512..496, != 0)
+                emit_c(
+                    'imm',
+                    ['imm >= -512', 'imm < 512', 'imm != 0', '(imm & 15) == 0'],
+                    [
+                        '(((imm >> 9) & 1) << 12)', '(((imm >> 4) & 1) << 6)',
+                        '(((imm >> 6) & 1) << 5)', '(((imm >> 7) & 3) << 3)',
+                        '(((imm >> 5) & 1) << 2)',
+                    ],
+                    'c.addi16sp sp, 16', 'c.addi16sp 16',
+                )
+            elif fset == ('rd_n2', 'c_nzimm18hi', 'c_nzimm18lo'):
+                # c.lui rd, nzimm (rd != 0, rd != 2, imm in 1..31 or -32..-1)
+                emit_c(
+                    'd:reg, imm',
+                    ['d != 0', 'd != 2', 'imm >= -32', 'imm < 32', 'imm != 0'],
+                    ['(((imm >> 5) & 1) << 12)', '((imm & 0x1F) << 2)', '(d << 7)'],
+                    'c.lui x5, 3', 'c.lui x5, 3',
+                )
+            elif fset == ('rd_rs1_p', 'c_imm6hi', 'c_imm6lo'):
+                # c.andi rd', imm (-32..31)
+                emit_c(
+                    'd:reg, imm',
+                    ['d >= 8', 'd < 16', 'imm >= -32', 'imm < 32'],
+                    ['(((imm >> 5) & 1) << 12)', '((imm & 0x1F) << 2)', '((d - 8) << 7)'],
+                    'c.andi x8, 3', 'c.andi x8, 3',
+                )
+            elif fset == ('rd_rs1_p', 'c_nzuimm6lo', 'c_nzuimm6hi'):
+                # c.srli / c.srai rd', shamt (1..63)
+                emit_c(
+                    'd:reg, imm',
+                    ['d >= 8', 'd < 16', 'imm > 0', 'imm < 64'],
+                    ['(((imm >> 5) & 1) << 12)', '((imm & 0x1F) << 2)', '((d - 8) << 7)'],
+                    f'{mnem} x8, 3', f'{mnem} x8, 3',
+                )
+            elif fset == ('rd_rs1_n0', 'c_nzuimm6hi', 'c_nzuimm6lo'):
+                # c.slli rd, shamt (1..63, rd != 0)
+                emit_c(
+                    'd:reg, imm',
+                    ['d != 0', 'imm > 0', 'imm < 64'],
+                    ['(((imm >> 5) & 1) << 12)', '((imm & 0x1F) << 2)', '(d << 7)'],
+                    'c.slli x5, 3', 'c.slli x5, 3',
+                )
+            elif fset == ('rd_rs1_p', 'rs2_p'):
+                # c.sub / c.xor / c.or / c.and / c.subw / c.addw
+                emit_c(
+                    'd:reg, s2:reg',
+                    ['d >= 8', 'd < 16', 's2 >= 8', 's2 < 16'],
+                    ['((d - 8) << 7)', '((s2 - 8) << 2)'],
+                    f'{mnem} x8, x9', f'{mnem} x8, x9',
+                )
+            elif fset == ('c_imm12',):
+                # c.j target (PC-relative 2-byte aligned, -2048..2046)
+                emit_c(
+                    'off',
+                    ['off >= -2048', 'off < 2048', '(off & 1) == 0'],
+                    [
+                        '(((off >> 11) & 1) << 12)', '(((off >> 4) & 1) << 11)',
+                        '(((off >> 8) & 3) << 9)', '(((off >> 10) & 1) << 8)',
+                        '(((off >> 6) & 1) << 7)', '(((off >> 7) & 1) << 6)',
+                        '(((off >> 1) & 7) << 3)', '(((off >> 5) & 1) << 2)',
+                    ],
+                    'c.j .+16', 'c.j 16',
+                )
+            elif fset == ('rs1_p', 'c_bimm9lo', 'c_bimm9hi'):
+                # c.beqz / c.bnez rs1', off (-256..254, 2-byte aligned)
+                emit_c(
+                    's1:reg, off',
+                    ['s1 >= 8', 's1 < 16', 'off >= -256', 'off < 256', '(off & 1) == 0'],
+                    [
+                        '(((off >> 8) & 1) << 12)', '(((off >> 3) & 3) << 10)',
+                        '(((off >> 6) & 3) << 5)', '(((off >> 1) & 3) << 3)',
+                        '(((off >> 5) & 1) << 2)', '((s1 - 8) << 7)',
+                    ],
+                    f'{mnem} x8, .+16', f'{mnem} x8, 16',
+                )
+            elif fset == ('rd_n0', 'c_uimm8sphi', 'c_uimm8splo'):
+                # c.lwsp rd, uimm(sp) (4-byte aligned, 0..252, rd != 0)
+                emit_c(
+                    'd:reg, imm',
+                    ['d != 0', 'imm >= 0', 'imm < 256', '(imm & 3) == 0'],
+                    [
+                        '(((imm >> 5) & 1) << 12)', '(((imm >> 2) & 7) << 4)',
+                        '(((imm >> 6) & 3) << 2)', '(d << 7)',
+                    ],
+                    'c.lwsp x5, 24(sp)', 'c.lwsp x5, 24',
+                )
+            elif fset == ('rd_n0', 'c_uimm9sphi', 'c_uimm9splo'):
+                # c.ldsp rd, uimm(sp) (8-byte aligned, 0..504, rd != 0)
+                emit_c(
+                    'd:reg, imm',
+                    ['d != 0', 'imm >= 0', 'imm < 512', '(imm & 7) == 0'],
+                    [
+                        '(((imm >> 5) & 1) << 12)', '(((imm >> 3) & 3) << 5)',
+                        '(((imm >> 6) & 7) << 2)', '(d << 7)',
+                    ],
+                    'c.ldsp x5, 24(sp)', 'c.ldsp x5, 24',
+                )
+            elif fset == ('c_rs2', 'c_uimm8sp_s'):
+                # c.swsp rs2, uimm(sp) (4-byte aligned, 0..252)
+                emit_c(
+                    's2:reg, imm',
+                    ['imm >= 0', 'imm < 256', '(imm & 3) == 0'],
+                    ['(((imm >> 2) & 0xF) << 9)', '(((imm >> 6) & 3) << 7)', '(s2 << 2)'],
+                    'c.swsp x5, 24(sp)', 'c.swsp x5, 24',
+                )
+            elif fset == ('c_rs2', 'c_uimm9sp_s'):
+                # c.sdsp rs2, uimm(sp) (8-byte aligned, 0..504)
+                emit_c(
+                    's2:reg, imm',
+                    ['imm >= 0', 'imm < 512', '(imm & 7) == 0'],
+                    ['(((imm >> 3) & 7) << 10)', '(((imm >> 6) & 7) << 7)', '(s2 << 2)'],
+                    'c.sdsp x5, 24(sp)', 'c.sdsp x5, 24',
+                )
+            elif fset in (('rs1_n0',), ('c_rs1_n0',)):
+                # c.jr / c.jalr rs1 (rs1 != 0)
+                emit_c('s1:reg', ['s1 != 0'], ['(s1 << 7)'], f'{mnem} x5', f'{mnem} x5')
+            elif fset in (('rd_n0', 'c_rs2_n0'), ('rd_rs1_n0', 'c_rs2_n0')):
+                # c.mv / c.add rd, rs2 (rd != 0, rs2 != 0)
+                emit_c('d:reg, s2:reg', ['d != 0', 's2 != 0'], ['(d << 7)', '(s2 << 2)'], f'{mnem} x5, x6', f'{mnem} x5, x6')
+            else:
+                continue
+            seen.add(mnem)
+            total_mnems += 1
+
+    if c_lines:
+        out.append('; ---- Compressed 16-bit Instructions (RV64C: rv_c + rv64_c) ----')
+        out.append('')
+        out.extend(c_lines)
+        out.append('')
+
     return '\n'.join(out), total_mnems, total_rules, test_cases
 
 
@@ -640,7 +887,7 @@ A64_XML_URL = 'https://developer.arm.com/-/media/developer/products/architecture
 
 A64_ALLOWED_FEATURES = {
     '', 'FEAT_LSE', 'FEAT_CRC32', 'FEAT_RCPC', 'FEAT_RCPC2', 'FEAT_LRCPC', 'FEAT_LRCPC2',
-    'FEAT_FRINTTS', 'FEAT_FlagM', 'FEAT_FlagM2', 'FEAT_SB',
+    'FEAT_FRINTTS', 'FEAT_FlagM', 'FEAT_FlagM2', 'FEAT_SB', 'FEAT_RAS', 'FEAT_DGH', 'FEAT_WFxT',
     'FEAT_SPECRES', 'FEAT_JSCVT', 'FEAT_DPB', 'FEAT_DOTPROD',
     'FEAT_PAuth', 'FEAT_CSSC',
 }
@@ -651,6 +898,9 @@ A64_TEMPLATES = {
     '': ([], []),
     '<Xd>': (
         [('d:reg', 'Rd', 'x1', 'x1')], [],
+    ),
+    '<Xt>': (
+        [('t:reg', 'Rd', 'x1', 'x1')], [],
     ),
     '<Xn>': (
         [('n:reg', 'Rn', 'x1', 'x1')], [],
@@ -690,6 +940,30 @@ A64_TEMPLATES = {
     ),
     '<Xd>, <Wn>, <Wm>, <Xa>': (
         [('d:reg', 'Rd', 'x1', 'x1'), ('n:wreg', 'Rn', 'w2', 'w2'), ('m:wreg', 'Rm', 'w3', 'w3'), ('a:reg', 'Ra', 'x4', 'x4')], [],
+    ),
+    '<Wd>, <Wn>, <Wm>, <cond>': (
+        [('d:wreg', 'Rd', 'w1', 'w1'), ('n:wreg', 'Rn', 'w2', 'w2'), ('m:wreg', 'Rm', 'w3', 'w3'), ('cond', 'cond', '0', 'eq')],
+        ['cond >= 0', 'cond < 16'],
+    ),
+    '<Xd>, <Xn>, <Xm>, <cond>': (
+        [('d:reg', 'Rd', 'x1', 'x1'), ('n:reg', 'Rn', 'x2', 'x2'), ('m:reg', 'Rm', 'x3', 'x3'), ('cond', 'cond', '0', 'eq')],
+        ['cond >= 0', 'cond < 16'],
+    ),
+    '<Sd>, <Sn>, <Sm>, <cond>': (
+        [('d:sreg', 'Rd', 'f1', 's1'), ('n:sreg', 'Rn', 'f2', 's2'), ('m:sreg', 'Rm', 'f3', 's3'), ('cond', 'cond', '0', 'eq')],
+        ['cond >= 0', 'cond < 16'],
+    ),
+    '<Dd>, <Dn>, <Dm>, <cond>': (
+        [('d:freg', 'Rd', 'd1', 'd1'), ('n:freg', 'Rn', 'd2', 'd2'), ('m:freg', 'Rm', 'd3', 'd3'), ('cond', 'cond', '0', 'eq')],
+        ['cond >= 0', 'cond < 16'],
+    ),
+    '<Sn>, <Sm>, #<nzcv>, <cond>': (
+        [('n:sreg', 'Rn', 'f1', 's1'), ('m:sreg', 'Rm', 'f2', 's2'), ('nzcv', 'nzcv', '0', '#0'), ('cond', 'cond', '0', 'eq')],
+        ['nzcv >= 0', 'nzcv < 16', 'cond >= 0', 'cond < 16'],
+    ),
+    '<Dn>, <Dm>, #<nzcv>, <cond>': (
+        [('n:freg', 'Rn', 'd1', 'd1'), ('m:freg', 'Rm', 'd2', 'd2'), ('nzcv', 'nzcv', '0', '#0'), ('cond', 'cond', '0', 'eq')],
+        ['nzcv >= 0', 'nzcv < 16', 'cond >= 0', 'cond < 16'],
     ),
     '<Sd>, <Sn>': (
         [('d:sreg', 'Rd', 'f1', 's1'), ('n:sreg', 'Rn', 'f2', 's2')], [],
@@ -765,6 +1039,12 @@ A64_TEMPLATES = {
     ),
     '#<imm>': (
         [('imm', 'imm16', '7', '#7')], ['imm >= 0', 'imm < 65536'],
+    ),
+    '{#<imm>}': (
+        [('imm', 'imm16', '7', '#7')], ['imm >= 0', 'imm < 65536'],
+    ),
+    '<option>|#<imm>': (
+        [('opt', 'CRm', '15', '#15')], ['opt >= 0', 'opt < 16'],
     ),
 }
 
@@ -982,8 +1262,8 @@ A64_SIMD_FEATURES = {
 _A64_SIMD_TOK_RE = re.compile(
     r'^(?:'
     r'<(?:V|Z|P|X|W|B|H|S|D|Q)[a-z0-9]*>(?:\.(?:<T[a-z0-9]*>|16B|8B|8H|4H|4S|2S|2D|1D|1Q|B|H|S|D|Q))?'
-    r'|<V[a-z0-9]*><[a-z0-9]+>'
-    r'|<Pg>/(?:M|Z)'
+    r'|<(?:V[a-z0-9]*|R)><[a-z0-9]+>'
+    r'|<Pg>/(?:M|Z|<ZM>)'
     r')$'
 )
 
@@ -1021,7 +1301,7 @@ def _a64_parse_valuetables(root):
 
 def _a64_resolve_op(tok, sym_vals, var_fields):
     """Map an Arm XML operand token + resolved symbol values -> (fiat_cls, xml_field, fiat_sample_fmt, gas_sample_fmt) or None."""
-    # Governing predicate <Pg>/M or <Pg>/Z
+    # Governing predicate <Pg>/M, <Pg>/Z, or <Pg>/<ZM>
     if tok == '<Pg>/M':
         if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
             return None
@@ -1030,9 +1310,18 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
         if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
             return None
         return ('pz', 'Pg', 'p{i}.z', 'p{i}/z')
+    if tok == '<Pg>/<ZM>':
+        if 'Pg' not in var_fields or var_fields['Pg'][2] != 3:
+            return None
+        zm = sym_vals.get('<ZM>')
+        if zm == 'M':
+            return ('pm', 'Pg', 'p{i}.m', 'p{i}/m')
+        if zm == 'Z':
+            return ('pz', 'Pg', 'p{i}.z', 'p{i}/z')
+        return None
 
-    # Scalar <V><d>, <Va><n>, <Vb><d>
-    m_v = re.match(r'^<(V[a-z0-9]*)><([a-z0-9]+)>$', tok)
+    # Scalar <V><d>, <Va><n>, <Vb><d>, or GPR <R><d>/<R><n>/<R><m>
+    m_v = re.match(r'^<(V[a-z0-9]*|R)><([a-z0-9]+)>$', tok)
     if m_v:
         vsym = f'<{m_v.group(1)}>'
         sfx = m_v.group(2)
@@ -1041,6 +1330,8 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
             return None
         arr_l = arr.lower()
         cls_map = {
+            'w': ('wreg', 'w{i}', 'w{i}'),
+            'x': ('reg', 'x{i}', 'x{i}'),
             'b': ('breg', 'b{i}', 'b{i}'),
             'h': ('hreg', 'h{i}', 'h{i}'),
             's': ('sreg', 'f{i}', 's{i}'),
@@ -1200,10 +1491,10 @@ def generate_a64_simd(cache_dir, online=False):
                 if fixed_base is None:
                     continue
 
-                # Find all <T...> and scalar <V*><d> width symbols referenced in ops (never vector regs <Vd>/<Vn>/<Vm>)
+                # Find all <T...>, <ZM>, and scalar <V*><d>/<R><d> width symbols referenced in ops
                 syms_needed = []
                 for o in ops:
-                    for sm in re.findall(r'<T[a-z0-9]*>|<V[a-z0-9]*(?=><)', o):
+                    for sm in re.findall(r'<T[a-z0-9]*>|<ZM>|<(?:V[a-z0-9]*|R)(?=><)', o):
                         sym = sm if sm.endswith('>') else sm + '>'
                         if sym not in syms_needed:
                             syms_needed.append(sym)
@@ -1350,6 +1641,97 @@ def generate_a64_simd(cache_dir, online=False):
                     mnem_set.add(mnem)
                     test_cases.append((f'{mnem} ' + ', '.join(fiat_samples), f'{mnem} ' + ', '.join(gas_samples), bkey))
 
+    # Additional clean SVE predicate/count/VL & NEON ext forms (pattern=31 ALL, imm4=0 MUL 1)
+    for bn, blob in sorted(xml_blobs, key=lambda x: x[0]):
+        try:
+            root = ET.fromstring(blob)
+        except Exception:
+            continue
+        if root.tag != 'instructionsection' or root.attrib.get('type') == 'alias':
+            continue
+        sec_id = root.attrib.get('id', bn[:-4])
+        vtables = _a64_parse_valuetables(root)
+        for ic in root.findall('./classes/iclass'):
+            rd = ic.find('regdiagram')
+            if rd is None or rd.attrib.get('form') != '32':
+                continue
+            ic_feats = {av.attrib.get('feature', '') for av in ic.findall('./arch_variants/arch_variant')}
+            if ic_feats and not (ic_feats & A64_SIMD_FEATURES):
+                continue
+            for enc in ic.findall('encoding'):
+                enc_name = enc.attrib.get('name', '')
+                at = enc.find('asmtemplate')
+                if at is None:
+                    continue
+                tmpl = re.sub(r'\s+', ' ', ''.join(at.itertext()).strip())
+                parts = tmpl.split(None, 1)
+                if len(parts) < 2:
+                    continue
+                mnem, ops_s = parts[0].lower(), parts[1]
+                fixed_base, vf = _parse_a64_bits(rd, enc)
+                if fixed_base is None:
+                    continue
+
+                # 1. NEON EXT <Vd>.<T>, <Vn>.<T>, <Vm>.<T>, #<index>
+                if mnem == 'ext' and ops_s == '<Vd>.<T>, <Vn>.<T>, <Vm>.<T>, #<index>' and set(vf.keys()) == {'Q', 'Rm', 'imm4', 'Rn', 'Rd'}:
+                    for qv, fcls, lim in ((0, 'v8b', 8), (1, 'v16b', 16)):
+                        pat = f'o0:{fcls}, o1:{fcls}, o2:{fcls}, idx'
+                        if ('ext', pat) not in seen_rules:
+                            seen_rules.add(('ext', pat))
+                            fw = fixed_base | (qv << 30)
+                            buckets['neon'].extend([
+                                f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                                f'rule ext {pat}',
+                                '    assert idx >= 0',
+                                f'    assert idx < {lim}',
+                                f'    emit 4, 0x{fw:08X} | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16) | ((idx & 0xF) << 11)',
+                                'end',
+                            ])
+                            mnem_set.add('ext')
+                            test_cases.append((f'ext v1.{fcls[1:]}, v2.{fcls[1:]}, v3.{fcls[1:]}, 3', f'ext v1.{fcls[1:]}, v2.{fcls[1:]}, v3.{fcls[1:]}, #3', 'neon'))
+                # 2. SVE PTRUE / PTRUES <Pd>.<T>{, <pattern>} (default pattern=31 ALL)
+                elif ops_s == '<Pd>.<T>{, <pattern>}' and set(vf.keys()) == {'size', 'pattern', 'Pd'}:
+                    for sv, arr in ((0, 'b'), (1, 'h'), (2, 's'), (3, 'd')):
+                        pat = f'o0:p{arr}'
+                        if (mnem, pat) not in seen_rules:
+                            seen_rules.add((mnem, pat))
+                            fw = fixed_base | (sv << vf['size'][1]) | (31 << vf['pattern'][1])
+                            buckets['sve'].extend([
+                                f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                                f'rule {mnem} {pat} => emit 4, 0x{fw:08X} | (o0 & 0xF)',
+                            ])
+                            mnem_set.add(mnem)
+                            test_cases.append((f'{mnem} p1.{arr}', f'{mnem} p1.{arr}', 'sve'))
+                # 3. SVE ADDVL / ADDPL <Xd|SP>, <Xn|SP>, #<imm> (signed imm6 -32..31)
+                elif ops_s == '<Xd|SP>, <Xn|SP>, #<imm>' and set(vf.keys()) == {'Rn', 'imm6', 'Rd'}:
+                    pat = 'o0:reg, o1:reg, imm'
+                    if (mnem, pat) not in seen_rules:
+                        seen_rules.add((mnem, pat))
+                        buckets['sve'].extend([
+                            f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                            f'rule {mnem} {pat}',
+                            '    assert imm >= -32',
+                            '    assert imm < 32',
+                            f'    emit 4, 0x{fixed_base:08X} | (o0 & 0x1F) | ((o1 & 0x1F) << {vf["Rn"][1]}) | ((imm & 0x3F) << {vf["imm6"][1]})',
+                            'end',
+                        ])
+                        mnem_set.add(mnem)
+                        test_cases.append((f'{mnem} x3, x4, 3', f'{mnem} x3, x4, #3', 'sve'))
+                # 4. SVE CNT{B,H,W,D} / INC{B,H,W,D} / DEC{B,H,W,D} / SQINC* / UQINC* <Xd>{, <pattern>{, MUL #<imm>}}
+                elif ops_s in ('<Xd>{, <pattern>{, MUL #<imm>}}', '<Xdn>{, <pattern>{, MUL #<imm>}}') and 'pattern' in vf and 'imm4' in vf:
+                    rfield = 'Rd' if 'Rd' in vf else ('Rdn' if 'Rdn' in vf else None)
+                    if rfield and set(vf.keys()) == {rfield, 'pattern', 'imm4'}:
+                        pat = 'o0:reg'
+                        if (mnem, pat) not in seen_rules:
+                            seen_rules.add((mnem, pat))
+                            fw = fixed_base | (31 << vf['pattern'][1])
+                            buckets['sve'].extend([
+                                f'@from "Arm ARM A64 ({sec_id}, {enc_name})"',
+                                f'rule {mnem} {pat} => emit 4, 0x{fw:08X} | ((o0 & 0x1F) << {vf[rfield][1]})',
+                            ])
+                            mnem_set.add(mnem)
+                            test_cases.append((f'{mnem} x3', f'{mnem} x3', 'sve'))
+
     out = [
         '; gen/a64-simd.fi – Auto-generated AArch64 NEON AdvSIMD & SVE/SVE2 register encodings.',
         ';',
@@ -1428,29 +1810,30 @@ XED_REG_MAP = {
     'XMM_R()': ('xmm', 'R', 'xmm1'),
     'XMM_N()': ('xmm', 'N', 'xmm2'),
     'XMM_B()': ('xmm', 'B', 'xmm3'),
+    'XMM_SE()': ('xmm', 'I4', 'xmm4'),
     'YMM_R()': ('ymm', 'R', 'ymm1'),
     'YMM_N()': ('ymm', 'N', 'ymm2'),
     'YMM_B()': ('ymm', 'B', 'ymm3'),
+    'YMM_SE()': ('ymm', 'I4', 'ymm4'),
 }
 
 # XED internal 64-bit ICLASS suffixes that are not standalone Intel mnemonics
 XED_SKIP_MNEMS = {
     'vpcmpestri64', 'vpcmpestrm64', 'vpcmpistri64', 'vpcmpistrm64',
-    'vcvtpd2dq', 'vcvttpd2dq', 'vcvtpd2ps',  # ambiguous xmm vs ymm source in Intel syntax without size ptr
 }
 
 
 def _parse_xed_vex_pattern(pat):
     """Parse an Intel XED VEX reg-reg PATTERN line.
-    Returns dict(map, w, l, pp, op, fixed_reg, has_imm8) or None if unsupported.
+    Returns dict(map, w, l, pp, op, fixed_reg, has_imm8, has_se_imm8) or None if unsupported.
     """
     toks = pat.split()
     if 'VV1' not in toks or 'MOD=3' not in toks or 'not64' in toks:
         return None
     if 'UIMM16()' in toks or 'SIMM8()' in toks or 'SIMM32()' in toks or 'MEM0' in toks:
         return None
-    # Skip EVEX, VSIB, or non-standard VEX forms
-    if any(t.startswith(('EVV', 'ZEROING', 'MASK', 'SE_IMM')) for t in toks):
+    # Skip EVEX, VSIB, or masked forms
+    if any(t.startswith(('EVV', 'ZEROING', 'MASK')) for t in toks):
         return None
 
     # Map
@@ -1508,13 +1891,11 @@ def _parse_xed_vex_pattern(pat):
         return None
 
     has_imm8 = 'UIMM8()' in toks
-    # Reject 4-register VEX instructions with imm8[7:4] register (e.g. vpblendvb/vblendvps/vblendvpd)
-    if any('XMM_SE' in t or 'YMM_SE' in t or 'IMM0=XMM' in t for t in toks):
-        return None
+    has_se_imm8 = 'SE_IMM8()' in toks
 
     return {
         'm': m, 'w': w, 'l': l, 'pp': pp, 'op': op,
-        'fixed_reg': fixed_reg, 'has_imm8': has_imm8,
+        'fixed_reg': fixed_reg, 'has_imm8': has_imm8, 'has_se_imm8': has_se_imm8,
     }
 
 
@@ -1564,7 +1945,7 @@ def generate_x64(cache_dir, online=False):
                     slot_var = {}
                     has_imm_op = False
                     for idx, tok in enumerate(ops_str.split()):
-                        if ':SUPP' in tok or ':IMPL' in tok:
+                        if ':SUPP' in tok or ':IMPL' in tok or tok.startswith('EMX_'):
                             continue
                         head = tok.split(':', 1)[0]
                         if head == 'IMM0':
@@ -1592,6 +1973,8 @@ def generate_x64(cache_dir, online=False):
                         continue
                     if pinfo['has_imm8'] != has_imm_op:
                         continue
+                    if pinfo['has_se_imm8'] != ('I4' in slot_var):
+                        continue
                     if pinfo['fixed_reg'] is not None:
                         if 'R' in slot_var:
                             continue
@@ -1604,6 +1987,7 @@ def generate_x64(cache_dir, online=False):
                         continue
                     b_expr = slot_var['B']
                     v_expr = slot_var.get('N', '0')
+                    i4_expr = slot_var.get('I4')
 
                     pat_parts = [f'{vn}:{fc}' for vn, fc, _, _ in fiat_ops]
                     if has_imm_op:
@@ -1641,6 +2025,7 @@ def generate_x64(cache_dir, online=False):
                         'ext': ext,
                         'fiat_pat': fiat_pat,
                         'has_imm_op': has_imm_op,
+                        'i4_expr': i4_expr,
                         'pinfo': pinfo,
                         'r_expr': r_expr,
                         'v_expr': v_expr,
@@ -1666,6 +2051,11 @@ def generate_x64(cache_dir, online=False):
             sec_lines.append(
                 f'rule {mnem} {e["fiat_pat"]} => x.vex.i8 {pinfo["m"]}, {pinfo["w"]}, {pinfo["l"]}, '
                 f'{pinfo["pp"]}, 0x{pinfo["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}, imm'
+            )
+        elif e['i4_expr'] is not None:
+            sec_lines.append(
+                f'rule {mnem} {e["fiat_pat"]} => x.vex.i8 {pinfo["m"]}, {pinfo["w"]}, {pinfo["l"]}, '
+                f'{pinfo["pp"]}, 0x{pinfo["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}, ({e["i4_expr"]} << 4)'
             )
         else:
             sec_lines.append(
@@ -1751,6 +2141,60 @@ def generate_x64(cache_dir, online=False):
         '    emit 1, imm & 0xFF',
         'end',
         '',
+        '@says "Legacy prefix + optional REX + map (0/0F/0F38) + op + ModRM([b:reg])"',
+        '@from "Intel SDM vol 2A, §2.1.5 Addressing-Mode Encoding of ModR/M and SIB Bytes"',
+        'rule x.leg.mem m, w, pp, op, r, b',
+        '    if pp == 1',
+        '        emit 1, 0x66',
+        '    end',
+        '    if pp == 2',
+        '        emit 1, 0xF3',
+        '    end',
+        '    if pp == 3',
+        '        emit 1, 0xF2',
+        '    end',
+        '    if (w != 0) | (r >= 8) | (b >= 8)',
+        '        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)',
+        '    end',
+        '    if m == 0',
+        '        emit 1, op',
+        '    end',
+        '    if m == 1',
+        '        emit 1, 0x0F, op',
+        '    end',
+        '    if m == 2',
+        '        emit 1, 0x0F, 0x38, op',
+        '    end',
+        '    if (b & 7) == 4',
+        '        emit 1, ((r & 7) << 3) | 4, 0x24',
+        '    else',
+        '        if (b & 7) == 5',
+        '            emit 1, 0x40 | ((r & 7) << 3) | 5, 0x00',
+        '        else',
+        '            emit 1, ((r & 7) << 3) | (b & 7)',
+        '        end',
+        '    end',
+        'end',
+        '',
+        '@says "VEX prefix + opcode + ModRM([b:reg])"',
+        '@from "Intel SDM vol 2A, §2.3.5 The VEX Prefix"',
+        'rule x.vex.mem m, w, l, pp, op, r, v, b',
+        '    if (m == 1) & (w == 0) & (b < 8)',
+        '        emit 1, 0xC5, (((~(r >> 3)) & 1) << 7) | (((~v) & 15) << 3) | (l << 2) | pp, op',
+        '    else',
+        '        emit 1, 0xC4, (((~(r >> 3)) & 1) << 7) | 0x40 | (((~(b >> 3)) & 1) << 5) | m, (w << 7) | (((~v) & 15) << 3) | (l << 2) | pp, op',
+        '    end',
+        '    if (b & 7) == 4',
+        '        emit 1, ((r & 7) << 3) | 4, 0x24',
+        '    else',
+        '        if (b & 7) == 5',
+        '            emit 1, 0x40 | ((r & 7) << 3) | 5, 0x00',
+        '        else',
+        '            emit 1, ((r & 7) << 3) | (b & 7)',
+        '        end',
+        '    end',
+        'end',
+        '',
     ])
     for grp, title, sec_lines in sections:
         out.append(f'; ---- {title} ({grp}) ----')
@@ -1758,7 +2202,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(sec_lines)
         out.append('')
 
-    # ---- Curated usable 64-bit BASE / LONGMODE / LZCNT / TZCNT / CRC32 (no 16-bit/MMX/privileged) ----
+    # ---- Curated usable + privileged 64-bit BASE / LONGMODE / LZCNT / TZCNT / CRC32 ----
     usable_base_allow = {
         # Arithmetic, bit, atomic, shift
         'adc', 'sbb', 'inc', 'dec', 'mul', 'idiv', 'bswap', 'movsxd',
@@ -1776,6 +2220,14 @@ def generate_x64(cache_dir, online=False):
         'movsb', 'movsw', 'movsq', 'stosb', 'stosw', 'stosd', 'stosq',
         'lodsb', 'lodsw', 'lodsd', 'lodsq', 'cmpsb', 'cmpsw', 'cmpsd', 'cmpsq',
         'scasb', 'scasw', 'scasd', 'scasq',
+        # Privileged / OS 64-bit essentials
+        'cli', 'sti', 'hlt', 'clts', 'invd', 'wbinvd', 'rdmsr', 'wrmsr',
+        'swapgs', 'sysret', 'iretq', 'rsm', 'lar', 'lsl',
+        'lgdt', 'lidt', 'sgdt', 'sidt', 'lldt', 'sldt', 'ltr', 'str',
+        'lmsw', 'smsw', 'invlpg', 'verr', 'verw',
+        'fxsave', 'fxrstor', 'fxsave64', 'fxrstor64', 'ldmxcsr', 'stmxcsr',
+        'lddqu', 'movntdq', 'movntdqa', 'movntpd', 'movntps', 'movnti',
+        'movhpd', 'movlpd', 'movhps', 'movlps',
     }
     base_sources = [
         ('x64/datafiles/hsw/lzcnt-isa.xed.txt', f'{XED_BASE_URL}/hsw/lzcnt-isa.xed.txt'),
@@ -1810,17 +2262,17 @@ def generate_x64(cache_dir, online=False):
                     ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
                     toks = cur_pat.split()
                     cur_pat = None
-                    if any(t in toks for t in ('not64', 'mode16', 'mode32')) or 'MEM0' in ops_str or 'MEM1' in ops_str:
+                    if any(t in toks for t in ('not64', 'mode16', 'mode32')) or 'MEM1' in ops_str:
                         continue
                     if any(t in toks for t in ('UIMM16()', 'SIMM8()', 'SIMM32()', 'SIMMz()', 'UIMMv()', 'OSZ_NONTERM_DF64_EOSZ')):
                         continue
                     if any(t.startswith(('REP=', 'LOCK=')) for t in toks):
                         continue
 
-                    explicit_ops = [t.split(':', 1)[0] for t in ops_str.split() if ':SUPP' not in t and ':IMPL' not in t]
+                    explicit_ops = [t.split(':', 1)[0] for t in ops_str.split() if ':SUPP' not in t and ':IMPL' not in t and not t.startswith('EMX_')]
 
-                    # Case A: 0-operand instruction (pure fixed bytes + optional 66/REX.W)
-                    if not explicit_ops and 'MOD=3' not in toks and 'MODRM()' not in toks and 'SRM[rrr]' not in toks:
+                    # Case A: 0-operand instruction (pure fixed bytes + optional 66/REX.W + optional fixed ModRM like swapgs)
+                    if not explicit_ops and 'MODRM()' not in toks and 'SRM[rrr]' not in toks and 'REG[rrr]' not in toks and 'RM[nnn]' not in toks:
                         hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
                         if not hexes:
                             continue
@@ -1830,6 +2282,12 @@ def generate_x64(cache_dir, online=False):
                         if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
                             bs.append(0x48)
                         bs.extend(hexes)
+                        if 'MOD=3' in toks:
+                            rm_m = next((re.match(r'^RM\[0b([01]{3})\]$', t) for t in toks if t.startswith('RM[0b')), None)
+                            rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                            if not (rm_m and rg_m):
+                                continue
+                            bs.append(0xC0 | (int(rg_m.group(1), 2) << 3) | int(rm_m.group(1), 2))
                         key = (mnem, '')
                         if key in base_rules_seen:
                             continue
@@ -1839,6 +2297,69 @@ def generate_x64(cache_dir, online=False):
                         base_lines.append(f'rule {mnem} => emit 1, {b_csv}')
                         mnem_set.add(mnem)
                         test_cases.append((mnem, mnem, 'base'))
+                        continue
+
+                    # Case A2: [b:reg] memory-indirect privileged / SSE ops (MOD!=3, MEM0)
+                    if 'MEM0' in ops_str and 'MOD!=3' in toks and 'RM[nnn]' in toks:
+                        pp = 0
+                        if 'f3_refining_prefix' in toks or 'refining_f3' in toks:
+                            pp = 2
+                        elif 'f2_refining_prefix' in toks or 'refining_f2' in toks:
+                            pp = 3
+                        elif 'osz_refining_prefix' in toks or 'REFINING66()' in toks:
+                            pp = 1
+                        hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                        if len(hexes) == 2 and hexes[0] == 0x0F:
+                            m, op = 1, hexes[1]
+                        elif len(hexes) == 3 and hexes[0] == 0x0F and hexes[1] == 0x38:
+                            m, op = 2, hexes[2]
+                        else:
+                            continue
+                        w_val = 1 if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')) else 0
+                        fixed_reg = None
+                        for t in toks:
+                            fm = re.match(r'^REG\[0b([01]{3})\]$', t)
+                            if fm:
+                                fixed_reg = int(fm.group(1), 2)
+                                break
+                        if explicit_ops == ['MEM0'] and fixed_reg is not None:
+                            key = (mnem, '[o0:reg]')
+                            if key not in base_rules_seen:
+                                base_rules_seen.add(key)
+                                base_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+                                base_lines.append(f'rule {mnem} [o0:reg] => x.leg.mem {m}, {w_val}, {pp}, 0x{op:02X}, {fixed_reg}, o0')
+                                mnem_set.add(mnem)
+                                test_cases.append((f'{mnem} [rax]', f'{mnem} [rax]', 'base'))
+                        elif len(explicit_ops) == 2 and fixed_reg is None and 'REG[rrr]' in toks:
+                            rmap_m = {'XMM_R()': 'xmm', 'GPRv_R()': 'reg', 'GPR32_R()': 'reg32', 'GPR64_R()': 'reg'}
+                            if explicit_ops[0] == 'MEM0' and '=' in explicit_ops[1]:
+                                rhs = explicit_ops[1].split('=', 1)[1]
+                                if rhs in rmap_m:
+                                    fc = rmap_m[rhs]
+                                    w_m = 1 if fc == 'reg' else w_val
+                                    key = (mnem, f'[o0:reg], o1:{fc}')
+                                    if key not in base_rules_seen:
+                                        base_rules_seen.add(key)
+                                        base_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+                                        base_lines.append(f'rule {mnem} [o0:reg], o1:{fc} => x.leg.mem {m}, {w_m}, {pp}, 0x{op:02X}, o1, o0')
+                                        mnem_set.add(mnem)
+                                        sr = 'xmm1' if fc == 'xmm' else ('rax' if fc == 'reg' else 'eax')
+                                        test_cases.append((f'{mnem} [rcx], {sr}', f'{mnem} [rcx], {sr}', 'base'))
+                            elif explicit_ops[1] == 'MEM0' and '=' in explicit_ops[0]:
+                                rhs = explicit_ops[0].split('=', 1)[1]
+                                if rhs in rmap_m:
+                                    fc = rmap_m[rhs]
+                                    w_m = 1 if fc == 'reg' else w_val
+                                    key = (mnem, f'o0:{fc}, [o1:reg]')
+                                    if key not in base_rules_seen:
+                                        base_rules_seen.add(key)
+                                        base_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+                                        base_lines.append(f'rule {mnem} o0:{fc}, [o1:reg] => x.leg.mem {m}, {w_m}, {pp}, 0x{op:02X}, o0, o1')
+                                        mnem_set.add(mnem)
+                                        sr = 'xmm1' if fc == 'xmm' else ('rax' if fc == 'reg' else 'eax')
+                                        test_cases.append((f'{mnem} {sr}, [rcx]', f'{mnem} {sr}, [rcx]', 'base'))
+                        continue
+                    if 'MEM0' in ops_str:
                         continue
 
                     # Case B: BSWAP (`0x0F 0b1100_1 SRM[rrr]`)
@@ -2212,7 +2733,7 @@ def generate_x64_avx512(cache_dir, online=False):
         'GPR64_R()': ('reg', 'R'), 'GPR64_B()': ('reg', 'B'),
         'MASK_R()': ('kreg', 'R'), 'MASK_B()': ('kreg', 'B'),
     }
-    skip_mnems = {'vcvtpd2dq', 'vcvttpd2dq', 'vcvtpd2ps', 'vcvtpd2udq', 'vcvttpd2udq', 'vcvtqq2ps', 'vcvtuqq2ps'}
+    skip_mnems = set()
     entries = {}
     order = []
 
@@ -2289,7 +2810,7 @@ def generate_x64_avx512(cache_dir, online=False):
                 slot_var = {}
                 has_imm_op = False
                 for idx, tok in enumerate(ops_str.split()):
-                    if ':SUPP' in tok or ':IMPL' in tok:
+                    if ':SUPP' in tok or ':IMPL' in tok or tok.startswith('EMX_'):
                         continue
                     head = tok.split(':', 1)[0]
                     if head == 'IMM0':
@@ -2626,7 +3147,13 @@ def generate_wasm(cache_dir, online=False):
 
     # 6. Reference & Table instructions
     op_rnull = _find_encode_hex(enc, r'RefNull t\s*->\s*op 0x([0-9a-f]+)')
+    op_risnull = _find_encode_hex(enc, r'RefIsNull\s*->\s*op 0x([0-9a-f]+)')
     op_rfunc = _find_encode_hex(enc, r'RefFunc x\s*->\s*op 0x([0-9a-f]+)')
+    op_req = _find_encode_hex(enc, r'RefEq\s*->\s*op 0x([0-9a-f]+)')
+    op_rnonnull = _find_encode_hex(enc, r'RefAsNonNull\s*->\s*op 0x([0-9a-f]+)')
+    op_rtest = _find_encode_hex(enc, r'RefTest \(NoNull, t\)\s*->\s*op 0xfb;\s*op 0x([0-9a-f]+)')
+    op_rcast = _find_encode_hex(enc, r'RefCast \(NoNull, t\)\s*->\s*op 0xfb;\s*op 0x([0-9a-f]+)')
+    op_ri31 = _find_encode_hex(enc, r'RefI31\s*->\s*op 0xfb;\s*op 0x([0-9a-f]+)')
     op_tget = _find_encode_hex(enc, r'TableGet x\s*->\s*op 0x([0-9a-f]+)')
     op_tset = _find_encode_hex(enc, r'TableSet x\s*->\s*op 0x([0-9a-f]+)')
     op_tinit = _find_encode_hex(enc, r'TableInit \(x, y\)\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
@@ -2637,8 +3164,20 @@ def generate_wasm(cache_dir, online=False):
     op_tfill = _find_encode_hex(enc, r'TableFill x\s*->\s*op 0xfc;\s*u32 0x([0-9a-f]+)l')
     add_rule('ref-table', 'ref.null', f'WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.null: 0x{op_rnull:02X})',
              [f'rule ref.null t => emit 1, 0x{op_rnull:02X}, t'])
+    add_rule('ref-table', 'ref.is_null', f'WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.is_null: 0x{op_risnull:02X})',
+             [f'rule ref.is_null => emit 1, 0x{op_risnull:02X}'])
     add_rule('ref-table', 'ref.func', f'WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.func: 0x{op_rfunc:02X})',
              ['rule ref.func x', f'    emit 1, 0x{op_rfunc:02X}', '    uleb x', 'end'])
+    add_rule('ref-table', 'ref.eq', f'WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.eq: 0x{op_req:02X})',
+             [f'rule ref.eq => emit 1, 0x{op_req:02X}'])
+    add_rule('ref-table', 'ref.as_non_null', f'WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.as_non_null: 0x{op_rnonnull:02X})',
+             [f'rule ref.as_non_null => emit 1, 0x{op_rnonnull:02X}'])
+    add_rule('ref-table', 'ref.test', f'WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.test: 0xFB 0x{op_rtest:02X})',
+             [f'rule ref.test t => emit 1, 0xFB, 0x{op_rtest:02X}, t'])
+    add_rule('ref-table', 'ref.cast', f'WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.cast: 0xFB 0x{op_rcast:02X})',
+             [f'rule ref.cast t => emit 1, 0xFB, 0x{op_rcast:02X}, t'])
+    add_rule('ref-table', 'ref.i31', f'WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.i31: 0xFB 0x{op_ri31:02X})',
+             [f'rule ref.i31 => emit 1, 0xFB, 0x{op_ri31:02X}'])
     add_rule('ref-table', 'table.get', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.get: 0x{op_tget:02X})',
              ['rule table.get x', f'    emit 1, 0x{op_tget:02X}', '    uleb x', 'end'])
     add_rule('ref-table', 'table.set', f'WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.set: 0x{op_tset:02X})',
