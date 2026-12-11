@@ -6,6 +6,9 @@
 ; Layer:     native ISA extension rules (VEX 2/3-byte reg-reg forms), included by `lib/x64.fi`.
 ; Registers: adds `ymm0`..`ymm15` (class `ymm`, encoding 0..15) alongside `reg`/`reg32`/`xmm`.
 ; Note:      never shadows hand-written rules in `lib/x64.fi` (byte identity preserved).
+; Meanings:  attached from `_x64_means` in the generator (SPEC 15) to the scalar integer, flag and MXCSR
+;            rules, checked by `tools/mcheck.py`. VEX/AVX rules are SIMD and have none; neither have
+;            system instructions, cpuid/rdtsc/rdpmc, pushfq/popfq, DF and string instructions, pdep/pext.
 
 ; ---- 256-bit YMM registers (class `ymm`, encoding 0..15) ----
 
@@ -60,6 +63,32 @@ rule x.leg m, w, pp, op, r, b
         emit 1, 0xF2
     end
     if (w != 0) | (r >= 8) | (b >= 8)
+        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)
+    end
+    if m == 0
+        emit 1, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+    if m == 1
+        emit 1, 0x0F, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+    if m == 2
+        emit 1, 0x0F, 0x38, op, 0xC0 | ((r & 7) << 3) | (b & 7)
+    end
+end
+
+@says "x.leg with an 8-bit r/m register: encodings 4..7 are spl, bpl, sil, dil only with a REX prefix (0x40)"
+@from "Intel SDM vol 2A, §2.2.1.2 More on REX Prefix Fields (Table 3-1, byte registers)"
+rule x.leg8 m, w, pp, op, r, b
+    if pp == 1
+        emit 1, 0x66
+    end
+    if pp == 2
+        emit 1, 0xF3
+    end
+    if pp == 3
+        emit 1, 0xF2
+    end
+    if (w != 0) | (r >= 8) | (b >= 4)
         emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)
     end
     if m == 0
@@ -140,8 +169,18 @@ end
 
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
 rule rorx o0:reg32, o1:reg32, imm => x.vex.i8 3, 0, 0, 3, 0xF0, o0, 0, o1, imm
+means
+    n = imm & 31
+    a = o1
+    o0 = (lshr(a, n) | (a << (32 - n))) & 0xffffffff
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
 rule rorx o0:reg, o1:reg, imm => x.vex.i8 3, 1, 0, 3, 0xF0, o0, 0, o1, imm
+means
+    n = imm & 63
+    a = o1
+    o0 = (lshr(a, n) | (a << (64 - n))) & 0xffffffffffffffff
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
 rule pdep o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF5, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
@@ -152,44 +191,219 @@ rule pext o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF5, o0, o1, o2
 rule pext o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF5, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
 rule andn o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF2, o0, o1, o2
+means
+    a = o1
+    b = o2
+    r = (~a & b) & 0xffffffff
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    cf = 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
 rule andn o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF2, o0, o1, o2
+means
+    a = o1
+    b = o2
+    r = (~a & b) & 0xffffffffffffffff
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    cf = 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
 rule blsr o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 1, o0, o1
+means
+    a = o1
+    r = ((a - 1) & a) & 0xffffffff
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    cf = a == 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
 rule blsr o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 1, o0, o1
+means
+    a = o1
+    r = ((a - 1) & a) & 0xffffffffffffffff
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    cf = a == 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
 rule blsmsk o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 2, o0, o1
+means
+    a = o1
+    r = ((a - 1) ^ a) & 0xffffffff
+    sf = lshr(r, 31) & 1
+    zf = 0
+    cf = a == 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
 rule blsmsk o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 2, o0, o1
+means
+    a = o1
+    r = ((a - 1) ^ a) & 0xffffffffffffffff
+    sf = lshr(r, 63) & 1
+    zf = 0
+    cf = a == 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
 rule blsi o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 3, o0, o1
+means
+    a = o1
+    r = (-a & a) & 0xffffffff
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    cf = a != 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
 rule blsi o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 3, o0, o1
+means
+    a = o1
+    r = (-a & a) & 0xffffffffffffffff
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    cf = a != 0
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
 rule bzhi o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF5, o0, o2, o1
+means
+    a = o1
+    b = o2
+    r = (a & ((1 << (b & 255)) - 1)) & 0xffffffff
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    cf = !ult(b & 255, 32)
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
 rule bzhi o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF5, o0, o2, o1
+means
+    a = o1
+    b = o2
+    r = (a & ((1 << (b & 255)) - 1)) & 0xffffffffffffffff
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    cf = !ult(b & 255, 64)
+    of = 0
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BEXTR, Intel XED BMI1)"
 rule bextr o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF7, o0, o2, o1
+means
+    a = o1
+    b = o2
+    r = (lshr(a, b & 255) & ((1 << (lshr(b, 8) & 255)) - 1)) & 0xffffffff
+    zf = r == 0
+    cf = 0
+    of = 0
+    af = undefined
+    sf = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BEXTR, Intel XED BMI1)"
 rule bextr o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF7, o0, o2, o1
+means
+    a = o1
+    b = o2
+    r = (lshr(a, b & 255) & ((1 << (lshr(b, 8) & 255)) - 1)) & 0xffffffffffffffff
+    zf = r == 0
+    cf = 0
+    of = 0
+    af = undefined
+    sf = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
 rule shlx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 1, 0xF7, o0, o2, o1
+means
+    n = o2 & 31
+    o0 = (o1 << n) & 0xffffffff
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
 rule shlx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 1, 0xF7, o0, o2, o1
+means
+    n = o2 & 63
+    o0 = (o1 << n) & 0xffffffffffffffff
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
 rule sarx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF7, o0, o2, o1
+means
+    n = o2 & 31
+    o0 = (sext(32, o1) >> n) & 0xffffffff
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
 rule sarx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF7, o0, o2, o1
+means
+    n = o2 & 63
+    o0 = (o1 >> n)
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
 rule shrx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF7, o0, o2, o1
+means
+    n = o2 & 31
+    o0 = lshr(o1, n)
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
 rule shrx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF7, o0, o2, o1
+means
+    n = o2 & 63
+    o0 = lshr(o1, n)
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (MULX, Intel XED BMI2)"
 rule mulx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF6, o0, o1, o2
+means
+    p = (rdx & 0xffffffff) * o2
+    o1 = p & 0xffffffff
+    o0 = lshr(p, 32)
+end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (MULX, Intel XED BMI2)"
 rule mulx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF6, o0, o1, o2
+means
+    a = rdx
+    b = o2
+    lo = a * b
+    hi = mulhu(a, b)
+    o1 = lo
+    o0 = hi
+end
 
 ; ---- Intel SDM Vol 2A–2C (AVX) (avx) ----
 
@@ -1337,48 +1551,358 @@ rule vfnmsub231ss o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBF, o0, o1, o2
 
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
 rule lzcnt o0:reg, [o1:reg] => x.leg.mem 1, 1, 2, 0xBD, o0, o1
+means
+    a = load(8, o1)
+    r = clz(a)
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
 rule lzcnt o0:reg32, o1:reg32 => x.leg 1, 0, 2, 0xBD, o0, o1
+means
+    a = o1
+    r = clz(a) - 32
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
 rule lzcnt o0:reg, o1:reg => x.leg 1, 1, 2, 0xBD, o0, o1
+means
+    a = o1
+    r = clz(a)
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
 rule tzcnt o0:reg, [o1:reg] => x.leg.mem 1, 1, 2, 0xBC, o0, o1
+means
+    a = load(8, o1)
+    r = ctz(a)
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
 rule tzcnt o0:reg32, o1:reg32 => x.leg 1, 0, 2, 0xBC, o0, o1
+means
+    a = o1
+    r = ctz(a | 0x100000000)
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
 rule tzcnt o0:reg, o1:reg => x.leg 1, 1, 2, 0xBC, o0, o1
+means
+    a = o1
+    r = ctz(a)
+    cf = a == 0
+    zf = r == 0
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
 rule rcl o0:reg32, imm => x.leg.i8 0, 0, 0, 0xC1, 2, o0, imm
+means
+    n = imm & 31
+    a = o0
+    c = cf
+    if n != 0
+        r = ((a << n) | (c << (n - 1)) | lshr(a, 33 - n)) & 0xffffffff
+        k = lshr(a, 32 - n) & 1
+        if n == 1
+            of = (lshr(r, 31) & 1) ^ k
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
 rule rcl o0:reg, imm => x.leg.i8 0, 1, 0, 0xC1, 2, o0, imm
+means
+    n = imm & 63
+    a = o0
+    c = cf
+    if n != 0
+        r = ((a << n) | (c << (n - 1)) | lshr(a, 65 - n)) & 0xffffffffffffffff
+        k = lshr(a, 64 - n) & 1
+        if n == 1
+            of = (lshr(r, 63) & 1) ^ k
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
 rule rcr o0:reg32, imm => x.leg.i8 0, 0, 0, 0xC1, 3, o0, imm
+means
+    n = imm & 31
+    a = o0
+    c = cf
+    if n != 0
+        r = (lshr(a, n) | (c << (32 - n)) | (a << (33 - n))) & 0xffffffff
+        k = lshr(a, n - 1) & 1
+        if n == 1
+            of = (lshr(a, 31) & 1) ^ c
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
 rule rcr o0:reg, imm => x.leg.i8 0, 1, 0, 0xC1, 3, o0, imm
+means
+    n = imm & 63
+    a = o0
+    c = cf
+    if n != 0
+        r = (lshr(a, n) | (c << (64 - n)) | (a << (65 - n))) & 0xffffffffffffffff
+        k = lshr(a, n - 1) & 1
+        if n == 1
+            of = (lshr(a, 63) & 1) ^ c
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
 rule rcl o0:reg32 => x.leg 0, 0, 0, 0xD1, 2, o0
+means
+    n = 1
+    a = o0
+    c = cf
+    if n != 0
+        r = ((a << n) | (c << (n - 1)) | lshr(a, 33 - n)) & 0xffffffff
+        k = lshr(a, 32 - n) & 1
+        if n == 1
+            of = (lshr(r, 31) & 1) ^ k
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
 rule rcl o0:reg => x.leg 0, 1, 0, 0xD1, 2, o0
+means
+    n = 1
+    a = o0
+    c = cf
+    if n != 0
+        r = ((a << n) | (c << (n - 1)) | lshr(a, 65 - n)) & 0xffffffffffffffff
+        k = lshr(a, 64 - n) & 1
+        if n == 1
+            of = (lshr(r, 63) & 1) ^ k
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
 rule rcr o0:reg32 => x.leg 0, 0, 0, 0xD1, 3, o0
+means
+    n = 1
+    a = o0
+    c = cf
+    if n != 0
+        r = (lshr(a, n) | (c << (32 - n)) | (a << (33 - n))) & 0xffffffff
+        k = lshr(a, n - 1) & 1
+        if n == 1
+            of = (lshr(a, 31) & 1) ^ c
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
 rule rcr o0:reg => x.leg 0, 1, 0, 0xD1, 3, o0
+means
+    n = 1
+    a = o0
+    c = cf
+    if n != 0
+        r = (lshr(a, n) | (c << (64 - n)) | (a << (65 - n))) & 0xffffffffffffffff
+        k = lshr(a, n - 1) & 1
+        if n == 1
+            of = (lshr(a, 63) & 1) ^ c
+        else
+            of = undefined
+        end
+        cf = k
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (MUL, Intel XED BASE)"
 rule mul o0:reg32 => x.leg 0, 0, 0, 0xF7, 4, o0
+means
+    p = (rax & 0xffffffff) * o0
+    hi = lshr(p, 32)
+    cf = hi != 0
+    of = hi != 0
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = p & 0xffffffff
+    rdx = hi
+end
 @from "Intel SDM Vol 2A–2B (MUL, Intel XED BASE)"
 rule mul o0:reg => x.leg 0, 1, 0, 0xF7, 4, o0
+means
+    b = o0
+    a = rax
+    lo = a * b
+    hi = mulhu(a, b)
+    cf = hi != 0
+    of = hi != 0
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = lo
+    rdx = hi
+end
 @from "Intel SDM Vol 2A–2B (IDIV, Intel XED BASE)"
 rule idiv o0:reg32 => x.leg 0, 0, 0, 0xF7, 7, o0
+means
+    d = sext(32, o0)
+    if d == 0
+        trap "divide"
+    end
+    n = (sext(32, rdx) << 32) | (rax & 0xffffffff)
+    q = n / d
+    m = n % d
+    if q != sext(32, q)
+        trap "divide"
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = q & 0xffffffff
+    rdx = m & 0xffffffff
+end
 @from "Intel SDM Vol 2A–2B (IDIV, Intel XED BASE)"
 rule idiv o0:reg => x.leg 0, 1, 0, 0xF7, 7, o0
+means
+    d = o0
+    if d == 0
+        trap "divide"
+    end
+    q = sdiv128(rdx, rax, d)
+    m = srem128(rdx, rax, d)
+    p = q * d
+    lo = p + m
+    hi = mulh(q, d) + (m >> 63) + ult(lo, p)
+    if (lo != rax) | (hi != rdx)
+        trap "divide"
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = q
+    rdx = m
+end
 @from "Intel SDM Vol 2A–2B (INC, Intel XED BASE)"
 rule inc o0:reg32 => x.leg 0, 0, 0, 0xFF, 0, o0
+means
+    a = o0
+    r = (a + 1) & 0xffffffff
+    of = r == 0x80000000
+    af = lshr(a ^ 1 ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (INC, Intel XED BASE)"
 rule inc o0:reg => x.leg 0, 1, 0, 0xFF, 0, o0
+means
+    a = o0
+    r = (a + 1) & 0xffffffffffffffff
+    of = r == 0x8000000000000000
+    af = lshr(a ^ 1 ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (DEC, Intel XED BASE)"
 rule dec o0:reg32 => x.leg 0, 0, 0, 0xFF, 1, o0
+means
+    a = o0
+    r = (a - 1) & 0xffffffff
+    of = a == 0x80000000
+    af = lshr(a ^ 1 ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (DEC, Intel XED BASE)"
 rule dec o0:reg => x.leg 0, 1, 0, 0xFF, 1, o0
+means
+    a = o0
+    r = (a - 1) & 0xffffffffffffffff
+    of = a == 0x8000000000000000
+    af = lshr(a ^ 1 ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (SLDT, Intel XED BASE)"
 rule sldt [o0:reg] => x.leg.mem 1, 0, 0, 0x00, 0, o0
 @from "Intel SDM Vol 2A–2B (SLDT, Intel XED BASE)"
@@ -1419,8 +1943,16 @@ rule fxsave64 [o0:reg] => x.leg.mem 1, 1, 0, 0xAE, 0, o0
 rule fxrstor64 [o0:reg] => x.leg.mem 1, 1, 0, 0xAE, 1, o0
 @from "Intel SDM Vol 2A–2B (LDMXCSR, Intel XED SSE)"
 rule ldmxcsr [o0:reg] => x.leg.mem 1, 0, 0, 0xAE, 2, o0
+means
+    v = load(4, o0)
+    if lshr(v, 16) != 0
+        trap "gp"
+    end
+    mxcsr = v
+end
 @from "Intel SDM Vol 2A–2B (STMXCSR, Intel XED SSE)"
 rule stmxcsr [o0:reg] => x.leg.mem 1, 0, 0, 0xAE, 3, o0
+means store(4, o0, mxcsr)
 @from "Intel SDM Vol 2A–2B (SGDT, Intel XED BASE)"
 rule sgdt [o0:reg] => x.leg.mem 1, 0, 0, 0x01, 0, o0
 @from "Intel SDM Vol 2A–2B (LIDT, Intel XED BASE)"
@@ -1433,34 +1965,105 @@ rule invlpg [o0:reg] => x.leg.mem 1, 0, 0, 0x01, 7, o0
 rule swapgs => emit 1, 0x0F, 0x01, 0xF8
 @from "Intel SDM Vol 2A–2B (MOVLPS, Intel XED SSE)"
 rule movlps o0:xmm, [o1:reg] => x.leg.mem 1, 0, 0, 0x12, o0, o1
+means o0 = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPS, Intel XED SSE)"
 rule movhps o0:xmm, [o1:reg] => x.leg.mem 1, 0, 0, 0x16, o0, o1
+means xmmh[idx(o0)] = load(8, o1)
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
 rule adc o0:reg32, o1:reg32 => x.leg 0, 0, 0, 0x11, o1, o0
+means
+    a = o0
+    b = o1
+    c = cf
+    r = (a + b + c) & 0xffffffff
+    cf = ult(r, a) | (c & (r == a))
+    of = lshr((a ^ r) & (b ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
 rule adc o0:reg, o1:reg => x.leg 0, 1, 0, 0x11, o1, o0
+means
+    a = o0
+    b = o1
+    c = cf
+    r = (a + b + c) & 0xffffffffffffffff
+    cf = ult(r, a) | (c & (r == a))
+    of = lshr((a ^ r) & (b ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
 rule sbb o0:reg32, o1:reg32 => x.leg 0, 0, 0, 0x19, o1, o0
+means
+    a = o0
+    b = o1
+    c = cf
+    r = (a - b - c) & 0xffffffff
+    cf = ult(a, b) | (c & (a == b))
+    of = lshr((a ^ b) & (a ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
 rule sbb o0:reg, o1:reg => x.leg 0, 1, 0, 0x19, o1, o0
+means
+    a = o0
+    b = o1
+    c = cf
+    r = (a - b - c) & 0xffffffffffffffff
+    cf = ult(a, b) | (c & (a == b))
+    of = lshr((a ^ b) & (a ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (MOVSXD, Intel XED LONGMODE)"
 rule movsxd o0:reg, o1:reg32 => x.leg 0, 1, 0, 0x63, o0, o1
+means o0 = sext(32, o1)
 @from "Intel SDM Vol 2A–2B (CBW, Intel XED BASE)"
 rule cbw => emit 1, 0x66, 0x98
+means rax = (rax & ~0xffff) | (sext(8, rax) & 0xffff)
 @from "Intel SDM Vol 2A–2B (CDQE, Intel XED LONGMODE)"
 rule cdqe => emit 1, 0x48, 0x98
+means rax = sext(32, rax)
 @from "Intel SDM Vol 2A–2B (CWDE, Intel XED BASE)"
 rule cwde => emit 1, 0x98
+means rax = sext(16, rax) & 0xffffffff
 @from "Intel SDM Vol 2A–2B (CWD, Intel XED BASE)"
 rule cwd => emit 1, 0x66, 0x99
+means rdx = (rdx & ~0xffff) | (lshr(sext(16, rax), 16) & 0xffff)
 @from "Intel SDM Vol 2A–2B (PUSHFQ, Intel XED LONGMODE)"
 rule pushfq => emit 1, 0x9C
 @from "Intel SDM Vol 2A–2B (POPFQ, Intel XED LONGMODE)"
 rule popfq => emit 1, 0x9D
 @from "Intel SDM Vol 2A–2B (SAHF, Intel XED BASE)"
 rule sahf => emit 1, 0x9E
+means
+    v = lshr(rax, 8)
+    sf = lshr(v, 7) & 1
+    zf = lshr(v, 6) & 1
+    af = lshr(v, 4) & 1
+    pf = lshr(v, 2) & 1
+    cf = v & 1
+end
 @from "Intel SDM Vol 2A–2B (LAHF, Intel XED BASE)"
 rule lahf => emit 1, 0x9F
+means
+    v = (sf << 7) | (zf << 6) | (af << 4) | (pf << 2) | 2 | cf
+    rax = (rax & ~0xff00) | (v << 8)
+end
 @from "Intel SDM Vol 2A–2B (STOSB, Intel XED BASE)"
 rule stosb => emit 1, 0xAA
 @from "Intel SDM Vol 2A–2B (STOSW, Intel XED BASE)"
@@ -1487,6 +2090,12 @@ rule scasd => emit 1, 0xAF
 rule scasq => emit 1, 0x48, 0xAF
 @from "Intel SDM Vol 2A–2B (LEAVE, Intel XED BASE)"
 rule leave => emit 1, 0xC9
+means
+    b = rbp
+    v = load(8, b)
+    rsp = b + 8
+    rbp = v
+end
 @from "Intel SDM Vol 2A–2B (INT3, Intel XED BASE)"
 rule int3 => emit 1, 0xCC
 @from "Intel SDM Vol 2A–2B (IRETQ, Intel XED LONGMODE)"
@@ -1495,10 +2104,13 @@ rule iretq => emit 1, 0x48, 0xCF
 rule hlt => emit 1, 0xF4
 @from "Intel SDM Vol 2A–2B (CMC, Intel XED BASE)"
 rule cmc => emit 1, 0xF5
+means cf = !cf
 @from "Intel SDM Vol 2A–2B (CLC, Intel XED BASE)"
 rule clc => emit 1, 0xF8
+means cf = 0
 @from "Intel SDM Vol 2A–2B (STC, Intel XED BASE)"
 rule stc => emit 1, 0xF9
+means cf = 1
 @from "Intel SDM Vol 2A–2B (CLI, Intel XED BASE)"
 rule cli => emit 1, 0xFA
 @from "Intel SDM Vol 2A–2B (STI, Intel XED BASE)"
@@ -1521,16 +2133,22 @@ rule clts => emit 1, 0x0F, 0x06
 rule sysret => emit 1, 0x0F, 0x07
 @from "Intel SDM Vol 2A–2B (MOVLPS, Intel XED SSE)"
 rule movlps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x13, o1, o0
+means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPS, Intel XED SSE)"
 rule movhps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x17, o1, o0
+means store(8, o0, xmmh[idx(o1)])
 @from "Intel SDM Vol 2A–2B (MOVLPD, Intel XED SSE2)"
 rule movlpd o0:xmm, [o1:reg] => x.leg.mem 1, 0, 1, 0x12, o0, o1
+means o0 = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVLPD, Intel XED SSE2)"
 rule movlpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x13, o1, o0
+means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPD, Intel XED SSE2)"
 rule movhpd o0:xmm, [o1:reg] => x.leg.mem 1, 0, 1, 0x16, o0, o1
+means xmmh[idx(o0)] = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPD, Intel XED SSE2)"
 rule movhpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x17, o1, o0
+means store(8, o0, xmmh[idx(o1)])
 @from "Intel SDM Vol 2A–2B (WRMSR, Intel XED BASE)"
 rule wrmsr => emit 1, 0x0F, 0x30
 @from "Intel SDM Vol 2A–2B (RDTSC, Intel XED BASE)"
@@ -1541,152 +2159,717 @@ rule rdmsr => emit 1, 0x0F, 0x32
 rule rdpmc => emit 1, 0x0F, 0x33
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
 rule cmovo o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x40, o0, o1
+means
+    v = load(8, o1)
+    if of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
 rule cmovo o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x40, o0, o1
+means
+    if of
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
 rule cmovo o0:reg, o1:reg => x.leg 1, 1, 0, 0x40, o0, o1
+means
+    v = o1
+    if of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
 rule cmovno o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x41, o0, o1
+means
+    v = load(8, o1)
+    if !of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
 rule cmovno o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x41, o0, o1
+means
+    if !of
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
 rule cmovno o0:reg, o1:reg => x.leg 1, 1, 0, 0x41, o0, o1
+means
+    v = o1
+    if !of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
 rule cmovnb o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x43, o0, o1
+means
+    v = load(8, o1)
+    if !cf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
 rule cmovnb o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x43, o0, o1
+means
+    if !cf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
 rule cmovnb o0:reg, o1:reg => x.leg 1, 1, 0, 0x43, o0, o1
+means
+    v = o1
+    if !cf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
 rule cmovz o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x44, o0, o1
+means
+    v = load(8, o1)
+    if zf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
 rule cmovz o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x44, o0, o1
+means
+    if zf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
 rule cmovz o0:reg, o1:reg => x.leg 1, 1, 0, 0x44, o0, o1
+means
+    v = o1
+    if zf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
 rule cmovnz o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x45, o0, o1
+means
+    v = load(8, o1)
+    if !zf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
 rule cmovnz o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x45, o0, o1
+means
+    if !zf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
 rule cmovnz o0:reg, o1:reg => x.leg 1, 1, 0, 0x45, o0, o1
+means
+    v = o1
+    if !zf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
 rule cmovnbe o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x47, o0, o1
+means
+    v = load(8, o1)
+    if !(cf | zf)
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
 rule cmovnbe o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x47, o0, o1
+means
+    if !(cf | zf)
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
 rule cmovnbe o0:reg, o1:reg => x.leg 1, 1, 0, 0x47, o0, o1
+means
+    v = o1
+    if !(cf | zf)
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (SETO, Intel XED BASE)"
-rule seto o0:reg8 => x.leg 1, 0, 0, 0x90, 0, o0
+rule seto o0:reg8 => x.leg8 1, 0, 0, 0x90, 0, o0
+means o0 = of
 @from "Intel SDM Vol 2A–2B (SETNO, Intel XED BASE)"
-rule setno o0:reg8 => x.leg 1, 0, 0, 0x91, 0, o0
+rule setno o0:reg8 => x.leg8 1, 0, 0, 0x91, 0, o0
+means o0 = !of
 @from "Intel SDM Vol 2A–2B (SETNB, Intel XED BASE)"
-rule setnb o0:reg8 => x.leg 1, 0, 0, 0x93, 0, o0
+rule setnb o0:reg8 => x.leg8 1, 0, 0, 0x93, 0, o0
+means o0 = !cf
 @from "Intel SDM Vol 2A–2B (SETZ, Intel XED BASE)"
-rule setz o0:reg8 => x.leg 1, 0, 0, 0x94, 0, o0
+rule setz o0:reg8 => x.leg8 1, 0, 0, 0x94, 0, o0
+means o0 = zf
 @from "Intel SDM Vol 2A–2B (SETNZ, Intel XED BASE)"
-rule setnz o0:reg8 => x.leg 1, 0, 0, 0x95, 0, o0
+rule setnz o0:reg8 => x.leg8 1, 0, 0, 0x95, 0, o0
+means o0 = !zf
 @from "Intel SDM Vol 2A–2B (SETNBE, Intel XED BASE)"
-rule setnbe o0:reg8 => x.leg 1, 0, 0, 0x97, 0, o0
+rule setnbe o0:reg8 => x.leg8 1, 0, 0, 0x97, 0, o0
+means o0 = !(cf | zf)
 @from "Intel SDM Vol 2A–2B (CPUID, Intel XED BASE)"
 rule cpuid => emit 1, 0x0F, 0xA2
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
 rule cmpxchg [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xB1, o1, o0
+means
+    a = rax
+    d = load(8, o0)
+    r = (a - d) & 0xffffffffffffffff
+    cf = ult(a, d)
+    of = lshr((a ^ d) & (a ^ r), 63) & 1
+    af = lshr(a ^ d ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    if a == d
+        store(8, o0, o1)
+    else
+        store(8, o0, d)
+        rax = d
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
 rule cmpxchg o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xB1, o1, o0
+means
+    a = rax & 0xffffffff
+    d = o0
+    r = (a - d) & 0xffffffff
+    cf = ult(a, d)
+    of = lshr((a ^ d) & (a ^ r), 31) & 1
+    af = lshr(a ^ d ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    if a == d
+        o0 = o1
+    else
+        rax = d
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
 rule cmpxchg o0:reg, o1:reg => x.leg 1, 1, 0, 0xB1, o1, o0
+means
+    a = rax
+    d = o0
+    r = (a - d) & 0xffffffffffffffff
+    cf = ult(a, d)
+    of = lshr((a ^ d) & (a ^ r), 63) & 1
+    af = lshr(a ^ d ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    if a == d
+        o0 = o1
+    else
+        rax = d
+    end
+end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
 rule xadd [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xC1, o1, o0
+means
+    a = load(8, o0)
+    b = o1
+    r = (a + b) & 0xffffffffffffffff
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o1 = a
+    store(8, o0, r)
+end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
 rule xadd o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xC1, o1, o0
+means
+    a = o0
+    b = o1
+    r = (a + b) & 0xffffffff
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 31) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o1 = a
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
 rule xadd o0:reg, o1:reg => x.leg 1, 1, 0, 0xC1, o1, o0
+means
+    a = o0
+    b = o1
+    r = (a + b) & 0xffffffffffffffff
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (b ^ r), 63) & 1
+    af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    o1 = a
+    o0 = r
+end
 @from "Intel SDM Vol 2A–2B (MOVNTI, Intel XED SSE2)"
 rule movnti [o0:reg], o1:reg32 => x.leg.mem 1, 0, 0, 0xC3, o1, o0
+means store(4, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVNTI, Intel XED SSE2)"
 rule movnti [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xC3, o1, o0
+means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVNTDQ, Intel XED SSE2)"
 rule movntdq [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0xE7, o1, o0
+means
+    if (o0 & 15) != 0
+        trap "gp"
+    end
+    store(8, o0, o1)
+    store(8, o0 + 8, xmmh[idx(o1)])
+end
 @from "Intel SDM Vol 2A–2B (LDDQU, Intel XED SSE3)"
 rule lddqu o0:xmm, [o1:reg] => x.leg.mem 1, 0, 3, 0xF0, o0, o1
+means
+    o0 = load(8, o1)
+    xmmh[idx(o0)] = load(8, o1 + 8)
+end
 @from "Intel SDM Vol 2A–2B (INVD, Intel XED BASE)"
 rule invd => emit 1, 0x0F, 0x08
 @from "Intel SDM Vol 2A–2B (WBINVD, Intel XED BASE)"
 rule wbinvd => emit 1, 0x0F, 0x09
 @from "Intel SDM Vol 2A–2B (MOVNTPS, Intel XED SSE)"
 rule movntps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x2B, o1, o0
+means
+    if (o0 & 15) != 0
+        trap "gp"
+    end
+    store(8, o0, o1)
+    store(8, o0 + 8, xmmh[idx(o1)])
+end
 @from "Intel SDM Vol 2A–2B (MOVNTPD, Intel XED SSE2)"
 rule movntpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x2B, o1, o0
+means
+    if (o0 & 15) != 0
+        trap "gp"
+    end
+    store(8, o0, o1)
+    store(8, o0 + 8, xmmh[idx(o1)])
+end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
 rule cmovs o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x48, o0, o1
+means
+    v = load(8, o1)
+    if sf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
 rule cmovs o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x48, o0, o1
+means
+    if sf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
 rule cmovs o0:reg, o1:reg => x.leg 1, 1, 0, 0x48, o0, o1
+means
+    v = o1
+    if sf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
 rule cmovns o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x49, o0, o1
+means
+    v = load(8, o1)
+    if !sf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
 rule cmovns o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x49, o0, o1
+means
+    if !sf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
 rule cmovns o0:reg, o1:reg => x.leg 1, 1, 0, 0x49, o0, o1
+means
+    v = o1
+    if !sf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
 rule cmovp o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4A, o0, o1
+means
+    v = load(8, o1)
+    if pf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
 rule cmovp o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4A, o0, o1
+means
+    if pf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
 rule cmovp o0:reg, o1:reg => x.leg 1, 1, 0, 0x4A, o0, o1
+means
+    v = o1
+    if pf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
 rule cmovnp o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4B, o0, o1
+means
+    v = load(8, o1)
+    if !pf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
 rule cmovnp o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4B, o0, o1
+means
+    if !pf
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
 rule cmovnp o0:reg, o1:reg => x.leg 1, 1, 0, 0x4B, o0, o1
+means
+    v = o1
+    if !pf
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
 rule cmovnl o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4D, o0, o1
+means
+    v = load(8, o1)
+    if sf == of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
 rule cmovnl o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4D, o0, o1
+means
+    if sf == of
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
 rule cmovnl o0:reg, o1:reg => x.leg 1, 1, 0, 0x4D, o0, o1
+means
+    v = o1
+    if sf == of
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
 rule cmovnle o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4F, o0, o1
+means
+    v = load(8, o1)
+    if !zf & (sf == of)
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
 rule cmovnle o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4F, o0, o1
+means
+    if !zf & (sf == of)
+        v = o1
+    else
+        v = o0
+    end
+    o0 = v
+end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
 rule cmovnle o0:reg, o1:reg => x.leg 1, 1, 0, 0x4F, o0, o1
+means
+    v = o1
+    if !zf & (sf == of)
+        o0 = v
+    end
+end
 @from "Intel SDM Vol 2A–2B (SETS, Intel XED BASE)"
-rule sets o0:reg8 => x.leg 1, 0, 0, 0x98, 0, o0
+rule sets o0:reg8 => x.leg8 1, 0, 0, 0x98, 0, o0
+means o0 = sf
 @from "Intel SDM Vol 2A–2B (SETNS, Intel XED BASE)"
-rule setns o0:reg8 => x.leg 1, 0, 0, 0x99, 0, o0
+rule setns o0:reg8 => x.leg8 1, 0, 0, 0x99, 0, o0
+means o0 = !sf
 @from "Intel SDM Vol 2A–2B (SETP, Intel XED BASE)"
-rule setp o0:reg8 => x.leg 1, 0, 0, 0x9A, 0, o0
+rule setp o0:reg8 => x.leg8 1, 0, 0, 0x9A, 0, o0
+means o0 = pf
 @from "Intel SDM Vol 2A–2B (SETNP, Intel XED BASE)"
-rule setnp o0:reg8 => x.leg 1, 0, 0, 0x9B, 0, o0
+rule setnp o0:reg8 => x.leg8 1, 0, 0, 0x9B, 0, o0
+means o0 = !pf
 @from "Intel SDM Vol 2A–2B (SETNL, Intel XED BASE)"
-rule setnl o0:reg8 => x.leg 1, 0, 0, 0x9D, 0, o0
+rule setnl o0:reg8 => x.leg8 1, 0, 0, 0x9D, 0, o0
+means o0 = sf == of
 @from "Intel SDM Vol 2A–2B (SETNLE, Intel XED BASE)"
-rule setnle o0:reg8 => x.leg 1, 0, 0, 0x9F, 0, o0
+rule setnle o0:reg8 => x.leg8 1, 0, 0, 0x9F, 0, o0
+means o0 = !zf & (sf == of)
 @from "Intel SDM Vol 2A–2B (RSM, Intel XED BASE)"
 rule rsm => emit 1, 0x0F, 0xAA
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
 rule shrd o0:reg32, o1:reg32, imm => x.leg.i8 1, 0, 0, 0xAC, o1, o0, imm
+means
+    n = imm & 31
+    a = o0
+    b = o1
+    if n != 0
+        r = (lshr(a, n) | (b << (32 - n))) & 0xffffffff
+        cf = lshr(a, n - 1) & 1
+        if n == 1
+            of = lshr(r ^ a, 31) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 31) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
 rule shrd o0:reg, o1:reg, imm => x.leg.i8 1, 1, 0, 0xAC, o1, o0, imm
+means
+    n = imm & 63
+    a = o0
+    b = o1
+    if n != 0
+        r = (lshr(a, n) | (b << (64 - n))) & 0xffffffffffffffff
+        cf = lshr(a, n - 1) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
 rule shrd [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xAD, o1, o0
+means
+    n = rcx & 63
+    a = load(8, o0)
+    b = o1
+    if n != 0
+        r = (lshr(a, n) | (b << (64 - n))) & 0xffffffffffffffff
+        cf = lshr(a, n - 1) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        store(8, o0, r)
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
 rule shrd o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xAD, o1, o0
+means
+    n = rcx & 31
+    a = o0
+    b = o1
+    if n != 0
+        r = (lshr(a, n) | (b << (32 - n))) & 0xffffffff
+        cf = lshr(a, n - 1) & 1
+        if n == 1
+            of = lshr(r ^ a, 31) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 31) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
 rule shrd o0:reg, o1:reg => x.leg 1, 1, 0, 0xAD, o1, o0
+means
+    n = rcx & 63
+    a = o0
+    b = o1
+    if n != 0
+        r = (lshr(a, n) | (b << (64 - n))) & 0xffffffffffffffff
+        cf = lshr(a, n - 1) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
 rule shld o0:reg32, o1:reg32, imm => x.leg.i8 1, 0, 0, 0xA4, o1, o0, imm
+means
+    n = imm & 31
+    a = o0
+    b = o1
+    if n != 0
+        r = ((a << n) | lshr(b, 32 - n)) & 0xffffffff
+        cf = lshr(a, 32 - n) & 1
+        if n == 1
+            of = lshr(r ^ a, 31) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 31) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
 rule shld o0:reg, o1:reg, imm => x.leg.i8 1, 1, 0, 0xA4, o1, o0, imm
+means
+    n = imm & 63
+    a = o0
+    b = o1
+    if n != 0
+        r = ((a << n) | lshr(b, 64 - n)) & 0xffffffffffffffff
+        cf = lshr(a, 64 - n) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
 rule shld [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xA5, o1, o0
+means
+    n = rcx & 63
+    a = load(8, o0)
+    b = o1
+    if n != 0
+        r = ((a << n) | lshr(b, 64 - n)) & 0xffffffffffffffff
+        cf = lshr(a, 64 - n) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        store(8, o0, r)
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
 rule shld o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xA5, o1, o0
+means
+    n = rcx & 31
+    a = o0
+    b = o1
+    if n != 0
+        r = ((a << n) | lshr(b, 32 - n)) & 0xffffffff
+        cf = lshr(a, 32 - n) & 1
+        if n == 1
+            of = lshr(r ^ a, 31) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 31) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    else
+        o0 = a
+    end
+end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
 rule shld o0:reg, o1:reg => x.leg 1, 1, 0, 0xA5, o1, o0
+means
+    n = rcx & 63
+    a = o0
+    b = o1
+    if n != 0
+        r = ((a << n) | lshr(b, 64 - n)) & 0xffffffffffffffff
+        cf = lshr(a, 64 - n) & 1
+        if n == 1
+            of = lshr(r ^ a, 63) & 1
+        else
+            of = undefined
+        end
+        af = undefined
+        sf = lshr(r, 63) & 1
+        zf = r == 0
+        pf = (cpop(r & 255) & 1) == 0
+        o0 = r
+    end
+end
 @from "Intel SDM Vol 2A (BSWAP, Intel XED BASE)"
 rule bswap o0:reg32
     if o0 >= 8
@@ -1694,15 +2877,34 @@ rule bswap o0:reg32
     end
     emit 1, 0x0F, 0xC8 | (o0 & 7)
 end
+means
+    a = o0
+    o0 = ((lshr(a, 0) & 255) << 24) | ((lshr(a, 8) & 255) << 16) | ((lshr(a, 16) & 255) << 8) | ((lshr(a, 24) & 255) << 0)
+end
 @from "Intel SDM Vol 2A (BSWAP, Intel XED BASE)"
 rule bswap o0:reg => emit 1, 0x48 | (o0 >> 3), 0x0F, 0xC8 | (o0 & 7)
+means
+    a = o0
+    o0 = ((lshr(a, 0) & 255) << 56) | ((lshr(a, 8) & 255) << 48) | ((lshr(a, 16) & 255) << 40) | ((lshr(a, 24) & 255) << 32) | ((lshr(a, 32) & 255) << 24) | ((lshr(a, 40) & 255) << 16) | ((lshr(a, 48) & 255) << 8) | ((lshr(a, 56) & 255) << 0)
+end
 @from "Intel SDM Vol 2A–2B (CRC32, Intel XED SSE4)"
-rule crc32 o0:reg32, o1:reg8 => x.leg 2, 0, 3, 0xF0, o0, o1
+rule crc32 o0:reg32, o1:reg8 => x.leg8 2, 0, 3, 0xF0, o0, o1
+means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 1)
 @from "Intel SDM Vol 2A–2B (CRC32, Intel XED SSE4)"
-rule crc32 o0:reg, o1:reg8 => x.leg 2, 1, 3, 0xF0, o0, o1
+rule crc32 o0:reg, o1:reg8 => x.leg8 2, 1, 3, 0xF0, o0, o1
+means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 1)
 @from "Intel SDM Vol 2A–2B (CRC32, Intel XED SSE4)"
 rule crc32 o0:reg32, o1:reg32 => x.leg 2, 0, 3, 0xF1, o0, o1
+means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 4)
 @from "Intel SDM Vol 2A–2B (CRC32, Intel XED SSE4)"
 rule crc32 o0:reg, o1:reg => x.leg 2, 1, 3, 0xF1, o0, o1
+means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 8)
 @from "Intel SDM Vol 2A–2B (MOVNTDQA, Intel XED SSE4)"
 rule movntdqa o0:xmm, [o1:reg] => x.leg.mem 2, 0, 1, 0x2A, o0, o1
+means
+    if (o1 & 15) != 0
+        trap "gp"
+    end
+    o0 = load(8, o1)
+    xmmh[idx(o0)] = load(8, o1 + 8)
+end

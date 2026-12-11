@@ -126,3 +126,9 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Find a QEMU fault in a long test program with `-d exec,nochain,in_asm`.** The last block executed names the faulting statement; drop that block and rerun rather than bisecting by hand (`mcheck.faulting_statement`).
   - Learned during `#108`.
+
+- **Ignore undefined bits, not whole words.** The QEMU tier of `mcheck` dropped a dump slot when the runs with `undefined` as 0 and as all-ones differed, so one undefined x86 flag left all of RFLAGS unchecked; a planted carry bug passed 300 tests. Compare `(got ^ want) & ~(want ^ alt)`, and plant a mistake in each new kind of state before trusting a tier.
+  - Learned during `#108`.
+
+- **Run long gates on a snapshot of the tree.** Simulated Fiat reads `lib/` at run time, and a rebase or edit mid-run changes what it assembles; `wave7` reads source line numbers at run time too. Copy `src/`, `lib/`, `tools/` and the binary to a scratch directory first (the x86-64 sim gate took 18 minutes).
+  - Learned during `#108`.

@@ -2938,6 +2938,262 @@ def _parse_xed_vex_pattern(pat):
     }
 
 
+# ---------------------------------------------------------------- x86-64 meanings (SPEC 15, issue #108)
+# Scalar integer, flag and MXCSR rules of gen/x64-ext.fi. VEX/AVX vector rules are SIMD and have none
+# (as gen/a64-simd.fi). No meaning: privileged and system instructions; cpuid, rdtsc, rdpmc (they report the
+# machine); pushfq, popfq (RFLAGS bits that are not modelled: IF, TF, AC, ID); DF and the string instructions;
+# pdep, pext (no builtin); int3, hlt.
+
+_X64_CC = {'o': 'of', 'no': '!of', 'b': 'cf', 'nb': '!cf', 'z': 'zf', 'nz': '!zf', 'be': 'cf | zf',
+           'nbe': '!(cf | zf)', 's': 'sf', 'ns': '!sf', 'p': 'pf', 'np': '!pf', 'l': 'sf != of',
+           'nl': 'sf == of', 'le': 'zf | (sf != of)', 'nle': '!zf & (sf == of)'}
+_X64_W = {'reg': 64, 'reg32': 32, 'reg16': 16, 'reg8': 8}
+
+
+def _x64_ops(pat):
+    """[(name, class, is_memory)] of a generated pattern, and its width (the first register operand)."""
+    ops = [(n, c, f'[{n}:' in pat) for n, c in re.findall(r'(\w+):(\w+)', pat)]
+    return ops
+
+
+def _x64_width(pat):
+    ops = _x64_ops(pat)
+    regs = [c for _, c, m in ops if not m and c in _X64_W]
+    return _X64_W[regs[0]] if regs else 64
+
+
+def _x64_szp(w, r):
+    return f'sf = lshr({r}, {w - 1}) & 1\nzf = {r} == 0\npf = (cpop({r} & 255) & 1) == 0'
+
+
+def _x64_means():
+    T = {}
+
+    def mask(w):
+        return f'{(1 << w) - 1:#x}'
+
+    def src(pat, name):
+        """Read operand `name`: a register, or 8 bytes at a memory operand."""
+        for n, c, m in _x64_ops(pat):
+            if n == name:
+                return f'load({_x64_width(pat) // 8}, {n})' if m else n
+        raise KeyError(name)
+
+    def dst(pat, name, v):
+        for n, c, m in _x64_ops(pat):
+            if n == name:
+                return f'store({_x64_width(pat) // 8}, {n}, {v})' if m else f'{n} = {v}'
+        raise KeyError(name)
+
+    def adc(sub):
+        def f(pat, _):
+            w = _x64_width(pat)
+            if sub:
+                r = f'r = (a - b - c) & {mask(w)}\ncf = ult(a, b) | (c & (a == b))\nof = lshr((a ^ b) & (a ^ r), {w - 1}) & 1'
+            else:
+                r = f'r = (a + b + c) & {mask(w)}\ncf = ult(r, a) | (c & (r == a))\nof = lshr((a ^ r) & (b ^ r), {w - 1}) & 1'
+            return f'a = o0\nb = o1\nc = cf\n{r}\naf = lshr(a ^ b ^ r, 4) & 1\n{_x64_szp(w, "r")}\no0 = r'
+        return f
+    T['adc'], T['sbb'] = adc(False), adc(True)
+
+    def incdec(op):
+        def f(pat, _):
+            w = _x64_width(pat)
+            sign = f'{1 << (w - 1):#x}'
+            of = f'r == {sign}' if op == '+' else f'a == {sign}'
+            return f'a = o0\nr = (a {op} 1) & {mask(w)}\nof = {of}\naf = lshr(a ^ 1 ^ r, 4) & 1\n{_x64_szp(w, "r")}\no0 = r'
+        return f
+    T['inc'], T['dec'] = incdec('+'), incdec('-')
+
+    undef = '\n'.join(f'{x} = undefined' for x in ('sf', 'zf', 'af', 'pf'))
+
+    def mul(pat, _):
+        if _x64_width(pat) == 64:
+            return f'b = o0\na = rax\nlo = a * b\nhi = mulhu(a, b)\ncf = hi != 0\nof = hi != 0\n{undef}\nrax = lo\nrdx = hi'
+        return (f'p = (rax & 0xffffffff) * o0\nhi = lshr(p, 32)\ncf = hi != 0\nof = hi != 0\n{undef}\n'
+                f'rax = p & 0xffffffff\nrdx = hi')
+    T['mul'] = mul
+
+    def idiv(pat, _):
+        flags = '\n'.join(f'{x} = undefined' for x in ('cf', 'of', 'sf', 'zf', 'af', 'pf'))
+        if _x64_width(pat) == 64:
+            return ('d = o0\nif d == 0\n    trap "divide"\nend\nq = sdiv128(rdx, rax, d)\nm = srem128(rdx, rax, d)\n'
+                    'p = q * d\nlo = p + m\nhi = mulh(q, d) + (m >> 63) + ult(lo, p)\n'
+                    'if (lo != rax) | (hi != rdx)\n    trap "divide"\nend\n'
+                    f'{flags}\nrax = q\nrdx = m')
+        return ('d = sext(32, o0)\nif d == 0\n    trap "divide"\nend\n'
+                'n = (sext(32, rdx) << 32) | (rax & 0xffffffff)\nq = n / d\nm = n % d\n'
+                'if q != sext(32, q)\n    trap "divide"\nend\n'
+                f'{flags}\nrax = q & 0xffffffff\nrdx = m & 0xffffffff')
+    T['idiv'] = idiv
+
+    for cc, c in _X64_CC.items():
+        def cmov(pat, _, c=c):
+            if _x64_width(pat) == 32:
+                return f'if {c}\n    v = o1\nelse\n    v = o0\nend\no0 = v'
+            return f'v = {src(pat, "o1")}\nif {c}\n    o0 = v\nend'
+        T['cmov' + cc] = cmov
+        T['set' + cc] = f'o0 = {c}'
+
+    def shxd(left):
+        def f(pat, _):
+            w = _x64_width(pat)
+            n = f'imm & {w - 1}' if 'imm' in pat else f'rcx & {w - 1}'
+            if left:
+                r = f'r = ((a << n) | lshr(b, {w} - n)) & {mask(w)}\ncf = lshr(a, {w} - n) & 1'
+            else:
+                r = f'r = (lshr(a, n) | (b << ({w} - n))) & {mask(w)}\ncf = lshr(a, n - 1) & 1'
+            body = [f'n = {n}', f'a = {src(pat, "o0")}', 'b = o1', 'if n != 0', *('    ' + x for x in r.split('\n')),
+                    '    if n == 1', f'        of = lshr(r ^ a, {w - 1}) & 1', '    else', '        of = undefined',
+                    '    end', '    af = undefined', *('    ' + x for x in _x64_szp(w, 'r').split('\n')),
+                    '    ' + dst(pat, 'o0', 'r')]
+            if w == 32:
+                body += ['else', '    o0 = a']
+            return '\n'.join(body + ['end'])
+        return f
+    T['shld'], T['shrd'] = shxd(True), shxd(False)
+
+    def rc(left):
+        def f(pat, _):
+            w = _x64_width(pat)
+            n = f'imm & {w - 1}' if 'imm' in pat else '1'
+            if left:
+                r = [f'r = ((a << n) | (c << (n - 1)) | lshr(a, {w + 1} - n)) & {mask(w)}', f'k = lshr(a, {w} - n) & 1',
+                     'if n == 1', f'    of = (lshr(r, {w - 1}) & 1) ^ k', 'else', '    of = undefined', 'end']
+            else:
+                r = [f'r = (lshr(a, n) | (c << ({w} - n)) | (a << ({w + 1} - n))) & {mask(w)}', 'k = lshr(a, n - 1) & 1',
+                     'if n == 1', f'    of = (lshr(a, {w - 1}) & 1) ^ c', 'else', '    of = undefined', 'end']
+            body = [f'n = {n}', 'a = o0', 'c = cf', 'if n != 0', *('    ' + x for x in r), '    cf = k', '    o0 = r']
+            if w == 32:
+                body += ['else', '    o0 = a']
+            return '\n'.join(body + ['end'])
+        return f
+    T['rcl'], T['rcr'] = rc(True), rc(False)
+
+    def bswap(pat, _):
+        n = _x64_width(pat) // 8
+        return 'a = o0\no0 = ' + ' | '.join(f'((lshr(a, {8 * k}) & 255) << {8 * (n - 1 - k)})' for k in range(n))
+    T['bswap'] = bswap
+
+    def bmi(expr, flags):
+        def f(pat, _):
+            w = _x64_width(pat)
+            return f'a = o1\nb = o2\nr = ({expr}) & {mask(w)}\n{flags(w)}\no0 = r'
+        return f
+    sz = lambda w: f'sf = lshr(r, {w - 1}) & 1\nzf = r == 0'
+    T['andn'] = bmi('~a & b', lambda w: f'{sz(w)}\ncf = 0\nof = 0\naf = undefined\npf = undefined')
+    T['bextr'] = bmi('lshr(a, b & 255) & ((1 << (lshr(b, 8) & 255)) - 1)',
+                     lambda w: 'zf = r == 0\ncf = 0\nof = 0\naf = undefined\nsf = undefined\npf = undefined')
+    T['bzhi'] = bmi('a & ((1 << (b & 255)) - 1)',
+                    lambda w: f'{sz(w)}\ncf = !ult(b & 255, {w})\nof = 0\naf = undefined\npf = undefined')
+
+    def bls(expr, cf, zf=None):
+        def f(pat, _):
+            w = _x64_width(pat)
+            z = zf if zf is not None else 'r == 0'
+            return (f'a = o1\nr = ({expr}) & {mask(w)}\nsf = lshr(r, {w - 1}) & 1\nzf = {z}\ncf = {cf}\nof = 0\n'
+                    'af = undefined\npf = undefined\no0 = r')
+        return f
+    T['blsi'] = bls('-a & a', 'a != 0')
+    T['blsmsk'] = bls('(a - 1) ^ a', 'a == 0', '0')
+    T['blsr'] = bls('(a - 1) & a', 'a == 0')
+
+    def shiftx(kind):
+        def f(pat, _):
+            w = _x64_width(pat)
+            n = f'o2 & {w - 1}'
+            if kind == 'sar':
+                v = f'(o1 >> n)' if w == 64 else f'(sext(32, o1) >> n) & {mask(w)}'
+            elif kind == 'shl':
+                v = f'(o1 << n) & {mask(w)}'
+            else:
+                v = 'lshr(o1, n)'
+            return f'n = {n}\no0 = {v}'
+        return f
+    T['sarx'], T['shlx'], T['shrx'] = shiftx('sar'), shiftx('shl'), shiftx('shr')
+    T['rorx'] = lambda pat, _: (f'n = imm & {_x64_width(pat) - 1}\na = o1\n'
+                                f'o0 = (lshr(a, n) | (a << ({_x64_width(pat)} - n))) & {mask(_x64_width(pat))}')
+
+    def mulx(pat, _):
+        if _x64_width(pat) == 64:
+            return 'a = rdx\nb = o2\nlo = a * b\nhi = mulhu(a, b)\no1 = lo\no0 = hi'
+        return 'p = (rdx & 0xffffffff) * o2\no1 = p & 0xffffffff\no0 = lshr(p, 32)'
+    T['mulx'] = mulx
+
+    def cnt(f32, f64):
+        def f(pat, _):
+            w = _x64_width(pat)
+            r = f64 if w == 64 else f32
+            return (f'a = {src(pat, "o1")}\nr = {r}\ncf = a == 0\nzf = r == 0\n'
+                    'of = undefined\nsf = undefined\naf = undefined\npf = undefined\no0 = r')
+        return f
+    T['tzcnt'] = cnt('ctz(a | 0x100000000)', 'ctz(a)')
+    T['lzcnt'] = cnt('clz(a) - 32', 'clz(a)')
+
+    def crc(pat, _):
+        caps = dict((n, c) for n, c, _ in _x64_ops(pat))
+        nbytes = {'reg8': 1, 'reg32': 4, 'reg': 8}[caps['o1']]
+        return f'o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, {nbytes})'
+    T['crc32'] = crc
+
+    def xadd(pat, _):
+        w = _x64_width(pat)
+        add = (f'r = (a + b) & {mask(w)}\ncf = ult(r, a)\nof = lshr((a ^ r) & (b ^ r), {w - 1}) & 1\n'
+               f'af = lshr(a ^ b ^ r, 4) & 1\n{_x64_szp(w, "r")}')
+        return f'a = {src(pat, "o0")}\nb = o1\n{add}\no1 = a\n{dst(pat, "o0", "r")}'
+    T['xadd'] = xadd
+
+    def cmpxchg(pat, _):
+        w = _x64_width(pat)
+        mem = any(m for _, _, m in _x64_ops(pat))
+        sub = (f'r = (a - d) & {mask(w)}\ncf = ult(a, d)\nof = lshr((a ^ d) & (a ^ r), {w - 1}) & 1\n'
+               f'af = lshr(a ^ d ^ r, 4) & 1\n{_x64_szp(w, "r")}')
+        if mem:
+            same, other = 'store(8, o0, o1)', 'store(8, o0, d)\n    rax = d'
+        else:   # a register destination is not written (nor zero-extended) when the compare fails
+            same, other = 'o0 = o1', 'rax = d'
+        a = 'rax' if w == 64 else 'rax & 0xffffffff'
+        return f'a = {a}\nd = {src(pat, "o0")}\n{sub}\nif a == d\n    {same}\nelse\n    {other}\nend'
+    T['cmpxchg'] = cmpxchg
+
+    T['movsxd'] = 'o0 = sext(32, o1)'
+    T['movnti'] = lambda pat, _: f'store({4 if "reg32" in pat else 8}, o0, o1)'
+    T['cbw'] = 'rax = (rax & ~0xffff) | (sext(8, rax) & 0xffff)'
+    T['cwde'] = 'rax = sext(16, rax) & 0xffffffff'
+    T['cdqe'] = 'rax = sext(32, rax)'
+    T['cwd'] = 'rdx = (rdx & ~0xffff) | (lshr(sext(16, rax), 16) & 0xffff)'
+    T['clc'], T['stc'], T['cmc'] = 'cf = 0', 'cf = 1', 'cf = !cf'
+    T['lahf'] = 'v = (sf << 7) | (zf << 6) | (af << 4) | (pf << 2) | 2 | cf\nrax = (rax & ~0xff00) | (v << 8)'
+    T['sahf'] = ('v = lshr(rax, 8)\nsf = lshr(v, 7) & 1\nzf = lshr(v, 6) & 1\naf = lshr(v, 4) & 1\n'
+                 'pf = lshr(v, 2) & 1\ncf = v & 1')
+    T['leave'] = 'b = rbp\nv = load(8, b)\nrsp = b + 8\nrbp = v'
+    T['ldmxcsr'] = 'v = load(4, o0)\nif lshr(v, 16) != 0\n    trap "gp"\nend\nmxcsr = v'
+    T['stmxcsr'] = 'store(4, o0, mxcsr)'
+
+    def xmmmem(pat, _):
+        ops = _x64_ops(pat)
+        load = ops[0][1] == 'xmm'
+        x, m = (ops[0][0], ops[1][0]) if load else (ops[1][0], ops[0][0])
+        return x, m, load
+    for h in ('movlps', 'movlpd'):
+        T[h] = lambda pat, _: (lambda x, m, ld: f'{x} = load(8, {m})' if ld else f'store(8, {m}, {x})')(*xmmmem(pat, _))
+    for h in ('movhps', 'movhpd'):
+        T[h] = lambda pat, _: (lambda x, m, ld: f'xmmh[idx({x})] = load(8, {m})' if ld
+                               else f'store(8, {m}, xmmh[idx({x})])')(*xmmmem(pat, _))
+
+    def full(aligned):
+        def f(pat, _):
+            x, m, ld = xmmmem(pat, _)
+            body = f'{x} = load(8, {m})\nxmmh[idx({x})] = load(8, {m} + 8)' if ld else \
+                f'store(8, {m}, {x})\nstore(8, {m} + 8, xmmh[idx({x})])'
+            return (f'if ({m} & 15) != 0\n    trap "gp"\nend\n' if aligned else '') + body
+        return f
+    for h in ('movntps', 'movntpd', 'movntdq', 'movntdqa'):
+        T[h] = full(True)
+    T['lddqu'] = full(False)
+    return T
+
+
 def generate_x64(cache_dir, online=False):
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'x64.fi'))
     # Map (mnem, fiat_pat) -> entry dict; prefer shorter 2-byte VEX (m==1, w==0) when XED has multiple encodings
@@ -3116,6 +3372,9 @@ def generate_x64(cache_dir, online=False):
         '; Layer:     native ISA extension rules (VEX 2/3-byte reg-reg forms), included by `lib/x64.fi`.',
         '; Registers: adds `ymm0`..`ymm15` (class `ymm`, encoding 0..15) alongside `reg`/`reg32`/`xmm`.',
         '; Note:      never shadows hand-written rules in `lib/x64.fi` (byte identity preserved).',
+        '; Meanings:  attached from `_x64_means` in the generator (SPEC 15) to the scalar integer, flag and MXCSR',
+        ';            rules, checked by `tools/mcheck.py`. VEX/AVX rules are SIMD and have none; neither have',
+        ';            system instructions, cpuid/rdtsc/rdpmc, pushfq/popfq, DF and string instructions, pdep/pext.',
         '',
         '; ---- 256-bit YMM registers (class `ymm`, encoding 0..15) ----',
         '',
@@ -3568,7 +3827,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(base_lines)
         out.append('')
 
-    return '\n'.join(out), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
+    return attach_means('\n'.join(out), _x64_means()), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):

@@ -55,6 +55,11 @@ def fill(a):
 
 class Isa:
     uc_scalars = {}
+    q_reset = {}
+
+    def q_blind(s, rule):
+        """{dump slot: bits} QEMU is known to get wrong for this rule; the rest of the slot is compared."""
+        return {}
     uc_cpu = None
 
     def rand_value(s, what, rnd):
@@ -489,12 +494,19 @@ class X64(Isa):
             return rnd.getrandbits(64)
         return None
 
+    q_reset = {'mxcsr': 0x1F80}       # Linux starts a process with the power-on MXCSR (SDM vol 1 10.2.3.1)
     uc_blind = {'mxcsr': 0x3F}
     canonical = True
 
     def quirk(s, t):
         if t.rule.head == 'syscall':
             return 'Unicorn ignores SYSCALL without a hook: checked by every QEMU program'
+        if t.rule.head == 'blsi':
+            return 'Unicorn (QEMU 5) clears CF in BLSI (SDM: set for a nonzero source); QEMU 8.2 checks the rest'
+        if t.rule.head in ('bzhi', 'bextr'):
+            return 'Unicorn (QEMU 5) mishandles BZHI and BEXTR lengths at and beyond the operand size; QEMU 8.2 checks them'
+        if t.rule.head == 'cmpxchg' and any(it[0] == 'cap' and it[2] == 'reg32' for it in t.rule.pat):
+            return 'Unicorn (QEMU 5) zero-extends RAX after a 32-bit CMPXCHG that succeeds; QEMU 8.2 checks it'
         return s.q_quirk(t) or s.q_reject(t.rule, t.lines[-1], lambda f, j: t.regs[f, j])
 
     _nanop = re.compile(r'(add|sub|mul|div)(sd|ss|pd)$')
@@ -516,11 +528,23 @@ class X64(Isa):
         return None
 
     def prelude(s, rule, stmt, rnd):
+        if rule.head == 'ldmxcsr':      # a valid MXCSR to load: no emulator raises #GP for reserved bits
+            return ['stmxcsr ' + stmt.split(None, 1)[1]]
         if rule.head == 'ret':          # a return address that is somewhere: pushed from a register
             return [f'push {rnd.choice(["rax", "rbx", "rsi", "r9", "r12"])}']
         return []
 
+    def q_blind(s, rule):
+        if rule.head == 'blsi':      # SDM BLSI: CF is set if the source is not zero; QEMU 8.2.2 clears it
+            return {'rflags': 1, 'pad13': 1}
+        return {}
+
     def q_quirk(s, t):
+        if t.rule.head.startswith('movnt') and t.rule.head != 'movnti':
+            m = re.search(r'\[(\w+)\]', t.lines[-1])
+            base = t.regs.get(('reg', s.lib.regs[m[1]][1])) if m else None
+            if base is not None and base & 15:
+                return 'QEMU raises no #GP for a misaligned MOVNT*; SDM: the operand must be 16-byte aligned'
         mx = t.regs.get(('st', 'mxcsr'))
         if s.fp_rule(t.rule) and mx is not None and (mx & 0x1F80 != 0x1F80 or mx & 0x8040):
             return 'MXCSR with unmasked exceptions, DAZ or FTZ: not modelled'
@@ -529,8 +553,10 @@ class X64(Isa):
     def operand(s, cap, rnd):
         if cap == 's' and rnd.random() < .7:
             return str(rnd.choice([1, 2, 4, 8]))
-        if cap == 'n' and rnd.random() < .6:
-            return str(rnd.choice([0, 1, 2, 31, 32, 63, 64, rnd.randrange(256)]))
+        if cap in ('n', 'imm') and rnd.random() < .6:
+            return str(rnd.choice([0, 1, 2, 31, 32, 33, 63, 64, 65, rnd.randrange(256)]))
+        if cap == 'imm':
+            return str(rnd.randrange(256))
         return None
 
     def fp_rule(s, rule):
@@ -540,12 +566,12 @@ class X64(Isa):
         return s.X.UC_X86_REG_RIP
 
     def trap_of(s, intno):
-        return {0: 'divide', 6: 'illegal'}.get(intno, f'exception{intno}')
+        return {0: 'divide', 6: 'illegal', 13: 'gp'}.get(intno, f'exception{intno}')
 
     def regs(s, cls):
         return [n for n, (c, v) in s.lib.regs.items() if c == cls and n not in ('ah', 'ch', 'dh', 'bh')]
 
-    signal_of = {'illegal': 4, 'divide': 8}
+    signal_of = {'illegal': 4, 'divide': 8, 'gp': 11}
     trap_only = ('ud2',)
     no_oracle = {'syscall': 'ends every QEMU program (exit, write): checked there, not alone'}
 
@@ -1197,6 +1223,7 @@ class Program:
         s.at = labels_at          # address -> (line index, size)
         s.lines = lines
         s.m = mn.Machine(lib)          # memory outside the image is .bss: zero
+        s.m.S.update(isa.q_reset)       # state a process starts with (x86-64 MXCSR)
         base = names['image']
         for k, b in enumerate(image):
             s.m.mem.b[base + k] = b
@@ -1471,7 +1498,12 @@ def qemu_program(isa, blocks, quiet):
         a, b, c = (x[BLOCK * i:BLOCK * (i + 1)] for x in (got, want, alt))
         if a != b:
             names = isa.q_slots
-            regs_bad = [names[j] for j in range(64) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
+            def word(x, j):
+                return int.from_bytes(x[8 * j:8 * j + 8], 'little')
+            # compare the bits that do not depend on `undefined` (an undefined flag leaves the rest of RFLAGS checked)
+            blind = isa.q_blind(r)          # bits an oracle is known to get wrong for this rule
+            regs_bad = [f'{names[j]} QEMU {word(a, j):#x} meaning {word(b, j):#x}' for j in range(64)
+                        if (word(a, j) ^ word(b, j)) & ~(word(b, j) ^ word(c, j)) & ~blind.get(names[j], 0)]
             if regs_bad or len(a) != len(b):
                 bad.append((lines, regs, regs_bad or ['missing dump']))
     scr_q, scr_m = got[BLOCK * len(blocks):], want[BLOCK * len(blocks):]
@@ -1593,6 +1625,10 @@ PLANTS = {
         ('x64.fi', '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = mxcsr |',
          '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = 0x1F80 |', 'cvtsi2sd',
          'cvtsi2sd replacing the sticky flags (QEMU only)'),
+        ('gen/x64-ext.fi', 'cf = ult(r, a) | (c & (r == a))', 'cf = ult(r, a)', 'adc', 'adc losing the carry-in carry'),
+        ('gen/x64-ext.fi', 'cf = !ult(b & 255, ', 'cf = ult(b & 255, ', 'bzhi', 'bzhi carry inverted (QEMU only)'),
+        ('gen/x64-ext.fi', '    else\n        rax = d\n    end', '    else\n        rax = d\n        o0 = d\n    end', 'cmpxchg',
+         'cmpxchg writing a register destination when the compare fails'),
     ],
     # (file under lib/, text, planted text, rule head, what): each must make the check fail
     'rv64': [

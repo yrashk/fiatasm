@@ -88,7 +88,7 @@ class Memory:
 ABI = {
     243: dict(lib='rv64.fi', trap='ecall', nr=17, args=(10, 11, 12, 13, 14, 15), sp=2),
     183: dict(lib='a64.fi', trap='svc', nr=8, args=(0, 1, 2, 3, 4, 5), sp='sp'),
-    62: dict(lib='x64.fi', trap='syscall', nr=0, args=(7, 6, 2, 10, 8, 9), sp=4, ret=0, undef=0,
+    62: dict(lib='x64.fi', trap='syscall', nr=0, args=(7, 6, 2, 10, 8, 9), sp=4, ret=0, undef=0, reset={'mxcsr': 0x1F80},
              nrs={0: 63, 1: 64, 257: 56, 3: 57, 60: 93, 231: 94, 9: 222}),
 }
 
@@ -113,6 +113,7 @@ class Sim:
         s.mem = Memory()
         s.R = {f: [0] * n for f, (n, _) in s.lib.files.items()}
         s.S = {n: 0 for n in s.lib.scalars}
+        s.S.update(abi.get('reset', {}))   # state a process starts with (x86-64 MXCSR)
         s.blocks = {}
         s.steps = 0
         s.brk = MMAP_BASE
