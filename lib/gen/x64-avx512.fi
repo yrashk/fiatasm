@@ -85,10 +85,18 @@ rule vextracti64x4 o0:ymm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x3B, o2, 0, o0,
 rule vfixupimmpd o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x54, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VFIXUPIMMPS, Intel XED AVX512EVEX)"
 rule vfixupimmps o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x54, o0, o2, o3, imm
+@from "Intel SDM Vol 2A–2C (VFIXUPIMMSD, Intel XED AVX512EVEX)"
+rule vfixupimmsd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x55, o0, o2, o3, imm
+@from "Intel SDM Vol 2A–2C (VFIXUPIMMSS, Intel XED AVX512EVEX)"
+rule vfixupimmss o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x55, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTPD, Intel XED AVX512EVEX)"
 rule vgetmantpd o0:zmm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x26, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTPS, Intel XED AVX512EVEX)"
 rule vgetmantps o0:zmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x26, o0, 0, o2, imm
+@from "Intel SDM Vol 2A–2C (VGETMANTSD, Intel XED AVX512EVEX)"
+rule vgetmantsd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x27, o0, o2, o3, imm
+@from "Intel SDM Vol 2A–2C (VGETMANTSS, Intel XED AVX512EVEX)"
+rule vgetmantss o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x27, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTF32X4, Intel XED AVX512EVEX)"
 rule vinsertf32x4 o0:zmm, o2:zmm, o3:xmm, imm => x.evex.i8 3, 0, 2, 1, 0x18, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTF64X4, Intel XED AVX512EVEX)"
@@ -123,6 +131,10 @@ rule vpternlogq o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x25, o0, o
 rule vrndscalepd o0:zmm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x09, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VRNDSCALEPS, Intel XED AVX512EVEX)"
 rule vrndscaleps o0:zmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x08, o0, 0, o2, imm
+@from "Intel SDM Vol 2A–2C (VRNDSCALESD, Intel XED AVX512EVEX)"
+rule vrndscalesd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x0B, o0, o2, o3, imm
+@from "Intel SDM Vol 2A–2C (VRNDSCALESS, Intel XED AVX512EVEX)"
+rule vrndscaless o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x0A, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFF32X4, Intel XED AVX512EVEX)"
 rule vshuff32x4 o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x23, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFF64X2, Intel XED AVX512EVEX)"
@@ -143,12 +155,36 @@ rule vcompressps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x8A, o2, 0, o0
 rule vcvtph2ps o0:zmm, o2:ymm => x.evex 2, 0, 2, 1, 0x13, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTPS2UDQ, Intel XED AVX512EVEX)"
 rule vcvtps2udq o0:zmm, o2:zmm => x.evex 1, 0, 2, 0, 0x79, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VCVTSD2USI, Intel XED AVX512EVEX)"
+rule vcvtsd2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 3, 0x79, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTSD2USI, Intel XED AVX512EVEX)"
+rule vcvtsd2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 3, 0x79, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTSS2USI, Intel XED AVX512EVEX)"
+rule vcvtss2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 2, 0x79, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTSS2USI, Intel XED AVX512EVEX)"
+rule vcvtss2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 2, 0x79, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTTPS2UDQ, Intel XED AVX512EVEX)"
 rule vcvttps2udq o0:zmm, o2:zmm => x.evex 1, 0, 2, 0, 0x78, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VCVTTSD2USI, Intel XED AVX512EVEX)"
+rule vcvttsd2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 3, 0x78, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTTSD2USI, Intel XED AVX512EVEX)"
+rule vcvttsd2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 3, 0x78, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTTSS2USI, Intel XED AVX512EVEX)"
+rule vcvttss2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 2, 0x78, o0, 0, o1
+@from "Intel SDM Vol 2A–2C (VCVTTSS2USI, Intel XED AVX512EVEX)"
+rule vcvttss2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 2, 0x78, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTUDQ2PD, Intel XED AVX512EVEX)"
 rule vcvtudq2pd o0:zmm, o2:ymm => x.evex 1, 0, 2, 2, 0x7A, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTUDQ2PS, Intel XED AVX512EVEX)"
 rule vcvtudq2ps o0:zmm, o2:zmm => x.evex 1, 0, 2, 3, 0x7A, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VCVTUSI2SD, Intel XED AVX512EVEX)"
+rule vcvtusi2sd o0:xmm, o1:xmm, o2:reg32 => x.evex 1, 0, 0, 3, 0x7B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (VCVTUSI2SD, Intel XED AVX512EVEX)"
+rule vcvtusi2sd o0:xmm, o1:xmm, o2:reg => x.evex 1, 1, 0, 3, 0x7B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (VCVTUSI2SS, Intel XED AVX512EVEX)"
+rule vcvtusi2ss o0:xmm, o1:xmm, o2:reg32 => x.evex 1, 0, 0, 2, 0x7B, o0, o1, o2
+@from "Intel SDM Vol 2A–2C (VCVTUSI2SS, Intel XED AVX512EVEX)"
+rule vcvtusi2ss o0:xmm, o1:xmm, o2:reg => x.evex 1, 1, 0, 2, 0x7B, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (VEXPANDPD, Intel XED AVX512EVEX)"
 rule vexpandpd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x88, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VEXPANDPS, Intel XED AVX512EVEX)"
@@ -157,6 +193,10 @@ rule vexpandps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x88, o0, 0, o2
 rule vgetexppd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x42, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VGETEXPPS, Intel XED AVX512EVEX)"
 rule vgetexpps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x42, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VGETEXPSD, Intel XED AVX512EVEX)"
+rule vgetexpsd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x43, o0, o2, o3
+@from "Intel SDM Vol 2A–2C (VGETEXPSS, Intel XED AVX512EVEX)"
+rule vgetexpss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x43, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VMOVDQA32, Intel XED AVX512EVEX)"
 rule vmovdqa32 o0:zmm, o2:zmm => x.evex 1, 0, 2, 1, 0x6F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VMOVDQA64, Intel XED AVX512EVEX)"
@@ -273,11 +313,23 @@ rule vpxorq o0:zmm, o2:zmm, o3:zmm => x.evex 1, 1, 2, 1, 0xEF, o0, o2, o3
 rule vrcp14pd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x4C, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRCP14PS, Intel XED AVX512EVEX)"
 rule vrcp14ps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x4C, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VRCP14SD, Intel XED AVX512EVEX)"
+rule vrcp14sd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x4D, o0, o2, o3
+@from "Intel SDM Vol 2A–2C (VRCP14SS, Intel XED AVX512EVEX)"
+rule vrcp14ss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x4D, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VRSQRT14PD, Intel XED AVX512EVEX)"
 rule vrsqrt14pd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x4E, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRSQRT14PS, Intel XED AVX512EVEX)"
 rule vrsqrt14ps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x4E, o0, 0, o2
+@from "Intel SDM Vol 2A–2C (VRSQRT14SD, Intel XED AVX512EVEX)"
+rule vrsqrt14sd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x4F, o0, o2, o3
+@from "Intel SDM Vol 2A–2C (VRSQRT14SS, Intel XED AVX512EVEX)"
+rule vrsqrt14ss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x4F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFPD, Intel XED AVX512EVEX)"
 rule vscalefpd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x2C, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFPS, Intel XED AVX512EVEX)"
 rule vscalefps o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x2C, o0, o2, o3
+@from "Intel SDM Vol 2A–2C (VSCALEFSD, Intel XED AVX512EVEX)"
+rule vscalefsd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x2D, o0, o2, o3
+@from "Intel SDM Vol 2A–2C (VSCALEFSS, Intel XED AVX512EVEX)"
+rule vscalefss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x2D, o0, o2, o3

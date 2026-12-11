@@ -146,6 +146,108 @@
     ],
     "cset.hs": [
       "cset"
+    ],
+    "addhn2": [
+      "addhn"
+    ],
+    "bfcvtn2": [
+      "bfcvtn"
+    ],
+    "fcvtl2": [
+      "fcvtl"
+    ],
+    "fcvtn2": [
+      "fcvtn"
+    ],
+    "fcvtxn2": [
+      "fcvtxn"
+    ],
+    "pmull2": [
+      "pmull"
+    ],
+    "raddhn2": [
+      "raddhn"
+    ],
+    "rsubhn2": [
+      "rsubhn"
+    ],
+    "sabal2": [
+      "sabal"
+    ],
+    "sabdl2": [
+      "sabdl"
+    ],
+    "saddl2": [
+      "saddl"
+    ],
+    "saddw2": [
+      "saddw"
+    ],
+    "smlal2": [
+      "smlal"
+    ],
+    "smlsl2": [
+      "smlsl"
+    ],
+    "smull2": [
+      "smull"
+    ],
+    "sqdmlal2": [
+      "sqdmlal"
+    ],
+    "sqdmlsl2": [
+      "sqdmlsl"
+    ],
+    "sqdmull2": [
+      "sqdmull"
+    ],
+    "sqxtn2": [
+      "sqxtn"
+    ],
+    "sqxtun2": [
+      "sqxtun"
+    ],
+    "ssubl2": [
+      "ssubl"
+    ],
+    "ssubw2": [
+      "ssubw"
+    ],
+    "subhn2": [
+      "subhn"
+    ],
+    "uabal2": [
+      "uabal"
+    ],
+    "uabdl2": [
+      "uabdl"
+    ],
+    "uaddl2": [
+      "uaddl"
+    ],
+    "uaddw2": [
+      "uaddw"
+    ],
+    "umlal2": [
+      "umlal"
+    ],
+    "umlsl2": [
+      "umlsl"
+    ],
+    "umull2": [
+      "umull"
+    ],
+    "uqxtn2": [
+      "uqxtn"
+    ],
+    "usubl2": [
+      "usubl"
+    ],
+    "usubw2": [
+      "usubw"
+    ],
+    "xtn2": [
+      "xtn"
     ]
   },
   "spec_source": {

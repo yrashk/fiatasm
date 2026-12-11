@@ -639,15 +639,28 @@ def generate_rv64_vec(cache_dir, online=False):
 A64_XML_URL = 'https://developer.arm.com/-/media/developer/products/architecture/armv9-a-architecture/2023-12/ISA_A64_xml_A_profile-2023-12.tar.gz'
 
 A64_ALLOWED_FEATURES = {
-    '', 'FEAT_LSE', 'FEAT_CRC32', 'FEAT_RCPC', 'FEAT_RCPC2',
+    '', 'FEAT_LSE', 'FEAT_CRC32', 'FEAT_RCPC', 'FEAT_RCPC2', 'FEAT_LRCPC', 'FEAT_LRCPC2',
     'FEAT_FRINTTS', 'FEAT_FlagM', 'FEAT_FlagM2', 'FEAT_SB',
     'FEAT_SPECRES', 'FEAT_JSCVT', 'FEAT_DPB', 'FEAT_DOTPROD',
+    'FEAT_PAuth', 'FEAT_CSSC',
 }
 
 # Map Arm XML operand templates -> list of (fiat_tok, field_name, fiat_sample, gas_sample, asserts)
 # Each entry maps normalized asmtemplate operand string to exact register/immediate binding.
 A64_TEMPLATES = {
     '': ([], []),
+    '<Xd>': (
+        [('d:reg', 'Rd', 'x1', 'x1')], [],
+    ),
+    '<Xn>': (
+        [('n:reg', 'Rn', 'x1', 'x1')], [],
+    ),
+    '<Xd>, <Xn|SP>': (
+        [('d:reg', 'Rd', 'x1', 'x1'), ('n:reg', 'Rn', 'x2', 'x2')], [],
+    ),
+    '<Xn>, <Xm|SP>': (
+        [('n:reg', 'Rn', 'x1', 'x1'), ('m:reg', 'Rm', 'x2', 'x2')], [],
+    ),
     '<Wd>, <Wn>': (
         [('d:wreg', 'Rd', 'w1', 'w1'), ('n:wreg', 'Rn', 'w2', 'w2')], [],
     ),
@@ -658,6 +671,12 @@ A64_TEMPLATES = {
         [('d:wreg', 'Rd', 'w1', 'w1'), ('n:wreg', 'Rn', 'w2', 'w2'), ('m:wreg', 'Rm', 'w3', 'w3')], [],
     ),
     '<Xd>, <Xn>, <Xm>': (
+        [('d:reg', 'Rd', 'x1', 'x1'), ('n:reg', 'Rn', 'x2', 'x2'), ('m:reg', 'Rm', 'x3', 'x3')], [],
+    ),
+    '<Wd>, <Wn>, <Wm>{, <shift> #<amount>}': (
+        [('d:wreg', 'Rd', 'w1', 'w1'), ('n:wreg', 'Rn', 'w2', 'w2'), ('m:wreg', 'Rm', 'w3', 'w3')], [],
+    ),
+    '<Xd>, <Xn>, <Xm>{, <shift> #<amount>}': (
         [('d:reg', 'Rd', 'x1', 'x1'), ('n:reg', 'Rn', 'x2', 'x2'), ('m:reg', 'Rm', 'x3', 'x3')], [],
     ),
     '<Wd>, <Wn>, <Xm>': (
@@ -730,6 +749,18 @@ A64_TEMPLATES = {
         [('t:wreg', 'Rt', 'w1', 'w1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
     ),
     '<Xt>, [<Xn|SP>{,#0}]': (
+        [('t:reg', 'Rt', 'x1', 'x1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
+    ),
+    '<Wt>, [<Xn|SP>{, #<simm>}]': (
+        [('t:wreg', 'Rt', 'w1', 'w1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
+    ),
+    '<Xt>, [<Xn|SP>{, #<simm>}]': (
+        [('t:reg', 'Rt', 'x1', 'x1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
+    ),
+    '<Wt>, [<Xn|SP>{, #<pimm>}]': (
+        [('t:wreg', 'Rt', 'w1', 'w1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
+    ),
+    '<Xt>, [<Xn|SP>{, #<pimm>}]': (
         [('t:reg', 'Rt', 'x1', 'x1'), ('[n:reg]', 'Rn', '[x2]', '[x2]')], [],
     ),
     '#<imm>': (
@@ -858,8 +889,8 @@ def generate_a64(cache_dir, online=False):
                     if mnem in existing:
                         continue
                     ops = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
-                    # Normalize "{, #0}" -> "{,#0}"
-                    ops_norm = ops.replace('{, #0}', '{,#0}')
+                    # Normalize "{, #0}" / " {,#0}" -> "{,#0}"
+                    ops_norm = ops.replace('{, #0}', '{,#0}').replace(' {,#0}', '{,#0}')
                     if ops_norm not in A64_TEMPLATES:
                         continue
                     op_specs, asserts = A64_TEMPLATES[ops_norm]
@@ -867,9 +898,19 @@ def generate_a64(cache_dir, online=False):
                     if fixed is None:
                         continue
 
-                    # Verify every variable field in the encoding is bound by op_specs
+                    # Optional fields that default to 0 when omitted in syntax
+                    opt_zero = set()
+                    if '{, <shift> #<amount>}' in ops_norm:
+                        opt_zero.update(('shift', 'imm6'))
+                    if '{, #<simm>}' in ops_norm:
+                        opt_zero.add('imm9')
+                    if '{, #<pimm>}' in ops_norm:
+                        opt_zero.add('imm12')
+
+                    # Verify every variable field in the encoding is bound by op_specs or opt_zero
                     needed_fields = {f for _, f, _, _ in op_specs}
-                    if set(var_fields.keys()) != needed_fields:
+                    extra = set(var_fields.keys()) - needed_fields
+                    if not (needed_fields <= set(var_fields.keys()) and extra <= opt_zero):
                         continue
 
                     fiat_pat = ', '.join(tok for tok, _, _, _ in op_specs)
@@ -1134,12 +1175,18 @@ def generate_a64_simd(cache_dir, online=False):
                     continue
                 tmpl = ''.join(at.itertext()).strip()
                 parts = tmpl.split(None, 1)
-                mnem = parts[0].lower()
-                if not re.match(r'^[a-z][a-z0-9_]*$', mnem):
+                raw_mnem = parts[0].lower()
+                has_brace2 = raw_mnem.endswith('{2}')
+                mnem_base = raw_mnem[:-3] if has_brace2 else raw_mnem
+                if not re.match(r'^[a-z][a-z0-9_]*$', mnem_base):
                     continue
                 if len(parts) < 2:
                     continue
                 ops = [o.strip() for o in re.sub(r'\s+', ' ', parts[1].strip()).split(',')]
+                zero_cmp = None
+                if ops and ops[-1] in ('#0', '#0.0'):
+                    zero_cmp = ops[-1]
+                    ops = ops[:-1]
                 if not ops or not all(_A64_SIMD_TOK_RE.match(o) for o in ops):
                     continue
                 is_sve = any('<Z' in o or '<P' in o for o in ops)
@@ -1153,12 +1200,13 @@ def generate_a64_simd(cache_dir, online=False):
                 if fixed_base is None:
                     continue
 
-                # Find all <T...>/<V...> symbols referenced in ops
+                # Find all <T...> and scalar <V*><d> width symbols referenced in ops (never vector regs <Vd>/<Vn>/<Vm>)
                 syms_needed = []
                 for o in ops:
-                    for sm in re.findall(r'<(?:T[a-z0-9]*|V[a-z0-9]*)>', o):
-                        if sm not in syms_needed:
-                            syms_needed.append(sm)
+                    for sm in re.findall(r'<T[a-z0-9]*>|<V[a-z0-9]*(?=><)', o):
+                        sym = sm if sm.endswith('>') else sm + '>'
+                        if sym not in syms_needed:
+                            syms_needed.append(sym)
 
                 # Match valuetables for this encoding
                 sym_tables = {}
@@ -1194,7 +1242,6 @@ def generate_a64_simd(cache_dir, online=False):
                                 if cf in var_fields:
                                     nf[cf] = bv
                                 else:
-                                    # Field already fixed in regdiagram/enc; check if box exists and matches
                                     consistent = False
                                     break
                             if consistent:
@@ -1212,6 +1259,17 @@ def generate_a64_simd(cache_dir, online=False):
                     for cf, bv in f_asgn.items():
                         hi, lo, w = rem_fields.pop(cf)
                         fixed |= (bv << lo)
+
+                    if has_brace2:
+                        if 'Q' in f_asgn:
+                            q_val = f_asgn['Q']
+                        elif 'Q' not in rem_fields:
+                            q_val = (fixed >> 30) & 1
+                        else:
+                            continue
+                        mnem = (mnem_base + '2') if q_val == 1 else mnem_base
+                    else:
+                        mnem = mnem_base
 
                     resolved = []
                     ok_ops = True
@@ -1262,6 +1320,12 @@ def generate_a64_simd(cache_dir, online=False):
                         fiat_samples.append(fs_fmt.format(i=sidx))
                         gas_samples.append(gs_fmt.format(i=sidx))
 
+                    if zero_cmp is not None:
+                        fiat_pats.append('z')
+                        tied_asserts.append('assert z == 0')
+                        fiat_samples.append('0')
+                        gas_samples.append(zero_cmp)
+
                     fiat_pat = ', '.join(fiat_pats)
                     key = (mnem, fiat_pat)
                     if key in seen_rules:
@@ -1269,15 +1333,20 @@ def generate_a64_simd(cache_dir, online=False):
                     seen_rules.add(key)
 
                     expr = f'0x{fixed:08X}' + ('' if not field_terms else ' | ' + ' | '.join(field_terms))
-                    buckets[bkey].append(f'@from "Arm ARM A64 ({sec_id}, {enc_name})"')
+                    rlines = [f'@from "Arm ARM A64 ({sec_id}, {enc_name})"']
                     if tied_asserts:
-                        buckets[bkey].append(f'rule {mnem} {fiat_pat}')
+                        rlines.append(f'rule {mnem} {fiat_pat}')
                         for ta in tied_asserts:
-                            buckets[bkey].append(f'    {ta}')
-                        buckets[bkey].append(f'    emit 4, {expr}')
-                        buckets[bkey].append('end')
+                            rlines.append(f'    {ta}')
+                        rlines.append(f'    emit 4, {expr}')
+                        rlines.append('end')
                     else:
-                        buckets[bkey].append(f'rule {mnem} {fiat_pat} => emit 4, {expr}')
+                        rlines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}')
+                    # Later rules win (SPEC §3.2): untyped zero-compare rules go before register-typed rules
+                    if zero_cmp is not None:
+                        buckets[bkey][:0] = rlines
+                    else:
+                        buckets[bkey].extend(rlines)
                     mnem_set.add(mnem)
                     test_cases.append((f'{mnem} ' + ', '.join(fiat_samples), f'{mnem} ' + ', '.join(gas_samples), bkey))
 
@@ -1352,6 +1421,10 @@ XED_REG_MAP = {
     'VGPR64_R()': ('reg', 'R', 'rax'),
     'VGPR64_N()': ('reg', 'N', 'rcx'),
     'VGPR64_B()': ('reg', 'B', 'rdx'),
+    'GPR32_R()': ('reg32', 'R', 'eax'),
+    'GPR32_B()': ('reg32', 'B', 'edx'),
+    'GPR64_R()': ('reg', 'R', 'rax'),
+    'GPR64_B()': ('reg', 'B', 'rdx'),
     'XMM_R()': ('xmm', 'R', 'xmm1'),
     'XMM_N()': ('xmm', 'N', 'xmm2'),
     'XMM_B()': ('xmm', 'B', 'xmm3'),
@@ -1402,11 +1475,11 @@ def _parse_xed_vex_pattern(pat):
     else:
         return None
 
-    # Vector length L
-    if 'VL128' in toks:
-        l = 0
-    elif 'VL256' in toks:
+    # Vector length L (omitted in XED for scalar VEX.LIG instructions -> L=0)
+    if 'VL256' in toks:
         l = 1
+    elif 'VL512' not in toks:
+        l = 0
     else:
         return None
 
@@ -1643,6 +1716,41 @@ def generate_x64(cache_dir, online=False):
         '    emit 1, imm & 0xFF',
         'end',
         '',
+        '@says "Legacy prefix (none/66/F3/F2) + optional REX + map (none/0F/0F38) + op + ModRM(mod=11)"',
+        '@from "Intel SDM vol 2A, §2.1 Instruction Format (Legacy Prefixes, REX, ModRM)"',
+        'rule x.leg m, w, pp, op, r, b',
+        '    if pp == 1',
+        '        emit 1, 0x66',
+        '    end',
+        '    if pp == 2',
+        '        emit 1, 0xF3',
+        '    end',
+        '    if pp == 3',
+        '        emit 1, 0xF2',
+        '    end',
+        '    if (w != 0) | (r >= 8) | (b >= 8)',
+        '        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)',
+        '    end',
+        '    if m == 0',
+        '        emit 1, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 1',
+        '        emit 1, 0x0F, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 2',
+        '        emit 1, 0x0F, 0x38, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        'end',
+        '',
+        '@says "Legacy instruction + imm8"',
+        '@from "Intel SDM vol 2A, §2.1 Instruction Format"',
+        'rule x.leg.i8 m, w, pp, op, r, b, imm',
+        '    assert imm >= 0',
+        '    assert imm < 256',
+        '    x.leg m, w, pp, op, r, b',
+        '    emit 1, imm & 0xFF',
+        'end',
+        '',
     ])
     for grp, title, sec_lines in sections:
         out.append(f'; ---- {title} ({grp}) ----')
@@ -1650,7 +1758,230 @@ def generate_x64(cache_dir, online=False):
         out.extend(sec_lines)
         out.append('')
 
-    return '\n'.join(out), len(mnem_set), len(seen_rules), test_cases
+    # ---- Curated usable 64-bit BASE / LONGMODE / LZCNT / TZCNT / CRC32 (no 16-bit/MMX/privileged) ----
+    usable_base_allow = {
+        # Arithmetic, bit, atomic, shift
+        'adc', 'sbb', 'inc', 'dec', 'mul', 'idiv', 'bswap', 'movsxd',
+        'shld', 'shrd', 'xadd', 'cmpxchg', 'rcl', 'rcr',
+        'lzcnt', 'tzcnt', 'crc32',
+        # Remaining cmovcc / setcc aliases
+        'cmovnb', 'cmovnbe', 'cmovnl', 'cmovnle', 'cmovno', 'cmovnp',
+        'cmovns', 'cmovnz', 'cmovo', 'cmovp', 'cmovs', 'cmovz',
+        'setnb', 'setnbe', 'setnl', 'setnle', 'setno', 'setnp',
+        'setns', 'setnz', 'seto', 'setp', 'sets', 'setz',
+        # Zero-operand 64-bit essentials (sign-ext, flags, string, cpuid/rdtsc/int3/leave/pushfq/popfq)
+        'cbw', 'cwde', 'cdqe', 'cwd', 'clc', 'stc', 'cmc', 'cld', 'std',
+        'cpuid', 'rdtsc', 'rdpmc', 'int3', 'leave', 'pushfq', 'popfq',
+        'lahf', 'sahf',
+        'movsb', 'movsw', 'movsq', 'stosb', 'stosw', 'stosd', 'stosq',
+        'lodsb', 'lodsw', 'lodsd', 'lodsq', 'cmpsb', 'cmpsw', 'cmpsd', 'cmpsq',
+        'scasb', 'scasw', 'scasd', 'scasq',
+    }
+    base_sources = [
+        ('x64/datafiles/hsw/lzcnt-isa.xed.txt', f'{XED_BASE_URL}/hsw/lzcnt-isa.xed.txt'),
+        ('x64/datafiles/hswbmi/tzcnt-isa.xed.txt', f'{XED_BASE_URL}/hswbmi/tzcnt-isa.xed.txt'),
+        ('x64/datafiles/xed-isa.txt', f'{XED_BASE_URL}/xed-isa.txt'),
+    ]
+    base_rules_seen = set()  # (mnem, pat)
+    base_lines = []
+    for rel_spec, url in base_sources:
+        btxt = read_spec(
+            rel_spec, url,
+            os.path.join(cache_dir, 'x64', os.path.basename(rel_spec)) if cache_dir else None,
+            online=online,
+        ).decode('utf-8', errors='replace')
+        for blk in btxt.split('\n{\n')[1:]:
+            body = blk.split('\n}', 1)[0]
+            ic_m = re.search(r'^ICLASS\s*:\s*(\S+)', body, re.M)
+            ex_m = re.search(r'^EXTENSION\s*:\s*(\S+)', body, re.M)
+            if not ic_m or not ex_m:
+                continue
+            mnem = ic_m.group(1).lower()
+            ext = ex_m.group(1)
+            if mnem not in usable_base_allow or mnem in existing:
+                continue
+
+            cur_pat = None
+            for raw_line in body.splitlines():
+                s = raw_line.strip()
+                if s.startswith('PATTERN'):
+                    cur_pat = s.split(':', 1)[1].split('#', 1)[0].strip()
+                elif s.startswith('OPERANDS') and cur_pat:
+                    ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
+                    toks = cur_pat.split()
+                    cur_pat = None
+                    if any(t in toks for t in ('not64', 'mode16', 'mode32')) or 'MEM0' in ops_str or 'MEM1' in ops_str:
+                        continue
+                    if any(t in toks for t in ('UIMM16()', 'SIMM8()', 'SIMM32()', 'SIMMz()', 'UIMMv()', 'OSZ_NONTERM_DF64_EOSZ')):
+                        continue
+                    if any(t.startswith(('REP=', 'LOCK=')) for t in toks):
+                        continue
+
+                    explicit_ops = [t.split(':', 1)[0] for t in ops_str.split() if ':SUPP' not in t and ':IMPL' not in t]
+
+                    # Case A: 0-operand instruction (pure fixed bytes + optional 66/REX.W)
+                    if not explicit_ops and 'MOD=3' not in toks and 'MODRM()' not in toks and 'SRM[rrr]' not in toks:
+                        hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                        if not hexes:
+                            continue
+                        bs = []
+                        if any(t in toks for t in ('66_prefix', 'osz_prefix', 'OSZ_NONTERM_CR_WIDTH', 'EOSZ=1')):
+                            bs.append(0x66)
+                        if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
+                            bs.append(0x48)
+                        bs.extend(hexes)
+                        key = (mnem, '')
+                        if key in base_rules_seen:
+                            continue
+                        base_rules_seen.add(key)
+                        b_csv = ', '.join(f'0x{b:02X}' for b in bs)
+                        base_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+                        base_lines.append(f'rule {mnem} => emit 1, {b_csv}')
+                        mnem_set.add(mnem)
+                        test_cases.append((mnem, mnem, 'base'))
+                        continue
+
+                    # Case B: BSWAP (`0x0F 0b1100_1 SRM[rrr]`)
+                    if mnem == 'bswap' and 'SRM[rrr]' in toks:
+                        for fcls, w, sample in (('reg32', 0, 'eax'), ('reg', 1, 'rax')):
+                            key = ('bswap', f'o0:{fcls}')
+                            if key in base_rules_seen:
+                                continue
+                            base_rules_seen.add(key)
+                            base_lines.append('@from "Intel SDM Vol 2A (BSWAP, Intel XED BASE)"')
+                            if w == 0:
+                                base_lines.append(f'rule bswap o0:{fcls}')
+                                base_lines.append('    if o0 >= 8')
+                                base_lines.append('        emit 1, 0x41')
+                                base_lines.append('    end')
+                                base_lines.append('    emit 1, 0x0F, 0xC8 | (o0 & 7)')
+                                base_lines.append('end')
+                            else:
+                                base_lines.append(f'rule bswap o0:{fcls} => emit 1, 0x48 | (o0 >> 3), 0x0F, 0xC8 | (o0 & 7)')
+                            mnem_set.add('bswap')
+                            test_cases.append((f'bswap {sample}', f'bswap {sample}', 'base'))
+                        continue
+
+                    # Case C: MOD=3 reg/reg or unary reg (+ optional UIMM8)
+                    if 'MOD=3' not in toks or 'RM[nnn]' not in toks:
+                        continue
+                    if any(t in toks for t in ('osz_prefix', 'OSZ_NONTERM_IGNORE66', 'no_refining_prefix')) and mnem not in ('lzcnt', 'tzcnt', 'crc32'):
+                        continue
+                    pp = 0
+                    if 'f3_refining_prefix' in toks or 'refining_f3' in toks:
+                        pp = 2
+                    elif 'f2_refining_prefix' in toks or 'refining_f2' in toks:
+                        pp = 3
+                    elif 'osz_refining_prefix' in toks:
+                        pp = 1
+                    hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                    if len(hexes) == 1:
+                        m, op = 0, hexes[0]
+                    elif len(hexes) == 2 and hexes[0] == 0x0F:
+                        m, op = 1, hexes[1]
+                    elif len(hexes) == 3 and hexes[0] == 0x0F and hexes[1] == 0x38:
+                        m, op = 2, hexes[2]
+                    else:
+                        continue
+                    fixed_reg = None
+                    for t in toks:
+                        fm = re.match(r'^REG\[0b([01]{3})\]$', t)
+                        if fm:
+                            fixed_reg = int(fm.group(1), 2)
+                            break
+                    # SETcc has REG[rrr] ignored by hardware (canonical 0)
+                    if mnem.startswith('set') and fixed_reg is None:
+                        fixed_reg = 0
+                    if fixed_reg is None and 'REG[rrr]' not in toks:
+                        continue
+                    has_imm8 = 'UIMM8()' in toks
+                    if has_imm8 and 'IMM0' not in explicit_ops:
+                        continue
+                    if (not has_imm8) and 'IMM0' in explicit_ops:
+                        continue
+
+                    # Determine operand width variants: GPRv/GPRy expand to both 32-bit (W=0) and 64-bit (W=1)
+                    has_v = any('GPRv_' in o or 'GPRy_' in o for o in explicit_ops)
+                    if mnem == 'movsxd':
+                        variants = [(1, {'GPRv_R()': ('reg', 'R'), 'GPR32d_B()': ('reg32', 'B'), 'GPRz_B()': ('reg32', 'B')})]
+                    elif has_v:
+                        variants = [
+                            (0, {'GPRv_R()': ('reg32', 'R'), 'GPRv_B()': ('reg32', 'B'), 'GPRy_R()': ('reg32', 'R'), 'GPR8_B()': ('reg8', 'B')}),
+                            (1, {'GPRv_R()': ('reg', 'R'), 'GPRv_B()': ('reg', 'B'), 'GPRy_R()': ('reg', 'R'), 'GPR8_B()': ('reg8', 'B')}),
+                        ]
+                    else:
+                        w_fix = 1 if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')) else 0
+                        variants = [(w_fix, {
+                            'GPR8_R()': ('reg8', 'R'), 'GPR8_B()': ('reg8', 'B'),
+                            'GPR32_R()': ('reg32', 'R'), 'GPR32_B()': ('reg32', 'B'),
+                            'GPR64_R()': ('reg', 'R'), 'GPR64_B()': ('reg', 'B'),
+                        })]
+
+                    for w_val, rmap in variants:
+                        ok_v = True
+                        fops = []
+                        svars = {}
+                        for idx, ohead in enumerate(explicit_ops):
+                            if ohead == 'IMM0':
+                                continue
+                            if '=' not in ohead:
+                                ok_v = False
+                                break
+                            _, rhs = ohead.split('=', 1)
+                            if rhs not in rmap:
+                                ok_v = False
+                                break
+                            fc, sl = rmap[rhs]
+                            if sl in svars:
+                                ok_v = False
+                                break
+                            vn = f'o{idx}'
+                            svars[sl] = vn
+                            fops.append((vn, fc, sl))
+                        if not ok_v or not fops or 'B' not in svars:
+                            continue
+                        if fixed_reg is not None:
+                            if 'R' in svars:
+                                continue
+                            r_expr = str(fixed_reg)
+                        else:
+                            if 'R' not in svars:
+                                continue
+                            r_expr = svars['R']
+                        b_expr = svars['B']
+                        # Skip reg8 if w_val != 0 or for non-setcc/crc32 to avoid REX-high-byte surprises
+                        if any(fc == 'reg8' for _, fc, _ in fops) and not (mnem.startswith('set') or mnem == 'crc32'):
+                            continue
+                        pat_str = ', '.join([f'{vn}:{fc}' for vn, fc, _ in fops] + (['imm'] if has_imm8 else []))
+                        key = (mnem, pat_str)
+                        if key in base_rules_seen:
+                            continue
+                        base_rules_seen.add(key)
+                        base_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+                        if has_imm8:
+                            base_lines.append(f'rule {mnem} {pat_str} => x.leg.i8 {m}, {w_val}, {pp}, 0x{op:02X}, {r_expr}, {b_expr}, imm')
+                        else:
+                            base_lines.append(f'rule {mnem} {pat_str} => x.leg {m}, {w_val}, {pp}, 0x{op:02X}, {r_expr}, {b_expr}')
+                        mnem_set.add(mnem)
+                        rpools = {'reg': ['rax', 'rcx'], 'reg32': ['eax', 'ecx'], 'reg8': ['al', 'cl']}
+                        u = {}
+                        sr = []
+                        for _, fc, _ in fops:
+                            k = u.get(fc, 0)
+                            u[fc] = k + 1
+                            sr.append(rpools[fc][k])
+                        if has_imm8:
+                            sr.append('3')
+                        stmt = f'{mnem} ' + ', '.join(sr)
+                        test_cases.append((stmt, stmt, 'base'))
+
+    if base_lines:
+        out.append('; ---- Usable 64-bit Base, Bitmanip (LZCNT/TZCNT) & CRC32 ----')
+        out.append('')
+        out.extend(base_lines)
+        out.append('')
+
+    return '\n'.join(out), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):
@@ -1927,14 +2258,12 @@ def generate_x64_avx512(cache_dir, online=False):
                     pp = 3
                 else:
                     continue
-                if 'VL128' in toks:
-                    l2 = 0
+                if 'VL512' in toks:
+                    l2 = 2
                 elif 'VL256' in toks:
                     l2 = 1
-                elif 'VL512' in toks:
-                    l2 = 2
                 else:
-                    continue
+                    l2 = 0
                 w = 1 if any(t in toks for t in ('W1', 'REXW_PREFIX', 'rexw_prefix')) else 0
                 op = None
                 for t in toks:
@@ -2413,6 +2742,10 @@ def main():
             print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
         elif isa == 'x64':
             text, mnems, rules, tests = generate_x64(args.cache_dir, online=args.online)
+            out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')
+            with open(out_path, 'w', encoding='utf-8') as f:
+                f.write(text)
+            print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')
             stext, smnems, srules, stests = generate_x64_sse(args.cache_dir, online=args.online)
             spath = os.path.join(GEN_DIR, 'x64-sse.fi')
             with open(spath, 'w', encoding='utf-8') as f:
@@ -2423,6 +2756,11 @@ def main():
             with open(apath, 'w', encoding='utf-8') as f:
                 f.write(atext)
             print(f'wrote {os.path.relpath(apath, ROOT)}: {amnems} mnemonics, {arules} rules, {len(atests)} oracle tests')
+            if args.write_tests and args.cache_dir:
+                tpath = os.path.join(args.cache_dir, f'{isa}_tests.json')
+                with open(tpath, 'w', encoding='utf-8') as f:
+                    json.dump(tests, f, indent=2)
+            continue
         elif isa == 'wasm':
             text, mnems, rules, tests = generate_wasm(args.cache_dir, online=args.online)
         else:
