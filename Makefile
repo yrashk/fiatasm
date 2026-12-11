@@ -271,6 +271,10 @@ wave6: build/fiat
 wave7: build/fiat
 	python3 spikes/prove_check.py
 	python3 spikes/prove_immediates.py
+	python3 spikes/prove_rv_literals.py
+	python3 spikes/prove_branches.py
+	python3 spikes/prove_syscalls.py
+	python3 spikes/prove_devices.py
 	python3 spikes/prove_sequences.py
 	python3 spikes/prove_models.py
 spirvcheck: $(HOST_FIAT) build/fiat0

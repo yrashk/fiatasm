@@ -494,19 +494,23 @@ rule nop => emit 4, 0xD503201F
 @from "Arm ARM A-profile, C6.2 B (+/- 128 MiB)"
 rule b t
     assert fits(28, t - $), "branch out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)
 end
 
 @from "Arm ARM A-profile, C6.2 BL (+/- 128 MiB)"
 rule bl t
     assert fits(28, t - $), "branch out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0x94000000|(((t-$)>>2)&0x3FFFFFF)
 end
 
 @says "conditional branch: B.cond (+/- 1 MiB), else inverted B.cond over B (+/- 128 MiB)"
 @from "Arm ARM A-profile, C6.2 B.cond"
 rule a.bcc cc, t
-| fits(21, t - $) => emit 4, 0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc
+| fits(21, t - $)
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
+    emit 4, 0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc
 |
     emit 4, 0x54000040|(cc^1)
     b t
