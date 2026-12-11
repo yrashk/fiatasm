@@ -3,7 +3,7 @@
 `third_party/isa-specs/`, recording provenance and SHA-256 digests in `manifest.json`.
 
 Usage:
-  python3 tools/update_isa_specs.py --all            # update rv64, a64, x64 vendored specs
+  python3 tools/update_isa_specs.py --all            # update all vendored specs
   python3 tools/update_isa_specs.py rv64 x64         # update selected ISAs
   python3 tools/update_isa_specs.py --all --regen    # update specs and regenerate lib/gen/*-ext.fi
   python3 tools/update_isa_specs.py --from-cache /tmp/fiat-spec-cache --all
@@ -12,6 +12,7 @@ Vendored layout (`third_party/isa-specs/`):
   - rv64/: riscv/riscv-opcodes (`LICENSE`, `arg_lut.csv`, `extensions/*`)
   - x64/:  intelxed/xed (`LICENSE`, `datafiles/*`)
   - a64/:  Arm MRA XML (`notice.xml`, `a64-xml.tar.xz` — deterministic XML-only archive)
+  - tileir/: NVIDIA/cuda-tile (`LICENSE.txt`, operation, type, and attribute TableGen declarations)
   - manifest.json: upstream URLs, revisions, and SHA-256 checksums for every vendored file
 """
 import argparse
@@ -226,6 +227,30 @@ AIR_FILES = [
     ('LLVMBitCodes.h', 'llvm/include/llvm/Bitcode/LLVMBitCodes.h'),
 ]
 
+TILEIR_BASE = 'https://raw.githubusercontent.com/NVIDIA/cuda-tile/main'
+TILEIR_IR = 'include/cuda_tile/Dialect/CudaTile/IR'
+TILEIR_FILES = ['LICENSE.txt'] + [
+    f'{TILEIR_IR}/{name}' for name in (
+        'BytecodeOpcodes.td', 'BytecodeTypeOpcodes.td', 'BytecodeAttrOpcodes.td',
+        'Ops.td', 'AttrDefs.td',
+    )
+]
+
+
+def update_tileir(cache_dir):
+    files = {}
+    for name in TILEIR_FILES:
+        rel = f'tileir/{name}'
+        cpath = os.path.join(cache_dir, rel) if cache_dir else None
+        write_vendored(rel, fetch_url(f'{TILEIR_BASE}/{name}', cpath), files)
+    print(f'vendored tileir: {len(files)} files ({sum(v["bytes"] for v in files.values()) / 1024:.1f} KiB)')
+    return {
+        'upstream': 'https://github.com/NVIDIA/cuda-tile',
+        'revision': 'main',
+        'license': 'Apache-2.0 WITH LLVM-exception',
+        'files': files,
+    }
+
 
 def update_air(cache_dir):
     files = {}
@@ -244,13 +269,17 @@ def update_air(cache_dir):
 
 def main():
     ap = argparse.ArgumentParser(description='Fetch and vendor upstream machine-readable ISA specs')
-    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm', 'spirv', 'air'], help='ISAs to update')
+    updaters = {
+        'rv64': update_rv64, 'a64': update_a64, 'x64': update_x64, 'wasm': update_wasm,
+        'spirv': update_spirv, 'air': update_air, 'tileir': update_tileir,
+    }
+    ap.add_argument('isas', nargs='*', choices=list(updaters), help='ISAs to update')
     ap.add_argument('--all', action='store_true', help='Update all vendored ISAs')
     ap.add_argument('--from-cache', default=None, help='Optional local cache directory to reuse downloaded files')
     ap.add_argument('--regen', action='store_true', help='Regenerate lib/gen/*-ext.fi after updating specs')
     args = ap.parse_args()
 
-    targets = ['rv64', 'a64', 'x64', 'wasm', 'spirv', 'air'] if args.all else args.isas
+    targets = list(updaters) if args.all else args.isas
     if not targets:
         ap.error('specify at least one ISA or --all')
 
@@ -263,18 +292,7 @@ def main():
     }
 
     for isa in targets:
-        if isa == 'rv64':
-            manifest['isas']['rv64'] = update_rv64(args.from_cache)
-        elif isa == 'x64':
-            manifest['isas']['x64'] = update_x64(args.from_cache)
-        elif isa == 'a64':
-            manifest['isas']['a64'] = update_a64(args.from_cache)
-        elif isa == 'wasm':
-            manifest['isas']['wasm'] = update_wasm(args.from_cache)
-        elif isa == 'spirv':
-            manifest['isas']['spirv'] = update_spirv(args.from_cache)
-        elif isa == 'air':
-            manifest['isas']['air'] = update_air(args.from_cache)
+        manifest['isas'][isa] = updaters[isa](args.from_cache)
 
     with open(manifest_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, indent=2, sort_keys=False)

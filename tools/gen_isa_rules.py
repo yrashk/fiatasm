@@ -6,13 +6,14 @@ Usage:
   python3 tools/gen_isa_rules.py rv64          # generate lib/gen/rv64-ext.fi
   python3 tools/gen_isa_rules.py a64           # generate lib/gen/a64-ext.fi
   python3 tools/gen_isa_rules.py x64           # generate lib/gen/x64-ext.fi
-  python3 tools/gen_isa_rules.py --all         # generate all three
+  python3 tools/gen_isa_rules.py --all         # generate all extension libraries
   python3 tools/gen_isa_rules.py --cache-dir /tmp/fiat-spec-cache --all
 
 Sources (all authoritative upstream specifications, never third-party assemblers):
   - rv64: RISC-V International `riscv/riscv-opcodes`
   - a64:  Arm Machine Readable Architecture XML (`ISA_A64_xml_A_profile-2023-12.tar.gz`)
   - x64:  Intel XED `intelxed/xed` (Apache-2.0)
+  - tileir: NVIDIA `cuda-tile` TableGen opcode and operation declarations
 
 Invariants enforced by generated files:
   - Header comment with upstream source, revision, and regeneration command.
@@ -38,6 +39,7 @@ VENDOR_DIR = os.path.join(ROOT, 'third_party', 'isa-specs')
 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import isa_coverage  # noqa: E402
+import tileir_spec  # noqa: E402
 
 
 def read_spec(vendor_rel, url, cache_path=None, online=False, timeout=90):
@@ -4006,16 +4008,67 @@ def generate_air(cache_dir=None, online=False):
     return '\n'.join(out), len(mnems), rules, tests
 
 
+def generate_tileir(cache_dir=None, online=False):
+    sources = []
+    for name in ('BytecodeOpcodes.td', 'Ops.td', 'AttrDefs.td'):
+        rel = f'tileir/{tileir_spec.IR_PATH}/{name}'
+        sources.append(read_spec(rel, f'{tileir_spec.UPSTREAM}/{name}',
+                                 os.path.join(cache_dir, rel) if cache_dir else None,
+                                 online=online).decode('utf-8'))
+    out = [
+        '; tileir-ext.fi – generated CUDA Tile IR 13.1 fixed-arity operations.',
+        '; Source: vendored NVIDIA cuda-tile main, BytecodeOpcodes.td, Ops.td and AttrDefs.td.',
+        '; Regenerate with python3 tools/gen_isa_rules.py tileir.',
+        '; Layer: native instructions, included by lib/tileir.fi. No machine registers.',
+        '; Supply result type indices, attributes, then SSA operand indices.',
+        '; Unit attributes are 0/1 inputs combined in declaration order in the optional mask.',
+        '; Callers supply valid type/SSA indices and enforce the operation’s type constraints.',
+        '',
+    ]
+    cases = []
+    for encoding in tileir_spec.fixed_encodings(*sources):
+        opcode = encoding.opcode
+        names = [name for name, _, _ in encoding.fields]
+        head = f'tileir.{opcode.mnemonic}'
+        if encoding.attributes:
+            out.append('@says "explicit attributes in TableGen order, before SSA operand indices"')
+        out += [
+            f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            f'rule {head}' + (' ' + ', '.join(names) if names else ''),
+        ]
+        for name, _, values in encoding.attributes:
+            if values:
+                if values == tuple(range(values[0], values[-1] + 1)):
+                    condition = f'({name} >= {values[0]}) & ({name} <= {values[-1]})'
+                else:
+                    condition = ' | '.join(f'({name} == {value})' for value in values)
+                out.append(f'    assert {condition}, "invalid Tile IR {name}"')
+        out.append(f'    tileir.uleb 0x{opcode.value:x}')
+        out.extend(f'    tileir.field.index {name}' for name, _, _ in encoding.results)
+        units = [name for name, kind, _ in encoding.attributes if kind == 'unit']
+        if units:
+            mask = ' | '.join(f'({name} << {bit})' for bit, name in enumerate(units))
+            out.append(f'    tileir.uleb {mask}')
+        for name, kind, _ in encoding.attributes + encoding.operands:
+            if kind != 'unit':
+                encoder = 'tileir.sleb' if kind == 'sleb' else 'tileir.field.index'
+                out.append(f'    {encoder} {name}')
+        out += ['end', '']
+        cases.append(head)
+    return '\n'.join(out), len(cases), len(cases), cases
+
+
 def main():
     ap = argparse.ArgumentParser(description='Generate Fiat ISA extension rules from vendored/official machine-readable specs')
-    ap.add_argument('isas', nargs='*', choices=['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air'], help='ISAs to generate')
+    supported = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air', 'tileir']
+    ap.add_argument('isas', nargs='*', choices=supported, help='ISAs to generate')
     ap.add_argument('--all', action='store_true', help='Generate all supported ISAs')
     ap.add_argument('--online', action='store_true', help='Fetch from upstream URLs instead of third_party/isa-specs/')
     ap.add_argument('--cache-dir', default=None, help='Optional cache directory when using --online')
     ap.add_argument('--write-tests', action='store_true', help='Write oracle test corpus JSON to cache dir')
     args = ap.parse_args()
 
-    targets = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air'] if args.all else args.isas
+    targets = supported if args.all else args.isas
     if not targets:
         ap.error('specify at least one ISA or --all')
 
@@ -4064,6 +4117,8 @@ def main():
             text, mnems, rules, tests = generate_spirv(args.cache_dir, online=args.online)
         elif isa == 'air':
             text, mnems, rules, tests = generate_air(args.cache_dir, online=args.online)
+        elif isa == 'tileir':
+            text, mnems, rules, tests = generate_tileir(args.cache_dir, online=args.online)
         else:
             continue
         out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')

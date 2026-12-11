@@ -27,7 +27,7 @@ Every implemented and planned ISA has a formal Schema v2 JSON manifest in `docs/
 - **Metal AIR** (`docs/isa/air.json`): LLVM 13.0.1 Language Reference instruction catalog
 - **eBPF** (`docs/isa/ebpf.json`): IETF RFC 9669 (`rfc9669.txt`)
 - **SPIR-V** (`docs/isa/spirv.json`, planned): Khronos `SPIRV-Headers` (`spirv.core.grammar.json`)
-- **CUDA Tile IR** (`docs/isa/tileir.json`, planned): NVIDIA `cuda-tile` (`BytecodeOpcodes.td`)
+- **CUDA Tile IR** (`docs/isa/tileir.json`): NVIDIA `cuda-tile` (`BytecodeOpcodes.td`, `Ops.td`, `AttrDefs.td`)
 
 Each manifest records `schema_version: 2`, `status` (`implemented` / `planned`), `spec_source`, `manuals` (official titles, revisions, URLs), `oracle`, `register_classes`, `mnemonic_aliases` / `pseudo_rules`, and `families[].instructions` (the full formal instruction catalog per extension/family).
 

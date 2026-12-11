@@ -28,6 +28,8 @@ import tarfile
 import urllib.request
 import xml.etree.ElementTree as ET
 
+import tileir_spec
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISA_DIR = os.path.join(ROOT, 'docs', 'isa')
 VENDOR_DIR = os.path.join(ROOT, 'third_party', 'isa-specs')
@@ -767,22 +769,17 @@ def extract_spirv():
 
 
 # ============================================================================
-# 7. CUDA Tile IR (planned target ISA – official NVIDIA cuda-tile)
+# 7. CUDA Tile IR (official NVIDIA cuda-tile)
 # ============================================================================
 
 def extract_tileir():
-    url = 'https://raw.githubusercontent.com/NVIDIA/cuda-tile/main/include/cuda_tile/Dialect/CudaTile/IR/BytecodeOpcodes.td'
-    txt = fetch_text(url, timeout=60)
-    public_ops = []
-    preview_ops = []
-    for m in re.finditer(r'def\s*:\s*(Public|Preview)Opcode<CudaTile_([A-Za-z0-9_]+)Op,\s*(0x[0-9A-Fa-f]+|[0-9]+)>', txt):
-        kind, raw_name, _code = m.groups()
-        # Convert CamelCase op name to snake_case mnemonic (e.g. AddFOp -> addf, AtomicCASTko -> atomic_cas_tko)
-        name = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', raw_name).lower()
-        if kind == 'Public':
-            public_ops.append(name)
-        else:
-            preview_ops.append(name)
+    url = f'{tileir_spec.UPSTREAM}/BytecodeOpcodes.td'
+    txt = tileir_spec.read('BytecodeOpcodes.td')
+    opcodes = tileir_spec.opcodes(txt)
+    public_ops = [op.mnemonic for op in opcodes if op.family == 'Public']
+    preview_ops = [op.mnemonic for op in opcodes if op.family == 'Preview']
+    encodings = tileir_spec.fixed_encodings(txt, tileir_spec.read('Ops.td'), tileir_spec.read('AttrDefs.td'))
+    aliases = {f'tileir.{name}': [name] for name in sorted(e.opcode.mnemonic for e in encodings)}
 
     families = [
         {
@@ -806,22 +803,22 @@ def extract_tileir():
         'schema_version': 2,
         'isa': 'tileir',
         'name': 'NVIDIA CUDA Tile IR Bytecode',
-        'status': 'planned',
+        'status': 'implemented',
         'kind': 'target',
-        'library': None,
+        'library': 'lib/tileir.fi',
         'lira_library': None,
-        'internal_prefixes': [],
+        'internal_prefixes': ['tileir.field.'],
         'internal_rules': [],
-        'pseudo_rules': [],
-        'mnemonic_aliases': {},
+        'pseudo_rules': ['tileir.end', 'tileir.header', 'tileir.section', 'tileir.sleb', 'tileir.uleb'],
+        'mnemonic_aliases': aliases,
         'spec_source': {
             'extractor': 'tools/extract_isa_spec.py tileir',
             'upstream': url,
             'revision': 'main',
         },
         'oracle': {
-            'tool': 'NVIDIA tileiras / cuda-tile-translate',
-            'spike': 'spikes/tileir_check.py (planned)',
+            'tool': 'Offline bytecode decoder; NVIDIA cuda-tile-translate / tileiras when installed',
+            'spike': 'spikes/gen_isa_diff.py tileir',
             'dis_roundtrip': False,
             'semantics_spike': None,
             'smt_prover': None,
@@ -829,9 +826,9 @@ def extract_tileir():
         'manuals': [
             {
                 'id': 'cuda-tile-spec',
-                'title': 'NVIDIA CUDA Tile IR Specification & cuda-tile Bytecode Reference',
-                'revision': 'CUDA 13.x / cuda-tile main',
-                'url': 'https://docs.nvidia.com/cuda/tile-ir/',
+                'title': 'NVIDIA CUDA Tile IR Specification, §5 Binary Format',
+                'revision': 'CUDA 13.5 (13.1 bytecode target)',
+                'url': 'https://docs.nvidia.com/cuda/tile-ir/13.5/sections/bytecode.html',
             }
         ],
         'register_classes': {

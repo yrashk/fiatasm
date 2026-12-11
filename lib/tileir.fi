@@ -1,0 +1,133 @@
+; tileir.fi – NVIDIA CUDA Tile IR binary envelope and 13.1 operation encoders.
+;
+; Layer: native target, emitting a little-endian byte stream starting at offset zero.
+; ABI: no machine registers. Callers own section order, table contents, zero-based
+; type and SSA indices, and Tile IR type/shape validation. Result SSA IDs are implicit.
+
+include "types.fi"
+
+; The two four-byte words of magic keep the structure exactly 12 bytes.
+struct TileIRHeader
+    field TileIRHeader.magic0 :: t.u32
+    field TileIRHeader.magic1 :: t.u32
+    field TileIRHeader.major  :: t.u8
+    field TileIRHeader.minor  :: t.u8
+    field TileIRHeader.tag    :: t.u16
+struct.end
+
+@says "encode all 64 bits as unsigned; clear the sign extension on each shift"
+@from "NVIDIA CUDA Tile IR Spec, §5.1.2"
+rule tileir.uleb value
+    let .rest = (value >> 7) & 0x01ffffffffffffff
+    if .rest != 0
+        emit 1, (value & 127) | 128
+        tileir.uleb .rest
+    else
+        emit 1, value & 127
+    end
+end
+
+@says "ZigZag maps the sign bit to bit zero before unsigned LEB128"
+@from "NVIDIA CUDA Tile IR Spec, §5.1.3"
+rule tileir.sleb value => tileir.uleb (value << 1) ^ (value >> 63)
+
+@says "eight magic bytes followed by two version bytes and a little-endian tag"
+@from "NVIDIA CUDA Tile IR Spec, §5.2"
+rule tileir.header major, minor, version_tag
+    assert (major >= 0) & (major <= 255), "Tile IR major version must fit u8"
+    assert (minor >= 0) & (minor <= 255), "Tile IR minor version must fit u8"
+    assert (version_tag >= 0) & (version_tag <= 65535), "Tile IR version tag must fit u16"
+    init TileIRHeader
+        init.set TileIRHeader.magic0, 0x6c69547f
+        init.set TileIRHeader.magic1, 0x00524965
+        init.set TileIRHeader.major, major
+        init.set TileIRHeader.minor, minor
+        init.set TileIRHeader.tag, version_tag
+    init.end
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.2"
+rule tileir.header => tileir.header 13, 1, 0
+
+let tileir.section.string   = 0x01
+let tileir.section.function = 0x02
+let tileir.section.debug    = 0x03
+let tileir.section.constant = 0x04
+let tileir.section.type     = 0x05
+let tileir.section.global   = 0x06
+let tileir.section.producer = 0x07  ; 13.3+
+
+@says "write a section ID and payload byte length"
+@from "NVIDIA CUDA Tile IR Spec, §5.3"
+rule tileir.section id, size
+    assert (id >= 1) & (id <= 7), "Tile IR section ID must be 1..7"
+    assert size >= 0, "Tile IR section size must be nonnegative"
+    emit 1, id
+    tileir.uleb size
+end
+
+@says "align a section payload from the absolute file offset using byte 0xcb"
+@from "NVIDIA CUDA Tile IR Spec, §5.3"
+rule tileir.field.pad alignment => fill (0 - $) & (alignment - 1), 0xcb
+
+@says "set the alignment bit; the payload length excludes the alignment and pad"
+@from "NVIDIA CUDA Tile IR Spec, §5.3"
+rule tileir.section id, size, alignment
+    assert (id >= 1) & (id <= 7), "Tile IR section ID must be 1..7"
+    assert size >= 0, "Tile IR section size must be nonnegative"
+    assert (alignment > 0) & ((alignment & (alignment - 1)) == 0), "Tile IR alignment must be a power of two"
+    emit 1, id | 0x80
+    tileir.uleb size
+    tileir.uleb alignment
+    tileir.field.pad alignment
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.3"
+rule tileir.end => emit 1, 0
+
+; Public type tags (§5.4 and BytecodeTypeOpcodes.td).
+let tileir.type.i1                  = 0x00
+let tileir.type.i8                  = 0x01
+let tileir.type.i16                 = 0x02
+let tileir.type.i32                 = 0x03
+let tileir.type.i64                 = 0x04
+let tileir.type.f16                 = 0x05
+let tileir.type.bf16                = 0x06
+let tileir.type.f32                 = 0x07
+let tileir.type.tf32                = 0x08
+let tileir.type.f64                 = 0x09
+let tileir.type.f8e4m3fn            = 0x0a
+let tileir.type.f8e5m2              = 0x0b
+let tileir.type.pointer             = 0x0c
+let tileir.type.tile                = 0x0d
+let tileir.type.tensor_view         = 0x0e
+let tileir.type.partition_view      = 0x0f
+let tileir.type.function            = 0x10
+let tileir.type.token               = 0x11
+let tileir.type.f8e8m0fnu           = 0x12  ; 13.2+
+let tileir.type.f4e2m1fn            = 0x13  ; 13.3+
+let tileir.type.gather_scatter_view = 0x14  ; 13.3+
+let tileir.type.strided_view        = 0x15  ; 13.3+
+let tileir.type.i4                  = 0x16  ; 13.3+
+
+; Public self-contained attribute tags (§5.5 and BytecodeAttrOpcodes.td).
+let tileir.attr.integer            = 1
+let tileir.attr.float              = 2
+let tileir.attr.bool               = 3
+let tileir.attr.type               = 4
+let tileir.attr.string             = 5
+let tileir.attr.array              = 6
+let tileir.attr.dense_elements     = 7
+let tileir.attr.div_by             = 8
+let tileir.attr.same_elements      = 9
+let tileir.attr.dictionary         = 10
+let tileir.attr.optimization_hints = 11
+let tileir.attr.bounded            = 12
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7"
+rule tileir.field.index value
+    assert value >= 0, "Tile IR index must be nonnegative"
+    tileir.uleb value
+end
+
+include "gen/tileir-ext.fi"
