@@ -64,6 +64,9 @@ state reg[32] zero 31
 state sp : 64
 @says "NZCV condition flags"
 state nf, zf, cf, vf : 1
+@says "the exclusive monitor: LDXR/LDAXR set it, STXR/STLXR need it and clear it, CLREX clears it"
+state excl : 64
+state excl.valid : 1
 @says "V registers, low 64 bits; a D write clears the rest, an S write the upper 32 of these"
 state freg[32]
 slice wreg = reg[0:32] write zext
@@ -619,6 +622,23 @@ rule orr d:reg, n:reg, m:reg => a.rrr 0xAA000000, d, n, m
 means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register)"
 rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
+means d = n ^ m
+
+; 32-bit forms (sf = 0): the result is written zero-extended (`wreg` is `reg[0:32] write zext`)
+@from "Arm ARM A-profile, C6.2 ADD (shifted register), 32-bit"
+rule add d:wreg, n:wreg, m:wreg => a.rrr 0x0B000000, d, n, m
+means d = n + m
+@from "Arm ARM A-profile, C6.2 SUB (shifted register), 32-bit"
+rule sub d:wreg, n:wreg, m:wreg => a.rrr 0x4B000000, d, n, m
+means d = n - m
+@from "Arm ARM A-profile, C6.2 AND (shifted register), 32-bit"
+rule and d:wreg, n:wreg, m:wreg => a.rrr 0x0A000000, d, n, m
+means d = n & m
+@from "Arm ARM A-profile, C6.2 ORR (shifted register), 32-bit"
+rule orr d:wreg, n:wreg, m:wreg => a.rrr 0x2A000000, d, n, m
+means d = n | m
+@from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
+rule eor d:wreg, n:wreg, m:wreg => a.rrr 0x4A000000, d, n, m
 means d = n ^ m
 
 @says "64-bit logical bitmask immediate; an all-ones element (imms low bits all set, or imms 62/63 with N 0) is reserved: op | (N<<22) | (immr<<16) | (imms<<10) | (Rn<<5) | Rd"

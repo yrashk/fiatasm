@@ -246,6 +246,34 @@ def to_int(f, a, bits, sgn, rm):
     return v & mask, 0 if exact else NX
 
 
+def round_int(f, a, rm):
+    """Round to an integral value in the same format (Arm FRINT*): a NaN gives its quiet form, zero keeps its sign."""
+    A = unpack(f, a)
+    if A[0] == 'nan':
+        e, p = FMT[f]
+        return a | 1 << (p - 2), NV if A[1] else 0
+    if A[0] == 'inf' or A[2] == 0:
+        return a, 0
+    fl, h, exact = scaled(('q', A[2]), 0)
+    m = rnd(fl, h, exact, A[1], rm)
+    if m == 0:
+        return zero(f, A[1]), 0 if exact else NX
+    v, _ = from_rational(f, Fraction(-m if A[1] else m), 0, 0)
+    return v, 0 if exact else NX
+
+
+def js_convert(a):
+    """Arm FJCVTZS: binary64 to int32 by truncation, modulo 2^32; NaN and infinity give 0. Bit 32 of the result is
+    1 when the conversion was exact and in range (the Z flag)."""
+    A = unpack(64, a)
+    if A[0] != 'num':
+        return 0, NV
+    fl, h, exact = scaled(('q', A[2]), 0)
+    v = -fl if A[1] else fl
+    ok = exact and -(1 << 31) <= v < (1 << 31) and not (v == 0 and A[1] and A[2] != 0) and not (A[1] and A[2] == 0)
+    return (v & 0xFFFFFFFF) | (int(ok) << 32), 0 if ok else NX
+
+
 def from_int(f, v, bits, sgn, rm):
     v &= (1 << bits) - 1
     if sgn and v >> (bits - 1):
@@ -365,6 +393,9 @@ OPS = {
     'fclass': (lambda f, a: classify(f, a), 2),
     'fprop': (lambda f, a, b: prop(f, a, b), 3),
     'fisnan': (lambda f, a: (int(isnan(f, a)), 0), 2),
+    'fissnan': (lambda f, a: (int(issnan(f, a)), 0), 2),
+    'frint': (lambda f, a, rm: round_int(f, a, rm), 3),
+    'fjcvt': (lambda f, a: js_convert(a), 2),
     'fbox': (lambda f, a: (box(f, a), 0), 2),
     'funbox': (lambda f, a: (unbox(f, a), 0), 2),
 }

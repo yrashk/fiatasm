@@ -76,7 +76,7 @@ PREC = {'==': 1, '!=': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '|': 2, '^': 3, '&':
         '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}
 FUNCS = {'sext': 2, 'zext': 2, 'ult': 2, 'ule': 2, 'lshr': 2, 'udiv': 2, 'urem': 2, 'mulh': 2, 'mulhu': 2,
          'mulhsu': 2, 'load': 2, 'clz': 1, 'ctz': 1, 'cpop': 1, 'clmul': 2, 'clmulh': 2, 'clmulr': 2,
-         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3}
+         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3, 'crc32': 4}
 FUNCS.update({k: n for k, (_, n) in ieee.OPS.items()})
 
 
@@ -566,11 +566,10 @@ class Lib:
                     out.append(('store', fix(expr(st[1])), fix(expr(st[2])), fix(expr(st[3]))))
                 elif st[0] == 'if':
                     c = fix(expr(st[1]))
-                    a, b = stmts(st[2]), stmts(st[3])
-                    if c[0] == 'k':
-                        out.extend(a if c[1] else b)
+                    if c[0] == 'k':              # the arm not taken is never bound: its constants may be invalid
+                        out.extend(stmts(st[2] if c[1] else st[3]))
                     else:
-                        out.append(('if', c, a, b))
+                        out.append(('if', c, stmts(st[2]), stmts(st[3])))
                 else:
                     _, n, e = st
                     v = fix(expr(e))
@@ -726,6 +725,13 @@ class Concrete:
             return bin(a[0]).count('1')
         if f in ieee.OPS or f.startswith('fexc.'):
             return ieee.call(f, list(a))
+        if f == 'crc32':                 # reflected polynomial, accumulator, value, bytes (Arm CRC32*: no inversion)
+            poly, acc, v, n = a
+            acc &= 0xFFFFFFFF
+            for k in range(8 * n):
+                acc ^= v >> k & 1
+                acc = acc >> 1 ^ (poly if acc & 1 else 0)
+            return acc
         if f == 'fits':                  # SPEC 4: v fits n signed bits
             n, v = a
             return int(-(1 << (n - 1)) <= sg(v) < (1 << (n - 1)))

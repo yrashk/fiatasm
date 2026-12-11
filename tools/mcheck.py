@@ -237,6 +237,12 @@ class A64(Isa):
             return str(rnd.randrange(2))
         if cap in ('lsb', 'width'):
             return str(rnd.randrange(1, 64) if cap == 'width' else rnd.randrange(64))
+        if cap in ('nzcv', 'cond', 'mask', 'opt'):
+            return str(rnd.randrange(16))
+        if cap == 'sh':
+            return str(rnd.randrange(64))
+        if cap == 'imm':
+            return str(rnd.choice([rnd.randrange(128), rnd.randrange(65536)]))
         if cap == 'n' and rnd.random() < .5:
             return str(rnd.randrange(64))
         return None
@@ -248,7 +254,7 @@ class A64(Isa):
         return s.A.UC_ARM64_REG_PC
 
     def trap_of(s, intno):
-        return {1: 'illegal', 2: 'svc', 4: 'misaligned'}.get(intno, f'exception{intno}')   # 4: a data abort
+        return {1: 'illegal', 2: 'svc', 4: 'misaligned', 7: 'brk'}.get(intno, f'exception{intno}')   # 4: a data abort
 
     def regs(s, cls):
         return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r"[xdwf]\d+|xzr|wzr", n)]

@@ -500,6 +500,393 @@ def attach_means(text, table):
     return '\n'.join(out)
 
 
+# ---------------------------------------------------------------- AArch64 meanings (SPEC 15, issue #108)
+
+_A64_COND = '''k = cond >> 1
+c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+c = c ^ ((cond & 1) & (cond != 15))'''
+_A64_SIGN = {32: '0x80000000', 64: '0x8000000000000000'}
+_A64_QNAN = {32: '0x7fc00000', 64: '0x7ff8000000000000'}
+_A64_QBIT = {32: '0x400000', 64: '0x8000000000000'}
+
+
+def _a64_caps(pat):
+    return dict(re.findall(r'(\w+):(\w+)', pat))
+
+
+def _a64_w(cls):
+    return 32 if cls in ('wreg', 'sreg') else 64
+
+
+def _a64_base(n='n'):
+    return f'a = {n}\nif idx({n}) == 31\n    a = sp\nend'
+
+
+def _a64_align(size):
+    return f'if (a & {size - 1}) != 0\n    trap "misaligned"\nend\n' if size > 1 else ''
+
+
+def _a64_awc(w, x, y, cin, flags, dest):
+    """Arm AddWithCarry over W bits: x and y are zero-extended W-bit values."""
+    mask = (1 << w) - 1
+    out = [f'ci = {cin}', f'x = {x}', f'y = {y}', 'u = x + y + ci']
+    if flags:
+        out += [f'nf = lshr(u, {w - 1}) & 1', f'zf = (u & {mask:#x}) == 0',
+                'cf = lshr(u, 32) & 1' if w == 32 else 'cf = ult(u, x) | ((u == x) & ci)',
+                f'vf = lshr((x ^ u) & (y ^ u), {w - 1}) & 1']
+    if dest:
+        out.append(f'{dest} = u')
+    return '\n'.join(out)
+
+
+def _a64_nzcv_from(w, r):
+    return f'nf = lshr({r}, {w - 1}) & 1\nzf = ({r} & {(1 << w) - 1:#x}) == 0\ncf = 0\nvf = 0'
+
+
+def _a64_fcmp(w, n, m):
+    return f'''if fisnan({w}, {n}) | fisnan({w}, {m})
+    nf = 0
+    zf = 0
+    cf = 1
+    vf = 1
+else
+    if feq({w}, {n}, {m})
+        nf = 0
+        zf = 1
+        cf = 1
+        vf = 0
+    else
+        if flt({w}, {n}, {m})
+            nf = 1
+            zf = 0
+            cf = 0
+            vf = 0
+        else
+            nf = 0
+            zf = 0
+            cf = 1
+            vf = 0
+        end
+    end
+end'''
+
+
+def _indent(text, k=1):
+    return '\n'.join('    ' * k + l for l in text.split('\n'))
+
+
+def _a64_means():
+    """Meanings of the generated AArch64 rules, keyed by head; each value maps (pattern, rule text) to a body."""
+    T = {}
+
+    def arith(sub, carry, flags):
+        def f(pat, _):
+            w = _a64_w(_a64_caps(pat)['d'])
+            mask = (1 << w) - 1
+            y = f'~m & {mask:#x}' if sub else 'm'
+            cin = 'cf' if carry else ('1' if sub else '0')
+            return _a64_awc(w, 'n', y, cin, flags, 'd')
+        return f
+    T['adc'], T['adcs'] = arith(False, True, False), arith(False, True, True)
+    T['sbc'], T['sbcs'] = arith(True, True, False), arith(True, True, True)
+    T['adds'], T['subs'] = arith(False, False, True), arith(True, False, True)
+
+    def logic(op, flags):
+        def f(pat, _):
+            w = _a64_w(_a64_caps(pat)['d'])
+            body = f'r = {op}'
+            return body + ('\n' + _a64_nzcv_from(w, 'r') if flags else '') + '\nd = r'
+        return f
+    T['ands'], T['bics'] = logic('n & m', True), logic('n & ~m', True)
+    T['bic'], T['eon'], T['orn'] = logic('n & ~m', False), logic('n ^ ~m', False), logic('n | ~m', False)
+
+    def width_of(pat):
+        return _a64_w(_a64_caps(pat)['d'])
+    T['abs'] = lambda p, _: ('x = sext(32, n)' if width_of(p) == 32 else 'x = n') + \
+        '\nif x < 0\n    d = -x\nelse\n    d = x\nend'
+    T['cnt'] = 'd = cpop(n)'
+    T['ctz'] = lambda p, _: 'd = ctz(n | 0x100000000)' if width_of(p) == 32 else 'd = ctz(n)'
+    T['cls'] = lambda p, _: ('y = (n ^ (n << 1)) & 0xffffffff\nd = clz(lshr(y, 1)) - 33' if width_of(p) == 32
+                             else 'y = n ^ (n << 1)\nd = clz(lshr(y, 1)) - 1')
+
+    def minmax(signed, lt):
+        def f(pat, _):
+            w = width_of(pat)
+            x, y = ('sext(32, n)', 'sext(32, m)') if signed and w == 32 else ('n', 'm')
+            test = f'{x} < {y}' if signed else f'ult({x}, {y})'
+            a, b = ('n', 'm') if lt else ('m', 'n')
+            return f'if {test}\n    d = {a}\nelse\n    d = {b}\nend'
+        return f
+    T['smin'], T['smax'], T['umin'], T['umax'] = minmax(True, True), minmax(True, False), minmax(False, True), \
+        minmax(False, False)
+
+    for head, other in (('csel', 'm'), ('csinc', 'm + 1'), ('csinv', '~m'), ('csneg', '-m')):
+        T[head] = f'{_A64_COND}\nif c\n    d = n\nelse\n    d = {other}\nend'
+
+    def ccmp(neg):
+        def f(pat, _):
+            w = _a64_w(_a64_caps(pat)['n'])
+            mask = (1 << w) - 1
+            y, cin = ('m', '0') if neg else (f'~m & {mask:#x}', '1')
+            return (f'{_A64_COND}\nif c\n{_indent(_a64_awc(w, "n", y, cin, True, None))}\nelse\n'
+                    '    nf = lshr(nzcv, 3) & 1\n    zf = lshr(nzcv, 2) & 1\n    cf = lshr(nzcv, 1) & 1\n    vf = nzcv & 1\nend')
+        return f
+    T['ccmp'], T['ccmn'] = ccmp(False), ccmp(True)
+
+    def bitfield(kind):
+        def f(pat, _):
+            w = width_of(pat)
+            low = {'u': 'lshr(n, immr) & ((1 << (imms - immr + 1)) - 1)',
+                   's': 'sext(imms - immr + 1, lshr(n, immr))',
+                   'b': '(d & ~((1 << (imms - immr + 1)) - 1)) | (lshr(n, immr) & ((1 << (imms - immr + 1)) - 1))'}[kind]
+            high = {'u': f'(n & ((1 << (imms + 1)) - 1)) << ({w} - immr)',
+                    's': f'sext(imms + 1, n) << ({w} - immr)',
+                    'b': f'(d & ~(((1 << (imms + 1)) - 1) << ({w} - immr))) | ((n & ((1 << (imms + 1)) - 1)) << ({w} - immr))'}[kind]
+            return f'if imms >= immr\n    d = {low}\nelse\n    d = {high}\nend'
+        return f
+    T['ubfm'], T['sbfm'], T['bfm'] = bitfield('u'), bitfield('s'), bitfield('b')
+
+    T['rev16'] = 'd = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)'
+    T['rev32'] = ('x = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)\n'
+                  'd = (lshr(x, 16) & 0xffff0000ffff) | ((x & 0xffff0000ffff) << 16)')
+    T['smaddl'], T['smsubl'] = 'd = a + sext(32, n) * sext(32, m)', 'd = a - sext(32, n) * sext(32, m)'
+    T['umaddl'], T['umsubl'] = 'd = a + n * m', 'd = a - n * m'
+    T['smulh'], T['umulh'] = 'd = mulh(n, m)', 'd = mulhu(n, m)'
+    for sz, nb in (('b', 1), ('h', 2), ('w', 4), ('x', 8)):
+        T[f'crc32{sz}'] = f'd = crc32(0xEDB88320, n, m, {nb})'
+        T[f'crc32c{sz}'] = f'd = crc32(0x82F63B78, n, m, {nb})'
+
+    # ---- loads and stores (no offset in these forms; register 31 as base is SP)
+    def size_of(suffix, cls):
+        return {'b': 1, 'h': 2, 'sb': 1, 'sh': 2, 'sw': 4}.get(suffix, _a64_w(cls) // 8)
+
+    def load(stem, suffix, aligned, excl):
+        def f(pat, _):
+            c = _a64_caps(pat)
+            n = size_of(suffix, c['t'])
+            v = f'load({n}, a)' if not suffix.startswith('s') else f'sext({8 * n}, load({n}, a))'
+            body = _a64_base() + '\n' + (_a64_align(n) if aligned else '')
+            if excl:
+                body += 'excl = a\nexcl.valid = 1\n'
+            return body + f't = {v}'
+        return f
+
+    def store(stem, suffix, aligned):
+        def f(pat, _):
+            n = size_of(suffix, _a64_caps(pat)['t'])
+            return _a64_base() + '\n' + (_a64_align(n) if aligned else '') + f'store({n}, a, t)'
+        return f
+
+    def store_excl(suffix, pair):
+        def f(pat, _):
+            c = _a64_caps(pat)
+            n = size_of(suffix, c['t1' if pair else 't'])
+            st = f'store({n}, a, t1)\n    store({n}, a + {n}, t2)' if pair else f'store({n}, a, t)'
+            return (_a64_base() + '\nif excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it\n'
+                    f'    {st}\n    s = 0\nelse\n    s = 1                         ; fails without touching memory\nend\n'
+                    'excl.valid = 0')
+        return f
+
+    for stem, aligned, excl in (('ldur', False, False), ('ldtr', False, False), ('ldapr', True, False),
+                                ('ldapur', True, False), ('ldar', True, False), ('ldxr', True, True),
+                                ('ldaxr', True, True)):
+        for suffix in ('', 'b', 'h', 'sb', 'sh', 'sw'):
+            T[stem + suffix] = load(stem, suffix, aligned, excl)
+    for stem, aligned in (('stur', False), ('sttr', False), ('stlr', True), ('stlur', True)):
+        for suffix in ('', 'b', 'h'):
+            T[stem + suffix] = store(stem, suffix, aligned)
+    for stem in ('stxr', 'stlxr'):
+        for suffix in ('', 'b', 'h'):
+            T[stem + suffix] = store_excl(suffix, False)
+    T['stxp'] = T['stlxp'] = store_excl('', True)
+
+    def load_pair(excl, signed):
+        def f(pat, _):
+            n = 4 if signed else _a64_w(_a64_caps(pat)['t1']) // 8
+            v = (lambda o: f'sext(32, load(4, a + {o}))') if signed else (lambda o: f'load({n}, a + {o})')
+            body = _a64_base() + '\n' + (_a64_align(2 * n) if excl else '')
+            if excl:
+                body += 'excl = a\nexcl.valid = 1\n'
+            return body + (f'v = {v(0)}\nv2 = {v(n)}\nt1 = v\nt2 = v2\n'
+                           'if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE\n    t1 = undefined\nend')
+        return f
+    T['ldxp'] = T['ldaxp'] = load_pair(True, False)
+    T['ldnp'] = load_pair(False, False)
+    T['ldpsw'] = load_pair(False, True)
+    T['stnp'] = lambda p, _: (_a64_base() + f'\nstore({_a64_w(_a64_caps(p)["t1"]) // 8}, a, t1)\n'
+                              f'store({_a64_w(_a64_caps(p)["t1"]) // 8}, a + {_a64_w(_a64_caps(p)["t1"]) // 8}, t2)')
+
+    # ---- LSE atomics: LD<op>, SWP, CAS, CASP, with A/AL/L ordering and B/H sizes
+    def atomic(op):
+        def f(pat, _):
+            c = _a64_caps(pat)
+            head = pat.split()[0]
+            suffix = head[-1] if head[-1] in 'bh' else ''      # no op or ordering name ends in b or h
+            n = size_of(suffix, c.get('s', c.get('t')))
+            bits = 8 * n
+            new = {'add': 'v + s', 'clr': 'v & ~s', 'eor': 'v ^ s', 'set': 'v | s', 'swp': 's',
+                   'smax': f'sext({bits}, v) < sext({bits}, s)', 'smin': f'sext({bits}, s) < sext({bits}, v)',
+                   'umax': f'ult(v, zext({bits}, s))', 'umin': f'ult(zext({bits}, s), v)'}[op]
+            body = _a64_base() + '\n' + _a64_align(n) + f'v = load({n}, a)\n'
+            if op in ('smax', 'smin', 'umax', 'umin'):
+                body += f'if {new}\n    store({n}, a, s)\nelse\n    store({n}, a, v)\nend\n'
+            else:
+                body += f'store({n}, a, {new})\n'
+            return body + 't = v'
+        return f
+
+    def cas(pat, _):
+        c = _a64_caps(pat)
+        head = pat.split()[0]
+        n = 1 if head[-1] == 'b' else 2 if head[-1] == 'h' else _a64_w(c['s']) // 8
+        return (_a64_base() + '\n' + _a64_align(n) + f'v = load({n}, a)\nif v == zext({8 * n}, s)\n'
+                f'    store({n}, a, t)\nend\ns = v')
+
+    def casp(pat, _):
+        n = _a64_w(_a64_caps(pat)['s']) // 8
+        return (_a64_base() + '\n' + _a64_align(2 * n) +
+                f'v = load({n}, a)\nv2 = load({n}, a + {n})\n'
+                f'if (v == zext({8 * n}, s)) & (v2 == zext({8 * n}, s2))\n    store({n}, a, t)\n    store({n}, a + {n}, t2)\nend\n'
+                's = v\ns2 = v2')
+    for op in ('add', 'clr', 'eor', 'set', 'smax', 'smin', 'umax', 'umin'):
+        for order in ('', 'a', 'al', 'l'):
+            for sz in ('', 'b', 'h'):
+                T[f'ld{op}{order}{sz}'] = atomic(op)
+    for order in ('', 'a', 'al', 'l'):
+        for sz in ('', 'b', 'h'):
+            T[f'swp{order}{sz}'] = atomic('swp')
+            T[f'cas{order}{sz}'] = cas
+        T[f'casp{order}'] = casp
+
+    # ---- barriers, hints, flag manipulation, exceptions
+    for head in ('dmb', 'dsb', 'isb', 'yield', 'sev', 'sevl', 'wfe', 'wfi', 'wfet', 'wfit', 'esb', 'csdb', 'sb',
+                 'dgh', 'ssbb', 'pssbb'):
+        T[head] = ''
+    T['clrex'] = 'excl.valid = 0'
+    T['hint'] = ('if (imm == 7) | ((imm >= 24) & (imm < 32))   ; XPACLRI, PAC*SP, AUT*SP, ...Z: x30 under keys\n'
+                 '    x30 = undefined\nend\n'
+                 'if (imm >= 8) & (imm < 16) & ((imm & 1) == 0)   ; PAC*1716, AUT*1716: x17 under keys\n'
+                 '    x17 = undefined\nend')
+    T['cfinv'] = 'cf = !cf'
+    T['axflag'] = 'z = zf | vf\nc = cf & !vf\nnf = 0\nzf = z\ncf = c\nvf = 0'
+    T['xaflag'] = 'n = !cf & !zf\nz = zf & cf\nc = cf | zf\nv = !cf & zf\nnf = n\nzf = z\ncf = c\nvf = v'
+    T['setf8'] = 'nf = lshr(n, 7) & 1\nzf = (n & 0xff) == 0\nvf = (lshr(n, 8) ^ lshr(n, 7)) & 1'
+    T['setf16'] = 'nf = lshr(n, 15) & 1\nzf = (n & 0xffff) == 0\nvf = (lshr(n, 16) ^ lshr(n, 15)) & 1'
+    T['rmif'] = ('r = lshr(n, sh) | (n << ((64 - sh) & 63))\n'
+                 'if mask & 8\n    nf = lshr(r, 3) & 1\nend\nif mask & 4\n    zf = lshr(r, 2) & 1\nend\n'
+                 'if mask & 2\n    cf = lshr(r, 1) & 1\nend\nif mask & 1\n    vf = r & 1\nend')
+    T['brk'] = 'trap "brk"'
+    for head in ('udf', 'hlt', 'hvc', 'smc', 'eret', 'eretaa', 'eretab', 'drps', 'dcps1', 'dcps2', 'dcps3'):
+        T[head] = 'trap "illegal"'          # UNDEFINED at EL0, where Linux runs programs
+
+    # ---- pointer authentication: the keys are the kernel's, so a signed or authenticated value is not known
+    for head in ('pacda', 'pacdb', 'pacia', 'pacib', 'autda', 'autdb', 'autia', 'autib'):
+        T[head] = 'd = undefined'
+    for head in ('pacdza', 'pacdzb', 'paciza', 'pacizb', 'autdza', 'autdzb', 'autiza', 'autizb', 'xpacd', 'xpaci'):
+        T[head] = 'd = undefined'
+    for head in ('paciasp', 'pacibsp', 'paciaz', 'pacibz', 'autiasp', 'autibsp', 'autiaz', 'autibz', 'xpaclri'):
+        T[head] = 'x30 = undefined'
+    for head in ('pacia1716', 'pacib1716', 'autia1716', 'autib1716'):
+        T[head] = 'x17 = undefined'
+    for head in ('braa', 'brab', 'blraa', 'blrab', 'braaz', 'brabz', 'blraaz', 'blrabz', 'retaa', 'retab'):
+        T[head] = 'pc = undefined'          # an authenticated target: only a valid signature gives the plain one
+
+    # ---- scalar floating point (FPCR = 0: round to nearest, NaNs propagate, subnormals kept)
+    def fw(pat, key='d'):
+        return _a64_w(_a64_caps(pat)[key])
+    T['fcsel'] = f'{_A64_COND}\nif c\n    d = n\nelse\n    d = m\nend'
+
+    def fccmp(pat, _):
+        w = fw(pat, 'n')
+        return (f'{_A64_COND}\nif c\n{_indent(_a64_fcmp(w, "n", "m"))}\nelse\n'
+                '    nf = lshr(nzcv, 3) & 1\n    zf = lshr(nzcv, 2) & 1\n    cf = lshr(nzcv, 1) & 1\n    vf = nzcv & 1\nend')
+    T['fccmp'] = T['fccmpe'] = fccmp
+
+    def fcvt(rm, signed):
+        def f(pat, _):
+            c = _a64_caps(pat)
+            return (f'if fisnan({_a64_w(c["n"])}, n)\n    d = 0\nelse\n'
+                    f'    d = f2i({_a64_w(c["n"])}, n, {_a64_w(c["d"])}, {int(signed)}, {rm})\nend')
+        return f
+    for letter, rm in (('a', 4), ('m', 2), ('n', 0), ('p', 3), ('z', 1)):
+        T[f'fcvt{letter}s'], T[f'fcvt{letter}u'] = fcvt(rm, True), fcvt(rm, False)
+    T['ucvtf'] = lambda p, _: f'd = i2f({fw(p)}, n, {fw(p, "n")}, 0, 0)'
+
+    def fminmax(op, nm):
+        def f(pat, _):
+            w = fw(pat)
+            test = (f'fissnan({w}, n) | fissnan({w}, m) | (fisnan({w}, n) & fisnan({w}, m))' if nm
+                    else f'fisnan({w}, n) | fisnan({w}, m)')
+            return f'if {test}\n    d = fprop({w}, n, m)\nelse\n    d = {op}({w}, n, m)\nend'
+        return f
+    T['fmax'], T['fmin'] = fminmax('fmax', False), fminmax('fmin', False)
+    T['fmaxnm'], T['fminnm'] = fminmax('fmax', True), fminmax('fmin', True)
+
+    def fmuladd(neg_prod, neg_add):
+        def f(pat, _):
+            w = fw(pat)
+            sign, qnan, qbit = _A64_SIGN[w], _A64_QNAN[w], _A64_QBIT[w]
+            x = f'n ^ {sign}' if neg_prod else 'n'
+            z = f'a ^ {sign}' if neg_add else 'a'
+            inf, abs_ = ('0x7f800000' if w == 32 else '0x7ff0000000000000'), f'{int(sign, 0) - 1:#x}'
+            return f'''x = {x}
+z = {z}
+if fissnan({w}, z)
+    d = z | {qbit}
+else
+    if fissnan({w}, x)
+        d = x | {qbit}
+    else
+        if fissnan({w}, m)
+            d = m | {qbit}
+        else
+            if fisnan({w}, z)
+                if (((x & {abs_}) == {inf}) & ((m & {abs_}) == 0)) | (((x & {abs_}) == 0) & ((m & {abs_}) == {inf}))
+                    d = {qnan}
+                else
+                    d = z
+                end
+            else
+                if fisnan({w}, x)
+                    d = x
+                else
+                    if fisnan({w}, m)
+                        d = m
+                    else
+                        d = fma({w}, x, m, z, 0)
+                    end
+                end
+            end
+        end
+    end
+end'''
+        return f
+    T['fmadd'], T['fmsub'] = fmuladd(False, False), fmuladd(True, False)
+    T['fnmadd'], T['fnmsub'] = fmuladd(True, True), fmuladd(False, True)
+    T['fnmul'] = lambda p, _: (f'if fisnan({fw(p)}, n) | fisnan({fw(p)}, m)\n    d = fprop({fw(p)}, n, m) ^ {_A64_SIGN[fw(p)]}\n'
+                               f'else\n    d = fmul({fw(p)}, n, m, 0) ^ {_A64_SIGN[fw(p)]}\nend')
+
+    def frint(rm):
+        return lambda p, _: f'd = frint({fw(p)}, n, {rm})'
+    for letter, rm in (('a', 4), ('i', 0), ('m', 2), ('n', 0), ('p', 3), ('x', 0), ('z', 1)):
+        T[f'frint{letter}'] = frint(rm)
+
+    def frint_n(bits, rm):
+        def f(pat, _):
+            w = fw(pat)
+            lim = {(32, 32): '0x4f000000', (32, 64): '0x5f000000', (64, 32): '0x41e0000000000000',
+                   (64, 64): '0x43e0000000000000'}[w, bits]
+            neg = f'{int(lim, 0) | int(_A64_SIGN[w], 0):#x}'
+            return (f'r = frint({w}, n, {rm})\n'
+                    f'if fisnan({w}, n) | !flt({w}, r, {lim}) | flt({w}, r, {neg})   ; out of range: the most negative\n'
+                    f'    d = {neg}\nelse\n    d = r\nend')
+        return f
+    T['frint32x'], T['frint32z'] = frint_n(32, 0), frint_n(32, 1)
+    T['frint64x'], T['frint64z'] = frint_n(64, 0), frint_n(64, 1)
+    T['fjcvtzs'] = ('r = fjcvt(64, n)\nd = r\nnf = 0\nzf = lshr(r, 32) & 1\ncf = 0\nvf = 0')
+    return T
+
+
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -1802,7 +2189,7 @@ def generate_a64(cache_dir, online=False):
             out.extend(buckets[key])
             out.append('')
 
-    return '\n'.join(out), len(mnem_set), len(seen_rules), test_cases
+    return attach_means('\n'.join(out), _a64_means()), len(mnem_set), len(seen_rules), test_cases
 
 
 A64_SIMD_FEATURES = {
