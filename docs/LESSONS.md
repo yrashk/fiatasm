@@ -4,6 +4,10 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Run the Tile IR reader before trusting a structural corpus.** A decoder sharing the generated schema accepted a ZigZag `cat` dimension and rank-changing `broadcast`. NVIDIA's reader exposed both. Check a complete typed module and capture version-specific record bytes from the external writer.
+
+- **Build the pinned Tile IR oracle with CMake 3.31 or newer.** The tested NVIDIA snapshot also needed `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` and an explicit MLIR Arith dependency for the standalone build. Both changes belong in the temporary oracle build configuration.
+
 - **Guard recursive varint encoding on a known nonzero continuation.** Tile IR section lengths can be forward references. `if rest != 0` enters the one-byte path while the length is unknown. An `else` that recurses on an unknown length exhausts the rule-nesting limit before the first round can settle.
 
 - **Check tooling imports on the CI Python version.** Python 3.12's `dataclasses` imports `inspect`, which picks up `tools/dis.py` instead of the standard library `dis` when scripts run from `tools/`. Use `NamedTuple` for immutable spec records in these tools.

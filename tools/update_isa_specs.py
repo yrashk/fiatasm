@@ -232,7 +232,7 @@ TILEIR_IR = 'include/cuda_tile/Dialect/CudaTile/IR'
 TILEIR_FILES = ['LICENSE.txt'] + [
     f'{TILEIR_IR}/{name}' for name in (
         'BytecodeOpcodes.td', 'BytecodeTypeOpcodes.td', 'BytecodeAttrOpcodes.td',
-        'Ops.td', 'AttrDefs.td',
+        'Ops.td', 'AttrDefs.td', 'PreviewOps.td', 'PreviewFeatures.td',
     )
 ]
 

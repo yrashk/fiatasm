@@ -12,7 +12,7 @@ Verifies:
    attribute both single-statement rules and multi-statement shapes with `overlay: true`
    and `@says`/`@proven`/`@tested` annotations.
 """
-import importlib.util, json, os, subprocess, sys, tempfile
+import importlib.util, json, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIAT = os.path.join(ROOT, 'build', 'fiat')
@@ -339,6 +339,8 @@ def test_leaf_elision():
     qemu_for = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
     with tempfile.TemporaryDirectory() as td:
         for arch in ('x64', 'a64', 'rv64'):
+            qemu_name = qemu_for[arch]
+            qemu = shutil.which(qemu_name) or shutil.which(f'{qemu_name}-static') or qemu_name
             inc_lira = os.path.join(ROOT, 'lib', f'lira-{arch}.fi')
             inc_elf = os.path.join(ROOT, 'lib', 'elf.fi')
             inc_lin = os.path.join(ROOT, 'lib', 'linux.fi')
@@ -399,8 +401,8 @@ bss_end:
             subprocess.run([FIAT, '--with', opt, src, b_opt], check=True)
             os.chmod(b_plain, 0o755)
             os.chmod(b_opt, 0o755)
-            o_plain = subprocess.run([qemu_for[arch], b_plain], capture_output=True, check=True).stdout
-            o_opt = subprocess.run([qemu_for[arch], b_opt], capture_output=True, check=True).stdout
+            o_plain = subprocess.run([qemu, b_plain], capture_output=True, check=True).stdout
+            o_opt = subprocess.run([qemu, b_opt], capture_output=True, check=True).stdout
             assert o_plain == b'y' and o_opt == b'y', f'{arch}: leaf test output {o_plain!r} vs {o_opt!r}'
             if arch in ('a64', 'rv64'):
                 # Measure exact byte size of leaf_sum alone (plain vs opt)

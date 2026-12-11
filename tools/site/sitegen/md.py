@@ -11,6 +11,7 @@ REPO_DOC_ROUTES = {
     'PLAN.md': 'spec/plan/',
     'DECISIONS.md': 'spec/decisions/',
     'docs/TYPES.md': 'guides/types/',
+    'docs/TILEIR.md': 'guides/tileir/',
     'docs/SPECIALIZATION.md': 'guides/specialization/',
     'docs/OPTIMIZE.md': 'guides/optimize/',
     'docs/TRANSLATE.md': 'guides/translate/',

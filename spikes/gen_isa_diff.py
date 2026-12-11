@@ -801,29 +801,33 @@ def tileir_table(data):
     return [blob[start:end] for start, end in zip(offsets, offsets[1:] + [len(blob)])]
 
 
+def tileir_table_source(ident, entries):
+    offset = 0
+    offsets = []
+    for entry in entries:
+        offsets.append(offset)
+        offset += len(entry)
+    assert len(entries) < 128
+    content = bytes([len(entries), 0xcb, 0xcb, 0xcb]) + struct.pack(f'<{len(entries)}I', *offsets) + b''.join(entries)
+    return [f'tileir.section {ident}, {len(content)}, 4'] + [
+        'emit 1, ' + ', '.join(map(str, content[i:i + 24])) for i in range(0, len(content), 24)
+    ]
+
+
 def tileir_module(table, params, statements, strings):
     """Construct a single entry function with no debug locations or argument attributes."""
-    def counted_table(entries):
-        offset = 0
-        shifts = []
-        for entry in entries:
-            shifts.append(offset)
-            offset += len(entry)
-        assert len(entries) < 128
-        return bytes([len(entries), 0xcb, 0xcb, 0xcb]) + struct.pack(f'<{len(entries)}I', *shifts) + b''.join(entries)
-
     signature = bytes([16, len(params), *params, 0])
-    # The published NVIDIA 13.1 golden uses a count for Return's results and operands.
     module = [
-        'tileir.header', 'tileir.section tileir.section.function, function_end - function_start, 8',
-        'function_start:', f'emit 1, 1, 0, {len(table)}, 2, 0',
-        'tileir.uleb body_end - body_start', 'body_start:', *statements, 'emit 1, 0x5c, 0, 0',
+        'tileir.module 13, 1, 0',
+        'tileir.section tileir.section.function, function_end - function_start, 8',
+        'function_start:', 'tileir.uleb 1',
+        f'tileir.entry 0, {len(table)}, 0, 0, body_end - body_start',
+        'body_start:', *statements, 'tileir.return []',
         'body_end:', 'function_end:',
     ]
-    for ident, content in ((5, counted_table([*table, signature])), (1, counted_table(strings))):
-        module += [f'tileir.section {ident}, {len(content)}, 4']
-        module += ['emit 1, ' + ', '.join(map(str, content[i:i + 24])) for i in range(0, len(content), 24)]
-    return module + ['tileir.end']
+    module += tileir_table_source(5, [*table, signature])
+    module += tileir_table_source(1, strings)
+    return module + ['tileir.module.end']
 
 
 def tileir_check_module(data, table, params, records, strings):
@@ -919,14 +923,20 @@ def tileir_examples(encodings):
     mat_i8 = tile(table[i8][1], 16, 32)
     mat_i8_rhs = tile(table[i8][1], 32, 16)
     mat_i32 = tile(table[i32][1], 16, 16)
-    y = add('broadcast', [matrix], [], [3])
-    z = add('broadcast', [matrix], [], [4])
-    w = add('broadcast', [vec4], [], [3])
-    am = add('broadcast', [mat_f16], [], [6])
-    ac = add('broadcast', [mat_f32], [], [7])
-    im = add('broadcast', [mat_i8], [], [1])
-    ir = add('broadcast', [mat_i8_rhs], [], [1])
-    ic = add('broadcast', [mat_i32], [], [3])
+    # Broadcast preserves rank. Reshape scalar arguments to singleton tiles first.
+    def broadcast(target, arg, shape):
+        singleton = tile(table[params[arg]][1], *shape)
+        reshaped = add('reshape', [singleton], [], [arg])
+        return add('broadcast', [target], [], [reshaped])
+
+    y = broadcast(matrix, 3, (1, 1))
+    z = broadcast(matrix, 4, (1, 1))
+    w = broadcast(vec4, 3, (1,))
+    am = broadcast(mat_f16, 6, (1, 1))
+    ac = broadcast(mat_f32, 7, (1, 1))
+    im = broadcast(mat_i8, 1, (1, 1))
+    ir = broadcast(mat_i8_rhs, 1, (1, 1))
+    ic = broadcast(mat_i32, 3, (1, 1))
 
     integer = ('abs_i and_i div_i max_i min_i mulhi_i neg_i or_i rem_i sh_li sh_ri sub_i xor_i add_i mul_i').split()
     special_cases = {
@@ -963,7 +973,7 @@ def tileir_examples(encodings):
             view = intern(bytes([14, element, 1]) + struct.pack('<qBq', 16, 1, 1))
             partition = intern(bytes([15, 1]) + struct.pack('<iBBiB', 4, view, 1, 0, 0))
             special_cases[name] = ([partition], [], [next_ssa])
-            source.append(f'emit 1, 0x43, 1, {view}, 10, 0, 0')
+            source.append(f'tileir.make_tensor_view {view}, 10, [], []')
             records.append((None, [view, 10]))
             next_ssa += 1
         if name in special_cases:
@@ -977,22 +987,64 @@ def tileir_examples(encodings):
     return table, params, source, records, strings
 
 
+def tileir_check_records(lib):
+    from tileir_records import RECORDS, PREVIEW_ATTRIBUTES, PREVIEW_TYPES, PREVIEW_STRINGS, PREVIEW_RECORDS, PREVIEW_FUNCTIONS
+
+    tested = set()
+    for minor, statement, expected in RECORDS:
+        data, error = fiat_assemble(lib, [f'tileir.header 13, {minor}, 0', f'tileir.{statement}'])
+        assert data is not None, error
+        assert data[12:] == bytes.fromhex(expected), f'{statement}: NVIDIA golden byte mismatch (got {data[12:].hex(" ")})'
+        tested.add(statement.split()[0])
+
+    # The two global-entry layouts in §5.3.3. Exercise multi-byte fields too.
+    for minor, suffix in ((1, ''), (2, ''), (3, ', 1, 1'), (5, ', 1, 1')):
+        source = [f'tileir.header 13, {minor}, 0', f'tileir.global 130, 128, 129, 256{suffix}']
+        data, error = fiat_assemble(lib, source)
+        assert data is not None, error
+        expected = '82 01 80 01 81 01 80 02' + (' 01 01' if suffix else '')
+        assert data[12:] == bytes.fromhex(expected), 'Tile IR global entry bytes differ'
+
+    source = ['tileir.module 13, 5, 1', 'tileir.section 2, func_end - func_start, 8',
+              'func_start:', 'tileir.uleb 3', *PREVIEW_RECORDS, 'func_end:']
+    source += tileir_table_source(5, list(map(bytes.fromhex, PREVIEW_TYPES)))
+    source += tileir_table_source(1, PREVIEW_STRINGS)
+    source += ['tileir.module.end']
+    preview, error = fiat_assemble(lib, source)
+    assert preview is not None, error
+    assert tileir_sections(preview, (13, 5, 1))[2] == bytes.fromhex(PREVIEW_FUNCTIONS), 'SIMT preview function table differs from NVIDIA golden'
+    for statement, expected in PREVIEW_ATTRIBUTES:
+        data, error = fiat_assemble(lib, ['tileir.header 13, 5, 1', statement])
+        assert data is not None, error
+        assert data[12:] == bytes.fromhex(expected), f'{statement.split()[0]} metadata differs from NVIDIA golden'
+    tested.update(('preview.call', 'preview.func', 'preview.extern_impl', 'module', 'entry', 'global'))
+    return preview, tested
+
+
 def verify_tileir():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import tileir_spec
 
     lib = 'lib/tileir.fi'
     try:
-        encodings = list(tileir_spec.fixed_encodings(*[tileir_spec.read(name) for name in (
+        sources = [tileir_spec.read(name) for name in (
             'BytecodeOpcodes.td', 'Ops.td', 'AttrDefs.td',
-        )]))
+        )]
+        encodings = list(tileir_spec.fixed_encodings(*sources))
+        profiles = list(tileir_spec.fixed_profiles(*sources))
+        preview_sources = [tileir_spec.read(name) for name in ('PreviewOps.td', 'PreviewFeatures.td')]
+        record_heads = [op.head for op, _, _ in tileir_spec.record_encodings(sources[0], *preview_sources)]
         with open(os.path.join(ROOT, 'lib', 'gen', 'tileir-ext.fi'), encoding='utf-8') as f:
             heads = [m[1] for line in f if (m := RULE_RE.match(line))]
-        assert heads == [f'tileir.{item.opcode.mnemonic}' for item in encodings], 'generated Tile IR coverage drift'
+        assert heads == [profile[0][1].opcode.head for profile in profiles] + record_heads, 'generated Tile IR coverage drift'
         table, params, source, records, strings = tileir_examples(encodings)
         data, error = fiat_assemble(lib, tileir_module(table, params, source, strings))
         assert data is not None, error
         tileir_check_module(data, table, params, records, strings)
+        preview, tested = tileir_check_records(lib)
+        tested.update(item.opcode.mnemonic for item in encodings)
+        expected = {op.head.removeprefix('tileir.') for op in tileir_spec.opcodes(sources[0])}
+        assert tested == expected, f'Tile IR test coverage drift: {sorted(expected - tested)}'
 
         # Primitive limits and canonical narrowing after a forward reference settles.
         unsigned = [0, 127, 128, 16383, 16384, 1 << 63, (1 << 64) - 1]
@@ -1019,9 +1071,16 @@ def verify_tileir():
         negatives = ('tileir.header -1, 1, 0', 'tileir.header 13, 1, 65536', 'tileir.section 0, 1',
                      'tileir.section 8, 1', 'tileir.section 1, -1', 'tileir.section 1, 0, 3',
                      'tileir.abs_i -1, 0', 'tileir.abs_i 0, -1', 'tileir.abs_i 0',
-                     'tileir.cmp_i 0, 6, 0, 0, 1', 'tileir.add_f 0, 0, 2, 0, 1')
+                     'tileir.cmp_i 0, 6, 0, 0, 1', 'tileir.add_f 0, 0, 2, 0, 1',
+                     'tileir.return [(-1)]', 'tileir.loop [(1)], []',
+                     'tileir.entry 0, 0, 2, 0, 3', 'tileir.cat 0, -1, 0, 1',
+                     'tileir.atan2 0, 0, 1', 'tileir.load_ptr_tko 1, 2, 0, 1, [], 0, -1, -1, -1')
         for statement in negatives:
             assert fiat_assemble(lib, [statement])[0] is None, f'expected rejection of {statement}'
+        for version in ((13, 4, 1), (13, 5, 0), (13, 6, 1)):
+            header = 'tileir.header ' + ', '.join(map(str, version))
+            statement = 'tileir.preview.call [(1)], 0, [(2)], 0, [], [], []'
+            assert fiat_assemble(lib, [header, statement])[0] is None, f'accepted SIMT preview with header {version}'
         for corrupt in (data[:-1], data + b'\0', bytes([0]) + data[1:], data[:13] + b'\x80\0' + data[14:]):
             try:
                 tileir_sections(corrupt)
@@ -1031,15 +1090,28 @@ def verify_tileir():
 
         translator = shutil.which('cuda-tile-translate')
         assembler = shutil.which('tileiras')
-        if translator or assembler:
+        if translator:
+            with tempfile.TemporaryDirectory() as td:
+                for label, module, flags in (('public13.1', data, []), ('preview13.5', preview, ['--preview=simt'])):
+                    src = os.path.join(td, f'{label}.tilebc')
+                    with open(src, 'wb') as f:
+                        f.write(module)
+                    cmd = [translator, '--cudatilebc-to-mlir', *flags, src]
+                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                    assert result.returncode == 0, result.stderr
+                    if flags:
+                        result = subprocess.run([translator, '--cudatilebc-to-mlir', src],
+                                                capture_output=True, text=True, timeout=60)
+                        assert result.returncode != 0, 'NVIDIA reader accepted preview without --preview=simt'
+            print('gen-isa-diff [tileir]: NVIDIA reader accepted the public 13.1 and SIMT preview 13.5 modules')
+        elif assembler:
             minimal, error = fiat_assemble(lib, tileir_module([], [], [], [b'fiat_empty']))
             assert minimal is not None, error
             with tempfile.TemporaryDirectory() as td:
                 src = os.path.join(td, 'empty.tilebc')
                 with open(src, 'wb') as f:
                     f.write(minimal)
-                cmd = ([translator, '--cudatilebc-to-mlir', src] if translator else
-                       [assembler, '--gpu-name', 'sm_100', src, '-o', os.path.join(td, 'empty.cubin')])
+                cmd = [assembler, '--gpu-name', 'sm_100', src, '-o', os.path.join(td, 'empty.cubin')]
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                 assert result.returncode == 0, result.stderr
             print(f'gen-isa-diff [tileir]: {os.path.basename(cmd[0])} accepted the minimal 13.1 module')
@@ -1048,7 +1120,7 @@ def verify_tileir():
     except (AssertionError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
         print(f'  DIFF [tileir]: {error}')
         return False
-    print(f'gen-isa-diff [tileir]: {len(encodings)} rules, 0 structural diffs, {len(negatives)} negatives rejected -> OK')
+    print(f'gen-isa-diff [tileir]: {len(tested)} mnemonics, 0 diffs, {len(negatives) + 3} negatives rejected -> OK')
     return True
 
 

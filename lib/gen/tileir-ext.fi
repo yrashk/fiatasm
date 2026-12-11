@@ -1,13 +1,14 @@
-; tileir-ext.fi – generated CUDA Tile IR 13.1 fixed-arity operations.
+; tileir-ext.fi – generated CUDA Tile IR operation records.
 ; Source: vendored NVIDIA cuda-tile main, BytecodeOpcodes.td, Ops.td and AttrDefs.td.
 ; Regenerate with python3 tools/gen_isa_rules.py tileir.
 ; Layer: native instructions, included by lib/tileir.fi. No machine registers.
-; Supply result type indices, attributes, then SSA operand indices.
+; Fixed forms take result type indices, attributes, then SSA indices.
 ; Unit attributes are 0/1 inputs combined in declaration order in the optional mask.
 ; Callers supply valid type/SSA indices and enforce the operation’s type constraints.
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AbsFOp: 0x0)"
 rule tileir.abs_f rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x0
     tileir.field.index rt0
     tileir.field.index source
@@ -15,6 +16,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AbsIOp: 0x1)"
 rule tileir.abs_i rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x1
     tileir.field.index rt0
     tileir.field.index source
@@ -23,6 +25,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AddFOp: 0x2)"
 rule tileir.add_f rt0, rounding_mode, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 3), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x2
@@ -36,6 +39,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AddIOp: 0x3)"
 rule tileir.add_i rt0, overflow, lhs, rhs
+    tileir.field.version 1, 5
     assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
     tileir.uleb 0x3
     tileir.field.index rt0
@@ -46,6 +50,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AndIOp: 0x4)"
 rule tileir.and_i rt0, lhs, rhs
+    tileir.field.version 1, 5
     tileir.uleb 0x4
     tileir.field.index rt0
     tileir.field.index lhs
@@ -55,6 +60,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AssertOp: 0x5)"
 rule tileir.assert message, condition
+    tileir.field.version 1, 5
     tileir.uleb 0x5
     tileir.field.index message
     tileir.field.index condition
@@ -62,6 +68,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (BitcastOp: 0x9)"
 rule tileir.bitcast rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x9
     tileir.field.index rt0
     tileir.field.index source
@@ -69,6 +76,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (BroadcastOp: 0xb)"
 rule tileir.broadcast rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0xb
     tileir.field.index rt0
     tileir.field.index source
@@ -77,15 +85,17 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CatOp: 0xc)"
 rule tileir.cat rt0, dim, lhs, rhs
+    tileir.field.version 1, 5
     tileir.uleb 0xc
     tileir.field.index rt0
-    tileir.sleb dim
+    tileir.field.index dim
     tileir.field.index lhs
     tileir.field.index rhs
 end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CeilOp: 0xd)"
 rule tileir.ceil rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0xd
     tileir.field.index rt0
     tileir.field.index source
@@ -94,6 +104,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CmpFOp: 0xe)"
 rule tileir.cmp_f rt0, comparison_predicate, comparison_ordering, lhs, rhs
+    tileir.field.version 1, 5
     assert (comparison_predicate >= 0) & (comparison_predicate <= 5), "invalid Tile IR comparison_predicate"
     assert (comparison_ordering >= 0) & (comparison_ordering <= 1), "invalid Tile IR comparison_ordering"
     tileir.uleb 0xe
@@ -107,6 +118,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CmpIOp: 0xf)"
 rule tileir.cmp_i rt0, comparison_predicate, signedness, lhs, rhs
+    tileir.field.version 1, 5
     assert (comparison_predicate >= 0) & (comparison_predicate <= 5), "invalid Tile IR comparison_predicate"
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0xf
@@ -119,6 +131,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CosOp: 0x12)"
 rule tileir.cos rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x12
     tileir.field.index rt0
     tileir.field.index source
@@ -126,6 +139,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CosHOp: 0x13)"
 rule tileir.cos_h rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x13
     tileir.field.index rt0
     tileir.field.index source
@@ -134,6 +148,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (DivFOp: 0x14)"
 rule tileir.div_f rt0, rounding_mode, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 5), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x14
@@ -147,6 +162,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (DivIOp: 0x15)"
 rule tileir.div_i rt0, signedness, rounding, lhs, rhs
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     assert (rounding >= 1) & (rounding <= 3), "invalid Tile IR rounding"
     tileir.uleb 0x15
@@ -159,6 +175,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ExpOp: 0x17)"
 rule tileir.exp rt0, source
+    tileir.field.version 1, 2
     tileir.uleb 0x17
     tileir.field.index rt0
     tileir.field.index source
@@ -167,6 +184,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (Exp2Op: 0x18)"
 rule tileir.exp2 rt0, flush_to_zero, source
+    tileir.field.version 1, 5
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x18
     tileir.field.index rt0
@@ -177,6 +195,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ExtIOp: 0x25)"
 rule tileir.ext_i rt0, signedness, from
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0x25
     tileir.field.index rt0
@@ -186,6 +205,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FloorOp: 0x27)"
 rule tileir.floor rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x27
     tileir.field.index rt0
     tileir.field.index source
@@ -194,6 +214,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FmaOp: 0x28)"
 rule tileir.fma rt0, rounding_mode, flush_to_zero, lhs, rhs, acc
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 3), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x28
@@ -208,7 +229,11 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FToFOp: 0x2a)"
 rule tileir.fto_f rt0, rounding_mode, from
-    assert (rounding_mode >= 0) & (rounding_mode <= 3), "invalid Tile IR rounding_mode"
+    tileir.field.version 1, 5
+    assert (rounding_mode == 0) | (rounding_mode == 1) | (rounding_mode == 2) | (rounding_mode == 3) | (rounding_mode == 7), "invalid Tile IR rounding_mode"
+    if (rounding_mode == 7)
+        tileir.field.version 4, 5
+    end
     tileir.uleb 0x2a
     tileir.field.index rt0
     tileir.field.index rounding_mode
@@ -218,6 +243,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FToIOp: 0x2b)"
 rule tileir.fto_i rt0, signedness, rounding_mode, from
+    tileir.field.version 1, 3
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     assert (rounding_mode >= 6) & (rounding_mode <= 6), "invalid Tile IR rounding_mode"
     tileir.uleb 0x2b
@@ -229,6 +255,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GetNumTileBlocksOp: 0x2e)"
 rule tileir.get_num_tile_blocks rt0, rt1, rt2
+    tileir.field.version 1, 5
     tileir.uleb 0x2e
     tileir.field.index rt0
     tileir.field.index rt1
@@ -237,6 +264,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GetTileBlockIdOp: 0x30)"
 rule tileir.get_tile_block_id rt0, rt1, rt2
+    tileir.field.version 1, 5
     tileir.uleb 0x30
     tileir.field.index rt0
     tileir.field.index rt1
@@ -245,6 +273,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (IntToPtrOp: 0x33)"
 rule tileir.int_to_ptr rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x33
     tileir.field.index rt0
     tileir.field.index source
@@ -252,6 +281,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (IotaOp: 0x3a)"
 rule tileir.iota rt0
+    tileir.field.version 1, 5
     tileir.uleb 0x3a
     tileir.field.index rt0
 end
@@ -259,6 +289,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (IToFOp: 0x3b)"
 rule tileir.ito_f rt0, signedness, rounding_mode, from
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     assert (rounding_mode >= 0) & (rounding_mode <= 0), "invalid Tile IR rounding_mode"
     tileir.uleb 0x3b
@@ -270,6 +301,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (LogOp: 0x3f)"
 rule tileir.log rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x3f
     tileir.field.index rt0
     tileir.field.index source
@@ -277,6 +309,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (Log2Op: 0x40)"
 rule tileir.log2 rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x40
     tileir.field.index rt0
     tileir.field.index source
@@ -284,6 +317,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MakePartitionViewOp: 0x42)"
 rule tileir.make_partition_view rt0, tensor_view
+    tileir.field.version 1, 5
     tileir.uleb 0x42
     tileir.field.index rt0
     tileir.field.index tensor_view
@@ -291,6 +325,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MakeTokenOp: 0x44)"
 rule tileir.make_token rt0
+    tileir.field.version 1, 5
     tileir.uleb 0x44
     tileir.field.index rt0
 end
@@ -298,6 +333,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MaxFOp: 0x45)"
 rule tileir.max_f rt0, propagate_nan, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (propagate_nan >= 0) & (propagate_nan <= 1), "invalid Tile IR propagate_nan"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x45
@@ -310,6 +346,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MaxIOp: 0x46)"
 rule tileir.max_i rt0, signedness, lhs, rhs
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0x46
     tileir.field.index rt0
@@ -321,6 +358,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MinFOp: 0x47)"
 rule tileir.min_f rt0, propagate_nan, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (propagate_nan >= 0) & (propagate_nan <= 1), "invalid Tile IR propagate_nan"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x47
@@ -333,6 +371,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MinIOp: 0x48)"
 rule tileir.min_i rt0, signedness, lhs, rhs
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0x48
     tileir.field.index rt0
@@ -343,6 +382,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MmaFOp: 0x49)"
 rule tileir.mma_f rt0, lhs, rhs, acc
+    tileir.field.version 1, 2
     tileir.uleb 0x49
     tileir.field.index rt0
     tileir.field.index lhs
@@ -353,6 +393,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MmaIOp: 0x4a)"
 rule tileir.mma_i rt0, signedness_lhs, signedness_rhs, lhs, rhs, acc
+    tileir.field.version 1, 5
     assert (signedness_lhs >= 0) & (signedness_lhs <= 1), "invalid Tile IR signedness_lhs"
     assert (signedness_rhs >= 0) & (signedness_rhs <= 1), "invalid Tile IR signedness_rhs"
     tileir.uleb 0x4a
@@ -367,6 +408,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MulFOp: 0x4c)"
 rule tileir.mul_f rt0, rounding_mode, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 3), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x4c
@@ -379,6 +421,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MulhiIOp: 0x4d)"
 rule tileir.mulhi_i rt0, x, y
+    tileir.field.version 1, 5
     tileir.uleb 0x4d
     tileir.field.index rt0
     tileir.field.index x
@@ -388,6 +431,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MulIOp: 0x4e)"
 rule tileir.mul_i rt0, overflow, lhs, rhs
+    tileir.field.version 1, 5
     assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
     tileir.uleb 0x4e
     tileir.field.index rt0
@@ -398,6 +442,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (NegFOp: 0x4f)"
 rule tileir.neg_f rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x4f
     tileir.field.index rt0
     tileir.field.index source
@@ -405,6 +450,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (NegIOp: 0x50)"
 rule tileir.neg_i rt0, source
+    tileir.field.version 1, 1
     tileir.uleb 0x50
     tileir.field.index rt0
     tileir.field.index source
@@ -412,6 +458,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (OffsetOp: 0x51)"
 rule tileir.offset rt0, ptr, offset
+    tileir.field.version 1, 5
     tileir.uleb 0x51
     tileir.field.index rt0
     tileir.field.index ptr
@@ -420,6 +467,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (OrIOp: 0x52)"
 rule tileir.or_i rt0, lhs, rhs
+    tileir.field.version 1, 5
     tileir.uleb 0x52
     tileir.field.index rt0
     tileir.field.index lhs
@@ -428,6 +476,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FPowFOp: 0x54)"
 rule tileir.fpow_f rt0, source, exponent
+    tileir.field.version 1, 5
     tileir.uleb 0x54
     tileir.field.index rt0
     tileir.field.index source
@@ -436,6 +485,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PtrToIntOp: 0x56)"
 rule tileir.ptr_to_int rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x56
     tileir.field.index rt0
     tileir.field.index source
@@ -443,6 +493,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PtrToPtrOp: 0x57)"
 rule tileir.ptr_to_ptr rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x57
     tileir.field.index rt0
     tileir.field.index source
@@ -450,6 +501,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (RemFOp: 0x59)"
 rule tileir.rem_f rt0, lhs, rhs
+    tileir.field.version 1, 5
     tileir.uleb 0x59
     tileir.field.index rt0
     tileir.field.index lhs
@@ -459,6 +511,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (RemIOp: 0x5a)"
 rule tileir.rem_i rt0, signedness, lhs, rhs
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0x5a
     tileir.field.index rt0
@@ -469,6 +522,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ReshapeOp: 0x5b)"
 rule tileir.reshape rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x5b
     tileir.field.index rt0
     tileir.field.index source
@@ -477,6 +531,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (RsqrtOp: 0x5d)"
 rule tileir.rsqrt rt0, flush_to_zero, source
+    tileir.field.version 1, 5
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x5d
     tileir.field.index rt0
@@ -486,6 +541,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SelectOp: 0x5f)"
 rule tileir.select rt0, cond, val_if_true, val_if_false
+    tileir.field.version 1, 5
     tileir.uleb 0x5f
     tileir.field.index rt0
     tileir.field.index cond
@@ -496,6 +552,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ShLIOp: 0x60)"
 rule tileir.sh_li rt0, overflow, lhs, rhs
+    tileir.field.version 1, 5
     assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
     tileir.uleb 0x60
     tileir.field.index rt0
@@ -507,6 +564,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ShRIOp: 0x61)"
 rule tileir.sh_ri rt0, signedness, lhs, rhs
+    tileir.field.version 1, 5
     assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
     tileir.uleb 0x61
     tileir.field.index rt0
@@ -517,6 +575,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SinOp: 0x62)"
 rule tileir.sin rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x62
     tileir.field.index rt0
     tileir.field.index source
@@ -524,6 +583,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SinHOp: 0x63)"
 rule tileir.sin_h rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x63
     tileir.field.index rt0
     tileir.field.index source
@@ -532,6 +592,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SqrtOp: 0x64)"
 rule tileir.sqrt rt0, rounding_mode, flush_to_zero, source
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 4), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x64
@@ -544,6 +605,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SubFOp: 0x67)"
 rule tileir.sub_f rt0, rounding_mode, flush_to_zero, lhs, rhs
+    tileir.field.version 1, 5
     assert (rounding_mode >= 0) & (rounding_mode <= 3), "invalid Tile IR rounding_mode"
     assert (flush_to_zero >= 0) & (flush_to_zero <= 1), "invalid Tile IR flush_to_zero"
     tileir.uleb 0x67
@@ -557,6 +619,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (SubIOp: 0x68)"
 rule tileir.sub_i rt0, overflow, lhs, rhs
+    tileir.field.version 1, 5
     assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
     tileir.uleb 0x68
     tileir.field.index rt0
@@ -567,6 +630,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (TanOp: 0x69)"
 rule tileir.tan rt0, source
+    tileir.field.version 1, 5
     tileir.uleb 0x69
     tileir.field.index rt0
     tileir.field.index source
@@ -574,6 +638,7 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (TanHOp: 0x6a)"
 rule tileir.tan_h rt0, source
+    tileir.field.version 1, 1
     tileir.uleb 0x6a
     tileir.field.index rt0
     tileir.field.index source
@@ -582,6 +647,7 @@ end
 @says "explicit attributes in TableGen order, before SSA operand indices"
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (TruncIOp: 0x6b)"
 rule tileir.trunc_i rt0, overflow, from
+    tileir.field.version 1, 5
     assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
     tileir.uleb 0x6b
     tileir.field.index rt0
@@ -591,8 +657,587 @@ end
 
 @from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (XOrIOp: 0x6c)"
 rule tileir.xor_i rt0, lhs, rhs
+    tileir.field.version 1, 5
     tileir.uleb 0x6c
     tileir.field.index rt0
     tileir.field.index lhs
     tileir.field.index rhs
+end
+
+@says "explicit attributes in TableGen order, before SSA operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (NegIOp: 0x50)"
+rule tileir.neg_i rt0, overflow, source
+    tileir.field.version 2, 5
+    assert (overflow >= 0) & (overflow <= 3), "invalid Tile IR overflow"
+    tileir.uleb 0x50
+    tileir.field.index rt0
+    tileir.field.index overflow
+    tileir.field.index source
+end
+
+@says "explicit attributes in TableGen order, before SSA operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (TanHOp: 0x6a)"
+rule tileir.tan_h rt0, rounding_mode, source
+    tileir.field.version 2, 5
+    assert (rounding_mode >= 4) & (rounding_mode <= 5), "invalid Tile IR rounding_mode"
+    tileir.uleb 0x6a
+    tileir.field.index rt0
+    tileir.field.index rounding_mode
+    tileir.field.index source
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (Atan2Op: 0x6e)"
+rule tileir.atan2 rt0, x, y
+    tileir.field.version 2, 5
+    tileir.uleb 0x6e
+    tileir.field.index rt0
+    tileir.field.index x
+    tileir.field.index y
+end
+
+@says "explicit attributes in TableGen order, before SSA operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ExpOp: 0x17)"
+rule tileir.exp rt0, rounding_mode, source
+    tileir.field.version 3, 5
+    assert (rounding_mode >= 4) & (rounding_mode <= 5), "invalid Tile IR rounding_mode"
+    tileir.uleb 0x17
+    tileir.field.index rt0
+    tileir.field.index rounding_mode
+    tileir.field.index source
+end
+
+@says "explicit attributes in TableGen order, before SSA operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MmaFOp: 0x49)"
+rule tileir.mma_f rt0, fast_acc, lhs, rhs, acc
+    tileir.field.version 3, 5
+    assert (fast_acc >= 0) & (fast_acc <= 1), "invalid Tile IR fast_acc"
+    tileir.uleb 0x49
+    tileir.field.index rt0
+    tileir.uleb (fast_acc << 0)
+    tileir.field.index lhs
+    tileir.field.index rhs
+    tileir.field.index acc
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PackOp: 0x6f)"
+rule tileir.pack rt0, source
+    tileir.field.version 3, 5
+    tileir.uleb 0x6f
+    tileir.field.index rt0
+    tileir.field.index source
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (UnpackOp: 0x70)"
+rule tileir.unpack rt0, source
+    tileir.field.version 3, 5
+    tileir.uleb 0x70
+    tileir.field.index rt0
+    tileir.field.index source
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MmaFScaledOp: 0x72)"
+rule tileir.mma_fscaled rt0, lhs, rhs, acc, lhs_scale, rhs_scale
+    tileir.field.version 3, 5
+    tileir.uleb 0x72
+    tileir.field.index rt0
+    tileir.field.index lhs
+    tileir.field.index rhs
+    tileir.field.index acc
+    tileir.field.index lhs_scale
+    tileir.field.index rhs_scale
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MakeGatherScatterViewOp: 0x73)"
+rule tileir.make_gather_scatter_view rt0, tensor_view
+    tileir.field.version 3, 5
+    tileir.uleb 0x73
+    tileir.field.index rt0
+    tileir.field.index tensor_view
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MakeStridedViewOp: 0x74)"
+rule tileir.make_strided_view rt0, tensor_view
+    tileir.field.version 3, 5
+    tileir.uleb 0x74
+    tileir.field.index rt0
+    tileir.field.index tensor_view
+end
+
+@says "explicit attributes in TableGen order, before SSA operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FToIOp: 0x2b)"
+rule tileir.fto_i rt0, signedness, rounding_mode, saturating, from
+    tileir.field.version 4, 5
+    assert (signedness >= 0) & (signedness <= 1), "invalid Tile IR signedness"
+    assert (rounding_mode >= 6) & (rounding_mode <= 6), "invalid Tile IR rounding_mode"
+    assert (saturating >= 0) & (saturating <= 1), "invalid Tile IR saturating"
+    tileir.uleb 0x2b
+    tileir.field.index rt0
+    tileir.uleb (saturating << 0)
+    tileir.field.index signedness
+    tileir.field.index rounding_mode
+    tileir.field.index from
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (FPowIOp: 0x79)"
+rule tileir.fpow_i rt0, source, exponent
+    tileir.field.version 4, 5
+    tileir.uleb 0x79
+    tileir.field.index rt0
+    tileir.field.index source
+    tileir.field.index exponent
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MemoryFenceAliasTkoOp: 0x7a)"
+rule tileir.memory_fence_alias_tko rt0, token
+    tileir.field.version 4, 5
+    tileir.uleb 0x7a
+    tileir.field.index rt0
+    tileir.field.index token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AssumeOp: 0x6)"
+rule tileir.assume rt0, value, "div_by", divisor
+    tileir.field.version 1, 5
+    tileir.uleb 0x6
+    assert (divisor > 0) & ((divisor & (divisor - 1)) == 0), "invalid Tile IR divisor"
+    tileir.field.indices [(rt0) (tileir.attr.div_by) (divisor) (0) (value)]
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AssumeOp: 0x6)"
+rule tileir.assume rt0, value, "same_elements", shape
+    tileir.field.version 1, 5
+    tileir.uleb 0x6
+    tileir.field.indices [(rt0) (tileir.attr.same_elements)]
+    tileir.field.learray shape, 8
+    tileir.field.index value
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AssumeOp: 0x6)"
+rule tileir.assume rt0, value, "bounded", mask, lower, upper
+    tileir.field.version 1, 5
+    tileir.uleb 0x6
+    assert (mask >= 0) & (mask <= 3), "invalid Tile IR bound mask"
+    tileir.field.indices [(rt0) (tileir.attr.bounded) (mask)]
+    if mask & 1
+        tileir.sleb lower
+    end
+    if mask & 2
+        tileir.sleb upper
+    end
+    tileir.field.index value
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AtomicCASTkoOp: 0x7)"
+rule tileir.atomic_castko rt0, rt1, ordering, scope, pointers, cmp, value, mask, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x7
+    tileir.field.indices [(rt0) (rt1)]
+    tileir.uleb (mask >= 0) | ((token >= 0) << 1)
+    tileir.field.ordering ordering, scope, 1, 4
+    tileir.field.indices [(pointers) (cmp) (value)]
+    tileir.field.optional mask
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AtomicRMWTkoOp: 0x8)"
+rule tileir.atomic_rmwtko rt0, rt1, ordering, scope, mode, pointers, value, mask, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x8
+    assert (mode >= 0) & (mode <= 9), "invalid Tile IR atomic RMW mode"
+    tileir.field.indices [(rt0) (rt1)]
+    tileir.uleb (mask >= 0) | ((token >= 0) << 1)
+    tileir.field.ordering ordering, scope, 1, 4
+    tileir.field.indices [(mode) (pointers) (value)]
+    tileir.field.optional mask
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (BreakOp: 0xa)"
+rule tileir.break values
+    tileir.field.version 1, 5
+    tileir.uleb 0xa
+    tileir.uleb 0
+    tileir.field.list values
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ConstantOp: 0x10)"
+rule tileir.constant rt0, constant_index
+    tileir.field.version 1, 5
+    tileir.uleb 0x10
+    tileir.field.index rt0
+    tileir.field.index constant_index
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ContinueOp: 0x11)"
+rule tileir.continue values
+    tileir.field.version 1, 5
+    tileir.uleb 0x11
+    tileir.uleb 0
+    tileir.field.list values
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ExtractOp: 0x26)"
+rule tileir.extract rt0, source, indices
+    tileir.field.version 1, 5
+    tileir.uleb 0x26
+    tileir.uleb 1
+    tileir.field.index rt0
+    tileir.field.length indices, .count
+    tileir.uleb .count + 1
+    tileir.field.index source
+    tileir.field.indices indices
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ForOp: 0x29)"
+rule tileir.for results, lower, upper, step, initial_values, unsigned_cmp
+    tileir.field.version 1, 5
+    tileir.uleb 0x29
+    tileir.field.length results, .results
+    tileir.field.length initial_values, .initial
+    assert .results == .initial, "Tile IR for needs one initial value per result"
+    tileir.uleb .results
+    tileir.field.indices results
+    tileir.field.for_flag unsigned_cmp
+    tileir.field.indices [(.initial + 3) (lower) (upper) (step)]
+    tileir.field.indices initial_values
+    tileir.uleb 1
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GetGlobalOp: 0x2c)"
+rule tileir.get_global rt0, name
+    tileir.field.version 1, 5
+    tileir.uleb 0x2c
+    tileir.field.indices [(rt0) (name)]
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GetIndexSpaceShapeOp: 0x2d)"
+rule tileir.get_index_space_shape results, view
+    tileir.field.version 1, 5
+    tileir.uleb 0x2d
+    tileir.field.list results
+    tileir.field.index view
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GetTensorShapeOp: 0x2f)"
+rule tileir.get_tensor_shape results, view
+    tileir.field.version 1, 5
+    tileir.uleb 0x2f
+    tileir.field.list results
+    tileir.field.index view
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (IfOp: 0x32)"
+rule tileir.if results, condition
+    tileir.field.version 1, 5
+    tileir.uleb 0x32
+    tileir.field.list results
+    tileir.field.index condition
+    tileir.uleb 2
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (JoinTokensOp: 0x3c)"
+rule tileir.join_tokens rt0, tokens
+    tileir.field.version 1, 5
+    tileir.uleb 0x3c
+    tileir.field.indices [(1) (rt0)]
+    tileir.field.list tokens
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (LoadPtrTkoOp: 0x3d)"
+rule tileir.load_ptr_tko rt0, rt1, ordering, scope, hints, source, mask, padding, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x3d
+    tileir.field.indices [(rt0) (rt1)]
+    tileir.field.memory_flags scope, hints, mask, padding, token
+    tileir.field.ordering ordering, scope, 0, 2
+    tileir.field.raw hints, 1
+    tileir.field.index source
+    tileir.field.optional mask
+    tileir.field.optional padding
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (LoadViewTkoOp: 0x3e)"
+rule tileir.load_view_tko rt0, rt1, ordering, scope, hints, inbounds, view, indices, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x3e
+    tileir.field.indices [(2) (rt0) (rt1)]
+    tileir.field.memory_flags scope, hints, token, -1, -1
+    tileir.field.ordering ordering, scope, 0, 2
+    tileir.field.raw hints, 1
+    tileir.field.inbounds 4, inbounds, indices
+    tileir.field.index view
+    tileir.field.list indices
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (LoopOp: 0x41)"
+rule tileir.loop results, initial_values
+    tileir.field.version 1, 5
+    tileir.uleb 0x41
+    tileir.field.length results, .results
+    tileir.field.length initial_values, .initial
+    assert .results == .initial, "Tile IR loop needs one initial value per result"
+    tileir.uleb .results
+    tileir.field.indices results
+    tileir.uleb .initial
+    tileir.field.indices initial_values
+    tileir.uleb 1
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MakeTensorViewOp: 0x43)"
+rule tileir.make_tensor_view rt0, base, shape, strides
+    tileir.field.version 1, 5
+    tileir.uleb 0x43
+    tileir.uleb 1
+    tileir.field.index rt0
+    tileir.field.index base
+    tileir.field.list shape
+    tileir.field.list strides
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PermuteOp: 0x53)"
+rule tileir.permute rt0, source, permutation
+    tileir.field.version 1, 5
+    tileir.uleb 0x53
+    tileir.field.index rt0
+    tileir.field.learray permutation, 4
+    tileir.field.index source
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PrintTkoOp: 0x55)"
+rule tileir.print_tko message, values
+    tileir.field.version 1, 5
+    tileir.uleb 0x55
+    tileir.field.version 1, 1
+    tileir.uleb 0
+    tileir.field.index message
+    tileir.field.list values
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (PrintTkoOp: 0x55)"
+rule tileir.print_tko rt0, message, values, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x55
+    tileir.field.version 2, 5
+    tileir.field.indices [(1) (rt0) (token >= 0) (message)]
+    tileir.field.list values
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ReduceOp: 0x58)"
+rule tileir.reduce results, dim, identities, operands
+    tileir.field.version 1, 5
+    tileir.uleb 0x58
+    tileir.field.aggregate results, operands, .count
+    tileir.field.index dim
+    tileir.uleb .count
+    tileir.field.raw identities, 1
+    tileir.field.list operands
+    tileir.uleb 1
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ReturnOp: 0x5c)"
+rule tileir.return values
+    tileir.field.version 1, 5
+    tileir.uleb 0x5c
+    tileir.uleb 0
+    tileir.field.list values
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (ScanOp: 0x5e)"
+rule tileir.scan results, dim, reverse, identities, operands
+    tileir.field.version 1, 5
+    tileir.uleb 0x5e
+    assert (reverse == 0) | (reverse == 1), "invalid Tile IR scan direction"
+    tileir.field.aggregate results, operands, .count
+    tileir.field.index dim
+    emit 1, reverse
+    tileir.uleb .count
+    tileir.field.raw identities, 1
+    tileir.field.list operands
+    tileir.uleb 1
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (StorePtrTkoOp: 0x65)"
+rule tileir.store_ptr_tko rt0, ordering, scope, hints, destination, value, mask, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x65
+    assert ordering != 2, "invalid Tile IR store ordering"
+    tileir.field.index rt0
+    tileir.field.memory_flags scope, hints, mask, token, -1
+    tileir.field.ordering ordering, scope, 0, 3
+    tileir.field.raw hints, 1
+    tileir.field.indices [(destination) (value)]
+    tileir.field.optional mask
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (StoreViewTkoOp: 0x66)"
+rule tileir.store_view_tko rt0, ordering, scope, hints, inbounds, value, view, indices, token
+    tileir.field.version 1, 5
+    tileir.uleb 0x66
+    assert ordering != 2, "invalid Tile IR store ordering"
+    tileir.field.indices [(1) (rt0)]
+    tileir.field.memory_flags scope, hints, token, -1, -1
+    tileir.field.ordering ordering, scope, 0, 3
+    tileir.field.raw hints, 1
+    tileir.field.inbounds 4, inbounds, indices
+    tileir.field.indices [(value) (view)]
+    tileir.field.list indices
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (YieldOp: 0x6d)"
+rule tileir.yield values
+    tileir.field.version 1, 5
+    tileir.uleb 0x6d
+    tileir.uleb 0
+    tileir.field.list values
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AllocaOp: 0x71)"
+rule tileir.alloca rt0, num_elem, alignment, shared
+    tileir.field.version 3, 5
+    tileir.uleb 0x71
+    assert (shared == 0) | (shared == 1), "invalid Tile IR alloca global flag"
+    assert (alignment > 0) & ((alignment & (alignment - 1)) == 0), "invalid Tile IR allocation alignment"
+    tileir.field.indices [(rt0) (shared) (num_elem) (alignment)]
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (AtomicRedViewTkoOp: 0x75)"
+rule tileir.atomic_red_view_tko rt0, ordering, scope, mode, inbounds, view, indices, value, token
+    tileir.field.version 3, 5
+    tileir.uleb 0x75
+    assert (mode >= 0) & (mode <= 8), "invalid Tile IR atomic reduction mode"
+    tileir.field.indices [(1) (rt0) (token >= 0)]
+    tileir.field.ordering ordering, scope, 1, 1
+    assert scope <= 1, "invalid Tile IR atomic view scope"
+    tileir.uleb mode
+    tileir.field.inbounds 5, inbounds, indices
+    tileir.field.index view
+    tileir.field.list indices
+    tileir.field.index value
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (InsertOp: 0x76)"
+rule tileir.insert rt0, source, destination, indices
+    tileir.field.version 4, 5
+    tileir.uleb 0x76
+    tileir.field.length indices, .count
+    tileir.field.indices [(1) (rt0) (.count + 2) (source) (destination)]
+    tileir.field.indices indices
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GdcLaunchDependentsTkoOp: 0x77)"
+rule tileir.gdc_launch_dependents_tko rt0, token
+    tileir.field.version 4, 5
+    tileir.uleb 0x77
+    tileir.field.indices [(rt0) (token >= 0)]
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (GdcWaitTkoOp: 0x78)"
+rule tileir.gdc_wait_tko rt0, token
+    tileir.field.version 4, 5
+    tileir.uleb 0x78
+    tileir.field.indices [(rt0) (token >= 0)]
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MultimemLoadReduceViewTkoOp: 0x7b)"
+rule tileir.multimem_load_reduce_view_tko rt0, rt1, ordering, scope, reduction, inbounds, view, indices, token
+    tileir.field.version 5, 5
+    tileir.uleb 0x7b
+    assert (reduction >= 0) & (reduction <= 7), "invalid Tile IR multimem reduction"
+    tileir.field.indices [(2) (rt0) (rt1)]
+    tileir.uleb (scope >= 0) | ((token >= 0) << 1)
+    tileir.field.ordering ordering, scope, 0, 2
+    tileir.uleb reduction
+    tileir.field.inbounds 5, inbounds, indices
+    tileir.field.index view
+    tileir.field.list indices
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MultimemReduceViewTkoOp: 0x7c)"
+rule tileir.multimem_reduce_view_tko rt0, ordering, scope, reduction, inbounds, view, value, indices, token
+    tileir.field.version 5, 5
+    tileir.uleb 0x7c
+    assert (reduction >= 0) & (reduction <= 7), "invalid Tile IR multimem reduction"
+    assert ordering != 2, "invalid Tile IR store ordering"
+    tileir.field.indices [(1) (rt0) (token >= 0)]
+    tileir.field.ordering ordering, scope, 1, 3
+    tileir.uleb reduction
+    tileir.field.inbounds 5, inbounds, indices
+    tileir.field.indices [(view) (value)]
+    tileir.field.list indices
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (MultimemStoreViewTkoOp: 0x7d)"
+rule tileir.multimem_store_view_tko rt0, ordering, scope, inbounds, view, value, indices, token
+    tileir.field.version 5, 5
+    tileir.uleb 0x7d
+    assert ordering != 2, "invalid Tile IR store ordering"
+    tileir.field.indices [(1) (rt0)]
+    tileir.uleb (scope >= 0) | ((token >= 0) << 1)
+    tileir.field.ordering ordering, scope, 0, 3
+    tileir.field.inbounds 5, inbounds, indices
+    tileir.field.indices [(view) (value)]
+    tileir.field.list indices
+    tileir.field.optional token
+end
+
+@says "encode the operation header and its opcode-specific fields"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td (CallOp: 0x4002)"
+rule tileir.preview.call results, callee, operands, const_count, const_args, arg_attrs, res_attrs
+    tileir.field.preview_simt
+    tileir.uleb 0x4002
+    tileir.field.list results
+    tileir.field.length arg_attrs, .arg_size
+    tileir.field.length res_attrs, .res_size
+    tileir.uleb (.arg_size != 0) | ((.res_size != 0) << 1)
+    tileir.field.indices [(callee) (const_count)]
+    tileir.field.raw const_args, 1
+    tileir.field.raw arg_attrs, 1
+    tileir.field.raw res_attrs, 1
+    tileir.field.list operands
 end

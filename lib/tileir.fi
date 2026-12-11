@@ -1,4 +1,4 @@
-; tileir.fi – NVIDIA CUDA Tile IR binary envelope and 13.1 operation encoders.
+; tileir.fi – NVIDIA CUDA Tile IR module records and operation encoders.
 ;
 ; Layer: native target, emitting a little-endian byte stream starting at offset zero.
 ; ABI: no machine registers. Callers own section order, table contents, zero-based
@@ -37,6 +37,8 @@ rule tileir.header major, minor, version_tag
     assert (major >= 0) & (major <= 255), "Tile IR major version must fit u8"
     assert (minor >= 0) & (minor <= 255), "Tile IR minor version must fit u8"
     assert (version_tag >= 0) & (version_tag <= 65535), "Tile IR version tag must fit u16"
+    ghost tileir_version[0] = (major << 8) | minor
+    ghost tileir_version[1] = version_tag
     init TileIRHeader
         init.set TileIRHeader.magic0, 0x6c69547f
         init.set TileIRHeader.magic1, 0x00524965
@@ -128,6 +130,287 @@ let tileir.attr.bounded            = 12
 rule tileir.field.index value
     assert value >= 0, "Tile IR index must be nonnegative"
     tileir.uleb value
+end
+
+@says "check the public bytecode version selected by the module header"
+@from "NVIDIA CUDA Tile IR Spec, §11.1"
+rule tileir.field.version low, high
+    if known(tileir_version[0])
+        assert (tileir_version[0] >= (13 << 8) + low) & (tileir_version[0] <= (13 << 8) + high), "incompatible Tile IR bytecode version"
+    else
+        assert low == 1, "select the Tile IR bytecode version with a header"
+    end
+end
+
+@says "a module is a versioned header, sections supplied by the caller, and an end marker"
+@from "NVIDIA CUDA Tile IR Spec, §§5.2–5.3 (ModuleOp)"
+rule
+    tileir.module major, minor, version_tag
+    sections...
+    tileir.module.end
+=>
+    tileir.header major, minor, version_tag
+    tileir.field.version 1, 5
+    sections...
+    tileir.end
+end
+
+@says "kernel entry header in the Function section; size counts bytecode after this header"
+@from "NVIDIA CUDA Tile IR Spec, §5.3.2 (EntryOp)"
+rule tileir.entry name, signature, visibility, debug_ref, size
+    tileir.field.version 1, 5
+    assert (visibility == 0) | (visibility == 1), "invalid Tile IR entry visibility"
+    tileir.field.function name, signature, 2 | visibility, debug_ref
+    if known(tileir_version[0])
+        if tileir_version[0] == ((13 << 8) | 5)
+            ; 13.5 normal entry metadata: empty optimization hints and arg attrs.
+            emit 1, tileir.attr.optimization_hints, 0, tileir.attr.array, 0
+        end
+    end
+    tileir.field.index size
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.3.2 (function table header)"
+rule tileir.field.function name, signature, flags, debug_ref
+    tileir.field.index name
+    tileir.field.index signature
+    emit 1, flags
+    tileir.field.index debug_ref
+end
+
+@says "encode a legacy global entry with a constant-pool reference"
+@from "NVIDIA CUDA Tile IR Spec, §5.3.3 (GlobalOp before 13.3)"
+rule tileir.global name, value_type, value, alignment
+    tileir.field.version 1, 2
+    tileir.field.global name, value_type, value, alignment
+end
+
+@says "13.3 added visibility and constness fields after the alignment"
+@from "NVIDIA CUDA Tile IR Spec, §5.3.3 (GlobalOp in 13.3+)"
+rule tileir.global name, value_type, value, alignment, visibility, constant
+    tileir.field.version 3, 5
+    assert (visibility == 0) | (visibility == 1), "invalid Tile IR global visibility"
+    assert (constant == 0) | (constant == 1), "invalid Tile IR global constness"
+    tileir.field.global name, value_type, value, alignment
+    tileir.uleb visibility
+    tileir.uleb constant
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.3.3 (GlobalOp common fields)"
+rule tileir.field.global name, value_type, value, alignment
+    assert (alignment >= 0) & ((alignment & (alignment - 1)) == 0), "invalid Tile IR global alignment"
+    tileir.field.index name
+    tileir.field.index value_type
+    tileir.field.index value
+    tileir.uleb alignment
+end
+
+; A list is bracketed, with one parenthesized expression per field.
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (variable arity)"
+rule tileir.field.length [], count => let count = 0
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (variable arity)"
+rule tileir.field.length [(value)], count => let count = 1
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (variable arity)"
+rule tileir.field.length [(value) tail], count
+    tileir.field.length [tail], .remaining
+    let count = .remaining + 1
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (SSA index lists)"
+rule tileir.field.indices [] => fill 0
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (SSA index lists)"
+rule tileir.field.indices [(value)] => tileir.field.index value
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (SSA index lists)"
+rule tileir.field.indices [(value) tail]
+    tileir.field.index value
+    tileir.field.indices [tail]
+end
+
+@says "write an explicit count followed by the type or operand indices"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (counted SSA index lists)"
+rule tileir.field.list values
+    tileir.field.length values, .count
+    tileir.uleb .count
+    tileir.field.indices values
+end
+
+@says "begin a region with a block count; supply that many blocks next"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (region encoding)"
+rule tileir.region blocks => tileir.field.index blocks
+
+@says "write the block argument types and operation count before the block's instructions"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (block encoding)"
+rule tileir.block arg_types, operations
+    tileir.field.list arg_types
+    tileir.field.index operations
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.1.4 (fixed-width arrays)"
+rule tileir.field.raw [], width => fill 0
+@from "NVIDIA CUDA Tile IR Spec, §5.1.4 (fixed-width arrays)"
+rule tileir.field.raw [(value)], width => emit width, value
+@from "NVIDIA CUDA Tile IR Spec, §5.1.4 (fixed-width arrays)"
+rule tileir.field.raw [(value) tail], width
+    emit width, value
+    tileir.field.raw [tail], width
+end
+
+@says "array length followed by little-endian elements of the given width"
+@from "NVIDIA CUDA Tile IR Spec, §5.1.4 (fixed-width arrays)"
+rule tileir.field.learray values, width
+    tileir.field.length values, .count
+    tileir.uleb .count
+    tileir.field.raw values, width
+end
+
+@says "negative one denotes an absent operand or enum in the sibling flags field"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (optional fields)"
+rule tileir.field.optional value
+    assert value >= -1, "invalid Tile IR optional index"
+    if value >= 0
+        tileir.field.index value
+    end
+end
+
+@says "enforce the memory ordering's scope requirement, then encode both enums"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 and §8.1 (memory ordering)"
+rule tileir.field.ordering ordering, scope, minimum, maximum
+    assert (ordering >= minimum) & (ordering <= maximum), "invalid Tile IR memory ordering"
+    assert ((ordering == 0) & (scope == -1)) | ((ordering != 0) & (scope >= 0) & (scope <= 2)), "invalid Tile IR memory scope"
+    tileir.uleb ordering
+    tileir.field.optional scope
+end
+
+@says "encode optional scope, hint payload and up to three SSA operands in the operation mask"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (optional fields)"
+rule tileir.field.memory_flags scope, hints, first, second, third
+    tileir.field.length hints, .count
+    tileir.uleb (scope >= 0) | ((.count != 0) << 1) | ((first >= 0) << 2) | ((second >= 0) << 3) | ((third >= 0) << 4)
+end
+
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (per-dimension inbounds flags)"
+rule tileir.field.bools [] => fill 0
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (per-dimension inbounds flags)"
+rule tileir.field.bools [(value)]
+    assert (value == 0) | (value == 1), "invalid Tile IR inbounds flag"
+    emit 1, value
+end
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (per-dimension inbounds flags)"
+rule tileir.field.bools [(value) tail]
+    tileir.field.bools [(value)]
+    tileir.field.bools [tail]
+end
+
+@says "check rank and write per-index bounds flags in bytecode versions that carry them"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (versioned operation fields)"
+rule tileir.field.inbounds since, flags, indices
+    tileir.field.length flags, .count
+    if known(tileir_version[0])
+        if tileir_version[0] >= ((13 << 8) | since)
+            tileir.field.length indices, .rank
+            assert .count == .rank, "Tile IR requires one inbounds flag per index"
+            tileir.uleb .count
+            tileir.field.bools flags
+        else
+            assert .count == 0, "inbounds flags require newer Tile IR bytecode"
+        end
+    else
+        assert .count == 0, "inbounds flags require newer Tile IR bytecode"
+    end
+end
+
+@says "13.2 added an optional unsigned comparison flag to for"
+@from "NVIDIA CUDA Tile IR Spec, §5.7 (ForOp versioned fields)"
+rule tileir.field.for_flag flag
+    assert (flag == 0) | (flag == 1), "invalid Tile IR for comparison flag"
+    if known(tileir_version[0])
+        if tileir_version[0] >= ((13 << 8) | 2)
+            tileir.uleb flag
+        else
+            assert flag == 0, "unsigned Tile IR for requires 13.2"
+        end
+    else
+        assert flag == 0, "unsigned Tile IR for requires 13.2"
+    end
+end
+
+@says "reduce and scan require matching nonempty result and operand groups"
+@from "NVIDIA CUDA Tile IR Spec, §§5.7, 9.3 (ReduceOp and ScanOp)"
+rule tileir.field.aggregate results, operands, count
+    tileir.field.length results, count
+    tileir.field.length operands, .operands
+    assert (count > 0) & (count == .operands), "Tile IR aggregate needs one result per operand"
+    tileir.uleb count
+    tileir.field.indices results
+end
+
+; Public-preview SIMT records use 13.5 with the preview tag set. The module
+; writer stores extern declarations and implementation descriptors in the
+; Function section. See NVIDIA's test/Bytecode/preview_ops.mlir round trip.
+@says "require an explicit public-preview 13.5 module header"
+@from "NVIDIA CUDA Tile IR Spec, §§5.2, 11.3 (public-preview versions)"
+rule tileir.field.preview_simt
+    assert known(tileir_version[0]) & known(tileir_version[1]), "preview requires tileir.header 13, 5, 1"
+    assert (tileir_version[0] == ((13 << 8) | 5)) & (tileir_version[1] == 1), "preview requires tileir.header 13, 5, 1"
+end
+
+@says "write a self-contained preview attribute or its absent marker"
+@from "NVIDIA CUDA Tile IR Spec, §5.5 (preview function metadata)"
+rule tileir.field.preview_attribute bytes
+    tileir.field.length bytes, .size
+    if .size == 0
+        tileir.uleb 0
+    else
+        tileir.field.raw bytes, 1
+    end
+end
+
+@says "a bodiless extern declaration uses the function table header and three tagged attributes"
+@from "NVIDIA CUDA Tile IR Spec, §§5.3.2, 9.13 (FuncOp; test/Bytecode/preview_ops.mlir)"
+rule tileir.preview.func name, signature, visibility, debug_ref, arguments, results, parameters
+    tileir.field.preview_simt
+    assert (visibility == 0) | (visibility == 1), "invalid Tile IR extern visibility"
+    tileir.field.function name, signature, visibility, debug_ref
+    tileir.field.preview_attribute arguments
+    tileir.field.preview_attribute results
+    tileir.field.length parameters, .size
+    if .size == 0
+        emit 1, tileir.attr.array, 0
+    else
+        tileir.field.raw parameters, 1
+    end
+end
+
+@says "write a bodiless SIMT implementation and its inline optional metadata in declaration order"
+@from "NVIDIA CUDA Tile IR Spec, §§5.3.2, 9.13 (ExternImplOp; test/Bytecode/preview_ops.mlir)"
+rule tileir.preview.extern_impl name, signature, visibility, debug_ref, implements, const_params, const_args, arguments, results, scratch, arch, abi, synchronization, score
+    tileir.field.preview_simt
+    assert (visibility == 0) | (visibility == 1), "invalid Tile IR extern visibility"
+    tileir.field.function name, signature, 4 | visibility, debug_ref
+    tileir.field.length const_params, .params
+    tileir.field.length const_args, .args
+    tileir.field.length arguments, .arguments
+    tileir.field.length results, .results
+    tileir.field.length scratch, .scratch
+    tileir.field.length arch, .arch
+    tileir.field.length abi, .abi
+    tileir.field.length synchronization, .sync
+    tileir.field.length score, .score
+    let .low = (.params != 0) | ((.args != 0) << 1) | ((.arguments != 0) << 2) | ((.results != 0) << 3)
+    let .high = ((.scratch != 0) << 4) | ((.arch != 0) << 6) | ((.abi != 0) << 7) | ((.sync != 0) << 8) | ((.score != 0) << 9)
+    tileir.uleb .low | .high
+    tileir.field.indices [(name) (implements)]
+    tileir.field.raw const_params, 1
+    tileir.field.raw const_args, 1
+    tileir.field.index signature
+    tileir.field.raw arguments, 1
+    tileir.field.raw results, 1
+    tileir.field.raw scratch, 1
+    tileir.field.raw arch, 1
+    tileir.field.raw abi, 1
+    tileir.field.raw synchronization, 1
+    tileir.field.raw score, 1
+    emit 1, 1, 0, 0
 end
 
 include "gen/tileir-ext.fi"
