@@ -6,10 +6,10 @@ Checks:
 1. Every file opens with a header comment (`; ...`).
 2. Every native encoding `rule` carries a non-empty `@from "..."` annotation.
 """
-import re, sys
+import glob, re, sys
 
 DEFAULT_FILES = ['lib/x64.fi', 'lib/a64.fi', 'lib/rv64.fi', 'lib/wasm.fi', 'lib/ebpf.fi', 'lib/air.fi', 'lib/spirv.fi']
-GEN_FILES = ['lib/gen/x64-ext.fi', 'lib/gen/a64-ext.fi', 'lib/gen/rv64-ext.fi', 'lib/gen/wasm-ext.fi']
+GEN_FILES = sorted(glob.glob('lib/gen/*.fi'))
 AT_FROM = re.compile(r'^\s*@from\s+"([^"]+)"\s*(?:;.*)?$')
 AT_LINE = re.compile(r'^\s*@[A-Za-z_][A-Za-z0-9_.]*\b')
 RULE_LINE = re.compile(r'^\s*rule\b(.*)$')

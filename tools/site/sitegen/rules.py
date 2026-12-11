@@ -31,8 +31,8 @@ LAYER_META = {
 def classify_lib(rel: str) -> tuple[str, str]:
     if rel in NATIVE_ISAS:
         return 'native', NATIVE_ISAS[rel]
-    if rel.startswith('lib/gen/') and rel.endswith('-ext.fi'):
-        return 'native', rel[len('lib/gen/'):-len('-ext.fi')]
+    if rel.startswith('lib/gen/') and '-' in rel[len('lib/gen/'):]:
+        return 'native', rel[len('lib/gen/'):].split('-', 1)[0]
     if rel.startswith('lib/lira-'):
         return 'lira', rel[len('lib/lira-'):-len('.fi')]
     if rel.startswith(('lib/elf', 'lib/macho')):

@@ -1,4 +1,4 @@
-; gen/wasm-ext.fi – Auto-generated WebAssembly 2.0 numeric, conversion & SIMD v128 opcodes.
+; gen/wasm-ext.fi – Auto-generated WebAssembly 2.0 numeric, memory, table, reference & SIMD v128 opcodes.
 ;
 ; GENERATED FILE – DO NOT EDIT BY HAND.
 ; Source:    https://github.com/WebAssembly/spec (vendored in third_party/isa-specs/wasm/)
@@ -55,7 +55,7 @@ rule i64.trunc_sat_f64_s => emit 1, 0xFC, 0x06
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f64_u: 0xFC 0x07)"
 rule i64.trunc_sat_f64_u => emit 1, 0xFC, 0x07
 
-; ---- f32 / f64 Floating-Point Arithmetic, Comparisons & Conversions ----
+; ---- f32 / f64 Floating-Point Constants, Arithmetic, Comparisons & Conversions ----
 
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.abs: 0x8B)"
 rule f32.abs => emit 1, 0x8B
@@ -161,6 +161,309 @@ rule f64.sqrt => emit 1, 0x9F
 rule f64.sub => emit 1, 0xA1
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.trunc: 0x9D)"
 rule f64.trunc => emit 1, 0x9D
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x43)"
+rule f32.const bits
+    emit 1, 0x43
+    emit 4, bits
+end
+@from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.const: 0x44)"
+rule f64.const bits
+    emit 1, 0x44
+    emit 8, bits
+end
+
+; ---- Memory, Bulk Memory & SIMD v128 Load/Store Instructions ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.load: 0x2A)"
+rule f32.load a, o
+    emit 1, 0x2A
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f64.load: 0x2B)"
+rule f64.load a, o
+    emit 1, 0x2B
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_s: 0x30)"
+rule i64.load8_s a, o
+    emit 1, 0x30
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_s: 0x32)"
+rule i64.load16_s a, o
+    emit 1, 0x32
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_u: 0x33)"
+rule i64.load16_u a, o
+    emit 1, 0x33
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_s: 0x34)"
+rule i64.load32_s a, o
+    emit 1, 0x34
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.store: 0x38)"
+rule f32.store a, o
+    emit 1, 0x38
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f64.store: 0x39)"
+rule f64.store a, o
+    emit 1, 0x39
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store16: 0x3B)"
+rule i32.store16 a, o
+    emit 1, 0x3B
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store16: 0x3D)"
+rule i64.store16 a, o
+    emit 1, 0x3D
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load: 0xFD 0x00)"
+rule v128.load a, o
+    emit 1, 0xFD, 0x00
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load8x8_s: 0xFD 0x01)"
+rule v128.load8x8_s a, o
+    emit 1, 0xFD, 0x01
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load8x8_u: 0xFD 0x02)"
+rule v128.load8x8_u a, o
+    emit 1, 0xFD, 0x02
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load16x4_s: 0xFD 0x03)"
+rule v128.load16x4_s a, o
+    emit 1, 0xFD, 0x03
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load16x4_u: 0xFD 0x04)"
+rule v128.load16x4_u a, o
+    emit 1, 0xFD, 0x04
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32x2_s: 0xFD 0x05)"
+rule v128.load32x2_s a, o
+    emit 1, 0xFD, 0x05
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32x2_u: 0xFD 0x06)"
+rule v128.load32x2_u a, o
+    emit 1, 0xFD, 0x06
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load8_splat: 0xFD 0x07)"
+rule v128.load8_splat a, o
+    emit 1, 0xFD, 0x07
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load16_splat: 0xFD 0x08)"
+rule v128.load16_splat a, o
+    emit 1, 0xFD, 0x08
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32_splat: 0xFD 0x09)"
+rule v128.load32_splat a, o
+    emit 1, 0xFD, 0x09
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load64_splat: 0xFD 0x0A)"
+rule v128.load64_splat a, o
+    emit 1, 0xFD, 0x0A
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32_zero: 0xFD 0x5C)"
+rule v128.load32_zero a, o
+    emit 1, 0xFD, 0x5C
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load64_zero: 0xFD 0x5D)"
+rule v128.load64_zero a, o
+    emit 1, 0xFD, 0x5D
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.store: 0xFD 0x0B)"
+rule v128.store a, o
+    emit 1, 0xFD, 0x0B
+    uleb a
+    uleb o
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.load8_lane: 0xFD 0x54)"
+rule v128.load8_lane a, o, lane
+    assert lane >= 0
+    assert lane < 16
+    emit 1, 0xFD, 0x54
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.load16_lane: 0xFD 0x55)"
+rule v128.load16_lane a, o, lane
+    assert lane >= 0
+    assert lane < 8
+    emit 1, 0xFD, 0x55
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.load32_lane: 0xFD 0x56)"
+rule v128.load32_lane a, o, lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x56
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.load64_lane: 0xFD 0x57)"
+rule v128.load64_lane a, o, lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x57
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.store8_lane: 0xFD 0x58)"
+rule v128.store8_lane a, o, lane
+    assert lane >= 0
+    assert lane < 16
+    emit 1, 0xFD, 0x58
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.store16_lane: 0xFD 0x59)"
+rule v128.store16_lane a, o, lane
+    assert lane >= 0
+    assert lane < 8
+    emit 1, 0xFD, 0x59
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.store32_lane: 0xFD 0x5A)"
+rule v128.store32_lane a, o, lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x5A
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane Memory (v128.store64_lane: 0xFD 0x5B)"
+rule v128.store64_lane a, o, lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x5B
+    uleb a
+    uleb o
+    emit 1, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.init: 0xFC 0x08)"
+rule memory.init data, mem
+    emit 1, 0xFC, 0x08
+    uleb data
+    uleb mem
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (data.drop: 0xFC 0x09)"
+rule data.drop data
+    emit 1, 0xFC, 0x09
+    uleb data
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.copy: 0xFC 0x0A)"
+rule memory.copy dst, src
+    emit 1, 0xFC, 0x0A
+    uleb dst
+    uleb src
+end
+@from "WebAssembly Core Spec 2.0, §5.4.6 Bulk Memory (memory.fill: 0xFC 0x0B)"
+rule memory.fill mem
+    emit 1, 0xFC, 0x0B
+    uleb mem
+end
+
+; ---- Reference & Table Instructions ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.null: 0xD0)"
+rule ref.null t => emit 1, 0xD0, t
+@from "WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.func: 0xD2)"
+rule ref.func x
+    emit 1, 0xD2
+    uleb x
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.get: 0x25)"
+rule table.get x
+    emit 1, 0x25
+    uleb x
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.set: 0x26)"
+rule table.set x
+    emit 1, 0x26
+    uleb x
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.init: 0xFC 0x0C)"
+rule table.init elem, tbl
+    emit 1, 0xFC, 0x0C
+    uleb elem
+    uleb tbl
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (elem.drop: 0xFC 0x0D)"
+rule elem.drop elem
+    emit 1, 0xFC, 0x0D
+    uleb elem
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.copy: 0xFC 0x0E)"
+rule table.copy dst, src
+    emit 1, 0xFC, 0x0E
+    uleb dst
+    uleb src
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.grow: 0xFC 0x0F)"
+rule table.grow tbl
+    emit 1, 0xFC, 0x0F
+    uleb tbl
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.size: 0xFC 0x10)"
+rule table.size tbl
+    emit 1, 0xFC, 0x10
+    uleb tbl
+end
+@from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.fill: 0xFC 0x11)"
+rule table.fill tbl
+    emit 1, 0xFC, 0x11
+    uleb tbl
+end
 
 ; ---- Vector SIMD v128 Instructions (0xFD prefix) ----
 
@@ -214,6 +517,8 @@ rule f32x4.relaxed_max => emit 1, 0xFD, 0x8E, 0x02
 rule f32x4.relaxed_min => emit 1, 0xFD, 0x8D, 0x02
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.relaxed_nmadd: 0xFD 0x106)"
 rule f32x4.relaxed_nmadd => emit 1, 0xFD, 0x86, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.splat: 0xFD 0x13)"
+rule f32x4.splat => emit 1, 0xFD, 0x13
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.sqrt: 0xFD 0xE3)"
 rule f32x4.sqrt => emit 1, 0xFD, 0xE3, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.sub: 0xFD 0xE5)"
@@ -270,6 +575,8 @@ rule f64x2.relaxed_max => emit 1, 0xFD, 0x90, 0x02
 rule f64x2.relaxed_min => emit 1, 0xFD, 0x8F, 0x02
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.relaxed_nmadd: 0xFD 0x108)"
 rule f64x2.relaxed_nmadd => emit 1, 0xFD, 0x88, 0x02
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.splat: 0xFD 0x14)"
+rule f64x2.splat => emit 1, 0xFD, 0x14
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.sqrt: 0xFD 0xEF)"
 rule f64x2.sqrt => emit 1, 0xFD, 0xEF, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.sub: 0xFD 0xF1)"
@@ -360,6 +667,8 @@ rule i16x8.shl => emit 1, 0xFD, 0x8B, 0x01
 rule i16x8.shr_s => emit 1, 0xFD, 0x8C, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.shr_u: 0xFD 0x8D)"
 rule i16x8.shr_u => emit 1, 0xFD, 0x8D, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.splat: 0xFD 0x10)"
+rule i16x8.splat => emit 1, 0xFD, 0x10
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.sub: 0xFD 0x91)"
 rule i16x8.sub => emit 1, 0xFD, 0x91, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.sub_sat_s: 0xFD 0x92)"
@@ -446,6 +755,8 @@ rule i32x4.shl => emit 1, 0xFD, 0xAB, 0x01
 rule i32x4.shr_s => emit 1, 0xFD, 0xAC, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.shr_u: 0xFD 0xAD)"
 rule i32x4.shr_u => emit 1, 0xFD, 0xAD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.splat: 0xFD 0x11)"
+rule i32x4.splat => emit 1, 0xFD, 0x11
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.sub: 0xFD 0xB1)"
 rule i32x4.sub => emit 1, 0xFD, 0xB1, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i32x4.trunc_sat_f32x4_s: 0xFD 0xF8)"
@@ -504,6 +815,8 @@ rule i64x2.shl => emit 1, 0xFD, 0xCB, 0x01
 rule i64x2.shr_s => emit 1, 0xFD, 0xCC, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.shr_u: 0xFD 0xCD)"
 rule i64x2.shr_u => emit 1, 0xFD, 0xCD, 0x01
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.splat: 0xFD 0x12)"
+rule i64x2.splat => emit 1, 0xFD, 0x12
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i64x2.sub: 0xFD 0xD1)"
 rule i64x2.sub => emit 1, 0xFD, 0xD1, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.abs: 0xFD 0x60)"
@@ -566,6 +879,8 @@ rule i8x16.shl => emit 1, 0xFD, 0x6B
 rule i8x16.shr_s => emit 1, 0xFD, 0x6C
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.shr_u: 0xFD 0x6D)"
 rule i8x16.shr_u => emit 1, 0xFD, 0x6D
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.splat: 0xFD 0x0F)"
+rule i8x16.splat => emit 1, 0xFD, 0x0F
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.sub: 0xFD 0x71)"
 rule i8x16.sub => emit 1, 0xFD, 0x71
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i8x16.sub_sat_s: 0xFD 0x72)"
@@ -588,3 +903,96 @@ rule v128.not => emit 1, 0xFD, 0x4D
 rule v128.or => emit 1, 0xFD, 0x50
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (v128.xor: 0xFD 0x51)"
 rule v128.xor => emit 1, 0xFD, 0x51
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (v128.const: 0xFD 0x0C)"
+rule v128.const lo, hi
+    emit 1, 0xFD, 0x0C
+    emit 8, lo, hi
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i8x16.extract_lane_s: 0xFD 0x15)"
+rule i8x16.extract_lane_s lane
+    assert lane >= 0
+    assert lane < 16
+    emit 1, 0xFD, 0x15, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i8x16.extract_lane_u: 0xFD 0x16)"
+rule i8x16.extract_lane_u lane
+    assert lane >= 0
+    assert lane < 16
+    emit 1, 0xFD, 0x16, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i8x16.replace_lane: 0xFD 0x17)"
+rule i8x16.replace_lane lane
+    assert lane >= 0
+    assert lane < 16
+    emit 1, 0xFD, 0x17, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i16x8.extract_lane_s: 0xFD 0x18)"
+rule i16x8.extract_lane_s lane
+    assert lane >= 0
+    assert lane < 8
+    emit 1, 0xFD, 0x18, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i16x8.extract_lane_u: 0xFD 0x19)"
+rule i16x8.extract_lane_u lane
+    assert lane >= 0
+    assert lane < 8
+    emit 1, 0xFD, 0x19, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i16x8.replace_lane: 0xFD 0x1A)"
+rule i16x8.replace_lane lane
+    assert lane >= 0
+    assert lane < 8
+    emit 1, 0xFD, 0x1A, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i32x4.extract_lane: 0xFD 0x1B)"
+rule i32x4.extract_lane lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x1B, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i32x4.replace_lane: 0xFD 0x1C)"
+rule i32x4.replace_lane lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x1C, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i64x2.extract_lane: 0xFD 0x1D)"
+rule i64x2.extract_lane lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x1D, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (i64x2.replace_lane: 0xFD 0x1E)"
+rule i64x2.replace_lane lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x1E, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (f32x4.extract_lane: 0xFD 0x1F)"
+rule f32x4.extract_lane lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x1F, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (f32x4.replace_lane: 0xFD 0x20)"
+rule f32x4.replace_lane lane
+    assert lane >= 0
+    assert lane < 4
+    emit 1, 0xFD, 0x20, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (f64x2.extract_lane: 0xFD 0x21)"
+rule f64x2.extract_lane lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x21, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Lane (f64x2.replace_lane: 0xFD 0x22)"
+rule f64x2.replace_lane lane
+    assert lane >= 0
+    assert lane < 2
+    emit 1, 0xFD, 0x22, lane
+end
+@from "WebAssembly Core Spec 2.0, §5.4.8 Vector Shuffle (i8x16.shuffle: 0xFD 0x0D)"
+rule i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15
+    emit 1, 0xFD, 0x0D, l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15
+end

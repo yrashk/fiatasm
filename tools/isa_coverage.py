@@ -55,40 +55,46 @@ def _read_fi_lines(path, follow_gen=True, seen=None):
 
 
 def parse_fi(path, follow_gen=True):
-    """Extract rule heads, exact operand-form signatures, register classes, and @from count from a .fi file."""
+    return parse_fi_list([path], follow_gen=follow_gen)
+
+
+def parse_fi_list(paths, follow_gen=True):
+    """Extract rule heads, exact operand-form signatures, register classes, and @from count from .fi files."""
     rule_forms = {}
     reg_classes = {}
     froms = []
-    first_pattern = False
-    for line in _read_fi_lines(path, follow_gen=follow_gen):
-        source = line.split(';', 1)[0].strip()
-        if not source:
-            continue
-        if first_pattern:
-            first_pattern = False
-            m = SHAPE_HEAD_RE.match(source)
-            if not m or m.group(2).lstrip().startswith(':'):
+    seen = set()
+    for path in paths:
+        first_pattern = False
+        for line in _read_fi_lines(path, follow_gen=follow_gen, seen=seen):
+            source = line.split(';', 1)[0].strip()
+            if not source:
                 continue
-        elif source == 'rule':
-            first_pattern = True
-            continue
-        else:
-            m = RULE_LINE_RE.match(line)
-        if m:
-            head = m.group(1)
-            rest = m.group(2)
-            # Strip inline `=> ...` body and `; ...` comment to keep only the operand pattern
-            rest = rest.split('=>', 1)[0].split(';', 1)[0].strip()
-            rule_forms.setdefault(head, []).append(rest)
-            continue
-        m = LET_CLASS_RE.match(line)
-        if m:
-            reg, cls = m.group(1), m.group(2)
-            reg_classes.setdefault(cls, []).append(reg)
-            continue
-        m = AT_FROM_RE.match(line)
-        if m:
-            froms.append(m.group(1))
+            if first_pattern:
+                first_pattern = False
+                m = SHAPE_HEAD_RE.match(source)
+                if not m or m.group(2).lstrip().startswith(':'):
+                    continue
+            elif source == 'rule':
+                first_pattern = True
+                continue
+            else:
+                m = RULE_LINE_RE.match(line)
+            if m:
+                head = m.group(1)
+                rest = m.group(2)
+                # Strip inline `=> ...` body and `; ...` comment to keep only the operand pattern
+                rest = rest.split('=>', 1)[0].split(';', 1)[0].strip()
+                rule_forms.setdefault(head, []).append(rest)
+                continue
+            m = LET_CLASS_RE.match(line)
+            if m:
+                reg, cls = m.group(1), m.group(2)
+                reg_classes.setdefault(cls, []).append(reg)
+                continue
+            m = AT_FROM_RE.match(line)
+            if m:
+                froms.append(m.group(1))
     return {
         'rule_forms': rule_forms,
         'rule_heads': sorted(rule_forms.keys()),
@@ -97,6 +103,13 @@ def parse_fi(path, follow_gen=True):
         'from_count': len(froms),
         'unique_from': sorted(set(froms)),
     }
+
+
+def doc_lib_paths(doc):
+    paths = [os.path.join(ROOT, doc['library'])]
+    for ext in doc.get('extension_libraries', []):
+        paths.append(os.path.join(ROOT, ext))
+    return paths
 
 
 def is_internal(head, internal_prefixes, internal_rules):
@@ -193,7 +206,7 @@ def validate_all():
         elif lira_rel is not None and not os.path.isfile(os.path.join(ROOT, lira_rel)):
             errors.append(f'{rel}: lira_library not found: {lira_rel}')
 
-        parsed = parse_fi(os.path.join(ROOT, lib_rel))
+        parsed = parse_fi_list(doc_lib_paths(doc))
         actual_heads = set(parsed['rule_heads'])
         internal_prefixes = doc.get('internal_prefixes', [])
         internal_rules = set(doc.get('internal_rules', []))
@@ -249,7 +262,7 @@ def build_report():
         aliases = doc.get('mnemonic_aliases', {})
 
         if status == 'implemented' and lib_rel:
-            parsed = parse_fi(os.path.join(ROOT, lib_rel))
+            parsed = parse_fi_list(doc_lib_paths(doc))
             public_heads = sorted(h for h in parsed['rule_heads'] if not is_internal(h, internal_prefixes, internal_rules))
             mapped, _ = map_public_heads(public_heads, pseudo_rules, aliases)
             reg_classes = sorted(parsed['reg_classes'].keys())

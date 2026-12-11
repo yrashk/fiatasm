@@ -5,6 +5,10 @@
   "status": "implemented",
   "kind": "host",
   "library": "lib/x64.fi",
+  "extension_libraries": [
+    "lib/gen/x64-sse.fi",
+    "lib/gen/x64-avx512.fi"
+  ],
   "lira_library": "lib/lira-x64.fi",
   "internal_prefixes": [
     "x."
@@ -67,12 +71,11 @@
       "reg16": "16-bit GPRs (ax..r15w)",
       "reg8": "8-bit GPRs with uniform REX (al..r15b)",
       "xmm": "128-bit SSE/XMM registers (xmm0..xmm15)",
-      "ymm": "256-bit AVX/AVX2 registers (ymm0..ymm15)"
+      "ymm": "256-bit AVX/AVX2 registers (ymm0..ymm15)",
+      "zmm": "512-bit AVX-512 registers (zmm0..zmm31, via lib/gen/x64-avx512.fi)",
+      "kreg": "AVX-512 opmask registers (k0..k7, via lib/gen/x64-avx512.fi)"
     },
-    "missing": [
-      "zmm (512-bit AVX-512 registers zmm0..zmm31)",
-      "kreg (AVX-512 opmask registers k0..k7)"
-    ]
+    "missing": []
   },
   "families": [
     {
