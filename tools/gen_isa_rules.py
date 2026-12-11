@@ -3171,6 +3171,32 @@ def generate_x64(cache_dir, online=False):
         '    end',
         'end',
         '',
+        '@says "x.leg with an 8-bit r/m register: encodings 4..7 are spl, bpl, sil, dil only with a REX prefix (0x40)"',
+        '@from "Intel SDM vol 2A, §2.2.1.2 More on REX Prefix Fields (Table 3-1, byte registers)"',
+        'rule x.leg8 m, w, pp, op, r, b',
+        '    if pp == 1',
+        '        emit 1, 0x66',
+        '    end',
+        '    if pp == 2',
+        '        emit 1, 0xF3',
+        '    end',
+        '    if pp == 3',
+        '        emit 1, 0xF2',
+        '    end',
+        '    if (w != 0) | (r >= 8) | (b >= 4)',
+        '        emit 1, 0x40 | (w << 3) | ((r >> 3) << 2) | (b >> 3)',
+        '    end',
+        '    if m == 0',
+        '        emit 1, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 1',
+        '        emit 1, 0x0F, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        '    if m == 2',
+        '        emit 1, 0x0F, 0x38, op, 0xC0 | ((r & 7) << 3) | (b & 7)',
+        '    end',
+        'end',
+        '',
         '@says "Legacy instruction + imm8"',
         '@from "Intel SDM vol 2A, §2.1 Instruction Format"',
         'rule x.leg.i8 m, w, pp, op, r, b, imm',
@@ -3521,9 +3547,10 @@ def generate_x64(cache_dir, online=False):
                         if has_imm8:
                             base_lines.append(f'rule {mnem} {pat_str} => x.leg.i8 {m}, {w_val}, {pp}, 0x{op:02X}, {r_expr}, {b_expr}, imm')
                         else:
-                            base_lines.append(f'rule {mnem} {pat_str} => x.leg {m}, {w_val}, {pp}, 0x{op:02X}, {r_expr}, {b_expr}')
+                            leg = 'x.leg8' if dict((vn, fc) for vn, fc, _ in fops).get(b_expr) == 'reg8' else 'x.leg'
+                            base_lines.append(f'rule {mnem} {pat_str} => {leg} {m}, {w_val}, {pp}, 0x{op:02X}, {r_expr}, {b_expr}')
                         mnem_set.add(mnem)
-                        rpools = {'reg': ['rax', 'rcx'], 'reg32': ['eax', 'ecx'], 'reg8': ['al', 'cl']}
+                        rpools = {'reg': ['rax', 'rcx'], 'reg32': ['eax', 'ecx'], 'reg8': ['sil', 'cl']}   # sil needs REX
                         u = {}
                         sr = []
                         for _, fc, _ in fops:

@@ -1041,6 +1041,10 @@ class Smt:
                 return a
             if o in '+|^' and a == 0 or o == '&' and a == M:
                 return b
+            if A == B and o in '^-':             # `xor r, r` zeroes: let the zero fold onward
+                return 0
+            if A == B and o in '&|':
+                return a
             return f'({SMT_BIN[o]} {A} {B})'
         if o in SMT_CMP:
             return _b2v(f'({SMT_CMP[o]} {A} {B})')
@@ -1076,6 +1080,9 @@ class Smt:
             q = f'(bvudiv {T[0]} {T[1]})'
             v = q if f == 'udiv' else f'(bvsub {T[0]} (bvmul {q} {T[1]}))'
             return f'(ite (= {T[1]} {bv(0)}) {s.fresh()} {v})'
+        if f in ('udiv128', 'urem128') and a[0] == 0:   # a zero high half (`xor rdx, rdx`): the 64-bit forms
+            q = f'(bvudiv {T[1]} {T[2]})'
+            return q if f == 'udiv128' else f'(bvsub {T[1]} (bvmul {q} {T[2]}))'
         if f in ('udiv128', 'urem128', 'sdiv128', 'srem128'):
             op = {'udiv128': 'bvudiv', 'urem128': 'bvurem', 'sdiv128': 'bvsdiv', 'srem128': 'bvsrem'}[f]
             x = 'sign' if f[0] == 's' else 'zero'

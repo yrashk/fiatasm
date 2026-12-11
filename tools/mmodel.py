@@ -8,7 +8,7 @@ up as a failed proof, and both are checked against emulators by `tools/mcheck.py
 
 Execution forks at symbolic branches and follows each path while its pc moves forward inside the
 code. A path ends when its pc leaves the code, jumps backward or to itself, or is symbolic. Paths are merged with `ite` into one
-state, shaped like `prove.SymState`: `r(i)`, `regs`, `mem`, `cond_pc`.
+state with `r(i)`, `regs`, `mem`, `cond_pc` and `trap_when`.
 
 usage: mmodel.py LIB.fi HEX [ORIGIN]   prints the merged state of the bytes"""
 import importlib.util
