@@ -78,10 +78,11 @@ rule x.wrote d
     end
 end
 
-@says "arithmetic result in d: full cmp flags unknown, zero flag mirrors d"
+@says "word writes zero-extend, so the full register mirrors x86 ZF for either operand width"
 rule x.result d
     ghost fl = ?
-    ghost zr = d
+    let .wide : reg = d
+    ghost zr = .wide
 end
 
 @says "forget all flag ghosts (e.g. across calls or undefined-flag ops)"

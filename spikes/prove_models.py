@@ -192,33 +192,64 @@ def random_inputs(arch, count, rng):
             yield op, (a, imm)
 
 
-def check_compare_zero(fiat):
-    """Check both paths through the generated CBZ/CBNZ far expansions."""
-    library = Path(ROOT, 'lib', 'x64-on-a64.fi')
-    offsets = (-2097152, 2097152)
-    statements = ('cmp rax, 0\nje', 'sub rcx, rax\njne')
-    programs = [f'{op} proof{i} + ({offset})' for i, (op, offset) in enumerate(product(statements, offsets))]
-    decode = ARCH_INFO['a64'][1]
+def check_register_branches(arch, fiat, cases):
+    library = Path(ROOT, 'lib', 'x64.fi' if arch == 'x64' else 'x64-on-a64.fi')
+    registers = {name: x64 if arch == 'x64' else a64 for name, x64, a64 in TRANSLATED_REGS}
+    programs = [f'{body} proof{i} + ({offset})' for i, (body, offset, _) in enumerate(cases)]
+    decode = ARCH_INFO[arch][1]
     count = 0
-    for case, (code, _, _) in enumerate(assemble_programs(library, programs, fiat)):
-        origin = CODE + case * 32
-        transition = compile_transition(decode(code, origin + len(code), origin))
-        for value in (0, 1):
-            u, reg_ids, pc_id = emulator('a64')
+    emitted = assemble_programs(library, programs, fiat)
+    for program, (_, _, inputs), (code, _, _) in zip(programs, cases, emitted, strict=True):
+        transition = compile_transition(decode(code, CODE + len(code), CODE))
+        for values in inputs:
+            u, reg_ids, pc_id = emulator(arch)
             u.mem_map(CODE, 0x1000)
-            u.mem_write(origin, code)
+            u.mem_write(CODE, code)
             regs = [0] * len(reg_ids)
-            regs[0] = value
+            for reg, value in values.items():
+                regs[registers[reg]] = value
+                u.reg_write(reg_ids[registers[reg]], value)
             expected_regs, target, _ = transition(regs, {})
             target_page = target & -0x1000
             if target_page != CODE:
                 u.mem_map(target_page, 0x1000)
-            u.reg_write(reg_ids[0], value)
-            u.emu_start(origin, target, count=4)
+            u.emu_start(CODE, target, count=16)
             if u.reg_read(pc_id) != target or tuple(u.reg_read_batch(reg_ids)) != expected_regs:
-                raise AssertionError(f'AArch64 compare-with-zero decoder mismatch: {programs[case]}, x0={value}')
+                raise AssertionError(f'{arch} branch decoder mismatch: {program}, inputs {values}')
             count += 1
+    return count
+
+
+def check_compare_zero(fiat):
+    """Check both paths through the generated CBZ/CBNZ far expansions."""
+    statements = ('cmp rax, 0\nje', 'sub rcx, rax\njne')
+    cases = [(op, offset, ({'rax': 0}, {'rax': 1}))
+             for op, offset in product(statements, (-2097152, 2097152))]
+    count = check_register_branches('a64', fiat, cases)
     print(f'models: a64: {count} compare-with-zero far paths cross-checked in Unicorn', flush=True)
+
+
+def check_arithmetic_branches(arch, fiat):
+    cases = [
+        ('add eax, ebx\nje', 128, ({'rax': 0x12345678ffffffff, 'rbx': 1}, {'rax': 0x1234567800000001, 'rbx': 1})),
+        ('sub r15d, r14d\njne', 2097152, ({'r15': 0xfedcba9880000000, 'r14': 0x80000000},
+                                         {'r15': 0xfedcba9880000000, 'r14': 0x80000001})),
+        ('neg rax\nje', 128, ({'rax': 0}, {'rax': 1 << 63})),
+        ('shl rax, 1\nje', 128, ({'rax': 1 << 63}, {'rax': 1})),
+        ('shr rax, 255\njne', 128, ({'rax': 1 << 63}, {'rax': 1})),
+        ('sar rax, -1\nje', 128, ({'rax': 1 << 63}, {'rax': 1})),
+        ('cmp rax, rbx\nshl rax, 64\njl', 128, ({'rax': 1 << 63}, {'rax': 1})),
+        ('add rax, rbx\nshr rax, -128\njne', 128, ({'rax': MASK, 'rbx': 1}, {'rax': 1, 'rbx': 1})),
+    ]
+    if arch == 'x64':
+        cases += [
+            ('add eax, ebx\njb', 128, ({'rax': 0xffffffff, 'rbx': 1}, {'rax': 0x7fffffff, 'rbx': 1})),
+            ('sub eax, ebx\njl', 128, ({'rax': 0x80000000, 'rbx': 1}, {'rax': 0x7fffffff, 'rbx': 1})),
+            ('shl rax, 1\njb', 128, ({'rax': 1 << 63}, {'rax': 1})),
+            ('shr rax, 1\njl', 128, ({'rax': 1 << 63}, {'rax': 1})),
+        ]
+    count = check_register_branches(arch, fiat, cases)
+    print(f'models: {arch}: {count} arithmetic and shift branch paths cross-checked in Unicorn', flush=True)
 
 
 def check_narrow_loads(arch, fiat):
@@ -353,6 +384,7 @@ def main():
     for arch in (args.arch,) if args.arch else ARCH_INFO:
         if arch in ('x64', 'a64'):
             check_narrow_loads(arch, args.fiat)
+            check_arithmetic_branches(arch, args.fiat)
         if arch == 'a64':
             check_compare_zero(args.fiat)
         samples(arch, args.count, args.fiat)
