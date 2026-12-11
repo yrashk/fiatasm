@@ -13,7 +13,7 @@ def find_fiat0():
 
 class Dis:
     def __init__(s, lib):
-        s.lib = os.path.basename(lib); s.memo = {}; s.regs = {}; s.rules = []
+        s.lib = os.path.basename(lib); s.memo = {}; s.vmemo = {}; s.regs = {}; s.rules = []
         s.proc = subprocess.Popen([find_fiat0(), '--probe', lib], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         while True:
             line = s.proc.stdout.readline()
@@ -133,12 +133,16 @@ class Dis:
                 for n in t['free']: v[n] += pos
             x = s.text(t['rule'], v)
             if '?' in x: continue
-            a = s.asm(x, pos, t['fl'])
-            if a and a[0] == data[:L]:
+            # the check's answer depends only on the bytes, and on the address for a pc-relative rule
+            key = (id(t), bytes(data[:L]), pos if t['rel'] else None)
+            if key not in s.vmemo:
+                a = s.asm(x, pos, t['fl'])
+                s.vmemo[key] = bool(a and a[0] == data[:L])
+            if s.vmemo[key]:
                 if not plain:            # callers that only need the statement skip the preference check
                     return x, L, None
                 p = s.asm(x, pos)
-                return x, L, bool(p and p[0] == a[0])
+                return x, L, bool(p and p[0] == data[:L])
         return None
     def all(s, data, pos):
         o = 0

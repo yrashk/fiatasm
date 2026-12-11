@@ -19,10 +19,23 @@ Semantics (SPEC 15.3): values are 64-bit and wrap. Comparisons and `>>` are sign
 earlier writes. `pc` reads as the address of the statement; writing it branches, otherwise execution continues after
 the bytes the statement emitted, `pc.next`.
 usage: means.py LIB.fi [STATEMENT]   list meanings, or show the bound meaning of one statement"""
-import os, re, sys
+import importlib.util, os, re, sys
 
 M = (1 << 64) - 1
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _sibling(name, file):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), file))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ieee = _sibling('fiat_ieee', 'ieee.py')     # floating point (SPEC 15): fadd, fexc(fadd(...)), ...
 
 # ---------------------------------------------------------------- SPEC 2 tokens
 
@@ -63,7 +76,8 @@ PREC = {'==': 1, '!=': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '|': 2, '^': 3, '&':
         '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}
 FUNCS = {'sext': 2, 'zext': 2, 'ult': 2, 'ule': 2, 'lshr': 2, 'udiv': 2, 'urem': 2, 'mulh': 2, 'mulhu': 2,
          'mulhsu': 2, 'load': 2, 'clz': 1, 'ctz': 1, 'cpop': 1, 'clmul': 2, 'clmulh': 2, 'clmulr': 2,
-         'undefined': 0}
+         'undefined': 0, 'fexc': 1, 'idx': 1}
+FUNCS.update({k: n for k, (_, n) in ieee.OPS.items()})
 
 
 def parse_expr(t, where):
@@ -500,6 +514,18 @@ class Lib:
             if k == 'call':
                 if e[1] == 'undefined':
                     return ('undef',)
+                if e[1] == 'idx':        # idx(r): the number of a register operand, a constant
+                    if len(e[2]) != 1 or e[2][0][0] != 'v' or e[2][0][1] not in caps:
+                        raise SyntaxError(f'{m.where}: idx takes a register operand')
+                    r = capture(e[2][0][1])
+                    if r[0] != 'reg':
+                        raise SyntaxError(f'{m.where}: idx({e[2][0][1]}): not a register')
+                    return ('k', r[2])
+                if e[1] == 'fexc':       # fexc(OP(...)): the exception flags of OP, as the call fexc.OP(...)
+                    if len(e[2]) != 1 or e[2][0][0] != 'call' or e[2][0][1] not in ieee.OPS:
+                        raise SyntaxError(f'{m.where}: fexc takes one floating-point operation')
+                    inner = e[2][0]
+                    return fold(('call', 'fexc.' + inner[1], [expr(a) for a in inner[2]]))
                 return fold(('call', e[1], [expr(a) for a in e[2]]))
             raise ValueError(e)
 
@@ -659,6 +685,8 @@ class Concrete:
             return (a[0] & -a[0]).bit_length() - 1 if a[0] else 64
         if f == 'cpop':
             return bin(a[0]).count('1')
+        if f in ieee.OPS or f.startswith('fexc.'):
+            return ieee.call(f, list(a))
         if f in ('clmul', 'clmulh', 'clmulr'):
             x = 0
             for i in range(64):

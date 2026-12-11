@@ -12,6 +12,7 @@ usage: sim.py [--lib lib/rv64.fi] [--stats] ELF [ARG ...]
 Exits with the program's exit status."""
 import argparse
 import os
+import re
 import struct
 import sys
 import time
@@ -135,21 +136,29 @@ class Sim:
         return text, size, s.lib.bind(found[0], found[1], {'$': pc})
 
     def block(s, pc):
-        """Compile the straight run from pc: def blk(X, S, LD, ST, U) -> (next pc, trap, statements run)."""
-        lines = ['def blk(X, S, LD, ST, U):']
+        """Compile the straight run from pc: def blk(R, S, LD, ST, U) -> (next pc, trap, statements run).
+        Registers live in locals for the block and are written back at its end."""
+        body = []
         at, n = pc, 0
         while True:
             text, size, ir = s.statement(at)
             n += 1
-            lines.append(f'    # {at:#x}: {text}')
-            lines.append('    npc = None; trap = None')
-            lines += mn.Concrete.body(ir, at, size, 4, reg='X[{i}]', load='LD({n}, {a})', store='ST({n}, {a}, {v})',
-                                      tag=f'_{n}')
+            body.append(f'    # {at:#x}: {text}')
+            body.append('    npc = None; trap = None')
+            body += mn.Concrete.body(ir, at, size, 4, reg='{f}_{i}', load='LD({n}, {a})', store='ST({n}, {a}, {v})',
+                                     tag=f'_{n}')
             ends = any(x[0] in ('wpc', 'trap') for x in walk(ir))
             at += size
             if ends or n >= 64:
-                lines.append(f'    return ({at & M} if npc is None else npc), trap, {n}')
                 break
+        code = '\n'.join(body)
+        used = sorted(set(re.findall(r'\b(f?reg)_(\d+)\b', code)))
+        written = sorted(set(re.findall(r'^\s*(f?reg)_(\d+) = ', code, re.M)))
+        lines = ['def blk(R, S, LD, ST, U):']
+        lines += [f'    {f}_{i} = R[{f!r}][{i}]' for f, i in used]
+        lines.append(code)
+        lines += [f'    R[{f!r}][{i}] = {f}_{i}' for f, i in written]
+        lines.append(f'    return ({at & M} if npc is None else npc), trap, {n}')
         src = '\n'.join(lines)
         ns = {'_bin': mn._bin, '_call': mn._call, '_BITS': dict(s.lib.scalars)}
         exec(compile(src, f'<block {pc:#x}>', 'exec'), ns)
@@ -157,7 +166,7 @@ class Sim:
 
     # -- running
     def run(s, limit=None):
-        X, S, mem = s.R['reg'], s.S, s.mem
+        R, X, S, mem = s.R, s.R['reg'], s.S, s.mem
         LD, ST = mem.load, mem.store
 
         def U():
@@ -167,14 +176,13 @@ class Sim:
             blk = blocks.get(pc)
             if blk is None:
                 blk = blocks[pc] = s.block(pc)
-            npc, trap, n = blk(X, S, LD, ST, U)
-            X[0] = 0
+            npc, trap, n = blk(R, S, LD, ST, U)
             s.steps += n
             if trap == 'ecall':
                 s.syscall()
             elif trap:
                 raise Fault(f'trap {trap} in the block at {pc:#x}')
-            pc = npc
+            pc = s.pc = npc
             if limit and s.steps > limit:
                 raise Fault('step limit')
         return s.exit

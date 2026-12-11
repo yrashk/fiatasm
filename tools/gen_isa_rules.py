@@ -381,6 +381,90 @@ for _w, _n, _ext in (('w', 4, 'sext(32, {})'), ('d', 8, '{}')):
                                         f'    x = {_x}\n    t = {_t}\n{_body}\n    d = t\nend')
 
 
+# ---- F, D and CSR meanings (SPEC 15, `tools/ieee.py`). Rounding: the rule's `rm` operand, or the rm its
+# default form encodes; 7 reads `frm`; 5 and 6 (or frm above 4) are illegal.
+
+def _fp_rm(pattern, text):
+    if pattern.endswith(', rm'):
+        return 'rm'
+    m = re.search(r'\((\d) << 12\)', text)
+    return m.group(1) if m else '7'
+
+
+def _fp_rounded(body):
+    def make(pattern, text):
+        return (f'r = {_fp_rm(pattern, text)}\nif r == 7\n    r = frm\nend\nif r > 4\n    trap "illegal"\nelse\n'
+                + '\n'.join('    ' + b for b in body.strip('\n').split('\n')) + '\nend')
+    return make
+
+
+def _fp_in(w, x):
+    return f'funbox(32, {x})' if w == 32 else x
+
+
+def _fp_out(w, e):
+    return f'fbox(32, {e})' if w == 32 else e
+
+
+def _fp_means():
+    t = {}
+    for sfx, w in (('s', 32), ('d', 64)):
+        sign = 1 << (w - 1)
+        ins = f'a = {_fp_in(w, "s1")}\nb = {_fp_in(w, "s2")}\n'
+        for op in ('add', 'sub', 'mul', 'div'):
+            t[f'f{op}.{sfx}'] = _fp_rounded(f'{ins}d = {_fp_out(w, f"f{op}({w}, a, b, r)")}\n'
+                                            f'fflags = fflags | fexc(f{op}({w}, a, b, r))')
+        t[f'fsqrt.{sfx}'] = _fp_rounded(f'a = {_fp_in(w, "s1")}\nd = {_fp_out(w, f"fsqrt({w}, a, r)")}\n'
+                                        f'fflags = fflags | fexc(fsqrt({w}, a, r))')
+        # a * b + c with the operands negated as the instruction says: negation is exact
+        for op, (na, nc) in (('fmadd', (0, 0)), ('fmsub', (0, 1)), ('fnmsub', (1, 0)), ('fnmadd', (1, 1))):
+            a = f'a = {_fp_in(w, "s1")}' + (f' ^ {sign:#x}' if na else '')
+            c = f'c = {_fp_in(w, "s3")}' + (f' ^ {sign:#x}' if nc else '')
+            t[f'{op}.{sfx}'] = _fp_rounded(f'{a}\nb = {_fp_in(w, "s2")}\n{c}\n'
+                                           f'd = {_fp_out(w, f"fma({w}, a, b, c, r)")}\n'
+                                           f'fflags = fflags | fexc(fma({w}, a, b, c, r))')
+        mag = f'(a & {sign - 1:#x})'
+        t[f'fsgnj.{sfx}'] = f'{ins}d = {_fp_out(w, f"{mag} | (b & {sign:#x})")}'
+        t[f'fsgnjn.{sfx}'] = f'{ins}d = {_fp_out(w, f"{mag} | (~b & {sign:#x})")}'
+        t[f'fsgnjx.{sfx}'] = f'{ins}d = {_fp_out(w, f"a ^ (b & {sign:#x})")}'
+        for op in ('min', 'max'):
+            t[f'f{op}.{sfx}'] = f'{ins}d = {_fp_out(w, f"f{op}({w}, a, b)")}\nfflags = fflags | fexc(f{op}({w}, a, b))'
+        for op in ('eq', 'lt', 'le'):
+            t[f'f{op}.{sfx}'] = f'{ins}d = f{op}({w}, a, b)\nfflags = fflags | fexc(f{op}({w}, a, b))'
+        t[f'fclass.{sfx}'] = f'd = fclass({w}, {_fp_in(w, "s1")})'
+        for it, bits, sgn in (('w', 32, 1), ('wu', 32, 0), ('l', 64, 1), ('lu', 64, 0)):
+            res = f'f2i({w}, a, {bits}, {sgn}, r)'
+            t[f'fcvt.{it}.{sfx}'] = _fp_rounded(f'a = {_fp_in(w, "s1")}\n'
+                                                f'd = {f"sext(32, {res})" if bits == 32 else res}\n'
+                                                f'fflags = fflags | fexc(f2i({w}, a, {bits}, {sgn}, r))')
+            t[f'fcvt.{sfx}.{it}'] = _fp_rounded(f'd = {_fp_out(w, f"i2f({w}, s1, {bits}, {sgn}, r)")}\n'
+                                                f'fflags = fflags | fexc(i2f({w}, s1, {bits}, {sgn}, r))')
+    t['fcvt.s.d'] = _fp_rounded('d = fbox(32, f2f(32, 64, s1, r))\nfflags = fflags | fexc(f2f(32, 64, s1, r))')
+    t['fcvt.d.s'] = _fp_rounded('a = funbox(32, s1)\nd = f2f(64, 32, a, r)\nfflags = fflags | fexc(f2f(64, 32, a, r))')
+    t['fmv.x.w'] = 'd = sext(32, s1)'
+    t['fmv.w.x'] = 'd = fbox(32, s1)'
+    t['fmv.x.d'] = 'd = s1'
+    t['fmv.d.x'] = 'd = s1'
+    t['flw'] = 'd = fbox(32, load(4, s1 + imm))'
+    t['fsw'] = 'store(4, s1 + imm, s2)'
+    t['fld'] = 'd = load(8, s1 + imm)'
+    t['fsd'] = 'store(8, s1 + imm, s2)'
+    # CSRs a user program can reach: fflags 1, frm 2, fcsr 3; cycle, time and instret read only (any value)
+    for op, imm in (('csrrw', 0), ('csrrs', 0), ('csrrc', 0), ('csrrwi', 1), ('csrrsi', 1), ('csrrci', 1)):
+        src = 'zimm' if imm else 's1'
+        writes = '1' if op in ('csrrw', 'csrrwi') else 'zimm != 0' if imm else 'idx(s1) != 0'
+        new = {'csrrw': 'v', 'csrrs': 'old | v', 'csrrc': 'old & ~v'}[op[:5]]
+        lines = [f'v = {src}', 'if csr == 1', '    old = fflags', f'    fflags = {new}', '    d = old',
+                 'else', '    if csr == 2', '        old = frm', f'        frm = {new}', '        d = old',
+                 '    else', '        if csr == 3', '            old = (frm << 5) | fflags', f'            n = {new}',
+                 '            fflags = n', '            frm = n >> 5', '            d = old',
+                 '        else', '            if (csr >= 0xC00) & (csr <= 0xC02) & !(' + writes + ')',
+                 '                d = undefined', '            else', '                trap "illegal"',
+                 '            end', '        end', '    end', 'end']
+        t[op] = '\n'.join(lines)
+    return t
+
+
 def attach_means(text, table):
     """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
     lines = text.split('\n')
@@ -389,6 +473,7 @@ def attach_means(text, table):
         line = lines[i]
         out.append(line)
         code = line.split(';')[0].strip()
+        start = i
         if code.startswith('rule '):
             if '=>' not in code:
                 depth = 1
@@ -401,6 +486,8 @@ def attach_means(text, table):
                     elif t == 'end':
                         depth -= 1
             body = table.get(code[5:].split('=>')[0].split()[0])
+            if callable(body):        # a meaning that depends on the rule's operands or encoding
+                body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
             if body is not None:
                 body = body.strip('\n')
                 if body and '\n' not in body:
@@ -427,14 +514,16 @@ def generate_rv64(cache_dir, online=False):
         '; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.',
         '; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).',
         '; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).',
-        '; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15); F, D and CSR rules have none yet.',
+        '; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15). Single values in `freg` are NaN-boxed:',
+        ';            writes set the upper 32 bits, reads of an improperly boxed value see the canonical NaN.',
         '',
         '; ---- Floating-point registers (class `freg`, encoding 0..31) ----',
         '',
     ]
     for i in range(32):
         out.append(f'let f{i:<2d} : freg = {i}')
-    out.append('')
+    out += ['', '@says "machine state for meanings (SPEC 15): f0..f31, and fcsr as its two fields"',
+            'state freg[32]', 'state fflags : 5', 'state frm : 3', '']
 
     total_rules = 0
     total_mnems = 0
@@ -897,7 +986,7 @@ def generate_rv64(cache_dir, online=False):
         out.extend(c_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), RV64_MEANS), total_mnems, total_rules, test_cases
+    return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}), total_mnems, total_rules, test_cases
 
 
 def generate_rv64_vec(cache_dir, online=False):

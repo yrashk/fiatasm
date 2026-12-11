@@ -26,6 +26,7 @@ _spec = importlib.util.spec_from_file_location('fiat_means', os.path.join(os.pat
 mn = importlib.util.module_from_spec(_spec)
 sys.modules['fiat_means'] = mn
 _spec.loader.exec_module(mn)
+ieee = mn.ieee
 
 ROOT = mn.ROOT
 FIAT = os.path.join(ROOT, 'build', 'fiat')
@@ -34,6 +35,14 @@ EDGE = [0, 1, -1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 255, 
         4095, 4096, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x7FFFFFFFFFFFFFFF,
         -0x8000000000000000, 0x5555555555555555, -0x5555555555555556, 0xFF, 0xFFFF, 0x8000, 0x80]
 SCR, SCR_SIZE = 0x30000000, 0x10000
+_BOX = 0xFFFFFFFF00000000
+FEDGE = [0, 1 << 63, 0x3FF0000000000000, 0xBFF0000000000000, 0x7FF0000000000000, 0xFFF0000000000000,
+         0x7FF8000000000000, 0x7FF4000000000000, 0xFFF8000000000001, 0x0000000000000001, 0x000FFFFFFFFFFFFF,
+         0x0010000000000000, 0x7FEFFFFFFFFFFFFF, 0x4340000000000000, 0x43E0000000000000, 0xC3E0000000000000,
+         0x41DFFFFFFFC00000, 0x3FE0000000000000, 0x3FF8000000000000, 0x4004000000000000, 0xC3F0000000000000] + \
+        [_BOX | x for x in (0, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000, 0x7FC00000, 0x7FA00000,
+                            0x00000001, 0x007FFFFF, 0x00800000, 0x7F7FFFFF, 0x4F000000, 0xCF000000, 0x5F000000,
+                            0x3F000000, 0x3FC00000)] + [0x3F800000, 0x12345678_3F800000]
 
 
 def fill(a):
@@ -45,6 +54,23 @@ def fill(a):
 
 
 class Isa:
+    uc_scalars = {}
+
+    def rand_value(s, what, rnd):
+        return None
+
+    def mask(s, key):
+        return (1 << s.lib.scalars[key[1]]) - 1 if key[0] == 'st' else M
+
+    def uc_setup(s, u):
+        pass
+
+    def operand(s, cap, rnd):
+        return None
+
+    def fp_rule(s, rule):
+        return False
+
     def __init__(s, name, lib, keep=None):
         s.name, s.libpath = name, lib
         s.lib = mn.Lib(lib)
@@ -59,7 +85,7 @@ class Isa:
 
 class Rv64(Isa):
     code = 0x10000
-    files = {'reg': 32}
+    files = {'reg': 32, 'freg': 32}
     reserved_qemu = {31}           # holds the dump pointer in the qemu tier
 
     def __init__(s, lib=None):
@@ -67,9 +93,42 @@ class Rv64(Isa):
         from unicorn import UC_ARCH_RISCV, UC_MODE_RISCV64
         from unicorn import riscv_const as R
         s.uc_arch, s.uc_mode, s.R = UC_ARCH_RISCV, UC_MODE_RISCV64, R
+        s.uc_scalars = {'fflags': R.UC_RISCV_REG_FFLAGS, 'frm': R.UC_RISCV_REG_FRM}
 
     def uc_reg(s, f, i):
-        return s.R.UC_RISCV_REG_X0 + i
+        return (s.R.UC_RISCV_REG_F0 if f == 'freg' else s.R.UC_RISCV_REG_X0) + i
+
+    def uc_setup(s, u):
+        u.reg_write(s.R.UC_RISCV_REG_MSTATUS, 3 << 13)       # FS = dirty: the FPU is on
+
+    def rand_value(s, what, rnd):
+        if what == 'freg':
+            r = rnd.random()
+            if r < .5:
+                return rnd.choice(FEDGE)
+            if r < .7:                     # a boxed single of moderate size
+                return _BOX | (rnd.choice([0, 0x80000000]) | rnd.randrange(0x3A000000, 0x46000000))
+            if r < .9:
+                return rnd.choice([0, 1 << 63]) | rnd.randrange(0x3C00000000000000, 0x4400000000000000)
+            return rnd.getrandbits(64)
+        if what == 'frm':
+            return rnd.choice([0, 0, 1, 2, 3, 4, 5, 7])
+        if what == 'fflags':
+            return rnd.choice([0, 0, 0, rnd.randrange(32)])
+        return None
+
+    def fp_rule(s, rule):
+        """Rules whose QEMU blocks set and dump the floating-point registers and fcsr."""
+        return rule.head.startswith('csr') or (rule.head.startswith('f') and not rule.head.startswith('fence'))
+
+    def operand(s, cap, rnd):
+        if cap == 'rm':
+            return str(rnd.choice([0, 1, 2, 3, 4, 7, 7, 5]))
+        if cap == 'csr':
+            return str(rnd.choice([1, 2, 3, 1, 2, 3, 0xC00, 0xC01, 0xC02, 0x300, rnd.randrange(4096)]))
+        if cap == 'zimm':
+            return str(rnd.randrange(32))
+        return None
 
     def uc_pc(s):
         return s.R.UC_RISCV_REG_PC
@@ -79,7 +138,7 @@ class Rv64(Isa):
         return {2: 'illegal', 3: 'ebreak', 4: 'misaligned', 6: 'misaligned', 8: 'ecall', 11: 'ecall'}.get(intno, f'cause{intno}')
 
     def regs(s, cls):
-        return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r'x\d+', n)]
+        return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r'[xf]\d+', n)]
 
     # Linux signal a user-mode trap raises under qemu-user, for statements Unicorn cannot run
     signal_of = {'ebreak': 5, 'illegal': 4}
@@ -87,6 +146,18 @@ class Rv64(Isa):
 
     def quirk(s, t):
         """Why the emulator cannot judge this test, or None."""
+        if re.search(r'\.s\b|^f\w*\.s\.|^f[ls]w\b|^fmv\.w\.x', t.rule.head):
+            return 'Unicorn predates NaN-boxing (QEMU 5.2): single precision is judged by QEMU'
+        if t.rule.head.startswith('csrr'):
+            csr = int(re.search(r', *(-?\w+),', t.lines[-1]).group(1), 0) & 0xFFF
+            if csr not in (1, 2, 3, 0xC00, 0xC01, 0xC02):
+                return 'Unicorn runs in machine mode: other CSRs are judged by QEMU'
+            if csr >= 0xC00 and t.rule.head in ('csrrs', 'csrrc') and not re.search(r'x0$', t.lines[-1]):
+                return 'Unicorn decides a read-only CSR write by the value, not rs1 != x0: judged by QEMU'
+        if t.rule.head in ('fmin.d', 'fmax.d'):
+            ops = [int(x) for x in re.findall(r'f(\d+)', t.lines[-1].split(None, 1)[1])[1:]]
+            if any(ieee.issnan(64, t.regs['freg', i]) for i in ops):
+                return 'Unicorn predates fmin/fmax of a signalling NaN giving the other operand (F 2.2)'
         if t.rule.head in ('sc.w', 'sc.d') and len(t.lines) == 1:
             base = int(re.search(r'\[x(\d+)\]', t.lines[0]).group(1))
             if base and t.regs['reg', base] == M:
@@ -151,9 +222,12 @@ class Test:
         s.code = s.at = None
 
 
-def operand(rnd, cls_regs, cap, cls):
+def operand(rnd, cls_regs, cap, cls, isa=None):
     if cls:
         return rnd.choice(cls_regs[cls])
+    special = isa.operand(cap, rnd) if isa else None
+    if special is not None:
+        return special
     r = rnd.random()
     if r < .3:
         return str(rnd.choice(EDGE))
@@ -164,13 +238,13 @@ def operand(rnd, cls_regs, cap, cls):
     return str(rnd.getrandbits(rnd.choice([5, 6, 12, 20, 32, 64])) - (rnd.random() < .3) * (1 << 63))
 
 
-def statement(rule, rnd, cls_regs):
+def statement(rule, rnd, cls_regs, isa=None):
     parts = []
     for item in rule.pat:
         if item[0] == 'lit':
             parts.append(mn.text([item[1]]))
         else:
-            parts.append(operand(rnd, cls_regs, item[1], item[2]))
+            parts.append(operand(rnd, cls_regs, item[1], item[2], isa))
     head, rest = parts[0], ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')
     return f'{head} {rest}'.strip()
 
@@ -179,14 +253,18 @@ def rand_regs(isa, rnd, addr_bias=.4):
     regs = {}
     for f, n in isa.files.items():
         for i in range(n):
-            r = rnd.random()
-            if r < .3:
-                v = rnd.choice(EDGE)
-            elif r < .3 + addr_bias:
-                v = SCR + rnd.randrange(SCR_SIZE) & ~rnd.choice([0, 0, 1, 3, 7])
-            else:
-                v = rnd.getrandbits(64)
+            v = isa.rand_value(f, rnd)
+            if v is None:
+                r = rnd.random()
+                if r < .3:
+                    v = rnd.choice(EDGE)
+                elif r < .3 + addr_bias:
+                    v = SCR + rnd.randrange(SCR_SIZE) & ~rnd.choice([0, 0, 1, 3, 7])
+                else:
+                    v = rnd.getrandbits(64)
             regs[f, i] = v & M
+    for n in isa.uc_scalars:
+        regs['st', n] = isa.rand_value(n, rnd)
     return regs
 
 # ---------------------------------------------------------------- running
@@ -200,7 +278,9 @@ def run_meaning(isa, lib, t, undef):
     """Execute the meanings of the test's statements, as written, over the bytes they emitted."""
     m = mn.Machine(lib, fill)
     for (f, i), v in t.regs.items():
-        if f in m.R:
+        if f == 'st':
+            m.S[i] = v
+        elif f in m.R:
             m.R[f][i] = v
     for k, b in enumerate(t.code):
         m.mem.b[t.at + k] = b
@@ -232,8 +312,9 @@ def run_unicorn(isa, t):
     page[t.at - lo:t.at - lo + len(t.code)] = t.code
     u.mem_map(lo, hi - lo)
     u.mem_write(lo, bytes(page))
+    isa.uc_setup(u)
     for (f, i), v in t.regs.items():
-        u.reg_write(isa.uc_reg(f, i), v)
+        u.reg_write(isa.uc_scalars[i] if f == 'st' else isa.uc_reg(f, i), v)
     end = t.at + len(t.code)
     st = {'trap': None, 'left': None, 'writes': set(), 'bad': None}
 
@@ -277,6 +358,7 @@ def run_unicorn(isa, t):
     if st['trap']:
         pc = u.reg_read(isa.uc_pc())
     regs = {(f, i): u.reg_read(isa.uc_reg(f, i)) for f, n in isa.files.items() for i in range(n)}
+    regs.update({('st', n): u.reg_read(r) for n, r in isa.uc_scalars.items()})
     return (regs, pc, st['trap'], st['writes'], u), st['bad']
 
 
@@ -289,10 +371,10 @@ def compare(isa, lib, t):
     if got is None:
         raise Skip(bad)
     uregs, upc, utrap, uwrites, u = got
-    if utrap == 'illegal':
-        raise Skip('the emulator does not know this instruction')
     a, apc, atrap = run_meaning(isa, lib, t, lambda: 0)
     b, _, _ = run_meaning(isa, lib, t, lambda: M)
+    if utrap == 'illegal' and atrap != 'illegal':
+        raise Skip('the emulator does not know this instruction')
     if atrap and atrap.startswith('pc '):
         raise Skip('a branch into the middle of its own statement')
     if atrap and atrap.startswith('no meaning'):
@@ -300,12 +382,12 @@ def compare(isa, lib, t):
     if any(x >> 47 for x in a.mem.reads | a.mem.writes):
         raise Skip('an address beyond the emulator\'s physical address width')
     diffs = []
-    for (f, i), v in sorted(uregs.items()):
-        mv = a.R[f][i]
-        if mv != b.R[f][i]:
+    for (f, i), v in sorted(uregs.items(), key=str):
+        mv, mv2 = (a.S[i], b.S[i]) if f == 'st' else (a.R[f][i], b.R[f][i])
+        if mv != mv2:
             continue          # undefined: any value is right
         if mv != v:
-            diffs.append(f'{f}{i}: emulator {v:#x}, meaning {mv:#x}')
+            diffs.append(f'{i if f == "st" else f + str(i)}: emulator {v:#x}, meaning {mv:#x}')
     for x in sorted(uwrites | a.mem.writes):
         uv = u.mem_read(x, 1)[0]
         mv = a.mem.b.get(x, fill(x))
@@ -486,7 +568,7 @@ def make_tests(isa, rules, n, rnd, use_z3=True, reserved=()):
         for r in rules:
             short = per - count[r.where]
             for _ in range(short * (2 + attempt) if short > 0 else 0):
-                s = statement(r, rnd, cls_regs)
+                s = statement(r, rnd, cls_regs, isa)
                 want.append((r, isa.prelude(r, s, rnd) + [s]))
         if not want:
             break
@@ -517,7 +599,7 @@ def make_tests(isa, rules, n, rnd, use_z3=True, reserved=()):
     for where, ts in by_rule.items():
         for t in ts[:3]:
             for v in (0, 1, M, 1 << 63, (1 << 63) - 1):
-                e = Test(t.rule, t.lines, {k: v for k in t.regs}, 'edge')
+                e = Test(t.rule, t.lines, {k: v & isa.mask(k) for k in t.regs}, 'edge')
                 e.code, e.at, e.sizes, e.starts = t.code, t.at, t.sizes, t.starts
                 extra.append(e)
             if use_z3:
@@ -567,7 +649,7 @@ def check(isa, n, seed, heads=None, use_z3=True, lib=None, quiet=False):
 # ---------------------------------------------------------------- the QEMU tier: one program, many tests
 
 QSCR, QSIZE = 0x401000, 0x10000         # scratch memory inside the image, filled with fill(address)
-BLOCK = 256                              # dump bytes per test
+BLOCK = 512                              # dump bytes per test: x1..x30, fcsr at 248, then f0..f31
 
 
 def pc_targets(m):
@@ -675,7 +757,7 @@ def qemu_tests(isa, rules, n, rnd):
                     elif item[1] in tg:
                         parts.append(f'T{label}' if tg[item[1]] == 'abs' else f'T{label} - $')
                     else:
-                        parts.append(operand(rnd, cls_regs, item[1], item[2]))
+                        parts.append(operand(rnd, cls_regs, item[1], item[2], isa))
                 stmt = (parts[0] + ' ' + ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')).strip()
                 lines = isa.prelude(r, stmt, rnd) + [stmt]
                 if tg:
@@ -687,7 +769,7 @@ def qemu_tests(isa, rules, n, rnd):
         for (r, lines), res in zip(want, assemble(isa, [w[1] for w in want])):
             if res is None or count[r.where] >= per:
                 continue
-            regs = fit_regs(isa, isa.lib, lines, rnd)
+            regs = fit_regs(isa, isa.lib, lines, rnd, isa.fp_rule(r))
             if regs is not None:
                 count[r.where] += 1
                 blocks.append((r, lines, regs))
@@ -695,8 +777,9 @@ def qemu_tests(isa, rules, n, rnd):
     return blocks
 
 
-def fit_regs(isa, lib, lines, rnd):
-    """Registers for a block such that its meaning touches only scratch memory."""
+def fit_regs(isa, lib, lines, rnd, fp=False):
+    """Registers for a block such that its meaning touches only scratch memory and does not trap.
+    Integer registers are keyed by number; with fp, also 'f0'..'f31' and 'fcsr'."""
     for _ in range(40):
         regs = {}
         for i in range(1, 31):
@@ -706,6 +789,12 @@ def fit_regs(isa, lib, lines, rnd):
         m = mn.Machine(lib, fill)
         for i, v in regs.items():
             m.R['reg'][i] = v
+        if fp:
+            for j in range(32):
+                regs[f'f{j}'] = m.R['freg'][j] = isa.rand_value('freg', rnd)
+            m.S['frm'] = rnd.choice([0, 1, 2, 3, 4])
+            m.S['fflags'] = isa.rand_value('fflags', rnd)
+            regs['fcsr'] = m.S['frm'] << 5 | m.S['fflags']
         ok = True
         try:
             for l in lines:
@@ -737,9 +826,17 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
                f'fill {QSCR} - $', 'scr:', f'emit 1, file("{td}/scr.bin")', 'start:']
         body = []
         for i, (r, lines, regs) in enumerate(blocks):
-            body += [f'li x{k}, {v}' for k, v in regs.items()]
+            fp = 'fcsr' in regs
+            fused = sorted({int(x) for l in lines for x in re.findall(r'\bf(\d+)\b', l)})
+            if fp:
+                for j in fused:              # only the registers the block names: the rest agree already
+                    body += [f'li x5, {regs[f"f{j}"]}', f'fmv.d.x f{j}, x5']
+                body += [f'li x5, {regs["fcsr"]}', 'csrrw x0, 3, x5']
+            body += [f'li x{k}, {v}' for k, v in regs.items() if isinstance(k, int)]
             body += lines
             body += [f'li x31, dump + {BLOCK * i}'] + [f'sd [x31 + {8 * j}], x{j}' for j in range(1, 31)]
+            if fp:
+                body += ['csrrs x5, 3, x0', 'sd [x31 + 248], x5'] + [f'fsd [x31 + {256 + 8 * j}], f{j}' for j in fused]
         body += [f'li x10, 1', 'li x11, dump', f'li x12, {BLOCK * len(blocks)}', 'li x17, 64', 'ecall',
                  'li x10, 1', f'li x11, {QSCR}', f'li x12, {QSIZE}', 'li x17, 64', 'ecall',
                  'li x10, 0', 'li x17, 93', 'ecall']
@@ -782,7 +879,9 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     for i, (r, lines, regs) in enumerate(blocks):
         a, b, c = (x[BLOCK * i:BLOCK * (i + 1)] for x in (got, want, alt))
         if a != b:
-            regs_bad = [f'x{j}' for j in range(1, 31) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
+            names = [f'x{j}' for j in range(32)] + [f'f{j}' for j in range(32)]
+            names[31] = 'fcsr'
+            regs_bad = [names[j] for j in range(1, 64) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
             if regs_bad or len(a) != len(b):
                 bad.append((lines, regs, regs_bad or ['missing dump']))
     scr_q, scr_m = got[BLOCK * len(blocks):], want[BLOCK * len(blocks):]
@@ -796,9 +895,11 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
         untested = sorted({r.head for r in rules} - set(kinds))
         if untested:
             print(f'  not run by this oracle: {" ".join(untested)}')
+        def nm(k):
+            return f'x{k}' if isinstance(k, int) else k
         for lines, regs, what in bad[:10]:
             print(f'  DIFFER {" / ".join(l for l in lines if not l.endswith(":"))}: {", ".join(what)}  '
-                  f'({", ".join(f"x{k}={v:#x}" for k, v in regs.items() if any(f"x{k}" in re.findall(r"x\d+", l) for l in lines))})')
+                  f'({", ".join(f"{nm(k)}={v:#x}" for k, v in regs.items() if k == "fcsr" or any(nm(k) in re.findall(r"[xf]\d+", l) for l in lines))})')
     return len(blocks), bad, set(kinds)
 
 
@@ -852,6 +953,14 @@ PLANTS = {
          'sraw masking 63 (generated)'),
         ('gen/rv64-ext.fi', 'means d = cpop(s1)', 'means d = cpop(s1) + 1', 'cpop', 'cpop off by one (Zbb: QEMU only)'),
         ('gen/rv64-ext.fi', 'means x2 = x2 + imm', 'means x2 = x2 - imm', 'c.addi16sp', 'c.addi16sp subtracting'),
+        ('gen/rv64-ext.fi', 'd = sext(32, f2i(64, a, 32, 0, r))', 'd = f2i(64, a, 32, 0, r)', 'fcvt.wu.d',
+         'fcvt.wu.d zero-extending'),
+        ('gen/rv64-ext.fi', 'fflags = fflags | fexc(fdiv(64, a, b, r))', 'fflags = fexc(fdiv(64, a, b, r))', 'fdiv.d',
+         'fdiv.d replacing the accrued flags'),
+        ('gen/rv64-ext.fi', 'd = fbox(32, (a & 0x7fffffff) | (~b & 0x80000000))', 'd = (a & 0x7fffffff) | (~b & 0x80000000)',
+         'fsgnjn.s', 'fsgnjn.s not NaN-boxing (QEMU only)'),
+        ('gen/rv64-ext.fi', 'means d = fbox(32, load(4, s1 + imm))', 'means d = load(4, s1 + imm)', 'flw',
+         'flw not NaN-boxing (QEMU only)'),
         ('rv64.fi', 'rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t', 'rule bge  a:reg, b:reg, t => rv.bcc 4, a, b, t',
          'bge', 'bge emitting blt'),
         ('rv64.fi', '    emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13',
@@ -872,7 +981,7 @@ def plant(isa_cls, n, seed):
             for f in files:
                 text = open(os.path.join(ROOT, 'lib', f)).read()
                 if f == where:
-                    assert text.count(old) == 1, what
+                    assert text.count(old) >= 1, what      # a generated meaning may serve several forms
                     text = text.replace(old, new)
                 open(f'{td}/{f}', 'w').write(text.replace('include "types.fi"', f'include "{ROOT}/lib/types.fi"'))
             isa = isa_cls(f'{td}/rv64.fi')

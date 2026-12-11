@@ -6,7 +6,8 @@
 ; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.
 ; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).
 ; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).
-; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15); F, D and CSR rules have none yet.
+; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15). Single values in `freg` are NaN-boxed:
+;            writes set the upper 32 bits, reads of an improperly boxed value see the canonical NaN.
 
 ; ---- Floating-point registers (class `freg`, encoding 0..31) ----
 
@@ -42,6 +43,11 @@ let f28 : freg = 28
 let f29 : freg = 29
 let f30 : freg = 30
 let f31 : freg = 31
+
+@says "machine state for meanings (SPEC 15): f0..f31, and fcsr as its two fields"
+state freg[32]
+state fflags : 5
+state frm : 3
 
 ; ---- RV64I Base Integer (remaining) (rv_i) ----
 
@@ -467,171 +473,679 @@ rule flw d:freg, [s1:reg + imm]
     assert fits(12, imm)
     emit 4, 0x00002007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
+means d = fbox(32, load(4, s1 + imm))
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSW, riscv-opcodes:rv_f)"
 rule fsw [s1:reg + imm], s2:freg
     assert fits(12, imm)
     emit 4, 0x00002027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
 end
+means store(4, s1 + imm, s2)
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMADD.S, riscv-opcodes:rv_f)"
 rule fmadd.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x00000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        c = funbox(32, s3)
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMADD.S, riscv-opcodes:rv_f)"
 rule fmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        c = funbox(32, s3)
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMSUB.S, riscv-opcodes:rv_f)"
 rule fmsub.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x00000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        c = funbox(32, s3) ^ 0x80000000
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMSUB.S, riscv-opcodes:rv_f)"
 rule fmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        c = funbox(32, s3) ^ 0x80000000
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMSUB.S, riscv-opcodes:rv_f)"
 rule fnmsub.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0000004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1) ^ 0x80000000
+        b = funbox(32, s2)
+        c = funbox(32, s3)
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMSUB.S, riscv-opcodes:rv_f)"
 rule fnmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0000004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1) ^ 0x80000000
+        b = funbox(32, s2)
+        c = funbox(32, s3)
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMADD.S, riscv-opcodes:rv_f)"
 rule fnmadd.s d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0000004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1) ^ 0x80000000
+        b = funbox(32, s2)
+        c = funbox(32, s3) ^ 0x80000000
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FNMADD.S, riscv-opcodes:rv_f)"
 rule fnmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0000004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1) ^ 0x80000000
+        b = funbox(32, s2)
+        c = funbox(32, s3) ^ 0x80000000
+        d = fbox(32, fma(32, a, b, c, r))
+        fflags = fflags | fexc(fma(32, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FADD.S, riscv-opcodes:rv_f)"
 rule fadd.s d:freg, s1:freg, s2:freg => emit 4, 0x00000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fadd(32, a, b, r))
+        fflags = fflags | fexc(fadd(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FADD.S, riscv-opcodes:rv_f)"
 rule fadd.s d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fadd(32, a, b, r))
+        fflags = fflags | fexc(fadd(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSUB.S, riscv-opcodes:rv_f)"
 rule fsub.s d:freg, s1:freg, s2:freg => emit 4, 0x08000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fsub(32, a, b, r))
+        fflags = fflags | fexc(fsub(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSUB.S, riscv-opcodes:rv_f)"
 rule fsub.s d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x08000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fsub(32, a, b, r))
+        fflags = fflags | fexc(fsub(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMUL.S, riscv-opcodes:rv_f)"
 rule fmul.s d:freg, s1:freg, s2:freg => emit 4, 0x10000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fmul(32, a, b, r))
+        fflags = fflags | fexc(fmul(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMUL.S, riscv-opcodes:rv_f)"
 rule fmul.s d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x10000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fmul(32, a, b, r))
+        fflags = fflags | fexc(fmul(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FDIV.S, riscv-opcodes:rv_f)"
 rule fdiv.s d:freg, s1:freg, s2:freg => emit 4, 0x18000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fdiv(32, a, b, r))
+        fflags = fflags | fexc(fdiv(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FDIV.S, riscv-opcodes:rv_f)"
 rule fdiv.s d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x18000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        b = funbox(32, s2)
+        d = fbox(32, fdiv(32, a, b, r))
+        fflags = fflags | fexc(fdiv(32, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSQRT.S, riscv-opcodes:rv_f)"
 rule fsqrt.s d:freg, s1:freg => emit 4, 0x58000053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = fbox(32, fsqrt(32, a, r))
+        fflags = fflags | fexc(fsqrt(32, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSQRT.S, riscv-opcodes:rv_f)"
 rule fsqrt.s d:freg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x58000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = fbox(32, fsqrt(32, a, r))
+        fflags = fflags | fexc(fsqrt(32, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJ.S, riscv-opcodes:rv_f)"
 rule fsgnj.s d:freg, s1:freg, s2:freg => emit 4, 0x20000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fbox(32, (a & 0x7fffffff) | (b & 0x80000000))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJN.S, riscv-opcodes:rv_f)"
 rule fsgnjn.s d:freg, s1:freg, s2:freg => emit 4, 0x20001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fbox(32, (a & 0x7fffffff) | (~b & 0x80000000))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJX.S, riscv-opcodes:rv_f)"
 rule fsgnjx.s d:freg, s1:freg, s2:freg => emit 4, 0x20002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fbox(32, a ^ (b & 0x80000000))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMIN.S, riscv-opcodes:rv_f)"
 rule fmin.s d:freg, s1:freg, s2:freg => emit 4, 0x28000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fbox(32, fmin(32, a, b))
+    fflags = fflags | fexc(fmin(32, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMAX.S, riscv-opcodes:rv_f)"
 rule fmax.s d:freg, s1:freg, s2:freg => emit 4, 0x28001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fbox(32, fmax(32, a, b))
+    fflags = fflags | fexc(fmax(32, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.W.S, riscv-opcodes:rv_f)"
 rule fcvt.w.s d:reg, s1:freg => emit 4, 0xC0000053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = sext(32, f2i(32, a, 32, 1, r))
+        fflags = fflags | fexc(f2i(32, a, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.W.S, riscv-opcodes:rv_f)"
 rule fcvt.w.s d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = sext(32, f2i(32, a, 32, 1, r))
+        fflags = fflags | fexc(f2i(32, a, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.WU.S, riscv-opcodes:rv_f)"
 rule fcvt.wu.s d:reg, s1:freg => emit 4, 0xC0100053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = sext(32, f2i(32, a, 32, 0, r))
+        fflags = fflags | fexc(f2i(32, a, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.WU.S, riscv-opcodes:rv_f)"
 rule fcvt.wu.s d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = sext(32, f2i(32, a, 32, 0, r))
+        fflags = fflags | fexc(f2i(32, a, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.X.W, riscv-opcodes:rv_f)"
 rule fmv.x.w d:reg, s1:freg => emit 4, 0xE0000053 | (s1 << 15) | (d << 7)
+means d = sext(32, s1)
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FEQ.S, riscv-opcodes:rv_f)"
 rule feq.s d:reg, s1:freg, s2:freg => emit 4, 0xA0002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = feq(32, a, b)
+    fflags = fflags | fexc(feq(32, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLT.S, riscv-opcodes:rv_f)"
 rule flt.s d:reg, s1:freg, s2:freg => emit 4, 0xA0001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = flt(32, a, b)
+    fflags = fflags | fexc(flt(32, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLE.S, riscv-opcodes:rv_f)"
 rule fle.s d:reg, s1:freg, s2:freg => emit 4, 0xA0000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = funbox(32, s1)
+    b = funbox(32, s2)
+    d = fle(32, a, b)
+    fflags = fflags | fexc(fle(32, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCLASS.S, riscv-opcodes:rv_f)"
 rule fclass.s d:reg, s1:freg => emit 4, 0xE0001053 | (s1 << 15) | (d << 7)
+means d = fclass(32, funbox(32, s1))
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.W, riscv-opcodes:rv_f)"
 rule fcvt.s.w d:freg, s1:reg => emit 4, 0xD0000053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 32, 1, r))
+        fflags = fflags | fexc(i2f(32, s1, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.W, riscv-opcodes:rv_f)"
 rule fcvt.s.w d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 32, 1, r))
+        fflags = fflags | fexc(i2f(32, s1, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.WU, riscv-opcodes:rv_f)"
 rule fcvt.s.wu d:freg, s1:reg => emit 4, 0xD0100053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 32, 0, r))
+        fflags = fflags | fexc(i2f(32, s1, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.WU, riscv-opcodes:rv_f)"
 rule fcvt.s.wu d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 32, 0, r))
+        fflags = fflags | fexc(i2f(32, s1, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.W.X, riscv-opcodes:rv_f)"
 rule fmv.w.x d:freg, s1:reg => emit 4, 0xF0000053 | (s1 << 15) | (d << 7)
+means d = fbox(32, s1)
 
 ; ---- RV64F (64-bit Int <-> Single FP) (rv64_f) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.L.S, riscv-opcodes:rv64_f)"
 rule fcvt.l.s d:reg, s1:freg => emit 4, 0xC0200053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2i(32, a, 64, 1, r)
+        fflags = fflags | fexc(f2i(32, a, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.L.S, riscv-opcodes:rv64_f)"
 rule fcvt.l.s d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2i(32, a, 64, 1, r)
+        fflags = fflags | fexc(f2i(32, a, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.LU.S, riscv-opcodes:rv64_f)"
 rule fcvt.lu.s d:reg, s1:freg => emit 4, 0xC0300053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2i(32, a, 64, 0, r)
+        fflags = fflags | fexc(f2i(32, a, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.LU.S, riscv-opcodes:rv64_f)"
 rule fcvt.lu.s d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2i(32, a, 64, 0, r)
+        fflags = fflags | fexc(f2i(32, a, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.L, riscv-opcodes:rv64_f)"
 rule fcvt.s.l d:freg, s1:reg => emit 4, 0xD0200053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 64, 1, r))
+        fflags = fflags | fexc(i2f(32, s1, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.L, riscv-opcodes:rv64_f)"
 rule fcvt.s.l d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 64, 1, r))
+        fflags = fflags | fexc(i2f(32, s1, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.LU, riscv-opcodes:rv64_f)"
 rule fcvt.s.lu d:freg, s1:reg => emit 4, 0xD0300053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 64, 0, r))
+        fflags = fflags | fexc(i2f(32, s1, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FCVT.S.LU, riscv-opcodes:rv64_f)"
 rule fcvt.s.lu d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
+end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, i2f(32, s1, 64, 0, r))
+        fflags = fflags | fexc(i2f(32, s1, 64, 0, r))
+    end
 end
 
 ; ---- D Extension (Double-Precision FP) (rv_d) ----
@@ -641,188 +1155,746 @@ rule fld d:freg, [s1:reg + imm]
     assert fits(12, imm)
     emit 4, 0x00003007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
+means d = load(8, s1 + imm)
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSD, riscv-opcodes:rv_d)"
 rule fsd [s1:reg + imm], s2:freg
     assert fits(12, imm)
     emit 4, 0x00003027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
 end
+means store(8, s1 + imm, s2)
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMADD.D, riscv-opcodes:rv_d)"
 rule fmadd.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x02000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        c = s3
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMADD.D, riscv-opcodes:rv_d)"
 rule fmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        c = s3
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMSUB.D, riscv-opcodes:rv_d)"
 rule fmsub.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x02000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        c = s3 ^ 0x8000000000000000
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMSUB.D, riscv-opcodes:rv_d)"
 rule fmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        c = s3 ^ 0x8000000000000000
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMSUB.D, riscv-opcodes:rv_d)"
 rule fnmsub.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0200004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1 ^ 0x8000000000000000
+        b = s2
+        c = s3
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMSUB.D, riscv-opcodes:rv_d)"
 rule fnmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0200004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1 ^ 0x8000000000000000
+        b = s2
+        c = s3
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMADD.D, riscv-opcodes:rv_d)"
 rule fnmadd.d d:freg, s1:freg, s2:freg, s3:freg => emit 4, 0x0200004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1 ^ 0x8000000000000000
+        b = s2
+        c = s3 ^ 0x8000000000000000
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FNMADD.D, riscv-opcodes:rv_d)"
 rule fnmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0200004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1 ^ 0x8000000000000000
+        b = s2
+        c = s3 ^ 0x8000000000000000
+        d = fma(64, a, b, c, r)
+        fflags = fflags | fexc(fma(64, a, b, c, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FADD.D, riscv-opcodes:rv_d)"
 rule fadd.d d:freg, s1:freg, s2:freg => emit 4, 0x02000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fadd(64, a, b, r)
+        fflags = fflags | fexc(fadd(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FADD.D, riscv-opcodes:rv_d)"
 rule fadd.d d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fadd(64, a, b, r)
+        fflags = fflags | fexc(fadd(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSUB.D, riscv-opcodes:rv_d)"
 rule fsub.d d:freg, s1:freg, s2:freg => emit 4, 0x0A000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fsub(64, a, b, r)
+        fflags = fflags | fexc(fsub(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSUB.D, riscv-opcodes:rv_d)"
 rule fsub.d d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fsub(64, a, b, r)
+        fflags = fflags | fexc(fsub(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMUL.D, riscv-opcodes:rv_d)"
 rule fmul.d d:freg, s1:freg, s2:freg => emit 4, 0x12000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fmul(64, a, b, r)
+        fflags = fflags | fexc(fmul(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMUL.D, riscv-opcodes:rv_d)"
 rule fmul.d d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x12000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fmul(64, a, b, r)
+        fflags = fflags | fexc(fmul(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FDIV.D, riscv-opcodes:rv_d)"
 rule fdiv.d d:freg, s1:freg, s2:freg => emit 4, 0x1A000053 | (s2 << 20) | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fdiv(64, a, b, r)
+        fflags = fflags | fexc(fdiv(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FDIV.D, riscv-opcodes:rv_d)"
 rule fdiv.d d:freg, s1:freg, s2:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x1A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        b = s2
+        d = fdiv(64, a, b, r)
+        fflags = fflags | fexc(fdiv(64, a, b, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSQRT.D, riscv-opcodes:rv_d)"
 rule fsqrt.d d:freg, s1:freg => emit 4, 0x5A000053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = fsqrt(64, a, r)
+        fflags = fflags | fexc(fsqrt(64, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSQRT.D, riscv-opcodes:rv_d)"
 rule fsqrt.d d:freg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x5A000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = fsqrt(64, a, r)
+        fflags = fflags | fexc(fsqrt(64, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJ.D, riscv-opcodes:rv_d)"
 rule fsgnj.d d:freg, s1:freg, s2:freg => emit 4, 0x22000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = (a & 0x7fffffffffffffff) | (b & 0x8000000000000000)
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJN.D, riscv-opcodes:rv_d)"
 rule fsgnjn.d d:freg, s1:freg, s2:freg => emit 4, 0x22001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = (a & 0x7fffffffffffffff) | (~b & 0x8000000000000000)
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJX.D, riscv-opcodes:rv_d)"
 rule fsgnjx.d d:freg, s1:freg, s2:freg => emit 4, 0x22002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = a ^ (b & 0x8000000000000000)
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMIN.D, riscv-opcodes:rv_d)"
 rule fmin.d d:freg, s1:freg, s2:freg => emit 4, 0x2A000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = fmin(64, a, b)
+    fflags = fflags | fexc(fmin(64, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMAX.D, riscv-opcodes:rv_d)"
 rule fmax.d d:freg, s1:freg, s2:freg => emit 4, 0x2A001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = fmax(64, a, b)
+    fflags = fflags | fexc(fmax(64, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.S.D, riscv-opcodes:rv_d)"
 rule fcvt.s.d d:freg, s1:freg => emit 4, 0x40100053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, f2f(32, 64, s1, r))
+        fflags = fflags | fexc(f2f(32, 64, s1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.S.D, riscv-opcodes:rv_d)"
 rule fcvt.s.d d:freg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x40100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = fbox(32, f2f(32, 64, s1, r))
+        fflags = fflags | fexc(f2f(32, 64, s1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.S, riscv-opcodes:rv_d)"
 rule fcvt.d.s d:freg, s1:freg => emit 4, 0x42000053 | (s1 << 15) | (0 << 12) | (d << 7)
+means
+    r = 0
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2f(64, 32, a, r)
+        fflags = fflags | fexc(f2f(64, 32, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.S, riscv-opcodes:rv_d)"
 rule fcvt.d.s d:freg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x42000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = funbox(32, s1)
+        d = f2f(64, 32, a, r)
+        fflags = fflags | fexc(f2f(64, 32, a, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FEQ.D, riscv-opcodes:rv_d)"
 rule feq.d d:reg, s1:freg, s2:freg => emit 4, 0xA2002053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = feq(64, a, b)
+    fflags = fflags | fexc(feq(64, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLT.D, riscv-opcodes:rv_d)"
 rule flt.d d:reg, s1:freg, s2:freg => emit 4, 0xA2001053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = flt(64, a, b)
+    fflags = fflags | fexc(flt(64, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLE.D, riscv-opcodes:rv_d)"
 rule fle.d d:reg, s1:freg, s2:freg => emit 4, 0xA2000053 | (s2 << 20) | (s1 << 15) | (d << 7)
+means
+    a = s1
+    b = s2
+    d = fle(64, a, b)
+    fflags = fflags | fexc(fle(64, a, b))
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCLASS.D, riscv-opcodes:rv_d)"
 rule fclass.d d:reg, s1:freg => emit 4, 0xE2001053 | (s1 << 15) | (d << 7)
+means d = fclass(64, s1)
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.W.D, riscv-opcodes:rv_d)"
 rule fcvt.w.d d:reg, s1:freg => emit 4, 0xC2000053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = sext(32, f2i(64, a, 32, 1, r))
+        fflags = fflags | fexc(f2i(64, a, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.W.D, riscv-opcodes:rv_d)"
 rule fcvt.w.d d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = sext(32, f2i(64, a, 32, 1, r))
+        fflags = fflags | fexc(f2i(64, a, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.WU.D, riscv-opcodes:rv_d)"
 rule fcvt.wu.d d:reg, s1:freg => emit 4, 0xC2100053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = sext(32, f2i(64, a, 32, 0, r))
+        fflags = fflags | fexc(f2i(64, a, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.WU.D, riscv-opcodes:rv_d)"
 rule fcvt.wu.d d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = sext(32, f2i(64, a, 32, 0, r))
+        fflags = fflags | fexc(f2i(64, a, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.W, riscv-opcodes:rv_d)"
 rule fcvt.d.w d:freg, s1:reg => emit 4, 0xD2000053 | (s1 << 15) | (0 << 12) | (d << 7)
+means
+    r = 0
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 32, 1, r)
+        fflags = fflags | fexc(i2f(64, s1, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.W, riscv-opcodes:rv_d)"
 rule fcvt.d.w d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 32, 1, r)
+        fflags = fflags | fexc(i2f(64, s1, 32, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.WU, riscv-opcodes:rv_d)"
 rule fcvt.d.wu d:freg, s1:reg => emit 4, 0xD2100053 | (s1 << 15) | (0 << 12) | (d << 7)
+means
+    r = 0
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 32, 0, r)
+        fflags = fflags | fexc(i2f(64, s1, 32, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.WU, riscv-opcodes:rv_d)"
 rule fcvt.d.wu d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 32, 0, r)
+        fflags = fflags | fexc(i2f(64, s1, 32, 0, r))
+    end
+end
 
 ; ---- RV64D (64-bit Int <-> Double FP) (rv64_d) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.L.D, riscv-opcodes:rv64_d)"
 rule fcvt.l.d d:reg, s1:freg => emit 4, 0xC2200053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = f2i(64, a, 64, 1, r)
+        fflags = fflags | fexc(f2i(64, a, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.L.D, riscv-opcodes:rv64_d)"
 rule fcvt.l.d d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = f2i(64, a, 64, 1, r)
+        fflags = fflags | fexc(f2i(64, a, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.LU.D, riscv-opcodes:rv64_d)"
 rule fcvt.lu.d d:reg, s1:freg => emit 4, 0xC2300053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = f2i(64, a, 64, 0, r)
+        fflags = fflags | fexc(f2i(64, a, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.LU.D, riscv-opcodes:rv64_d)"
 rule fcvt.lu.d d:reg, s1:freg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        a = s1
+        d = f2i(64, a, 64, 0, r)
+        fflags = fflags | fexc(f2i(64, a, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.X.D, riscv-opcodes:rv64_d)"
 rule fmv.x.d d:reg, s1:freg => emit 4, 0xE2000053 | (s1 << 15) | (d << 7)
+means d = s1
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.L, riscv-opcodes:rv64_d)"
 rule fcvt.d.l d:freg, s1:reg => emit 4, 0xD2200053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 64, 1, r)
+        fflags = fflags | fexc(i2f(64, s1, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.L, riscv-opcodes:rv64_d)"
 rule fcvt.d.l d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 64, 1, r)
+        fflags = fflags | fexc(i2f(64, s1, 64, 1, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.LU, riscv-opcodes:rv64_d)"
 rule fcvt.d.lu d:freg, s1:reg => emit 4, 0xD2300053 | (s1 << 15) | (7 << 12) | (d << 7)
+means
+    r = 7
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 64, 0, r)
+        fflags = fflags | fexc(i2f(64, s1, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.LU, riscv-opcodes:rv64_d)"
 rule fcvt.d.lu d:freg, s1:reg, rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
 end
+means
+    r = rm
+    if r == 7
+        r = frm
+    end
+    if r > 4
+        trap "illegal"
+    else
+        d = i2f(64, s1, 64, 0, r)
+        fflags = fflags | fexc(i2f(64, s1, 64, 0, r))
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.D.X, riscv-opcodes:rv64_d)"
 rule fmv.d.x d:freg, s1:reg => emit 4, 0xF2000053 | (s1 << 15) | (d << 7)
+means d = s1
 
 ; ---- Zicsr (Control and Status Registers) (rv_zicsr) ----
 
@@ -832,17 +1904,101 @@ rule csrrw d:reg, csr, s1:reg
     assert csr < 4096
     emit 4, 0x00001073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
+means
+    v = s1
+    if csr == 1
+        old = fflags
+        fflags = v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(1)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRS, riscv-opcodes:rv_zicsr)"
 rule csrrs d:reg, csr, s1:reg
     assert csr >= 0
     assert csr < 4096
     emit 4, 0x00002073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
+means
+    v = s1
+    if csr == 1
+        old = fflags
+        fflags = old | v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = old | v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = old | v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(idx(s1) != 0)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRC, riscv-opcodes:rv_zicsr)"
 rule csrrc d:reg, csr, s1:reg
     assert csr >= 0
     assert csr < 4096
     emit 4, 0x00003073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
+end
+means
+    v = s1
+    if csr == 1
+        old = fflags
+        fflags = old & ~v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = old & ~v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = old & ~v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(idx(s1) != 0)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
 end
 @from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRWI, riscv-opcodes:rv_zicsr)"
 rule csrrwi d:reg, csr, zimm
@@ -852,6 +2008,34 @@ rule csrrwi d:reg, csr, zimm
     assert zimm < 32
     emit 4, 0x00005073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
 end
+means
+    v = zimm
+    if csr == 1
+        old = fflags
+        fflags = v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(1)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRSI, riscv-opcodes:rv_zicsr)"
 rule csrrsi d:reg, csr, zimm
     assert csr >= 0
@@ -860,6 +2044,34 @@ rule csrrsi d:reg, csr, zimm
     assert zimm < 32
     emit 4, 0x00006073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
 end
+means
+    v = zimm
+    if csr == 1
+        old = fflags
+        fflags = old | v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = old | v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = old | v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(zimm != 0)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20240411, §7 Zicsr (CSRRCI, riscv-opcodes:rv_zicsr)"
 rule csrrci d:reg, csr, zimm
     assert csr >= 0
@@ -867,6 +2079,34 @@ rule csrrci d:reg, csr, zimm
     assert zimm >= 0
     assert zimm < 32
     emit 4, 0x00007073 | ((csr & 0xFFF) << 20) | ((zimm & 0x1F) << 15) | (d << 7)
+end
+means
+    v = zimm
+    if csr == 1
+        old = fflags
+        fflags = old & ~v
+        d = old
+    else
+        if csr == 2
+            old = frm
+            frm = old & ~v
+            d = old
+        else
+            if csr == 3
+                old = (frm << 5) | fflags
+                n = old & ~v
+                fflags = n
+                frm = n >> 5
+                d = old
+            else
+                if (csr >= 0xC00) & (csr <= 0xC02) & !(zimm != 0)
+                    d = undefined
+                else
+                    trap "illegal"
+                end
+            end
+        end
+    end
 end
 
 ; ---- Zifencei (Instruction-Fetch Fence) (rv_zifencei) ----
