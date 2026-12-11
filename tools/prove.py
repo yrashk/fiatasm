@@ -548,6 +548,8 @@ def decode_a64(code, end_pc, origin=0):
                 set_zr(rd, f'(bvlshr {r_zr(rn)} {bv64(immr)})')
             elif imms + 1 == immr:  # LSL (64 - immr)
                 set_zr(rd, f'(bvshl {r_zr(rn)} {bv64(64 - immr)})')
+            elif immr == 0 and imms == 31:  # Extract the low 32 bits and zero-extend.
+                set_zr(rd, f'((_ zero_extend 32) ((_ extract 31 0) {r_zr(rn)}))')
             else:
                 raise NotImplementedError(f'a64 UBFM immr={immr} imms={imms}')
         elif (w & 0xFFFF0000) == 0xB3400000:  # BFM Xd, Xn, #0, #imms

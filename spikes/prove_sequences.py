@@ -154,6 +154,27 @@ def check_translation():
             raise AssertionError(f'translator accepted missing flag evidence: {invalid}')
     print(f'sequences: x64-on-a64: {count} comparison and result branch cases proved, three ghost refusals checked', flush=True)
 
+    rejected_moves = ('mov eax, rbx', 'mov rax, ebx', 'mov ax, rax', 'mov al, rax', 'mov sil, edi',
+                      'mov eax, -2147483649', 'mov eax, 0x100000000')
+    for program, library in product(rejected_moves, (native, translated)):
+        try:
+            assemble_programs(library, [program], DEFAULT_FIAT)
+        except ValueError as error:
+            assert 'assert failed' in str(error) or 'does not fit 4 bytes' in str(error), error
+        else:
+            raise AssertionError(f'{library.name} accepted invalid MOV: {program}')
+
+    gpr32 = NARROW_REGS[-1]
+    register_moves = [f'mov {dst}, {src}' for dst, src in product(gpr32, repeat=2)]
+    immediate_moves = [f'mov {dst}, {value}' for dst, value in product(
+        gpr32, (-(1 << 31), -1, 0, 0xffff, 0x10000, 0xffffffff),
+    )]
+    moves = iter(register_moves + immediate_moves)
+    while batch := list(islice(moves, 128)):
+        check_batch(batch)
+    print(f'sequences: x64-on-a64: {len(register_moves) + len(immediate_moves)} 32-bit MOV cases proved, '
+          f'{len(rejected_moves)} operand refusals checked', flush=True)
+
     # Enumerate aliasing pairs at representative offsets and sample both
     # sides of the scaled, unscaled and sign-extended displacement bounds.
     address_pairs = [pair for regs in NARROW_REGS for pair in product(regs, portable, (0, -1, 40000))]

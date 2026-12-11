@@ -226,6 +226,7 @@ def check_narrow_loads(arch, fiat):
     cases = (('al', 'rax', 0), ('sil', 'r12', 4096), ('ax', 'rax', -257), ('di', 'rdi', 8192),
              ('r15d', 'r15', -(1 << 31)), ('eax', 'r15', (1 << 31) - 1))
     programs = [f'mov {dest}, [{base} + {offset}]' for dest, base, offset in cases]
+    programs[-1] += '\nmov r14d, eax'
     registers = {name: x64 if arch == 'x64' else a64 for name, x64, a64 in TRANSLATED_REGS}
     decode = ARCH_INFO[arch][1]
     data = bytes(range(32))

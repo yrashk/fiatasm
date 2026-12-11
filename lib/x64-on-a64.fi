@@ -107,6 +107,7 @@ rule mov [b:reg + o], s:reg => str s, [b + o]
 
 @says "32-bit move immediate: zero-extends 32-bit value into 64-bit register"
 rule mov d:reg32, v
+    assert fits(32, v) | ((v >> 32) == 0), "mov immediate must fit 4 bytes"
     emit 4, 0xD2800000 | (((v) & 0xFFFF) << 5) | d
     if ((v >> 16) & 0xFFFF) != 0
         emit 4, 0xF2A00000 | (((v >> 16) & 0xFFFF) << 5) | d
@@ -152,6 +153,13 @@ end
 @says "store the low 8 bits via the shared AArch64 address lowering"
 @from "Arm ARM A-profile, C6.2 STRB (immediate) and STURB"
 rule mov [b:reg + o], s:reg8 => a.mem 0x39000000, 0x38000000, 0, s, b, o
+
+@says "reject the same mismatched register widths as the native x86 MOV rules"
+rule mov d:reg32, s:reg => assert 0, "mov operand size mismatch"
+rule mov d:reg, s:reg32 => assert 0, "mov operand size mismatch"
+rule mov d:reg16, s:reg => assert 0, "mov operand size mismatch"
+rule mov d:reg8, s:reg => assert 0, "mov operand size mismatch"
+rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 
 ; ---- 64-bit & 32-bit Arithmetic ----
 
