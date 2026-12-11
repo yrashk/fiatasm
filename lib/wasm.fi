@@ -322,3 +322,5 @@ rule i32.wrap_i64 => emit 1, 0xA7
 rule i64.extend_i32_s => emit 1, 0xAC
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend_i32_u: 0xAD)"
 rule i64.extend_i32_u => emit 1, 0xAD
+
+include "gen/wasm-ext.fi"

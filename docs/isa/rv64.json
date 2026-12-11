@@ -37,10 +37,10 @@
   ],
   "register_classes": {
     "implemented": {
-      "reg": "64-bit integer registers (x0..x31)"
+      "reg": "64-bit integer registers (x0..x31)",
+      "freg": "64-bit floating-point registers (f0..f31)"
     },
     "missing": [
-      "freg (floating-point registers f0..f31 for RV64F/D)",
       "vreg (vector registers v0..v31 for RVV 1.0)"
     ]
   },

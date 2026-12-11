@@ -66,10 +66,10 @@
       "reg32": "32-bit GPRs (eax..r15d)",
       "reg16": "16-bit GPRs (ax..r15w)",
       "reg8": "8-bit GPRs with uniform REX (al..r15b)",
-      "xmm": "128-bit SSE/XMM registers (xmm0..xmm15)"
+      "xmm": "128-bit SSE/XMM registers (xmm0..xmm15)",
+      "ymm": "256-bit AVX/AVX2 registers (ymm0..ymm15)"
     },
     "missing": [
-      "ymm (256-bit AVX/AVX2 registers ymm0..ymm15)",
       "zmm (512-bit AVX-512 registers zmm0..zmm31)",
       "kreg (AVX-512 opmask registers k0..k7)"
     ]

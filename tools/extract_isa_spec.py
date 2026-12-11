@@ -30,6 +30,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISA_DIR = os.path.join(ROOT, 'docs', 'isa')
+VENDOR_DIR = os.path.join(ROOT, 'third_party', 'isa-specs')
 
 
 def fetch_bytes(url, timeout=60):
@@ -40,6 +41,17 @@ def fetch_bytes(url, timeout=60):
 
 def fetch_text(url, timeout=60):
     return fetch_bytes(url, timeout=timeout).decode('utf-8', errors='replace')
+
+
+def read_vendored_bytes(vendor_rel, url, timeout=60):
+    vpath = os.path.join(VENDOR_DIR, vendor_rel)
+    if os.path.isfile(vpath):
+        return open(vpath, 'rb').read()
+    return fetch_bytes(url, timeout=timeout)
+
+
+def read_vendored_text(vendor_rel, url, timeout=60):
+    return read_vendored_bytes(vendor_rel, url, timeout=timeout).decode('utf-8', errors='replace')
 
 
 # ============================================================================
@@ -63,7 +75,7 @@ def extract_rv64():
     for fid, name, ext, mref, files in groups:
         insns = set()
         for fn in files:
-            txt = fetch_text(f'{base}/{fn}')
+            txt = read_vendored_text(f'rv64/extensions/{fn}', f'{base}/{fn}')
             for line in txt.splitlines():
                 line = line.strip()
                 if not line or line.startswith('#') or line.startswith('$'):
@@ -114,9 +126,9 @@ def extract_rv64():
         'register_classes': {
             'implemented': {
                 'reg': '64-bit integer registers (x0..x31)',
+                'freg': '64-bit floating-point registers (f0..f31)',
             },
             'missing': [
-                'freg (floating-point registers f0..f31 for RV64F/D)',
                 'vreg (vector registers v0..v31 for RVV 1.0)',
             ],
         },
@@ -157,20 +169,20 @@ def _parse_xed_text(text):
 def extract_x64():
     base = 'https://raw.githubusercontent.com/intelxed/xed/main/datafiles'
     sources = [
-        f'{base}/xed-isa.txt',
-        f'{base}/hswbmi/hsw-bmi-vex-isa.xed.txt',
-        f'{base}/hswbmi/tzcnt-isa.xed.txt',
-        f'{base}/hsw/lzcnt-isa.xed.txt',
-        f'{base}/avx/avx-isa.txt',
-        f'{base}/hswavx/hsw-int256-isa.txt',
-        f'{base}/hswavx/hsw-vshift-isa.txt',
-        f'{base}/hswavx/avx-fma-isa.xed.txt',
-        f'{base}/hswavx/gather-isa.txt',
-        f'{base}/avx512f/avx512-foundation-isa.xed.txt',
+        'xed-isa.txt',
+        'hswbmi/hsw-bmi-vex-isa.xed.txt',
+        'hswbmi/tzcnt-isa.xed.txt',
+        'hsw/lzcnt-isa.xed.txt',
+        'avx/avx-isa.txt',
+        'hswavx/hsw-int256-isa.txt',
+        'hswavx/hsw-vshift-isa.txt',
+        'hswavx/avx-fma-isa.xed.txt',
+        'hswavx/gather-isa.txt',
+        'avx512f/avx512-foundation-isa.xed.txt',
     ]
     merged = {}
-    for url in sources:
-        txt = fetch_text(url, timeout=90)
+    for rel in sources:
+        txt = read_vendored_text(f'x64/datafiles/{rel}', f'{base}/{rel}', timeout=90)
         for ex, ms in _parse_xed_text(txt).items():
             merged.setdefault(ex, set()).update(ms)
 
@@ -304,9 +316,9 @@ def extract_x64():
                 'reg16': '16-bit GPRs (ax..r15w)',
                 'reg8': '8-bit GPRs with uniform REX (al..r15b)',
                 'xmm': '128-bit SSE/XMM registers (xmm0..xmm15)',
+                'ymm': '256-bit AVX/AVX2 registers (ymm0..ymm15)',
             },
             'missing': [
-                'ymm (256-bit AVX/AVX2 registers ymm0..ymm15)',
                 'zmm (512-bit AVX-512 registers zmm0..zmm31)',
                 'kreg (AVX-512 opmask registers k0..k7)',
             ],
@@ -321,7 +333,7 @@ def extract_x64():
 
 def extract_a64():
     url = 'https://developer.arm.com/-/media/developer/products/architecture/armv9-a-architecture/2023-12/ISA_A64_xml_A_profile-2023-12.tar.gz'
-    raw = fetch_bytes(url, timeout=120)
+    raw = read_vendored_bytes('a64/a64-xml.tar.xz', url, timeout=120)
     buckets = {
         'general': set(),
         'float': set(),
@@ -329,8 +341,8 @@ def extract_a64():
         'system': set(),
         'sve': set(),
     }
-    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as tf:
-        for member in tf.getmembers():
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:*') as tf:
+        for member in tf:
             if not member.isfile() or not member.name.endswith('.xml'):
                 continue
             base_name = os.path.basename(member.name)
@@ -500,7 +512,7 @@ def extract_a64():
 
 def extract_wasm():
     url = 'https://raw.githubusercontent.com/WebAssembly/spec/main/interpreter/text/lexer.mll'
-    txt = fetch_text(url)
+    txt = read_vendored_text('wasm/lexer.mll', url)
     core_ctrl = {
         'unreachable', 'nop', 'block', 'loop', 'if', 'else', 'end',
         'br', 'br_if', 'br_table', 'return', 'call', 'call_indirect',

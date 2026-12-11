@@ -24,6 +24,7 @@
 
 #if defined(__aarch64__) || defined(__arm64__)
 static const char ISA_LIB[] = "lib/a64.fi";
+static const char ISA_EXT[] = "lib/gen/a64-ext.fi";
 /* AAPCS64: x0 = a, x1 = b -> returns a * 3 + b */
 static const char JIT_SRC[] =
     "include \"lib/a64.fi\"\n"
@@ -33,6 +34,7 @@ static const char JIT_SRC[] =
     "ret\n";
 #elif defined(__x86_64__)
 static const char ISA_LIB[] = "lib/x64.fi";
+static const char ISA_EXT[] = "lib/gen/x64-ext.fi";
 /* SysV AMD64: rdi = a, rsi = b -> returns a * 3 + b */
 static const char JIT_SRC[] =
     "include \"lib/x64.fi\"\n"
@@ -68,6 +70,7 @@ int main(void) {
     }
 
     if (put_file(eng, ISA_LIB) != 0 ||
+        put_file(eng, ISA_EXT) != 0 ||
         fiat_put(eng, "jit.fi", JIT_SRC, (int64_t)strlen(JIT_SRC)) != 0 ||
         fiat_build(eng, "jit.fi") != 0) {
         fiat_bytes diag = fiat_diag(eng);

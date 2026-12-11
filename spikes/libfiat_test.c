@@ -162,6 +162,7 @@ int main(int argc, char **argv) {
   assert(f);
   load_dir_into_fiat(f, "src");
   load_dir_into_fiat(f, "lib");
+  load_dir_into_fiat(f, "lib/gen");
 
   int64_t rc = fiat_build(f, "src/fiat-x64.fi");
   if (rc != 0) {
