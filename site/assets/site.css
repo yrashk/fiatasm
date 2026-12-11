@@ -1,6 +1,7 @@
 /* fiatasm.org – Hardware Datasheet / Logic Analyzer systems stylesheet */
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html {
   background: var(--bg);
