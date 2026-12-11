@@ -118,3 +118,11 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 
 - **An expected value that is a sum can hide a wrong implementation.** `examples/ssa-native` first summed five leading-zero counts, and two deliberately broken x86-64 versions (`xor 62`, `xor 60`) still gave 230: inputs 0 and 63 are complements, so their errors cancel. Make each result land in its own digits (`((c4*100 + c3)*100 + ...)`), and break each implementation once to see the test fail (AGENTS.md rule 4).
+- **`--probe` reads only the named file, not its includes.** `tools/dis.py` learned 128 of 607 AArch64 rules because `lib/a64.fi` includes `gen/a64-ext.fi`. Flatten includes before probing (`dis.flatten`), and when a decoder misses a rule, count what it learned first.
+  - Learned during `#108`.
+
+- **Read the architecture's pseudocode before matching an emulator.** AArch64 alignment meanings were tuned twice to Unicorn and QEMU before `AArch64.UnalignedAccessFaults` in the A64 XML settled them (FEAT_LSE2, 16-byte rule). Emulator disagreements with the pseudocode are quirks to skip by name, not the meaning to write.
+  - Learned during `#108`.
+
+- **Find a QEMU fault in a long test program with `-d exec,nochain,in_asm`.** The last block executed names the faulting statement; drop that block and rerun rather than bisecting by hand (`mcheck.faulting_statement`).
+  - Learned during `#108`.

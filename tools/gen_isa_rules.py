@@ -522,8 +522,10 @@ def _a64_base(n='n'):
     return f'a = {n}\nif idx({n}) == 31\n    a = sp\nend'
 
 
-def _a64_align(size):
-    return f'if (a & {size - 1}) != 0\n    trap "misaligned"\nend\n' if size > 1 else ''
+def _a64_align16(size):
+    """Exclusives, atomics and acquire/release under FEAT_LSE2 (Armv8.4): any address inside one 16-byte
+    quantity; one that crosses it faults (AArch64.UnalignedAccessFaults; Linux leaves SCTLR_EL1.nAA clear)."""
+    return f'if ((a & 15) + {size}) > 16\n    trap "misaligned"\nend\n' if size > 1 else ''
 
 
 def _a64_awc(w, x, y, cin, flags, dest):
@@ -665,7 +667,7 @@ def _a64_means():
             c = _a64_caps(pat)
             n = size_of(suffix, c['t'])
             v = f'load({n}, a)' if not suffix.startswith('s') else f'sext({8 * n}, load({n}, a))'
-            body = _a64_base() + '\n' + (_a64_align(n) if aligned else '')
+            body = _a64_base() + '\n' + (_a64_align16(n) if aligned else '')
             if excl:
                 body += 'excl = a\nexcl.valid = 1\n'
             return body + f't = {v}'
@@ -674,7 +676,7 @@ def _a64_means():
     def store(stem, suffix, aligned):
         def f(pat, _):
             n = size_of(suffix, _a64_caps(pat)['t'])
-            return _a64_base() + '\n' + (_a64_align(n) if aligned else '') + f'store({n}, a, t)'
+            return _a64_base() + '\n' + (_a64_align16(n) if aligned else '') + f'store({n}, a, t)'
         return f
 
     def store_excl(suffix, pair):
@@ -682,8 +684,9 @@ def _a64_means():
             c = _a64_caps(pat)
             n = size_of(suffix, c['t1' if pair else 't'])
             st = f'store({n}, a, t1)\n    store({n}, a + {n}, t2)' if pair else f'store({n}, a, t)'
-            return (_a64_base() + '\nif excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it\n'
-                    f'    {st}\n    s = 0\nelse\n    s = 1                         ; fails without touching memory\nend\n'
+            # AArch64.ExclusiveMonitorsPass checks alignment before the monitor
+            return (_a64_base() + '\n' + _a64_align16(2 * n if pair else n) + 'if excl.valid & (excl == a)\n'
+                    f'    {st}\n    s = 0\nelse\n    s = 1\nend\n'
                     'excl.valid = 0')
         return f
 
@@ -704,7 +707,7 @@ def _a64_means():
         def f(pat, _):
             n = 4 if signed else _a64_w(_a64_caps(pat)['t1']) // 8
             v = (lambda o: f'sext(32, load(4, a + {o}))') if signed else (lambda o: f'load({n}, a + {o})')
-            body = _a64_base() + '\n' + (_a64_align(2 * n) if excl else '')
+            body = _a64_base() + '\n' + (_a64_align16(2 * n) if excl else '')
             if excl:
                 body += 'excl = a\nexcl.valid = 1\n'
             return body + (f'v = {v(0)}\nv2 = {v(n)}\nt1 = v\nt2 = v2\n'
@@ -727,7 +730,7 @@ def _a64_means():
             new = {'add': 'v + s', 'clr': 'v & ~s', 'eor': 'v ^ s', 'set': 'v | s', 'swp': 's',
                    'smax': f'sext({bits}, v) < sext({bits}, s)', 'smin': f'sext({bits}, s) < sext({bits}, v)',
                    'umax': f'ult(v, zext({bits}, s))', 'umin': f'ult(zext({bits}, s), v)'}[op]
-            body = _a64_base() + '\n' + _a64_align(n) + f'v = load({n}, a)\n'
+            body = _a64_base() + '\n' + _a64_align16(n) + f'v = load({n}, a)\n'
             if op in ('smax', 'smin', 'umax', 'umin'):
                 body += f'if {new}\n    store({n}, a, s)\nelse\n    store({n}, a, v)\nend\n'
             else:
@@ -739,12 +742,12 @@ def _a64_means():
         c = _a64_caps(pat)
         head = pat.split()[0]
         n = 1 if head[-1] == 'b' else 2 if head[-1] == 'h' else _a64_w(c['s']) // 8
-        return (_a64_base() + '\n' + _a64_align(n) + f'v = load({n}, a)\nif v == zext({8 * n}, s)\n'
+        return (_a64_base() + '\n' + _a64_align16(n) + f'v = load({n}, a)\nif v == zext({8 * n}, s)\n'
                 f'    store({n}, a, t)\nend\ns = v')
 
     def casp(pat, _):
         n = _a64_w(_a64_caps(pat)['s']) // 8
-        return (_a64_base() + '\n' + _a64_align(2 * n) +
+        return (_a64_base() + '\n' + _a64_align16(2 * n) +
                 f'v = load({n}, a)\nv2 = load({n}, a + {n})\n'
                 f'if (v == zext({8 * n}, s)) & (v2 == zext({8 * n}, s2))\n    store({n}, a, t)\n    store({n}, a + {n}, t2)\nend\n'
                 's = v\ns2 = v2')
@@ -763,7 +766,10 @@ def _a64_means():
                  'dgh', 'ssbb', 'pssbb'):
         T[head] = ''
     T['clrex'] = 'excl.valid = 0'
-    T['hint'] = ('if (imm == 7) | ((imm >= 24) & (imm < 32))   ; XPACLRI, PAC*SP, AUT*SP, ...Z: x30 under keys\n'
+    fpac = 'if undefined & 1        ; FEAT_FPAC: a failed authentication faults\n    trap "illegal"\nend\n'
+    T['hint'] = ('if ((imm >= 28) & (imm < 32)) | (imm == 12) | (imm == 14)   ; AUT*: may fault\n'
+                 + _indent(fpac.rstrip('\n')) + '\nend\n'
+                 'if (imm == 7) | ((imm >= 24) & (imm < 32))   ; XPACLRI, PAC*SP, AUT*SP, ...Z: x30 under keys\n'
                  '    x30 = undefined\nend\n'
                  'if (imm >= 8) & (imm < 16) & ((imm & 1) == 0)   ; PAC*1716, AUT*1716: x17 under keys\n'
                  '    x17 = undefined\nend')
@@ -780,16 +786,22 @@ def _a64_means():
         T[head] = 'trap "illegal"'          # UNDEFINED at EL0, where Linux runs programs
 
     # ---- pointer authentication: the keys are the kernel's, so a signed or authenticated value is not known
-    for head in ('pacda', 'pacdb', 'pacia', 'pacib', 'autda', 'autdb', 'autia', 'autib'):
+    for head in ('pacda', 'pacdb', 'pacia', 'pacib', 'pacdza', 'pacdzb', 'paciza', 'pacizb', 'xpacd', 'xpaci'):
         T[head] = 'd = undefined'
-    for head in ('pacdza', 'pacdzb', 'paciza', 'pacizb', 'autdza', 'autdzb', 'autiza', 'autizb', 'xpacd', 'xpaci'):
-        T[head] = 'd = undefined'
-    for head in ('paciasp', 'pacibsp', 'paciaz', 'pacibz', 'autiasp', 'autibsp', 'autiaz', 'autibz', 'xpaclri'):
+    for head in ('autda', 'autdb', 'autia', 'autib', 'autdza', 'autdzb', 'autiza', 'autizb'):
+        T[head] = fpac + 'd = undefined'
+    for head in ('paciasp', 'pacibsp', 'paciaz', 'pacibz', 'xpaclri'):
         T[head] = 'x30 = undefined'
-    for head in ('pacia1716', 'pacib1716', 'autia1716', 'autib1716'):
+    for head in ('autiasp', 'autibsp', 'autiaz', 'autibz'):
+        T[head] = fpac + 'x30 = undefined'
+    for head in ('pacia1716', 'pacib1716'):
         T[head] = 'x17 = undefined'
-    for head in ('braa', 'brab', 'blraa', 'blrab', 'braaz', 'brabz', 'blraaz', 'blrabz', 'retaa', 'retab'):
+    for head in ('autia1716', 'autib1716'):
+        T[head] = fpac + 'x17 = undefined'
+    for head in ('braa', 'brab', 'braaz', 'brabz', 'retaa', 'retab'):
         T[head] = 'pc = undefined'          # an authenticated target: only a valid signature gives the plain one
+    for head in ('blraa', 'blrab', 'blraaz', 'blrabz'):
+        T[head] = 'x30 = pc.next\npc = undefined'
 
     # ---- scalar floating point (FPCR = 0: round to nearest, NaNs propagate, subnormals kept)
     def fw(pat, key='d'):

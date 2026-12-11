@@ -76,7 +76,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
+CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse means
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -193,6 +193,11 @@ settle: build/fiat
 	python3 spikes/settle.py
 semantics reverse: build/fiat
 	python3 spikes/$@.py
+means: build/fiat
+	python3 tools/mcheck.py rv64 --tests 300
+	python3 tools/mcheck.py a64 --tests 300
+	python3 tools/mcheck.py rv64 --plant
+	python3 tools/mcheck.py a64 --plant
 translate: build/fiat0
 	python3 spikes/translate.py
 observe: build/fiat build/fiat-x64
@@ -306,4 +311,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
+.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means

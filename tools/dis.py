@@ -11,10 +11,30 @@ def find_fiat0():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
     return os.path.join(root, 'build', 'fiat')
 
+def flatten(path, seen=None):
+    """The library's text with its includes inlined: the probe reads one file and does not follow them."""
+    seen = set() if seen is None else seen
+    path = os.path.abspath(path)
+    if path in seen: return ''
+    seen.add(path)
+    out = []
+    for line in open(path):
+        m = re.match(r'\s*include\s+"([^"]+)"\s*(;.*)?$', line)
+        if m:
+            inc = m.group(1) if os.path.isabs(m.group(1)) else os.path.join(os.path.dirname(path), m.group(1))
+            out.append(flatten(inc, seen))
+        else:
+            out.append(line if line.endswith('\n') else line + '\n')
+    return ''.join(out)
+
 class Dis:
     def __init__(s, lib):
+        import tempfile, atexit, shutil
         s.lib = os.path.basename(lib); s.memo = {}; s.vmemo = {}; s.regs = {}; s.rules = []
-        s.proc = subprocess.Popen([find_fiat0(), '--probe', lib], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        td = tempfile.mkdtemp(); atexit.register(shutil.rmtree, td, True)
+        flat = os.path.join(td, os.path.basename(lib))
+        open(flat, 'w').write(flatten(lib))
+        s.proc = subprocess.Popen([find_fiat0(), '--probe', flat], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         while True:
             line = s.proc.stdout.readline()
             if not line or line.strip() == 'READY': break
@@ -27,7 +47,7 @@ class Dis:
                 pat = []
                 for tok in parts[3:]:
                     if tok.startswith('L:'): pat.append(('lit', tok[2:]))
-                    elif tok.startswith('C:'): _, cap, cls = tok.split(':'); pat.append(('cap', cap, cls))
+                    elif tok.startswith('C:'): _, cap, cls = tok.split(':', 2); pat.append(('cap', cap, cls))
                     elif tok.startswith('W:'): pat.append(('cap', tok[2:], None))
                 if not re.match(r'[xa]\.', head): s.rules.append(pat)
         s.t = []
@@ -66,7 +86,7 @@ class Dis:
         return ' '.join(out)
     def learn(s, r):
         caps = [(x[1], x[2]) for x in r if x[0] == 'cap']
-        if any(c and c not in s.regs for _, c in caps) or sum(1 for _, c in caps if not c) > 1: return
+        if any(c and c not in s.regs for _, c in caps): return
         zero = {n: 0 for n, _ in caps}; first = s.asm(s.text(r, zero))
         if not first: return
         plans = {()}
@@ -77,6 +97,7 @@ class Dis:
         if free:
             far = s.asm(s.text(r, zero), 4096)
             rel = int(bool(far) and far[0] != first[0])
+            if rel and len(free) > 1: return       # one pc-relative operand at most
         for fl in plans:
             todo = [dict(zero)] + ([{**zero, **{n: -1 for n in free}}] if free and not rel else [])
             while todo:

@@ -65,8 +65,8 @@ class Model:
 
     def _setup(s):
         if s._lib is None:
-            s._lib = mn.Lib(s.lib_path)
-            s._dis = fdis.Dis(s.lib_path)
+            dis = fdis.Dis(s.lib_path)
+            s._lib, s._dis = mn.Lib(s.lib_path), dis
 
     def statement(s, code, origin, pc):
         """The statement at pc and its bound meaning (cached by bytes and address)."""

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""A simulator built from rules and meanings alone (issue #108, step 4).
+"""A simulator built from rules and meanings alone (issue #108, steps 4 and 6).
 
-Runs a static Linux RV64 ELF: bytes decode by running the rules backwards (`tools/dis.py`), and each
+Runs a static Linux RV64 or AArch64 ELF, chosen by its e_machine: bytes decode by running the rules backwards (`tools/dis.py`), and each
 decoded statement executes by its meaning (`tools/means.py`, SPEC 15). There is no hand-written
 decoder or instruction semantics. Straight runs of statements up to the first one that can change
 the pc compile into one Python function, cached by address.
 
 Linux services: read, write, openat, close, exit, exit_group and anonymous mmap, served by the host.
 
-usage: sim.py [--lib lib/rv64.fi] [--stats] ELF [ARG ...]
+usage: sim.py [--lib FILE] [--stats] ELF [ARG ...]
 Exits with the program's exit status."""
 import argparse
 import os
@@ -82,8 +82,28 @@ class Memory:
         return bytes(out)
 
 
+# Per machine: lib, the trap a system call raises, its number register, argument registers, and where sp lives
+# (a register number, or a state scalar). Both use the generic Linux system call numbers.
+ABI = {
+    243: dict(lib='rv64.fi', trap='ecall', nr=17, args=(10, 11, 12, 13, 14, 15), sp=2),
+    183: dict(lib='a64.fi', trap='svc', nr=8, args=(0, 1, 2, 3, 4, 5), sp='sp'),
+}
+
+
+def machine(path):
+    with open(path, 'rb') as f:
+        head = f.read(20)
+    if head[:4] != b'\x7fELF' or head[4] != 2:
+        raise SystemExit(f'{path}: not an ELF64 file')
+    m = struct.unpack_from('<H', head, 18)[0]
+    if m not in ABI:
+        raise SystemExit(f'{path}: machine {m} has no ABI here (known: {sorted(ABI)})')
+    return m
+
+
 class Sim:
-    def __init__(s, lib_path):
+    def __init__(s, lib_path, abi):
+        s.abi = abi
         s.lib = mn.Lib(lib_path)
         s.dis = fdis.Dis(lib_path)
         s.mem = Memory()
@@ -120,7 +140,10 @@ class Sim:
         sp = (sp - 8 * len(words)) & ~15
         for k, w in enumerate(words):
             s.mem.store(8, sp + 8 * k, w)
-        s.R['reg'][2] = sp
+        if isinstance(s.abi['sp'], int):
+            s.R['reg'][s.abi['sp']] = sp
+        else:
+            s.S[s.abi['sp']] = sp
         s.pc = entry
 
     # -- decoding and compiling
@@ -178,7 +201,7 @@ class Sim:
                 blk = blocks[pc] = s.block(pc)
             npc, trap, n = blk(R, S, LD, ST, U)
             s.steps += n
-            if trap == 'ecall':
+            if trap == s.abi['trap']:
                 s.syscall()
             elif trap:
                 raise Fault(f'trap {trap} in the block at {pc:#x}')
@@ -188,8 +211,8 @@ class Sim:
         return s.exit
 
     def syscall(s):
-        a = s.R['reg']
-        n, x0, x1, x2 = a[17], a[10], a[11], a[12]
+        a, (A0, A1, A2, A3, A4, _) = s.R['reg'], s.abi['args']
+        n, x0, x1, x2 = a[s.abi['nr']], a[A0], a[A1], a[A2]
         mem = s.mem
         if n == 63:                      # read(fd, buf, len)
             data = os.read(x0, x2)
@@ -200,7 +223,7 @@ class Sim:
         elif n == 56:                    # openat(dirfd, path, flags, mode)
             path = mem.cstr(x1)
             try:
-                r = os.open(path, x2, a[13], dir_fd=None if mn.sg(x0) == -100 else x0)
+                r = os.open(path, x2, a[A3], dir_fd=None if mn.sg(x0) == -100 else x0)
             except OSError as e:
                 r = -e.errno
         elif n == 57:                    # close(fd)
@@ -213,7 +236,7 @@ class Sim:
             s.exit = x0 & 255
             return
         elif n == 222:                   # mmap(0, len, prot, flags, -1, 0): anonymous only
-            if a[14] & M != M and mn.sg(a[14]) != -1:
+            if a[A4] & M != M:
                 raise Fault('mmap of a file')
             size = (x1 + PAGE - 1) & ~(PAGE - 1)
             r = s.brk
@@ -221,7 +244,7 @@ class Sim:
             s.brk += size + PAGE
         else:
             raise Fault(f'syscall {n}')
-        a[10] = r & M
+        a[A0] = r & M
 
 
 def walk(ir):
@@ -233,14 +256,15 @@ def walk(ir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Run an RV64 Linux ELF on rules and meanings')
-    ap.add_argument('--lib', default=os.path.join(ROOT, 'lib', 'rv64.fi'))
+    ap = argparse.ArgumentParser(description='Run an RV64 or AArch64 Linux ELF on rules and meanings')
+    ap.add_argument('--lib', help='rules and meanings (default: by the ELF machine)')
     ap.add_argument('--stats', action='store_true')
     ap.add_argument('elf')
     ap.add_argument('args', nargs=argparse.REMAINDER)
     a = ap.parse_args()
     t0 = time.time()
-    sim = Sim(a.lib)
+    abi = ABI[machine(a.elf)]
+    sim = Sim(a.lib or os.path.join(ROOT, 'lib', abi['lib']), abi)
     sim.load_elf(a.elf, [a.elf, *a.args])
     try:
         code = sim.run()

@@ -81,8 +81,16 @@ class Isa:
     def quirk(s, t):
         return None
 
+    def q_quirk(s, t):
+        """Why QEMU cannot judge this trapping state, or None."""
+        return None
+
     def prelude(s, rule, stmt, rnd):
         return []
+
+    def make_statement(s, rule, rnd, cls_regs):
+        """A whole statement for a rule whose operands constrain each other, or None."""
+        return None
 
     def __init__(s, name, lib, keep=None):
         s.name, s.libpath = name, lib
@@ -100,6 +108,15 @@ class Rv64(Isa):
     code = 0x10000
     files = {'reg': 32, 'freg': 32}
     reserved_qemu = {31}           # holds the dump pointer in the qemu tier
+
+    def make_statement(s, rule, rnd, cls_regs):
+        """Compressed loads and stores take x8-x15 only: a random pair fits about 1 time in 15."""
+        m = re.fullmatch(r'c\.([ls])([wd])', rule.head)
+        if not m:
+            return None
+        a, b = rnd.randrange(8, 16), rnd.randrange(8, 16)
+        off = rnd.randrange(0, 128 if m[2] == 'w' else 256, 4 if m[2] == 'w' else 8)
+        return f'{rule.head} x{a}, [x{b} + {off}]' if m[1] == 'l' else f'{rule.head} [x{b} + {off}], x{a}'
 
     def __init__(s, lib=None):
         super().__init__('rv64', lib or os.path.join(ROOT, 'lib', 'rv64.fi'))
@@ -154,7 +171,7 @@ class Rv64(Isa):
         return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r'[xf]\d+', n)]
 
     # Linux signal a user-mode trap raises under qemu-user, for statements Unicorn cannot run
-    signal_of = {'ebreak': 5, 'illegal': 4}
+    signal_of = {'ebreak': 5, 'illegal': 4, 'misaligned': 7}
     trap_only = ('ebreak', 'c.ebreak')
 
     def quirk(s, t):
@@ -176,6 +193,44 @@ class Rv64(Isa):
             if base and t.regs['reg', base] == M:
                 return 'QEMU marks "no reservation" as address -1, so SC to -1 looks reserved'
         return None
+
+    # ---- the QEMU tier: one program of blocks, each loading registers, running its lines and dumping
+    qemu_bin, elf_machine, q_mark, q_helpers = 'qemu-riscv64-static', 243, 'addi x30, x0, 77', ''
+    q_int = range(1, 31)
+    q_slots = [f'x{j}' for j in range(31)] + ['fcsr'] + [f'f{j}' for j in range(32)]
+
+    def q_fit(s, m, regs, rnd, fp):
+        if fp:
+            for j in range(32):
+                regs[f'f{j}'] = m.R['freg'][j] = s.rand_value('freg', rnd)
+            m.S['frm'] = rnd.choice([0, 1, 2, 3, 4])
+            m.S['fflags'] = s.rand_value('fflags', rnd)
+            regs['fcsr'] = m.S['frm'] << 5 | m.S['fflags']
+
+    def q_load(s, regs, fused):
+        out = []
+        if 'fcsr' in regs:
+            for j in fused:              # only the registers the block names: the rest agree already
+                out += [f'li x5, {regs[f"f{j}"]}', f'fmv.d.x f{j}, x5']
+            out += [f'li x5, {regs["fcsr"]}', 'csrrw x0, 3, x5']
+        return out + [f'li x{k}, {v}' for k, v in regs.items() if isinstance(k, int)]
+
+    def q_dump(s, at, regs, fused):
+        out = [f'li x31, {at}'] + [f'sd [x31 + {8 * j}], x{j}' for j in range(1, 31)]
+        if 'fcsr' in regs:
+            out += ['csrrs x5, 3, x0', 'sd [x31 + 248], x5'] + [f'fsd [x31 + {256 + 8 * j}], f{j}' for j in fused]
+        return out
+
+    def q_sys(s, n, *args):
+        return [f'li x{10 + k}, {a}' for k, a in enumerate(args)] + [f'li x17, {n}', 'ecall']
+
+    def q_syscall(s, R):
+        a = R['reg']
+        return a[17], a[10], a[11], a[12], lambda v: a.__setitem__(10, v)
+
+    q_trap = 'ecall'
+    q_skip = ()           # rules that may end the program: judged by Unicorn only
+    no_oracle = {}        # head: why no oracle can run it (DECISIONS.md); reported, not a failure
 
     def prelude(s, rule, stmt, rnd):
         """Statements to run first, so that a rule's state-dependent paths are reached."""
@@ -250,6 +305,48 @@ class A64(Isa):
     def fp_rule(s, rule):
         return rule.head.startswith(('f', 'scvtf'))
 
+    def make_statement(s, rule, rnd, cls_regs):
+        if rule.head.startswith('casp'):               # register pairs: even, then the next
+            p = 'w' if rule.pat[1][2] == 'wreg' else 'x'
+            a, b = rnd.randrange(0, 30, 2), rnd.randrange(0, 30, 2)
+            base = rnd.choice(cls_regs.get('reg') or ['x1'])
+            return f'{rule.head} {p}{a}, {p}{a + 1}, {p}{b}, {p}{b + 1}, [{base}]'
+        return None
+
+    _atomic = re.compile(r'(ld(add|clr|eor|set|smax|smin|umax|umin)|swp|cas)(a|al|l)?[bh]?$|ld(apr|apur|ar)|st(lr|lur)'
+                         r'|ld(a?)x[rp]|casp')
+
+    def quirk(s, t):
+        h = t.rule.head
+        if re.fullmatch(r'ld(smax|smin)(a|al|l)?[bh]?', h):
+            return 'Unicorn (QEMU 5) stores the wrong value for LDSMAX/LDSMIN: judged by QEMU'
+        if h in ('eret', 'eretaa', 'eretab', 'drps', 'dcps1', 'dcps2', 'dcps3', 'hvc', 'smc', 'hlt'):
+            return 'Unicorn runs at EL1, where these do not trap: judged by QEMU user mode'
+        why = s.q_quirk(t)
+        if why:
+            return why
+        if s._atomic.match(h):
+            base = re.search(r'\[(\w+)', t.lines[-1]).group(1)
+            i = s.lib.regs[base][1] if base in s.lib.regs else 31
+            a = t.regs['st', 'sp'] if i == 31 else t.regs['reg', i]
+            if a & 15:
+                return 'Unicorn (QEMU 5) predates FEAT_LSE2 alignment: judged by QEMU'
+        return None
+
+    def q_quirk(s, t):
+        h = t.rule.head
+        if re.fullmatch(r'stl?x(r[bh]?|p)', h):
+            base = re.search(r'\[(\w+)', t.lines[-1]).group(1)
+            i = s.lib.regs[base][1] if base in s.lib.regs else 31
+            a = t.regs.get(('st', 'sp')) if i == 31 else t.regs.get(('reg', i))
+            if a is None:
+                return 'base register value unknown'
+            data = t.lines[-1].split(None, 1)[1].split(',')[1].strip()      # the first register stored
+            size = {'b': 1, 'h': 2}.get(h[-1], 4 if data.startswith('w') else 8) * (2 if h.endswith('p') else 1)
+            if (a & 15) + size > 16:
+                return 'QEMU checks the monitor before alignment; Arm ExclusiveMonitorsPass faults first'
+        return None
+
     def uc_pc(s):
         return s.A.UC_ARM64_REG_PC
 
@@ -259,8 +356,65 @@ class A64(Isa):
     def regs(s, cls):
         return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r"[xdwf]\d+|xzr|wzr", n)]
 
-    signal_of = {'illegal': 4}
-    trap_only = ()
+    signal_of = {'illegal': 4, 'brk': 5, 'misaligned': 7}
+    trap_only = ('brk', 'udf', 'hlt', 'hvc', 'smc', 'eret', 'eretaa', 'eretab', 'drps', 'dcps1', 'dcps2', 'dcps3')
+
+    qemu_bin, elf_machine, q_mark, q_trap = 'qemu-aarch64-static', 183, 'mov x30, 77', 'svc'
+    q_skip = ('hint', 'autda', 'autdb', 'autia', 'autib', 'autdza', 'autdzb', 'autiza', 'autizb', 'autiasp', 'autibsp',
+              'autiaz', 'autibz', 'autia1716', 'autib1716',     # FEAT_FPAC: a failed authentication faults
+              'abs', 'cnt', 'ctz', 'smax', 'smin', 'umax', 'umin',   # FEAT_CSSC: QEMU 8.2 has none (SIGILL)
+              'wfet', 'wfit')                                         # FEAT_WFxT: nor these
+    no_oracle = {**{h: 'FEAT_CSSC: Unicorn and QEMU 8.2 have none' for h in ('abs', 'cnt', 'ctz', 'smax', 'smin', 'umax', 'umin')},
+                 **{h: 'FEAT_WFxT: Unicorn and QEMU 8.2 have none' for h in ('wfet', 'wfit')}}
+    q_int = [i for i in range(31) if i != 28]
+    q_slots = [f'x{j}' for j in range(28)] + ['nzcv', 'x29', 'x30', 'sp'] + [f'd{j}' for j in range(32)]
+    q_helpers = '''
+@says "mcheck helpers: MSR NZCV, MRS NZCV, MOV SP, MOV from SP"
+rule q.nzcv.set r:reg => emit 4, 0xD51B4200|r
+means
+    nf = lshr(r, 31) & 1
+    zf = lshr(r, 30) & 1
+    cf = lshr(r, 29) & 1
+    vf = lshr(r, 28) & 1
+end
+rule q.nzcv.get r:reg => emit 4, 0xD53B4200|r
+means r = (nf << 31) | (zf << 30) | (cf << 29) | (vf << 28)
+rule q.sp.set r:reg => emit 4, 0x9100001F|(r<<5)
+means sp = r
+rule q.sp.get r:reg => emit 4, 0x910003E0|r
+means r = sp
+'''
+
+    def q_fit(s, m, regs, rnd, fp):
+        regs['sp'] = m.S['sp'] = QSCR + 4096 + rnd.randrange(QSIZE - 8192) & ~15
+        regs['nzcv'] = rnd.randrange(16) << 28
+        for k, f in enumerate(('vf', 'cf', 'zf', 'nf')):
+            m.S[f] = regs['nzcv'] >> (28 + k) & 1
+        if fp:
+            for j in range(32):
+                regs[f'd{j}'] = m.R['freg'][j] = s.rand_value('freg', rnd)
+
+    def q_load(s, regs, fused):
+        out = []
+        for j in fused:
+            if f'd{j}' in regs:
+                out += [f'mov x16, {regs[f"d{j}"]}', f'fmov d{j}, x16']
+        out += [f'mov x16, {regs["nzcv"]}', 'q.nzcv.set x16', f'mov x16, {regs["sp"]}', 'q.sp.set x16']
+        return out + [f'mov x{k}, {v}' for k, v in regs.items() if isinstance(k, int)]
+
+    def q_dump(s, at, regs, fused):
+        out = [f'mov x28, {at}'] + [f'str x{j}, [x28 + {8 * j}]' for j in s.q_int]
+        out += ['q.nzcv.get x16', 'str x16, [x28 + 224]', 'q.sp.get x16', 'str x16, [x28 + 248]']
+        if any(f'd{j}' in regs for j in range(32)):
+            out += [f'fstr d{j}, [x28 + {256 + 8 * j}]' for j in fused]
+        return out
+
+    def q_sys(s, n, *args):
+        return [f'mov x{k}, {a}' for k, a in enumerate(args)] + [f'mov x8, {n}', 'svc 0']
+
+    def q_syscall(s, R):
+        a = R['reg']
+        return a[8], a[0], a[1], a[2], lambda v: a.__setitem__(0, v)
 
 
 ISAS = {'rv64': Rv64, 'a64': A64}
@@ -319,6 +473,8 @@ def operand(rnd, cls_regs, cap, cls, isa=None):
     if special is not None:
         return special
     r = rnd.random()
+    if r < .15:                    # small aligned offsets: compressed and scaled forms accept little else
+        return str(rnd.randrange(0, 256, rnd.choice([1, 2, 4, 8, 16])))
     if r < .3:
         return str(rnd.choice(EDGE))
     if r < .55:
@@ -329,6 +485,9 @@ def operand(rnd, cls_regs, cap, cls, isa=None):
 
 
 def statement(rule, rnd, cls_regs, isa=None):
+    made = isa.make_statement(rule, rnd, cls_regs) if isa else None
+    if made:
+        return made
     parts = []
     for item in rule.pat:
         if item[0] == 'lit':
@@ -467,7 +626,7 @@ def compare(isa, lib, t):
         raise Skip(bad)
     uregs, upc, utrap, uwrites, u = got
     a, apc, atrap = run_meaning(isa, lib, t, lambda: 0)
-    b, _, _ = run_meaning(isa, lib, t, lambda: M)
+    b, bpc, _ = run_meaning(isa, lib, t, lambda: M)
     if utrap == 'illegal' and atrap != 'illegal':
         raise Skip('the emulator does not know this instruction')
     if atrap and atrap.startswith('pc '):
@@ -497,7 +656,7 @@ def compare(isa, lib, t):
             break
     if (utrap or None) != (atrap or None):
         diffs.append(f'trap: emulator {utrap}, meaning {atrap}')
-    elif not utrap and apc != upc:
+    elif not utrap and apc != upc and apc == bpc:      # a next pc that differs between the runs is undefined
         diffs.append(f'next pc: emulator {upc:#x}, meaning {apc:#x}')
     return '; '.join(diffs) or None
 
@@ -754,7 +913,11 @@ def check(isa, n, seed, heads=None, use_z3=True, lib=None, quiet=False):
         untested = sorted({r.head for r in rules} - set(kinds))
         if untested:
             print(f'  not run by this oracle: {" ".join(untested)}')
-        for t, d in bad[:10]:
+        by = Counter(t.rule.head for t, _ in bad)
+        if len(by) > 1:
+            print('  differ by rule: ' + ' '.join(f'{h} {c}' for h, c in by.most_common()))
+        shown = set()
+        for t, d in [x for x in bad if not (x[0].rule.head in shown or shown.add(x[0].rule.head))][:24]:
             regs = ', '.join(f'x{i}={v:#x}' for (f, i), v in sorted(t.regs.items()) if f == 'reg' and any(f'x{i}' in re.findall(r'x\d+', l) for l in t.lines))
             print(f'  DIFFER {" / ".join(t.lines)}  [{t.code.hex()}] ({t.why}; {regs}): {d}')
     return ran, bad, set(kinds)
@@ -777,6 +940,8 @@ def pc_targets(m):
                 walk(st[3])
             elif st[0] == 'set' and st[1] == 'pc':
                 e = st[2]
+                if e == ('v', 'pc.next'):
+                    continue
                 if e[0] == 'v' and e[1] in caps:
                     out[e[1]] = 'abs'
                 elif e[0] == 'bin' and e[1] == '+' and e[2] == ('v', 'pc') and e[3][0] == 'v' and e[3][1] in caps:
@@ -824,14 +989,13 @@ class Program:
             for a in mem.reads | mem.writes:
                 if not lo <= a < hi:
                     raise RuntimeError(f'{s.lines[s.at[pc][0]]} at {pc:#x} touches unmapped {a:#x}')
-            if trap == 'ecall':
-                a = R['reg']
-                n = a[17]
+            if trap == s.isa.q_trap:
+                n, a0, a1, a2, ret = s.isa.q_syscall(R)
                 if n == 64:
-                    s.out += bytes(mem.load(1, a[11] + k) for k in range(a[12]))
-                    a[10] = a[12]
+                    s.out += bytes(mem.load(1, a1 + k) for k in range(a2))
+                    ret(a2)
                 elif n == 93:
-                    return a[10]
+                    return a0
                 else:
                     raise RuntimeError(f'syscall {n}')
             elif trap:
@@ -853,7 +1017,7 @@ def qemu_tests(isa, rules, n, rnd):
     usable = []
     for r in rules:
         tg = pc_targets(r.meaning)
-        if 'indirect' in tg.values() or any(r.head == h for h in ('ecall', 'ebreak', 'c.ebreak')):
+        if 'indirect' in tg.values() or r.head in ('ecall', 'svc') + isa.trap_only + isa.q_skip:
             continue
         usable.append((r, tg))
     per = max(1, n // max(1, len(usable)))
@@ -863,8 +1027,9 @@ def qemu_tests(isa, rules, n, rnd):
         for r, tg in usable:
             short = per - count[r.where]
             for _ in range(short * (2 + 2 * attempt) if short > 0 else 0):
-                parts = []
-                for item in r.pat:
+                made = isa.make_statement(r, rnd, cls_regs) if not tg else None
+                parts = [made] if made else []
+                for item in (() if made else r.pat):
                     if item[0] == 'lit':
                         parts.append(mn.text([item[1]]))
                     elif item[1] in tg:
@@ -872,9 +1037,11 @@ def qemu_tests(isa, rules, n, rnd):
                     else:
                         parts.append(operand(rnd, cls_regs, item[1], item[2], isa))
                 stmt = (parts[0] + ' ' + ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')).strip()
+                if '$' in stmt and not tg:
+                    continue                  # an address relative to the test's own place: not where the block lands
                 lines = isa.prelude(r, stmt, rnd) + [stmt]
                 if tg:
-                    lines += ['addi x30, x0, 77', f'T{label}:']
+                    lines += [isa.q_mark, f'T{label}:']
                 label += 1
                 want.append((r, lines))
         if not want:
@@ -890,41 +1057,45 @@ def qemu_tests(isa, rules, n, rnd):
     return blocks
 
 
-def fit_regs(isa, lib, lines, rnd, fp=False):
-    """Registers for a block such that its meaning touches only scratch memory and does not trap.
+def fit_regs(isa, lib, lines, rnd, fp=False, want_trap=False, tries=40):
+    """Registers for a block such that its meaning touches only scratch memory and does not trap (with
+    want_trap: such that its last line traps, whatever `undefined` is; then (regs, trap)).
     Integer registers are keyed by number; with fp, also 'f0'..'f31' and 'fcsr'."""
-    for _ in range(40):
+    for _ in range(tries):
         regs = {}
-        for i in range(1, 31):
+        for i in isa.q_int:
             r = rnd.random()
             regs[i] = (QSCR + 4096 + rnd.randrange(QSIZE - 8192) if r < .6 else rnd.choice(EDGE) if r < .8
                        else rnd.getrandbits(64)) & M
         m = mn.Machine(lib, fill)
         for i, v in regs.items():
             m.R['reg'][i] = v
-        if fp:
-            for j in range(32):
-                regs[f'f{j}'] = m.R['freg'][j] = isa.rand_value('freg', rnd)
-            m.S['frm'] = rnd.choice([0, 1, 2, 3, 4])
-            m.S['fflags'] = isa.rand_value('fflags', rnd)
-            regs['fcsr'] = m.S['frm'] << 5 | m.S['fflags']
-        ok = True
+        isa.q_fit(m, regs, rnd, fp)
+        ok, trapped = True, None
         try:
             for l in lines:
-                if l.endswith(':') or l.startswith('addi x30'):
+                if l.endswith(':') or l == isa.q_mark:
                     continue
                 found = lib.find(l.replace('$', '0'))
                 if not found:
                     break
                 ir = lib.bind(found[0], found[1], {'$': 0, **{w: 0 for w in re.findall(r'T\d+', l)}})
+                if want_trap and l == lines[-1]:
+                    m2 = mn.Machine(lib, fill)
+                    m2.R = {f: list(v) for f, v in m.R.items()}
+                    m2.S = dict(m.S)
+                    _, other = mn.Concrete.build(ir, 0, 4, m.bits)(m2.R, m2.S, m2.mem, lambda: M)
                 _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
                 if trap:
-                    ok = False
+                    if want_trap and l == lines[-1] and trap == other:
+                        trapped = trap
+                    else:
+                        ok = False
         except (KeyError, RuntimeError):
             ok = False
         acc = m.mem.reads | m.mem.writes
-        if ok and all(QSCR <= a < QSCR + QSIZE for a in acc):
-            return regs
+        if ok and all(QSCR <= a < QSCR + QSIZE for a in acc) and bool(trapped) == want_trap:
+            return (regs, trapped) if want_trap else regs
     return None
 
 
@@ -935,12 +1106,14 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     rnd = random.Random(seed)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
     blocks = qemu_tests(isa, rules, n, rnd)
-    bad, fails = [], []
+    bad, fails, kept = [], [], []
     for k in range(0, len(blocks), CHUNK):
-        b, q = qemu_program(isa, blocks[k:k + CHUNK], quiet)
+        b, q, ran = qemu_program(isa, blocks[k:k + CHUNK], quiet)
         bad += b
+        kept += ran
         if q.returncode:
             fails.append(f'qemu exit {q.returncode}: {q.stderr.decode()[-200:]}')
+    blocks = kept
     kinds = Counter(r.head for r, _, _ in blocks)
     if not quiet:
         progs = (len(blocks) + CHUNK - 1) // CHUNK
@@ -958,44 +1131,82 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     return len(blocks), bad, set(kinds)
 
 
+def helper_lib(isa, td):
+    """The ISA's library plus the QEMU tier's helper rules (with meanings), as one file to include."""
+    if not isa.q_helpers:
+        return isa.libpath, isa.lib
+    open(f'{td}/h.fi', 'w').write(f'include "{isa.libpath}"\n{isa.q_helpers}')
+    return f'{td}/h.fi', mn.Lib(f'{td}/h.fi')
+
+
+def faulting_statement(isa, elf, names, td):
+    """Rerun a program QEMU killed with a signal, tracing it: the index of the body line that faulted.
+    A translation block ends just before an instruction that faults when translated, or at one that faults
+    when run; the last block executed covers the fault."""
+    subprocess.run([isa.qemu_bin, '-cpu', 'max', '-d', 'exec,nochain,in_asm', '-D', f'{td}/trace', elf],
+                   capture_output=True, timeout=600)
+    log = open(f'{td}/trace').read()
+    starts = [int(m.group(1), 16) for m in re.finditer(r'Trace \d+: 0x[0-9a-f]+ \[[0-9a-f]+/([0-9a-f]+)/', log)]
+    if not starts:
+        return None
+    last, size = starts[-1], 0
+    for tb in log.split('IN:'):
+        m = re.search(r'0x([0-9a-f]+):', tb)
+        if m and int(m.group(1), 16) == last:
+            size = sum(len(x) for x in re.findall(r'OBJD-T: ([0-9a-f]+)', tb)) // 2
+    qs = sorted((v, int(k[1:])) for k, v in names.items() if re.fullmatch(r'Q\d+', k))
+    hit = [k for v, k in qs if last <= v < last + size + 4]
+    return hit[-1] if hit else None
+
+
 def qemu_program(isa, blocks, quiet):
     """Assemble the blocks into one program, run it on QEMU and by meaning, compare the dumps."""
-    lib = isa.lib
+    killed = []
     with tempfile.TemporaryDirectory() as td:
+        libpath, lib = helper_lib(isa, td)
         open(f'{td}/scr.bin', 'wb').write(bytes(fill(a) for a in range(QSCR, QSCR + QSIZE)))
-        src = [f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
-               f'fill {QSCR} - $', 'scr:', f'emit 1, file("{td}/scr.bin")', 'start:']
-        body = []
-        for i, (r, lines, regs) in enumerate(blocks):
-            fp = 'fcsr' in regs
-            fused = sorted({int(x) for l in lines for x in re.findall(r'\bf(\d+)\b', l)})
-            if fp:
-                for j in fused:              # only the registers the block names: the rest agree already
-                    body += [f'li x5, {regs[f"f{j}"]}', f'fmv.d.x f{j}, x5']
-                body += [f'li x5, {regs["fcsr"]}', 'csrrw x0, 3, x5']
-            body += [f'li x{k}, {v}' for k, v in regs.items() if isinstance(k, int)]
-            body += lines
-            body += [f'li x31, dump + {BLOCK * i}'] + [f'sd [x31 + {8 * j}], x{j}' for j in range(1, 31)]
-            if fp:
-                body += ['csrrs x5, 3, x0', 'sd [x31 + 248], x5'] + [f'fsd [x31 + {256 + 8 * j}], f{j}' for j in fused]
-        body += [f'li x10, 1', 'li x11, dump', f'li x12, {BLOCK * len(blocks)}', 'li x17, 64', 'ecall',
-                 'li x10, 1', f'li x11, {QSCR}', f'li x12, {QSIZE}', 'li x17, 64', 'ecall',
-                 'li x10, 0', 'li x17, 93', 'ecall']
-        lab = []
-        for k, l in enumerate(body):
-            lab.append(l if l.endswith(':') else f'Q{k}:\n{l}')
-        src += lab + ['image_end:', 'let dump = (image_end + 4095) & -4096',
-                      f'let bss_end = dump + {BLOCK * len(blocks) + 4096}']
-        open(f'{td}/q.fi', 'w').write('\n'.join(src) + '\n')
-        p = subprocess.run([FIAT, '--names', f'{td}/n', f'{td}/q.fi', f'{td}/q.elf'], capture_output=True, text=True)
-        if p.returncode:
-            raise RuntimeError(p.stderr[-3000:])
-        os.chmod(f'{td}/q.elf', 0o755)
-        names = {}
-        for line in open(f'{td}/n'):
-            nm, v, *_ = line.split()
-            names[nm] = int(v)
-        q = subprocess.run(['qemu-riscv64-static', '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
+        while True:
+            src = [f'include "{libpath}"', f'let ELF_MACHINE = {isa.elf_machine}', f'include "{ROOT}/lib/elf.fi"',
+                   f'fill {QSCR} - $', 'scr:', f'emit 1, file("{td}/scr.bin")', 'start:']
+            body, owner = [], []
+            for i, (r, lines, regs) in enumerate(blocks):
+                fused = sorted({int(x) for l in lines for x in re.findall(r'\b[fds](\d+)\b', l)})
+                part = isa.q_load(regs, fused) + lines + isa.q_dump(f'dump + {BLOCK * i}', regs, fused)
+                body += part
+                owner += [i] * len(part)
+            body += isa.q_sys(64, 1, 'dump', BLOCK * len(blocks)) + isa.q_sys(64, 1, QSCR, QSIZE) + isa.q_sys(93, 0)
+            lab, line_of = [], {}
+            for k, l in enumerate(body):
+                if not l.endswith(':'):
+                    lab.append(f'Q{k}:')
+                line_of[len(src) + len(lab) + 1] = k
+                lab.append(l)
+            src += lab + ['image_end:', 'let dump = (image_end + 4095) & -4096',
+                          f'let bss_end = dump + {BLOCK * len(blocks) + 4096}']
+            open(f'{td}/q.fi', 'w').write('\n'.join(src) + '\n')
+            p = subprocess.run([FIAT, '--names', f'{td}/n', f'{td}/q.fi', f'{td}/q.elf'], capture_output=True, text=True)
+            if p.returncode:
+                # an operand that assembled alone may not at the block's place in the program (an absolute target)
+                m = re.search(r'q\.fi:(\d+):', p.stderr)
+                k = line_of.get(int(m.group(1))) if m else None
+                if k is None or k >= len(owner):
+                    raise RuntimeError(p.stderr[-3000:])
+                blocks = blocks[:owner[k]] + blocks[owner[k] + 1:]
+                continue
+            os.chmod(f'{td}/q.elf', 0o755)
+            names = {}
+            for line in open(f'{td}/n'):
+                nm, v, *_ = line.split()
+                names[nm] = int(v)
+            q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
+            if q.returncode >= 0:
+                break
+            k = faulting_statement(isa, f'{td}/q.elf', names, td)
+            if k is None or k >= len(owner):
+                break
+            r, lines, regs = blocks[owner[k]]
+            killed.append((lines, regs, [f'QEMU signal {-q.returncode} at {body[k]}']))
+            blocks = blocks[:owner[k]] + blocks[owner[k] + 1:]
         image = open(f'{td}/q.elf', 'rb').read()
         if os.environ.get('MCHECK_KEEP'):
             subprocess.run(['cp', f'{td}/q.elf', f'{td}/q.fi', f'{td}/n', os.environ['MCHECK_KEEP']])
@@ -1016,20 +1227,19 @@ def qemu_program(isa, blocks, quiet):
         results.append(bytes(P.out))
     want, alt = results
     got = q.stdout
-    bad = []
+    bad = list(killed)
     for i, (r, lines, regs) in enumerate(blocks):
         a, b, c = (x[BLOCK * i:BLOCK * (i + 1)] for x in (got, want, alt))
         if a != b:
-            names = [f'x{j}' for j in range(32)] + [f'f{j}' for j in range(32)]
-            names[31] = 'fcsr'
-            regs_bad = [names[j] for j in range(1, 64) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
+            names = isa.q_slots
+            regs_bad = [names[j] for j in range(64) if a[8 * j:8 * j + 8] != b[8 * j:8 * j + 8] and b[8 * j:8 * j + 8] == c[8 * j:8 * j + 8]]
             if regs_bad or len(a) != len(b):
                 bad.append((lines, regs, regs_bad or ['missing dump']))
     scr_q, scr_m = got[BLOCK * len(blocks):], want[BLOCK * len(blocks):]
     if scr_q != scr_m:
         k = next((j for j in range(min(len(scr_q), len(scr_m))) if scr_q[j] != scr_m[j]), min(len(scr_q), len(scr_m)))
         bad.append((['(scratch memory)'], {}, [f'first difference at {QSCR + k:#x}']))
-    return bad, q
+    return bad, q, blocks
 
 
 def check_traps(isa, heads=None, quiet=False):
@@ -1039,20 +1249,20 @@ def check_traps(isa, heads=None, quiet=False):
     rules = [r for r in isa.rules() if r.head in isa.trap_only and (not heads or r.head in heads)]
     bad, kinds = [], set()
     for r in rules:
-        stmt = mn.text([it[1] if it[0] == 'lit' else '0' for it in r.pat])
+        stmt = mn.text([it[1] if it[0] == 'lit' else ('n', 0) for it in r.pat])
         m = mn.Machine(isa.lib, fill)
         found = isa.lib.find(stmt)
         ir = isa.lib.bind(found[0], found[1], {'$': 0})
         _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
         with tempfile.TemporaryDirectory() as td:
             open(f'{td}/t.fi', 'w').write('\n'.join([
-                f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
-                'start:', stmt, 'li x10, 0', 'li x17, 93', 'ecall', 'image_end:', 'let bss_end = image_end']) + '\n')
+                f'include "{isa.libpath}"', f'let ELF_MACHINE = {isa.elf_machine}', f'include "{ROOT}/lib/elf.fi"',
+                'start:', stmt, *isa.q_sys(93, 0), 'image_end:', 'let bss_end = image_end']) + '\n')
             p = subprocess.run([FIAT, f'{td}/t.fi', f'{td}/t.elf'], capture_output=True, text=True)
             if p.returncode:
                 raise RuntimeError(p.stderr[-2000:])
             os.chmod(f'{td}/t.elf', 0o755)
-            q = subprocess.run(['qemu-riscv64-static', '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
+            q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
         kinds.add(r.head)
         want = -isa.signal_of.get(trap, 0) if trap else 0
         if q.returncode != want:
@@ -1062,6 +1272,64 @@ def check_traps(isa, heads=None, quiet=False):
         for stmt, d in bad:
             print(f'  DIFFER {stmt}: {d}')
     return len(kinds), bad, kinds
+
+
+def has_trap(body):
+    return any(st[0] == 'trap' or st[0] == 'if' and (has_trap(st[2]) or has_trap(st[3])) for st in body)
+
+
+def check_faults(isa, n, seed, heads=None, quiet=False):
+    """Rules whose meaning may trap: for each, states where it does, one small program each, whose QEMU
+    signal must be the trap's. The QEMU tier proper only runs states that do not trap."""
+    rnd = random.Random(seed)
+    rules = [r for r in isa.rules() if (not heads or r.head in heads) and has_trap(r.meaning.body)
+             and r.head not in isa.trap_only + isa.q_skip and not pc_targets(r.meaning)]
+    cls_regs = {}
+    for r in rules:
+        for it in r.pat:
+            if it[0] == 'cap' and it[2] and it[2] not in cls_regs:
+                cls_regs[it[2]] = [x for x in isa.regs(it[2]) if isa.lib.regs[x][1] not in isa.reserved_qemu]
+    bad, kinds, ran = [], set(), 0
+    with tempfile.TemporaryDirectory() as td:
+        libpath, _ = helper_lib(isa, td)
+        for r in rules:
+            got = 0
+            for attempt in range(40):
+                if got >= n:
+                    break
+                stmt = statement(r, rnd, cls_regs, isa)
+                if '$' in stmt:
+                    continue
+                lines = isa.prelude(r, stmt, rnd) + [stmt]
+                fit = fit_regs(isa, isa.lib, lines, rnd, isa.fp_rule(r), want_trap=True, tries=20)
+                if not fit:
+                    continue
+                regs, trap = fit
+                shim = Test(r, lines, {**{('reg', k): v for k, v in regs.items() if isinstance(k, int)},
+                                       **{('st', k): v for k, v in regs.items() if k == 'sp'}}, 'fault')
+                if isa.q_quirk(shim):
+                    continue
+                fused = sorted({int(x) for l in lines for x in re.findall(r'\b[fds](\d+)\b', l)})
+                open(f'{td}/t.fi', 'w').write('\n'.join([
+                    f'include "{libpath}"', f'let ELF_MACHINE = {isa.elf_machine}', f'include "{ROOT}/lib/elf.fi"',
+                    'start:', *isa.q_load(regs, fused), *lines, *isa.q_sys(93, 0),
+                    f'fill {QSCR} - $', 'scr:', f'fill {QSIZE}', 'image_end:', 'let bss_end = image_end']) + '\n')
+                p = subprocess.run([FIAT, f'{td}/t.fi', f'{td}/t.elf'], capture_output=True, text=True)
+                if p.returncode:
+                    continue
+                os.chmod(f'{td}/t.elf', 0o755)
+                q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
+                got += 1
+                ran += 1
+                kinds.add(r.head)
+                want = -isa.signal_of.get(trap, 0)
+                if q.returncode != want:
+                    bad.append((' / '.join(lines), f'meaning traps {trap!r} (signal {-want}), QEMU exit {q.returncode}'))
+    if not quiet:
+        print(f'mcheck {isa.name} faults: {ran} trapping states over {len(kinds)} rules; {len(bad)} differ from QEMU')
+        for stmt, d in bad[:10]:
+            print(f'  DIFFER {stmt}: {d}')
+    return ran, bad, kinds
 
 
 # ---------------------------------------------------------------- planted mistakes
@@ -1115,7 +1383,7 @@ PLANTS = {
          'csel.eq', 'csel.eq with operands swapped'),
         ('a64.fi', '| (~v >> 16) == 0 => emit 4, 0x92800000|((~v)<<5)|d', '| (~v >> 16) == 0 => emit 4, 0xD2800000|((~v)<<5)|d',
          'mov', 'mov emitting movz for movn'),
-        ('a64.fi', '    if (a & 7) != 0\n        trap "misaligned"\n    end\n    v = load(8, a)\n    store(8, a, v + s)',
+        ('a64.fi', '    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block\n        trap "misaligned"\n    end\n    v = load(8, a)\n    store(8, a, v + s)',
          '    v = load(8, a)\n    store(8, a, v + s)', 'ldaddal', 'ldaddal ignoring alignment'),
     ],
 }
@@ -1140,9 +1408,13 @@ def plant(isa_cls, n, seed):
             for s in range(seed, seed + 3):
                 ran, bad, _ = check(isa, n, s, {head}, quiet=True)
                 oracle = 'Unicorn'
-                if not ran:
-                    ran, bad, _ = check_qemu(isa, n, s, {head}, quiet=True)
+                if not ran or not bad:
+                    ran2, bad, _ = check_qemu(isa, n, s, {head}, quiet=True)
                     oracle = 'QEMU'
+                    if not bad:
+                        ran2, bad, _ = check_faults(isa, 3, s, {head}, quiet=True)
+                        oracle = 'QEMU (faults)'
+                    ran = ran or ran2
                 if bad:
                     caught = True
                     print(f'  caught   {what}: {len(bad)}/{ran} tests differ from {oracle} (seed {s})')
@@ -1183,9 +1455,13 @@ def main():
         ran, bad, kinds = check_traps(isa, heads)
         failed |= bool(bad)
         seen |= kinds
+        ran, bad, kinds = check_faults(isa, 3, a.seed, heads)
+        failed |= bool(bad)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
-    never = sorted({r.head for r in rules} - seen)
+    never = sorted({r.head for r in rules} - seen - set(isa.no_oracle))
+    none = sorted(({r.head for r in rules} - seen) & set(isa.no_oracle))
     print(f'mcheck {isa.name}: {len(seen)}/{len({r.head for r in rules})} instructions with meanings checked by an oracle'
+          + (f'; no oracle: {" ".join(none)}' if none else '')
           + (f'; never checked: {" ".join(never)}' if never else '') + f' ({time.time() - t0:.0f}s)')
     sys.exit(1 if failed or never else 0)
 

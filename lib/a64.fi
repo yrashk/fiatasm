@@ -536,6 +536,98 @@ means
     end
 end
 
+@says "post-indexed 32-bit load: LDR Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
+@from "Arm ARM A-profile, C6.2 LDR (immediate, post-index), 32-bit"
+rule ldr.post d:wreg, [b:reg + o]
+    assert fits(9, o), "ldr.post offset must fit signed 9 bits"
+    emit 4, 0xB8400400|((o&0x1FF)<<12)|(b<<5)|d
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    v = load(4, a)
+    w = a + o
+    if idx(b) == 31
+        sp = w
+    else
+        b = w
+    end
+    d = v
+    if (idx(d) == idx(b)) & (idx(b) != 31)
+        d = undefined
+    end
+end
+@says "post-indexed 32-bit store: STR Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
+@from "Arm ARM A-profile, C6.2 STR (immediate, post-index), 32-bit"
+rule str.post s:wreg, [b:reg + o]
+    assert fits(9, o), "str.post offset must fit signed 9 bits"
+    emit 4, 0xB8000400|((o&0x1FF)<<12)|(b<<5)|s
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    store(4, a, s)
+    w = a + o
+    if idx(b) == 31
+        sp = w
+    else
+        b = w
+    end
+end
+@says "post-indexed byte load: LDRB Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
+@from "Arm ARM A-profile, C6.2 LDRB (immediate, post-index)"
+rule ldrb.post d:wreg, [b:reg + o]
+    assert fits(9, o), "ldrb.post offset must fit signed 9 bits"
+    emit 4, 0x38400400|((o&0x1FF)<<12)|(b<<5)|d
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    v = load(1, a)
+    w = a + o
+    if idx(b) == 31
+        sp = w
+    else
+        b = w
+    end
+    d = v
+    if (idx(d) == idx(b)) & (idx(b) != 31)
+        d = undefined
+    end
+end
+@says "post-indexed byte store: STRB Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
+@from "Arm ARM A-profile, C6.2 STRB (immediate, post-index)"
+rule strb.post s:wreg, [b:reg + o]
+    assert fits(9, o), "strb.post offset must fit signed 9 bits"
+    emit 4, 0x38000400|((o&0x1FF)<<12)|(b<<5)|s
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    store(1, a, s)
+    w = a + o
+    if idx(b) == 31
+        sp = w
+    else
+        b = w
+    end
+end
+@says "ADD (shifted register), LSL only: the scaled index the overlays emit"
+@from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
+rule add d:reg, n:reg, m:reg, lsl k
+    assert (k >> 6) == 0, "add shift must be 0..63"
+    emit 4, 0x8B000000|(m<<16)|((k&63)<<10)|(n<<5)|d
+end
+means d = n + (m << k)
+
 @says "PC-relative address within +/- 1 MiB (signed 21-bit byte offset)"
 @from "Arm ARM A-profile, C6.2 ADR"
 rule adr d:reg, t
@@ -948,7 +1040,7 @@ means d = !(!zf & (nf == vf))
 
 ; ---- LSE Atomics (ARMv8.1-A) and barriers ----
 
-@says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]; without FEAT_LSE2 an unaligned address faults"
+@says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]; under FEAT_LSE2 (Armv8.4) an access that crosses a 16-byte block faults"
 @from "Arm ARM A-profile, C6.2 LDADDAL (64-bit)"
 rule ldaddal s:reg, t:reg, [b:reg] => emit 4, 0xF8E00000|(s<<16)|(b<<5)|t
 means
@@ -956,7 +1048,7 @@ means
     if idx(b) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
         trap "misaligned"
     end
     v = load(8, a)
@@ -971,7 +1063,7 @@ means
     if idx(b) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
         trap "misaligned"
     end
     v = load(8, a)
@@ -986,7 +1078,7 @@ means
     if idx(b) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
         trap "misaligned"
     end
     v = load(8, a)

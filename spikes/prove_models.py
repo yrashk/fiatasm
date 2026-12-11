@@ -48,6 +48,9 @@ def compile_transition(state):
                 return f'regs[{int(node[6:])}]', 64
             if node == 'init_mem':
                 return 'memory', None
+            if node.startswith('undef_'):
+                # A meaning's `undefined` (e.g. a guarded zero divisor): any value; a reached one would differ.
+                return '0', 64
             if node in ('true', 'false'):
                 return str(node == 'true'), None
             if node.startswith(('#x', '#b')):

@@ -121,46 +121,116 @@ means
 end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDA_64P_dp_1src)"
 rule autda d:reg, n:reg => emit 4, 0xDAC11800 | d | (n << 5)
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDZA_64Z_dp_1src)"
 rule autdza d:reg => emit 4, 0xDAC13BE0 | d
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDB_64P_dp_1src)"
 rule autdb d:reg, n:reg => emit 4, 0xDAC11C00 | d | (n << 5)
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDZB_64Z_dp_1src)"
 rule autdzb d:reg => emit 4, 0xDAC13FE0 | d
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA_64P_dp_1src)"
 rule autia d:reg, n:reg => emit 4, 0xDAC11000 | d | (n << 5)
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIZA_64Z_dp_1src)"
 rule autiza d:reg => emit 4, 0xDAC133E0 | d
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA1716_HI_hints)"
 rule autia1716 => emit 4, 0xD503219F
-means x17 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x17 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIASP_HI_hints)"
 rule autiasp => emit 4, 0xD50323BF
-means x30 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIAZ_HI_hints)"
 rule autiaz => emit 4, 0xD503239F
-means x30 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB_64P_dp_1src)"
 rule autib d:reg, n:reg => emit 4, 0xDAC11400 | d | (n << 5)
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIZB_64Z_dp_1src)"
 rule autizb d:reg => emit 4, 0xDAC137E0 | d
-means d = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB1716_HI_hints)"
 rule autib1716 => emit 4, 0xD50321DF
-means x17 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x17 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBSP_HI_hints)"
 rule autibsp => emit 4, 0xD50323FF
-means x30 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBZ_HI_hints)"
 rule autibz => emit 4, 0xD50323DF
-means x30 = undefined
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_32M_bitfield)"
 rule bfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
@@ -225,16 +295,28 @@ means
 end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAAZ_64_branch_reg)"
 rule blraaz n:reg => emit 4, 0xD63F081F | (n << 5)
-means pc = undefined
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAA_64P_branch_reg)"
 rule blraa n:reg, m:reg => emit 4, 0xD73F0800 | (n << 5) | m
-means pc = undefined
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRABZ_64_branch_reg)"
 rule blrabz n:reg => emit 4, 0xD63F0C1F | (n << 5)
-means pc = undefined
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAB_64P_branch_reg)"
 rule blrab n:reg, m:reg => emit 4, 0xD73F0C00 | (n << 5) | m
-means pc = undefined
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAAZ_64_branch_reg)"
 rule braaz n:reg => emit 4, 0xD61F081F | (n << 5)
 means pc = undefined
@@ -254,7 +336,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -270,7 +352,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -286,7 +368,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -302,7 +384,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -318,7 +400,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -334,7 +416,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -402,7 +484,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -418,7 +500,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -434,7 +516,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -450,7 +532,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -472,7 +554,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -497,7 +579,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -522,7 +604,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -547,7 +629,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -572,7 +654,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -597,7 +679,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -622,7 +704,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -647,7 +729,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -972,7 +1054,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -986,7 +1068,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1000,7 +1082,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1014,7 +1096,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1028,7 +1110,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1042,7 +1124,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1100,7 +1182,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1114,7 +1196,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1128,7 +1210,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1142,7 +1224,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1156,7 +1238,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     t = load(4, a)
@@ -1168,7 +1250,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     t = load(8, a)
@@ -1189,7 +1271,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     t = load(2, a)
@@ -1201,7 +1283,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     t = load(4, a)
@@ -1213,7 +1295,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     t = load(8, a)
@@ -1234,7 +1316,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     t = load(2, a)
@@ -1264,7 +1346,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     t = sext(16, load(2, a))
@@ -1276,7 +1358,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     t = sext(16, load(2, a))
@@ -1288,7 +1370,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     t = sext(32, load(4, a))
@@ -1300,7 +1382,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     t = load(4, a)
@@ -1312,7 +1394,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     t = load(8, a)
@@ -1333,7 +1415,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     t = load(2, a)
@@ -1345,7 +1427,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     excl = a
@@ -1365,7 +1447,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     excl = a
@@ -1385,7 +1467,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     excl = a
@@ -1399,7 +1481,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     excl = a
@@ -1424,7 +1506,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     excl = a
@@ -1438,7 +1520,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1452,7 +1534,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1466,7 +1548,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1480,7 +1562,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1494,7 +1576,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1508,7 +1590,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1522,7 +1604,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1536,7 +1618,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1594,7 +1676,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1608,7 +1690,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1622,7 +1704,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1636,7 +1718,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1650,7 +1732,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1664,7 +1746,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1678,7 +1760,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1692,7 +1774,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1706,7 +1788,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1720,7 +1802,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1734,7 +1816,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1748,7 +1830,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1806,7 +1888,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1820,7 +1902,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1834,7 +1916,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1848,7 +1930,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -1907,7 +1989,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1921,7 +2003,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1935,7 +2017,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1949,7 +2031,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -1963,7 +2045,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1977,7 +2059,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -1991,7 +2073,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2005,7 +2087,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2063,7 +2145,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2077,7 +2159,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2091,7 +2173,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2105,7 +2187,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2119,7 +2201,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2137,7 +2219,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2155,7 +2237,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2173,7 +2255,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2191,7 +2273,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2209,7 +2291,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2227,7 +2309,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2245,7 +2327,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2323,7 +2405,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2341,7 +2423,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2359,7 +2441,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2377,7 +2459,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2395,7 +2477,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2413,7 +2495,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2431,7 +2513,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2449,7 +2531,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2467,7 +2549,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2485,7 +2567,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2503,7 +2585,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2521,7 +2603,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2599,7 +2681,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2617,7 +2699,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2635,7 +2717,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2653,7 +2735,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2752,7 +2834,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2770,7 +2852,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2788,7 +2870,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2806,7 +2888,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -2824,7 +2906,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2842,7 +2924,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2860,7 +2942,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2878,7 +2960,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -2956,7 +3038,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2974,7 +3056,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -2992,7 +3074,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3010,7 +3092,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3028,7 +3110,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -3046,7 +3128,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -3064,7 +3146,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -3082,7 +3164,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -3100,7 +3182,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -3118,7 +3200,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -3136,7 +3218,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -3154,7 +3236,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -3232,7 +3314,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3250,7 +3332,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3268,7 +3350,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3286,7 +3368,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -3385,7 +3467,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     excl = a
@@ -3405,7 +3487,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 15) != 0
+    if ((a & 15) + 16) > 16
         trap "misaligned"
     end
     excl = a
@@ -3425,7 +3507,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     excl = a
@@ -3439,7 +3521,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     excl = a
@@ -3464,7 +3546,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     excl = a
@@ -3706,7 +3788,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     store(4, a, t)
@@ -3718,7 +3800,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     store(8, a, t)
@@ -3739,7 +3821,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     store(2, a, t)
@@ -3751,7 +3833,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     store(4, a, t)
@@ -3763,7 +3845,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     store(8, a, t)
@@ -3784,7 +3866,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     store(2, a, t)
@@ -3796,12 +3878,15 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(4, a, t1)
         store(4, a + 4, t2)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3812,12 +3897,15 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(8, a, t1)
         store(8, a + 8, t2)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3828,11 +3916,14 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(4, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3843,11 +3934,11 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if excl.valid & (excl == a)
         store(1, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3858,11 +3949,14 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(2, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3965,12 +4059,15 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(4, a, t1)
         store(4, a + 4, t2)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3981,12 +4078,15 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(8, a, t1)
         store(8, a + 8, t2)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -3997,11 +4097,14 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(4, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -4012,11 +4115,11 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if excl.valid & (excl == a)
         store(1, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -4027,11 +4130,14 @@ means
     if idx(n) == 31
         a = sp
     end
-    if excl.valid & (excl == a)      ; a held monitor is aligned: the load checked it
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
         store(2, a, t)
         s = 0
     else
-        s = 1                         ; fails without touching memory
+        s = 1
     end
     excl.valid = 0
 end
@@ -4068,7 +4174,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -4082,7 +4188,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -4096,7 +4202,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 3) != 0
+    if ((a & 15) + 4) > 16
         trap "misaligned"
     end
     v = load(4, a)
@@ -4110,7 +4216,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -4124,7 +4230,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -4138,7 +4244,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 7) != 0
+    if ((a & 15) + 8) > 16
         trap "misaligned"
     end
     v = load(8, a)
@@ -4196,7 +4302,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -4210,7 +4316,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -4224,7 +4330,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -4238,7 +4344,7 @@ means
     if idx(n) == 31
         a = sp
     end
-    if (a & 1) != 0
+    if ((a & 15) + 2) > 16
         trap "misaligned"
     end
     v = load(2, a)
@@ -5481,6 +5587,11 @@ rule hint imm
     emit 4, 0xD503201F | ((imm & 0x7F) << 5)
 end
 means
+    if ((imm >= 28) & (imm < 32)) | (imm == 12) | (imm == 14)   ; AUT*: may fault
+        if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+            trap "illegal"
+        end
+    end
     if (imm == 7) | ((imm >= 24) & (imm < 32))   ; XPACLRI, PAC*SP, AUT*SP, ...Z: x30 under keys
         x30 = undefined
     end

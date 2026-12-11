@@ -461,9 +461,13 @@ A register's class names its file, or a slice of one. A slice write is `zext` (c
 | `fits(N, E)` | 1 if E is an N-bit signed value |
 | `idx(R)` | the number of register capture R |
 | `decodebitmasks(N, immr, imms)` | the AArch64 logical immediate (Arm `DecodeBitMasks`) |
+| `crc32(POLY, ACC, V, N)` | ACC updated with the low N bytes of V by the reflected polynomial POLY, no inversion (Arm `CRC32*`) |
 | `fadd`, `fsub`, `fmul`, `fdiv` `(W, A, B, RM)`; `fsqrt(W, A, RM)`; `fma(W, A, B, C, RM)` | IEEE 754 binary32 or binary64 (W), exactly rounded in RISC-V mode RM (0 RNE, 1 RTZ, 2 RDN, 3 RUP, 4 RMM); a NaN result is the canonical NaN |
 | `f2i(W, A, N, SIGNED, RM)`, `i2f(W, A, N, SIGNED, RM)`, `f2f(W, A, W2, RM)` | conversions; an invalid `f2i` saturates as RISC-V does |
 | `feq`, `flt`, `fle`, `fmin`, `fmax` `(W, A, B)`; `fclass(W, A)`; `fisnan(W, A)` | comparisons and classes (RISC-V `fmin`/`fmax`, F 2.2) |
+| `frint(W, A, RM)` | A rounded to an integral value in its own format (Arm `FRINT*`) |
+| `fjcvt(64, A)` | A truncated to int32 modulo 2^32, 0 for NaN and infinity; bit 32 is 1 when exact and in range (Arm `FJCVTZS`) |
+| `fissnan(W, A)` | 1 if A is a signalling NaN |
 | `fprop(W, A, B)` | the NaN AArch64 returns for NaN operands (default NaN off: the first signalling, else the first quiet, quietened) |
 | `fbox(32, A)`, `funbox(32, A)` | RISC-V NaN-boxing of a single in a 64-bit register |
 | `fexc(OP(...))` | the RISC-V exception flags (NV 16, DZ 8, OF 4, UF 2, NX 1) that OP raises; tininess after rounding |
