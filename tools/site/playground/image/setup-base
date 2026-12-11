@@ -8,7 +8,7 @@ pkgs=$(sed 's/#.*//' "$dir/packages" "$dir/unkernel-packages" | awk 'NF' | sort 
 apt-get update -qq
 # shellcheck disable=SC2086
 apt-get install -y -qq --no-install-recommends $pkgs
-apt-get clean
-rm -rf /var/lib/apt/lists/* /tmp/apt-*
+apt-get dist-clean
+mkdir -p /var/lib/apt/lists/partial
 
 "$dir/check-editors"

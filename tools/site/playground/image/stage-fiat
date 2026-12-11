@@ -27,6 +27,8 @@ cp -p build/fiat-repl-linux-rv64 "$out/bin/fiat-repl-linux-rv64"
 cp -p build/fiat-qemu "$out/bin/fiat-qemu"
 cp -p build/libfiat.a "$out/libfiat.a"
 cp -p include/fiat.h "$out/include/fiat.h"
+mkdir -p "$out/tools"
+cp -p tools/fiat-wasm.js "$out/tools/fiat-wasm.js"
 cp -R lib src examples "$out/"
 
 echo "stage-fiat: staged AArch64 Fiat prefix -> $out" >&2
