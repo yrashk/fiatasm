@@ -73,6 +73,7 @@ class FiatLSP:
         self.last_bytes = {} # root -> bytes
         self.last_stats = {} # root -> dict
         self.last_hash = {}  # root -> source tree fingerprint of successful build
+        self._file_cache = {} # path -> ((mtime_ns, size), (digest, child_paths) | None)
 
     def close(self):
         if self.p.poll() is None:
@@ -85,13 +86,19 @@ class FiatLSP:
         self.p.stdin.flush()
         self.sources[overlay_path(path)] = b
 
-    def source_hash(self, path, depth=0):
-        # Only ordinary source trees can use this cutoff. Resolve literal
-        # source dependencies and defer dynamically opened files to the engine.
-        if depth > 64:
-            return None
+    def _file_fingerprint(self, path):
+        """Return (own_digest, child_paths) for one source file, or None if dynamic/unreadable."""
         text = self.sources.get(overlay_path(path))
+        stat_key = None
         if text is None:
+            try:
+                st = os.stat(path)
+                stat_key = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                return None
+            cached = self._file_cache.get(path)
+            if cached is not None and cached[0] == stat_key:
+                return cached[1]
             try:
                 with open(path, 'rb') as source:
                     text = source.read()
@@ -99,14 +106,20 @@ class FiatLSP:
                 return None
         h = hashlib.blake2b(digest_size=16)
         h.update(os.fsencode(path) + b'\0')
+        children = []
+        base_dir = os.path.dirname(path)
         for raw in text.split(b'\n'):
             line = raw.lstrip(SOURCE_SPACE)
             if not line or line.startswith(b';'):
                 continue
             code = source_code(line)
             if code is None:
+                if stat_key is not None:
+                    self._file_cache[path] = (stat_key, None)
                 return None
             if b'file' in code and FILE_WORD.search(re.sub(LITERAL, b' ', code)):
+                if stat_key is not None:
+                    self._file_cache[path] = (stat_key, None)
                 return None
             h.update(b'S' + code + b'\n')
             if code.startswith((b'include', b'use', b'with')):
@@ -114,12 +127,33 @@ class FiatLSP:
                 if directive:
                     target = directive[1]
                     if not target or b'\0' in target:
+                        if stat_key is not None:
+                            self._file_cache[path] = (stat_key, None)
                         return None
-                    child = os.path.join(os.path.dirname(path), os.fsdecode(target))
-                    sub = self.source_hash(child, depth + 1)
-                    if sub is None:
-                        return None
-                    h.update(b'D' + sub)
+                    children.append(os.path.join(base_dir, os.fsdecode(target)))
+        res = (h.digest(), children)
+        if stat_key is not None:
+            self._file_cache[path] = (stat_key, res)
+        return res
+
+    def source_hash(self, path, depth=0):
+        # Only ordinary source trees can use this cutoff. Resolve literal
+        # source dependencies and defer dynamically opened files to the engine.
+        if depth > 64:
+            return None
+        fp = self._file_fingerprint(path)
+        if fp is None:
+            return None
+        own_digest, children = fp
+        if not children:
+            return own_digest
+        h = hashlib.blake2b(digest_size=16)
+        h.update(own_digest)
+        for child in children:
+            sub = self.source_hash(child, depth + 1)
+            if sub is None:
+                return None
+            h.update(b'D' + sub)
         return h.digest()
 
     def session_build(self, root):

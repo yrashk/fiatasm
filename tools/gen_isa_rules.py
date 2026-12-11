@@ -935,14 +935,10 @@ def generate_x64(cache_dir, online=False):
         sec_lines = sections_map.setdefault((e['grp'], e['manual_base']), [])
         sec_lines.append(f'@from "{from_str}"')
         if e['has_imm_op']:
-            sec_lines.append(f'rule {mnem} {e["fiat_pat"]}')
-            sec_lines.append('    assert imm >= 0')
-            sec_lines.append('    assert imm < 256')
             sec_lines.append(
-                f'    x.vex.i8 {pinfo["m"]}, {pinfo["w"]}, {pinfo["l"]}, {pinfo["pp"]}, '
-                f'0x{pinfo["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}, imm'
+                f'rule {mnem} {e["fiat_pat"]} => x.vex.i8 {pinfo["m"]}, {pinfo["w"]}, {pinfo["l"]}, '
+                f'{pinfo["pp"]}, 0x{pinfo["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}, imm'
             )
-            sec_lines.append('end')
         else:
             sec_lines.append(
                 f'rule {mnem} {e["fiat_pat"]} => x.vex {pinfo["m"]}, {pinfo["w"]}, {pinfo["l"]}, '
@@ -986,6 +982,8 @@ def generate_x64(cache_dir, online=False):
         '@says "VEX prefix + opcode + ModRM(mod=11) + imm8"',
         '@from "Intel SDM vol 2A, §2.3.5 The VEX Prefix"',
         'rule x.vex.i8 m, w, l, pp, op, r, v, b, imm',
+        '    assert imm >= 0',
+        '    assert imm < 256',
         '    x.vex m, w, l, pp, op, r, v, b',
         '    emit 1, imm & 0xFF',
         'end',

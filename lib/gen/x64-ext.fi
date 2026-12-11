@@ -41,6 +41,8 @@ end
 @says "VEX prefix + opcode + ModRM(mod=11) + imm8"
 @from "Intel SDM vol 2A, §2.3.5 The VEX Prefix"
 rule x.vex.i8 m, w, l, pp, op, r, v, b, imm
+    assert imm >= 0
+    assert imm < 256
     x.vex m, w, l, pp, op, r, v, b
     emit 1, imm & 0xFF
 end
@@ -48,17 +50,9 @@ end
 ; ---- Intel SDM Vol 2A–2C (BMI1/BMI2) (bmi) ----
 
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
-rule rorx o0:reg32, o1:reg32, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 3, 0xF0, o0, 0, o1, imm
-end
+rule rorx o0:reg32, o1:reg32, imm => x.vex.i8 3, 0, 0, 3, 0xF0, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
-rule rorx o0:reg, o1:reg, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 1, 0, 3, 0xF0, o0, 0, o1, imm
-end
+rule rorx o0:reg, o1:reg, imm => x.vex.i8 3, 1, 0, 3, 0xF0, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
 rule pdep o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF5, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PDEP, Intel XED BMI2)"
@@ -111,341 +105,117 @@ rule mulx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF6, o0, o1, o2
 ; ---- Intel SDM Vol 2A–2C (AVX) (avx) ----
 
 @from "Intel SDM Vol 2A–2C (AVX) (VBLENDPD, Intel XED AVX)"
-rule vblendpd o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x0D, o0, o1, o2, imm
-end
+rule vblendpd o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x0D, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VBLENDPD, Intel XED AVX)"
-rule vblendpd o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x0D, o0, o1, o2, imm
-end
+rule vblendpd o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x0D, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VBLENDPS, Intel XED AVX)"
-rule vblendps o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x0C, o0, o1, o2, imm
-end
+rule vblendps o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x0C, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VBLENDPS, Intel XED AVX)"
-rule vblendps o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x0C, o0, o1, o2, imm
-end
+rule vblendps o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x0C, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VCMPPD, Intel XED AVX)"
-rule vcmppd o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0xC2, o0, o1, o2, imm
-end
+rule vcmppd o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 1, 0, 0, 1, 0xC2, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VCMPPD, Intel XED AVX)"
-rule vcmppd o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0xC2, o0, o1, o2, imm
-end
+rule vcmppd o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 1, 0, 1, 1, 0xC2, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VCMPPS, Intel XED AVX)"
-rule vcmpps o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 0, 0xC2, o0, o1, o2, imm
-end
+rule vcmpps o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 1, 0, 0, 0, 0xC2, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VCMPPS, Intel XED AVX)"
-rule vcmpps o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 0, 0xC2, o0, o1, o2, imm
-end
+rule vcmpps o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 1, 0, 1, 0, 0xC2, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VEXTRACTF128, Intel XED AVX)"
-rule vextractf128 o0:xmm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x19, o1, 0, o0, imm
-end
+rule vextractf128 o0:xmm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x19, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VDPPD, Intel XED AVX)"
-rule vdppd o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x41, o0, o1, o2, imm
-end
+rule vdppd o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x41, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VDPPS, Intel XED AVX)"
-rule vdpps o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x40, o0, o1, o2, imm
-end
+rule vdpps o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x40, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VDPPS, Intel XED AVX)"
-rule vdpps o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x40, o0, o1, o2, imm
-end
+rule vdpps o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x40, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VEXTRACTPS, Intel XED AVX)"
-rule vextractps o0:reg32, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x17, o1, 0, o0, imm
-end
+rule vextractps o0:reg32, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x17, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
-rule vpermilpd o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x05, o0, 0, o1, imm
-end
+rule vpermilpd o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x05, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPERMILPD, Intel XED AVX)"
-rule vpermilpd o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x05, o0, 0, o1, imm
-end
+rule vpermilpd o0:ymm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x05, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
-rule vpermilps o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x04, o0, 0, o1, imm
-end
+rule vpermilps o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x04, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPERMILPS, Intel XED AVX)"
-rule vpermilps o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x04, o0, 0, o1, imm
-end
+rule vpermilps o0:ymm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x04, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPERM2F128, Intel XED AVX)"
-rule vperm2f128 o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x06, o0, o1, o2, imm
-end
+rule vperm2f128 o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x06, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VINSERTF128, Intel XED AVX)"
-rule vinsertf128 o0:ymm, o1:ymm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x18, o0, o1, o2, imm
-end
+rule vinsertf128 o0:ymm, o1:ymm, o2:xmm, imm => x.vex.i8 3, 0, 1, 1, 0x18, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VINSERTPS, Intel XED AVX)"
-rule vinsertps o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x21, o0, o1, o2, imm
-end
+rule vinsertps o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x21, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSHUFD, Intel XED AVX)"
-rule vpshufd o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x70, o0, 0, o1, imm
-end
+rule vpshufd o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSHUFHW, Intel XED AVX)"
-rule vpshufhw o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 2, 0x70, o0, 0, o1, imm
-end
+rule vpshufhw o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 2, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSHUFLW, Intel XED AVX)"
-rule vpshuflw o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 3, 0x70, o0, 0, o1, imm
-end
+rule vpshuflw o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 3, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRLDQ, Intel XED AVX)"
-rule vpsrldq o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x73, 3, o0, o1, imm
-end
+rule vpsrldq o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x73, 3, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSLLDQ, Intel XED AVX)"
-rule vpslldq o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x73, 7, o0, o1, imm
-end
+rule vpslldq o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x73, 7, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPALIGNR, Intel XED AVX)"
-rule vpalignr o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x0F, o0, o1, o2, imm
-end
+rule vpalignr o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x0F, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPBLENDW, Intel XED AVX)"
-rule vpblendw o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x0E, o0, o1, o2, imm
-end
+rule vpblendw o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x0E, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VROUNDPD, Intel XED AVX)"
-rule vroundpd o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x09, o0, 0, o1, imm
-end
+rule vroundpd o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x09, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VROUNDPD, Intel XED AVX)"
-rule vroundpd o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x09, o0, 0, o1, imm
-end
+rule vroundpd o0:ymm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x09, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VROUNDPS, Intel XED AVX)"
-rule vroundps o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x08, o0, 0, o1, imm
-end
+rule vroundps o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x08, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VROUNDPS, Intel XED AVX)"
-rule vroundps o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x08, o0, 0, o1, imm
-end
+rule vroundps o0:ymm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x08, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VSHUFPD, Intel XED AVX)"
-rule vshufpd o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0xC6, o0, o1, o2, imm
-end
+rule vshufpd o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 1, 0, 0, 1, 0xC6, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VSHUFPD, Intel XED AVX)"
-rule vshufpd o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0xC6, o0, o1, o2, imm
-end
+rule vshufpd o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 1, 0, 1, 1, 0xC6, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VSHUFPS, Intel XED AVX)"
-rule vshufps o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 0, 0xC6, o0, o1, o2, imm
-end
+rule vshufps o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 1, 0, 0, 0, 0xC6, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VSHUFPS, Intel XED AVX)"
-rule vshufps o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 0, 0xC6, o0, o1, o2, imm
-end
+rule vshufps o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 1, 0, 1, 0, 0xC6, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VMPSADBW, Intel XED AVX)"
-rule vmpsadbw o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x42, o0, o1, o2, imm
-end
+rule vmpsadbw o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x42, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSLLW, Intel XED AVX)"
-rule vpsllw o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x71, 6, o0, o1, imm
-end
+rule vpsllw o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x71, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSLLD, Intel XED AVX)"
-rule vpslld o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x72, 6, o0, o1, imm
-end
+rule vpslld o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x72, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSLLQ, Intel XED AVX)"
-rule vpsllq o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x73, 6, o0, o1, imm
-end
+rule vpsllq o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x73, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRAW, Intel XED AVX)"
-rule vpsraw o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x71, 4, o0, o1, imm
-end
+rule vpsraw o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x71, 4, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRAD, Intel XED AVX)"
-rule vpsrad o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x72, 4, o0, o1, imm
-end
+rule vpsrad o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x72, 4, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRLW, Intel XED AVX)"
-rule vpsrlw o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x71, 2, o0, o1, imm
-end
+rule vpsrlw o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x71, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRLD, Intel XED AVX)"
-rule vpsrld o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x72, 2, o0, o1, imm
-end
+rule vpsrld o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x72, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPSRLQ, Intel XED AVX)"
-rule vpsrlq o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0x73, 2, o0, o1, imm
-end
+rule vpsrlq o0:xmm, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0x73, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPEXTRB, Intel XED AVX)"
-rule vpextrb o0:reg32, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x14, o1, 0, o0, imm
-end
+rule vpextrb o0:reg32, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x14, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPEXTRW, Intel XED AVX)"
-rule vpextrw o0:reg32, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0xC5, o0, 0, o1, imm
-end
+rule vpextrw o0:reg32, o1:xmm, imm => x.vex.i8 1, 0, 0, 1, 0xC5, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPEXTRQ, Intel XED AVX)"
-rule vpextrq o0:reg, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 1, 0, 1, 0x16, o1, 0, o0, imm
-end
+rule vpextrq o0:reg, o1:xmm, imm => x.vex.i8 3, 1, 0, 1, 0x16, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPEXTRD, Intel XED AVX)"
-rule vpextrd o0:reg32, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x16, o1, 0, o0, imm
-end
+rule vpextrd o0:reg32, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x16, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPINSRB, Intel XED AVX)"
-rule vpinsrb o0:xmm, o1:xmm, o2:reg32, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x20, o0, o1, o2, imm
-end
+rule vpinsrb o0:xmm, o1:xmm, o2:reg32, imm => x.vex.i8 3, 0, 0, 1, 0x20, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPINSRW, Intel XED AVX)"
-rule vpinsrw o0:xmm, o1:xmm, o2:reg32, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 0, 1, 0xC4, o0, o1, o2, imm
-end
+rule vpinsrw o0:xmm, o1:xmm, o2:reg32, imm => x.vex.i8 1, 0, 0, 1, 0xC4, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPINSRD, Intel XED AVX)"
-rule vpinsrd o0:xmm, o1:xmm, o2:reg32, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x22, o0, o1, o2, imm
-end
+rule vpinsrd o0:xmm, o1:xmm, o2:reg32, imm => x.vex.i8 3, 0, 0, 1, 0x22, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPINSRQ, Intel XED AVX)"
-rule vpinsrq o0:xmm, o1:xmm, o2:reg, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 1, 0, 1, 0x22, o0, o1, o2, imm
-end
+rule vpinsrq o0:xmm, o1:xmm, o2:reg, imm => x.vex.i8 3, 1, 0, 1, 0x22, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPCMPESTRI, Intel XED AVX)"
-rule vpcmpestri o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x61, o0, 0, o1, imm
-end
+rule vpcmpestri o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x61, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPCMPISTRI, Intel XED AVX)"
-rule vpcmpistri o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x63, o0, 0, o1, imm
-end
+rule vpcmpistri o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x63, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPCMPESTRM, Intel XED AVX)"
-rule vpcmpestrm o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x60, o0, 0, o1, imm
-end
+rule vpcmpestrm o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x60, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VPCMPISTRM, Intel XED AVX)"
-rule vpcmpistrm o0:xmm, o1:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x62, o0, 0, o1, imm
-end
+rule vpcmpistrm o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x62, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX) (VADDPD, Intel XED AVX)"
 rule vaddpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x58, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VADDPD, Intel XED AVX)"
@@ -884,143 +654,51 @@ rule vmaskmovdqu o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0xF7, o0, 0, o1
 ; ---- Intel SDM Vol 2A–2C (AVX2) (avx2) ----
 
 @from "Intel SDM Vol 2A–2C (AVX2) (VPALIGNR, Intel XED AVX2)"
-rule vpalignr o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x0F, o0, o1, o2, imm
-end
+rule vpalignr o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x0F, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDW, Intel XED AVX2)"
-rule vpblendw o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x0E, o0, o1, o2, imm
-end
+rule vpblendw o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x0E, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VMPSADBW, Intel XED AVX2)"
-rule vmpsadbw o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x42, o0, o1, o2, imm
-end
+rule vmpsadbw o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x42, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFD, Intel XED AVX2)"
-rule vpshufd o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x70, o0, 0, o1, imm
-end
+rule vpshufd o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFHW, Intel XED AVX2)"
-rule vpshufhw o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 2, 0x70, o0, 0, o1, imm
-end
+rule vpshufhw o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 2, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSHUFLW, Intel XED AVX2)"
-rule vpshuflw o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 3, 0x70, o0, 0, o1, imm
-end
+rule vpshuflw o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 3, 0x70, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRLDQ, Intel XED AVX2)"
-rule vpsrldq o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x73, 3, o0, o1, imm
-end
+rule vpsrldq o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x73, 3, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSLLDQ, Intel XED AVX2)"
-rule vpslldq o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x73, 7, o0, o1, imm
-end
+rule vpslldq o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x73, 7, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSLLW, Intel XED AVX2)"
-rule vpsllw o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x71, 6, o0, o1, imm
-end
+rule vpsllw o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x71, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSLLD, Intel XED AVX2)"
-rule vpslld o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x72, 6, o0, o1, imm
-end
+rule vpslld o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x72, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSLLQ, Intel XED AVX2)"
-rule vpsllq o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x73, 6, o0, o1, imm
-end
+rule vpsllq o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x73, 6, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRAW, Intel XED AVX2)"
-rule vpsraw o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x71, 4, o0, o1, imm
-end
+rule vpsraw o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x71, 4, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRAD, Intel XED AVX2)"
-rule vpsrad o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x72, 4, o0, o1, imm
-end
+rule vpsrad o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x72, 4, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRLW, Intel XED AVX2)"
-rule vpsrlw o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x71, 2, o0, o1, imm
-end
+rule vpsrlw o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x71, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRLD, Intel XED AVX2)"
-rule vpsrld o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x72, 2, o0, o1, imm
-end
+rule vpsrld o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x72, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPSRLQ, Intel XED AVX2)"
-rule vpsrlq o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 1, 0, 1, 1, 0x73, 2, o0, o1, imm
-end
+rule vpsrlq o0:ymm, o1:ymm, imm => x.vex.i8 1, 0, 1, 1, 0x73, 2, o0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VINSERTI128, Intel XED AVX2)"
-rule vinserti128 o0:ymm, o1:ymm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x38, o0, o1, o2, imm
-end
+rule vinserti128 o0:ymm, o1:ymm, o2:xmm, imm => x.vex.i8 3, 0, 1, 1, 0x38, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VEXTRACTI128, Intel XED AVX2)"
-rule vextracti128 o0:xmm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x39, o1, 0, o0, imm
-end
+rule vextracti128 o0:xmm, o1:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x39, o1, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPERM2I128, Intel XED AVX2)"
-rule vperm2i128 o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x46, o0, o1, o2, imm
-end
+rule vperm2i128 o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x46, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPERMQ, Intel XED AVX2)"
-rule vpermq o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 1, 1, 1, 0x00, o0, 0, o1, imm
-end
+rule vpermq o0:ymm, o1:ymm, imm => x.vex.i8 3, 1, 1, 1, 0x00, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPERMPD, Intel XED AVX2)"
-rule vpermpd o0:ymm, o1:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 1, 1, 1, 0x01, o0, 0, o1, imm
-end
+rule vpermpd o0:ymm, o1:ymm, imm => x.vex.i8 3, 1, 1, 1, 0x01, o0, 0, o1, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDD, Intel XED AVX2)"
-rule vpblendd o0:xmm, o1:xmm, o2:xmm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 0, 1, 0x02, o0, o1, o2, imm
-end
+rule vpblendd o0:xmm, o1:xmm, o2:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x02, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPBLENDD, Intel XED AVX2)"
-rule vpblendd o0:ymm, o1:ymm, o2:ymm, imm
-    assert imm >= 0
-    assert imm < 256
-    x.vex.i8 3, 0, 1, 1, 0x02, o0, o1, o2, imm
-end
+rule vpblendd o0:ymm, o1:ymm, o2:ymm, imm => x.vex.i8 3, 0, 1, 1, 0x02, o0, o1, o2, imm
 @from "Intel SDM Vol 2A–2C (AVX2) (VPABSB, Intel XED AVX2)"
 rule vpabsb o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x1C, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (AVX2) (VPABSW, Intel XED AVX2)"
