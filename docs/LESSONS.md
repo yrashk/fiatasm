@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **State the required proof coverage independently of the cases that run.** Dropping x86 shift cases left the old arm gate green. Derive finite operand sets from the portable contract and test omissions at both the arm and operand level (`#79`).
+
 - **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
 
 - **Check the register class stored in a flag ghost.** A 32-bit translated `add` recorded a word register and the next `je` failed to find a `CBZ` rule. The zero-extended full register supports the branch and keeps alias invalidation based on the same register number.

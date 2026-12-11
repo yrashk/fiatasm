@@ -5,15 +5,34 @@ Checks proof coverage over the enumerated operands and traced arms, verifies
 that register- and immediate-specific encoding errors produce counterexamples,
 and checks the operand proofs used by overlay search.
 """
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import os, subprocess, sys, tempfile
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIAT = os.path.join(ROOT, 'build', 'fiat')
 PROVE = os.path.join(ROOT, 'tools', 'prove.py')
 SEARCH = os.path.join(ROOT, 'tools', 'search.py')
+sys.path.insert(0, os.path.dirname(PROVE))
+import prove
 
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
+
+def check_shift_coverage():
+    cases = [case for case in prove.inputs('x64')
+             if case[0] == 'shr' and case[1] != ('r6', 63)]
+    output, errors = StringIO(), StringIO()
+    with patch.object(prove, 'inputs', return_value=iter(cases)), redirect_stdout(output), redirect_stderr(errors):
+        success = prove.prove_all(('x64',), fiat=FIAT)
+    diagnostics = errors.getvalue()
+    assert not success, output.getvalue() + diagnostics
+    assert f'{len(cases)}/{len(cases)} operand cases proved' in output.getvalue(), output.getvalue()
+    for op in ('shl', 'sar'):
+        assert f'no proved case for rule {op} d:reg, n' in diagnostics, diagnostics
+    assert 'rule shr d:reg, n missing 1 required operand case (first: shr r6, 63)' in diagnostics, diagnostics
+    print('ok  x64 coverage rejects missing shift families and a single missing shift operand')
 
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
@@ -21,6 +40,7 @@ def main():
         sys.stderr.write(r.stdout + r.stderr)
         sys.exit(1)
     print(r.stdout.strip())
+    check_shift_coverage()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.
