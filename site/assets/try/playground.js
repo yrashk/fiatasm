@@ -5,9 +5,9 @@
 import {
   assembleInBrowser,
   detectFormat,
-  formatHexDump,
   runWasmOutputInBrowser,
 } from './fiat-wasm-preview.js';
+import { renderHexInspector } from './hex-inspector.js';
 import {
   makeFiatLanguage,
   makeMakefileLanguage,
@@ -186,13 +186,15 @@ if (app) {
   term.open(termHost);
   fitAddon.fit();
 
-  term.writeln('\x1b[38;5;203mfiatasm.org\x1b[0m terminal ready (VM boots on demand).');
-  term.writeln('\x1b[90m- Instant assembly via build/fiat.wasm is active above without booting Linux.\x1b[0m');
-  term.writeln('\x1b[90m- Click "Boot Linux VM", "make test", "fiat-repl", or any walkthrough Run button to boot unkernel.\x1b[0m');
+  term.write('\x1b[90muser@fiatasm:~/examples$\x1b[0m ');
 
+  let pendingInput = '';
   term.onData((data) => {
     if (pty && typeof pty.write === 'function') {
       pty.write(data);
+    } else {
+      pendingInput += data;
+      ensureVmBooted();
     }
   });
 
@@ -205,7 +207,7 @@ if (app) {
   }
   new ResizeObserver(fitTerm).observe(termHost);
 
-  // ---- On-Demand Unkernel VM Boot ----
+  // ---- Silent On-Demand Unkernel VM Boot ----
   async function ensureVmBooted() {
     if (vm && pty) return vm;
     if (vmBootPromise) return vmBootPromise;
@@ -213,18 +215,16 @@ if (app) {
     termPane.classList.remove('is-hidden');
     requestAnimationFrame(fitTerm);
     vmStatusEl.textContent = 'booting VM...';
-    if (bootVmBtn) bootVmBtn.disabled = true;
 
     vmBootPromise = (async () => {
       if (!cfg.unkernel_sdk_url || !cfg.image_url) {
         term.writeln('\r\n\x1b[33m[unkernel]\x1b[0m Offline build – run `python3 tools/site/build --fetch` to bundle unkernel SDK + image.');
-        vmStatusEl.textContent = 'fiat.wasm ready';
-        if (bootVmBtn) bootVmBtn.disabled = false;
+        vmStatusEl.textContent = 'offline';
         vmBootPromise = null;
         return null;
       }
 
-      term.writeln('\r\n\x1b[33m[unkernel]\x1b[0m Loading AArch64 Linux kernel in WebAssembly...');
+      term.writeln('\r\n\x1b[33m[unkernel]\x1b[0m Booting AArch64 Linux...');
       try {
         const sdkHref = new URL(cfg.unkernel_sdk_url, window.location.href).href;
         const distroHref = new URL(cfg.image_url, window.location.href).href;
@@ -262,14 +262,19 @@ if (app) {
             }
           })().catch(() => {});
         }
-        vmStatusEl.textContent = `VM ready (${cfg.image_name || 'Linux'})`;
-        if (vmIdleBanner) vmIdleBanner.hidden = true;
+        vmStatusEl.textContent = cfg.image_name || 'VM ready';
+        vmStatusEl.classList.remove('badge-gold');
+        vmStatusEl.classList.add('badge-ok');
+        if (pendingInput && pty && typeof pty.write === 'function') {
+          pty.write(pendingInput);
+          pendingInput = '';
+        }
         term.focus();
         return instance;
       } catch (err) {
         term.writeln(`\r\n\x1b[31m[unkernel] Boot failed:\x1b[0m ${err && err.message ? err.message : err}`);
-        vmStatusEl.textContent = 'VM boot error';
-        if (bootVmBtn) bootVmBtn.disabled = false;
+        vmStatusEl.textContent = 'VM error';
+        pendingInput = '';
         vmBootPromise = null;
         return null;
       }
@@ -277,6 +282,8 @@ if (app) {
 
     return vmBootPromise;
   }
+
+  if (vmStatusEl) vmStatusEl.addEventListener('click', () => ensureVmBooted());
 
   async function runInVm(cmd) {
     const instance = await ensureVmBooted();
@@ -447,9 +454,11 @@ if (app) {
   async function renderInspector() {
     if (!lastBuild) return;
     if (currentInspTab === 'hex') {
-      inspBodyEl.textContent = formatHexDump(lastBuild.output);
+      inspBodyEl.classList.add('is-hex');
+      renderHexInspector(inspBodyEl, lastBuild.output);
       return;
     }
+    inspBodyEl.classList.remove('is-hex');
     if (currentInspTab === 'wasm') {
       const fn = (wasmFnInput && wasmFnInput.value.trim()) || '';
       const rawArgs = (wasmArgInput && wasmArgInput.value.trim()) || '';

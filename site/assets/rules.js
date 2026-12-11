@@ -215,6 +215,12 @@
     });
   });
 
+  window.addEventListener('hashchange', function () {
+    applyUrlParams();
+    state.limit = 120;
+    render();
+  });
+
   applyUrlParams();
   fetch(dataUrl)
     .then((r) => r.json())

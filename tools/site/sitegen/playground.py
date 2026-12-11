@@ -152,12 +152,12 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
             f'{"".join(steps_html)}</section>'
         )
 
-    vm_badge = 'VM idle (on demand)' if image_url else ('fiat.wasm ready' if has_fiat_wasm else 'offline preview')
+    vm_badge = 'Linux VM' if image_url else ('fiat.wasm' if has_fiat_wasm else 'offline')
 
     body = f'''
 <p class="kicker">0x01 // INTERACTIVE PLAYGROUND</p>
 <h1>Try Fiat in Your Browser</h1>
-<p class="lead">Syntax-highlighted CodeMirror 6 editor with automatic <strong>Makefile</strong> detection, instant in-browser <code>fiat.wasm</code> assembly &amp; browser WebAssembly execution, plus an <strong>on-demand unkernel AArch64 Linux VM</strong> running a real <code>xterm.js</code> terminal and <code>fiat-repl</code>.</p>
+<p class="lead">CodeMirror 6 editor with <strong>Makefile</strong> detection, instant in-browser <code>fiat.wasm</code> assembly &amp; WebAssembly execution, plus an <strong>unkernel AArch64 Linux VM</strong> with <code>xterm.js</code> and <code>fiat-repl</code>.</p>
 
 <div id="try-app" class="try-shell" data-config="{escape(json.dumps(client_cfg))}">
   <div class="sb-root" id="sb-root">
@@ -172,7 +172,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         <div class="sb-bc" id="sb-bc">examples / hello / <strong>hello-a64.fi</strong></div>
       </div>
       <div class="sb-winbar-right">
-        <span class="badge badge-gold" id="try-vm-status">{escape(vm_badge)}</span>
+        <button type="button" class="badge badge-gold" id="try-vm-status" style="cursor:pointer" title="Click to start Linux VM">{escape(vm_badge)}</button>
         <button type="button" class="copy-mini" id="sb-files-toggle">Files</button>
         <button type="button" class="copy-mini" id="sb-term-toggle">Terminal</button>
         <button type="button" class="copy-mini" id="sb-max-toggle">Maximize</button>
@@ -243,10 +243,6 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     </div>
 
     <div class="term-pane" id="try-term-pane">
-      <div class="vm-idle-banner" id="vm-idle-banner">
-        <span>Linux VM boots on demand (AArch64 unkernel + fiat + fiat-repl + qemu-user-static).</span>
-        <button type="button" class="btn btn-primary btn-sm" id="try-boot-vm">&#9654; Boot Linux VM</button>
-      </div>
       <div class="repl-snippets" id="try-repl-bar" hidden>
         <span style="color:var(--ink-muted)">fiat-repl:</span>
         <button type="button" class="copy-mini" data-vm-cmd="mov x0, 42">mov x0, 42</button>

@@ -90,6 +90,25 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
     write_llms_txt(out_dir, pages)
     write_meta_files(out_dir, pages)
 
+    # Emit search.json for the global Cmd+K command palette
+    import json as _json
+    search_items = []
+    for p in pages:
+        kind = 'ISA' if p.path.startswith('isa/') and p.path != 'isa/' else (
+            'GUIDE' if p.path.startswith('guides/') and p.path != 'guides/' else (
+                'SPEC' if p.path.startswith('spec/') else 'PAGE'
+            )
+        )
+        search_items.append({'kind': kind, 'title': p.title, 'sub': p.description[:90], 'url': p.path})
+    for ex in metrics.get('examples', []):
+        search_items.append({
+            'kind': 'TRY',
+            'title': f'examples/{ex["name"]}/',
+            'sub': ', '.join(ex['files'][:4]),
+            'url': f'try/?example={ex["name"]}',
+        })
+    (out_dir / 'search.json').write_text(_json.dumps(search_items, separators=(',', ':')), encoding='utf-8')
+
     # Root-level 404.html for GitHub Pages
     nf = not_found_page()
     nf.path = ''
@@ -121,12 +140,51 @@ def main() -> None:
     build_site(out_dir, args.fetch, img_dir)
 
     if args.serve is not None:
-        class Handler(SimpleHTTPRequestHandler):
+        class RangeHandler(SimpleHTTPRequestHandler):
             def __init__(self, *a, **kw):
                 super().__init__(*a, directory=str(out_dir), **kw)
 
-        srv = ThreadingHTTPServer(('127.0.0.1', args.serve), Handler)
-        print(f'site: serving http://127.0.0.1:{args.serve}/ (Ctrl-C to stop)')
+            def end_headers(self):
+                self.send_header('Accept-Ranges', 'bytes')
+                super().end_headers()
+
+            def do_GET(self):
+                rng = self.headers.get('Range')
+                if not rng or not rng.startswith('bytes='):
+                    return super().do_GET()
+                path = Path(self.translate_path(self.path))
+                if not path.is_file():
+                    return super().do_GET()
+                size = path.stat().st_size
+                spec = rng[6:].split(',', 1)[0].strip()
+                s_str, _, e_str = spec.partition('-')
+                start = int(s_str) if s_str else max(0, size - int(e_str))
+                end = int(e_str) if e_str else size - 1
+                end = min(end, size - 1)
+                if start < 0 or start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header('Content-Range', f'bytes */{size}')
+                    self.end_headers()
+                    return
+                length = end - start + 1
+                ctype = self.guess_type(str(path))
+                self.send_response(206)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+                self.send_header('Content-Length', str(length))
+                self.end_headers()
+                with path.open('rb') as f:
+                    f.seek(start)
+                    rem = length
+                    while rem > 0:
+                        chunk = f.read(min(65536, rem))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        rem -= len(chunk)
+
+        srv = ThreadingHTTPServer(('127.0.0.1', args.serve), RangeHandler)
+        print(f'site: serving http://127.0.0.1:{args.serve}/ (Range-enabled, Ctrl-C to stop)')
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

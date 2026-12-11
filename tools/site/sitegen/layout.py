@@ -95,7 +95,10 @@ def render_page(page: Page) -> str:
     for c in page.css:
         css_links.append(f'<link rel="stylesheet" href="{asset_href(root, c)}">')
 
-    js_tags = [f'<script defer src="{asset_href(root, "theme.js")}"></script>']
+    js_tags = [
+        f'<script defer src="{asset_href(root, "theme.js")}"></script>',
+        f'<script defer src="{asset_href(root, "palette.js")}"></script>',
+    ]
     for j in page.js:
         js_tags.append(f'<script defer src="{asset_href(root, j)}"></script>')
     for mj in page.module_js:
@@ -113,6 +116,9 @@ def render_page(page: Page) -> str:
   <meta name="description" content="{escape(page.description)}">
   <link rel="canonical" href="{escape(canonical)}">
   <link rel="icon" type="image/svg+xml" href="{asset_href(root, 'favicon.svg')}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
   {THEME_INIT_SCRIPT}
   {"".join(css_links)}
 </head>
@@ -122,10 +128,10 @@ def render_page(page: Page) -> str:
       <a class="brand" href="{root or './'}">{LOGO_SVG}<span>fiatasm</span></a>
       <ul class="nav-links" id="nav-links">{"".join(nav_items)}</ul>
       <div class="masthead-right">
-        <div class="search-box">
-          <span class="search-kbd">/</span>
-          <input id="header-rule-search" type="search" placeholder="Search rules..." aria-label="Search rules" data-rules-url="{root}rules/">
-        </div>
+        <button type="button" class="cmdk-trigger" id="cmdk-trigger" data-root="{root}" aria-label="Open command palette">
+          <span>Search rules, ISAs, SPEC...</span>
+          <span class="cmdk-kbd">&#8984;K</span>
+        </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme">&#9680;</button>
         <a class="icon-btn" href="{REPO_URL}" target="_blank" rel="noopener" aria-label="GitHub repository">{GH_SVG}</a>
         <a class="status-pill" href="{root}verify/" title="Self-hosting, cross-build, and Z3 SMT proofs"><span class="status-dot"></span>ALL GREEN</a>
