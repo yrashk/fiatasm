@@ -79,6 +79,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 - Bare-metal AArch64 Linux verification (`#1`) is still pending (Apple silicon AArch64 hardware runs in CI).
 - Wave 7 coverage gaps (`#79`) include additional translated control-flow and flag lifetimes, broader peephole coverage and remaining sampled operands. The memory proofs cover effective addresses and the specified byte transfers on completed accesses. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
+- The native x86 wide immediate fallback uses `r11` as scratch (`#79`). When its destination is also `r11`, the materializer overwrites the original operand. For `add r11, 1 << 40` starting at `r11 = 7`, Unicorn ran the native bytes to `0x20000000000` and the AArch64 translation to `0x10000000007`.
 - The REPL has a 1 MiB image and a byte-oriented terminal editor. Source overlays and full excerpts across include boundaries are deferred to `#48`.
 - Optional compile-time effect / capability bitmasks on `sig`/`fn` in `lib/types.fi` are tracked in `#25`.
 - AIR supports one compute kernel per file with explicit blocks, branches, 2-incoming phis, and forward guards. Multi-way phis, vector values, Metal builtins, and wider GPU operations remain in `#39`.
