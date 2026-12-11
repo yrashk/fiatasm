@@ -11,7 +11,7 @@
 ;   sym_intern(ptr=r0, len=r1) -> r0 (Sym*)   – intern byte string into permanent symbol table
 ;   slurp_file(path=r0, out_len_ptr=r1) -> r0 – read file into NUL-terminated buffer (0 on error)
 ;   lex_line(start=r0, end=r1, file=r2, lineno=r3, out_n_ptr=r4) -> r0 (Tok*)
-;   load_file(path=r0, depth=r1)              – load file, expand includes, skip annotations, append to CTX_LINES
+;   load_file(path=r0, depth=r1)              – load file, expand includes, skip annotations and meanings (SPEC §15), append to CTX_LINES
 ;   die_msg(file=r0, lineno=r1, msg=r2)       – print diagnostic to stderr and exit 1
 
 ; ---- Fatal diagnostic helper ----
@@ -149,6 +149,9 @@ lex_init:
     kw.set CTX_OP_TILDE,  str_op_tilde
     kw.set CTX_OP_BANG,   str_op_bang
     kw.set CTX_KW_WITH,   str_kw_with
+    kw.set CTX_KW_MEANS,  str_kw_means
+    kw.set CTX_KW_STATE,  str_kw_state
+    kw.set CTX_KW_SLICE,  str_kw_slice
     return
 
 ; sym_intern(ptr=r0, len=r1) -> r0 (Sym*). Preserves s0..s4.
@@ -605,6 +608,10 @@ load_file:
     push s4
     mov s0, r0                              ; s0 = path (NUL-terminated)
     mov s1, r1                              ; s1 = include depth
+    jne s1, 0, .nested
+    set r0, 0
+    st [ctx + CTX_MEANS_D], r0              ; a top-level load starts outside any meaning
+.nested:
 
     jle s1, 64, .depth_ok
     mov r0, s0
@@ -669,6 +676,57 @@ load_file:
     mov s2, r1
     add s2, 1                               ; advance past '\n'
     jeq r6, 0, .line_loop                   ; skip blank/comment lines
+
+    ; SPEC §15: the core skips meanings. Inside a `means` block, only `if` and `end` count (balance).
+    @says "includes are never inside a meaning, so one depth slot serves every nested load_file"
+    ld r0, [ctx + CTX_MEANS_D]
+    jeq r0, 0, .outside_means
+    ld r1, [r5 + TOK_K]
+    jne r1, TOK_ID_K, .line_loop
+    ld r1, [r5 + TOK_V]
+    ld r2, [ctx + CTX_KW_IF]
+    jne r1, r2, .means_end_q
+    add r0, 1
+    st [ctx + CTX_MEANS_D], r0
+    jmp .line_loop
+.means_end_q:
+    ld r2, [ctx + CTX_KW_END]
+    jne r1, r2, .line_loop
+    sub r0, 1
+    st [ctx + CTX_MEANS_D], r0
+    jmp .line_loop
+.outside_means:
+    ld r1, [r5 + TOK_K]
+    jne r1, TOK_ID_K, .not_means
+    jne r6, 2, .means_word                  ; `means:` alone is a label, not a meaning
+    ld r1, [r5 + TOK_SIZE + TOK_K]
+    jne r1, TOK_OP_K, .means_word
+    ld r1, [r5 + TOK_SIZE + TOK_V]
+    ld r2, [ctx + CTX_OP_COLON]
+    jeq r1, r2, .not_means
+.means_word:
+    ld r1, [r5 + TOK_V]
+    ld r2, [ctx + CTX_KW_STATE]
+    jeq r1, r2, .line_loop                  ; `state ...` and `slice ...` are one line
+    ld r2, [ctx + CTX_KW_SLICE]
+    jeq r1, r2, .line_loop
+    ld r2, [ctx + CTX_KW_MEANS]
+    jne r1, r2, .not_means
+    jeq r6, 1, .means_open                  ; `means` alone opens an attached block
+    mov r1, r6
+    sub r1, 1
+    mul r1, TOK_SIZE
+    add r1, r5                              ; r1 = last token
+    ld r2, [r1 + TOK_K]
+    jne r2, TOK_OP_K, .line_loop            ; otherwise one line
+    ld r2, [r1 + TOK_V]
+    ld r3, [ctx + CTX_OP_ARROW]
+    jne r2, r3, .line_loop
+.means_open:                                ; `means PATTERN =>` opens a standalone block
+    set r0, 1
+    st [ctx + CTX_MEANS_D], r0
+    jmp .line_loop
+.not_means:
 
     ; Check annotation: first token is OP '@'
     ld r0, [r5 + TOK_K]
@@ -796,6 +854,13 @@ load_file:
     jmp .line_loop
 
 .done:
+    ld r0, [ctx + CTX_MEANS_D]
+    jeq r0, 0, .closed
+    mov r0, s0
+    mov r1, s4
+    lea r2, str_means_open
+    call die_msg
+.closed:
     pop s4
     pop s3
     pop s2
@@ -956,6 +1021,14 @@ str_bad_use:
     emit 1, "use ", 34, "path", 34, " as P", 0
 str_kw_with:
     emit 1, "with", 0
+str_kw_means:
+    emit 1, "means", 0
+str_kw_state:
+    emit 1, "state", 0
+str_kw_slice:
+    emit 1, "slice", 0
+str_means_open:
+    emit 1, "means without end", 0
 str_bad_with:
     emit 1, "with ", 34, "path", 34, 0
 align 4

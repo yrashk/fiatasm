@@ -801,6 +801,37 @@ static int run_probe_mode(const char *lib_path) {
     while (l > 0 && (line[l-1] == ' ' || line[l-1] == '\t')) line[--l] = 0;
     if (!l || line[0] == '@') continue;
 
+    /* SPEC 15: meanings and state declarations are exported verbatim, one MEANS/STATE record per line.
+       An attached meaning directly follows its RULE record. */
+    {
+      size_t wl = 0;
+      while (isalnum((unsigned char)line[wl]) || line[wl] == '_' || line[wl] == '.') wl++;
+      const char *rest = line + wl;
+      while (*rest == ' ' || *rest == '\t') rest++;
+      int is_label = *rest == ':' && rest[1] == 0;
+      if (!is_label && (wl == 5 && (!strncmp(line, "state", 5) || !strncmp(line, "slice", 5)))) {
+        printf("STATE %s\n", line);
+        continue;
+      }
+      if (!is_label && wl == 5 && !strncmp(line, "means", 5)) {
+        printf("MEANS %s\n", line);
+        int block = !*rest || (l >= 2 && line[l-2] == '=' && line[l-1] == '>');
+        int depth = block;
+        while (depth > 0 && i + 1 < sf->nlines) {
+          const char *r2 = sf->lines[++i];
+          while (*r2 == ' ' || *r2 == '\t') r2++;
+          char ml[512]; size_t k = 0;
+          while (r2[k] && r2[k] != ';' && k + 1 < sizeof ml) { ml[k] = r2[k]; k++; }
+          while (k > 0 && (ml[k-1] == ' ' || ml[k-1] == '\t')) k--;
+          ml[k] = 0;
+          if (!k) continue;
+          if (!strncmp(ml, "if", 2) && (ml[2] == 0 || ml[2] == ' ' || ml[2] == '\t' || ml[2] == '(')) depth++;
+          else if (!strcmp(ml, "end")) depth--;
+          printf("MEANS %s\n", ml);
+        }
+        continue;
+      }
+    }
     /* let NAME : CLS = NUM */
     if (strncmp(line, "let ", 4) == 0) {
       bputs(&base_lib, raw); bputc(&base_lib, '\n');

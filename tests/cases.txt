@@ -918,3 +918,53 @@ pick 2, 0
 ---
 112033
 
+=== means-skipped
+state x 32 zero 0
+state pc
+slice eax = rax[0:32] write zext
+rule put d, v => emit 1, d, v
+means d = v
+rule put2 d, v
+    emit 1, d
+    emit 1, v
+end
+means
+    if v == 0
+        d = 0
+    else
+        if v < 0
+            trap "neg"
+        end
+        d = v
+    end
+end
+means put3 d, v => d = d + v
+means put4 a, b, t =>
+    if a < b
+        pc = t
+    end
+end
+@says "a meaning is not a statement"
+means put5 =>
+end
+put 1, 2
+put2 3, 4
+---
+01020304
+=== means-labels-stay
+means:
+state:
+emit 1, means, state
+---
+0000
+=== means-unterminated
+emit 1, 1
+means
+    d = 1
+--- ! means without end
+=== means-unterminated-standalone
+means foo a =>
+    if a
+        a = 1
+    end
+--- ! means without end
