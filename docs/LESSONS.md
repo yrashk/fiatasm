@@ -4,7 +4,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
-- **Check displacement rejection as well as valid encodings.** AArch64 encoded unaligned branch targets by dropping their low bits. Prove that out-of-domain targets fail an assembly assertion. Use a symbolic rule address so a displacement proof can detect using the wrong base.
+- **Check displacement rejection as well as valid encodings.** AArch64 encoded unaligned branch targets by dropping their low bits. The translator's `CBZ` also wrapped a far target back to the branch itself. Prove native rejection and check both edges of the translated far sequence. Use a symbolic rule address so the proof can detect the wrong displacement base.
 
 - **Parenthesize each comparison in a bitwise conjunction.** Fiat parses comparisons after `&`. The RV64 branch guard needed `fits(13, delta) & ((delta & 1) == 0)` to reject aligned offsets outside the short range. Trace one case on each side of a guard.
 

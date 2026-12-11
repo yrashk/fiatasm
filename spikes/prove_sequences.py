@@ -18,7 +18,7 @@ def check_forward(arch):
     library = Path(ROOT, 'lib', f'lira-{arch}.fi')
     overlay = Path(ROOT, 'spikes', 'forward.fi')
     adjacent = (f'st [{base} + {off}], {src}\nld {dst}, [{base} + {off}]'
-                for base, src, dst, off in product(regs, regs, regs, (0, -1, 40000)))
+                for base, src, dst, off in product(regs, regs, regs, (0, -1, 40000, 1 << 40)))
     changed = count = 0
     while programs := list(islice(adjacent, 128)):
         cold = assemble_programs(library, programs, DEFAULT_FIAT)
@@ -73,7 +73,7 @@ def check_translation():
     families += [('cmp', lhs, '0', 'je', '') for lhs in portable]
     count = 0
 
-    def check_batch(programs, branching):
+    def check_batch(programs, target=None):
         x64 = assemble_programs(native, programs, DEFAULT_FIAT)
         a64 = assemble_programs(translated, programs, DEFAULT_FIAT)
         formulas = []
@@ -83,8 +83,8 @@ def check_translation():
             pairs = [(before.r(xreg), rename(after.r(areg))) for _, xreg, areg in TRANSLATED_REGS]
             pairs.append((before.mem, rename(after.mem)))
             # Each architecture has its own fallthrough address.
-            if branching:
-                pairs.append((f'(= {before.cond_pc} {bv64(128)})', rename(f'(= {after.cond_pc} {bv64(128)})')))
+            if target is not None:
+                pairs.append((f'(= {before.cond_pc} {bv64(target)})', rename(f'(= {after.cond_pc} {bv64(target)})')))
             pairs.append((f'(= {before.cond_pc} {bv64(len(x))})', rename(f'(= {after.cond_pc} {bv64(len(a))})')))
             formulas.append(difference(pairs))
         for program, result in zip(programs, solve('x64', formulas)):
@@ -94,7 +94,17 @@ def check_translation():
     while batch := list(islice(cases, 128)):
         programs = [f'{op} {lhs}, {rhs}{gap}\n{branch} proof{i} + 128'
                     for i, (op, lhs, rhs, branch, gap) in enumerate(batch)]
-        check_batch(programs, branching=True)
+        check_batch(programs, target=128)
+        count += len(programs)
+
+    zero_branches = [f'{op} {lhs}, {rhs}{gap}\n{branch}' for op, lhs, rhs, branch, gap in (
+        ('cmp', 'rax', '0', 'je', ''), ('cmp', 'r14', '0', 'jne', ''),
+        ('add', 'r15', 'rax', 'je', '\nmov rax, 1'), ('sub', 'rdi', 'rsi', 'jne', ''),
+        ('and', 'r8', 'rbp', 'je', ''), ('or', 'r14', 'r14', 'jne', ''), ('xor', 'rbx', 'rbx', 'je', ''),
+    )]
+    for target in (-2097152, 128, 2097152):
+        programs = [f'{body} proof{i} + ({target})' for i, body in enumerate(zero_branches)]
+        check_batch(programs, target=target)
         count += len(programs)
 
     for invalid in ('test rax, rbx\njl 128', 'cmp rax, rbx\nmerge:\nje 128',
@@ -105,7 +115,7 @@ def check_translation():
             assert 'assert failed' in str(err), err
         else:
             raise AssertionError(f'translator accepted missing flag evidence: {invalid}')
-    print(f'sequences: x64-on-a64: {count} cmp/test branch cases proved, three ghost refusals checked', flush=True)
+    print(f'sequences: x64-on-a64: {count} comparison and result branch cases proved, three ghost refusals checked', flush=True)
 
     # Old guards accepted these offsets while selecting a scaled field too
     # small for the address. Some stores even became loads.
@@ -116,12 +126,12 @@ def check_translation():
                    '[{base} + {offset}], ax', '[{base} + {offset}], sil'))]
     cases = iter(narrow)
     while batch := list(islice(cases, 128)):
-        check_batch(batch, branching=False)
+        check_batch(batch)
     print(f'sequences: x64-on-a64: {len(narrow)} narrow memory cases proved', flush=True)
 
 
-def check_branch_rejections(arch, programs):
-    library = Path(ROOT, 'lib', f'lira-{arch}.fi')
+def check_branch_rejections(arch, programs, library=None):
+    library = Path(ROOT, 'lib', library or f'lira-{arch}.fi')
     for program in programs:
         try:
             assemble_programs(library, [program], DEFAULT_FIAT)
@@ -138,3 +148,4 @@ if __name__ == '__main__':
     check_translation()
     check_branch_rejections('rv64', ('jeq r0, 0', 'jmp 1048576', 'jmp 3', 'jeq r0, r1, 3'))
     check_branch_rejections('a64', ('jmp 1', 'call 2', 'jeq r0, r1, 3', 'jeq r0, r1, 2097153'))
+    check_branch_rejections('a64', ('cbz x0, 2', 'cbnz x0, 1048576'), library='a64.fi')

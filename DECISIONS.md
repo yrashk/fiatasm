@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Verify memory fields and whole compare-and-branch sequences against the encoder source (`#79`). Compose wide paths with the existing constant proofs. Keep the byte count of the materializer symbolic so the branch proof covers the displacement from every expansion length. Extend the source interpreter only as needed for rules with uncovered operands.
+- 2026-12-11. Keep native AArch64 `CBZ` and `CBNZ` single-instruction and reject invalid targets. Relax the x86-to-AArch64 zero-flag branches in the translator (`#79`). The far path preserves NZCV and both branch edges. Revisit the relaxation only if the translator's flag contract changes.
 - 2026-12-11. Compose immediate ALU proofs with the proved constant materializers and verify branch fields at a symbolic rule address (`#79`). This follows the actual encoder expressions and checks every modeled arm, including ratcheted fallback arms. Extend the source fragment when memory and ABI boundary proofs need it.
 - 2026-12-11. Materialize full-width x86-64 Lira memory offsets in lowering scratch. Reject misaligned AArch64 direct branch targets (`#79`). The native fields otherwise truncated the requested addresses. Revisit the address sequence only if another lowering proves the same addresses and preserves valid short encodings.
 - 2026-12-11. Count proved operand cases and trace the corresponding lowering arms (`#79`). Concrete operand enumeration found an RV64 branch that selected a short encoding outside its range. Use symbolic source-level operand proofs when Fiat's guards and emitted fields can be checked together.

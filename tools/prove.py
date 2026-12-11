@@ -600,7 +600,12 @@ def decode_a64(code, end_pc, origin=0):
         elif (w & 0xFE000000) == 0xB4000000:  # CBZ/CBNZ (64-bit)
             rel = sext((w >> 5) & 0x7FFFF, 19) * 4
             test = 'distinct' if w & (1 << 24) else '='
-            st.cond_pc = f'(ite ({test} {r_zr(rd)} {bv64(0)}) {bv64(origin + off + rel)} {bv64(end_pc)})'
+            branch = f'({test} {r_zr(rd)} {bv64(0)})'
+            target = origin + off + rel
+            if off + 8 == len(code) and target == end_pc:
+                skip_final = branch
+            else:
+                st.cond_pc = f'(ite {branch} {bv64(target)} {bv64(end_pc)})'
         elif (w & 0xFFFFFC1F) in (0xD63F0000, 0xD65F0000):  # BLR/RET
             st.cond_pc = r_zr(rn)
             if w & 0x00200000:
