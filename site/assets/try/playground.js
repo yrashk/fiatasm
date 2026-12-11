@@ -188,10 +188,19 @@ if (app) {
 
   term.write('\x1b[90muser@fiatasm:~/examples$\x1b[0m ');
 
+  const enc = new TextEncoder();
   let pendingInput = '';
+  let ptyReadyResolve = null;
+  let ptyReady = new Promise((r) => { ptyReadyResolve = r; });
+
+  function writePty(str) {
+    if (!pty || typeof pty.write !== 'function') return;
+    pty.write(enc.encode(str));
+  }
+
   term.onData((data) => {
     if (pty && typeof pty.write === 'function') {
-      pty.write(data);
+      writePty(data);
     } else {
       pendingInput += data;
       ensureVmBooted();
@@ -251,8 +260,6 @@ if (app) {
         try {
           instance = await bootWithUrl(distroHref);
         } catch (rangeErr) {
-          // A browser holding the full image in HTTP cache can answer a Range request with 200
-          // instead of 206; bypass the cache once with a ?fresh= query param (matches ycxx).
           if (!/range/i.test(String(rangeErr && rangeErr.message))) throw rangeErr;
           const freshUrl = new URL(distroHref);
           freshUrl.searchParams.set('fresh', String(Date.now()));
@@ -261,23 +268,35 @@ if (app) {
         vm = instance;
         fitTerm();
         pty = await instance.spawn(undefined, undefined, { cols: term.cols || 100, rows: term.rows || 24 });
-        if (pty && typeof pty.onData === 'function') {
-          pty.onData((chunk) => term.write(typeof chunk === 'string' ? chunk : new Uint8Array(chunk)));
-        } else if (pty && pty.stdout && typeof pty.stdout.getReader === 'function') {
+        // unkernel 0.3.0 PTY exposes pty.output (ReadableStream<Uint8Array>) and pty.write(Uint8Array).
+        const stream = pty.output || pty.stdout;
+        if (stream && typeof stream.getReader === 'function') {
+          const reader = stream.getReader();
           (async () => {
-            const reader = pty.stdout.getReader();
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              if (value) term.write(value);
-            }
-          })().catch(() => {});
+            try {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) {
+                  term.write(typeof value === 'string' ? value : new Uint8Array(value));
+                  if (ptyReadyResolve) { ptyReadyResolve(); ptyReadyResolve = null; }
+                }
+              }
+            } catch { /* stream closed */ }
+          })();
+        } else if (typeof pty.onData === 'function') {
+          pty.onData((chunk) => {
+            term.write(typeof chunk === 'string' ? chunk : new Uint8Array(chunk));
+            if (ptyReadyResolve) { ptyReadyResolve(); ptyReadyResolve = null; }
+          });
         }
+        setTimeout(() => { if (ptyReadyResolve) { ptyReadyResolve(); ptyReadyResolve = null; } }, 1200);
         vmStatusEl.textContent = cfg.image_name || 'VM ready';
         vmStatusEl.classList.remove('badge-gold');
         vmStatusEl.classList.add('badge-ok');
-        if (pendingInput && pty && typeof pty.write === 'function') {
-          pty.write(pendingInput);
+        await ptyReady;
+        if (pendingInput) {
+          writePty(pendingInput);
           pendingInput = '';
         }
         term.focus();
@@ -299,8 +318,9 @@ if (app) {
   async function runInVm(cmd) {
     const instance = await ensureVmBooted();
     if (!instance) return;
+    await ptyReady;
     if (pty && typeof pty.write === 'function') {
-      pty.write(cmd + '\r');
+      writePty(cmd + '\r');
       term.focus();
     }
   }

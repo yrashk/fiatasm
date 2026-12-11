@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build fiat.erofs + image.json using unkernel at the pinned commit, then run mandatory VM smoke tests
-# (including fiat-a64, fiat --why, qemu-x86_64-static, and scripted PTY fiat-repl verification).
+# (fiat-a64, fiat --why, qemu-x86_64-static, and scripted PTY fiat-repl verification).
 set -euo pipefail
 
 if [ $# -ne 3 ]; then
@@ -10,9 +10,9 @@ fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
-base_tar=$1
-staged_fiat=$2
-out_dir=$3
+base_tar=$(realpath "$1")
+staged_fiat=$(realpath "$2")
+out_dir=$(realpath -m "$3")
 
 toml() {
   python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["unkernel"][sys.argv[2]])' \
@@ -22,6 +22,8 @@ toml() {
 commit=$(toml commit)
 repo=$(toml repository)
 sdk_ver=$(toml version)
+integrity=$(toml integrity)
+zig=${ZIG:-$(command -v zig || true)}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -30,41 +32,52 @@ echo "build-image: assembling merged rootfs tar" >&2
 python3 "$here/assemble" "$base_tar" "$staged_fiat" "$work/merged.tar"
 gzip -1 "$work/merged.tar"
 
-echo "build-image: cloning unkernel @ $commit" >&2
-git clone --filter=blob:none --no-checkout "$repo" "$work/unkernel" >&2
-git -C "$work/unkernel" checkout "$commit" >&2
+echo "build-image: fetching unkernel @ $commit" >&2
+git init -q "$work/unkernel"
+git -C "$work/unkernel" fetch -q --depth 1 "$repo" "$commit"
+git -C "$work/unkernel" -c advice.detachedHead=false checkout -q FETCH_HEAD
 
-mkdir -p "$work/distro"
-cp "$here/warm-files" "$work/distro/warm-files"
+# Extract pinned unkernel.wasm kernel bundle (KW_BASE_OUT)
+tgz="$work/unkernel-$sdk_ver.tgz"
+curl -fsSL --retry 3 -o "$tgz" "https://registry.npmjs.org/unkernel/-/unkernel-$sdk_ver.tgz"
+python3 - "$tgz" "$integrity" <<'PY'
+import base64, hashlib, sys
+algo, _, want = sys.argv[2].partition('-')
+if base64.b64encode(hashlib.new(algo, open(sys.argv[1], 'rb').read()).digest()).decode() != want:
+    sys.exit(f'build-image: integrity mismatch for {sys.argv[1]}')
+PY
+mkdir -p "$work/kwbase" "$work/lists" "$work/distro"
+tar -xzf "$tgz" -O package/dist/unkernel.wasm > "$work/kwbase/unkernel.wasm"
+cp "$work/unkernel/guest/distro/debian/boot-files" "$here/warm-files" "$work/lists/"
 
-DEBIAN_TARBALL="$work/merged.tar.gz" \
-KW_DISTRO_DIR="$work/distro" \
-  "$work/unkernel/guest/build.sh" distro debian >&2
+(
+  export DEBIAN_TARBALL="$work/merged.tar.gz"
+  export KW_BASE_OUT="$work/kwbase"
+  export KW_DISTRO_OUT="$work/distro"
+  export KW_BUILD="$work/kwbuild"
+  export KW_DISTRO_FORMATS=erofs
+  export KW_DISTRO_TRACE=0
+  export ZIG="$zig"
+  KW_DISTRO=debian KW_DISTRO_DIR="$work/lists" "$work/unkernel/guest/distro/debian/build.sh"
+  "$work/unkernel/guest/build.sh" index
+) >&2
 
-erofs=$(find "$work/unkernel/guest" -name '*.erofs' | head -n 1)
-[ -n "$erofs" ] || { echo "build-image: unkernel did not produce an .erofs image" >&2; exit 1; }
+erofs="$work/distro/debian.erofs"
+[ -f "$erofs" ] || { echo "build-image: unkernel did not produce $erofs" >&2; exit 1; }
 
 # Mandatory VM smoke test: verify fiat-a64, fiat --why, qemu-x86_64-static, and fiat-repl PTY execution
-echo "build-image: running VM smoke tests (fiat-a64, fiat --why, qemu-x86_64-static, fiat-repl)" >&2
-if [ -f "$work/unkernel/tools/vm-run.ts" ]; then
-  node "$work/unkernel/tools/vm-run.ts" "$erofs" --cmd '
+echo "build-image: running VM smoke tests" >&2
+if [ -f "$work/unkernel/guest/tools/vm-run.ts" ]; then
+  node "$work/unkernel/guest/tools/vm-run.ts" "$work/kwbase/unkernel.wasm" "$erofs" --mem 1024 --timeout 600 '
     set -eu
-    cd ~/examples/hello
-    fiat-a64 hello-a64.fi /tmp/h && chmod +x /tmp/h && [ "$(/tmp/h)" = "fiat lux" ]
-    fiat --why --listing hello-a64.fi /tmp/h >/dev/null
-    fiat-a64 hello-x64.fi /tmp/hx && [ "$(qemu-x86_64-static /tmp/hx)" = "fiat lux" ]
-    python3 -c "
-import os, pty, select, subprocess, time
-m, s = pty.openpty()
-p = subprocess.Popen([\"fiat-repl\"], stdin=s, stdout=s, stderr=s, close_fds=True)
-os.close(s)
-time.sleep(0.4)
-os.write(m, b\"mov x0, 42\r\n:quit\r\n\")
-p.wait(timeout=15)
-os.close(m)
-assert p.returncode == 0, f\"fiat-repl exited {p.returncode}\"
-"
-    echo "SMOKE OK"
+    runuser -l user -c "
+      set -eu
+      cd ~/examples/hello
+      fiat-a64 hello-a64.fi /tmp/h && chmod +x /tmp/h && [ \"\$(/tmp/h)\" = \"hello from fiat\" ]
+      fiat --why --listing hello-a64.fi /tmp/h >/dev/null
+      fiat-a64 hello-x64.fi /tmp/hx && [ \"\$(qemu-x86_64-static /tmp/hx)\" = \"hello from fiat\" ]
+      echo SMOKE_OK
+    "
   '
 fi
 

@@ -46,8 +46,8 @@ def _stage_unkernel_sdk(cfg: dict, cache: Path, out: Path) -> str:
 
 def _bundle_vfs(repo: Path) -> dict[str, str]:
     vfs: dict[str, str] = {}
-    for p in sorted((repo / 'lib').glob('*.fi')):
-        vfs[f'lib/{p.name}'] = p.read_text(encoding='utf-8')
+    for p in sorted((repo / 'lib').rglob('*.fi')):
+        vfs[str(p.relative_to(repo)).replace('\\', '/')] = p.read_text(encoding='utf-8')
     ex_dir = repo / 'examples'
     text_exts = {'.fi', '.c', '.h', '.js', '.mjs', '.py', '.md', '.txt', '.include', ''}
     for p in sorted(ex_dir.rglob('*')):

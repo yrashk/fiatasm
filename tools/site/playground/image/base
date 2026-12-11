@@ -102,7 +102,7 @@ case ${1:-} in
     [ $# = 2 ] || { echo "usage: base export OUT.tar" >&2; exit 2; }
     ref="$image:$(tag)"
     docker image inspect "$ref" >/dev/null 2>&1 || docker pull --platform linux/arm64 "$ref" >&2
-    id=$(docker create --platform linux/arm64 "$ref")
+    id=$(docker create --platform linux/arm64 "$ref" /bin/sh)
     docker export -o "$2" "$id"
     docker rm "$id" >/dev/null
     echo "base: $ref -> $2" >&2
