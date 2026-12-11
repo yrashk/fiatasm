@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Differential check of the exact decoder transitions that the prover gives Z3."""
+import argparse
+from collections import Counter
+from itertools import chain, islice
+from pathlib import Path
+import random
+import re
+import sys
+
+from unicorn import Uc, UcError, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn import UC_ARCH_ARM64, UC_ARCH_RISCV, UC_ARCH_X86
+from unicorn import UC_MODE_ARM, UC_MODE_RISCV64, UC_MODE_64
+from unicorn import arm64_const, riscv_const, x86_const
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from prove import ALU, ARCH_INFO, COMPARE, LINK, LOAD, SHIFTS, STORE, assemble, inputs
+
+MASK = (1 << 64) - 1
+CODE = 0x400000
+DATA = 0x4000000
+STACK = 0x4100000
+SIZE = 256
+
+
+def parse(tokens, token):
+    if token != '(':
+        return token
+    form = []
+    while (token := next(tokens)) != ')':
+        form.append(parse(tokens, token))
+    return tuple(form)
+
+
+def compile_transition(state):
+    """Compile the emitted SMT expressions to concrete, width-aware evaluation."""
+    cache = {}
+    lines = ['def transition(regs, memory):']
+
+    def term(node):
+        if node in cache:
+            return cache[node]
+        width = None
+        if isinstance(node, str):
+            if node.startswith('init_r'):
+                return f'regs[{int(node[6:])}]', 64
+            if node == 'init_mem':
+                return 'memory', None
+            if node in ('true', 'false'):
+                return str(node == 'true'), None
+            if node.startswith(('#x', '#b')):
+                base, bits = (16, 4) if node[1] == 'x' else (2, 1)
+                return str(int(node[2:], base)), (len(node) - 2) * bits
+            raise ValueError(f'unknown SMT atom {node}')
+        op, *args = node
+        evaluated = [term(arg) for arg in args]
+        refs = [ref for ref, _ in evaluated]
+        a, b, c = (refs + [None] * 3)[:3]
+        if isinstance(op, tuple):
+            if op[1] == 'extract':
+                high, low = map(int, op[2:])
+                width = high - low + 1
+                expr = f'({a} >> {low}) & {(1 << width) - 1}'
+            elif op[1] == 'zero_extend':
+                width = evaluated[0][1] + int(op[2])
+                expr = a
+            else:
+                raise ValueError(f'unknown indexed operator {op}')
+        elif op == 'concat':
+            expr = refs[0]
+            width = evaluated[0][1]
+            for ref, bits in evaluated[1:]:
+                expr = f'(({expr} << {bits}) | {ref})'
+                width += bits
+        elif op == 'ite':
+            expr, width = f'{b} if {a} else {c}', evaluated[1][1]
+        elif op == 'select':
+            expr, width = f'{a}.get({b}, memory.get({b}, 0))', 8
+        elif op == 'store':
+            expr = f'{a} | {{{b}: {c}}}'
+        elif op == 'not':
+            expr = f'not {a}'
+        elif op in ('and', 'or'):
+            expr = f' {op} '.join(refs)
+        elif op in ('=', 'distinct'):
+            expr = f'{a} {"==" if op == "=" else "!="} {b}'
+        elif op.startswith(('bvs', 'bvu')) and op[3:] in ('lt', 'le', 'gt', 'ge'):
+            left, right = a, b
+            if op.startswith('bvs'):
+                left, right = (f'signed({ref}, {bits})' for ref, bits in evaluated)
+            relation = {'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>='}[op[3:]]
+            expr = f'{left} {relation} {right}'
+        else:
+            width = evaluated[0][1]
+            ops = {'bvadd': '+', 'bvsub': '-', 'bvmul': '*', 'bvand': '&',
+                   'bvor': '|', 'bvxor': '^', 'bvshl': '<<', 'bvlshr': '>>'}
+            mask = (1 << width) - 1
+            if op in ops:
+                right = f'min({b}, {width})' if op in ('bvshl', 'bvlshr') else b
+                expr = f'({a} {ops[op]} {right}) & {mask}'
+            elif op == 'bvashr':
+                expr = f'(signed({a}, {width}) >> min({b}, {width})) & {mask}'
+            elif op == 'bvudiv':
+                expr = f'{a} // {b} if {b} else {mask}'
+            elif op == 'bvurem':
+                expr = f'{a} % {b} if {b} else {a}'
+            else:
+                raise ValueError(f'unknown SMT operator {op}')
+        name = f'v{len(cache)}'
+        lines.append(f'    {name} = {expr}')
+        cache[node] = name, width
+        return cache[node]
+
+    def convert(expr):
+        tokens = iter(re.findall(r'\(|\)|[^()\s]+', expr))
+        return term(parse(tokens, next(tokens)))[0]
+
+    regs = ', '.join(convert(expr) for expr in state.regs.values())
+    pc, mem = convert(state.cond_pc), convert(state.mem)
+    lines.append(f'    return ({regs}), {pc}, {mem}')
+    namespace = {'signed': lambda v, n: v - (1 << n) if v >> (n - 1) else v}
+    exec(compile('\n'.join(lines), '<decoder transition>', 'exec'), namespace)
+    return namespace['transition']
+
+
+def emulator(arch):
+    if arch == 'x64':
+        prefix, module = 'UC_X86_REG_', x86_const
+        regs = 'RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15'.split()
+        machine, mode, pc = UC_ARCH_X86, UC_MODE_64, 'RIP'
+    elif arch == 'a64':
+        prefix, module = 'UC_ARM64_REG_', arm64_const
+        regs = [f'X{i}' for i in range(31)] + ['SP']
+        machine, mode, pc = UC_ARCH_ARM64, UC_MODE_ARM, 'PC'
+    else:
+        prefix, module = 'UC_RISCV_REG_', riscv_const
+        regs = [f'X{i}' for i in range(32)]
+        machine, mode, pc = UC_ARCH_RISCV, UC_MODE_RISCV64, 'PC'
+    return Uc(machine, mode), [
+        getattr(module, prefix + reg) for reg in regs
+    ], getattr(module, prefix + pc)
+
+
+def register_values(arch, op, args, rng, origin):
+    mapping, _, count, sp, _ = ARCH_INFO[arch]
+    regs = [rng.getrandbits(64) for _ in range(count)]
+    regs[sp] = STACK + SIZE // 2
+    if arch == 'rv64':
+        regs[0] = 0
+    if arch in LINK:
+        regs[LINK[arch]] = origin + 64
+    if op in ('div', 'rem'):
+        divisor = mapping[args[1]]
+        regs[divisor] = rng.choice((1, 2, 1 << 63, regs[divisor] or 1))
+    if op == 'callr':
+        regs[mapping[args[0]]] = origin + 64
+    if op in ('ld', 'ld4', 'ld1', 'st', 'st4', 'st1'):
+        _, base, offset = args
+        regs[mapping[base]] = (DATA + rng.randrange(SIZE - 8) - offset) & MASK
+    if op in ('jeq', 'jne', 'jlt', 'jge', 'jle', 'jgt', 'jb', 'jae'):
+        a, b, _ = args
+        rhs = regs[mapping[b]] if isinstance(b, str) else b & MASK
+        regs[mapping[a]] = rng.choice((rhs, (rhs - 1) & MASK, (rhs + 1) & MASK, regs[mapping[a]]))
+    return regs
+
+
+def random_inputs(arch, count, rng):
+    registers = tuple(ARCH_INFO[arch][0])
+    ops = ('set', 'lea', 'jmp', 'call', *ALU, *COMPARE, *LOAD, *STORE, *SHIFTS)
+
+    def signed(width):
+        return rng.randrange(-(1 << (width - 1)), 1 << (width - 1))
+
+    for _ in range(count):
+        op = rng.choice(ops)
+        a, b = rng.choices(registers, k=2)
+        imm = signed(rng.choice((8, 12, 16, 32, 48, 64)))
+        target = 4 * rng.randrange(16, (1 << 18) - 4) * rng.choice((-1, 1))
+        if op in COMPARE:
+            yield op, (a, rng.choice((b, imm)), target)
+        elif op in LOAD or op in STORE:
+            width = rng.choice((8, 9, 12, 15, 32) if arch == 'x64' else (8, 9, 12, 15, 32, 64))
+            yield op, (a, b, signed(width))
+        elif op in SHIFTS:
+            yield op, (a, rng.randrange(1, 64))
+        elif op in ('jmp', 'call'):
+            yield op, (target,)
+        elif op == 'lea':
+            yield op, (a, signed(21 if arch == 'a64' else 31))
+        else:
+            yield op, (a, imm)
+
+
+def samples(arch, count, fiat):
+    rng = random.Random(7901)
+    proof_inputs = list(inputs(arch))
+    cases = chain(proof_inputs, random_inputs(arch, count, random.Random(7902)))
+    u, reg_ids, pc_id = emulator(arch)
+    # Space for the generated sequences and their far branch targets.
+    code_size = ((count + len(proof_inputs)) * 128 + 0x600000 + 4095) & -4096
+    u.mem_map(CODE - 0x200000, code_size)
+    u.mem_map(DATA, 0x1000)
+    u.mem_map(STACK, 0x1000)
+    if arch == 'x64':
+        # Untaken paths and unrelated dynamic targets are still executable
+        # when Unicorn translates a block containing them.
+        u.mem_write(CODE - 0x200000, bytes([0x90]) * code_size)
+    bounds = [0, 0]
+    stray_writes = []
+
+    def stop_at_exit(uc, address, size, _):
+        if not bounds[0] <= address < bounds[1]:
+            uc.emu_stop()
+
+    def watch_writes(_uc, _access, address, size, _value, _user):
+        if not any(base <= address <= base + SIZE - size for base in (DATA, STACK)):
+            stray_writes.append((address, size))
+
+    u.hook_add(UC_HOOK_CODE, stop_at_exit)
+    u.hook_add(UC_HOOK_MEM_WRITE, watch_writes)
+    decode = ARCH_INFO[arch][1]
+    completed = 0
+    op_counts = Counter()
+    encodings = set()
+    while batch := list(islice(cases, 128)):
+        emitted = assemble(arch, batch, fiat)
+        for (op, args), (raw, _, _) in zip(batch, emitted):
+            origin = CODE + completed * 128
+            end = origin + len(raw)
+            if len(raw) > 128:
+                raise ValueError(f'encoding exceeds slot: {op} {args}')
+            model = compile_transition(decode(raw, end, origin))
+            if raw:
+                u.mem_write(origin, raw)
+                encodings.add(raw)
+            bounds[:] = [origin, end]
+            regs = register_values(arch, op, args, rng, origin)
+            data, stack = rng.randbytes(SIZE), bytearray(rng.randbytes(SIZE))
+            # Ensure architectural return addresses loaded from the stack
+            # always point to mapped executable memory.
+            pointer = (origin + 64).to_bytes(8, 'little')
+            if op == 'return' or op == 'c.ret0':
+                stack[SIZE // 2:SIZE // 2 + 8] = pointer
+            if op == 'c.leave':
+                slot = ARCH_INFO[arch][4]
+                offset = SIZE // 2 + 6 * slot
+                stack[offset:offset + 8] = pointer
+            initial = {DATA + i: b for i, b in enumerate(data)}
+            initial.update({STACK + i: b for i, b in enumerate(stack)})
+            want_regs, want_pc, want_mem = model(regs, initial)
+            u.mem_write(DATA, data)
+            u.mem_write(STACK, bytes(stack))
+            u.reg_write_batch(list(zip(reg_ids, regs)))
+            stray_writes.clear()
+            if raw:
+                try:
+                    u.emu_start(origin, want_pc, count=32)
+                except UcError as err:
+                    got_pc = u.reg_read(pc_id)
+                    raise AssertionError(f'{arch} {op} {args} ({raw.hex()}): '
+                                         f'pc={got_pc:#x}/{want_pc:#x}: {err}') from err
+                got_pc, got_regs = u.reg_read(pc_id), tuple(u.reg_read_batch(reg_ids))
+            else:
+                got_pc, got_regs = end, tuple(regs)
+            got_data = u.mem_read(DATA, len(data))
+            got_stack = u.mem_read(STACK, len(stack))
+            bad_regs = {i: (hex(a), hex(b)) for i, (a, b) in enumerate(zip(got_regs, want_regs)) if a != b}
+            if (bad_regs or got_pc != want_pc or stray_writes
+                    or any(byte != want_mem[DATA + i] for i, byte in enumerate(got_data))
+                    or any(byte != want_mem[STACK + i] for i, byte in enumerate(got_stack))):
+                raise AssertionError(f'{arch} {op} {args} ({raw.hex()}): '
+                                     f'regs={bad_regs}, pc={got_pc:#x}/{want_pc:#x}, '
+                                     f'writes outside test memory={stray_writes}, '
+                                     f'input={[hex(r) for r in regs]}')
+            if raw:
+                op_counts[op] += 1
+            completed += 1
+    # begin on x86-64 is empty and contributes no emulator instructions.
+    print(f'models: {arch}: {sum(op_counts.values())} emulator runs, {len(encodings)} distinct byte sequences, '
+          f'{len(op_counts)} instruction families', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--arch', choices=ARCH_INFO)
+    ap.add_argument('--count', type=int, default=100_000, help='Random sequences in addition to the proof inputs')
+    ap.add_argument('--fiat', default='build/fiat')
+    args = ap.parse_args()
+    if args.count < 0:
+        ap.error('--count must be nonnegative')
+    for arch in (args.arch,) if args.arch else ARCH_INFO:
+        samples(arch, args.count, args.fiat)
+
+
+if __name__ == '__main__':
+    main()

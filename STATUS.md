@@ -22,7 +22,22 @@ Single source of truth for what is true of the codebase right now. Update this f
 | Wave 3. WebAssembly 2.0 & eBPF | **done** | `lib/wasm.fi` (full i32/i64/memory/table/import/conversion ops, validated & executed in Node.js) and `lib/ebpf.fi` (RFC 9669 ALU64/ALU32/LDDW/LDX/STX/JMP/CALL/EXIT, `EM_BPF` ELF64 `.o` + RFC 9669 VM), all rules `@from`, verified by `spikes/wave3_check.py` |
 | Wave 4. WebAssembly host (`lib/lira-wasm.fi`) | **done** | `lib/lira-wasm.fi` (`br_table` dispatch loop over 35 compact Lira ops + Data section at `0x10000`), `src/fiat-wasm.fi` (40,964 bytes, core unchanged), `tools/fiat-wasm.js`; `build/fiat.wasm` running in Node.js assembles `src/fiat-x64.fi` to the exact same bytes as native M2 and self-hosts `src/fiat-wasm.fi` byte-for-byte (`make wave4`) |
 | Wave 6. Editor service (LSP) & lifter | **done** | `tools/fiat_lsp.py` (LSP 3.17 over `build/fiat --session`, ~12.8 ms edit-to-bytes latency < 20 ms, live diagnostics, hover `@says`/`@from`, go-to-definition) and `tools/lift.py` (x86-64 -> portable Lira -> AArch64 & RISC-V 64, 100/100 inputs agree), verified by `spikes/lsp_check.py` |
-| Wave 7. SMT proofs & proof-gated search | **done** | `tools/prove.py` decodes emitted machine code into `QF_ABV` SMT-LIB2 and proves 57/57 Lira lowering rules each on x86-64, AArch64, and RISC-V 64 (`z3` `unsat`, 171/171); `tools/search.py --prove` rejects unsound candidates and emits `@proven` overlays without altering default builds (`spikes/prove_check.py`) |
+| Wave 7. SMT proofs & proof-gated search | **done, wider coverage in #79** | See [Lira lowering verification](#lira-lowering-verification). |
+
+## Lira lowering verification
+
+Z3 compares Fiat's emitted instruction bytes, interpreted by a CPU model, with Lira semantics. For each assembled operand case, it searches for a difference over symbolic initial register values and memory. An `unsat` result rules out a difference under that case's assumptions.
+
+| Evidence | Original Wave 7 gate | Expanded gate in #79 |
+|---|---|---|
+| Assembled operand cases | 171 total, 57 per CPU, with fixed register operands and selected constants | 52,322 total across x86-64, AArch64 and RISC-V 64. Enumerates portable register pairs including aliases and shift counts from 1 to 63. Samples other constants, offsets and targets. |
+| Rule-arm coverage | The fixed cases exercised a subset of encoding paths | 162 lowering and encoder arms observed in Fiat's final-round traces. The gate fails when a required arm has no proved case. |
+| Symbolic instruction operands | Register and memory **values** were symbolic. The encoded operands were fixed per case. | Six x86-64 and AArch64 immediate-move arms additionally cover every 64-bit immediate admitted by their guards. |
+| CPU model validation | Separate execution tests covered emitted code | Unicorn independently checks the prover's CPU models. The recorded run compared 117,423 x86-64, 117,462 AArch64 and 117,436 RISC-V 64 instruction sequences. |
+
+The gate checks adjacent store forwarding and selected x86-64-to-AArch64 branches and narrow memory operations. It caught a RISC-V far branch that truncated its displacement, translated stores that could turn into loads, and a forwarding rule that reused a stale value after a stack write.
+
+Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to reproduce the checks. See the [coverage limits](STATUS.md#known-limitations-deferred-follow-ups) and [issue #79](https://github.com/yrashk/fiatasm/issues/79).
 
 ## Implementations
 
@@ -56,6 +71,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 ## Known limitations & deferred follow-ups
 
 - Bare-metal AArch64 Linux verification (`#1`) is still pending.
+- Wave 7 coverage gaps (`#79`) include symbolic immediates beyond x86-64 and AArch64 immediate moves, all branch targets and displacements, device calls, syscall shims, and the remainder of the x86-64 translator. The x86-64 memory rules accept some positive offsets outside the signed 32-bit encoding range, such as `ld r0, [r1 + 2147483648]`, which encodes a negative displacement. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
 - The REPL has a 1 MiB image and a byte-oriented terminal editor. Source overlays and full excerpts across include boundaries are deferred to `#48`.
 - Optional compile-time effect / capability bitmasks on `sig`/`fn` in `lib/types.fi` are tracked in `#25`.
 - AIR supports one compute kernel per file with explicit blocks, branches, 2-incoming phis, and forward guards. Multi-way phis, vector values, Metal builtins, and wider GPU operations remain in `#39`.

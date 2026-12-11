@@ -19,31 +19,29 @@
         from: 'Intel SDM Vol. 2A, ADD – Add (REX.W + 01 /r)',
         regs: REGS_X64,
         ruleLines: [
-          'rule add d:reg, s:reg =>',
-          '    x.rex 1, s >> 3, 0, d >> 3',
-          '    emit 1, 0x01',
-          '    emit 1, 0xC0 | ((s & 7) << 3) | (d & 7)',
-          'end',
+          'rule add d:reg, s:reg => x.rr 0x01, s, d',
+          'rule x.rr op, r, b => emit 1, 0x48|((r>>3)<<2)|(b>>3), op, 0xC0|((r&7)<<3)|(b&7)',
         ],
         encode(d, s) {
-          const rex = 0x48 | ((s >> 3) << 2) | (d >> 3);
-          const modrm = 0xC0 | ((s & 7) << 3) | (d & 7);
+          const dn = REGS_X64[d][1], sn = REGS_X64[s][1];
+          const rex = 0x48 | ((sn >> 3) << 2) | (dn >> 3);
+          const modrm = 0xC0 | ((sn & 7) << 3) | (dn & 7);
           return {
             asm: `add ${REGS_X64[d][0]}, ${REGS_X64[s][0]}`,
             bytes: [
               { hx: hex2(rex), line: 1, label: 'REX.W' },
-              { hx: '01', line: 2, label: 'OPCODE' },
-              { hx: hex2(modrm), line: 3, label: 'ModRM' },
+              { hx: '01', line: 0, label: 'OPCODE' },
+              { hx: hex2(modrm), line: 1, label: 'ModRM' },
             ],
             fields: [
               { bits: '7..4', name: '0100', val: '0100', line: 1 },
               { bits: '3:W', name: 'W', val: '1', line: 1 },
-              { bits: '2:R', name: 'R', val: String(s >> 3), line: 1 },
-              { bits: '0:B', name: 'B', val: String(d >> 3), line: 1 },
-              { bits: '7..0', name: 'OP', val: '0x01', line: 2 },
-              { bits: '7..6', name: 'MOD', val: '11', line: 3 },
-              { bits: '5..3', name: 'REG', val: bin(s & 7, 3), line: 3 },
-              { bits: '2..0', name: 'R/M', val: bin(d & 7, 3), line: 3 },
+              { bits: '2:R', name: 'R', val: String(sn >> 3), line: 1 },
+              { bits: '0:B', name: 'B', val: String(dn >> 3), line: 1 },
+              { bits: '7..0', name: 'OP', val: '0x01', line: 0 },
+              { bits: '7..6', name: 'MOD', val: '11', line: 1 },
+              { bits: '5..3', name: 'REG', val: bin(sn & 7, 3), line: 1 },
+              { bits: '2..0', name: 'R/M', val: bin(dn & 7, 3), line: 1 },
             ],
           };
         },
@@ -161,11 +159,11 @@
   const xray = document.getElementById('xray-panel');
   if (xray) {
     const XRAY_DATA = [
-      { off: '0x00', bytes: '48 c7 c0 2a 00 00 00', asm: 'mov rax, 42', native: 'lib/x64.fi :: rule mov d:reg, v (imm32 arm)', lira: 'lib/lira-x64.fi :: rule set r0, 42', from: 'Intel SDM Vol. 2B, MOV – Move (REX.W + C7 /0 id)', proof: 'Z3 QF_ABV unsat (31/57)', link: 'rules/#x64:mov' },
-      { off: '0x07', bytes: '48 01 c8', asm: 'add rax, rcx', native: 'lib/x64.fi :: rule add d:reg, s:reg', lira: 'lib/lira-x64.fi :: rule add r0, r1', from: 'Intel SDM Vol. 2A, ADD – Add (REX.W + 01 /r)', proof: 'Z3 QF_ABV unsat (12/57)', link: 'rules/#x64:add' },
-      { off: '0x0a', bytes: '48 8b 41 08', asm: 'mov rax, [rcx + 8]', native: 'lib/x64.fi :: rule mov d:reg, [b:reg + disp] (disp8 arm)', lira: 'lib/lira-x64.fi :: rule ld r0, [r1 + 8]', from: 'Intel SDM Vol. 2B, MOV – ModRM disp8', proof: 'Z3 QF_ABV unsat (44/57)', link: 'rules/#x64:mov' },
-      { off: '0x0e', bytes: 'eb f0', asm: 'jmp .loop', native: 'lib/x64.fi :: rule jmp t (short rel8 ratchet arm)', lira: 'lib/lira-x64.fi :: rule jmp .loop', from: 'Intel SDM Vol. 2A, JMP – Jump (EB cb)', proof: 'Settled round 2 (ratchet locked)', link: 'rules/#x64:jmp' },
-      { off: '0x10', bytes: 'c3', asm: 'ret', native: 'lib/x64.fi :: rule ret', lira: 'lib/lira-x64.fi :: rule return', from: 'Intel SDM Vol. 2B, RET – Return (C3)', proof: 'Z3 QF_ABV unsat (57/57)', link: 'rules/#x64:ret' },
+      { off: '0x00', bytes: '48 c7 c0 2a 00 00 00', asm: 'mov rax, 42', native: 'lib/x64.fi :: rule mov d:reg, v (imm32 arm)', lira: 'set r6, 42', from: 'Intel SDM Vol. 2B, MOV – Move (REX.W + C7 /0 id)', evidence: 'Symbolic immediate-move proof', link: 'rules/#x64:mov' },
+      { off: '0x07', bytes: '48 01 c8', asm: 'add rax, rcx', native: 'lib/x64.fi :: rule add d:reg, s:reg', lira: 'add r6, r3', from: 'Intel SDM Vol. 2A, ADD – Add (REX.W + 01 /r)', evidence: 'Register-pair proof', link: 'rules/#x64:add' },
+      { off: '0x0a', bytes: '48 8b 41 00', asm: 'mov rax, [rcx + 0]', native: 'lib/x64.fi :: rule mov d:reg, [b:reg + disp] (disp8 arm)', lira: 'ld r6, [r3 + 0]', from: 'Intel SDM Vol. 2B, MOV – ModRM disp8', evidence: 'Proof at the displayed offset', link: 'rules/#x64:mov' },
+      { off: '0x0e', bytes: 'eb f0', asm: 'jmp .loop', native: 'lib/x64.fi :: rule jmp t (short rel8 ratchet arm)', lira: 'jmp .loop', from: 'Intel SDM Vol. 2A, JMP – Jump (EB cb)', evidence: 'Short branch encoding', link: 'rules/#x64:jmp' },
+      { off: '0x10', bytes: 'c3', asm: 'ret', native: 'lib/x64.fi :: rule ret', lira: 'return', from: 'Intel SDM Vol. 2B, RET – Return (C3)', evidence: 'Return equivalence proof', link: 'rules/#x64:ret' },
     ];
     const rib = document.getElementById('xray-ribbon');
     const tr = document.getElementById('xray-trace');
@@ -177,7 +175,7 @@
         <div class="xray-step"><div class="xray-step-k">01 // EMITTED INSTRUCTION</div><div class="xray-step-v">${x.off}: ${x.asm}</div></div>
         <div class="xray-step"><div class="xray-step-k">02 // RULE CHAIN</div><div class="xray-step-v">${x.lira}<br><a href="${x.link}">${x.native}</a></div></div>
         <div class="xray-step"><div class="xray-step-k">03 // @FROM HALLMARK</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
-        <div class="xray-step"><div class="xray-step-k">04 // PROOF / SETTLE</div><div class="xray-step-v" style="color:var(--ok)">&#10003; ${x.proof}</div></div>
+        <div class="xray-step"><div class="xray-step-k">04 // VERIFICATION</div><div class="xray-step-v"><a href="verify/#lira-lowering-verification">${x.evidence}</a></div></div>
       `;
     }
 

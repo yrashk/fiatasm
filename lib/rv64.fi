@@ -136,21 +136,21 @@ end
 @says "J-type jump-and-link with scattered imm[20|10:1|11|19:12] (±1 MiB)"
 @from "RISC-V Unprivileged ISA v20191213, §2.5.1 Unconditional Jumps (JAL)"
 rule rv.jal d, off
-    assert fits(21, off) & (off & 1) == 0
+    assert fits(21, off) & ((off & 1) == 0)
     emit 4, (((off>>20)&1)<<31)|(((off>>1)&0x3FF)<<21)|(((off>>11)&1)<<20)|(((off>>12)&0xFF)<<12)|(d<<7)|0x6F
 end
 
 @says "B-type conditional branch with scattered imm[12|10:5|4:1|11] (±4 KiB)"
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 Conditional Branches (B-type)"
 rule rv.b f3, s1, s2, off
-    assert fits(13, off) & (off & 1) == 0
+    assert fits(13, off) & ((off & 1) == 0)
     emit 4, (((off>>12)&1)<<31)|(((off>>5)&0x3F)<<25)|(s2<<20)|(s1<<15)|(f3<<12)|(((off>>1)&0xF)<<8)|(((off>>11)&1)<<7)|0x63
 end
 
 @says "ratcheted conditional branch: 4B B-type within ±4 KiB, else inverted B-type over 4B JAL (±1 MiB)"
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 Conditional Branches + §2.5.1 JAL"
 rule rv.bcc f3, s1, s2, t
-| fits(13, t - $) & ((t - $) & 1) == 0
+| fits(13, t - $) & (((t - $) & 1) == 0)
     rv.b f3, s1, s2, t - $
 |
     rv.b f3 ^ 1, s1, s2, 8

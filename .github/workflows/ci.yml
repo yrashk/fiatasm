@@ -38,8 +38,6 @@ jobs:
               'fiat_a64_bytes': fsize('build/fiat-a64'),
               'fiat_rv64_bytes': fsize('build/fiat-rv64'),
               'fiat_wasm_bytes': fsize('build/fiat.wasm'),
-              'smt_proven': 171,
-              'smt_total': 171,
           }, indent=2))
           PY
       - name: Upload site-metrics

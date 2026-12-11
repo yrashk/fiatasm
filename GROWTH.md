@@ -121,8 +121,8 @@ Directions, roughly by value for effort. All **unvalidated**.
 1. **Expansion trail in errors.** Every diagnostic shows the chain Lira → native → helper, with `@says`. The trace already holds it. Cheap, and the best usability gain.
 2. **Editor service.** Resident engine + LSP: hover a line to see its bytes and address; unknown names underlined as typed.
 3. **Lifting.** The disassembler exists (SPEC 14). Next: shapes run in reverse, to lift native code back to Lira, then out again for another CPU. Binary translation by rules alone, where it can be vouched for.
-4. **Proving rules.** Give each native rule a meaning as a bit-vector formula, and ask an SMT solver whether each Lira lowering implements Lira's. Turns the 6,696 sampled cases into proofs. Small rules, no loops: solvers do well here.
-5. **Search.** While idle, the resident engine looks for shorter encodings and peephole replacements. Accept only what item 4 proves, and write the result as an overlay (SPEC 12) with `@proven` evidence: output stays a function of its inputs.
+4. **Proving rules.** Extend the [current lowering proofs](STATUS.md#lira-lowering-verification) to symbolic immediates, offsets and targets for every arm. Model device calls and syscall boundaries explicitly.
+5. **Search.** Extend the offline overlay search to the resident engine. Record which operands each proof covers before writing an overlay with `@proven` evidence (SPEC 12).
 6. **Higher Lira.** Structured `while`/`when`, named locals, register allocation – each as a rule library, never core. The first that shortens `src/fiat.fi` itself earns its place.
 7. **Linking by network.** With units, linking is another node. Read `.o` and `.a` as units exporting names.
 8. **Debug info.** DWARF line tables from cell positions and ghost memory.

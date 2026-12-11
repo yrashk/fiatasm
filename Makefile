@@ -4,6 +4,7 @@
 # Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu && pip install unicorn
 # The CI AIR oracle uses llvm-18 and AIR_LLVM_BIN=/usr/lib/llvm-18/bin.
 # Apple silicon `make check` needs Python 3, Node and the standard macOS tools.
+# `make wave7` needs Z3 and Unicorn on either host.
 CC = cc
 F = build/fiat0
 QA ?= $(shell command -v qemu-aarch64-static || command -v qemu-aarch64 || echo qemu-aarch64-static)
@@ -269,6 +270,9 @@ wave6: build/fiat
 	python3 spikes/lsp_check.py
 wave7: build/fiat
 	python3 spikes/prove_check.py
+	python3 spikes/prove_immediates.py
+	python3 spikes/prove_sequences.py
+	python3 spikes/prove_models.py
 spirvcheck: $(HOST_FIAT) build/fiat0
 	python3 spikes/spirv_check.py $(HOST_FIAT)
 examples: $(HOST_FIAT) build/fiat build/libfiat.a

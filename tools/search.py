@@ -103,7 +103,7 @@ def main():
     ap.add_argument('--candidates', required=True, help='Candidate rules .fi file')
     ap.add_argument('--out', required=True, help='Output overlay .fi file (written only on improvement)')
     ap.add_argument('--bench', default=None, help='Verification/benchmark command (use {bin} placeholder)')
-    ap.add_argument('--prove', action='store_true', help='Gate every candidate on a formal Z3 SMT equivalence proof (Wave 7)')
+    ap.add_argument('--prove', action='store_true', help='Gate every candidate on Z3 equivalence checks for its operand cases')
     ap.add_argument('--arch', default='x64', choices=['x64', 'a64', 'rv64'], help='Target architecture for --prove')
     ap.add_argument('--fiat', default=DEFAULT_FIAT, help='Path to fiat0 binary')
     args = ap.parse_args()
@@ -147,7 +147,12 @@ def main():
             if not applied or int(applied[-1]) == 0:
                 continue
             if prove_mod is not None:
-                if not prove_mod.prove_all([args.arch], overlay=trial_ov, rule_filter=head, fiat=args.fiat):
+                try:
+                    proved = prove_mod.prove_all([args.arch], overlay=trial_ov, rule_filter=head, fiat=args.fiat)
+                except (OSError, ValueError, subprocess.SubprocessError) as err:
+                    print(f'search: proof failed for {head}: {err}', file=sys.stderr)
+                    proved = False
+                if not proved:
                     continue
             ok, sc = measure(trial_bin, args.bench)
             if not ok:
@@ -168,7 +173,7 @@ def main():
                 if '@for ' not in block and head in rule_ids:
                     f.write(f'@for "{rule_ids[head]}"\n')
                 if proved:
-                    f.write(f'@proven "z3 QF_ABV: {args.arch} {head} (unsat)"\n')
+                    f.write(f'@proven "z3 QF_ABV: {args.arch} {head} operand cases (unsat)"\n')
                 f.write(f'@tested "search: {delta}"\n')
                 f.write(block + '\n\n')
         print(f'search: found {len(accepted)} improvement(s): {base_score:g} -> {best_score:g} ({args.out})')

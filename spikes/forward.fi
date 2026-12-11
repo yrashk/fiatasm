@@ -1,19 +1,13 @@
-; overlay: a load that repeats a nearby store becomes a register copy. Conservative: anything doubtful in the gap stops it.
+; forward.fi – Lira overlay for an adjacent 64-bit store and load.
+; The store and load use the same address and no instruction can intervene.
+; Keeps the store, copies the original source into the destination, and
+; preserves the stack and every other portable register.
+
+@says "an adjacent load reads the value written by the preceding store"
 rule
     st [b:reg + o], s:reg
-    g... 0, 8
-    ! has b
-    ! has s
-    ! st [x + y], z
-    ! st4 [x + y], z
-    ! st1 [x + y], z
-    ! dev n
-    ! call f
-    ! callr f
-    ! l:
     ld d:reg, [b + o]
 =>
     st [b + o], s
-    g...
     mov d, s
 end

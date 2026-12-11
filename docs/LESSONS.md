@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Parenthesize each comparison in a bitwise conjunction.** Fiat parses comparisons after `&`. The RV64 branch guard needed `fits(13, delta) & ((delta & 1) == 0)` to reject aligned offsets outside the short range. Trace one case on each side of a guard.
+
 - **Run the Tile IR reader before trusting a structural corpus.** A decoder sharing the generated schema accepted a ZigZag `cat` dimension and rank-changing `broadcast`. NVIDIA's reader exposed both. Check a complete typed module and capture version-specific record bytes from the external writer.
 
 - **Build the pinned Tile IR oracle with CMake 3.31 or newer.** The tested NVIDIA snapshot also needed `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` and an explicit MLIR Arith dependency for the standalone build. Both changes belong in the temporary oracle build configuration.
@@ -88,5 +90,3 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
   - Learned while building `lib/opt-ghost.fi`.
-
-

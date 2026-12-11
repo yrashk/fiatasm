@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Count proved operand cases and trace the corresponding lowering arms (`#79`). Concrete operand enumeration found an RV64 branch that selected a short encoding outside its range. Use symbolic source-level operand proofs when Fiat's guards and emitted fields can be checked together.
+- 2026-12-11. Require adjacency in the store-forwarding example (`#79`). An intervening push can write the same address without mentioning either captured register. Restore nonempty gaps when their expanded register and memory effects can be proved.
 - 2026-12-11. Cover the vendored public Tile IR catalog through 13.5 and require header `13, 5, 1` for SIMT preview (`#95`). Versioned TableGen fields select rule signatures. Verify custom records against the pinned NVIDIA translator. `cat` now writes its unsigned dimension varint so a dimension of 1 decodes as 1. Extend the preview profile only against the matching next toolchain and declaration set.
 - 2026-12-11. Ship per-target optimization rulesets (`lib/opt-x64.fi`, `lib/opt-a64.fi`, `lib/opt-rv64.fi` + `lib/opt-ghost.fi`) as pure overlays (rules and shapes only, usable with `with`, `--with`, or `include`), add `DEV_TRACE` shape events (`Shape.file`/`Shape.line`, `TRACE_RULE` + `TRACE_ENTER`/`TRACE_LEAVE` in `apply_shape`), filter shapes by literal first token in `shape_window`, and emit full per-cell rule/shape chains (`rules: [...]` with `overlay`, `@says`, `@from`, `@proven`, `@tested`) in `build/fiat --provenance` and `--why`. Makes optimizations opt-in, composable, formally verifiable with Z3 (`spikes/opt_check.py`, 606/606 `QF_ABV unsat`), measurable under QEMU (`tools/bench_opt.py`), and fully byte-traceable while keeping `build/fiat-x64` under 32 KiB. Revisit if multi-pass or CFG-wide optimizations need a separate lowering stage.
 - 2026-12-11. Generate fixed-arity CUDA Tile IR 13.1 records from vendored TableGen and filter fields by their introduction version (`#93`). Keep table construction and type/shape validation with the caller. Extend the generated subset when additional version profiles and payloads have independent bytecode fixtures.
@@ -53,6 +55,7 @@ Newest first. Date, what, why, what would change it.
 
 # Failed approaches
 
+- Store forwarding across a gap constrained only by source token exclusions let implicit stack writes invalidate the forwarded value.
 - Floating-point division and remainder with LLVM's unsigned integer binop IDs failed Apple bitcode decoding. AIR uses the signed integer IDs for these float operations.
 - A separate tuning language (`prefer`, `supplement`). Rules already said it.
 - One ratcheted guard for both encodings and conditions (`tests/cases.txt: ratchet-sticks`).
