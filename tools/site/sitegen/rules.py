@@ -31,6 +31,8 @@ LAYER_META = {
 def classify_lib(rel: str) -> tuple[str, str]:
     if rel in NATIVE_ISAS:
         return 'native', NATIVE_ISAS[rel]
+    if rel.startswith('lib/gen/') and rel.endswith('-ext.fi'):
+        return 'native', rel[len('lib/gen/'):-len('-ext.fi')]
     if rel.startswith('lib/lira-'):
         return 'lira', rel[len('lib/lira-'):-len('.fi')]
     if rel.startswith(('lib/elf', 'lib/macho')):
@@ -213,9 +215,9 @@ def collect_rules(repo: Path) -> tuple[list[dict], dict[str, dict[str, list[str]
     lib_dir = repo / 'lib'
     all_rules: list[dict] = []
     all_regs: dict[str, dict[str, list[str]]] = {}
-    lib_files = sorted(lib_dir.glob('*.fi'))
+    lib_files = sorted(lib_dir.rglob('*.fi'))
     for p in lib_files:
-        rel = f'lib/{p.name}'
+        rel = p.relative_to(repo).as_posix()
         rs, regs = parse_lib_file(p, rel)
         all_rules.extend(rs)
         if regs:
