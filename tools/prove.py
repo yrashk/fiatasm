@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_FIAT = os.path.join(ROOT, 'build', 'fiat')
@@ -1075,18 +1076,41 @@ def solve(arch, formulas):
     return answers
 
 
+class RequiredArm(NamedTuple):
+    pattern: str
+    operands: frozenset[tuple[str, tuple]] = frozenset()
+
+
+def x64_inherited_operands():
+    """The portable operand domains, independent of the generated test cases."""
+    regs = X64_LIRA
+    binary = {op: frozenset((op, args) for args in product(regs, repeat=2))
+              for op in ('mov', 'add', 'sub', 'and', 'or', 'xor')}
+    return {
+        **{f'rule {op} d:reg, s:reg': cases for op, cases in binary.items()},
+        'rule imul d:reg, s:reg': frozenset(('mul', args) for args in product(regs, repeat=2)),
+        **{f'rule {op} d:reg, n': frozenset((op, args) for args in product(regs, range(1, 64)))
+           for op in SHIFTS},
+        **{f'rule {op} r:reg': frozenset((op, (reg,)) for reg in regs) for op in ('push', 'pop')},
+        # Source-level branch proofs cover the rel32 field over symbolic targets.
+        'rule call t': frozenset(),
+        'rule x.rr op, r, b': frozenset().union(*binary.values()),
+    }
+
+
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
     paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
     native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
+    inherited = x64_inherited_operands() if arch == 'x64' else {}
     entries = {}
     for path in paths:
         rule = None
         depth = 0
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            line = line.split(';', 1)[0].strip()
+            line = ' '.join(line.split(';', 1)[0].split())
             if line == 'rule' or line.startswith('rule '):
                 rule = (number, line.split('=>')[0].strip())
                 entries[str(path), number, 0] = rule[1]
@@ -1102,20 +1126,31 @@ def source_arms(arch):
                 if depth == 0:
                     rule = None
 
-    for key, pattern in list(entries.items()):
+    required = {}
+    unmatched = set(inherited)
+    for key, pattern in entries.items():
         path = Path(key[0])
         head = pattern.split()[1] if pattern != 'rule' else '<shape>'
-        # Native libraries include unrelated forms. For these helpers, require
-        # the explicitly ratcheted paths used by the portable lowering.
-        if path == paths[1] and (head not in native or ' |' not in pattern):
-            del entries[key]
-        elif head in (*SYSCALLS, 'l.sys', 'dev', 'l.dev.call'):
+        if path == paths[1]:
+            if pattern in inherited:
+                if pattern not in unmatched:
+                    raise ValueError(f'{path.name}: duplicate required native signature {pattern}')
+                unmatched.remove(pattern)
+                required[key] = RequiredArm(pattern, inherited[pattern])
+                continue
+            # Native libraries also contain forms outside the portable lowering.
+            if head not in native or ' |' not in pattern:
+                continue
+        if head in (*SYSCALLS, 'l.sys', 'dev', 'l.dev.call'):
             # The syscall and device lowerings have separate ABI proofs.
-            del entries[key]
-        elif arch == 'rv64' and pattern == 'rule jeq a:reg, v':
+            continue
+        if arch == 'rv64' and pattern == 'rule jeq a:reg, v':
             # An assert-only rejection, checked by spikes/prove_sequences.py.
-            del entries[key]
-    return entries
+            continue
+        required[key] = RequiredArm(pattern)
+    if unmatched:
+        raise ValueError(f'{paths[1].name}: missing required native signatures: {", ".join(sorted(unmatched))}')
+    return required
 
 
 def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=False):
@@ -1125,8 +1160,10 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
         proved = Counter()
         failures = 0
         total = 0
-        remaining = source_arms(arch)
+        required = source_arms(arch) if not overlay and not rule_filter else {}
+        domain_arms = {key for key, arm in required.items() if arm.operands}
         checked = Counter()
+        checked_operands = defaultdict(set)
         while batch := list(islice(cases, 128)):
             total += len(batch)
             emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
@@ -1141,6 +1178,8 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 if result == 'unsat':
                     proved[op] += 1
                     checked.update(arms)
+                    for key in arms & domain_arms:
+                        checked_operands[key].add((op, args))
                 else:
                     failures += 1
                     print(f'  FAIL {arch} {statement(op, args, str(origin))}: {result} ({code.hex()})', file=sys.stderr)
@@ -1150,16 +1189,30 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 break
 
         if not overlay and not rule_filter:
-            for (path, line, arm), pattern in remaining.items():
-                count = checked[path, line, arm]
+            covered = 0
+            for key, (pattern, operands) in required.items():
+                path, line, arm = key
+                count = checked[key]
                 location = f'{Path(path).name}:{line} arm {arm + 1}'
-                if count:
-                    if verbose:
-                        print(f'  {location}: {pattern} ({count} proved cases)')
-                else:
+                if not count:
                     failures += 1
                     print(f'  FAIL {location}: no proved case for {pattern}', file=sys.stderr)
-            print(f'  {sum(key in checked for key in remaining)}/{len(remaining)} required traced arms reached')
+                    continue
+                missing = operands - checked_operands.get(key, set())
+                if missing:
+                    failures += 1
+                    op, args = min(missing)
+                    first = statement(op, args, '')
+                    suffix = '' if len(missing) == 1 else 's'
+                    print(f'  FAIL {location}: {pattern} missing {len(missing)} required operand case{suffix}'
+                          f' (first: {first})', file=sys.stderr)
+                    continue
+                covered += 1
+                if verbose:
+                    evidence = (f'all {len(operands)} required portable operand cases proved' if operands
+                                else f'{count} proved cases')
+                    print(f'  {location}: {pattern} ({evidence})')
+            print(f'  {covered}/{len(required)} required traced arms covered')
         if verbose:
             for op, count in sorted(proved.items()):
                 print(f'  {op}: {count} proved cases')
