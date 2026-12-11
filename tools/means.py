@@ -674,11 +674,21 @@ class Concrete:
         """def step(R, S, mem, U) -> (next_pc, trap): R[file] lists, S scalars dict, mem with load/store,
         U() gives a value for `undefined`. `pc` is constant `here`; falling through gives here + size."""
         lines = [f'def {name}(R, S, mem, U):', '    npc = None; trap = None']
+        lines += Concrete.body(ir, here, size, 4)
+        lines.append(f'    return ({(here + size) & M} if npc is None else npc), trap')
+        return '\n'.join(lines)
+
+    @staticmethod
+    def body(ir, here, size, indent, reg='R[{f!r}][{i}]', load='mem.load({n}, {a})', store='mem.store({n}, {a}, {v})',
+             tag=''):
+        """Python lines executing a bound meaning: they set `npc` (None: fall through) and `trap`.
+        The spellings of registers, loads and stores are templates, so a caller can inline them."""
+        lines = []
         n = [0]
 
         def fresh():
             n[0] += 1
-            return f'v{n[0]}'
+            return f'v{tag}_{n[0]}'
 
         def e(x):
             k = x[0]
@@ -689,14 +699,14 @@ class Concrete:
             if k == 'pcn':
                 return str((here + size) & M)
             if k == 'tmp':
-                return f't_{x[1].replace(".", "_")}'
+                return f't{tag}_{x[1].replace(".", "_")}'
             if k == 'st':
                 return f'S[{x[1]!r}]'
             if k == 'undef':
                 return 'U()'
             if k == 'reg':
                 _, f, i, lo, bits, mode = x
-                r = f'R[{f!r}][{i}]'
+                r = reg.format(f=f, i=i)
                 if lo == 0 and bits == 64:
                     return r
                 return f'(({r} >> {lo}) & {(1 << bits) - 1})'
@@ -713,7 +723,7 @@ class Concrete:
             if k == 'call':
                 f, args = x[1], [e(a) for a in x[2]]
                 if f == 'load':
-                    return f'mem.load({args[0]}, {args[1]})'
+                    return load.format(n=args[0], a=args[1])
                 return f'_call({f!r}, ({", ".join(args)},), U)'
             raise ValueError(x)
 
@@ -726,7 +736,7 @@ class Concrete:
                 if k == 'trap':
                     lines.append(p + f'trap = {x[1]!r}')
                 elif k == 'store':
-                    lines.append(p + f'mem.store({e(x[1])}, {e(x[2])}, {e(x[3])})')
+                    lines.append(p + store.format(n=e(x[1]), a=e(x[2]), v=e(x[3])))
                 elif k == 'if':
                     lines.append(p + f'if {e(x[1])}:')
                     st(x[2], ind + 4)
@@ -736,12 +746,12 @@ class Concrete:
                 elif k == 'wpc':
                     lines.append(p + f'npc = {e(x[1])}')
                 elif k == 'wtmp':
-                    lines.append(p + f't_{x[1].replace(".", "_")} = {e(x[2])}')
+                    lines.append(p + f't{tag}_{x[1].replace(".", "_")} = {e(x[2])}')
                 elif k == 'wst':
                     lines.append(p + f'S[{x[1]!r}] = {e(x[2])} & ((1 << _BITS[{x[1]!r}]) - 1)')
                 elif k == 'wreg':
                     _, f, i, lo, bits, mode, v = x
-                    r = f'R[{f!r}][{i}]'
+                    r = reg.format(f=f, i=i)
                     mask = (1 << bits) - 1
                     if lo == 0 and bits == 64:
                         lines.append(p + f'{r} = {e(v)}')
@@ -755,9 +765,8 @@ class Concrete:
                         lines.append(p + f'{r} = ({r} & {M ^ (mask << lo)}) | (({e(v)} & {mask}) << {lo})')
                 else:
                     raise ValueError(x)
-        st(ir, 4)
-        lines.append(f'    return ({(here + size) & M} if npc is None else npc), trap')
-        return '\n'.join(lines)
+        st(ir, indent)
+        return lines
 
     @staticmethod
     def build(ir, here, size, bits=None):
@@ -851,10 +860,12 @@ class Smt:
         s.scalars = dict(scalars or {})
         s.mem = mem
         s.prefix = prefix
+        s.undef_when = []    # conditions under which a value on this path is undefined (a zero divisor)
 
     def copy(s):
         c = Smt(s.lib, s.regs, s.scalars, s.mem, s.prefix)
         c.size = getattr(s, 'size', 0)
+        c.undef_when = list(s.undef_when)
         return c
 
     def get(s, f, i):
@@ -880,6 +891,8 @@ class Smt:
     def binop(s, o, a, b):
         if isinstance(a, int) and isinstance(b, int):
             v = Concrete.binop(o, a, b)
+            if v is None:
+                s.undef_when.append('true')
             return s.fresh() if v is None else v
         A, B = s.term(a), s.term(b)
         if o in SMT_BIN:
@@ -891,11 +904,14 @@ class Smt:
         if o in SMT_CMP:
             return _b2v(f'({SMT_CMP[o]} {A} {B})')
         f = 'bvsdiv' if o == '/' else 'bvsrem'
+        s.undef_when.append(f'(= {B} {bv(0)})')
         return f'(ite (= {B} {bv(0)}) {s.fresh()} ({f} {A} {B}))'
 
     def call(s, f, a):
         if f != 'load' and all(isinstance(x, int) for x in a):
             v = Concrete.call(f, a)
+            if v is None:
+                s.undef_when.append('true')
             return s.fresh() if v is None else v
         T = [s.term(x) for x in a]
         if f in ('sext', 'zext'):
@@ -914,6 +930,7 @@ class Smt:
         if f == 'lshr':
             return a[0] if a[1] == 0 else f'(bvlshr {T[0]} {T[1]})'
         if f in ('udiv', 'urem'):
+            s.undef_when.append(f'(= {T[1]} {bv(0)})')
             return f'(ite (= {T[1]} {bv(0)}) {s.fresh()} ({"bvudiv" if f == "udiv" else "bvurem"} {T[0]} {T[1]}))'
         if f in ('mulh', 'mulhu', 'mulhsu'):
             x = 'sign' if f in ('mulh', 'mulhsu') else 'zero'

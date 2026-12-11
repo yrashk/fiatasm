@@ -17,7 +17,7 @@ so the two share bugs: they are one oracle used two ways.
 usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
        mcheck.py ISA --plant     plant known mistakes in meanings and encodings; each must be caught"""
 import argparse, os, random, re, subprocess, sys, tempfile, time
-from collections import Counter, defaultdict
+from collections import ChainMap, Counter, defaultdict
 
 import importlib.util
 # tools/dis.py would shadow the standard library's dis, which unicorn needs
@@ -80,6 +80,10 @@ class Rv64(Isa):
 
     def regs(s, cls):
         return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r'x\d+', n)]
+
+    # Linux signal a user-mode trap raises under qemu-user, for statements Unicorn cannot run
+    signal_of = {'ebreak': 5, 'illegal': 4}
+    trap_only = ('ebreak', 'c.ebreak')
 
     def quirk(s, t):
         """Why the emulator cannot judge this test, or None."""
@@ -441,13 +445,17 @@ def z3_tests(isa, lib, rule, stmt, at, size, rnd):
         return []
     queries = []
     names = [f'init_r{i}' for i in range(isa.files['reg'])]
-    for c, _, _, _ in base:
-        if c:
-            queries.append((decls_of(c) | set(names), c, names))
-    for mut in mutants(ir)[:24]:
+    conds = [c for c, _, _, _ in base if c]
+    if len(conds) > 32:                      # orc.b has 256 paths; a sample is enough
+        conds = rnd.sample(conds, 32)
+    for c in conds:
+        queries.append((decls_of(c) | set(names), c, names))
+    for mut in (mutants(ir)[:24] if len(base) <= 16 else ()):
         try:
             other = smt_paths(isa, lib, mut, at, size)
         except (ValueError, KeyError, IndexError, TypeError):
+            continue
+        if len(base) * len(other) > 256:     # the formula grows with path pairs (orc.b: 256 x 256)
             continue
         f = state_diff(isa, base, other)
         queries.append((decls_of(f) | set(names), f, names))
@@ -607,7 +615,7 @@ class Program:
             found = s.lib.find(s.lines[k])
             if not found:
                 raise RuntimeError(f'no meaning: {s.lines[k]}')
-            ir = s.lib.bind(found[0], found[1], {**s.names, '$': pc})
+            ir = s.lib.bind(found[0], found[1], ChainMap({"$": pc}, s.names))
             s.cache[pc] = mn.Concrete.build(ir, pc, size, s.m.bits)
         return s.cache[pc]
 
@@ -638,7 +646,10 @@ class Program:
 
 
 def qemu_tests(isa, rules, n, rnd):
-    """Blocks for one program: (rule, lines, regs). Targets become labels; memory falls inside the scratch area."""
+    """Blocks for one program: (rule, lines, regs), an equal share per rule.
+
+    Targets become labels; registers are fitted so memory falls inside the scratch area.
+    Operands are drawn at random and kept when they assemble and fit, retrying rules still short."""
     cls_regs = {}
     for r in rules:
         for it in r.pat:
@@ -650,24 +661,37 @@ def qemu_tests(isa, rules, n, rnd):
         if 'indirect' in tg.values() or any(r.head == h for h in ('ecall', 'ebreak', 'c.ebreak')):
             continue
         usable.append((r, tg))
-    blocks, tries = [], 0
-    while len(blocks) < n and tries < n * 40:
-        tries += 1
-        r, tg = rnd.choice(usable)
-        i = len(blocks)
-        parts = []
-        for item in r.pat:
-            if item[0] == 'lit':
-                parts.append(mn.text([item[1]]))
-            elif item[1] in tg:
-                parts.append(f'T{i}' if tg[item[1]] == 'abs' else f'T{i} - $')
-            else:
-                parts.append(operand(rnd, cls_regs, item[1], item[2]))
-        stmt = (parts[0] + ' ' + ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')).strip()
-        lines = isa.prelude(r, stmt, rnd) + [stmt]
-        if tg:
-            lines += ['addi x30, x0, 77', f'T{i}:']
-        blocks.append((r, lines))
+    per = max(1, n // max(1, len(usable)))
+    blocks, count, label = [], Counter(), 0
+    for attempt in range(12):
+        want = []
+        for r, tg in usable:
+            short = per - count[r.where]
+            for _ in range(short * (2 + 2 * attempt) if short > 0 else 0):
+                parts = []
+                for item in r.pat:
+                    if item[0] == 'lit':
+                        parts.append(mn.text([item[1]]))
+                    elif item[1] in tg:
+                        parts.append(f'T{label}' if tg[item[1]] == 'abs' else f'T{label} - $')
+                    else:
+                        parts.append(operand(rnd, cls_regs, item[1], item[2]))
+                stmt = (parts[0] + ' ' + ' '.join(parts[1:]).replace(' ,', ',').replace('[ ', '[').replace(' ]', ']')).strip()
+                lines = isa.prelude(r, stmt, rnd) + [stmt]
+                if tg:
+                    lines += ['addi x30, x0, 77', f'T{label}:']
+                label += 1
+                want.append((r, lines))
+        if not want:
+            break
+        for (r, lines), res in zip(want, assemble(isa, [w[1] for w in want])):
+            if res is None or count[r.where] >= per:
+                continue
+            regs = fit_regs(isa, isa.lib, lines, rnd)
+            if regs is not None:
+                count[r.where] += 1
+                blocks.append((r, lines, regs))
+    rnd.shuffle(blocks)
     return blocks
 
 
@@ -706,14 +730,7 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     rnd = random.Random(seed)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
     lib = isa.lib
-    blocks = []
-    cand = qemu_tests(isa, rules, n * 2, rnd)
-    valid = assemble(isa, [lines for _, lines in cand])
-    cand = [c for c, v in zip(cand, valid) if v is not None][:n]
-    for r, lines in cand:
-        regs = fit_regs(isa, lib, lines, rnd)
-        if regs is not None:
-            blocks.append((r, lines, regs))
+    blocks = qemu_tests(isa, rules, n, rnd)
     with tempfile.TemporaryDirectory() as td:
         open(f'{td}/scr.bin', 'wb').write(bytes(fill(a) for a in range(QSCR, QSCR + QSIZE)))
         src = [f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
@@ -785,51 +802,90 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     return len(blocks), bad, set(kinds)
 
 
+def check_traps(isa, heads=None, quiet=False):
+    """Statements that only trap (Unicorn rejects them; they would end the QEMU program): one tiny
+    program each, whose QEMU signal must be the one the meaning's trap raises."""
+    rnd = random.Random(0)
+    rules = [r for r in isa.rules() if r.head in isa.trap_only and (not heads or r.head in heads)]
+    bad, kinds = [], set()
+    for r in rules:
+        stmt = mn.text([it[1] if it[0] == 'lit' else '0' for it in r.pat])
+        m = mn.Machine(isa.lib, fill)
+        found = isa.lib.find(stmt)
+        ir = isa.lib.bind(found[0], found[1], {'$': 0})
+        _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
+        with tempfile.TemporaryDirectory() as td:
+            open(f'{td}/t.fi', 'w').write('\n'.join([
+                f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
+                'start:', stmt, 'li x10, 0', 'li x17, 93', 'ecall', 'image_end:', 'let bss_end = image_end']) + '\n')
+            p = subprocess.run([FIAT, f'{td}/t.fi', f'{td}/t.elf'], capture_output=True, text=True)
+            if p.returncode:
+                raise RuntimeError(p.stderr[-2000:])
+            os.chmod(f'{td}/t.elf', 0o755)
+            q = subprocess.run(['qemu-riscv64-static', '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
+        kinds.add(r.head)
+        want = -isa.signal_of.get(trap, 0) if trap else 0
+        if q.returncode != want:
+            bad.append((stmt, f'meaning traps {trap!r}, QEMU exit {q.returncode}'))
+    if not quiet:
+        print(f'mcheck {isa.name} traps: {len(kinds)} trap-only rules; {len(bad)} differ from QEMU')
+        for stmt, d in bad:
+            print(f'  DIFFER {stmt}: {d}')
+    return len(kinds), bad, kinds
+
+
 # ---------------------------------------------------------------- planted mistakes
 
 
 PLANTS = {
+    # (file under lib/, text, planted text, rule head, what): each must make the check fail
     'rv64': [
-        ('meaning', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),
-        ('meaning', 'means d = ult(s, v)', 'means d = s < v', 'sltiu', 'sltiu as signed'),
-        ('meaning', 'means d = sext(16, load(2, b + o))', 'means d = load(2, b + o)', 'lh', 'lh zero-extending'),
-        ('meaning', '    n = (s + o) & -2', '    n = s + o', 'jalr', 'jalr keeping bit 0'),
-        ('meaning', 'means\n    if b == 0\n        d = -1', 'means\n    if b == 0\n        d = 0', 'div', 'div by zero giving 0'),
-        ('meaning', 'means d = sext(32, imm & 0xFFFFF000)', 'means d = imm & 0xFFFFF000', 'lui', 'lui zero-extending'),
-        ('meaning', 'means d = a - b', 'means d = b - a', 'sub', 'sub reversed'),
-        ('meaning', "    'sraw': 'd = sext(32, s1) >> (s2 & 31)'", None, 'sraw', 'sraw masking 63 (generated)'),
-        ('encoding', 'rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t', 'rule bge  a:reg, b:reg, t => rv.bcc 4, a, b, t', 'bge', 'bge emitting blt'),
-        ('encoding', "    emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13", "    emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13", 'srai', 'srai emitting srli'),
-        ('encoding', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, b, a', 'sltu', 'sltu with operands swapped'),
+        ('rv64.fi', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),
+        ('rv64.fi', 'means d = ult(s, v)', 'means d = s < v', 'sltiu', 'sltiu as signed'),
+        ('rv64.fi', 'means d = sext(16, load(2, b + o))', 'means d = load(2, b + o)', 'lh', 'lh zero-extending'),
+        ('rv64.fi', '    n = (s + o) & -2', '    n = s + o', 'jalr', 'jalr keeping bit 0'),
+        ('rv64.fi', 'a, b\nmeans\n    if b == 0\n        d = -1\n    else\n        if (a ==',
+         'a, b\nmeans\n    if b == 0\n        d = 0\n    else\n        if (a ==', 'div', 'div by zero giving 0'),
+        ('rv64.fi', 'means d = sext(32, imm & 0xFFFFF000)', 'means d = imm & 0xFFFFF000', 'lui', 'lui zero-extending'),
+        ('rv64.fi', 'means d = a - b', 'means d = b - a', 'sub', 'sub reversed'),
+        ('gen/rv64-ext.fi', 'means d = sext(32, s1) >> (s2 & 31)', 'means d = sext(32, s1) >> (s2 & 63)', 'sraw',
+         'sraw masking 63 (generated)'),
+        ('gen/rv64-ext.fi', 'means d = cpop(s1)', 'means d = cpop(s1) + 1', 'cpop', 'cpop off by one (Zbb: QEMU only)'),
+        ('gen/rv64-ext.fi', 'means x2 = x2 + imm', 'means x2 = x2 - imm', 'c.addi16sp', 'c.addi16sp subtracting'),
+        ('rv64.fi', 'rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t', 'rule bge  a:reg, b:reg, t => rv.bcc 4, a, b, t',
+         'bge', 'bge emitting blt'),
+        ('rv64.fi', '    emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13',
+         '    emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13', 'srai', 'srai emitting srli'),
+        ('rv64.fi', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b',
+         'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, b, a', 'sltu', 'sltu with operands swapped'),
     ],
 }
 
 
 def plant(isa_cls, n, seed):
-    """Each planted mistake must make the check fail."""
+    """Each planted mistake must make the check fail: Unicorn where it runs the rule, else QEMU."""
     ok = True
-    src = os.path.join(ROOT, 'lib', 'rv64.fi')
-    gen = os.path.join(ROOT, 'lib', 'gen', 'rv64-ext.fi')
-    for kind, old, new, head, what in PLANTS[isa_cls().name]:
+    files = ('rv64.fi', 'gen/rv64-ext.fi')
+    for where, old, new, head, what in PLANTS[isa_cls().name]:
         with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'lib')) as td:
-            text = open(src).read()
-            gtext = open(gen).read()
-            if head == 'sraw':
-                gtext = gtext.replace('means d = sext(32, s1) >> (s2 & 31)', 'means d = sext(32, s1) >> (s2 & 63)')
-                assert 's2 & 63' in gtext
-            else:
-                assert text.count(old) == 1, what
-                text = text.replace(old, new)
             os.makedirs(f'{td}/gen')
-            open(f'{td}/rv64.fi', 'w').write(text.replace('include "types.fi"', f'include "{ROOT}/lib/types.fi"'))
-            open(f'{td}/gen/rv64-ext.fi', 'w').write(gtext)
+            for f in files:
+                text = open(os.path.join(ROOT, 'lib', f)).read()
+                if f == where:
+                    assert text.count(old) == 1, what
+                    text = text.replace(old, new)
+                open(f'{td}/{f}', 'w').write(text.replace('include "types.fi"', f'include "{ROOT}/lib/types.fi"'))
             isa = isa_cls(f'{td}/rv64.fi')
             caught = False
             for s in range(seed, seed + 3):
                 ran, bad, _ = check(isa, n, s, {head}, quiet=True)
+                oracle = 'Unicorn'
+                if not ran:
+                    ran, bad, _ = check_qemu(isa, n, s, {head}, quiet=True)
+                    oracle = 'QEMU'
                 if bad:
                     caught = True
-                    print(f'  caught   {what}: {len(bad)}/{ran} tests differ (seed {s})')
+                    print(f'  caught   {what}: {len(bad)}/{ran} tests differ from {oracle} (seed {s})')
                     break
             if not caught:
                 ok = False
@@ -863,6 +919,9 @@ def main():
     if a.oracle in ('qemu', 'both'):
         ran, bad, kinds = check_qemu(isa, a.tests, a.seed, heads)
         failed |= bool(bad) or not ran
+        seen |= kinds
+        ran, bad, kinds = check_traps(isa, heads)
+        failed |= bool(bad)
         seen |= kinds
     rules = [r for r in isa.rules() if not heads or r.head in heads]
     never = sorted({r.head for r in rules} - seen)

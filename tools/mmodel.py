@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""A symbolic CPU model built from rules and meanings alone (issue #108, step 3).
+
+Emitted bytes are decoded by running the encoding rules backwards (`tools/dis.py`), and each
+decoded statement is executed by its meaning (`tools/means.py`, SPEC 15) over SMT-LIB2 terms.
+There is no hand-written decoder or instruction semantics here: a wrong rule or meaning shows
+up as a failed proof, and both are checked against emulators by `tools/mcheck.py`.
+
+Execution forks at symbolic branches and follows each path while its pc moves forward inside the
+code. A path ends when its pc leaves the code, jumps backward or to itself, or is symbolic. Paths are merged with `ite` into one
+state, shaped like `prove.SymState`: `r(i)`, `regs`, `mem`, `cond_pc`.
+
+usage: mmodel.py LIB.fi HEX [ORIGIN]   prints the merged state of the bytes"""
+import importlib.util
+import os
+import sys
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, file):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(TOOLS, file))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# dis.py shadows the standard library's dis, so both tools load under their own names
+mn = sys.modules.get('fiat_means') or _load('fiat_means', 'means.py')
+fdis = sys.modules.get('fiat_dis') or _load('fiat_dis', 'dis.py')
+
+
+class State:
+    """The merged effect of a piece of code: registers, memory and the next pc, as SMT terms."""
+
+    def __init__(s, nregs, sp_reg, zero_reg):
+        s.regs = {i: mn.bv(0) if i == zero_reg else f'init_r{i}' for i in range(nregs)}
+        s.sp_reg, s.zero_reg = sp_reg, zero_reg
+        s.mem = 'init_mem'
+        s.pc = mn.bv(0)
+        s.cond_pc = None
+        s.flags = {}
+        s.paths = 0
+
+    def r(s, i):
+        return mn.bv(0) if i == s.zero_reg else s.regs[i]
+
+    def set_r(s, i, expr):
+        if i != s.zero_reg:
+            s.regs[i] = expr
+
+
+class Model:
+    """decode(code, end_pc, origin) from the rules and meanings of one native library."""
+
+    def __init__(s, lib_path, nregs, sp_reg, zero_reg=None, step_limit=4096):
+        s.lib_path = lib_path
+        s.nregs, s.sp_reg, s.zero_reg = nregs, sp_reg, zero_reg
+        s.step_limit = step_limit
+        s._dis = s._lib = None
+        s.cache = {}
+
+    def _setup(s):
+        if s._lib is None:
+            s._lib = mn.Lib(s.lib_path)
+            s._dis = fdis.Dis(s.lib_path)
+
+    def statement(s, code, origin, pc):
+        """The statement at pc and its bound meaning (cached by bytes and address)."""
+        key = (bytes(code[pc - origin:pc - origin + 16]), pc)
+        if key not in s.cache:
+            s._setup()
+            hit = s._dis.one(code[pc - origin:], pc, plain=False)
+            if not hit:
+                raise ValueError(f'cannot decode {code[pc - origin:pc - origin + 4].hex()} at {pc:#x}')
+            text, size, _ = hit
+            found = s._lib.find(text)
+            if not found:
+                raise ValueError(f'no meaning for {text!r}')
+            s.cache[key] = (text, size, s._lib.bind(found[0], found[1], {'$': pc}))
+        return s.cache[key]
+
+    def paths(s, code, origin=0):
+        """Every path through the code: (condition or None, Smt state, exit pc)."""
+        s._setup()
+        end = origin + len(code)
+        work, final, steps = [(None, mn.Smt(s._lib), origin)], [], 0
+        while work:
+            cond, st, pc = work.pop()
+            if not isinstance(pc, int) or not origin <= pc < end:
+                final.append((cond, st, pc))
+                continue
+            steps += 1
+            if steps > s.step_limit:
+                raise ValueError('step limit: a loop in the code?')
+            text, size, ir = s.statement(code, origin, pc)
+            for c, ns, npc, trap in st.run(ir, pc, size):
+                if trap:
+                    raise ValueError(f'{text} traps ({trap})')
+                both = c if cond is None else cond if c is None else f'(and {cond} {c})'
+                if isinstance(npc, int) and npc <= pc:
+                    final.append((both, ns, npc))     # a jump back (or to itself) leaves the code's straight run
+                else:
+                    work.append((both, ns, npc))
+        return final
+
+    def __call__(s, code, end_pc, origin=0):
+        final = s.paths(code, origin)
+        out = State(s.nregs, s.sp_reg, s.zero_reg)
+        out.paths = len(final)
+        term = mn.Smt.term
+
+        def merge(values):
+            """ite over path conditions; the last path is the default (conditions partition)."""
+            v = term(values[-1])
+            for (c, _, _), x in zip(reversed(final[:-1]), reversed(values[:-1])):
+                x = term(x)
+                if x != v:
+                    v = f'(ite {c} {x} {v})'
+            return v
+
+        for i in range(s.nregs):
+            if i == s.zero_reg:
+                continue
+            out.regs[i] = merge([st.get('reg', i) for _, st, _ in final])
+        out.mem = merge([st.mem for _, st, _ in final])
+        out.cond_pc = merge([pc for _, _, pc in final])
+        out.scalars = {n: merge([st.st(n) for _, st, _ in final])
+                       for n in sorted({n for _, st, _ in final for n in st.scalars})}
+        return out
+
+
+class Spec:
+    """What a portable statement must do, from its meaning: `expect(stmt, origin, end)` gives
+    (register writes {index: term}, memory term, next pc term, assumptions), as `prove.expected`."""
+
+    def __init__(s, *lib_paths):
+        s.lib_paths = lib_paths
+        s._lib = None
+
+    def expect(s, stmt, origin, end):
+        if s._lib is None:
+            s._lib = mn.Lib(*s.lib_paths)
+        found = s._lib.find(stmt)
+        if not found:
+            raise ValueError(f'no meaning for {stmt!r}')
+        ir = s._lib.bind(found[0], found[1], {'$': origin})
+        final = mn.Smt(s._lib).run(ir, origin, end - origin)
+        term = mn.Smt.term
+        assumes = []
+        for c, st, _, trap in final:
+            if trap:
+                raise ValueError(f'{stmt} traps ({trap})')
+            for u in st.undef_when:          # undefined behaviour: the proof covers defined inputs only
+                assumes.append(f'(not {u})' if c is None else f'(=> {c} (not {u}))')
+
+        def merge(values):
+            v = term(values[-1])
+            for (c, _, _, _), x in zip(reversed(final[:-1]), reversed(values[:-1])):
+                x = term(x)
+                if x != v:
+                    v = f'(ite {c} {x} {v})'
+            return v
+
+        written = sorted({i for _, st, _, _ in final for (f, i) in st.regs if f == 'reg'})
+        writes = {}
+        for i in written:
+            v = merge([st.get('reg', i) for _, st, _, _ in final])
+            if v != f'init_r{i}':
+                writes[i] = v
+        return writes, merge([st.mem for _, st, _, _ in final]), merge([npc for _, _, npc, _ in final]), assumes
+
+
+def undef_decls(*formulas):
+    """Declarations for the fresh `undef_N` values meanings introduce (e.g. a zero divisor)."""
+    import re
+    names = sorted({n for f in formulas for n in re.findall(r'\bundef_\d+\b', f)}, key=lambda n: int(n[6:]))
+    return [f'(declare-const {n} (_ BitVec 64))' for n in names]
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    m = Model(sys.argv[1], 32, 2, 0)
+    code = bytes.fromhex(sys.argv[2])
+    org = int(sys.argv[3], 0) if len(sys.argv) > 3 else 0
+    st = m(code, org + len(code), org)
+    for i, v in st.regs.items():
+        if v != f'init_r{i}' and i != st.zero_reg:
+            print(f'x{i} = {v}')
+    if st.mem != 'init_mem':
+        print(f'mem = {st.mem}')
+    print(f'pc = {st.cond_pc}  ({st.paths} paths)')

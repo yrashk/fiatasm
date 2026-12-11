@@ -646,104 +646,11 @@ def decode_a64(code, end_pc, origin=0, *, state=None):
         st.cond_pc = bv64(end_pc)
     return st
 
-def decode_rv64(code, end_pc, origin=0):
-    st = SymState(32, sp_reg=2, zero_reg=0)
-    skip_final = None
-    for off in range(0, len(code), 4):
-        w = struct.unpack_from('<I', code, off)[0]
-        opc = w & 0x7F
-        rd = (w >> 7) & 31
-        f3 = (w >> 12) & 7
-        rs1 = (w >> 15) & 31
-        rs2 = (w >> 20) & 31
-        f7 = (w >> 25) & 0x7F
-        if st.cond_pc is not None or skip_final is not None and (opc != 0x6F or rd != 0):
-            raise ValueError('unsupported RISC-V control flow')
-        if opc in (0x17, 0x37):  # AUIPC/LUI
-            imm = sext(w & 0xFFFFF000, 32)
-            st.set_r(rd, bv64(imm if opc == 0x37 else origin + off + imm))
-        elif opc == 0x13:  # OP-IMM
-            imm = sext((w >> 20) & 0xFFF, 12)
-            if f3 == 0:
-                st.set_r(rd, f'(bvadd {st.r(rs1)} {bv64(imm)})')
-            elif f3 == 4:
-                st.set_r(rd, f'(bvxor {st.r(rs1)} {bv64(imm)})')
-            elif f3 == 6:
-                st.set_r(rd, f'(bvor {st.r(rs1)} {bv64(imm)})')
-            elif f3 == 7:
-                st.set_r(rd, f'(bvand {st.r(rs1)} {bv64(imm)})')
-            elif f3 == 1:
-                sh = (w >> 20) & 63
-                st.set_r(rd, f'(bvshl {st.r(rs1)} {bv64(sh)})')
-            elif f3 == 5:
-                sh = (w >> 20) & 63
-                if (w >> 30) & 1:
-                    st.set_r(rd, f'(bvashr {st.r(rs1)} {bv64(sh)})')
-                else:
-                    st.set_r(rd, f'(bvlshr {st.r(rs1)} {bv64(sh)})')
-            else:
-                raise NotImplementedError(f'rv64 OP-IMM f3={f3}')
-        elif opc == 0x33:  # OP
-            a, b = st.r(rs1), st.r(rs2)
-            if f7 == 0x00 and f3 == 0: st.set_r(rd, f'(bvadd {a} {b})')
-            elif f7 == 0x20 and f3 == 0: st.set_r(rd, f'(bvsub {a} {b})')
-            elif f7 == 0x00 and f3 == 4: st.set_r(rd, f'(bvxor {a} {b})')
-            elif f7 == 0x00 and f3 == 6: st.set_r(rd, f'(bvor {a} {b})')
-            elif f7 == 0x00 and f3 == 7: st.set_r(rd, f'(bvand {a} {b})')
-            elif f7 == 0x01 and f3 == 0: st.set_r(rd, f'(bvmul {a} {b})')
-            elif f7 == 0x01 and f3 == 5: st.set_r(rd, f'(bvudiv {a} {b})')
-            elif f7 == 0x01 and f3 == 7: st.set_r(rd, f'(bvurem {a} {b})')
-            else:
-                raise NotImplementedError(f'rv64 OP f7={f7:02x} f3={f3}')
-        elif opc == 0x03:  # LOAD
-            imm = sext((w >> 20) & 0xFFF, 12)
-            addr = f'(bvadd {st.r(rs1)} {bv64(imm)})'
-            nb = {3: 8, 6: 4, 4: 1}[f3]
-            st.set_r(rd, load_le(st.mem, addr, nb))
-        elif opc == 0x23:  # STORE
-            imm = sext(((w >> 25) << 5) | ((w >> 7) & 0x1F), 12)
-            addr = f'(bvadd {st.r(rs1)} {bv64(imm)})'
-            nb = {3: 8, 2: 4, 0: 1}[f3]
-            st.mem = store_le(st.mem, addr, st.r(rs2), nb)
-        elif opc == 0x6F:  # JAL
-            imm = (
-                (((w >> 31) & 1) << 20)
-                | (((w >> 12) & 0xFF) << 12)
-                | (((w >> 20) & 1) << 11)
-                | (((w >> 21) & 0x3FF) << 1)
-            )
-            rel = sext(imm, 21)
-            st.set_r(rd, bv64(origin + off + 4))
-            target = bv64(origin + off + rel)
-            st.cond_pc = target if skip_final is None else f'(ite {skip_final} {bv64(end_pc)} {target})'
-        elif opc == 0x67 and f3 == 0:  # JALR
-            imm = sext(w >> 20, 12)
-            st.cond_pc = f'(bvand (bvadd {st.r(rs1)} {bv64(imm)}) {bv64(-2)})'
-            st.set_r(rd, bv64(origin + off + 4))
-        elif opc == 0x63:  # BRANCH
-            imm = (
-                (((w >> 31) & 1) << 12)
-                | (((w >> 7) & 1) << 11)
-                | (((w >> 25) & 0x3F) << 5)
-                | (((w >> 8) & 0xF) << 1)
-            )
-            rel = sext(imm, 13)
-            a, b = st.r(rs1), st.r(rs2)
-            cmp_map = {
-                0: f'(= {a} {b})', 1: f'(not (= {a} {b}))',
-                4: f'(bvslt {a} {b})', 5: f'(bvsge {a} {b})',
-                6: f'(bvult {a} {b})', 7: f'(bvuge {a} {b})',
-            }
-            target = origin + off + rel
-            if off + 8 == len(code) and target == end_pc:
-                skip_final = cmp_map[f3]
-            else:
-                st.cond_pc = f'(ite {cmp_map[f3]} {bv64(target)} {bv64(end_pc)})'
-        else:
-            raise NotImplementedError(f'rv64 opc 0x{opc:02x} at {off}')
-    if st.cond_pc is None:
-        st.cond_pc = bv64(end_pc)
-    return st
+# RV64 has no hand-written model: its rules run backwards decode the bytes and its meanings
+# (SPEC 15, checked against emulators by tools/mcheck.py) execute them.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mmodel  # noqa: E402
+decode_rv64 = mmodel.Model(os.path.join(ROOT, 'lib', 'rv64.fi'), 32, sp_reg=2, zero_reg=0)
 
 ARCH_INFO = {
     'x64':  (X64_LIRA,  decode_x64,  16, 4,  8),
@@ -859,7 +766,21 @@ def statement(op, args, label):
     return ' '.join((op, ', '.join(map(str, args)))).rstrip()
 
 
+# Targets whose Lira statements are specified by meanings (lib/lira-means.fi and the ABI
+# meanings attached in lib/lira-{arch}.fi) instead of the hand-written semantics below.
+SPEC_FROM_MEANINGS = {
+    'rv64': mmodel.Spec(os.path.join(ROOT, 'lib', 'lira-rv64.fi'), os.path.join(ROOT, 'lib', 'lira-means.fi')),
+}
+# The proof assumes Lira code pointers are instruction-aligned; JALR clears bit 0 of its target.
+ALIGNED_TARGETS = {'rv64': ('callr', 'return', 'c.leave', 'c.ret0')}
+
+
 def expected(arch, op, args, origin, end):
+    if arch in SPEC_FROM_MEANINGS:
+        writes, mem, next_pc, assumes = SPEC_FROM_MEANINGS[arch].expect(statement(op, args, str(origin)), origin, end)
+        if op in ALIGNED_TARGETS.get(arch, ()):
+            assumes.append(f'(= (bvand {next_pc} {bv64(3)}) {bv64(0)})')
+        return writes, mem, next_pc, assumes
     regs, _, _, sp_id, slot = ARCH_INFO[arch]
     init = 'init_mem'
     mem = init
@@ -912,9 +833,6 @@ def expected(arch, op, args, origin, end):
         next_pc = bv64(origin + args[0])
     elif op in ('call', 'callr'):
         next_pc = bv64(origin + args[0]) if op == 'call' else value(args[0])
-        # JALR clears bit 0. Portable code pointers are instruction-aligned.
-        if arch == 'rv64' and op == 'callr':
-            assumes.append(f'(= (bvand {next_pc} {bv64(3)}) {bv64(0)})')
         if arch == 'x64':
             writes[sp_id] = f'(bvsub {sp} {bv64(slot)})'
             mem = store_le(mem, writes[sp_id], bv64(end), 8)
@@ -942,8 +860,6 @@ def expected(arch, op, args, origin, end):
                     writes[0] = value('r0')
             else:
                 next_pc = writes.get(LINK[arch], f'init_r{LINK[arch]}')
-                if arch == 'rv64':
-                    assumes.append(f'(= (bvand {next_pc} {bv64(3)}) {bv64(0)})')
         if count:
             writes[sp_id] = f'(bvadd {sp} {bv64(count * slot)})'
     else:
@@ -1067,7 +983,7 @@ def solve(arch, formulas):
     smt.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
                 '(declare-const probe_addr (_ BitVec 64))'])
     for formula in formulas:
-        smt.extend(['(push)', f'(assert {formula})', '(check-sat)', '(pop)'])
+        smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
     result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
                             capture_output=True, text=True, check=True)
     answers = result.stdout.splitlines()

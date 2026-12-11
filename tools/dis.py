@@ -118,7 +118,7 @@ class Dis:
                         c = dict(caps)[split]
                         todo += [{**zero, split: v} for v in s.regs[c] if v]
                     if not rel: break
-    def one(s, data, pos):
+    def one(s, data, pos, plain=True):
         for t in s.t:
             L = t['len']
             if L > len(data): continue
@@ -135,8 +135,10 @@ class Dis:
             if '?' in x: continue
             a = s.asm(x, pos, t['fl'])
             if a and a[0] == data[:L]:
-                plain = s.asm(x, pos)
-                return x, L, bool(plain and plain[0] == a[0])
+                if not plain:            # callers that only need the statement skip the preference check
+                    return x, L, None
+                p = s.asm(x, pos)
+                return x, L, bool(p and p[0] == a[0])
         return None
     def all(s, data, pos):
         o = 0

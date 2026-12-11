@@ -45,6 +45,7 @@ The core knows these. Anything else is looked up as a rule.
 | `ghost NAME = E` / `ghost NAME[E] = E` | compile-time state, see 5.2 |
 | `include "path"` | splice a file's lines here. Relative to the including file. Cycles are errors |
 | `with "path"` | apply an overlay file of rules and shapes, see 12. Relative to the containing file. Top level only |
+| `means` ... / `state` ... / `slice` ... | what instructions do, for tools. The core skips them, see 15 |
 
 `emit` checks range: for W < 8, `-(2^(8W-1)) <= v < 2^(8W)`.
 
@@ -430,3 +431,35 @@ So any byte can be followed to the source line, the rule, and the page of the ma
 Because of step 3, a printed instruction always assembles to exactly those bytes. What no rule can produce is printed as bytes. `spikes/reverse.py`: all 943 x86-64 and 912 AArch64 code bytes of the Lira tokeniser decode and reassemble identically.
 
 Known limits: it knows only what the library knows; operands may be spelled oddly (`lsl x0, x0, -61` for `lsl x0, x0, 3`, the same bits); code and data are not told apart; a rule with two free immediates is skipped; names, labels and Lira are not recovered, though shapes run in reverse could lift native code back to Lira (**unvalidated**).
+
+## 15. Meanings: what instructions do
+
+A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. The cores skip meanings, so they never change a byte. Tools read them: `tools/mcheck.py` checks them against emulators, `tools/prove.py` proves Lira lowerings from them, and `--probe` exports them (`MEANS` and `STATE` lines).
+
+**Skipping (implemented in `seed/fiat0.c` and `src/lex.fi`).** A line whose first word is `means`, `state` or `slice`, and which is not the label `means:`, is skipped. A `means` line opens a block if it is `means` alone or its last token is `=>`. A block runs to its matching `end`, counting `if` ... `end` inside. A file that ends inside a block is an error: `means without end`.
+
+**State.** A library declares the machine state its meanings use:
+
+    state reg[32] zero 0            ; a register file; reg 0 reads 0 and ignores writes
+    state resv : 64                 ; named scalars of a width
+    slice wreg = reg[0:32] write zext   ; a register class that is part of a file
+
+A register's class names its file, or a slice of one. A slice write is `zext` (clear the rest), `sext` or `merge` (keep the rest).
+
+**Attaching.** A meaning follows its rule (`means STMT`, or `means` and an indented block ended by `end`), or stands alone, keyed by a pattern in rule syntax (`means PATTERN => STMT`, or `means PATTERN =>` and a block). For a statement, the rule that applies (later outranks earlier, 5) gives the meaning. If that rule has none, the latest standalone meaning whose pattern matches gives it.
+
+**Language.** Statements: `NAME = E` (a register, a state scalar or a temporary), `pc = E`, `store(N, ADDR, E)`, `if E` ... `else` ... `end`, `trap "why"`. Expressions are those of 4 over 64-bit values, wrapping, with captures and names. Also:
+
+| Term | Value |
+|---|---|
+| `pc`, `pc.next` | address of this statement; address after it |
+| `load(N, A)` | N bytes at A, little-endian, zero-extended |
+| `sext(N, E)`, `zext(N, E)` | the low N bits, extended |
+| `ult`, `ule`, `lshr`, `udiv`, `urem` | unsigned forms |
+| `mulh`, `mulhu`, `mulhsu` | high half of the 128-bit product |
+| `clz`, `ctz`, `cpop`, `clmul`, `clmulh`, `clmulr` | bit counts; carry-less products |
+| `undefined` | any value |
+
+Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv` or `urem` gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
+
+**Checked.** A meaning is checked in the assembly direction: the statement as written is assembled, and the bytes run on an emulator from the same state. The decoder is never used to check. `tools/mcheck.py` draws inputs from edge values, Z3 models of every path and of every mutant of the meaning, and random states. It compares against Unicorn and QEMU, and it must catch the planted mistakes it carries (`--plant`).
