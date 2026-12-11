@@ -45,6 +45,7 @@ permissions:
   id-token: write
   issues: read
   pull-requests: read
+  actions: read
 
 concurrency:
   group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
@@ -53,7 +54,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -63,12 +64,32 @@ jobs:
       - name: Build fiat.wasm for /try/ Instant Wasm assembler
         run: make fiat0 build/fiat.wasm
 
+      - name: Fetch latest playground-image and site-metrics from CI
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/playground/image build/site-data
+          for art in playground-image site-metrics; do
+            aid=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=${art}&per_page=10" \
+              --jq '.artifacts | map(select(.expired == false)) | .[0].id // empty' 2>/dev/null || true)
+            if [ -n "$aid" ]; then
+              dest="build/playground/image"
+              [ "$art" = "site-metrics" ] && dest="build/site-data"
+              gh api "repos/${{ github.repository }}/actions/artifacts/${aid}/zip" > "/tmp/${art}.zip" && \
+                unzip -oq "/tmp/${art}.zip" -d "$dest" && rm -f "/tmp/${art}.zip" && \
+                echo "pages: fetched ${art} (artifact ${aid})" || true
+            fi
+          done
+
       - name: Build fiatasm.org (tools/site/build)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             python3 tools/site/build
+          elif [ -f build/playground/image/fiat.erofs ]; then
+            python3 tools/site/build --fetch --playground-image build/playground/image
           else
             python3 tools/site/build --fetch
           fi

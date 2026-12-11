@@ -1,4 +1,4 @@
-"""fiatasm.org/try/ generator: bundles VFS + build/fiat.wasm, pins unkernel SDK, and renders the ycxx-grade Samples Explorer."""
+"""fiatasm.org/try/ generator: bundles VFS + build/fiat.wasm, pins unkernel SDK, and renders /try/."""
 
 import base64
 import hashlib
@@ -123,24 +123,41 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         'examples': examples_map,
     }
 
-    walk_cards = []
+    # Clean single-column ycxx-style numbered Guided Walkthrough
+    walk_sections = []
+    step_no = 0
     for grp in cfg.get('group', []):
         steps_html = []
         for st in grp.get('step', []):
+            step_no += 1
             cmds = ''.join(
-                f'<div class="walk-cmd"><code>{escape(c["cmd"])}</code>'
-                f'<button type="button" class="copy-mini" data-vm-cmd="{escape(c["cmd"])}">run</button></div>'
+                f'<div class="guide-cmd">'
+                f'<code>{escape(c["cmd"])}</code>'
+                f'<div class="guide-cmd-btns">'
+                f'<button type="button" class="copy-mini" data-copy="{escape(c["cmd"])}">Copy</button>'
+                f'<button type="button" class="btn btn-primary btn-sm" data-vm-cmd="{escape(c["cmd"])}">&#9654; Run</button>'
+                f'</div></div>'
                 for c in st.get('commands', [])
             )
-            steps_html.append(f'<div style="margin-top:10px"><strong>{escape(st["title"])}</strong><p style="margin:3px 0 4px">{escape(st["text"])}</p>{cmds}</div>')
-        walk_cards.append(f'<div class="card"><h3>{escape(grp["title"])}</h3><p>{escape(grp["text"])}</p>{"".join(steps_html)}</div>')
+            steps_html.append(
+                f'<div class="guide-step">'
+                f'<div class="guide-step-head"><span class="guide-step-num">{step_no:02d}</span><h3>{escape(st["title"])}</h3></div>'
+                f'<p>{escape(st["text"])}</p>'
+                f'{cmds}</div>'
+            )
+        walk_sections.append(
+            f'<section class="guide-group" id="walk-{escape(grp["id"])}">'
+            f'<h2>{escape(grp["title"])}</h2>'
+            f'<p>{escape(grp["text"])}</p>'
+            f'{"".join(steps_html)}</section>'
+        )
 
-    vm_badge = image_name or ('fiat.wasm ready' if has_fiat_wasm else 'offline preview')
+    vm_badge = 'VM idle (on demand)' if image_url else ('fiat.wasm ready' if has_fiat_wasm else 'offline preview')
 
     body = f'''
 <p class="kicker">0x01 // INTERACTIVE PLAYGROUND</p>
 <h1>Try Fiat in Your Browser</h1>
-<p class="lead">Browse all {len(examples_map)} example projects with automatic <strong>Makefile</strong> &amp; <code>@try-*</code> directive detection, instant in-browser <code>fiat.wasm</code> assembly, browser WebAssembly execution, and an <strong>unkernel AArch64 Linux VM</strong> with <code>fiat-repl</code> and <code>qemu-user-static</code>.</p>
+<p class="lead">Syntax-highlighted CodeMirror 6 editor with automatic <strong>Makefile</strong> detection, instant in-browser <code>fiat.wasm</code> assembly &amp; browser WebAssembly execution, plus an <strong>on-demand unkernel AArch64 Linux VM</strong> running a real <code>xterm.js</code> terminal and <code>fiat-repl</code>.</p>
 
 <div id="try-app" class="try-shell" data-config="{escape(json.dumps(client_cfg))}">
   <div class="sb-root" id="sb-root">
@@ -155,7 +172,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         <div class="sb-bc" id="sb-bc">examples / hello / <strong>hello-a64.fi</strong></div>
       </div>
       <div class="sb-winbar-right">
-        <span class="badge badge-ok" id="try-vm-status">{escape(vm_badge)}</span>
+        <span class="badge badge-gold" id="try-vm-status">{escape(vm_badge)}</span>
         <button type="button" class="copy-mini" id="sb-files-toggle">Files</button>
         <button type="button" class="copy-mini" id="sb-term-toggle">Terminal</button>
         <button type="button" class="copy-mini" id="sb-max-toggle">Maximize</button>
@@ -164,13 +181,16 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     <div class="sb-toolbar">
       <div class="sb-toolbar-grp">
-        <span class="badge badge-gold" id="sb-mk-badge" hidden>Makefile detected</span>
+        <span class="badge badge-gold" id="sb-mk-badge" hidden>Makefile</span>
         <button type="button" class="btn btn-primary btn-sm" id="sb-run-make" hidden>&#9654; make test</button>
         <button type="button" class="btn btn-sm" id="try-assemble-btn">&#9654; Assemble (fiat.wasm)</button>
         <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download .bin</button>
-        <button type="button" class="btn btn-sm" id="try-boot-vm">Boot Linux VM</button>
       </div>
       <div class="sb-toolbar-grp">
+        <div class="sb-seg" role="group" aria-label="Editor keymap">
+          <button type="button" class="is-on" data-cm-keymap="normal">Normal</button>
+          <button type="button" data-cm-keymap="vim">Vim</button>
+        </div>
         <span class="badge" id="sb-save-state">clean</span>
         <button type="button" class="copy-mini" id="sb-reset-btn">Reset</button>
         <button type="button" class="copy-mini" id="sb-copy-btn">Copy</button>
@@ -193,11 +213,8 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
       <div class="sb-split-panes">
         <div class="sb-editor-pane" id="sb-editor-pane">
-          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>Editable buffer</span></div>
-          <div class="editor-wrap">
-            <pre class="editor-gutter" id="sb-gutter" aria-hidden="true">1</pre>
-            <textarea id="try-editor" class="editor-area" spellcheck="false" aria-label="Source editor"></textarea>
-          </div>
+          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>CodeMirror 6</span></div>
+          <div class="sb-editor-host" id="sb-editor-host"></div>
         </div>
 
         <div class="sb-splitter" id="sb-splitter" title="Drag to resize editor and inspector"></div>
@@ -226,9 +243,9 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     </div>
 
     <div class="term-pane" id="try-term-pane">
-      <div class="pane-head">
-        <span>Embedded Terminal &amp; fiat-repl (unkernel AArch64 Linux + qemu-user-static)</span>
-        <span>user@fiatasm:~/examples</span>
+      <div class="vm-idle-banner" id="vm-idle-banner">
+        <span>Linux VM boots on demand (AArch64 unkernel + fiat + fiat-repl + qemu-user-static).</span>
+        <button type="button" class="btn btn-primary btn-sm" id="try-boot-vm">&#9654; Boot Linux VM</button>
       </div>
       <div class="repl-snippets" id="try-repl-bar" hidden>
         <span style="color:var(--ink-muted)">fiat-repl:</span>
@@ -239,38 +256,32 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         <button type="button" class="copy-mini" data-vm-cmd=":isa rv64">:isa rv64</button>
         <button type="button" class="copy-mini" data-vm-cmd=":quit">:quit</button>
       </div>
-      <div class="term-screen" id="try-term-screen">fiatasm.org Samples Explorer ready.
-- Makefile detection is active: opening any file inside examples/&lt;name&gt;/ enables one-click `make test`.
-- Special comment directives supported in .fi or Makefile: `@try-cmd:`, `@try-entry:`, `@try-wasm:`.
-- Instant in-browser assembly via build/fiat.wasm ({metrics["fiat_wasm_kib"]} KiB) is active above.
-</div>
-      <div class="term-input-row">
-        <span style="color:var(--accent)">$</span>
-        <input id="try-term-input" type="text" placeholder="Type a Linux, make, or fiat-repl command and press Enter..." aria-label="Terminal command input">
-      </div>
+      <div class="sb-term-host" id="sb-term-host"></div>
     </div>
   </div>
 </div>
 
-<h2>Guided Walkthroughs</h2>
-<div class="walk-grid">{"".join(walk_cards)}</div>
+<div class="guide-wrap">
+  <p class="kicker" style="margin-top:8px">GUIDED WALKTHROUGH</p>
+  {"".join(walk_sections)}
+</div>
 '''
 
     md = (
         '# Try Fiat in Your Browser\n\n'
-        'Samples Explorer with automatic `Makefile` and `@try-*` directive detection, '
-        'instant in-browser `fiat.wasm` assembly, browser WebAssembly execution, '
-        'and an unkernel AArch64 Linux VM with `fiat`, `fiat-repl`, and `qemu-user-static`.\n'
+        'Samples Explorer with CodeMirror 6 `.fi` syntax highlighting, automatic `Makefile` '
+        'and `@try-*` directive detection, instant `fiat.wasm` assembly, browser WebAssembly execution, '
+        'and an on-demand unkernel AArch64 Linux VM with `xterm.js` and `fiat-repl`.\n'
     )
 
     return Page(
         path='try/',
         title='Try in Browser',
-        description='ycxx-style Examples Explorer with Makefile detection, instant fiat.wasm assembly, browser Wasm runner, and unkernel AArch64 Linux VM with fiat-repl.',
+        description='Interactive Samples Explorer with CodeMirror 6 .fi syntax highlighting, Makefile detection, xterm.js terminal, fiat-repl, and on-demand unkernel Linux VM.',
         nav='try',
         body=body,
         markdown=md,
-        css=['try/try.css'],
+        css=['vendor/xterm/xterm.css', 'try/try.css'],
         module_js=['try/playground.js'],
         wide=True,
     )
