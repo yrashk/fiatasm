@@ -111,6 +111,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
         'x64': {
             'reg': (['rax', 'rcx', 'rdx', 'r9'], ['rax', 'rcx', 'rdx', 'r9']),
             'reg32': (['eax', 'ecx', 'edx', 'r9d'], ['eax', 'ecx', 'edx', 'r9d']),
+            'reg8': (['al', 'cl', 'dl', 'r9b'], ['al', 'cl', 'dl', 'r9b']),
             'xmm': (['xmm1', 'xmm2', 'xmm3', 'xmm10'], ['xmm1', 'xmm2', 'xmm3', 'xmm10']),
             'ymm': (['ymm1', 'ymm2', 'ymm3', 'ymm10'], ['ymm1', 'ymm2', 'ymm3', 'ymm10']),
             'zmm': (['zmm1', 'zmm2', 'zmm3', 'zmm10'], ['zmm1', 'zmm2', 'zmm3', 'zmm10']),
@@ -211,6 +212,9 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             elif op == 'avl':
                 f_ops.append('4')
                 g_ops.append('4')
+            elif op == 'z':
+                f_ops.append('0')
+                g_ops.append('#0.0' if head.startswith('f') else '#0')
             elif op in ('imm', 'uimm'):
                 if base_isa == 'a64':
                     f_ops.append('7')
@@ -262,7 +266,7 @@ ORACLE_CONFIG = {
     'a64': {
         'lib': 'lib/a64.fi',
         'gen': 'lib/gen/a64-ext.fi',
-        'clang': ['--target=aarch64-linux-gnu', '-march=armv8.5-a+crc+crypto+lse+fp16+dotprod'],
+        'clang': ['--target=aarch64-linux-gnu', '-march=armv8.5-a+crc+crypto+lse+fp16+dotprod+pauth+rcpc+cssc'],
         'negatives': [
             'crc32b x0, w1, w2',
             'madd w0, x1, x2, x3',

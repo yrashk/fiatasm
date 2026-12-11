@@ -9,6 +9,10 @@
 
 ; ---- A64 Base Integer, Multiply-Add, CRC32 & LSE Atomics ----
 
+@from "Arm ARM (A64 XML 2023-12), ABS (ABS_32_dp_1src)"
+rule abs d:wreg, n:wreg => emit 4, 0x5AC02000 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), ABS (ABS_64_dp_1src)"
+rule abs d:reg, n:reg => emit 4, 0xDAC02000 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_32_addsub_carry)"
 rule adc d:wreg, n:wreg, m:wreg => emit 4, 0x1A000000 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_64_addsub_carry)"
@@ -17,6 +21,66 @@ rule adc d:reg, n:reg, m:reg => emit 4, 0x9A000000 | d | (n << 5) | (m << 16)
 rule adcs d:wreg, n:wreg, m:wreg => emit 4, 0x3A000000 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), ADCS (ADCS_64_addsub_carry)"
 rule adcs d:reg, n:reg, m:reg => emit 4, 0xBA000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_32_addsub_shift)"
+rule adds d:wreg, n:wreg, m:wreg => emit 4, 0x2B000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_64_addsub_shift)"
+rule adds d:reg, n:reg, m:reg => emit 4, 0xAB000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_32_log_shift)"
+rule ands d:wreg, n:wreg, m:wreg => emit 4, 0x6A000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_64_log_shift)"
+rule ands d:reg, n:reg, m:reg => emit 4, 0xEA000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDA_64P_dp_1src)"
+rule autda d:reg, n:reg => emit 4, 0xDAC11800 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDZA_64Z_dp_1src)"
+rule autdza d:reg => emit 4, 0xDAC13BE0 | d
+@from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDB_64P_dp_1src)"
+rule autdb d:reg, n:reg => emit 4, 0xDAC11C00 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDZB_64Z_dp_1src)"
+rule autdzb d:reg => emit 4, 0xDAC13FE0 | d
+@from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA_64P_dp_1src)"
+rule autia d:reg, n:reg => emit 4, 0xDAC11000 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIZA_64Z_dp_1src)"
+rule autiza d:reg => emit 4, 0xDAC133E0 | d
+@from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA1716_HI_hints)"
+rule autia1716 => emit 4, 0xD503219F
+@from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIASP_HI_hints)"
+rule autiasp => emit 4, 0xD50323BF
+@from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIAZ_HI_hints)"
+rule autiaz => emit 4, 0xD503239F
+@from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB_64P_dp_1src)"
+rule autib d:reg, n:reg => emit 4, 0xDAC11400 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIZB_64Z_dp_1src)"
+rule autizb d:reg => emit 4, 0xDAC137E0 | d
+@from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB1716_HI_hints)"
+rule autib1716 => emit 4, 0xD50321DF
+@from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBSP_HI_hints)"
+rule autibsp => emit 4, 0xD50323FF
+@from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBZ_HI_hints)"
+rule autibz => emit 4, 0xD50323DF
+@from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_32_log_shift)"
+rule bic d:wreg, n:wreg, m:wreg => emit 4, 0x0A200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_64_log_shift)"
+rule bic d:reg, n:reg, m:reg => emit 4, 0x8A200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), BICS (BICS_32_log_shift)"
+rule bics d:wreg, n:wreg, m:wreg => emit 4, 0x6A200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), BICS (BICS_64_log_shift)"
+rule bics d:reg, n:reg, m:reg => emit 4, 0xEA200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), BLRA (BLRAAZ_64_branch_reg)"
+rule blraaz n:reg => emit 4, 0xD63F081F | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), BLRA (BLRAA_64P_branch_reg)"
+rule blraa n:reg, m:reg => emit 4, 0xD73F0800 | (n << 5) | m
+@from "Arm ARM (A64 XML 2023-12), BLRA (BLRABZ_64_branch_reg)"
+rule blrabz n:reg => emit 4, 0xD63F0C1F | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), BLRA (BLRAB_64P_branch_reg)"
+rule blrab n:reg, m:reg => emit 4, 0xD73F0C00 | (n << 5) | m
+@from "Arm ARM (A64 XML 2023-12), BRA (BRAAZ_64_branch_reg)"
+rule braaz n:reg => emit 4, 0xD61F081F | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), BRA (BRAA_64P_branch_reg)"
+rule braa n:reg, m:reg => emit 4, 0xD71F0800 | (n << 5) | m
+@from "Arm ARM (A64 XML 2023-12), BRA (BRABZ_64_branch_reg)"
+rule brabz n:reg => emit 4, 0xD61F0C1F | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), BRA (BRAB_64P_branch_reg)"
+rule brab n:reg, m:reg => emit 4, 0xD71F0C00 | (n << 5) | m
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C32_comswap)"
 rule cas s:wreg, t:wreg, [n:reg] => emit 4, 0x88A07C00 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), CAS (CASA_C32_comswap)"
@@ -49,6 +113,10 @@ rule caslh s:wreg, t:wreg, [n:reg] => emit 4, 0x48A0FC00 | (s << 16) | t | (n <<
 rule cls d:wreg, n:wreg => emit 4, 0x5AC01400 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), CLS_int (CLS_64_dp_1src)"
 rule cls d:reg, n:reg => emit 4, 0xDAC01400 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), CNT (CNT_32_dp_1src)"
+rule cnt d:wreg, n:wreg => emit 4, 0x5AC01C00 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), CNT (CNT_64_dp_1src)"
+rule cnt d:reg, n:reg => emit 4, 0xDAC01C00 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32B_32C_dp_2src)"
 rule crc32b d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04000 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32H_32C_dp_2src)"
@@ -65,6 +133,18 @@ rule crc32ch d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05400 | d | (n << 5) | (m <<
 rule crc32cw d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05800 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CX_64C_dp_2src)"
 rule crc32cx d:wreg, n:wreg, m:reg => emit 4, 0x9AC05C00 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_32_dp_1src)"
+rule ctz d:wreg, n:wreg => emit 4, 0x5AC01800 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_64_dp_1src)"
+rule ctz d:reg, n:reg => emit 4, 0xDAC01800 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), EON (EON_32_log_shift)"
+rule eon d:wreg, n:wreg, m:wreg => emit 4, 0x4A200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), EON (EON_64_log_shift)"
+rule eon d:reg, n:reg, m:reg => emit 4, 0xCA200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ERETA (ERETAA_64E_branch_reg)"
+rule eretaa => emit 4, 0xD69F0BFF
+@from "Arm ARM (A64 XML 2023-12), ERETA (ERETAB_64E_branch_reg)"
+rule eretab => emit 4, 0xD69F0FFF
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_32_memop)"
 rule ldadd s:wreg, t:wreg, [n:reg] => emit 4, 0xB8200000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDA_32_memop)"
@@ -93,6 +173,32 @@ rule ldaddalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E00000 | (s << 16) | t | (n
 rule ldaddh s:wreg, t:wreg, [n:reg] => emit 4, 0x78200000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDLH_32_memop)"
 rule ldaddlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78600000 | (s << 16) | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_32L_memop)"
+rule ldapr t:wreg, [n:reg] => emit 4, 0xB8BFC000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_64L_memop)"
+rule ldapr t:reg, [n:reg] => emit 4, 0xF8BFC000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPRB (LDAPRB_32L_memop)"
+rule ldaprb t:wreg, [n:reg] => emit 4, 0x38BFC000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPRH (LDAPRH_32L_memop)"
+rule ldaprh t:wreg, [n:reg] => emit 4, 0x78BFC000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_32_ldapstl_unscaled)"
+rule ldapur t:wreg, [n:reg] => emit 4, 0x99400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_64_ldapstl_unscaled)"
+rule ldapur t:reg, [n:reg] => emit 4, 0xD9400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURB (LDAPURB_32_ldapstl_unscaled)"
+rule ldapurb t:wreg, [n:reg] => emit 4, 0x19400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURH (LDAPURH_32_ldapstl_unscaled)"
+rule ldapurh t:wreg, [n:reg] => emit 4, 0x59400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_32_ldapstl_unscaled)"
+rule ldapursb t:wreg, [n:reg] => emit 4, 0x19C00000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_64_ldapstl_unscaled)"
+rule ldapursb t:reg, [n:reg] => emit 4, 0x19800000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_32_ldapstl_unscaled)"
+rule ldapursh t:wreg, [n:reg] => emit 4, 0x59C00000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_64_ldapstl_unscaled)"
+rule ldapursh t:reg, [n:reg] => emit 4, 0x59800000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDAPURSW (LDAPURSW_64_ldapstl_unscaled)"
+rule ldapursw t:reg, [n:reg] => emit 4, 0x99800000 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR32_ldstord)"
 rule ldar t:wreg, [n:reg] => emit 4, 0x88DFFC00 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR64_ldstord)"
@@ -269,6 +375,24 @@ rule ldsminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E05000 | (s << 16) | t | (
 rule ldsminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78205000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINLH_32_memop)"
 rule ldsminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78605000 | (s << 16) | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_32_ldst_unpriv)"
+rule ldtr t:wreg, [n:reg] => emit 4, 0xB8400800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_64_ldst_unpriv)"
+rule ldtr t:reg, [n:reg] => emit 4, 0xF8400800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRB (LDTRB_32_ldst_unpriv)"
+rule ldtrb t:wreg, [n:reg] => emit 4, 0x38400800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRH (LDTRH_32_ldst_unpriv)"
+rule ldtrh t:wreg, [n:reg] => emit 4, 0x78400800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_32_ldst_unpriv)"
+rule ldtrsb t:wreg, [n:reg] => emit 4, 0x38C00800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_64_ldst_unpriv)"
+rule ldtrsb t:reg, [n:reg] => emit 4, 0x38800800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_32_ldst_unpriv)"
+rule ldtrsh t:wreg, [n:reg] => emit 4, 0x78C00800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_64_ldst_unpriv)"
+rule ldtrsh t:reg, [n:reg] => emit 4, 0x78800800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDTRSW (LDTRSW_64_ldst_unpriv)"
+rule ldtrsw t:reg, [n:reg] => emit 4, 0xB8800800 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAX_32_memop)"
 rule ldumax s:wreg, t:wreg, [n:reg] => emit 4, 0xB8206000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXA_32_memop)"
@@ -333,6 +457,24 @@ rule lduminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E07000 | (s << 16) | t | (
 rule lduminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78207000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINLH_32_memop)"
 rule lduminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78607000 | (s << 16) | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_32_ldst_unscaled)"
+rule ldur t:wreg, [n:reg] => emit 4, 0xB8400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_64_ldst_unscaled)"
+rule ldur t:reg, [n:reg] => emit 4, 0xF8400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURB (LDURB_32_ldst_unscaled)"
+rule ldurb t:wreg, [n:reg] => emit 4, 0x38400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURH (LDURH_32_ldst_unscaled)"
+rule ldurh t:wreg, [n:reg] => emit 4, 0x78400000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_32_ldst_unscaled)"
+rule ldursb t:wreg, [n:reg] => emit 4, 0x38C00000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_64_ldst_unscaled)"
+rule ldursb t:reg, [n:reg] => emit 4, 0x38800000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_32_ldst_unscaled)"
+rule ldursh t:wreg, [n:reg] => emit 4, 0x78C00000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_64_ldst_unscaled)"
+rule ldursh t:reg, [n:reg] => emit 4, 0x78800000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), LDURSW (LDURSW_64_ldst_unscaled)"
+rule ldursw t:reg, [n:reg] => emit 4, 0xB8800000 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR32_ldstexclr)"
 rule ldxr t:wreg, [n:reg] => emit 4, 0x885F7C00 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR64_ldstexclr)"
@@ -341,6 +483,42 @@ rule ldxr t:reg, [n:reg] => emit 4, 0xC85F7C00 | t | (n << 5)
 rule ldxrb t:wreg, [n:reg] => emit 4, 0x085F7C00 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), LDXRH (LDXRH_LR32_ldstexclr)"
 rule ldxrh t:wreg, [n:reg] => emit 4, 0x485F7C00 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_32_log_shift)"
+rule orn d:wreg, n:wreg, m:wreg => emit 4, 0x2A200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_64_log_shift)"
+rule orn d:reg, n:reg, m:reg => emit 4, 0xAA200000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), PACDA (PACDA_64P_dp_1src)"
+rule pacda d:reg, n:reg => emit 4, 0xDAC10800 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), PACDA (PACDZA_64Z_dp_1src)"
+rule pacdza d:reg => emit 4, 0xDAC12BE0 | d
+@from "Arm ARM (A64 XML 2023-12), PACDB (PACDB_64P_dp_1src)"
+rule pacdb d:reg, n:reg => emit 4, 0xDAC10C00 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), PACDB (PACDZB_64Z_dp_1src)"
+rule pacdzb d:reg => emit 4, 0xDAC12FE0 | d
+@from "Arm ARM (A64 XML 2023-12), PACIA (PACIA_64P_dp_1src)"
+rule pacia d:reg, n:reg => emit 4, 0xDAC10000 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), PACIA (PACIZA_64Z_dp_1src)"
+rule paciza d:reg => emit 4, 0xDAC123E0 | d
+@from "Arm ARM (A64 XML 2023-12), PACIA (PACIA1716_HI_hints)"
+rule pacia1716 => emit 4, 0xD503211F
+@from "Arm ARM (A64 XML 2023-12), PACIA (PACIASP_HI_hints)"
+rule paciasp => emit 4, 0xD503233F
+@from "Arm ARM (A64 XML 2023-12), PACIA (PACIAZ_HI_hints)"
+rule paciaz => emit 4, 0xD503231F
+@from "Arm ARM (A64 XML 2023-12), PACIB (PACIB_64P_dp_1src)"
+rule pacib d:reg, n:reg => emit 4, 0xDAC10400 | d | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), PACIB (PACIZB_64Z_dp_1src)"
+rule pacizb d:reg => emit 4, 0xDAC127E0 | d
+@from "Arm ARM (A64 XML 2023-12), PACIB (PACIB1716_HI_hints)"
+rule pacib1716 => emit 4, 0xD503215F
+@from "Arm ARM (A64 XML 2023-12), PACIB (PACIBSP_HI_hints)"
+rule pacibsp => emit 4, 0xD503237F
+@from "Arm ARM (A64 XML 2023-12), PACIB (PACIBZ_HI_hints)"
+rule pacibz => emit 4, 0xD503235F
+@from "Arm ARM (A64 XML 2023-12), RETA (RETAA_64E_branch_reg)"
+rule retaa => emit 4, 0xD65F0BFF
+@from "Arm ARM (A64 XML 2023-12), RETA (RETAB_64E_branch_reg)"
+rule retab => emit 4, 0xD65F0FFF
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_32_dp_1src)"
 rule rev16 d:wreg, n:wreg => emit 4, 0x5AC00400 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_64_dp_1src)"
@@ -357,6 +535,14 @@ rule sbcs d:wreg, n:wreg, m:wreg => emit 4, 0x7A000000 | d | (n << 5) | (m << 16
 rule sbcs d:reg, n:reg, m:reg => emit 4, 0xFA000000 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), SMADDL (SMADDL_64WA_dp_3src)"
 rule smaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B200000 | d | (n << 5) | (m << 16) | (a << 10)
+@from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_32_dp_2src)"
+rule smax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_64_dp_2src)"
+rule smax d:reg, n:reg, m:reg => emit 4, 0x9AC06000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_32_dp_2src)"
+rule smin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06800 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_64_dp_2src)"
+rule smin d:reg, n:reg, m:reg => emit 4, 0x9AC06800 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), SMSUBL (SMSUBL_64WA_dp_3src)"
 rule smsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B208000 | d | (n << 5) | (m << 16) | (a << 10)
 @from "Arm ARM (A64 XML 2023-12), SMULH (SMULH_64_dp_3src)"
@@ -369,18 +555,46 @@ rule stlr t:reg, [n:reg] => emit 4, 0xC89FFC00 | t | (n << 5)
 rule stlrb t:wreg, [n:reg] => emit 4, 0x089FFC00 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STLRH (STLRH_SL32_ldstord)"
 rule stlrh t:wreg, [n:reg] => emit 4, 0x489FFC00 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_32_ldapstl_unscaled)"
+rule stlur t:wreg, [n:reg] => emit 4, 0x99000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_64_ldapstl_unscaled)"
+rule stlur t:reg, [n:reg] => emit 4, 0xD9000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STLURB (STLURB_32_ldapstl_unscaled)"
+rule stlurb t:wreg, [n:reg] => emit 4, 0x19000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STLURH (STLURH_32_ldapstl_unscaled)"
+rule stlurh t:wreg, [n:reg] => emit 4, 0x59000000 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STLXR (STLXR_SR32_ldstexclr)"
 rule stlxr s:wreg, t:wreg, [n:reg] => emit 4, 0x8800FC00 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STLXRB (STLXRB_SR32_ldstexclr)"
 rule stlxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x0800FC00 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STLXRH (STLXRH_SR32_ldstexclr)"
 rule stlxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x4800FC00 | (s << 16) | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STTR (STTR_32_ldst_unpriv)"
+rule sttr t:wreg, [n:reg] => emit 4, 0xB8000800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STTR (STTR_64_ldst_unpriv)"
+rule sttr t:reg, [n:reg] => emit 4, 0xF8000800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STTRB (STTRB_32_ldst_unpriv)"
+rule sttrb t:wreg, [n:reg] => emit 4, 0x38000800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STTRH (STTRH_32_ldst_unpriv)"
+rule sttrh t:wreg, [n:reg] => emit 4, 0x78000800 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_32_ldst_unscaled)"
+rule stur t:wreg, [n:reg] => emit 4, 0xB8000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_64_ldst_unscaled)"
+rule stur t:reg, [n:reg] => emit 4, 0xF8000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STURB (STURB_32_ldst_unscaled)"
+rule sturb t:wreg, [n:reg] => emit 4, 0x38000000 | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), STURH (STURH_32_ldst_unscaled)"
+rule sturh t:wreg, [n:reg] => emit 4, 0x78000000 | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STXR (STXR_SR32_ldstexclr)"
 rule stxr s:wreg, t:wreg, [n:reg] => emit 4, 0x88007C00 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STXRB (STXRB_SR32_ldstexclr)"
 rule stxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x08007C00 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), STXRH (STXRH_SR32_ldstexclr)"
 rule stxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x48007C00 | (s << 16) | t | (n << 5)
+@from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_32_addsub_shift)"
+rule subs d:wreg, n:wreg, m:wreg => emit 4, 0x6B000000 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_64_addsub_shift)"
+rule subs d:reg, n:reg, m:reg => emit 4, 0xEB000000 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), SWP (SWP_32_memop)"
 rule swp s:wreg, t:wreg, [n:reg] => emit 4, 0xB8208000 | (s << 16) | t | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPA_32_memop)"
@@ -417,10 +631,24 @@ rule udf imm
 end
 @from "Arm ARM (A64 XML 2023-12), UMADDL (UMADDL_64WA_dp_3src)"
 rule umaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA00000 | d | (n << 5) | (m << 16) | (a << 10)
+@from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_32_dp_2src)"
+rule umax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06400 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_64_dp_2src)"
+rule umax d:reg, n:reg, m:reg => emit 4, 0x9AC06400 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_32_dp_2src)"
+rule umin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06C00 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_64_dp_2src)"
+rule umin d:reg, n:reg, m:reg => emit 4, 0x9AC06C00 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), UMSUBL (UMSUBL_64WA_dp_3src)"
 rule umsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA08000 | d | (n << 5) | (m << 16) | (a << 10)
 @from "Arm ARM (A64 XML 2023-12), UMULH (UMULH_64_dp_3src)"
 rule umulh d:reg, n:reg, m:reg => emit 4, 0x9BC07C00 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), XPAC (XPACD_64Z_dp_1src)"
+rule xpacd d:reg => emit 4, 0xDAC147E0 | d
+@from "Arm ARM (A64 XML 2023-12), XPAC (XPACI_64Z_dp_1src)"
+rule xpaci d:reg => emit 4, 0xDAC143E0 | d
+@from "Arm ARM (A64 XML 2023-12), XPAC (XPACLRI_HI_hints)"
+rule xpaclri => emit 4, 0xD50320FF
 
 ; ---- A64 Scalar Floating-Point Extensions ----
 

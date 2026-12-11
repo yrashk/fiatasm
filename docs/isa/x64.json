@@ -36,6 +36,42 @@
     ],
     "lock.xadd": [
       "xadd"
+    ],
+    "cmovnb": [
+      "cmovae"
+    ],
+    "cmovnbe": [
+      "cmova"
+    ],
+    "cmovnl": [
+      "cmovge"
+    ],
+    "cmovnle": [
+      "cmovg"
+    ],
+    "cmovnz": [
+      "cmovne"
+    ],
+    "cmovz": [
+      "cmove"
+    ],
+    "setnb": [
+      "setae"
+    ],
+    "setnbe": [
+      "seta"
+    ],
+    "setnl": [
+      "setge"
+    ],
+    "setnle": [
+      "setg"
+    ],
+    "setnz": [
+      "setne"
+    ],
+    "setz": [
+      "sete"
     ]
   },
   "spec_source": {
