@@ -6,6 +6,14 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Parenthesize each comparison in a bitwise conjunction.** Fiat parses comparisons after `&`. The RV64 branch guard needed `fits(13, delta) & ((delta & 1) == 0)` to reject aligned offsets outside the short range. Trace one case on each side of a guard.
 
+- **Run the Tile IR reader before trusting a structural corpus.** A decoder sharing the generated schema accepted a ZigZag `cat` dimension and rank-changing `broadcast`. NVIDIA's reader exposed both. Check a complete typed module and capture version-specific record bytes from the external writer.
+
+- **Build the pinned Tile IR oracle with CMake 3.31 or newer.** The tested NVIDIA snapshot also needed `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` and an explicit MLIR Arith dependency for the standalone build. Both changes belong in the temporary oracle build configuration.
+
+- **Guard recursive varint encoding on a known nonzero continuation.** Tile IR section lengths can be forward references. `if rest != 0` enters the one-byte path while the length is unknown. An `else` that recurses on an unknown length exhausts the rule-nesting limit before the first round can settle.
+
+- **Check tooling imports on the CI Python version.** Python 3.12's `dataclasses` imports `inspect`, which picks up `tools/dis.py` instead of the standard library `dis` when scripts run from `tools/`. Use `NamedTuple` for immutable spec records in these tools.
+
 - **Resolve standalone Metal tools through the compiler driver.** `xcrun --sdk macosx metal -print-prog-name=metal-tt` found the toolchain component when `xcrun --find metal-tt` failed. Use `metal -x ir -S -emit-llvm` to check raw AIR and `metal-validate` on the linked library or native archive.
 - **Review REPL state changes through live inputs.** Editing an include between queries exposes stale inspection, and an oversized PTY paste exposes partial staging. A successful cold suite alone misses both.
 - **Keep kernel metadata in signal context copies.** The x86-64 signal frame stores XSAVE metadata beside the x87/SSE register bytes. Overwriting the entire legacy area made Rosetta reject `rt_sigreturn`. Copy only the register area and verify a SIMD value across separate cells.
@@ -74,3 +82,11 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **Use the ordinary CLI as the cold oracle for session tests.** A fresh or reset `--session` can reuse cells between settling rounds. Run the existing conformance cases through the session path first, then compare edit sequences against `build/fiat IN OUT` with memo disabled. A comparison between two session builds can miss the same bug on both sides (`#56`, `#59`).
 
 - **Assemble the standalone probes after changing the context layout.** `spikes/memcheck.fi`, `spikes/lexdump.fi` and `spikes/blockdump.fi` include `src/state.fi` directly. Linux runs the probes. On macOS, build their x64 and arm64 binaries to catch missing configuration declarations before CI.
+
+- **Overlay rules with untyped immediate captures (`v`) outrank library `:reg` rules.** An overlay defining `rule add d:reg, v | v == 0 => fill 0` without a higher-ranked `rule add d:reg, s:reg` after it matches `r6` (`rax == 0` on x86-64) or `r0` (`x0 == 0` on AArch64) as `v == 0`. Always follow every immediate-taking overlay rule with a `:reg` rule dispatching directly to native rules (not `next`, which hits the overlay's immediate rule), and follow every immediate-taking shape (`mov; add d, v`) with an unconditional `:reg` shape (`mov; add d, r:reg`).
+  - Learned while building `lib/opt-{x64,a64,rv64}.fi` and proved with `spikes/opt_check.py`.
+
+- **Always test Z3 SMT provers with zero-numbered Lira registers (`r6` on x64, `r0` on a64) and verify register maps against `lib/lira-*.fi`.** `tools/prove.py` had `'r6': 10` (`r10`) instead of `0` (`rax`), which went unnoticed until `spikes/opt_check.py` added explicit `r6` aliasing cases.
+
+- **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
+  - Learned while building `lib/opt-ghost.fi`.

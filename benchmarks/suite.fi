@@ -1,0 +1,588 @@
+; suite.fi – Portable Lira benchmark suite for measuring per-target optimization rulesets.
+;
+; Layer: portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) + `lib/types.fi` structs.
+; Works identically on x86-64, AArch64, and RISC-V 64 (plain or with `lib/opt-*.fi`).
+;
+; CLI argument (`DEV_ARG(1)`):
+;   "medium" (default) – ~4.4-5.0M dynamic instructions (fast exact QEMU insn count)
+;   "large"            – ~250-350M dynamic instructions (~0.3s QEMU wall-clock timing)
+;
+; Kernels:
+;   1. bench_matmul(n)       – N x N i64 matrix multiply C = A * B -> FNV-1a checksum
+;   2. bench_qsort(n)        – Recursive quicksort on N LCG i64s + order check -> checksum
+;   3. bench_htab(n, nbkts)  – Chained hash table of N `Entry` structs (lib/types.fi)
+;                              with 4x full lookup sweeps -> sum of retrieved values
+;   4. bench_sieve(limit)    – Sieve of Eratosthenes up to `limit` -> prime count & sum
+;
+; Output: prints 4 deterministic 64-bit hex checksums ("matmul=...", "qsort=...",
+;         "htab=...", "sieve=...") and exits 0 (exits 1 if sort order check fails).
+
+include "../lib/types.fi"
+
+; ---- Hash table node struct (24 bytes) ----
+struct Entry
+    field Entry.key  :: t.u64
+    field Entry.val  :: t.u64
+    field Entry.next :: *Entry
+struct.end
+
+; ---- Print helpers ----
+
+; write_hex64(val=r0): write 16 lowercase hex chars of r0 to stdout. Preserves s0..s4.
+write_hex64:
+    begin
+    push s0
+    push s1
+    push s2
+    mov s0, r0
+    set r0, 64
+    dev DEV_MEM
+    mov s1, r0                              ; buf
+    set s2, 0                               ; i = 0
+.hx_loop:
+    jeq s2, 16, .hx_done
+    mov r1, s0
+    shr r1, 60
+    and r1, 15
+    jge r1, 10, .hx_af
+    add r1, 48                              ; '0'
+    jmp .hx_put
+.hx_af:
+    add r1, 87                              ; 'a' - 10
+.hx_put:
+    mov r2, s1
+    add r2, s2
+    st1 [r2 + 0], r1
+    shl s0, 4
+    add s2, 1
+    jmp .hx_loop
+.hx_done:
+    set r0, 1
+    mov r1, s1
+    set r2, 16
+    dev DEV_WRITE
+    pop s2
+    pop s1
+    pop s0
+    return
+
+; write_str(ptr=r0, len=r1): write string to stdout. Preserves s0..s4.
+write_str:
+    begin
+    mov r2, r1
+    mov r1, r0
+    set r0, 1
+    dev DEV_WRITE
+    return
+
+; ---- Kernel 1: N x N integer matrix multiply ----
+; bench_matmul(n=r0) -> r0 (FNV-1a checksum of C). Preserves s0..s4.
+bench_matmul:
+    begin
+    push s0
+    push s1
+    push s2
+    push s3
+    push s4
+    mov s0, r0                              ; s0 = N
+    mov r1, s0
+    mul r1, s0                              ; N*N
+    mul r1, 8                               ; bytes per matrix
+    mov r0, r1
+    mul r0, 3                               ; A, B, C contiguous
+    push r1                                 ; save mat_bytes
+    dev DEV_MEM
+    pop r1
+    mov s1, r0                              ; s1 = A
+    mov s2, s1
+    add s2, r1                              ; s2 = B
+    mov s3, s2
+    add s3, r1                              ; s3 = C
+
+    ; Fill A and B with deterministic LCG values
+    set r2, 0                               ; idx = 0
+    mov r3, s0
+    mul r3, s0                              ; total = N*N
+    set r4, 0x123456789ABCDEF1              ; lcg state
+.mm_fill:
+    jeq r2, r3, .mm_fill_done
+    mul r4, 6364136223846793005
+    add r4, 1442695040888963407
+    mov r5, r4
+    shr r5, 32
+    and r5, 0xFF
+    mov r6, r2
+    mul r6, 8
+    mov r0, s1
+    add r0, r6
+    st [r0 + 0], r5
+    mul r4, 6364136223846793005
+    add r4, 1442695040888963407
+    mov r5, r4
+    shr r5, 32
+    and r5, 0xFF
+    mov r0, s2
+    add r0, r6
+    st [r0 + 0], r5
+    add r2, 1
+    jmp .mm_fill
+.mm_fill_done:
+
+    ; Compute C[i*N + j] = sum_k A[i*N + k] * B[k*N + j]
+    set s4, 0                               ; i = 0
+.mm_i:
+    jeq s4, s0, .mm_done
+    set r0, 0                               ; j = 0
+.mm_j:
+    jeq r0, s0, .mm_i_next
+    set r1, 0                               ; acc = 0
+    set r2, 0                               ; k = 0
+    mov r3, s4
+    mul r3, s0                              ; i * N
+    mov r4, r3
+    mul r4, 8
+    add r4, s1                              ; &A[i*N + 0]
+    mov r5, r0
+    mul r5, 8
+    add r5, s2                              ; &B[0*N + j]
+    mov r6, s0
+    mul r6, 8                               ; row stride = N * 8
+.mm_k:
+    jeq r2, s0, .mm_k_done
+    push r0
+    push r3
+    ld r0, [r4 + 0]                         ; A[i, k]
+    ld r3, [r5 + 0]                         ; B[k, j]
+    mul r0, r3
+    add r1, r0
+    pop r3
+    pop r0
+    add r4, 8
+    add r5, r6
+    add r2, 1
+    jmp .mm_k
+.mm_k_done:
+    add r3, r0                              ; i*N + j
+    mul r3, 8
+    add r3, s3
+    st [r3 + 0], r1
+    add r0, 1
+    jmp .mm_j
+.mm_i_next:
+    add s4, 1
+    jmp .mm_i
+.mm_done:
+
+    ; FNV-1a checksum over C[0..N*N)
+    set r0, 0xcbf29ce484222325
+    mov r1, s0
+    mul r1, s0
+    set r2, 0
+    mov r3, s3
+.mm_chk:
+    jeq r2, r1, .mm_ret
+    ld r4, [r3 + 0]
+    xor r0, r4
+    mul r0, 0x100000001b3
+    add r3, 8
+    add r2, 1
+    jmp .mm_chk
+.mm_ret:
+    pop s4
+    pop s3
+    pop s2
+    pop s1
+    pop s0
+    return
+
+; ---- Kernel 2: Recursive Quicksort ----
+; qsort_rec(arr=r0, lo=r1, hi=r2): sort i64 arr[lo..hi] inclusive. Preserves s0..s4.
+qsort_rec:
+    begin
+    jge r1, r2, .qs_ret_fast
+    push s0
+    push s1
+    push s2
+    push s3
+    push s4
+    mov s0, r0                              ; arr
+    mov s1, r1                              ; lo
+    mov s2, r2                              ; hi
+
+    ; Pivot = arr[(lo + hi) >> 1]
+    mov r3, s1
+    add r3, s2
+    shr r3, 1
+    mul r3, 8
+    add r3, s0
+    ld s3, [r3 + 0]                         ; s3 = pivot
+
+    mov r1, s1                              ; i = lo
+    mov r2, s2                              ; j = hi
+.qs_part:
+.qs_inc_i:
+    mov r4, r1
+    mul r4, 8
+    add r4, s0
+    ld r5, [r4 + 0]
+    jge r5, s3, .qs_dec_j
+    add r1, 1
+    jmp .qs_inc_i
+.qs_dec_j:
+    mov r6, r2
+    mul r6, 8
+    add r6, s0
+    ld r0, [r6 + 0]
+    jle r0, s3, .qs_chk_ij
+    sub r2, 1
+    jmp .qs_dec_j
+.qs_chk_ij:
+    jgt r1, r2, .qs_part_done
+    ; Swap arr[i] (r5 at r4) and arr[j] (r0 at r6)
+    st [r4 + 0], r0
+    st [r6 + 0], r5
+    add r1, 1
+    sub r2, 1
+    jle r1, r2, .qs_part
+.qs_part_done:
+    mov s4, r1                              ; save i
+    ; Recurse on [lo..j]
+    jge s1, r2, .qs_right
+    mov r0, s0
+    mov r1, s1
+    ; r2 is already j
+    call qsort_rec
+.qs_right:
+    ; Tail-call on [i..hi]
+    jge s4, s2, .qs_done
+    mov r0, s0
+    mov r1, s4
+    mov r2, s2
+    pop s4
+    pop s3
+    pop s2
+    pop s1
+    pop s0
+    call qsort_rec
+    return
+.qs_done:
+    pop s4
+    pop s3
+    pop s2
+    pop s1
+    pop s0
+.qs_ret_fast:
+    return
+
+; bench_qsort(n=r0) -> r0 (FNV-1a checksum; exits 1 if not sorted). Preserves s0..s4.
+bench_qsort:
+    begin
+    push s0
+    push s1
+    mov s0, r0                              ; n
+    mov r0, s0
+    mul r0, 8
+    dev DEV_MEM
+    mov s1, r0                              ; arr
+
+    ; Fill with deterministic signed 32-bit LCG values
+    set r1, 0
+    set r2, 0x9E3779B97F4A7C15
+    mov r3, s1
+.bq_fill:
+    jeq r1, s0, .bq_sort
+    mul r2, 6364136223846793005
+    add r2, 1442695040888963407
+    mov r4, r2
+    sar r4, 33
+    st [r3 + 0], r4
+    add r3, 8
+    add r1, 1
+    jmp .bq_fill
+.bq_sort:
+    mov r0, s1
+    set r1, 0
+    mov r2, s0
+    sub r2, 1
+    call qsort_rec
+
+    ; Verify non-decreasing order and compute FNV-1a checksum
+    set r0, 0xcbf29ce484222325
+    set r1, 0
+    mov r2, s1
+    ld r3, [r2 + 0]                         ; prev = arr[0]
+.bq_chk:
+    jeq r1, s0, .bq_ok
+    ld r4, [r2 + 0]
+    jlt r4, r3, .bq_bad
+    mov r3, r4
+    xor r0, r4
+    mul r0, 0x100000001b3
+    add r2, 8
+    add r1, 1
+    jmp .bq_chk
+.bq_bad:
+    set r0, 1
+    dev DEV_EXIT
+.bq_ok:
+    pop s1
+    pop s0
+    return
+
+; ---- Kernel 3: Chained Hash Table using lib/types.fi structs ----
+; bench_htab(n=r0, nbkts=r1) -> r0 (sum of 4x full lookup sweeps). Preserves s0..s4.
+bench_htab:
+    begin
+    push s0
+    push s1
+    push s2
+    push s3
+    push s4
+    mov s0, r0                              ; n
+    mov s1, r1                              ; nbkts (power of 2)
+    mov s4, r1
+    sub s4, 1                               ; mask = nbkts - 1
+
+    mov r0, s1
+    mul r0, 8
+    dev DEV_MEM
+    mov s2, r0                              ; buckets (Entry**)
+
+    mov r0, s0
+    mul r0, ty_size[Entry]
+    dev DEV_MEM
+    mov s3, r0                              ; entry pool (Entry*)
+
+    ; Insert n entries: key = (i * 2654435761) ^ 0x55AA55AA, val = i * 7 + 3
+    set r1, 0                               ; i = 0
+    mov r2, s3                              ; Entry* cur
+.ht_ins:
+    jeq r1, s0, .ht_ins_done
+    mov r3, r1
+    mul r3, 2654435761
+    xor r3, 0x55AA55AA                      ; key
+    mov r4, r1
+    mul r4, 7
+    add r4, 3                               ; val
+
+    ; bucket idx = ((key >> 16) ^ key) & mask
+    mov r5, r3
+    shr r5, 16
+    xor r5, r3
+    and r5, s4
+    mul r5, 8
+    add r5, s2                              ; &buckets[idx]
+    ld r6, [r5 + 0]                         ; old head
+
+    as r2, *Entry
+    as r3, t.u64
+    as r4, t.u64
+    as r6, *Entry
+    set r2, Entry.key, r3
+    set r2, Entry.val, r4
+    set r2, Entry.next, r6
+    st [r5 + 0], r2
+
+    add r2, ty_size[Entry]
+    add r1, 1
+    jmp .ht_ins
+.ht_ins_done:
+
+    ; 4 full lookup sweeps over all n keys
+    set r0, 0                               ; total sum
+    set r1, 0                               ; pass = 0..3
+.ht_pass:
+    jeq r1, 4, .ht_done
+    set r2, 0                               ; i = 0
+.ht_lk:
+    jeq r2, s0, .ht_pass_next
+    mov r3, r2
+    mul r3, 2654435761
+    xor r3, 0x55AA55AA                      ; target key
+    mov r4, r3
+    shr r4, 16
+    xor r4, r3
+    and r4, s4
+    mul r4, 8
+    add r4, s2
+    ld r5, [r4 + 0]                         ; Entry* p
+.ht_chain:
+    jeq r5, 0, .ht_miss
+    as r5, *Entry
+    get r6, r5, Entry.key
+    jeq r6, r3, .ht_hit
+    get r5, r5, Entry.next
+    jmp .ht_chain
+.ht_hit:
+    as r5, *Entry
+    get r6, r5, Entry.val
+    add r0, r6
+    add r2, 1
+    jmp .ht_lk
+.ht_miss:
+    set r0, 1
+    dev DEV_EXIT
+.ht_pass_next:
+    add r1, 1
+    jmp .ht_pass
+.ht_done:
+    pop s4
+    pop s3
+    pop s2
+    pop s1
+    pop s0
+    return
+
+; ---- Kernel 4: Sieve of Eratosthenes ----
+; bench_sieve(limit=r0) -> r0 ((prime_count << 40) ^ prime_sum). Preserves s0..s4.
+bench_sieve:
+    begin
+    push s0
+    push s1
+    mov s0, r0                              ; limit
+    mov r0, s0
+    add r0, 16
+    dev DEV_MEM
+    mov s1, r0                              ; flags byte array (0 = prime, 1 = composite)
+
+    set r1, 2                               ; p = 2
+.sv_outer:
+    mov r2, r1
+    mul r2, r1                              ; p * p
+    jge r2, s0, .sv_count
+    mov r3, s1
+    add r3, r1
+    ld1 r4, [r3 + 0]
+    jne r4, 0, .sv_next_p
+    ; Mark multiples j = p*p, p*p+p, ...
+    set r5, 1
+.sv_mark:
+    jge r2, s0, .sv_next_p
+    mov r6, s1
+    add r6, r2
+    st1 [r6 + 0], r5
+    add r2, r1
+    jmp .sv_mark
+.sv_next_p:
+    add r1, 1
+    jmp .sv_outer
+
+.sv_count:
+    set r0, 0                               ; prime sum
+    set r1, 0                               ; prime count
+    set r2, 2                               ; i = 2
+    mov r3, s1
+    add r3, 2
+.sv_sum:
+    jeq r2, s0, .sv_done
+    ld1 r4, [r3 + 0]
+    jne r4, 0, .sv_sum_next
+    add r0, r2
+    add r1, 1
+.sv_sum_next:
+    add r3, 1
+    add r2, 1
+    jmp .sv_sum
+.sv_done:
+    shl r1, 40
+    xor r0, r1
+    pop s1
+    pop s0
+    return
+
+; ---- Entry point ----
+main:
+    begin
+    ; Determine scale from argv[1]: if starts with 'l' ("large") -> large, else medium
+    set s0, 0                               ; mode: 0 = medium, 1 = large
+    set r0, 1
+    dev DEV_ARG
+    jeq r0, 0, .run_suite
+    ld1 r1, [r0 + 0]
+    jne r1, 'l', .run_suite
+    set s0, 1
+
+.run_suite:
+    ; 1. Matrix multiply
+    set r0, 48
+    jeq s0, 0, .mm_go
+    set r0, 224
+.mm_go:
+    call bench_matmul
+    mov s1, r0
+    lea r0, lbl_matmul
+    set r1, lbl_matmul_end - lbl_matmul
+    call write_str
+    mov r0, s1
+    call write_hex64
+    lea r0, lbl_nl
+    set r1, 1
+    call write_str
+
+    ; 2. Quicksort
+    set r0, 4096
+    jeq s0, 0, .qs_go
+    set r0, 262144
+.qs_go:
+    call bench_qsort
+    mov s1, r0
+    lea r0, lbl_qsort
+    set r1, lbl_qsort_end - lbl_qsort
+    call write_str
+    mov r0, s1
+    call write_hex64
+    lea r0, lbl_nl
+    set r1, 1
+    call write_str
+
+    ; 3. Hash table (lib/types.fi structs)
+    set r0, 4096
+    set r1, 1024
+    jeq s0, 0, .ht_go
+    set r0, 131072
+    set r1, 32768
+.ht_go:
+    call bench_htab
+    mov s1, r0
+    lea r0, lbl_htab
+    set r1, lbl_htab_end - lbl_htab
+    call write_str
+    mov r0, s1
+    call write_hex64
+    lea r0, lbl_nl
+    set r1, 1
+    call write_str
+
+    ; 4. Sieve of Eratosthenes
+    set r0, 65536
+    jeq s0, 0, .sv_go
+    set r0, 4194304
+.sv_go:
+    call bench_sieve
+    mov s1, r0
+    lea r0, lbl_sieve
+    set r1, lbl_sieve_end - lbl_sieve
+    call write_str
+    mov r0, s1
+    call write_hex64
+    lea r0, lbl_nl
+    set r1, 1
+    call write_str
+
+    return
+
+lbl_matmul:
+    emit 1, "matmul="
+lbl_matmul_end:
+lbl_qsort:
+    emit 1, "qsort="
+lbl_qsort_end:
+lbl_htab:
+    emit 1, "htab="
+lbl_htab_end:
+lbl_sieve:
+    emit 1, "sieve="
+lbl_sieve_end:
+lbl_nl:
+    emit 1, 10
+align 4

@@ -149,6 +149,34 @@ apply_shape:
     set r1, 0
     st [ctx + CTX_COUNT], r1
     st [ctx + CTX_DYN], r0
+    ; Emit TRACE_ENTER (kind=1, shape) if DEV_TRACE is populated
+    ld r1, [ctx + 8*DEV_TRACE]
+    jeq r1, 0, .no_tr_se
+    push r0                                 ; save dyn path `me`
+    ld r2, [s0 + WIN_SHAPE]                 ; Shape* sh
+    set r1, TRACE_ENTER
+    st [ctx + CTX_TRACE_EX + 0], r1
+    set r1, 1                               ; kind = 1 (rule/shape)
+    st [ctx + CTX_TRACE_EX + 8], r1
+    ld r1, [ctx + CTX_POS]
+    st [ctx + CTX_TRACE_EX + 16], r1        ; at
+    ld r1, [ctx + CTX_OUT + BUF_LEN]
+    st [ctx + CTX_TRACE_EX + 24], r1        ; out_off
+    ld r1, [r2 + SH_FILE]
+    st [ctx + CTX_TRACE_EX + 32], r1        ; file
+    ld r1, [r2 + SH_LINE]
+    st [ctx + CTX_TRACE_EX + 40], r1        ; line
+    st [ctx + CTX_TRACE_EX + 48], r2        ; rule_ptr = Shape*
+    set r1, 0
+    st [ctx + CTX_TRACE_EX + 56], r1        ; arm_idx = 0
+    st [ctx + CTX_TRACE_EX + 64], r1        ; n_arms = 0
+    st [ctx + CTX_TRACE_EX + 72], r0        ; dyn path `me`
+    mov r0, ctx
+    add r0, CTX_TRACE_EX
+    set r1, 80
+    dev DEV_TRACE
+    pop r0                                  ; restore dyn path `me`
+.no_tr_se:
     mov r3, r0                              ; path = me
     as s0, *Win
     get r0, s0, Win.shape
@@ -158,6 +186,19 @@ apply_shape:
     mov r4, s1
     add r4, 1                               ; depth + 1
     call exec_seq
+    ld r0, [ctx + 8*DEV_TRACE]
+    jeq r0, 0, .no_tr_sl
+    set r0, TRACE_LEAVE
+    st [ctx + CTX_TRACE_EX + 0], r0
+    ld r0, [ctx + CTX_OUT + BUF_LEN]
+    st [ctx + CTX_TRACE_EX + 8], r0         ; out_off
+    set r0, 1                               ; kind = 1 (rule/shape)
+    st [ctx + CTX_TRACE_EX + 16], r0
+    mov r0, ctx
+    add r0, CTX_TRACE_EX
+    set r1, 24
+    dev DEV_TRACE
+.no_tr_sl:
     st [ctx + CTX_COUNT], s3
     st [ctx + CTX_DYN], s2
     pop s3
@@ -361,21 +402,20 @@ apply_rule:
     mov s0, r0                              ; toks
     mov s1, r1                              ; nt
     ld s2, [s0 + TOK_V]                     ; s2 = head Sym*
+    mov s4, r3                              ; s4 = skip Rule* (preserved across calls)
     if HAS_MEMO
-        push r3
         mov r0, s2
         call memo_add_rdep
-        pop r3
     end
 
     ; Starting rule r = first(h); if skip != 0 advance past skip
     mov r0, s2
     call rule_first
     mov s3, r0                              ; s3 = Rule* r
-    jeq r3, 0, .got_r
+    jeq s4, 0, .got_r
 .skip_loop:
     jeq s3, 0, .skip_miss
-    jeq s3, r3, .skip_found
+    jeq s3, s4, .skip_found
     mov r0, s3
     mov r1, s2
     call rule_below
@@ -974,7 +1014,6 @@ exec_node:
     add r6, 200
     call inst_toks
     mov s4, r0                              ; cond toks
-    ld r5, [ctx + 200]                      ; cond nt
     mov r0, ctx
     add r0, CTX_ARENA_S
     set r1, VAL_SIZE
@@ -982,7 +1021,7 @@ exec_node:
     mov r6, r0
     push r6
     mov r0, s4
-    mov r1, r5
+    ld r1, [ctx + 200]                      ; cond nt (read after arena_alloc; DEV_MEM clobbers r5)
     mov r2, r6
     call eval_span
     pop r6

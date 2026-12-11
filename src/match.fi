@@ -1358,6 +1358,7 @@ shape_window:
     push s1
     push s2
     push s3
+    push s4
     mov s0, r0                              ; items
     mov s1, r1                              ; n
     mov s2, r2                              ; Win*
@@ -1371,10 +1372,23 @@ shape_window:
     mov r1, ctx
     add r1, 200
     call item_line
+    mov s4, r0                              ; Tok* t0 of items[0]
     ld r0, [ctx + 200]
     jle r0, 0, .no
 .loop:
     jeq s3, 0, .no
+    ; Fast-reject shapes whose literal first pattern token differs from t0[0]
+    ld r0, [s3 + SH_LINES]
+    ld r1, [r0 + SL_PAT]
+    ld r2, [r1 + PAT_LIT]
+    jeq r2, 0, .try_fit
+    ld r2, [r1 + PAT_TOK + TOK_K]
+    ld r3, [s4 + TOK_K]
+    jne r2, r3, .next_sh
+    ld r2, [r1 + PAT_TOK + TOK_V]
+    ld r3, [s4 + TOK_V]
+    jne r2, r3, .next_sh
+.try_fit:
     mov r0, s3
     set r1, 0
     mov r2, s0
@@ -1384,10 +1398,12 @@ shape_window:
     mov r6, s2
     call shape_fit
     jne r0, 0, .yes
+.next_sh:
     ld s3, [s3 + SH_OLDER]
     jmp .loop
 .yes:
     set r0, 1
+    pop s4
     pop s3
     pop s2
     pop s1
@@ -1395,6 +1411,7 @@ shape_window:
     return
 .no:
     set r0, 0
+    pop s4
     pop s3
     pop s2
     pop s1

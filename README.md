@@ -97,15 +97,18 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `AGENTS.md` | Working rules |
 | `docs/ISA_PROTOCOL.md` | Protocol & agentic playbook for contributing ISA coverage and new ISAs via PR |
 | `docs/SPECIALIZATION.md` | Interleaving portable Lira with native assembly specialization (patterns & caveats) |
+| `docs/OPTIMIZE.md` | Per-target optimization rulesets (`lib/opt-*.fi`), Z3 SMT proofs, QEMU benchmarks & provenance |
 | `docs/isa/*.json` | Formal Schema v2 ISA manifests & official manual refs (`tools/extract_isa_spec.py`, `tools/isa_coverage.py`) |
 | `src/` | **Self-hosted Fiat core in portable Lira** with Linux x64, AArch64 and RISC-V 64 entry points, and macOS arm64 |
 | `seed/fiat0.c` | **The C99 bootstrap & reference CLI.** Implements SPEC 1–6, 11–13 (`--trace`, `--why`, `--listing`, `--provenance`, `--coverage`, `--probe`, `--session`) |
 | `lib/x64.fi` `lib/a64.fi` | Native instruction subsets |
 | `lib/lira-x64.fi` `lib/lira-a64.fi` | Lira lowered to native |
+| `lib/opt-x64.fi` `lib/opt-a64.fi` `lib/opt-rv64.fi` | Opt-in per-target optimization overlays (`with` / `--with`), proved with Z3 and measured under QEMU |
 | `lib/dev.fi` `lib/linux.fi` `lib/elf.fi` `lib/std.fi` | Device slots, Linux startup, static ELF, helpers |
 | `lib/macos.fi` `lib/macho.fi` | Apple arm64 startup and devices, dynamic Mach-O executable format |
 | `lib/wasm.fi` | WebAssembly seed |
 | `lib/air.fi` | Apple Metal AIR compute bytecode |
+| `lib/tileir.fi` | [NVIDIA CUDA Tile IR bytecode](docs/TILEIR.md), public 13.1–13.5 and opt-in 13.5 SIMT preview |
 | `include/fiat.h` | Library ABI |
 | `tools/dis.py` | Disassembler: the same rules, run backwards |
 | `lib/x64-on-a64.fi` | Translation sketch: x86-64 source to AArch64 bytes |

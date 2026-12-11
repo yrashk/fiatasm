@@ -148,6 +148,66 @@ def fetch_github_items(repo: Path, do_fetch: bool) -> dict:
     return {'fetched': False, 'items': [], 'comments': [], 'subs': {}}
 
 
+def fetch_ci_status(repo: Path, do_fetch: bool) -> dict:
+    """Fetch latest CI workflow run status on master for the masthead status pill."""
+    default = {
+        'state': 'unknown',
+        'label': 'CI STATUS',
+        'title': 'Latest CI workflow status on master',
+        'url': '',
+    }
+    cache = repo / 'build' / 'site-data' / 'ci-status.json'
+    if do_fetch:
+        try:
+            p = subprocess.run(
+                ['gh', 'api', f'repos/{REPO}/actions/workflows/ci.yml/runs?branch=master&per_page=1'],
+                capture_output=True,
+                text=True,
+            )
+            if p.returncode != 0:
+                raise RuntimeError((p.stderr or p.stdout).strip()[:300])
+            runs = (json.loads(p.stdout) or {}).get('workflow_runs') or []
+            if runs:
+                run = runs[0]
+                status = run.get('status') or ''
+                conclusion = run.get('conclusion') or ''
+                sha = (run.get('head_sha') or '')[:7]
+                url = run.get('html_url') or ''
+                if status != 'completed':
+                    data = {
+                        'state': 'pending',
+                        'label': 'CI RUNNING',
+                        'title': f'CI {status} on master ({sha})',
+                        'url': url,
+                    }
+                elif conclusion == 'success':
+                    data = {
+                        'state': 'ok',
+                        'label': 'ALL GREEN',
+                        'title': f'CI passing on master ({sha})',
+                        'url': '',
+                    }
+                else:
+                    data = {
+                        'state': 'fail',
+                        'label': 'CI RED',
+                        'title': f'CI {conclusion or "failed"} on master ({sha})',
+                        'url': url,
+                    }
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps(data), encoding='utf-8')
+                return data
+        except Exception as exc:
+            print(f'site: warning: failed to fetch CI status ({exc}); using fallback', flush=True)
+
+    if cache.is_file():
+        try:
+            return json.loads(cache.read_text(encoding='utf-8'))
+        except Exception:
+            pass
+    return default
+
+
 def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
     issues_dir = out_dir / 'issues'
     issues_dir.mkdir(parents=True, exist_ok=True)

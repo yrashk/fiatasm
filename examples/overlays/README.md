@@ -23,4 +23,8 @@ wc -c build/sum-plain build/sum-opt
 ./build/sum-opt
 ```
 
-To see exactly which lines changed, inspect both builds with `build/fiat --listing`.
+To see exactly which lines changed, inspect both builds with `build/fiat --listing`, `--coverage`, `--why <addr>`, or `--provenance prov.json`.
+
+## Full per-target optimization rulesets
+
+Production per-target optimization overlays live in `lib/opt-x64.fi`, `lib/opt-a64.fi`, and `lib/opt-rv64.fi` (formally verified with Z3 via `make optcheck` and measured under QEMU via `make bench-opt`). Apply them via source-level `with "../lib/opt-x64.fi"` or CLI `--with lib/opt-x64.fi` and inspect every optimized byte with `--provenance`, `--provenance-note`, `--why`, and `--coverage`.

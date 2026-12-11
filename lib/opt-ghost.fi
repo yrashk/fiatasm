@@ -1,0 +1,178 @@
+; opt-ghost.fi – Shared compile-time ghost state engine for `lib/opt-{x64,a64,rv64}.fi`.
+;
+; Layer: opt-in overlay helpers (rules only; included by `lib/opt-{x64,a64,rv64}.fi`).
+;
+; Provides two O(1) compile-time analyses with zero runtime bytes:
+;   1. Intra-block constant & copy propagation (`opt.gk.*`):
+;      - `opt_bb_cur` is a ghost REGISTER, so the Fiat core automatically forgets it
+;        at every label (local or global, SPEC §5.2), invalidating all block facts
+;        in O(1) at control-flow merges.
+;      - `opt_bb_seq[0]` allocates a fresh nonzero basic-block epoch whenever a
+;        new block begins.
+;      - Per-register ghost memory tracks constant values (`opt_k_gen[r]`,
+;        `opt_k_val[r]`), copy sources (`opt_cp_gen[r]`, `opt_cp_src[r]`,
+;        `opt_cp_sver[r]`), and monotonic write versions (`opt_rv[r]`) so writing
+;        any register `s` immediately invalidates every copy of `s` in O(1).
+;   2. Whole-function leaf detection (`opt.fn.*`):
+;      - `opt_fn_cur[0]` increments on every `begin`; any `call`/`callr`/`dev`/
+;        native link-branch sets `opt_fn_calls[fid] = 1`.
+;      - Reading `last(opt_fn_calls[fid]) == 0` via Fiat's settling loop lets
+;        AArch64 and RV64 elide `push lr`/`pop lr` (`x1`) on every leaf function,
+;        including looping and multi-`return` leaf functions.
+
+; ---- 1. Intra-block constant & copy propagation ----
+
+@says "ensure an active basic-block ghost epoch (forgotten automatically at every label)"
+rule opt.gk.ensure
+    if !known(opt_bb_cur)
+        if known(opt_bb_seq[0])
+            ghost opt_bb_seq[0] = opt_bb_seq[0] + 1
+        else
+            ghost opt_bb_seq[0] = 1
+        end
+        ghost opt_bb_cur = opt_bb_seq[0]
+    end
+end
+
+@says "invalidate all intra-block register constant and copy facts in O(1)"
+rule opt.gk.kill_all
+    ghost opt_bb_cur = ?
+end
+
+@says "bump write version of register r and invalidate its constant/copy facts (and any copies of r)"
+rule opt.gk.kill r
+    if known(opt_bb_cur)
+        if known(opt_rv[r])
+            ghost opt_rv[r] = opt_rv[r] + 1
+        else
+            ghost opt_rv[r] = 1
+        end
+        ghost opt_k_gen[r] = 0
+        ghost opt_cp_gen[r] = 0
+    end
+end
+
+@says "record that register d now holds known 64-bit constant v in the current basic block"
+rule opt.gk.set_const d, v
+    opt.gk.ensure
+    if known(opt_rv[d])
+        ghost opt_rv[d] = opt_rv[d] + 1
+    else
+        ghost opt_rv[d] = 1
+    end
+    ghost opt_cp_gen[d] = 0
+    if v == v
+        ghost opt_k_gen[d] = opt_bb_cur
+        ghost opt_k_val[d] = v
+    else
+        ghost opt_k_gen[d] = 0
+    end
+end
+
+@says "record that register d is now a copy of s (and propagate constant if s is known)"
+rule opt.gk.set_copy d, s
+    opt.gk.ensure
+    if !known(opt_rv[s])
+        ghost opt_rv[s] = 1
+    end
+    let .sver = opt_rv[s]
+    if known(opt_rv[d])
+        ghost opt_rv[d] = opt_rv[d] + 1
+    else
+        ghost opt_rv[d] = 1
+    end
+    ghost opt_cp_gen[d] = opt_bb_cur
+    ghost opt_cp_src[d] = s
+    ghost opt_cp_sver[d] = .sver
+    if known(opt_k_gen[s])
+        if opt_k_gen[s] == opt_bb_cur
+            ghost opt_k_gen[d] = opt_bb_cur
+            ghost opt_k_val[d] = opt_k_val[s]
+        else
+            ghost opt_k_gen[d] = 0
+        end
+    else
+        ghost opt_k_gen[d] = 0
+    end
+end
+
+@says "query whether register r holds a known constant in current block -> opt_q_hit, opt_q_val"
+rule opt.gk.qconst r
+    ghost opt_q_hit = 0
+    if known(opt_bb_cur)
+        if known(opt_k_gen[r])
+            if opt_k_gen[r] == opt_bb_cur
+                ghost opt_q_hit = 1
+                ghost opt_q_val = opt_k_val[r]
+            end
+        end
+    end
+end
+
+@says "query whether register d already holds the same value as s -> opt_q_same (0 or 1)"
+rule opt.gk.qsame d, s
+    ghost opt_q_same = 0
+    if d == s
+        ghost opt_q_same = 1
+    else
+        if known(opt_bb_cur)
+            if known(opt_cp_gen[d]) & known(opt_rv[s])
+                if opt_cp_gen[d] == opt_bb_cur
+                    if (opt_cp_src[d] == s) & (opt_cp_sver[d] == opt_rv[s])
+                        ghost opt_q_same = 1
+                    end
+                end
+            end
+            if (opt_q_same == 0) & known(opt_cp_gen[s]) & known(opt_rv[d])
+                if opt_cp_gen[s] == opt_bb_cur
+                    if (opt_cp_src[s] == d) & (opt_cp_sver[s] == opt_rv[d])
+                        ghost opt_q_same = 1
+                    end
+                end
+            end
+            if (opt_q_same == 0) & known(opt_k_gen[d]) & known(opt_k_gen[s])
+                if (opt_k_gen[d] == opt_bb_cur) & (opt_k_gen[s] == opt_bb_cur)
+                    if opt_k_val[d] == opt_k_val[s]
+                        ghost opt_q_same = 1
+                    end
+                end
+            end
+        end
+    end
+end
+
+; ---- 2. Whole-function leaf detection (indexed ghost memory + last()) ----
+
+@says "start a new function epoch on `begin` and set opt_fn_leaf = 1 if function has zero calls"
+rule opt.fn.enter
+    opt.gk.kill_all
+    if known(opt_fn_cur[0])
+        ghost opt_fn_cur[0] = opt_fn_cur[0] + 1
+    else
+        ghost opt_fn_cur[0] = 1
+    end
+    let .fid = opt_fn_cur[0]
+    ghost opt_fn_calls[.fid] = 0
+    ghost opt_fn_leaf = 0
+    if last(opt_fn_calls[.fid]) == 0
+        ghost opt_fn_leaf = 1
+    end
+end
+
+@says "mark the enclosing function as non-leaf (it clobbers link register via a call or device)"
+rule opt.fn.mark_call
+    opt.gk.kill_all
+    if known(opt_fn_cur[0])
+        ghost opt_fn_calls[opt_fn_cur[0]] = 1
+    end
+end
+
+@says "query whether the enclosing function is a leaf function -> opt_fn_leaf (0 or 1)"
+rule opt.fn.qleaf
+    ghost opt_fn_leaf = 0
+    if known(opt_fn_cur[0])
+        if last(opt_fn_calls[opt_fn_cur[0]]) == 0
+            ghost opt_fn_leaf = 1
+        end
+    end
+end

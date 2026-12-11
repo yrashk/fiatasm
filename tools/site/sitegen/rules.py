@@ -16,11 +16,13 @@ NATIVE_ISAS = {
     'lib/ebpf.fi': 'ebpf',
     'lib/air.fi': 'air',
     'lib/spirv.fi': 'spirv',
+    'lib/tileir.fi': 'tileir',
 }
 
 LAYER_META = {
     'native': 'Native ISA encodings',
     'lira': 'Lira lowerings',
+    'optimize': 'Optimization overlays (lib/opt-*.fi)',
     'format': 'Binary formats (ELF / Mach-O)',
     'types': 'High-level assembly (lib/types.fi)',
     'translate': 'Static translation',
@@ -35,6 +37,10 @@ def classify_lib(rel: str) -> tuple[str, str]:
         return 'native', rel[len('lib/gen/'):].split('-', 1)[0]
     if rel.startswith('lib/lira-'):
         return 'lira', rel[len('lib/lira-'):-len('.fi')]
+    if rel == 'lib/opt-ghost.fi':
+        return 'optimize', ''
+    if rel.startswith('lib/opt-'):
+        return 'optimize', rel[len('lib/opt-'):-len('.fi')]
     if rel.startswith(('lib/elf', 'lib/macho')):
         return 'format', ''
     if rel == 'lib/types.fi':
@@ -197,7 +203,8 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                 'is_guard': is_guard,
                 'from': '; '.join(pending_at.get('from', [])),
                 'says': ' '.join(pending_at.get('says', [])),
-                'proven': 'proven' in pending_at,
+                'proven': ' '.join(pending_at.get('proven', [])),
+                'tested': ' '.join(pending_at.get('tested', [])),
                 'todo': ' '.join(pending_at.get('todo', [])),
                 'body_text': full_body[:400],
                 'body_html': highlight_code(preview, 'fi') if preview else '',
@@ -227,6 +234,7 @@ def collect_rules(repo: Path) -> tuple[list[dict], dict[str, dict[str, list[str]
         'rule_count': len(all_rules),
         'from_count': sum(1 for r in all_rules if r['from']),
         'says_count': sum(1 for r in all_rules if r['says']),
+        'proven_count': sum(1 for r in all_rules if r['proven']),
         'shape_count': sum(1 for r in all_rules if r['is_shape']),
         'ratchet_count': sum(1 for r in all_rules if r['arms'] > 1),
         'ghost_count': sum(1 for r in all_rules if r['uses_ghost']),
@@ -247,7 +255,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     layer_opts = ['<option value="all">All layers</option>'] + [
         f'<option value="{escape(k)}">{escape(v)}</option>' for k, v in LAYER_META.items()
     ]
-    lib_opts = ['<option value="all">All libraries (22)</option>'] + [
+    lib_opts = [f'<option value="all">All libraries ({len(libs)})</option>'] + [
         f'<option value="{escape(lb)}">{escape(lb)}</option>' for lb in libs
     ]
 
@@ -262,7 +270,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     body = f'''
 <p class="kicker">0x05 // RULE BROWSER</p>
 <h1>Rule Browser</h1>
-<p class="lead">Every instruction encoding, Lira lowering, binary format, and type rule decreed across <code>lib/*.fi</code>. Grouped by mnemonic in <strong>SPEC §3.2 evaluation order</strong> (later rules outrank earlier ones).</p>
+<p class="lead">Every instruction encoding, Lira lowering, optimization overlay, binary format, and type rule decreed across <code>lib/*.fi</code>. Grouped by mnemonic in <strong>SPEC §3.2 evaluation order</strong> (later rules outrank earlier ones).</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{stats["rule_count"]}</div><div class="metric-label">Total rules &amp; shapes</div><div class="metric-sub">across {stats["lib_count"]} lib/*.fi files</div></div>
@@ -273,7 +281,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
 
 <div id="rules-app" data-json="rules.json" data-repo="{REPO_URL}">
   <div class="rules-toolbar">
-    <input id="rule-search" type="search" placeholder="Filter by mnemonic, pattern, @from, @says, or body... (press /)" aria-label="Search rules">
+    <input id="rule-search" type="search" placeholder="Filter by mnemonic, pattern, @from, @says, @proven, or body... (press /)" aria-label="Search rules">
     <select id="rule-layer" aria-label="Filter by layer">{"".join(layer_opts)}</select>
     <select id="rule-lib" aria-label="Filter by library">{"".join(lib_opts)}</select>
     <select id="rule-group-mode" aria-label="Grouping mode">
@@ -284,6 +292,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
   <div class="rules-chips">
     <button type="button" class="chip" data-rule-chip="from">@from cited</button>
     <button type="button" class="chip" data-rule-chip="says">@says noted</button>
+    <button type="button" class="chip" data-rule-chip="proven">@proven</button>
     <button type="button" class="chip" data-rule-chip="ratchet">Multi-arm |</button>
     <button type="button" class="chip" data-rule-chip="ghost">Uses ghost</button>
     <button type="button" class="chip" data-rule-chip="shape">Shapes</button>
@@ -304,6 +313,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
         '',
         f'- Total rules & shapes across `{stats["lib_count"]}` libraries: **{stats["rule_count"]}**',
         f'- Rules carrying `@from` manual citations: **{stats["from_count"]}**',
+        f'- Rules carrying `@proven` formal proof notes: **{stats["proven_count"]}**',
         f'- Multi-arm ratcheted (`|`) rules: **{stats["ratchet_count"]}**',
         f'- Ghost-state rules: **{stats["ghost_count"]}**',
         '',

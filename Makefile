@@ -31,7 +31,7 @@ build/fiat0-san: seed/fiat0.c
 ifeq ($(HOST),Darwin-arm64)
 HOST_FIAT = $(MAC)
 LIBFIAT_ARCH = a64
-CHECKS = machocheck wasm aircheck spirvcheck examples-check twins settle replcheck m7
+CHECKS = machocheck wasm aircheck spirvcheck tileircheck examples-check twins settle replcheck m7
 REPL_SRC = src/fiat-repl-macos-arm64.fi
 REPL_ASM = $(MAC)
 REPL_VERIFY = codesign --verify --strict $(REPL)
@@ -75,7 +75,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck m7 m8 wave3 wave4 wave6 wave7 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
+CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -199,12 +199,14 @@ lint:
 	python3 tools/lint.py
 	python3 tools/isa_coverage.py --check
 regen-isa:
-	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm
+	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm tileir
 	python3 tools/gen_isa_rules.py --all
 update-isa-specs:
 	python3 tools/update_isa_specs.py --all --regen
 gen-isa: build/fiat0
 	python3 spikes/gen_isa_diff.py
+tileircheck: build/fiat0
+	python3 spikes/gen_isa_diff.py tileir
 isa: build/fiat0 build/fiat
 	python3 spikes/isa_diff.py
 	python3 spikes/gen_isa_diff.py
@@ -240,6 +242,10 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 	python3 spikes/search_check.py
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
+optcheck: build/fiat build/fiat0
+	python3 spikes/opt_check.py
+bench-opt: build/fiat
+	python3 tools/bench_opt.py
 m7: build/fiat
 	python3 tests/run.py build/fiat --session
 	python3 spikes/m7_check.py
@@ -287,4 +293,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: fiat0 smoke check lint regen-isa update-isa-specs gen-isa isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
+.PHONY: fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck

@@ -59,13 +59,14 @@
     if (state.lib !== 'all' && r.file !== state.lib) return false;
     if (state.flags.has('from') && !r.from) return false;
     if (state.flags.has('says') && !r.says) return false;
+    if (state.flags.has('proven') && !r.proven) return false;
     if (state.flags.has('ratchet') && r.arms < 2) return false;
     if (state.flags.has('ghost') && !r.uses_ghost) return false;
     if (state.flags.has('shape') && !r.is_shape) return false;
     if (state.flags.has('guard') && !r.is_guard) return false;
     if (state.q) {
       const needle = state.q.toLowerCase();
-      const hay = `${r.head} ${r.pattern} ${r.file} ${r.from || ''} ${r.says || ''} ${r.body_text || ''}`.toLowerCase();
+      const hay = `${r.head} ${r.pattern} ${r.file} ${r.layer || ''} ${r.from || ''} ${r.says || ''} ${r.proven || ''} ${r.tested || ''} ${r.body_text || ''}`.toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     return true;
@@ -76,11 +77,13 @@
     if (totalInGroup > 1) {
       badges.push(`<span class="rule-rank" title="Evaluation precedence per SPEC §3.2 (later rules outrank earlier ones)">#${rankIdx + 1} of ${totalInGroup}</span>`);
     }
+    if (r.layer === 'optimize') badges.push('<span class="badge badge-accent">overlay</span>');
     if (r.is_shape) badges.push('<span class="badge badge-accent">shape</span>');
     if (r.arms > 1) badges.push(`<span class="badge">${r.arms} | arms</span>`);
     if (r.uses_ghost) badges.push('<span class="badge badge-gold">ghost</span>');
     if (r.is_guard) badges.push('<span class="badge badge-warn">guard</span>');
-    if (r.proven) badges.push('<span class="badge badge-ok">@proven</span>');
+    if (r.proven) badges.push(`<span class="badge badge-ok">@proven${typeof r.proven === 'string' ? ' ' + esc(r.proven) : ''}</span>`);
+    if (r.tested) badges.push(`<span class="badge">@tested ${esc(r.tested)}</span>`);
     if (r.from) badges.push(`<span class="badge badge-gold">@from ${esc(r.from)}</span>`);
 
     const ghLink = `${repoUrl}/blob/master/${r.file}#L${r.line}`;

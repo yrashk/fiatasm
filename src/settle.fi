@@ -451,6 +451,26 @@ settle:
     as r2, *Shape
     set r2, Shape.older, r1
 .rs_next:
+    ld r0, [ctx + 8*DEV_TRACE]
+    jeq r0, 0, .rs_tr_done
+    push r1
+    set r0, TRACE_RULE
+    st [ctx + CTX_TRACE_EX + 0], r0
+    st [ctx + CTX_TRACE_EX + 8], r1         ; shape_ptr
+    lea r0, str_shape
+    st [ctx + CTX_TRACE_EX + 16], r0        ; head_ptr = "shape"
+    ld r0, [r1 + SH_FILE]
+    st [ctx + CTX_TRACE_EX + 24], r0        ; file_ptr
+    ld r0, [r1 + SH_LINE]
+    st [ctx + CTX_TRACE_EX + 32], r0        ; line
+    set r0, 0
+    st [ctx + CTX_TRACE_EX + 40], r0        ; is_over = 0
+    mov r0, ctx
+    add r0, CTX_TRACE_EX
+    set r1, 48
+    dev DEV_TRACE
+    pop r1
+.rs_tr_done:
     if HAS_MEMO
         ld r0, [ctx + CTX_MEMO_BASE]
         jeq r0, 0, .rs_no_hash

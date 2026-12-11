@@ -733,13 +733,404 @@ def verify_air():
     return True
 
 
+class TileIRReader:
+    """Bounded reader for the §5 fields used by the Tile IR 13.1 fixtures."""
+
+    def __init__(self, data):
+        self.data = data
+        self.pos = 0
+
+    def take(self, size):
+        end = self.pos + size
+        assert end <= len(self.data), f'truncated Tile IR field at offset {self.pos}'
+        value = self.data[self.pos:end]
+        self.pos = end
+        return value
+
+    def byte(self):
+        return self.take(1)[0]
+
+    def uleb(self):
+        value = 0
+        for shift in range(0, 64, 7):
+            byte = self.byte()
+            payload = byte & 127
+            assert shift < 63 or byte <= 1, 'Tile IR varint exceeds 64 bits'
+            value |= payload << shift
+            if byte < 128:
+                assert shift == 0 or payload != 0, 'noncanonical Tile IR varint'
+                return value
+        raise AssertionError('unterminated Tile IR varint')
+
+    def align(self, alignment):
+        size = -self.pos % alignment
+        assert self.take(size) == b'\xcb' * size, 'invalid Tile IR alignment padding'
+
+    def finish(self):
+        assert self.pos == len(self.data), f'trailing Tile IR bytes at offset {self.pos}'
+
+
+def tileir_sections(data, version=(13, 1, 0)):
+    stream = TileIRReader(data)
+    assert stream.take(8) == b'\x7fTileIR\x00', 'invalid Tile IR magic'
+    assert struct.unpack('<BBH', stream.take(4)) == version, 'unexpected Tile IR version'
+    sections = {}
+    while id_align := stream.byte():
+        ident = id_align & 127
+        assert 1 <= ident <= 7 and ident not in sections, f'invalid or duplicate Tile IR section {ident}'
+        assert ident != 7 or version >= (13, 3, 0), 'producer section requires Tile IR 13.3'
+        size = stream.uleb()
+        if id_align & 128:
+            alignment = stream.uleb()
+            assert alignment and alignment & (alignment - 1) == 0, 'invalid Tile IR section alignment'
+            stream.align(alignment)
+        sections[ident] = stream.take(size)
+    stream.finish()
+    return sections
+
+
+def tileir_table(data):
+    """Read §5.3.1's string/type table (aligned uint32 offsets)."""
+    stream = TileIRReader(data)
+    count = stream.uleb()
+    stream.align(4)
+    offsets = list(struct.unpack(f'<{count}I', stream.take(4 * count)))
+    blob = data[stream.pos:]
+    assert offsets == sorted(offsets) and (offsets[0] if offsets else len(blob)) == 0
+    assert not offsets or offsets[-1] <= len(blob), 'Tile IR table offset out of bounds'
+    return [blob[start:end] for start, end in zip(offsets, offsets[1:] + [len(blob)])]
+
+
+def tileir_table_source(ident, entries):
+    offset = 0
+    offsets = []
+    for entry in entries:
+        offsets.append(offset)
+        offset += len(entry)
+    assert len(entries) < 128
+    content = bytes([len(entries), 0xcb, 0xcb, 0xcb]) + struct.pack(f'<{len(entries)}I', *offsets) + b''.join(entries)
+    return [f'tileir.section {ident}, {len(content)}, 4'] + [
+        'emit 1, ' + ', '.join(map(str, content[i:i + 24])) for i in range(0, len(content), 24)
+    ]
+
+
+def tileir_module(table, params, statements, strings):
+    """Construct a single entry function with no debug locations or argument attributes."""
+    signature = bytes([16, len(params), *params, 0])
+    module = [
+        'tileir.module 13, 1, 0',
+        'tileir.section tileir.section.function, function_end - function_start, 8',
+        'function_start:', 'tileir.uleb 1',
+        f'tileir.entry 0, {len(table)}, 0, 0, body_end - body_start',
+        'body_start:', *statements, 'tileir.return []',
+        'body_end:', 'function_end:',
+    ]
+    module += tileir_table_source(5, [*table, signature])
+    module += tileir_table_source(1, strings)
+    return module + ['tileir.module.end']
+
+
+def tileir_check_module(data, table, params, records, strings):
+    sections = tileir_sections(data)
+    assert set(sections) == {1, 2, 5}, 'wrong Tile IR sections'
+    assert tileir_table(sections[1]) == strings, 'wrong Tile IR string table'
+    types = tileir_table(sections[5])
+    assert types[:-1] == table, 'wrong Tile IR type table'
+    signature = TileIRReader(types[-1])
+    assert signature.uleb() == 16, 'expected a function type'
+    assert [signature.uleb() for _ in range(signature.uleb())] == params
+    assert signature.uleb() == 0, 'entry function must return no values'
+    signature.finish()
+    functions = TileIRReader(sections[2])
+    assert functions.uleb() == 1 and functions.uleb() == 0, 'wrong entry count or name index'
+    assert functions.uleb() == len(table) and functions.byte() == 2, 'wrong entry signature or flags'
+    assert functions.uleb() == 0, 'wrong entry debug reference'
+    body = TileIRReader(functions.take(functions.uleb()))
+    functions.finish()
+    ssa_count = len(params)
+    for encoding, expected in records:
+        opcode = body.uleb()
+        if encoding is None:
+            # Setup record: one result, a base operand, and two empty dynamic groups.
+            assert opcode == 0x43 and body.uleb() == 1, 'wrong static MakeTensorView record'
+            assert [body.uleb(), body.uleb()] == expected, 'wrong static view type or base'
+            assert body.uleb() == body.uleb() == 0, 'expected empty shape/stride operand groups'
+            ssa_count += 1
+            continue
+        assert opcode == encoding.opcode.value, f'{encoding.opcode.name}: got opcode 0x{opcode:x}'
+        results = [body.uleb() for _ in encoding.results]
+        assert all(i < len(types) for i in results), 'result type index out of range'
+        units = [name for name, kind, _ in encoding.attributes if kind == 'unit']
+        mask = body.uleb() if units else 0
+        assert mask < 1 << len(units), 'invalid Tile IR optional attribute mask'
+        attributes = []
+        for name, kind, values in encoding.attributes:
+            if kind == 'unit':
+                value = (mask >> units.index(name)) & 1
+            else:
+                value = body.uleb()
+                if kind == 'sleb':
+                    value = (value >> 1) ^ -(value & 1)
+            assert not values or value in values, f'invalid {name} on {encoding.opcode.name}'
+            attributes.append(value)
+        operands = [body.uleb() for _ in encoding.operands]
+        assert all(i < ssa_count for i in operands), f'{encoding.opcode.name}: SSA index out of scope'
+        fields = results + attributes + operands
+        assert fields == expected, f'{encoding.opcode.name}: fields {fields}, expected {expected}'
+        ssa_count += len(results)
+    assert (body.uleb(), body.uleb(), body.uleb()) == (0x5c, 0, 0), 'expected void return'
+    body.finish()
+
+
+def tileir_examples(encodings):
+    """Inputs are rank-zero tiles. Broadcast values for the shape-changing ops."""
+    table = []
+
+    def intern(entry):
+        if entry not in table:
+            table.append(entry)
+        return table.index(entry)
+
+    def tile(element, *shape):
+        return intern(bytes([13, element, len(shape)]) + struct.pack(f'<{len(shape)}q', *shape))
+
+    flag, i8, i16, i32, i64, f16, f32, f64 = map(lambda tag: tile(intern(bytes([tag]))), (0, 1, 2, 3, 4, 5, 7, 9))
+    pf32 = tile(intern(bytes([12, table[f32][1]])))
+    pi32 = tile(intern(bytes([12, table[i32][1]])))
+    params = [flag, i8, i16, i32, i32, i64, f16, f32, f32, f64, pf32, pi32]
+    strings = [b'fiat_tileir', b'condition failed']
+    source = []
+    records = []
+    by_name = {e.opcode.mnemonic: e for e in encodings}
+    next_ssa = len(params)
+
+    def add(name, types, attrs, operands):
+        nonlocal next_ssa
+        encoding = by_name[name]
+        values = [*types, *attrs, *operands]
+        assert len(values) == len(encoding.fields), f'missing fixture operands for {name}'
+        source.append(f'tileir.{name} ' + ', '.join(map(str, values)))
+        records.append((encoding, values))
+        result = next_ssa
+        next_ssa += len(types)
+        return result
+
+    vec4 = tile(table[i32][1], 4)
+    matrix = tile(table[i32][1], 2, 2)
+    wide_matrix = tile(table[i32][1], 2, 4)
+    mat_f16 = tile(table[f16][1], 16, 16)
+    mat_f32 = tile(table[f32][1], 16, 16)
+    mat_i8 = tile(table[i8][1], 16, 32)
+    mat_i8_rhs = tile(table[i8][1], 32, 16)
+    mat_i32 = tile(table[i32][1], 16, 16)
+    # Broadcast preserves rank. Reshape scalar arguments to singleton tiles first.
+    def broadcast(target, arg, shape):
+        singleton = tile(table[params[arg]][1], *shape)
+        reshaped = add('reshape', [singleton], [], [arg])
+        return add('broadcast', [target], [], [reshaped])
+
+    y = broadcast(matrix, 3, (1, 1))
+    z = broadcast(matrix, 4, (1, 1))
+    w = broadcast(vec4, 3, (1,))
+    am = broadcast(mat_f16, 6, (1, 1))
+    ac = broadcast(mat_f32, 7, (1, 1))
+    im = broadcast(mat_i8, 1, (1, 1))
+    ir = broadcast(mat_i8_rhs, 1, (1, 1))
+    ic = broadcast(mat_i32, 3, (1, 1))
+
+    integer = ('abs_i and_i div_i max_i min_i mulhi_i neg_i or_i rem_i sh_li sh_ri sub_i xor_i add_i mul_i').split()
+    special_cases = {
+        'assert': ([], [1], [0]),
+        'bitcast': ([i32], [], [7]),
+        'cat': ([wide_matrix], [1], [y, z]),
+        'cmp_f': ([flag], [2, 1], [7, 8]),
+        'cmp_i': ([flag], [3, 1], [3, 4]),
+        'ext_i': ([i32], [1], [2]),
+        'fto_f': ([f64], [0], [7]),
+        'fto_i': ([i32], [1, 6], [7]),
+        'get_num_tile_blocks': ([i32] * 3, [], []),
+        'get_tile_block_id': ([i32] * 3, [], []),
+        'int_to_ptr': ([pf32], [], [5]),
+        'iota': ([vec4], [], []),
+        'ito_f': ([f32], [1, 0], [3]),
+        'make_token': ([intern(bytes([17]))], [], []),
+        'mma_f': ([mat_f32], [], [am, am, ac]),
+        'mma_i': ([mat_i32], [1, 0], [im, ir, ic]),
+        'offset': ([pf32], [], [10, 3]),
+        'ptr_to_int': ([i64], [], [10]),
+        'ptr_to_ptr': ([pi32], [], [10]),
+        'reshape': ([matrix], [], [w]),
+        'select': ([i32], [], [0, 3, 4]),
+        'trunc_i': ([i16], [1], [3]),
+    }
+    for name, encoding in by_name.items():
+        if name == 'broadcast':
+            continue
+        if name == 'make_partition_view':
+            # Fixture for a static view. MakeTensorView has two empty variadic
+            # operand groups and uses a counted result list in NVIDIA's 13.1 golden.
+            element = table[f32][1]
+            view = intern(bytes([14, element, 1]) + struct.pack('<qBq', 16, 1, 1))
+            partition = intern(bytes([15, 1]) + struct.pack('<iBBiB', 4, view, 1, 0, 0))
+            special_cases[name] = ([partition], [], [next_ssa])
+            source.append(f'tileir.make_tensor_view {view}, 10, [], []')
+            records.append((None, [view, 10]))
+            next_ssa += 1
+        if name in special_cases:
+            add(name, *special_cases[name])
+        else:
+            result, operands = (i32, [3, 4]) if name in integer else (f32, [7, 8, 7])
+            attribute_values = {'overflow': 1, 'signedness': 1, 'rounding': 1, 'flush_to_zero': 1,
+                                'propagate_nan': 0, 'rounding_mode': 0}
+            add(name, [result], [attribute_values[f] for f, _, _ in encoding.attributes],
+                operands[:len(encoding.operands)])
+    return table, params, source, records, strings
+
+
+def tileir_check_records(lib):
+    from tileir_records import RECORDS, PREVIEW_ATTRIBUTES, PREVIEW_TYPES, PREVIEW_STRINGS, PREVIEW_RECORDS, PREVIEW_FUNCTIONS
+
+    tested = set()
+    for minor, statement, expected in RECORDS:
+        data, error = fiat_assemble(lib, [f'tileir.header 13, {minor}, 0', f'tileir.{statement}'])
+        assert data is not None, error
+        assert data[12:] == bytes.fromhex(expected), f'{statement}: NVIDIA golden byte mismatch (got {data[12:].hex(" ")})'
+        tested.add(statement.split()[0])
+
+    # The two global-entry layouts in §5.3.3. Exercise multi-byte fields too.
+    for minor, suffix in ((1, ''), (2, ''), (3, ', 1, 1'), (5, ', 1, 1')):
+        source = [f'tileir.header 13, {minor}, 0', f'tileir.global 130, 128, 129, 256{suffix}']
+        data, error = fiat_assemble(lib, source)
+        assert data is not None, error
+        expected = '82 01 80 01 81 01 80 02' + (' 01 01' if suffix else '')
+        assert data[12:] == bytes.fromhex(expected), 'Tile IR global entry bytes differ'
+
+    source = ['tileir.module 13, 5, 1', 'tileir.section 2, func_end - func_start, 8',
+              'func_start:', 'tileir.uleb 3', *PREVIEW_RECORDS, 'func_end:']
+    source += tileir_table_source(5, list(map(bytes.fromhex, PREVIEW_TYPES)))
+    source += tileir_table_source(1, PREVIEW_STRINGS)
+    source += ['tileir.module.end']
+    preview, error = fiat_assemble(lib, source)
+    assert preview is not None, error
+    assert tileir_sections(preview, (13, 5, 1))[2] == bytes.fromhex(PREVIEW_FUNCTIONS), 'SIMT preview function table differs from NVIDIA golden'
+    for statement, expected in PREVIEW_ATTRIBUTES:
+        data, error = fiat_assemble(lib, ['tileir.header 13, 5, 1', statement])
+        assert data is not None, error
+        assert data[12:] == bytes.fromhex(expected), f'{statement.split()[0]} metadata differs from NVIDIA golden'
+    tested.update(('preview.call', 'preview.func', 'preview.extern_impl', 'module', 'entry', 'global'))
+    return preview, tested
+
+
+def verify_tileir():
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import tileir_spec
+
+    lib = 'lib/tileir.fi'
+    try:
+        sources = [tileir_spec.read(name) for name in (
+            'BytecodeOpcodes.td', 'Ops.td', 'AttrDefs.td',
+        )]
+        encodings = list(tileir_spec.fixed_encodings(*sources))
+        profiles = list(tileir_spec.fixed_profiles(*sources))
+        preview_sources = [tileir_spec.read(name) for name in ('PreviewOps.td', 'PreviewFeatures.td')]
+        record_heads = [op.head for op, _, _ in tileir_spec.record_encodings(sources[0], *preview_sources)]
+        with open(os.path.join(ROOT, 'lib', 'gen', 'tileir-ext.fi'), encoding='utf-8') as f:
+            heads = [m[1] for line in f if (m := RULE_RE.match(line))]
+        assert heads == [profile[0][1].opcode.head for profile in profiles] + record_heads, 'generated Tile IR coverage drift'
+        table, params, source, records, strings = tileir_examples(encodings)
+        data, error = fiat_assemble(lib, tileir_module(table, params, source, strings))
+        assert data is not None, error
+        tileir_check_module(data, table, params, records, strings)
+        preview, tested = tileir_check_records(lib)
+        tested.update(item.opcode.mnemonic for item in encodings)
+        expected = {op.head.removeprefix('tileir.') for op in tileir_spec.opcodes(sources[0])}
+        assert tested == expected, f'Tile IR test coverage drift: {sorted(expected - tested)}'
+
+        # Primitive limits and canonical narrowing after a forward reference settles.
+        unsigned = [0, 127, 128, 16383, 16384, 1 << 63, (1 << 64) - 1]
+        signed = [0, -1, 1, -64, 64, -(1 << 63), (1 << 63) - 1]
+        primitives = [f'tileir.uleb {value:#x}' for value in unsigned] + [f'tileir.sleb {value}' for value in signed]
+        primitives += ['tileir.uleb 128 - (finish - start)', 'start:', 'emit 1, 0', 'finish:']
+        blob, error = fiat_assemble(lib, primitives)
+        assert blob is not None, error
+        reader = TileIRReader(blob)
+        assert [reader.uleb() for _ in unsigned] == unsigned
+        assert [reader.uleb() for _ in signed] == [(n << 1) ^ (n >> 63) for n in signed]
+        assert reader.uleb() == 127 and reader.byte() == 0
+        reader.finish()
+        # NVIDIA's 13.1 negi-op golden has no overflow field even though
+        # current Ops.td declares one starting in 13.2.
+        negi, error = fiat_assemble(lib, ['tileir.neg_i 2, 0', 'tileir.neg_i 2, 0'])
+        assert negi is not None, error
+        assert negi == bytes.fromhex('50 02 00 50 02 00'), '13.1 negi golden byte mismatch'
+        framing, error = fiat_assemble(lib, ['tileir.header 13, 3, 0x1234', 'tileir.section 7, 1',
+                                             'tileir.uleb 5', 'tileir.end'])
+        assert framing is not None, error
+        assert tileir_sections(framing, (13, 3, 0x1234)) == {7: b'\x05'}
+
+        negatives = ('tileir.header -1, 1, 0', 'tileir.header 13, 1, 65536', 'tileir.section 0, 1',
+                     'tileir.section 8, 1', 'tileir.section 1, -1', 'tileir.section 1, 0, 3',
+                     'tileir.abs_i -1, 0', 'tileir.abs_i 0, -1', 'tileir.abs_i 0',
+                     'tileir.cmp_i 0, 6, 0, 0, 1', 'tileir.add_f 0, 0, 2, 0, 1',
+                     'tileir.return [(-1)]', 'tileir.loop [(1)], []',
+                     'tileir.entry 0, 0, 2, 0, 3', 'tileir.cat 0, -1, 0, 1',
+                     'tileir.atan2 0, 0, 1', 'tileir.load_ptr_tko 1, 2, 0, 1, [], 0, -1, -1, -1')
+        for statement in negatives:
+            assert fiat_assemble(lib, [statement])[0] is None, f'expected rejection of {statement}'
+        for version in ((13, 4, 1), (13, 5, 0), (13, 6, 1)):
+            header = 'tileir.header ' + ', '.join(map(str, version))
+            statement = 'tileir.preview.call [(1)], 0, [(2)], 0, [], [], []'
+            assert fiat_assemble(lib, [header, statement])[0] is None, f'accepted SIMT preview with header {version}'
+        for corrupt in (data[:-1], data + b'\0', bytes([0]) + data[1:], data[:13] + b'\x80\0' + data[14:]):
+            try:
+                tileir_sections(corrupt)
+            except AssertionError:
+                continue
+            raise AssertionError('accepted malformed Tile IR section framing')
+
+        translator = shutil.which('cuda-tile-translate')
+        assembler = shutil.which('tileiras')
+        if translator:
+            with tempfile.TemporaryDirectory() as td:
+                for label, module, flags in (('public13.1', data, []), ('preview13.5', preview, ['--preview=simt'])):
+                    src = os.path.join(td, f'{label}.tilebc')
+                    with open(src, 'wb') as f:
+                        f.write(module)
+                    cmd = [translator, '--cudatilebc-to-mlir', *flags, src]
+                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                    assert result.returncode == 0, result.stderr
+                    if flags:
+                        result = subprocess.run([translator, '--cudatilebc-to-mlir', src],
+                                                capture_output=True, text=True, timeout=60)
+                        assert result.returncode != 0, 'NVIDIA reader accepted preview without --preview=simt'
+            print('gen-isa-diff [tileir]: NVIDIA reader accepted the public 13.1 and SIMT preview 13.5 modules')
+        elif assembler:
+            minimal, error = fiat_assemble(lib, tileir_module([], [], [], [b'fiat_empty']))
+            assert minimal is not None, error
+            with tempfile.TemporaryDirectory() as td:
+                src = os.path.join(td, 'empty.tilebc')
+                with open(src, 'wb') as f:
+                    f.write(minimal)
+                cmd = [assembler, '--gpu-name', 'sm_100', src, '-o', os.path.join(td, 'empty.cubin')]
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                assert result.returncode == 0, result.stderr
+            print(f'gen-isa-diff [tileir]: {os.path.basename(cmd[0])} accepted the minimal 13.1 module')
+        else:
+            print('gen-isa-diff [tileir]: SKIP external oracle (cuda-tile-translate and tileiras not on PATH)')
+    except (AssertionError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f'  DIFF [tileir]: {error}')
+        return False
+    print(f'gen-isa-diff [tileir]: {len(tested)} mnemonics, 0 diffs, {len(negatives) + 3} negatives rejected -> OK')
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('isas', nargs='*')
     args = ap.parse_args()
 
-    all_isas = ('rv64', 'rv64-vec', 'a64', 'a64-simd', 'x64', 'x64-sse', 'x64-avx512', 'wasm', 'ebpf', 'spirv', 'air')
-    special = {'wasm', 'ebpf', 'spirv', 'air'}
+    all_isas = ('rv64', 'rv64-vec', 'a64', 'a64-simd', 'x64', 'x64-sse', 'x64-avx512', 'wasm', 'ebpf', 'spirv', 'air', 'tileir')
+    special = {'wasm', 'ebpf', 'spirv', 'air', 'tileir'}
     isas = args.isas or [k for k in all_isas
                          if k in special or os.path.isfile(os.path.join(ROOT, ORACLE_CONFIG[k]['gen']))]
     ok = True
@@ -752,6 +1143,8 @@ def main():
             ok = verify_spirv() and ok
         elif isa == 'air':
             ok = verify_air() and ok
+        elif isa == 'tileir':
+            ok = verify_tileir() and ok
         else:
             if not shutil.which('clang'):
                 print(f'gen-isa-diff [{isa}]: SKIP (clang not installed)')

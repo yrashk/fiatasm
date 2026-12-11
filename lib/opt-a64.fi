@@ -1,0 +1,1331 @@
+; opt-a64.fi – Target optimization ruleset for portable Lira on AArch64 (`lira-a64.fi`).
+;
+; Layer: opt-in overlay of rules and multi-statement shapes (`SPEC.md` §§5.1, 12).
+; Contains only `rule` definitions and shapes so it may be applied via:
+;   - source-level `with "path/to/lib/opt-a64.fi"`
+;   - CLI `fiat --with lib/opt-a64.fi IN.fi OUT`
+;   - `include "opt-a64.fi"` placed after `include "lira-a64.fi"`
+;
+; Optimizations included:
+;   1. Leaf-function `begin`/`return` elision via indexed ghost memory + `last()` (`opt-ghost.fi`).
+;   2. Ghost-register intra-block constant & copy propagation (`opt-ghost.fi`).
+;   3. Direct `lib/types.fi` specializations (`lea.f` -> 3-op ADD, `idx.ptr` -> shifted-reg ADD /
+;      scratch `t1` with zero stack spills, adjacent `get; get` -> LDP, `set; set` -> STP, `set; get`).
+;   4. Post-increment pointer loops (`ld`/`st`/`ld1`/`st1`/`ld4`/`st4` + `add`/`sub` -> `ldr.post`/`str.post`).
+;   5. `cbz`/`cbnz`, AArch64 logical bitmask immediates, shifted-reg multiply (`*3`/`*5`/`*9`),
+;      2-op -> 3-op ALU/shift fusion, raw `ldp`/`stp`, store-to-load forwarding, and tail calls.
+
+include "opt-ghost.fi"
+
+; ---- Leaf-function begin/return elision & ABI ghost invalidation ----
+
+@says "elide push lr in leaf functions (zero calls/devs between begin and next begin)"
+@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+rule begin
+    opt.fn.enter
+    if opt_fn_leaf == 0
+        push lr
+    end
+end
+
+@says "elide pop lr in leaf functions (emit bare ret when begin did not push lr)"
+@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+rule return
+    opt.fn.qleaf
+    opt.gk.kill_all
+    if opt_fn_leaf == 1
+        ret
+    else
+        pop lr
+        ret
+    end
+end
+
+@says "mark enclosing function non-leaf and invalidate ghost block state on call"
+rule call t
+    opt.fn.mark_call
+    bl t
+end
+
+@says "mark enclosing function non-leaf and invalidate ghost block state on indirect call"
+rule callr r:reg
+    opt.fn.mark_call
+    blr r
+end
+
+@says "mark enclosing function non-leaf and invalidate ghost block state on device call"
+rule dev n
+    opt.fn.mark_call
+    next dev n
+end
+
+@says "invalidate ghost block state on C-ABI entry"
+rule c.enter
+    opt.gk.kill_all
+    next c.enter
+end
+
+@says "invalidate ghost block state on C-ABI exit"
+rule c.leave
+    opt.gk.kill_all
+    next c.leave
+end
+
+@says "invalidate ghost block state on Linux syscall helper"
+rule l.sys n
+    opt.gk.kill_all
+    next l.sys n
+end
+
+; ---- Constant materialization & copy propagation ----
+
+@says "elide redundant constant load via intra-block ghost register tracking"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule set d:reg, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val == v
+            fill 0
+        else
+            next mov d, v
+            opt.gk.set_const d, v
+        end
+    else
+        next mov d, v
+        opt.gk.set_const d, v
+    end
+end
+
+@says "elide self-move and intra-block redundant copy/same-constant move via ghost registers"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule mov d:reg, s:reg
+    opt.gk.qsame d, s
+    if opt_q_same == 1
+        fill 0
+    else
+        a.rrr 0xAA000000, d, 31, s
+        opt.gk.set_copy d, s
+    end
+end
+
+; ---- Memory loads & register-writing invalidation ----
+
+@says "invalidate ghost state on 64-bit load"
+rule ld d:reg, [b:reg + o]
+    ldr d, [b + o]
+    opt.gk.kill d
+end
+@says "invalidate ghost state on 32-bit load"
+rule ld4 d:reg, [b:reg + o]
+    ldr4 d, [b + o]
+    opt.gk.kill d
+end
+@says "invalidate ghost state on 8-bit load"
+rule ld1 d:reg, [b:reg + o]
+    ldrb d, [b + o]
+    opt.gk.kill d
+end
+@says "invalidate ghost state on lea"
+rule lea d:reg, t
+    adr d, t
+    opt.gk.kill d
+end
+@says "invalidate ghost state on getsp"
+rule getsp d:reg
+    next getsp d
+    opt.gk.kill d
+end
+@says "invalidate ghost state on pop"
+rule pop d:reg
+    next pop d
+    opt.gk.kill d
+end
+@says "invalidate ghost state on div"
+rule div d:reg, s:reg
+    udiv d, d, s
+    opt.gk.kill d
+end
+@says "invalidate ghost state on rem"
+rule rem d:reg, s:reg
+    udiv t1, d, s
+    msub d, t1, s, d
+    opt.gk.kill d
+end
+
+@says "constant-fold shl when d holds a known block constant, else lsl + ghost kill"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule shl d:reg, n
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (n == n)
+        let .nv = opt_q_val << n
+        set d, .nv
+    else
+        lsl d, d, n
+        opt.gk.kill d
+    end
+end
+
+@says "constant-fold shr when d holds a known non-negative constant, else lsr + ghost kill"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule shr d:reg, n
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (n == n)
+        if opt_q_val >= 0
+            let .nv = opt_q_val >> n
+            set d, .nv
+        else
+            lsr d, d, n
+            opt.gk.kill d
+        end
+    else
+        lsr d, d, n
+        opt.gk.kill d
+    end
+end
+
+@says "constant-fold sar when d holds a known constant, else asr + ghost kill"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule sar d:reg, n
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (n == n)
+        let .nv = opt_q_val >> n
+        set d, .nv
+    else
+        asr d, d, n
+        opt.gk.kill d
+    end
+end
+
+; ---- Compare-with-zero branches (CBZ / CBNZ) & ghost constant propagation ----
+
+@says "internal jeq immediate with static folding and single-instruction CBZ for 0"
+rule opt.a64.jeq_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val == v
+            b t
+        end
+    else
+        if (v == 0) & fits(19, (t - $) >> 2)
+            cbz a, t
+        else
+            cmp a, v
+            b.eq t
+        end
+    end
+end
+@says "fuse compare-with-zero equal branch into single-instruction CBZ or fold statically"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jeq a:reg, v, t => opt.a64.jeq_imm a, v, t
+@says "register-register jeq with ghost constant propagation"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jeq a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        b t
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jeq_imm a, .c, t
+        else
+            opt.gk.qconst a
+            if opt_q_hit == 1
+                let .c = opt_q_val
+                opt.a64.jeq_imm b, .c, t
+            else
+                cmp a, b
+                b.eq t
+            end
+        end
+    end
+end
+
+@says "internal jne immediate with static folding and single-instruction CBNZ for 0"
+rule opt.a64.jne_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val != v
+            b t
+        end
+    else
+        if (v == 0) & fits(19, (t - $) >> 2)
+            cbnz a, t
+        else
+            cmp a, v
+            b.ne t
+        end
+    end
+end
+@says "fuse compare-with-zero not-equal branch into single-instruction CBNZ or fold statically"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jne a:reg, v, t => opt.a64.jne_imm a, v, t
+@says "register-register jne with ghost constant propagation"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jne a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        fill 0
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jne_imm a, .c, t
+        else
+            opt.gk.qconst a
+            if opt_q_hit == 1
+                let .c = opt_q_val
+                opt.a64.jne_imm b, .c, t
+            else
+                cmp a, b
+                b.ne t
+            end
+        end
+    end
+end
+
+@says "signed < with static constant folding"
+rule opt.a64.jlt_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val < v
+            b t
+        end
+    else
+        cmp a, v
+        b.lt t
+    end
+end
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jlt a:reg, v, t => opt.a64.jlt_imm a, v, t
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jlt a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        fill 0
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jlt_imm a, .c, t
+        else
+            cmp a, b
+            b.lt t
+        end
+    end
+end
+
+@says "signed >= with static constant folding"
+rule opt.a64.jge_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val >= v
+            b t
+        end
+    else
+        cmp a, v
+        b.ge t
+    end
+end
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jge a:reg, v, t => opt.a64.jge_imm a, v, t
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jge a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        b t
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jge_imm a, .c, t
+        else
+            cmp a, b
+            b.ge t
+        end
+    end
+end
+
+@says "signed <= with static constant folding"
+rule opt.a64.jle_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val <= v
+            b t
+        end
+    else
+        cmp a, v
+        b.le t
+    end
+end
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jle a:reg, v, t => opt.a64.jle_imm a, v, t
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jle a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        b t
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jle_imm a, .c, t
+        else
+            cmp a, b
+            b.le t
+        end
+    end
+end
+
+@says "signed > with static constant folding"
+rule opt.a64.jgt_imm a, v, t
+    opt.gk.qconst a
+    if (opt_q_hit == 1) & (v == v)
+        if opt_q_val > v
+            b t
+        end
+    else
+        cmp a, v
+        b.gt t
+    end
+end
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jgt a:reg, v, t => opt.a64.jgt_imm a, v, t
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jgt a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        fill 0
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.jgt_imm a, .c, t
+        else
+            cmp a, b
+            b.gt t
+        end
+    end
+end
+
+@says "unsigned < 0 is always false (elide branch)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jb a:reg, v, t
+| v == 0 => fill 0
+end
+@says "register-register jb pass-through with self/zero-RHS elision"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jb a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        fill 0
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            if opt_q_val == 0
+                fill 0
+            else
+                cmp a, b
+                b.lo t
+            end
+        else
+            cmp a, b
+            b.lo t
+        end
+    end
+end
+
+@says "unsigned >= 0 is always true (unconditional branch)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jae a:reg, v, t
+| v == 0 => b t
+end
+@says "register-register jae pass-through with self/zero-RHS fold"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule jae a:reg, b:reg, t
+    opt.gk.qsame a, b
+    if opt_q_same == 1
+        b t
+    else
+        opt.gk.qconst b
+        if opt_q_hit == 1
+            if opt_q_val == 0
+                b t
+            else
+                cmp a, b
+                b.hs t
+            end
+        else
+            cmp a, b
+            b.hs t
+        end
+    end
+end
+
+; ---- Arithmetic & logical immediate encodings + ghost constant folding/propagation ----
+
+@says "internal immediate add with ghost constant folding and elision of 0"
+rule opt.a64.add_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val + v
+        set d, .nv
+    else
+        if v == 0
+            fill 0
+        else
+            add d, d, v
+            opt.gk.kill d
+        end
+    end
+end
+@says "add immediate: ghost constant fold or elide 0"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule add d:reg, v => opt.a64.add_imm d, v
+@says "add reg-reg: propagate known constant RHS, else 3-op ADD"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule add d:reg, s:reg
+    opt.gk.qconst s
+    if opt_q_hit == 1
+        let .c = opt_q_val
+        opt.a64.add_imm d, .c
+    else
+        add d, d, s
+        opt.gk.kill d
+    end
+end
+
+@says "internal immediate sub with ghost constant folding and elision of 0"
+rule opt.a64.sub_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val - v
+        set d, .nv
+    else
+        if v == 0
+            fill 0
+        else
+            sub d, d, v
+            opt.gk.kill d
+        end
+    end
+end
+@says "sub immediate: ghost constant fold or elide 0"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule sub d:reg, v => opt.a64.sub_imm d, v
+@says "sub reg-reg: zero on d==s, propagate known constant RHS, else 3-op SUB"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule sub d:reg, s:reg
+    if d == s
+        set d, 0
+    else
+        opt.gk.qconst s
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.sub_imm d, .c
+        else
+            sub d, d, s
+            opt.gk.kill d
+        end
+    end
+end
+
+@says "internal AArch64 logical bitmask AND immediate emitter"
+rule opt.a64.and_imm_raw d, v
+| v == 0 => set d, 0
+| v == -1 => fill 0
+| v == 0x1
+    and.imm d, d, 1, 0, 0
+    opt.gk.kill d
+| v == 0x3
+    and.imm d, d, 1, 0, 1
+    opt.gk.kill d
+| v == 0x7
+    and.imm d, d, 1, 0, 2
+    opt.gk.kill d
+| v == 0xF
+    and.imm d, d, 1, 0, 3
+    opt.gk.kill d
+| v == 0x1F
+    and.imm d, d, 1, 0, 4
+    opt.gk.kill d
+| v == 0x3F
+    and.imm d, d, 1, 0, 5
+    opt.gk.kill d
+| v == 0x7F
+    and.imm d, d, 1, 0, 6
+    opt.gk.kill d
+| v == 0xFF
+    and.imm d, d, 1, 0, 7
+    opt.gk.kill d
+| v == 0x1FF
+    and.imm d, d, 1, 0, 8
+    opt.gk.kill d
+| v == 0x3FF
+    and.imm d, d, 1, 0, 9
+    opt.gk.kill d
+| v == 0x7FF
+    and.imm d, d, 1, 0, 10
+    opt.gk.kill d
+| v == 0xFFF
+    and.imm d, d, 1, 0, 11
+    opt.gk.kill d
+| v == 0xFFFF
+    and.imm d, d, 1, 0, 15
+    opt.gk.kill d
+| v == 0xFFFFFF
+    and.imm d, d, 1, 0, 23
+    opt.gk.kill d
+| v == 0xFFFFFFFF
+    and.imm d, d, 1, 0, 31
+    opt.gk.kill d
+| v == -8
+    and.imm d, d, 1, 61, 60
+    opt.gk.kill d
+| v == -16
+    and.imm d, d, 1, 60, 59
+    opt.gk.kill d
+| v == -4096
+    and.imm d, d, 1, 52, 51
+    opt.gk.kill d
+|
+    next mov t1, v
+    and d, d, t1
+    opt.gk.kill d
+end
+
+@says "internal immediate and with ghost constant folding"
+rule opt.a64.and_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val & v
+        set d, .nv
+    else
+        opt.a64.and_imm_raw d, v
+    end
+end
+@says "single-instruction AND with AArch64 logical bitmask immediates and ghost folding"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule and d:reg, v => opt.a64.and_imm d, v
+@says "and reg-reg: elide d==s, propagate known constant RHS, else 3-op AND"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule and d:reg, s:reg
+    if d == s
+        fill 0
+    else
+        opt.gk.qconst s
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.and_imm d, .c
+        else
+            and d, d, s
+            opt.gk.kill d
+        end
+    end
+end
+
+@says "internal AArch64 logical bitmask ORR immediate emitter"
+rule opt.a64.or_imm_raw d, v
+| v == 0 => fill 0
+| v == -1 => set d, -1
+| v == 0x1
+    orr.imm d, d, 1, 0, 0
+    opt.gk.kill d
+| v == 0x2
+    orr.imm d, d, 1, 63, 0
+    opt.gk.kill d
+| v == 0x4
+    orr.imm d, d, 1, 62, 0
+    opt.gk.kill d
+| v == 0x8
+    orr.imm d, d, 1, 61, 0
+    opt.gk.kill d
+| v == 0x10
+    orr.imm d, d, 1, 60, 0
+    opt.gk.kill d
+| v == 0x20
+    orr.imm d, d, 1, 59, 0
+    opt.gk.kill d
+| v == 0x40
+    orr.imm d, d, 1, 58, 0
+    opt.gk.kill d
+| v == 0x80
+    orr.imm d, d, 1, 57, 0
+    opt.gk.kill d
+| v == 0xFF
+    orr.imm d, d, 1, 0, 7
+    opt.gk.kill d
+| v == 0xFFF
+    orr.imm d, d, 1, 0, 11
+    opt.gk.kill d
+| v == 0xFFFF
+    orr.imm d, d, 1, 0, 15
+    opt.gk.kill d
+| v == 0xFFFFFFFF
+    orr.imm d, d, 1, 0, 31
+    opt.gk.kill d
+|
+    next mov t1, v
+    orr d, d, t1
+    opt.gk.kill d
+end
+
+@says "internal immediate or with ghost constant folding"
+rule opt.a64.or_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val | v
+        set d, .nv
+    else
+        opt.a64.or_imm_raw d, v
+    end
+end
+@says "single-instruction ORR with AArch64 logical bitmask immediates and ghost folding"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule or d:reg, v => opt.a64.or_imm d, v
+@says "or reg-reg: elide d==s, propagate known constant RHS, else 3-op ORR"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule or d:reg, s:reg
+    if d == s
+        fill 0
+    else
+        opt.gk.qconst s
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.or_imm d, .c
+        else
+            orr d, d, s
+            opt.gk.kill d
+        end
+    end
+end
+
+@says "internal AArch64 logical bitmask EOR immediate emitter"
+rule opt.a64.xor_imm_raw d, v
+| v == 0 => fill 0
+| v == -1
+    mvn d, d
+    opt.gk.kill d
+| v == 0x1
+    eor.imm d, d, 1, 0, 0
+    opt.gk.kill d
+| v == 0x2
+    eor.imm d, d, 1, 63, 0
+    opt.gk.kill d
+| v == 0x4
+    eor.imm d, d, 1, 62, 0
+    opt.gk.kill d
+| v == 0x8
+    eor.imm d, d, 1, 61, 0
+    opt.gk.kill d
+| v == 0xFF
+    eor.imm d, d, 1, 0, 7
+    opt.gk.kill d
+| v == 0xFFFF
+    eor.imm d, d, 1, 0, 15
+    opt.gk.kill d
+| v == 0xFFFFFFFF
+    eor.imm d, d, 1, 0, 31
+    opt.gk.kill d
+|
+    next mov t1, v
+    eor d, d, t1
+    opt.gk.kill d
+end
+
+@says "internal immediate xor with ghost constant folding"
+rule opt.a64.xor_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val ^ v
+        set d, .nv
+    else
+        opt.a64.xor_imm_raw d, v
+    end
+end
+@says "single-instruction EOR with AArch64 logical bitmask immediates, MVN for -1, and ghost folding"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule xor d:reg, v => opt.a64.xor_imm d, v
+@says "xor reg-reg: zero on d==s, propagate known constant RHS, else 3-op EOR"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule xor d:reg, s:reg
+    if d == s
+        set d, 0
+    else
+        opt.gk.qconst s
+        if opt_q_hit == 1
+            let .c = opt_q_val
+            opt.a64.xor_imm d, .c
+        else
+            eor d, d, s
+            opt.gk.kill d
+        end
+    end
+end
+
+@says "internal multiply strength reduction: shift (2^k) or shifted-reg ADD (*3/*5/*9)"
+@from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
+rule opt.a64.mul_imm_raw d, v
+| v == 0 => set d, 0
+| v == 1 => fill 0
+| v == 2 => shl d, 1
+| v == 4 => shl d, 2
+| v == 8 => shl d, 3
+| v == 16 => shl d, 4
+| v == 32 => shl d, 5
+| v == 64 => shl d, 6
+| v == 128 => shl d, 7
+| v == 256 => shl d, 8
+| v == 3
+    emit 4, 0x8B000400|(d<<16)|(d<<5)|d
+    opt.gk.kill d
+| v == 5
+    emit 4, 0x8B000800|(d<<16)|(d<<5)|d
+    opt.gk.kill d
+| v == 9
+    emit 4, 0x8B000C00|(d<<16)|(d<<5)|d
+    opt.gk.kill d
+|
+    next mov t1, v
+    mul d, d, t1
+    opt.gk.kill d
+end
+
+@says "internal immediate mul with ghost constant folding"
+rule opt.a64.mul_imm d, v
+    opt.gk.qconst d
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val * v
+        set d, .nv
+    else
+        opt.a64.mul_imm_raw d, v
+    end
+end
+@says "strength-reduce multiply by constant with ghost constant folding"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule mul d:reg, v => opt.a64.mul_imm d, v
+@says "mul reg-reg: propagate known constant RHS into shift/ADD-lsl, else 3-op MUL"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule mul d:reg, s:reg
+    opt.gk.qconst s
+    if opt_q_hit == 1
+        let .c = opt_q_val
+        opt.a64.mul_imm d, .c
+    else
+        mul d, d, s
+        opt.gk.kill d
+    end
+end
+
+; ---- Direct lib/types.fi high-level specializations ----
+
+@says "specialize lib/types.fi lea.f into single 3-op AArch64 ADD d, b, off while preserving TAL"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule lea.f d:reg, b:reg, f:field
+    rt.check b, fld_owner[f] + TY_PTR_STEP
+    if (d != b) & (fld_off[f] != 0) & (fld_off[f] >= 0) & (fld_off[f] < 4096)
+        add d, b, fld_off[f]
+        opt.gk.kill d
+    else
+        if d != b
+            mov d, b
+        end
+        if fld_off[f] != 0
+            add d, fld_off[f]
+        end
+    end
+    rt.set d, fld_type[f] + TY_PTR_STEP
+end
+
+@says "specialize lib/types.fi idx.ptr: 1-instr ADD shifted-reg for 2..64B powers of 2, scratch t1 otherwise"
+@from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule idx.ptr p:reg, i:reg
+    rt.read p
+    assert rt_ok[0] == 1, "idx.ptr requires a typed pointer register"
+    let .pt = rt_got[0]
+    assert (.pt >= TY_PTR_STEP) & (.pt < TY_FN_BASE), "idx.ptr requires a *T pointer"
+    let .elem = .pt - TY_PTR_STEP
+    let .esz = ty_size[.elem]
+    assert .esz > 0, "cannot index pointer to void/zero-sized type"
+    if .esz == 1
+        add p, p, i
+        opt.gk.kill p
+    else
+        if .esz == 2
+            emit 4, 0x8B000400|(i<<16)|(p<<5)|p
+            opt.gk.kill p
+        else
+            if .esz == 4
+                emit 4, 0x8B000800|(i<<16)|(p<<5)|p
+                opt.gk.kill p
+            else
+                if .esz == 8
+                    emit 4, 0x8B000C00|(i<<16)|(p<<5)|p
+                    opt.gk.kill p
+                else
+                    if .esz == 16
+                        emit 4, 0x8B001000|(i<<16)|(p<<5)|p
+                        opt.gk.kill p
+                    else
+                        if .esz == 32
+                            emit 4, 0x8B001400|(i<<16)|(p<<5)|p
+                            opt.gk.kill p
+                        else
+                            if .esz == 64
+                                emit 4, 0x8B001800|(i<<16)|(p<<5)|p
+                                opt.gk.kill p
+                            else
+                                next mov t1, .esz
+                                madd p, i, t1, p
+                                opt.gk.kill p
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+@says "fuse adjacent lib/types.fi 8-byte struct field gets into single AArch64 LDP while preserving TAL"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    get d1:reg, b:reg, f1:field
+    get d2:reg, b, f2:field
+=> if (fld_len[f1] == 0) & (fld_len[f2] == 0) & (fld_owner[f1] == fld_owner[f2]) & (ty_size[fld_type[f1]] == 8) & (ty_size[fld_type[f2]] == 8) & (fld_off[f2] == fld_off[f1] + 8) & (d1 != b) & (d1 != d2) & ((fld_off[f1] & 7) == 0) & (fld_off[f1] >= -512) & (fld_off[f1] <= 504)
+    rt.check b, fld_owner[f1] + TY_PTR_STEP
+    ldp d1, d2, [b + fld_off[f1]]
+    opt.gk.kill d1
+    opt.gk.kill d2
+    rt.set d1, fld_type[f1]
+    rt.set d2, fld_type[f2]
+end
+
+@says "fuse adjacent lib/types.fi 8-byte struct field sets into single AArch64 STP while preserving TAL"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    set b:reg, f1:field, s1:reg
+    set b, f2:field, s2:reg
+=> if (fld_len[f1] == 0) & (fld_len[f2] == 0) & (fld_owner[f1] == fld_owner[f2]) & (ty_size[fld_type[f1]] == 8) & (ty_size[fld_type[f2]] == 8) & (fld_off[f2] == fld_off[f1] + 8) & ((fld_off[f1] & 7) == 0) & (fld_off[f1] >= -512) & (fld_off[f1] <= 504)
+    rt.check b, fld_owner[f1] + TY_PTR_STEP
+    rt.check s1, fld_type[f1]
+    rt.check s2, fld_type[f2]
+    stp s1, s2, [b + fld_off[f1]]
+end
+
+@says "typed lib/types.fi store-to-load forwarding for 8-byte fields"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    set b:reg, f:field, s:reg
+    get d:reg, b, f
+=> if (fld_len[f] == 0) & (ty_size[fld_type[f]] == 8)
+    rt.check b, fld_owner[f] + TY_PTR_STEP
+    rt.check s, fld_type[f]
+    str s, [b + fld_off[f]]
+    if d != s
+        mov d, s
+    end
+    rt.set d, fld_type[f]
+end
+
+; ---- Post-increment pointer loop shapes (AArch64) ----
+; Each immediate shape is immediately outranked by an unconditional `:reg` shape
+; so register operands never fall through into `v`.
+
+@says "fuse 64-bit load [p + 0] + pointer increment into single AArch64 LDR post-index"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld d:reg, [p:reg + 0]
+    add p, v
+=> if (d != p) & fits(9, v) & (v != 0)
+    ldr.post d, [p + v]
+    opt.gk.kill d
+    opt.gk.kill p
+end
+@says "keep 64-bit load + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld d:reg, [p:reg + 0]
+    add p, r:reg
+=>
+    ldr d, [p + 0]
+    add p, p, r
+    opt.gk.kill d
+    opt.gk.kill p
+end
+
+@says "fuse 64-bit load [p + 0] + pointer decrement into single AArch64 LDR post-index"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld d:reg, [p:reg + 0]
+    sub p, v
+=> if (d != p) & fits(9, 0 - v) & (v != 0)
+    ldr.post d, [p + 0 - v]
+    opt.gk.kill d
+    opt.gk.kill p
+end
+@says "keep 64-bit load + reg sub on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld d:reg, [p:reg + 0]
+    sub p, r:reg
+=>
+    ldr d, [p + 0]
+    sub p, p, r
+    opt.gk.kill d
+    opt.gk.kill p
+end
+
+@says "fuse 64-bit store [p + 0] + pointer increment into single AArch64 STR post-index"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [p:reg + 0], s:reg
+    add p, v
+=> if (s != p) & fits(9, v) & (v != 0)
+    str.post s, [p + v]
+    opt.gk.kill p
+end
+@says "keep 64-bit store + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [p:reg + 0], s:reg
+    add p, r:reg
+=>
+    str s, [p + 0]
+    add p, p, r
+    opt.gk.kill p
+end
+
+@says "fuse 64-bit store [p + 0] + pointer decrement into single AArch64 STR post-index"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [p:reg + 0], s:reg
+    sub p, v
+=> if (s != p) & fits(9, 0 - v) & (v != 0)
+    str.post s, [p + 0 - v]
+    opt.gk.kill p
+end
+@says "keep 64-bit store + reg sub on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [p:reg + 0], s:reg
+    sub p, r:reg
+=>
+    str s, [p + 0]
+    sub p, p, r
+    opt.gk.kill p
+end
+
+@says "fuse 8-bit load [p + 0] + pointer increment into single AArch64 LDRB post-index"
+@from "Arm ARM A-profile, C6.2 LDRB (immediate, post-index): 0x38400400 | (simm9<<12)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld1 d:reg, [p:reg + 0]
+    add p, v
+=> if (d != p) & fits(9, v) & (v != 0)
+    emit 4, 0x38400400|((v & 0x1FF)<<12)|(p<<5)|d
+    opt.gk.kill d
+    opt.gk.kill p
+end
+@says "keep 8-bit load + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld1 d:reg, [p:reg + 0]
+    add p, r:reg
+=>
+    ldrb d, [p + 0]
+    add p, p, r
+    opt.gk.kill d
+    opt.gk.kill p
+end
+
+@says "fuse 8-bit store [p + 0] + pointer increment into single AArch64 STRB post-index"
+@from "Arm ARM A-profile, C6.2 STRB (immediate, post-index): 0x38000400 | (simm9<<12)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st1 [p:reg + 0], s:reg
+    add p, v
+=> if (s != p) & fits(9, v) & (v != 0)
+    emit 4, 0x38000400|((v & 0x1FF)<<12)|(p<<5)|s
+    opt.gk.kill p
+end
+@says "keep 8-bit store + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st1 [p:reg + 0], s:reg
+    add p, r:reg
+=>
+    strb s, [p + 0]
+    add p, p, r
+    opt.gk.kill p
+end
+
+@says "fuse 32-bit load [p + 0] + pointer increment into single AArch64 LDR (32-bit) post-index"
+@from "Arm ARM A-profile, C6.2 LDR (immediate, post-index, 32-bit): 0xB8400400 | (simm9<<12)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld4 d:reg, [p:reg + 0]
+    add p, v
+=> if (d != p) & fits(9, v) & (v != 0)
+    emit 4, 0xB8400400|((v & 0x1FF)<<12)|(p<<5)|d
+    opt.gk.kill d
+    opt.gk.kill p
+end
+@says "keep 32-bit load + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld4 d:reg, [p:reg + 0]
+    add p, r:reg
+=>
+    ldr4 d, [p + 0]
+    add p, p, r
+    opt.gk.kill d
+    opt.gk.kill p
+end
+
+@says "fuse 32-bit store [p + 0] + pointer increment into single AArch64 STR (32-bit) post-index"
+@from "Arm ARM A-profile, C6.2 STR (immediate, post-index, 32-bit): 0xB8000400 | (simm9<<12)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st4 [p:reg + 0], s:reg
+    add p, v
+=> if (s != p) & fits(9, v) & (v != 0)
+    emit 4, 0xB8000400|((v & 0x1FF)<<12)|(p<<5)|s
+    opt.gk.kill p
+end
+@says "keep 32-bit store + reg add on native path (outranks post-index imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st4 [p:reg + 0], s:reg
+    add p, r:reg
+=>
+    str4 s, [p + 0]
+    add p, p, r
+    opt.gk.kill p
+end
+
+; ---- Multi-statement peephole shapes ----
+
+@says "fuse zero-then-add copy idiom into a single mov (when d != s)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    set d:reg, 0
+    add d, s:reg
+=> if d != s
+    mov d, s
+end
+
+@says "fuse 2-op mov d, s; add d, imm12 into 3-op AArch64 ADD d, s, imm12"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    add d, v
+=> if (v >= 0) & (v < 4096)
+    opt.gk.qconst s
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val + v
+        set d, .nv
+    else
+        add d, s, v
+        opt.gk.kill d
+    end
+end
+
+@says "fuse 2-op mov d, s; add d, r into 3-op AArch64 ADD d, s, r (outranks imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    add d, r:reg
+=>
+    if d != r
+        add d, s, r
+    else
+        add d, s, s
+    end
+    opt.gk.kill d
+end
+
+@says "fuse 2-op mov d, s; sub d, imm12 into 3-op AArch64 SUB d, s, imm12"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    sub d, v
+=> if (v >= 0) & (v < 4096)
+    opt.gk.qconst s
+    if (opt_q_hit == 1) & (v == v)
+        let .nv = opt_q_val - v
+        set d, .nv
+    else
+        sub d, s, v
+        opt.gk.kill d
+    end
+end
+
+@says "fuse 2-op mov d, s; sub d, r into 3-op AArch64 SUB d, s, r (outranks imm shape)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    sub d, r:reg
+=>
+    if d != r
+        sub d, s, r
+        opt.gk.kill d
+    else
+        set d, 0
+    end
+end
+
+@says "fuse mov d, s; and d, r into 3-op AArch64 AND d, s, r"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    and d, r:reg
+=>
+    if d != r
+        and d, s, r
+        opt.gk.kill d
+    else
+        mov d, s
+    end
+end
+
+@says "fuse mov d, s; or d, r into 3-op AArch64 ORR d, s, r"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    or d, r:reg
+=>
+    if d != r
+        orr d, s, r
+        opt.gk.kill d
+    else
+        mov d, s
+    end
+end
+
+@says "fuse mov d, s; xor d, r into 3-op AArch64 EOR d, s, r"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    xor d, r:reg
+=>
+    if d != r
+        eor d, s, r
+        opt.gk.kill d
+    else
+        set d, 0
+    end
+end
+
+@says "fuse mov d, s; mul d, r into 3-op AArch64 MUL d, s, r"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    mul d, r:reg
+=>
+    if d != r
+        mul d, s, r
+    else
+        mul d, s, s
+    end
+    opt.gk.kill d
+end
+
+@says "fuse mov d, s; shl d, n into 3-op AArch64 LSL d, s, n"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    shl d, n
+=>
+    lsl d, s, n
+    opt.gk.kill d
+end
+
+@says "fuse mov d, s; shr d, n into 3-op AArch64 LSR d, s, n"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    shr d, n
+=>
+    lsr d, s, n
+    opt.gk.kill d
+end
+
+@says "fuse mov d, s; sar d, n into 3-op AArch64 ASR d, s, n"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    mov d:reg, s:reg
+    sar d, n
+=>
+    asr d, s, n
+    opt.gk.kill d
+end
+
+@says "fuse adjacent 64-bit loads at consecutive 8-byte offsets into single LDP"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    ld d1:reg, [b:reg + o1]
+    ld d2:reg, [b + o2]
+=> if (o2 == o1 + 8) & (d1 != b) & (d1 != d2) & ((o1 & 7) == 0) & (o1 >= -512) & (o1 <= 504)
+    ldp d1, d2, [b + o1]
+    opt.gk.kill d1
+    opt.gk.kill d2
+end
+
+@says "fuse adjacent 64-bit stores at consecutive 8-byte offsets into single STP"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [b:reg + o1], s1:reg
+    st [b + o2], s2:reg
+=> if (o2 == o1 + 8) & ((o1 & 7) == 0) & (o1 >= -512) & (o1 <= 504)
+    stp s1, s2, [b + o1]
+end
+
+@says "adjacent store-to-load forwarding: replace immediate reload with mov (or elide)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    st [b:reg + o], s:reg
+    ld d:reg, [b + o]
+=>
+    str s, [b + o]
+    if d != s
+        mov d, s
+    end
+end
+
+@says "elide dead first constant load when immediately overwritten"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    set d:reg, a
+    set d, b
+=>
+    set d, b
+end
+
+@says "cancel adjacent push/pop into register copy (or nothing when same reg)"
+@proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+rule
+    push a:reg
+    pop b:reg
+=>
+    if a != b
+        mov b, a
+    end
+end
+
+@says "tail-call optimization: branch directly (skipping pop lr on leaf functions)"
+@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+rule
+    call t
+    return
+=>
+    opt.fn.qleaf
+    opt.gk.kill_all
+    if opt_fn_leaf == 1
+        b t
+    else
+        pop lr
+        b t
+    end
+end

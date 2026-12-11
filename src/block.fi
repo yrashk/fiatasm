@@ -543,20 +543,35 @@ parse_blocks:
     push s3                                 ; stack: [Rule*, Line*]
     add s1, 1                               ; p++
 
-    ; Count `|` lines up to `end` (upper bound on arms)
+    ; Count `|` lines at depth 0 up to matching `end` (upper bound on arms)
     set r6, 0                               ; cap = 0
     mov r5, s1                              ; q = p
+    set r4, 0                               ; if-nesting depth d = 0
 .cnt_arms:
     call line_count
     jae r5, r0, .cnt_done
     mov r0, r5
+    set r1, TOK_ID_K
+    ld r2, [ctx + CTX_KW_IF]
+    call line_begins
+    jeq r0, 0, .cnt_not_if
+    add r4, 1
+    jmp .cnt_next
+.cnt_not_if:
+    mov r0, r5
     call line_at_end
-    jne r0, 0, .cnt_done
+    jeq r0, 0, .cnt_not_end
+    jeq r4, 0, .cnt_done
+    sub r4, 1
+    jmp .cnt_next
+.cnt_not_end:
+    jne r4, 0, .cnt_next
     mov r0, r5
     set r1, TOK_OP_K
     ld r2, [ctx + CTX_OP_BAR]
     call line_begins
     add r6, r0
+.cnt_next:
     add r5, 1
     jmp .cnt_arms
 .cnt_done:
@@ -1184,8 +1199,10 @@ parse_blocks:
     end
     ld r1, [s3 + LINE_FILE]
     st [r0 + NODE_FILE], r1
+    st [r6 + SH_FILE], r1
     ld r1, [s3 + LINE_NUM]
     st [r0 + NODE_LINE], r1
+    st [r6 + SH_LINE], r1
     mov r1, r0
     mov r0, s0
     call node_add
@@ -1222,4 +1239,6 @@ str_sh_ends:
     emit 1, "a shape begins and ends with a statement", 0
 str_sh_guard:
     emit 1, "expected => or => if E", 0
+str_shape:
+    emit 1, "shape", 0
 align 4

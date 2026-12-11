@@ -2,22 +2,366 @@
   "schema_version": 2,
   "isa": "tileir",
   "name": "NVIDIA CUDA Tile IR Bytecode",
-  "status": "planned",
+  "status": "implemented",
   "kind": "target",
-  "library": null,
+  "library": "lib/tileir.fi",
   "lira_library": null,
-  "internal_prefixes": [],
+  "internal_prefixes": [
+    "tileir.field."
+  ],
   "internal_rules": [],
-  "pseudo_rules": [],
-  "mnemonic_aliases": {},
+  "pseudo_rules": [
+    "tileir.block",
+    "tileir.end",
+    "tileir.header",
+    "tileir.region",
+    "tileir.section",
+    "tileir.sleb",
+    "tileir.uleb"
+  ],
+  "mnemonic_aliases": {
+    "tileir.abs_f": [
+      "abs_f"
+    ],
+    "tileir.abs_i": [
+      "abs_i"
+    ],
+    "tileir.add_f": [
+      "add_f"
+    ],
+    "tileir.add_i": [
+      "add_i"
+    ],
+    "tileir.alloca": [
+      "alloca"
+    ],
+    "tileir.and_i": [
+      "and_i"
+    ],
+    "tileir.assert": [
+      "assert"
+    ],
+    "tileir.assume": [
+      "assume"
+    ],
+    "tileir.atan2": [
+      "atan2"
+    ],
+    "tileir.atomic_castko": [
+      "atomic_castko"
+    ],
+    "tileir.atomic_red_view_tko": [
+      "atomic_red_view_tko"
+    ],
+    "tileir.atomic_rmwtko": [
+      "atomic_rmwtko"
+    ],
+    "tileir.bitcast": [
+      "bitcast"
+    ],
+    "tileir.break": [
+      "break"
+    ],
+    "tileir.broadcast": [
+      "broadcast"
+    ],
+    "tileir.cat": [
+      "cat"
+    ],
+    "tileir.ceil": [
+      "ceil"
+    ],
+    "tileir.cmp_f": [
+      "cmp_f"
+    ],
+    "tileir.cmp_i": [
+      "cmp_i"
+    ],
+    "tileir.constant": [
+      "constant"
+    ],
+    "tileir.continue": [
+      "continue"
+    ],
+    "tileir.cos": [
+      "cos"
+    ],
+    "tileir.cos_h": [
+      "cos_h"
+    ],
+    "tileir.div_f": [
+      "div_f"
+    ],
+    "tileir.div_i": [
+      "div_i"
+    ],
+    "tileir.entry": [
+      "entry"
+    ],
+    "tileir.exp": [
+      "exp"
+    ],
+    "tileir.exp2": [
+      "exp2"
+    ],
+    "tileir.ext_i": [
+      "ext_i"
+    ],
+    "tileir.extract": [
+      "extract"
+    ],
+    "tileir.floor": [
+      "floor"
+    ],
+    "tileir.fma": [
+      "fma"
+    ],
+    "tileir.for": [
+      "for"
+    ],
+    "tileir.fpow_f": [
+      "fpow_f"
+    ],
+    "tileir.fpow_i": [
+      "fpow_i"
+    ],
+    "tileir.fto_f": [
+      "fto_f"
+    ],
+    "tileir.fto_i": [
+      "fto_i"
+    ],
+    "tileir.gdc_launch_dependents_tko": [
+      "gdc_launch_dependents_tko"
+    ],
+    "tileir.gdc_wait_tko": [
+      "gdc_wait_tko"
+    ],
+    "tileir.get_global": [
+      "get_global"
+    ],
+    "tileir.get_index_space_shape": [
+      "get_index_space_shape"
+    ],
+    "tileir.get_num_tile_blocks": [
+      "get_num_tile_blocks"
+    ],
+    "tileir.get_tensor_shape": [
+      "get_tensor_shape"
+    ],
+    "tileir.get_tile_block_id": [
+      "get_tile_block_id"
+    ],
+    "tileir.global": [
+      "global"
+    ],
+    "tileir.if": [
+      "if"
+    ],
+    "tileir.insert": [
+      "insert"
+    ],
+    "tileir.int_to_ptr": [
+      "int_to_ptr"
+    ],
+    "tileir.iota": [
+      "iota"
+    ],
+    "tileir.ito_f": [
+      "ito_f"
+    ],
+    "tileir.join_tokens": [
+      "join_tokens"
+    ],
+    "tileir.load_ptr_tko": [
+      "load_ptr_tko"
+    ],
+    "tileir.load_view_tko": [
+      "load_view_tko"
+    ],
+    "tileir.log": [
+      "log"
+    ],
+    "tileir.log2": [
+      "log2"
+    ],
+    "tileir.loop": [
+      "loop"
+    ],
+    "tileir.make_gather_scatter_view": [
+      "make_gather_scatter_view"
+    ],
+    "tileir.make_partition_view": [
+      "make_partition_view"
+    ],
+    "tileir.make_strided_view": [
+      "make_strided_view"
+    ],
+    "tileir.make_tensor_view": [
+      "make_tensor_view"
+    ],
+    "tileir.make_token": [
+      "make_token"
+    ],
+    "tileir.max_f": [
+      "max_f"
+    ],
+    "tileir.max_i": [
+      "max_i"
+    ],
+    "tileir.memory_fence_alias_tko": [
+      "memory_fence_alias_tko"
+    ],
+    "tileir.min_f": [
+      "min_f"
+    ],
+    "tileir.min_i": [
+      "min_i"
+    ],
+    "tileir.mma_f": [
+      "mma_f"
+    ],
+    "tileir.mma_fscaled": [
+      "mma_fscaled"
+    ],
+    "tileir.mma_i": [
+      "mma_i"
+    ],
+    "tileir.module": [
+      "module"
+    ],
+    "tileir.mul_f": [
+      "mul_f"
+    ],
+    "tileir.mul_i": [
+      "mul_i"
+    ],
+    "tileir.mulhi_i": [
+      "mulhi_i"
+    ],
+    "tileir.multimem_load_reduce_view_tko": [
+      "multimem_load_reduce_view_tko"
+    ],
+    "tileir.multimem_reduce_view_tko": [
+      "multimem_reduce_view_tko"
+    ],
+    "tileir.multimem_store_view_tko": [
+      "multimem_store_view_tko"
+    ],
+    "tileir.neg_f": [
+      "neg_f"
+    ],
+    "tileir.neg_i": [
+      "neg_i"
+    ],
+    "tileir.offset": [
+      "offset"
+    ],
+    "tileir.or_i": [
+      "or_i"
+    ],
+    "tileir.pack": [
+      "pack"
+    ],
+    "tileir.permute": [
+      "permute"
+    ],
+    "tileir.preview.call": [
+      "call"
+    ],
+    "tileir.preview.extern_impl": [
+      "extern_impl"
+    ],
+    "tileir.preview.func": [
+      "func"
+    ],
+    "tileir.print_tko": [
+      "print_tko"
+    ],
+    "tileir.ptr_to_int": [
+      "ptr_to_int"
+    ],
+    "tileir.ptr_to_ptr": [
+      "ptr_to_ptr"
+    ],
+    "tileir.reduce": [
+      "reduce"
+    ],
+    "tileir.rem_f": [
+      "rem_f"
+    ],
+    "tileir.rem_i": [
+      "rem_i"
+    ],
+    "tileir.reshape": [
+      "reshape"
+    ],
+    "tileir.return": [
+      "return"
+    ],
+    "tileir.rsqrt": [
+      "rsqrt"
+    ],
+    "tileir.scan": [
+      "scan"
+    ],
+    "tileir.select": [
+      "select"
+    ],
+    "tileir.sh_li": [
+      "sh_li"
+    ],
+    "tileir.sh_ri": [
+      "sh_ri"
+    ],
+    "tileir.sin": [
+      "sin"
+    ],
+    "tileir.sin_h": [
+      "sin_h"
+    ],
+    "tileir.sqrt": [
+      "sqrt"
+    ],
+    "tileir.store_ptr_tko": [
+      "store_ptr_tko"
+    ],
+    "tileir.store_view_tko": [
+      "store_view_tko"
+    ],
+    "tileir.sub_f": [
+      "sub_f"
+    ],
+    "tileir.sub_i": [
+      "sub_i"
+    ],
+    "tileir.tan": [
+      "tan"
+    ],
+    "tileir.tan_h": [
+      "tan_h"
+    ],
+    "tileir.trunc_i": [
+      "trunc_i"
+    ],
+    "tileir.unpack": [
+      "unpack"
+    ],
+    "tileir.xor_i": [
+      "xor_i"
+    ],
+    "tileir.yield": [
+      "yield"
+    ]
+  },
   "spec_source": {
     "extractor": "tools/extract_isa_spec.py tileir",
     "upstream": "https://raw.githubusercontent.com/NVIDIA/cuda-tile/main/include/cuda_tile/Dialect/CudaTile/IR/BytecodeOpcodes.td",
     "revision": "main"
   },
   "oracle": {
-    "tool": "NVIDIA tileiras / cuda-tile-translate",
-    "spike": "spikes/tileir_check.py (planned)",
+    "tool": "Offline bytecode decoder; NVIDIA cuda-tile-translate / tileiras when installed",
+    "spike": "spikes/gen_isa_diff.py tileir",
     "dis_roundtrip": false,
     "semantics_spike": null,
     "smt_prover": null
@@ -25,9 +369,9 @@
   "manuals": [
     {
       "id": "cuda-tile-spec",
-      "title": "NVIDIA CUDA Tile IR Specification & cuda-tile Bytecode Reference",
-      "revision": "CUDA 13.x / cuda-tile main",
-      "url": "https://docs.nvidia.com/cuda/tile-ir/"
+      "title": "NVIDIA CUDA Tile IR Specification, \u00a75 Binary Format",
+      "revision": "CUDA 13.5 (13.1\u201313.5 public bytecode and 13.5 public-preview SIMT)",
+      "url": "https://docs.nvidia.com/cuda/tile-ir/13.5/sections/bytecode.html"
     }
   ],
   "register_classes": {
@@ -58,10 +402,6 @@
         "bitcast",
         "break",
         "broadcast",
-        "bytecode_test_evolution",
-        "bytecode_test_memory_space_attr",
-        "bytecode_test_new_attribute",
-        "bytecode_test_preview_type",
         "cat",
         "ceil",
         "cmp_f",
@@ -151,7 +491,6 @@
         "sub_i",
         "tan",
         "tan_h",
-        "test_func",
         "trunc_i",
         "unpack",
         "xor_i",
@@ -160,15 +499,14 @@
     },
     {
       "id": "tileir-preview",
-      "name": "CUDA Tile IR Preview Bytecode Operations (0x4000\u20130x4FFF)",
+      "name": "CUDA Tile IR Public Preview Operations (13.5 SIMT opt-in)",
       "extension": "Preview",
       "manual_ref": "cuda-tile-spec: BytecodeOpcodes.td (PreviewOpcode)",
+      "notes": "SIMT opt-in. Exact Tile IR 13.5 with the public-preview tag. Requires --preview=simt for NVIDIA tools.",
       "instructions": [
-        "bytecode_test_preview_attribute",
         "call",
         "extern_impl",
-        "func",
-        "preview_bytecode_test"
+        "func"
       ]
     }
   ]

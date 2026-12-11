@@ -8,7 +8,7 @@ Checks:
 """
 import glob, re, sys
 
-DEFAULT_FILES = ['lib/x64.fi', 'lib/a64.fi', 'lib/rv64.fi', 'lib/wasm.fi', 'lib/ebpf.fi', 'lib/air.fi', 'lib/spirv.fi']
+DEFAULT_FILES = ['lib/x64.fi', 'lib/a64.fi', 'lib/rv64.fi', 'lib/wasm.fi', 'lib/ebpf.fi', 'lib/air.fi', 'lib/spirv.fi', 'lib/tileir.fi']
 GEN_FILES = sorted(glob.glob('lib/gen/*.fi'))
 AT_FROM = re.compile(r'^\s*@from\s+"([^"]+)"\s*(?:;.*)?$')
 AT_LINE = re.compile(r'^\s*@[A-Za-z_][A-Za-z0-9_.]*\b')
