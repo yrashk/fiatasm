@@ -120,18 +120,16 @@ rule mov d:reg32, s:reg32
     x.wrote d
 end
 
-@says "32-bit load: zero-extends into 64-bit register (LDR Wt, [Xn, #off])"
+@says "32-bit load: AArch64 loads into Wt zero-extend into Xt"
+@from "Arm ARM A-profile, C6.2 LDR (immediate) and LDUR"
 rule mov d:reg32, [b:reg + o]
-    assert (o & 3) == 0 & o >= 0 & o < 16384
-    emit 4, 0xB9400000 | ((o >> 2) << 10) | (b << 5) | d
+    a.mem 0xB9400000, 0xB8400000, 2, d, b, o
     x.wrote d
 end
 
-@says "32-bit store (STR Wt, [Xn, #off])"
-rule mov [b:reg + o], s:reg32
-    assert (o & 3) == 0 & o >= 0 & o < 16384
-    emit 4, 0xB9000000 | ((o >> 2) << 10) | (b << 5) | s
-end
+@says "store the low 32 bits via the shared AArch64 address lowering"
+@from "Arm ARM A-profile, C6.2 STR (immediate) and STUR"
+rule mov [b:reg + o], s:reg32 => a.mem 0xB9000000, 0xB8000000, 2, s, b, o
 
 @says "16-bit load preserving upper 48 bits of destination (LDRH x16 + BFI Xd, x16, #0, #16)"
 rule mov d:reg16, [b:reg + o]
@@ -140,11 +138,9 @@ rule mov d:reg16, [b:reg + o]
     x.wrote d
 end
 
-@says "16-bit store (STRH Wt, [Xn, #off])"
-rule mov [b:reg + o], s:reg16
-    assert (o & 1) == 0 & o >= 0 & o < 8192
-    emit 4, 0x79000000 | ((o >> 1) << 10) | (b << 5) | s
-end
+@says "store the low 16 bits via the shared AArch64 address lowering"
+@from "Arm ARM A-profile, C6.2 STRH (immediate) and STURH"
+rule mov [b:reg + o], s:reg16 => a.mem 0x79000000, 0x78000000, 1, s, b, o
 
 @says "8-bit load preserving upper 56 bits of destination (LDRB x16 + BFI Xd, x16, #0, #8)"
 rule mov d:reg8, [b:reg + o]
@@ -153,11 +149,9 @@ rule mov d:reg8, [b:reg + o]
     x.wrote d
 end
 
-@says "8-bit store (STRB Wt, [Xn, #off])"
-rule mov [b:reg + o], s:reg8
-    assert o >= 0 & o < 4096
-    emit 4, 0x39000000 | (o << 10) | (b << 5) | s
-end
+@says "store the low 8 bits via the shared AArch64 address lowering"
+@from "Arm ARM A-profile, C6.2 STRB (immediate) and STURB"
+rule mov [b:reg + o], s:reg8 => a.mem 0x39000000, 0x38000000, 0, s, b, o
 
 ; ---- 64-bit & 32-bit Arithmetic ----
 

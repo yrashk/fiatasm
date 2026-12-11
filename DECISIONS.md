@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Count proved operand cases and trace the corresponding lowering arms (`#79`). Concrete operand enumeration found an RV64 branch that selected a short encoding outside its range. Use symbolic source-level operand proofs when Fiat's guards and emitted fields can be checked together.
+- 2026-12-11. Require adjacency in the store-forwarding example (`#79`). An intervening push can write the same address without mentioning either captured register. Restore nonempty gaps when their expanded register and memory effects can be proved.
 - 2026-12-10. Publish `fiatasm.org` via a zero-dependency Python 3 static site generator (`tools/site/build` + `tools/site/sitegen/`, deployed by `.github/workflows/pages.yml` with `site/CNAME`), using a standalone dark-first ("Obsidian Mint") visual identity and minted Fiat/Lira coin logo mark. Derives all metrics, ISA heatmaps (`docs/isa/*.json` + `tools/isa_coverage.py`), rule precedence stacks (`lib/*.fi`), and guides (`docs/*.md`, `SPEC.md`) directly from the repo with zero hand-maintained numbers and offline PR builds; Phase 3 adds the unkernel AArch64 Linux VM (`qemu-user-static`, `fiat-repl`, browser Wasm runner, and `fiat.wasm` preview) at `/try/`. Revisit if the site ever requires server-side execution.
 - 2026-12-10. Emit SPIR-V 1.3 (`--target-env vulkan1.1`) GLCompute modules directly from `lib/spirv.fi` using `StorageBuffer` storage class and explicit `OpSelectionMerge`/`OpLoopMerge` structured control flow. Avoids deprecated SPIR-V 1.0 `BufferBlock` decorations and passes strict `spirv-val --target-env vulkan1.1` on Ubuntu CI without requiring GPU hardware, plugging straight into `examples/tensor/` as a fourth backend alongside Metal AIR, x86-64, and AArch64.
 - 2026-12-10. Prefer Blink for macOS x86-64 REPL guests and share backend selection between the startup summary and `:qemu` (`#77`). Blink runs the Linux guest without a VM. Keep Docker QEMU for all three ISAs and interpret with `blink -jm` until Blink's linear memory and JIT paths pass the REPL state and fault checks on Apple silicon.
@@ -49,6 +51,7 @@ Newest first. Date, what, why, what would change it.
 
 # Failed approaches
 
+- Store forwarding across a gap constrained only by source token exclusions let implicit stack writes invalidate the forwarded value.
 - Floating-point division and remainder with LLVM's unsigned integer binop IDs failed Apple bitcode decoding. AIR uses the signed integer IDs for these float operations.
 - A separate tuning language (`prefer`, `supplement`). Rules already said it.
 - One ratcheted guard for both encodings and conditions (`tests/cases.txt: ratchet-sticks`).

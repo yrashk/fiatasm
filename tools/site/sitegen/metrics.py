@@ -94,8 +94,6 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
         'fiat_wasm_bytes': fiat_wasm_bytes,
         'fiat_wasm_kib': round(fiat_wasm_bytes / 1024.0, 1),
         'conformance_cases': conformance_cases,
-        'smt_proven': ci_metrics.get('smt_proven', 171),
-        'smt_total': ci_metrics.get('smt_total', 171),
         'cross_routes_ok': 9,
         'cross_routes_total': 9,
         'isas_implemented': len(impl_isas),

@@ -170,9 +170,9 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     <span class="tel-s">x64/a64/rv64 + macOS + Wasm</span>
   </div>
   <div class="tel-cell">
-    <span class="tel-k">Formal Proofs</span>
-    <span class="tel-v">{metrics["smt_proven"]} / {metrics["smt_total"]}</span>
-    <span class="tel-s">Z3 unsat &middot; {metrics["conformance_cases"]} tests</span>
+    <span class="tel-k">Operand Proofs</span>
+    <span class="tel-v">Z3</span>
+    <span class="tel-s">x64, a64 and rv64 lowering</span>
   </div>
   <div class="tel-cell">
     <span class="tel-k">Decreed Rules</span>
@@ -260,7 +260,7 @@ A self-hosted, rule-based assembler where ISAs, binary formats, and types exist 
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - WebAssembly host (`build/fiat.wasm`): **{metrics["fiat_wasm_kib"]} KiB**
 - Cross-build byte-identical routes: **{metrics["cross_routes_ok"]} / {metrics["cross_routes_total"]}**
-- Z3 SMT proven Lira rules: **{metrics["smt_proven"]} / {metrics["smt_total"]}**
+- Z3 SMT checks for Lira operand cases on x86-64, AArch64 and RISC-V 64
 - Conformance cases: **{metrics["conformance_cases"]}**
 - ISAs tracked: **{metrics["isas_implemented"]} implemented + {metrics["isas_planned"]} planned** ({metrics["isa_spec_covered"]} spec mnemonics, {metrics["rule_count"]} rules across {metrics["lib_count"]} libraries)
 
@@ -410,7 +410,7 @@ def verify_page(metrics: dict) -> Page:
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{metrics["seed_lines"]} LOC</div><div class="metric-label">C99 bootstrap (seed/fiat0.c)</div><div class="metric-sub">enforced &le; {metrics["seed_budget"]} lines in Makefile</div></div>
   <div class="metric-card"><div class="metric-val">A = B = C</div><div class="metric-label">3-stage self-hosting</div><div class="metric-sub">fiat-x64: {metrics["fiat_x64_kib"]} KiB (&le; 32 KiB)</div></div>
-  <div class="metric-card"><div class="metric-val">{metrics["smt_proven"]} / {metrics["smt_total"]}</div><div class="metric-label">Z3 SMT proofs (QF_ABV)</div><div class="metric-sub">57/57 Lira rules &times; x64, a64, rv64</div></div>
+  <div class="metric-card"><div class="metric-val">Z3</div><div class="metric-label">Lira operand proofs (QF_ABV)</div><div class="metric-sub">x64, a64 and rv64</div></div>
   <div class="metric-card"><div class="metric-val">30,000+</div><div class="metric-label">Differential fuzz programs</div><div class="metric-sub">0 diffs across seed &amp; self-hosted</div></div>
 </div>
 
@@ -427,7 +427,7 @@ def verify_page(metrics: dict) -> Page:
   <div class="card">
     <span class="badge badge-ok">Z3 SMT</span>
     <h3>Lira Lowering Equivalence</h3>
-    <p><code>tools/prove.py</code> decodes emitted machine code into <code>QF_ABV</code> SMT-LIB2 and proves 57/57 Lira rules each on x86-64, AArch64, and RISC-V 64 (<code>unsat</code>).</p>
+    <p><code>tools/prove.py</code> checks emitted machine code against Lira over symbolic register values and memory. The cases enumerate portable register operands and use selected immediates, displacements and targets. Unicorn checks the decoders independently.</p>
   </div>
   <div class="card">
     <span class="badge badge-gold">GNU as / objdump</span>
@@ -452,14 +452,14 @@ def verify_page(metrics: dict) -> Page:
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 32 KiB)
 - Cross-build matrix: 9/9 Linux routes (`{{x64, a64, rv64}}^2`) + macOS arm64 + Wasm host byte-identical
-- Z3 SMT proofs (`tools/prove.py`): **{metrics["smt_proven"]} / {metrics["smt_total"]}** `QF_ABV` `unsat`
+- Z3 SMT operand proofs (`tools/prove.py`) and Unicorn decoder checks (`spikes/prove_models.py`)
 - Conformance suite: **{metrics["conformance_cases"]}** cases; 30,000+ differential fuzz programs; 6,696 semantics cases per CPU.
 '''
 
     return Page(
         path='verify/',
         title='Verification & Proofs',
-        description='Self-hosting byte identity, 9-route cross-build matrix, 171/171 Z3 SMT proofs, and differential oracles.',
+        description='Self-hosting byte identity, 9-route cross-build matrix, Z3 operand proofs, and differential oracles.',
         nav='verify',
         body=body,
         markdown=md,

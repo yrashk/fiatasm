@@ -124,7 +124,8 @@ Complete Track B1 first. Then:
    - Run `make semantics`: all 6,696+ cases must pass with 0 failures.
 3. **Add formal SMT proofs (`tools/prove.py`).**
    - Add the `<isa>` instruction decoder and Lira register map to `tools/prove.py`.
-   - Run `python3 tools/prove.py --arch <isa>` and verify all 57/57 Lira lowering rules return `unsat` under `z3`.
+   - Run `python3 tools/prove.py --arch <isa>` and require `unsat` for the operand cases. Check the traced arm coverage and report any deferred arms.
+   - Run `python3 spikes/prove_models.py --arch <isa>` to check the decoder's register, memory and control-flow results against Unicorn.
 4. **Create `src/fiat-<isa>.fi`.**
    - Compose `lib/lira-<isa>.fi`, `lib/std.fi`, format (`lib/elf.fi` or equivalent), OS adapter (`lib/linux.fi` or equivalent), and `src/main.fi`. Portable core files in `src/` remain unchanged.
 5. **Bring-up ladder.**

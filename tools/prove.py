@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
 """Formal SMT bit-vector equivalence prover for Fiat Lira lowering rules (Wave 7, #18).
 
-Assembles Lira instructions with Fiat, decodes the actual emitted machine-code bytes
-for x86-64, AArch64, or RISC-V 64 into exact 64-bit bit-vector (`QF_ABV`) SMT-LIB2
-state transitions, and invokes `z3` to prove equivalence with the portable Lira
-specification across all 2^64 register values and arbitrary memory states.
+Checks actual machine code emitted by Fiat for enumerated portable register
+operands, shift counts, and sampled constants, offsets and branch targets.
+Z3 checks equivalence with Lira over symbolic register values and memory for
+each assembled case. The model assumes valid instruction and memory accesses.
 
 Usage:
   python3 tools/prove.py [--arch x64|a64|rv64|all] [--with OVERLAY.fi] [--rule HEAD]
 """
-import argparse, os, struct, subprocess, sys, tempfile
+import argparse
+from collections import Counter, defaultdict
+from itertools import islice, product
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_FIAT = os.path.join(ROOT, 'build', 'fiat0')
+DEFAULT_FIAT = os.path.join(ROOT, 'build', 'fiat')
 
 # ---- Portable Lira register mappings ----
 
 X64_LIRA = {
-    'r0': 7, 'r1': 6, 'r2': 2, 'r3': 1, 'r4': 8, 'r5': 9, 'r6': 10,
+    'r0': 7, 'r1': 6, 'r2': 2, 'r3': 1, 'r4': 8, 'r5': 9, 'r6': 0,
     's0': 3, 's1': 5, 's2': 12, 's3': 13, 's4': 14, 'ctx': 15,
 }
 A64_LIRA = {
@@ -101,11 +110,16 @@ class SymState:
 
 # ---- Native decoders -> symbolic SMT-LIB2 transitions ----
 
-def decode_x64(code, end_pc):
+def decode_x64(code, end_pc, origin=0):
     st = SymState(16, sp_reg=4)
     p = 0
     n = len(code)
     while p < n:
+        if st.cond_pc is not None:
+            raise ValueError('instruction after control transfer')
+        prefix16 = code[p] == 0x66
+        if prefix16:
+            p += 1
         rex = 0
         if 0x40 <= code[p] <= 0x4F:
             rex = code[p]
@@ -117,6 +131,8 @@ def decode_x64(code, end_pc):
 
         op = code[p]
         p += 1
+        if prefix16 and (op != 0x89 or rex_w):
+            raise NotImplementedError('x64 operand-size prefix for unsupported form')
 
         def decode_modrm(pos):
             m = code[pos]
@@ -129,7 +145,8 @@ def decode_x64(code, end_pc):
             base = rm
             idx = None
             scale = 1
-            if (rm & 7) == 4:
+            sib_present = (rm & 7) == 4
+            if sib_present:
                 sib = code[pos]
                 pos += 1
                 scale = 1 << ((sib >> 6) & 3)
@@ -141,7 +158,12 @@ def decode_x64(code, end_pc):
             if mod == 0 and (base & 7) == 5:
                 disp = struct.unpack_from('<i', code, pos)[0]
                 pos += 4
-                return pos, reg, ('rip', pos + disp)
+                if not sib_present:
+                    return pos, reg, ('mem', bv64(origin + pos + disp))
+                addr = bv64(disp)
+                if idx is not None:
+                    addr = f'(bvadd {addr} (bvmul {st.r(idx)} {bv64(scale)}))'
+                return pos, reg, ('mem', addr)
             elif mod == 1:
                 disp = struct.unpack_from('<b', code, pos)[0]
                 pos += 1
@@ -170,6 +192,9 @@ def decode_x64(code, end_pc):
             if rm_op[0] == 'reg':
                 if nbytes == 4:
                     st.set_r(rm_op[1], f'((_ zero_extend 32) ((_ extract 31 0) {val}))')
+                elif nbytes in (1, 2):
+                    bits = nbytes * 8
+                    st.set_r(rm_op[1], f'(concat ((_ extract 63 {bits}) {st.r(rm_op[1])}) ((_ extract {bits - 1} 0) {val}))')
                 else:
                     st.set_r(rm_op[1], val)
             else:
@@ -187,17 +212,19 @@ def decode_x64(code, end_pc):
             }
             return tbl[cc]
 
-        if op == 0x90:  # NOP
+        if op == 0x90 and not rex:  # NOP
             continue
         elif 0x50 <= op <= 0x57:  # PUSH r64
             r = (op - 0x50) | (rex_b << 3)
+            value = st.r(r)
             nsp = f'(bvsub {st.r(4)} {bv64(8)})'
             st.set_r(4, nsp)
-            st.mem = store_le(st.mem, nsp, st.r(r), 8)
+            st.mem = store_le(st.mem, nsp, value, 8)
         elif 0x58 <= op <= 0x5F:  # POP r64
             r = (op - 0x58) | (rex_b << 3)
-            st.set_r(r, load_le(st.mem, st.r(4), 8))
+            value = load_le(st.mem, st.r(4), 8)
             st.set_r(4, f'(bvadd {st.r(4)} {bv64(8)})')
+            st.set_r(r, value)
         elif 0xB8 <= op <= 0xBF:  # MOV r, imm
             r = (op - 0xB8) | (rex_b << 3)
             if rex_w:
@@ -216,14 +243,26 @@ def decode_x64(code, end_pc):
             write_rm(rm, bv64(imm), 8 if rex_w else 4)
         elif op == 0x89:  # MOV r/m, r
             p, reg, rm = decode_modrm(p)
-            write_rm(rm, st.r(reg), 8 if rex_w else 4)
+            write_rm(rm, st.r(reg), 8 if rex_w else 2 if prefix16 else 4)
         elif op == 0x8B:  # MOV r, r/m
             p, reg, rm = decode_modrm(p)
             st.set_r(reg, read_rm(rm, 8 if rex_w else 4))
         elif op == 0x88:  # MOV r/m8, r8
             p, reg, rm = decode_modrm(p)
+            if not rex and (reg >= 4 or rm[0] == 'reg' and rm[1] >= 4):
+                raise NotImplementedError('x64 legacy high byte register')
             write_rm(rm, st.r(reg), 1)
+        elif op == 0x8D:  # LEA
+            p, reg, rm = decode_modrm(p)
+            if not rex_w or rm[0] != 'mem':
+                raise NotImplementedError('x64 LEA form')
+            st.set_r(reg, rm[1])
+        elif op == 0x85 and rex_w:  # TEST r/m64, r64
+            p, reg, rm = decode_modrm(p)
+            st.set_logic_flags(f'(bvand {read_rm(rm)} {st.r(reg)})')
         elif op in (0x01, 0x03, 0x29, 0x2B, 0x21, 0x23, 0x09, 0x0B, 0x31, 0x33, 0x39, 0x3B):
+            if not rex_w:
+                raise NotImplementedError('x64 non-64-bit ALU flags')
             p, reg, rm = decode_modrm(p)
             nb = 8 if rex_w else 4
             to_reg = (op & 2) != 0
@@ -251,32 +290,38 @@ def decode_x64(code, end_pc):
                 else:
                     write_rm(rm, res, nb)
         elif op in (0x81, 0x83):  # ALU r/m64, imm32/imm8
+            if not rex_w:
+                raise NotImplementedError('x64 non-64-bit ALU flags')
             p, reg, rm = decode_modrm(p)
             imm = struct.unpack_from('<b' if op == 0x83 else '<i', code, p)[0]
             p += 1 if op == 0x83 else 4
-            a = read_rm(rm, 8)
+            a = read_rm(rm)
             b = bv64(imm)
             subop = reg & 7
             if subop == 0:
-                res = f'(bvadd {a} {b})'; st.set_add_flags(a, b); write_rm(rm, res, 8)
+                res = f'(bvadd {a} {b})'; st.set_add_flags(a, b); write_rm(rm, res)
             elif subop == 1:
-                res = f'(bvor {a} {b})'; st.set_logic_flags(res); write_rm(rm, res, 8)
+                res = f'(bvor {a} {b})'; st.set_logic_flags(res); write_rm(rm, res)
             elif subop == 4:
-                res = f'(bvand {a} {b})'; st.set_logic_flags(res); write_rm(rm, res, 8)
+                res = f'(bvand {a} {b})'; st.set_logic_flags(res); write_rm(rm, res)
             elif subop == 5:
-                res = f'(bvsub {a} {b})'; st.set_sub_flags(a, b); write_rm(rm, res, 8)
+                res = f'(bvsub {a} {b})'; st.set_sub_flags(a, b); write_rm(rm, res)
             elif subop == 6:
-                res = f'(bvxor {a} {b})'; st.set_logic_flags(res); write_rm(rm, res, 8)
+                res = f'(bvxor {a} {b})'; st.set_logic_flags(res); write_rm(rm, res)
             elif subop == 7:
                 st.set_sub_flags(a, b)
             else:
                 raise NotImplementedError(f'x64 0x{op:02x} /{subop}')
         elif op in (0x69, 0x6B):  # IMUL r64, r/m64, imm32/imm8
+            if not rex_w:
+                raise NotImplementedError('x64 non-64-bit IMUL')
             p, reg, rm = decode_modrm(p)
             imm = struct.unpack_from('<b' if op == 0x6B else '<i', code, p)[0]
             p += 1 if op == 0x6B else 4
             st.set_r(reg, f'(bvmul {read_rm(rm, 8)} {bv64(imm)})')
         elif op == 0xC1:  # SHL/SHR/SAR r/m64, imm8
+            if not rex_w:
+                raise NotImplementedError('x64 non-64-bit shifts')
             p, reg, rm = decode_modrm(p)
             imm = code[p] & 63
             p += 1
@@ -293,44 +338,55 @@ def decode_x64(code, end_pc):
         elif op == 0xF7:  # DIV r/m64 (/6)
             p, reg, rm = decode_modrm(p)
             subop = reg & 7
-            if subop == 6:  # unsigned 128/64; when rdx == 0, exact 64/64
+            if rex_w and subop == 6 and st.r(2) == bv64(0):
                 den64 = read_rm(rm, 8)
-                if st.r(2) == bv64(0):
-                    num64 = st.r(0)
-                    st.set_r(0, f'(bvudiv {num64} {den64})')
-                    st.set_r(2, f'(bvurem {num64} {den64})')
-                else:
-                    num = f'(concat {st.r(2)} {st.r(0)})'
-                    den = f'((_ zero_extend 64) {den64})'
-                    st.set_r(0, f'((_ extract 63 0) (bvudiv {num} {den}))')
-                    st.set_r(2, f'((_ extract 63 0) (bvurem {num} {den}))')
+                num64 = st.r(0)
+                st.set_r(0, f'(bvudiv {num64} {den64})')
+                st.set_r(2, f'(bvurem {num64} {den64})')
             else:
                 raise NotImplementedError(f'x64 F7 /{subop}')
         elif op == 0xEB:  # JMP rel8
             rel = struct.unpack_from('<b', code, p)[0]
             p += 1
-            st.cond_pc = bv64(p + rel)
-        elif op == 0xE9:  # JMP rel32
+            st.cond_pc = bv64(origin + p + rel)
+        elif op in (0xE8, 0xE9):  # CALL/JMP rel32
             rel = struct.unpack_from('<i', code, p)[0]
             p += 4
-            st.cond_pc = bv64(p + rel)
+            st.cond_pc = bv64(origin + p + rel)
+            if op == 0xE8:
+                st.set_r(4, f'(bvsub {st.r(4)} {bv64(8)})')
+                st.mem = store_le(st.mem, st.r(4), bv64(origin + p), 8)
+        elif op == 0xFF:  # CALL r/m64
+            p, reg, rm = decode_modrm(p)
+            if reg & 7 != 2:
+                raise NotImplementedError('x64 FF opcode extension')
+            st.cond_pc = read_rm(rm)
+            st.set_r(4, f'(bvsub {st.r(4)} {bv64(8)})')
+            st.mem = store_le(st.mem, st.r(4), bv64(origin + p), 8)
+        elif op == 0xC3:  # RET
+            st.cond_pc = load_le(st.mem, st.r(4), 8)
+            st.set_r(4, f'(bvadd {st.r(4)} {bv64(8)})')
         elif 0x70 <= op <= 0x7F:  # Jcc rel8
             rel = struct.unpack_from('<b', code, p)[0]
             p += 1
-            st.cond_pc = f'(ite {cond_expr(op & 0xF)} {bv64(p + rel)} {bv64(end_pc)})'
+            st.cond_pc = f'(ite {cond_expr(op & 0xF)} {bv64(origin + p + rel)} {bv64(end_pc)})'
         elif op == 0x0F:
             op2 = code[p]
             p += 1
             if op2 == 0xB6:  # MOVZX r64, r/m8
                 p, reg, rm = decode_modrm(p)
+                if not rex and rm[0] == 'reg' and rm[1] >= 4:
+                    raise NotImplementedError('x64 legacy high byte register')
                 st.set_r(reg, read_rm(rm, 1))
             elif op2 == 0xAF:  # IMUL r64, r/m64
+                if not rex_w:
+                    raise NotImplementedError('x64 non-64-bit IMUL')
                 p, reg, rm = decode_modrm(p)
                 st.set_r(reg, f'(bvmul {st.r(reg)} {read_rm(rm, 8)})')
             elif 0x80 <= op2 <= 0x8F:  # Jcc rel32
                 rel = struct.unpack_from('<i', code, p)[0]
                 p += 4
-                st.cond_pc = f'(ite {cond_expr(op2 & 0xF)} {bv64(p + rel)} {bv64(end_pc)})'
+                st.cond_pc = f'(ite {cond_expr(op2 & 0xF)} {bv64(origin + p + rel)} {bv64(end_pc)})'
             else:
                 raise NotImplementedError(f'x64 0F {op2:02x}')
         else:
@@ -339,8 +395,9 @@ def decode_x64(code, end_pc):
         st.cond_pc = bv64(end_pc)
     return st
 
-def decode_a64(code, end_pc):
+def decode_a64(code, end_pc, origin=0):
     st = SymState(32, sp_reg=31, zero_reg=None)
+    skip_final = None
     # In AArch64, reg 31 is SP in load/store/add-imm and XZR in data-processing.
     def r_zr(i):
         return bv64(0) if i == 31 else st.r(i)
@@ -354,6 +411,7 @@ def decode_a64(code, end_pc):
         tbl = {
             0x0: zf, 0x1: f'(not {zf})',
             0x2: f'(not {cf})', 0x3: cf,
+            0x8: f'(not (or {cf} {zf}))', 0x9: f'(or {cf} {zf})',
             0xA: f'(= {sf} {of})', 0xB: f'(not (= {sf} {of}))',
             0xC: f'(and (not {zf}) (= {sf} {of}))',
             0xD: f'(or {zf} (not (= {sf} {of})))',
@@ -362,21 +420,31 @@ def decode_a64(code, end_pc):
 
     for off in range(0, len(code), 4):
         w = struct.unpack_from('<I', code, off)[0]
+        if st.cond_pc is not None or skip_final is not None and w & 0xFC000000 != 0x14000000:
+            raise ValueError('unsupported AArch64 control flow')
         rd = w & 31
         rn = (w >> 5) & 31
         rm = (w >> 16) & 31
-        if (w & 0x7F800000) == 0x52800000:  # MOVZ (64/32)
-            sf = (w >> 31) & 1
+        if w == 0xD503201F:  # NOP
+            continue
+        elif (w & 0x9F000000) == 0x10000000:  # ADR
+            imm = sext(((w >> 3) & 0x1FFFFC) | ((w >> 29) & 3), 21)
+            set_zr(rd, bv64(origin + off + imm))
+        elif (w & 0x7F800000) == 0x52800000:  # MOVZ (64/32)
             hw = (w >> 21) & 3
+            if not w >> 31 and hw >= 2:
+                raise ValueError('invalid 32-bit move-wide shift')
             imm = (w >> 5) & 0xFFFF
             set_zr(rd, bv64(imm << (hw * 16)))
         elif (w & 0x7F800000) == 0x12800000:  # MOVN (64/32)
             sf = (w >> 31) & 1
             hw = (w >> 21) & 3
+            if not sf and hw >= 2:
+                raise ValueError('invalid 32-bit move-wide shift')
             imm = (w >> 5) & 0xFFFF
             val = (~(imm << (hw * 16))) & (0xFFFFFFFFFFFFFFFF if sf else 0xFFFFFFFF)
             set_zr(rd, bv64(val))
-        elif (w & 0x7F800000) == 0x72800000:  # MOVK (64)
+        elif (w & 0xFF800000) == 0xF2800000:  # MOVK (64)
             hw = (w >> 21) & 3
             imm = (w >> 5) & 0xFFFF
             mask = ~(0xFFFF << (hw * 16)) & 0xFFFFFFFFFFFFFFFF
@@ -405,6 +473,11 @@ def decode_a64(code, end_pc):
             set_zr(rd, f'(bvsub {a} {b})')
         elif (w & 0xFFE0FC00) == 0x8A000000:  # AND Xd, Xn, Xm
             set_zr(rd, f'(bvand {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFFE0FC00) == 0xEA000000:  # ANDS Xd, Xn, Xm (TST when rd=31)
+            res = f'(bvand {r_zr(rn)} {r_zr(rm)})'
+            st.set_logic_flags(res)
+            st.flags['cf'] = 'true'  # NZCV.C is zero, the model stores its complement.
+            set_zr(rd, res)
         elif (w & 0xFFE0FC00) == 0xAA000000:  # ORR Xd, Xn, Xm (MOV when rn=31)
             set_zr(rd, f'(bvor {r_zr(rn)} {r_zr(rm)})')
         elif (w & 0xFFE0FC00) == 0xCA000000:  # EOR Xd, Xn, Xm
@@ -415,7 +488,8 @@ def decode_a64(code, end_pc):
             ra = (w >> 10) & 31
             set_zr(rd, f'(bvsub {r_zr(ra)} (bvmul {r_zr(rn)} {r_zr(rm)}))')
         elif (w & 0xFFE0FC00) == 0x9AC00800:  # UDIV Xd, Xn, Xm
-            set_zr(rd, f'(bvudiv {r_zr(rn)} {r_zr(rm)})')
+            divisor = r_zr(rm)
+            set_zr(rd, f'(ite (= {divisor} {bv64(0)}) {bv64(0)} (bvudiv {r_zr(rn)} {divisor}))')
         elif (w & 0xFFC00000) == 0xD3400000:  # UBFM (LSL / LSR)
             immr = (w >> 16) & 63
             imms = (w >> 10) & 63
@@ -430,24 +504,15 @@ def decode_a64(code, end_pc):
             imms = (w >> 10) & 63
             assert imms == 63
             set_zr(rd, f'(bvashr {r_zr(rn)} {bv64(immr)})')
-        elif (w & 0xFFC00000) == 0xF9400000:  # LDR Xt, [Xn, #uimm*8]
-            imm = ((w >> 10) & 0xFFF) * 8
-            set_zr(rd, load_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', 8))
-        elif (w & 0xFFC00000) == 0xB9400000:  # LDR Wt, [Xn, #uimm*4]
-            imm = ((w >> 10) & 0xFFF) * 4
-            set_zr(rd, load_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', 4))
-        elif (w & 0xFFC00000) == 0x39400000:  # LDRB Wt, [Xn, #uimm]
-            imm = (w >> 10) & 0xFFF
-            set_zr(rd, load_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', 1))
-        elif (w & 0xFFC00000) == 0xF9000000:  # STR Xt, [Xn, #uimm*8]
-            imm = ((w >> 10) & 0xFFF) * 8
-            st.mem = store_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', r_zr(rd), 8)
-        elif (w & 0xFFC00000) == 0xB9000000:  # STR Wt, [Xn, #uimm*4]
-            imm = ((w >> 10) & 0xFFF) * 4
-            st.mem = store_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', r_zr(rd), 4)
-        elif (w & 0xFFC00000) == 0x39000000:  # STRB Wt, [Xn, #uimm]
-            imm = (w >> 10) & 0xFFF
-            st.mem = store_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', r_zr(rd), 1)
+        elif (w & 0x3F800000) == 0x39000000 or (w & 0x3FA00C00) == 0x38000000:
+            # LDR/STR scaled unsigned offset or LDUR/STUR signed byte offset.
+            nb = 1 << (w >> 30)
+            imm = ((w >> 10) & 0xFFF) * nb if w & (1 << 24) else sext((w >> 12) & 0x1FF, 9)
+            addr = f'(bvadd {st.r(rn)} {bv64(imm)})'
+            if w & (1 << 22):
+                set_zr(rd, load_le(st.mem, addr, nb))
+            else:
+                st.mem = store_le(st.mem, addr, r_zr(rd), nb)
         elif (w & 0xFFE00C00) == 0xF8000C00:  # STR Xt, [Xn, #simm9]! (pre-index)
             simm = sext((w >> 12) & 0x1FF, 9)
             naddr = f'(bvadd {st.r(rn)} {bv64(simm)})'
@@ -457,21 +522,37 @@ def decode_a64(code, end_pc):
             simm = sext((w >> 12) & 0x1FF, 9)
             set_zr(rd, load_le(st.mem, st.r(rn), 8))
             st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
-        elif (w & 0xFC000000) == 0x14000000:  # B imm26
+        elif (w & 0x7C000000) == 0x14000000:  # B/BL imm26
             rel = sext(w & 0x3FFFFFF, 26) * 4
-            st.cond_pc = bv64(off + rel)
+            target = bv64(origin + off + rel)
+            if w >> 31:
+                st.set_r(30, bv64(origin + off + 4))
+            st.cond_pc = target if skip_final is None else f'(ite {skip_final} {bv64(end_pc)} {target})'
         elif (w & 0xFF000010) == 0x54000000:  # B.cond imm19
             rel = sext((w >> 5) & 0x7FFFF, 19) * 4
             cc = w & 0xF
-            st.cond_pc = f'(ite {a64_cond(cc)} {bv64(off + rel)} {bv64(end_pc)})'
+            target = origin + off + rel
+            if off + 8 == len(code) and target == end_pc:
+                skip_final = a64_cond(cc)
+            else:
+                st.cond_pc = f'(ite {a64_cond(cc)} {bv64(target)} {bv64(end_pc)})'
+        elif (w & 0xFE000000) == 0xB4000000:  # CBZ/CBNZ (64-bit)
+            rel = sext((w >> 5) & 0x7FFFF, 19) * 4
+            test = 'distinct' if w & (1 << 24) else '='
+            st.cond_pc = f'(ite ({test} {r_zr(rd)} {bv64(0)}) {bv64(origin + off + rel)} {bv64(end_pc)})'
+        elif (w & 0xFFFFFC1F) in (0xD63F0000, 0xD65F0000):  # BLR/RET
+            st.cond_pc = r_zr(rn)
+            if w & 0x00200000:
+                st.set_r(30, bv64(origin + off + 4))
         else:
             raise NotImplementedError(f'a64 word 0x{w:08x} at {off}')
     if st.cond_pc is None:
         st.cond_pc = bv64(end_pc)
     return st
 
-def decode_rv64(code, end_pc):
+def decode_rv64(code, end_pc, origin=0):
     st = SymState(32, sp_reg=2, zero_reg=0)
+    skip_final = None
     for off in range(0, len(code), 4):
         w = struct.unpack_from('<I', code, off)[0]
         opc = w & 0x7F
@@ -480,9 +561,11 @@ def decode_rv64(code, end_pc):
         rs1 = (w >> 15) & 31
         rs2 = (w >> 20) & 31
         f7 = (w >> 25) & 0x7F
-        if opc == 0x37:  # LUI
+        if st.cond_pc is not None or skip_final is not None and (opc != 0x6F or rd != 0):
+            raise ValueError('unsupported RISC-V control flow')
+        if opc in (0x17, 0x37):  # AUIPC/LUI
             imm = sext(w & 0xFFFFF000, 32)
-            st.set_r(rd, bv64(imm))
+            st.set_r(rd, bv64(imm if opc == 0x37 else origin + off + imm))
         elif opc == 0x13:  # OP-IMM
             imm = sext((w >> 20) & 0xFFF, 12)
             if f3 == 0:
@@ -534,8 +617,13 @@ def decode_rv64(code, end_pc):
                 | (((w >> 21) & 0x3FF) << 1)
             )
             rel = sext(imm, 21)
-            st.set_r(rd, bv64(off + 4))
-            st.cond_pc = bv64(off + rel)
+            st.set_r(rd, bv64(origin + off + 4))
+            target = bv64(origin + off + rel)
+            st.cond_pc = target if skip_final is None else f'(ite {skip_final} {bv64(end_pc)} {target})'
+        elif opc == 0x67 and f3 == 0:  # JALR
+            imm = sext(w >> 20, 12)
+            st.cond_pc = f'(bvand (bvadd {st.r(rs1)} {bv64(imm)}) {bv64(-2)})'
+            st.set_r(rd, bv64(origin + off + 4))
         elif opc == 0x63:  # BRANCH
             imm = (
                 (((w >> 31) & 1) << 12)
@@ -550,7 +638,11 @@ def decode_rv64(code, end_pc):
                 4: f'(bvslt {a} {b})', 5: f'(bvsge {a} {b})',
                 6: f'(bvult {a} {b})', 7: f'(bvuge {a} {b})',
             }
-            st.cond_pc = f'(ite {cmp_map[f3]} {bv64(off + rel)} {bv64(end_pc)})'
+            target = origin + off + rel
+            if off + 8 == len(code) and target == end_pc:
+                skip_final = cmp_map[f3]
+            else:
+                st.cond_pc = f'(ite {cmp_map[f3]} {bv64(target)} {bv64(end_pc)})'
         else:
             raise NotImplementedError(f'rv64 opc 0x{opc:02x} at {off}')
     if st.cond_pc is None:
@@ -563,183 +655,400 @@ ARCH_INFO = {
     'rv64': (RV64_LIRA, decode_rv64, 32, 2,  16),
 }
 
-# ---- Test suite covering every Lira lowering rule ----
+# ---- Independent Lira specification and proof inputs ----
 
-def build_cases():
-    """Return list of (head, asm_str, spec_fn(arch, lmap, sp_reg, end_pc) -> (exp_regs, exp_mem, exp_pc, extra_assumes))."""
-    def r0(m): return f'init_r{m["r0"]}'
-    def r1(m): return f'init_r{m["r1"]}'
-    def sp(s): return f'init_r{s}'
+ALU = dict(zip(('add', 'sub', 'and', 'or', 'xor', 'mul'),
+               ('bvadd', 'bvsub', 'bvand', 'bvor', 'bvxor', 'bvmul')))
+COMPARE = dict(zip(('jeq', 'jne', 'jlt', 'jge', 'jle', 'jgt', 'jb', 'jae'),
+                   ('=', 'distinct', 'bvslt', 'bvsge', 'bvsle', 'bvsgt', 'bvult', 'bvuge')))
+SHIFTS = dict(zip(('shl', 'shr', 'sar'), ('bvshl', 'bvlshr', 'bvashr')))
+LOAD = {'ld': 8, 'ld4': 4, 'ld1': 1}
+STORE = {'st': 8, 'st4': 4, 'st1': 1}
+LINK = {'a64': 30, 'rv64': 1}
+SAVED = {
+    'x64': (3, 5, 12, 13, 14, 15),
+    'a64': (30, 19, 20, 21, 22, 23, 28),
+    'rv64': (1, 18, 19, 20, 21, 22, 23),
+}
+IMMEDIATES = (
+    -(1 << 63), -(1 << 32), -(1 << 31) - 1, -(1 << 31), -65537, -65536,
+    -4096, -2049, -2048, -129, -128, -1, 0, 1, 127, 128, 2047, 2048,
+    4095, 4096, 65535, 65536, (1 << 31) - 2049, (1 << 31) - 2048,
+    (1 << 31) - 1, 1 << 31, (1 << 32) - 1, 1 << 32, 0x123456789ABCDEF0,
+    (1 << 63) - 1,
+)
+OFFSETS = (-40000, -2049, -2048, -257, -256, -129, -128, -1, 0, 1, 8,
+           127, 128, 255, 256, 2047, 2048, 4095, 4096, 16380, 16384, 32760, 32768, 40000)
+SHORT_TARGETS = (-128, 32, 128)
+FAR_TARGET = {'x64': 512, 'a64': 1 << 21, 'rv64': 8192}
 
-    cases = []
-    # set
-    for v in (0, 42, -5, 0x123456789abcdef0):
-        cases.append(('set', f'set r0, {v}',
-                      lambda a, m, s, e, v=v: ({m['r0']: bv64(v)}, 'init_mem', bv64(e), [])))
-    # mov
-    cases.append(('mov', 'mov r0, r1',
-                  lambda a, m, s, e: ({m['r0']: r1(m)}, 'init_mem', bv64(e), [])))
-    # ld / ld4 / ld1
-    for op, nb, off in [('ld', 8, 0), ('ld', 8, 16), ('ld', 8, 40000), ('ld4', 4, 8), ('ld1', 1, 3)]:
-        cases.append((op, f'{op} r0, [r1 + {off}]',
-                      lambda a, m, s, e, nb=nb, off=off: (
-                          {m['r0']: load_le('init_mem', f'(bvadd {r1(m)} {bv64(off)})', nb)},
-                          'init_mem', bv64(e), [])))
-    # st / st4 / st1
-    for op, nb, off in [('st', 8, 0), ('st', 8, 16), ('st', 8, 40000), ('st4', 4, 8), ('st1', 1, 3)]:
-        cases.append((op, f'{op} [r1 + {off}], r0',
-                      lambda a, m, s, e, nb=nb, off=off: (
-                          {}, store_le('init_mem', f'(bvadd {r1(m)} {bv64(off)})', r0(m), nb),
-                          bv64(e), [])))
-    # ALU reg-reg & reg-imm
-    for op, bvop in [('add', 'bvadd'), ('sub', 'bvsub'), ('and', 'bvand'),
-                     ('or', 'bvor'), ('xor', 'bvxor'), ('mul', 'bvmul')]:
-        cases.append((op, f'{op} r0, r1',
-                      lambda a, m, s, e, bvop=bvop: ({m['r0']: f'({bvop} {r0(m)} {r1(m)})'}, 'init_mem', bv64(e), [])))
-        for v in (7, 100000):
-            cases.append((op, f'{op} r0, {v}',
-                          lambda a, m, s, e, bvop=bvop, v=v: ({m['r0']: f'({bvop} {r0(m)} {bv64(v)})'}, 'init_mem', bv64(e), [])))
-    # div / rem (unsigned, divisor != 0)
-    # Note: on AArch64, `rem` lowers to `udiv t0, d, s; msub d, t0, s, d` (= d - (d/u s)*s),
-    # which equals `bvurem d s` by the Euclidean division identity (bit-blasting 64-bit
-    # mul+div together is exponential in SAT, so we verify the exact algebraic form on a64
-    # and prove `a - (a /u b) * b == a %u b` as a dedicated Z3 lemma).
-    cases.append(('div', 'div r0, r1',
-                  lambda a, m, s, e: ({m['r0']: f'(bvudiv {r0(m)} {r1(m)})'}, 'init_mem', bv64(e),
-                                      [f'(not (= {r1(m)} {bv64(0)}))'])))
-    cases.append(('rem', 'rem r0, r1',
-                  lambda a, m, s, e: (
-                      {m['r0']: (f'(bvsub {r0(m)} (bvmul (bvudiv {r0(m)} {r1(m)}) {r1(m)}))'
-                                 if a == 'a64' else f'(bvurem {r0(m)} {r1(m)})')},
-                      'init_mem', bv64(e),
-                      [f'(not (= {r1(m)} {bv64(0)}))'])))
-    # shifts
-    for op, bvop in [('shl', 'bvshl'), ('shr', 'bvlshr'), ('sar', 'bvashr')]:
-        cases.append((op, f'{op} r0, 5',
-                      lambda a, m, s, e, bvop=bvop: ({m['r0']: f'({bvop} {r0(m)} {bv64(5)})'}, 'init_mem', bv64(e), [])))
-    # push / pop
-    cases.append(('push', 'push r0',
-                  lambda a, m, s, e: (
-                      {s: f'(bvsub {sp(s)} {bv64(ARCH_INFO[a][4])})'},
-                      store_le('init_mem', f'(bvsub {sp(s)} {bv64(ARCH_INFO[a][4])})', r0(m), 8),
-                      bv64(e), [])))
-    cases.append(('pop', 'pop r0',
-                  lambda a, m, s, e: (
-                      {m['r0']: load_le('init_mem', sp(s), 8), s: f'(bvadd {sp(s)} {bv64(ARCH_INFO[a][4])})'},
-                      'init_mem', bv64(e), [])))
-    # jmp & conditional branches (all 8 signed/unsigned)
-    cases.append(('jmp', 'jmp target',
-                  lambda a, m, s, e: ({}, 'init_mem', bv64(e + 4), [])))
-    for op, cmpfn in [
-        ('jeq', lambda a, b: f'(= {a} {b})'),
-        ('jne', lambda a, b: f'(not (= {a} {b}))'),
-        ('jlt', lambda a, b: f'(bvslt {a} {b})'),
-        ('jge', lambda a, b: f'(bvsge {a} {b})'),
-        ('jle', lambda a, b: f'(bvsle {a} {b})'),
-        ('jgt', lambda a, b: f'(bvsgt {a} {b})'),
-        ('jb',  lambda a, b: f'(bvult {a} {b})'),
-        ('jae', lambda a, b: f'(bvuge {a} {b})'),
-    ]:
-        cases.append((op, f'{op} r0, r1, target',
-                      lambda a, m, s, e, cmpfn=cmpfn: (
-                          {}, 'init_mem', f'(ite {cmpfn(r0(m), r1(m))} {bv64(e + 4)} {bv64(e)})', [])))
-        cases.append((op, f'{op} r0, 5, target',
-                      lambda a, m, s, e, cmpfn=cmpfn: (
-                          {}, 'init_mem', f'(ite {cmpfn(r0(m), bv64(5))} {bv64(e + 4)} {bv64(e)})', [])))
-    return cases
+# Host services need a contract for code outside the assembled instruction.
+DEFERRED = {'dev', 'l.sys', 'sys.read', 'sys.write', 'sys.close', 'sys.exit', 'sys.open', 'sys.mmap'}
 
-def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None):
-    lmap, decoder, nregs, sp_reg, _ = ARCH_INFO[arch]
-    inc = os.path.join(ROOT, 'lib', f'lira-{arch}.fi')
+
+def inputs(arch):
+    regs = ARCH_INFO[arch][0]
+    for op in (*ALU, 'div', 'rem', 'mov'):
+        for dst, src in product(regs, repeat=2):
+            yield op, (dst, src)
+    for op in ('set', *ALU):
+        for dst, imm in product(regs, IMMEDIATES):
+            yield op, (dst, imm)
+    for op in (*LOAD, *STORE):
+        offsets = OFFSETS
+        if arch != 'x64':
+            offsets += (-(1 << 40), 1 << 40)
+        # All register pairs in each addressing form, plus boundary offsets.
+        for dst, base in product(regs, repeat=2):
+            for off in (0, -1, 40000):
+                yield op, (dst, base, off)
+        for off in offsets:
+            if off not in (0, -1, 40000):
+                yield op, ('r0', 'r1', off)
+    for op in SHIFTS:
+        for dst, count in product(regs, range(1, 64)):
+            yield op, (dst, count)
+    for op in COMPARE:
+        for lhs, rhs in product(regs, regs):
+            for delta in (32, -FAR_TARGET[arch], FAR_TARGET[arch]):
+                yield op, (lhs, rhs, delta)
+        for rhs in IMMEDIATES:
+            for lhs in regs:
+                yield op, (lhs, rhs, 32)
+            yield op, ('r0', rhs, FAR_TARGET[arch])
+    for op in ('push', 'pop', 'getsp', 'callr'):
+        for reg in regs:
+            yield op, (reg,)
+    for op in ('lea', 'jmp', 'call'):
+        deltas = SHORT_TARGETS + (-FAR_TARGET[arch], FAR_TARGET[arch])
+        if op == 'lea':
+            if arch == 'a64':
+                deltas = SHORT_TARGETS + (-(1 << 20), (1 << 20) - 1, -1, 1)
+            for reg, delta in product(regs, deltas):
+                yield op, (reg, delta)
+        else:
+            for delta in deltas:
+                yield op, (delta,)
+    for op in ('begin', 'return', 'c.enter', 'c.leave', 'c.ret0'):
+        yield op, ()
+
+
+def statement(op, args, label):
+    if op in LOAD:
+        dst, base, off = args
+        return f'{op} {dst}, [{base} + {off}]'
+    if op in STORE:
+        src, base, off = args
+        return f'{op} [{base} + {off}], {src}'
+    if op in COMPARE or op in ('lea', 'jmp', 'call'):
+        args = (*args[:-1], f'{label} + {args[-1]}')
+    return ' '.join((op, ', '.join(map(str, args)))).rstrip()
+
+
+def expected(arch, op, args, origin, end):
+    regs, _, _, sp_id, slot = ARCH_INFO[arch]
+    init = 'init_mem'
+    mem = init
+    sp = f'init_r{sp_id}'
+    next_pc = bv64(end)
+    writes = {}
+    assumes = []
+
+    def value(arg):
+        return f'init_r{regs[arg]}' if isinstance(arg, str) else bv64(arg)
+
+    if op in ALU or op in SHIFTS:
+        dst, rhs = args
+        smt_op = (ALU | SHIFTS)[op]
+        writes[regs[dst]] = f'({smt_op} {value(dst)} {value(rhs)})'
+    elif op in ('set', 'mov'):
+        dst, rhs = args
+        writes[regs[dst]] = value(rhs)
+    elif op in ('div', 'rem'):
+        dst, src = args
+        a, b = value(dst), value(src)
+        quotient = f'(bvudiv {a} {b})'
+        assumes.append(f'(distinct {b} {bv64(0)})')
+        if arch == 'a64':
+            # Lira leaves division by zero undefined. Use UDIV's totalization
+            # there so the solver can cancel identical division terms.
+            quotient = f'(ite (= {b} {bv64(0)}) {bv64(0)} {quotient})'
+        # For b != 0, floor(a/b)*b <= a < 2^64, so neither the product
+        # nor the subtraction wraps. Euclidean division gives the remainder.
+        writes[regs[dst]] = (quotient if op == 'div'
+                            else f'(bvsub {a} (bvmul {quotient} {b}))' if arch == 'a64'
+                            else f'(bvurem {a} {b})')
+    elif op in LOAD or op in STORE:
+        reg, base, off = args
+        addr = f'(bvadd {value(base)} {bv64(off)})'
+        if op in LOAD:
+            writes[regs[reg]] = load_le(init, addr, LOAD[op])
+        else:
+            mem = store_le(init, addr, value(reg), STORE[op])
+    elif op in COMPARE:
+        a, b, delta = args
+        test = f'({COMPARE[op]} {value(a)} {value(b)})'
+        next_pc = f'(ite {test} {bv64(origin + delta)} {bv64(end)})'
+    elif op == 'lea':
+        dst, delta = args
+        writes[regs[dst]] = bv64(origin + delta)
+    elif op == 'getsp':
+        writes[regs[args[0]]] = sp
+    elif op == 'jmp':
+        next_pc = bv64(origin + args[0])
+    elif op in ('call', 'callr'):
+        next_pc = bv64(origin + args[0]) if op == 'call' else value(args[0])
+        # JALR clears bit 0. Portable code pointers are instruction-aligned.
+        if arch == 'rv64' and op == 'callr':
+            assumes.append(f'(= (bvand {next_pc} {bv64(3)}) {bv64(0)})')
+        if arch == 'x64':
+            writes[sp_id] = f'(bvsub {sp} {bv64(slot)})'
+            mem = store_le(mem, writes[sp_id], bv64(end), 8)
+        else:
+            writes[LINK[arch]] = bv64(end)
+    elif op in ('push', 'begin', 'c.enter'):
+        saved = (regs[args[0]],) if op == 'push' else SAVED[arch] if op == 'c.enter' else (
+            () if arch == 'x64' else (LINK[arch],))
+        for i, reg in enumerate(saved, 1):
+            writes[sp_id] = f'(bvsub {sp} {bv64(i * slot)})'
+            mem = store_le(mem, writes[sp_id], f'init_r{reg}', 8)
+        if op == 'c.enter':
+            writes[regs['ctx']] = value('r0')
+    elif op in ('pop', 'return', 'c.leave', 'c.ret0'):
+        saved = (regs[args[0]],) if op == 'pop' else tuple(reversed(SAVED[arch])) if op == 'c.leave' else (
+            (LINK[arch],) if op == 'return' and arch != 'x64' else ())
+        for i, reg in enumerate(saved):
+            writes[reg] = load_le(init, f'(bvadd {sp} {bv64(i * slot)})', 8)
+        count = len(saved)
+        if op != 'pop':
+            if arch == 'x64':
+                next_pc = load_le(init, f'(bvadd {sp} {bv64(count * slot)})', 8)
+                count += 1
+                if op in ('c.leave', 'c.ret0'):
+                    writes[0] = value('r0')
+            else:
+                next_pc = writes.get(LINK[arch], f'init_r{LINK[arch]}')
+                if arch == 'rv64':
+                    assumes.append(f'(= (bvand {next_pc} {bv64(3)}) {bv64(0)})')
+        if count:
+            writes[sp_id] = f'(bvadd {sp} {bv64(count * slot)})'
+    else:
+        raise ValueError(f'no Lira semantics for {op}')
+    return writes, mem, next_pc, assumes
+
+
+# ---- Assemble batches, pair actual bytes with SMT queries, and trace coverage ----
+
+def assemble_programs(library, programs, fiat, overlay=None, trace=False):
+    lines = [f'include "{library}"']
+    source_lines = []
+    for index, program in enumerate(programs):
+        label = f'proof{index}'
+        lines.append(f'{label}:')
+        source_lines.append(len(lines) + 1)
+        lines.extend(program.splitlines())
+    lines.append('proof_end:')
     with tempfile.TemporaryDirectory() as td:
-        fi = os.path.join(td, 'case.fi')
-        out = os.path.join(td, 'case.bin')
-        # Place target 4 bytes after instruction so taken != fallthrough!
-        with open(fi, 'w') as f:
-            f.write(f'include "{inc}"\n{asm_str}\nemit 4, 0\ntarget:\n')
-        cmd = [fiat]
+        source, binary, names, events = (Path(td, name) for name in ('proof.fi', 'out', 'names', 'trace'))
+        source.write_text('\n'.join(lines) + '\n')
+        cmd = [fiat, '--names', names]
+        if trace:
+            cmd += ['--trace', events]
         if overlay:
             cmd += ['--with', overlay]
-        cmd += [fi, out]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            return False, f'assemble error: {r.stderr.strip()}'
-        raw = open(out, 'rb').read()
-    code = raw[:-4]
-    end_pc = len(code)
-    try:
-        st = decoder(code, end_pc)
-    except Exception as e:
-        return False, f'decode error ({code.hex()}): {e}'
+        result = subprocess.run([*cmd, source, binary], capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or result.stdout.strip())
+        offsets = {}
+        with names.open() as file:
+            for line in file:
+                name, value, *_ = line.split()
+                if name.startswith('proof'):
+                    offsets[name] = int(value)
+        raw = binary.read_bytes()
+        # Count only the final settling round. Earlier rounds may speculate on arms.
+        coverage = defaultdict(set)
+        if trace:
+            index_by_line = {line: i for i, line in enumerate(source_lines)}
+            parents = {}
+            round_number = 0
+            with events.open() as file:
+                for line in file:
+                    ev = json.loads(line)
+                    if ev['round'] != round_number:
+                        round_number = ev['round']
+                        parents.clear()
+                        coverage.clear()
+                    if ev['kind'] == 'cell':
+                        if ev['file'] == str(source) and ev['line'] in index_by_line:
+                            parents[ev['id']] = index_by_line[ev['line']]
+                    elif ev['parent'] in parents:
+                        index = parents[ev['parent']]
+                        parents[ev['id']] = index
+                        coverage[index].add((ev['file'], ev['line'], ev['arm']))
+    starts = [offsets[f'proof{i}'] for i in range(len(programs))] + [offsets['proof_end']]
+    return [(raw[start:end], start, coverage[i])
+            for i, (start, end) in enumerate(zip(starts, starts[1:]))]
 
-    exp_regs, exp_mem, exp_pc, assumes = spec_fn(arch, lmap, sp_reg, end_pc)
 
-    # Build SMT-LIB2 QF_ABV query
-    smt = ['(set-logic QF_ABV)']
-    for i in range(nregs):
-        smt.append(f'(declare-const init_r{i} (_ BitVec 64))')
-    smt.append('(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))')
-    for a in assumes:
-        smt.append(f'(assert {a})')
+def assemble(arch, statements, fiat, overlay=None, trace=False):
+    programs = [statement(op, args, f'proof{i}') for i, (op, args) in enumerate(statements)]
+    return assemble_programs(Path(ROOT, 'lib', f'lira-{arch}.fi'), programs, fiat, overlay, trace)
 
-    # Frame condition: all portable Lira regs + sp must match specification
-    checks = []
-    watched = set(lmap.values()) | {sp_reg}
-    for ridx in sorted(watched):
-        want = exp_regs.get(ridx, f'init_r{ridx}')
-        checks.append(f'(= {st.r(ridx)} {want})')
-    # For x64 div/rem, push/pop spills scratch slots strictly below initial SP ([sp-16..sp-1]);
-    # prove memory is untouched at every address >= init_sp (with no wraparound).
-    if arch == 'x64' and (asm_str.startswith('div ') or asm_str.startswith('rem ')):
-        smt.append('(declare-const probe_addr (_ BitVec 64))')
-        smt.append(f'(assert (bvuge init_r{sp_reg} {bv64(64)}))')
-        smt.append(f'(assert (bvuge probe_addr init_r{sp_reg}))')
-        checks.append(f'(= (select {st.mem} probe_addr) (select {exp_mem} probe_addr))')
+
+def mismatch(arch, op, args, code, origin):
+    regs, decode, _, sp, _ = ARCH_INFO[arch]
+    end = origin + len(code)
+    st = decode(code, end, origin)
+    writes, mem, next_pc, assumes = expected(arch, op, args, origin, end)
+    watched = set(regs.values()) | {sp} | writes.keys()
+    if arch in LINK:
+        watched.add(LINK[arch])
+    checks = [(st.r(reg), writes.get(reg, f'init_r{reg}')) for reg in sorted(watched)]
+    if arch == 'x64' and op in ('div', 'rem'):
+        # Allow exactly the two spill slots immediately below the incoming SP.
+        assumes.append(f'(bvuge (bvsub probe_addr (bvsub init_r{sp} {bv64(16)})) {bv64(16)})')
+        checks.append((f'(select {st.mem} probe_addr)', f'(select {mem} probe_addr)'))
     else:
-        checks.append(f'(= {st.mem} {exp_mem})')
-    checks.append(f'(= {st.cond_pc} {exp_pc})')
-    smt.append(f'(assert (not (and {" ".join(checks)})))')
-    smt.append('(check-sat)')
+        checks.append((st.mem, mem))
+    checks.append((st.cond_pc, next_pc))
+    diffs = [f'(distinct {actual} {want})' for actual, want in checks if actual != want]
+    if not diffs:
+        return 'false'
+    return f'(and true {" ".join(assumes)} (or false {" ".join(diffs)}))'
 
-    z = subprocess.run(['z3', '-T:5', '-smt2', '-in'], input='\n'.join(smt) + '\n',
-                       capture_output=True, text=True)
-    res = z.stdout.strip().splitlines()[0] if z.stdout.strip() else z.stderr.strip()
-    if res == 'unsat':
-        return True, f'unsat ({len(code)}B)'
-    return False, f'{res} ({code.hex()})'
+
+def solve(arch, formulas):
+    _, _, nregs, _, _ = ARCH_INFO[arch]
+    smt = ['(set-logic QF_ABV)']
+    smt.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
+    smt.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
+                '(declare-const probe_addr (_ BitVec 64))'])
+    for formula in formulas:
+        smt.extend(['(push)', f'(assert {formula})', '(check-sat)', '(pop)'])
+    result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
+                            capture_output=True, text=True, check=True)
+    answers = result.stdout.splitlines()
+    if len(answers) != len(formulas) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
+        raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
+    return answers
+
+
+def source_arms(arch):
+    """Trace keys for each direct lowering arm and selected native encoder arms."""
+    paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
+    native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
+              'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
+              'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
+    entries = {}
+    deferred = {}
+    for path in paths:
+        rule = None
+        depth = 0
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            line = line.split(';', 1)[0].strip()
+            if line == 'rule' or line.startswith('rule '):
+                rule = (number, line.split('=>')[0].strip())
+                entries[str(path), number, 0] = rule[1]
+                arm = 0
+                depth = int('=>' not in line)
+            elif rule is not None and depth == 1 and line.startswith('|'):
+                entries[str(path), rule[0], arm] = rule[1] + ' ' + line.split('=>')[0].strip()
+                arm += 1
+            elif rule is not None and line.startswith('if '):
+                depth += 1
+            elif rule is not None and line == 'end':
+                depth -= 1
+                if depth == 0:
+                    rule = None
+
+    for key, pattern in list(entries.items()):
+        path = Path(key[0])
+        head = pattern.split()[1] if pattern != 'rule' else '<shape>'
+        # Native libraries include unrelated forms. For these helpers, require
+        # the explicitly ratcheted paths used by the portable lowering.
+        if path == paths[1] and (head not in native or ' |' not in pattern):
+            del entries[key]
+        elif head in DEFERRED:
+            deferred[key] = entries.pop(key)
+        elif arch == 'rv64' and pattern == 'rule jeq a:reg, v':
+            # An assert-only rejection, checked by spikes/prove_sequences.py.
+            del entries[key]
+    return entries, deferred
+
 
 def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=False):
-    cases = build_cases()
-    if rule_filter:
-        cases = [c for c in cases if c[0] == rule_filter]
-    total = 0
-    failed = 0
+    success = True
     for arch in archs:
-        arch_ok = 0
-        for head, asm_str, spec_fn in cases:
-            total += 1
-            ok, msg = prove_case(arch, asm_str, spec_fn, fiat=fiat, overlay=overlay)
-            if ok:
-                arch_ok += 1
-                if verbose:
-                    print(f'  PROVED {arch:4s} {asm_str:24s} -> {msg}')
-            else:
-                failed += 1
-                print(f'  FAIL   {arch:4s} {asm_str:24s} -> {msg}', file=sys.stderr)
-        print(f'prove: {arch}: {arch_ok}/{len(cases)} Lira lowering rules formally proved (z3 QF_ABV unsat)')
-    return failed == 0
+        cases = (case for case in inputs(arch) if rule_filter in (None, case[0]))
+        proved = Counter()
+        failures = 0
+        total = 0
+        remaining, deferred = source_arms(arch)
+        checked = Counter()
+        while batch := list(islice(cases, 128)):
+            total += len(batch)
+            emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
+            formulas = []
+            for (op, args), (code, origin, arms) in zip(batch, emitted):
+                try:
+                    formulas.append(mismatch(arch, op, args, code, origin))
+                except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
+                    print(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})', file=sys.stderr)
+                    formulas.append('true')
+            for ((op, args), (code, origin, arms), result) in zip(batch, emitted, solve(arch, formulas)):
+                if result == 'unsat':
+                    proved[op] += 1
+                    checked.update(arms)
+                else:
+                    failures += 1
+                    print(f'  FAIL {arch} {statement(op, args, str(origin))}: {result} ({code.hex()})', file=sys.stderr)
+                    if overlay:
+                        break
+            if failures and overlay:
+                break
+
+        if not overlay and not rule_filter:
+            for (path, line, arm), pattern in remaining.items():
+                count = checked[path, line, arm]
+                location = f'{Path(path).name}:{line} arm {arm + 1}'
+                if count:
+                    if verbose:
+                        print(f'  {location}: {pattern} ({count} proved cases)')
+                else:
+                    failures += 1
+                    print(f'  FAIL {location}: no proved case for {pattern}', file=sys.stderr)
+            for (path, line, arm), pattern in deferred.items():
+                print(f'  pending {Path(path).name}:{line} arm {arm + 1}: {pattern}')
+            print(f'  {sum(key in checked for key in remaining)}/{len(remaining)} required traced arms reached')
+        if verbose:
+            for op, count in sorted(proved.items()):
+                print(f'  {op}: {count} proved cases')
+        if arch == 'a64' and rule_filter in (None, 'rem'):
+            print('  AArch64 rem: SMT checks a - (a /u b) * b; Euclidean division gives the remainder for b != 0.')
+        if arch == 'x64' and rule_filter in (None, 'div', 'rem'):
+            print('  x86-64 div/rem: memory equality excludes the 16-byte spill area below incoming SP.')
+        print(f'prove: {arch}: {sum(proved.values())}/{total} operand cases proved (Z3 QF_ABV unsat)')
+        success = success and total > 0 and failures == 0
+    return success
+
 
 def main():
-    ap = argparse.ArgumentParser(description='Z3 SMT bit-vector equivalence prover for Fiat Lira rules')
+    ap = argparse.ArgumentParser(description='Check emitted Lira operand cases with Z3')
     ap.add_argument('--arch', default='all', choices=['x64', 'a64', 'rv64', 'all'])
-    ap.add_argument('--with', dest='overlay', default=None, help='Overlay .fi to verify')
-    ap.add_argument('--rule', default=None, help='Prove only cases for this Lira rule head')
-    ap.add_argument('--fiat', default=DEFAULT_FIAT)
-    ap.add_argument('-v', '--verbose', action='store_true')
+    ap.add_argument('--with', dest='overlay', help='Overlay .fi to check')
+    ap.add_argument('--rule', dest='rule_filter', help='Check only this Lira instruction')
+    ap.add_argument('--fiat', default=DEFAULT_FIAT, help='Path to the Fiat CLI with --names and --trace')
+    ap.add_argument('-v', '--verbose', action='store_true', help='Show counts per instruction and arm')
     args = ap.parse_args()
-    archs = ['x64', 'a64', 'rv64'] if args.arch == 'all' else [args.arch]
-    ok = prove_all(archs, overlay=args.overlay, rule_filter=args.rule, fiat=args.fiat, verbose=args.verbose)
+    archs = ARCH_INFO if args.arch == 'all' else [args.arch]
+    try:
+        ok = prove_all(archs, overlay=args.overlay, rule_filter=args.rule_filter, fiat=args.fiat, verbose=args.verbose)
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        print(f'prove: {err}', file=sys.stderr)
+        ok = False
     sys.exit(0 if ok else 1)
+
 
 if __name__ == '__main__':
     main()

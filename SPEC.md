@@ -156,7 +156,7 @@ Nesting deeper than 256 is an error. Recursion is the only loop.
 
 So blocks, loops, structures and peepholes are all library rules.
 
-`spikes/forward.fi` shows the usual form: find a store, a gap of up to eight statements that touch neither register nor memory and contain no label or call, then a load of the same place; replace the load with a register copy.
+`spikes/forward.fi` replaces a load immediately after a store to the same address with a register copy.
 
 **A gap is only as safe as its `!` lines.** They see what is written, not what instructions do implicitly: that `div` destroys `rdx`, or that two addresses coincide. List such instructions by name, or track them with ghosts. Moving code across a gap always needs `! l:`.
 

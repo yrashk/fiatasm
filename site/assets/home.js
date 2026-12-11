@@ -165,7 +165,7 @@
       { off: '0x07', bytes: '48 01 c8', asm: 'add rax, rcx', native: 'lib/x64.fi :: rule add d:reg, s:reg', lira: 'lib/lira-x64.fi :: rule add r0, r1', from: 'Intel SDM Vol. 2A, ADD – Add (REX.W + 01 /r)', proof: 'Z3 QF_ABV unsat (12/57)', link: 'rules/#x64:add' },
       { off: '0x0a', bytes: '48 8b 41 08', asm: 'mov rax, [rcx + 8]', native: 'lib/x64.fi :: rule mov d:reg, [b:reg + disp] (disp8 arm)', lira: 'lib/lira-x64.fi :: rule ld r0, [r1 + 8]', from: 'Intel SDM Vol. 2B, MOV – ModRM disp8', proof: 'Z3 QF_ABV unsat (44/57)', link: 'rules/#x64:mov' },
       { off: '0x0e', bytes: 'eb f0', asm: 'jmp .loop', native: 'lib/x64.fi :: rule jmp t (short rel8 ratchet arm)', lira: 'lib/lira-x64.fi :: rule jmp .loop', from: 'Intel SDM Vol. 2A, JMP – Jump (EB cb)', proof: 'Settled round 2 (ratchet locked)', link: 'rules/#x64:jmp' },
-      { off: '0x10', bytes: 'c3', asm: 'ret', native: 'lib/x64.fi :: rule ret', lira: 'lib/lira-x64.fi :: rule return', from: 'Intel SDM Vol. 2B, RET – Return (C3)', proof: 'Z3 QF_ABV unsat (57/57)', link: 'rules/#x64:ret' },
+      { off: '0x10', bytes: 'c3', asm: 'ret', native: 'lib/x64.fi :: rule ret', lira: 'lib/lira-x64.fi :: rule return', from: 'Intel SDM Vol. 2B, RET – Return (C3)', proof: 'Z3 QF_ABV unsat', link: 'rules/#x64:ret' },
     ];
     const rib = document.getElementById('xray-ribbon');
     const tr = document.getElementById('xray-trace');
