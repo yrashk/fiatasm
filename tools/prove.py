@@ -122,8 +122,9 @@ class SymState:
 
 # ---- Native decoders -> symbolic SMT-LIB2 transitions ----
 
-def decode_x64(code, end_pc, origin=0):
-    st = SymState(16, sp_reg=4)
+def decode_x64(code, end_pc, origin=0, *, state=None):
+    st = state if state is not None else SymState(16, sp_reg=4)
+    st.cond_pc = None
     p = 0
     n = len(code)
     while p < n:
@@ -431,8 +432,9 @@ def decode_x64(code, end_pc, origin=0):
         st.cond_pc = bv64(end_pc)
     return st
 
-def decode_a64(code, end_pc, origin=0):
-    st = SymState(32, sp_reg=31, zero_reg=None)
+def decode_a64(code, end_pc, origin=0, *, state=None):
+    st = state if state is not None else SymState(32, sp_reg=31, zero_reg=None)
+    st.cond_pc = None
     skip_final = None
     # In AArch64, reg 31 is SP in load/store/add-imm and XZR in data-processing.
     def r_zr(i):
@@ -747,6 +749,19 @@ ARCH_INFO = {
     'a64':  (A64_LIRA,  decode_a64,  32, 31, 16),
     'rv64': (RV64_LIRA, decode_rv64, 32, 2,  16),
 }
+
+
+def call_boundary(decode, code, start, stride=1):
+    """Decode through an out-of-line transfer in a call with an inline continuation."""
+    for size in range(stride, len(code) + 1, stride):
+        try:
+            state = decode(code[:size], start + size, start)
+        except (ValueError, NotImplementedError, IndexError, KeyError, struct.error):
+            continue
+        if state.cond_pc != bv64(start + size):
+            return size, state
+    raise ValueError('call lowering has no out-of-line control transfer')
+
 
 # ---- Independent Lira specification and proof inputs ----
 

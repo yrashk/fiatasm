@@ -16,6 +16,7 @@ from unicorn import arm64_const, riscv_const, x86_const
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ALU, ARCH_INFO, COMPARE, LINK, LOAD, ROOT, SHIFTS, STORE, assemble, assemble_programs, inputs
 from prove_sequences import TRANSLATED_REGS
+from prove_stack import NESTED_LAYOUTS, assemble_nested, nested_checks
 
 MASK = (1 << 64) - 1
 CODE = 0x400000
@@ -252,6 +253,38 @@ def check_arithmetic_branches(arch, fiat):
     print(f'models: {arch}: {count} arithmetic and shift branch paths cross-checked in Unicorn', flush=True)
 
 
+def check_nested_calls(arch, fiat):
+    _, _, _, sp, _ = ARCH_INFO[arch]
+    for layout in NESTED_LAYOUTS:
+        blocks = assemble_nested(arch, layout, fiat, CODE)
+        _, state = nested_checks(arch, blocks)
+        model = compile_transition(state)
+        u, reg_ids, pc_id = emulator(arch)
+        u.mem_map(CODE, 0x1000)
+        u.mem_map(STACK, 0x1000)
+        for addr, code in blocks.values():
+            if code:
+                u.mem_write(addr, code)
+        start_sp = STACK + 0x800
+        memory_start = start_sp - 64
+        data = bytes(range(128))
+        memory = {memory_start + i: byte for i, byte in enumerate(data)}
+        u.mem_write(memory_start, data)
+        regs = [0xfedcba9876543210 ^ index for index in range(len(reg_ids))]
+        regs[0], regs[sp] = 7, start_sp
+        expected_regs, expected_pc, expected_mem = model(regs, memory)
+        for reg_id, value in zip(reg_ids, regs, strict=True):
+            u.reg_write(reg_id, value)
+        start, _ = blocks['entry']
+        end, _ = blocks['done']
+        u.emu_start(start, end, count=64)
+        actual_mem = u.mem_read(memory_start, len(data))
+        if (tuple(u.reg_read_batch(reg_ids)) != expected_regs or u.reg_read(pc_id) != expected_pc
+                or actual_mem != bytes(expected_mem[memory_start + i] for i in range(len(data)))):
+            raise AssertionError(f'{arch} nested call decoder mismatch for layout beginning at {layout[0]}')
+    print(f'models: {arch}: {len(NESTED_LAYOUTS)} nested call layouts cross-checked in Unicorn', flush=True)
+
+
 def check_narrow_loads(arch, fiat):
     library = Path(ROOT, 'lib', 'x64.fi' if arch == 'x64' else 'x64-on-a64.fi')
     cases = (('al', 'rax', 0), ('sil', 'r12', 4096), ('ax', 'rax', -257), ('di', 'rdi', 8192),
@@ -385,6 +418,7 @@ def main():
         if arch in ('x64', 'a64'):
             check_narrow_loads(arch, args.fiat)
             check_arithmetic_branches(arch, args.fiat)
+            check_nested_calls(arch, args.fiat)
         if arch == 'a64':
             check_compare_zero(args.fiat)
         samples(arch, args.count, args.fiat)

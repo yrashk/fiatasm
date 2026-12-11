@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
+
 - **Check the register class stored in a flag ghost.** A 32-bit translated `add` recorded a word register and the next `je` failed to find a `CBZ` rule. The zero-extended full register supports the branch and keeps alias invalidation based on the same register number.
 
 - **Exercise the first unencodable device displacement.** x86-64 `dev 0x10000000` emitted the bits for a signed negative displacement, even though the index was positive. Prove the scaled offset at the indirect call and preserve the existing bytes for small slots.

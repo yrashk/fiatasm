@@ -30,3 +30,9 @@ x86-64 implements Total Store Order (TSO): every load has acquire semantics, eve
 **Translation modes (opt-in via overlay or library flag):**
 - **Single-threaded / data-race-free (default):** plain `ldr`/`str` for ordinary memory ops; `mfence` -> `dmb ish`; `lfence` -> `dmb ishld`; `sfence` -> `dmb ishst`; `lock.xadd` -> `ldaddal`; `lock.cmpxchg` -> `casal`.
 - **Strict TSO preservation (for lock-free concurrent x86-64 code):** lower loads to `ldar` and stores to `stlr` (or wrap with `dmb ish` where addressing modes require base+offset), paying the AArch64 barrier cost only when requested via an overlay (`--with lib/tso.fi`).
+
+## 4. Stack and direct calls (implemented)
+
+Stack slots are eight bytes on x86-64 and sixteen bytes on AArch64. A native x86-64 call saves the new return address on the stack. The AArch64 wrapper saves the incoming `x30` before `BL` and restores it after the callee returns. Stack offsets and saved return-address values follow the target's layout.
+
+The proof follows assembled calls and returns with symbolic register and memory values. It checks the intended continuation at each return, exact stack writes, and preservation of the incoming stack pointer and link register when control returns to the caller.

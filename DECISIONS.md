@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Compose translated calls by carrying symbolic machine state across explicit decoder boundaries (`#79`). Check each destination and stack depth on the way to the caller, then compare the exact final writes under each native slot layout. Revisit the proof structure when translated control flow needs exploration of multiple paths.
 - 2026-12-11. Record the full AArch64 register in the translator's zero-result ghost (`#79`). A word write clears the upper half, and the native `CBZ`/`CBNZ` rules consume the full register class. Revisit if the translator adopts explicit width-specific zero branches.
 - 2026-12-11. Match native x86 MOV width checks in the AArch64 translator (`#79`). An untyped immediate capture could accept a mismatched source register, and truncation hid an out-of-range 32-bit literal. Keep the accepted bit range aligned with native `emit 4`.
 - 2026-12-11. Check device index scaling before emission and use the x86-64 full-width address helper beyond signed disp32 (`#79`). Keep the existing direct call for normal slots. Compose symbolic address proofs with assembled call-boundary and return checks. Revisit the offset domain if the device table ABI changes.
