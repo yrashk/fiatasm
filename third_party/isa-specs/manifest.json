@@ -258,6 +258,14 @@
         "tileir/include/cuda_tile/Dialect/CudaTile/IR/AttrDefs.td": {
           "bytes": 60882,
           "sha256": "6d1fc548030a05cacd8ab5fcabf1744ea2457d64476f4c7b73f5522d6cc05413"
+        },
+        "tileir/include/cuda_tile/Dialect/CudaTile/IR/PreviewOps.td": {
+          "bytes": 17630,
+          "sha256": "d194940fe2081a94c90a2e54ed8b0f3d6724a93eb3d45b508f214cc48885699c"
+        },
+        "tileir/include/cuda_tile/Dialect/CudaTile/IR/PreviewFeatures.td": {
+          "bytes": 1334,
+          "sha256": "9004177fe6a46d1852860d49c24151448b14065b93f48dcb94b0b056b680cffc"
         }
       }
     }

@@ -4010,23 +4010,25 @@ def generate_air(cache_dir=None, online=False):
 
 def generate_tileir(cache_dir=None, online=False):
     sources = []
-    for name in ('BytecodeOpcodes.td', 'Ops.td', 'AttrDefs.td'):
+    for name in ('BytecodeOpcodes.td', 'Ops.td', 'AttrDefs.td', 'PreviewOps.td', 'PreviewFeatures.td'):
         rel = f'tileir/{tileir_spec.IR_PATH}/{name}'
         sources.append(read_spec(rel, f'{tileir_spec.UPSTREAM}/{name}',
                                  os.path.join(cache_dir, rel) if cache_dir else None,
                                  online=online).decode('utf-8'))
     out = [
-        '; tileir-ext.fi – generated CUDA Tile IR 13.1 fixed-arity operations.',
+        '; tileir-ext.fi – generated CUDA Tile IR operation records.',
         '; Source: vendored NVIDIA cuda-tile main, BytecodeOpcodes.td, Ops.td and AttrDefs.td.',
         '; Regenerate with python3 tools/gen_isa_rules.py tileir.',
         '; Layer: native instructions, included by lib/tileir.fi. No machine registers.',
-        '; Supply result type indices, attributes, then SSA operand indices.',
+        '; Fixed forms take result type indices, attributes, then SSA indices.',
         '; Unit attributes are 0/1 inputs combined in declaration order in the optional mask.',
         '; Callers supply valid type/SSA indices and enforce the operation’s type constraints.',
         '',
     ]
     cases = []
-    for encoding in tileir_spec.fixed_encodings(*sources):
+    for profiles in tileir_spec.fixed_profiles(*sources[:3]):
+        low, _ = profiles[0]
+        high, encoding = profiles[-1]
         opcode = encoding.opcode
         names = [name for name, _, _ in encoding.fields]
         head = f'tileir.{opcode.mnemonic}'
@@ -4036,13 +4038,24 @@ def generate_tileir(cache_dir=None, online=False):
             f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
             f'rule {head}' + (' ' + ', '.join(names) if names else ''),
         ]
-        for name, _, values in encoding.attributes:
+        out.append(f'    tileir.field.version {low}, {high}')
+        for index, (name, _, values) in enumerate(encoding.attributes):
             if values:
                 if values == tuple(range(values[0], values[-1] + 1)):
                     condition = f'({name} >= {values[0]}) & ({name} <= {values[-1]})'
                 else:
                     condition = ' | '.join(f'({name} == {value})' for value in values)
                 out.append(f'    assert {condition}, "invalid Tile IR {name}"')
+                previous = set(profiles[0][1].attributes[index][2])
+                for minor, profile in profiles[1:]:
+                    domain = set(profile.attributes[index][2])
+                    if not previous <= domain:
+                        raise ValueError(f'{opcode.name}: {name} values removed in 13.{minor}')
+                    added = sorted(domain - previous)
+                    if added:
+                        cond = ' | '.join(f'({name} == {value})' for value in added)
+                        out.extend([f'    if {cond}', f'        tileir.field.version {minor}, {high}', '    end'])
+                    previous = domain
         out.append(f'    tileir.uleb 0x{opcode.value:x}')
         out.extend(f'    tileir.field.index {name}' for name, _, _ in encoding.results)
         units = [name for name, kind, _ in encoding.attributes if kind == 'unit']
@@ -4055,7 +4068,25 @@ def generate_tileir(cache_dir=None, online=False):
                 out.append(f'    {encoder} {name}')
         out += ['end', '']
         cases.append(head)
-    return '\n'.join(out), len(cases), len(cases), cases
+    declarations = tileir_spec.operations(sources[1])
+    for opcode, pattern, fields in tileir_spec.record_encodings(sources[0], *sources[3:]):
+        head = opcode.head
+        if opcode.family == 'Preview':
+            guards = ['    tileir.field.preview_simt']
+        else:
+            minor = declarations[opcode.name].version[1]
+            guards = [f'    tileir.field.version {minor}, {tileir_spec.LATEST[1]}']
+        out.extend([
+            '@says "encode the operation header and its opcode-specific fields"',
+            f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            f'rule {head} {pattern}',
+            *guards,
+            f'    tileir.uleb 0x{opcode.value:x}',
+            *(f'    {field}' for field in fields),
+            'end', '',
+        ])
+        cases.append(head)
+    return '\n'.join(out), len(set(cases)), len(cases), cases
 
 
 def main():

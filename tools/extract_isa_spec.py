@@ -778,8 +778,13 @@ def extract_tileir():
     opcodes = tileir_spec.opcodes(txt)
     public_ops = [op.mnemonic for op in opcodes if op.family == 'Public']
     preview_ops = [op.mnemonic for op in opcodes if op.family == 'Preview']
-    encodings = tileir_spec.fixed_encodings(txt, tileir_spec.read('Ops.td'), tileir_spec.read('AttrDefs.td'))
-    aliases = {f'tileir.{name}': [name] for name in sorted(e.opcode.mnemonic for e in encodings)}
+    profiles = tileir_spec.fixed_profiles(txt, tileir_spec.read('Ops.td'), tileir_spec.read('AttrDefs.td'))
+    records = tileir_spec.record_encodings(txt, tileir_spec.read('PreviewOps.td'), tileir_spec.read('PreviewFeatures.td'))
+    supported = {f'tileir.{name}': [name] for name in tileir_spec.STRUCTURAL_OPS}
+    supported.update({f'tileir.preview.{name}': [name] for name in tileir_spec.PREVIEW_STRUCTURAL_OPS})
+    supported.update({forms[0][1].opcode.head: [forms[0][1].opcode.mnemonic] for forms in profiles})
+    supported.update({op.head: [op.mnemonic] for op, _, _ in records})
+    aliases = dict(sorted(supported.items()))
 
     families = [
         {
@@ -793,9 +798,10 @@ def extract_tileir():
     if preview_ops:
         families.append({
             'id': 'tileir-preview',
-            'name': 'CUDA Tile IR Preview Bytecode Operations (0x4000–0x4FFF)',
+            'name': 'CUDA Tile IR Public Preview Operations (13.5 SIMT opt-in)',
             'extension': 'Preview',
             'manual_ref': 'cuda-tile-spec: BytecodeOpcodes.td (PreviewOpcode)',
+            'notes': 'SIMT opt-in. Exact Tile IR 13.5 with the public-preview tag. Requires --preview=simt for NVIDIA tools.',
             'instructions': sorted(set(preview_ops)),
         })
 
@@ -809,7 +815,8 @@ def extract_tileir():
         'lira_library': None,
         'internal_prefixes': ['tileir.field.'],
         'internal_rules': [],
-        'pseudo_rules': ['tileir.end', 'tileir.header', 'tileir.section', 'tileir.sleb', 'tileir.uleb'],
+        'pseudo_rules': ['tileir.block', 'tileir.end', 'tileir.header', 'tileir.region',
+                         'tileir.section', 'tileir.sleb', 'tileir.uleb'],
         'mnemonic_aliases': aliases,
         'spec_source': {
             'extractor': 'tools/extract_isa_spec.py tileir',
@@ -827,7 +834,7 @@ def extract_tileir():
             {
                 'id': 'cuda-tile-spec',
                 'title': 'NVIDIA CUDA Tile IR Specification, §5 Binary Format',
-                'revision': 'CUDA 13.5 (13.1 bytecode target)',
+                'revision': 'CUDA 13.5 (13.1–13.5 public bytecode and 13.5 public-preview SIMT)',
                 'url': 'https://docs.nvidia.com/cuda/tile-ir/13.5/sections/bytecode.html',
             }
         ],

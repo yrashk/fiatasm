@@ -26,6 +26,12 @@ title = 'Static x86-64 to AArch64 Translation'
 summary = 'Translating x86-64 assembly to AArch64 machine code with ordinary rules and ghost flags.'
 
 [[guide]]
+slug = 'tileir'
+path = 'docs/TILEIR.md'
+title = 'CUDA Tile IR Bytecode'
+summary = 'Public bytecode through 13.5 and opt-in, version-locked SIMT preview records.'
+
+[[guide]]
 slug = 'isa-protocol'
 path = 'docs/ISA_PROTOCOL.md'
 title = 'ISA Contribution Protocol'
