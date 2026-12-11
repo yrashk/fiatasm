@@ -45,7 +45,7 @@ struct Sym {
   char *name; int len; u64 hash; Sym *next;
   Val val, old; int round;                       /* the decree. round = when it was made; readable this round and the next */
   Rule *rules, *over; int rround;           /* rules under this head, newest first */
-  int ghost; Val gval, glast; int ground, gflow;   /* ghost register */
+  int ghost, capd; Val gval, glast; int ground, gflow;   /* ghost register; capd: a capture of the rule being parsed */
   int floor;                                /* when the symbol names an invocation path */
   char *file; i64 filen; int loaded;        /* when the symbol names a file */
   char *ubytes; i64 ulen; int has_unit;     /* when the symbol names a `use` unit */
@@ -162,7 +162,7 @@ enum { STMT, IF, RULE, SHAPE };
 struct Node { int k; Span t; Nodes a, b; Rule *r; Shape *sh; Where w; };
 static Node *add(Nodes *v, Node n) {
   if (v->c == v->cap) v->n = realloc(v->n, sizeof(Node) * (size_t)(v->cap = v->cap * 2 + 4));
-  if (n.k == STMT && n.t.n > 1 && is(n.t.t[0], ID, k_ghost) && n.t.t[1].k == ID) n.t.t[1].u.s->ghost = 1;
+  if (n.k == STMT && n.t.n > 1 && is(n.t.t[0], ID, k_ghost) && n.t.t[1].k == ID && !n.t.t[1].u.s->capd) n.t.t[1].u.s->ghost = 1;
   v->n[v->c] = n; return &v->n[v->c++];
 }
 static Pat *pattern(Span t, int *np, Where w) {
@@ -179,6 +179,7 @@ static Pat *pattern(Span t, int *np, Where w) {
   }
   *np = n; return p;
 }
+static void capmark(Pat *p, int n, Sym *many, int on) { for (int i = 0; i < n; i++) if (!p[i].lit) p[i].cap->capd = on; if (many) many->capd = on; }   /* SPEC 5.2: a capture after `ghost` is not a ghost */
 static int find(Span t, Sym *op) { for (int i = 0; i < t.n; i++) if (is(t.t[i], OP, op)) return i; return -1; }
 static Span cut(Span t, int a, int b) { return (Span){t.t + a, b > a ? b - a : 0}; }
 static int at_end(int p) { return p < nL && L[p].t.n == 1 && is(L[p].t.t[0], ID, k_end); }
@@ -229,15 +230,17 @@ static int parse(Nodes *out, int p, int inner) {
         }
         if (!s->nl || s->l[0].many || s->l[s->nl-1].many) die(w, "a shape begins and ends with a statement");
         Span g = L[q].t; if (g.n > 1) { if (!is(g.t[1], ID, k_if)) die(w, "expected => or => if E"); s->guard = cut(g, 2, g.n); }
+        for (int i = 0; i < s->nl; i++) capmark(s->l[i].pat, s->l[i].np, s->l[i].many, 1);
         p = parse(&s->body, q + 1, 1); if (!at_end(p)) die(w, "block has no end");
+        for (int i = 0; i < s->nl; i++) capmark(s->l[i].pat, s->l[i].np, s->l[i].many, 0);
         p++; n.k = SHAPE; n.sh = s; add(out, n); continue;
       }
       Rule *r = n.r = NEW(P, Rule, 1); n.k = RULE; Node one = {0}; one.w = w;
       if (a >= 0) {
-        r->pat = pattern(cut(t, 1, a), &r->np, w); r->arm = NEW(P, Arm, 1); r->na = 1;
+        r->pat = pattern(cut(t, 1, a), &r->np, w); r->arm = NEW(P, Arm, 1); r->na = 1; capmark(r->pat, r->np, 0, 1);
         one.t = cut(t, a + 1, t.n); add(&r->arm[0].body, one); p++;
       } else {
-        r->pat = pattern(cut(t, 1, t.n), &r->np, w); p++;
+        r->pat = pattern(cut(t, 1, t.n), &r->np, w); p++; capmark(r->pat, r->np, 0, 1);
         int cap = 0, d = 0; for (int q = p; q < nL; q++) { if (begins(q, ID, k_if)) d++; else if (at_end(q)) { if (!d) break; d--; } else if (!d && begins(q, OP, o_bar)) cap++; }
         r->arm = NEW(P, Arm, cap + 1);
         if (!begins(p, OP, o_bar)) { p = parse(&r->arm[0].body, p, 1); r->na = 1; }
@@ -249,7 +252,7 @@ static int parse(Nodes *out, int p, int inner) {
         if (!at_end(p)) die(w, "block has no end");
         p++;
       }
-      add(out, n);
+      capmark(r->pat, r->np, 0, 0); add(out, n);
     } else if (is(h, ID, k_end) || is(h, ID, k_else)) die(w, h.u.s == k_end ? "stray end" : "stray else");
     else { Node n = {0}; n.t = t; n.w = w; add(out, n); p++; }
   }
@@ -562,6 +565,7 @@ static void set_ghost(Span t) {
     mem = 1; if (!num(eval(cut(t, 3, j - 1)), &ix)) { ERR("ghost: unknown index"); return; } i = j;
   }
   if (i >= t.n || t.t[1].k != ID || !is(t.t[i], OP, o_eq)) { ERR("ghost NAME = E, or ghost NAME[E] = E"); return; }
+  if (!s->ghost) { ERR("ghost: %s is not a ghost", s->name); return; }
   Span e = cut(t, i + 1, t.n); Val v = {0};
   if (!(e.n == 1 && is(e.t[0], OP, o_q))) {
     v = eval(e); if (v.st == UNK) ERR("ghost: unknown value");

@@ -101,7 +101,8 @@ struct Sym
     field Sym.unit    :: t.ptr                    ; unit bytes(P) data pointer (SPEC §10.2)
     field Sym.unitn   :: t.i64                    ; unit bytes(P) byte length
     field Sym.hasunit :: t.i64                    ; 1 if P was bound by `use ... as P`
-    field Sym.pad     :: t.u64 [ 2 ]              ; pad to 320 bytes
+    field Sym.capd    :: t.i64                    ; 1 while parsing a rule or shape that captures this word (SPEC §5.2)
+    field Sym.pad     :: t.u64 [ 1 ]              ; pad to 320 bytes
 struct.end
 let SYM_NAME    = fld_off[Sym.name]
 let SYM_LEN     = fld_off[Sym.len]
@@ -114,6 +115,7 @@ let SYM_RULES   = fld_off[Sym.rules]
 let SYM_OVER    = fld_off[Sym.over]
 let SYM_RROUND  = fld_off[Sym.rround]
 let SYM_GHOST   = fld_off[Sym.ghost]
+let SYM_CAPD    = fld_off[Sym.capd]
 let SYM_GVAL    = fld_off[Sym.gval]
 let SYM_GLAST   = fld_off[Sym.glast]
 let SYM_GROUND  = fld_off[Sym.ground]

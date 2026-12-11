@@ -530,6 +530,29 @@ ghost g = ?
 emit 1, known(g)
 ---
 00
+=== ghost-capture-is-not-a-ghost
+ghost gd = ?
+rule pool gx, k
+    ghost gx = k
+end
+rule
+    put gy, k
+=>
+    ghost gy = k + 1
+end
+pool gd, 7
+emit 1, gd
+let gx = 9
+let gy = 3
+emit 1, gx, gy
+put gd, 1
+emit 1, gd
+---
+07090302
+=== ghost-capture-needs-a-ghost
+rule pool gx, k => ghost gx = k
+pool q, 7
+--- ! q is not a ghost
 === ghost-carries-class
 let q : reg = 4
 rule r x => emit 1, 0xFF
