@@ -815,11 +815,39 @@ def fit_regs(isa, lib, lines, rnd, fp=False):
     return None
 
 
+CHUNK = 1000                             # blocks per QEMU program: assembly time grows faster than size
+
+
 def check_qemu(isa, n, seed, heads=None, quiet=False):
     rnd = random.Random(seed)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
-    lib = isa.lib
     blocks = qemu_tests(isa, rules, n, rnd)
+    bad, fails = [], []
+    for k in range(0, len(blocks), CHUNK):
+        b, q = qemu_program(isa, blocks[k:k + CHUNK], quiet)
+        bad += b
+        if q.returncode:
+            fails.append(f'qemu exit {q.returncode}: {q.stderr.decode()[-200:]}')
+    kinds = Counter(r.head for r, _, _ in blocks)
+    if not quiet:
+        progs = (len(blocks) + CHUNK - 1) // CHUNK
+        print(f'mcheck {isa.name} qemu: {len(blocks)} tests over {len(kinds)} rules in {progs} program(s); '
+              f'{len(bad)} differ from QEMU' + (f' ({"; ".join(fails)})' if fails else ''))
+        untested = sorted({r.head for r in rules} - set(kinds))
+        if untested:
+            print(f'  not run by this oracle: {" ".join(untested)}')
+
+        def nm(k):
+            return f'x{k}' if isinstance(k, int) else k
+        for lines, regs, what in bad[:10]:
+            print(f'  DIFFER {" / ".join(l for l in lines if not l.endswith(":"))}: {", ".join(what)}  '
+                  f'({", ".join(f"{nm(k)}={v:#x}" for k, v in regs.items() if k == "fcsr" or any(nm(k) in re.findall(r"[xf]\d+", l) for l in lines))})')
+    return len(blocks), bad, set(kinds)
+
+
+def qemu_program(isa, blocks, quiet):
+    """Assemble the blocks into one program, run it on QEMU and by meaning, compare the dumps."""
+    lib = isa.lib
     with tempfile.TemporaryDirectory() as td:
         open(f'{td}/scr.bin', 'wb').write(bytes(fill(a) for a in range(QSCR, QSCR + QSIZE)))
         src = [f'include "{isa.libpath}"', 'let ELF_MACHINE = 243', f'include "{ROOT}/lib/elf.fi"',
@@ -888,19 +916,7 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
     if scr_q != scr_m:
         k = next((j for j in range(min(len(scr_q), len(scr_m))) if scr_q[j] != scr_m[j]), min(len(scr_q), len(scr_m)))
         bad.append((['(scratch memory)'], {}, [f'first difference at {QSCR + k:#x}']))
-    kinds = Counter(r.head for r, _, _ in blocks)
-    if not quiet:
-        print(f'mcheck {isa.name} qemu: {len(blocks)} tests over {len(kinds)} rules in one program; {len(bad)} differ from QEMU'
-              + (f' (qemu exit {q.returncode}: {q.stderr.decode()[-200:]})' if q.returncode else ''))
-        untested = sorted({r.head for r in rules} - set(kinds))
-        if untested:
-            print(f'  not run by this oracle: {" ".join(untested)}')
-        def nm(k):
-            return f'x{k}' if isinstance(k, int) else k
-        for lines, regs, what in bad[:10]:
-            print(f'  DIFFER {" / ".join(l for l in lines if not l.endswith(":"))}: {", ".join(what)}  '
-                  f'({", ".join(f"{nm(k)}={v:#x}" for k, v in regs.items() if k == "fcsr" or any(nm(k) in re.findall(r"[xf]\d+", l) for l in lines))})')
-    return len(blocks), bad, set(kinds)
+    return bad, q
 
 
 def check_traps(isa, heads=None, quiet=False):

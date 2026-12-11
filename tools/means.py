@@ -76,7 +76,7 @@ PREC = {'==': 1, '!=': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '|': 2, '^': 3, '&':
         '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}
 FUNCS = {'sext': 2, 'zext': 2, 'ult': 2, 'ule': 2, 'lshr': 2, 'udiv': 2, 'urem': 2, 'mulh': 2, 'mulhu': 2,
          'mulhsu': 2, 'load': 2, 'clz': 1, 'ctz': 1, 'cpop': 1, 'clmul': 2, 'clmulh': 2, 'clmulr': 2,
-         'undefined': 0, 'fexc': 1, 'idx': 1}
+         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3}
 FUNCS.update({k: n for k, (_, n) in ieee.OPS.items()})
 
 
@@ -612,6 +612,27 @@ def sg(v):
     return v - (1 << 64) if v >> 63 else v
 
 
+def decode_bit_masks(N, immr, imms):
+    """Arm ARM, J1 shared pseudocode DecodeBitMasks (immediate): the 64-bit wmask, or None if reserved."""
+    combined = (N << 6) | (~imms & 0x3F)
+    if combined == 0:
+        return None
+    length = combined.bit_length() - 1
+    if length < 1:
+        return None
+    levels = (1 << length) - 1
+    S, R = imms & levels, immr & levels
+    if S == levels:
+        return None
+    esize = 1 << length
+    welem = (1 << (S + 1)) - 1
+    welem = ((welem >> R) | (welem << (esize - R))) & ((1 << esize) - 1) if R else welem
+    out = 0
+    for k in range(0, 64, esize):
+        out |= welem << k
+    return out
+
+
 class Concrete:
     """Values are Python ints in 0..2^64-1."""
 
@@ -687,6 +708,11 @@ class Concrete:
             return bin(a[0]).count('1')
         if f in ieee.OPS or f.startswith('fexc.'):
             return ieee.call(f, list(a))
+        if f == 'fits':                  # SPEC 4: v fits n signed bits
+            n, v = a
+            return int(-(1 << (n - 1)) <= sg(v) < (1 << (n - 1)))
+        if f == 'decodebitmasks':        # Arm pseudocode DecodeBitMasks(N, imms, immr), 64-bit wmask
+            return decode_bit_masks(*a)
         if f in ('clmul', 'clmulh', 'clmulr'):
             x = 0
             for i in range(64):
