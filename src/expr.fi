@@ -8,6 +8,7 @@
 ;
 ; Public functions:
 ;   tok_same(a=r0, na=r1, b=r2, nb=r3) -> r0 (1 if token spans equal, else 0)
+;   tok_compare(a=r0, na=r1, b=r2, nb=r3, excluded_op=r4) -> r0 (1 if equal and no excluded operator)
 ;   span_item(toks=r0, n=r1, idx_ptr=r2, out_toks_ptr=r3, out_n_ptr=r4)
 ;   eval_span(toks=r0, n=r1, out_val=r2)
 
@@ -15,14 +16,21 @@
 
 ; tok_same(a=r0, na=r1, b=r2, nb=r3) -> r0 (1 if equal, 0 if not). Preserves s0..s4.
 tok_same:
+    set r4, 0
+    jmp tok_compare
+
+; tok_compare(a=r0, na=r1, b=r2, nb=r3, excluded_op=r4) -> r0. Preserves s0..s4.
+tok_compare:
     begin
     jne r1, r3, .no
     push s0
     push s1
     push s2
+    push s3
     mov s0, r0                              ; a cursor
     mov s1, r2                              ; b cursor
     mov s2, r1                              ; remaining count
+    mov s3, r4                              ; operator excluded from equality or 0
 .loop:
     jeq s2, 0, .yes
     as s0, *Tok
@@ -33,9 +41,11 @@ tok_same:
     jeq r0, TOK_STR_K, .cmp_str
     jeq r0, TOK_GRP_K, .cmp_grp
     ; NUM, POS, ID, OP all compare TOK_V directly
-    get r0, s0, Tok.v
-    get r1, s1, Tok.v
-    jne r0, r1, .no_pop
+    get r2, s0, Tok.v
+    get r3, s1, Tok.v
+    jne r2, r3, .no_pop
+    jne r0, TOK_OP_K, .next
+    jeq r2, s3, .no_pop
     jmp .next
 .cmp_str:
     as s0, *Tok
@@ -55,7 +65,8 @@ tok_same:
     get r1, s0, Tok.n
     get r2, s1, Tok.v
     get r3, s1, Tok.n
-    call tok_same
+    mov r4, s3
+    call tok_compare
     jeq r0, 0, .no_pop
 .next:
     add s0, TOK_SIZE
@@ -64,11 +75,13 @@ tok_same:
     jmp .loop
 .yes:
     set r0, 1
+    pop s3
     pop s2
     pop s1
     pop s0
     return
 .no_pop:
+    pop s3
     pop s2
     pop s1
     pop s0

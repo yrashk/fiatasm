@@ -1,7 +1,8 @@
-; forward.fi – Lira overlay for an adjacent 64-bit store and load.
-; The store and load use the same address and no instruction can intervene.
-; Keeps the store, copies the original source into the destination, and
-; preserves the stack and every other portable register.
+; forward.fi – Opt-in Lira overlay for forwarding a 64-bit store to a load.
+; Both access the same ordinary memory address. The only intervening
+; instruction allowed is a portable register move that preserves the
+; address base and stored value. Keeps the store and any intervening move,
+; copies the stored value to the load destination, and preserves the stack.
 
 @says "an adjacent load reads the value written by the preceding store"
 rule
@@ -9,5 +10,16 @@ rule
     ld d:reg, [b + o]
 =>
     st [b + o], s
+    mov d, s
+end
+
+@says "the register move leaves the store address and stored value available to the load"
+rule
+    st [b:reg + o], s:reg
+    mov q:reg, p:reg
+    ld d:reg, [b + o]
+=> if (q != b) & (q != s)
+    st [b + o], s
+    mov q, p
     mov d, s
 end

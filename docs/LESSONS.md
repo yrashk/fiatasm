@@ -69,6 +69,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Inside a rule body, `$` is the start of the rule invocation, not the mid-rule byte cursor.** In `lib/elf-obj.fi`, calling `obj.rel $ - text_start` after `emit 1, 0xE8` recorded the relocation at the `0xE8` opcode byte instead of the 4-byte displacement, causing a runtime segfault after linking.
   - Do: compute explicit offsets from `$` (e.g. `($ + 1) - text_start`) when emitting multi-part instructions with relocations inside one rule.
+  - For a shape that reuses an operand, test a top-level `($ + 1)` and the same expression inside a rule body. The top-level occurrences start at separate statement positions. Both occurrences in the rule body share its invocation position (`#79`).
   - Learned during M5 (`lib/elf-obj.fi`).
 
 - **The default ad hoc signing identifier depends on the filename.** Omitting `--identifier` made the macOS self-host stages differ even though Fiat emitted identical Mach-O bytes.

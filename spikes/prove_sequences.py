@@ -7,7 +7,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ARCH_INFO, DEFAULT_FIAT, ROOT, assemble_programs, bv64, load_le, solve, store_le
-from prove_immediates import lines
+from prove_immediates import condition, lines
+
+FORWARD_OVERLAY = Path(ROOT, 'spikes', 'forward.fi')
+FORWARD_OFFSETS = (0, -1, 40000, 1 << 40)
 
 
 def difference(pairs):
@@ -16,8 +19,8 @@ def difference(pairs):
 
 def prove_forward_offset():
     """Compose the adjacent Lira shape with symbolic load/store operands."""
-    overlay = Path(ROOT, 'spikes', 'forward.fi')
-    shape = [line for line in lines(overlay.read_text()) if not line.startswith('@')]
+    source = [line for line in lines(FORWARD_OVERLAY.read_text()) if not line.startswith('@')]
+    shape = source[:source.index('end') + 1]
     if shape[:4] != ['rule', 'st [b:reg + o], s:reg', 'ld d:reg, [b + o]', '=>']:
         raise ValueError('store-forwarding shape must match adjacent accesses with the same base and offset')
     store, move, end = shape[4:]
@@ -44,13 +47,12 @@ def prove_forward_offset():
 def check_forward(arch):
     regs, decode, _, sp, _ = ARCH_INFO[arch]
     library = Path(ROOT, 'lib', f'lira-{arch}.fi')
-    overlay = Path(ROOT, 'spikes', 'forward.fi')
     adjacent = (f'st [{base} + {off}], {src}\nld {dst}, [{base} + {off}]'
-                for base, src, dst, off in product(regs, regs, regs, (0, -1, 40000, 1 << 40)))
+                for base, src, dst, off in product(regs, regs, regs, FORWARD_OFFSETS))
     changed = count = 0
     while programs := list(islice(adjacent, 128)):
         cold = assemble_programs(library, programs, DEFAULT_FIAT)
-        optimized = assemble_programs(library, programs, DEFAULT_FIAT, overlay=overlay)
+        optimized = assemble_programs(library, programs, DEFAULT_FIAT, overlay=FORWARD_OVERLAY)
         formulas = []
         for (raw, _, _), (rewrite, _, _) in zip(cold, optimized):
             changed += raw != rewrite
@@ -71,12 +73,99 @@ def check_forward(arch):
                 'st [r0 + 0], r1\nld r3, [r2 + 0]',
                 'st [r0 + 0], r1\nld r3, [r0 + 1]',
                 'st [r0 + 0], r1\nld4 r3, [r0 + 0]',
-                'st1 [r0 + 0], r1\nld r3, [r0 + 0]']
+                'st1 [r0 + 0], r1\nld r3, [r0 + 0]',
+                'st [r0 + $], r1\nld r3, [r0 + $]']
     cold = assemble_programs(library, barriers, DEFAULT_FIAT)
-    optimized = assemble_programs(library, barriers, DEFAULT_FIAT, overlay=overlay)
+    optimized = assemble_programs(library, barriers, DEFAULT_FIAT, overlay=FORWARD_OVERLAY)
     assert [raw for raw, _, _ in cold] == [raw for raw, _, _ in optimized], (
         f'{arch}: store forwarding crossed a barrier or ignored an address or width mismatch')
     print(f'sequences: {arch}: {count} adjacent store/load pairs proved, {len(barriers)} refusal cases checked', flush=True)
+
+
+def forwarding_aliases():
+    """Enumerate the equality partitions of b, s, q, p, d."""
+    partitions = [(0,)]
+    for _ in range(4):
+        partitions = [(*ids, reg) for ids in partitions for reg in range(max(ids) + 2)]
+    return partitions
+
+
+def prove_forward_move_offset():
+    """Check the actual guard and rewrite for all aliases and 64-bit offsets."""
+    source = [line for line in lines(FORWARD_OVERLAY.read_text()) if not line.startswith('@')]
+    shape = source[source.index('end') + 1:]
+    if shape[:4] != ['rule', 'st [b:reg + o], s:reg', 'mov q:reg, p:reg', 'ld d:reg, [b + o]']:
+        raise ValueError('expected same-address forwarding across one explicit register move')
+    guard, store, move, replacement, end = shape[4:]
+    copy = re.fullmatch(r'mov d, ([bsqpd])', replacement)
+    if (guard != '=>' and not guard.startswith('=> if ')) or (store, move, end) != (
+            'st [b + o], s', 'mov q, p', 'end') or not copy:
+        raise ValueError('unsupported store/move/load rewrite')
+
+    guard = guard.removeprefix('=> if ') if guard != '=>' else ''
+    aliases = forwarding_aliases()
+    formulas = []
+    for ids in aliases:
+        registers = dict(zip('bsqpd', ids, strict=True))
+        initial = {name: f'init_r{reg}' for name, reg in registers.items()}
+        before = f'(bvadd {initial["b"]} init_r5)'
+        memory = store_le('init_mem', before, initial['s'], 8)
+        after = {name: initial['p'] if reg == registers['q'] else initial[name]
+                 for name, reg in registers.items()}
+        load = load_le(memory, f'(bvadd {after["b"]} init_r5)', 8)
+        guard_formula = condition(guard, {name: bv64(reg) for name, reg in registers.items()})
+        formulas.append(f'(and {guard_formula} (distinct {load} {after[copy[1]]}))')
+    for ids, result in zip(aliases, solve('x64', formulas), strict=True):
+        if result != 'unsat':
+            raise AssertionError(f'store forwarding across mov for b,s,q,p,d={ids}: {result}')
+    print(f'sequences: store forwarding across mov proved over all 64-bit offsets and {len(aliases)} alias patterns',
+          flush=True)
+
+
+def check_forward_move(arch):
+    regs, decode, _, sp, _ = ARCH_INFO[arch]
+    library = Path(ROOT, 'lib', f'lira-{arch}.fi')
+    representatives = ('r6', 'r0', 'r1', 'r2', 'r3')
+    folded, refusals = [], []
+    for ids, off in product(forwarding_aliases(), FORWARD_OFFSETS):
+        base, src, written, read, dst = (representatives[reg] for reg in ids)
+        prefix = f'st [{base} + {off}], {src}\nmov {written}, {read}\n'
+        program = prefix + f'ld {dst}, [{base} + {off}]'
+        if written in (base, src):
+            refusals.append(program)
+        else:
+            folded.append((program, prefix + f'mov {dst}, {src}'))
+
+    programs, replacements = zip(*folded)
+    cold = assemble_programs(library, programs, DEFAULT_FIAT)
+    optimized = assemble_programs(library, programs, DEFAULT_FIAT, overlay=FORWARD_OVERLAY)
+    expected = assemble_programs(library, replacements, DEFAULT_FIAT)
+    formulas = []
+    for program, (raw, _, _), (rewrite, _, _), (want, _, _) in zip(programs, cold, optimized, expected, strict=True):
+        assert raw != rewrite and rewrite == want, f'{arch}: unexpected forwarding output: {program}'
+        lhs, rhs = decode(raw, len(raw)), decode(rewrite, len(rewrite))
+        comparisons = [(lhs.r(reg), rhs.r(reg)) for reg in (*regs.values(), sp)]
+        formulas.append(difference([*comparisons, (lhs.mem, rhs.mem)]))
+    for program, result in zip(programs, solve(arch, formulas), strict=True):
+        assert result == 'unsat', f'{arch} store forwarding across mov {result}: {program}'
+
+    prefix = 'st [r0 + 0], r1\nmov r2, r3\n'
+    refusals += [prefix + load for load in ('ld r3, [r0 + 1]', 'ld r3, [r2 + 0]', 'ld4 r3, [r0 + 0]',
+                                             'load_entry:\nld r3, [r0 + 0]')]
+    refusals += [
+        'st1 [r0 + 0], r1\nmov r2, r3\nld r3, [r0 + 0]',
+        'st [r0 + 0], r1\nmove_entry:\nmov r2, r3\nld r3, [r0 + 0]',
+        'st [r0 + 0], r1\nadd r2, r3\nld r3, [r0 + 0]',
+        'st [r0 + ($ + 0)], r1\nmov r2, r3\nld r3, [r0 + ($ + 0)]',
+        'let forward.base : reg = r0\nst [r0 + 0], r1\nmov forward.base, r3\nld r3, [r0 + 0]',
+        'let forward.src : reg = r1\nst [r0 + 0], r1\nmov forward.src, r3\nld r3, [r0 + 0]',
+    ]
+    cold = assemble_programs(library, refusals, DEFAULT_FIAT)
+    optimized = assemble_programs(library, refusals, DEFAULT_FIAT, overlay=FORWARD_OVERLAY)
+    for program, (raw, _, _), (rewrite, _, _) in zip(refusals, cold, optimized, strict=True):
+        assert raw == rewrite, f'{arch}: unsafe forwarding across mov: {program}'
+    print(f'sequences: {arch}: {len(folded)} store/move/load folds proved, {len(refusals)} refusal cases checked',
+          flush=True)
 
 
 # Native x86 encoding numbers paired with the translator's AArch64 contract.
@@ -260,8 +349,10 @@ def check_branch_rejections(arch, programs, library=None):
 
 if __name__ == '__main__':
     prove_forward_offset()
+    prove_forward_move_offset()
     for arch in ARCH_INFO:
         check_forward(arch)
+        check_forward_move(arch)
     check_translation()
     check_branch_rejections('rv64', ('jeq r0, 0', 'jmp 1048576', 'jmp 3', 'jeq r0, r1, 3'))
     check_branch_rejections('a64', ('jmp 1', 'call 2', 'jeq r0, r1, 3', 'jeq r0, r1, 2097153'))

@@ -72,15 +72,16 @@ static Sym *k_end, *k_else, *k_if, *k_rule, *k_let, *k_emit, *k_fill, *k_org, *k
 static char **src_overs; static int nsrc_overs, cap_src_overs, loading_overlay;
 static void load_unit(const char *path, Sym *prefix, int depth, Where w);
 static int is(Tok t, int k, Sym *s) { return t.k == k && t.u.s == s; }
-static int sameT(Tok *a, int n, Tok *b, int m) {
+static int sameT(Tok *a, int n, Tok *b, int m, Sym *exclude) {
   if (n != m) return 0;
   for (int i = 0; i < n; i++) {
     if (a[i].k != b[i].k) return 0;
     switch (a[i].k) {
       case NUM: case POS: if (a[i].v != b[i].v) return 0; break;
-      case ID: case OP: if (a[i].u.s != b[i].u.s) return 0; break;
+      case ID: if (a[i].u.s != b[i].u.s) return 0; break;
+      case OP: if (a[i].u.s != b[i].u.s || a[i].u.s == exclude) return 0; break;
       case STR: if (a[i].n != b[i].n || memcmp(a[i].u.b, b[i].u.b, (size_t)a[i].n)) return 0; break;
-      case GRP: if (!sameT(a[i].u.g, a[i].n, b[i].u.g, b[i].n)) return 0; break;
+      case GRP: if (!sameT(a[i].u.g, a[i].n, b[i].u.g, b[i].n, exclude)) return 0; break;
     }
   }
   return 1;
@@ -399,7 +400,7 @@ static Span item(Span t, int *i) {
 static int match(Pat *p, int np, Tok *t, int nt, Cap **caps) {
   if (!np) return !nt;
   if (!nt) return 0;
-  if (p->lit) return sameT(t, 1, &p->t, 1) && match(p + 1, np - 1, t + 1, nt - 1, caps);
+  if (p->lit) return sameT(t, 1, &p->t, 1, 0) && match(p + 1, np - 1, t + 1, nt - 1, caps);
   Cap *was = *caps;
   if (p->cls) {
     if (t->k != ID) return 0;
@@ -454,14 +455,14 @@ static void seq(Nodes v, Cap *caps, i64 d, const char *path, int depth) {
 typedef struct { Shape *s; Cap *caps; int used; } Win;
 static Span line_(Item *i) { return i->n->k == STMT ? inst(i->n->t, i->caps, i->hasd, i->d, i->path) : (Span){0, -1}; }
 static int hit(SLine *l, Span t, Cap **c) { return t.n > 0 && match(l->pat, l->np, t.t, t.n, c); }
-static int agree(Cap *caps, Cap *m) {       /* a repeated name must match the same tokens */
-  for (; m; m = m->next) { Cap *h = lookup(caps, m->name); if (h && (h->items || !sameT(h->t.t, h->t.n, m->t.t, m->t.n))) return 0; }
+static int agree(Cap *caps, Cap *m, Sym *exclude) {
+  for (; m; m = m->next) { Cap *h = lookup(caps, m->name); if (h && (h->items || !sameT(h->t.t, h->t.n, m->t.t, m->t.n, exclude))) return 0; }
   return 1;
 }
 static int mentions(Span t, Span w) {
   for (int i = 0; i < t.n; i++) {
     if (t.t[i].k == GRP && mentions((Span){t.t[i].u.g, t.t[i].n}, w)) return 1;
-    if (i + w.n <= t.n && sameT(t.t + i, w.n, w.t, w.n)) return 1;
+    if (i + w.n <= t.n && sameT(t.t + i, w.n, w.t, w.n, 0)) return 1;
     if (w.n == 1 && t.t[i].k == ID && w.t[0].k == ID) {   /* two spellings of one register */
       Val a = name(t.t[i].u.s), b = name(w.t[0].u.s);
       if (a.st == INT && b.st == INT && a.cls && a.cls == b.cls && a.v == b.v) return 1;
@@ -476,7 +477,7 @@ static int allowed(Shape *s, Cap *caps) {
       Span t = line_(&r->items[e]);
       for (Not *q = s->l[k].nots; q; q = q->next) {
         Cap *c = q->has ? lookup(caps, q->has) : 0, *m = 0;
-        if (q->has ? c && !c->items && mentions(t, c->t) : t.n > 0 && match(q->pat, q->np, t.t, t.n, &m) && agree(caps, m)) return 0;
+        if (q->has ? c && !c->items && mentions(t, c->t) : t.n > 0 && match(q->pat, q->np, t.t, t.n, &m) && agree(caps, m, 0)) return 0;
       }
     }
   }
@@ -487,7 +488,7 @@ static int fit(Shape *s, int k, Item *it, int n, int i, Cap *caps, Win *w) {
   if (k == s->nl) { if (!allowed(s, caps)) return 0; *w = (Win){s, caps, i}; return 1; }
   SLine *l = &s->l[k]; Cap *m = 0;
   if (!l->many) {
-    if (i >= n || !hit(l, line_(&it[i]), &m) || !agree(caps, m)) return 0;
+    if (i >= n || !hit(l, line_(&it[i]), &m) || !agree(caps, m, o_dollar)) return 0;
     for (; m; m = m->next) if (!lookup(caps, m->name)) caps = bind(caps, m->name, m->t);
     return fit(s, k + 1, it, n, i + 1, caps, w);
   }
