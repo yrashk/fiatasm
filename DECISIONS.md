@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Check device index scaling before emission and use the x86-64 full-width address helper beyond signed disp32 (`#79`). Keep the existing direct call for normal slots. Compose symbolic address proofs with assembled call-boundary and return checks. Revisit the offset domain if the device table ABI changes.
+- 2026-12-11. Prove adjacent store forwarding over a symbolic offset and verify narrow translated loads with both decoders and Unicorn (`#79`). Keep the shape adjacent. Broaden it when intervening memory and register effects can be proved.
 - 2026-12-11. Choose RV64's short `lea` arm by the signed range of the rounded high part (`#79`). The exact short span is `[-0x80000800, 0x7ffff7ff]`. Use `AUIPC 0` and add a materialized delta outside that span. Revisit if another position-independent sequence preserves the short bytes and uses less scratch.
 - 2026-12-11. Verify memory fields and whole compare-and-branch sequences against the encoder source (`#79`). Compose wide paths with the existing constant proofs. Keep the byte count of the materializer symbolic so the branch proof covers the displacement from every expansion length. Extend the source interpreter only as needed for rules with uncovered operands.
 - 2026-12-11. Keep native AArch64 `CBZ` and `CBNZ` single-instruction and reject invalid targets. Relax the x86-to-AArch64 zero-flag branches in the translator (`#79`). The far path preserves NZCV and both branch edges. Revisit the relaxation only if the translator's flag contract changes.

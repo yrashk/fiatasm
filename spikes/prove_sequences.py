@@ -6,11 +6,39 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from prove import ARCH_INFO, DEFAULT_FIAT, ROOT, assemble_programs, bv64, solve
+from prove import ARCH_INFO, DEFAULT_FIAT, ROOT, assemble_programs, bv64, load_le, solve, store_le
+from prove_immediates import lines
 
 
 def difference(pairs):
     return f'(or false {" ".join(f"(distinct {a} {b})" for a, b in pairs if a != b)})'
+
+
+def prove_forward_offset():
+    """Compose the adjacent Lira shape with symbolic load/store operands."""
+    overlay = Path(ROOT, 'spikes', 'forward.fi')
+    shape = [line for line in lines(overlay.read_text()) if not line.startswith('@')]
+    if shape[:4] != ['rule', 'st [b:reg + o], s:reg', 'ld d:reg, [b + o]', '=>']:
+        raise ValueError('store-forwarding shape must match adjacent accesses with the same base and offset')
+    store, move, end = shape[4:]
+    write = re.fullmatch(r'st \[([bsd]) \+ o\], ([bsd])', store)
+    copy = re.fullmatch(r'mov d, ([bsd])', move)
+    if not write or not copy or end != 'end':
+        raise ValueError('unsupported store-forwarding rewrite')
+
+    # All inputs are read before the final write to d. Independent values
+    # cover all alias patterns, which also have assembled cases below.
+    initial = dict(b='init_r1', s='init_r2', d='init_r3')
+    address = '(bvadd init_r1 init_r0)'
+    expected_mem = store_le('init_mem', address, initial['s'], 8)
+    expected_value = load_le(expected_mem, address, 8)
+    rewrite_address = f'(bvadd {initial[write[1]]} init_r0)'
+    rewrite_mem = store_le('init_mem', rewrite_address, initial[write[2]], 8)
+    counterexample = difference(((expected_mem, rewrite_mem), (expected_value, initial[copy[1]])))
+    result, = solve('x64', [counterexample])
+    if result != 'unsat':
+        raise AssertionError(f'store forwarding with symbolic offset: {result}')
+    print('sequences: adjacent store forwarding proved over all 64-bit offsets', flush=True)
 
 
 def check_forward(arch):
@@ -35,16 +63,20 @@ def check_forward(arch):
             count += 1
     assert changed == count, f'{arch}: store forwarding failed to apply to {count - changed} pairs'
 
-    # A push inside the old gap could alias the stored address. A label can
-    # independently reach the load. Both must preserve the original bytes.
+    # A push can alias the stored address. A label can independently reach
+    # the load. A mismatch in the base, offset or width also blocks folding.
     slot = ARCH_INFO[arch][4]
     barriers = [f'getsp r0\nst [r0 + {-slot}], r1\npush r2\nld r3, [r0 + {-slot}]',
-                'st [r0 + 0], r1\nentry:\nld r3, [r0 + 0]']
+                'st [r0 + 0], r1\nentry:\nld r3, [r0 + 0]',
+                'st [r0 + 0], r1\nld r3, [r2 + 0]',
+                'st [r0 + 0], r1\nld r3, [r0 + 1]',
+                'st [r0 + 0], r1\nld4 r3, [r0 + 0]',
+                'st1 [r0 + 0], r1\nld r3, [r0 + 0]']
     cold = assemble_programs(library, barriers, DEFAULT_FIAT)
     optimized = assemble_programs(library, barriers, DEFAULT_FIAT, overlay=overlay)
     assert [raw for raw, _, _ in cold] == [raw for raw, _, _ in optimized], (
-        f'{arch}: store forwarding crossed a stack write or label')
-    print(f'sequences: {arch}: {count} adjacent store/load pairs proved, stack and label barriers checked', flush=True)
+        f'{arch}: store forwarding crossed a barrier or ignored an address or width mismatch')
+    print(f'sequences: {arch}: {count} adjacent store/load pairs proved, {len(barriers)} refusal cases checked', flush=True)
 
 
 # Native x86 encoding numbers paired with the translator's AArch64 contract.
@@ -54,6 +86,11 @@ TRANSLATED_REGS = (
     *((f'r{i}', i, i) for i in range(8, 16)),
 )
 BRANCHES = 'je jne jl jge jle jg jb jae jbe ja'.split()
+NARROW_REGS = (
+    'al cl dl bl sil dil'.split(),
+    'ax cx dx bx si di'.split(),
+    'eax ecx edx ebx esi edi ebp'.split() + [f'r{i}d' for i in range(8, 16)],
+)
 
 
 def check_translation():
@@ -117,17 +154,20 @@ def check_translation():
             raise AssertionError(f'translator accepted missing flag evidence: {invalid}')
     print(f'sequences: x64-on-a64: {count} comparison and result branch cases proved, three ghost refusals checked', flush=True)
 
-    # Old guards accepted these offsets while selecting a scaled field too
-    # small for the address. Some stores even became loads.
-    narrow = [f'mov {form.format(base=base, offset=offset)}'
-              for base, offset, form in product(
-                  portable, (-40000, -257, -256, -1, 0, 1, 128, 4096, 8192, 16384),
-                  ('eax, [{base} + {offset}]', '[{base} + {offset}], r15d',
-                   '[{base} + {offset}], ax', '[{base} + {offset}], sil'))]
-    cases = iter(narrow)
+    # Enumerate aliasing pairs at representative offsets and sample both
+    # sides of the scaled, unscaled and sign-extended displacement bounds.
+    address_pairs = [pair for regs in NARROW_REGS for pair in product(regs, portable, (0, -1, 40000))]
+    bounds = (-(1 << 31), -40000, -257, -256, 1, 127, 128, 255, 256,
+              4095, 4096, 8190, 8192, 16380, 16384, (1 << 31) - 1)
+    address_pairs += list(product(('al', 'sil', 'ax', 'eax', 'r15d'), portable, bounds))
+    narrow = [f'mov {operands}' for reg, base, offset in address_pairs
+              for operands in (f'{reg}, [{base} + {offset}]', f'[{base} + {offset}], {reg}')]
+    cases = iter(dict.fromkeys(narrow))
+    count = 0
     while batch := list(islice(cases, 128)):
         check_batch(batch)
-    print(f'sequences: x64-on-a64: {len(narrow)} narrow memory cases proved', flush=True)
+        count += len(batch)
+    print(f'sequences: x64-on-a64: {count} narrow memory cases proved', flush=True)
 
 
 def check_branch_rejections(arch, programs, library=None):
@@ -143,6 +183,7 @@ def check_branch_rejections(arch, programs, library=None):
 
 
 if __name__ == '__main__':
+    prove_forward_offset()
     for arch in ARCH_INFO:
         check_forward(arch)
     check_translation()

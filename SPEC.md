@@ -243,6 +243,8 @@ Data between code must be followed by `align 4` (`std.fi`) before AArch64 instru
 
 Fiat accesses system services exclusively through the **device table** at `ctx`, an array of C-ABI function pointers. Standalone, `linux.fi` fills it with Linux syscall shims and `macos.fi` fills it with libSystem calls and Apple arm64 ABI shims. An embedded host can provide an overlay of unsaved buffers, a sandbox or a recorder.
 
+`dev N` requires a nonnegative index whose byte offset `8 * N` fits an unsigned 64-bit value. The caller supplies a table with a callable entry at that index.
+
 | Slot | Call | |
 |---|---|---|
 | 0 | `read(h, buf, n)` | bytes read, 0 at end |

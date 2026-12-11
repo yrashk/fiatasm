@@ -160,13 +160,25 @@ rule getsp d:reg => mov d, rsp
 
 ; ---- Device calls and C-ABI boundary ----
 
+@says "indirect device call via disp32 or a full-width address in lowering scratch"
+@clobbers r11
+rule l.dev.call o
+    if fits(32, o)
+        call [ctx + o]
+    else
+        l.addr t1, ctx, o
+        call [t1 + 0]
+    end
+end
+
 @says "call device slot n via C ABI at [ctx + n*8], maintaining 16-byte rsp alignment"
 rule dev n
+    assert (n >> 61) == 0, "device index must be nonnegative with a 64-bit byte offset"
     mov t0, rsp
     and rsp, -16
     push t0
     push t0
-    call [ctx + n*8]
+    l.dev.call n*8
     mov rsp, [rsp + 0]
     mov r0, rax
 end
