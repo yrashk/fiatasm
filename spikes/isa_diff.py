@@ -273,6 +273,9 @@ X64_BAD = [
     'addsd rax, rbx',
     'sete rax',
     'movsd xmm0, eax',
+    'add r11, 2147483648',
+    'let alias : reg = r11\nsub alias, -2147483649',
+    'cmp r11, 1 << 40',
 ]
 A64_BAD = [
     'ldp x0, x1, [x2 + 4]',

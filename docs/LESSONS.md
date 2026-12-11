@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
+
 - **Check the register class stored in a flag ghost.** A 32-bit translated `add` recorded a word register and the next `je` failed to find a `CBZ` rule. The zero-extended full register supports the branch and keeps alias invalidation based on the same register number.
 
 - **Exercise the first unencodable device displacement.** x86-64 `dev 0x10000000` emitted the bits for a signed negative displacement, even though the index was positive. Prove the scaled offset at the indirect call and preserve the existing bytes for small slots.
@@ -67,6 +69,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Inside a rule body, `$` is the start of the rule invocation, not the mid-rule byte cursor.** In `lib/elf-obj.fi`, calling `obj.rel $ - text_start` after `emit 1, 0xE8` recorded the relocation at the `0xE8` opcode byte instead of the 4-byte displacement, causing a runtime segfault after linking.
   - Do: compute explicit offsets from `$` (e.g. `($ + 1) - text_start`) when emitting multi-part instructions with relocations inside one rule.
+  - For a shape that reuses an operand, test a top-level `($ + 1)` and the same expression inside a rule body. The top-level occurrences start at separate statement positions. Both occurrences in the rule body share its invocation position (`#79`).
   - Learned during M5 (`lib/elf-obj.fi`).
 
 - **The default ad hoc signing identifier depends on the filename.** Omitting `--identifier` made the macOS self-host stages differ even though Fiat emitted identical Mach-O bytes.
@@ -97,6 +100,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
   - Learned while building `lib/opt-{x64,a64,rv64}.fi` and proved with `spikes/opt_check.py`.
 
 - **Always test Z3 SMT provers with zero-numbered Lira registers (`r6` on x64, `r0` on a64) and verify register maps against `lib/lira-*.fi`.** `tools/prove.py` had `'r6': 10` (`r10`) instead of `0` (`rax`), which went unnoticed until `spikes/opt_check.py` added explicit `r6` aliasing cases.
+
+- **A reserved scratch alias needs an arm that can settle.** A forward immediate can briefly exceed the signed-32 range and then fit once its instruction grows. Keep the reserved destination in the longest arm that preserves it, and test the forward-reference boundary before trusting a rejection guard (`#79`).
 
 - **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
   - Learned while building `lib/opt-ghost.fi`.

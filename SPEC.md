@@ -148,7 +148,7 @@ Nesting deeper than 256 is an error. Recursion is the only loop.
 - `x... MIN, MAX` is a **gap**: between MIN and MAX plain statements, not balanced, and never spanning an `if`. Shortest fit first; if the rest of the shape then fails, longer fits are tried. A shape may have several gaps.
 - `! ...` lines after a gap say what it may **not** contain. `! PATTERN` forbids statements that match; `! l:` forbids labels; `! has x` forbids any mention of captured x, including another name of the same register. They are checked once everything is captured, so they may use names captured later.
 - `x:` matches a label.
-- A name captured twice must match the same tokens.
+- A name captured twice across matched statements must match the same tokens. A top-level `$` belongs to its own statement and prevents this agreement. A `$` already bound in a rule body compares by its bound position. `!` exclusions still compare literal tokens.
 - A label between two adjacent patterns stops a match, since control may arrive there. A run `x...` may contain labels; that is the author's responsibility.
 - `=> if E` is a fact: unknown counts as false.
 - Among shapes, later outranks earlier. Shapes are tried before single-statement rules.
@@ -156,7 +156,7 @@ Nesting deeper than 256 is an error. Recursion is the only loop.
 
 So blocks, loops, structures and peepholes are all library rules.
 
-`spikes/forward.fi` replaces a load immediately after a store to the same address with a register copy.
+`spikes/forward.fi` replaces a load after a store to the same ordinary memory address with a register copy. The store can be adjacent or followed by one register move whose destination differs from the address base and stored source.
 
 **A gap is only as safe as its `!` lines.** They see what is written, not what instructions do implicitly: that `div` destroys `rdx`, or that two addresses coincide. List such instructions by name, or track them with ghosts. Moving code across a gap always needs `! l:`.
 

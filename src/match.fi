@@ -717,13 +717,15 @@ item_line:
     call inst_toks
     return
 
-; cap_agree(caps=r0, m=r1) -> r0 (1 if repeated capture names agree, else 0). Preserves s0..s4.
+; cap_agree(caps=r0, m=r1, excluded_op=r2) -> r0 (1 if repeated captures agree). Preserves s0..s4.
 cap_agree:
     begin
     push s0
     push s1
+    push s2
     mov s0, r0                              ; caps
     mov s1, r1                              ; m
+    mov s2, r2                              ; excluded operator or 0
 .loop:
     jeq s1, 0, .yes
     mov r0, s0
@@ -736,18 +738,19 @@ cap_agree:
     ld r0, [r0 + CAP_TOKS]
     ld r2, [s1 + CAP_TOKS]
     ld r3, [s1 + CAP_NT]
-    call tok_same
+    mov r4, s2
+    call tok_compare
     jeq r0, 0, .no
 .next:
     ld s1, [s1 + CAP_NEXT]
     jmp .loop
 .yes:
     set r0, 1
-    pop s1
-    pop s0
-    return
+    jmp .exit
 .no:
     set r0, 0
+.exit:
+    pop s2
     pop s1
     pop s0
     return
@@ -944,6 +947,7 @@ shape_allowed:
     jeq r0, 0, .q_ok
     mov r0, s1
     ld r1, [r5 + 0]
+    set r2, 0                               ; forbids use literal token matching
     call cap_agree
     jne r0, 0, .q_forbid
 .q_ok:
@@ -1090,11 +1094,12 @@ shape_fit:
     pop r4                                  ; &m
     pop r5                                  ; l
     jeq r0, 0, .fail
-    ; Check agree(caps, m)
+    ; A raw $ belongs to the individual statement. Bound POS tokens compare by value.
     pop r0                                  ; caps
     push r0
     ld r1, [r4 + 0]                         ; m
     push r1
+    ld r2, [ctx + CTX_OP_DOLLAR]
     call cap_agree
     pop r1                                  ; m
     jeq r0, 0, .fail
