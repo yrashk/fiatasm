@@ -127,6 +127,15 @@ def check_translation():
         for program, result in zip(programs, solve('x64', formulas)):
             assert result == 'unsat', f'translation {result}: {program}'
 
+    def check_branches(statements, target):
+        cases = iter(statements)
+        total = 0
+        while batch := list(islice(cases, 128)):
+            programs = [f'{body} proof{i} + ({target})' for i, body in enumerate(batch)]
+            check_batch(programs, target=target)
+            total += len(programs)
+        return total
+
     cases = iter(families)
     while batch := list(islice(cases, 128)):
         programs = [f'{op} {lhs}, {rhs}{gap}\n{branch} proof{i} + 128'
@@ -140,9 +149,7 @@ def check_translation():
         ('and', 'r8', 'rbp', 'je', ''), ('or', 'r14', 'r14', 'jne', ''), ('xor', 'rbx', 'rbx', 'je', ''),
     )]
     for target in (-2097152, 128, 2097152):
-        programs = [f'{body} proof{i} + ({target})' for i, body in enumerate(zero_branches)]
-        check_batch(programs, target=target)
-        count += len(programs)
+        count += check_branches(zero_branches, target)
 
     for invalid in ('test rax, rbx\njl 128', 'cmp rax, rbx\nmerge:\nje 128',
                     'add rax, rbx\nmov rax, 7\nje 128'):
@@ -174,6 +181,54 @@ def check_translation():
         check_batch(batch)
     print(f'sequences: x64-on-a64: {len(register_moves) + len(immediate_moves)} 32-bit MOV cases proved, '
           f'{len(rejected_moves)} operand refusals checked', flush=True)
+
+    eq_ne = ('je', 'jne')
+    arith32 = [f'{op} {dst}, {src}{gap}\n{jump}'
+               for op, dst, src, jump in product(('add', 'sub'), gpr32, gpr32, eq_ne)
+               for gap in ('', '\nmov r15, 7' if dst != 'r15d' else '\nmov r14, 7')]
+    far32 = [f'{op} {dst}, {src}\n{jump}'
+             for op, (dst, src), jump in product(('add', 'sub'),
+                                                 (('eax', 'ebx'), ('r14d', 'r15d'), ('edx', 'edx')), eq_ne)]
+    count = check_branches(arith32, 128)
+    for target in (-2097152, 2097152):
+        count += check_branches(far32, target)
+    neg = [f'neg {reg}\n{jump}' for reg, jump in product(portable, eq_ne)]
+    neg_count = check_branches(neg, 128)
+    print(f'sequences: x64-on-a64: {count} 32-bit ADD/SUB and {neg_count} NEG branch cases proved', flush=True)
+
+    shift_ops = ('shl', 'shr', 'sar')
+    shifts = (f'cmp r14, r15\n{op} rax, {n}\n{jump}'
+              for op, n, jump in product(shift_ops, range(-128, 256), eq_ne))
+    shift_count = check_branches(shifts, 128)
+    counts = (0, 1, 31, 32, 63, 64, 65, 255)
+    register_shifts = (f'cmp r14, r15\n{op} {reg}, {n}\n{jump}'
+                       for op, reg, n, jump in product(shift_ops, portable[1:], counts, eq_ne))
+    shift_count += check_branches(register_shifts, 128)
+    zero_counts = range(-128, 256, 64)
+    preserved = [f'{op} rax, rbx\n{shift} rax, {n}\n{jump}'
+                 for op, branches in (('cmp', ('jl', 'jae')), ('add', eq_ne))
+                 for shift, n, jump in product(shift_ops, zero_counts, branches)]
+    shift_count += check_branches(preserved, 128)
+    print(f'sequences: x64-on-a64: {shift_count} immediate-shift branch cases proved', flush=True)
+
+    unsafe_branches = (
+        'add eax, ebx\nmov rax, 7\nje 128',
+        'sub eax, ebx\nmov ax, [rdi + 0]\njne 128',
+        'add r8d, r9d\nmov r8d, 7\nje 128',
+        'add eax, ebx\njg 128',
+        'sub eax, ebx\njae 128',
+        'shl rax, 1\nmov eax, 0\nje 128',
+        'sar rax, 32\njl 128',
+        'shl rax, cl', 'shr rax, -129', 'sar rax, 256',
+    )
+    for program in unsafe_branches:
+        try:
+            assemble_programs(translated, [program], DEFAULT_FIAT)
+        except ValueError as error:
+            assert 'assert failed' in str(error), error
+        else:
+            raise AssertionError(f'translator accepted unsupported flags or count: {program}')
+    print(f'sequences: x64-on-a64: {len(unsafe_branches)} arithmetic and shift refusals checked', flush=True)
 
     # Enumerate aliasing pairs at representative offsets and sample both
     # sides of the scaled, unscaled and sign-extended displacement bounds.
