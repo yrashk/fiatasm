@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Keep `r11` in the signed-32 arm of x86 immediate ALU encoding and reject larger values on that operand, including in translated `add`, `sub` and `cmp` (`#79`). The wide encoder already reserves `r11` for materialization. Keeping a signed-32 arm for the alias lets forward operands settle within range. Revisit if a wide encoding can support `r11` within the same scratch contract.
 - 2026-12-11. Allow store forwarding across one explicit register move when its destination aliases neither the address base nor the stored value (`#79`). Check all register equality patterns over symbolic offsets. Broaden the sequence when each intervening instruction's register and memory effects are modeled.
 - 2026-12-11. Reject repeated shape captures containing unbound `$` in matched statements (`#79`). The same spelling can refer to different positions. Compare already bound positions by value and keep literal token matching for exclusions. Revisit if the matcher can resolve each candidate statement's position before expansion.
 - 2026-12-11. Compose translated calls by carrying symbolic machine state across explicit decoder boundaries (`#79`). Check each destination and stack depth on the way to the caller, then compare the exact final writes under each native slot layout. Revisit the proof structure when translated control flow needs exploration of multiple paths.

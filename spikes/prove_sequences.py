@@ -182,13 +182,39 @@ NARROW_REGS = (
 )
 
 
+def check_wide_immediate_operands(native, translated):
+    forms = 0
+    for library, op, imm in product((native, translated), ('add', 'sub', 'cmp'), (-(1 << 31) - 1, 1 << 31)):
+        for prefix, dest in (('', 'r11'), ('let alias : reg = r11\n', 'alias')):
+            program = f'{prefix}{op} {dest}, {imm}'
+            try:
+                assemble_programs(library, [program], DEFAULT_FIAT)
+            except ValueError as error:
+                assert 'assert failed' in str(error), error
+            else:
+                raise AssertionError(f'{library.name} accepted a wide immediate with reserved scratch: {program}')
+            forms += 1
+
+    # The value is initially unknown. With the imm8 layout the value is out of
+    # range, but the imm32 layout moves the forward label back into range.
+    settled, _, _ = assemble_programs(native, [
+        'let value = 2147483653 - bound\nadd r11, value\nbound:',
+    ], DEFAULT_FIAT)[0]
+    assert settled == bytes.fromhex('49 81 c3 fe ff ff 7f'), settled.hex()
+    print(f'sequences: x64 immediate scratch: {forms} refusals checked and the forward signed-32 boundary assembles',
+          flush=True)
+
+
 def check_translation():
     native = Path(ROOT, 'lib', 'x64.fi')
     translated = Path(ROOT, 'lib', 'x64-on-a64.fi')
+    check_wide_immediate_operands(native, translated)
     decode_native = ARCH_INFO['x64'][1]
     decode_translated = ARCH_INFO['a64'][1]
     portable = [name for name, _, _ in TRANSLATED_REGS]
     names = {a64: x64 for _, x64, a64 in TRANSLATED_REGS}
+    native_sp, translated_sp = ARCH_INFO['x64'][3], ARCH_INFO['a64'][3]
+    names[translated_sp] = native_sp
 
     def rename(expr):
         return re.sub(r'\binit_r(\d+)\b', lambda m: f'init_r{names[int(m[1])]}', expr)
@@ -199,14 +225,22 @@ def check_translation():
     families += [('cmp', lhs, '0', 'je', '') for lhs in portable]
     count = 0
 
-    def check_batch(programs, target=None):
+    def check_batch(programs, target=None, immediates=None):
         x64 = assemble_programs(native, programs, DEFAULT_FIAT)
         a64 = assemble_programs(translated, programs, DEFAULT_FIAT)
+        if immediates is None:
+            immediates = [None] * len(programs)
         formulas = []
-        for (x, _, _), (a, _, _) in zip(x64, a64):
+        for (x, _, _), (a, _, _), imm in zip(x64, a64, immediates, strict=True):
             before = decode_native(x, len(x))
             after = decode_translated(a, len(a))
-            pairs = [(before.r(xreg), rename(after.r(areg))) for _, xreg, areg in TRANSLATED_REGS]
+            wide = imm is not None and not -(1 << 31) <= imm < (1 << 31)
+            pairs = [(before.r(xreg), rename(after.r(areg))) for areg, xreg in names.items()
+                     if xreg != 11 or not wide]
+            if wide:
+                # x.imm leaves its materialized value in r11. The translation
+                # uses AArch64 scratch and preserves the mapped x86 register.
+                pairs += [(before.r(11), bv64(imm)), (rename(after.r(11)), 'init_r11')]
             pairs.append((before.mem, rename(after.mem)))
             # Each architecture has its own fallthrough address.
             if target is not None:
@@ -249,6 +283,19 @@ def check_translation():
         else:
             raise AssertionError(f'translator accepted missing flag evidence: {invalid}')
     print(f'sequences: x64-on-a64: {count} comparison and result branch cases proved, three ghost refusals checked', flush=True)
+
+    immediates = (-(1 << 40), -(1 << 31) - 1, -(1 << 31), -129, -128, -1, 0, 1,
+                  127, 128, 4095, 4096, (1 << 31) - 1, 1 << 31, 1 << 40)
+    for op, branches in (('add', ('je', 'jne')), ('sub', ('je', 'jne')), ('cmp', BRANCHES)):
+        cases = ((reg, imm, branch) for reg, imm, branch in product(portable, immediates, branches)
+                 if reg != 'r11' or -(1 << 31) <= imm < (1 << 31))
+        count = 0
+        while batch := list(islice(cases, 128)):
+            programs = [f'{op} {reg}, {imm}\n{branch} proof{i} + 128'
+                        for i, (reg, imm, branch) in enumerate(batch)]
+            check_batch(programs, 128, [imm for _, imm, _ in batch])
+            count += len(batch)
+        print(f'sequences: x64-on-a64: {count} immediate {op.upper()} branch cases proved', flush=True)
 
     rejected_moves = ('mov eax, rbx', 'mov rax, ebx', 'mov ax, rax', 'mov al, rax', 'mov sil, edi',
                       'mov eax, -2147483649', 'mov eax, 0x100000000')

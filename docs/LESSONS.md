@@ -101,5 +101,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Always test Z3 SMT provers with zero-numbered Lira registers (`r6` on x64, `r0` on a64) and verify register maps against `lib/lira-*.fi`.** `tools/prove.py` had `'r6': 10` (`r10`) instead of `0` (`rax`), which went unnoticed until `spikes/opt_check.py` added explicit `r6` aliasing cases.
 
+- **A reserved scratch alias needs an arm that can settle.** A forward immediate can briefly exceed the signed-32 range and then fit once its instruction grows. Keep the reserved destination in the longest arm that preserves it, and test the forward-reference boundary before trusting a rejection guard (`#79`).
+
 - **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
   - Learned while building `lib/opt-ghost.fi`.

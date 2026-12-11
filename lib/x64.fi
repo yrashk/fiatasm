@@ -9,7 +9,7 @@
 ;   - SSE2 scalar & packed floating-point (`movsd`/`movss`/`movq`, arithmetic, `ucomisd`, converts)
 ;
 ; Conventions & invariants:
-;   - `r11` is reserved as scratch by `x.imm` when an immediate exceeds 32 signed bits.
+;   - `r11` is scratch for wide `x.imm` encodings. As a destination it accepts signed 32-bit immediates.
 ;   - Rule precedence (SPEC §5): later rules outrank earlier ones under the same head,
 ;     so general immediate forms are written before register-class or memory forms.
 ;   - Variable-length encodings (`x.mem`, `x.imm`, `x.jcc`, `mov`, `jmp`) use `|` arms
@@ -193,16 +193,19 @@ rule x.sib_rm w, op, r, b, i, s, o
     end
 end
 
-@says "ALU reg, imm: 8-bit sign-extended (0x83), 32-bit (0x81), or 64-bit via r11"
+@says "ALU reg, imm: sign-extended imm8 or imm32, or imm64 via r11 for other destinations"
 @clobbers r11
 @from "Intel SDM vol 2A, Group 1 opcodes 81 /n id, 83 /n ib"
 rule x.imm n, op, d, v
 | fits(8, v)
     emit 1, 0x48|(d>>3), 0x83, 0xC0|(n<<3)|(d&7), v
-| fits(32, v)
+| fits(32, v) | (d == r11)
+    ; Keep r11 in the longest non-clobbering arm while forward operands settle.
+    assert fits(32, v), "wide immediate requires r11 as scratch"
     emit 1, 0x48|(d>>3), 0x81, 0xC0|(n<<3)|(d&7)
     emit 4, v
 |
+    assert d != r11, "wide immediate requires r11 as scratch"
     mov r11, v
     x.rr op, r11, d
 end
