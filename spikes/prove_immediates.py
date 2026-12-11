@@ -433,7 +433,38 @@ def operand_checks(arch, op, dst, scratch, words):
     return checks
 
 
-def prove_alu(arch, lira, native):
+def prove_x64_scratch(encoder, scratch, translator):
+    """Check every immediate for the reserved destination, including ratcheted arms."""
+    short, signed32, wide = encoder.expand('add', (bv64(scratch), VALUE))
+    formulas, labels = [], []
+    for path, width in ((short, 8), (signed32, 32)):
+        legal = f'(and {" ".join((*path.guards, *path.checks))})'
+        fits = f'(= {VALUE} {sign_extend(width, VALUE)})'
+        encoded = ' '.join(operand_checks('x64', 'add', scratch, scratch, path.words))
+        labels.extend((f'imm{width} acceptance', f'imm{width} bytes'))
+        formulas.extend((f'(distinct {legal} {fits})', f'(and {legal} (not (and {encoded})))'))
+    labels.append('the imm32 arm stays available while the operand settles')
+    formulas.append(f'(not (and {" ".join(signed32.guards)}))')
+    labels.append('materializer rejects the reserved destination')
+    formulas.append(f'(and {" ".join((*wide.guards, *wide.checks))})')
+
+    tr = Encoder(registers={'r11': bv64(scratch)})
+    tr.load(lines(translator), 'x.imm.check d:reg, v')
+    dest = 'init_r1'
+    path, = tr.expand('x.imm.check', (dest, VALUE))
+    if path.words:
+        raise ValueError('translated immediate check must not emit bytes')
+    legal = f'(and {" ".join((*path.guards, *path.checks))})'
+    expected = f'(or (distinct {dest} {bv64(scratch)}) (= {VALUE} {sign_extend(32, VALUE)}))'
+    labels.append('translated immediate acceptance')
+    formulas.append(f'(distinct {legal} {expected})')
+    for label, result in zip(labels, solve('x64', formulas), strict=True):
+        if result != 'unsat':
+            raise AssertionError(f'x64 wide immediate scratch: {label}: {result}')
+    print('immediates: x64 r11 accepts exactly signed-32 values, including ratcheted encodings', flush=True)
+
+
+def prove_alu(arch, lira, native, translator=None):
     encoder, scratch = alu_encoder(arch, lira, native)
     regs = ARCH_INFO[arch][0]
     for op in ('set', *ALU):
@@ -452,6 +483,8 @@ def prove_alu(arch, lira, native):
         for chosen in dict.fromkeys(chosen for _, chosen in labels):
             path = ' > '.join(f'{head} arm {arm}' for head, arm in chosen)
             print(f'immediates: {arch} {path}: symbolic operands proved for {len(regs)} portable registers')
+    if translator is not None:
+        prove_x64_scratch(encoder, scratch, translator)
 
 
 if __name__ == '__main__':
@@ -459,4 +492,5 @@ if __name__ == '__main__':
     for cpu in ('x64', 'a64'):
         source = (lib / f'{cpu}.fi').read_text()
         prove_literals(cpu, source)
-        prove_alu(cpu, (lib / f'lira-{cpu}.fi').read_text(), source)
+        translator = (lib / 'x64-on-a64.fi').read_text() if cpu == 'x64' else None
+        prove_alu(cpu, (lib / f'lira-{cpu}.fi').read_text(), source, translator)

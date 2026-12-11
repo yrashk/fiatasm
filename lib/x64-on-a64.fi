@@ -164,12 +164,17 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 
 ; ---- 64-bit & 32-bit Arithmetic ----
 
+@says "the native x86 wide-immediate expansion reserves r11 as scratch"
+rule x.imm.check d:reg, v => assert (d != r11) | fits(32, v), "wide immediate requires r11 as scratch"
+
 rule add d:reg, v
+    x.imm.check d, v
     add d, d, v
     x.result d
 end
 
 rule sub d:reg, v
+    x.imm.check d, v
     sub d, d, v
     x.result d
 end
@@ -253,6 +258,7 @@ end
 
 @says "compare sets AArch64 NZCV; `fl` becomes known"
 rule cmp a:reg, b
+    x.imm.check a, b
     next cmp a, b
     ghost fl = 1
     ghost zr = ?

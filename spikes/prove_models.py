@@ -253,6 +253,18 @@ def check_arithmetic_branches(arch, fiat):
     print(f'models: {arch}: {count} arithmetic and shift branch paths cross-checked in Unicorn', flush=True)
 
 
+def check_immediate_branches(arch, fiat):
+    cases = [
+        ('add r11, -128\nje', 128, ({'r11': 128}, {'r11': 129})),
+        ('add r11, -2147483648\nje', 128, ({'r11': 1 << 31}, {'r11': (1 << 31) + 1})),
+        ('sub rax, 1 << 40\nje', -2097152, ({'rax': 1 << 40, 'r11': 7}, {'rax': 7, 'r11': 7})),
+        ('cmp r14, 128\njl', 128, ({'r14': 127}, {'r14': 128})),
+        ('cmp r10, 1 << 40\njb', 2097152, ({'r10': 1 << 39, 'r11': 7}, {'r10': 1 << 40, 'r11': 7})),
+    ]
+    count = check_register_branches(arch, fiat, cases)
+    print(f'models: {arch}: {count} immediate ALU branch paths cross-checked in Unicorn', flush=True)
+
+
 def check_nested_calls(arch, fiat):
     _, _, _, sp, _ = ARCH_INFO[arch]
     for layout in NESTED_LAYOUTS:
@@ -418,6 +430,7 @@ def main():
         if arch in ('x64', 'a64'):
             check_narrow_loads(arch, args.fiat)
             check_arithmetic_branches(arch, args.fiat)
+            check_immediate_branches(arch, args.fiat)
             check_nested_calls(arch, args.fiat)
         if arch == 'a64':
             check_compare_zero(args.fiat)

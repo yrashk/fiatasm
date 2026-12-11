@@ -36,3 +36,7 @@ x86-64 implements Total Store Order (TSO): every load has acquire semantics, eve
 Stack slots are eight bytes on x86-64 and sixteen bytes on AArch64. A native x86-64 call saves the new return address on the stack. The AArch64 wrapper saves the incoming `x30` before `BL` and restores it after the callee returns. Stack offsets and saved return-address values follow the target's layout.
 
 The proof follows assembled calls and returns with symbolic register and memory values. It checks the intended continuation at each return, exact stack writes, and preservation of the incoming stack pointer and link register when control returns to the caller.
+
+## 5. Wide immediates (implemented)
+
+Fiat's native x86 `add`, `sub` and `cmp` materialize immediates outside the signed-32 range in `r11`. Both libraries reject this range when the instruction's left operand aliases `r11`. Signed-32 immediates can still use `r11` as the operand. Programs that use both libraries must treat `r11` as clobbered after an accepted wide instruction. The AArch64 translation uses its own scratch register and preserves the register mapped to `r11`. The proof checks this difference explicitly along with the branch destination, other mapped registers, stack pointer and memory.
