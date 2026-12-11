@@ -808,7 +808,7 @@ class Concrete:
 
     @staticmethod
     def body(ir, here, size, indent, reg='R[{f!r}][{i}]', load='mem.load({n}, {a})', store='mem.store({n}, {a}, {v})',
-             tag=''):
+             tag='', scalar='S[{n!r}]', widths=None):
         """Python lines executing a bound meaning: they set `npc` (None: fall through) and `trap`.
         The spellings of registers, loads and stores are templates, so a caller can inline them."""
         lines = []
@@ -829,7 +829,7 @@ class Concrete:
             if k == 'tmp':
                 return f't{tag}_{x[1].replace(".", "_")}'
             if k == 'st':
-                return f'S[{x[1]!r}]'
+                return scalar.format(n=x[1])
             if k == 'undef':
                 return 'U()'
             if k == 'reg':
@@ -847,11 +847,23 @@ class Concrete:
                     return f'(({a} {o} {b}) & {M})'
                 if o in '&|^':
                     return f'({a} {o} {b})'
+                if o in ('==', '!='):            # equal as unsigned exactly when equal as signed
+                    return f'int({a} {o} {b})'
+                if o == '<<' and x[3][0] == 'k' and 0 <= x[3][1] < 64:
+                    return f'(({a} << {b}) & {M})'
                 return f'_bin({o!r}, {a}, {b}, U)'
             if k == 'call':
                 f, args = x[1], [e(a) for a in x[2]]
                 if f == 'load':
                     return load.format(n=args[0], a=args[1])
+                if f in ('ult', 'ule'):
+                    return f'int({args[0]} {"<" if f == "ult" else "<="} {args[1]})'
+                if f == 'lshr' and x[2][1][0] == 'k' and 0 <= x[2][1][1] < 64:
+                    return f'({args[0]} >> {args[1]})'
+                if f == 'cpop':
+                    return f'({args[0]}).bit_count()'
+                if f == 'zext' and x[2][0][0] == 'k' and 0 <= x[2][0][1] <= 64:
+                    return f'({args[1]} & {(1 << x[2][0][1]) - 1})'
                 return f'_call({f!r}, ({", ".join(args)},), U)'
             raise ValueError(x)
 
@@ -876,7 +888,8 @@ class Concrete:
                 elif k == 'wtmp':
                     lines.append(p + f't{tag}_{x[1].replace(".", "_")} = {e(x[2])}')
                 elif k == 'wst':
-                    lines.append(p + f'S[{x[1]!r}] = {e(x[2])} & ((1 << _BITS[{x[1]!r}]) - 1)')
+                    mask = f'{(1 << widths[x[1]]) - 1}' if widths else f'((1 << _BITS[{x[1]!r}]) - 1)'
+                    lines.append(p + f'{scalar.format(n=x[1])} = {e(x[2])} & {mask}')
                 elif k == 'wreg':
                     _, f, i, lo, bits, mode, v = x
                     r = reg.format(f=f, i=i)

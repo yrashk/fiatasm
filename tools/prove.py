@@ -740,6 +740,8 @@ def state_mismatch(arch, st, want_state, watch_link=False, allow_spills=False):
         checks.append((st.mem, mem))
     checks.append((st.cond_pc, next_pc))
     diffs = [f'(distinct {actual} {want})' for actual, want in checks if actual != want]
+    if getattr(st, 'trap_when', None):
+        diffs.append(st.trap_when)          # a trap the statement's assumptions do not rule out is a mismatch
     if not diffs:
         return 'false'
     return f'(and true {" ".join(assumes)} (or false {" ".join(diffs)}))'

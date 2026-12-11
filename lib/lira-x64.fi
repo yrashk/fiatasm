@@ -168,8 +168,7 @@ end
 ; ---- Calls, prologues and stack ----
 
 @says "indirect call through register r"
-@from "Intel SDM vol 2A, CALL: [REX.B] FF /2 (mod=11)"
-rule callr r:reg => emit 1, 0x40|(r>>3), 0xFF, 0xD0|(r&7)
+rule callr r:reg => call r
 means
     n = r
     a = rsp - 8

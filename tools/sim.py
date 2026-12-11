@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A simulator built from rules and meanings alone (issue #108, steps 4 and 6).
 
-Runs a static Linux RV64 or AArch64 ELF, chosen by its e_machine: bytes decode by running the rules backwards (`tools/dis.py`), and each
+Runs a static Linux RV64, AArch64 or x86-64 ELF, chosen by its e_machine: bytes decode by running the rules backwards (`tools/dis.py`), and each
 decoded statement executes by its meaning (`tools/means.py`, SPEC 15). There is no hand-written
 decoder or instruction semantics. Straight runs of statements up to the first one that can change
 the pc compile into one Python function, cached by address.
@@ -83,10 +83,13 @@ class Memory:
 
 
 # Per machine: lib, the trap a system call raises, its number register, argument registers, and where sp lives
-# (a register number, or a state scalar). Both use the generic Linux system call numbers.
+# (a register number, or a state scalar). RV64 and AArch64 use the generic Linux system call numbers; x86-64
+# maps its own to them (nrs), and its result goes to rax, the number register.
 ABI = {
     243: dict(lib='rv64.fi', trap='ecall', nr=17, args=(10, 11, 12, 13, 14, 15), sp=2),
     183: dict(lib='a64.fi', trap='svc', nr=8, args=(0, 1, 2, 3, 4, 5), sp='sp'),
+    62: dict(lib='x64.fi', trap='syscall', nr=0, args=(7, 6, 2, 10, 8, 9), sp=4, ret=0, undef=0,
+             nrs={0: 63, 1: 64, 257: 56, 3: 57, 60: 93, 231: 94, 9: 222}),
 }
 
 
@@ -104,6 +107,7 @@ def machine(path):
 class Sim:
     def __init__(s, lib_path, abi):
         s.abi = abi
+        s.undef = abi.get('undef')      # what `undefined` reads as; None: stop. x86-64 flags are often undefined
         s.lib = mn.Lib(lib_path)
         s.dis = fdis.Dis(lib_path)
         s.mem = Memory()
@@ -161,26 +165,32 @@ class Sim:
     def block(s, pc):
         """Compile the straight run from pc: def blk(R, S, LD, ST, U) -> (next pc, trap, statements run).
         Registers live in locals for the block and are written back at its end."""
-        body = []
-        at, n = pc, 0
+        run = []
+        at = pc
         while True:
             text, size, ir = s.statement(at)
-            n += 1
-            body.append(f'    # {at:#x}: {text}')
-            body.append('    npc = None; trap = None')
-            body += mn.Concrete.body(ir, at, size, 4, reg='{f}_{i}', load='LD({n}, {a})', store='ST({n}, {a}, {v})',
-                                     tag=f'_{n}')
-            ends = any(x[0] in ('wpc', 'trap') for x in walk(ir))
+            run.append((at, size, text, ir))
             at += size
-            if ends or n >= 64:
+            if any(x[0] in ('wpc', 'trap') for x in walk(ir)) or len(run) >= 64:
                 break
+        body = []
+        for n, (a, size, text, ir) in enumerate(dead_flags(run), 1):
+            body.append(f'    # {a:#x}: {text}')
+            body.append('    npc = None; trap = None')
+            body += mn.Concrete.body(ir, a, size, 4, reg='{f}_{i}', load='LD({n}, {a})', store='ST({n}, {a}, {v})',
+                                     tag=f'_{n}', scalar='sc_{n}', widths=dict(s.lib.scalars))
+        n = len(run)
         code = '\n'.join(body)
         used = sorted(set(re.findall(r'\b(f?reg)_(\d+)\b', code)))
         written = sorted(set(re.findall(r'^\s*(f?reg)_(\d+) = ', code, re.M)))
+        sused = sorted(set(re.findall(r'\bsc_(\w+)\b', code)))
+        swritten = sorted(set(re.findall(r'^\s*sc_(\w+) = ', code, re.M)))
         lines = ['def blk(R, S, LD, ST, U):']
         lines += [f'    {f}_{i} = R[{f!r}][{i}]' for f, i in used]
+        lines += [f'    sc_{n} = S[{n!r}]' for n in sused]
         lines.append(code)
         lines += [f'    R[{f!r}][{i}] = {f}_{i}' for f, i in written]
+        lines += [f'    S[{n!r}] = sc_{n}' for n in swritten]
         lines.append(f'    return ({at & M} if npc is None else npc), trap, {n}')
         src = '\n'.join(lines)
         ns = {'_bin': mn._bin, '_call': mn._call, '_BITS': dict(s.lib.scalars)}
@@ -192,8 +202,12 @@ class Sim:
         R, X, S, mem = s.R, s.R['reg'], s.S, s.mem
         LD, ST = mem.load, mem.store
 
-        def U():
-            raise Fault('an undefined value was used')
+        if s.undef is None:
+            def U():
+                raise Fault('an undefined value was used')
+        else:
+            def U(v=s.undef & M):
+                return v
         blocks, pc = s.blocks, s.pc
         while s.exit is None:
             blk = blocks.get(pc)
@@ -213,6 +227,7 @@ class Sim:
     def syscall(s):
         a, (A0, A1, A2, A3, A4, _) = s.R['reg'], s.abi['args']
         n, x0, x1, x2 = a[s.abi['nr']], a[A0], a[A1], a[A2]
+        n = s.abi.get('nrs', {}).get(n, -1 if 'nrs' in s.abi else n)
         mem = s.mem
         if n == 63:                      # read(fd, buf, len)
             data = os.read(x0, x2)
@@ -243,8 +258,45 @@ class Sim:
             mem.map(r, r + size)
             s.brk += size + PAGE
         else:
-            raise Fault(f'syscall {n}')
-        a[A0] = r & M
+            raise Fault(f'syscall {a[s.abi["nr"]]}')
+        a[s.abi.get('ret', A0)] = r & M
+
+
+def scalars_read(x, out):
+    """The state scalars an IR item reads."""
+    if isinstance(x, tuple):
+        if len(x) == 2 and x[0] == 'st':
+            out.add(x[1])
+        elif x and x[0] == 'wst':
+            scalars_read(x[2], out)
+        else:
+            for y in x:
+                scalars_read(y, out)
+    elif isinstance(x, list):
+        for y in x:
+            scalars_read(y, out)
+    return out
+
+
+def dead_flags(run):
+    """The block's statements with each unconditional scalar write dropped when a later one in the block overwrites
+    it before any read (x86-64 flags, mostly). The block's end, a trap or a jump keeps every scalar live."""
+    out, dead = [], set()
+    for at, size, text, ir in reversed(run):
+        keep = []
+        for x in reversed(ir):
+            if x[0] == 'wst':
+                if x[1] in dead:
+                    continue
+                dead.add(x[1])
+                dead -= scalars_read(x[2], set())
+            elif any(y[0] == 'trap' for y in walk([x])):
+                dead = set()
+            else:
+                dead -= scalars_read(x, set())
+            keep.append(x)
+        out.append((at, size, text, keep[::-1]))
+    return out[::-1]
 
 
 def walk(ir):
@@ -256,14 +308,19 @@ def walk(ir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Run an RV64 or AArch64 Linux ELF on rules and meanings')
+    ap = argparse.ArgumentParser(description='Run an RV64, AArch64 or x86-64 Linux ELF on rules and meanings')
     ap.add_argument('--lib', help='rules and meanings (default: by the ELF machine)')
     ap.add_argument('--stats', action='store_true')
+    ap.add_argument('--undef', type=lambda v: None if v == 'stop' else int(v, 0),
+                    help='value `undefined` reads as, or stop (default: stop, 0 on x86-64); '
+                         'two runs with 0 and -1 that agree show the program does not depend on it')
     ap.add_argument('elf')
     ap.add_argument('args', nargs=argparse.REMAINDER)
     a = ap.parse_args()
     t0 = time.time()
     abi = ABI[machine(a.elf)]
+    if a.undef is not None or '--undef' in sys.argv:
+        abi = {**abi, 'undef': a.undef}
     sim = Sim(a.lib or os.path.join(ROOT, 'lib', abi['lib']), abi)
     sim.load_elf(a.elf, [a.elf, *a.args])
     try:

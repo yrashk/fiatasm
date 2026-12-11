@@ -51,7 +51,7 @@ class Dis:
                     elif tok.startswith('W:'): pat.append(('cap', tok[2:], None))
                 if not re.match(r'(rv|x|a|l|kw)\.', head): s.rules.append(pat)   # helpers encode; they are not instructions (means.HELPER_PREFIXES)
         s.t = []
-        for r in s.rules: s.learn(r)
+        for r in s.rules: s.learn_rule(r)
         s.t.sort(key=lambda t: -t['len'])
     def __del__(s):
         if getattr(s, 'proc', None) and s.proc.poll() is None:
@@ -84,11 +84,25 @@ class Dis:
             elif x[2]: out.append(s.regs[x[2]].get(val[x[1]], '?'))
             else: out.append(str(val[x[1]]))
         return ' '.join(out)
-    def learn(s, r):
+    def learn_rule(s, r):
         caps = [(x[1], x[2]) for x in r if x[0] == 'cap']
         if any(c and c not in s.regs for _, c in caps): return
         zero = {n: 0 for n, _ in caps}; first = s.asm(s.text(r, zero))
-        if not first: return
+        if not first:
+            # an immediate whose zero is refused (a SIB scale of 1, 2, 4 or 8): learn from each small power of two;
+            # each table's answers are still checked by assembling them again
+            for v in (1, 2, 4, 8):
+                seed = {n: (v if not c else 0) for n, c in caps}
+                if not s.asm(s.text(r, seed)): continue
+                for n, c in caps:           # keep zero where zero is allowed: tables are linear about zero bits
+                    if not c and s.asm(s.text(r, {**seed, n: 0})): seed[n] = 0
+                s.learn(r, seed)
+            return
+        return s.learn(r, zero, first)
+    def learn(s, r, zero=None, first=None):
+        caps = [(x[1], x[2]) for x in r if x[0] == 'cap']
+        if zero is None: return s.learn_rule(r)
+        if first is None: first = s.asm(s.text(r, zero))
         plans = {()}
         for p, _, na in first[1]:
             for i in range(1, na): plans.add(((p, i),))

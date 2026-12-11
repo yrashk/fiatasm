@@ -448,7 +448,7 @@ A register's class names its file, or a slice of one. A slice write is `zext` (c
 
 **Attaching.** A meaning follows its rule (`means STMT`, or `means` and an indented block ended by `end`), or stands alone, keyed by a pattern in rule syntax (`means PATTERN => STMT`, or `means PATTERN =>` and a block). For a statement, the rule that applies (later outranks earlier, 5) gives the meaning. If that rule has none, the latest standalone meaning whose pattern matches gives it.
 
-**Language.** Statements: `NAME = E` (a register, a state scalar or a temporary), `pc = E`, `store(N, ADDR, E)`, `if E` ... `else` ... `end`, `trap "why"`. Expressions are those of 4 over 64-bit values, wrapping, with captures and names. Also:
+**Language.** Statements: `NAME = E` (a register, a state scalar or a temporary), `FILE[E] = E` (an element of a declared file; E must fold to a constant once captures are bound, as in `xmmh[idx(d)]`), `pc = E`, `store(N, ADDR, E)`, `if E` ... `else` ... `end`, `trap "why"`. Expressions are those of 4 over 64-bit values, wrapping, with captures and names. Also:
 
 | Term | Value |
 |---|---|
@@ -457,6 +457,8 @@ A register's class names its file, or a slice of one. A slice write is `zext` (c
 | `sext(N, E)`, `zext(N, E)` | the low N bits, extended |
 | `ult`, `ule`, `lshr`, `udiv`, `urem` | unsigned forms |
 | `mulh`, `mulhu`, `mulhsu` | high half of the 128-bit product |
+| `udiv128`, `urem128`, `sdiv128`, `srem128` `(HI, LO, D)` | quotient or remainder of the 128-bit HI:LO by D, truncated to 64 bits (x86 `DIV`/`IDIV`; the meaning traps first when the quotient does not fit) |
+| `FILE[E]` | an element of a declared file, as for writes |
 | `clz`, `ctz`, `cpop`, `clmul`, `clmulh`, `clmulr` | bit counts; carry-less products |
 | `fits(N, E)` | 1 if E is an N-bit signed value |
 | `idx(R)` | the number of register capture R |
@@ -473,6 +475,6 @@ A register's class names its file, or a slice of one. A slice write is `zext` (c
 | `fexc(OP(...))` | the RISC-V exception flags (NV 16, DZ 8, OF 4, UF 2, NX 1) that OP raises; tininess after rounding |
 | `undefined` | any value |
 
-Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv` or `urem` gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. `trap` ends the meaning: what follows it does not run, and what ran before it stays. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
+Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv`, `urem` or the 128-bit forms gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. `trap` ends the meaning: what follows it does not run, and what ran before it stays. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
 
 **Checked.** A meaning is checked in the assembly direction: the statement as written is assembled, and the bytes run on an emulator from the same state. The decoder is never used to check. `tools/mcheck.py` draws inputs from edge values, Z3 models of every path and of every mutant of the meaning, and random states. It compares against Unicorn and QEMU, and it must catch the planted mistakes it carries (`--plant`).

@@ -174,39 +174,17 @@ rule x.sib_rm w, op, r, b, i, s, o
     assert fits(32, o), "displacement must fit signed 32 bits"
     assert (s == 1) | (s == 2) | (s == 4) | (s == 8), "SIB scale must be 1, 2, 4 or 8"
     emit 1, w|((r>>3)<<2)|((i>>3)<<1)|(b>>3), op
-    if fits(8, o)
-        emit 1, 0x40|((r&7)<<3)|4
-        if s == 1
-            emit 1, ((i&7)<<3)|(b&7)
-        else
-            if s == 2
-                emit 1, 0x40|((i&7)<<3)|(b&7)
-            else
-                if s == 4
-                    emit 1, 0x80|((i&7)<<3)|(b&7)
-                else
-                    emit 1, 0xC0|((i&7)<<3)|(b&7)
-                end
-            end
-        end
-        emit 1, o
-    else
-        emit 1, 0x80|((r&7)<<3)|4
-        if s == 1
-            emit 1, ((i&7)<<3)|(b&7)
-        else
-            if s == 2
-                emit 1, 0x40|((i&7)<<3)|(b&7)
-            else
-                if s == 4
-                    emit 1, 0x80|((i&7)<<3)|(b&7)
-                else
-                    emit 1, 0xC0|((i&7)<<3)|(b&7)
-                end
-            end
-        end
-        emit 4, o
-    end
+    x.sib_mod r, b, i, s, o
+end
+
+@says "ModRM (rm=100: SIB follows) + SIB + disp8 or disp32; scale field is log2 s, here (s>>1)-(s>>3) for s in 1, 2, 4, 8"
+@from "Intel SDM vol 2A, §2.1.5 Table 2-2 (ModRM disp8/disp32) and Table 2-3 (SIB Byte)"
+rule x.sib_mod r, b, i, s, o
+| fits(8, o)
+    emit 1, 0x40|((r&7)<<3)|4, (((s>>1)-(s>>3))<<6)|((i&7)<<3)|(b&7), o
+|
+    emit 1, 0x80|((r&7)<<3)|4, (((s>>1)-(s>>3))<<6)|((i&7)<<3)|(b&7)
+    emit 4, o
 end
 
 @says "ALU reg, imm: sign-extended imm8 or imm32, or imm64 via r11 for other destinations"
@@ -1808,6 +1786,17 @@ means
     store(8, a, pc.next)
     rsp = a
     pc = t
+end
+
+@says "indirect call through register r; the REX prefix is always emitted (0x40 when r < 8)"
+@from "Intel SDM vol 2A, CALL: [REX.B] FF /2 (mod=11)"
+rule call r:reg => emit 1, 0x40|(r>>3), 0xFF, 0xD0|(r&7)
+means
+    n = r
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = n
 end
 
 @from "Intel SDM vol 2A, CALL: FF /2"

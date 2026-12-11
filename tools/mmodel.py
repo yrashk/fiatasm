@@ -95,10 +95,12 @@ class Model:
         return mn.Smt(s._lib, regs=regs, scalars=scalars, mem=state.mem)
 
     def paths(s, code, origin=0, state=None):
-        """Every path through the code: (condition or None, Smt state, exit pc)."""
+        """Every path through the code: (condition or None, Smt state, exit pc). Paths that trap are left out;
+        s.traps lists them as (condition or None, statement, kind), for the caller to show unreachable."""
         s._setup()
         end = origin + len(code)
         work, final, steps = [(None, s.start(state), origin)], [], 0
+        s.traps = []
         while work:
             cond, st, pc = work.pop()
             if not isinstance(pc, int) or not origin <= pc < end:
@@ -109,9 +111,10 @@ class Model:
                 raise ValueError('step limit: a loop in the code?')
             text, size, ir = s.statement(code, origin, pc)
             for c, ns, npc, trap in st.run(ir, pc, size):
-                if trap:
-                    raise ValueError(f'{text} traps ({trap})')
                 both = c if cond is None else cond if c is None else f'(and {cond} {c})'
+                if trap:
+                    s.traps.append((both, text, trap))
+                    continue
                 if isinstance(npc, int) and npc <= pc:
                     final.append((both, ns, npc))     # a jump back (or to itself) leaves the code's straight run
                 else:
@@ -121,8 +124,14 @@ class Model:
     def __call__(s, code, end_pc, origin=0, *, state=None):
         """state: a State from an earlier block, to continue from (prove_stack follows calls this way)."""
         final = s.paths(code, origin, state)
+        if not final:
+            raise ValueError(f'every path traps: {", ".join(f"{t} ({k})" for _, t, k in s.traps)}')
         out = State(s.nregs, s.sp_reg, s.zero_reg)
         out.paths = len(final)
+        # when the code may trap: the condition, which a proof must show the spec's assumptions exclude
+        out.trap_when = None if not s.traps else 'true' if any(c is None for c, _, _ in s.traps) \
+            else f'(or false {" ".join(c for c, _, _ in s.traps)})'
+
         term = mn.Smt.term
 
         def merge(values):
