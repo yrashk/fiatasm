@@ -268,7 +268,7 @@ let SL_PAT     = fld_off[SLine.pat]
 let SL_NP      = fld_off[SLine.np]
 let SL_SIZE    = ty_size[SLine]
 
-; ---- Shape struct (64 bytes) ----
+; ---- Shape struct (80 bytes) ----
 struct Shape
     field Shape.lines :: *SLine                 ; SLine* array
     field Shape.nl    :: t.i64                    ; SLine count
@@ -277,6 +277,8 @@ struct Shape
     field Shape.body  :: Buf                    ; Buf of body Nodes (24 bytes)
     field Shape.older :: t.ptr                    ; next older Shape*
     field Shape.hash  :: t.u64                    ; content hash (used when HAS_MEMO)
+    field Shape.file  :: t.ptr                    ; source file char*
+    field Shape.line  :: t.i64                    ; 1-based line number
 struct.end
 let SH_LINES   = fld_off[Shape.lines]
 let SH_NL      = fld_off[Shape.nl]
@@ -285,6 +287,8 @@ let SH_GN      = fld_off[Shape.gn]
 let SH_BODY    = fld_off[Shape.body]
 let SH_OLDER   = fld_off[Shape.older]
 let SH_HASH    = fld_off[Shape.hash]
+let SH_FILE    = fld_off[Shape.file]
+let SH_LINE    = fld_off[Shape.line]
 let SH_SIZE    = ty_size[Shape]
 
 ; ---- Expression cursor struct (24 bytes) ----

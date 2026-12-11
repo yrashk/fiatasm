@@ -1,0 +1,14 @@
+; suite-x64.fi – Linux x86-64 wrapper for benchmarks/suite.fi.
+;
+; Build plain:     build/fiat benchmarks/suite-x64.fi build/suite-x64
+; Build optimized: build/fiat --with lib/opt-x64.fi benchmarks/suite-x64.fi build/suite-x64-opt
+
+include "../lib/lira-x64.fi"
+include "../lib/std.fi"
+include "../lib/elf.fi"
+include "../lib/linux.fi"
+include "suite.fi"
+
+image_end:
+org image_end + 8192
+bss_end:

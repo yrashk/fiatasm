@@ -854,3 +854,26 @@ rule test x
 end
 test 1
 --- ! no arm applies: test
+=== guarded-arm-nested-if
+rule pick x, y
+| x == 0
+    if y == 0
+        emit 1, 0x10
+    else
+        emit 1, 0x11
+    end
+| x == 1
+    if y == 0
+        emit 1, 0x20
+    else
+        emit 1, 0x21
+    end
+|
+    emit 1, 0x33
+end
+pick 0, 1
+pick 1, 0
+pick 2, 0
+---
+112033
+

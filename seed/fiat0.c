@@ -238,7 +238,7 @@ static int parse(Nodes *out, int p, int inner) {
         one.t = cut(t, a + 1, t.n); add(&r->arm[0].body, one); p++;
       } else {
         r->pat = pattern(cut(t, 1, t.n), &r->np, w); p++;
-        int cap = 0; for (int q = p; q < nL && !at_end(q); q++) cap += begins(q, OP, o_bar);
+        int cap = 0, d = 0; for (int q = p; q < nL; q++) { if (begins(q, ID, k_if)) d++; else if (at_end(q)) { if (!d) break; d--; } else if (!d && begins(q, OP, o_bar)) cap++; }
         r->arm = NEW(P, Arm, cap + 1);
         if (!begins(p, OP, o_bar)) { p = parse(&r->arm[0].body, p, 1); r->na = 1; }
         else while (begins(p, OP, o_bar)) {

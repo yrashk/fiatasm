@@ -211,6 +211,8 @@ typedef struct {
   char *says;
   char *from;
   char *for_id;
+  char *proven;
+  char *tested;
   int applied;
 } RuleRec;
 
@@ -250,6 +252,7 @@ static void reset_trace_state(void) {
   for (int i = 0; i < g_nrules; i++) {
     free(g_rules[i].head); free(g_rules[i].file);
     free(g_rules[i].says); free(g_rules[i].from); free(g_rules[i].for_id);
+    free(g_rules[i].proven); free(g_rules[i].tested);
   }
   g_nrules = 0;
   for (int i = 0; i < g_nevs; i++) { free(g_evs[i].file); free(g_evs[i].dyn_path); }
@@ -336,6 +339,8 @@ static int64_t cli_trace_cb(const void *record, int64_t n) {
         if (strcmp(g_annots[i].key, "says") == 0 && !rr->says) rr->says = strdup(g_annots[i].val);
         else if (strcmp(g_annots[i].key, "from") == 0 && !rr->from) rr->from = strdup(g_annots[i].val);
         else if (strcmp(g_annots[i].key, "for") == 0 && !rr->for_id) rr->for_id = strdup(g_annots[i].val);
+        else if (strcmp(g_annots[i].key, "proven") == 0 && !rr->proven) rr->proven = strdup(g_annots[i].val);
+        else if (strcmp(g_annots[i].key, "tested") == 0 && !rr->tested) rr->tested = strdup(g_annots[i].val);
         expect_ln--;
       }
     }
@@ -418,8 +423,11 @@ static void write_trace_jsonl(const char *path) {
       RuleRec *rr = find_rule(e->rule_ptr);
       if (rr) {
         bputs(&b, ",\"rule\":"); bjstr(&b, rr->id, strlen(rr->id));
+        if (rr->is_over) bputs(&b, ",\"overlay\":true");
         if (rr->says) { bputs(&b, ",\"says\":"); bjstr(&b, rr->says, strlen(rr->says)); }
         if (rr->from) { bputs(&b, ",\"from\":"); bjstr(&b, rr->from, strlen(rr->from)); }
+        if (rr->proven) { bputs(&b, ",\"proven\":"); bjstr(&b, rr->proven, strlen(rr->proven)); }
+        if (rr->tested) { bputs(&b, ",\"tested\":"); bjstr(&b, rr->tested, strlen(rr->tested)); }
       }
       snprintf(num, sizeof num, ",\"arm\":%d", e->arm);
       bputs(&b, num);
@@ -464,13 +472,16 @@ static void print_why(const char *target, fiat_bytes names) {
       const char *src = get_src_line(e->file, e->line);
       RuleRec *rr = e->kind == 1 ? find_rule(e->rule_ptr) : NULL;
       if (rr)
-        printf("0x%llx +%lld  %s    <- %s:%d  [%s]\n",
-               (unsigned long long)e->at, (long long)e->out_len, src, e->file, e->line, rr->id);
+        printf("0x%llx +%lld  %s    <- %s:%d  [%s]%s\n",
+               (unsigned long long)e->at, (long long)e->out_len, src, e->file, e->line, rr->id,
+               rr->is_over ? " (overlay)" : "");
       else
         printf("0x%llx +%lld  %s    <- %s:%d\n",
                (unsigned long long)e->at, (long long)e->out_len, src, e->file, e->line);
       if (rr && rr->says) { for (int k = 0; k <= depth; k++) printf("  "); printf("@says %s\n", rr->says); }
       if (rr && rr->from) { for (int k = 0; k <= depth; k++) printf("  "); printf("@from %s\n", rr->from); }
+      if (rr && rr->proven) { for (int k = 0; k <= depth; k++) printf("  "); printf("@proven %s\n", rr->proven); }
+      if (rr && rr->tested) { for (int k = 0; k <= depth; k++) printf("  "); printf("@tested %s\n", rr->tested); }
       depth++;
     }
   }
@@ -533,8 +544,29 @@ static void build_provenance_json(Buf *b, fiat_bytes out) {
              (long long)e->out_off, (long long)e->out_len, (long long)e->at);
     bputs(b, num);
     bjstr(b, e->file, strlen(e->file));
-    snprintf(num, sizeof num, ",\"line\":%d}", e->line);
+    snprintf(num, sizeof num, ",\"line\":%d,\"rules\":[", e->line);
     bputs(b, num);
+    int first_r = 1;
+    for (int j = i + 1; j < g_nevs && g_evs[j].round == g_max_round && g_evs[j].kind == 1; j++) {
+      Event *re = &g_evs[j];
+      RuleRec *rr = find_rule(re->rule_ptr);
+      if (!rr) continue;
+      if (re->out_len <= 0 && !rr->is_over) continue;
+      if (!first_r) bputc(b, ',');
+      first_r = 0;
+      bputs(b, "{\"id\":"); bjstr(b, rr->id, strlen(rr->id));
+      bputs(b, ",\"file\":"); bjstr(b, rr->file, strlen(rr->file));
+      snprintf(num, sizeof num, ",\"line\":%d,\"overlay\":%s,\"offset\":%lld,\"size\":%lld",
+               rr->line, rr->is_over ? "true" : "false",
+               (long long)re->out_off, (long long)re->out_len);
+      bputs(b, num);
+      if (rr->says) { bputs(b, ",\"says\":"); bjstr(b, rr->says, strlen(rr->says)); }
+      if (rr->from) { bputs(b, ",\"from\":"); bjstr(b, rr->from, strlen(rr->from)); }
+      if (rr->proven) { bputs(b, ",\"proven\":"); bjstr(b, rr->proven, strlen(rr->proven)); }
+      if (rr->tested) { bputs(b, ",\"tested\":"); bjstr(b, rr->tested, strlen(rr->tested)); }
+      bputc(b, '}');
+    }
+    bputs(b, "]}");
     cursor = e->out_off + e->out_len;
   }
   if (cursor < out.size) {

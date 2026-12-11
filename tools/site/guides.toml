@@ -14,6 +14,12 @@ title = 'Native Specialization in Lira'
 summary = 'Mixing portable Lira with native assembly directly – three patterns, tradeoffs, and invariants.'
 
 [[guide]]
+slug = 'optimize'
+path = 'docs/OPTIMIZE.md'
+title = 'Target Optimization Rulesets & Provenance'
+summary = 'Opt-in per-target optimization overlays (lib/opt-{x64,a64,rv64}.fi), Z3 SMT proofs, QEMU benchmarks, and byte provenance.'
+
+[[guide]]
 slug = 'translate'
 path = 'docs/TRANSLATE.md'
 title = 'Static x86-64 to AArch64 Translation'

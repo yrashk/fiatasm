@@ -197,6 +197,28 @@ main:
     ld r0, [ctx + CTX_OVERSHAPES]
     st [r1 + SH_OLDER], r0
     st [ctx + CTX_OVERSHAPES], r1
+    ld r0, [ctx + 8*DEV_TRACE]
+    jeq r0, 0, .over_shape_done
+    push r4                                 ; preserve overlay cursor and end across the device call
+    push r5
+    set r0, TRACE_RULE
+    st [ctx + CTX_TRACE_EX + 0], r0
+    st [ctx + CTX_TRACE_EX + 8], r1         ; shape_ptr
+    lea r0, str_shape
+    st [ctx + CTX_TRACE_EX + 16], r0        ; head_ptr = "shape"
+    ld r0, [r1 + SH_FILE]
+    st [ctx + CTX_TRACE_EX + 24], r0        ; file_ptr
+    ld r0, [r1 + SH_LINE]
+    st [ctx + CTX_TRACE_EX + 32], r0        ; line
+    set r0, 1
+    st [ctx + CTX_TRACE_EX + 40], r0        ; is_over = 1
+    mov r0, ctx
+    add r0, CTX_TRACE_EX
+    set r1, 48
+    dev DEV_TRACE
+    pop r5
+    pop r4
+.over_shape_done:
     add r4, NODE_SIZE
     jmp .over_loop
 

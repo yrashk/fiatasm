@@ -17,7 +17,7 @@ DEFAULT_FIAT = os.path.join(ROOT, 'build', 'fiat0')
 # ---- Portable Lira register mappings ----
 
 X64_LIRA = {
-    'r0': 7, 'r1': 6, 'r2': 2, 'r3': 1, 'r4': 8, 'r5': 9, 'r6': 10,
+    'r0': 7, 'r1': 6, 'r2': 2, 'r3': 1, 'r4': 8, 'r5': 9, 'r6': 0,
     's0': 3, 's1': 5, 's2': 12, 's3': 13, 's4': 14, 'ctx': 15,
 }
 A64_LIRA = {
@@ -290,10 +290,21 @@ def decode_x64(code, end_pc):
                 write_rm(rm, f'(bvashr {a} {bv64(imm)})', 8)
             else:
                 raise NotImplementedError(f'x64 C1 /{subop}')
-        elif op == 0xF7:  # DIV r/m64 (/6)
+        elif op == 0x85:  # TEST r/m64, r64
+            p, reg, rm = decode_modrm(p)
+            nb = 8 if rex_w else 4
+            res = f'(bvand {read_rm(rm, nb)} {read_rm(("reg", reg), nb)})'
+            st.set_logic_flags(res)
+        elif op == 0x8D:  # LEA r64, m
+            p, reg, rm = decode_modrm(p)
+            assert rm[0] == 'mem'
+            st.set_r(reg, rm[1])
+        elif op == 0xF7:  # NOT (/2), DIV (/6)
             p, reg, rm = decode_modrm(p)
             subop = reg & 7
-            if subop == 6:  # unsigned 128/64; when rdx == 0, exact 64/64
+            if subop == 2:  # NOT r/m64
+                write_rm(rm, f'(bvnot {read_rm(rm, 8)})', 8)
+            elif subop == 6:  # unsigned 128/64; when rdx == 0, exact 64/64
                 den64 = read_rm(rm, 8)
                 if st.r(2) == bv64(0):
                     num64 = st.r(0)
@@ -306,6 +317,24 @@ def decode_x64(code, end_pc):
                     st.set_r(2, f'((_ extract 63 0) (bvurem {num} {den}))')
             else:
                 raise NotImplementedError(f'x64 F7 /{subop}')
+        elif op == 0xFF:  # INC (/0), DEC (/1)
+            p, reg, rm = decode_modrm(p)
+            subop = reg & 7
+            a = read_rm(rm, 8)
+            if subop == 0:
+                res = f'(bvadd {a} {bv64(1)})'
+                cf_old = st.flags['cf']
+                st.set_add_flags(a, bv64(1))
+                st.flags['cf'] = cf_old
+                write_rm(rm, res, 8)
+            elif subop == 1:
+                res = f'(bvsub {a} {bv64(1)})'
+                cf_old = st.flags['cf']
+                st.set_sub_flags(a, bv64(1))
+                st.flags['cf'] = cf_old
+                write_rm(rm, res, 8)
+            else:
+                raise NotImplementedError(f'x64 FF /{subop}')
         elif op == 0xEB:  # JMP rel8
             rel = struct.unpack_from('<b', code, p)[0]
             p += 1
@@ -395,8 +424,16 @@ def decode_a64(code, end_pc):
             a, b = st.r(rn), bv64(imm)
             st.set_sub_flags(a, b)
             set_zr(rd, f'(bvsub {a} {b})')
-        elif (w & 0xFFE0FC00) == 0x8B000000:  # ADD Xd, Xn, Xm
-            set_zr(rd, f'(bvadd {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFF200000) == 0x8B000000:  # ADD Xd, Xn, Xm {, shift #imm6}
+            sh_t = (w >> 22) & 3
+            imm6 = (w >> 10) & 63
+            rhs = r_zr(rm)
+            if imm6 != 0:
+                if sh_t == 0: rhs = f'(bvshl {rhs} {bv64(imm6)})'
+                elif sh_t == 1: rhs = f'(bvlshr {rhs} {bv64(imm6)})'
+                elif sh_t == 2: rhs = f'(bvashr {rhs} {bv64(imm6)})'
+                else: raise NotImplementedError(f'a64 ADD shift {sh_t}')
+            set_zr(rd, f'(bvadd {r_zr(rn)} {rhs})')
         elif (w & 0xFFE0FC00) == 0xCB000000:  # SUB Xd, Xn, Xm
             set_zr(rd, f'(bvsub {r_zr(rn)} {r_zr(rm)})')
         elif (w & 0xFFE0FC00) == 0xEB000000:  # SUBS Xd, Xn, Xm (CMP when rd=31)
@@ -407,10 +444,29 @@ def decode_a64(code, end_pc):
             set_zr(rd, f'(bvand {r_zr(rn)} {r_zr(rm)})')
         elif (w & 0xFFE0FC00) == 0xAA000000:  # ORR Xd, Xn, Xm (MOV when rn=31)
             set_zr(rd, f'(bvor {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFFE0FC00) == 0xAA200000:  # ORN Xd, Xn, Xm (MVN when rn=31)
+            set_zr(rd, f'(bvor {r_zr(rn)} (bvnot {r_zr(rm)}))')
         elif (w & 0xFFE0FC00) == 0xCA000000:  # EOR Xd, Xn, Xm
             set_zr(rd, f'(bvxor {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFF800000) in (0x92000000, 0xB2000000, 0xD2000000):  # AND/ORR/EOR imm (64-bit)
+            N = (w >> 22) & 1
+            immr = (w >> 16) & 63
+            imms = (w >> 10) & 63
+            assert N == 1, f'a64 logical imm N={N} unsupported'
+            ones = (1 << (imms + 1)) - 1
+            imm = ((ones >> immr) | ((ones << (64 - immr)) & 0xFFFFFFFFFFFFFFFF)) & 0xFFFFFFFFFFFFFFFF
+            opc_hi = w & 0xFF800000
+            if opc_hi == 0x92000000:
+                st.set_r(rd, f'(bvand {r_zr(rn)} {bv64(imm)})')
+            elif opc_hi == 0xB2000000:
+                st.set_r(rd, f'(bvor {r_zr(rn)} {bv64(imm)})')
+            else:
+                st.set_r(rd, f'(bvxor {r_zr(rn)} {bv64(imm)})')
         elif (w & 0xFFE0FC00) == 0x9B007C00:  # MUL Xd, Xn, Xm
             set_zr(rd, f'(bvmul {r_zr(rn)} {r_zr(rm)})')
+        elif (w & 0xFFE08000) == 0x9B000000:  # MADD Xd, Xn, Xm, Xa
+            ra = (w >> 10) & 31
+            set_zr(rd, f'(bvadd {r_zr(ra)} (bvmul {r_zr(rn)} {r_zr(rm)}))')
         elif (w & 0xFFE08000) == 0x9B008000:  # MSUB Xd, Xn, Xm, Xa
             ra = (w >> 10) & 31
             set_zr(rd, f'(bvsub {r_zr(ra)} (bvmul {r_zr(rn)} {r_zr(rm)}))')
@@ -448,6 +504,18 @@ def decode_a64(code, end_pc):
         elif (w & 0xFFC00000) == 0x39000000:  # STRB Wt, [Xn, #uimm]
             imm = (w >> 10) & 0xFFF
             st.mem = store_le(st.mem, f'(bvadd {st.r(rn)} {bv64(imm)})', r_zr(rd), 1)
+        elif (w & 0xFFC00000) == 0xA9400000:  # LDP Xt1, Xt2, [Xn, #simm7*8]
+            simm = sext((w >> 15) & 0x7F, 7) * 8
+            rt2 = (w >> 10) & 31
+            base = st.r(rn)
+            set_zr(rd, load_le(st.mem, f'(bvadd {base} {bv64(simm)})', 8))
+            set_zr(rt2, load_le(st.mem, f'(bvadd {base} {bv64(simm + 8)})', 8))
+        elif (w & 0xFFC00000) == 0xA9000000:  # STP Xt1, Xt2, [Xn, #simm7*8]
+            simm = sext((w >> 15) & 0x7F, 7) * 8
+            rt2 = (w >> 10) & 31
+            base = st.r(rn)
+            st.mem = store_le(st.mem, f'(bvadd {base} {bv64(simm)})', r_zr(rd), 8)
+            st.mem = store_le(st.mem, f'(bvadd {base} {bv64(simm + 8)})', r_zr(rt2), 8)
         elif (w & 0xFFE00C00) == 0xF8000C00:  # STR Xt, [Xn, #simm9]! (pre-index)
             simm = sext((w >> 12) & 0x1FF, 9)
             naddr = f'(bvadd {st.r(rn)} {bv64(simm)})'
@@ -457,6 +525,26 @@ def decode_a64(code, end_pc):
             simm = sext((w >> 12) & 0x1FF, 9)
             set_zr(rd, load_le(st.mem, st.r(rn), 8))
             st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
+        elif (w & 0xFFE00C00) == 0xF8000400:  # STR Xt, [Xn], #simm9 (post-index)
+            simm = sext((w >> 12) & 0x1FF, 9)
+            st.mem = store_le(st.mem, st.r(rn), r_zr(rd), 8)
+            st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
+        elif (w & 0xFFE00C00) == 0xB8400400:  # LDR Wt, [Xn], #simm9 (post-index)
+            simm = sext((w >> 12) & 0x1FF, 9)
+            set_zr(rd, load_le(st.mem, st.r(rn), 4))
+            st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
+        elif (w & 0xFFE00C00) == 0xB8000400:  # STR Wt, [Xn], #simm9 (post-index)
+            simm = sext((w >> 12) & 0x1FF, 9)
+            st.mem = store_le(st.mem, st.r(rn), r_zr(rd), 4)
+            st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
+        elif (w & 0xFFE00C00) == 0x38400400:  # LDRB Wt, [Xn], #simm9 (post-index)
+            simm = sext((w >> 12) & 0x1FF, 9)
+            set_zr(rd, load_le(st.mem, st.r(rn), 1))
+            st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
+        elif (w & 0xFFE00C00) == 0x38000400:  # STRB Wt, [Xn], #simm9 (post-index)
+            simm = sext((w >> 12) & 0x1FF, 9)
+            st.mem = store_le(st.mem, st.r(rn), r_zr(rd), 1)
+            st.set_r(rn, f'(bvadd {st.r(rn)} {bv64(simm)})')
         elif (w & 0xFC000000) == 0x14000000:  # B imm26
             rel = sext(w & 0x3FFFFFF, 26) * 4
             st.cond_pc = bv64(off + rel)
@@ -464,6 +552,12 @@ def decode_a64(code, end_pc):
             rel = sext((w >> 5) & 0x7FFFF, 19) * 4
             cc = w & 0xF
             st.cond_pc = f'(ite {a64_cond(cc)} {bv64(off + rel)} {bv64(end_pc)})'
+        elif (w & 0xFF000000) == 0xB4000000:  # CBZ Xt, imm19
+            rel = sext((w >> 5) & 0x7FFFF, 19) * 4
+            st.cond_pc = f'(ite (= {r_zr(rd)} {bv64(0)}) {bv64(off + rel)} {bv64(end_pc)})'
+        elif (w & 0xFF000000) == 0xB5000000:  # CBNZ Xt, imm19
+            rel = sext((w >> 5) & 0x7FFFF, 19) * 4
+            st.cond_pc = f'(ite (not (= {r_zr(rd)} {bv64(0)})) {bv64(off + rel)} {bv64(end_pc)})'
         else:
             raise NotImplementedError(f'a64 word 0x{w:08x} at {off}')
     if st.cond_pc is None:
@@ -648,7 +742,7 @@ def build_cases():
                           {}, 'init_mem', f'(ite {cmpfn(r0(m), bv64(5))} {bv64(e + 4)} {bv64(e)})', [])))
     return cases
 
-def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None):
+def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None, preamble=''):
     lmap, decoder, nregs, sp_reg, _ = ARCH_INFO[arch]
     inc = os.path.join(ROOT, 'lib', f'lira-{arch}.fi')
     with tempfile.TemporaryDirectory() as td:
@@ -656,7 +750,7 @@ def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None):
         out = os.path.join(td, 'case.bin')
         # Place target 4 bytes after instruction so taken != fallthrough!
         with open(fi, 'w') as f:
-            f.write(f'include "{inc}"\n{asm_str}\nemit 4, 0\ntarget:\n')
+            f.write(f'include "{inc}"\n{preamble}{asm_str}\nemit 4, 0\ntarget:\n')
         cmd = [fiat]
         if overlay:
             cmd += ['--with', overlay]

@@ -76,3 +76,13 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **Use the ordinary CLI as the cold oracle for session tests.** A fresh or reset `--session` can reuse cells between settling rounds. Run the existing conformance cases through the session path first, then compare edit sequences against `build/fiat IN OUT` with memo disabled. A comparison between two session builds can miss the same bug on both sides (`#56`, `#59`).
 
 - **Assemble the standalone probes after changing the context layout.** `spikes/memcheck.fi`, `spikes/lexdump.fi` and `spikes/blockdump.fi` include `src/state.fi` directly. Linux runs the probes. On macOS, build their x64 and arm64 binaries to catch missing configuration declarations before CI.
+
+- **Overlay rules with untyped immediate captures (`v`) outrank library `:reg` rules.** An overlay defining `rule add d:reg, v | v == 0 => fill 0` without a higher-ranked `rule add d:reg, s:reg` after it matches `r6` (`rax == 0` on x86-64) or `r0` (`x0 == 0` on AArch64) as `v == 0`. Always follow every immediate-taking overlay rule with a `:reg` rule dispatching directly to native rules (not `next`, which hits the overlay's immediate rule), and follow every immediate-taking shape (`mov; add d, v`) with an unconditional `:reg` shape (`mov; add d, r:reg`).
+  - Learned while building `lib/opt-{x64,a64,rv64}.fi` and proved with `spikes/opt_check.py`.
+
+- **Always test Z3 SMT provers with zero-numbered Lira registers (`r6` on x64, `r0` on a64) and verify register maps against `lib/lira-*.fi`.** `tools/prove.py` had `'r6': 10` (`r10`) instead of `0` (`rax`), which went unnoticed until `spikes/opt_check.py` added explicit `r6` aliasing cases.
+
+- **Fiat `&` evaluates both sides (no short-circuiting).** Writing `if known(g[r]) & (g[r] == v)` evaluates `g[r]` even when unset and fails in the final round (`SPEC.md` §6). Always nest `if known(g[r])` before reading `g[r]`.
+  - Learned while building `lib/opt-ghost.fi`.
+
+
