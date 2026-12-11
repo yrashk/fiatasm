@@ -460,6 +460,6 @@ A register's class names its file, or a slice of one. A slice write is `zext` (c
 | `clz`, `ctz`, `cpop`, `clmul`, `clmulh`, `clmulr` | bit counts; carry-less products |
 | `undefined` | any value |
 
-Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv` or `urem` gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
+Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv` or `urem` gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. `trap` ends the meaning: what follows it does not run, and what ran before it stays. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
 
 **Checked.** A meaning is checked in the assembly direction: the statement as written is assembled, and the bytes run on an emulator from the same state. The decoder is never used to check. `tools/mcheck.py` draws inputs from edge values, Z3 models of every path and of every mutant of the meaning, and random states. It compares against Unicorn and QEMU, and it must catch the planted mistakes it carries (`--plant`).

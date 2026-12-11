@@ -621,9 +621,12 @@ means d = n | m
 rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
 means d = n ^ m
 
-@says "64-bit logical bitmask immediate: op | (N<<22) | (immr<<16) | (imms<<10) | (Rn<<5) | Rd"
+@says "64-bit logical bitmask immediate; an all-ones element (imms low bits all set, or imms 62/63 with N 0) is reserved: op | (N<<22) | (immr<<16) | (imms<<10) | (Rn<<5) | Rd"
 @from "Arm ARM A-profile, C6.2 AND/ORR/EOR (immediate, bitmask)"
-rule and.imm d:reg, n:reg, N, immr, imms => emit 4, 0x92000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+rule and.imm d:reg, n:reg, N, immr, imms
+    assert (((N == 1) & (imms >= 0) & (imms < 63)) | ((N == 0) & (((imms >= 0) & (imms < 31)) | ((imms >= 32) & (imms < 47)) | ((imms >= 48) & (imms < 55)) | ((imms >= 56) & (imms < 59)) | (imms == 60)))) & (immr >= 0) & (immr < 64), "and.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0x92000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
 means
     r = n & decodebitmasks(N, immr, imms)
     if idx(d) == 31
@@ -633,7 +636,10 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 ORR (immediate, bitmask)"
-rule orr.imm d:reg, n:reg, N, immr, imms => emit 4, 0xB2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+rule orr.imm d:reg, n:reg, N, immr, imms
+    assert (((N == 1) & (imms >= 0) & (imms < 63)) | ((N == 0) & (((imms >= 0) & (imms < 31)) | ((imms >= 32) & (imms < 47)) | ((imms >= 48) & (imms < 55)) | ((imms >= 56) & (imms < 59)) | (imms == 60)))) & (immr >= 0) & (immr < 64), "orr.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0xB2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
 means
     r = n | decodebitmasks(N, immr, imms)
     if idx(d) == 31
@@ -643,7 +649,10 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 EOR (immediate, bitmask)"
-rule eor.imm d:reg, n:reg, N, immr, imms => emit 4, 0xD2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+rule eor.imm d:reg, n:reg, N, immr, imms
+    assert (((N == 1) & (imms >= 0) & (imms < 63)) | ((N == 0) & (((imms >= 0) & (imms < 31)) | ((imms >= 32) & (imms < 47)) | ((imms >= 48) & (imms < 55)) | ((imms >= 56) & (imms < 59)) | (imms == 60)))) & (immr >= 0) & (immr < 64), "eor.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0xD2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
 means
     r = n ^ decodebitmasks(N, immr, imms)
     if idx(d) == 31
@@ -729,13 +738,22 @@ means
 end
 
 @from "Arm ARM A-profile, C6.2 LSL (immediate, UBFM alias)"
-rule lsl  d:reg, s:reg, n => emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
+rule lsl  d:reg, s:reg, n
+    assert (n >= 0) & (n < 64), "lsl: shift out of range"
+    emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
+end
 means d = s << n
 @from "Arm ARM A-profile, C6.2 LSR (immediate, UBFM alias)"
-rule lsr  d:reg, s:reg, n => emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
+rule lsr  d:reg, s:reg, n
+    assert (n >= 0) & (n < 64), "lsr: shift out of range"
+    emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
+end
 means d = lshr(s, n)
 @from "Arm ARM A-profile, C6.2 ASR (immediate, SBFM alias)"
-rule asr  d:reg, s:reg, n => emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
+rule asr  d:reg, s:reg, n
+    assert (n >= 0) & (n < 64), "asr: shift out of range"
+    emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
+end
 means d = s >> n
 @from "Arm ARM A-profile, C6.2 LSLV"
 rule lslv d:reg, n:reg, m:reg => a.rrr 0x9AC02000, d, n, m
@@ -910,13 +928,16 @@ means d = !(!zf & (nf == vf))
 
 ; ---- LSE Atomics (ARMv8.1-A) and barriers ----
 
-@says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]"
+@says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]; without FEAT_LSE2 an unaligned address faults"
 @from "Arm ARM A-profile, C6.2 LDADDAL (64-bit)"
 rule ldaddal s:reg, t:reg, [b:reg] => emit 4, 0xF8E00000|(s<<16)|(b<<5)|t
 means
     a = b
     if idx(b) == 31
         a = sp
+    end
+    if (a & 7) != 0
+        trap "misaligned"
     end
     v = load(8, a)
     store(8, a, v + s)
@@ -930,6 +951,9 @@ means
     if idx(b) == 31
         a = sp
     end
+    if (a & 7) != 0
+        trap "misaligned"
+    end
     v = load(8, a)
     store(8, a, s)
     t = v
@@ -941,6 +965,9 @@ means
     a = b
     if idx(b) == 31
         a = sp
+    end
+    if (a & 7) != 0
+        trap "misaligned"
     end
     v = load(8, a)
     if v == s
@@ -1320,7 +1347,10 @@ end
 rule ret => emit 4, 0xD65F03C0
 means pc = x30
 @from "Arm ARM A-profile, C6.2 SVC"
-rule svc n => emit 4, 0xD4000001|(n<<5)
+rule svc n
+    assert (n >= 0) & (n < 65536), "svc: immediate out of range"
+    emit 4, 0xD4000001|(n<<5)
+end
 means trap "svc"
 
 @says "push 1 register with 16-byte SP alignment: STR r, [sp, #-16]!"

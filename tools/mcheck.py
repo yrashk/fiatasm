@@ -55,6 +55,7 @@ def fill(a):
 
 class Isa:
     uc_scalars = {}
+    uc_cpu = None
 
     def rand_value(s, what, rnd):
         return None
@@ -70,6 +71,18 @@ class Isa:
 
     def fp_rule(s, rule):
         return False
+
+    def uc_get(s, u, name):
+        return u.reg_read(s.uc_scalars[name])
+
+    def uc_set(s, u, name, v):
+        u.reg_write(s.uc_scalars[name], v)
+
+    def quirk(s, t):
+        return None
+
+    def prelude(s, rule, stmt, rnd):
+        return []
 
     def __init__(s, name, lib, keep=None):
         s.name, s.libpath = name, lib
@@ -173,7 +186,78 @@ class Rv64(Isa):
         return []
 
 
-ISAS = {'rv64': Rv64}
+class A64(Isa):
+    code = 0x10000
+    files = {'reg': 32, 'freg': 32}
+    reserved_qemu = {28}
+    _flags = {'nf': 31, 'zf': 30, 'cf': 29, 'vf': 28}
+
+    def __init__(s, lib=None):
+        super().__init__('a64', lib or os.path.join(ROOT, 'lib', 'a64.fi'))
+        from unicorn import UC_ARCH_ARM64, UC_MODE_ARM
+        from unicorn import arm64_const as A
+        s.uc_arch, s.uc_mode, s.A = UC_ARCH_ARM64, UC_MODE_ARM, A
+        s.uc_cpu = A.UC_CPU_ARM64_MAX           # LSE atomics
+        s.uc_scalars = {'sp': A.UC_ARM64_REG_SP, 'nf': 0, 'zf': 0, 'cf': 0, 'vf': 0}
+
+    def uc_reg(s, f, i):
+        A = s.A
+        if f == 'freg':
+            return A.UC_ARM64_REG_D0 + i
+        return A.UC_ARM64_REG_XZR if i == 31 else A.UC_ARM64_REG_X29 + i - 29 if i >= 29 else A.UC_ARM64_REG_X0 + i
+
+    def uc_setup(s, u):
+        u.reg_write(s.A.UC_ARM64_REG_CPACR_EL1, 3 << 20)    # FPEN: the FPU is on
+
+    def uc_get(s, u, name):
+        if name in s._flags:
+            return u.reg_read(s.A.UC_ARM64_REG_NZCV) >> s._flags[name] & 1
+        return u.reg_read(s.uc_scalars[name])
+
+    def uc_set(s, u, name, v):
+        if name in s._flags:
+            nzcv = u.reg_read(s.A.UC_ARM64_REG_NZCV) & ~(1 << s._flags[name])
+            u.reg_write(s.A.UC_ARM64_REG_NZCV, nzcv | (v & 1) << s._flags[name])
+        else:
+            u.reg_write(s.uc_scalars[name], v)
+
+    def rand_value(s, what, rnd):
+        if what in s._flags:
+            return rnd.randrange(2)
+        if what == 'sp':
+            return SCR + rnd.randrange(0x100, SCR_SIZE - 0x100) & ~15
+        if what == 'freg':
+            return Rv64.rand_value(s, 'freg', rnd)
+        return None
+
+    def operand(s, cap, rnd):
+        if cap in ('immr', 'imms'):
+            return str(rnd.randrange(64))
+        if cap == 'N':
+            return str(rnd.randrange(2))
+        if cap in ('lsb', 'width'):
+            return str(rnd.randrange(1, 64) if cap == 'width' else rnd.randrange(64))
+        if cap == 'n' and rnd.random() < .5:
+            return str(rnd.randrange(64))
+        return None
+
+    def fp_rule(s, rule):
+        return rule.head.startswith(('f', 'scvtf'))
+
+    def uc_pc(s):
+        return s.A.UC_ARM64_REG_PC
+
+    def trap_of(s, intno):
+        return {1: 'illegal', 2: 'svc', 4: 'misaligned'}.get(intno, f'exception{intno}')   # 4: a data abort
+
+    def regs(s, cls):
+        return [n for n, (c, v) in s.lib.regs.items() if c == cls and re.fullmatch(r"[xdwf]\d+|xzr|wzr", n)]
+
+    signal_of = {'illegal': 4}
+    trap_only = ()
+
+
+ISAS = {'rv64': Rv64, 'a64': A64}
 
 # ---------------------------------------------------------------- assembling
 
@@ -262,8 +346,8 @@ def rand_regs(isa, rnd, addr_bias=.4):
                     v = SCR + rnd.randrange(SCR_SIZE) & ~rnd.choice([0, 0, 1, 3, 7])
                 else:
                     v = rnd.getrandbits(64)
-            regs[f, i] = v & M
-    for n in isa.uc_scalars:
+            regs[f, i] = v & M if i != isa.lib.files.get(f, (0, None))[1] else 0
+    for n in isa.uc_scalars:  # scalar state the emulator exposes
         regs['st', n] = isa.rand_value(n, rnd)
     return regs
 
@@ -307,6 +391,8 @@ def run_unicorn(isa, t):
     from unicorn import Uc, UcError, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, \
         UC_MEM_FETCH_UNMAPPED
     u = Uc(isa.uc_arch, isa.uc_mode)
+    if isa.uc_cpu is not None:
+        u.ctl_set_cpu_model(isa.uc_cpu)
     lo, hi = t.at & ~0xFFF, (t.at + len(t.code) + 0xFFF) & ~0xFFF
     page = bytearray(fill(a) for a in range(lo, hi))
     page[t.at - lo:t.at - lo + len(t.code)] = t.code
@@ -314,7 +400,10 @@ def run_unicorn(isa, t):
     u.mem_write(lo, bytes(page))
     isa.uc_setup(u)
     for (f, i), v in t.regs.items():
-        u.reg_write(isa.uc_scalars[i] if f == 'st' else isa.uc_reg(f, i), v)
+        if f == 'st':
+            isa.uc_set(u, i, v)
+        else:
+            u.reg_write(isa.uc_reg(f, i), v)
     end = t.at + len(t.code)
     st = {'trap': None, 'left': None, 'writes': set(), 'bad': None}
 
@@ -358,7 +447,7 @@ def run_unicorn(isa, t):
     if st['trap']:
         pc = u.reg_read(isa.uc_pc())
     regs = {(f, i): u.reg_read(isa.uc_reg(f, i)) for f, n in isa.files.items() for i in range(n)}
-    regs.update({('st', n): u.reg_read(r) for n, r in isa.uc_scalars.items()})
+    regs.update({('st', n): isa.uc_get(u, n) for n in isa.uc_scalars})
     return (regs, pc, st['trap'], st['writes'], u), st['bad']
 
 
@@ -383,13 +472,19 @@ def compare(isa, lib, t):
         raise Skip('an address beyond the emulator\'s physical address width')
     diffs = []
     for (f, i), v in sorted(uregs.items(), key=str):
+        if f != 'st' and i == lib.files.get(f, (0, None))[1]:
+            continue          # the zero register
         mv, mv2 = (a.S[i], b.S[i]) if f == 'st' else (a.R[f][i], b.R[f][i])
         if mv != mv2:
             continue          # undefined: any value is right
         if mv != v:
             diffs.append(f'{i if f == "st" else f + str(i)}: emulator {v:#x}, meaning {mv:#x}')
     for x in sorted(uwrites | a.mem.writes):
-        uv = u.mem_read(x, 1)[0]
+        try:
+            uv = u.mem_read(x, 1)[0]
+        except Exception:
+            diffs.append(f'byte {x:#x}: the meaning wrote it, the emulator never touched its page')
+            break
         mv = a.mem.b.get(x, fill(x))
         if uv != mv:
             diffs.append(f'byte {x:#x}: emulator {uv:#04x}, meaning {mv:#04x}')
@@ -454,6 +549,8 @@ def state_diff(isa, pa, pb):
         for cb, sb, npb, tb in pb:
             ks = set(sa.regs) | set(sb.regs)
             d = [f'(distinct {mn.Smt.term(sa.get(*k))} {mn.Smt.term(sb.get(*k))})' for k in sorted(ks)]
+            d += [f'(distinct {mn.Smt.term(sa.st(n))} {mn.Smt.term(sb.st(n))})'
+                  for n in sorted(set(sa.scalars) | set(sb.scalars))]
             d.append(f'(distinct {mn.Smt.term(npa)} {mn.Smt.term(npb)})')
             if sa.mem != sb.mem:
                 d.append(f'(not (= {sa.mem} {sb.mem}))')
@@ -471,14 +568,15 @@ def mutants(ir):
              ('call', 'udiv'): ('bin', '/'), ('call', 'urem'): ('bin', '%'), ('call', 'mulh'): ('call', 'mulhu'),
              ('call', 'mulhu'): ('call', 'mulh'), ('call', 'sext'): ('call', 'zext'), ('call', 'zext'): ('call', 'sext'),
              ('bin', '<='): ('call', 'ule'), ('call', 'ule'): ('bin', '<=')}
+    strict = {('bin', '<'): ('bin', '<='), ('bin', '<='): ('bin', '<'), ('call', 'ult'): ('call', 'ule'),
+              ('call', 'ule'): ('call', 'ult')}          # off by one at equality
     sites = []
 
     def walk_e(e, put):
         if e[0] in ('bin', 'call'):
             key = (e[0], e[1])
             args = list(e[2:]) if e[0] == 'bin' else list(e[2])
-            if key in swaps:
-                k2, f2 = swaps[key]
+            for k2, f2 in [m[key] for m in (swaps, strict) if key in m]:
                 sites.append(lambda put=put, e=e, k2=k2, f2=f2, args=args:
                              put((k2, f2, *args) if k2 == 'bin' else (k2, f2, list(args))))
             if e[0] == 'call' and e[1] in ('sext', 'zext') and args[0][0] == 'k':
@@ -527,11 +625,15 @@ def z3_tests(isa, lib, rule, stmt, at, size, rnd):
         return []
     queries = []
     names = [f'init_r{i}' for i in range(isa.files['reg'])]
+
+    def ask(f):
+        d = decls_of(f)
+        return d | set(names), f, names + sorted(x for x in d if x.startswith('init_') and x not in names)
     conds = [c for c, _, _, _ in base if c]
     if len(conds) > 32:                      # orc.b has 256 paths; a sample is enough
         conds = rnd.sample(conds, 32)
     for c in conds:
-        queries.append((decls_of(c) | set(names), c, names))
+        queries.append(ask(c))
     for mut in (mutants(ir)[:24] if len(base) <= 16 else ()):
         try:
             other = smt_paths(isa, lib, mut, at, size)
@@ -540,15 +642,20 @@ def z3_tests(isa, lib, rule, stmt, at, size, rnd):
         if len(base) * len(other) > 256:     # the formula grows with path pairs (orc.b: 256 x 256)
             continue
         f = state_diff(isa, base, other)
-        queries.append((decls_of(f) | set(names), f, names))
+        queries.append(ask(f))
     out = []
     for vals in z3_models(queries):
         if vals:
             regs = rand_regs(isa, rnd)
             for k, v in vals.items():
                 m = re.fullmatch(r'init_r(\d+)', k)
+                f = re.fullmatch(r'init_([a-z]+)(\d+)', k)
                 if m:
-                    regs['reg', int(m.group(1))] = v
+                    regs['reg', int(m.group(1))] = v if int(m.group(1)) != isa.lib.files['reg'][1] else 0
+                elif f and f.group(1) in isa.files:
+                    regs[f.group(1), int(f.group(2))] = v
+                elif k[5:] in isa.uc_scalars:
+                    regs['st', k[5:]] = v & isa.mask(('st', k[5:]))
             out.append(regs)
     return out
 
@@ -642,7 +749,7 @@ def check(isa, n, seed, heads=None, use_z3=True, lib=None, quiet=False):
         if untested:
             print(f'  not run by this oracle: {" ".join(untested)}')
         for t, d in bad[:10]:
-            regs = ', '.join(f'x{i}={v:#x}' for (f, i), v in sorted(t.regs.items()) if any(f'x{i}' in re.findall(r'x\d+', l) for l in t.lines))
+            regs = ', '.join(f'x{i}={v:#x}' for (f, i), v in sorted(t.regs.items()) if f == 'reg' and any(f'x{i}' in re.findall(r'x\d+', l) for l in t.lines))
             print(f'  DIFFER {" / ".join(t.lines)}  [{t.code.hex()}] ({t.why}; {regs}): {d}')
     return ran, bad, set(kinds)
 
@@ -984,14 +1091,36 @@ PLANTS = {
         ('rv64.fi', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b',
          'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, b, a', 'sltu', 'sltu with operands swapped'),
     ],
+    'a64': [
+        ('a64.fi', '        d = sext(32, load(4, a + o))', '        d = load(4, a + o)', 'ldrsw', 'ldrsw zero-extending'),
+        ('a64.fi', '    cf = ule(y, x)\n    vf = lshr((x ^ y) & (x ^ r), 63)\nend\n@from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, shifted',
+         '    cf = ult(y, x)\n    vf = lshr((x ^ y) & (x ^ r), 63)\nend\n@from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, shifted',
+         'cmp', 'cmp carry as strict borrow'),
+        ('a64.fi', 'means\n    if !zf & (nf == vf)\n        d = n', 'means\n    if nf == vf\n        d = n', 'csel.gt', 'csel.gt as ge'),
+        ('a64.fi', '    if m == 0\n        d = 0\n    else\n        d = udiv(n, m)', '    if m == 0\n        d = -1\n    else\n        d = udiv(n, m)',
+         'udiv', 'udiv by zero giving -1'),
+        ('a64.fi', 'means d = t & -4096', 'means d = t', 'adrp', 'adrp keeping the page offset'),
+        ('a64.fi', '    sp = sp - 16\n    store(8, sp, r)', '    store(8, sp - 8, r)\n    sp = sp - 16', 'push', 'push storing in the wrong slot'),
+        ('a64.fi', '        d = fsub(64, n, m, 0)', '        d = fsub(64, m, n, 0)', 'fsub', 'fsub reversed'),
+        ('a64.fi', '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 1',
+         '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 0', 'fcmp', 'fcmp equal clearing C'),
+        ('a64.fi', 'rule b.ge t => a.bcc 10, t', 'rule b.ge t => a.bcc 12, t', 'b.ge', 'b.ge emitting b.gt'),
+        ('a64.fi', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, n, m', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, m, n',
+         'csel.eq', 'csel.eq with operands swapped'),
+        ('a64.fi', '| (~v >> 16) == 0 => emit 4, 0x92800000|((~v)<<5)|d', '| (~v >> 16) == 0 => emit 4, 0xD2800000|((~v)<<5)|d',
+         'mov', 'mov emitting movz for movn'),
+        ('a64.fi', '    if (a & 7) != 0\n        trap "misaligned"\n    end\n    v = load(8, a)\n    store(8, a, v + s)',
+         '    v = load(8, a)\n    store(8, a, v + s)', 'ldaddal', 'ldaddal ignoring alignment'),
+    ],
 }
 
 
 def plant(isa_cls, n, seed):
     """Each planted mistake must make the check fail: Unicorn where it runs the rule, else QEMU."""
     ok = True
-    files = ('rv64.fi', 'gen/rv64-ext.fi')
-    for where, old, new, head, what in PLANTS[isa_cls().name]:
+    name = isa_cls().name
+    files = (f'{name}.fi', f'gen/{name}-ext.fi')
+    for where, old, new, head, what in PLANTS[name]:
         with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'lib')) as td:
             os.makedirs(f'{td}/gen')
             for f in files:
@@ -1000,7 +1129,7 @@ def plant(isa_cls, n, seed):
                     assert text.count(old) >= 1, what      # a generated meaning may serve several forms
                     text = text.replace(old, new)
                 open(f'{td}/{f}', 'w').write(text.replace('include "types.fi"', f'include "{ROOT}/lib/types.fi"'))
-            isa = isa_cls(f'{td}/rv64.fi')
+            isa = isa_cls(f'{td}/{name}.fi')
             caught = False
             for s in range(seed, seed + 3):
                 ran, bad, _ = check(isa, n, s, {head}, quiet=True)

@@ -590,7 +590,25 @@ class Lib:
                         temps.add(n)
                         out.append(('wtmp', n, v))
             return out
-        return stmts(m.body)
+        return ends_at_trap(stmts(m.body))
+
+
+def _traps(body):
+    return any(x[0] == 'trap' or x[0] == 'if' and (_traps(x[2]) or _traps(x[3])) for x in body)
+
+
+def ends_at_trap(body):
+    """A trap ends the meaning (SPEC 15): drop what follows it, and move what follows an `if` that may trap into
+    each arm, so every backend can run statements in order."""
+    out = []
+    for j, x in enumerate(body):
+        if x[0] == 'trap':
+            return out + [x]
+        if x[0] == 'if' and _traps([x]) and j + 1 < len(body):
+            rest = list(body[j + 1:])
+            return out + [('if', x[1], ends_at_trap(list(x[2]) + rest), ends_at_trap(list(x[3]) + rest))]
+        out.append(x)
+    return out
 
 
 def skip(lines, i):
