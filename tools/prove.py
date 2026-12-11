@@ -793,6 +793,9 @@ def inputs(arch):
         if op == 'lea':
             if arch == 'a64':
                 deltas = SHORT_TARGETS + (-(1 << 20), (1 << 20) - 1, -1, 1)
+            elif arch == 'rv64':
+                deltas += (-0x80000801, -0x80000800, -0x800007ff, 0x7ffff7ff, 0x7ffff800, 0x80000000,
+                           -(1 << 40), 1 << 40)
             for reg, delta in product(regs, deltas):
                 yield op, (reg, delta)
         else:

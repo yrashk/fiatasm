@@ -7,7 +7,7 @@ compose with the constant materialization proofs in the Wave 7 gate.
 """
 from pathlib import Path
 
-from prove_branches import check_answers, queries, relative_domain
+from prove_branches import PC, TARGET, check_answers, queries, relative_domain
 from prove_immediates import Encoder, Materialized, VALUE, bits, lines, register_domain, sign_extend
 from prove_rv_literals import bitfields
 from prove import ARCH_INFO, ROOT, bv64, solve
@@ -255,8 +255,82 @@ def prove_x64_memory(liracode, nativecode):
         print(f'memory: x64 {op}: direct and full-width addresses, disp8 and disp32 arms proved')
 
 
+def prove_rv_lea(lira, native):
+    for i, reg in enumerate((5, 6)):
+        if f'let t{i} : reg = x{reg}' not in lira or f'let x{reg} : reg = {reg}' not in native:
+            raise ValueError('RV64 lea scratch register mapping changed')
+    encoder = Encoder(registers={'t0': bv64(5), 't1': bv64(6)}, materializers=('li',),
+                      layouts=bitfields(native, ('RvU', 'RvI', 'RvR')), pc=PC, materializer_size='init_r6')
+    encoder.load(lira, 'lea d:reg, t')
+    for rule in ('auipc d:reg, imm', 'addi d:reg, s:reg, v', 'rv.u op, d, imm',
+                 'rv.i f3, op, d, s1, imm', 'rv.r f7, f3, op, d, s1, s2'):
+        encoder.load(native, rule)
+    encoder.load(native, 'add d:reg, a:reg, b:reg', prefix='next ')
+    near, far_t1, far_t0 = encoder.expand('lea', (DATA, TARGET))
+    # The sum of a signed high field (max 0x7ffff000) and signed low
+    # field (max 0x7ff) has an asymmetric inclusive displacement range.
+    short_range = f'(and (bvsge {VALUE} {bv64(-0x80000800)}) (bvsle {VALUE} {bv64(0x7ffff7ff)}))'
+    registers = f'(and (bvule {DATA} {bv64(31)}) (distinct {DATA} {bv64(0)}))'
+    if [width for width, _ in near.words] != [4, 4]:
+        raise ValueError('RV64 lea short arm requires AUIPC and ADDI')
+    (_, upper), (_, lower) = near.words
+    high = sign_extend(32, f'(bvand {upper} {bv64(-4096)})')
+    low = f'((_ sign_extend 52) {bits(31, 20, lower)})'
+    near_check = (f'(and (= {bits(6, 0, upper)} #b0010111) {reg_field(upper, 7, DATA)} '
+                  f'(= (bvand {lower} {bv64(0x707f)}) {bv64(0x13)}) '
+                  f'{reg_field(lower, 7, DATA)} {reg_field(lower, 15, DATA)} '
+                  f'(= (bvadd {high} {low}) {VALUE}))')
+    formulas = queries(near, short_range, near_check, registers, short_range)
+    for path, scratch_no in ((far_t1, 6), (far_t0, 5)):
+        (first_width, auipc), loaded, (last_width, add) = path.words
+        if first_width != 4 or last_width != 4 or not isinstance(loaded, Materialized):
+            raise ValueError('RV64 lea wide arm requires AUIPC, li, and ADD')
+        scratch = bv64(scratch_no)
+        wide_check = (f'(and (= (bvand {auipc} {bv64(~0xf80)}) {bv64(0x17)}) {reg_field(auipc, 7, DATA)} '
+                      f'(= {loaded.dest} {scratch}) (= {loaded.value} {VALUE}) (distinct {DATA} {scratch}) '
+                      f'(= (bvand {add} {bv64(0xfe00707f)}) {bv64(0x33)}) '
+                      f'{reg_field(add, 7, DATA)} {reg_field(add, 15, DATA)} {reg_field(add, 20, scratch)})')
+        selection = f'({"distinct" if scratch_no == 6 else "="} {DATA} {bv64(6)})'
+        formulas += queries(path, 'true', wide_check, registers, selection)
+    check_answers('rv64', ['lea short', 'lea wide via t1', 'lea wide via t0'], formulas, kind='address')
+    print('address: rv64 lea short and full-width arms proved at a symbolic PC')
+
+
+def prove_lea(arch, liracode, nativecode):
+    lira, native = lines(liracode), lines(nativecode)
+    if arch == 'rv64':
+        prove_rv_lea(lira, native)
+        return
+    encoder = Encoder(pc=PC)
+    encoder.load(native, 'lea d:reg, t' if arch == 'x64' else 'adr d:reg, t')
+    if arch == 'a64':
+        encoder.load(lira, 'lea d:reg, t')
+    path, = encoder.expand('lea', (DATA, TARGET))
+    if arch == 'x64':
+        if [width for width, _ in path.words] != [1, 1, 1, 4]:
+            raise ValueError('invalid RIP-relative LEA length')
+        (_, rex), (_, opcode), (_, modrm), (_, offset) = path.words
+        delta = f'(bvsub {VALUE} {bv64(7)})'
+        correct = (f'(and (= {rex} ((_ zero_extend 56) (concat #b01001 {bits(3, 3, DATA)} #b00))) '
+                   f'(= {opcode} {bv64(0x8d)}) '
+                   f'(= {modrm} ((_ zero_extend 56) (concat #b00 {bits(2, 0, DATA)} #b101))) '
+                   f'(= {sign_extend(32, offset)} {delta}))')
+        domain = relative_domain(32, delta)
+    else:
+        (width, word), = path.words
+        if width != 4:
+            raise ValueError('invalid ADR length')
+        offset = f'((_ sign_extend 43) (concat {bits(23, 5, "word")} {bits(30, 29, "word")}))'
+        correct = (f'(let ((word {word})) (and (= (bvand word {bv64(0x9f000000)}) {bv64(0x10000000)}) '
+                   f'{reg_field("word", 0, DATA)} (= {offset} {VALUE})))')
+        domain = relative_domain(21, VALUE)
+    check_answers(arch, ['lea'], queries(path, domain, correct, register_domain(arch, DATA)), kind='address')
+    print(f'address: {arch} lea fields and out-of-range rejection proved at a symbolic PC')
+
+
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
-    prove_rv_memory((lib / 'lira-rv64.fi').read_text(), (lib / 'rv64.fi').read_text())
-    prove_a64_memory((lib / 'lira-a64.fi').read_text(), (lib / 'a64.fi').read_text())
-    prove_x64_memory((lib / 'lira-x64.fi').read_text(), (lib / 'x64.fi').read_text())
+    for arch, proof in (('rv64', prove_rv_memory), ('a64', prove_a64_memory), ('x64', prove_x64_memory)):
+        lira, native = (lib / f'lira-{arch}.fi').read_text(), (lib / f'{arch}.fi').read_text()
+        proof(lira, native)
+        prove_lea(arch, lira, native)

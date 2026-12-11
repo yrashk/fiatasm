@@ -279,7 +279,9 @@ def samples(arch, count, fiat):
             want_regs, want_pc, want_mem = model(regs, initial)
             u.mem_write(DATA, data)
             u.mem_write(STACK, bytes(stack))
-            u.reg_write_batch(list(zip(reg_ids, regs)))
+            # Unicorn 2.1.0 exposes reg_write_batch as a no-op stub.
+            for reg_id, value in zip(reg_ids, regs, strict=True):
+                u.reg_write(reg_id, value)
             stray_writes.clear()
             if raw:
                 try:

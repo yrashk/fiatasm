@@ -6,6 +6,10 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Check displacement rejection as well as valid encodings.** AArch64 encoded unaligned branch targets by dropping their low bits. The translator's `CBZ` also wrapped a far target back to the branch itself. Prove native rejection and check both edges of the translated far sequence. Use a symbolic rule address so the proof can detect the wrong displacement base.
 
+- **Check the range after splitting a signed displacement.** RV64 `AUIPC` and `ADDI` each sign-extend their field. Rounding the upper field moves the positive boundary to `0x7ffff7ff`. Test both ends of the combined range and the first offset beyond each end.
+
+- **Initialize Unicorn registers with scalar writes.** Unicorn 2.1.0 exposes `reg_write_batch` as a no-op. A readback caught the empty register state before debugging the CPU model.
+
 - **Parenthesize each comparison in a bitwise conjunction.** Fiat parses comparisons after `&`. The RV64 branch guard needed `fits(13, delta) & ((delta & 1) == 0)` to reject aligned offsets outside the short range. Trace one case on each side of a guard.
 
 - **Run the Tile IR reader before trusting a structural corpus.** A decoder sharing the generated schema accepted a ZigZag `cat` dimension and rank-changing `broadcast`. NVIDIA's reader exposed both. Check a complete typed module and capture version-specific record bytes from the external writer.
