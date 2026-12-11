@@ -683,7 +683,6 @@ def fit_regs(isa, lib, lines, rnd):
                 found = lib.find(l.replace('$', '0'))
                 if not found:
                     break
-                lab = {f'T{k}': 0 for k in range(100000)} if 'T' in l else {}
                 ir = lib.bind(found[0], found[1], {'$': 0, **{w: 0 for w in re.findall(r'T\d+', l)}})
                 _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
                 if trap:
@@ -736,6 +735,8 @@ def check_qemu(isa, n, seed, heads=None, quiet=False):
             names[nm] = int(v)
         q = subprocess.run(['qemu-riscv64-static', '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
         image = open(f'{td}/q.elf', 'rb').read()
+        if os.environ.get('MCHECK_KEEP'):
+            subprocess.run(['cp', f'{td}/q.elf', f'{td}/q.fi', f'{td}/n', os.environ['MCHECK_KEEP']])
     at = {}
     qs = sorted((v, int(k[1:])) for k, v in names.items() if re.fullmatch(r'Q\d+', k))
     ends = [v for v, _ in qs[1:]] + [names['image_end']]
