@@ -16,6 +16,10 @@ All three layers run inside Fiat. There is no external assembler or linker. To b
 
 Read in this order: `AGENTS.md`, `STATUS.md`, `SPEC.md`, `PLAN.md`, then `GROWTH.md` when PLAN reaches M3. Run `make check` first.
 
+## Lira verification
+
+`make wave7` uses Z3 to check the native code Fiat emits for Lira on x86-64, AArch64 and RISC-V 64. Unicorn checks the CPU models used by the proofs. See the [coverage, results and limitations](STATUS.md#lira-lowering-verification).
+
 ## Apple silicon macOS
 
 ```sh

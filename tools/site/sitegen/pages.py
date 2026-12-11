@@ -15,10 +15,10 @@ LIRA_EXCHANGE_SAMPLES = [
         'lira': 'add r0, r1',
         'desc': '64-bit register addition',
         'targets': [
-            ('x86-64', '48 01 c8', 'add rax, rcx', 'Intel SDM Vol. 2A'),
+            ('x86-64', '48 01 f7', 'add rdi, rsi', 'Intel SDM Vol. 2A'),
             ('AArch64', '00 00 01 8b', 'add x0, x0, x1', 'ARM DDI 0487 C6.2.5'),
             ('RISC-V 64', '33 05 b5 00', 'add a0, a0, a1', 'RV64I Base ISA'),
-            ('WebAssembly', '20 00 20 01 7c', 'local.get 0; local.get 1; i64.add', 'Wasm 2.0 §5.4.8'),
+            ('Wasm host', '08 00 01', 'OP_ADD r0, r1', 'Lira bytecode'),
         ],
     },
     {
@@ -26,10 +26,10 @@ LIRA_EXCHANGE_SAMPLES = [
         'lira': 'set r0, 42',
         'desc': 'load small immediate constant',
         'targets': [
-            ('x86-64', '48 c7 c0 2a 00 00 00', 'mov rax, 42', 'Intel SDM Vol. 2B'),
+            ('x86-64', '48 c7 c7 2a 00 00 00', 'mov rdi, 42', 'Intel SDM Vol. 2B'),
             ('AArch64', '40 05 80 d2', 'movz x0, #42', 'ARM DDI 0487 C6.2.212'),
             ('RISC-V 64', '13 05 a0 02', 'addi a0, x0, 42', 'RV64I Base ISA'),
-            ('WebAssembly', '42 2a 21 00', 'i64.const 42; local.set 0', 'Wasm 2.0 §5.4.8'),
+            ('Wasm host', '00 00 2a 00 00 00 00 00 00 00', 'OP_SET r0, 42', 'Lira bytecode'),
         ],
     },
     {
@@ -37,10 +37,10 @@ LIRA_EXCHANGE_SAMPLES = [
         'lira': 'ld r0, [r1 + 8]',
         'desc': '64-bit base+disp memory load',
         'targets': [
-            ('x86-64', '48 8b 41 08', 'mov rax, [rcx + 8]', 'Intel SDM Vol. 2B'),
+            ('x86-64', '48 8b 7e 08', 'mov rdi, [rsi + 8]', 'Intel SDM Vol. 2B'),
             ('AArch64', '20 04 40 f9', 'ldr x0, [x1, #8]', 'ARM DDI 0487 C6.2.155'),
             ('RISC-V 64', '03 b5 85 00', 'ld a0, 8(a1)', 'RV64I Base ISA'),
-            ('WebAssembly', '20 01 a7 29 03 08', 'i64.load align=3 offset=8', 'Wasm 2.0 §5.4.7'),
+            ('Wasm host', '02 00 01 08 00 00 00', 'OP_LD r0, [r1 + 8]', 'Lira bytecode'),
         ],
     },
     {
@@ -49,9 +49,9 @@ LIRA_EXCHANGE_SAMPLES = [
         'desc': 'function return',
         'targets': [
             ('x86-64', 'c3', 'ret', 'Intel SDM Vol. 2B'),
-            ('AArch64', 'c0 03 5f d6', 'ret', 'ARM DDI 0487 C6.2.256'),
-            ('RISC-V 64', '67 80 00 00', 'jalr x0, ra, 0', 'RV64I Base ISA'),
-            ('WebAssembly', '0f', 'return', 'Wasm 2.0 §5.4.1'),
+            ('AArch64', 'fe 07 41 f8 c0 03 5f d6', 'ldr x30, [sp], #16 / ret', 'Arm A-profile'),
+            ('RISC-V 64', '83 30 01 00 13 01 01 01 67 80 00 00', 'ld ra, 0(sp) / addi sp, sp, 16 / ret', 'RV64I Base ISA'),
+            ('Wasm host', '20', 'OP_RET', 'Lira bytecode'),
         ],
     },
 ]
@@ -88,7 +88,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
         for arch, hx, asm, ref in s['targets']:
             cells.append(
                 f'<div class="exchange-cell">'
-                f'<div class="ex-arch"><span>{escape(arch)}</span><span style="color:var(--ok)">Z3 unsat</span></div>'
+                f'<div class="ex-arch"><span>{escape(arch)}</span></div>'
                 f'<div class="ex-hex">{escape(hx)}</div>'
                 f'<div class="ex-asm">{escape(asm)} &middot; <span style="color:var(--ink-dim)">{escape(ref)}</span></div>'
                 f'</div>'
@@ -132,7 +132,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
         <button type="button" class="d-tab" data-di-mode="a64">AArch64 ADD</button>
         <button type="button" class="d-tab" data-di-mode="rv64">RV64 ADD</button>
       </div>
-      <span class="badge badge-ok">&#10003; Z3 QF_ABV unsat</span>
+      <a class="badge" href="verify/#lira-lowering-verification">Lira proof coverage &rarr;</a>
     </div>
     <div class="decree-controls">
       <span>LIVE ENCODE:</span>
@@ -170,9 +170,9 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     <span class="tel-s">x64/a64/rv64 + macOS + Wasm</span>
   </div>
   <div class="tel-cell">
-    <span class="tel-k">Operand Proofs</span>
-    <span class="tel-v">Z3</span>
-    <span class="tel-s">x64, a64 and rv64 lowering</span>
+    <span class="tel-k">Lira Verification</span>
+    <a class="tel-v" href="verify/#lira-lowering-verification">Z3 + Unicorn</a>
+    <span class="tel-s">Operand proofs and CPU model checks</span>
   </div>
   <div class="tel-cell">
     <span class="tel-k">Decreed Rules</span>
@@ -387,7 +387,12 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
     return pages
 
 
-def verify_page(metrics: dict) -> Page:
+def verify_page(metrics: dict, repo: Path) -> Page:
+    status = (repo / 'STATUS.md').read_text(encoding='utf-8')
+    heading = '## Lira lowering verification'
+    section = status.split(f'\n{heading}\n', 1)[1].split('\n## ', 1)[0].strip()
+    evidence = f'{heading}\n\n{section}'
+    evidence_html, _, _ = render_markdown(evidence, root='../')
     hosts = ['x64 (Linux)', 'a64 (Linux)', 'rv64 (Linux)', 'arm64 (macOS)', 'wasm (Node)']
     targets = ['fiat-x64', 'fiat-a64', 'fiat-rv64', 'fiat-macos-arm64', 'fiat.wasm']
     matrix_rows = []
@@ -414,6 +419,10 @@ def verify_page(metrics: dict) -> Page:
   <div class="metric-card"><div class="metric-val">30,000+</div><div class="metric-label">Differential fuzz programs</div><div class="metric-sub">0 diffs across seed &amp; self-hosted</div></div>
 </div>
 
+<section class="prose">
+  {evidence_html}
+</section>
+
 <h2>Cross-Build Byte-Identity Matrix</h2>
 <div class="table-wrap">
   <table>
@@ -424,11 +433,6 @@ def verify_page(metrics: dict) -> Page:
 
 <h2>External Oracles &amp; Proof Gates</h2>
 <div class="card-grid">
-  <div class="card">
-    <span class="badge badge-ok">Z3 SMT</span>
-    <h3>Lira Lowering Equivalence</h3>
-    <p><code>tools/prove.py</code> checks emitted machine code against Lira over symbolic register values and memory. The cases enumerate portable register operands and use selected immediates, displacements and targets. Unicorn checks the decoders independently.</p>
-  </div>
   <div class="card">
     <span class="badge badge-gold">GNU as / objdump</span>
     <h3>Native ISA Differential Check</h3>
@@ -452,8 +456,9 @@ def verify_page(metrics: dict) -> Page:
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 32 KiB)
 - Cross-build matrix: 9/9 Linux routes (`{{x64, a64, rv64}}^2`) + macOS arm64 + Wasm host byte-identical
-- Z3 SMT operand proofs (`tools/prove.py`) and Unicorn decoder checks (`spikes/prove_models.py`)
 - Conformance suite: **{metrics["conformance_cases"]}** cases; 30,000+ differential fuzz programs; 6,696 semantics cases per CPU.
+
+{evidence}
 '''
 
     return Page(
