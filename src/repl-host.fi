@@ -39,6 +39,9 @@ repl_libraries:
     emit 4, repl_lib_name_5 - repl_libraries, repl_lib_5 - repl_libraries, repl_lib_end_5 - repl_lib_5
     emit 4, repl_lib_name_6 - repl_libraries, repl_lib_6 - repl_libraries, repl_lib_end_6 - repl_lib_6
     emit 4, repl_lib_name_7 - repl_libraries, repl_lib_7 - repl_libraries, repl_lib_end_7 - repl_lib_7
+    emit 4, repl_lib_name_8 - repl_libraries, repl_lib_8 - repl_libraries, repl_lib_end_8 - repl_lib_8
+    emit 4, repl_lib_name_9 - repl_libraries, repl_lib_9 - repl_libraries, repl_lib_end_9 - repl_lib_9
+    emit 4, repl_lib_name_10 - repl_libraries, repl_lib_10 - repl_libraries, repl_lib_end_10 - repl_lib_10
     emit 4, 0, 0, 0
 repl_lib_name_0:
     emit 1, "<fiat>/lira-a64.fi", 0
@@ -80,4 +83,19 @@ repl_lib_name_7:
 repl_lib_7:
     emit 1, file("lib/types.fi")
 repl_lib_end_7:
+repl_lib_name_8:
+    emit 1, "<fiat>/gen/a64-ext.fi", 0
+repl_lib_8:
+    emit 1, file("lib/gen/a64-ext.fi")
+repl_lib_end_8:
+repl_lib_name_9:
+    emit 1, "<fiat>/gen/x64-ext.fi", 0
+repl_lib_9:
+    emit 1, file("lib/gen/x64-ext.fi")
+repl_lib_end_9:
+repl_lib_name_10:
+    emit 1, "<fiat>/gen/rv64-ext.fi", 0
+repl_lib_10:
+    emit 1, file("lib/gen/rv64-ext.fi")
+repl_lib_end_10:
 align 4
