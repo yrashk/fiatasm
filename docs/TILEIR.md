@@ -53,6 +53,11 @@ are encoded attribute bytes. For `func`, use complete tagged attributes. For
 omits the optional field. The byte-level examples are in the verification
 fixture. [`spikes/tileir_records.py`](../spikes/tileir_records.py)
 
-Run `make tileircheck` for mnemonic coverage, NVIDIA byte fixtures, and negative
-version checks. If `cuda-tile-translate` is on `PATH`, the gate also decodes Fiat's
-13.1 public and 13.5 SIMT preview modules with NVIDIA's reader.
+Run `make tileircheck` for mnemonic coverage, NVIDIA byte fixtures, negative
+version checks, and the real multi-block vector-add kernel
+[`spikes/tileir_vadd.fi`](../spikes/tileir_vadd.fi). When `tileiras` is on
+`PATH` (or installed via `pip install nvidia-cuda-tileiras nvidia-cuda-nvcc
+nvidia-nvvm`), the gate compiles both `spikes/tileir_vadd.fi` and the full
+13.1 op corpus to `sm_100` ELF `.cubin` binaries and checks their kernel
+sections. If `cuda-tile-translate` is on `PATH`, it also decodes Fiat's 13.1
+public, `vadd`, and 13.5 SIMT preview modules with NVIDIA's reader.

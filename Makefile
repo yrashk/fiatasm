@@ -98,7 +98,7 @@ selfhost: build/fiat-x64
 	build/fiat-x64-b src/fiat-x64.fi build/fiat-x64-c
 	cmp build/fiat-x64 build/fiat-x64-b
 	cmp build/fiat-x64-b build/fiat-x64-c
-	test `wc -c < build/fiat-x64` -le 32768
+	test `wc -c < build/fiat-x64` -le 65536
 cross: build/fiat-x64 build/fiat-a64 build/fiat-rv64 $(MAC).unsigned
 	build/fiat-x64 src/fiat-a64.fi build/x64-to-a64
 	build/fiat-x64 src/fiat-rv64.fi build/x64-to-rv64

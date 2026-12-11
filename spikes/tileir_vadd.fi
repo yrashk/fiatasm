@@ -1,0 +1,147 @@
+; tileir_vadd.fi – Real multi-block CUDA Tile IR 13.1 f32 vector-add kernel.
+;
+; Purpose: exercises lib/tileir.fi end-to-end on a real GPU compute kernel
+;   vadd(a: tile<ptr<f32>>, b: tile<ptr<f32>>, c: tile<ptr<f32>>)
+;   computing c[bid_x * 16 + i] = a[bid_x * 16 + i] + b[bid_x * 16 + i]
+;   for i in 0..15, suitable for compilation to SASS cubin by NVIDIA tileiras.
+; Layer: native Tile IR bytecode target (little-endian stream starting at offset 0).
+; ABI: entry function with 3 rank-0 tile<ptr<f32>> parameters (SSA 0, 1, 2),
+;   void return, and 16-element f32 tiles per tile block.
+
+include "../lib/tileir.fi"
+
+; Type table indices:
+;   0: i32                      (0x03)
+;   1: f32                      (0x07)
+;   2: ptr<f32>                 (0x0c, 1)
+;   3: tile<i32>                (0x0d, 0, 0)
+;   4: tile<ptr<f32>>           (0x0d, 2, 0)
+;   5: tile<1 x i32>            (0x0d, 0, 1, int64(1))
+;   6: tile<16 x i32>           (0x0d, 0, 1, int64(16))
+;   7: tile<1 x ptr<f32>>       (0x0d, 2, 1, int64(1))
+;   8: tile<16 x ptr<f32>>      (0x0d, 2, 1, int64(16))
+;   9: tile<16 x f32>           (0x0d, 1, 1, int64(16))
+;  10: token                    (0x11)
+;  11: func(4, 4, 4) -> ()      (0x10, 3, 4, 4, 4, 0)
+
+let ty_tile_i32      = 3
+let ty_tile_1_i32    = 5
+let ty_tile_16_i32   = 6
+let ty_tile_1_pf32   = 7
+let ty_tile_16_pf32  = 8
+let ty_tile_16_f32   = 9
+let ty_token         = 10
+let ty_sig           = 11
+
+tileir.module 13, 1, 0
+
+; Section 2: Function table (1 entry: "vadd")
+tileir.section tileir.section.function, function_end - function_start, 8
+function_start:
+    tileir.uleb 1
+    tileir.entry 0, ty_sig, 0, 0, body_end - body_start
+body_start:
+    ; SSA 0 = a, SSA 1 = b, SSA 2 = c
+    ; SSA 3, 4, 5 = (bid_x, bid_y, bid_z)
+    tileir.get_tile_block_id ty_tile_i32, ty_tile_i32, ty_tile_i32
+    ; SSA 6 = constant 16 (constant pool index 0)
+    tileir.constant ty_tile_i32, 0
+    ; SSA 7 = bid_x * 16
+    tileir.mul_i ty_tile_i32, 0, 3, 6
+    ; SSA 8 = reshape(bid_x * 16) -> tile<1 x i32>
+    tileir.reshape ty_tile_1_i32, 7
+    ; SSA 9 = broadcast -> tile<16 x i32>
+    tileir.broadcast ty_tile_16_i32, 8
+    ; SSA 10 = iota -> [0, 1, ..., 15]
+    tileir.iota ty_tile_16_i32
+    ; SSA 11 = bid_x * 16 + [0..15]
+    tileir.add_i ty_tile_16_i32, 0, 9, 10
+
+    ; SSA 12, 13, 14 = a_ptrs = broadcast(reshape(a)) + idx
+    tileir.reshape ty_tile_1_pf32, 0
+    tileir.broadcast ty_tile_16_pf32, 12
+    tileir.offset ty_tile_16_pf32, 13, 11
+
+    ; SSA 15, 16, 17 = b_ptrs = broadcast(reshape(b)) + idx
+    tileir.reshape ty_tile_1_pf32, 1
+    tileir.broadcast ty_tile_16_pf32, 15
+    tileir.offset ty_tile_16_pf32, 16, 11
+
+    ; SSA 18, 19, 20 = c_ptrs = broadcast(reshape(c)) + idx
+    tileir.reshape ty_tile_1_pf32, 2
+    tileir.broadcast ty_tile_16_pf32, 18
+    tileir.offset ty_tile_16_pf32, 19, 11
+
+    ; SSA 21, 22 = load(a_ptrs); SSA 23, 24 = load(b_ptrs)
+    tileir.load_ptr_tko ty_tile_16_f32, ty_token, 0, -1, [], 14, -1, -1, -1
+    tileir.load_ptr_tko ty_tile_16_f32, ty_token, 0, -1, [], 17, -1, -1, -1
+
+    ; SSA 25 = a_val + b_val (f32 round-to-nearest-even, no FTZ)
+    tileir.add_f ty_tile_16_f32, 0, 0, 21, 23
+
+    ; SSA 26 = store(c_ptrs, sum)
+    tileir.store_ptr_tko ty_token, 0, -1, [], 20, 25, -1, -1
+    tileir.return []
+body_end:
+function_end:
+
+; Section 5: Type table (12 entries, aligned uint32 offsets)
+tileir.section tileir.section.type, type_end - type_start, 4
+type_start:
+    tileir.uleb 12
+    fill 3, 0xcb
+    emit 4, t0 - tb, t1 - tb, t2 - tb, t3 - tb
+    emit 4, t4 - tb, t5 - tb, t6 - tb, t7 - tb
+    emit 4, t8 - tb, t9 - tb, t10 - tb, t11 - tb
+tb:
+t0:
+    emit 1, tileir.type.i32
+t1:
+    emit 1, tileir.type.f32
+t2:
+    emit 1, tileir.type.pointer, 1
+t3:
+    emit 1, tileir.type.tile, 0, 0
+t4:
+    emit 1, tileir.type.tile, 2, 0
+t5:
+    emit 1, tileir.type.tile, 0, 1
+    emit 8, 1
+t6:
+    emit 1, tileir.type.tile, 0, 1
+    emit 8, 16
+t7:
+    emit 1, tileir.type.tile, 2, 1
+    emit 8, 1
+t8:
+    emit 1, tileir.type.tile, 2, 1
+    emit 8, 16
+t9:
+    emit 1, tileir.type.tile, 1, 1
+    emit 8, 16
+t10:
+    emit 1, tileir.type.token
+t11:
+    emit 1, tileir.type.function, 3, 4, 4, 4, 0
+type_end:
+
+; Section 1: String table (1 entry: "vadd")
+tileir.section tileir.section.string, str_end - str_start, 4
+str_start:
+    tileir.uleb 1
+    fill 3, 0xcb
+    emit 4, 0
+    emit 1, "vadd"
+str_end:
+
+; Section 4: Constant table (1 entry: 4-byte LE i32 = 16, 8-byte aligned)
+tileir.section tileir.section.constant, const_end - const_start, 8
+const_start:
+    tileir.uleb 1
+    fill 7, 0xcb
+    emit 8, 0
+    tileir.uleb 4
+    emit 4, 16
+const_end:
+
+tileir.module.end
