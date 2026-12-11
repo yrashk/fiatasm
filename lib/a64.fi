@@ -546,9 +546,17 @@ rule b.gt t => a.bcc 12, t
 rule b.le t => a.bcc 13, t
 
 @from "Arm ARM A-profile, C6.2 CBZ"
-rule cbz  n:reg, t => emit 4, 0xB4000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+rule cbz n:reg, t
+    assert fits(21, t - $), "compare-and-branch target out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
+    emit 4, 0xB4000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
 @from "Arm ARM A-profile, C6.2 CBNZ"
-rule cbnz n:reg, t => emit 4, 0xB5000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+rule cbnz n:reg, t
+    assert fits(21, t - $), "compare-and-branch target out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
+    emit 4, 0xB5000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
 @from "Arm ARM A-profile, C6.2 BR"
 rule br  n:reg => emit 4, 0xD61F0000|(n<<5)
 @from "Arm ARM A-profile, C6.2 BLR"

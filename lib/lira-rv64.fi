@@ -41,13 +41,24 @@ rule set d:reg, v => li d, v
 @says "register copy (ADDI d, s, 0)"
 rule mov d:reg, s:reg => addi d, s, 0
 
-@says "PC-relative address within ±2 GiB (AUIPC + ADDI)"
+@says "use AUIPC + ADDI when the rounded high part fits signed 32 bits, otherwise add a full-width delta to the PC"
+@clobbers x5, x6
 rule lea d:reg, t
+| fits(32, ((t - $ + 0x800) & -4096))
     let .d = t - $
     let .hi = (.d + 0x800) & -4096
     let .lo = .d - .hi
     auipc d, .hi
     addi d, d, .lo
+|
+    auipc d, 0
+    if d == t1
+        li t0, t - $
+        next add d, d, t0
+    else
+        li t1, t - $
+        next add d, d, t1
+    end
 end
 
 @says "capture current stack pointer into d"

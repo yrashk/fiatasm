@@ -20,11 +20,11 @@ def after(size):
     return f'(bvsub {VALUE} {bv64(size)})'
 
 
-def branch_word(word, f3, delta):
+def branch_word(word, f3, delta, a=A, b=B):
     offset = (f'((_ sign_extend 51) (concat {bits(31, 31, word)} {bits(7, 7, word)} '
               f'{bits(30, 25, word)} {bits(11, 8, word)} #b0))')
     return (f'(and (= {bits(6, 0, word)} #b1100011) (= {bits(14, 12, word)} #b{f3:03b}) '
-            f'(= {bits(19, 15, word)} {bits(4, 0, A)}) (= {bits(24, 20, word)} {bits(4, 0, B)}) '
+            f'(= {bits(19, 15, word)} {bits(4, 0, a)}) (= {bits(24, 20, word)} {bits(4, 0, b)}) '
             f'(= {offset} {delta}))')
 
 
@@ -35,11 +35,10 @@ def jump_word(word, link, delta):
             f'(= {offset} {delta}))')
 
 
-def branch_encoder(lira, native):
-    lira, native = lines(lira), lines(native)
+def branch_encoder(lira, native, **kwargs):
     if any(f'let x{reg} : reg = {reg}' not in native for reg in (0, 1)):
         raise ValueError('RV64 branch proofs require the architectural x0 and x1')
-    encoder = Encoder(registers={'x0': bv64(0), 'x1': bv64(1)}, pc=PC)
+    encoder = Encoder(registers={'x0': bv64(0), 'x1': bv64(1)}, pc=PC, **kwargs)
     for rule in ('rv.bcc f3, s1, s2, t', 'rv.b f3, s1, s2, off', 'rv.jal d, off', 'jal d:reg, t'):
         encoder.load(native, rule)
     for rule in ('jmp t', 'call t'):
@@ -61,7 +60,7 @@ def queries(path, domain, correct, registers, selection='true'):
 
 
 def prove_rv(lira, native):
-    encoder = branch_encoder(lira, native)
+    encoder = branch_encoder(lines(lira), lines(native))
     formulas = []
     labels = []
     shifted = after(4)
@@ -98,21 +97,21 @@ def prove_rv(lira, native):
     print('branches: rv64 jmp and call fields and displacement rejections proved')
 
 
-def check_answers(arch, labels, formulas):
+def check_answers(arch, labels, formulas, kind='branch'):
     answers = solve(arch, formulas)
     for i, label in enumerate(labels):
         outcomes = answers[4 * i:4 * i + 4]
         if outcomes != ['sat', 'unsat', 'unsat', 'unsat']:
-            raise ValueError(f'{arch} symbolic branch {label}: {outcomes}')
+            raise ValueError(f'{arch} symbolic {kind} {label}: {outcomes}')
 
 
-def x64_relative(path, opcodes, width):
-    if [w for w, _ in path.words] != [1] * len(opcodes) + [width // 8]:
+def x64_relative(words, opcodes, width, target_delta=VALUE):
+    if [w for w, _ in words] != [1] * len(opcodes) + [width // 8]:
         raise ValueError('unexpected x86-64 branch length')
     size = len(opcodes) + width // 8
-    delta = after(size)
-    checks = [f'(= {word} {bv64(opcode)})' for (_, word), opcode in zip(path.words, opcodes)]
-    checks.append(f'(= {sign_extend(width, path.words[-1][1])} {delta})')
+    delta = f'(bvsub {target_delta} {bv64(size)})'
+    checks = [f'(= {word} {bv64(opcode)})' for (_, word), opcode in zip(words, opcodes)]
+    checks.append(f'(= {sign_extend(width, words[-1][1])} {delta})')
     return f'(and {" ".join(checks)})', relative_domain(width, delta)
 
 
@@ -127,14 +126,14 @@ def prove_x64(native):
     cases += [('x.jcc', (bv64(cc), TARGET), ((0x70 | cc,), (0x0F, 0x80 | cc))) for cc in range(16)]
     for head, args, opcodes in cases:
         short, near = encoder.expand(head, args)
-        decoded, domain = x64_relative(short, opcodes[0], 8)
+        decoded, domain = x64_relative(short.words, opcodes[0], 8)
         formulas += queries(short, domain, decoded, 'true', domain)
-        decoded, domain = x64_relative(near, opcodes[1], 32)
+        decoded, domain = x64_relative(near.words, opcodes[1], 32)
         formulas += queries(near, domain, decoded, 'true')
         labels += [f'{head} {args} arm 1', f'{head} {args} arm 2']
 
     path, = encoder.expand('call', (TARGET,))
-    decoded, domain = x64_relative(path, (0xE8,), 32)
+    decoded, domain = x64_relative(path.words, (0xE8,), 32)
     formulas += queries(path, domain, decoded, 'true')
     labels.append('call')
     check_answers('x64', labels, formulas)

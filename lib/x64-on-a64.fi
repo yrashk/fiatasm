@@ -288,18 +288,27 @@ rule x.j cc, t
 end
 
 @says "zero-flag branch: use NZCV.Z when cmp or test established it, otherwise use cbz/cbnz on zr"
-rule x.jz with, without, t
+rule x.jz with, without, inverse, t
     if known(fl)
         with t
     else
         assert known(zr), "flags are not known here"
-        without zr, t
+        x.cb without, inverse, zr, t
     end
 end
 
+@says "compare-and-branch uses one instruction in range, otherwise an inverted skip over B without changing NZCV"
+rule x.cb short, inverse, n, t
+| fits(21, t - $)
+    short n, t
+|
+    inverse n, $ + 8
+    b t
+end
+
 rule jmp t => b t
-rule je  t => x.jz b.eq, cbz, t
-rule jne t => x.jz b.ne, cbnz, t
+rule je  t => x.jz b.eq, cbz, cbnz, t
+rule jne t => x.jz b.ne, cbnz, cbz, t
 rule jl  t => x.j b.lt, t
 rule jge t => x.j b.ge, t
 rule jle t => x.j b.le, t
@@ -311,11 +320,11 @@ rule ja  t => x.j b.hi, t
 
 ; ---- Peephole shape ----
 
-@says "fuse `cmp reg, 0; je target` into a single AArch64 `cbz` (forgets `fl`, sets `zr`)"
+@says "fuse `cmp reg, 0; je target` into a flag-free compare-and-branch (forgets `fl`, sets `zr`)"
 rule
     cmp a:reg, 0
     je t
 =>
-    cbz a, t
+    x.cb cbz, cbnz, a, t
     x.result a
 end

@@ -32,6 +32,13 @@ def bits(high, low, value):
     return f'((_ extract {high} {low}) {value})'
 
 
+def register_domain(arch, *selectors):
+    regs = ARCH_INFO[arch][0].values()
+    clauses = ['(or ' + ' '.join(f'(= {selector} {bv64(reg)})' for reg in regs) + ')'
+               for selector in selectors]
+    return f'(and {" ".join(clauses)})'
+
+
 def sign_extend(width, value):
     return f'((_ sign_extend {64 - width}) {bits(width - 1, 0, value)})'
 
@@ -43,13 +50,12 @@ def arithmetic(expr, bindings):
         if isinstance(node, ast.Name):
             return bindings[node.id]
         if isinstance(node, ast.BinOp) and type(node.op) in OPS:
-            if isinstance(node.op, (ast.LShift, ast.RShift)) and not (
-                isinstance(node.right, ast.Constant)
-                and type(node.right.value) is int
-                and 0 <= node.right.value < 64
-            ):
+            left, right = term(node.left), term(node.right)
+            if isinstance(node.op, ast.Add) and left.startswith('#x') and right.startswith('#x'):
+                return bv64(int(left[2:], 16) + int(right[2:], 16))
+            if isinstance(node.op, (ast.LShift, ast.RShift)) and not (right.startswith('#x') and int(right[2:], 16) < 64):
                 raise ValueError(f'unsupported Fiat shift count in {expr!r}')
-            return f'({OPS[type(node.op)]} {term(node.left)} {term(node.right)})'
+            return f'({OPS[type(node.op)]} {left} {right})'
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.Invert, ast.USub)):
             op = 'bvnot' if isinstance(node.op, ast.Invert) else 'bvneg'
             return f'({op} {term(node.operand)})'
@@ -71,6 +77,8 @@ def arithmetic(expr, bindings):
 def condition(expr, bindings):
     if not expr:
         return 'true'
+    if re.fullmatch(r'!fits\(\d+, \w+\)', expr):
+        return f'(= {arithmetic(expr[1:], bindings)} {bv64(0)})'
     return f'(distinct {arithmetic(expr, bindings)} {bv64(0)})'
 
 
@@ -83,6 +91,14 @@ def emit_range(width, operand):
 
 def lines(source):
     return [' '.join(code.split()) for line in source.splitlines() if (code := line.split(';', 1)[0].strip())]
+
+
+def operands(source):
+    """Flatten base, optional index/scale, and displacement for encoder calls."""
+    reg = r'\w+(?::reg)?'
+    source = re.sub(rf'\[({reg}) \+ ({reg}) \* (\w+) \+ ([^\[\]]+)\]', r'\1, \2, \3, \4', source)
+    source = re.sub(rf'\[({reg}) \+ ([^\[\]]+)\]', r'\1, \2', source)
+    return [operand.strip() for operand in source.split(',')] if source else []
 
 
 def rule_body(source, signature):
@@ -139,16 +155,28 @@ class Materialized(NamedTuple):
 class Encoder:
     """Symbolic expansion of a selected, finite subset of encoder rules."""
 
-    def __init__(self, registers=None, materializers=(), layouts=None, pc=None):
+    def __init__(self, registers=None, materializers=(), layouts=None, pc=None, mnemonics=(), materializer_size=None):
         self.rules = {}
         self.registers = registers or {}
         self.materializers = materializers
         self.layouts = layouts or {}
         self.pc = pc
+        self.mnemonics = mnemonics
+        self.materializer_size = materializer_size
+
+    def byte_offset(self, words):
+        fixed_bytes = sum(word[0] for word in words if not isinstance(word, Materialized))
+        offset = bv64(fixed_bytes)
+        for word in words:
+            if isinstance(word, Materialized):
+                if self.materializer_size is None:
+                    raise ValueError('PC-relative expansion needs a materializer size')
+                offset = f'(bvadd {offset} {self.materializer_size})'
+        return offset
 
     def load(self, source, signature, prefix=''):
         head, _, captures = signature.partition(' ')
-        params = [param.strip().split(':')[0] for param in captures.split(',')] if captures else []
+        params = [param.split(':')[0] for param in operands(captures)]
         self.rules[prefix + head, len(params)] = (params, arms(rule_body(source, signature)))
 
     def expand(self, head, operands, stack=(), pc=None):
@@ -174,25 +202,34 @@ class Encoder:
             line = body[i]
             i += 1
             head, _, args = line.partition(' ')
+            if env.get(head) in self.mnemonics:
+                head = env[head]
             if head == 'next':
                 native, _, args = args.partition(' ')
                 head = f'next {native}'
             if head == 'if':
                 depth = 1
                 start = i
+                otherwise = None
                 while depth:
                     if i == len(body):
                         raise ValueError(f'unclosed {line}')
+                    if depth == 1 and body[i] == 'else':
+                        if otherwise is not None:
+                            raise ValueError(f'duplicate else in {line}')
+                        otherwise = i
                     depth += int(body[i].startswith('if ')) - int(body[i] == 'end')
                     i += 1
                 if pack is not None:
                     raise ValueError('conditional statements inside a pack are unsupported')
                 test = condition(args, env)
-                skip = PathEncoding(guards=(f'(not {test})',))
-                take = PathEncoding(guards=(test,))
-                paths = [path.then(skip) for path in paths] + [
-                    path.then(take).then(tail) for path in paths
-                    for tail in self.execute(body[start:i - 1], env.copy(), stack, prefix + path.words)
+                end = i - 1
+                taken = body[start:otherwise if otherwise is not None else end]
+                skipped = body[otherwise + 1:end] if otherwise is not None else []
+                paths = [
+                    path.then(PathEncoding(guards=(guard,))).then(tail)
+                    for path in paths for guard, branch in ((f'(not {test})', skipped), (test, taken))
+                    for tail in self.execute(branch, env.copy(), stack, prefix + path.words)
                 ]
                 continue
             elif head == 'let':
@@ -228,21 +265,21 @@ class Encoder:
                 tails = [PathEncoding(words=((4, pack),))]
                 pack = None
             elif head == 'emit':
-                width, _, operands = args.partition(',')
+                width, _, emits = args.partition(',')
                 if width not in ('1', '2', '4', '8'):
                     raise ValueError(f'expected a literal emit width in {line}')
                 width = int(width)
-                values = [arithmetic(expr.strip(), env) for expr in operands.split(',')]
+                values = [arithmetic(expr.strip(), env) for expr in emits.split(',')]
                 limits = tuple(emit_range(width, val) for val in values)
                 tails = [PathEncoding(checks=limits, words=tuple((width, val) for val in values))]
-            elif head in self.materializers:
+            elif head in self.materializers and len(operands(args)) == 2:
                 if pack is not None:
                     raise ValueError('materialization inside a pack is unsupported')
-                operands = [arithmetic(arg.strip(), env) for arg in args.split(',')]
-                tails = [PathEncoding(words=(Materialized(*operands),))]
+                actuals = [arithmetic(arg, env) for arg in operands(args)]
+                tails = [PathEncoding(words=(Materialized(*actuals),))]
             else:
-                operands = [arithmetic(arg.strip(), env) for arg in args.split(',')] if args else []
-                if (head, len(operands)) not in self.rules:
+                actuals = [arg if arg in self.mnemonics else arithmetic(arg, env) for arg in operands(args)]
+                if (head, len(actuals)) not in self.rules:
                     raise ValueError(f'unsupported encoder statement {line}')
                 if pack is not None:
                     raise ValueError('helper calls inside a pack are unsupported')
@@ -250,10 +287,10 @@ class Encoder:
                     # The caller's $ is fixed. A helper starts after the
                     # bytes emitted along this path through the caller.
                     paths = [path.then(tail) for path in paths for tail in self.expand(
-                        head, operands, stack,
-                        f'(bvadd {env["_pc"]} {bv64(sum(width for width, _ in prefix + path.words))})')]
+                        head, actuals, stack,
+                        f'(bvadd {env["_pc"]} {self.byte_offset(prefix + path.words)})')]
                     continue
-                tails = self.expand(head, operands, stack)
+                tails = self.expand(head, actuals, stack)
             paths = [a.then(b) for a, b in product(paths, tails)]
         if pack is not None:
             raise ValueError('unclosed bitfield pack')
@@ -296,7 +333,7 @@ def prove_literals(arch, source, verbose=True):
     scratch = SCRATCH[arch]
     regs = ARCH_INFO[arch][0] | {scratch[0]: scratch[1]}
     if arch == 'a64':
-        regs['x8'] = 8
+        regs.update(x8=8, x16=16)
     encoder = Encoder()
     encoder.load(lines(source), 'mov d:reg, v')
     for i, (guard, body) in enumerate(encoder.rules['mov', 2][1], 1):

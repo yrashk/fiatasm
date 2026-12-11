@@ -2,7 +2,7 @@
 """Differential check of the exact decoder transitions that the prover gives Z3."""
 import argparse
 from collections import Counter
-from itertools import chain, islice
+from itertools import chain, islice, product
 from pathlib import Path
 import random
 import re
@@ -14,7 +14,7 @@ from unicorn import UC_MODE_ARM, UC_MODE_RISCV64, UC_MODE_64
 from unicorn import arm64_const, riscv_const, x86_const
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from prove import ALU, ARCH_INFO, COMPARE, LINK, LOAD, SHIFTS, STORE, assemble, inputs
+from prove import ALU, ARCH_INFO, COMPARE, LINK, LOAD, ROOT, SHIFTS, STORE, assemble, assemble_programs, inputs
 
 MASK = (1 << 64) - 1
 CODE = 0x400000
@@ -191,6 +191,35 @@ def random_inputs(arch, count, rng):
             yield op, (a, imm)
 
 
+def check_compare_zero(fiat):
+    """Check both paths through the generated CBZ/CBNZ far expansions."""
+    library = Path(ROOT, 'lib', 'x64-on-a64.fi')
+    offsets = (-2097152, 2097152)
+    statements = ('cmp rax, 0\nje', 'sub rcx, rax\njne')
+    programs = [f'{op} proof{i} + ({offset})' for i, (op, offset) in enumerate(product(statements, offsets))]
+    decode = ARCH_INFO['a64'][1]
+    count = 0
+    for case, (code, _, _) in enumerate(assemble_programs(library, programs, fiat)):
+        origin = CODE + case * 32
+        transition = compile_transition(decode(code, origin + len(code), origin))
+        for value in (0, 1):
+            u, reg_ids, pc_id = emulator('a64')
+            u.mem_map(CODE, 0x1000)
+            u.mem_write(origin, code)
+            regs = [0] * len(reg_ids)
+            regs[0] = value
+            expected_regs, target, _ = transition(regs, {})
+            target_page = target & -0x1000
+            if target_page != CODE:
+                u.mem_map(target_page, 0x1000)
+            u.reg_write(reg_ids[0], value)
+            u.emu_start(origin, target, count=4)
+            if u.reg_read(pc_id) != target or tuple(u.reg_read_batch(reg_ids)) != expected_regs:
+                raise AssertionError(f'AArch64 compare-with-zero decoder mismatch: {programs[case]}, x0={value}')
+            count += 1
+    print(f'models: a64: {count} compare-with-zero far paths cross-checked in Unicorn', flush=True)
+
+
 def samples(arch, count, fiat):
     rng = random.Random(7901)
     proof_inputs = list(inputs(arch))
@@ -250,7 +279,9 @@ def samples(arch, count, fiat):
             want_regs, want_pc, want_mem = model(regs, initial)
             u.mem_write(DATA, data)
             u.mem_write(STACK, bytes(stack))
-            u.reg_write_batch(list(zip(reg_ids, regs)))
+            # Unicorn 2.1.0 exposes reg_write_batch as a no-op stub.
+            for reg_id, value in zip(reg_ids, regs, strict=True):
+                u.reg_write(reg_id, value)
             stray_writes.clear()
             if raw:
                 try:
@@ -289,6 +320,8 @@ def main():
     if args.count < 0:
         ap.error('--count must be nonnegative')
     for arch in (args.arch,) if args.arch else ARCH_INFO:
+        if arch == 'a64':
+            check_compare_zero(args.fiat)
         samples(arch, args.count, args.fiat)
 
 
