@@ -133,6 +133,54 @@ rule crc32ch d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05400 | d | (n << 5) | (m <<
 rule crc32cw d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05800 | d | (n << 5) | (m << 16)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CX_64C_dp_2src)"
 rule crc32cx d:wreg, n:wreg, m:reg => emit 4, 0x9AC05C00 | d | (n << 5) | (m << 16)
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_32_condsel)"
+rule csel d:wreg, n:wreg, m:wreg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1A800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+rule csel d:reg, n:reg, m:reg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x9A800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_32_condsel)"
+rule csinc d:wreg, n:wreg, m:wreg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1A800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+rule csinc d:reg, n:reg, m:reg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x9A800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_32_condsel)"
+rule csinv d:wreg, n:wreg, m:wreg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x5A800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_64_condsel)"
+rule csinv d:reg, n:reg, m:reg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0xDA800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_32_condsel)"
+rule csneg d:wreg, n:wreg, m:wreg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x5A800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_64_condsel)"
+rule csneg d:reg, n:reg, m:reg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0xDA800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_32_dp_1src)"
 rule ctz d:wreg, n:wreg => emit 4, 0x5AC01800 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_64_dp_1src)"
@@ -652,6 +700,50 @@ rule xpaclri => emit 4, 0xD50320FF
 
 ; ---- A64 Scalar Floating-Point Extensions ----
 
+@from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_S_floatccmp)"
+rule fccmp n:sreg, m:sreg, nzcv, cond
+    assert nzcv >= 0
+    assert nzcv < 16
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E200400 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_D_floatccmp)"
+rule fccmp n:freg, m:freg, nzcv, cond
+    assert nzcv >= 0
+    assert nzcv < 16
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E600400 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_S_floatccmp)"
+rule fccmpe n:sreg, m:sreg, nzcv, cond
+    assert nzcv >= 0
+    assert nzcv < 16
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E200410 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_D_floatccmp)"
+rule fccmpe n:freg, m:freg, nzcv, cond
+    assert nzcv >= 0
+    assert nzcv < 16
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E600410 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_S_floatsel)"
+rule fcsel d:sreg, n:sreg, m:sreg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E200C00 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+@from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_D_floatsel)"
+rule fcsel d:freg, n:freg, m:freg, cond
+    assert cond >= 0
+    assert cond < 16
+    emit 4, 0x1E600C00 | d | (n << 5) | (m << 16) | (cond << 12)
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32S_float2int)"
 rule fcvtas d:wreg, n:sreg => emit 4, 0x1E240000 | d | (n << 5)
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_64S_float2int)"
@@ -829,10 +921,44 @@ end
 rule cfinv => emit 4, 0xD500401F
 @from "Arm ARM (A64 XML 2023-12), CSDB (CSDB_HI_hints)"
 rule csdb => emit 4, 0xD503229F
+@from "Arm ARM (A64 XML 2023-12), DCPS1 (DCPS1_DC_exception)"
+rule dcps1 imm
+    assert imm >= 0
+    assert imm < 65536
+    emit 4, 0xD4A00001 | ((imm & 0xFFFF) << 5)
+end
+@from "Arm ARM (A64 XML 2023-12), DCPS2 (DCPS2_DC_exception)"
+rule dcps2 imm
+    assert imm >= 0
+    assert imm < 65536
+    emit 4, 0xD4A00002 | ((imm & 0xFFFF) << 5)
+end
+@from "Arm ARM (A64 XML 2023-12), DCPS3 (DCPS3_DC_exception)"
+rule dcps3 imm
+    assert imm >= 0
+    assert imm < 65536
+    emit 4, 0xD4A00003 | ((imm & 0xFFFF) << 5)
+end
+@from "Arm ARM (A64 XML 2023-12), DGH (DGH_HI_hints)"
+rule dgh => emit 4, 0xD50320DF
+@from "Arm ARM (A64 XML 2023-12), DMB (DMB_BO_barriers)"
+rule dmb opt
+    assert opt >= 0
+    assert opt < 16
+    emit 4, 0xD50330BF | (opt << 8)
+end
 @from "Arm ARM (A64 XML 2023-12), DRPS (DRPS_64E_branch_reg)"
 rule drps => emit 4, 0xD6BF03E0
+@from "Arm ARM (A64 XML 2023-12), DSB (DSB_BO_barriers)"
+rule dsb opt
+    assert opt >= 0
+    assert opt < 16
+    emit 4, 0xD503309F | (opt << 8)
+end
 @from "Arm ARM (A64 XML 2023-12), ERET (ERET_64E_branch_reg)"
 rule eret => emit 4, 0xD69F03E0
+@from "Arm ARM (A64 XML 2023-12), ESB (ESB_HI_hints)"
+rule esb => emit 4, 0xD503221F
 @from "Arm ARM (A64 XML 2023-12), HLT (HLT_EX_exception)"
 rule hlt imm
     assert imm >= 0
@@ -859,8 +985,12 @@ rule smc imm
 end
 @from "Arm ARM (A64 XML 2023-12), WFE (WFE_HI_hints)"
 rule wfe => emit 4, 0xD503205F
+@from "Arm ARM (A64 XML 2023-12), WFET (WFET_only_systeminstrswithreg)"
+rule wfet t:reg => emit 4, 0xD5031000 | t
 @from "Arm ARM (A64 XML 2023-12), WFI (WFI_HI_hints)"
 rule wfi => emit 4, 0xD503207F
+@from "Arm ARM (A64 XML 2023-12), WFIT (WFIT_only_systeminstrswithreg)"
+rule wfit t:reg => emit 4, 0xD5031020 | t
 @from "Arm ARM (A64 XML 2023-12), XAFLAG (XAFLAG_M_pstate)"
 rule xaflag => emit 4, 0xD500403F
 @from "Arm ARM (A64 XML 2023-12), YIELD (YIELD_HI_hints)"

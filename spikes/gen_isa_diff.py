@@ -130,7 +130,11 @@ def _synth_cases_from_gen(isa, gen_rel=None):
         pat = m.group(2).split('=>', 1)[0].split(';', 1)[0].strip()
         if not pat:
             if base_isa == 'rv64' and head == 'fence':
-                cases.append(('fence', 'fence iorw, iorw', head))
+                cases.append(('fence', '.option norvc\nfence iorw, iorw', head))
+            elif base_isa == 'rv64' and head.startswith('c.'):
+                cases.append((head, f'.option rvc\n{head}', head))
+            elif base_isa == 'rv64':
+                cases.append((head, f'.option norvc\n{head}', head))
             else:
                 cases.append((head, head, head))
             continue
@@ -160,6 +164,30 @@ def _synth_cases_from_gen(isa, gen_rel=None):
         # Special syntax mappings between Fiat and GNU/LLVM assembler
         if base_isa == 'rv64' and head == 'fence' and ops == ['pred', 'succ']:
             cases.append(('fence 3, 3', 'fence rw, rw', head))
+            continue
+        if base_isa == 'rv64' and head.startswith('c.'):
+            if head == 'c.addi4spn':
+                cases.append(('c.addi4spn x8, 16', '.option rvc\nc.addi4spn x8, sp, 16', head))
+            elif head == 'c.addi16sp':
+                cases.append(('c.addi16sp 16', '.option rvc\nc.addi16sp sp, 16', head))
+            elif head in ('c.lw', 'c.ld'):
+                cases.append((f'{head} x8, [x9 + 24]', f'.option rvc\n{head} x8, 24(x9)', head))
+            elif head in ('c.sw', 'c.sd'):
+                cases.append((f'{head} [x8 + 24], x9', f'.option rvc\n{head} x9, 24(x8)', head))
+            elif head in ('c.lwsp', 'c.ldsp', 'c.swsp', 'c.sdsp'):
+                cases.append((f'{head} x8, 24', f'.option rvc\n{head} x8, 24(sp)', head))
+            elif head == 'c.j':
+                cases.append(('c.j 0', '.option rvc\nc.j .', head))
+            elif head in ('c.beqz', 'c.bnez'):
+                cases.append((f'{head} x8, 0', f'.option rvc\n{head} x8, .', head))
+            elif ops == ['d:reg', 'imm']:
+                cases.append((f'{head} x8, 3', f'.option rvc\n{head} x8, 3', head))
+            elif ops == ['d:reg', 's2:reg']:
+                cases.append((f'{head} x8, x9', f'.option rvc\n{head} x8, x9', head))
+            elif ops == ['s1:reg']:
+                cases.append((f'{head} x8', f'.option rvc\n{head} x8', head))
+            else:
+                raise RuntimeError(f'unhandled rv64c rule {head} {ops}')
             continue
         if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and '+ imm]' in ops[0]:
             # FP store: fsw [s1:reg + imm], s2:freg  ->  fsw f5, 24(x5)
@@ -212,13 +240,22 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             elif op == 'avl':
                 f_ops.append('4')
                 g_ops.append('4')
+            elif op == 'cond':
+                f_ops.append('0')
+                g_ops.append('eq')
+            elif op == 'nzcv':
+                f_ops.append('0')
+                g_ops.append('#0')
+            elif op == 'opt':
+                f_ops.append('15')
+                g_ops.append('#15')
             elif op == 'z':
                 f_ops.append('0')
                 g_ops.append('#0.0' if head.startswith('f') else '#0')
-            elif op in ('imm', 'uimm'):
+            elif op in ('imm', 'uimm', 'idx'):
                 if base_isa == 'a64':
-                    f_ops.append('7')
-                    g_ops.append('#7')
+                    f_ops.append('3')
+                    g_ops.append('#3')
                 else:
                     f_ops.append('3')
                     g_ops.append('3')
@@ -241,7 +278,7 @@ ORACLE_CONFIG = {
     'rv64': {
         'lib': 'lib/rv64.fi',
         'gen': 'lib/gen/rv64-ext.fi',
-        'clang': ['--target=riscv64-linux-gnu', '-march=rv64g_zicsr_zifencei_zba_zbb_zbc_zbs'],
+        'clang': ['--target=riscv64-linux-gnu', '-march=rv64gc_zicsr_zifencei_zba_zbb_zbc_zbs', '-mno-relax'],
         'negatives': [
             'addiw x5, x6, 4096',
             'slliw x5, x6, 32',
@@ -266,7 +303,7 @@ ORACLE_CONFIG = {
     'a64': {
         'lib': 'lib/a64.fi',
         'gen': 'lib/gen/a64-ext.fi',
-        'clang': ['--target=aarch64-linux-gnu', '-march=armv8.5-a+crc+crypto+lse+fp16+dotprod+pauth+rcpc+cssc'],
+        'clang': ['--target=aarch64-linux-gnu', '-march=armv8.7-a+crc+crypto+lse+fp16+dotprod+pauth+rcpc+cssc+ras'],
         'negatives': [
             'crc32b x0, w1, w2',
             'madd w0, x1, x2, x3',

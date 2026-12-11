@@ -417,11 +417,23 @@ end
 
 @from "WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.null: 0xD0)"
 rule ref.null t => emit 1, 0xD0, t
+@from "WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.is_null: 0xD1)"
+rule ref.is_null => emit 1, 0xD1
 @from "WebAssembly Core Spec 2.0, §5.4.2 Reference Instructions (ref.func: 0xD2)"
 rule ref.func x
     emit 1, 0xD2
     uleb x
 end
+@from "WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.eq: 0xD3)"
+rule ref.eq => emit 1, 0xD3
+@from "WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.as_non_null: 0xD4)"
+rule ref.as_non_null => emit 1, 0xD4
+@from "WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.test: 0xFB 0x14)"
+rule ref.test t => emit 1, 0xFB, 0x14, t
+@from "WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.cast: 0xFB 0x16)"
+rule ref.cast t => emit 1, 0xFB, 0x16, t
+@from "WebAssembly Core Spec 3.0 (GC), Reference Instructions (ref.i31: 0xFB 0x1C)"
+rule ref.i31 => emit 1, 0xFB, 0x1C
 @from "WebAssembly Core Spec 2.0, §5.4.5 Table Instructions (table.get: 0x25)"
 rule table.get x
     emit 1, 0x25

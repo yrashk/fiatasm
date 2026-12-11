@@ -3381,6 +3381,18 @@ rule zip2 o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0E807800 | (o0 & 0x1F) | ((o1 & 0x
 rule zip2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E807800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 rule zip2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC07800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (EXT_advsimd, EXT_asimdext_only)"
+rule ext o0:v8b, o1:v8b, o2:v8b, idx
+    assert idx >= 0
+    assert idx < 8
+    emit 4, 0x2E000000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16) | ((idx & 0xF) << 11)
+end
+@from "Arm ARM A64 (EXT_advsimd, EXT_asimdext_only)"
+rule ext o0:v16b, o1:v16b, o2:v16b, idx
+    assert idx >= 0
+    assert idx < 16
+    emit 4, 0x6E000000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16) | ((idx & 0xF) << 11)
+end
 
 ; ---- AArch64 Scalable Vector Extension (SVE / SVE2) ----
 
@@ -3751,6 +3763,18 @@ rule bsl o0:zd, o1:zd, o2:zd, o3:zd
     assert o0 == o1
     emit 4, 0x04203C00 | (o0 & 0x1F) | ((o2 & 0x1F) << 16) | ((o3 & 0x1F) << 5)
 end
+@from "Arm ARM A64 (clasta_r_p_z, clasta_r_p_z_)"
+rule clasta o0:wreg, o1:preg, o2:wreg, o3:zh
+    assert o1 < 8
+    assert o0 == o2
+    emit 4, 0x0570A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o3 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (clasta_r_p_z, clasta_r_p_z_)"
+rule clasta o0:reg, o1:preg, o2:reg, o3:zd
+    assert o1 < 8
+    assert o0 == o2
+    emit 4, 0x05F0A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o3 & 0x1F) << 5)
+end
 @from "Arm ARM A64 (clasta_v_p_z, clasta_v_p_z_)"
 rule clasta o0:breg, o1:preg, o2:breg, o3:zb
     assert o1 < 8
@@ -3798,6 +3822,18 @@ rule clasta o0:zd, o1:preg, o2:zd, o3:zd
     assert o1 < 8
     assert o0 == o2
     emit 4, 0x05E88000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o3 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (clastb_r_p_z, clastb_r_p_z_)"
+rule clastb o0:wreg, o1:preg, o2:wreg, o3:zh
+    assert o1 < 8
+    assert o0 == o2
+    emit 4, 0x0571A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o3 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (clastb_r_p_z, clastb_r_p_z_)"
+rule clastb o0:reg, o1:preg, o2:reg, o3:zd
+    assert o1 < 8
+    assert o0 == o2
+    emit 4, 0x05F1A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o3 & 0x1F) << 5)
 end
 @from "Arm ARM A64 (clastb_v_p_z, clastb_v_p_z_)"
 rule clastb o0:breg, o1:preg, o2:breg, o3:zb
@@ -4743,6 +4779,14 @@ rule incp o0:zh, o1:ph => emit 4, 0x256C8000 | (o0 & 0x1F) | ((o1 & 0xF) << 5)
 rule incp o0:zs, o1:ps => emit 4, 0x25AC8000 | (o0 & 0x1F) | ((o1 & 0xF) << 5)
 @from "Arm ARM A64 (incp_z_p_z, incp_z_p_z_)"
 rule incp o0:zd, o1:pd => emit 4, 0x25EC8000 | (o0 & 0x1F) | ((o1 & 0xF) << 5)
+@from "Arm ARM A64 (index_z_rr, index_z_rr_)"
+rule index o0:zh, o1:wreg, o2:wreg => emit 4, 0x04604C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (index_z_rr, index_z_rr_)"
+rule index o0:zd, o1:reg, o2:reg => emit 4, 0x04E04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (insr_z_r, insr_z_r_)"
+rule insr o0:zh, o1:wreg => emit 4, 0x05643800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
+@from "Arm ARM A64 (insr_z_r, insr_z_r_)"
+rule insr o0:zd, o1:reg => emit 4, 0x05E43800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (insr_z_v, insr_z_v_)"
 rule insr o0:zb, o1:breg => emit 4, 0x05343800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (insr_z_v, insr_z_v_)"
@@ -4751,6 +4795,16 @@ rule insr o0:zh, o1:hreg => emit 4, 0x05743800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5
 rule insr o0:zs, o1:sreg => emit 4, 0x05B43800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (insr_z_v, insr_z_v_)"
 rule insr o0:zd, o1:freg => emit 4, 0x05F43800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
+@from "Arm ARM A64 (lasta_r_p_z, lasta_r_p_z_)"
+rule lasta o0:wreg, o1:preg, o2:zh
+    assert o1 < 8
+    emit 4, 0x0560A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (lasta_r_p_z, lasta_r_p_z_)"
+rule lasta o0:reg, o1:preg, o2:zd
+    assert o1 < 8
+    emit 4, 0x05E0A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+end
 @from "Arm ARM A64 (lasta_v_p_z, lasta_v_p_z_)"
 rule lasta o0:breg, o1:preg, o2:zb
     assert o1 < 8
@@ -4770,6 +4824,16 @@ end
 rule lasta o0:freg, o1:preg, o2:zd
     assert o1 < 8
     emit 4, 0x05E28000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (lastb_r_p_z, lastb_r_p_z_)"
+rule lastb o0:wreg, o1:preg, o2:zh
+    assert o1 < 8
+    emit 4, 0x0561A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+end
+@from "Arm ARM A64 (lastb_r_p_z, lastb_r_p_z_)"
+rule lastb o0:reg, o1:preg, o2:zd
+    assert o1 < 8
+    emit 4, 0x05E1A000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
 end
 @from "Arm ARM A64 (lastb_v_p_z, lastb_v_p_z_)"
 rule lastb o0:breg, o1:preg, o2:zb
@@ -4937,6 +5001,22 @@ rule mls o0:zh, o1:pm, o2:zh, o3:zh => emit 4, 0x04406000 | (o0 & 0x1F) | ((o1 &
 rule mls o0:zs, o1:pm, o2:zs, o3:zs => emit 4, 0x04806000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5) | ((o3 & 0x1F) << 16)
 @from "Arm ARM A64 (mls_z_p_zzz, mls_z_p_zzz_)"
 rule mls o0:zd, o1:pm, o2:zd, o3:zd => emit 4, 0x04C06000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5) | ((o3 & 0x1F) << 16)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zb, o1:pz, o2:zb => emit 4, 0x04102000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zb, o1:pm, o2:zb => emit 4, 0x04112000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zh, o1:pz, o2:zh => emit 4, 0x04502000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zh, o1:pm, o2:zh => emit 4, 0x04512000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zs, o1:pz, o2:zs => emit 4, 0x04902000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zs, o1:pm, o2:zs => emit 4, 0x04912000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zd, o1:pz, o2:zd => emit 4, 0x04D02000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
+@from "Arm ARM A64 (movprfx_z_p_z, movprfx_z_p_z_)"
+rule movprfx o0:zd, o1:pm, o2:zd => emit 4, 0x04D12000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
 @from "Arm ARM A64 (msb_z_p_zzz, msb_z_p_zzz_)"
 rule msb o0:zb, o1:pm, o2:zb, o3:zb => emit 4, 0x0400E000 | (o0 & 0x1F) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 16) | ((o3 & 0x1F) << 5)
 @from "Arm ARM A64 (msb_z_p_zzz, msb_z_p_zzz_)"
@@ -6863,6 +6943,134 @@ rule uzp2 o0:zs, o1:zs, o2:zs => emit 4, 0x05A06C00 | (o0 & 0x1F) | ((o1 & 0x1F)
 rule uzp2 o0:zd, o1:zd, o2:zd => emit 4, 0x05E06C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (uzp1_z_zz, uzp2_z_zz_q)"
 rule uzp2 o0:zq, o1:zq, o2:zq => emit 4, 0x05A00C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:pb, o1:reg, o2:reg => emit 4, 0x25201000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:ph, o1:reg, o2:reg => emit 4, 0x25601000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:ps, o1:reg, o2:reg => emit 4, 0x25A01000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilege_p_p_rr, whilege_p_p_rr_)"
+rule whilege o0:pd, o1:reg, o2:reg => emit 4, 0x25E01000 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:pb, o1:reg, o2:reg => emit 4, 0x25201010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:ph, o1:reg, o2:reg => emit 4, 0x25601010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:ps, o1:reg, o2:reg => emit 4, 0x25A01010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilegt_p_p_rr, whilegt_p_p_rr_)"
+rule whilegt o0:pd, o1:reg, o2:reg => emit 4, 0x25E01010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:pb, o1:reg, o2:reg => emit 4, 0x25201810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:ph, o1:reg, o2:reg => emit 4, 0x25601810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:ps, o1:reg, o2:reg => emit 4, 0x25A01810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehi_p_p_rr, whilehi_p_p_rr_)"
+rule whilehi o0:pd, o1:reg, o2:reg => emit 4, 0x25E01810 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:pb, o1:reg, o2:reg => emit 4, 0x25201800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:ph, o1:reg, o2:reg => emit 4, 0x25601800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:ps, o1:reg, o2:reg => emit 4, 0x25A01800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilehs_p_p_rr, whilehs_p_p_rr_)"
+rule whilehs o0:pd, o1:reg, o2:reg => emit 4, 0x25E01800 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:pb, o1:reg, o2:reg => emit 4, 0x25201410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:ph, o1:reg, o2:reg => emit 4, 0x25601410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:ps, o1:reg, o2:reg => emit 4, 0x25A01410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilele_p_p_rr, whilele_p_p_rr_)"
+rule whilele o0:pd, o1:reg, o2:reg => emit 4, 0x25E01410 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:pb, o1:reg, o2:reg => emit 4, 0x25201C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:ph, o1:reg, o2:reg => emit 4, 0x25601C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:ps, o1:reg, o2:reg => emit 4, 0x25A01C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelo_p_p_rr, whilelo_p_p_rr_)"
+rule whilelo o0:pd, o1:reg, o2:reg => emit 4, 0x25E01C00 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:pb, o1:reg, o2:reg => emit 4, 0x25201C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:ph, o1:reg, o2:reg => emit 4, 0x25601C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:ps, o1:reg, o2:reg => emit 4, 0x25A01C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilels_p_p_rr, whilels_p_p_rr_)"
+rule whilels o0:pd, o1:reg, o2:reg => emit 4, 0x25E01C10 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:pb, o1:wreg, o2:wreg => emit 4, 0x25200400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:pb, o1:reg, o2:reg => emit 4, 0x25201400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:ph, o1:wreg, o2:wreg => emit 4, 0x25600400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:ph, o1:reg, o2:reg => emit 4, 0x25601400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:ps, o1:wreg, o2:wreg => emit 4, 0x25A00400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:ps, o1:reg, o2:reg => emit 4, 0x25A01400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:pd, o1:wreg, o2:wreg => emit 4, 0x25E00400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (whilelt_p_p_rr, whilelt_p_p_rr_)"
+rule whilelt o0:pd, o1:reg, o2:reg => emit 4, 0x25E01400 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (whilerw_p_rr, whilerw_p_rr_)"
 rule whilerw o0:pb, o1:reg, o2:reg => emit 4, 0x25203010 | (o0 & 0xF) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (whilerw_p_rr, whilerw_p_rr_)"
@@ -6917,4 +7125,88 @@ rule zip1 o0:zs, o1:zs, o2:zs => emit 4, 0x05A06000 | (o0 & 0x1F) | ((o1 & 0x1F)
 rule zip1 o0:zd, o1:zd, o2:zd => emit 4, 0x05E06000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (zip1_z_zz, zip1_z_zz_q)"
 rule zip1 o0:zq, o1:zq, o2:zq => emit 4, 0x05A00000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+@from "Arm ARM A64 (addpl_r_ri, addpl_r_ri_)"
+rule addpl o0:reg, o1:reg, imm
+    assert imm >= -32
+    assert imm < 32
+    emit 4, 0x04605000 | (o0 & 0x1F) | ((o1 & 0x1F) << 16) | ((imm & 0x3F) << 5)
+end
+@from "Arm ARM A64 (addvl_r_ri, addvl_r_ri_)"
+rule addvl o0:reg, o1:reg, imm
+    assert imm >= -32
+    assert imm < 32
+    emit 4, 0x04205000 | (o0 & 0x1F) | ((o1 & 0x1F) << 16) | ((imm & 0x3F) << 5)
+end
+@from "Arm ARM A64 (cntb_r_s, cntb_r_s_)"
+rule cntb o0:reg => emit 4, 0x0420E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (cntb_r_s, cntd_r_s_)"
+rule cntd o0:reg => emit 4, 0x04E0E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (cntb_r_s, cnth_r_s_)"
+rule cnth o0:reg => emit 4, 0x0460E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (cntb_r_s, cntw_r_s_)"
+rule cntw o0:reg => emit 4, 0x04A0E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (decb_r_rs, decb_r_rs_)"
+rule decb o0:reg => emit 4, 0x0430E7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (decb_r_rs, decd_r_rs_)"
+rule decd o0:reg => emit 4, 0x04F0E7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (decb_r_rs, dech_r_rs_)"
+rule dech o0:reg => emit 4, 0x0470E7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (decb_r_rs, decw_r_rs_)"
+rule decw o0:reg => emit 4, 0x04B0E7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (incb_r_rs, incb_r_rs_)"
+rule incb o0:reg => emit 4, 0x0430E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (incb_r_rs, incd_r_rs_)"
+rule incd o0:reg => emit 4, 0x04F0E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (incb_r_rs, inch_r_rs_)"
+rule inch o0:reg => emit 4, 0x0470E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (incb_r_rs, incw_r_rs_)"
+rule incw o0:reg => emit 4, 0x04B0E3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (ptrue_p_s, ptrue_p_s_)"
+rule ptrue o0:pb => emit 4, 0x2518E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrue_p_s, ptrue_p_s_)"
+rule ptrue o0:ph => emit 4, 0x2558E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrue_p_s, ptrue_p_s_)"
+rule ptrue o0:ps => emit 4, 0x2598E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrue_p_s, ptrue_p_s_)"
+rule ptrue o0:pd => emit 4, 0x25D8E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrues_p_s, ptrues_p_s_)"
+rule ptrues o0:pb => emit 4, 0x2519E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrues_p_s, ptrues_p_s_)"
+rule ptrues o0:ph => emit 4, 0x2559E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrues_p_s, ptrues_p_s_)"
+rule ptrues o0:ps => emit 4, 0x2599E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (ptrues_p_s, ptrues_p_s_)"
+rule ptrues o0:pd => emit 4, 0x25D9E3E0 | (o0 & 0xF)
+@from "Arm ARM A64 (sqdecb_r_rs, sqdecb_r_rs_x)"
+rule sqdecb o0:reg => emit 4, 0x0430FBE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqdecd_r_rs, sqdecd_r_rs_x)"
+rule sqdecd o0:reg => emit 4, 0x04F0FBE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqdech_r_rs, sqdech_r_rs_x)"
+rule sqdech o0:reg => emit 4, 0x0470FBE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqdecw_r_rs, sqdecw_r_rs_x)"
+rule sqdecw o0:reg => emit 4, 0x04B0FBE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqincb_r_rs, sqincb_r_rs_x)"
+rule sqincb o0:reg => emit 4, 0x0430F3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqincd_r_rs, sqincd_r_rs_x)"
+rule sqincd o0:reg => emit 4, 0x04F0F3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqinch_r_rs, sqinch_r_rs_x)"
+rule sqinch o0:reg => emit 4, 0x0470F3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (sqincw_r_rs, sqincw_r_rs_x)"
+rule sqincw o0:reg => emit 4, 0x04B0F3E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqdecb_r_rs, uqdecb_r_rs_x)"
+rule uqdecb o0:reg => emit 4, 0x0430FFE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqdecd_r_rs, uqdecd_r_rs_x)"
+rule uqdecd o0:reg => emit 4, 0x04F0FFE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqdech_r_rs, uqdech_r_rs_x)"
+rule uqdech o0:reg => emit 4, 0x0470FFE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqdecw_r_rs, uqdecw_r_rs_x)"
+rule uqdecw o0:reg => emit 4, 0x04B0FFE0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqincb_r_rs, uqincb_r_rs_x)"
+rule uqincb o0:reg => emit 4, 0x0430F7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqincd_r_rs, uqincd_r_rs_x)"
+rule uqincd o0:reg => emit 4, 0x04F0F7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqinch_r_rs, uqinch_r_rs_x)"
+rule uqinch o0:reg => emit 4, 0x0470F7E0 | ((o0 & 0x1F) << 0)
+@from "Arm ARM A64 (uqincw_r_rs, uqincw_r_rs_x)"
+rule uqincw o0:reg => emit 4, 0x04B0F7E0 | ((o0 & 0x1F) << 0)
 

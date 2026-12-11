@@ -711,3 +711,258 @@ rule bseti d:reg, s1:reg, n
     assert n < 64
     emit 4, 0x28001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
 end
+
+; ---- Compressed 16-bit Instructions (RV64C: rv_c + rv64_c) ----
+
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.addi4spn d:reg, imm
+    assert d >= 8
+    assert d < 16
+    assert imm > 0
+    assert imm < 1024
+    assert (imm & 3) == 0
+    emit 2, 0x0000 | (((imm >> 3) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 6) & 0xF) << 7) | (((imm >> 4) & 3) << 11) | ((d - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.lw d:reg, [s1:reg + imm]
+    assert d >= 8
+    assert d < 16
+    assert s1 >= 8
+    assert s1 < 16
+    assert imm >= 0
+    assert imm < 128
+    assert (imm & 3) == 0
+    emit 2, 0x4000 | (((imm >> 6) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((d - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.sw [s1:reg + imm], s2:reg
+    assert s1 >= 8
+    assert s1 < 16
+    assert s2 >= 8
+    assert s2 < 16
+    assert imm >= 0
+    assert imm < 128
+    assert (imm & 3) == 0
+    emit 2, 0xC000 | (((imm >> 6) & 1) << 5) | (((imm >> 2) & 1) << 6) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.nop => emit 2, 0x0001
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.addi d:reg, imm
+    assert d != 0
+    assert imm >= -32
+    assert imm < 32
+    assert imm != 0
+    emit 2, 0x0001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.li d:reg, imm
+    assert d != 0
+    assert imm >= -32
+    assert imm < 32
+    emit 2, 0x4001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.addi16sp imm
+    assert imm >= -512
+    assert imm < 512
+    assert imm != 0
+    assert (imm & 15) == 0
+    emit 2, 0x6101 | (((imm >> 9) & 1) << 12) | (((imm >> 4) & 1) << 6) | (((imm >> 6) & 1) << 5) | (((imm >> 7) & 3) << 3) | (((imm >> 5) & 1) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.lui d:reg, imm
+    assert d != 0
+    assert d != 2
+    assert imm >= -32
+    assert imm < 32
+    assert imm != 0
+    emit 2, 0x6001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.andi d:reg, imm
+    assert d >= 8
+    assert d < 16
+    assert imm >= -32
+    assert imm < 32
+    emit 2, 0x8801 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.sub d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x8C01 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.xor d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x8C21 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.or d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x8C41 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.and d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x8C61 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.j off
+    assert off >= -2048
+    assert off < 2048
+    assert (off & 1) == 0
+    emit 2, 0xA001 | (((off >> 11) & 1) << 12) | (((off >> 4) & 1) << 11) | (((off >> 8) & 3) << 9) | (((off >> 10) & 1) << 8) | (((off >> 6) & 1) << 7) | (((off >> 7) & 1) << 6) | (((off >> 1) & 7) << 3) | (((off >> 5) & 1) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.beqz s1:reg, off
+    assert s1 >= 8
+    assert s1 < 16
+    assert off >= -256
+    assert off < 256
+    assert (off & 1) == 0
+    emit 2, 0xC001 | (((off >> 8) & 1) << 12) | (((off >> 3) & 3) << 10) | (((off >> 6) & 3) << 5) | (((off >> 1) & 3) << 3) | (((off >> 5) & 1) << 2) | ((s1 - 8) << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.bnez s1:reg, off
+    assert s1 >= 8
+    assert s1 < 16
+    assert off >= -256
+    assert off < 256
+    assert (off & 1) == 0
+    emit 2, 0xE001 | (((off >> 8) & 1) << 12) | (((off >> 3) & 3) << 10) | (((off >> 6) & 3) << 5) | (((off >> 1) & 3) << 3) | (((off >> 5) & 1) << 2) | ((s1 - 8) << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.lwsp d:reg, imm
+    assert d != 0
+    assert imm >= 0
+    assert imm < 256
+    assert (imm & 3) == 0
+    emit 2, 0x4002 | (((imm >> 5) & 1) << 12) | (((imm >> 2) & 7) << 4) | (((imm >> 6) & 3) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.jr s1:reg
+    assert s1 != 0
+    emit 2, 0x8002 | (s1 << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.mv d:reg, s2:reg
+    assert d != 0
+    assert s2 != 0
+    emit 2, 0x8002 | (d << 7) | (s2 << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.ebreak => emit 2, 0x9002
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.jalr s1:reg
+    assert s1 != 0
+    emit 2, 0x9002 | (s1 << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.add d:reg, s2:reg
+    assert d != 0
+    assert s2 != 0
+    emit 2, 0x9002 | (d << 7) | (s2 << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+rule c.swsp s2:reg, imm
+    assert imm >= 0
+    assert imm < 256
+    assert (imm & 3) == 0
+    emit 2, 0xC002 | (((imm >> 2) & 0xF) << 9) | (((imm >> 6) & 3) << 7) | (s2 << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.ld d:reg, [s1:reg + imm]
+    assert d >= 8
+    assert d < 16
+    assert s1 >= 8
+    assert s1 < 16
+    assert imm >= 0
+    assert imm < 256
+    assert (imm & 7) == 0
+    emit 2, 0x6000 | (((imm >> 6) & 3) << 5) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((d - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.sd [s1:reg + imm], s2:reg
+    assert s1 >= 8
+    assert s1 < 16
+    assert s2 >= 8
+    assert s2 < 16
+    assert imm >= 0
+    assert imm < 256
+    assert (imm & 7) == 0
+    emit 2, 0xE000 | (((imm >> 6) & 3) << 5) | (((imm >> 3) & 7) << 10) | ((s1 - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.addiw d:reg, imm
+    assert d != 0
+    assert imm >= -32
+    assert imm < 32
+    emit 2, 0x2001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.srli d:reg, imm
+    assert d >= 8
+    assert d < 16
+    assert imm > 0
+    assert imm < 64
+    emit 2, 0x8001 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.srai d:reg, imm
+    assert d >= 8
+    assert d < 16
+    assert imm > 0
+    assert imm < 64
+    emit 2, 0x8401 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | ((d - 8) << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.subw d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x9C01 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.addw d:reg, s2:reg
+    assert d >= 8
+    assert d < 16
+    assert s2 >= 8
+    assert s2 < 16
+    emit 2, 0x9C21 | ((d - 8) << 7) | ((s2 - 8) << 2)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.slli d:reg, imm
+    assert d != 0
+    assert imm > 0
+    assert imm < 64
+    emit 2, 0x0002 | (((imm >> 5) & 1) << 12) | ((imm & 0x1F) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.ldsp d:reg, imm
+    assert d != 0
+    assert imm >= 0
+    assert imm < 512
+    assert (imm & 7) == 0
+    emit 2, 0x6002 | (((imm >> 5) & 1) << 12) | (((imm >> 3) & 3) << 5) | (((imm >> 6) & 7) << 2) | (d << 7)
+end
+@from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+rule c.sdsp s2:reg, imm
+    assert imm >= 0
+    assert imm < 512
+    assert (imm & 7) == 0
+    emit 2, 0xE002 | (((imm >> 3) & 7) << 10) | (((imm >> 6) & 7) << 7) | (s2 << 2)
+end
