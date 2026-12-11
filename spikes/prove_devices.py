@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Check the device ABI and prove table address encodings for symbolic indices."""
 from pathlib import Path
-import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ARCH_INFO, DEFAULT_FIAT, LINK, ROOT, assemble_programs
-from prove import bv64, load_le, solve, state_mismatch, store_le
+from prove import bv64, call_boundary, load_le, solve, state_mismatch, store_le
 from prove_immediates import Encoder, Materialized, VALUE, lines, rule_body, sign_extend
 from prove_memory import a64_access, a64_address, rv_access, rv_address, x64_access
 from prove_rv_literals import bitfields
@@ -21,19 +20,6 @@ DEVICE_REGS = {
     'a64': {'ctx': ('x28', 28), 't0': ('x16', 16)},
     'rv64': {'ctx': ('x23', 23), 't0': ('x5', 5), 't1': ('x6', 6)},
 }
-
-
-def call_boundary(decode, code, start):
-    # Other architectures return through the link register. x86-64 has a
-    # continuation in the same lowering, so decode only up to the call first.
-    for size in range(1, len(code) + 1):
-        try:
-            state = decode(code[:size], start + size, start)
-        except (ValueError, NotImplementedError, IndexError, KeyError, struct.error):
-            continue
-        if state.cond_pc != bv64(start + size):
-            return size, state
-    raise ValueError('x86-64 device lowering has no control transfer')
 
 
 def device_checks(arch, slot, code, start):

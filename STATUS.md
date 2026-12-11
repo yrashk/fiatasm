@@ -40,6 +40,8 @@ The gate checks the six named Linux syscall shims at kernel entry and on their r
 
 Adjacent store forwarding is proved over symbolic offsets, with 8,788 assembled store/load pairs and six refusal cases per target. The translator checks cover 7,638 x86-64-to-AArch64 branch cases, 4,830 narrow memory cases, and 315 32-bit register and immediate moves. The branch checks include 1,824 word-sized `add`/`sub` cases and every encodable immediate count for each 64-bit shift at a fixed destination. A 32-bit result now records the full register for zero-flag branches. Unicorn checks narrow loads, arithmetic and shifts on both CPUs. Far translated compare-with-zero branches use an inverted skip over an unconditional branch, and native `CBZ` and `CBNZ` reject targets outside their range or alignment.
 
+The stack gate proves 225 balanced push/pop register pairs and two nested direct-call layouts on each CPU. It checks exact writes to private slots, stack-pointer restoration, both return continuations, and restoration of AArch64's link register. The AArch64 call wrapper also has a symbolic displacement proof. Unicorn independently checks both nested layouts on both CPUs.
+
 Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to reproduce the checks. See the [coverage limits](STATUS.md#known-limitations-deferred-follow-ups) and [issue #79](https://github.com/yrashk/fiatasm/issues/79).
 
 ## Implementations
@@ -74,7 +76,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 ## Known limitations & deferred follow-ups
 
 - Bare-metal AArch64 Linux verification (`#1`) is still pending (Apple silicon AArch64 hardware runs in CI).
-- Wave 7 coverage gaps (`#79`) include translated stack and nested call behavior, additional flag lifetimes and broader peephole coverage. The memory proofs cover effective addresses and the specified byte transfers on completed accesses. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
+- Wave 7 coverage gaps (`#79`) include additional translated control-flow and flag lifetimes, broader peephole coverage and remaining sampled operands. The memory proofs cover effective addresses and the specified byte transfers on completed accesses. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.
 - The REPL has a 1 MiB image and a byte-oriented terminal editor. Source overlays and full excerpts across include boundaries are deferred to `#48`.
 - Optional compile-time effect / capability bitmasks on `sig`/`fn` in `lib/types.fi` are tracked in `#25`.
 - AIR supports one compute kernel per file with explicit blocks, branches, 2-incoming phis, and forward guards. Multi-way phis, vector values, Metal builtins, and wider GPU operations remain in `#39`.

@@ -278,6 +278,7 @@ wave7: build/fiat
 	python3 spikes/prove_syscalls.py
 	python3 spikes/prove_devices.py
 	python3 spikes/prove_sequences.py
+	python3 spikes/prove_stack.py
 	python3 spikes/prove_models.py
 spirvcheck: $(HOST_FIAT) build/fiat0
 	python3 spikes/spirv_check.py $(HOST_FIAT)
