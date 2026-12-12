@@ -1,23 +1,33 @@
-/* lift.c – `fiatm lift`: native machine code to portable Lira, from rules and meanings alone (#17, #108, #128).
+/* lift.c – `fiatm lift`: native machine code to portable Lira, from rules and meanings alone (#17, #108, #128, #148).
  *
  *   fiatm lift x64|a64|rv64 IMAGE [BASE]     BASE hex, default 400000; prints Lira, one label per native statement
  *
- * Bytes decode by running the native rules backwards (dis.c). Each statement, or a window of two such as x86
- * `cmp` + `jl`, lifts to the first Lira statement whose portable meaning (lib/lira-means.fi and the ABI meanings
- * in lib/lira-{arch}.fi) agrees with the native meaning on sampled machine states (vm.c):
+ * Bytes decode by running the native rules backwards (dis.c). A window of up to WINDOW statements (x86 `cmp` +
+ * `jl`; the ten of x64 `div`) lifts to the first Lira statement whose portable meaning (lib/lira-means.fi and the
+ * ABI meanings in lib/lira-{arch}.fi) agrees with the native meaning on sampled machine states (vm.c):
  *
  * 1. Candidates are the Lira patterns with a meaning, standalone first, then attached meanings of `lira-*` rules,
  *    filled with the window's own operands: its registers renamed through the Lira names the target library
- *    declares (r0..r6, s0..s4, ctx), and its numbers. A code address in a `t` operand prints as its label.
- *    A register where SPEC 7 takes a constant is not Lira: its meaning traps, so it never survives.
+ *    declares (r0..r6, s0..s4, ctx), its numbers, the small constants its meanings fold to (AArch64 UBFM's
+ *    `64 - immr` is an LSL count) and the code addresses it computes. A code address is `lea`, never `set`, and
+ *    prints as its label. A register where SPEC 7 takes a constant is not Lira: its meaning traps.
  * 2. A candidate survives when, on every sampled state its meaning defines, it gives the same next pc, trap,
  *    registers, memory writes and non-flag scalars as the native window, and it defines at least one state.
- *    `undefined` in a native meaning reads as 0; in a Lira meaning it leaves the state out.
- * 3. Flags are not Lira state: a window's flags must be dead after it (no later statement reads one before
- *    writing it, following branches; a return or an indirect jump ends them, as the ABI does).
+ *    `undefined` in a native meaning reads as 0; in a Lira meaning it leaves the state out. States are TRIES
+ *    random ones, then one per pair of the window's registers made equal and per register set to each of its
+ *    numbers, so a compare is decided on equal operands, not by chance.
+ * 3. Not Lira state, so a window may leave them changed when nothing reads them after it (following branches; a
+ *    return or an indirect jump ends them, as the ABI does): flags, which must be dead; the lowering scratch
+ *    registers `t0`/`t1`; and up to STACK_DEAD bytes below the final stack pointer (a lowering that saves registers
+ *    there). The output says which: `; dead t1 = reg[11], stack 16`.
+ * 4. Windows are chosen from the end back: at each statement the shortest window that lifts and leaves a liftable
+ *    rest. Where lifting each statement in turn works, that is the lift.
+ * 5. A Lira statement with no meaning (`dev N`, `sys.*`: they leave the program) lifts a window when it assembles
+ *    there to exactly the window's bytes (`; by bytes`).
  *
- * There is no instruction table: an instruction without a lift is refused, with the reason. The lifter does not
- * prove; spikes/lsp_check.py proves every lifted window with Z3 (tools/mmodel.py), as Python only checks.
+ * There is no instruction table: an instruction without a lift is refused, with the reason. FIATM_LIFT_WHY=STMT
+ * prints why the candidate STMT is rejected. The lifter does not prove; tools/lift_check.py proves every lifted
+ * window with Z3 (tools/mmodel.py), and checks a `by bytes` one by assembling it: Python only checks.
  * Output depends only on the image, the base and the libraries (fixed seeds, no hash order). */
 #define _POSIX_C_SOURCE 200809L
 #include "sim.h"
@@ -25,8 +35,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
-#define WINDOW 2          /* statements lifted together at most: a flag producer and its consumer */
+#define WINDOW 12         /* statements lifted together at most: the longest lowering of one Lira statement */
 #define TRIES 64          /* sampled states per candidate */
 #define MAXROWS 4096
 
@@ -64,9 +77,22 @@ static void mem_put(Mem *M, int n, u64 a, u64 v) {
   }
 }
 static int mem_store(fm_mach *m, int n, u64 a, u64 v) { mem_put(m->mem, n, a, v); return 0; }
-static int mem_same(const Mem *a, const Mem *b) {
-  if (a->n != b->n) return 0;
-  for (int i = 0; i < a->n; i++) { int j = mem_find(b, a->v[i].a); if (j < 0 || b->v[j].b != a->v[i].b) return 0; }
+#define STACK_DEAD 256      /* bytes below the stack pointer a window may leave changed */
+static uint8_t mem_at(const Mem *M, u64 a) { int i = mem_find(M, a); return i >= 0 ? M->v[i].b : fill(a); }
+/* Memory agrees, except bytes in [sp - STACK_DEAD, sp): there *below grows to cover each difference. Below the
+   stack pointer is not Lira state (Lira never addresses the stack); a lowering that saves registers there and
+   restores them (x64 `div`) leaves them changed. */
+static int mem_agree(const Mem *a, const Mem *b, u64 sp, int *below) {
+  for (int pass = 0; pass < 2; pass++) {
+    const Mem *m = pass ? b : a;
+    for (int i = 0; i < m->n; i++) {
+      u64 x = m->v[i].a;
+      if (mem_at(a, x) == mem_at(b, x)) continue;
+      u64 d = sp - x;
+      if (d < 1 || d > STACK_DEAD) return 0;
+      if ((int)d > *below) *below = (int)d;
+    }
+  }
   return 1;
 }
 
@@ -84,6 +110,10 @@ typedef struct {
   int *lf_of_n, *ls_of_n;        /* Lira file / scalar index for each native one, -1 none */
   fm_pat **pats; int npats;      /* candidate patterns in the order tried */
   char *jumps;                   /* jumps[i]: pattern i's meaning may set the pc */
+  int gpr;                       /* the native general register file (`reg`) */
+  int scratch[4], nscratch;      /* its lowering scratch registers: t0, t1 as lib/lira-{arch}.fi names them */
+  int sp_reg, sp_scalar;         /* where the stack pointer is: a register of the file, or a scalar; -1 none */
+  fm_rule **bytes; int nbytes;   /* Lira statements with no meaning (`dev N`, `sys.*`): lifted by their bytes */
 } Lifter;
 
 static State *state_new(Lifter *X) {
@@ -161,11 +191,18 @@ static void sample(Lifter *X, State *s, u64 *rng, int k, const u64 *nums, int nn
 
 typedef struct { u64 at; int size; char *text; fm_body *ir; fm_code *code; } Row;
 
-static int reads_x(const fm_x *x, const char *const *live, int nlive) {
+/* A location a window may leave changed when nothing reads it later: a flag (scalar, idx -1) or a lowering
+   scratch register (file, idx). */
+typedef struct { const char *name; int idx; } Loc;
+typedef struct { Loc v[16]; int n; } Live;
+
+static int reads_x(const fm_x *x, const Live *l) {
   if (!x) return 0;
-  if (x->k == X_ST) for (int i = 0; i < nlive; i++) if (!strcmp(x->s, live[i])) return 1;
-  if (reads_x(x->a, live, nlive) || reads_x(x->b, live, nlive)) return 1;
-  for (int i = 0; i < x->nargs; i++) if (reads_x(x->args[i], live, nlive)) return 1;
+  for (int i = 0; i < l->n; i++)
+    if ((x->k == X_ST && l->v[i].idx < 0 && !strcmp(x->s, l->v[i].name))
+        || (x->k == X_REG && l->v[i].idx >= 0 && (int)x->v == l->v[i].idx && !strcmp(x->s, l->v[i].name))) return 1;
+  if (reads_x(x->a, l) || reads_x(x->b, l)) return 1;
+  for (int i = 0; i < x->nargs; i++) if (reads_x(x->args[i], l)) return 1;
   return 0;
 }
 
@@ -194,11 +231,11 @@ static void env_set(Env *E, const char *n, int known, u64 v) {
   if (known && E->k < 64) { E->n[E->k] = n; E->v[E->k++] = v; }
 }
 
-typedef struct { const char *v[16]; int n; } Live;
-static void live_drop(Live *l, const char *n) { for (int i = 0; i < l->n; i++) if (!strcmp(l->v[i], n)) { l->v[i] = l->v[--l->n]; return; } }
+static int loc_eq(Loc a, Loc b) { return a.idx == b.idx && !strcmp(a.name, b.name); }
+static void live_drop(Live *l, Loc x) { for (int i = 0; i < l->n; i++) if (loc_eq(l->v[i], x)) { l->v[i] = l->v[--l->n]; return; } }
 static void live_union(Live *a, const Live *b) {
   for (int i = 0; i < b->n; i++) {
-    int has = 0; for (int j = 0; j < a->n; j++) if (!strcmp(a->v[j], b->v[i])) has = 1;
+    int has = 0; for (int j = 0; j < a->n; j++) if (loc_eq(a->v[j], b->v[i])) has = 1;
     if (!has && a->n < 16) a->v[a->n++] = b->v[i];
   }
 }
@@ -210,7 +247,7 @@ static int flags_scan(const fm_body *b, Live *live, Env env) {
   for (int i = 0; i < b->n; i++) {
     const fm_s *x = b->v[i];
     if (x->k == S_IF) {
-      if (reads_x(x->a, live->v, live->n)) return 1;
+      if (reads_x(x->a, live)) return 1;
       int ok = 1; u64 c = fold(x->a, &env, &ok);
       if (ok) { if (flags_scan(c ? &x->th : &x->el, live, env)) return 1; continue; }
       Live l1 = *live, l2 = *live;
@@ -218,8 +255,9 @@ static int flags_scan(const fm_body *b, Live *live, Env env) {
       *live = l1; live_union(live, &l2);
       continue;
     }
-    if (reads_x(x->a, live->v, live->n) || reads_x(x->b, live->v, live->n) || reads_x(x->c, live->v, live->n)) return 1;
-    if (x->k == S_WST) live_drop(live, x->s);
+    if (reads_x(x->a, live) || reads_x(x->b, live) || reads_x(x->c, live)) return 1;
+    if (x->k == S_WST) live_drop(live, (Loc){x->s, -1});
+    else if (x->k == S_WREG && x->lo == 0 && (x->bits >= 64 || strcmp(x->mode, "merge"))) live_drop(live, (Loc){x->s, (int)x->i});
     else if (x->k == S_WTMP) { int ok = 1; u64 v = fold(x->a, &env, &ok); env_set(&env, x->s, ok, v); }
   }
   return 0;
@@ -236,11 +274,9 @@ static void pcs(const fm_body *b, int *all, u64 *t, int *nt, int *has_if) {
 
 static int row_at(const Row *rows, int n, u64 a) { for (int i = 0; i < n; i++) if (rows[i].at == a) return i; return -1; }
 
-/* No statement from row k on reads a flag before writing it, following branches. */
-static int flags_dead(Lifter *X, const Row *rows, int n, int k, char *seen) {
-  if (!X->flags[0]) return 1;
-  Live live = {0};
-  for (int i = 0; X->flags[i]; i++) live.v[live.n++] = X->flags[i];
+/* No statement from row k on reads a location of live before writing it, following branches. A return or an
+   indirect jump ends them all: flags and lowering scratch registers do not cross calls or returns (ABI). */
+static int dead(const Row *rows, int n, int k, char *seen, Live live) {
   while (k < n && live.n) {
     if (seen[k]) return 1;
     seen[k] = 1;
@@ -250,12 +286,23 @@ static int flags_dead(Lifter *X, const Row *rows, int n, int k, char *seen) {
     pcs(rows[k].ir, &all, t, &nt, &has_if);
     if (all) {
       if (nt != all) return 1;             /* a return or an indirect jump: flags do not cross it (ABI) */
-      for (int i = 0; i < nt; i++) { int j = row_at(rows, n, t[i]); if (j >= 0 && !flags_dead(X, rows, n, j, seen)) return 0; }
+      for (int i = 0; i < nt; i++) { int j = row_at(rows, n, t[i]); if (j >= 0 && !dead(rows, n, j, seen, live)) return 0; }
       if (!has_if) return 1;               /* an unconditional jump: its target was followed */
     }
     k++;
   }
   return 1;
+}
+
+/* The registers of file f a body may write, as a mask of indices below 32. */
+static unsigned writes_regs(const fm_body *b, const char *f) {
+  unsigned m = 0;
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *x = b->v[i];
+    if (x->k == S_WREG && !strcmp(x->s, f) && x->i < 32) m |= 1u << x->i;
+    if (x->k == S_IF) m |= writes_regs(&x->th, f) | writes_regs(&x->el, f);
+  }
+  return m;
 }
 
 /* ---------------------------------------------------------------- running a window and a candidate */
@@ -294,11 +341,14 @@ static void run_lira(Lifter *X, fm_code *c, State *s, Out *o) {
 }
 
 /* The candidate agrees with the native window on every sampled state it defines, and defines one. */
+/* A pinned state: register dst of the native register file set to register src (src >= 0) or to the number val. */
+typedef struct { int dst, src; u64 val; } Pin;
+
 static int agrees(Lifter *X, Row *win, int w, const char *stmt, u64 origin, u64 end, const u64 *nums, int nnums,
-                  State *base, State *a, State *b) {
+                  const Pin *pins, int npins, unsigned skip, int *below, State *base, State *a, State *b) {
   fm_found f;
   fm_meaning *mn = fm_find(X->L, stmt, 1, &f);
-  if (!mn) return 0;
+  if (!mn) { if (getenv("FIATM_LIFT_WHY") && !strcmp(getenv("FIATM_LIFT_WHY"), stmt)) fprintf(stderr, "lift: %s: no meaning\n", stmt); return 0; }
   fm_label lab = {"$", origin};
   fm_body *ir = fm_bind(X->L, mn, &f, &lab, 1);
   if (!ir) return 0;
@@ -307,21 +357,48 @@ static int agrees(Lifter *X, Row *win, int w, const char *stmt, u64 origin, u64 
   if (!c) return 0;
   u64 rng = seed_of(stmt);
   int defined = 0;
-  for (int k = 0; k < TRIES; k++) {
-    sample(X, base, &rng, k, nums, nnums);
+  const char *why = getenv("FIATM_LIFT_WHY");   /* explain why this candidate is rejected (stderr) */
+  int ex = why && !strcmp(why, stmt);
+#define WHY(...) do { if (ex) { fprintf(stderr, "lift: %s at %#llx (%d statements), state %d: ", stmt, (unsigned long long)origin, w, k); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+  *below = 0;
+  /* TRIES sampled states, then one per pin: each pair of the window's registers equal, each register equal to each
+     of its numbers. A compare of two registers is decided on the pinned states, not by chance (a64 `jne r6, r1`
+     against `jeq r1, r1`). */
+  for (int k = 0; k < TRIES + npins; k++) {
+    sample(X, base, &rng, k < TRIES ? k : 0, nums, nnums);
+    if (k >= TRIES && X->gpr >= 0) {
+      const Pin *p = &pins[k - TRIES];
+      base->R[X->gpr][p->dst] = p->src >= 0 ? base->R[X->gpr][p->src] : p->val;
+    }
     state_copy(X, a, base); state_copy(X, b, base);
     Out na, nb;
     if (run_native(X, win, w, a, &na)) return 0;
     run_lira(X, c, b, &nb);
-    if (nb.undefined) continue;
-    if (na.npc != nb.npc || !na.trap != !nb.trap || (na.trap && strcmp(na.trap, nb.trap))) return 0;
+    if (nb.undefined) { WHY("undefined in Lira: left out"); continue; }
+    if (na.npc != nb.npc || !na.trap != !nb.trap || (na.trap && strcmp(na.trap, nb.trap))) {
+      WHY("next pc %#llx native, %#llx Lira; trap %s native, %s Lira", (unsigned long long)na.npc, (unsigned long long)nb.npc,
+          na.trap ? na.trap : "none", nb.trap ? nb.trap : "none");
+      return 0;
+    }
     for (int i = 0; i < fm_lib_nfiles(X->N); i++)
-      if (memcmp(a->R[i], b->R[i], sizeof(u64) * (size_t)fm_lib_file(X->N, i)->count)) return 0;
+      for (int r = 0; r < fm_lib_file(X->N, i)->count; r++)
+        if (a->R[i][r] != b->R[i][r] && !(i == X->gpr && r < 32 && (skip >> r & 1))) {
+          WHY("%s[%d] = %#llx native, %#llx Lira", fm_lib_file(X->N, i)->name, r, (unsigned long long)a->R[i][r], (unsigned long long)b->R[i][r]);
+          return 0;
+        }
     for (int i = 0; i < fm_lib_nscalars(X->N); i++)
-      if (a->S[i] != b->S[i] && !is_flag(X, fm_lib_scalar(X->N, i)->name)) return 0;
-    if (!mem_same(&a->mem, &b->mem)) return 0;
+      if (a->S[i] != b->S[i] && !is_flag(X, fm_lib_scalar(X->N, i)->name)) {
+        WHY("%s = %#llx native, %#llx Lira", fm_lib_scalar(X->N, i)->name, (unsigned long long)a->S[i], (unsigned long long)b->S[i]);
+        return 0;
+      }
+    u64 sp = X->sp_reg >= 0 && X->gpr >= 0 ? a->R[X->gpr][X->sp_reg] : X->sp_scalar >= 0 ? a->S[X->sp_scalar] : 0;
+    int d = *below;
+    if (!mem_agree(&a->mem, &b->mem, sp, &d) || (d && !(X->sp_reg >= 0 || X->sp_scalar >= 0))) { WHY("memory differs"); return 0; }
+    *below = d;
     defined = 1;
   }
+  if (!defined && ex) fprintf(stderr, "lift: %s at %#llx (%d statements): no state defined\n", stmt, (unsigned long long)origin, w);
+#undef WHY
   return defined;
 }
 
@@ -363,7 +440,7 @@ static void lira_patterns(Lifter *X) {
   for (int i = 0; i < fm_lib_nrules(X->L); i++) {
     fm_rule *r = fm_lib_rule(X->L, i);
     if (r->meaning && !strncmp(base_name(r->file), "lira-", 5) && strncmp(r->head, "l.", 2) && strncmp(r->head, "q.", 2)
-        && strcmp(r->head, "begin"))
+        && (strcmp(r->head, "begin") || r->meaning->body.n))     /* an empty `begin` (x64) would lift any no-op */
       add_pat(X, r->meaning);
   }
 }
@@ -375,7 +452,27 @@ static void words_add(Words *w, const char *s) {
 }
 static int is_num(const char *s) { if (*s == '-') s++; if (!*s) return 0; for (; *s; s++) if (*s < '0' || *s > '9') return 0; return 1; }
 
-/* The window's registers (as Lira names) and numbers, in order of appearance after each head. */
+/* Small constants (1..63: shift counts and bit positions) that fold out of a bound meaning, such as `64 - immr`
+   in AArch64 UBFM: `lsl x6, x6, 3` decodes as `ubfm x6, x6, 61, 60`, whose text never says 3. */
+static void folded(const fm_x *x, Words *nums) {
+  if (!x) return;
+  if (x->k == X_BIN || x->k == X_K) {
+    Env E = {0}; int ok = 1; u64 v = fold(x, &E, &ok);
+    if (ok && v >= 1 && v <= 63) { char b[32]; snprintf(b, sizeof b, "%llu", (unsigned long long)v); words_add(nums, b); }
+  }
+  folded(x->a, nums); folded(x->b, nums);
+  for (int i = 0; i < x->nargs; i++) folded(x->args[i], nums);
+}
+static void folded_body(const fm_body *b, Words *nums) {
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *x = b->v[i];
+    folded(x->a, nums); folded(x->b, nums); folded(x->c, nums);
+    if (x->k == S_IF) { folded_body(&x->th, nums); folded_body(&x->el, nums); }
+  }
+}
+
+/* The window's registers (as Lira names) and numbers, in order of appearance after each head, then the small
+   constants its meanings fold to. */
 static void operands(Lifter *X, Row *win, int w, Words *regs, Words *nums) {
   regs->n = nums->n = 0;
   for (int k = 0; k < w; k++) {
@@ -396,6 +493,7 @@ static void operands(Lifter *X, Row *win, int w, Words *regs, Words *nums) {
       else if (is_num(tok)) { char b[32]; snprintf(b, sizeof b, "%lld", strtoll(tok, NULL, 10)); words_add(nums, b); }
     }
   }
+  for (int k = 0; k < w; k++) folded_body(win[k].ir, nums);
 }
 
 /* The statement for pattern p with values val[] for its captures; labels: a code address in `t` is its label. */
@@ -423,14 +521,36 @@ static void render(const fm_pat *p, char val[][32], const Row *rows, int nrows, 
 }
 
 /* The first candidate for the window that agrees; writes its labelled text to out. */
-static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, char *out, size_t cap, long *tried) {
+static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, unsigned skip, int *below, char *out, size_t cap,
+                       long *tried) {
   Row *win = rows + k;
   u64 origin = win[0].at, end = win[w - 1].at + (u64)win[w - 1].size;
   Words regs, nums;
   operands(X, win, w, &regs, &nums);
+  State *base = state_new(X), *a = state_new(X), *b = state_new(X);
+  /* code addresses the window computes (RV64 `auipc` + `addi`): run it once and keep register values that are a
+     statement's address or the image end */
+  {
+    u64 rng = seed_of(win[0].text);
+    sample(X, base, &rng, 0, NULL, 0);
+    Out o;
+    if (X->gpr >= 0 && !run_native(X, win, w, base, &o))
+      for (int r = 0; r < fm_lib_file(X->N, X->gpr)->count; r++) {
+        u64 v = base->R[X->gpr][r];
+        if (row_at(rows, nrows, v) >= 0 || v == rows[nrows - 1].at + (u64)rows[nrows - 1].size) {
+          char b[32]; snprintf(b, sizeof b, "%lld", (long long)v); words_add(&nums, b);
+        }
+      }
+  }
   u64 nv[16];
   for (int i = 0; i < nums.n; i++) nv[i] = (u64)strtoll(nums.v[i], NULL, 10);
-  State *base = state_new(X), *a = state_new(X), *b = state_new(X);
+  Pin pins[16 * 16 + 16 * 16]; int npins = 0, ri[16];
+  for (int i = 0; i < regs.n; i++) { ri[i] = -1; for (int v = 0; v < 64; v++) if (X->lira_of[v] && !strcmp(X->lira_of[v], regs.v[i])) ri[i] = v; }
+  for (int i = 0; i < regs.n; i++) for (int j = 0; j < regs.n; j++)
+    if (i != j && ri[i] >= 0 && ri[j] >= 0) pins[npins++] = (Pin){ri[j], ri[i], 0};
+  for (int i = 0; i < regs.n; i++) for (int j = 0; j < nums.n; j++)
+    if (ri[i] >= 0) pins[npins++] = (Pin){ri[i], -1, nv[j]};
+
   int found = 0;
   int jumps = 0;
   for (int k2 = 0; k2 < w; k2++) jumps |= may_jump(win[k2].ir);
@@ -445,14 +565,97 @@ static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, char *out,
       char val[32][32];
       for (int c = 0; c < nc; c++) snprintf(val[c], sizeof val[c], "%s", at[c] < regs.n ? regs.v[at[c]] : nums.v[at[c] - regs.n]);
       char stmt[512];
+      /* a code address is `lea`, anything else `set`: the lift stays position-independent */
+      const char *head = !p->v[0].cap && p->v[0].lit.k == 'w' ? p->v[0].lit.s : "";
+      if ((!strcmp(head, "lea") || !strcmp(head, "set")) && nc == 2) {
+        const char *t = val[1];
+        u64 tv = (u64)strtoll(t, NULL, 10);
+        int code = is_num(t) && (row_at(rows, nrows, tv) >= 0 || tv == rows[nrows - 1].at + (u64)rows[nrows - 1].size);
+        if ((strcmp(head, "lea") == 0) != code) { for (int c = nc - 1; c >= 0; c--) { if (++at[c] < size[c]) break; at[c] = 0; } continue; }
+      }
       render(p, val, rows, nrows, 0, stmt, sizeof stmt);
       (*tried)++;
-      if (agrees(X, win, w, stmt, origin, end, nv, nums.n, base, a, b)) { render(p, val, rows, nrows, 1, out, cap); found = 1; }
+      if (agrees(X, win, w, stmt, origin, end, nv, nums.n, pins, npins, skip, below, base, a, b)) { render(p, val, rows, nrows, 1, out, cap); found = 1; }
       for (int c = nc - 1; c >= 0; c--) { if (++at[c] < size[c]) break; at[c] = 0; }   /* itertools.product order */
     }
   }
   state_free(X, base); state_free(X, a); state_free(X, b);
   return found;
+}
+
+/* ---------------------------------------------------------------- statements without a meaning, by their bytes
+ *
+ * `dev N` and the `sys.*` shims leave the program (lib/lira-means.fi): no meaning, so sampling cannot pick them.
+ * Byte identity can: such a statement lifts a window when it assembles at the window's address to exactly the
+ * window's bytes. Its numbers come from the window, each also divided by 8 (a device slot is N*8 bytes). */
+
+/* Assemble stmt with lib/lira-{arch}.fi at address at; 0 and the bytes in out (*n), or -1. */
+static int assemble(Lifter *X, const char *stmt, u64 at, uint8_t *out, int cap, int *n) {
+  char src[] = "/tmp/fiatm-lift-XXXXXX";
+  int fd = mkstemp(src);
+  if (fd < 0) return -1;
+  char bin[64]; snprintf(bin, sizeof bin, "%s.bin", src);
+  FILE *f = fdopen(fd, "w");
+  fprintf(f, "include \"%s/lib/lira-%s.fi\"\norg %llu\n%s\n", FM_ROOT, X->arch, (unsigned long long)at, stmt);
+  fclose(f);
+  char fiat[4096]; snprintf(fiat, sizeof fiat, "%s/build/fiat", FM_ROOT);
+  int rc = -1;
+  pid_t pid = fork();
+  if (pid == 0) {
+    int nul = open("/dev/null", 1);
+    if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+    execl(fiat, fiat, src, bin, (char *)NULL);
+    _exit(127);
+  }
+  int st = 0;
+  if (pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0) {
+    FILE *b = fopen(bin, "rb");
+    if (b) { *n = (int)fread(out, 1, (size_t)cap, b); rc = feof(b) ? 0 : -1; fclose(b); }
+  }
+  unlink(src); unlink(bin);
+  return rc;
+}
+
+/* The first statement without a meaning whose bytes are those from row k on; its row count, or 0. */
+static int lift_bytes(Lifter *X, Row *rows, int nrows, int k, const uint8_t *image, u64 base, size_t size, char *out,
+                      size_t cap) {
+  Row *win = rows + k;
+  int w = 0;
+  while (w < WINDOW && k + w < nrows) w++;
+  Words regs, nums;
+  operands(X, win, w, &regs, &nums);
+  int nn = nums.n;
+  for (int i = 0; i < nn; i++) {
+    long long v = strtoll(nums.v[i], NULL, 10);
+    if (v % 8 == 0) { char b[32]; snprintf(b, sizeof b, "%lld", v / 8); words_add(&nums, b); }
+  }
+  for (int ri = 0; ri < X->nbytes; ri++) {
+    const fm_pat *p = &X->bytes[ri]->pat;
+    int nc = 0;
+    for (int i = 0; i < p->n; i++) nc += p->v[i].cap;
+    if (nc > 8) continue;
+    long total = 1;
+    for (int c = 0; c < nc; c++) total *= nums.n;
+    int at[8] = {0};
+    for (long it = 0; it < total; it++) {
+      char val[32][32];
+      for (int c = 0; c < nc; c++) snprintf(val[c], sizeof val[c], "%s", nums.v[at[c]]);
+      for (int c = nc - 1; c >= 0; c--) { if (++at[c] < nums.n) break; at[c] = 0; }
+      char stmt[512];
+      render(p, val, rows, nrows, 0, stmt, sizeof stmt);
+      uint8_t b[256]; int n = 0;
+      if (assemble(X, stmt, win[0].at, b, sizeof b, &n) || n == 0) continue;
+      u64 off = win[0].at - base;
+      if (getenv("FIATM_LIFT_WHY")) fprintf(stderr, "lift: by bytes: %s at %#llx: %d bytes\n", stmt, (unsigned long long)win[0].at, n);
+      if (off + (u64)n > size || memcmp(image + off, b, (size_t)n)) continue;
+      int rowsn = 0; u64 len = 0;
+      while (k + rowsn < nrows && len < (u64)n) len += (u64)rows[k + rowsn++].size;
+      if (len != (u64)n) continue;           /* ends inside a statement */
+      snprintf(out, cap, "%s", stmt);
+      return rowsn;
+    }
+  }
+  return 0;
 }
 
 /* ---------------------------------------------------------------- the command */
@@ -487,11 +690,25 @@ static int setup(Lifter *X, const char *arch) {
                || !strcmp(n, "ctx");
     if (lira && !strcmp(r->cls, "reg") && r->v < 64) X->lira_of[r->v] = n;
   }
+  X->gpr = fm_lib_file_index(X->N, "reg");
+  X->sp_reg = !strcmp(arch, "x64") ? 4 : !strcmp(arch, "rv64") ? 2 : -1;
+  X->sp_scalar = fm_lib_scalar_index(X->N, "sp");
+  for (int i = 0; i < fm_lib_nregs(X->L); i++) {
+    const fm_reg *r = fm_lib_reg(X->L, i);
+    if ((!strcmp(r->name, "t0") || !strcmp(r->name, "t1")) && !strcmp(r->cls, "reg") && X->nscratch < 4) X->scratch[X->nscratch++] = (int)r->v;
+  }
   int nf = fm_lib_nfiles(X->N), ns = fm_lib_nscalars(X->N);
   X->lf_of_n = xcalloc((size_t)nf + 1, sizeof(int)); X->ls_of_n = xcalloc((size_t)ns + 1, sizeof(int));
   for (int i = 0; i < nf; i++) X->lf_of_n[i] = fm_lib_file_index(X->L, fm_lib_file(X->N, i)->name);
   for (int i = 0; i < ns; i++) X->ls_of_n[i] = fm_lib_scalar_index(X->L, fm_lib_scalar(X->N, i)->name);
   lira_patterns(X);
+  for (int i = 0; i < fm_lib_nrules(X->L); i++) {
+    fm_rule *r = fm_lib_rule(X->L, i);
+    if (r->meaning || strncmp(base_name(r->file), "lira-", 5) || !strcmp(base_name(r->file), "lira-means.fi")) continue;
+    if (strcmp(r->head, "dev") && strncmp(r->head, "sys.", 4)) continue;
+    X->bytes = realloc(X->bytes, sizeof *X->bytes * (size_t)(X->nbytes + 1));
+    X->bytes[X->nbytes++] = r;
+  }
   return 0;
 }
 
@@ -536,24 +753,60 @@ int fm_lift_main(int argc, char **argv) {
   u64 targets[MAXROWS]; int ntargets = 0;
   for (int i = 0; i < nrows; i++) { int all = 0, nt = 0; u64 t[16]; pcs(rows[i].ir, &all, t, &nt, NULL); for (int j = 0; j < nt && ntargets < MAXROWS; j++) targets[ntargets++] = t[j]; }
 
-  Buf out = {0};
+  /* From the end back: at each statement the shortest window that lifts and leaves a liftable rest. Where lifting
+     each statement in turn works this is that lift; a lowering that a shorter window would cut through (x64
+     `div`: push, push, ..., pop, pop) is found whole. */
   long tried = 0;
   char *seen = xcalloc((size_t)nrows + 1, 1);
-  for (int i = 0; i < nrows; ) {
-    char stmt[512]; int done = 0;
-    for (int w = 1; w <= WINDOW && !done; w++) {
+  char (*stmts)[512] = xcalloc((size_t)nrows + 1, sizeof *stmts);
+  int *take = xcalloc((size_t)nrows + 1, sizeof *take);
+  unsigned *usedv = xcalloc((size_t)nrows + 1, sizeof *usedv);
+  int *belowv = xcalloc((size_t)nrows + 1, sizeof *belowv);
+  int fail = -1;                            /* the last statement with no lift where the rest lifts: the reason */
+  for (int i = nrows - 1; i >= 0; i--) {
+    for (int w = 1; w <= WINDOW && !take[i]; w++) {
       if (i + w > nrows) break;
+      if (i + w < nrows && !take[i + w]) continue;
       int inside = 0;
       for (int j = 1; j < w; j++) for (int t = 0; t < ntargets; t++) if (targets[t] == rows[i + j].at) inside = 1;
       if (inside) break;                    /* a branch lands inside: the window is not one statement */
+      Live fl = {0};
+      for (int f = 0; X.flags[f]; f++) fl.v[fl.n++] = (Loc){X.flags[f], -1};
       memset(seen, 0, (size_t)nrows);
-      if (!flags_dead(&X, rows, nrows, i + w, seen)) continue;
-      if (lift_window(&X, rows, nrows, i, w, stmt, sizeof stmt, &tried)) done = w;
+      if (!dead(rows, nrows, i + w, seen, fl)) continue;
+      unsigned skip = 0;                    /* scratch registers nothing reads after the window */
+      for (int s = 0; s < X.nscratch && X.gpr >= 0; s++) {
+        Live one = {{{fm_lib_file(X.N, X.gpr)->name, X.scratch[s]}}, 1};
+        memset(seen, 0, (size_t)nrows);
+        if (X.scratch[s] < 32 && dead(rows, nrows, i + w, seen, one)) skip |= 1u << X.scratch[s];
+      }
+      if (lift_window(&X, rows, nrows, i, w, skip, &belowv[i], stmts[i], sizeof stmts[i], &tried)) {
+        take[i] = w;
+        for (int j = 0; j < w; j++) usedv[i] |= writes_regs(rows[i + j].ir, X.gpr >= 0 ? fm_lib_file(X.N, X.gpr)->name : "") & skip;
+      }
     }
-    if (!done) { fprintf(stderr, "lift: refusing to lift '%s' at %#llx: no Lira statement has its meaning\n", rows[i].text, (unsigned long long)rows[i].at); return 1; }
-    for (int j = 0; j < done; j++) out_printf(&out, "L_%llx:\n", (unsigned long long)rows[i + j].at);
-    out_printf(&out, "    %s\n", stmt);
-    i += done;
+    if (!take[i]) {
+      int w = lift_bytes(&X, rows, nrows, i, code, base, n, stmts[i], sizeof stmts[i]);
+      if (w && (i + w == nrows || take[i + w])) { take[i] = w; snprintf(stmts[i] + strlen(stmts[i]), sizeof stmts[i] - strlen(stmts[i]), "    ; by bytes"); }
+    }
+    if (!take[i] && fail < 0) fail = i;
+  }
+  if (nrows && !take[0]) {
+    int i = fail;
+    fprintf(stderr, "lift: refusing to lift '%s' at %#llx: no Lira statement has its meaning\n", rows[i].text, (unsigned long long)rows[i].at);
+    return 1;
+  }
+  Buf out = {0};
+  for (int i = 0; i < nrows; i += take[i]) {
+    for (int j = 0; j < take[i]; j++) out_printf(&out, "L_%llx:\n", (unsigned long long)rows[i + j].at);
+    out_printf(&out, "    %s", stmts[i]);
+    /* the scratch registers the window writes and nothing reads after it: the one difference from the statement */
+    int first = 1;
+    for (int s = 0; s < X.nscratch; s++)
+      if (usedv[i] >> X.scratch[s] & 1) { out_printf(&out, "%s t%d = reg[%d]", first ? "    ; dead" : ",", s, X.scratch[s]); first = 0; }
+    /* and the bytes below the stack pointer it leaves changed, rounded up to 8 */
+    if (belowv[i]) out_printf(&out, "%s stack %d", first ? "    ; dead" : ",", (belowv[i] + 7) / 8 * 8);
+    out_printf(&out, "\n");
   }
   if (out.d) fputs(out.d, stdout);               /* all or nothing, as a refusal prints no Lira */
   if (getenv("FIATM_LIFT_STATS")) fprintf(stderr, "lift: %d statements, %ld candidates tried\n", nrows, tried);

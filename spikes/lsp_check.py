@@ -6,8 +6,10 @@
 2. `build/fiatm lift` (tools/fm/lift.c): lift raw x86-64, AArch64 and RISC-V 64 machine code to portable Lira
    through meanings, prove every lifted statement with Z3 (tools/lift_check.py), re-emit the Lira for all three,
    and verify every CPU agrees with the native code across 100 random inputs on Unicorn.
+3. Every SPEC 7 statement form, lowered by lib/lira-{arch}.fi and lifted back by `build/fiatm lift`, on x86-64,
+   AArch64 and RISC-V 64: each lifts, and tools/lift_check.py proves each lifted statement (#148).
 """
-import json, os, random, subprocess, sys, tempfile, time
+import json, os, random, re, subprocess, sys, tempfile, time
 from unicorn import *
 from unicorn.x86_const import *
 from unicorn.arm64_const import *
@@ -216,5 +218,42 @@ def check_lift():
         sizes = ', '.join(f'{arch} {len(code)}B' for arch, code in out.items())
         print(f'ok  wave6 lift: {src} ({len(native)}B) -> Lira (every statement proved) -> {sizes}, 100/100 inputs agree')
 
+# Each SPEC 7 form, alone before two statements a branch can skip (a branch to the next statement would read as
+# `jmp`). Registers and constants pick each lowering's own path: x64 `shlv` by r1 parks rcx, by r3 does not.
+LIFT_FORMS = (
+    'set r6, 5', 'set r6, 0x123456789', 'set r6, -3', 'lea r6, L', 'mov r6, r1',
+    'ld r6, [r1 + 8]', 'ld4 r6, [r1 + 8]', 'ld1 r6, [r1 + 8]', 'st [r1 + 8], r2', 'st4 [r1 + 8], r2', 'st1 [r1 + 8], r2',
+    'add r6, r1', 'sub r6, r1', 'and r6, r1', 'or r6, r1', 'xor r6, r1', 'mul r6, r1',
+    'add r6, 7', 'sub r6, 7', 'and r6, 7', 'or r6, 7', 'xor r6, 100', 'mul r6, 7',
+    'div r6, r1', 'rem r6, r1', 'shl r6, 3', 'shr r6, 3', 'sar r6, 3', 'shlv r6, r1', 'shrv r6, r1', 'sarv r6, r1',
+    'shlv r6, r3',
+    'jeq r6, r1, L', 'jne r6, r1, L', 'jlt r6, r1, L', 'jle r6, r1, L', 'jgt r6, r1, L', 'jge r6, r1, L',
+    'jb r6, r1, L', 'jae r6, r1, L', 'jeq r6, 7, L', 'jne r6, 7, L', 'jlt r6, 7, L', 'jb r6, 7, L',
+    'cset.eq r6, r0, r1', 'cset.ne r6, r0, r1', 'cset.lt r6, r0, r1', 'cset.b r6, r0, r1', 'cset.ge r6, r0, 7',
+    'cset.ae r6, r0, 7', 'jmp L', 'call L', 'callr r1', 'push r1', 'pop r1', 'begin', 'return', 'dev 1',
+    'c.enter', 'c.leave',
+)
+
+def check_lift_forms():
+    """Lira -> native -> `fiatm lift` -> proved, for every form on every target."""
+    for arch in CPUS:
+        lib = os.path.join(ROOT, 'lib', f'lira-{arch}.fi')
+        for form in LIFT_FORMS:
+            native = asm_raw(lib, f'{form}\nset r5, 1\nL:\nset r5, 2')
+            try:
+                lira = lift_check.lift(arch, native, 0x400000)
+            except ValueError as e:
+                raise AssertionError(f'{arch} {form!r}: {e}')
+            unproved = lift_check.check(arch, native, 0x400000, lira)
+            assert not unproved, f'{arch} {form!r} lift not proved: {unproved}\n{lira}'
+        print(f'ok  wave6 lift: {len(LIFT_FORMS)} Lira forms on {arch} lift back, every statement proved')
+    # The pick the lifter once made by sampling: a64 `jne r6, r1` as the always-taken `jeq r1, r1`. Z3 objects.
+    native = asm_raw(os.path.join(ROOT, 'lib', 'lira-a64.fi'), 'jne r6, r1, L\nset r5, 1\nL:\nset r5, 2')
+    lira = lift_check.lift('a64', native, 0x400000)
+    planted = re.sub(r'jne r6, r1,', 'jeq r1, r1,', lira)
+    assert planted != lira and lift_check.check('a64', native, 0x400000, planted), 'a64: a planted jne lift proved'
+    print('ok  wave6 lift: a planted always-taken branch for a64 `jne` is refused by the proof')
+
 check_lsp()
 check_lift()
+check_lift_forms()

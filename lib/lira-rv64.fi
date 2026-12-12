@@ -348,7 +348,7 @@ end
 means
     x1 = load(8, x2)
     x2 = x2 + 16
-    pc = x1
+    pc = x1 & -2          ; JALR clears bit 0 of its target
 end
 
 rule call  t     => jal x1, t
@@ -358,7 +358,7 @@ means
 end
 rule callr r:reg => jalr x1, r, 0
 means
-    n = r                 ; read r before writing x1: they may be the same register
+    n = r & -2            ; read r before writing x1: they may be the same register; JALR clears bit 0
     x1 = pc.next
     pc = n
 end
@@ -419,12 +419,12 @@ means
     x18 = load(8, x2 + 80)
     x1 = load(8, x2 + 96)
     x2 = x2 + 112
-    pc = x1
+    pc = x1 & -2
 end
 
 @says "return r0 (a0) to a C caller from a leaf device shim"
 rule c.ret0 => jalr x0, x1, 0
-means pc = x1
+means pc = x1 & -2
 
 ; ---- Linux RV64 system call shims (asm-generic/unistd.h, syscall # in a7 = x17) ----
 
