@@ -16,7 +16,7 @@ so the two share bugs: they are one oracle used two ways.
 
 usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
        mcheck.py ISA --plant     plant known mistakes in meanings and encodings; each must be caught"""
-import argparse, os, random, re, subprocess, sys, tempfile, time
+import argparse, os, random, re, resource, subprocess, sys, tempfile, time
 from collections import ChainMap, Counter, defaultdict
 
 import importlib.util
@@ -1419,7 +1419,7 @@ def faulting_statement(isa, elf, names, td):
     """Rerun a program QEMU killed with a signal, tracing it: the index of the body line that faulted.
     A translation block ends just before an instruction that faults when translated, or at one that faults
     when run; the last block executed covers the fault."""
-    subprocess.run([isa.qemu_bin, '-cpu', 'max', '-d', 'exec,nochain,in_asm', '-D', f'{td}/trace', elf],
+    run_qemu([isa.qemu_bin, '-cpu', 'max', '-d', 'exec,nochain,in_asm', '-D', f'{td}/trace', elf],
                    capture_output=True, timeout=600)
     log = open(f'{td}/trace').read()
     starts = [int(m.group(1), 16) for m in re.finditer(r'Trace \d+: 0x[0-9a-f]+ \[[0-9a-f]+/([0-9a-f]+)/', log)]
@@ -1433,6 +1433,16 @@ def faulting_statement(isa, elf, names, td):
     qs = sorted((v, int(k[1:])) for k, v in names.items() if re.fullmatch(r'Q\d+', k))
     hit = [k for v, k in qs if last <= v < last + size + 4]
     return hit[-1] if hit else None
+
+
+def _no_core():
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def run_qemu(args, **kw):
+    """subprocess.run for qemu-user. QEMU dies by a guest's fatal signal, so a trapping test would leave a core file
+    of QEMU itself; on CI runners the crash handler takes about a second for each (`#132`). Exit codes are the same."""
+    return subprocess.run(args, preexec_fn=_no_core, **kw)
 
 
 def qemu_program(isa, blocks, quiet):
@@ -1474,7 +1484,7 @@ def qemu_program(isa, blocks, quiet):
             for line in open(f'{td}/n'):
                 nm, v, *_ = line.split()
                 names[nm] = int(v)
-            q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
+            q = run_qemu([isa.qemu_bin, '-cpu', 'max', f'{td}/q.elf'], capture_output=True, timeout=600)
             if q.returncode >= 0:
                 break
             k = faulting_statement(isa, f'{td}/q.elf', names, td)
@@ -1543,7 +1553,7 @@ def check_traps(isa, heads=None, quiet=False):
             if p.returncode:
                 raise RuntimeError(p.stderr[-2000:])
             os.chmod(f'{td}/t.elf', 0o755)
-            q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
+            q = run_qemu([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
         kinds.add(r.head)
         want = -isa.signal_of.get(trap, 0) if trap else 0
         if q.returncode != want:
@@ -1599,7 +1609,7 @@ def check_faults(isa, n, seed, heads=None, quiet=False):
                 if p.returncode:
                     continue
                 os.chmod(f'{td}/t.elf', 0o755)
-                q = subprocess.run([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
+                q = run_qemu([isa.qemu_bin, '-cpu', 'max', f'{td}/t.elf'], capture_output=True, timeout=60)
                 got += 1
                 ran += 1
                 kinds.add(r.head)
