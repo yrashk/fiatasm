@@ -11,7 +11,9 @@
 //! - BODY: n NODE*n; TOKS: n TOK*n; WHERE: file line; PAT: n (0 TOK | 1 cap cls)*n
 //! - TOK: 0 sym local | 1 op | 2 num | 3 str | 4 pos | 5 TOKS (a group); `op` indexes `Op::ALL`
 //! - NODE: 0 WHERE TOKS (stmt) | 1 WHERE TOKS BODY BODY (if)
-//!   | 2 WHERE PAT n (TOKS BODY)*n has MEANING? (rule) | 3 WHERE n LINE*n TOKS BODY (shape)
+//!   | 2 WHERE PAT n (TOKS BODY NOTES)*n has MEANING? NOTES (rule)
+//!   | 3 WHERE n LINE*n TOKS BODY NOTES (shape)
+//! - NOTES: n TOKS*n, annotations (SPEC 13), each from its `@`; `0` for none
 //! - LINE: 0 PAT (statement) | 1 name lo hi m (0 sym | 1 PAT)*m (gap) | 2 name (block)
 //! - MEANING: WHERE haspat PAT? n TOKS*n; EXTRA: 0 kind TOKS WHERE (state/slice) | 1 MEANING
 //!
@@ -20,7 +22,7 @@
 
 use crate::ids::{MeaningId, NodeId, SymId};
 use crate::token::{Bytes, Op, Tok, Where};
-use crate::world::{Arm, Ctx, Extra, Meaning, Node, NodeKind, Not, Pat, Reader, Rule, Shape, ShapeLine, World};
+use crate::world::{Arm, Ctx, Extra, Meaning, Node, NodeKind, Not, Notes, Pat, Reader, Rule, Shape, ShapeLine, World};
 use crate::{link_program, render, run_program, Result};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -86,6 +88,10 @@ impl Builder<'_> {
         let n = self.count();
         (0..n).map(|_| self.tok()).collect()
     }
+    fn notes(&mut self) -> Notes {
+        let n = self.count();
+        (0..n).map(|_| self.toks()).collect()
+    }
     fn place(&mut self) -> Where {
         let f = self.next();
         let file = usize::try_from(f).ok().map(|f| self.files[f].clone());
@@ -136,15 +142,16 @@ impl Builder<'_> {
             2 => {
                 let pat = self.pat().into();
                 let n = self.count();
-                let arms = (0..n).map(|_| Arm { guard: self.toks(), body: self.body() }).collect();
+                let arms = (0..n).map(|_| Arm { guard: self.toks(), body: self.body(), notes: self.notes() }).collect();
                 let means = if self.next() != 0 { Some(self.meaning()) } else { None };
-                NodeKind::Rule(self.w.rules.push(Rule { pat, arms, older: None, over: false, at: at.clone(), means }))
+                let notes = self.notes();
+                NodeKind::Rule(self.w.rules.push(Rule { pat, arms, older: None, over: false, at: at.clone(), means, notes }))
             }
             _ => {
                 let n = self.count();
                 let lines = (0..n).map(|_| self.line()).collect();
-                let (guard, body) = (self.toks(), self.body());
-                NodeKind::Shape(self.w.shapes.push(Shape { lines, guard, body, older: None, at: at.clone() }))
+                let (guard, body, notes) = (self.toks(), self.body(), self.notes());
+                NodeKind::Shape(self.w.shapes.push(Shape { lines, guard, body, older: None, at: at.clone(), notes }))
             }
         };
         self.w.nodes.push(Node { kind, at })

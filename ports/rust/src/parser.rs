@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::ids::NodeId;
 use crate::loader::resolve;
 use crate::token::{Op, Tok, Where};
-use crate::world::{kw, Arm, Node, NodeKind, Not, Pat, Rule, Shape, ShapeLine, SrcLine, World};
+use crate::world::{kw, Arm, Node, NodeKind, Not, Notes, Pat, Rule, Shape, ShapeLine, SrcLine, World};
 use std::rc::Rc;
 
 impl World {
@@ -80,6 +80,10 @@ impl World {
     fn begins_op(&self, p: usize, o: Op) -> bool {
         self.lines.get(p).is_some_and(|l| l.toks[0].is_op(o))
     }
+    /// The annotations stacked above line `p` (SPEC 13).
+    fn notes_at(&self, p: usize) -> Notes {
+        self.notes.get(&p).cloned().unwrap_or_else(|| Rc::from([]))
+    }
     fn expect_end(&self, p: usize, at: &Where) -> Result<usize> {
         if !self.at_end(p) {
             return Err(Error::fatal(at, "block has no end"));
@@ -135,7 +139,7 @@ impl World {
             self.capmark(&pat, None, true);
             let mut body = Vec::new();
             self.add_stmt(&mut body, &t[a + 1..], &at);
-            arms.push(Arm { guard: Rc::from([]), body: body.into() });
+            arms.push(Arm { guard: Rc::from([]), body: body.into(), notes: Rc::from([]) });
             p += 1;
         } else {
             pat = self.pattern(&t[1..], &at)?;
@@ -144,10 +148,11 @@ impl World {
             if !self.begins_op(p, Op::Pipe) {
                 let mut body = Vec::new();
                 p = self.parse(&mut body, p, true)?;
-                arms.push(Arm { guard: Rc::from([]), body: body.into() });
+                arms.push(Arm { guard: Rc::from([]), body: body.into(), notes: Rc::from([]) });
             } else {
                 while self.begins_op(p, Op::Pipe) {
                     let SrcLine { toks: x, at: xw } = self.lines[p].clone();
+                    let notes = self.notes_at(p);
                     let mut body = Vec::new();
                     let guard;
                     if let Some(b) = x.iter().position(|y| y.is_op(Op::Arrow)) {
@@ -158,14 +163,15 @@ impl World {
                         guard = Rc::from(&x[1..]);
                         p = self.parse(&mut body, p + 1, true)?;
                     }
-                    arms.push(Arm { guard, body: body.into() });
+                    arms.push(Arm { guard, body: body.into(), notes });
                 }
             }
             p = self.expect_end(p, &at)?;
         }
         self.capmark(&pat, None, false);
-        let means = self.meant.get(&p0).copied();
-        let r = self.rules.push(Rule { pat: pat.into(), arms: arms.into(), older: None, over: false, at: at.clone(), means });
+        let (means, notes) = (self.meant.get(&p0).copied(), self.notes_at(p0));
+        let rule = Rule { pat: pat.into(), arms: arms.into(), older: None, over: false, at: at.clone(), means, notes };
+        let r = self.rules.push(rule);
         self.add(out, Node { kind: NodeKind::Rule(r), at });
         Ok(p)
     }
@@ -202,6 +208,7 @@ impl World {
 
     /// A shape (`rule` alone on line `p`): lines up to `=> [if GUARD]`, then the body.
     fn parse_shape(&mut self, out: &mut Vec<NodeId>, p: usize, at: &Where) -> Result<usize> {
+        let p0 = p;
         let Some(q) = (p + 1..self.lines.len()).find(|&q| self.begins_op(q, Op::Arrow)) else {
             return Err(Error::fatal(at, "shape has no =>"));
         };
@@ -232,7 +239,8 @@ impl World {
         for l in &lines {
             self.capmark(l.pats(), l.many(), false);
         }
-        let s = self.shapes.push(Shape { lines: lines.into(), guard, body: body.into(), older: None, at: at.clone() });
+        let notes = self.notes_at(p0);
+        let s = self.shapes.push(Shape { lines: lines.into(), guard, body: body.into(), older: None, at: at.clone(), notes });
         self.add(out, Node { kind: NodeKind::Shape(s), at: at.clone() });
         Ok(p)
     }

@@ -3,12 +3,13 @@
 //! Layer: port L4, mirroring `ports/python/fiat/codegen.py`. `fiat-rust --emit-code IN OUT`
 //! writes a module of static tables (encoding: `built`) whose `program(read)` returns the
 //! world, top-level nodes and overlay nodes that loading IN gives, meanings and state
-//! declarations included, without lexing or parsing. Tables, not expression trees, keep
+//! declarations and annotations included, without lexing or parsing. Tables, not expression trees, keep
 //! rustc fast on large models. Output is pure ASCII and depends only on the model.
 //! Oracles (tests/codegen_check.py): the built model dumps the same, and assembles the same.
 
 use crate::{parse_program, Extra, Meaning, NodeId, NodeKind, Not, Pat, Reader, Result, ShapeLine, SymId, Tok, Where, World};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// `b"..."`: a byte string literal in pure ASCII.
 fn lit(s: &[u8]) -> String {
@@ -117,6 +118,13 @@ impl Emitter<'_> {
             self.node(n);
         }
     }
+    /// Annotations (SPEC 13): a count, then each token list.
+    fn notes(&mut self, notes: &[Rc<[Tok]>]) {
+        self.put(notes.len() as i64);
+        for t in notes {
+            self.toks(t);
+        }
+    }
     fn meaning(&mut self, m: &Meaning) {
         self.place(&m.at);
         self.put(m.pat.is_some() as i64);
@@ -153,11 +161,13 @@ impl Emitter<'_> {
                 for a in r.arms.iter() {
                     self.toks(&a.guard);
                     self.body(&a.body, false);
+                    self.notes(&a.notes);
                 }
                 self.put(r.means.is_some() as i64);
                 if let Some(m) = r.means {
                     self.meaning(&w.meanings[m]);
                 }
+                self.notes(&r.notes);
             }
             NodeKind::Shape(s) => {
                 let s = &w.shapes[*s];
@@ -195,6 +205,7 @@ impl Emitter<'_> {
                 }
                 self.toks(&s.guard);
                 self.body(&s.body, false);
+                self.notes(&s.notes);
             }
         }
     }

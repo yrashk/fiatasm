@@ -184,7 +184,12 @@ pub struct Arm {
     pub guard: Rc<[Tok]>,
     /// Body nodes.
     pub body: Rc<[NodeId]>,
+    /// Annotations on the arm's `|` line, inert (SPEC 13).
+    pub notes: Notes,
 }
+
+/// Annotations (SPEC 13) in source order, each a token list starting with `@`.
+pub type Notes = Rc<[Rc<[Tok]>]>;
 
 /// A rule (SPEC 3).
 #[derive(Debug)]
@@ -201,6 +206,8 @@ pub struct Rule {
     pub at: Where,
     /// Its attached meaning (SPEC 15); never runs.
     pub means: Option<MeaningId>,
+    /// Annotations on the rule's header line, inert (SPEC 13).
+    pub notes: Notes,
 }
 
 /// The head symbol of a pattern (a literal name, as `pattern` guarantees).
@@ -297,6 +304,8 @@ pub struct Shape {
     pub older: Option<ShapeId>,
     /// Where it begins.
     pub at: Where,
+    /// Annotations on the shape's `rule` line, inert (SPEC 13).
+    pub notes: Notes,
 }
 
 impl Shape {
@@ -431,6 +440,8 @@ pub struct World {
     pub(crate) lines: Vec<SrcLine>,
     /// Index of a rule header line in `lines` -> its attached meaning; cleared with `lines`.
     pub(crate) meant: HashMap<usize, MeaningId>,
+    /// Index of a line in `lines` -> the annotations stacked above it; cleared with `lines`.
+    pub(crate) notes: HashMap<usize, Notes>,
     pub(crate) files: HashMap<Vec<u8>, Option<Bytes>>,
     pub(crate) cells: HashMap<(SymId, i64), Cell>,
     pub(crate) at: Where,
@@ -470,6 +481,7 @@ impl World {
             tab: HashMap::default(),
             lines: Vec::new(),
             meant: HashMap::default(),
+            notes: HashMap::default(),
             files: HashMap::default(),
             cells: HashMap::default(),
             at: Where::default(),

@@ -65,7 +65,7 @@ pub use query::query;
 pub use token::{Bytes, Op, Tok, Where};
 pub use world::{
     head, kw, read_file, Arm, Ctx, Extra, Int, Meaning, Node, NodeKind, Not, Pat, Reader, Rule, Shape, ShapeLine,
-    Sym, Val, World,
+    Notes, Sym, Val, World,
 };
 
 use std::cell::RefCell;
@@ -102,6 +102,7 @@ pub fn load_program(
     for p in files {
         w.lines.clear();
         w.meant.clear();
+        w.notes.clear();
         w.load(&p, 0)?;
         w.parse(&mut over, 0, false)?;
     }

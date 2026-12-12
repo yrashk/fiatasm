@@ -3,7 +3,9 @@
 //! Layer: L1. Invariants: every read goes through `Ctx::read`; `include` and `use` lines never
 //! reach `lines`; meanings and `state`/`slice` lines (SPEC 15) are recorded for tools but never
 //! reach `lines` either. A meaning attaches to the closest preceding `rule NAME` header line
-//! (annotations, declarations and the rule's own block may come between).
+//! (annotations, declarations and the rule's own block may come between). Annotations stack
+//! onto the next line pushed to `lines` (`notes`); those above a `means`, `state`, `slice`,
+//! `include` or `use` line are dropped, as the model keeps them on rules, arms and shapes only.
 
 use crate::error::{Error, Result};
 use crate::ids::MeaningId;
@@ -36,6 +38,8 @@ impl World {
         // `rule_depth`: nesting inside that rule's block.
         let (mut means_depth, mut line) = (0i64, 0i64);
         let (mut last, mut rule_depth, mut meaning): (Option<usize>, i64, Option<MeaningId>) = (None, 0, None);
+        // `pending`: annotations waiting for the line they describe.
+        let mut pending: Vec<Rc<[Tok]>> = Vec::new();
         for raw in data.split(|&c| c == b'\n') {
             line += 1;
             let at = Where::new(Some(own.clone()), line);
@@ -52,6 +56,7 @@ impl World {
                 continue;
             }
             if matches!(h, Some(kw::MEANS | kw::STATE | kw::SLICE)) && !(t.len() == 2 && t[1].is_op(Op::Colon)) {
+                pending.clear();
                 self.meaning_or_decl(&t, at, &mut last, &mut means_depth, &mut meaning)?;
                 continue;
             }
@@ -59,6 +64,7 @@ impl World {
                 if t.len() < 2 || t[1].sym().is_none() {
                     return Err(Error::fatal(&at, "an annotation is @word ..."));
                 }
+                pending.push(t);
                 continue;
             }
             let arrow = t.iter().any(|x| x.is_op(Op::Arrow));
@@ -74,6 +80,9 @@ impl World {
                 rule_depth = !arrow as i64;
             } else {
                 last = None;
+            }
+            if matches!(h, Some(kw::INCLUDE | kw::USE)) {
+                pending.clear();
             }
             match h {
                 Some(kw::INCLUDE) => {
@@ -94,6 +103,9 @@ impl World {
                     continue;
                 }
                 _ => {}
+            }
+            if !pending.is_empty() {
+                self.notes.insert(self.lines.len(), std::mem::take(&mut pending).into());
             }
             self.lines.push(SrcLine { toks: t, at });
         }

@@ -3,12 +3,14 @@
 //! Layer: port L1. The dump renders what the engine parsed, the same in every port. Rule
 //! identity is `head@hash`, the first 8 hex digits of SHA-256 over the canonical text of the
 //! rule's pattern, guards and bodies, without locations or annotations (SPEC 11). Meanings and
-//! state declarations (SPEC 15) are dumped too, outside identity. Text is
+//! state declarations (SPEC 15) are dumped too, outside identity, and so are annotations
+//! (SPEC 13) on rule headers, arms and shapes, as `note` lines. Text is
 //! built as bytes; `rule_id` gives a `String` with one char per byte (latin-1).
 
-use crate::{head, parse_program, Extra, Meaning, NodeId, NodeKind, Op, Pat, Reader, Result, RuleId, ShapeId, ShapeLine, Not, SymId, Tok, Where, World};
+use crate::{head, parse_program, Arm, Extra, Meaning, NodeId, NodeKind, Op, Pat, Reader, Result, RuleId, ShapeId, ShapeLine, Not, SymId, Tok, Where, World};
+use std::rc::Rc;
 
-const VERSION: &str = "fiat-model 1";
+const VERSION: &str = "fiat-model 2";
 
 pub(crate) type Line = Vec<u8>;
 
@@ -98,7 +100,9 @@ pub(crate) fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
             let text = rule_text(w, r);
             out.push(cat(&[&sp, b"rule ", &ident(w, w.rules[r].head(), &text), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
-            if let Some(m) = w.rules[r].means {
+            let r = &w.rules[r];
+            note_lines(w, &r.notes, &r.arms, ind + 1, out);
+            if let Some(m) = r.means {
                 // Outside identity: the meaning is not the rule.
                 let m = &w.meanings[m];
                 out.push(cat(&[&sp, b"  means ", &place(&m.at)]));
@@ -110,7 +114,21 @@ pub(crate) fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
             let text = shape_text(w, s);
             out.push(cat(&[&sp, b"shape ", &ident(w, w.shapes[s].head(), &text), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
+            note_lines(w, &w.shapes[s].notes, &[], ind + 1, out);
             out.push(cat(&[&sp, b"end"]));
+        }
+    }
+}
+
+/// Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order.
+fn note_lines(w: &World, notes: &[Rc<[Tok]>], arms: &[Arm], ind: usize, out: &mut Vec<Line>) {
+    let sp = vec![b' '; 2 * ind];
+    for t in notes {
+        out.push(rstrip(cat(&[&sp, b"note @", &toks(w, &t[1..])])));
+    }
+    for (k, m) in arms.iter().enumerate() {
+        for t in m.notes.iter() {
+            out.push(rstrip(cat(&[&sp, format!("note arm {} @", k).as_bytes(), &toks(w, &t[1..])])));
         }
     }
 }
