@@ -26,7 +26,6 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Guard recursive varint encoding on a known nonzero continuation.** Tile IR section lengths can be forward references. `if rest != 0` enters the one-byte path while the length is unknown. An `else` that recurses on an unknown length exhausts the rule-nesting limit before the first round can settle.
 
-- **Check tooling imports on the CI Python version.** Python 3.12's `dataclasses` imports `inspect`, which picks up `tools/dis.py` instead of the standard library `dis` when scripts run from `tools/`. Use `NamedTuple` for immutable spec records in these tools.
 
 - **Resolve standalone Metal tools through the compiler driver.** `xcrun --sdk macosx metal -print-prog-name=metal-tt` found the toolchain component when `xcrun --find metal-tt` failed. Use `metal -x ir -S -emit-llvm` to check raw AIR and `metal-validate` on the linked library or native archive.
 - **Review REPL state changes through live inputs.** Editing an include between queries exposes stale inspection, and an oversized PTY paste exposes partial staging. A successful cold suite alone misses both.
@@ -119,6 +118,7 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **An expected value that is a sum can hide a wrong implementation.** `examples/ssa-native` first summed five leading-zero counts, and two deliberately broken x86-64 versions (`xor 62`, `xor 60`) still gave 230: inputs 0 and 63 are complements, so their errors cancel. Make each result land in its own digits (`((c4*100 + c3)*100 + ...)`), and break each implementation once to see the test fail (AGENTS.md rule 4).
 - **`--probe` reads only the named file, not its includes.** `tools/dis.py` learned 128 of 607 AArch64 rules because `lib/a64.fi` includes `gen/a64-ext.fi`. Flatten includes before probing (`dis.flatten`), and when a decoder misses a rule, count what it learned first.
+- **`--probe` reads only the named file, not its includes.** The decoder learned 128 of 607 AArch64 rules because `lib/a64.fi` includes `gen/a64-ext.fi`. Flatten includes before probing (`tools/fm/dis.c` does), and when a decoder misses a rule, count what it learned first.
   - Learned during `#108`.
 
 - **Read the architecture's pseudocode before matching an emulator.** AArch64 alignment meanings were tuned twice to Unicorn and QEMU before `AArch64.UnalignedAccessFaults` in the A64 XML settled them (FEAT_LSE2, 16-byte rule). Emulator disagreements with the pseudocode are quirks to skip by name, not the meaning to write.

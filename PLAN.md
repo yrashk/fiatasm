@@ -122,7 +122,7 @@ Grow `x64.fi`, `a64.fi` into libraries worth using by hand.
 
 ### M6b. Translation and disassembly
 - `lib/x64-on-a64.fi`: carry and overflow, other sizes, stack, calls. Keep the rule that what cannot be vouched for does not assemble. System calls and memory ordering need a written design first.
-- `tools/dis.py` against every M4 family as it lands: `disassemble, assemble, compare` is a free test.
+- The disassembler (`build/fiatm dis`) against every M4 family as it lands: `disassemble, assemble, compare` is a free test.
 - **Gate:** every M4 instruction form round-trips; translated programs agree with originals on 10,000 random inputs.
 
 ### M6. Library

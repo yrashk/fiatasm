@@ -1,256 +1,99 @@
 #!/usr/bin/env python3
-"""Instruction meanings (SPEC 15): one reader, two backends.
+"""Instruction meanings (SPEC 15) for the Python checkers: a client of `build/fiatm serve` (tools/fm/serve.c).
 
-The cores skip `means`, `state` and `slice` lines. This module reads them from `.fi` libraries and gives:
+Reading libraries, finding and binding meanings, concrete execution and decoding all run in C (tools/fm, issue
+#122); this module keeps only what the checkers need in Python, the SMT-LIB2 backend.
 
   Lib(path, ...)          rules, register classes, state declarations and meanings of a library (includes followed)
   Lib.find(text)          the meaning of a statement as written, with its captures: (Meaning, caps) or None
   Lib.bind(m, caps, ...)  the meaning with captures resolved: a small closed IR (see below)
-  Concrete                compile a bound meaning to a Python function over a machine state (simulator, checks)
+  Concrete                concrete operations and execution of a bound meaning over a Python machine state
+  Machine, Memory         a concrete machine; memory stays in Python (tests fill it and watch its reads and writes)
   Smt                     execute a bound meaning symbolically, giving SMT-LIB2 terms (prover)
+  Dis(lib)                decode one statement from bytes (rules run backwards, tools/fm/dis.c)
 
 Bound IR. Expressions: ('k', n) constant, ('reg', file, index, lo, bits, mode) register or slice, ('st', name) scalar
-state, ('tmp', name), ('pc',), ('bin', op, a, b), ('un', op, a), ('call', f, [args]), ('undef',). Statements:
-('wreg', file, index, lo, bits, mode, e), ('wst', name, e), ('wtmp', name, e), ('wpc', e), ('store', n, a, v),
-('if', c, then, else), ('trap', why).
+state, ('tmp', name), ('pc',), ('pcn',), ('bin', op, a, b), ('un', op, a), ('call', f, [args]), ('undef',).
+Statements: ('wreg', file, index, lo, bits, mode, e), ('wst', name, e), ('wtmp', name, e), ('wpc', e),
+('store', n, a, v), ('if', c, then, else), ('trap', why). Unbound meaning bodies (Meaning.body) also have ('v', name),
+('file', name, e), ('set', name, e) and ('setf', file, e, v).
 
 Semantics (SPEC 15.3): values are 64-bit and wrap. Comparisons and `>>` are signed. A shift by 64 or more gives 0
 (`>>`: the sign). `/` and `%` truncate; a zero divisor gives `undefined`. Statements run in order and a read sees
 earlier writes. `pc` reads as the address of the statement; writing it branches, otherwise execution continues after
 the bytes the statement emitted, `pc.next`.
+
+The server is built by `make build/fiatm` and started once per library set; it is found beside the repository's
+build/ (FIATM in the environment overrides).
 usage: means.py LIB.fi [STATEMENT]   list meanings, or show the bound meaning of one statement"""
-import importlib.util, os, re, sys
+import ast, os, re, subprocess, sys
 
 M = (1 << 64) - 1
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIATM = os.environ.get('FIATM') or os.path.join(ROOT, 'build', 'fiatm')
 
 
-def _sibling(name, file):
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), file))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+class BindError(KeyError, ValueError):
+    """A statement whose meaning cannot be bound (unknown name, bad width, ...)."""
+
+    def __str__(s):
+        return str(s.args[0]) if s.args else ''
+
+# ---------------------------------------------------------------- the server
 
 
-ieee = _sibling('fiat_ieee', 'ieee.py')     # floating point (SPEC 15): fadd, fexc(fadd(...)), ...
+class _Server:
+    """One `fiatm serve` process: a line in, a line out (tools/fm/serve.c)."""
 
-# ---------------------------------------------------------------- SPEC 2 tokens
+    def __init__(s, paths, dis=None):
+        if not os.path.exists(FIATM):
+            subprocess.run(['make', '-s', '-C', ROOT, 'build/fiatm'], check=True)
+        cmd = [FIATM, 'serve'] + (['--dis', dis] if dis else []) + [','.join(paths)]
+        s.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, cwd=ROOT)
+        s.desc = []
+        for line in s.p.stdout:
+            line = line.rstrip('\n')
+            if line == 'READY':
+                return
+            if line.startswith('ERR\t'):
+                raise SyntaxError(line[4:])
+            s.desc.append(line.split('\t'))
+        raise RuntimeError(f'fiatm serve {",".join(paths)} ended early')
 
-_TOK = re.compile(r'\s+|(?P<n>0[xX][0-9A-Fa-f_]+|0[bB][01_]+|[0-9][0-9_]*)|(?P<c>\'.\')|(?P<w>[A-Za-z_.][A-Za-z0-9_.]*)'
-                  r'|(?P<s>"[^"\n]*")|(?P<o>=>|<<|>>|==|!=|<=|>=|[-+*/%&|^~!<>=()\[\],:$@#{}?])')
+    def send(s, line):
+        s.p.stdin.write(line + '\n')
+
+    def recv(s):
+        r = s.p.stdout.readline()
+        if not r:
+            raise RuntimeError('fiatm serve ended')
+        return r.rstrip('\n').split('\t')
+
+    def ask(s, line):
+        s.p.stdin.write(line + '\n')
+        s.p.stdin.flush()
+        return s.recv()
 
 
-def lex(line, where='?'):
-    """Tokens of one line, comment removed: ('n', int) ('w', str) ('s', str) ('o', str)."""
-    out, i = [], 0
-    while i < len(line):
-        if line[i] == ';':
-            break
-        m = _TOK.match(line, i)
-        if not m:
-            raise SyntaxError(f'{where}: bad character {line[i]!r}')
-        i = m.end()
-        if m.group('n'):
-            t = m.group('n').replace('_', '')
-            out.append(('n', int(t, 16 if t[1:2] in 'xX' and len(t) > 1 else 2 if t[1:2] in 'bB' and len(t) > 1 else 10)))
-        elif m.group('c'):
-            out.append(('n', ord(m.group('c')[1])))
-        elif m.group('w'):
-            out.append(('w', m.group('w')))
-        elif m.group('s'):
-            out.append(('s', m.group('s')[1:-1]))
-        elif m.group('o'):
-            out.append(('o', m.group('o')))
-    return out
+_SERVERS = {}
+
+
+def _server(paths, dis=None):
+    key = (tuple(os.path.abspath(p) for p in paths), dis and os.path.abspath(dis))
+    if key not in _SERVERS:
+        _SERVERS[key] = _Server([os.path.abspath(p) for p in paths], key[1])
+    return _SERVERS[key]
+
+
+def _ops():
+    """A server for operations that need no library."""
+    return _server([os.path.join(ROOT, 'lib', 'lira-means.fi')])
+
+# ---------------------------------------------------------------- tokens (SPEC 2), for messages
 
 
 def text(toks):
     return ' '.join(str(v) if k == 'n' else f'"{v}"' if k == 's' else v for k, v in toks)
-
-# ---------------------------------------------------------------- expressions and statements
-
-PREC = {'==': 1, '!=': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '|': 2, '^': 3, '&': 4, '<<': 5, '>>': 5,
-        '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}
-FUNCS = {'sext': 2, 'zext': 2, 'ult': 2, 'ule': 2, 'lshr': 2, 'udiv': 2, 'urem': 2, 'mulh': 2, 'mulhu': 2,
-         'mulhsu': 2, 'load': 2, 'clz': 1, 'ctz': 1, 'cpop': 1, 'clmul': 2, 'clmulh': 2, 'clmulr': 2,
-         'undefined': 0, 'fexc': 1, 'idx': 1, 'fits': 2, 'decodebitmasks': 3, 'crc32': 4,
-         'udiv128': 3, 'urem128': 3, 'sdiv128': 3, 'srem128': 3}
-FUNCS.update({k: n for k, (_, n) in ieee.OPS.items()})
-
-
-def parse_expr(t, where):
-    """Parse a whole token list as one expression. Raises SyntaxError."""
-    p = 0
-
-    def atom():
-        nonlocal p
-        if p >= len(t):
-            raise SyntaxError(f'{where}: expression ends early: {text(t)}')
-        k, v = t[p]
-        p += 1
-        if k == 'n':
-            return ('k', v & M)
-        if (k, v) == ('o', '('):
-            e = ex(1)
-            expect(')')
-            return e
-        if k == 'o' and v in '-~!':
-            return ('un', v, atom())
-        if (k, v) == ('o', '$'):
-            return ('v', '$')
-        if k == 'w':
-            if p < len(t) and t[p] == ('o', '('):
-                p += 1
-                args = []
-                if t[p] != ('o', ')'):
-                    while True:
-                        args.append(ex(1))
-                        if t[p] == ('o', ','):
-                            p += 1
-                            continue
-                        break
-                expect(')')
-                if v not in FUNCS or FUNCS[v] != len(args):
-                    raise SyntaxError(f'{where}: unknown function {v}/{len(args)}')
-                return ('call', v, args)
-            if v == 'undefined':
-                return ('call', 'undefined', [])
-            if p < len(t) and t[p] == ('o', '['):        # FILE[E]: a register of a state file by number
-                p += 1
-                e = ex(1)
-                expect(']')
-                return ('file', v, e)
-            return ('v', v)
-        raise SyntaxError(f'{where}: unexpected {v!r} in {text(t)}')
-
-    def expect(o):
-        nonlocal p
-        if p >= len(t) or t[p] != ('o', o):
-            raise SyntaxError(f'{where}: expected {o!r} in {text(t)}')
-        p += 1
-
-    def ex(level):
-        nonlocal p
-        a = atom()
-        while p < len(t) and t[p][0] == 'o' and PREC.get(t[p][1], 0) >= level:
-            o = t[p][1]
-            p += 1
-            a = ('bin', o, a, ex(PREC[o] + 1))
-        return a
-
-    e = ex(1)
-    if p != len(t):
-        raise SyntaxError(f'{where}: trailing tokens in {text(t)}')
-    return e
-
-
-def split_args(t):
-    parts, d, cur = [], 0, []
-    for x in t:
-        if x[0] == 'o' and x[1] in '([':
-            d += 1
-        if x[0] == 'o' and x[1] in ')]':
-            d -= 1
-        if x == ('o', ',') and d == 0:
-            parts.append(cur)
-            cur = []
-        else:
-            cur.append(x)
-    return parts + [cur]
-
-
-def parse_stmt(t, where):
-    if t[0] == ('w', 'trap'):
-        if len(t) != 2 or t[1][0] != 's':
-            raise SyntaxError(f'{where}: trap "why"')
-        return ('trap', t[1][1])
-    if t[0] == ('w', 'store') and len(t) > 2 and t[1] == ('o', '(') and t[-1] == ('o', ')'):
-        a = split_args(t[2:-1])
-        if len(a) != 3:
-            raise SyntaxError(f'{where}: store(n, address, value)')
-        return ('store', *(parse_expr(x, where) for x in a))
-    if len(t) >= 3 and t[0][0] == 'w' and t[1] == ('o', '='):
-        return ('set', t[0][1], parse_expr(t[2:], where))
-    if len(t) >= 5 and t[0][0] == 'w' and t[1] == ('o', '[') and ('o', '=') in t:
-        j = t.index(('o', '='))
-        if t[j - 1] == ('o', ']'):
-            return ('setf', t[0][1], parse_expr(t[2:j - 1], where), parse_expr(t[j + 1:], where))
-    raise SyntaxError(f'{where}: not a meaning statement: {text(t)}')
-
-
-def parse_block(lines, i, where_end):
-    """lines: list of (tokens, where). Parse statements from i up to else/end. Returns (body, i at else/end)."""
-    body = []
-    while True:
-        if i >= len(lines):
-            raise SyntaxError(f'{where_end}: means without end')
-        t, w = lines[i]
-        if t in ([('w', 'end')], [('w', 'else')]):
-            return body, i
-        if t[0] == ('w', 'if'):
-            c = parse_expr(t[1:], w)
-            a, i = parse_block(lines, i + 1, where_end)
-            b = []
-            if lines[i][0] == [('w', 'else')]:
-                b, i = parse_block(lines, i + 1, where_end)
-            body.append(('if', c, a, b))
-            i += 1
-        else:
-            body.append(parse_stmt(t, w))
-            i += 1
-
-# ---------------------------------------------------------------- SPEC 5 patterns
-
-
-def pattern(toks):
-    """Rule pattern tokens -> items ('lit', tok) | ('cap', name, cls or None) | ('word', w)."""
-    p, i = [('lit', toks[0])], 1
-    while i < len(toks):
-        k, v = toks[i]
-        if k == 'w':
-            if i + 2 < len(toks) and toks[i + 1] == ('o', ':') and toks[i + 2][0] == 'w':
-                p.append(('cap', v, toks[i + 2][1]))
-                i += 3
-                continue
-            p.append(('cap', v, None))
-        elif k == 's':
-            p.append(('lit', ('w', v)))
-        else:
-            p.append(('lit', (k, v)))
-        i += 1
-    return p
-
-
-def match(pat, t, regs):
-    """SPEC 5 matching: shortest captures first, with backtracking. Returns {name: tokens} or None."""
-    def go(pi, ti, c):
-        if pi == len(pat):
-            return c if ti == len(t) else None
-        k = pat[pi]
-        if k[0] == 'lit':
-            return go(pi + 1, ti + 1, c) if ti < len(t) and t[ti] == k[1] else None
-        if k[2]:
-            if ti < len(t) and t[ti][0] == 'w' and regs.get(t[ti][1], (None,))[0] == k[2]:
-                return go(pi + 1, ti + 1, {**c, k[1]: t[ti:ti + 1]})
-            return None
-        d = 0
-        for e in range(ti, len(t)):
-            x = t[e]
-            if x[0] == 'o' and x[1] in '([':
-                d += 1
-            if x[0] == 'o' and x[1] in ')]':
-                d -= 1
-            if d < 0 or (x == ('o', ',') and d == 0):
-                return None
-            if d == 0:
-                r = go(pi + 1, e + 1, {**c, k[1]: t[ti:e + 1]})
-                if r is not None:
-                    return r
-        return None
-    return go(0, 0, {})
 
 # ---------------------------------------------------------------- libraries
 
@@ -258,6 +101,7 @@ def match(pat, t, regs):
 class Meaning:
     def __init__(s, pat, body, where, rule=None):
         s.pat, s.body, s.where, s.rule = pat, body, where, rule
+        s.ref = None
 
     @property
     def head(s):
@@ -265,170 +109,61 @@ class Meaning:
 
 
 class Rule:
-    def __init__(s, toks, where, file):
-        s.toks, s.where, s.file = toks, where, file
-        s.pat = pattern(toks)
-        s.head = toks[0][1]
+    def __init__(s, toks, where, file, head, helper, pat):
+        s.toks, s.where, s.file, s.head, s._helper, s.pat = toks, where, file, head, helper, pat
         s.meaning = None
 
     @property
     def helper(s):
         """Helper rules (`rv.r`, `x.imm`) are encoders, not instructions: they have no meaning (SPEC 15.1)."""
-        return '.' in s.head and s.head.split('.')[0] in HELPER_PREFIXES
+        return s._helper
 
 
-HELPER_PREFIXES = {'rv', 'x', 'a', 'l', 'kw'}
+class Caps:
+    """What find matched: bind resolves it again in C."""
+
+    def __init__(s, stmt, portable):
+        s.stmt, s.portable = stmt, portable
+
+
+_NAME = re.compile(r'[A-Za-z_.][A-Za-z0-9_.]*')
 
 
 class Lib:
     """Everything tools need from a library: register classes, rules, state, attached and standalone meanings."""
 
     def __init__(s, *paths, names_from=()):
-        """names_from: libraries read only for register names, constants and state (not rules or meanings)."""
-        s.regs = {}      # name -> (class, value)
-        s.lets = {}      # numeric constants
-        s.rules = []
-        s.standalone = []
-        s.files = {}     # register file (class) -> (count, zero index or None)
-        s.scalars = {}   # scalar state -> bits
-        s.slices = {}    # class -> (file, lo, bits, mode)
-        s.seen = set()
-        s.names_only = False
-        for p in names_from:
-            s.names_only = True
-            s.load(p)
-        s.names_only = False
-        for p in paths:
-            s.load(p)
-        s.by_head = {}
-        for r in s.rules:
-            s.by_head.setdefault(r.head, []).append(r)
-        s.stand_head = {}
-        for m in s.standalone:
-            s.stand_head.setdefault(m.head, []).append(m)
+        if names_from:
+            raise NotImplementedError('names_from')
+        s.paths = paths
+        s.srv = _server(paths)
+        s.regs, s.lets, s.rules, s.standalone = {}, {}, [], []
+        s.files, s.scalars, s.slices = {}, {}, {}
+        lit = ast.literal_eval
+        for f in s.srv.desc:
+            k = f[0]
+            if k == 'FILE':
+                s.files[f[1]] = (int(f[2]), None if int(f[3]) < 0 else int(f[3]))
+            elif k == 'SCALAR':
+                s.scalars[f[1]] = int(f[2])
+            elif k == 'SLICE':
+                s.slices[f[1]] = (f[2], int(f[3]), int(f[4]), f[5])
+            elif k == 'REG':
+                s.regs[f[1]] = (f[2], int(f[3]))
+            elif k == 'LET':
+                s.lets[f[1]] = int(f[2])
+            elif k == 'RULE':
+                r = Rule(lit(f[7]), f[2], f[3], f[4], f[5] == '1', lit(f[8]))
+                if f[6] != '-':
+                    r.meaning = Meaning(r.pat, lit(f[9]), f[6], r)
+                    r.meaning.ref = ('R', int(f[1]))
+                s.rules.append(r)
+            elif k == 'STAND':
+                m = Meaning(lit(f[3]), lit(f[4]), f[2])
+                m.ref = ('S', int(f[1]))
+                s.standalone.append(m)
+        s.memo = {}
 
-    # -- reading
-    def load(s, path):
-        path = os.path.normpath(path)
-        if path in s.seen:
-            return
-        s.seen.add(path)
-        raw = open(path).read().split('\n')
-        lines = [(lex(l, f'{path}:{n}'), f'{path}:{n}') for n, l in enumerate(raw, 1)]
-        lines = [(t, w) for t, w in lines if t]
-        i, last = 0, None
-        while i < len(lines):
-            t, w = lines[i]
-            h = t[0]
-            if h == ('o', '@'):
-                i += 1
-                continue
-            label = len(t) == 2 and t[1] == ('o', ':')
-            if h == ('w', 'include') and len(t) == 2 and t[1][0] == 's':
-                s.load(os.path.join(os.path.dirname(path), t[1][1]))
-                last = None
-            elif h == ('w', 'let') and len(t) >= 4:
-                s.let(t, w)
-                last = None
-            elif h[0] == 'w' and h[1] in ('state', 'slice') and not label:
-                s.state(t, w)
-            elif h == ('w', 'means') and not label:
-                if s.names_only:
-                    i = s.means(lines, i, None, keep=False)
-                else:
-                    i = s.means(lines, i, last)
-                last = None
-            elif h == ('w', 'rule') and s.names_only:
-                if len(t) == 1 or ('o', '=>') not in t:
-                    i = skip(lines, i)
-                last = None
-            elif h == ('w', 'rule'):
-                if len(t) == 1:        # a shape: no meaning of its own
-                    i = skip(lines, i)
-                    last = None
-                else:
-                    arrow = t.index(('o', '=>')) if ('o', '=>') in t else len(t)
-                    last = Rule(t[1:arrow], w, path)
-                    s.rules.append(last)
-                    if arrow == len(t):
-                        i = skip(lines, i)
-            else:
-                last = None
-            i += 1
-
-    def let(s, t, w):
-        try:
-            if t[2] == ('o', ':') and t[3][0] == 'w' and t[4] == ('o', '='):
-                s.regs[t[1][1]] = (t[3][1], s.const(t[5:], w))
-            elif t[2] == ('o', '='):
-                s.lets[t[1][1]] = s.const(t[3:], w)
-        except (KeyError, SyntaxError, IndexError):
-            pass
-
-    def const(s, toks, w):
-        e = parse_expr(toks, w)
-
-        def ev(e):
-            if e[0] == 'k':
-                return e[1]
-            if e[0] == 'v':
-                if e[1] in s.regs:
-                    return s.regs[e[1]][1]
-                return s.lets[e[1]]
-            if e[0] == 'un':
-                return Concrete.unop(e[1], ev(e[2]))
-            if e[0] == 'bin':
-                return Concrete.binop(e[1], ev(e[2]), ev(e[3]))
-            raise KeyError(e)
-        return ev(e)
-
-    def state(s, t, w):
-        """state FILE[N] [zero K] | state NAME, ... : BITS | slice CLASS = FILE[LO:HI] write zext|merge|sext"""
-        words = text(t[1:])
-        if t[0][1] == 'slice':
-            m = re.fullmatch(r'(\S+) = (\S+) \[ (\d+) : (\d+) \] write (zext|merge|sext)', words)
-            if not m:
-                raise SyntaxError(f'{w}: slice CLASS = FILE[LO:HI] write zext|merge|sext')
-            lo, hi = int(m.group(3)), int(m.group(4))
-            s.slices[m.group(1)] = (m.group(2), lo, hi - lo, m.group(5))
-            return
-        m = re.fullmatch(r'(\S+) \[ (\d+) \]( zero (\d+))?', words)
-        if m:
-            s.files[m.group(1)] = (int(m.group(2)), int(m.group(4)) if m.group(4) else None)
-            return
-        m = re.fullmatch(r'([\w.]+(?: , [\w.]+)*) : (\d+)', words)
-        if not m:
-            raise SyntaxError(f'{w}: state FILE[N] [zero K]  or  state NAME, ... : BITS')
-        for n in m.group(1).split(' , '):
-            s.scalars[n] = int(m.group(2))
-
-    def means(s, lines, i, last, keep=True):
-        t, w = lines[i]
-        if not keep:           # skip it: balance if/end as the cores do
-            if len(t) == 1 or t[-1] == ('o', '=>'):
-                return skip(lines, i)
-            return i
-        if ('o', '=>') in t:
-            k = t.index(('o', '=>'))
-            pat = pattern(t[1:k])
-            if k == len(t) - 1:
-                body, i = parse_block(lines, i + 1, w)
-            else:
-                body = [parse_stmt(t[k + 1:], w)]
-            s.standalone.append(Meaning(pat, body, w))
-            return i
-        if last is None:
-            raise SyntaxError(f'{w}: an attached meaning must follow its rule (or write means PATTERN => ...)')
-        if len(t) == 1:
-            body, i = parse_block(lines, i + 1, w)
-        else:
-            body = [parse_stmt(t[1:], w)]
-        if last.meaning:
-            raise SyntaxError(f'{w}: rule {last.where} already has a meaning')
-        last.meaning = Meaning(last.pat, body, w, last)
-        return i
-
-    # -- queries
     def meanings(s):
         return [r.meaning for r in s.rules if r.meaning] + s.standalone
 
@@ -436,30 +171,18 @@ class Lib:
         """Meaning of a statement as written, and its captures. Later rules outrank earlier (SPEC 5).
         portable: the statement is a Lira one; its portable meaning (standalone) comes first, and only
         meanings attached in `lira-*` files count, so a native rule it passes through to is not its own spec."""
-        t = lex(stmt) if isinstance(stmt, str) else stmt
-        if not t or t[0][0] != 'w':
-            return None
-        if portable:
-            for m in reversed(s.stand_head.get(t[0][1], ())):
-                c = match(m.pat, t, s.regs)
-                if c is not None:
-                    return m, c
-            for r in reversed(s.by_head.get(t[0][1], ())):
-                c = match(r.pat, t, s.regs)
-                if c is not None and r.meaning and os.path.basename(r.file).startswith('lira-'):
-                    return r.meaning, c
-            return None
-        for r in reversed(s.by_head.get(t[0][1], ())):
-            c = match(r.pat, t, s.regs)
-            if c is not None:
-                if r.meaning:
-                    return r.meaning, c
-                break             # the rule that applies has no meaning of its own: try standalone meanings
-        for m in reversed(s.stand_head.get(t[0][1], ())):
-            c = match(m.pat, t, s.regs)
-            if c is not None:
-                return m, c
-        return None
+        if not isinstance(stmt, str):
+            stmt = text(stmt)
+        stmt = stmt.replace('\t', ' ').replace('\n', ' ')
+        key = ('F', portable, stmt)
+        if key not in s.memo:
+            r = s.srv.ask(f'F\t{int(portable)}\t{stmt}')
+            if r[0] != 'OK':
+                s.memo[key] = None
+            else:
+                m = s.rules[int(r[2])].meaning if r[1] == 'R' else s.standalone[int(r[2])]
+                s.memo[key] = (m, Caps(stmt, portable))
+        return s.memo[key]
 
     def reg(s, name):
         """A register name -> ('reg', file, index, lo, bits, mode)."""
@@ -473,191 +196,25 @@ class Lib:
 
     def bind(s, m, caps, labels=None):
         """Resolve captures and names; fold constants and the zero register. Returns a list of IR statements.
-        A write to the zero register is still evaluated: a load in it touches memory."""
+        labels: names of the program ('$': the statement's address)."""
         labels = labels or {}
-        temps = set()
-        capx = {}
-
-        def capture(n):
-            if n not in capx:
-                toks = caps[n]
-                if len(toks) == 1 and toks[0][0] == 'w' and toks[0][1] in s.regs:
-                    capx[n] = s.reg(toks[0][1])
-                else:
-                    capx[n] = name_free(parse_expr(toks, m.where))
-            return capx[n]
-
-        def name_free(e):
-            """Names inside an operand: registers, labels and constants of the program."""
-            if e[0] == 'v':
-                n = e[1]
-                if n in s.regs:
-                    return s.reg(n)
-                if n in labels:
-                    return ('k', labels[n] & M)
-                if n in s.lets:
-                    return ('k', s.lets[n] & M)
-                raise KeyError(f'{m.where}: unknown name {n} in operand')
-            if e[0] == 'un':
-                return ('un', e[1], name_free(e[2]))
-            if e[0] == 'bin':
-                return ('bin', e[1], name_free(e[2]), name_free(e[3]))
-            if e[0] == 'call':
-                return ('call', e[1], [name_free(a) for a in e[2]])
-            return e
-
-        def expr(e):
-            k = e[0]
-            if k == 'k':
-                return e
-            if k == 'v':
-                n = e[1]
-                if n in temps:
-                    return ('tmp', n)
-                if n in caps:
-                    return capture(n)
-                if n == 'pc':
-                    return ('pc',)
-                if n == 'pc.next':
-                    return ('pcn',)
-                if n in s.scalars:
-                    return ('st', n)
-                if n in s.regs:
-                    return s.reg(n)
-                if n in labels:
-                    return ('k', labels[n] & M)
-                if n in s.lets:
-                    return ('k', s.lets[n] & M)
-                raise KeyError(f'{m.where}: unknown name {n}')
-            if k == 'file':
-                return fold(filereg(e[1], e[2]))
-            if k == 'un':
-                return fold(('un', e[1], expr(e[2])))
-            if k == 'bin':
-                return fold(('bin', e[1], expr(e[2]), expr(e[3])))
-            if k == 'call':
-                if e[1] == 'undefined':
-                    return ('undef',)
-                if e[1] == 'idx':        # idx(r): the number of a register operand, a constant
-                    if len(e[2]) != 1 or e[2][0][0] != 'v' or e[2][0][1] not in caps:
-                        raise SyntaxError(f'{m.where}: idx takes a register operand')
-                    r = capture(e[2][0][1])
-                    if r[0] != 'reg':
-                        raise SyntaxError(f'{m.where}: idx({e[2][0][1]}): not a register')
-                    return ('k', r[2])
-                if e[1] == 'fexc':       # fexc(OP(...)): the exception flags of OP, as the call fexc.OP(...)
-                    if len(e[2]) != 1 or e[2][0][0] != 'call' or e[2][0][1] not in ieee.OPS:
-                        raise SyntaxError(f'{m.where}: fexc takes one floating-point operation')
-                    inner = e[2][0]
-                    return fold(('call', 'fexc.' + inner[1], [expr(a) for a in inner[2]]))
-                return fold(('call', e[1], [expr(a) for a in e[2]]))
-            raise ValueError(e)
-
-        def filereg(f, ie):
-            """FILE[E]: E must be a constant once captures are bound (e.g. idx(d))."""
-            if f not in s.files:
-                raise KeyError(f'{m.where}: {f}[...]: no state file {f}')
-            i = fix(expr(ie))
-            if i[0] != 'k' or not 0 <= i[1] < s.files[f][0]:
-                raise SyntaxError(f'{m.where}: {f}[...]: the index must be a constant register number')
-            return ('reg', f, i[1], 0, 64, 'zext')
-
-        def zero(r):
-            n = s.files.get(r[1], (0, None))[1]
-            return r[2] == n
-
-        def fold(e):
-            e = tuple(e) if e[0] != 'call' else e
-            if e[0] == 'reg' and zero(e):
-                return ('k', 0)
-            if e[0] == 'un' and e[2][0] == 'k':
-                return ('k', Concrete.unop(e[1], e[2][1]))
-            if e[0] == 'bin' and e[2][0] == 'k' and e[3][0] == 'k':
-                if e[1] in '/%' and e[3][1] == 0:
-                    return ('undef',)
-                return ('k', Concrete.binop(e[1], e[2][1], e[3][1]))
-            if e[0] == 'call' and e[1] != 'load' and all(a[0] == 'k' for a in e[2]):
-                v = Concrete.call(e[1], [a[1] for a in e[2]])
-                return ('undef',) if v is None else ('k', v)
-            return e
-
-        def fix(e):
-            if e[0] == 'reg':
-                return fold(e)
-            if e[0] in ('un', 'bin'):
-                return fold((e[0], e[1], *[fix(x) for x in e[2:]]))
-            if e[0] == 'call':
-                return fold(('call', e[1], [fix(a) for a in e[2]]))
-            return e
-
-        def stmts(body):
-            out = []
-            for st in body:
-                if st[0] == 'trap':
-                    out.append(st)
-                elif st[0] == 'store':
-                    out.append(('store', fix(expr(st[1])), fix(expr(st[2])), fix(expr(st[3]))))
-                elif st[0] == 'setf':
-                    r = filereg(st[1], st[2])
-                    v = fix(expr(st[3]))
-                    out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
-                elif st[0] == 'if':
-                    c = fix(expr(st[1]))
-                    if c[0] == 'k':              # the arm not taken is never bound: its constants may be invalid
-                        out.extend(stmts(st[2] if c[1] else st[3]))
-                    else:
-                        out.append(('if', c, stmts(st[2]), stmts(st[3])))
-                else:
-                    _, n, e = st
-                    v = fix(expr(e))
-                    if n == 'pc':
-                        out.append(('wpc', v))
-                    elif n in caps:
-                        r = capture(n)
-                        if r[0] != 'reg':
-                            raise SyntaxError(f'{m.where}: cannot write operand {n}: it is not a register')
-                        out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
-                    elif n in s.scalars:
-                        out.append(('wst', n, v))
-                    elif n in s.regs:
-                        r = s.reg(n)
-                        out.append(('wreg', *r[1:], v) if not zero(r) else ('wtmp', '.discard', v))
-                    else:
-                        temps.add(n)
-                        out.append(('wtmp', n, v))
-            return out
-        return ends_at_trap(stmts(m.body))
-
-
-def _traps(body):
-    return any(x[0] == 'trap' or x[0] == 'if' and (_traps(x[2]) or _traps(x[3])) for x in body)
-
-
-def ends_at_trap(body):
-    """A trap ends the meaning (SPEC 15): drop what follows it, and move what follows an `if` that may trap into
-    each arm, so every backend can run statements in order."""
-    out = []
-    for j, x in enumerate(body):
-        if x[0] == 'trap':
-            return out + [x]
-        if x[0] == 'if' and _traps([x]) and j + 1 < len(body):
-            rest = list(body[j + 1:])
-            return out + [('if', x[1], ends_at_trap(list(x[2]) + rest), ends_at_trap(list(x[3]) + rest))]
-        out.append(x)
-    return out
-
-
-def skip(lines, i):
-    """From a block opener at i, return the index of its matching `end` (if/rule nesting, SPEC 5)."""
-    d = 1
-    while d:
-        i += 1
-        t = lines[i][0]
-        if t[0] == ('w', 'if') or (t[0] == ('w', 'rule') and ('o', '=>') not in t):
-            d += 1
-        elif t == [('w', 'end')]:
-            d -= 1
-    return i
+        lab = []
+        if '$' in labels:
+            lab.append(('$', labels['$'] & M))
+        for n in sorted(set(_NAME.findall(caps.stmt))):
+            if n in labels and n not in s.regs:
+                lab.append((n, labels[n] & M))
+        key = ('B', caps.portable, caps.stmt, tuple(lab))
+        if key not in s.memo:
+            r = s.srv.ask(f'B\t{int(caps.portable)}\t{caps.stmt}\t' + ' '.join(f'{n}={v}' for n, v in lab))
+            if r[0] == 'OK':
+                s.memo[key] = ast.literal_eval(r[2])
+            else:
+                s.memo[key] = BindError(r[1] if len(r) > 1 else f'no meaning: {caps.stmt}')
+        v = s.memo[key]
+        if isinstance(v, Exception):
+            raise v
+        return v
 
 # ---------------------------------------------------------------- concrete backend
 
@@ -666,265 +223,119 @@ def sg(v):
     return v - (1 << 64) if v >> 63 else v
 
 
-def decode_bit_masks(N, immr, imms):
-    """Arm ARM, J1 shared pseudocode DecodeBitMasks (immediate): the 64-bit wmask, or None if reserved."""
-    combined = (N << 6) | (~imms & 0x3F)
-    if combined == 0:
-        return None
-    length = combined.bit_length() - 1
-    if length < 1:
-        return None
-    levels = (1 << length) - 1
-    S, R = imms & levels, immr & levels
-    if S == levels:
-        return None
-    esize = 1 << length
-    welem = (1 << (S + 1)) - 1
-    welem = ((welem >> R) | (welem << (esize - R))) & ((1 << esize) - 1) if R else welem
-    out = 0
-    for k in range(0, 64, esize):
-        out |= welem << k
-    return out
-
-
 class Concrete:
-    """Values are Python ints in 0..2^64-1."""
+    """Concrete operations, and running a bound meaning, in C (tools/fm/vm.c)."""
+    _memo = {}
+    _codes = {}
+
+    @staticmethod
+    def _op(req):
+        memo = Concrete._memo
+        if req not in memo:
+            r = _ops().ask(req)
+            if r[0] == 'OK':
+                memo[req] = int(r[1])
+            elif r[0] == 'UNDEF':
+                memo[req] = None
+            else:
+                raise ValueError(r[1] if len(r) > 1 else req)
+        return memo[req]
 
     @staticmethod
     def unop(o, a):
-        if o == '-':
-            return (-a) & M
-        if o == '~':
-            return (~a) & M
-        return int(a == 0)
+        return Concrete._op(f'C\tun:{o}\t{a & M}')
 
     @staticmethod
     def binop(o, a, b):
-        if o == '+':
-            return (a + b) & M
-        if o == '-':
-            return (a - b) & M
-        if o == '*':
-            return (a * b) & M
-        if o == '&':
-            return a & b
-        if o == '|':
-            return a | b
-        if o == '^':
-            return a ^ b
-        if o == '<<':
-            return (a << b) & M if b < 64 else 0
-        if o == '>>':
-            return (sg(a) >> min(b, 63)) & M
-        if o in '/%':
-            if b == 0:
-                return None
-            x, y = sg(a), sg(b)
-            q = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
-            return (q if o == '/' else x - q * y) & M
-        x, y = sg(a), sg(b)
-        return int({'==': x == y, '!=': x != y, '<': x < y, '<=': x <= y, '>': x > y, '>=': x >= y}[o])
+        return Concrete._op(f'C\tbin:{o}\t{a & M}\t{b & M}')
 
     @staticmethod
     def call(f, a):
-        if f == 'sext':
-            n, x = a
-            if not 1 <= n <= 64:
-                raise ValueError(f'sext width {n}')
-            x &= (1 << n) - 1
-            return (x - (1 << n) if x >> (n - 1) else x) & M
-        if f == 'zext':
-            n, x = a
-            if not 0 <= n <= 64:
-                raise ValueError(f'zext width {n}')
-            return x & ((1 << n) - 1)
-        if f == 'ult':
-            return int(a[0] < a[1])
-        if f == 'ule':
-            return int(a[0] <= a[1])
-        if f == 'lshr':
-            return a[0] >> a[1] if a[1] < 64 else 0
-        if f in ('udiv', 'urem'):
-            if a[1] == 0:
-                return None
-            return a[0] // a[1] if f == 'udiv' else a[0] % a[1]
-        if f == 'mulh':
-            return ((sg(a[0]) * sg(a[1])) >> 64) & M
-        if f == 'mulhu':
-            return (a[0] * a[1]) >> 64
-        if f in ('udiv128', 'urem128', 'sdiv128', 'srem128'):   # (hi, lo, d): the 128-bit hi:lo by d, low 64 bits
-            hi, lo, d = a
-            if f[0] == 's':
-                n, d = hi << 64 | lo, sg(d)
-                n = n - (1 << 128) if n >> 127 else n
-                if d == 0:
-                    return None
-                q = abs(n) // abs(d) * (1 if (n < 0) == (d < 0) else -1)
-                return (q if f == 'sdiv128' else n - q * d) & M
-            if d == 0:
-                return None
-            n = hi << 64 | lo
-            return (n // d if f == 'udiv128' else n % d) & M
-        if f == 'mulhsu':
-            return ((sg(a[0]) * a[1]) >> 64) & M
-        if f == 'clz':
-            return 64 - a[0].bit_length()
-        if f == 'ctz':
-            return (a[0] & -a[0]).bit_length() - 1 if a[0] else 64
-        if f == 'cpop':
-            return bin(a[0]).count('1')
-        if f in ieee.OPS or f.startswith('fexc.'):
-            return ieee.call(f, list(a))
-        if f == 'crc32':                 # reflected polynomial, accumulator, value, bytes (Arm CRC32*: no inversion)
-            poly, acc, v, n = a
-            acc &= 0xFFFFFFFF
-            for k in range(8 * n):
-                acc ^= v >> k & 1
-                acc = acc >> 1 ^ (poly if acc & 1 else 0)
-            return acc
-        if f == 'fits':                  # SPEC 4: v fits n signed bits
-            n, v = a
-            return int(-(1 << (n - 1)) <= sg(v) < (1 << (n - 1)))
-        if f == 'decodebitmasks':        # Arm pseudocode DecodeBitMasks(N, imms, immr), 64-bit wmask
-            return decode_bit_masks(*a)
-        if f in ('clmul', 'clmulh', 'clmulr'):
-            x = 0
-            for i in range(64):
-                if a[1] >> i & 1:
-                    x ^= a[0] << i
-            return x & M if f == 'clmul' else (x >> 64) & M if f == 'clmulh' else (x >> 63) & M
-        raise KeyError(f)
-
-    # ---- compilation of one bound meaning to a Python function
+        return Concrete._op('\t'.join(['C', f] + [str(x & M) for x in a]))
 
     @staticmethod
-    def compile(ir, here, size, name='step'):
-        """def step(R, S, mem, U) -> (next_pc, trap): R[file] lists, S scalars dict, mem with load/store,
-        U() gives a value for `undefined`. `pc` is constant `here`; falling through gives here + size."""
-        lines = [f'def {name}(R, S, mem, U):', '    npc = None; trap = None']
-        lines += Concrete.body(ir, here, size, 4)
-        lines.append(f'    return ({(here + size) & M} if npc is None else npc), trap')
-        return '\n'.join(lines)
+    def build(ir, here, size, bits=None, lib=None):
+        """A function (R, S, mem, undef) -> (next pc, trap or None) that runs the meaning over a machine state:
+        R {file: [values]}, S {name: value}, mem a Memory, undef() the value `undefined` reads as."""
+        srv = (lib or Machine.last_lib or _NoLib).srv
+        src = repr(list(ir))
+        key = (id(srv), src, here & M, size)
+        if key not in Concrete._codes:
+            n = len(Concrete._codes) + 1
+            r = srv.ask(f'MK\t{n}\t{here & M}\t{size}\t{src}')
+            if r[0] != 'OK':
+                raise ValueError(f'cannot run {src}: {r[1] if len(r) > 1 else r[0]}')
+            regs, sts = set(), set()
+            _uses(ir, regs, sts)
+            Concrete._codes[key] = (n, sorted(regs), sorted(sts))
+        n, regs, sts = Concrete._codes[key]
 
-    @staticmethod
-    def body(ir, here, size, indent, reg='R[{f!r}][{i}]', load='mem.load({n}, {a})', store='mem.store({n}, {a}, {v})',
-             tag='', scalar='S[{n!r}]', widths=None):
-        """Python lines executing a bound meaning: they set `npc` (None: fall through) and `trap`.
-        The spellings of registers, loads and stores are templates, so a caller can inline them."""
-        lines = []
-        n = [0]
-
-        def fresh():
-            n[0] += 1
-            return f'v{tag}_{n[0]}'
-
-        def e(x):
-            k = x[0]
-            if k == 'k':
-                return str(x[1])
-            if k == 'pc':
-                return str(here & M)
-            if k == 'pcn':
-                return str((here + size) & M)
-            if k == 'tmp':
-                return f't{tag}_{x[1].replace(".", "_")}'
-            if k == 'st':
-                return scalar.format(n=x[1])
-            if k == 'undef':
-                return 'U()'
-            if k == 'reg':
-                _, f, i, lo, bits, mode = x
-                r = reg.format(f=f, i=i)
-                if lo == 0 and bits == 64:
-                    return r
-                return f'(({r} >> {lo}) & {(1 << bits) - 1})'
-            if k == 'un':
-                a = e(x[2])
-                return {'-': f'((-{a}) & {M})', '~': f'((~{a}) & {M})', '!': f'int({a} == 0)'}[x[1]]
-            if k == 'bin':
-                o, a, b = x[1], e(x[2]), e(x[3])
-                if o in '+-*':
-                    return f'(({a} {o} {b}) & {M})'
-                if o in '&|^':
-                    return f'({a} {o} {b})'
-                if o in ('==', '!='):            # equal as unsigned exactly when equal as signed
-                    return f'int({a} {o} {b})'
-                if o == '<<' and x[3][0] == 'k' and 0 <= x[3][1] < 64:
-                    return f'(({a} << {b}) & {M})'
-                return f'_bin({o!r}, {a}, {b}, U)'
-            if k == 'call':
-                f, args = x[1], [e(a) for a in x[2]]
-                if f == 'load':
-                    return load.format(n=args[0], a=args[1])
-                if f in ('ult', 'ule'):
-                    return f'int({args[0]} {"<" if f == "ult" else "<="} {args[1]})'
-                if f == 'lshr' and x[2][1][0] == 'k' and 0 <= x[2][1][1] < 64:
-                    return f'({args[0]} >> {args[1]})'
-                if f == 'cpop':
-                    return f'({args[0]}).bit_count()'
-                if f == 'zext' and x[2][0][0] == 'k' and 0 <= x[2][0][1] <= 64:
-                    return f'({args[1]} & {(1 << x[2][0][1]) - 1})'
-                return f'_call({f!r}, ({", ".join(args)},), U)'
-            raise ValueError(x)
-
-        def st(body, ind):
-            p = ' ' * ind
-            if not body:
-                lines.append(p + 'pass')
-            for x in body:
-                k = x[0]
-                if k == 'trap':
-                    lines.append(p + f'trap = {x[1]!r}')
-                elif k == 'store':
-                    lines.append(p + store.format(n=e(x[1]), a=e(x[2]), v=e(x[3])))
-                elif k == 'if':
-                    lines.append(p + f'if {e(x[1])}:')
-                    st(x[2], ind + 4)
-                    if x[3]:
-                        lines.append(p + 'else:')
-                        st(x[3], ind + 4)
-                elif k == 'wpc':
-                    lines.append(p + f'npc = {e(x[1])}')
-                elif k == 'wtmp':
-                    lines.append(p + f't{tag}_{x[1].replace(".", "_")} = {e(x[2])}')
-                elif k == 'wst':
-                    mask = f'{(1 << widths[x[1]]) - 1}' if widths else f'((1 << _BITS[{x[1]!r}]) - 1)'
-                    lines.append(p + f'{scalar.format(n=x[1])} = {e(x[2])} & {mask}')
-                elif k == 'wreg':
-                    _, f, i, lo, bits, mode, v = x
-                    r = reg.format(f=f, i=i)
-                    mask = (1 << bits) - 1
-                    if lo == 0 and bits == 64:
-                        lines.append(p + f'{r} = {e(v)}')
-                    elif mode == 'zext':
-                        lines.append(p + f'{r} = ({e(v)} & {mask}) << {lo}')
-                    elif mode == 'sext':
-                        t = fresh()
-                        lines.append(p + f'{t} = {e(v)} & {mask}')
-                        lines.append(p + f'{r} = (({t} - {1 << bits}) if {t} >> {bits - 1} else {t}) & {M}')
-                    else:
-                        lines.append(p + f'{r} = ({r} & {M ^ (mask << lo)}) | (({e(v)} & {mask}) << {lo})')
+        def run(R, S, mem, undef):
+            try:
+                u = str(undef() & M)
+            except Exception:
+                u = 'stop'
+            rs = ','.join(f'{f}:{i}={R[f][i] & M}' for f, i in regs if f in R)
+            ss = ','.join(f'{x}={S.get(x, 0) & M}' for x in sts)
+            srv.send(f'MX\t{n}\t{u}\t{rs}\t{ss}')
+            srv.p.stdin.flush()
+            while True:
+                r = srv.recv()
+                if r[0] == 'L':
+                    srv.send(str(mem.load(int(r[1]), int(r[2])) & M))
+                    srv.p.stdin.flush()
+                elif r[0] == 'S':
+                    mem.store(int(r[1]), int(r[2]), int(r[3]))
                 else:
-                    raise ValueError(x)
-        st(ir, indent)
-        return lines
+                    break
+            if r[0] == 'FAULT':
+                if u == 'stop' and 'undefined' in r[1]:
+                    undef()
+                raise RuntimeError(r[1])
+            if r[0] != 'OK':
+                raise RuntimeError(' '.join(r))
+            for x in filter(None, r[3].split(',')):
+                fi, v = x.rsplit('=', 1)
+                f, i = fi.rsplit(':', 1)
+                R[f][int(i)] = int(v)
+            for x in filter(None, r[4].split(',')):
+                k, v = x.rsplit('=', 1)
+                S[k] = int(v)
+            return int(r[1]), None if r[2] == '-' else r[2]
+        return run
 
-    @staticmethod
-    def build(ir, here, size, bits=None):
-        src = Concrete.compile(ir, here, size)
-        ns = {'_bin': _bin, '_call': _call, '_BITS': bits or {}}
-        exec(src, ns)
-        return ns['step']
+
+class _NoLib:
+    srv = None
 
 
-def _bin(o, a, b, U):
-    v = Concrete.binop(o, a, b)
-    return U() if v is None else v
-
-
-def _call(f, a, U):
-    v = Concrete.call(f, list(a))
-    return U() if v is None else v
+def _uses(body, regs, sts):
+    def ex(x):
+        if x[0] == 'reg':
+            regs.add((x[1], x[2]))
+        elif x[0] == 'st':
+            sts.add(x[1])
+        elif x[0] == 'un':
+            ex(x[2])
+        elif x[0] == 'bin':
+            ex(x[2]); ex(x[3])
+        elif x[0] == 'call':
+            for a in x[2]:
+                ex(a)
+    for st in body:
+        k = st[0]
+        if k == 'if':
+            ex(st[1]); _uses(st[2], regs, sts); _uses(st[3], regs, sts)
+        elif k == 'wreg':
+            regs.add((st[1], st[2])); ex(st[6])
+        elif k == 'wst':
+            sts.add(st[1]); ex(st[2])
+        elif k in ('wtmp',):
+            ex(st[2])
+        elif k == 'wpc':
+            ex(st[1])
+        elif k == 'store':
+            ex(st[1]); ex(st[2]); ex(st[3])
 
 
 class Memory:
@@ -952,9 +363,11 @@ class Memory:
 
 class Machine:
     """A concrete machine for one library's state declarations."""
+    last_lib = None
 
     def __init__(s, lib, fill=None):
         s.lib = lib
+        Machine.last_lib = lib
         s.R = {f: [0] * n for f, (n, _) in lib.files.items()}
         s.S = {n: 0 for n in lib.scalars}
         s.mem = Memory(fill)
@@ -970,8 +383,40 @@ class Machine:
         return c
 
     def run(s, ir, here, size, undef=lambda: 0):
-        f = Concrete.build(ir, here, size, s.bits)
+        f = Concrete.build(ir, here, size, s.bits, s.lib)
         return f(s.R, s.S, s.mem, undef)
+
+# ---------------------------------------------------------------- decoding
+
+
+class Dis:
+    """Decode statements from bytes: the library's rules run backwards (tools/fm/dis.c)."""
+
+    def __init__(s, lib):
+        s.srv = _server([lib], lib)
+        s.memo = {}
+
+    def one(s, data, pos, plain=True):
+        """(text, size, preferred) for the statement at the start of data, or None. preferred: Fiat would emit
+        these bytes for the text (None when plain is false: callers that only need the statement)."""
+        data = bytes(data[:64])
+        key = (data, pos & M, plain)
+        if key not in s.memo:
+            r = s.srv.ask(f'D\t{pos & M}\t{data.hex()}\t{int(plain)}')
+            s.memo[key] = (r[1], int(r[2]), (r[3] == '1') if plain else None) if r[0] == 'OK' else None
+        return s.memo[key]
+
+    def all(s, data, pos):
+        """Rows (address, bytes, text, preferred) for every statement; preferred None: a byte nothing decodes."""
+        o = 0
+        while o < len(data):
+            h = s.one(data[o:o + 64], pos + o)
+            if h:
+                yield pos + o, data[o:o + h[1]], h[0], h[2]
+                o += h[1]
+            else:
+                yield pos + o, data[o:o + 1], f'emit 1, {data[o]}', None
+                o += 1
 
 # ---------------------------------------------------------------- SMT-LIB2 backend
 
@@ -1209,19 +654,4 @@ def ite(c, a, b):
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    lib = Lib(*sys.argv[1].split(','))
-    if len(sys.argv) > 2:
-        f = lib.find(sys.argv[2])
-        if not f:
-            sys.exit('no meaning')
-        m, c = f
-        print(m.where)
-        for x in lib.bind(m, c):
-            print(' ', x)
-    else:
-        rs = [r for r in lib.rules if not r.helper]
-        have = [r for r in rs if r.meaning]
-        print(f'{len(have)}/{len(rs)} rules have meanings; {len(lib.standalone)} standalone meanings')
-        for r in rs:
-            if not r.meaning:
-                print('  no meaning:', r.where, text(r.toks))
+    os.execv(FIATM, [FIATM, 'means'] + sys.argv[1:])

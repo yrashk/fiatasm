@@ -167,24 +167,31 @@ def prove_a64_memory(liracode, nativecode):
         print(f'memory: a64 {label}: symbolic registers and offset proved')
 
 
-def x64_access(words, rex, opcodes, reg, base, offset, index=None):
-    """Check the complete ModRM, SIB and displacement of one instruction."""
+def x64_access(words, rex, opcodes, reg, base, offset, index=None, nodisp=False):
+    """Check the complete ModRM, SIB and displacement of one instruction. nodisp: the mod=00 form
+    (`x.mem` arm 2), which has no displacement and needs a zero offset and a base other than rbp/r13."""
     fields = [value for _, value in words]
-    disp_width = words[-1][0]
-    if disp_width not in (1, 4) or any(width != 1 for width, _ in words[:-1]):
+    disp_width = 0 if nodisp else words[-1][0]
+    if disp_width not in (0, 1, 4) or any(width != 1 for width, _ in words[:len(words) - (disp_width > 0)]):
         raise ValueError('invalid x86-64 memory instruction length')
-    rex_byte, *body, disp = fields
+    if nodisp:
+        rex_byte, *body = fields
+        disp = None
+    else:
+        rex_byte, *body, disp = fields
     opcode_bytes = body[:len(opcodes)]
     modrm, *sib = body[len(opcodes):]
     if len(sib) > 1 or (index is not None and not sib):
         raise ValueError('invalid x86-64 opcode or SIB length')
     index_high = bits(3, 3, index) if index is not None else '#b0'
-    mod = '#b01' if disp_width == 1 else '#b10'
+    mod = '#b00' if nodisp else '#b01' if disp_width == 1 else '#b10'
     checks = [f'(= {rex_byte} ((_ zero_extend 56) (concat #b{rex >> 3:05b} '
               f'{bits(3, 3, reg)} {index_high} {bits(3, 3, base)})))',
               f'(= {bits(7, 6, modrm)} {mod})',
               f'(= {bits(5, 3, modrm)} {bits(2, 0, reg)})',
-              f'(= {sign_extend(disp_width * 8, disp)} {offset})']
+              f'(= {offset} {bv64(0)})' if nodisp else f'(= {sign_extend(disp_width * 8, disp)} {offset})']
+    if nodisp:
+        checks.append(f'(distinct {bits(2, 0, base)} #b101)')
     checks.extend(f'(= {byte} {bv64(opcode)})' for byte, opcode in zip(opcode_bytes, opcodes, strict=True))
     base_low = bits(2, 0, base)
     if sib:
@@ -213,7 +220,8 @@ def prove_x64_memory(liracode, nativecode):
                        'l.store op, b:reg, o, s:reg' if store else 'l.load op, d:reg, b:reg, o'):
             encoder.load(lira, helper)
         for helper in ('x.rm w, op, r, b, o', 'x.mem r, b, o', 'x.sib b',
-                       'x.sib_rm w, op, r, b, i, s, o', 'lea d:reg, [b:reg + i:reg * s + o]'):
+                       'x.sib_rm w, op, r, b, i, s, o', 'x.sib_mod r, b, i, s, o',
+                       'lea d:reg, [b:reg + i:reg * s + o]'):
             encoder.load(native, helper)
         encoder.load(lira, signature(op, store))
         encoder.load(native, signature(native_op, store))
@@ -237,7 +245,7 @@ def prove_x64_memory(liracode, nativecode):
                 address_check = f'(and (= {loaded.dest} {scratch}) (= {loaded.value} {VALUE}) {lea})'
                 words = words[5:]
             base, offset = (scratch, bv64(0)) if wide else (BASE, VALUE)
-            access = x64_access(words, rex, opcodes, DATA, base, offset)
+            access = x64_access(words, rex, opcodes, DATA, base, offset, nodisp=('x.mem', 2) in path.chosen)
             # The helper uses the full-width sequence precisely beyond disp32.
             short_range = relative_domain(32, VALUE)
             selection = f'(not {short_range})' if wide else short_range

@@ -1,5 +1,5 @@
 """S9: disassemble the Lira lexer with the rules that assembled it, then assemble the listing again."""
-import sys, time, subprocess; sys.path.insert(0, 'tools'); import dis
+import sys, time, subprocess; sys.path.insert(0, 'tools'); import means as dis
 bad = 0
 for a in ('x64', 'a64'):
     outp, nmp = f'build/rev-{a}', f'build/rev-{a}.names'
@@ -14,7 +14,7 @@ for a in ('x64', 'a64'):
     subprocess.run(['build/fiat0', f'build/back-{a}.fi', f'build/back-{a}.bin'], check=True)
     back = open(f'build/back-{a}.bin', 'rb').read()
     odd = sum(s is False for *_, s in rows); ok = back == code; bad += not ok
-    print('ok ' if ok else 'BAD', f'{a}: {len(code)} bytes, {sum(s is not None for *_, s in rows)} instructions, {raw} bytes not decoded, {odd} in an encoding Fiat would not pick, reassembles identically: {ok}   ({t1:.1f}s to learn {len(D.t)} templates, {t2:.1f}s to decode)')
+    print('ok ' if ok else 'BAD', f'{a}: {len(code)} bytes, {sum(s is not None for *_, s in rows)} instructions, {raw} bytes not decoded, {odd} in an encoding Fiat would not pick, reassembles identically: {ok}   ({t1:.1f}s to start, {t2:.1f}s to learn the decoder and decode)')
     for ad, b, x, s in rows[40:46]: print(f'      {ad:x}  {b.hex():<16} {x}')
     for ad, b, x, s in [r for r in rows if r[3] is None][:6]: print('     undecoded', hex(ad), b.hex())
 sys.exit(bad)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A symbolic CPU model built from rules and meanings alone (issue #108, step 3).
 
-Emitted bytes are decoded by running the encoding rules backwards (`tools/dis.py`), and each
+Emitted bytes are decoded by running the encoding rules backwards (`means.Dis`, tools/fm/dis.c), and each
 decoded statement is executed by its meaning (`tools/means.py`, SPEC 15) over SMT-LIB2 terms.
 There is no hand-written decoder or instruction semantics here: a wrong rule or meaning shows
 up as a failed proof, and both are checked against emulators by `tools/mcheck.py`.
@@ -26,9 +26,7 @@ def _load(name, file):
     return mod
 
 
-# dis.py shadows the standard library's dis, so both tools load under their own names
 mn = sys.modules.get('fiat_means') or _load('fiat_means', 'means.py')
-fdis = sys.modules.get('fiat_dis') or _load('fiat_dis', 'dis.py')
 
 
 class State:
@@ -65,7 +63,7 @@ class Model:
 
     def _setup(s):
         if s._lib is None:
-            dis = fdis.Dis(s.lib_path)
+            dis = mn.Dis(s.lib_path)
             s._lib, s._dis = mn.Lib(s.lib_path), dis
 
     def statement(s, code, origin, pc):

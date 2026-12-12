@@ -40,7 +40,7 @@ A wrong meaning is worse than none: every tool built on it inherits the mistake 
 | 1 | `tools/mcheck.py` | Does the meaning match a CPU on chosen states? | wrong semantics for single instructions |
 | 2 | `mcheck.py --plant` | Would tier 1 notice a mistake? | blind spots in the checker itself |
 | 3 | `tools/prove.py`, `make optcheck` | Do lowerings and rewrites keep meaning, for all inputs? | wrong lowerings, wrong optimizations |
-| 4 | `tools/sim.py` self-build | Does a whole real program run correctly on meanings alone? | missing instructions, decoder gaps, interactions |
+| 4 | `fiatm sim` self-build | Does a whole real program run correctly on meanings alone? | missing instructions, decoder gaps, interactions |
 
 ### 3.1 Tier 1: against emulators, in the assembly direction
 
@@ -86,7 +86,7 @@ Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware o
 
 ### 3.5 Tier 4: run Fiat on its meanings
 
-The last check is whole programs. `tools/sim.py` (see [SIMULATOR](SIMULATOR.md)) runs Fiat's own RV64, AArch64 and x86-64 binaries using nothing but rules and meanings. Each of them assembles `src/fiat-x64.fi`, the self-hosted core, and the output must be byte-identical to the native build.
+The last check is whole programs. `fiatm sim` (see [SIMULATOR](SIMULATOR.md)) runs Fiat's own RV64, AArch64 and x86-64 binaries using nothing but rules and meanings. Each of them assembles `src/fiat-x64.fi`, the self-hosted core, and the output must be byte-identical to the native build.
 
 On x86-64 that is about 3.8 billion statements: every instruction Fiat uses, in every combination its own source drives it through. A wrong meaning for any of them, a decoding gap or a missing system call shows up as a byte difference or a fault.
 
@@ -104,7 +104,7 @@ x86-64 leaves many flags undefined: after `imul`, AF, ZF, SF and PF are architec
 | plants | all caught on each ISA |
 | `prove.py` | 17,540 / 17,462 / 18,468 cases from meanings |
 | `optcheck` | 202/202 on each ISA |
-| self-build on `sim.py` | byte-identical on RV64, AArch64, x86-64 |
+| self-build on `fiatm sim` | byte-identical on RV64, AArch64, x86-64 |
 
 The live numbers are in [`STATUS.md`](../STATUS.md).
 
@@ -125,6 +125,8 @@ python3 tools/mcheck.py a64 --plant
 ```bash
 python3 tools/prove.py
 ```
+
+Meanings are read, bound and run in C (`tools/fm`, built as `build/fiatm`): the reader, the decoder, exact IEEE 754 arithmetic and the block compiler. The Python checkers keep only what needs Z3 and the emulators; `tools/means.py` asks `fiatm serve` for the rest, one request per line. The C reader was checked against the Python one it replaced on every rule of `rv64`, `a64`, `x64` and the portable libraries (find, bind and runs from random states: 0 differences, except `decodebitmasks` with N above 1, which C refuses), and its IEEE 754 code on 6.3 million cases.
 
 `mcheck` needs `pip install unicorn z3-solver` and `qemu-user-static` for the QEMU tier. It prints one `DIFFER` line per disagreement, naming the slot and both values.
 

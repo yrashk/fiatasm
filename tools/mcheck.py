@@ -11,7 +11,7 @@ mistake (signed/unsigned, arithmetic/logical shift, sign/zero extension, a width
 telling the meaning apart from the mistake (Z3); then random states.
 
 Oracles (tiers in SPEC 15.4): `unicorn` runs each test in process. `qemu` builds one program of many tests, runs it
-under qemu-user and compares a register dump with a simulator made of meanings (`tools/sim.py`). Unicorn is QEMU code,
+under qemu-user and compares a register dump with the program run on meanings (Program below). Unicorn is QEMU code,
 so the two share bugs: they are one oracle used two ways.
 
 usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
@@ -20,15 +20,23 @@ import argparse, os, random, re, subprocess, sys, tempfile, time
 from collections import ChainMap, Counter, defaultdict
 
 import importlib.util
-# tools/dis.py would shadow the standard library's dis, which unicorn needs
-sys.path = [p for p in sys.path if os.path.abspath(p or '.') != os.path.dirname(os.path.abspath(__file__))]
 _spec = importlib.util.spec_from_file_location('fiat_means', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'means.py'))
 mn = importlib.util.module_from_spec(_spec)
 sys.modules['fiat_means'] = mn
 _spec.loader.exec_module(mn)
-ieee = mn.ieee
 
 ROOT = mn.ROOT
+
+
+def isnan(w, x):
+    """An IEEE 754 binary32 or binary64 NaN."""
+    e, p = {32: (8, 24), 64: (11, 53)}[w]
+    return (x >> (p - 1)) & ((1 << e) - 1) == (1 << e) - 1 and x & ((1 << (p - 1)) - 1) != 0
+
+
+def issnan(w, x):
+    """A signalling NaN: the quiet bit (the fraction's top bit) clear."""
+    return isnan(w, x) and not (x >> (({32: 24, 64: 53}[w]) - 2)) & 1
 FIAT = os.path.join(ROOT, 'build', 'fiat')
 M = mn.M
 EDGE = [0, 1, -1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 255, 256, 2047, 2048, -2048, -2049,
@@ -204,7 +212,7 @@ class Rv64(Isa):
                 return 'Unicorn decides a read-only CSR write by the value, not rs1 != x0: judged by QEMU'
         if t.rule.head in ('fmin.d', 'fmax.d'):
             ops = [int(x) for x in re.findall(r'f(\d+)', t.lines[-1].split(None, 1)[1])[1:]]
-            if any(ieee.issnan(64, t.regs['freg', i]) for i in ops):
+            if any(issnan(64, t.regs['freg', i]) for i in ops):
                 return 'Unicorn predates fmin/fmax of a signalling NaN giving the other operand (F 2.2)'
         if t.rule.head in ('sc.w', 'sc.d') and len(t.lines) == 1:
             base = int(re.search(r'\[x(\d+)\]', t.lines[0]).group(1))
@@ -523,7 +531,7 @@ class X64(Isa):
             a, b = reg(f, d), reg(f, x)
             if w == 32:
                 a, b = a & 0xFFFFFFFF, b & 0xFFFFFFFF
-            if ieee.isnan(w, a) and ieee.isnan(w, b):
+            if isnan(w, a) and isnan(w, b):
                 return 'QEMU picks the x87 NaN (larger significand) for SSE; SDM 4.8.3.5 picks the first source'
         return None
 
@@ -801,7 +809,7 @@ def run_meaning(isa, lib, t, undef):
         if not found:
             return m, pc, f'no meaning: {t.lines[k]}'
         ir = lib.bind(found[0], found[1], {'$': pc})
-        pc, trap = mn.Concrete.build(ir, pc, sizes[k], m.bits)(m.R, m.S, m.mem, undef)
+        pc, trap = mn.Concrete.build(ir, pc, sizes[k], m.bits, lib)(m.R, m.S, m.mem, undef)
         steps += 1
         if trap:
             pc = t.starts[k]
@@ -1240,7 +1248,7 @@ class Program:
             if not found:
                 raise RuntimeError(f'no meaning: {s.lines[k]}')
             ir = s.lib.bind(found[0], found[1], ChainMap({"$": pc}, s.names))
-            s.cache[pc] = mn.Concrete.build(ir, pc, size, s.m.bits)
+            s.cache[pc] = mn.Concrete.build(ir, pc, size, s.m.bits, s.lib)
         return s.cache[pc]
 
     def run(s, start, undef=lambda: 0, limit=10 ** 7):
@@ -1350,8 +1358,8 @@ def fit_regs(isa, lib, lines, rnd, fp=False, want_trap=False, tries=40):
                     m2 = mn.Machine(lib, fill)
                     m2.R = {f: list(v) for f, v in m.R.items()}
                     m2.S = dict(m.S)
-                    _, other = mn.Concrete.build(ir, 0, 4, m.bits)(m2.R, m2.S, m2.mem, lambda: M)
-                _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
+                    _, other = mn.Concrete.build(ir, 0, 4, m.bits, lib)(m2.R, m2.S, m2.mem, lambda: M)
+                _, trap = mn.Concrete.build(ir, 0, 4, m.bits, m.lib)(m.R, m.S, m.mem, lambda: 0)
                 if trap:
                     if want_trap and l == lines[-1] and trap == other:
                         trapped = trap
@@ -1524,7 +1532,7 @@ def check_traps(isa, heads=None, quiet=False):
         m = mn.Machine(isa.lib, fill)
         found = isa.lib.find(stmt)
         ir = isa.lib.bind(found[0], found[1], {'$': 0})
-        _, trap = mn.Concrete.build(ir, 0, 4, m.bits)(m.R, m.S, m.mem, lambda: 0)
+        _, trap = mn.Concrete.build(ir, 0, 4, m.bits, m.lib)(m.R, m.S, m.mem, lambda: 0)
         with tempfile.TemporaryDirectory() as td:
             open(f'{td}/t.fi', 'w').write('\n'.join([
                 f'include "{isa.libpath}"', f'let ELF_MACHINE = {isa.elf_machine}', f'include "{ROOT}/lib/elf.fi"',

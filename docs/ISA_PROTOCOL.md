@@ -8,7 +8,7 @@ Read [`AGENTS.md`](../AGENTS.md), [`STATUS.md`](../STATUS.md), [`DECISIONS.md`](
 
 | Track | Scope | Files touched | Gate |
 |---|---|---|---|
-| **A. Missing coverage** | New instructions, addressing modes, register classes or extensions for an existing ISA (`x64`, `a64`, `rv64`, `wasm`, `ebpf`) | `lib/<isa>.fi`, `docs/isa/<isa>.json`, oracle spike (e.g. `spikes/isa_diff.py`), `STATUS.md` | `make check` (`ALL GREEN`), `tools/isa_coverage.py --check`, 0 oracle diffs, negative cases rejected, `dis.py` round-trip |
+| **A. Missing coverage** | New instructions, addressing modes, register classes or extensions for an existing ISA (`x64`, `a64`, `rv64`, `wasm`, `ebpf`) | `lib/<isa>.fi`, `docs/isa/<isa>.json`, oracle spike (e.g. `spikes/isa_diff.py`), `STATUS.md` | `make check` (`ALL GREEN`), `tools/isa_coverage.py --check`, 0 oracle diffs, negative cases rejected, disassembler round-trip |
 | **B1. New target ISA** | Fiat emits code for a new ISA (CPU, VM or GPU) | `lib/<isa>.fi`, `docs/isa/<isa>.json`, `tools/lint.py`, `spikes/<isa>_check.py`, `Makefile`, `STATUS.md`, `README.md` | `make check` (`ALL GREEN`), `tools/isa_coverage.py --check`, 0 oracle diffs, real program validated/executed, core bytes unchanged |
 | **B2. New host ISA** | Fiat itself runs and self-hosts on a new CPU | Track B1 + `lib/lira-<isa>.fi`, `src/fiat-<isa>.fi`, `spikes/semantics.py`, `tools/prove.py`, `Makefile`, `STATUS.md`, `README.md` | Track B1 + 6,696+ semantics cases, 99+ conformance tests, byte-identical self-host & cross-build matrix |
 
@@ -61,7 +61,7 @@ python3 tools/extract_isa_spec.py --all               # Regenerate formal manife
    - **`|` vs `if`:** use `|` arms (shortest/tightest first) for variable-width encodings and forward-reference relaxation (ratcheted); use `if` for semantic conditions (not ratcheted).
    - **`$` is rule-invocation start:** inside a rule body, `$` is the cursor at rule entry, not the mid-rule byte offset.
    - **Pattern separators:** `x : y` parses as typed capture `x:y`; use `::` or `,` for literal separators between captures.
-   - **Disassembler hygiene:** prefix internal helper rules consistently (e.g. `x.`, `a.`, `rv.`) and confirm `tools/dis.py` round-trips the instruction stream.
+   - **Disassembler hygiene:** prefix internal helper rules consistently (e.g. `x.`, `a.`, `rv.`) and confirm the disassembler (`build/fiatm dis`) round-trips the instruction stream.
 
 ---
 
@@ -79,7 +79,7 @@ python3 tools/extract_isa_spec.py --all               # Regenerate formal manife
    - Add positive `(fiat_stmt, oracle_stmt)` pairs to `spikes/isa_diff.py` (for `x64`/`a64`) or the ISA's oracle spike (`spikes/wave3_check.py`, or a dedicated `spikes/<isa>_diff.py` wired into `Makefile` `CHECKS`).
    - Exercise boundary values: `0`, `1`, `-1`, min/max signed and unsigned immediates, high/extended registers (`r8`–`r15`, `x16`–`x30`, `x31`/`xzr`), special encodings (`rsp`/`rbp`/`r12`/`r13`), and PC-relative / label targets where applicable.
    - Add negative cases (`X64_BAD`, `A64_BAD` or equivalent) proving invalid register widths, out-of-range immediates, unaligned offsets and forbidden registers are rejected.
-   - Confirm `tools/dis.py` round-trips all added forms cleanly (no unexpected raw-byte fallback where decoding is supported).
+   - Confirm the disassembler round-trips all added forms cleanly (no unexpected raw-byte fallback where decoding is supported).
 6. **Verify tests can fail (`AGENTS.md` #4).** Break one emitted bit or remove one mismatch guard temporarily, confirm the oracle/negative test fails, then restore it.
 7. **Run full gate.** Run `make check` (which runs `make lint`, including `tools/isa_coverage.py --check`) and confirm it ends `ALL GREEN`. Update `STATUS.md` if the library's documented coverage changed.
 
@@ -101,7 +101,7 @@ python3 tools/extract_isa_spec.py --all               # Regenerate formal manife
    - Differential check: assemble every mnemonic and operand form with Fiat and the independent oracle, comparing disassembly or validated output (0 diffs).
    - Negative check: assemble invalid operand combinations and assert Fiat rejects every one.
    - End-to-end program: assemble a non-trivial program (loops, branches, memory or compute) and run or validate it on the target runtime/emulator/validator.
-   - Where applicable, verify `tools/dis.py` round-trip.
+   - Where applicable, verify the disassembler round-trip.
 5. **Wire into build and CI.**
    - Add a `<isa>` target in `Makefile`, include it in `CHECKS` and `.PHONY`.
    - If CI needs an open-source toolchain/emulator package, add it to `.github/workflows/ci.yml` and note it in the `Makefile` top comment.
@@ -195,6 +195,6 @@ Every ISA PR must include (matching [`.github/pull_request_template.md`](../.git
 - **Track & scope:** `Track A`, `Track B1`, or `Track B2`, linked issue (`Closes #N` / `Refs #N`), and list of added instruction families or ISA layers.
 - **Coverage manifest:** updated or new `docs/isa/<isa>.json` passing `python3 tools/isa_coverage.py --check`.
 - **Authoritative manual(s):** exact manual title(s), revision/version and official URLs cited in `@from` and `docs/isa/<isa>.json`.
-- **Oracle evidence:** exact tool/version used as black-box oracle, count of positive forms verified (0 diffs), count of invalid forms rejected, `tools/dis.py` round-trip status, and (for Track B2) `spikes/semantics.py`, `tools/prove.py` and cross-build `cmp` results.
+- **Oracle evidence:** exact tool/version used as black-box oracle, count of positive forms verified (0 diffs), count of invalid forms rejected, disassembler round-trip status, and (for Track B2) `spikes/semantics.py`, `tools/prove.py` and cross-build `cmp` results.
 - **Gate confirmation:** `make lint` clean, `make check` ends `ALL GREEN`, core bytes unchanged.
 - **Clean artifacts:** repo-relative paths only, no copied third-party assembler source, no `@todo "source"` on encoding rules, no AI attribution or session trailers.

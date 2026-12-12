@@ -420,9 +420,9 @@ So any byte can be followed to the source line, the rule, and the page of the ma
 
 ## 14. Disassembly: rules run backwards
 
-**Implemented in `tools/dis.py`; no decoding tables, no change to the rules.**
+**Implemented in `tools/fm/dis.c`; no decoding tables, no change to the rules.**
 
-    tools/dis.py lib/x64.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
+    build/fiatm dis lib/x64.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
 
 1. **Learn.** Assemble each rule with sample operands, flipping one operand bit at a time. Which output bits moved says where that operand lives. Encodings are nearly always linear over bits; where they are not (x86's SIB byte), the odd register is tried value by value.
 2. **Solve.** Given bytes, find operands by elimination.

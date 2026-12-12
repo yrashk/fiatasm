@@ -15,7 +15,7 @@
 
 ## Verification & oracle evidence
 
-<!-- Report exact commands and counts: e.g. positive forms vs oracle (0 diffs), negative cases rejected, dis.py round-trip, semantics/prove/cross-build results for Track B2. -->
+<!-- Report exact commands and counts: e.g. positive forms vs oracle (0 diffs), negative cases rejected, disassembler round-trip, semantics/prove/cross-build results for Track B2. -->
 
 - `make lint` (includes `tools/lint.py` and `tools/isa_coverage.py --check`):
 - Oracle check (`make isa` / `spikes/<isa>_check.py`):
