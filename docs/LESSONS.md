@@ -135,3 +135,9 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Run long gates on a snapshot of the tree.** Simulated Fiat reads `lib/` at run time, and a rebase or edit mid-run changes what it assembles; `wave7` reads source line numbers at run time too. Copy `src/`, `lib/`, `tools/` and the binary to a scratch directory first (the x86-64 sim gate took 18 minutes).
   - Learned during `#108`.
+
+- **Freeze the reference and its fixture before fanning out port agents.** Four agents wrote `--dump-model` while the Python reference and `tests/model/kinds.fi` were still changing; each round of reference fixes meant re-briefing all four. Commit the reference, the fixture and the checker first, then brief once.
+  - Learned during `#143`.
+
+- **Never encode a kind in an id string.** Provenance consumers told shapes from rules by the `shape@` prefix; when ids became the model's `head@hash`, `optcheck` broke silently until the gate. Give records an explicit field (`"kind"`) and test on it.
+  - Learned during `#143`.

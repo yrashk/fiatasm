@@ -1186,6 +1186,11 @@ def assemble(path, args=(), overlays=(), read=None, backend=None):
         from .backend import assemble_with
         return assemble_with(backend, path, args, overlays)
     w, top, over, lastover = parse_program(path, args, overlays, read)
+    return run_program(w, top, lastover)
+
+
+def run_program(w, top, lastover):
+    """Settle a loaded program (from parse_program or link_program). The image, or FiatErrors."""
     w.settle(top, lastover)
     if w.errs: raise FiatErrors(w.errs)
     return bytes(w.out)
@@ -1207,6 +1212,11 @@ def parse_program(path, args=(), overlays=(), read=None):
     for p in list(ctx.src_overs) + list(overlays):
         w.L = []; w.load(p, 0); w.parse(over, 0, 0)
     ctx.loading_overlay = 0
+    return w, top, over, link_program(w, over)
+
+
+def link_program(w, over):
+    """Put overlay rules and shapes above the program's (SPEC 12). The last overlay shape."""
     for n in over:
         if n.k == RULE:
             h = n.r.pat[0].t.s; n.r.over = 1; n.r.older = h.over; h.over = n.r
@@ -1215,4 +1225,4 @@ def parse_program(path, args=(), overlays=(), read=None):
         else: die(n.w, 'an overlay holds only rules')
     lastover = w.overshapes
     while lastover is not None and lastover.older is not None: lastover = lastover.older
-    return w, top, over, lastover
+    return lastover

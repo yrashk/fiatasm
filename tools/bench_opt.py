@@ -182,7 +182,7 @@ def audit_provenance(prov_path, cov_stdout):
             ov_cells += 1
             ov_bytes += b['size']
             for r in ors:
-                if r['id'].startswith('shape@'):
+                if r.get('kind') == 'shape':
                     shape_hits += 1
                 else:
                     rule_hits += 1

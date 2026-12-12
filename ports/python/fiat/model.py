@@ -136,6 +136,11 @@ def rule_id(r):
 def dump(path, overlays=(), read=None):
     """The canonical model of the program at path and its overlays, as text."""
     w, top, over, _ = parse_program(path, (), overlays, read)
+    return render(w, top, over)
+
+
+def render(w, top, over):
+    """The canonical model of a loaded program: its world, top-level and overlay nodes."""
     out = [VERSION]
     body(top, 0, out)
     if over:

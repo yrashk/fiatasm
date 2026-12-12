@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runner for modules written by `fiat-py --emit-code` (docs/CODEGEN.md, tests/codegen_check.py).
+d=$(dirname "$0")
+PYTHONPATH="$d${PYTHONPATH:+:$PYTHONPATH}" exec "${PYTHON:-python3}" -m fiat.genrun "$@"

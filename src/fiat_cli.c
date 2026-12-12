@@ -208,6 +208,7 @@ typedef struct {
   char *file;
   int line;
   int is_over;
+  int is_shape;   /* the core registers a shape under head "shape"; its id is the model's */
   char id[128];
   char *says;
   char *from;
@@ -372,6 +373,7 @@ static int64_t cli_trace_cb(const void *record, int64_t n) {
     rr->file = strdup(fp ? fp : "");
     rr->line = ln;
     rr->is_over = is_over;
+    rr->is_shape = hp && !strcmp(hp, "shape");
     compute_rule_id(rr);
     /* Attach consecutive @ annotations immediately preceding this rule line in same file */
     int expect_ln = ln - 1;
@@ -464,6 +466,7 @@ static void write_trace_jsonl(const char *path) {
       RuleRec *rr = find_rule(e->rule_ptr);
       if (rr) {
         bputs(&b, ",\"rule\":"); bjstr(&b, rr->id, strlen(rr->id));
+        bputs(&b, rr->is_shape ? ",\"kind\":\"shape\"" : ",\"kind\":\"rule\"");
         if (rr->is_over) bputs(&b, ",\"overlay\":true");
         if (rr->says) { bputs(&b, ",\"says\":"); bjstr(&b, rr->says, strlen(rr->says)); }
         if (rr->from) { bputs(&b, ",\"from\":"); bjstr(&b, rr->from, strlen(rr->from)); }
@@ -596,6 +599,7 @@ static void build_provenance_json(Buf *b, fiat_bytes out) {
       if (!first_r) bputc(b, ',');
       first_r = 0;
       bputs(b, "{\"id\":"); bjstr(b, rr->id, strlen(rr->id));
+      bputs(b, rr->is_shape ? ",\"kind\":\"shape\"" : ",\"kind\":\"rule\"");
       bputs(b, ",\"file\":"); bjstr(b, rr->file, strlen(rr->file));
       snprintf(num, sizeof num, ",\"line\":%d,\"overlay\":%s,\"offset\":%lld,\"size\":%lld",
                rr->line, rr->is_over ? "true" : "false",

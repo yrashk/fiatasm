@@ -104,3 +104,15 @@ Newest first. Date, what, why, what would change it.
 - A separate tuning language (`prefer`, `supplement`). Rules already said it.
 - One ratcheted guard for both encodings and conditions (`tests/cases.txt: ratchet-sticks`).
 - A general rule written after a specific one: `mul d, v` after `mul d:reg, s:reg` recursed forever.
+
+## 2026-12-12 – `.fi` to code: generated modules build the model, checked by two oracles
+
+- **What:** `fiat-py --emit-code` writes a Python module whose `program()` builds `(world, top, overlays)` through `fiat.built.Builder`, and `run(args)` links and settles it. The engine is split into `parse_program`, `link_program` and `run_program` so generated and parsed models share linking and settling. Every literal is written with `ascii()`.
+- **Why:** generated code is the model, not a copy of the source text, so users get rules and shapes as values without a parser. Two oracles keep it honest: the generated model dumps (`docs/MODEL.md`) the same as the parsed one, and it assembles the same bytes as `fiat0`.
+- **Would change it:** a host language where building the model at import is too slow; then generate per-rule closures or tables, under the same two oracles.
+
+## 2026-12-12 – Provenance records say their kind
+
+- **What:** `build/fiat` provenance and `--why` JSON rule records carry `"kind": "rule"` or `"kind": "shape"`. Shape ids are the model's `head@hash`, not `shape@hash`.
+- **Why:** one identity per rule or shape everywhere (`#143`); kind is a separate field, not a prefix.
+- **Would change it:** nothing foreseen.
