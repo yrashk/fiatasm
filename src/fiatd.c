@@ -327,6 +327,26 @@ static void *client_thread(void *arg) {
   return NULL;
 }
 
+/* A pathname may have been replaced since bind or the stale-listener probe. */
+static void unlink_same_socket(const char *path, const struct stat *saved) {
+  struct stat now;
+  if (lstat(path, &now) == 0 && S_ISSOCK(now.st_mode) &&
+      now.st_dev == saved->st_dev && now.st_ino == saved->st_ino)
+    unlink(path);
+}
+
+static void reclaim_stale_socket(const struct sockaddr_un *addr) {
+  struct stat old;
+  if (lstat(addr->sun_path, &old) || !S_ISSOCK(old.st_mode)) return;
+  int probe = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (probe < 0) return;
+  /* A full backlog is still a live listener. Only a refusal means stale. */
+  if (set_nonblocking(probe, 1) == 0 &&
+      connect(probe, (const struct sockaddr *)addr, sizeof *addr) < 0 && errno == ECONNREFUSED)
+    unlink_same_socket(addr->sun_path, &old);
+  close(probe);
+}
+
 int main(int argc, char **argv) {
   const char *sock_path = getenv("FIAT_SOCK");
   if (argc > 1) sock_path = argv[1];
@@ -360,13 +380,16 @@ int main(int argc, char **argv) {
     fprintf(stderr, "fiatd: socket path too long\n"); close(sfd); return 1;
   }
   strcpy(addr.sun_path, sock_path);
-  unlink(sock_path);
+  reclaim_stale_socket(&addr);
   if (bind(sfd, (struct sockaddr *)&addr, sizeof addr) != 0) {
     perror("fiatd: bind"); close(sfd); return 1;
   }
-  chmod(sock_path, 0600);
-  if (listen(sfd, 16) != 0) {
-    perror("fiatd: listen"); unlink(sock_path); close(sfd); return 1;
+  struct stat bound;
+  if (lstat(sock_path, &bound) != 0 || !S_ISSOCK(bound.st_mode)) {
+    fprintf(stderr, "fiatd: socket path changed during startup\n"); close(sfd); return 1;
+  }
+  if (chmod(sock_path, 0600) != 0 || listen(sfd, 16) != 0) {
+    perror("fiatd: socket setup"); unlink_same_socket(sock_path, &bound); close(sfd); return 1;
   }
 
   struct pollfd inputs[] = {{wake[0], POLLIN, 0}, {sfd, POLLIN, 0}};
@@ -398,7 +421,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  unlink_same_socket(sock_path, &bound);
   close(sfd);
-  unlink(sock_path);
   return status;
 }

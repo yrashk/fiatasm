@@ -58,12 +58,39 @@ def check_dependency(sock, tmp, filename, source, before, after):
             assert rpc(sock, rid + 1, OP_OUT) == (0, f.read()), f'stale output after changing {filename}'
         rid += 2
 
+def expect_busy(path):
+    other = subprocess.Popen([FIATD, path], stderr=subprocess.PIPE)
+    try:
+        assert other.wait(timeout=2) != 0, 'daemon accepted an occupied socket path'
+    finally:
+        if other.poll() is None:
+            other.terminate()
+            other.wait(timeout=5)
+
 with tempfile.TemporaryDirectory() as tmp:
     sock_path = os.path.join(tmp, 'fiat.sock')
     lux_src = os.path.join(ROOT, 'spikes', 'lux-x64.fi')
     ref_bin = os.path.join(tmp, 'lux.ref')
     subprocess.run([FIAT0, lux_src, ref_bin], check=True)
     ref_bytes = open(ref_bin, 'rb').read()
+
+    # Occupied names must survive both startup and shutdown.
+    occupied = os.path.join(tmp, 'occupied')
+    with open(occupied, 'wb') as f:
+        f.write(b'preserve')
+    expect_busy(occupied)
+    assert open(occupied, 'rb').read() == b'preserve'
+    with subprocess.Popen([FIATD, sock_path]) as owner:
+        try:
+            wait_sock(sock_path)
+            expect_busy(sock_path)
+            os.unlink(sock_path)
+            with open(sock_path, 'wb') as f:
+                f.write(b'replacement')
+        finally:
+            owner.terminate()
+    assert open(sock_path, 'rb').read() == b'replacement'
+    os.unlink(sock_path)
 
     # Start fiatd
     d = subprocess.Popen([FIATD, sock_path], cwd=tmp)
@@ -144,3 +171,16 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([FIATC, lux_src, c_fb], env=dict(os.environ, FIAT_SOCK=sock_path), check=True)
     assert open(c_fb, 'rb').read() == ref_bytes, 'post-SIGKILL fallback output != ref'
     print('ok  m8 post-SIGKILL in-process fallback verified')
+
+    # A dead listener leaves a socket that a new daemon can reclaim.
+    with subprocess.Popen([FIATD, sock_path]) as restarted:
+        try:
+            for _ in range(100):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as check:
+                    if check.connect_ex(sock_path) == 0:
+                        break
+                time.sleep(0.02)
+            else:
+                raise AssertionError('stale socket blocked daemon restart')
+        finally:
+            restarted.terminate()
