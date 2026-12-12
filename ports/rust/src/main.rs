@@ -1,15 +1,16 @@
-//! CLI with fiat0's contract: fiat-rust [--dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]
+//! CLI with fiat0's contract: fiat-rust [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
 //!
 //! Layer: port front end. Writes OUT and exits 0, or prints `fiat: ` and the diagnostics on
 //! stderr and exits 1. `--dump-model` writes the canonical model (docs/MODEL.md) to OUT
 //! instead of assembling; `--emit-code` writes Rust source that builds the model directly
-//! (docs/CODEGEN.md).
+//! (docs/CODEGEN.md); `--query Q` writes the answer to query Q (docs/QUERY.md).
 
 /// What the command does.
 enum Mode {
     Assemble,
     DumpModel,
     EmitCode,
+    Query(Vec<u8>),
 }
 
 fn main() {
@@ -28,18 +29,24 @@ fn run() -> i32 {
             }
             b"--dump-model" => mode = Mode::DumpModel,
             b"--emit-code" => mode = Mode::EmitCode,
+            b"--query" => {
+                mode = Mode::Query(argv[a + 1].clone());
+                a += 2;
+                continue;
+            }
             _ => break,
         }
         a += 1;
     }
     if argv.len() < a + 2 {
-        eprintln!("usage: fiat-rust [--dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]");
+        eprintln!("usage: fiat-rust [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]");
         return 2;
     }
     let (input, out) = (&argv[a], &argv[a + 1]);
     let image = match mode {
         Mode::DumpModel => fiat::dump_model(input, overs, None),
         Mode::EmitCode => fiat::codegen::emit_code(input, overs, None),
+        Mode::Query(q) => fiat::query(input, &q, argv[a + 2..].to_vec(), overs, None),
         Mode::Assemble => fiat::assemble(input, argv[a + 2..].to_vec(), overs, None),
     };
     fiat::genrun::finish(image, out)

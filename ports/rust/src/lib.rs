@@ -21,6 +21,7 @@
 //! | `shapes` | shape windows |
 //! | `settle` | statements, rules, rounds |
 //! | `model`, `codegen`, `built`, `genrun` | model dump (L1), generated code (L4) |
+//! | `query` | queries (L3): expansion trees, rule lookup |
 //!
 //! Where `fiat0.c`'s functions went:
 //!
@@ -50,6 +51,7 @@ mod loader;
 mod model;
 mod parser;
 mod pattern;
+mod query;
 mod settle;
 mod shapes;
 mod token;
@@ -59,6 +61,7 @@ mod world;
 pub use error::{Error, Result};
 pub use ids::{Arena, Id, MeaningId, NodeId, RuleId, ShapeId, SymId};
 pub use model::{dump_model, render, rule_id};
+pub use query::query;
 pub use token::{Bytes, Op, Tok, Where};
 pub use world::{
     head, kw, read_file, Arm, Ctx, Extra, Int, Meaning, Node, NodeKind, Not, Pat, Reader, Rule, Shape, ShapeLine,
@@ -133,6 +136,11 @@ pub fn link_program(w: &mut World, over: &[NodeId]) -> Result<Option<ShapeId>> {
 
 /// Settle a linked program: the image, or its diagnostics.
 pub fn run_program(mut w: World, top: &[NodeId], lastover: Option<ShapeId>) -> Result<Vec<u8>> {
+    settle_program(&mut w, top, lastover)
+}
+
+/// Settle a linked program in place: the image, or its diagnostics; the world stays for queries.
+pub(crate) fn settle_program(w: &mut World, top: &[NodeId], lastover: Option<ShapeId>) -> Result<Vec<u8>> {
     w.settle(top, lastover)?;
     if !w.errs.is_empty() {
         return Err(Error::Diagnostics(std::mem::take(&mut w.errs)));

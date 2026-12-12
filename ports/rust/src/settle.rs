@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::eval::items;
 use crate::ids::{NodeId, RuleId, ShapeId, SymId};
 use crate::pattern::Caps;
+use crate::query::Step;
 use crate::token::{Op, Tok, Where};
 use crate::world::{kw, Int, Item, NodeKind, Val, World};
 use std::rc::Rc;
@@ -78,7 +79,7 @@ impl World {
                 }
             }
             if let Some((s, caps, used)) = self.window(&it[i..]) {
-                self.apply_shape(s, &caps, depth)?;
+                self.apply_shape(s, &caps, depth, used)?;
                 i += used;
             } else {
                 let Item { caps, d, path, .. } = it[i].clone();
@@ -90,12 +91,12 @@ impl World {
     }
 
     /// The newest rule for head `h` this round.
-    fn first(&self, h: SymId) -> Option<RuleId> {
+    pub(crate) fn first(&self, h: SymId) -> Option<RuleId> {
         let y = &self.syms[h];
         y.over.or(if y.rules_round == self.round { y.rules } else { None })
     }
     /// The rule below `r` for head `h`: older ones, then from overlays down to the program's.
-    fn below(&self, r: RuleId, h: SymId) -> Option<RuleId> {
+    pub(crate) fn below(&self, r: RuleId, h: SymId) -> Option<RuleId> {
         let x = &self.rules[r];
         x.older.or(if x.over && self.syms[h].rules_round == self.round { self.syms[h].rules } else { None })
     }
@@ -126,7 +127,7 @@ impl World {
             }
             hits += 1;
             let arms = self.rules[ri].arms.clone();
-            for m in arms.iter() {
+            for (k, m) in arms.iter().enumerate() {
                 idx += 1;
                 if idx < floor {
                     continue;
@@ -143,6 +144,9 @@ impl World {
                     self.syms[fl].floor = idx;
                     self.changed = true;
                     self.moved = true;
+                }
+                if let Some(tr) = self.trace.as_deref_mut() {
+                    tr.rule(ri, k);
                 }
                 let (was, save, held) = (self.dyn_.clone(), self.count, self.under);
                 self.count = 0;
@@ -236,6 +240,14 @@ impl World {
             NodeKind::Rule(_) | NodeKind::Shape(_) => return Err(Error::fatal(&self.nodes[n].at, "rule inside a block")),
         };
         let t = self.inst(&nt, caps, Some(d), path);
+        if self.trace.is_some() {
+            return self.traced(Step::Stmt(t.clone()), |w| w.exec_stmt(&t, path, depth));
+        }
+        self.exec_stmt(&t, path, depth)
+    }
+
+    /// Execute an instantiated statement: a label, a built-in or a rule application.
+    fn exec_stmt(&mut self, t: &[Tok], path: &Rc<str>, depth: i32) -> Result<()> {
         let Some(&Tok::Id(h, local)) = t.first() else {
             self.err("statement begins with a word");
             return Ok(());
@@ -251,7 +263,7 @@ impl World {
             return Ok(());
         }
         match h {
-            kw::LET => self.exec_let(&t),
+            kw::LET => self.exec_let(t),
             kw::EMIT => self.exec_emit(r),
             kw::FILL => self.exec_fill(r),
             kw::ORG => match self.eval(r).as_i64() {
@@ -266,12 +278,12 @@ impl World {
                     Some(_) => {}
                 }
             }
-            kw::GHOST => self.set_ghost(&t),
+            kw::GHOST => self.set_ghost(t),
             kw::NEXT if self.under.is_some() => match r.first() {
                 Some(&Tok::Id(h2, _)) => return self.apply(h2, r, depth, self.under),
-                _ => return self.apply(h, &t, depth, None),
+                _ => return self.apply(h, t, depth, None),
             },
-            _ => return self.apply(h, &t, depth, None),
+            _ => return self.apply(h, t, depth, None),
         }
         Ok(())
     }
@@ -410,7 +422,7 @@ impl World {
             self.org = None;
             self.at = self.nodes[n].at.clone();
             if let Some((s, caps, used)) = self.window(&it[i..]) {
-                self.apply_shape(s, &caps, 0)?;
+                self.apply_shape(s, &caps, 0, used)?;
                 i += used;
             } else {
                 let (pos, empty) = (self.pos, Rc::from(""));

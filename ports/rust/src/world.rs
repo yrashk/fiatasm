@@ -450,6 +450,8 @@ pub struct World {
     pub(crate) count: i64,
     pub(crate) dyn_: Rc<str>,
     pub(crate) under: Option<RuleId>,
+    /// The expansion tree being recorded while answering a query (L3); `None` otherwise.
+    pub(crate) trace: Option<Box<crate::query::Trace>>,
 }
 
 impl World {
@@ -487,6 +489,7 @@ impl World {
             count: 0,
             dyn_: Rc::from(""),
             under: None,
+            trace: None,
         };
         for k in kw::NAMES {
             w.sy(k.as_bytes());

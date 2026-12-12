@@ -203,8 +203,17 @@ impl World {
         }
     }
 
-    /// Run the body of shape `s` with its captures, as one invocation.
-    pub(crate) fn apply_shape(&mut self, s: ShapeId, caps: &Caps, depth: i32) -> Result<()> {
+    /// Run the body of shape `s` with its captures, as one invocation; the window covers
+    /// `covers` statements (recorded when a query traces).
+    pub(crate) fn apply_shape(&mut self, s: ShapeId, caps: &Caps, depth: i32, covers: usize) -> Result<()> {
+        if self.trace.is_some() {
+            return self.traced(crate::query::Step::Shape(s, covers), |w| w.shape_body(s, caps, depth));
+        }
+        self.shape_body(s, caps, depth)
+    }
+
+    /// Run shape `s`'s body over the window's captures.
+    fn shape_body(&mut self, s: ShapeId, caps: &Caps, depth: i32) -> Result<()> {
         self.check_depth(depth)?;
         let was = self.dyn_.clone();
         let me = self.sub(&was, self.count)?;

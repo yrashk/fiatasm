@@ -10,7 +10,7 @@ use crate::{head, parse_program, Extra, Meaning, NodeId, NodeKind, Op, Pat, Read
 
 const VERSION: &str = "fiat-model 1";
 
-type Line = Vec<u8>;
+pub(crate) type Line = Vec<u8>;
 
 fn cat(parts: &[&[u8]]) -> Line {
     parts.concat()
@@ -50,7 +50,7 @@ fn tok(w: &World, x: &Tok) -> Line {
     }
 }
 
-fn toks(w: &World, t: &[Tok]) -> Line {
+pub(crate) fn toks(w: &World, t: &[Tok]) -> Line {
     t.iter().map(|x| tok(w, x)).collect::<Vec<_>>().join(&b' ')
 }
 
@@ -79,7 +79,7 @@ fn body(w: &World, nodes: &[NodeId], ind: usize, out: &mut Vec<Line>) {
     }
 }
 
-fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
+pub(crate) fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
     let sp = vec![b' '; 2 * ind];
     let nd = &w.nodes[n];
     let at = place(&nd.at);
@@ -96,8 +96,7 @@ fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
         }
         NodeKind::Rule(r) => {
             let text = rule_text(w, r);
-            let h = name(w, w.rules[r].head());
-            out.push(cat(&[&sp, b"rule ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
+            out.push(cat(&[&sp, b"rule ", &ident(w, w.rules[r].head(), &text), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
             if let Some(m) = w.rules[r].means {
                 // Outside identity: the meaning is not the rule.
@@ -109,15 +108,15 @@ fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
         }
         NodeKind::Shape(s) => {
             let text = shape_text(w, s);
-            let h = name(w, w.shapes[s].head());
-            out.push(cat(&[&sp, b"shape ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
+            out.push(cat(&[&sp, b"shape ", &ident(w, w.shapes[s].head(), &text), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
             out.push(cat(&[&sp, b"end"]));
         }
     }
 }
 
-fn place(at: &Where) -> Line {
+/// `FILE:LINE`.
+pub(crate) fn place(at: &Where) -> Line {
     cat(&[at.file.as_deref().unwrap_or(b"None"), format!(":{}", at.line).as_bytes()])
 }
 
@@ -200,10 +199,24 @@ fn digest(lines: &[Line]) -> String {
     sha256(&m)[..4].iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+/// `head@hash`: a rule's or shape's identity from its head and identity lines.
+fn ident(w: &World, h: SymId, text: &[Line]) -> Line {
+    cat(&[name(w, h), b"@", digest(text).as_bytes()])
+}
+
+/// `head@hash` for a parsed rule (SPEC 11), as bytes.
+pub(crate) fn rule_key(w: &World, r: RuleId) -> Line {
+    ident(w, head(&w.rules[r].pat), &rule_text(w, r))
+}
+
+/// `head@hash` for a parsed shape, as bytes.
+pub(crate) fn shape_key(w: &World, s: ShapeId) -> Line {
+    ident(w, w.shapes[s].head(), &shape_text(w, s))
+}
+
 /// `head@hash` for a parsed rule (SPEC 11).
 pub fn rule_id(w: &World, r: RuleId) -> String {
-    let h = name(w, head(&w.rules[r].pat));
-    latin1(&cat(&[h, b"@", digest(&rule_text(w, r)).as_bytes()]))
+    latin1(&rule_key(w, r))
 }
 
 fn latin1(b: &[u8]) -> String {
