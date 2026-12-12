@@ -31,4 +31,5 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path);   /* fiat_path 
 int fm_dis_one(fm_dis *, const uint8_t *data, size_t len, u64 pc, int plain, char *text, size_t cap,
                int *size, int *pref);
 void fm_dis_free(fm_dis *);
+int fm_dis_main(int argc, char **argv);     /* `fiatm dis` (dis_main.c); argv[1] is the library */
 #endif

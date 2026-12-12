@@ -235,7 +235,7 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c
+FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c
 build/fiatm: $(FM_SRC) tools/fm/*.h
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm

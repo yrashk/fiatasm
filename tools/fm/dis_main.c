@@ -1,12 +1,10 @@
-/* dis_main.c – command line of dis.c, for testing it against tools/dis.py (issue #122).
- * usage: dis LIB.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
+/* dis_main.c – `fiatm dis`: the disassembler's command line (dis.c, issue #122).
+ * usage: fiatm dis LIB.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
  *
- * Output is byte for byte that of `python3 tools/dis.py`: one line per statement (address, bytes, text, and
- * `    ; not the encoding Fiat would pick` when Fiat would assemble the text differently), `emit 1, N` for a
- * byte nothing decodes. Each statement is decoded from a window of at most 64 bytes, as dis.py `all`.
- * FIAT in the environment names the fiat binary (default: build/fiat beside the tools).
- * Build: cc -std=c99 -O2 -o build/fmdis tools/fm/dis.c tools/fm/dis_main.c tools/fm/means.c tools/fm/ieee.c
- *        (means.c for fm_error). */
+ * One line per statement: address, bytes, text, and `    ; not the encoding Fiat would pick` when Fiat would
+ * assemble the text differently; `emit 1, N` for a byte nothing decodes. Each statement is decoded from a window
+ * of at most 64 bytes. FIAT in the environment names the fiat binary (default: build/fiat beside the tools).
+ * The output is that of the Python tools/dis.py this replaced, byte for byte (checked on 14 images). */
 #define _POSIX_C_SOURCE 200809L
 #include "fm.h"
 #include "means.h"
@@ -15,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-int main(int argc, char **argv) {
+int fm_dis_main(int argc, char **argv) {
   if (argc < 3) { fprintf(stderr, "usage: dis LIB.fi IMAGE [ADDRESS [SKIP [LENGTH]]]\n"); return 1; }
   signal(SIGPIPE, SIG_IGN);
   FILE *f = fopen(argv[2], "rb");

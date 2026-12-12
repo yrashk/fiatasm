@@ -19,6 +19,8 @@
  *   (`()` first); dis.py iterates a Python set there, whose order depends on PYTHONHASHSEED.
  * - One deliberate difference: a table whose encoding is empty (L = 0, e.g. `rt.forget_vol` in rv64) never
  *   matches. dis.py lets it match any bytes, so `all` loops forever on the first undecodable byte.
+ * - Learning is cached (build/fiatm-cache, keyed by the library text and the fiat binary) and runs in
+ *   FIATM_JOBS processes; both give exactly the tables of one cold single-process learn (sections below).
  * - Errors set the message fm_error() gives (fm_seterr) and return NULL; only running out of memory exits.
  *
  * Probe protocol (src/fiat_cli.c run_probe_mode): query `POS FLOORS\tTEXT`, FLOORS `path=arm,...`; answer
@@ -26,6 +28,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fm.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,7 +239,11 @@ typedef struct {
 typedef struct { uint8_t *data; int len; char *sig; char **np; int *nna; int nnodes; } Asm;   /* sig: (p, arm) list */
 
 struct fm_dis {
-  pid_t pid; FILE *to, *from; char *tmpdir, *tmpfile;
+  pid_t pid; FILE *to, *from; char *tmpdir, *tmpfile, *fiat;
+  char *flat, *libbase; size_t nflat;   /* the flattened library, written for the probe when it starts */
+  int dead;                    /* the probe stopped answering: what was learned since is not to be trusted */
+  int started;                 /* start_probe has run (lazily, when the tables came from the cache) */
+  u64 key;                     /* cache key */
   RegClass *cls; int ncls, ccls;
   Rule *rules; int nrules, crules;
   Table *t; int nt, ct;
@@ -301,6 +308,8 @@ static Asm *parse_ok(char *resp) {
   return a;
 }
 
+static int start_probe(fm_dis *d, int parse);
+
 static const Asm *fasm(fm_dis *d, const char *text, u64 pos, const char *fl) {
   Sb k = {0};
   sb_puts(&k, text); sb_putc(&k, 0);
@@ -309,11 +318,13 @@ static const Asm *fasm(fm_dis *d, const char *text, u64 pos, const char *fl) {
   HEnt *e = hm_find(&d->memo, k.d, k.n, 0);
   if (e) { free(k.d); return e->v; }
   Asm *r = NULL;
+  if (!d->started && start_probe(d, 0)) d->dead = 1;
   if (d->to) {
     fprintf(d->to, "%s %s\t%s\n", pb, fl, text);
     fflush(d->to);
     char *line = NULL; size_t lc = 0;
     ssize_t n = getline(&line, &lc, d->from);
+    if (n <= 0) d->dead = 1;
     if (n > 0) {
       char *s = line, *t = line + n;
       while (s < t && pyspace((unsigned char)*s)) s++;
@@ -579,51 +590,59 @@ static int helper_head(const char *h) {   /* re.match(r'(rv|x|a|l|kw)\.', head) 
   return 0;
 }
 
-fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
-  fm_dis *d = xmalloc(sizeof *d);
-  d->pid = -1;
-  Sb flat = {0}; sb_puts(&flat, "");
-  char **seen = NULL; int nseen = 0, cseen = 0;
-  int rc = flatten(&flat, lib_path, &seen, &nseen, &cseen);
-  for (int i = 0; i < nseen; i++) free(seen[i]);
-  free(seen);
-  if (rc) { free(flat.d); fm_dis_free(d); return NULL; }
+/* ------------------------------------------------------------------ the probe process */
+
+static void drop_tmp(fm_dis *d) {
+  if (d->tmpfile) { unlink(d->tmpfile); free(d->tmpfile); d->tmpfile = NULL; }
+  if (d->tmpdir) { rmdir(d->tmpdir); free(d->tmpdir); d->tmpdir = NULL; }
+}
+
+/* Start `fiat --probe` on the flattened library and read its header (REG and RULE records until READY; other
+   records such as STATE and MEANS are not ours). parse = 0 (tables from the cache): the header is skipped. */
+static int start_probe(fm_dis *d, int parse) {
+  d->started = 1;
+  /* the flattened library in a private temporary directory, removed as soon as the probe has read it */
   const char *tdir = getenv("TMPDIR");
   Sb tp = {0}; sb_puts(&tp, tdir && *tdir ? tdir : "/tmp"); sb_puts(&tp, "/fmdisXXXXXX");
-  if (!mkdtemp(tp.d)) { fm_seterr("dis: mkdtemp: %s", strerror(errno)); free(tp.d); free(flat.d); fm_dis_free(d); return NULL; }
+  if (!mkdtemp(tp.d)) { fm_seterr("dis: mkdtemp: %s", strerror(errno)); free(tp.d); return -1; }
   d->tmpdir = tp.d;
-  const char *bn = strrchr(lib_path, '/'); bn = bn ? bn + 1 : lib_path;
-  Sb fp = {0}; sb_puts(&fp, d->tmpdir); sb_putc(&fp, '/'); sb_puts(&fp, bn);
+  Sb fp = {0}; sb_puts(&fp, d->tmpdir); sb_putc(&fp, '/'); sb_puts(&fp, d->libbase);
   d->tmpfile = fp.d;
   FILE *f = fopen(d->tmpfile, "wb");
-  if (!f || fwrite(flat.d, 1, flat.n, f) != flat.n) { fm_seterr("dis: cannot write %s", d->tmpfile); if (f) fclose(f); free(flat.d); fm_dis_free(d); return NULL; }
-  fclose(f); free(flat.d);
-
-  const char *fiat = fiat_path ? fiat_path : default_fiat();
+  int wok = f && fwrite(d->flat, 1, d->nflat, f) == d->nflat;
+  if (f && fclose(f)) wok = 0;
+  if (!wok) { fm_seterr("dis: cannot write %s", d->tmpfile); drop_tmp(d); return -1; }
   int pin[2], pout[2];
-  if (pipe(pin) || pipe(pout)) { fm_seterr("dis: pipe: %s", strerror(errno)); fm_dis_free(d); return NULL; }
+  if (pipe(pin)) { fm_seterr("dis: pipe: %s", strerror(errno)); drop_tmp(d); return -1; }
+  if (pipe(pout)) { fm_seterr("dis: pipe: %s", strerror(errno)); close(pin[0]); close(pin[1]); drop_tmp(d); return -1; }
+  /* no other process (a learning worker's probe) may hold these: EOF must reach the probe when we close */
+  fcntl(pin[0], F_SETFD, FD_CLOEXEC); fcntl(pin[1], F_SETFD, FD_CLOEXEC);
+  fcntl(pout[0], F_SETFD, FD_CLOEXEC); fcntl(pout[1], F_SETFD, FD_CLOEXEC);
   fflush(NULL);
   pid_t pid = fork();
-  if (pid < 0) { fm_seterr("dis: fork: %s", strerror(errno)); fm_dis_free(d); return NULL; }
+  if (pid < 0) {
+    fm_seterr("dis: fork: %s", strerror(errno));
+    close(pin[0]); close(pin[1]); close(pout[0]); close(pout[1]);
+    drop_tmp(d);
+    return -1;
+  }
   if (pid == 0) {
     dup2(pin[0], 0); dup2(pout[1], 1);
     close(pin[0]); close(pin[1]); close(pout[0]); close(pout[1]);
-    execl(fiat, fiat, "--probe", d->tmpfile, (char *)NULL);
-    fprintf(stderr, "dis: cannot run %s: %s\n", fiat, strerror(errno));
+    execl(d->fiat, d->fiat, "--probe", d->tmpfile, (char *)NULL);
+    fprintf(stderr, "dis: cannot run %s: %s\n", d->fiat, strerror(errno));
     _exit(127);
   }
   close(pin[0]); close(pout[1]);
   d->pid = pid;
   d->to = fdopen(pin[1], "w"); d->from = fdopen(pout[0], "r");
-
-  /* header: REG and RULE records until READY; other records (STATE, MEANS) are not ours */
   char *line = NULL; size_t lc = 0;
   char **tok = NULL; int nt = 0, ct = 0;
   int ready = 0;
   while (getline(&line, &lc, d->from) > 0) {
     split_ws(line, &tok, &nt, &ct);
     if (nt == 1 && !strcmp(tok[0], "READY")) { ready = 1; break; }
-    if (!nt) continue;
+    if (!nt || !parse) continue;
     if (!strcmp(tok[0], "REG") && nt == 4) {
       int c = find_cls(d, tok[1]);
       if (c < 0) { GROW(d->cls, d->ncls, d->ccls); c = d->ncls++; memset(&d->cls[c], 0, sizeof d->cls[c]); d->cls[c].name = xstrdup(tok[1]); }
@@ -668,8 +687,433 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
     }
   }
   free(line); free(tok);
-  if (!ready) { fm_seterr("dis: %s --probe %s ended before READY", fiat, lib_path); fm_dis_free(d); return NULL; }
+  drop_tmp(d);   /* the probe has read the library: it keeps it in memory from here on */
+  if (!ready) {
+    fm_seterr("dis: %s --probe %s ended before READY", d->fiat, d->libbase);
+    fclose(d->to); fclose(d->from); d->to = d->from = NULL;
+    return -1;
+  }
+  return 0;
+}
 
+/* ------------------------------------------------------------------ the learned-decoder cache
+ *
+ * build/fiatm-cache/dis-LIB-KEY.bin beside the fiat binary. KEY: 64-bit FNV-1a over CACHE_VERSION, the
+ * flattened library text and the bytes of the fiat binary, so a change to any of them misses. The file holds
+ * everything decoding reads (register names, rule patterns, tables), little-endian fixed widths, no pointers;
+ * not the probe answers (decoding checks assemble at the statement's address, which learning never used);
+ * it ends with the FNV-1a of all bytes before it. A file that does not parse in full is ignored and rewritten.
+ * Written to a temporary name and renamed, so a reader never sees half a file. FIATM_NO_CACHE=1 disables it. */
+
+#define CACHE_MAGIC "FMDIS\x1a\r\n"
+#define CACHE_VERSION "fm-dis-cache 1"
+
+static u64 fnv_more(u64 h, const void *p, size_t n) {
+  const unsigned char *k = p;
+  for (size_t i = 0; i < n; i++) { h ^= k[i]; h *= 1099511628211ull; }
+  return h;
+}
+
+typedef struct { Sb b; } W;
+static void w_u64(W *w, u64 v) { char c[8]; for (int i = 0; i < 8; i++) c[i] = (char)(v >> (8 * i)); sb_put(&w->b, c, 8); }
+static void w_i32(W *w, int v) { u64 u = (uint32_t)v; char c[4]; for (int i = 0; i < 4; i++) c[i] = (char)(u >> (8 * i)); sb_put(&w->b, c, 4); }
+static void w_i128(W *w, i128 v) { unsigned __int128 u = (unsigned __int128)v; w_u64(w, (u64)u); w_u64(w, (u64)(u >> 64)); }
+static void w_str(W *w, const char *s) { if (!s) { w_i32(w, -1); return; } w_i32(w, (int)strlen(s)); sb_put(&w->b, s, strlen(s)); }
+
+typedef struct { const unsigned char *p; size_t n, at; int bad; } R;
+static int r_need(R *r, size_t k) { if (r->bad || r->n - r->at < k) { r->bad = 1; return 0; } return 1; }
+static u64 r_u64(R *r) {
+  if (!r_need(r, 8)) return 0;
+  u64 v = 0;
+  for (int i = 0; i < 8; i++) v |= (u64)r->p[r->at + (size_t)i] << (8 * i);
+  r->at += 8; return v;
+}
+static int r_i32(R *r) {
+  if (!r_need(r, 4)) return 0;
+  uint32_t v = 0;
+  for (int i = 0; i < 4; i++) v |= (uint32_t)r->p[r->at + (size_t)i] << (8 * i);
+  r->at += 4; return (int)(int32_t)v;
+}
+static int r_count(R *r, int lim) {   /* a count in 0..lim, else the file is bad */
+  int v = r_i32(r);
+  if (v < 0 || v > lim) { r->bad = 1; return 0; }
+  return v;
+}
+static i128 r_i128(R *r) { u64 lo = r_u64(r), hi = r_u64(r); return (i128)(((unsigned __int128)hi << 64) | lo); }
+static char *r_str(R *r) {
+  int n = r_i32(r);
+  if (n == -1 && !r->bad) return NULL;
+  if (n < 0 || !r_need(r, (size_t)n)) { r->bad = 1; return xstrdup(""); }
+  char *s = xmalloc((size_t)n + 1);
+  memcpy(s, r->p + r->at, (size_t)n); r->at += (size_t)n;
+  return s;
+}
+
+static void write_table(W *wp, const fm_dis *d, const Table *t) {
+  const Rule *r = &d->rules[t->rule];
+  w_i32(wp, t->rule); w_i32(wp, t->L); w_i32(wp, t->ncols); w_i32(wp, t->nb); w_i32(wp, t->rel);
+  for (int k = 0; k < t->nw; k++) { w_u64(wp, t->f0[k]); w_u64(wp, t->mask[k]); }
+  for (int j = 0; j < t->ncols; j++) {
+    w_i32(wp, t->cn[j]); w_i128(wp, t->cd[j]);
+    for (int k = 0; k < t->nw; k++) w_u64(wp, t->cq[(size_t)j * (size_t)t->nw + (size_t)k]);
+  }
+  for (int b = 0; b < t->nb; b++) {
+    w_i32(wp, t->bpv[b]);
+    for (int k = 0; k < t->nw; k++) w_u64(wp, t->bvec[(size_t)b * (size_t)t->nw + (size_t)k]);
+    for (int k = 0; k < t->nm; k++) w_u64(wp, t->bmm[(size_t)b * (size_t)t->nm + (size_t)k]);
+  }
+  for (int k = 0; k < r->nn; k++) { w_i128(wp, t->base[k]); w_i32(wp, t->tops[k]); }
+  w_str(wp, t->fl);
+}
+
+/* one table; t starts zeroed, so a partial read frees cleanly; r->bad on any inconsistency */
+static void read_table(R *rp, const fm_dis *d, Table *t, int maxL) {
+  if (rp->bad) return;
+  t->rule = r_count(rp, d->nrules - 1); t->L = r_count(rp, maxL);
+  t->ncols = r_count(rp, 1 << 24); t->nb = r_count(rp, t->ncols); t->rel = r_i32(rp);
+  if (rp->bad) return;
+  t->nw = (t->L + 7) / 8; t->nm = (t->ncols + 63) / 64;
+  int nw = t->nw, nm = t->nm, nn = d->rules[t->rule].nn;
+  size_t need = (size_t)nw * 16 + (size_t)t->ncols * (20 + (size_t)nw * 8) + (size_t)t->nb * (4 + (size_t)(nw + nm) * 8)
+                + (size_t)nn * 20;
+  if (!r_need(rp, need)) return;
+  t->f0 = xmalloc((size_t)(nw + 1) * 8); t->mask = xmalloc((size_t)(nw + 1) * 8);
+  for (int j = 0; j < nw; j++) { t->f0[j] = r_u64(rp); t->mask[j] = r_u64(rp); }
+  t->cn = xmalloc((size_t)(t->ncols + 1) * sizeof *t->cn); t->cd = xmalloc((size_t)(t->ncols + 1) * sizeof *t->cd);
+  t->cq = xmalloc((size_t)(t->ncols + 1) * (size_t)(nw + 1) * 8);
+  for (int j = 0; j < t->ncols; j++) {
+    t->cn[j] = r_i32(rp); t->cd[j] = r_i128(rp);
+    if (t->cn[j] < 0 || t->cn[j] >= nn) rp->bad = 1;
+    for (int w = 0; w < nw; w++) t->cq[(size_t)j * (size_t)nw + (size_t)w] = r_u64(rp);
+  }
+  t->bpv = xmalloc((size_t)(t->nb + 1) * sizeof *t->bpv);
+  t->bvec = xmalloc((size_t)(t->nb + 1) * (size_t)(nw + 1) * 8);
+  t->bmm = xmalloc((size_t)(t->nb + 1) * (size_t)(nm + 1) * 8);
+  for (int b = 0; b < t->nb; b++) {
+    t->bpv[b] = r_i32(rp);
+    if (t->bpv[b] < 0 || t->bpv[b] >= 64 * nw) rp->bad = 1;
+    for (int w = 0; w < nw; w++) t->bvec[(size_t)b * (size_t)nw + (size_t)w] = r_u64(rp);
+    for (int w = 0; w < nm; w++) t->bmm[(size_t)b * (size_t)nm + (size_t)w] = r_u64(rp);
+  }
+  t->base = xmalloc((size_t)(nn + 1) * sizeof *t->base); t->tops = xmalloc((size_t)(nn + 1) * sizeof *t->tops);
+  for (int j = 0; j < nn; j++) { t->base[j] = r_i128(rp); t->tops[j] = r_i32(rp); }
+  t->fl = r_str(rp);
+  if (!t->fl) rp->bad = 1;
+}
+
+static void cache_save(fm_dis *d, const char *path) {
+  W w = {{0}};
+  sb_put(&w.b, CACHE_MAGIC, 8);
+  w_str(&w, CACHE_VERSION);
+  w_u64(&w, d->key);
+  w_i32(&w, d->ncls);
+  for (int i = 0; i < d->ncls; i++) {
+    const RegClass *c = &d->cls[i];
+    w_str(&w, c->name); w_i32(&w, c->n);
+    for (int k = 0; k < c->n; k++) { w_u64(&w, (u64)c->val[k]); w_str(&w, c->nm[k]); }
+  }
+  w_i32(&w, d->nrules);
+  for (int i = 0; i < d->nrules; i++) {
+    const Rule *r = &d->rules[i];
+    w_i32(&w, r->ni);
+    for (int k = 0; k < r->ni; k++) { w_str(&w, r->it[k].s); w_i32(&w, r->it[k].name); w_i32(&w, r->it[k].cls); }
+    w_i32(&w, r->nn);
+    for (int k = 0; k < r->nn; k++) w_str(&w, r->names[k]);
+    w_i32(&w, r->ncap);
+    for (int k = 0; k < r->ncap; k++) { w_i32(&w, r->capn[k]); w_i32(&w, r->capc[k]); }
+    w_i32(&w, r->nfree);
+    for (int k = 0; k < r->nfree; k++) w_i32(&w, r->freev[k]);
+    w_i32(&w, r->missing);
+  }
+  w_i32(&w, d->maxL);
+  w_i32(&w, d->nt);
+  for (int i = 0; i < d->nt; i++) write_table(&w, d, &d->t[i]);
+  w_u64(&w, fnv_more(1469598103934665603ull, w.b.d, w.b.n));
+  /* atomically: a temporary name in the same directory, then rename */
+  Sb tmp = {0};
+  char pb[32]; snprintf(pb, sizeof pb, ".%ld.tmp", (long)getpid());
+  sb_puts(&tmp, path); sb_puts(&tmp, pb);
+  FILE *f = fopen(tmp.d, "wb");
+  int ok = f && fwrite(w.b.d, 1, w.b.n, f) == w.b.n;
+  if (f && fclose(f)) ok = 0;
+  if (!ok || rename(tmp.d, path)) { unlink(tmp.d); fm_seterr("dis: cannot write the cache %s", path); }
+  free(tmp.d); free(w.b.d);
+}
+
+/* 0: loaded; -1: missing or not valid (d left without rules and tables) */
+static int cache_load(fm_dis *d, const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return -1;
+  Sb raw = {0};
+  char buf[65536]; size_t k;
+  while ((k = fread(buf, 1, sizeof buf, f)) > 0) sb_put(&raw, buf, k);
+  fclose(f);
+  R r = {(const unsigned char *)raw.d, raw.n, 0, 0};
+  if (raw.n < 16 || memcmp(raw.d, CACHE_MAGIC, 8)) { free(raw.d); return -1; }
+  R tail = {(const unsigned char *)raw.d, raw.n, raw.n - 8, 0};
+  if (r_u64(&tail) != fnv_more(1469598103934665603ull, raw.d, raw.n - 8)) { free(raw.d); return -1; }
+  r.n = raw.n - 8; r.at = 8;
+  char *ver = r_str(&r);
+  int good = ver && !strcmp(ver, CACHE_VERSION) && r_u64(&r) == d->key && !r.bad;
+  free(ver);
+  if (!good) { free(raw.d); return -1; }
+  const int LIM = 1 << 24;
+  d->ncls = d->ccls = r_count(&r, LIM);
+  d->cls = xmalloc((size_t)(d->ncls + 1) * sizeof *d->cls);
+  for (int i = 0; i < d->ncls && !r.bad; i++) {
+    RegClass *c = &d->cls[i];
+    c->name = r_str(&r); c->n = c->cap = r_count(&r, LIM);
+    c->val = xmalloc((size_t)(c->n + 1) * sizeof *c->val); c->nm = xmalloc((size_t)(c->n + 1) * sizeof *c->nm);
+    for (int j = 0; j < c->n && !r.bad; j++) { c->val[j] = (i64)r_u64(&r); c->nm[j] = r_str(&r); }
+    if (!c->name || !c->nm) r.bad = 1;
+  }
+  if (!r.bad) {
+    d->nrules = d->crules = r_count(&r, LIM);
+    d->rules = xmalloc((size_t)(d->nrules + 1) * sizeof *d->rules);
+  }
+  for (int i = 0; i < d->nrules && !r.bad; i++) {
+    Rule *ru = &d->rules[i];
+    ru->ni = r_count(&r, LIM);
+    ru->it = xmalloc((size_t)(ru->ni + 1) * sizeof *ru->it);
+    ru->clsname = xmalloc((size_t)(ru->ni + 1) * sizeof *ru->clsname);
+    for (int j = 0; j < ru->ni && !r.bad; j++) { ru->it[j].s = r_str(&r); ru->it[j].name = r_i32(&r); ru->it[j].cls = r_i32(&r); }
+    ru->nn = r_count(&r, LIM);
+    ru->names = xmalloc((size_t)(ru->nn + 1) * sizeof *ru->names);
+    for (int j = 0; j < ru->nn && !r.bad; j++) ru->names[j] = r_str(&r);
+    ru->ncap = r_count(&r, ru->ni);
+    ru->capn = xmalloc((size_t)(ru->ni + 1) * sizeof *ru->capn);
+    ru->capc = xmalloc((size_t)(ru->ni + 1) * sizeof *ru->capc);
+    ru->freev = xmalloc((size_t)(ru->ni + 1) * sizeof *ru->freev);
+    for (int j = 0; j < ru->ncap && !r.bad; j++) { ru->capn[j] = r_i32(&r); ru->capc[j] = r_i32(&r); }
+    ru->nfree = r_count(&r, ru->ni);
+    for (int j = 0; j < ru->nfree && !r.bad; j++) ru->freev[j] = r_i32(&r);
+    ru->missing = r_i32(&r);
+    /* every index in range: a decoder from a bad file must not read outside its arrays */
+    for (int j = 0; j < ru->ni && !r.bad; j++) {
+      const Item *x = &ru->it[j];
+      if (!x->s || x->name < -1 || x->name >= ru->nn || x->cls < -1 || x->cls >= d->ncls) r.bad = 1;
+    }
+    for (int j = 0; j < ru->nn && !r.bad; j++) if (!ru->names[j]) r.bad = 1;
+    for (int j = 0; j < ru->ncap && !r.bad; j++)
+      if (ru->capn[j] < 0 || ru->capn[j] >= ru->nn || ru->capc[j] < -1 || ru->capc[j] >= d->ncls) r.bad = 1;
+    for (int j = 0; j < ru->nfree && !r.bad; j++) if (ru->freev[j] < 0 || ru->freev[j] >= ru->nn) r.bad = 1;
+  }
+  if (!r.bad) {
+    d->maxL = r_count(&r, 1 << 20);
+    d->nt = d->ct = r_count(&r, LIM);
+    d->t = xmalloc((size_t)(d->nt + 1) * sizeof *d->t);
+  }
+  for (int i = 0; i < d->nt && !r.bad; i++) read_table(&r, d, &d->t[i], d->maxL);
+  if (r.bad || r.at != r.n) {
+    /* the caller forgets what was read (all arrays start zeroed, so a partial read frees cleanly) and relearns */
+    free(raw.d);
+    return -1;
+  }
+  free(raw.d);
+  return 0;
+}
+
+/* free d's tables only */
+static void forget_only_tables(fm_dis *d) {
+  for (int i = 0; i < d->nt; i++) {
+    Table *t = &d->t[i];
+    free(t->f0); free(t->mask); free(t->cn); free(t->cd); free(t->cq); free(t->bpv); free(t->bvec); free(t->bmm);
+    free(t->base); free(t->fl); free(t->tops);
+  }
+  free(d->t); d->t = NULL; d->nt = d->ct = 0;
+}
+
+/* forget a partly loaded cache (classes, rules, tables), as if nothing was read */
+static void forget_tables(fm_dis *d) {
+  for (int i = 0; i < d->ncls; i++) {
+    for (int k = 0; k < d->cls[i].n; k++) free(d->cls[i].nm ? d->cls[i].nm[k] : NULL);
+    free(d->cls[i].nm); free(d->cls[i].val); free(d->cls[i].name);
+  }
+  free(d->cls); d->cls = NULL; d->ncls = d->ccls = 0;
+  for (int i = 0; i < d->nrules; i++) {
+    Rule *r = &d->rules[i];
+    for (int k = 0; k < r->ni; k++) { if (r->it) free(r->it[k].s); if (r->clsname) free(r->clsname[k]); }
+    for (int k = 0; k < r->nn; k++) if (r->names) free(r->names[k]);
+    free(r->it); free(r->clsname); free(r->names); free(r->capn); free(r->capc); free(r->freev);
+  }
+  free(d->rules); d->rules = NULL; d->nrules = d->crules = 0;
+  for (int i = 0; i < d->nt; i++) {
+    Table *t = &d->t[i];
+    free(t->f0); free(t->mask); free(t->cn); free(t->cd); free(t->cq); free(t->bpv); free(t->bvec); free(t->bmm);
+    free(t->base); free(t->fl); free(t->tops);
+  }
+  free(d->t); d->t = NULL; d->nt = d->ct = 0;
+  d->maxL = 0;
+}
+
+static char *cache_path(fm_dis *d, const char *lib_path) {
+  if (getenv("FIATM_NO_CACHE") && !strcmp(getenv("FIATM_NO_CACHE"), "1")) return NULL;
+  Sb p = {0};
+  const char *sl = strrchr(d->fiat, '/');
+  if (sl) sb_put(&p, d->fiat, (size_t)(sl - d->fiat)); else sb_puts(&p, ".");
+  sb_puts(&p, "/fiatm-cache");
+  if (mkdir(p.d, 0777) && errno != EEXIST) { free(p.d); return NULL; }
+  const char *bn = strrchr(lib_path, '/'); bn = bn ? bn + 1 : lib_path;
+  size_t bl = strlen(bn);
+  if (bl > 3 && !strcmp(bn + bl - 3, ".fi")) bl -= 3;
+  char kb[24]; snprintf(kb, sizeof kb, "%016llx", (unsigned long long)d->key);
+  sb_puts(&p, "/dis-"); sb_put(&p, bn, bl); sb_putc(&p, '-'); sb_puts(&p, kb); sb_puts(&p, ".bin");
+  return p.d;
+}
+
+/* ------------------------------------------------------------------ learning in parallel
+ *
+ * FIATM_JOBS processes (default: online CPUs; 1: all in this one). Rule ri goes to share ri % jobs; share 0 is
+ * learned here, each other share in a forked worker with its own `fiat --probe`, which sends its tables back
+ * through a pipe (write_table records, then the FNV-1a of them). learn_rule reads nothing learned for another
+ * rule (only REG, the rule itself and probe answers, which depend only on the query), so merging the shares
+ * back in rule order gives exactly the tables of a single-process learn, whatever order workers finish in. The
+ * length sort and the decoding passes (`one`, `enum`) run after the merge. A worker that fails (no probe, a
+ * crash, a short or corrupt answer) has its share relearned here, so the result never depends on it. */
+
+typedef struct { Table *t; int n; } Share;
+
+static void take_tables(fm_dis *d, Share *sh) { sh->t = d->t; sh->n = d->nt; d->t = NULL; d->nt = d->ct = 0; }
+
+static void learn_share(fm_dis *d, int k, int jobs) {
+  for (int ri = k; ri < d->nrules; ri += jobs) learn_rule(d, ri);
+}
+
+static int write_all(int fd, const char *p, size_t n) {
+  while (n) {
+    ssize_t w = write(fd, p, n);
+    if (w < 0) { if (errno == EINTR) continue; return -1; }
+    p += w; n -= (size_t)w;
+  }
+  return 0;
+}
+
+static void worker(fm_dis *d, int k, int jobs, int fd) {
+  /* the parent's probe is not ours: drop our copies of its pipes, start our own */
+  if (d->to) fclose(d->to);
+  if (d->from) fclose(d->from);
+  d->to = d->from = NULL; d->pid = -1; d->started = 0;
+  if (start_probe(d, 0)) _exit(1);
+  learn_share(d, k, jobs);
+  if (d->dead) _exit(1);
+  W w = {{0}};
+  w_i32(&w, d->nt);
+  for (int i = 0; i < d->nt; i++) write_table(&w, d, &d->t[i]);
+  w_u64(&w, fnv_more(1469598103934665603ull, w.b.d, w.b.n));
+  int rc = write_all(fd, w.b.d, w.b.n);
+  close(fd);
+  fclose(d->to); fclose(d->from);
+  int st; waitpid(d->pid, &st, 0);
+  _exit(rc ? 1 : 0);
+}
+
+/* read a worker's answer; 0 and its tables, or -1 */
+static int read_share(fm_dis *d, int fd, Share *sh) {
+  Sb raw = {0};
+  char buf[65536];
+  for (;;) {
+    ssize_t n = read(fd, buf, sizeof buf);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    sb_put(&raw, buf, (size_t)n);
+  }
+  if (raw.n < 12) { free(raw.d); return -1; }
+  R tail = {(const unsigned char *)raw.d, raw.n, raw.n - 8, 0};
+  if (r_u64(&tail) != fnv_more(1469598103934665603ull, raw.d, raw.n - 8)) { free(raw.d); return -1; }
+  R r = {(const unsigned char *)raw.d, raw.n - 8, 0, 0};
+  sh->n = r_count(&r, 1 << 24);
+  sh->t = xmalloc((size_t)(sh->n + 1) * sizeof *sh->t);
+  for (int i = 0; i < sh->n && !r.bad; i++) read_table(&r, d, &sh->t[i], 1 << 20);
+  free(raw.d);
+  if (r.bad || r.at != r.n) {
+    d->t = sh->t; d->nt = sh->n; forget_only_tables(d);
+    sh->t = NULL; sh->n = 0;
+    return -1;
+  }
+  return 0;
+}
+
+static void learn_all(fm_dis *d) {
+  const char *e = getenv("FIATM_JOBS");
+  long jobs = e && *e ? strtol(e, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
+  if (jobs > d->nrules) jobs = d->nrules;
+  if (jobs < 2) { learn_share(d, 0, 1); return; }
+  int J = (int)jobs;
+  pid_t *pid = xmalloc((size_t)J * sizeof *pid);
+  int *fd = xmalloc((size_t)J * sizeof *fd);
+  Share *sh = xmalloc((size_t)J * sizeof *sh);
+  fflush(NULL);
+  for (int k = 1; k < J; k++) {
+    int p[2];
+    pid[k] = -1; fd[k] = -1;
+    if (pipe(p)) continue;                           /* relearned here below */
+    fcntl(p[0], F_SETFD, FD_CLOEXEC); fcntl(p[1], F_SETFD, FD_CLOEXEC);
+    pid[k] = fork();
+    if (pid[k] == 0) { close(p[0]); worker(d, k, J, p[1]); }
+    close(p[1]);
+    if (pid[k] < 0) { close(p[0]); continue; }
+    fd[k] = p[0];
+  }
+  learn_share(d, 0, J);
+  take_tables(d, &sh[0]);
+  for (int k = 1; k < J; k++) {
+    int ok = -1;
+    if (fd[k] >= 0) { ok = read_share(d, fd[k], &sh[k]); close(fd[k]); }
+    if (pid[k] > 0) {
+      int st;
+      while (waitpid(pid[k], &st, 0) < 0 && errno == EINTR) {}
+      if (!WIFEXITED(st) || WEXITSTATUS(st)) ok = -1;
+    }
+    if (ok) {
+      if (sh[k].t) { d->t = sh[k].t; d->nt = sh[k].n; forget_only_tables(d); }
+      learn_share(d, k, J);
+      take_tables(d, &sh[k]);
+    }
+  }
+  /* merge in rule order: a rule's tables are contiguous in its share, in the order it learned them */
+  int total = 0, *at = xmalloc((size_t)J * sizeof *at);
+  for (int k = 0; k < J; k++) { total += sh[k].n; at[k] = 0; }
+  d->t = xmalloc((size_t)(total + 1) * sizeof *d->t); d->nt = 0; d->ct = total + 1; d->maxL = 0;
+  for (int ri = 0; ri < d->nrules; ri++) {
+    Share *s = &sh[ri % J];
+    while (at[ri % J] < s->n && s->t[at[ri % J]].rule == ri) {
+      Table *t = &s->t[at[ri % J]++];
+      if (t->L > d->maxL) d->maxL = t->L;
+      d->t[d->nt++] = *t;
+    }
+  }
+  for (int k = 0; k < J; k++) free(sh[k].t);
+  free(at); free(sh); free(fd); free(pid);
+}
+
+fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
+  fm_dis *d = xmalloc(sizeof *d);
+  const char *bn;
+  d->pid = -1;
+  Sb flat = {0}; sb_puts(&flat, "");
+  char **seen = NULL; int nseen = 0, cseen = 0;
+  int rc = flatten(&flat, lib_path, &seen, &nseen, &cseen);
+  for (int i = 0; i < nseen; i++) free(seen[i]);
+  free(seen);
+  if (rc) { free(flat.d); fm_dis_free(d); return NULL; }
+  d->libbase = xstrdup((bn = strrchr(lib_path, '/')) ? bn + 1 : lib_path);
+  d->fiat = xstrdup(fiat_path ? fiat_path : default_fiat());
+
+  /* the cache key: version, library text, fiat binary */
+  u64 h = fnv_more(1469598103934665603ull, CACHE_VERSION, sizeof CACHE_VERSION);
+  h = fnv_more(h, flat.d, flat.n);
+  d->flat = flat.d; d->nflat = flat.n;
+  FILE *fb = fopen(d->fiat, "rb");
+  if (!fb) { fm_seterr("dis: cannot read %s: %s", d->fiat, strerror(errno)); fm_dis_free(d); return NULL; }
+  char buf[65536]; size_t k;
+  while ((k = fread(buf, 1, sizeof buf, fb)) > 0) h = fnv_more(h, buf, k);
+  fclose(fb);
+  d->key = h;
+  char *cpath = cache_path(d, lib_path);
+  if (cpath && cache_load(d, cpath) == 0) { free(cpath); return d; }   /* the probe starts on first use */
+  forget_tables(d);
+
+  if (start_probe(d, 1)) { free(cpath); fm_dis_free(d); return NULL; }
   /* resolve classes (all REG records are in by now) and the capture lists */
   for (int ri = 0; ri < d->nrules; ri++) {
     Rule *r = &d->rules[ri];
@@ -685,7 +1129,8 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
       if (!r->clsname[i]) r->freev[r->nfree++] = x->name;
     }
   }
-  for (int ri = 0; ri < d->nrules; ri++) learn_rule(d, ri);
+  learn_all(d);
+  if (d->dead) { fm_seterr("dis: %s --probe stopped answering while learning", d->fiat); free(cpath); fm_dis_free(d); return NULL; }
   /* stable sort by length, longest first (a counting sort): equal lengths keep their order of learning */
   {
     int maxL = d->maxL;
@@ -697,6 +1142,8 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
     free(d->t); d->t = st; d->ct = d->nt + 1;
     free(cnt);
   }
+  if (cpath) cache_save(d, cpath);
+  free(cpath);
   return d;
 }
 
@@ -705,8 +1152,8 @@ void fm_dis_free(fm_dis *d) {
   if (d->to) fclose(d->to);
   if (d->from) fclose(d->from);
   if (d->pid > 0) { int st; waitpid(d->pid, &st, 0); }
-  if (d->tmpfile) { unlink(d->tmpfile); free(d->tmpfile); }
-  if (d->tmpdir) { rmdir(d->tmpdir); free(d->tmpdir); }
+  drop_tmp(d);
+  free(d->fiat); free(d->flat); free(d->libbase);
   for (int i = 0; i < d->ncls; i++) {
     for (int k = 0; k < d->cls[i].n; k++) free(d->cls[i].nm[k]);
     free(d->cls[i].nm); free(d->cls[i].val); free(d->cls[i].name);

@@ -30,6 +30,11 @@ The decoder (`tools/fm/dis.c`) is built from a library's rules when the simulato
 
 If the bytes match no rule, the simulator stops with `cannot decode`. That is a gap in the rules, not in the simulator.
 
+Learning runs `fiat --probe` once per probe and dominates start-up (x86-64: about 75 s in one process). Two things cut it:
+
+- **Workers.** Rules are shared among `FIATM_JOBS` processes (default: one per online CPU), each with its own probe; the tables merge back in rule order, so the result is byte-identical to one process (x86-64: 26 s with 4).
+- **A cache.** The learned tables are kept in `build/fiatm-cache/`, keyed by a hash of the flattened library and the fiat binary, so a change to either relearns. A later start loads them in milliseconds. A damaged file is ignored and rebuilt; `FIATM_NO_CACHE=1` turns the cache off.
+
 ### 2.2 Executing: the statement's meaning
 
 The meanings reader (`tools/fm/means.c`) finds the rule that would assemble that text (later outranks earlier, [`SPEC.md`](../SPEC.md) §5) and binds its meaning to the operands. That gives a small IR: register and scalar writes, loads, stores, `if`, `pc`, `trap`.
@@ -87,4 +92,4 @@ Where this sits among the other checks on meanings is described in [MEANINGS](ME
 - Static ELF only: no dynamic loader, no threads, no signals.
 - Only the system calls above.
 - Instructions without meanings (SIMD, AArch64 `mrs`/`msr`/`sys`) stop the run.
-- Learning the decoder takes one to five minutes at start. Compiling meanings to host code for a JIT is the next step of `#108`.
+- The first start after a library or fiat change learns the decoder (seconds to a minute). Compiling meanings to host code for a JIT is the next step of `#108`.

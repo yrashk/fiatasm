@@ -2,6 +2,7 @@
  *
  *   fiatm sim [--lib FILE] [--stats] [--undef V|stop] ELF [ARG ...]   run an ELF on rules and meanings
  *   fiatm means LIB[,LIB...] [STATEMENT]                               list meanings, or bind one statement
+ *   fiatm dis LIB IMAGE [ADDRESS [SKIP [LENGTH]]]                     disassemble: the rules run backwards
  *   fiatm serve [--dis LIB] LIB[,LIB...]                               requests for the Python checkers (serve.c)
  *
  * The binary lives in build/; libraries are found under the repository root, its parent. */
@@ -60,8 +61,9 @@ static int means_main(int argc, char **argv) {
 int main(int argc, char **argv) {
   g_argv0 = argv[0];
   if (argc >= 2 && !strcmp(argv[1], "sim")) return fm_sim_main(argc - 2, argv + 2);
+  if (argc >= 2 && !strcmp(argv[1], "dis")) return fm_dis_main(argc - 1, argv + 1);
   if (argc >= 2 && !strcmp(argv[1], "serve")) return fm_serve_main(argc - 2, argv + 2);
   if (argc >= 2 && !strcmp(argv[1], "means")) return means_main(argc - 2, argv + 2);
-  fprintf(stderr, "usage: fiatm sim|means|serve ...\n");
+  fprintf(stderr, "usage: fiatm sim|means|serve|dis ...\n");
   return 2;
 }
