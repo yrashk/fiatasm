@@ -204,22 +204,27 @@ class ModelWriter {
 // head@hash for a rule parsed by w (SPEC 11).
 inline std::string rule_id(const World &w, const Rule &r) { return ModelWriter(w).rule_id(r); }
 
+// The canonical model of a loaded program: its world, top-level and overlay nodes.
+inline std::string render(const World &w, const std::vector<NodeId> &top, const std::vector<NodeId> &over) {
+  ModelWriter m(w);
+  std::vector<std::string> out{std::string(MODEL_VERSION)};
+  m.body(top, 0, out);
+  if (!over.empty()) {
+    out.push_back("overlays");
+    m.body(over, 1, out);
+    out.push_back("end");
+  }
+  for (const Extra &e : w.extras) m.extra(e, out);
+  std::string s;
+  for (const auto &l : out) { s += l; s += '\n'; }
+  return s;
+}
+
 // The canonical model of the program at path and its overlays, as text. Throws Diagnostics or Die.
 template <Reader R = decltype(&read_file)>
 std::string dump_model(const std::string &path, std::vector<std::string> overlays = {}, R read = &read_file) {
   Program pr = parse_program(path, {}, std::move(overlays), read);
-  ModelWriter m(*pr.w);
-  std::vector<std::string> out{std::string(MODEL_VERSION)};
-  m.body(pr.top, 0, out);
-  if (!pr.over.empty()) {
-    out.push_back("overlays");
-    m.body(pr.over, 1, out);
-    out.push_back("end");
-  }
-  for (const Extra &e : pr.w->extras) m.extra(e, out);
-  std::string s;
-  for (const auto &l : out) { s += l; s += '\n'; }
-  return s;
+  return render(*pr.w, pr.top, pr.over);
 }
 
 }  // namespace fiat

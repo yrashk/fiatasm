@@ -232,23 +232,28 @@ pub fn dump_model(
 ) -> Result<String, Error> {
     guarded(|| {
         let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read);
-        let mut out = vec![VERSION.as_bytes().to_vec()];
-        body(&w, &top, 0, &mut out);
-        if !over.is_empty() {
-            out.push(b"overlays".to_vec());
-            body(&w, &over, 1, &mut out);
-            out.push(b"end".to_vec());
-        }
-        for e in &w.extras {
-            extra(&w, e, &mut out);
-        }
-        let mut s = Vec::new();
-        for l in out {
-            s.extend_from_slice(&l);
-            s.push(b'\n');
-        }
-        Ok(latin1(&s))
+        Ok(latin1(&render(&w, &top, &over)))
     })
+}
+
+/// The canonical model of a loaded program: its world, top-level and overlay nodes, as bytes.
+pub fn render(w: &World, top: &[NodeId], over: &[NodeId]) -> Vec<u8> {
+    let mut out = vec![VERSION.as_bytes().to_vec()];
+    body(w, top, 0, &mut out);
+    if !over.is_empty() {
+        out.push(b"overlays".to_vec());
+        body(w, over, 1, &mut out);
+        out.push(b"end".to_vec());
+    }
+    for e in &w.extras {
+        extra(w, e, &mut out);
+    }
+    let mut s = Vec::new();
+    for l in out {
+        s.extend_from_slice(&l);
+        s.push(b'\n');
+    }
+    s
 }
 
 /// SHA-256 (FIPS 180-4).

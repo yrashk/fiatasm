@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runner for files written by `fiat-cpp --emit-code` (docs/CODEGEN.md, tests/codegen_check.py):
+#   fiat-cpp-gen --ext | GEN.cpp --dump-model OUT | GEN.cpp OUT [ARG...]
+# Compiles GEN.cpp (pure data) at -O0 and links it with src/genrun.cpp, built once at -O2.
+# Executables are cached in build/gen by GEN's size and CRC; a newer runner invalidates them.
+d=$(dirname "$0")
+[ "$1" = --ext ] && { echo .cpp; exit 0; }
+[ $# -ge 2 ] && [ -r "$1" ] || { echo "usage: fiat-cpp-gen --ext | GEN.cpp --dump-model OUT | GEN.cpp OUT [ARG...]" >&2; exit 2; }
+cxx=${CXX:-c++}
+o="$d/build/genrun.o"
+mkdir -p "$d/build/gen" || exit 70
+if [ ! -f "$o" ] || [ -n "$(find "$d/src/genrun.cpp" "$d/include" -newer "$o" 2>/dev/null | head -1)" ]; then
+  $cxx -std=c++20 -O2 -Wall -Wextra -I"$d/include" -c -o "$o.$$" "$d/src/genrun.cpp" >&2 && mv "$o.$$" "$o" || exit 70
+fi
+exe="$d/build/gen/$(cksum < "$1" | tr ' ' '-')"
+if [ ! -x "$exe" ] || [ "$o" -nt "$exe" ]; then
+  $cxx -std=c++20 -O0 -I"$d/include" -c -x c++ -o "$exe.$$.o" "$1" >&2 &&
+    $cxx -o "$exe.$$" "$o" "$exe.$$.o" -lpthread >&2 && mv "$exe.$$" "$exe" || { rm -f "$exe.$$" "$exe.$$.o"; exit 70; }
+  rm -f "$exe.$$.o"
+fi
+shift
+exec "$exe" "$@"

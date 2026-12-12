@@ -1,0 +1,31 @@
+#!/bin/sh
+# Runner for modules written by `fiat-rust --emit-code` (docs/CODEGEN.md, tests/codegen_check.py):
+#   fiat-rust-gen --ext | GEN.rs --dump-model OUT | GEN.rs OUT [ARG...]
+# Compiles GEN.rs against the port's rlib with rustc (offline, opt-level 1) into
+# target/gen/KEY, KEY a hash of GEN.rs; reused while the rlib is older than the binary.
+d=$(cd "$(dirname "$0")" && pwd)
+[ "$1" = --ext ] && { echo .rs; exit 0; }
+[ $# -ge 2 ] || { echo "usage: fiat-rust-gen --ext | GEN.rs --dump-model OUT | GEN.rs OUT [ARG...]" >&2; exit 2; }
+lib="$d/target/release/libfiat.rlib"
+if [ ! -f "$lib" ] || [ -n "$(find "$d/src" "$d/Cargo.toml" -newer "$lib" 2>/dev/null | head -1)" ]; then
+  cargo build -q --release --offline --manifest-path "$d/Cargo.toml" >&2 || exit 70
+fi
+gen=$1; shift
+key=$(sha256sum < "$gen" | cut -c1-16) || exit 70
+c="$d/target/gen/$key"
+exe="$c/gen"
+if [ ! -x "$exe" ] || [ "$lib" -nt "$exe" ]; then
+  mkdir -p "$c" || exit 70
+  t=$(mktemp -d "$c/build.XXXXXX") || exit 70
+  cp "$gen" "$t/gen.rs" &&
+  printf '%s\n' '//! Generated runner: fiat::genrun over the module in gen.rs.' \
+    '#[path = "gen.rs"]' 'mod generated;' \
+    'fn main() {' '    fiat::genrun::on_big_stack(|| fiat::genrun::main(&generated::PROGRAM))' '}' > "$t/main.rs" &&
+  rustc --edition 2021 -C opt-level=1 --crate-name fiat_gen --extern fiat="$lib" \
+    -L "dependency=$d/target/release/deps" -o "$t/gen" "$t/main.rs" >&2 &&
+  mv "$t/gen" "$exe"
+  rc=$?
+  rm -rf "$t"
+  [ $rc -eq 0 ] || exit 70
+fi
+exec "$exe" "$@"

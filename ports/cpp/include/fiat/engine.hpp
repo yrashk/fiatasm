@@ -962,11 +962,34 @@ class World {
 };
 
 // A loaded and parsed program, not yet settled: the root's top-level nodes, the overlay nodes
-// (source `with` files, then --with files) and the oldest overlay shape.
+// (source `with` files, then --with files) and the oldest overlay shape (set by link_program).
 struct Program { std::unique_ptr<World> w; std::vector<NodeId> top, over; ShapeId lastover; };
 
-// Load and parse the program at path and its overlays without running it. Units named by
-// `use` are built while loading (SPEC 10.2). Throws Diagnostics or Die.
+// Put overlay rules and shapes above the program's (SPEC 12). Returns the oldest overlay shape.
+inline ShapeId link_program(World &w, const std::vector<NodeId> &over) {
+  for (NodeId n : over) {
+    Node &x = at(w.nodes, n);
+    if (x.k == Kind::Rule) {
+      Rule &r = at(w.rules, x.rule); SymId h = as<Id>(r.pat[0].t)->sym;
+      r.over = true; r.older = w.S(h).over; w.S(h).over = x.rule;
+    } else if (x.k == Kind::Shape) {
+      at(w.shapes, x.shape).older = w.overshapes; w.overshapes = x.shape;
+    } else die(x.w, "an overlay holds only rules");
+  }
+  ShapeId last = w.overshapes;
+  while (last && at(w.shapes, last).older) last = at(w.shapes, last).older;
+  return last;
+}
+
+// Settle a linked program and return its image. Throws Diagnostics or Die.
+inline std::string run_program(World &w, const std::vector<NodeId> &top, ShapeId lastover) {
+  w.settle(top, lastover);
+  if (!w.errs.empty()) throw Diagnostics{w.errs};
+  return w.out;
+}
+
+// Load and parse the program at path and its overlays without running it, then link the
+// overlays. Units named by `use` are built while loading (SPEC 10.2). Throws Diagnostics or Die.
 template <Reader R = decltype(&read_file)>
 Program parse_program(const std::string &path, std::vector<std::string> args = {}, std::vector<std::string> overlays = {}, R read = &read_file) {
   auto ctx = std::make_shared<Ctx>();
@@ -981,17 +1004,7 @@ Program parse_program(const std::string &path, std::vector<std::string> args = {
   files.insert(files.end(), overlays.begin(), overlays.end());
   for (const auto &p : files) { w.lines.clear(); w.load(p, 0); w.parse(pr.over, 0, false); }
   ctx->loading_overlay = false;
-  for (NodeId n : pr.over) {
-    Node &x = at(w.nodes, n);
-    if (x.k == Kind::Rule) {
-      Rule &r = at(w.rules, x.rule); SymId h = as<Id>(r.pat[0].t)->sym;
-      r.over = true; r.older = w.S(h).over; w.S(h).over = x.rule;
-    } else if (x.k == Kind::Shape) {
-      at(w.shapes, x.shape).older = w.overshapes; w.overshapes = x.shape;
-    } else die(x.w, "an overlay holds only rules");
-  }
-  pr.lastover = w.overshapes;
-  while (pr.lastover && at(w.shapes, pr.lastover).older) pr.lastover = at(w.shapes, pr.lastover).older;
+  pr.lastover = link_program(w, pr.over);
   return pr;
 }
 
@@ -1000,10 +1013,7 @@ Program parse_program(const std::string &path, std::vector<std::string> args = {
 template <Reader R = decltype(&read_file)>
 std::string assemble(const std::string &path, std::vector<std::string> args = {}, std::vector<std::string> overlays = {}, R read = &read_file) {
   Program pr = parse_program(path, std::move(args), std::move(overlays), read);
-  World &w = *pr.w;
-  w.settle(pr.top, pr.lastover);
-  if (!w.errs.empty()) throw Diagnostics{w.errs};
-  return w.out;
+  return run_program(*pr.w, pr.top, pr.lastover);
 }
 
 }  // namespace fiat

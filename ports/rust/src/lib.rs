@@ -11,8 +11,11 @@ use std::collections::HashMap as StdHashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
+pub mod built;
+pub mod codegen;
+pub mod genrun;
 mod model;
-pub use model::{dump_model, rule_id};
+pub use model::{dump_model, render, rule_id};
 
 /// A fast multiplicative hasher for the symbol and ghost tables. Only lookups
 /// go through it; nothing iterates these maps in an order that reaches output.
@@ -1865,6 +1868,19 @@ pub fn parse_program(
     overlays: Vec<Vec<u8>>,
     read: Option<Reader>,
 ) -> (World, Vec<NodeId>, Vec<NodeId>, Option<ShapeId>) {
+    let (mut w, top, over) = load_program(path, args, overlays, read);
+    let lastover = link_program(&mut w, &over);
+    (w, top, over, lastover)
+}
+
+/// The model before linking: the world, top-level nodes and overlay nodes, as loading
+/// gives them (what `fiat-rust --emit-code` writes and `built::program` rebuilds).
+pub fn load_program(
+    path: &[u8],
+    args: Vec<Vec<u8>>,
+    overlays: Vec<Vec<u8>>,
+    read: Option<Reader>,
+) -> (World, Vec<NodeId>, Vec<NodeId>) {
     let ctx = Rc::new(RefCell::new(Ctx {
         args: Vec::new(),
         src_overs: Vec::new(),
@@ -1886,7 +1902,12 @@ pub fn parse_program(
         w.parse(&mut over, 0, false);
     }
     ctx.borrow_mut().loading_overlay = false;
-    for &n in &over {
+    (w, top, over)
+}
+
+/// Put overlay rules and shapes above the program's (SPEC 12). Returns the last overlay shape.
+pub fn link_program(w: &mut World, over: &[NodeId]) -> Option<ShapeId> {
+    for &n in over {
         match w.nodes[n].k {
             Kind::Rule(r) => {
                 let h = match w.rules[r].pat[0].t {
@@ -1911,7 +1932,16 @@ pub fn parse_program(
             None => break,
         }
     }
-    (w, top, over, lastover)
+    lastover
+}
+
+/// Settle a linked program: the image, or its diagnostics. Dies on a fatal error.
+pub fn run_program(mut w: World, top: &[NodeId], lastover: Option<ShapeId>) -> Result<Vec<u8>, Error> {
+    w.settle(top, lastover);
+    if !w.errs.is_empty() {
+        return Err(Error::Diagnostics(std::mem::take(&mut w.errs)));
+    }
+    Ok(std::mem::take(&mut w.out))
 }
 
 /// Run `f`, turning a fatal error or diagnostics raised as a panic into an `Error`.
@@ -1937,11 +1967,7 @@ pub fn assemble(
     read: Option<Reader>,
 ) -> Result<Vec<u8>, Error> {
     guarded(|| {
-        let (mut w, top, _, lastover) = parse_program(path, args, overlays, read);
-        w.settle(&top, lastover);
-        if !w.errs.is_empty() {
-            return Err(Error::Diagnostics(std::mem::take(&mut w.errs)));
-        }
-        Ok(std::mem::take(&mut w.out))
+        let (w, top, _, lastover) = parse_program(path, args, overlays, read);
+        run_program(w, &top, lastover)
     })
 }
