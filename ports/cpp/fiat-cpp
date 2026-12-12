@@ -1,0 +1,8 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/cpp/fiat-cpp IN OUT [ARG...]. Builds on first use.
+d=$(dirname "$0")
+b="$d/build/fiat-cpp"
+if [ ! -x "$b" ] || [ -n "$(find "$d/src" "$d/include" -newer "$b" 2>/dev/null | head -1)" ]; then
+  mkdir -p "$d/build" && ${CXX:-c++} -std=c++20 -O2 -Wall -Wextra -I"$d/include" -o "$b" "$d/src/main.cpp" -lpthread >&2 || exit 70
+fi
+exec "$b" "$@"

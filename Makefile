@@ -155,7 +155,7 @@ check: fiat0 lint conform fiat selfhost cross $(CHECKS)
 conform: fiat0
 	python3 tests/run.py $(F)
 # Engine ports (docs/PORTS.md): every port must pass the cases and rebuild the self-hosted cores byte for byte.
-PORTS = ports/python/fiat-py ports/c/fiat-c
+PORTS = ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp
 ifneq ($(shell command -v cargo),)
 PORTS += ports/rust/fiat-rust
 endif
