@@ -1,0 +1,471 @@
+; lira-v.fi – virtual registers v0..v15 a target keeps in memory (SPEC 7, #161).
+;
+; Layer: Lira -> Lira, included at the end of lib/lira-{x64,a64,rv64}.fi, so these rules outrank the target's own.
+;
+; Contract:
+;   - A target names each v register before including this file: a free native register as class `reg` (every
+;     rule of the target then takes it like r0), or a slot as class `vreg` with value k for v_k. Slot v_k lives
+;     at [ctx + VFRAME + 8k]; VSAVE holds five save slots for borrowed s-registers. Both are in the 4096-byte ctx
+;     block, above the core's own ctx state and below 2048 so every target reaches them with one offset.
+;   - The target also names VTA and VTB: two distinct lowering scratch registers (t0/t1), VTA the one its
+;     compare with a constant leaves alone.
+;   - A statement with a slot operand borrows an s-register the statement does not name: it is saved to its
+;     save slot, gets the slot's value, the statement runs on it, the slot gets it back (if written) and the
+;     s-register is restored. One borrow per slot operand, at most three per statement, none the same register.
+;     Branches and `callr` cannot run code after they jump, so they read slots into VTA/VTB instead.
+;   - A v register where SPEC 7 takes a constant or a label is refused, not read as its number, and its meaning
+;     traps, so tools never read it as the register's value either.
+;   - Preserves every register and flag a target's own lowering of the statement preserves; changes the save
+;     slots. The frame is not program memory: a program that names a slot v leaves [ctx + VSAVE, ctx + 0x800)
+;     alone (tools/prove.py assumes it).
+
+state vreg[16]
+
+let VSAVE  = 0x758                          ; s0..s4 saved at VSAVE + 8*i while borrowed
+let VFRAME = 0x780                          ; v_k at VFRAME + 8*k, k < 16: the frame ends at 0x800
+
+; ---- borrowing ----
+
+rule v.save b:reg, k
+    st [ctx + VSAVE + 8 * k], b
+end
+rule v.restore b:reg, k
+    ld b, [ctx + VSAVE + 8 * k]
+end
+rule v.get b:reg, s
+    ld b, [ctx + VFRAME + 8 * s]
+end
+rule v.put s, b:reg
+    st [ctx + VFRAME + 8 * s], b
+end
+
+@says "an s-register that is not p or q; a constant equal to a register number only skips that register"
+rule v.pick kind, p, q, a1, a2, a3, a4
+| (p != s4) & (q != s4) => kind s4, 4, a1, a2, a3, a4
+| (p != s3) & (q != s3) => kind s3, 3, a1, a2, a3, a4
+| => kind s2, 2, a1, a2, a3, a4
+end
+
+; d is a slot: op d, x (rmw) or op d, x written only (w); a2 unused
+rule v.d1 b:reg, k, op, d, x, z
+    v.save b, k
+    v.get b, d
+    op b, x
+    v.put d, b
+    v.restore b, k
+end
+rule v.w1 b:reg, k, op, d, x, z
+    v.save b, k
+    op b, x
+    v.put d, b
+    v.restore b, k
+end
+rule v.w0 b:reg, k, op, d, y, z
+    v.save b, k
+    op b
+    v.put d, b
+    v.restore b, k
+end
+rule v.w2 b:reg, k, op, d, a, x
+    v.save b, k
+    op b, a, x
+    v.put d, b
+    v.restore b, k
+end
+; a source operand is a slot
+rule v.s0 b:reg, k, op, s, y, z
+    v.save b, k
+    v.get b, s
+    op b
+    v.restore b, k
+end
+rule v.s1 b:reg, k, op, d, s, z
+    v.save b, k
+    v.get b, s
+    op d, b
+    v.restore b, k
+end
+rule v.sa b:reg, k, op, d, s, x
+    v.save b, k
+    v.get b, s
+    op d, b, x
+    v.restore b, k
+end
+rule v.sx b:reg, k, op, d, a, s
+    v.save b, k
+    v.get b, s
+    op d, a, b
+    v.restore b, k
+end
+rule v.ldb b:reg, k, op, d, s, o
+    v.save b, k
+    v.get b, s
+    op d, [b + o]
+    v.restore b, k
+end
+rule v.stb b:reg, k, op, s, o, x
+    v.save b, k
+    v.get b, s
+    op [b + o], x
+    v.restore b, k
+end
+rule v.sts b:reg, k, op, a, o, s
+    v.save b, k
+    v.get b, s
+    op [a + o], b
+    v.restore b, k
+end
+
+; ---- statements ----
+@says "set: d = constant; a register is not one (SPEC 7). Refusals come after the forms they refuse, to outrank them"
+rule set d:vreg, x => v.pick v.w1, x, x, set, d, x, 0
+means d = x
+rule set d:reg, s:vreg => assert 0, "set takes a constant; copy a register with mov"
+means trap "set takes a constant; copy a register with mov"
+rule set d:vreg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+means trap "set takes a constant; copy a register with mov"
+rule set d:vreg, s:vreg => assert 0, "set takes a constant; copy a register with mov"
+means trap "set takes a constant; copy a register with mov"
+rule lea d:vreg, t => v.pick v.w1, 0, 0, lea, d, t, 0
+means d = t
+rule lea d:reg, t:vreg => assert 0, "lea takes a label"
+means trap "lea takes a label"
+rule lea d:vreg, t:reg => assert 0, "lea takes a label"
+means trap "lea takes a label"
+rule lea d:vreg, t:vreg => assert 0, "lea takes a label"
+means trap "lea takes a label"
+rule mov d:vreg, s:reg => v.pick v.w1, s, s, mov, d, s, 0
+means d = s
+rule mov d:vreg, s:vreg => v.pick v.w1, s, s, mov, d, s, 0
+means d = s
+rule mov d:reg, s:vreg => v.pick v.s1, d, d, mov, d, s, 0
+means d = s
+
+@says "loads and stores: a slot address base or value is read into a borrowed register; the offset is a constant"
+rule ld d:vreg, [b:reg + o] => v.pick v.w1, b, b, ld, d, [b + o], 0
+means d = load(8, b + o)
+rule ld d:vreg, [b:vreg + o] => v.pick v.w1, b, b, ld, d, [b + o], 0
+means d = load(8, b + o)
+rule ld d:reg, [b:vreg + o] => v.pick v.ldb, d, d, ld, d, b, o
+means d = load(8, b + o)
+rule ld4 d:vreg, [b:reg + o] => v.pick v.w1, b, b, ld4, d, [b + o], 0
+means d = load(4, b + o)
+rule ld4 d:vreg, [b:vreg + o] => v.pick v.w1, b, b, ld4, d, [b + o], 0
+means d = load(4, b + o)
+rule ld4 d:reg, [b:vreg + o] => v.pick v.ldb, d, d, ld4, d, b, o
+means d = load(4, b + o)
+rule ld1 d:vreg, [b:reg + o] => v.pick v.w1, b, b, ld1, d, [b + o], 0
+means d = load(1, b + o)
+rule ld1 d:vreg, [b:vreg + o] => v.pick v.w1, b, b, ld1, d, [b + o], 0
+means d = load(1, b + o)
+rule ld1 d:reg, [b:vreg + o] => v.pick v.ldb, d, d, ld1, d, b, o
+means d = load(1, b + o)
+rule st [b:vreg + o], s:reg => v.pick v.stb, s, s, st, b, o, s
+means store(8, b + o, s)
+rule st [b:vreg + o], s:vreg => v.pick v.stb, s, s, st, b, o, s
+means store(8, b + o, s)
+rule st [b:reg + o], s:vreg => v.pick v.sts, b, b, st, b, o, s
+means store(8, b + o, s)
+rule st4 [b:vreg + o], s:reg => v.pick v.stb, s, s, st4, b, o, s
+means store(4, b + o, s)
+rule st4 [b:vreg + o], s:vreg => v.pick v.stb, s, s, st4, b, o, s
+means store(4, b + o, s)
+rule st4 [b:reg + o], s:vreg => v.pick v.sts, b, b, st4, b, o, s
+means store(4, b + o, s)
+rule st1 [b:vreg + o], s:reg => v.pick v.stb, s, s, st1, b, o, s
+means store(1, b + o, s)
+rule st1 [b:vreg + o], s:vreg => v.pick v.stb, s, s, st1, b, o, s
+means store(1, b + o, s)
+rule st1 [b:reg + o], s:vreg => v.pick v.sts, b, b, st1, b, o, s
+means store(1, b + o, s)
+rule ld d, [b + o:reg] => assert 0, "the offset of ld is a constant"
+means trap "the offset of ld is a constant"
+rule ld d, [b + o:vreg] => assert 0, "the offset of ld is a constant"
+means trap "the offset of ld is a constant"
+rule ld4 d, [b + o:reg] => assert 0, "the offset of ld4 is a constant"
+means trap "the offset of ld4 is a constant"
+rule ld4 d, [b + o:vreg] => assert 0, "the offset of ld4 is a constant"
+means trap "the offset of ld4 is a constant"
+rule ld1 d, [b + o:reg] => assert 0, "the offset of ld1 is a constant"
+means trap "the offset of ld1 is a constant"
+rule ld1 d, [b + o:vreg] => assert 0, "the offset of ld1 is a constant"
+means trap "the offset of ld1 is a constant"
+rule st [b + o:reg], s => assert 0, "the offset of st is a constant"
+means trap "the offset of st is a constant"
+rule st [b + o:vreg], s => assert 0, "the offset of st is a constant"
+means trap "the offset of st is a constant"
+rule st4 [b + o:reg], s => assert 0, "the offset of st4 is a constant"
+means trap "the offset of st4 is a constant"
+rule st4 [b + o:vreg], s => assert 0, "the offset of st4 is a constant"
+means trap "the offset of st4 is a constant"
+rule st1 [b + o:reg], s => assert 0, "the offset of st1 is a constant"
+means trap "the offset of st1 is a constant"
+rule st1 [b + o:vreg], s => assert 0, "the offset of st1 is a constant"
+means trap "the offset of st1 is a constant"
+
+@says "d = d op x: a slot d is read, changed and written back; a slot x is read into a borrowed register"
+rule add d:vreg, x => v.pick v.d1, x, x, add, d, x, 0
+means d = d + x
+rule add d:reg, x:vreg => v.pick v.s1, d, d, add, d, x, 0
+means d = d + x
+rule sub d:vreg, x => v.pick v.d1, x, x, sub, d, x, 0
+means d = d - x
+rule sub d:reg, x:vreg => v.pick v.s1, d, d, sub, d, x, 0
+means d = d - x
+rule and d:vreg, x => v.pick v.d1, x, x, and, d, x, 0
+means d = d & x
+rule and d:reg, x:vreg => v.pick v.s1, d, d, and, d, x, 0
+means d = d & x
+rule or d:vreg, x => v.pick v.d1, x, x, or, d, x, 0
+means d = d | x
+rule or d:reg, x:vreg => v.pick v.s1, d, d, or, d, x, 0
+means d = d | x
+rule xor d:vreg, x => v.pick v.d1, x, x, xor, d, x, 0
+means d = d ^ x
+rule xor d:reg, x:vreg => v.pick v.s1, d, d, xor, d, x, 0
+means d = d ^ x
+rule mul d:vreg, x => v.pick v.d1, x, x, mul, d, x, 0
+means d = d * x
+rule mul d:reg, x:vreg => v.pick v.s1, d, d, mul, d, x, 0
+means d = d * x
+@says "div, rem and register shifts take a register: a constant there has no meaning (SPEC 7)"
+rule div d:vreg, s:reg => v.pick v.d1, s, s, div, d, s, 0
+means d = udiv(d, s)
+rule div d:vreg, s:vreg => v.pick v.d1, s, s, div, d, s, 0
+means d = udiv(d, s)
+rule div d:reg, s:vreg => v.pick v.s1, d, d, div, d, s, 0
+means d = udiv(d, s)
+rule rem d:vreg, s:reg => v.pick v.d1, s, s, rem, d, s, 0
+means d = urem(d, s)
+rule rem d:vreg, s:vreg => v.pick v.d1, s, s, rem, d, s, 0
+means d = urem(d, s)
+rule rem d:reg, s:vreg => v.pick v.s1, d, d, rem, d, s, 0
+means d = urem(d, s)
+rule shlv d:vreg, s:reg => v.pick v.d1, s, s, shlv, d, s, 0
+means d = d << (s & 63)
+rule shlv d:vreg, s:vreg => v.pick v.d1, s, s, shlv, d, s, 0
+means d = d << (s & 63)
+rule shlv d:reg, s:vreg => v.pick v.s1, d, d, shlv, d, s, 0
+means d = d << (s & 63)
+rule shrv d:vreg, s:reg => v.pick v.d1, s, s, shrv, d, s, 0
+means d = lshr(d, s & 63)
+rule shrv d:vreg, s:vreg => v.pick v.d1, s, s, shrv, d, s, 0
+means d = lshr(d, s & 63)
+rule shrv d:reg, s:vreg => v.pick v.s1, d, d, shrv, d, s, 0
+means d = lshr(d, s & 63)
+rule sarv d:vreg, s:reg => v.pick v.d1, s, s, sarv, d, s, 0
+means d = d >> (s & 63)
+rule sarv d:vreg, s:vreg => v.pick v.d1, s, s, sarv, d, s, 0
+means d = d >> (s & 63)
+rule sarv d:reg, s:vreg => v.pick v.s1, d, d, sarv, d, s, 0
+means d = d >> (s & 63)
+rule shl d:vreg, n => v.pick v.d1, 0, 0, shl, d, n, 0
+means d = d << n
+rule shr d:vreg, n => v.pick v.d1, 0, 0, shr, d, n, 0
+means d = lshr(d, n)
+rule sar d:vreg, n => v.pick v.d1, 0, 0, sar, d, n, 0
+means d = d >> n
+rule shl d:reg, n:vreg => assert 0, "shl takes a constant count"
+means trap "shl takes a constant count"
+rule shl d:vreg, n:reg => assert 0, "shl takes a constant count"
+means trap "shl takes a constant count"
+rule shl d:vreg, n:vreg => assert 0, "shl takes a constant count"
+means trap "shl takes a constant count"
+rule shr d:reg, n:vreg => assert 0, "shr takes a constant count"
+means trap "shr takes a constant count"
+rule shr d:vreg, n:reg => assert 0, "shr takes a constant count"
+means trap "shr takes a constant count"
+rule shr d:vreg, n:vreg => assert 0, "shr takes a constant count"
+means trap "shr takes a constant count"
+rule sar d:reg, n:vreg => assert 0, "sar takes a constant count"
+means trap "sar takes a constant count"
+rule sar d:vreg, n:reg => assert 0, "sar takes a constant count"
+means trap "sar takes a constant count"
+rule sar d:vreg, n:vreg => assert 0, "sar takes a constant count"
+means trap "sar takes a constant count"
+
+
+@says "a branch cannot restore a borrowed register after it jumps: slots are read into VTA and VTB"
+rule v.j op, a, x, t
+    v.get VTA, a
+    op VTA, x, t
+end
+rule v.jx op, a, x, t
+    v.get VTB, x
+    op a, VTB, t
+end
+rule jmp t:vreg => assert 0, "jmp takes a label"
+means trap "jmp takes a label"
+rule call t:vreg => assert 0, "call takes a label; call a register with callr"
+means trap "call takes a label; call a register with callr"
+rule jeq a:vreg, x, t => v.j jeq, a, x, t
+means
+    if a == x
+        pc = t
+    end
+end
+rule jeq a:reg, x:vreg, t => v.jx jeq, a, x, t
+means
+    if a == x
+        pc = t
+    end
+end
+rule jne a:vreg, x, t => v.j jne, a, x, t
+means
+    if a != x
+        pc = t
+    end
+end
+rule jne a:reg, x:vreg, t => v.jx jne, a, x, t
+means
+    if a != x
+        pc = t
+    end
+end
+rule jlt a:vreg, x, t => v.j jlt, a, x, t
+means
+    if a < x
+        pc = t
+    end
+end
+rule jlt a:reg, x:vreg, t => v.jx jlt, a, x, t
+means
+    if a < x
+        pc = t
+    end
+end
+rule jle a:vreg, x, t => v.j jle, a, x, t
+means
+    if a <= x
+        pc = t
+    end
+end
+rule jle a:reg, x:vreg, t => v.jx jle, a, x, t
+means
+    if a <= x
+        pc = t
+    end
+end
+rule jgt a:vreg, x, t => v.j jgt, a, x, t
+means
+    if a > x
+        pc = t
+    end
+end
+rule jgt a:reg, x:vreg, t => v.jx jgt, a, x, t
+means
+    if a > x
+        pc = t
+    end
+end
+rule jge a:vreg, x, t => v.j jge, a, x, t
+means
+    if a >= x
+        pc = t
+    end
+end
+rule jge a:reg, x:vreg, t => v.jx jge, a, x, t
+means
+    if a >= x
+        pc = t
+    end
+end
+rule jb a:vreg, x, t => v.j jb, a, x, t
+means
+    if ult(a, x)
+        pc = t
+    end
+end
+rule jb a:reg, x:vreg, t => v.jx jb, a, x, t
+means
+    if ult(a, x)
+        pc = t
+    end
+end
+rule jae a:vreg, x, t => v.j jae, a, x, t
+means
+    if !ult(a, x)
+        pc = t
+    end
+end
+rule jae a:reg, x:vreg, t => v.jx jae, a, x, t
+means
+    if !ult(a, x)
+        pc = t
+    end
+end
+
+@says "cset: a slot d is written only; a slot a or x is read into a borrowed register"
+rule cset.eq d:vreg, a:reg, x => v.pick v.w2, a, x, cset.eq, d, a, x
+means d = a == x
+rule cset.eq d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.eq, d, a, x
+means d = a == x
+rule cset.eq d:reg, a:vreg, x => v.pick v.sa, d, x, cset.eq, d, a, x
+means d = a == x
+rule cset.eq d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.eq, d, a, x
+means d = a == x
+rule cset.ne d:vreg, a:reg, x => v.pick v.w2, a, x, cset.ne, d, a, x
+means d = a != x
+rule cset.ne d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.ne, d, a, x
+means d = a != x
+rule cset.ne d:reg, a:vreg, x => v.pick v.sa, d, x, cset.ne, d, a, x
+means d = a != x
+rule cset.ne d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.ne, d, a, x
+means d = a != x
+rule cset.lt d:vreg, a:reg, x => v.pick v.w2, a, x, cset.lt, d, a, x
+means d = a < x
+rule cset.lt d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.lt, d, a, x
+means d = a < x
+rule cset.lt d:reg, a:vreg, x => v.pick v.sa, d, x, cset.lt, d, a, x
+means d = a < x
+rule cset.lt d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.lt, d, a, x
+means d = a < x
+rule cset.le d:vreg, a:reg, x => v.pick v.w2, a, x, cset.le, d, a, x
+means d = a <= x
+rule cset.le d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.le, d, a, x
+means d = a <= x
+rule cset.le d:reg, a:vreg, x => v.pick v.sa, d, x, cset.le, d, a, x
+means d = a <= x
+rule cset.le d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.le, d, a, x
+means d = a <= x
+rule cset.gt d:vreg, a:reg, x => v.pick v.w2, a, x, cset.gt, d, a, x
+means d = a > x
+rule cset.gt d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.gt, d, a, x
+means d = a > x
+rule cset.gt d:reg, a:vreg, x => v.pick v.sa, d, x, cset.gt, d, a, x
+means d = a > x
+rule cset.gt d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.gt, d, a, x
+means d = a > x
+rule cset.ge d:vreg, a:reg, x => v.pick v.w2, a, x, cset.ge, d, a, x
+means d = a >= x
+rule cset.ge d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.ge, d, a, x
+means d = a >= x
+rule cset.ge d:reg, a:vreg, x => v.pick v.sa, d, x, cset.ge, d, a, x
+means d = a >= x
+rule cset.ge d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.ge, d, a, x
+means d = a >= x
+rule cset.b d:vreg, a:reg, x => v.pick v.w2, a, x, cset.b, d, a, x
+means d = ult(a, x)
+rule cset.b d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.b, d, a, x
+means d = ult(a, x)
+rule cset.b d:reg, a:vreg, x => v.pick v.sa, d, x, cset.b, d, a, x
+means d = ult(a, x)
+rule cset.b d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.b, d, a, x
+means d = ult(a, x)
+rule cset.ae d:vreg, a:reg, x => v.pick v.w2, a, x, cset.ae, d, a, x
+means d = !ult(a, x)
+rule cset.ae d:vreg, a:vreg, x => v.pick v.w2, a, x, cset.ae, d, a, x
+means d = !ult(a, x)
+rule cset.ae d:reg, a:vreg, x => v.pick v.sa, d, x, cset.ae, d, a, x
+means d = !ult(a, x)
+rule cset.ae d:reg, a:reg, x:vreg => v.pick v.sx, d, a, cset.ae, d, a, x
+means d = !ult(a, x)
+
+@says "stack and calls: the target's meanings for these are its own, given for vreg after this include"
+rule push r:vreg => v.pick v.s0, 0, 0, push, r, 0, 0
+rule pop d:vreg => v.pick v.w0, 0, 0, pop, d, 0, 0
+rule getsp d:vreg => v.pick v.w0, 0, 0, getsp, d, 0, 0
+rule callr r:vreg
+    v.get VTA, r
+    callr VTA
+end

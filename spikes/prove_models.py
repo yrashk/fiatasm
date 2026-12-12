@@ -377,7 +377,9 @@ def check_narrow_loads(arch, fiat):
 
 def samples(arch, count, fiat):
     rng = random.Random(7901)
-    proof_inputs = list(inputs(arch))
+    # v register forms (SPEC 7) run the same instructions through ctx slots a random ctx cannot reach here;
+    # spikes/prove_vregs.py proves them
+    proof_inputs = [case for case in inputs(arch) if not any(str(a).startswith('v') for a in case[1])]
     cases = chain(proof_inputs, random_inputs(arch, count, random.Random(7902)))
     u, reg_ids, pc_id = emulator(arch)
     # Space for the generated sequences and their far branch targets.

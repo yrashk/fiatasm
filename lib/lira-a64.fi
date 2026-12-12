@@ -318,6 +318,11 @@ end
 
 @says "set takes a constant; a register copy is mov"
 rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "lea takes a label: a register would be read as its number"
+rule lea d:reg, t:reg => assert 0, "lea takes a label"
+@says "jmp and call take a label; a register is callr (SPEC 7). Without this, each target read it its own way: WebAssembly took its number, x86-64 (where these are native instructions) jumps through it"
+rule jmp t:reg => assert 0, "jmp takes a label"
+rule call t:reg => assert 0, "call takes a label; call a register with callr"
 @says "shift counts are constants 1..63; variable shifts are loops"
 rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
 rule shr d:reg, s:reg => assert 0, "shr takes a constant count"
@@ -329,3 +334,45 @@ rule ld1 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld1 is a constant"
 rule st  [b:reg + o:reg], s:reg => assert 0, "the offset of st is a constant"
 rule st4 [b:reg + o:reg], s:reg => assert 0, "the offset of st4 is a constant"
 rule st1 [b:reg + o:reg], s:reg => assert 0, "the offset of st1 is a constant"
+
+; ---- Virtual registers (SPEC 7, lib/lira-v.fi) ----
+; v0..v8 are x7..x15: caller-saved in AAPCS64, so a device call or `sys.*` (x8) may change them and a C caller
+; through `c.enter` sees nothing changed. v9..v15 are slots in the ctx block. A branch with a slot operand reads it
+; into x16 (t0), or x17 (t1) for its second operand: a compare with an unencodable constant uses x17.
+
+let v0  : reg = x7
+let v1  : reg = x8
+let v2  : reg = x9
+let v3  : reg = x10
+let v4  : reg = x11
+let v5  : reg = x12
+let v6  : reg = x13
+let v7  : reg = x14
+let v8  : reg = x15
+let v9  : vreg = 9
+let v10 : vreg = 10
+let v11 : vreg = 11
+let v12 : vreg = 12
+let v13 : vreg = 13
+let v14 : vreg = 14
+let v15 : vreg = 15
+let VTA : reg = t0
+let VTB : reg = t1
+
+include "lira-v.fi"
+
+means push r:vreg =>
+    sp = sp - 16
+    store(8, sp, r)
+end
+means pop r:vreg =>
+    v = load(8, sp)
+    sp = sp + 16
+    r = v
+end
+means getsp d:vreg => d = sp
+means callr r:vreg =>
+    n = r
+    x30 = pc.next
+    pc = n
+end

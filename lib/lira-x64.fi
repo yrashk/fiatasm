@@ -359,6 +359,10 @@ end
 
 @says "set takes a constant; a register copy is mov"
 rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "lea takes a label: a register would be read as its number"
+rule lea d:reg, t:reg => assert 0, "lea takes a label"
+; `jmp r` and `call r` are not refused here: they are x86-64 instructions (FF /4, FF /2), which native code next to
+; Lira may use and `callr` lowers to. As Lira they are not portable, and their meanings in lira-means.fi trap.
 @says "shift counts are constants 1..63; variable shifts are loops"
 rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
 rule shr d:reg, s:reg => assert 0, "shr takes a constant count"
@@ -370,3 +374,48 @@ rule ld1 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld1 is a constant"
 rule st  [b:reg + o:reg], s:reg => assert 0, "the offset of st is a constant"
 rule st4 [b:reg + o:reg], s:reg => assert 0, "the offset of st4 is a constant"
 rule st1 [b:reg + o:reg], s:reg => assert 0, "the offset of st1 is a constant"
+
+; ---- Virtual registers (SPEC 7, lib/lira-v.fi) ----
+; x86-64 has no free register: every v is a slot in the ctx block. A branch with a slot operand reads it into
+; t0, or t1 for its second operand: a compare with a wide constant uses t1, so a slot compared with one is in t0.
+
+let v0  : vreg = 0
+let v1  : vreg = 1
+let v2  : vreg = 2
+let v3  : vreg = 3
+let v4  : vreg = 4
+let v5  : vreg = 5
+let v6  : vreg = 6
+let v7  : vreg = 7
+let v8  : vreg = 8
+let v9  : vreg = 9
+let v10 : vreg = 10
+let v11 : vreg = 11
+let v12 : vreg = 12
+let v13 : vreg = 13
+let v14 : vreg = 14
+let v15 : vreg = 15
+let VTA : reg = r10
+let VTB : reg = r11
+
+include "lira-v.fi"
+
+means push r:vreg =>
+    v = r
+    a = rsp - 8
+    store(8, a, v)
+    rsp = a
+end
+means pop r:vreg =>
+    v = load(8, rsp)
+    rsp = rsp + 8
+    r = v
+end
+means getsp d:vreg => d = rsp
+means callr r:vreg =>
+    n = r
+    a = rsp - 8
+    store(8, a, pc.next)
+    rsp = a
+    pc = n
+end

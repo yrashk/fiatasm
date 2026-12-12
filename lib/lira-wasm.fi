@@ -701,6 +701,11 @@ rule dev n => emit 1, OP_DEV, n
 
 @says "set takes a constant; a register copy is mov"
 rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "lea takes a label: a register would be read as its number"
+rule lea d:reg, t:reg => assert 0, "lea takes a label"
+@says "jmp and call take a label; a register is callr (SPEC 7). Without this, each target read it its own way: WebAssembly took its number, x86-64 (where these are native instructions) jumps through it"
+rule jmp t:reg => assert 0, "jmp takes a label"
+rule call t:reg => assert 0, "call takes a label; call a register with callr"
 @says "shift counts are constants 1..63; variable shifts are loops"
 rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
 rule shr d:reg, s:reg => assert 0, "shr takes a constant count"

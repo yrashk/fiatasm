@@ -49,6 +49,11 @@ class State:
             s.regs[i] = expr
 
 
+# Bytes a decoded statement is cached by, with its address: more than the longest statement (AArch64 `sub x1, x1,
+# 4294967296` is 20 bytes and starts with the 16 of `mov x17, 4294967296`, which `orr x21, x21, x17` follows).
+KEY = 64
+
+
 class Model:
     """decode(code, end_pc, origin) from the rules and meanings of one native library."""
 
@@ -76,22 +81,24 @@ class Model:
         (means.Dis.run): a speed-up only. Statements a path reaches another way, and bytes nothing decodes, still go
         through statement()'s own requests, so answers and errors are the same with or without it."""
         s._setup()
-        if (bytes(code[:16]), origin) in s.cache:
+        if (bytes(code[:KEY]), origin) in s.cache:
             return
         for pc, text, size, ir in s._dis.run(code, origin):
-            key = (bytes(code[pc - origin:pc - origin + 16]), pc)
+            key = (bytes(code[pc - origin:pc - origin + KEY]), pc)
             if ir is not None and not isinstance(ir, Exception) and key not in s.cache:
                 s.cache[key] = (text, size, ir)
 
     def statement(s, code, origin, pc):
         """The statement at pc and its bound meaning (cached by bytes and address)."""
-        key = (bytes(code[pc - origin:pc - origin + 16]), pc)
+        key = (bytes(code[pc - origin:pc - origin + KEY]), pc)
         if key not in s.cache:
             s._setup()
             hit = s._dis.one(code[pc - origin:], pc, plain=False)
             if not hit:
                 raise ValueError(f'cannot decode {code[pc - origin:pc - origin + 4].hex()} at {pc:#x}')
             text, size, _ = hit
+            if size > KEY:
+                raise ValueError(f'{text!r} at {pc:#x} is longer than the {KEY} bytes it is cached by')
             found = s._lib.find(text)
             if not found:
                 raise ValueError(f'no meaning for {text!r}')
@@ -109,13 +116,17 @@ class Model:
             scalars[s.sp_scalar] = state.regs[s.sp_reg]
         return mn.Smt(s._lib, regs=regs, scalars=scalars, mem=state.mem)
 
-    def paths(s, code, origin=0, state=None):
+    def paths(s, code, origin=0, state=None, stores=()):
         """Every path through the code: (condition or None, Smt state, exit pc). Paths that trap are left out;
-        s.traps lists them as (condition or None, statement, kind), for the caller to show unreachable."""
+        s.traps lists them as (condition or None, statement, kind), for the caller to show unreachable.
+        stores: (address term, bytes, value term) written before the code runs, so its loads see them."""
         s._setup()
         s.sweep(code, origin)
         end = origin + len(code)
-        work, final, steps = [(None, s.start(state), origin)], [], 0
+        first = s.start(state)
+        for addr, n, value in stores:
+            first.store(n, addr, value)
+        work, final, steps = [(None, first, origin)], [], 0
         s.traps = []
         while work:
             cond, st, pc = work.pop()
@@ -137,9 +148,10 @@ class Model:
                     work.append((both, ns, npc))
         return final
 
-    def __call__(s, code, end_pc, origin=0, *, state=None):
-        """state: a State from an earlier block, to continue from (prove_stack follows calls this way)."""
-        final = s.paths(code, origin, state)
+    def __call__(s, code, end_pc, origin=0, *, state=None, stores=()):
+        """state: a State from an earlier block, to continue from (prove_stack follows calls this way).
+        stores: memory written before the code runs (see paths)."""
+        final = s.paths(code, origin, state, stores)
         if not final:
             raise ValueError(f'every path traps: {", ".join(f"{t} ({k})" for _, t, k in s.traps)}')
         out = State(s.nregs, s.sp_reg, s.zero_reg)
@@ -216,6 +228,10 @@ class Spec:
             v = merge([st.get('reg', i) for _, st, _, _ in final])
             if v != f'init_r{i}':
                 writes[i] = v
+        for k in sorted({i for _, st, _, _ in final for (f, i) in st.regs if f == 'vreg'}):
+            v = merge([st.get('vreg', k) for _, st, _, _ in final])
+            if v != f'init_vreg{k}':
+                writes['vreg', k] = v       # a virtual register a target keeps in memory (lib/lira-v.fi)
         if s.sp_scalar and any(s.sp_scalar in st.scalars for _, st, _, _ in final):
             v = merge([st.st(s.sp_scalar) for _, st, _, _ in final])
             if v != f'init_r{s.sp_reg}':

@@ -41,6 +41,15 @@ RV64_LIRA = {
     's0': 18, 's1': 19, 's2': 20, 's3': 21, 's4': 22, 'ctx': 23,
 }
 
+# Virtual registers (SPEC 7, lib/lira-v.fi): a native register where the target has a free one, else slot k of the
+# frame in the ctx block. A slot v_k is the Lira register `init_vreg{k}` and the native word at ctx + VFRAME + 8k.
+V_NATIVE = {'x64': {}, 'a64': {f'v{k}': 7 + k for k in range(9)},
+            'rv64': dict(zip(('v0', 'v1', 'v2', 'v3', 'v4', 'v5'), (7, 17, 28, 29, 30, 31)))}
+V_SLOTS = {arch: {f'v{k}': k for k in range(16) if f'v{k}' not in V_NATIVE[arch]} for arch in V_NATIVE}
+VSAVE, VFRAME, VEND = 0x758, 0x780, 0x800
+CTX_AT = 0x100000                       # where proofs of slot lowerings put ctx (state_mismatch)
+
+
 # ---- SMT-LIB2 bit-vector helpers ----
 
 def bv64(v):
@@ -172,6 +181,49 @@ def inputs(arch):
                 yield op, (delta,)
     for op in ('begin', 'return', 'c.enter', 'c.leave', 'c.ret0'):
         yield op, ()
+    yield from v_inputs(arch)
+
+
+def v_inputs(arch):
+    """Each statement with v registers in each operand position: slots alone, two slots, one slot twice, a slot
+    beside the s-registers it would borrow (every borrow choice of lib/lira-v.fi), and a native v."""
+    slot, slot2 = 'v15', 'v14'
+    native = next(iter(V_NATIVE[arch]), None)
+    pairs = [(slot, 'r1'), ('r1', slot), (slot, slot2), (slot, slot), (slot, 's4'), ('s4', slot), ('s3', slot)]
+    if native:
+        pairs += [(native, 'r1'), ('r1', native), (native, slot)]
+    for op in (*ALU, 'div', 'rem', 'mov', *SHIFTV):
+        yield from ((op, args) for args in pairs)
+    for op in ('set', *ALU):
+        for imm in (0, -1, 4096, 0x123456789ABCDEF0):
+            yield op, (slot, imm)
+            if native:
+                yield op, (native, imm)
+    for op in SHIFTS:
+        for count in (1, 63):
+            yield op, (slot, count)
+    for op in (*LOAD, *STORE):
+        for (a, b), off in product(pairs, (8, -2048, 1 << 40)):
+            yield op, (a, b, off)
+    for op in COMPARE:
+        for lhs, rhs in pairs:
+            yield op, (lhs, rhs, 32)
+        for imm in (0, 4096, 0x123456789ABCDEF0):
+            yield op, (slot, imm, 32)
+    for op in CSET:
+        for args in ((slot, 'r1', 'r2'), ('r1', slot, 'r2'), ('r1', 'r2', slot), (slot, slot, slot2),
+                     (slot, 's4', 's3'), ('s4', slot, 's3'), ('s4', 's3', slot), (slot, 'r1', 4096),
+                     ('r1', slot, 0x123456789ABCDEF0), (slot, slot2, -1)):
+            yield op, args
+        if native:
+            yield op, (native, slot, 'r1')
+    for op in ('push', 'pop', 'getsp', 'callr'):
+        yield op, (slot,)
+        if native:
+            yield op, (native,)
+    if native:
+        yield 'lea', (native, 32)
+    yield 'lea', (slot, 32)
 
 
 def cset_operands(arch):
@@ -283,21 +335,62 @@ def assemble(arch, statements, fiat, overlay=None, trace=False):
 def mismatch(arch, op, args, code, origin):
     _, decode, _, _, _ = ARCH_INFO[arch]
     end = origin + len(code)
-    st = decode(code, end, origin)
+    frame = None
+    if any(a in V_SLOTS[arch] for a in args if isinstance(a, str)):
+        frame = ([V_SLOTS[arch][a] for a in dict.fromkeys(args) if isinstance(a, str) and a in V_SLOTS[arch]], [])
+        if op in LOAD or op in STORE:
+            regs = ARCH_INFO[arch][0]
+            base = args[1]
+            index = {**regs, **V_NATIVE[arch]}
+            frame[1].append((f'init_vreg{V_SLOTS[arch][base]}' if base in V_SLOTS[arch] else f'init_r{index[base]}',
+                          args[2], {**LOAD, **STORE}[op]))
+    # Each slot a statement names starts as its word in the frame: stored before the code, so the code's loads of it
+    # give the register's own term back.
+    ctx = f'init_r{ARCH_INFO[arch][0]["ctx"]}'
+    st = decode(code, end, origin, stores=[(f'(bvadd {ctx} {bv64(VFRAME + 8 * k)})', 8, f'init_vreg{k}')
+                                           for k in (frame[0] if frame else ())])
     return state_mismatch(arch, st, expected(arch, op, args, origin, end),
-                          watch_link=True, allow_spills=arch == 'x64' and op in ('div', 'rem'))
+                          watch_link=True, allow_spills=arch == 'x64' and op in ('div', 'rem'), frame=frame)
 
 
-def state_mismatch(arch, st, want_state, watch_link=False, allow_spills=False):
+def outside(addr, lo, size, n):
+    """[addr, addr + n) misses [lo, lo + size), without wrapping."""
+    return f'(and (bvuge (bvsub {addr} {lo}) {bv64(size)}) (bvuge (bvsub {lo} {addr}) {bv64(n)}))'
+
+
+def state_mismatch(arch, st, want_state, watch_link=False, allow_spills=False, frame=None):
+    """frame: None, or (the slots a statement names, its program accesses [(base term, offset, bytes)]). Then each
+    named slot is its word in the ctx block, before (st starts with it stored, see mismatch) and after; memory agrees elsewhere but in the save slots, so the
+    other slots are unchanged; and the program and the stack (64 bytes either side of sp) do not touch the frame or
+    its save slots, which are not program memory (lib/lira-v.fi). ctx is one page-aligned value: the lowering
+    never writes ctx and reaches the frame only as ctx plus a constant, and every other register and memory stays
+    free, so each place of the frame relative to the program's addresses is still covered. A symbolic ctx makes
+    Z3 time out on the adders."""
     regs, _, _, sp, _ = ARCH_INFO[arch]
     writes, mem, next_pc, assumes = want_state
-    watched = set(regs.values()) | {sp} | writes.keys()
+    vwrites = {k: v for k, v in writes.items() if isinstance(k, tuple)}
+    writes = {k: v for k, v in writes.items() if not isinstance(k, tuple)}
+    watched = set(regs.values()) | set(V_NATIVE[arch].values()) | {sp} | writes.keys()
     if watch_link and arch in LINK:
         watched.add(LINK[arch])
     checks = [(st.r(reg), writes.get(reg, f'init_r{reg}')) for reg in sorted(watched)]
+    probes = []
+    if frame is not None:
+        ctx = f'init_r{regs["ctx"]}'
+        lo = f'(bvadd {ctx} {bv64(VSAVE)})'
+        slots, accesses = frame
+        assumes = [*assumes, f'(= {ctx} {bv64(CTX_AT)})', outside(f'(bvsub init_r{sp} {bv64(64)})', lo, VEND - VSAVE, 128),
+                   *(outside(f'(bvadd {base} {bv64(off)})', lo, VEND - VSAVE, n) for base, off, n in accesses)]
+        probes.append(outside('probe_addr', lo, VFRAME - VSAVE, 1))
+        for k in slots:
+            at = f'(bvadd {ctx} {bv64(VFRAME + 8 * k)})'
+            checks.append((load_le(st.mem, at, 8), vwrites.get(('vreg', k), f'init_vreg{k}')))
+            probes.append(outside('probe_addr', at, 8, 1))
     if allow_spills:
         # Allow exactly the two spill slots immediately below the incoming SP.
-        assumes = [*assumes, f'(bvuge (bvsub probe_addr (bvsub init_r{sp} {bv64(16)})) {bv64(16)})']
+        probes.append(f'(bvuge (bvsub probe_addr (bvsub init_r{sp} {bv64(16)})) {bv64(16)})')
+    if probes:
+        assumes = [*assumes, *probes]
         checks.append((f'(select {st.mem} probe_addr)', f'(select {mem} probe_addr)'))
     else:
         checks.append((st.mem, mem))
@@ -349,14 +442,20 @@ def solve_later(arch, formulas):
     _, _, nregs, _, _ = ARCH_INFO[arch]
     preamble = ['(set-logic QF_ABV)']
     preamble.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
+    preamble.extend(f'(declare-const init_vreg{k} (_ BitVec 64))' for k in range(16))
     preamble.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
                      '(declare-const probe_addr (_ BitVec 64))'])
+
+    timeout = 5000          # ms per formula
 
     def run(chunk):
         smt = list(preamble)
         for formula in chunk:
-            smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
-        result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
+            # a statement with slot v registers (lib/lira-v.fi) runs three or more times the instructions
+            limit = 6 * timeout if 'init_vreg' in formula else timeout
+            smt.extend(['(push)', f'(set-option :timeout {limit})', *mmodel.undef_decls(formula),
+                        f'(assert {formula})', '(check-sat)', '(pop)'])
+        result = subprocess.run(['z3', '-smt2', '-in'], input='\n'.join(smt) + '\n',
                                 capture_output=True, text=True, check=True)
         answers = result.stdout.splitlines()
         if len(answers) != len(chunk) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
@@ -639,7 +738,7 @@ NATIVE_ONLY_CLASSES = {'a64': (':wreg',)}
 
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
-    paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
+    paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi'), Path(ROOT, 'lib', 'lira-v.fi')]
     native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]

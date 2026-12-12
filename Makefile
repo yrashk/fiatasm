@@ -296,6 +296,7 @@ wave7: build/fiat build/fiatm
 	python3 spikes/prove_sequences.py
 	python3 spikes/prove_stack.py
 	python3 spikes/prove_models.py
+	python3 spikes/prove_vregs.py
 spirvcheck: $(HOST_FIAT) build/fiat0
 	python3 spikes/spirv_check.py $(HOST_FIAT)
 examples: $(HOST_FIAT) build/fiat build/libfiat.a

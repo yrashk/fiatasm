@@ -497,12 +497,35 @@ class Smt:
         s.mem = mem
         s.prefix = prefix
         s.undef_when = []    # conditions under which a value on this path is undefined (a zero divisor)
+        s.mem0, s.log = mem, []   # stores since mem0: (base, offset, byte, memory after it), oldest first
 
     def copy(s):
         c = Smt(s.lib, s.regs, s.scalars, s.mem, s.prefix)
         c.size = getattr(s, 'size', 0)
         c.undef_when = list(s.undef_when)
+        c.mem0, c.log = s.mem0, list(s.log)
         return c
+
+    @staticmethod
+    def _split(a):
+        """An address as (base term, constant offset): two with one base and different offsets never alias."""
+        if isinstance(a, int):
+            return '', a & M
+        m = re.fullmatch(r'\(bvadd (.+) #x([0-9a-f]{16})\)', a)
+        return (m.group(1), int(m.group(2), 16)) if m else (a, 0)
+
+    def _byte(s, a, k):
+        """Byte k of the address a: the byte a store there wrote, or a select from the memory after the last store
+        that may alias it. Only a speed-up: the term is equal to a select from s.mem."""
+        base, off = s._split(a)
+        off = (off + k) & M
+        for b, o, byte, after in reversed(s.log):
+            if b == base:
+                if o == off:
+                    return byte
+                continue
+            return f'(select {after} (bvadd {s.term(a)} {bv(k)}))'
+        return f'(select {s.mem0} (bvadd {s.term(a)} {bv(k)}))'
 
     def get(s, f, i):
         if (f, i) not in s.regs:
@@ -588,7 +611,10 @@ class Smt:
             return f'((_ extract 127 64) (bvmul ((_ {x}_extend 64) {T[0]}) ((_ {y}_extend 64) {T[1]})))'
         if f == 'load':
             n = a[0]
-            parts = [f'(select {s.mem} (bvadd {T[1]} {bv(k)}))' for k in range(n - 1, -1, -1)]
+            parts = [s._byte(a[1], k) for k in range(n - 1, -1, -1)]
+            whole = re.fullmatch(r'\(\(_ extract 63 56\) (.+)\)', parts[0]) if n == 8 else None
+            if whole and parts == [f'((_ extract {8 * k + 7} {8 * k}) {whole.group(1)})' for k in range(7, -1, -1)]:
+                return whole.group(1)        # the eight bytes of one stored value, in order
             v = parts[0] if n == 1 else f'(concat {" ".join(parts)})'
             return v if n == 8 else f'((_ zero_extend {64 - 8 * n}) {v})'
         if f in ('clz', 'ctz'):
@@ -641,8 +667,11 @@ class Smt:
 
     def store(s, n, a, v):
         A, V = s.term(a), s.term(v)
+        base, off = s._split(a)
         for k in range(n):
-            s.mem = f'(store {s.mem} (bvadd {A} {bv(k)}) ((_ extract {8 * k + 7} {8 * k}) {V}))'
+            byte = f'((_ extract {8 * k + 7} {8 * k}) {V})'
+            s.mem = f'(store {s.mem} (bvadd {A} {bv(k)}) {byte})'
+            s.log.append((base, (off + k) & M, byte, s.mem))
 
     def run(s, ir, here, size):
         """Execute; return a list of (path condition or None, Smt state, next pc value, trap)."""

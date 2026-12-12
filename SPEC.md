@@ -240,6 +240,18 @@ Portable assembly. 64-bit registers. Not a virtual machine: each statement is a 
 
 Own calling convention between Lira functions: arguments and result as above, r0–r6 volatile, and each function documents which s-registers it changes.
 
+**Virtual registers v0–v15** (`lib/lira-v.fi`, #161). Lifted code keeps values in native registers the table above does not name, so Lira has sixteen more. Each target lowers a v register to a free native register or to a slot in the ctx block:
+
+| v | x86-64 | AArch64 | RISC-V 64 |
+|---|---|---|---|
+| native | – | v0–v8: x7–x15 | v0–v5: x7 x17 x28–x31 |
+| slot | v0–v15 | v9–v15 | v6–v15 |
+
+- Slot v*k* is the 8 bytes at `ctx + 0x780 + 8k`. A statement with a slot operand borrows an s-register (s4, else s3, else s2). It saves the borrowed register in `ctx + 0x758 + 8n` (n is the s number), loads the slot into it, runs, stores the slot back if written and restores the register. The ctx bytes 0x758–0x7FF belong to v; programs leave them alone.
+- v registers are volatile: `dev`, `sys.*` and calls may change them, as they may r0–r6.
+- Every statement that takes a register takes a v register. Where a statement takes a constant or a label, a v register is refused with a message, not read as its number: the `set` value, the `lea`, `jmp` and `call` target, the `ld`/`st` offset and the `shl`/`shr`/`sar` count.
+- `c.enter` callers are unaffected: native v registers are caller-saved on each target, and slots are in ctx.
+
 Data between code must be followed by `align 4` (`std.fi`) before AArch64 instructions.
 
 ## 8. Devices

@@ -5,7 +5,8 @@
 ;   with the meanings of the native instructions it lowers to (`tools/prove.py`).
 ;
 ; Contract:
-;   - Registers are Lira's (`r0`..`r6`, `s0`..`s4`, `ctx`); each target maps them to its own `reg[N]`.
+;   - Registers are Lira's (`r0`..`r6`, `s0`..`s4`, `ctx`); each target maps them to its own `reg[N]`. A v register
+;     (`v0`..`v15`) is a `reg[N]` where the target has a free one, else `vreg[k]`, its slot (lib/lira-v.fi).
 ;   - One meaning per statement, many lowerings: every arm of every target's rule must implement it.
 ;   - Statements whose meaning depends on the target's stack and call conventions (`push`, `pop`, `begin`,
 ;     `return`, `call`, `callr`, `getsp`, `c.enter`, `c.leave`, `c.ret0`) carry attached meanings in the target's
@@ -21,6 +22,8 @@ means set d:reg, s:reg => trap "set takes a constant; copy a register with mov"
 means mov d:reg, s:reg => d = s
 @says "address of a label, position-independent"
 means lea d:reg, t => d = t
+@says "a register is no label (SPEC 7): a target would read its number"
+means lea d:reg, t:reg => trap "lea takes a label"
 
 @says "loads: 8, 4 or 1 bytes, zero-extended"
 means ld d:reg, [b:reg + o] => d = load(8, b + o)
@@ -62,6 +65,9 @@ means shrv d:reg, s:reg => d = lshr(d, s & 63)
 means sarv d:reg, s:reg => d = d >> (s & 63)
 
 means jmp t => pc = t
+@says "a register is no label (SPEC 7): call a register with callr"
+means jmp t:reg => trap "jmp takes a label"
+means call t:reg => trap "call takes a label; call a register with callr"
 @says "compare and branch: signed, except jb and jae"
 means jeq a:reg, x, t =>
     if a == x
@@ -113,3 +119,39 @@ means cset.gt d:reg, a:reg, x => d = a > x
 means cset.ge d:reg, a:reg, x => d = a >= x
 means cset.b d:reg, a:reg, x => d = ult(a, x)
 means cset.ae d:reg, a:reg, x => d = !ult(a, x)
+
+; v registers (SPEC 7, lib/lira-v.fi): a v register where SPEC 7 takes a constant or a label traps, as a register
+; does above. A target names a slot v with class `vreg`; one it keeps in a native register is a `reg` already.
+@says "set takes a constant; lea a label (SPEC 7): a v register is neither"
+means set d:reg, s:vreg => trap "set takes a constant; copy a register with mov"
+means set d:vreg, s:reg => trap "set takes a constant; copy a register with mov"
+means set d:vreg, s:vreg => trap "set takes a constant; copy a register with mov"
+means lea d:reg, t:vreg => trap "lea takes a label"
+means lea d:vreg, t:reg => trap "lea takes a label"
+means lea d:vreg, t:vreg => trap "lea takes a label"
+@says "the offset is a constant (SPEC 7)"
+means ld d, [b + o:reg] => trap "the offset of ld is a constant"
+means ld d, [b + o:vreg] => trap "the offset of ld is a constant"
+means ld4 d, [b + o:reg] => trap "the offset of ld4 is a constant"
+means ld4 d, [b + o:vreg] => trap "the offset of ld4 is a constant"
+means ld1 d, [b + o:reg] => trap "the offset of ld1 is a constant"
+means ld1 d, [b + o:vreg] => trap "the offset of ld1 is a constant"
+means st [b + o:reg], s => trap "the offset of st is a constant"
+means st [b + o:vreg], s => trap "the offset of st is a constant"
+means st4 [b + o:reg], s => trap "the offset of st4 is a constant"
+means st4 [b + o:vreg], s => trap "the offset of st4 is a constant"
+means st1 [b + o:reg], s => trap "the offset of st1 is a constant"
+means st1 [b + o:vreg], s => trap "the offset of st1 is a constant"
+@says "a shift count is a constant (SPEC 7)"
+means shl d:reg, n:vreg => trap "shl takes a constant count"
+means shl d:vreg, n:reg => trap "shl takes a constant count"
+means shl d:vreg, n:vreg => trap "shl takes a constant count"
+means shr d:reg, n:vreg => trap "shr takes a constant count"
+means shr d:vreg, n:reg => trap "shr takes a constant count"
+means shr d:vreg, n:vreg => trap "shr takes a constant count"
+means sar d:reg, n:vreg => trap "sar takes a constant count"
+means sar d:vreg, n:reg => trap "sar takes a constant count"
+means sar d:vreg, n:vreg => trap "sar takes a constant count"
+@says "a branch target is a label (SPEC 7)"
+means jmp t:vreg => trap "jmp takes a label"
+means call t:vreg => trap "call takes a label; call a register with callr"

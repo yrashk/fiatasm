@@ -104,9 +104,9 @@ def check_cset_shift_coverage():
         print(f'ok  {arch} coverage rejects a missing aliased compare-to-value case and register shift case')
 
 
-# Lira operands that SPEC 7 makes constants. A register there used to be read as its number by each target in its
+# Lira operands that SPEC 7 makes constants or labels. A register there used to be read as its number by each target in its
 # own way (rv64 `set r6, r0` was `li a6, 10`), while the portable meaning read it as the register's value (#128).
-CONSTANT_OPERANDS = ('set r6, r0', 'shl r6, r1', 'shr r6, r1', 'sar r6, r1', 'ld r6, [r0 + r1]',
+CONSTANT_OPERANDS = ('set r6, r0', 'lea r6, r1', 'jmp r1', 'call r1', 'shl r6, r1', 'shr r6, r1', 'sar r6, r1', 'ld r6, [r0 + r1]',
                      'ld4 r6, [r0 + r1]', 'ld1 r6, [r0 + r1]', 'st [r0 + r1], r2', 'st4 [r0 + r1], r2',
                      'st1 [r0 + r1], r2')
 
@@ -119,6 +119,8 @@ def check_constant_operands():
                 with open(src, 'w') as f:
                     f.write(f'include "{os.path.join(ROOT, "lib", f"lira-{arch}.fi")}"\n{stmt}\n')
                 r = run([FIAT, src, out])
+                if arch == 'x64' and stmt.split()[0] in ('jmp', 'call'):
+                    continue            # native x86-64 `jmp rsi`, `call rsi`; the meaning check below still traps
                 assert r.returncode != 0 and 'assert failed' in r.stderr, f'{arch} accepted {stmt!r}'
     for arch, spec in prove.SPEC_FROM_MEANINGS.items():
         for stmt in CONSTANT_OPERANDS:
@@ -128,7 +130,7 @@ def check_constant_operands():
                 assert 'traps' in str(e), f'{arch} {stmt!r}: {e}'
             else:
                 raise AssertionError(f'{arch}: the meaning of {stmt!r} does not trap')
-    print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
+    print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets (x86-64 keeps native `jmp r`, `call r`) and trapped by their meanings')
 
 
 def check_displacement_encodings():

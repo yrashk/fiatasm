@@ -42,6 +42,7 @@ repl_libraries:
     emit 4, repl_lib_name_8 - repl_libraries, repl_lib_8 - repl_libraries, repl_lib_end_8 - repl_lib_8
     emit 4, repl_lib_name_9 - repl_libraries, repl_lib_9 - repl_libraries, repl_lib_end_9 - repl_lib_9
     emit 4, repl_lib_name_10 - repl_libraries, repl_lib_10 - repl_libraries, repl_lib_end_10 - repl_lib_10
+    emit 4, repl_lib_name_11 - repl_libraries, repl_lib_11 - repl_libraries, repl_lib_end_11 - repl_lib_11
     emit 4, 0, 0, 0
 repl_lib_name_0:
     emit 1, "<fiat>/lira-a64.fi", 0
@@ -98,4 +99,9 @@ repl_lib_name_10:
 repl_lib_10:
     emit 1, file("lib/gen/rv64-ext.fi")
 repl_lib_end_10:
+repl_lib_name_11:
+    emit 1, "<fiat>/lira-v.fi", 0
+repl_lib_11:
+    emit 1, file("lib/lira-v.fi")
+repl_lib_end_11:
 align 4
