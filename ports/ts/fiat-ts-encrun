@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runner for encoders written by `fiat-ts --emit-encoder` (docs/ENCODERS.md, tests/encoder_check.py). Node 22.18+ runs the TypeScript directly.
+d=$(dirname "$0")
+exec node --no-warnings --experimental-strip-types "$d/src/encrun.ts" "$@"
