@@ -84,3 +84,9 @@ end
 rule low => emit 1, $ & 255
 ; Three input bits set the same flag. All three together hide the difference between OR and XOR.
 rule anybit v => emit 1, (v & 7) != 0
+; A nested assertion cannot be checked from the outer pattern alone.
+rule checked v
+    assert v != 85, "reserved"
+    emit 1, v
+end
+rule wrap v => checked v

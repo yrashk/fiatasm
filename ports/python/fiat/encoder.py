@@ -98,11 +98,20 @@ class Db:
             i += 1
         i += 1
         f = None
+        safe = False
         while lines[i] != 'end':
             w = lines[i].split()
             k = w[0]
             if k == 'form': f = Form(w[1], int(w[2])); self.forms.append(f)
-            elif k == 'path': f.arm = int(w[2])
+            elif k == 'path':
+                f.arm = int(w[2])
+                # The path has no argument bindings for callees. Decline their unchecked conditions.
+                safe = True
+                for j in range(4, len(w), 3):
+                    arms = self.arms.get(w[j], [])
+                    if (len(arms) != 1 or arms[0][0] or
+                            any(st and st[0] in ('assert', 'if') for st in arms[0][1])):
+                        safe = False
             elif k == 'bytes': f.bytes = hx(w[1])
             elif k == 'pc': f.pc = True
             elif k == 'op':
@@ -111,7 +120,7 @@ class Db:
             elif k == 'regs': f.ops[-1].regs = w[1:]
             elif k == 'col': f.ops[-1].cols[int(w[1])] = hx(w[2])
             elif k == 'neg': f.ops[-1].neg, f.ops[-1].sign = parse_num(w[1]), hx(w[3])
-            elif k == 'linear': f.linear = w[1] == '1'
+            elif k == 'linear': f.linear = safe and w[1] == '1'
             i += 1
 
 

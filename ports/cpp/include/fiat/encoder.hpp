@@ -201,6 +201,7 @@ struct Db {
       arms->back().body.push_back(l.starts_with("    stmt ") ? tokens(l.substr(9)) : std::vector<std::string>{"if"});
     else if (!l.starts_with(" ")) arms = nullptr;
   }
+  bool safe = false;
   for (i++; at(i) != "end"; i++) {
     const auto w = words(at(i));
     if (w.empty()) continue;
@@ -209,7 +210,19 @@ struct Db {
     auto form = [&]() -> Form & { if (db.forms.empty()) throw Die{"rule database: " + k + " outside a form"}; return db.forms.back(); };
     auto op = [&]() -> Op & { if (form().ops.empty()) throw Die{"rule database: " + k + " outside an op"}; return form().ops.back(); };
     if (k == "form") { need(3); db.forms.push_back({w[1], std::stoi(w[2]), 0, {}, false, false, {}}); }
-    else if (k == "path") { need(3); form().arm = std::stoi(w[2]); }
+    else if (k == "path") {
+      need(3);
+      form().arm = std::stoi(w[2]);
+      safe = true;
+      for (size_t j = 4; j < w.size(); j += 3) {
+        const auto it = db.arms.find(w[j]);
+        if (it == db.arms.end() || it->second.size() != 1) { safe = false; break; }
+        const auto &helper = it->second.front();
+        if (!helper.guard.empty()) safe = false;
+        for (const auto &st : helper.body)
+          if (!st.empty() && (st[0] == "assert" || st[0] == "if")) safe = false;
+      }
+    }
     else if (k == "bytes") { need(2); form().bytes = hex_bytes(w[1]); }
     else if (k == "pc") form().pc = true;
     else if (k == "op") {
@@ -222,7 +235,7 @@ struct Db {
     else if (k == "regs") op().regs.assign(w.begin() + 1, w.end());
     else if (k == "col") { need(3); op().cols[std::stoi(w[1])] = hex_bytes(w[2]); }
     else if (k == "neg") { need(4); op().neg = parse_num(w[1]); op().sign = hex_bytes(w[3]); }
-    else if (k == "linear") { need(2); form().linear = w[1] == "1"; }
+    else if (k == "linear") { need(2); form().linear = safe && w[1] == "1"; }
   }
   return db;
 }

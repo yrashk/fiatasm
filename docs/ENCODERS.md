@@ -18,6 +18,8 @@ A generator turns a rule database (`docs/RULEDB.md`) into plain source in a host
 
 **Encoding** (docs/RULEDB.md, "Encoding with a form"). Forms are tried in database order. A form takes the operands when every register is in its `regs` and every number either differs from its base only in learned bits (as 64-bit values) or is negative, at least its `neg` and equal to its base in its gaps (the unlearned bits below its highest learned bit). A relative operand is its offset `v - at - K` (64-bit, wrapping) in all of this. The bytes are the form's base bytes XOR the columns of the operand bits that differ from the base, XOR `sign` for a number in its negative range.
 
+**Nested calls.** The path records the helper and arm, but omits the argument bindings. The generator skips a form if any helper has multiple arms, a guard, an assertion or an `if`, or if its body is unavailable. Callers use the engine when no eligible form remains. Unconditional helpers can still be inlined.
+
 **Carried conditions.** Learning sees conditions only through the bits it flips, so a condition such as `v != 0x55` that every single bit and the all-ones value pass is invisible to it. The generator carries the conditions it can read straight from the model section into the form, checked after the form's register and number conditions hold, in this order:
 
 1. for each arm before the form's arm (the first `RULE-ID ARM` of its `path`), in order, that its guard is zero;

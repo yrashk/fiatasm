@@ -59,6 +59,7 @@ def load(text):
         if w[0] == 'form':
             f = {'id': w[1], 'k': int(w[2]), 'ops': [], 'pc': False, 'linear': False}
             forms.append(f)
+        elif w[0] == 'path': f['helpers'] = w[4::3]
         elif w[0] == 'bytes': f['bytes'] = hx(w[1])
         elif w[0] == 'pc': f['pc'] = True
         elif w[0] == 'op':
