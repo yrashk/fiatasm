@@ -50,6 +50,12 @@ title = 'CUDA Tile IR Bytecode'
 summary = 'Public bytecode through 13.5 and opt-in, version-locked SIMT preview records.'
 
 [[guide]]
+slug = 'bug-priorities'
+path = 'docs/BUG_PRIORITIES.md'
+title = 'Bug priorities in Fiat'
+summary = 'Classify wrong bytes, data loss, rejected programs and diagnostic errors as P0, P1 or P2. See what to include in a report.'
+
+[[guide]]
 slug = 'isa-protocol'
 path = 'docs/ISA_PROTOCOL.md'
 title = 'ISA Contribution Protocol'

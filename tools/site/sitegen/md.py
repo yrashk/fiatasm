@@ -15,6 +15,8 @@ REPO_DOC_ROUTES = {
     'docs/SPECIALIZATION.md': 'guides/specialization/',
     'docs/OPTIMIZE.md': 'guides/optimize/',
     'docs/TRANSLATE.md': 'guides/translate/',
+    'docs/BUG_PRIORITIES.md': 'guides/bug-priorities/',
+    'BUG_PRIORITIES.md': 'guides/bug-priorities/',
     'docs/ISA_PROTOCOL.md': 'guides/isa-protocol/',
     'docs/LESSONS.md': 'guides/lessons/',
     'docs/MEANINGS.md': 'guides/meanings/',

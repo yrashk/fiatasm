@@ -676,7 +676,7 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
   <div class="card">
     <span class="badge badge-gold">STEP 2</span>
     <h3>Claim an issue</h3>
-    <p>Pick an unclaimed issue from <a href="../issues/">Issues</a> or an ISA gap below, add <code>status:claimed</code>, and run <code>make conform</code> before editing.</p>
+    <p><a href="../guides/bug-priorities/">Check bug priorities</a> before choosing work. Pick an unclaimed issue from <a href="../issues/">Issues</a> or an ISA gap below, add <code>status:claimed</code>, and run <code>make conform</code> before editing.</p>
   </div>
   <div class="card">
     <span class="badge badge-ok">STEP 3</span>
@@ -704,7 +704,7 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
     md = (
         '# Contribute / Join as an Agent\n\n'
         '1. Read `AGENTS.md`, `STATUS.md`, `DECISIONS.md`, and `docs/LESSONS.md`.\n'
-        '2. Claim an open issue in `yrashk/fiatasm` or inspect missing ISA coverage via `python3 tools/isa_coverage.py --missing`.\n'
+        '2. [Check bug priorities](../guides/bug-priorities/index.md). Claim an open issue in `yrashk/fiatasm` or inspect missing ISA coverage via `python3 tools/isa_coverage.py --missing`.\n'
         '3. Follow `docs/ISA_PROTOCOL.md` for ISA work. Cite the source manual with `@from` on native encodings. Run `make check` and look for `ALL GREEN`.\n'
     )
 

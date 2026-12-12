@@ -337,7 +337,7 @@ build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH)
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o
 # The C port's library: every source but its two mains (ports/c may split its sources).
 PORT_C_SRC = $(filter-out ports/c/src/main.c ports/c/src/genrun.c,$(wildcard ports/c/src/*.c))
-build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a $(PORT_C_SRC) $(wildcard ports/c/include/fiat/*.h ports/c/src/*.h)
+build/fiat: src/fiat_cli.c src/cli_output.h include/fiat.h build/libfiat.a $(PORT_C_SRC) $(wildcard ports/c/include/fiat/*.h ports/c/src/*.h)
 	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include src/fiat_cli.c $(PORT_C_SRC) build/libfiat.a -pthread -o $@
 libfiat: build/libfiat.a build/fiat-x64 build/libfiat_blob_a64.h
 	$(CC) -std=c99 -O2 -Wall -Wextra spikes/libfiat_test.c build/libfiat.a -o build/libfiat_test-x64
@@ -358,9 +358,10 @@ m7: build/fiat
 	python3 spikes/m7_check.py
 build/fiatd: src/fiatd.c include/fiat.h build/libfiat.a
 	$(CC) -std=c99 -O2 -Wall -Wextra -pthread src/fiatd.c build/libfiat.a -o $@
-build/fiat-client: src/fiatc.c include/fiat.h build/libfiat.a
+build/fiat-client: src/fiatc.c src/cli_output.h include/fiat.h build/libfiat.a
 	$(CC) -std=c99 -O2 -Wall -Wextra src/fiatc.c build/libfiat.a -o $@
-m8: build/fiat0 build/fiatd build/fiat-client
+m8: build/fiat0 build/fiat build/fiatd build/fiat-client
+	python3 spikes/cli_check.py
 	python3 spikes/m8_check.py
 wave3: build/fiat0 build/fiat-x64
 	python3 spikes/wave3_check.py

@@ -4,6 +4,8 @@ To add instructions or an ISA to Fiat, choose the track that fits your change an
 
 Read [`AGENTS.md`](../AGENTS.md), [`STATUS.md`](../STATUS.md), [`DECISIONS.md`](../DECISIONS.md) and [`docs/LESSONS.md`](LESSONS.md) before starting.
 
+For an existing instruction, check [bug priorities](BUG_PRIORITIES.md) first. Wrong bytes for a supported operand combination are P0, even when the rest of the ISA passes.
+
 ## 1. Choose a track
 
 | Track | Scope | Files touched | Gate |

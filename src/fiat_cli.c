@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+#include "cli_output.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -308,8 +308,8 @@ static int ids_from_dump(const char *path, int nover, char **overs) {
   fp_result_free(&r);
   return got;
 }
-static void assign_rule_ids(const char *in_path, int nwith, const char **withs) {
-  ids_from_dump(in_path, nwith, (char **)withs);
+static void assign_rule_ids(const char *in_path, int nwith, char **withs) {
+  ids_from_dump(in_path, nwith, withs);
   for (int i = 0; i < g_nrules; i++) {
     if (!strstr(g_rules[i].id, "@unknown") || !g_rules[i].file[0]) continue;
     int tried = 0;   /* each file once */
@@ -441,9 +441,10 @@ static int64_t cli_trace_cb(const void *record, int64_t n) {
 
 /* ---- Output writers: --trace, --why, --listing, --provenance, --coverage ---- */
 
-static void write_trace_jsonl(const char *path) {
+static int write_trace_jsonl(const char *path) {
   FILE *fp = fopen(path, "wb");
-  if (!fp) { fprintf(stderr, "fiat: cannot write trace %s\n", path); exit(1); }
+  if (!fp) return finish_output(NULL, path, 1);
+  int failed = 0;
   Buf b = {0};
   for (int i = 0; i < g_nevs; i++) {
     Event *e = &g_evs[i];
@@ -477,10 +478,10 @@ static void write_trace_jsonl(const char *path) {
       bputs(&b, num);
     }
     bputs(&b, "}\n");
-    fwrite(b.d, 1, b.n, fp);
+    if (fwrite(b.d, 1, b.n, fp) != b.n) { failed = 1; break; }
   }
   free(b.d);
-  fclose(fp);
+  return finish_output(fp, path, failed);
 }
 
 static void print_why(const char *target, fiat_bytes names) {
@@ -1232,12 +1233,17 @@ static int run_session_mode(void) {
 /* ---- Main CLI ---- */
 
 int main(int argc, char **argv) {
-  const char *withs[16]; int nwith = 0;
+  /* Compact overlay paths into the already consumed option slots. */
+  char **withs = argv + 1;
+  int nwith = 0;
   const char *trace_out = NULL, *why_tgt = NULL, *prov_out = NULL, *names_out = NULL, *probe_lib = NULL;
   int opt_listing = 0, opt_prov_note = 0, opt_dwarf = 0, opt_cov = 0, opt_stats = 0, opt_session = 0;
   int i = 1;
   while (i < argc && argv[i][0] == '-') {
-    if (strcmp(argv[i], "--with") == 0 && i + 1 < argc) { if (nwith < 16) withs[nwith++] = argv[++i]; i++; }
+    if (strcmp(argv[i], "--with") == 0 && i + 1 < argc) {
+      withs[nwith++] = argv[i + 1];
+      i += 2;
+    }
     else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) { trace_out = argv[++i]; i++; }
     else if (strcmp(argv[i], "--why") == 0 && i + 1 < argc) { why_tgt = argv[++i]; i++; }
     else if (strcmp(argv[i], "--provenance") == 0 && i + 1 < argc) { prov_out = argv[++i]; i++; }
@@ -1269,15 +1275,18 @@ int main(int argc, char **argv) {
   fiat *f = fiat_new(&dev);
   if (!f) { fprintf(stderr, "fiat: fiat_new failed\n"); return 1; }
 
-  const char *av[64];
+  /* Repacking removes observability options and never increases argc. */
+  const char **av = calloc((size_t)argc, sizeof *av);
+  if (!av) { perror("fiat: arguments"); fiat_free(f); return 1; }
   int ac = 0;
   av[ac++] = "fiat";
-  for (int w = 0; w < nwith && ac + 2 < 60; w++) { av[ac++] = "--with"; av[ac++] = withs[w]; }
+  for (int w = 0; w < nwith; w++) { av[ac++] = "--with"; av[ac++] = withs[w]; }
   av[ac++] = in_path;
   av[ac++] = "<fiat:out>";
-  while (i < argc && ac < 63) av[ac++] = argv[i++];
+  while (i < argc) av[ac++] = argv[i++];
 
   int64_t rc = fiat_build_argv(f, ac, av);
+  free(av);
   if (rc != 0) {
     fiat_bytes diag = fiat_diag(f);
     if (diag.size) fwrite(diag.data, 1, (size_t)diag.size, stderr);
@@ -1290,27 +1299,23 @@ int main(int argc, char **argv) {
   fiat_bytes names = fiat_names(f);
   fiat_bytes stats = fiat_stats(f);
 
-  if (names_out) {
-    FILE *fp = fopen(names_out, "wb");
-    if (!fp) { fprintf(stderr, "fiat: cannot write %s\n", names_out); fiat_free(f); return 1; }
-    if (names.size) fwrite(names.data, 1, (size_t)names.size, fp);
-    fclose(fp);
+  if (names_out && write_output(names_out, names.data, (size_t)names.size, 0)) {
+    fiat_free(f);
+    return 1;
   }
   if (opt_stats && stats.size) {
     /* Print single-line summary matching semantics.py (`rounds N cells N executed N reused N`) */
     for (int64_t k = 0; k < stats.size; k++) putchar(stats.data[k] == '\n' ? (k + 1 == stats.size ? '\n' : ' ') : stats.data[k]);
   }
-  if (trace_out) write_trace_jsonl(trace_out);
+  if (trace_out && write_trace_jsonl(trace_out)) { fiat_free(f); return 1; }
   if (why_tgt) print_why(why_tgt, names);
   if (opt_listing) print_listing(out);
   if (prov_out) {
     Buf pb = {0};
     build_provenance_json(&pb, out);
-    FILE *fp = fopen(prov_out, "wb");
-    if (!fp) { fprintf(stderr, "fiat: cannot write %s\n", prov_out); free(pb.d); fiat_free(f); return 1; }
-    fwrite(pb.d, 1, pb.n, fp);
-    fclose(fp);
+    int failed = write_output(prov_out, pb.d, pb.n, 0);
     free(pb.d);
+    if (failed) { fiat_free(f); return 1; }
   }
   if (opt_cov) print_coverage();
 
@@ -1320,13 +1325,8 @@ int main(int argc, char **argv) {
   if (opt_prov_note) append_provenance_note(&final_img, out);
   if (opt_dwarf) append_dwarf_sections(&final_img, in_path);
 
-  FILE *ofp = fopen(out_path, "wb");
-  if (!ofp) { fprintf(stderr, "fiat: cannot write %s\n", out_path); free(final_img.d); fiat_free(f); return 1; }
-  if (final_img.n) fwrite(final_img.d, 1, final_img.n, ofp);
-  fclose(ofp);
-  chmod(out_path, 0755);
-
+  int failed = write_output(out_path, final_img.d, final_img.n, 1);
   free(final_img.d);
   fiat_free(f);
-  return 0;
+  return failed;
 }

@@ -73,10 +73,14 @@ template <class F> concept Reader = std::invocable<F, const std::string &> &&
 [[nodiscard]] inline std::optional<std::string> read_file(const std::string &p) {
   std::ifstream f(p, std::ios::binary);
   if (!f) return std::nullopt;
-  std::ostringstream s;
-  s << f.rdbuf();
-  if (f.bad()) return std::nullopt;
-  return std::move(s).str();
+  // Reading through the stream sets badbit on a device error. Copying
+  // rdbuf() directly can leave the input stream's flags unchanged.
+  std::string data;
+  char block[65536];
+  while (f.read(block, sizeof block)) data.append(block, sizeof block);
+  if (f.bad() || !f.eof()) return std::nullopt;
+  data.append(block, static_cast<size_t>(f.gcount()));
+  return data;
 }
 
 // rel resolved against the directory of base, unless rel is absolute or base has no directory.
