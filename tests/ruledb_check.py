@@ -125,10 +125,10 @@ def place(f, vals, at):
 
 
 def edges(f, rng):
-    """(address, values) for a relative form: at AT, AT2, AT3 and a random address, the relative operands
+    """(address, values) for a relative form: at fixed, random and signed boundary addresses, the relative operands
     with every learned bit flipped and at their neg, the other operands sampled."""
     out = []
-    for at in (AT, AT2, AT3, rng.randrange(0x1000, 1 << 28, 4)):
+    for at in (AT, AT2, AT3, rng.randrange(0x1000, 1 << 28, 4), -1, -(1 << 63), (1 << 63) - 1):
         for edge in ('all', 'neg'):
             vals = sample(f, rng, at)
             for j, o in enumerate(f['ops']):
