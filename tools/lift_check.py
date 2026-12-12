@@ -39,8 +39,8 @@ def lift(arch, code, base=0x400000):
 
 
 def windows(lira, end):
-    """(origin, end, statement, dead, stack, by_bytes) per Lira statement: its labels name the native statements it
-    lifts; dead is the set of scratch registers the lifter found the window writes and nothing reads after it (`;
+    """(origin, end, statement, dead, stack, by_bytes) per window: its labels name the native statements it lifts,
+    statement is its Lira, one statement per line; dead is the set of scratch registers the lifter found the window writes and nothing reads after it (`;
     dead t1 = reg[11]`), stack the bytes below the final stack pointer it leaves changed (`stack 16`), and by_bytes
     marks a statement with no meaning (`dev N`, `sys.*`) lifted because it assembles to the window's bytes."""
     out, labels = [], []
@@ -51,6 +51,10 @@ def windows(lira, end):
             labels.append(int(m.group(1), 16))
         elif code.strip():
             stmt = re.sub(r'\bL_([0-9a-f]+)\b', lambda x: str(int(x.group(1), 16)), code.strip())
+            if not labels and out:
+                # a window lifted to several statements (#161): they follow its labels, one per line
+                out[-1][2] += '\n' + stmt
+                continue
             stack = re.search(r'stack (\d+)', note)
             out.append([labels[0], None, stmt, {int(n) for n in re.findall(r'reg\[(\d+)\]', note)},
                         int(stack.group(1)) if stack else 0, 'by bytes' in note])

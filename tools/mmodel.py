@@ -187,10 +187,12 @@ class Spec:
     def expect(s, stmt, origin, end):
         if s._lib is None:
             s._lib = mn.Lib(*s.lib_paths)
-        found = s._lib.find(stmt, portable=s.portable)
-        if not found:
-            raise ValueError(f'no meaning for {stmt!r}')
-        ir = s._lib.bind(found[0], found[1], {'$': origin})
+        ir = []
+        for one in stmt.split('\n'):        # several statements (a lifted window, #161) run in order
+            found = s._lib.find(one, portable=s.portable)
+            if not found:
+                raise ValueError(f'no meaning for {one!r}')
+            ir += s._lib.bind(found[0], found[1], {'$': origin})
         final = smt_state(s._lib, s.sp_scalar, s.sp_reg).run(ir, origin, end - origin)
         term = mn.Smt.term
         assumes = []

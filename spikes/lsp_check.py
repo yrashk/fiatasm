@@ -284,6 +284,30 @@ def check_lift_forms():
             assert not lifts and 'below the stack pointer' in str(e), f'x64 {src!r}: {e}'
     print('ok  wave6 lift: x64 `div` stack bytes a later load may read (red zone) keep it from lifting')
 
+# One native instruction or window that no single Lira statement equals lifts to several (#161): each statement of
+# the run is in the proof, and a no-op lifts to none. The text is pinned so a regression to a refusal shows.
+LIFT_SEQS = (
+    ('a64', 'a64.fi', 'msub x6, x1, x2, x0', 'mov r6, r1|mul r6, r2|mul r6, -1|add r6, r0'),
+    ('a64', 'a64.fi', 'add x6, x0, x1, lsl 3', 'mov r6, r1|shl r6, 3|add r6, r0'),
+    ('a64', 'a64.fi', 'L:\nldrb.pre w2, [x0 + 1]\ncbnz w2, L', 'ld1 r2, [r0 + 1]|add r0, 1|jne r2, 0, L_400000'),
+    ('a64', 'a64.fi', 'nop\nadd x6, x0, x1', 'mov r6, r1|add r6, r0'),
+    ('x64', 'x64.fi', 'neg rdi', 'mul r0, -1'),
+)
+
+def check_lift_seq():
+    for arch, lib, body, want in LIFT_SEQS:
+        native = asm_raw(os.path.join(ROOT, 'lib', lib), body)
+        try:
+            lira = lift_check.lift(arch, native, 0x400000)
+        except ValueError as e:
+            raise AssertionError(f'{arch} {body!r}: {e}')
+        got = '|'.join(l.strip() for l in lira.splitlines() if l.strip() and not l.endswith(':'))
+        assert got == want, f'{arch} {body!r} lifted to {got!r}, want {want!r}'
+        unproved = lift_check.check(arch, native, 0x400000, lira)
+        assert not unproved, f'{arch} {body!r} lift not proved: {unproved}\n{lira}'
+    print(f'ok  wave6 lift: {len(LIFT_SEQS)} windows lift to several Lira statements or none, every one proved')
+
 check_lsp()
 check_lift()
 check_lift_forms()
+check_lift_seq()

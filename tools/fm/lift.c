@@ -10,15 +10,17 @@
  *
  * 1. Candidates are the Lira patterns with a meaning, standalone first, then attached meanings of `lira-*` rules,
  *    filled with the window's own operands: its registers renamed through the Lira names the target library
- *    declares (r0..r6, s0..s4, ctx), its numbers, the small constants its meanings fold to (AArch64 UBFM's
- *    `64 - immr` is an LSL count) and the code addresses it computes. A code address is `lea`, never `set`, and
- *    prints as its label. A register where SPEC 7 takes a constant is not Lira: its meaning traps.
+ *    declares (r0..r6, s0..s4, ctx), its numbers and their negations (a64 `cmn x1, 1` is `jne r1, -1`), the
+ *    small constants its meanings fold to (AArch64 UBFM's `64 - immr` is an LSL count) and the code addresses it
+ *    computes. A code address is `lea`, never `set`, and prints as its label. A register where SPEC 7 takes a constant is not Lira: its meaning traps.
  * 2. A candidate survives when, on every sampled state its meaning defines, it gives the same next pc, trap,
  *    registers, memory writes and non-flag scalars as the native window, and it defines at least one state.
  *    `undefined` in a native meaning reads as 0; in a Lira meaning it leaves the state out. States are TRIES
  *    random ones, then one per pair of the window's registers made equal and per register set to each of its
- *    numbers, so a compare is decided on equal operands, not by chance. A window of more statements must also agree
- *    on RICH states drawn wider (sample_rich): it may compute what is almost always one constant.
+ *    numbers, so a compare is decided on equal operands, not by chance; memory pinned to read as each register, so
+ *    a load is told from a register that happens to match; and values with the low 32 bits zero, so a 32-bit test
+ *    (a64 `cbz w1`) is told from a 64-bit one. A window of more statements must also agree on RICH states drawn
+ *    wider (sample_rich): it may compute what is almost always one constant.
  * 3. Not Lira state, so a window may leave them changed when nothing reads them after it (following branches; a
  *    return or an indirect jump ends them, as the ABI does): flags, which must be dead; the lowering scratch
  *    registers `t0`/`t1`; and up to STACK_DEAD bytes below the final stack pointer (a lowering that saves registers
@@ -26,7 +28,15 @@
  *    `; dead t1 = reg[11], stack 16`.
  * 4. Windows are chosen from the end back: at each statement the window with the fewest Lira statements for it
  *    and the rest, the shortest of those (rv64 `set r6, 0x123456789` is one `set`, not seven statements).
- * 5. A Lira statement with no meaning (`dev N`, `sys.*`: they leave the program) lifts a window when it assembles
+ * 5. A window no single statement equals lifts to several (lift_seq, #161): its meaning runs symbolically (Sym)
+ *    to one expression per written register and store, simplified, and each is generated into its own destination
+ *    with two-address Lira (Cg) – `msub` is `mov`, `mul`, `mul -1`, `add`. Destinations are ordered so none is
+ *    read after it is written; with no such order, or a value only a temporary could hold, the window is refused
+ *    (temporaries are step c of #161). A window ending in a branch lifts its other rows this way and the branch
+ *    by candidates, the run as prefix. Every run is checked on the same sampled states as one statement, and a
+ *    window that changes only dead state (`nop`) lifts to no statement (lift_empty). Each costs its statement
+ *    count in step 4.
+ * 6. A Lira statement with no meaning (`dev N`, `sys.*`: they leave the program) lifts a window when it assembles
  *    there to exactly the window's bytes (`; by bytes`).
  *
  * There is no instruction table: an instruction without a lift is refused, with the reason. FIATM_LIFT_WHY=STMT
@@ -43,6 +53,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#define SEQMAX_ 8         /* Lira statements one window may become (#161) */
 #define WINDOW 12         /* statements lifted together at most: the longest lowering of one Lira statement */
 #define TRIES 64          /* sampled states per candidate */
 #define RICH 256          /* and richer ones for a window of more statements, once it agrees on those */
@@ -61,13 +72,16 @@ static const char *const FLAGS_NONE[] = {NULL};
 /* ---------------------------------------------------------------- sparse memory: written bytes over a fill */
 
 typedef struct { u64 a; uint8_t b; } Byte;
-typedef struct { Byte *v; int n, cap; } Mem;
+typedef struct { Byte *v; int n, cap; int fset; u64 fv; } Mem;   /* fset: an unwritten load reads as fv, from its first byte */
 
 static uint8_t fill(u64 a) { return (uint8_t)(((unsigned __int128)a * 0x9E3779B97F4A7C15ull) >> 17); }
+/* An unwritten byte, for comparing two memories cloned from one state: both read the same fill, so where a pinned
+   fill sits within a load does not matter here. */
+static uint8_t mfill(const Mem *M, u64 a) { return M->fset ? (uint8_t)(M->fv >> (8 * (a & 7))) : fill(a); }
 static int mem_find(const Mem *M, u64 a) { for (int i = 0; i < M->n; i++) if (M->v[i].a == a) return i; return -1; }
 static int mem_load(fm_mach *m, int n, u64 a, u64 *v) {
   Mem *M = m->mem; u64 r = 0;
-  for (int k = 0; k < n; k++) { u64 x = a + (u64)k; int i = mem_find(M, x); r |= (u64)(i >= 0 ? M->v[i].b : fill(x)) << (8 * k); }
+  for (int k = 0; k < n; k++) { u64 x = a + (u64)k; int i = mem_find(M, x); r |= (u64)(i >= 0 ? M->v[i].b : M->fset ? (uint8_t)(M->fv >> (8 * k)) : fill(x)) << (8 * k); }
   *v = r;
   return 0;
 }
@@ -83,7 +97,7 @@ static void mem_put(Mem *M, int n, u64 a, u64 v) {
 }
 static int mem_store(fm_mach *m, int n, u64 a, u64 v) { mem_put(m->mem, n, a, v); return 0; }
 #define STACK_DEAD 256      /* bytes below the stack pointer a window may leave changed */
-static uint8_t mem_at(const Mem *M, u64 a) { int i = mem_find(M, a); return i >= 0 ? M->v[i].b : fill(a); }
+static uint8_t mem_at(const Mem *M, u64 a) { int i = mem_find(M, a); return i >= 0 ? M->v[i].b : mfill(M, a); }
 /* Memory agrees, except bytes in [sp - STACK_DEAD, sp): there *below grows to cover each difference. Below the
    stack pointer is not Lira state (Lira never addresses the stack); a lowering that saves registers there and
    restores them (x64 `div`) leaves them changed. */
@@ -134,7 +148,7 @@ static State *state_new(Lifter *X) {
 static void state_copy(Lifter *X, State *d, const State *s) {
   for (int i = 0; i < fm_lib_nfiles(X->N); i++) memcpy(d->R[i], s->R[i], sizeof(u64) * (size_t)fm_lib_file(X->N, i)->count);
   memcpy(d->S, s->S, sizeof(u64) * (size_t)fm_lib_nscalars(X->N));
-  d->mem.n = 0;
+  d->mem.n = 0; d->mem.fset = s->mem.fset; d->mem.fv = s->mem.fv;
   for (int i = 0; i < s->mem.n; i++) mem_put(&d->mem, 1, s->mem.v[i].a, s->mem.v[i].b);
 }
 static void state_free(Lifter *X, State *s) {
@@ -178,12 +192,13 @@ static u64 mix(u64 *x) { u64 z = (*x += 0x9E3779B97F4A7C15ull); z = (z ^ (z >> 3
 static u64 seed_of(const char *s) { u64 h = 0xcbf29ce484222325ull; for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3ull; return h; }
 
 /* State k of a candidate: odd states draw every register from a few values: a random one, a small one, an
- * address, 0, and each number of the window with its neighbours, so equal operands, compares with the window's
- * constants and small shift counts are common; even states are uniformly random. Sampling only filters: a
+ * address, 0, one with its low 32 bits 0 (a 32-bit compare against 0 is not a 64-bit one), and each number of
+ * the window with its neighbours, so equal operands, compares with the window's constants and small shift counts
+ * are common; even states are uniformly random. Sampling only filters: a
  * candidate that survives is not proved (spikes/lsp_check.py proves it). */
 static void sample(Lifter *X, State *s, u64 *rng, int k, const u64 *nums, int nnums) {
-  u64 vals[3 + 3 * 16 + 1] = {mix(rng), mix(rng) % 64, 0x401000 + mix(rng) % 4096, 0};
-  int nv = 4;
+  u64 vals[4 + 3 * 16 + 1] = {mix(rng), mix(rng) % 64, 0x401000 + mix(rng) % 4096, 0, mix(rng) << 32};
+  int nv = 5;
   for (int i = 0; i < nnums && i < 16; i++) { vals[nv++] = nums[i]; vals[nv++] = nums[i] - 1; vals[nv++] = nums[i] + 1; }
   for (int i = 0; i < fm_lib_nfiles(X->N); i++)
     for (int r = 0; r < fm_lib_file(X->N, i)->count; r++) s->R[i][r] = k % 2 ? vals[mix(rng) % (u64)nv] : mix(rng);
@@ -191,7 +206,7 @@ static void sample(Lifter *X, State *s, u64 *rng, int k, const u64 *nums, int nn
     int b = fm_lib_scalar(X->N, i)->bits;
     s->S[i] = b >= 64 ? mix(rng) : mix(rng) & (((u64)1 << b) - 1);
   }
-  s->mem.n = 0;
+  s->mem.n = 0; s->mem.fset = 0;
 }
 
 /* A richer state for a window of more statements, which may compute a function that is almost always one value
@@ -216,7 +231,7 @@ static void sample_rich(Lifter *X, State *s, u64 *rng, const u64 *nums, int nnum
     int b = fm_lib_scalar(X->N, i)->bits;
     s->S[i] = b >= 64 ? mix(rng) : mix(rng) & (((u64)1 << b) - 1);
   }
-  s->mem.n = 0;
+  s->mem.n = 0; s->mem.fset = 0;
 }
 
 /* ---------------------------------------------------------------- decoded rows and IR walks */
@@ -541,25 +556,34 @@ static void run_lira(Lifter *X, fm_code *c, State *s, Out *o) {
 }
 
 /* The candidate agrees with the native window on every sampled state it defines, and defines one. */
-/* A pinned state: register dst of the native register file set to register src (src >= 0) or to the number val. */
+/* A pinned state: register dst of the native register file set to register src (src >= 0) or to the number val;
+   dst -1: memory the window has not written reads as register src, so a loaded value can equal a register
+   (a64 `ldr`, `cmp`, `csinv` is `x0 = load == x2 ? x5 : -1`, which no random memory decides). */
 typedef struct { int dst, src; u64 val; } Pin;
 
 static int agrees_code(Lifter *, Row *, int, const char *, u64, fm_code *, const u64 *, int, const Pin *, int, unsigned,
                        int *, State *, State *, State *);
+/* pre: statements that run first (a window lifted to several, #161); the candidate is the last */
 static int agrees(Lifter *X, Row *win, int w, const char *stmt, u64 origin, u64 end, const u64 *nums, int nnums,
-                  const Pin *pins, int npins, unsigned skip, int *below, State *base, State *a, State *b) {
-  fm_found f;
-  fm_meaning *mn = fm_find(X->L, stmt, 1, &f);
-  if (!mn) { if (getenv("FIATM_LIFT_WHY") && !strcmp(getenv("FIATM_LIFT_WHY"), stmt)) fprintf(stderr, "lift: %s: no meaning\n", stmt); free(f.t); return 0; }
-  fm_label lab = {"$", origin};
-  fm_body *ir = fm_bind(X->L, mn, &f, &lab, 1);
-  free(f.t);   /* the bound IR keeps no token: names are interned */
-  if (!ir) return 0;
-  fm_stmt one = {origin, (int)(end - origin), stmt, ir};
-  fm_code *c = fm_compile(X->lm, &one, 1, 0);
-  if (!c) { fm_body_free(ir); return 0; }
-  int ok = agrees_code(X, win, w, stmt, origin, c, nums, nnums, pins, npins, skip, below, base, a, b);
-  fm_code_free(c); fm_body_free(ir);   /* each candidate binds and compiles once: a whole image's lift must not grow with its tries */
+                  const Pin *pins, int npins, unsigned skip, int *below, State *base, State *a, State *b,
+                  char (*pre)[64], int npre) {
+  fm_stmt run[SEQMAX_ + 1] = {{0}}; int nrun = 0, ok = 1;
+  for (int i = 0; i <= npre && ok; i++) {
+    const char *t = i < npre ? pre[i] : stmt;
+    fm_found f;
+    fm_meaning *mn = fm_find(X->L, t, 1, &f);
+    if (!mn) { if (getenv("FIATM_LIFT_WHY") && !strcmp(getenv("FIATM_LIFT_WHY"), t)) fprintf(stderr, "lift: %s: no meaning\n", t); free(f.t); ok = 0; break; }
+    fm_label lab = {"$", origin};
+    fm_body *ir = fm_bind(X->L, mn, &f, &lab, 1);
+    free(f.t);   /* the bound IR keeps no token: names are interned */
+    if (!ir) { ok = 0; break; }
+    run[nrun++] = (fm_stmt){origin, i == npre ? (int)(end - origin) : 0, t, ir};
+  }
+  fm_code *c = ok ? fm_compile(X->lm, run, nrun, 0) : NULL;
+  if (c) ok = agrees_code(X, win, w, stmt, origin, c, nums, nnums, pins, npins, skip, below, base, a, b);
+  else ok = 0;
+  fm_code_free(c);
+  for (int i = 0; i < nrun; i++) fm_body_free(run[i].ir);   /* each candidate binds and compiles once: a whole image's lift must not grow with its tries */
   return ok;
 }
 
@@ -579,7 +603,8 @@ static int agrees_code(Lifter *X, Row *win, int w, const char *stmt, u64 origin,
     else sample_rich(X, base, &rng, nums, nnums);
     if (k >= TRIES && k < TRIES + npins && X->gpr >= 0) {
       const Pin *p = &pins[k - TRIES];
-      base->R[X->gpr][p->dst] = p->src >= 0 ? base->R[X->gpr][p->src] : p->val;
+      if (p->dst < 0) { base->mem.fset = 1; base->mem.fv = base->R[X->gpr][p->src]; }
+      else base->R[X->gpr][p->dst] = p->src >= 0 ? base->R[X->gpr][p->src] : p->val;
     }
     state_copy(X, a, base); state_copy(X, b, base);
     Out na, nb;
@@ -683,7 +708,7 @@ static void folded_body(const fm_body *b, Words *nums) {
 }
 
 /* The window's registers (as Lira names) and numbers, in order of appearance after each head, then the small
-   constants its meanings fold to. */
+   constants its meanings fold to, then the numbers negated. */
 static void operands(Lifter *X, Row *win, int w, Words *regs, Words *nums) {
   regs->n = nums->n = 0;
   for (int k = 0; k < w; k++) {
@@ -705,6 +730,11 @@ static void operands(Lifter *X, Row *win, int w, Words *regs, Words *nums) {
     }
   }
   for (int k = 0; k < w; k++) folded_body(win[k].ir, nums);
+  /* and each number negated: a64 `cmn x1, 1` + `b.ne` is `jne r1, -1` */
+  for (int i = 0, n = nums->n; i < n; i++) {
+    long long v = strtoll(nums->v[i], NULL, 10);
+    if (v > 0 && v < (1ll << 32)) { char b[32]; snprintf(b, sizeof b, "%lld", -v); words_add(nums, b); }
+  }
 }
 
 /* The statement for pattern p with values val[] for its captures; labels: a code address in `t` is its label. */
@@ -731,9 +761,23 @@ static void render(const fm_pat *p, char val[][32], const Row *rows, int nrows, 
   *d = 0;
 }
 
+/* The pinned states for a window: each pair of its registers equal, each register equal to each of its numbers,
+   and memory reading as each register. */
+#define PINMAX (16 * 16 + 16 * 16 + 16)
+static int make_pins(Lifter *X, const Words *regs, const Words *nums, const u64 *nv, Pin *pins) {
+  int npins = 0, ri[16];
+  for (int i = 0; i < regs->n; i++) { ri[i] = -1; for (int v = 0; v < 64; v++) if (X->lira_of[v] && !strcmp(X->lira_of[v], regs->v[i])) ri[i] = v; }
+  for (int i = 0; i < regs->n; i++) for (int j = 0; j < regs->n; j++)
+    if (i != j && ri[i] >= 0 && ri[j] >= 0) pins[npins++] = (Pin){ri[j], ri[i], 0};
+  for (int i = 0; i < regs->n; i++) for (int j = 0; j < nums->n; j++)
+    if (ri[i] >= 0) pins[npins++] = (Pin){ri[i], -1, nv[j]};
+  for (int i = 0; i < regs->n; i++) if (ri[i] >= 0) pins[npins++] = (Pin){-1, ri[i], 0};
+  return npins;
+}
+
 /* The first candidate for the window that agrees; writes its labelled text to out. */
 static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, unsigned skip, int *below, char *out, size_t cap,
-                       long *tried) {
+                       long *tried, char (*pre)[64], int npre) {
   Row *win = rows + k;
   u64 origin = win[0].at, end = win[w - 1].at + (u64)win[w - 1].size;
   Words regs, nums;
@@ -758,12 +802,7 @@ static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, unsigned s
   }
   u64 nv[16];
   for (int i = 0; i < nums.n; i++) nv[i] = (u64)strtoll(nums.v[i], NULL, 10);
-  Pin pins[16 * 16 + 16 * 16]; int npins = 0, ri[16];
-  for (int i = 0; i < regs.n; i++) { ri[i] = -1; for (int v = 0; v < 64; v++) if (X->lira_of[v] && !strcmp(X->lira_of[v], regs.v[i])) ri[i] = v; }
-  for (int i = 0; i < regs.n; i++) for (int j = 0; j < regs.n; j++)
-    if (i != j && ri[i] >= 0 && ri[j] >= 0) pins[npins++] = (Pin){ri[j], ri[i], 0};
-  for (int i = 0; i < regs.n; i++) for (int j = 0; j < nums.n; j++)
-    if (ri[i] >= 0) pins[npins++] = (Pin){ri[i], -1, nv[j]};
+  Pin pins[PINMAX]; int npins = make_pins(X, &regs, &nums, nv, pins);
 
   int found = 0;
   int jumps = 0;
@@ -789,12 +828,405 @@ static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, unsigned s
       }
       render(p, val, rows, nrows, 0, stmt, sizeof stmt);
       (*tried)++;
-      if (agrees(X, win, w, stmt, origin, end, nv, nums.n, pins, npins, skip, below, base, a, b)) { render(p, val, rows, nrows, 1, out, cap); found = 1; }
+      if (agrees(X, win, w, stmt, origin, end, nv, nums.n, pins, npins, skip, below, base, a, b, pre, npre)) {
+        size_t m = 0; out[0] = 0;
+        for (int i = 0; i < npre; i++) m += (size_t)snprintf(out + m, m < cap ? cap - m : 0, "%s\n    ", pre[i]);
+        if (m < cap) render(p, val, rows, nrows, 1, out + m, cap - m);
+        found = 1;
+      }
       for (int c = nc - 1; c >= 0; c--) { if (++at[c] < size[c]) break; at[c] = 0; }   /* itertools.product order */
     }
   }
   state_free(X, base); state_free(X, a); state_free(X, b);
   return found;
+}
+
+/* ---------------------------------------------------------------- one window, several Lira statements (#161)
+ *
+ * A window that no single statement lifts and that changes one Lira register (besides dead flags and scratch
+ * registers) is its meanings run symbolically: the register's final value as an expression of the window's inputs.
+ * That expression compiles into the register itself, accumulator style, since Lira statements are `op d, x`:
+ * AArch64 `msub x1, x3, x1, x2` (x2 - x3*x1) is `mul r1, r3`, `mul r1, -1`, `add r1, r2`. The register's own
+ * value can be read only until its first write: an expression that needs it later, or that needs a second
+ * accumulator, waits for virtual registers (#161 step 3). The sequence is then sampled like any candidate, and
+ * tools/lift_check.py proves it. */
+
+#define SEQMAX SEQMAX_
+#define SYMMAX 64
+
+typedef struct { fm_x **v; int n, cap; } Pool;     /* nodes this file makes: freed after each window */
+static fm_x *pnew(Pool *P, int k) {
+  if (P->n == P->cap) { P->cap = P->cap ? 2 * P->cap : 64; P->v = realloc(P->v, sizeof *P->v * (size_t)P->cap); }
+  fm_x *x = xcalloc(1, sizeof *x); x->k = k;
+  return P->v[P->n++] = x;
+}
+static void pool_free(Pool *P) {
+  for (int i = 0; i < P->n; i++) { free(P->v[i]->args); free(P->v[i]); }
+  free(P->v); memset(P, 0, sizeof *P);
+}
+static fm_x *pk(Pool *P, u64 v) { fm_x *x = pnew(P, X_K); x->v = v; return x; }
+static fm_x *pbin(Pool *P, const char *op, fm_x *a, fm_x *b) { fm_x *x = pnew(P, X_BIN); x->s = op; x->a = a; x->b = b; return x; }
+static u64 lowmask(int bits) { return bits >= 64 ? ~0ull : (1ull << bits) - 1; }
+
+/* the symbolic state: each register of the file as an expression of the inputs (NULL: unchanged), temporaries
+   and scalars (flags) by name */
+typedef struct {
+  Lifter *X; Pool P; const char *file;
+  fm_x *r[64], *leaf[64];
+  const char *tn[SYMMAX]; fm_x *tv[SYMMAX]; int nt;
+  const char *sn[SYMMAX]; fm_x *sv[SYMMAX]; int ns;
+  fm_x *stn[8], *sta[8], *stv[8]; int nst;   /* stores: width, address, value, in order */
+  int loads;                                 /* a load read memory */
+} Sym;
+
+static fm_x *sym_leaf(Sym *S, int i) {
+  if (!S->leaf[i]) { fm_x *x = pnew(&S->P, X_REG); x->s = S->file; x->v = (u64)i; x->bits = 64; x->mode = "zext"; S->leaf[i] = x; }
+  return S->leaf[i];
+}
+static fm_x *sym_get(const char *const *n, fm_x *const *v, int k, const char *name) {
+  for (int i = k - 1; i >= 0; i--) if (!strcmp(n[i], name)) return v[i];
+  return NULL;
+}
+
+/* x with the window's earlier writes substituted; NULL when it reads what this cannot follow */
+static fm_x *subst(Sym *S, const fm_x *x) {
+  switch (x->k) {
+  case X_K: return pk(&S->P, x->v);
+  case X_REG: {
+    if (strcmp(x->s, S->file) || x->v >= 64 || x->lo) return NULL;
+    fm_x *v = S->r[x->v] ? S->r[x->v] : sym_leaf(S, (int)x->v);
+    if (x->bits >= 64) return v;
+    if (!strcmp(x->mode, "sext")) {
+      fm_x *c = pnew(&S->P, X_CALL); c->s = "sext"; c->nargs = 2; c->args = xcalloc(2, sizeof *c->args);
+      c->args[0] = pk(&S->P, (u64)x->bits); c->args[1] = v;
+      return c;
+    }
+    return pbin(&S->P, "&", v, pk(&S->P, lowmask(x->bits)));
+  }
+  case X_TMP: return sym_get(S->tn, S->tv, S->nt, x->s);
+  case X_ST: return is_flag(S->X, x->s) ? sym_get(S->sn, S->sv, S->ns, x->s) : NULL;
+  case X_UN: { fm_x *a = subst(S, x->a); if (!a) return NULL; fm_x *y = pnew(&S->P, X_UN); y->s = x->s; y->a = a; return y; }
+  case X_BIN: {
+    fm_x *a = subst(S, x->a), *b = a ? subst(S, x->b) : NULL;
+    return b ? pbin(&S->P, x->s, a, b) : NULL;
+  }
+  case X_CALL: {
+    fm_x *y = pnew(&S->P, X_CALL); y->s = x->s; y->nargs = x->nargs; y->args = xcalloc((size_t)x->nargs + 1, sizeof *y->args);
+    for (int i = 0; i < x->nargs; i++) if (!(y->args[i] = subst(S, x->args[i]))) return NULL;
+    if (!strcmp(x->s, "load")) { if (S->nst) return NULL; S->loads = 1; }   /* a load after a store: not followed */
+    return y;
+  }
+  }
+  return NULL;
+}
+
+static int sym_if(Sym *S, const fm_s *s);
+/* run a body: register, temporary and flag writes only */
+static int sym_body(Sym *S, const fm_body *b) {
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *s = b->v[i];
+    if (s->k == S_IF) { if (!sym_if(S, s)) return 0; continue; }
+    if (s->k == S_STORE) {
+      fm_x *n = subst(S, s->a), *a = n ? subst(S, s->b) : NULL, *v = a ? subst(S, s->c) : NULL;
+      if (!v || S->nst == 8 || n->k != X_K) return 0;
+      S->stn[S->nst] = n; S->sta[S->nst] = a; S->stv[S->nst++] = v;
+      continue;
+    }
+    fm_x *v = s->a ? subst(S, s->a) : NULL;
+    if (!v) return 0;
+    switch (s->k) {
+    case S_WTMP: if (S->nt == SYMMAX) return 0; S->tn[S->nt] = s->s; S->tv[S->nt++] = v; break;
+    case S_WST: if (!is_flag(S->X, s->s) || S->ns == SYMMAX) return 0; S->sn[S->ns] = s->s; S->sv[S->ns++] = v; break;
+    case S_WREG:
+      if (strcmp(s->s, S->file) || s->i >= 64 || s->lo) return 0;
+      if (s->bits < 64 && strcmp(s->mode, "zext")) return 0;              /* a merge keeps the upper bits */
+      S->r[s->i] = s->bits < 64 ? pbin(&S->P, "&", v, pk(&S->P, lowmask(s->bits))) : v;
+      break;
+    default: return 0;                                                  /* stores, jumps, traps */
+    }
+  }
+  return 1;
+}
+/* an `if` whose arms write registers and temporaries: each becomes ite(cond, then, else) */
+static int sym_if(Sym *S, const fm_s *s) {
+  fm_x *c = subst(S, s->a);
+  if (!c) return 0;
+  Sym T = *S, E = *S;                     /* arms run on copies; their nodes stay in one pool */
+  T.P = S->P; if (!sym_body(&T, &s->th)) { S->P = T.P; return 0; }
+  E.P = T.P; if (!sym_body(&E, &s->el)) { S->P = E.P; return 0; }
+  S->P = E.P;
+  if (T.ns != S->ns || E.ns != S->ns) return 0;    /* flags written in an arm: not followed */
+  for (int i = 0; i < 64; i++) {
+    if (T.r[i] == S->r[i] && E.r[i] == S->r[i]) continue;
+    fm_x *y = pnew(&S->P, X_CALL); y->s = "ite"; y->nargs = 3; y->args = xcalloc(3, sizeof *y->args);
+    y->args[0] = c; y->args[1] = T.r[i] ? T.r[i] : sym_leaf(S, i); y->args[2] = E.r[i] ? E.r[i] : sym_leaf(S, i);
+    S->r[i] = y;
+  }
+  for (int i = S->nt; i < T.nt || i < E.nt; i++) return 0;          /* temporaries an arm leaves: not followed */
+  return 1;
+}
+
+/* an upper bound on the bits e can have set */
+static int width(const fm_x *e) {
+  if (e->k == X_K) { int n = 0; for (u64 v = e->v; v; v >>= 1) n++; return n; }
+  if (e->k == X_BIN && e->s[0] == '&') { int a = width(e->a), b = width(e->b); return a < b ? a : b; }
+  if (e->k == X_BIN && (e->s[0] == '|' || e->s[0] == '^')) { int a = width(e->a), b = width(e->b); return a > b ? a : b; }
+  if (e->k == X_CALL && !strcmp(e->s, "load") && e->args[0]->k == X_K) return 8 * (int)e->args[0]->v;
+  if (e->k == X_CALL && !strcmp(e->s, "lshr") && e->args[1]->k == X_K) { int a = width(e->args[0]) - (int)e->args[1]->v; return a < 0 ? 0 : a; }
+  return 64;
+}
+/* e under a mask of its low n bits: a mask of at least n bits inside it, under operations whose low n bits depend
+   only on their operands' low n bits, goes (the outer one keeps them); so does the outer one on a narrow value */
+static const fm_x *strip(const fm_x *e, int n, Pool *P) {
+  if (e->k == X_BIN && e->s[0] == '&' && e->b->k == X_K && e->b->v == lowmask(n)) return strip(e->a, n, P);
+  if (e->k == X_BIN && strchr("+-*&|^", e->s[0]) && !e->s[1])
+    return pbin(P, e->s, (fm_x *)strip(e->a, n, P), (fm_x *)strip(e->b, n, P));
+  if (e->k == X_BIN && !strcmp(e->s, "<<") && e->b->k == X_K) return pbin(P, e->s, (fm_x *)strip(e->a, n, P), e->b);
+  if (e->k == X_UN) { fm_x *y = pnew(P, X_UN); y->s = e->s; y->a = (fm_x *)strip(e->a, n, P); return y; }
+  return e;
+}
+static const fm_x *simplify(const fm_x *e, Pool *P) {
+  if (e->k == X_BIN && e->s[0] == '&' && !e->s[1] && e->b->k == X_K) {
+    u64 m = e->b->v; int n = 0; while (n < 64 && (m >> n & 1)) n++;
+    if (n < 64 && m == lowmask(n)) {
+      const fm_x *a = simplify(strip(e->a, n, P), P);
+      return width(a) <= n ? a : pbin(P, "&", (fm_x *)a, e->b);
+    }
+  }
+  if (e->k == X_BIN) {
+    const fm_x *a = simplify(e->a, P), *b = simplify(e->b, P);
+    u64 v;
+    if (a->k == X_K && b->k == X_K && fm_binop(e->s, a->v, b->v, &v) == FM_OK) return pk(P, v);   /* movz + movk */
+    if ((e->s[0] == '|' || e->s[0] == '^' || e->s[0] == '+') && !e->s[1] && a->k == X_K && a->v == 0) return b;
+    if ((e->s[0] == '|' || e->s[0] == '^' || e->s[0] == '+' || e->s[0] == '-') && !e->s[1] && b->k == X_K && b->v == 0) return a;
+    return pbin(P, e->s, (fm_x *)a, (fm_x *)b);
+  }
+  if (e->k == X_UN) {
+    const fm_x *a = simplify(e->a, P);
+    if (a->k == X_K) return pk(P, fm_unop(e->s, a->v));
+    fm_x *y = pnew(P, X_UN); y->s = e->s; y->a = (fm_x *)a; return y;
+  }
+  if (e->k == X_CALL) {
+    fm_x *y = pnew(P, X_CALL); y->s = e->s; y->nargs = e->nargs; y->args = xcalloc((size_t)e->nargs + 1, sizeof *y->args);
+    int konst = strcmp(e->s, "load") != 0;
+    u64 a[8];
+    for (int i = 0; i < e->nargs; i++) { y->args[i] = (fm_x *)simplify(e->args[i], P); konst &= y->args[i]->k == X_K && i < 8; if (i < 8) a[i] = y->args[i]->v; }
+    u64 v;
+    if (konst && e->nargs && fm_call(e->s, a, e->nargs, &v) == FM_OK) return pk(P, v);
+    return y;
+  }
+  return e;
+}
+
+static int xeq(const fm_x *a, const fm_x *b) {
+  if (a == b) return 1;
+  if (a->k != b->k || a->nargs != b->nargs) return 0;
+  switch (a->k) {
+  case X_K: return a->v == b->v;
+  case X_REG: return a->v == b->v && a->bits == b->bits && a->lo == b->lo && !strcmp(a->s, b->s);
+  case X_UN: return !strcmp(a->s, b->s) && xeq(a->a, b->a);
+  case X_BIN: return !strcmp(a->s, b->s) && xeq(a->a, b->a) && xeq(a->b, b->b);
+  case X_CALL: if (strcmp(a->s, b->s)) return 0; for (int i = 0; i < a->nargs; i++) if (!xeq(a->args[i], b->args[i])) return 0; return 1;
+  }
+  return 0;
+}
+
+/* code generation into one register */
+typedef struct { Lifter *X; const char *file; int dreg; const char *d; u64 written; char s[SEQMAX][64]; int n; } Cg;   /* written: registers already overwritten */
+static int em(Cg *C, const char *fmt, ...) {
+  if (C->n == SEQMAX) return 0;
+  va_list ap; va_start(ap, fmt); vsnprintf(C->s[C->n++], sizeof C->s[0], fmt, ap); va_end(ap);
+  if (C->dreg >= 0) C->written |= 1ull << C->dreg;
+  return 1;
+}
+static int is_reg(const Cg *C, const fm_x *e) { return e->k == X_REG && e->bits >= 64 && !e->lo && !strcmp(e->s, C->file) && e->v < 64; }
+/* a register or constant operand as Lira writes it; NULL if it has no Lira name or is the register already overwritten */
+static const char *opnd(const Cg *C, const fm_x *e, char *b) {
+  if (e->k == X_K) { snprintf(b, 32, "%lld", (long long)e->v); return b; }
+  if (!is_reg(C, e) || !C->X->lira_of[e->v] || (C->written >> e->v & 1)) return NULL;
+  return C->X->lira_of[e->v];
+}
+static int leaf(const Cg *C, const fm_x *e) { char b[32]; return opnd(C, e, b) != NULL; }
+static int is_d(const Cg *C, const fm_x *e) { return is_reg(C, e) && (int)e->v == C->dreg; }
+static int cg(Cg *C, const fm_x *e);
+/* d = a op b for a Lira `op d, x` */
+static int cg_op(Cg *C, const char *op, const fm_x *a, const fm_x *b, int commutes) {
+  char nb[32];
+  if (leaf(C, b) && (!is_d(C, b) || is_d(C, a))) { if (!cg(C, a)) return 0; const char *n = opnd(C, b, nb); return n && em(C, "%s %s, %s", op, C->d, n); }
+  if (commutes && leaf(C, a) && (!is_d(C, a) || is_d(C, b))) { if (!cg(C, b)) return 0; const char *n = opnd(C, a, nb); return n && em(C, "%s %s, %s", op, C->d, n); }
+  if (!strcmp(op, "sub") && leaf(C, a) && !is_d(C, a)) {           /* a - b = -b + a */
+    if (!cg(C, b) || !em(C, "mul %s, -1", C->d)) return 0;
+    const char *n = opnd(C, a, nb); return n && em(C, "add %s, %s", C->d, n);
+  }
+  return 0;
+}
+static int cg_shift(Cg *C, const char *op, const fm_x *a, const fm_x *b) {
+  if (b->k == X_K) {
+    if (b->v == 0) return cg(C, a);
+    if (b->v > 63) return 0;
+    return cg(C, a) && em(C, "%s %s, %llu", op, C->d, (unsigned long long)b->v);
+  }
+  if (b->k == X_BIN && b->s[0] == '&' && b->b->k == X_K && b->b->v == 63) b = b->a;   /* Lira shifts by s mod 64 */
+  if (!leaf(C, b) || is_d(C, b)) return 0;
+  char nb[32];
+  if (!cg(C, a)) return 0;
+  const char *n = opnd(C, b, nb);
+  return n && em(C, "%sv %s, %s", op, C->d, n);
+}
+static int cg(Cg *C, const fm_x *e) {
+  char nb[32];
+  if (is_d(C, e)) return !(C->written >> C->dreg & 1);   /* already there */
+  if (leaf(C, e)) {
+    const char *n = opnd(C, e, nb);
+    return e->k == X_K ? em(C, "set %s, %s", C->d, n) : em(C, "mov %s, %s", C->d, n);
+  }
+  if (e->k == X_UN && e->s[0] == '~') return cg(C, e->a) && em(C, "xor %s, -1", C->d);
+  if (e->k == X_UN && e->s[0] == '-') return cg(C, e->a) && em(C, "mul %s, -1", C->d);
+  if (e->k == X_BIN && !e->s[1]) {
+    switch (e->s[0]) {
+    case '+': return cg_op(C, "add", e->a, e->b, 1);
+    case '-': return cg_op(C, "sub", e->a, e->b, 0);
+    case '*': return cg_op(C, "mul", e->a, e->b, 1);
+    case '&': return cg_op(C, "and", e->a, e->b, 1);
+    case '|': return cg_op(C, "or", e->a, e->b, 1);
+    case '^': return cg_op(C, "xor", e->a, e->b, 1);
+    }
+  }
+  if (e->k == X_BIN && !strcmp(e->s, "<<")) return cg_shift(C, "shl", e->a, e->b);
+  if (e->k == X_BIN && !strcmp(e->s, ">>")) return cg_shift(C, "sar", e->a, e->b);
+  if (e->k == X_CALL && !strcmp(e->s, "lshr") && e->nargs == 2) return cg_shift(C, "shr", e->args[0], e->args[1]);
+  if (e->k == X_CALL && !strcmp(e->s, "sext") && e->nargs == 2 && e->args[0]->k == X_K && e->args[0]->v >= 1 && e->args[0]->v <= 64) {
+    unsigned n = 64 - (unsigned)e->args[0]->v;
+    if (!cg(C, e->args[1])) return 0;
+    return !n || (em(C, "shl %s, %u", C->d, n) && em(C, "sar %s, %u", C->d, n));
+  }
+  if (e->k == X_CALL && (!strcmp(e->s, "udiv") || !strcmp(e->s, "urem")) && e->nargs == 2) {
+    if (!leaf(C, e->args[1]) || e->args[1]->k == X_K) return 0;          /* Lira divides by a register */
+    return cg_op(C, e->s[1] == 'd' ? "div" : "rem", e->args[0], e->args[1], 0);
+  }
+  /* Lira `div`/`rem` are undefined for a zero divisor, so the arm that defines only that case goes:
+     AArch64 `udiv` is ite(m == 0, 0, udiv(n, m)) */
+  if (e->k == X_CALL && !strcmp(e->s, "ite") && e->nargs == 3) {
+    const fm_x *c = e->args[0], *q = e->args[2];
+    if (c->k == X_BIN && !strcmp(c->s, "==") && c->b->k == X_K && c->b->v == 0 && q->k == X_CALL
+        && (!strcmp(q->s, "udiv") || !strcmp(q->s, "urem")) && q->nargs == 2 && xeq(q->args[1], c->a))
+      return cg(C, q);
+    return 0;
+  }
+  if (e->k == X_CALL && !strcmp(e->s, "load") && e->nargs == 2 && e->args[0]->k == X_K) {
+    const char *op = e->args[0]->v == 8 ? "ld" : e->args[0]->v == 4 ? "ld4" : e->args[0]->v == 1 ? "ld1" : NULL;
+    const fm_x *ad = e->args[1], *base = ad; long long off = 0;
+    if (!op) return 0;
+    if (ad->k == X_BIN && (ad->s[0] == '+' || ad->s[0] == '-') && !ad->s[1] && ad->b->k == X_K) {
+      base = ad->a; off = ad->s[0] == '+' ? (long long)ad->b->v : -(long long)ad->b->v;
+    }
+    if (!leaf(C, base) || base->k == X_K) { if (!cg(C, base)) return 0; base = NULL; }
+    const char *n = base ? opnd(C, base, nb) : C->d;
+    return n && em(C, "%s %s, [%s + %lld]", op, C->d, n, off);
+  }
+  return 0;
+}
+
+/* a store `st [b + k], s` of a register: before any register is written, so it reads the inputs */
+static int cg_store(Cg *C, const fm_x *n, const fm_x *ad, const fm_x *v) {
+  const char *op = n->v == 8 ? "st" : n->v == 4 ? "st4" : n->v == 1 ? "st1" : NULL;
+  const fm_x *base = ad; long long off = 0;
+  char bb[32], vb[32];
+  while (v->k == X_BIN && v->s[0] == '&' && !v->s[1] && v->b->k == X_K && (v->b->v | ~lowmask(8 * (int)n->v)) == ~0ull) v = v->a;
+  if (ad->k == X_BIN && (ad->s[0] == '+' || ad->s[0] == '-') && !ad->s[1] && ad->b->k == X_K) {
+    base = ad->a; off = ad->s[0] == '+' ? (long long)ad->b->v : -(long long)ad->b->v;
+  }
+  const char *b = base->k == X_K ? NULL : opnd(C, base, bb), *s = v->k == X_K ? NULL : opnd(C, v, vb);
+  if (!op || !b || !s) return 0;
+  int d = C->dreg; C->dreg = -1;
+  int ok = em(C, "%s [%s + %lld], %s", op, b, off, s);
+  C->dreg = d;
+  return ok;
+}
+
+/* The statements for the window, joined by "\n    " in out; their number, 0 when it does not compile. Stores come
+   first (they read the inputs); then each register the window changes, in the first order in which none is read
+   after it is written (a64 `ldrb.pre w2, [x1 + 1]`: `ld1 r2, [r1 + 1]`, then `add r1, 1`). */
+static int seq_text(Lifter *X, Row *win, int w, unsigned skip, char *out, size_t cap, char st[SEQMAX][64], int min) {
+  if (X->gpr < 0) return 0;
+  Sym S; memset(&S, 0, sizeof S); S.X = X; S.file = fm_lib_file(X->N, X->gpr)->name;
+  int n = 0, ok = 1, dst[4], nd = 0;
+  for (int k = 0; k < w && ok; k++) { S.nt = 0; ok = sym_body(&S, win[k].ir); }
+  if (S.nst && S.loads) ok = 0;                 /* a load and a store may alias: not followed */
+  for (int i = 0; ok && i < 64; i++) {
+    if (!S.r[i] || (i < 32 && (skip >> i & 1))) continue;
+    if (!X->lira_of[i] || nd == 4) ok = 0; else dst[nd++] = i;
+  }
+  const fm_x *ex[4];
+  for (int i = 0; ok && i < nd; i++) ex[i] = simplify(S.r[dst[i]], &S.P);
+  int perm[4] = {0, 1, 2, 3}, nperm = nd == 4 ? 24 : nd == 3 ? 6 : nd == 2 ? 2 : 1;
+  for (int p = 0; ok && !n && p < nperm && (nd || S.nst); p++) {
+    /* the p-th permutation of 0..nd-1 (factorial number system) */
+    int avail[4] = {0, 1, 2, 3}, q = p, left = nd;
+    for (int i = 0; i < nd; i++) { int f = 1; for (int j = 2; j < left; j++) f *= j; int c = q / f; q %= f; perm[i] = avail[c]; for (int j = c; j < left - 1; j++) avail[j] = avail[j + 1]; left--; }
+    Cg C; memset(&C, 0, sizeof C); C.X = X; C.file = S.file; C.dreg = -1;
+    int good = 1;
+    for (int i = 0; good && i < S.nst; i++) good = cg_store(&C, S.stn[i], S.sta[i], S.stv[i]);
+    for (int i = 0; good && i < nd; i++) { C.dreg = dst[perm[i]]; C.d = X->lira_of[C.dreg]; good = cg(&C, ex[perm[i]]); }
+    if (good && C.n >= min) {
+      size_t m = 0; out[0] = 0;
+      for (int i = 0; i < C.n; i++) { m += (size_t)snprintf(out + m, m < cap ? cap - m : 0, "%s%s", i ? "\n    " : "", C.s[i]); memcpy(st[i], C.s[i], sizeof C.s[i]); }
+      n = m < cap ? C.n : 0;
+    }
+  }
+  pool_free(&S.P);
+  return n;
+}
+
+/* The window as several statements, checked as one candidate: the number of statements, 0 when it does not lift.
+   A window that ends in a branch (a64 `ldrb w2, [x1 + 1]!`, `cbnz w2`) is the sequence for the statements before
+   the branch, then the first Lira compare-and-branch that agrees with the whole window, as lift_window picks one:
+   `ld1 r2, [r1 + 1]`, `add r1, 1`, `jne r2, 0, L`. */
+static int lift_seq(Lifter *X, Row *rows, int nrows, int k, int w, unsigned skip, int *below, char *out, size_t cap, long *tried) {
+  Row *win = rows + k;
+  char st[SEQMAX][64], text[512];
+  if (may_jump(win[w - 1].ir)) {
+    if (w < 2 || writes_regs(win[w - 1].ir, fm_lib_file(X->N, X->gpr)->name)) return 0;
+    int n = seq_text(X, win, w - 1, skip, text, sizeof text, st, 1);
+    if (!n || n >= SEQMAX) return 0;
+    return lift_window(X, rows, nrows, k, w, skip, below, out, cap, tried, st, n) ? n + 1 : 0;
+  }
+  int n = seq_text(X, win, w, skip, text, sizeof text, st, 2);
+  if (!n) return 0;
+  u64 origin = win[0].at, end = win[w - 1].at + (u64)win[w - 1].size;
+  Words regs, nums; operands(X, win, w, &regs, &nums);
+  u64 nv[16]; for (int i = 0; i < nums.n; i++) nv[i] = (u64)strtoll(nums.v[i], NULL, 10);
+  Pin pins[PINMAX]; int npins = make_pins(X, &regs, &nums, nv, pins);
+  State *base = state_new(X), *a = state_new(X), *b = state_new(X);
+  (*tried)++;
+  int ok = agrees(X, win, w, st[n - 1], origin, end, nv, nums.n, pins, npins, skip, below, base, a, b, st, n - 1);
+  state_free(X, base); state_free(X, a); state_free(X, b);
+  if (!ok) return 0;
+  snprintf(out, cap, "%s", text);
+  return n;
+}
+
+/* A window that changes nothing Lira can see (a64 `nop`, x64 `nop [rax + 0]`: padding before a loop) lifts to no
+   statement: on every sampled state it falls through, does not trap and leaves registers, non-flag scalars and
+   memory as they were, but dead flags and scratch registers. Its labels join the next window's. */
+static int lift_empty(Lifter *X, Row *win, int w, unsigned skip) {
+  u64 end = win[w - 1].at + (u64)win[w - 1].size, rng = seed_of(win[0].text);
+  State *s0 = state_new(X), *s1 = state_new(X);
+  int ok = 1;
+  for (int k = 0; k < TRIES && ok; k++) {
+    sample(X, s0, &rng, k, NULL, 0);
+    state_copy(X, s1, s0);
+    Out o;
+    if (run_native(X, win, w, s1, &o) || o.trap || o.npc != end) { ok = 0; break; }
+    for (int i = 0; ok && i < fm_lib_nfiles(X->N); i++)
+      for (int r = 0; r < fm_lib_file(X->N, i)->count; r++)
+        if (s0->R[i][r] != s1->R[i][r] && !(i == X->gpr && r < 32 && (skip >> r & 1))) { ok = 0; break; }
+    for (int i = 0; ok && i < fm_lib_nscalars(X->N); i++)
+      if (s0->S[i] != s1->S[i] && !is_flag(X, fm_lib_scalar(X->N, i)->name)) ok = 0;
+    if (ok && s1->mem.n) ok = 0;
+  }
+  state_free(X, s0); state_free(X, s1);
+  return ok;
 }
 
 /* ---------------------------------------------------------------- statements without a meaning, by their bytes
@@ -1013,8 +1445,11 @@ int fm_lift_main(int argc, char **argv) {
         memset(seen, 0, (size_t)nrows);
         if (X.scratch[s] < 32 && dead(rows, nrows, i + w, seen, one)) skip |= 1u << X.scratch[s];
       }
-      char stmt[512]; int below = 0;
-      if (!lift_window(&X, rows, nrows, i, w, skip, &below, stmt, sizeof stmt, &tried)) continue;
+      char stmt[512]; int below = 0, nst = 1;
+      if (w == 1 && lift_empty(&X, rows + i, w, skip)) { nst = 0; stmt[0] = 0; }
+      else if (!lift_window(&X, rows, nrows, i, w, skip, &below, stmt, sizeof stmt, &tried, NULL, 0)
+          && !(nst = lift_seq(&X, rows, nrows, i, w, skip, &below, stmt, sizeof stmt, &tried))) continue;
+      if (take[i] && nst + cost[i + w] >= cost[i]) continue;
       if (below && X.red_zone) {            /* the bytes it leaves below the stack pointer: nothing may read them */
         Stk s; memset(&s, 0, sizeof s); s.exact = 1; s.taint = X.taint;
         for (int j = 0; j < below && j < STACK_DEAD; j++) s.live[j] = 1;
@@ -1031,7 +1466,7 @@ int fm_lift_main(int argc, char **argv) {
           continue;
         }
       }
-      take[i] = w; cost[i] = 1 + cost[i + w]; belowv[i] = below;
+      take[i] = w; cost[i] = nst + cost[i + w]; belowv[i] = below;
       memcpy(stmts[i], stmt, sizeof stmt);
       usedv[i] = 0;
       for (int j = 0; j < w; j++) usedv[i] |= writes_regs(rows[i + j].ir, X.gpr >= 0 ? fm_lib_file(X.N, X.gpr)->name : "") & skip;
@@ -1043,7 +1478,14 @@ int fm_lift_main(int argc, char **argv) {
     if (!take[i] && fail < 0) fail = i;
   }
   if (nrows && !take[0]) {
+    /* the reason: the last statement that no lifting window covers (a `b.ne` without a window of its own is
+       covered by `cmp` + `b.ne`) */
     int i = fail;
+    for (int j = nrows - 1; j >= 0; j--) {
+      int covered = take[j] != 0;
+      for (int a = 0; a < j && !covered; a++) if (take[a] && a + take[a] > j) covered = 1;
+      if (!covered) { i = j; break; }
+    }
     fprintf(stderr, "lift: refusing to lift '%s' at %#llx: no Lira statement has its meaning%s\n", rows[i].text, (unsigned long long)rows[i].at,
             stack_at >= 0 && stack_at <= i && i < stack_at + WINDOW ? stack_why : "");
     return 1;
@@ -1051,6 +1493,7 @@ int fm_lift_main(int argc, char **argv) {
   Buf out = {0};
   for (int i = 0; i < nrows; i += take[i]) {
     for (int j = 0; j < take[i]; j++) out_printf(&out, "L_%llx:\n", (unsigned long long)rows[i + j].at);
+    if (!stmts[i][0]) continue;                  /* lifted to nothing: its labels go with the next window */
     out_printf(&out, "    %s", stmts[i]);
     /* the scratch registers the window writes and nothing reads after it: the one difference from the statement */
     int first = 1;

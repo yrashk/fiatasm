@@ -146,3 +146,5 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Run long gates on a snapshot of the tree.** Simulated Fiat reads `lib/` at run time, and a rebase or edit mid-run changes what it assembles; `wave7` reads source line numbers at run time too. Copy `src/`, `lib/`, `tools/` and the binary to a scratch directory first (the x86-64 sim gate took 18 minutes).
   - Learned during `#108`.
+
+- **When Z3 rejects a lift that sampling accepted, widen the samples, not the special cases.** The a64 `ldrb` + `cmp` window agreed with a register compare until memory was pinned to read as each register, and `cbz w1` with a 64-bit test until values with the low 32 bits zero were drawn. After each lifter change, run `tools/lift_check.py` on every function that lifts: a sampling hole shows within minutes.
