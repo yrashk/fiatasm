@@ -161,7 +161,7 @@ check-ssa: ssacheck prove-sequences
 check-means: means
 check-ports: portcheck
 # Agent inner loop. Only check prints ALL GREEN.
-.PHONY: check-quick check-local check-local-plan check-helpers check-meaning check-proof port-db
+.PHONY: check-quick check-local check-local-plan check-helpers check-meaning check-proof check-model check-ssa-case port-db
 check-helpers:
 	python3 tests/local_check.py
 check-quick: conform lint selfhost
@@ -178,6 +178,11 @@ check-rule-args:
 	@test -n "$(ARCH)" && test -n "$(RULE)" || { echo 'Specify ARCH and RULE'; exit 2; }
 check-proof: check-rule-args build/fiat build/fiatm
 	python3 tools/prove.py --arch "$(ARCH)" --rule "$(RULE)"
+check-model: check-rule-args build/fiat build/fiatm
+	python3 spikes/prove_models.py --arch "$(ARCH)" --rule "$(RULE)"
+check-ssa-case: build/fiat
+	@test -n "$(CASE)" || { echo 'Specify CASE'; exit 2; }
+	python3 spikes/prove_ssa.py build/fiat -k "$(CASE)"
 check-meaning: check-rule-args build/fiat build/fiatm
 	python3 tools/mcheck.py "$(ARCH)" --tests 3 --rule "$(RULE)"
 port-db:
@@ -396,6 +401,7 @@ types: build/fiat0 build/fiat-x64
 ssacheck: build/fiat0 build/fiat-x64 build/fiat build/fiatm
 	python3 tests/ssa/run.py --self $(F)
 	python3 spikes/ssa_fuzz.py $(F) 40 1
+	python3 tests/ssa/batches.py
 	python3 spikes/prove_ssa.py build/fiat
 site:
 	python3 tools/site/build

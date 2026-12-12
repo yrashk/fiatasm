@@ -612,19 +612,42 @@ FAMILIES = [lira_cases, binary_cases, unary_cases, value_cases, memory_cases, fl
 
 # ---- Assembly, coverage and proof ----
 
-def assemble(fiat, cases):
+def assemble(fiat, cases, coverage=True):
+    # Each function has its own local names. Only ext is shared. Bound the
+    # name table and trace size while keeping every entry at its original PC.
+    code, labels, fired = bytearray(), {}, {}
+    for start in range(0, len(cases), 64):
+        origin = ORIGIN + len(code)
+        raw, names, hits = assemble_batch(fiat, cases[start:start + 64], start, origin, coverage)
+        assert names['proof_begin'] == names['ext'] == ORIGIN
+        if start:
+            prefix = labels['case0'] - ORIGIN
+            assert raw[:prefix] == code[:prefix] and names[f'case{start}'] == origin
+            raw = raw[prefix:]
+        code.extend(raw)
+        labels.update(names)
+        assert ORIGIN + len(code) == labels['proof_end'], 'unexpected layout'
+        for key, pcs in hits.items():
+            fired.setdefault(key, set()).update(pcs)
+    return bytes(code), labels, fired
+
+
+def assemble_batch(fiat, cases, start, origin, coverage):
     lines = [f'include "{ROOT}/lib/lira-wasm.fi"', f'include "{ROOT}/lib/ssa.fi"',
              f'org {ORIGIN}', 'proof_begin:', 'ext:', '    return']
+    if start:
+        lines.append(f'org {origin}')
     starts = {}
     for i, c in enumerate(cases):
-        lines.append(f'case{i}:')
+        lines.append(f'case{start + i}:')
         starts[i] = len(lines) + 1
         lines.extend(c.text.split('\n'))
     lines.append('proof_end:')
     with tempfile.TemporaryDirectory() as td:
         src, out, names, trace = (os.path.join(td, n) for n in ('p.fi', 'p.bin', 'names', 'trace'))
         open(src, 'w').write('\n'.join(lines) + '\n')
-        r = subprocess.run([fiat, '--names', names, '--trace', trace, src, out], capture_output=True, text=True)
+        opts = ['--trace', trace] if coverage else []
+        r = subprocess.run([fiat, '--names', names, *opts, src, out], capture_output=True, text=True)
         if r.returncode:
             text, seen = open(src).read().splitlines(), set()
             for err in r.stderr.splitlines():
@@ -640,17 +663,27 @@ def assemble(fiat, cases):
         labels = {}
         for line in open(names):
             name, value, *_ = line.split()
-            labels[name] = int(value)
+            if name in ('proof_begin', 'ext', 'proof_end') or re.fullmatch(r'case[0-9]+', name):
+                labels[name] = int(value)
         code = open(out, 'rb').read()
         fired, rnd = {}, 0
+        if not coverage:
+            return code, labels, fired
+        # Most events come from the bytecode library. Decode only possible
+        # SSA hits and the last event, which determines the settling round.
+        last = None
         with open(trace) as f:
             for line in f:
+                last = line
+                if 'ssa.fi' not in line:
+                    continue
                 ev = json.loads(line)
                 if ev['round'] != rnd:
                     rnd, fired = ev['round'], {}
                 if ev['kind'] == 'rule' and ev['file'].endswith('lib/ssa.fi'):
                     fired.setdefault((ev['line'], ev.get('arm', 0)), set()).add(ev['at'])
-    assert labels['proof_begin'] == ORIGIN and len(code) == labels['proof_end'] - ORIGIN, 'unexpected layout'
+        if last and json.loads(last)['round'] != rnd:
+            fired.clear()
     return code, labels, fired
 
 
@@ -786,9 +819,13 @@ def main():
     pick = args[args.index('-k') + 1] if '-k' in args else None
     fiat = next((a for a in args if a not in ('-v', '-k', pick)), os.path.join(ROOT, 'build', 'fiat'))
     cases = [c for fam in FAMILIES for c in fam() if pick is None or pick in c.name]
+    if not cases:
+        sys.exit(f'prove_ssa: no cases match {pick!r}')
     t0 = time.time()
     check_abstraction()
-    code, labels, fired = assemble(fiat, cases)
+    before = time.monotonic()
+    code, labels, fired = assemble(fiat, cases, coverage=pick is None)
+    assembled = time.monotonic() - before
     bad, paths = 0, 0
     # One process per CPU (PROVE_JOBS overrides); results are reported in case order, as one process would.
     jobs = int(os.environ.get('PROVE_JOBS') or 0) or (
@@ -817,9 +854,12 @@ def main():
             if key not in fired:
                 missing += 1
                 print(f'FAIL lib/ssa.fi:{key[0]} arm {key[1] + 1}: no proved case fires {pattern}')
-    total = len(rule_arms())
+        total = len(rule_arms())
+        coverage = f'{total - missing}/{total} rule arms fired'
+    else:
+        coverage = 'filtered, coverage unchecked'
     print(f'prove_ssa: {len(cases) - bad}/{len(cases)} cases proved over {paths} paths; '
-          f'{total - missing}/{total} rule arms fired ({time.time() - t0:.0f}s)')
+          f'{coverage} ({time.time() - t0:.1f}s including {assembled:.1f}s assembly)')
     sys.exit(1 if bad or missing else 0)
 
 

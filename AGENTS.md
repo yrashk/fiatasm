@@ -31,12 +31,16 @@ For a known change, run the narrowest check that can catch a mistake.
 | Work | Command |
 |---|---|
 | One native meaning | `make check-meaning ARCH=rv64 RULE=add` |
+| One portable operation against Unicorn | `make check-model ARCH=rv64 RULE=add` |
 | One portable lowering | `make check-proof ARCH=x64 RULE=div` |
 | One port's meaning and SMT export | `python3 tests/means_check.py --only rv64 --rule add ports/c/fiat-c` |
+| SSA cases by name | `make check-ssa-case CASE='add i8'` |
 | SSA programs and proofs | `make ssacheck` |
 | ISA database for encoder work | `make port-db ARCH=rv64` prints the shared database path |
 
-`check-meaning` draws three random cases per selected form plus edge and solver cases. It requires the head to run on at least one oracle. `check-proof` runs every operand case for the head. Only the full proof checks coverage across all arms. Keep the small database fixture cold in `make portcheck`. Use the C port's database for ISA encoder work.
+`check-meaning` draws three random cases per selected form plus edge and solver cases. It requires the head to run on at least one oracle. `check-proof` runs every operand case for the head. Use `check-model` for the same operand set against Unicorn. Run `make prove-models` for the random sequences and multi-instruction checks. `check-ssa-case` matches a substring and skips trace collection. Only the full proofs check coverage across all arms.
+
+Keep the small database fixture cold in `make portcheck`. Use the C port's database for ISA encoder work.
 
 Run `make check-local-plan` to see the targets for staged, unstaged and untracked files. `make -j3 check-local` runs them. Set `CHECK_BASE=origin/master` to include committed changes since the merge base. A clean checkout runs the quick checks. Shared sources (including `lib/`), unknown paths and unavailable Git history select the full gate. Use the focused commands above while editing those sources.
 
