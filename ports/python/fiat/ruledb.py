@@ -11,10 +11,11 @@ then base bytes XOR the columns of the operand bits that differ from the base.
 Nothing is trusted: every register a form claims, every negative range and one
 statement with every operand set are assembled and compared.
 
-Learning runs in batches: one build of the library with many probe statements,
-each after `org AT`. A probe that fails is dropped and the batch built again,
-until it builds. The batches, their order and the probes in them are fixed by
-this module, so the answers are the same in every port.
+Each probe is a build of its own: the library with `org AT` and one statement
+appended. Probes that shared a build leaked ghost state and errors into each
+other, so none do; a probe that fails to parse, run or settle simply fails. The
+forms found and their numbers depend only on what each probe builds, not on the
+order probes run in, so ports may run them in parallel (FIAT_JOBS).
 
 Invariants: no hash order or addresses reach the output; registers are sorted
 by value, then name; operands are learned in pattern order, bits from 0 up.
@@ -80,7 +81,10 @@ class Lib:
         self.at = {r.where: r for r in self.rules}   # each batch parses afresh: rules are matched by place
 
     def rid(self, r) -> str:
+        """The identity of a rule. Cached for the library's own rules only: a probe's rules are freed when
+        the probe ends, and their ids reused."""
         if isinstance(r, str): return r
+        if self.at.get(r.where) is not r: return rule_id(r)
         k = id(r)
         if k not in self.ids: self.ids[k] = rule_id(r)
         return self.ids[k]
@@ -105,9 +109,9 @@ class Lib:
 
     def one(self, probe: tuple[str, int]) -> Optional[tuple[bytes, list]]:
         text = self.text + f'org {num(probe[1])}\n{probe[0]}\n'
-        w, top, over, last = parse_program(self.path, (), (), lambda p: text if p == self.path else self.base(p))
-        tr = Trace(w)
         try:
+            w, top, over, last = parse_program(self.path, (), (), lambda p: text if p == self.path else self.base(p))
+            tr = Trace(w)
             image = run_program(w, top, last)
         except (FiatErrors, FiatDie):
             return None

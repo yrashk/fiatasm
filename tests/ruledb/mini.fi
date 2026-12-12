@@ -4,6 +4,8 @@
 ;   - unsigned and signed number fields, arms chosen by range (two forms of one rule)
 ;   - a pc-relative rule, a rule that is not linear, a rule with a gap (not learned)
 ;   - a helper rule reached through others, and a rule whose pattern a later rule shadows
+;   - a field with a gap of 8 bits (catches the bit-window size) and a rule with three forms found from one
+;     parent (catches the seed order)
 let r0 : gpr = 0
 let r1 : gpr = 1
 let r2 : gpr = 2
@@ -34,4 +36,14 @@ rule jr t
 end
 rule sq d:gpr, v => emit 1, 0x60 | d, v * v
 rule many x... => emit 1, 0x70
+rule gap v
+| (v & 0xFFFFFFFFFFFF0FF0) == 0 => emit 1, 0x80, v & 0xFF, v >> 8
+end
+rule tri v
+| fits(8, v) => emit 1, 0xA0, v
+| fits(16, v) => emit 1, 0xA1, v, v >> 8
+| fits(32, v)
+    emit 1, 0xA2
+    emit 4, v
+end
 rule nop => emit 1, 0x90
