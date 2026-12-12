@@ -34,7 +34,7 @@ Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model t
     fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT  # canonical model (docs/MODEL.md)
     fiat-<lang> --emit-code [--with RULES.fi]... IN.fi GEN  # generated code (docs/CODEGEN.md)
     fiat-<lang>-gen GEN OUT [ARG...]                         # build GEN's model and assemble
-    fiat-<lang> --query 'Q' [--with RULES.fi]... IN.fi OUT   # rule chains, encode, lookup (docs/QUERY.md)
+    fiat-<lang> --query 'Q' [--with RULES.fi]... IN.fi OUT   # rule chains, encode, lookup, meanings (docs/QUERY.md)
 
 On success the command writes OUT and exits 0. On failure it prints `fiat: ` followed by the diagnostics and exits nonzero.
 
