@@ -1194,6 +1194,60 @@ def native_memory_operands(arch):
     return required
 
 
+def native_compare_operands(arch):
+    """Require each comparison relation through its short and far native branch paths."""
+    relations = ('jeq', 'jne', 'jlt', 'jge', 'jle', 'jgt', 'jb', 'jae')
+    regs = ARCH_INFO[arch][0]
+    far = FAR_TARGET[arch]
+    literals = (-129, 0, 4095, 4096, 0x123456789ABCDEF0)
+    register_cases = {op: frozenset((op, args) for args in product(regs, regs, (32, -far, far)))
+                      for op in relations}
+    immediate_args = (*product(regs, literals, (32,)), *product(('r0',), literals, (far,)))
+    immediate_cases = {op: frozenset((op, args) for args in immediate_args) for op in relations}
+    by_relation = {op: register_cases[op] | immediate_cases[op] for op in relations}
+    register = frozenset().union(*register_cases.values())
+    immediate = frozenset().union(*immediate_cases.values())
+    cases = register | immediate
+    short = frozenset(case for case in cases if case[1][2] == 32)
+    long = cases - short
+
+    if arch == 'x64':
+        mnemonics = ('je', 'jne', 'jl', 'jge', 'jle', 'jg', 'jb', 'jae')
+        return {
+            **{(f'rule {mnemonic} t', 0): by_relation[op]
+               for op, mnemonic in zip(relations, mnemonics, strict=True)},
+            ('rule cmp d:reg, s:reg', 0): register,
+            ('rule cmp d:reg, v', 0): immediate,
+            ('rule x.rr op, r, b', 0): register,
+            ('rule x.jcc cc, t', 0): short,
+            ('rule x.jcc cc, t', 1): long,
+        }
+    if arch == 'a64':
+        conditions = ('eq', 'ne', 'lt', 'ge', 'le', 'gt', 'lo', 'hs')
+        return {
+            **{(f'rule b.{condition} t', 0): by_relation[op]
+               for op, condition in zip(relations, conditions, strict=True)},
+            ('rule cmp n:reg, m:reg', 0): register,
+            ('rule cmp n:reg, v', 0): immediate,
+            ('rule a.rrr op, d, n, m', 0): register,
+            ('rule a.bcc cc, t', 0): short,
+            ('rule a.bcc cc, t', 1): long,
+            ('rule b t', 0): long,
+        }
+    return {
+        ('rule beq a:reg, b:reg, t', 0): by_relation['jeq'],
+        ('rule bne a:reg, b:reg, t', 0): by_relation['jne'],
+        ('rule blt a:reg, b:reg, t', 0): by_relation['jlt'] | by_relation['jgt'],
+        ('rule bge a:reg, b:reg, t', 0): by_relation['jge'] | by_relation['jle'],
+        ('rule bltu a:reg, b:reg, t', 0): by_relation['jb'],
+        ('rule bgeu a:reg, b:reg, t', 0): by_relation['jae'],
+        ('rule rv.bcc f3, s1, s2, t', 0): short,
+        ('rule rv.bcc f3, s1, s2, t', 1): long,
+        ('rule rv.b f3, s1, s2, off', 0): cases,
+        ('rule rv.jal d, off', 0): long,
+    }
+
+
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
     paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
@@ -1201,8 +1255,9 @@ def source_arms(arch):
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
     native_operands = {(signature, 0): operands for signature, operands in inherited_native_operands(arch).items()}
-    for arm, operands in native_memory_operands(arch).items():
-        native_operands[arm] = native_operands.get(arm, frozenset()) | operands
+    for requirements in (native_memory_operands(arch), native_compare_operands(arch)):
+        for arm, operands in requirements.items():
+            native_operands[arm] = native_operands.get(arm, frozenset()) | operands
     entries = {}
     for path in paths:
         rule = None
@@ -1304,7 +1359,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 if missing:
                     failures += 1
                     op, args = min(missing)
-                    first = statement(op, args, '')
+                    first = statement(op, args, 'origin')
                     suffix = '' if len(missing) == 1 else 's'
                     print(f'  FAIL {location}: {pattern} missing {len(missing)} required operand case{suffix}'
                           f' (first: {first})', file=sys.stderr)
