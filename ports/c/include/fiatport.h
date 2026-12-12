@@ -5,6 +5,7 @@
  * `use` unit) is its own struct, rules, shapes and nodes live in arrays indexed by id, and
  * fatal errors unwind with longjmp, so one process can run many builds.
  * Also L3 (docs/QUERY.md): fp_query answers what a program's rules do.
+ * Also L3 (docs/RULEDB.md): fp_rule_db learns a library's encoding forms from probe builds.
  * Also L4 (docs/CODEGEN.md): fp_emit_code writes C that rebuilds a parsed model through fp_build.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
@@ -60,6 +61,10 @@ void fp_result_free(fp_result *r);
 /* The answer to L3 query q (docs/QUERY.md: encode TEXT, line FILE:LINE, rules HEAD, class NAME,
  * show ID) about path, run with args and overlays: on success data holds the canonical text. */
 fp_result fp_query(const char *path, const char *q, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user);
+
+/* The rule database (docs/RULEDB.md) of the library at path, read from the file system: on success
+ * data holds the text, the same bytes in every port and for every jobs (probe threads, at least 1). */
+fp_result fp_rule_db(const char *path, int jobs);
 
 /* ---- programs: parse, link, run (as ports/python/fiat/engine.py) ---- */
 typedef struct fp_program fp_program;

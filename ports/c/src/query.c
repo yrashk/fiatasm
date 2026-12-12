@@ -33,6 +33,7 @@ struct Trace {
   Frame *roots, *last_root;
   i64 round;                                     /* the round the roots belong to */
   Buf text;                                      /* one statement's tokens while printing */
+  bool quiet;                                    /* trace_root: frames only, no statement text */
 };
 
 static void append(Frame **first, Frame **last, Frame *f) {
@@ -58,6 +59,7 @@ static Frame *push(World *w) {
 
 void trace_stmt(World *w, fp_span t) {
   Frame *f = push(w);
+  if (w->trace->quiet) return;
   Buf *b = &w->trace->text;
   b->n = 0;
   model_toks(b, w, t.t, t.n);
@@ -116,6 +118,35 @@ static void trees(Buf *b, World *w, const char *file, i64 line, const uint8_t *i
   end_line(b, from);
   for (const Frame *f = w->trace->roots; f; f = f->next)
     if (f->where.file && !strcmp(f->where.file, file) && f->where.line == line) frame_lines(b, w, f, 0);
+}
+
+/* Preorder frames of f: shape windows and statements a rule took. */
+static void steps_of(const Frame *f, TraceSteps *out) {
+  if (f->shape >= 0 || f->rule >= 0) {
+    TraceStep *s = VEC_PUSH(*out);
+    s->shape = f->shape; s->rule = f->shape >= 0 ? -1 : f->rule; s->arm = f->shape >= 0 ? 0 : f->arm;
+  }
+  for (const Frame *k = f->kids; k; k = k->next) steps_of(k, out);
+}
+
+bool trace_root(fp_program *p, const char *file, i64 line, Buf *bytes, TraceSteps *steps) {
+  Trace tr;
+  memset(&tr, 0, sizeof tr);
+  tr.round = -1; tr.quiet = true;
+  p->w->trace = &tr;
+  fp_result r = fp_run(p, 0, NULL);
+  bool found = false;
+  if (r.ok)
+    for (const Frame *f = tr.roots; f && !found; f = f->next)
+      if (f->where.file && !strcmp(f->where.file, file) && f->where.line == line) {
+        buf_put(bytes, r.data + f->out0, f->out1 - f->out0);
+        steps_of(f, steps);
+        found = true;
+      }
+  p->w->trace = NULL;
+  arena_free(&tr.mem); free(tr.stack.v); free(tr.text.d);
+  fp_result_free(&r);
+  return found;
 }
 
 /* `encode`: the program's file read through the caller's device, with TEXT as a new last line. */

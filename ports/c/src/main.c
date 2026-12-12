@@ -1,39 +1,49 @@
-/* main.c – fiat0-compatible CLI over fiatport.h: fiat-c [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
+/* main.c – fiat0-compatible CLI over fiatport.h: fiat-c [--dump-model | --emit-code | --rule-db | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
  * Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
  * --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling;
  * --emit-code writes C source that builds the model (docs/CODEGEN.md; run it with fiat-c-gen).
+ * --rule-db writes the rule database (docs/RULEDB.md) of the library IN.fi, probing on FIAT_JOBS
+ * threads (default: the online CPU count).
  * --query Q writes the answer to L3 query Q (docs/QUERY.md).
  * Runs the build on a thread with a 1 GiB stack: rules nest 256 deep. */
 #include "fiatport.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int argc_; static char **argv_; static int rc_;
 static void *run(void *unused) {
   (void)unused;
-  int a = 1, model = 0, code = 0, nover = 0; char *overs[256]; const char *query = NULL;
+  int a = 1, model = 0, code = 0, ruledb = 0, nover = 0; char *overs[256]; const char *query = NULL;
   while (a + 1 < argc_ && (!strcmp(argv_[a], "--with") || !strcmp(argv_[a], "--dump-model") || !strcmp(argv_[a], "--emit-code") ||
+                           !strcmp(argv_[a], "--rule-db") ||
                            !strcmp(argv_[a], "--query"))) {
     if (!strcmp(argv_[a], "--dump-model")) { model = 1; a++; continue; }
     if (!strcmp(argv_[a], "--emit-code")) { code = 1; a++; continue; }
+    if (!strcmp(argv_[a], "--rule-db")) { ruledb = 1; a++; continue; }
     if (!strcmp(argv_[a], "--query")) query = argv_[a + 1];
     else if (nover < 256) overs[nover++] = argv_[a + 1];
     a += 2;
   }
-  if (argc_ - a < 2) { fputs("usage: fiat-c [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); rc_ = 2; return NULL; }
+  if (argc_ - a < 2) { fputs("usage: fiat-c [--dump-model | --emit-code | --rule-db | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); rc_ = 2; return NULL; }
   fp_result r;
   if (code) {
     char *diag; fp_program *p = fp_parse(argv_[a], nover, overs, NULL, NULL, &diag);
     if (p) { r = fp_emit_code(p, argv_[a]); fp_program_free(p); } else { memset(&r, 0, sizeof r); r.diag = diag; }
+  } else if (ruledb) {
+    const char *j = getenv("FIAT_JOBS");
+    long n = j && *j ? strtol(j, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
+    r = fp_rule_db(argv_[a], n < 1 ? 1 : n > 1024 ? 1024 : (int)n);
   } else if (query) r = fp_query(argv_[a], query, argc_ - a - 2, argv_ + a + 2, nover, overs, NULL, NULL);
   else r = model ? fp_dump_model(argv_[a], nover, overs, NULL, NULL)
                    : fp_assemble(argv_[a], argc_ - a - 2, argv_ + a + 2, nover, overs, NULL, NULL);
   if (!r.ok) { fprintf(stderr, "fiat: %s", r.diag); fp_result_free(&r); rc_ = 1; return NULL; }
   FILE *f = fopen(argv_[a + 1], "wb");
   if (!f || (r.size && fwrite(r.data, 1, (size_t)r.size, f) != (size_t)r.size) || fclose(f)) { fputs("fiat: cannot write output\n", stderr); rc_ = 1; }
-  else if (!code && !query) chmod(argv_[a + 1], 0755);
+  else if (!code && !query && !ruledb) chmod(argv_[a + 1], 0755);
   fp_result_free(&r); return NULL;
 }
 int main(int argc, char **argv) {

@@ -14,6 +14,7 @@
  *   unit.c     `use` units, each built in its own world (SPEC 10.2)
  *   sha256.c, model.c   rule identity and the canonical model dump
  *   query.c    L3 queries (docs/QUERY.md): the expansion tree a traced run records, and the answers
+ *   ruledb.c   the rule database (docs/RULEDB.md): forms learned from probe builds of a library
  *   program.c  the public entry points: parse, link, run, render
  *   build.c, codegen.c  generated code: the stream's reader (fp_build) and writer (fp_emit_code)
  *
@@ -293,6 +294,12 @@ void trace_stmt(World *w, fp_span t);
 void trace_shape(World *w, const Fit *fit);
 void trace_pop(World *w);
 void trace_rule(World *w, int32_t rule, int arm);
+/* For ruledb.c: run p (unrun) traced; false when it has diagnostics or no root frame at file:line.
+ * Else the bytes that root wrote are appended to bytes and its frames, in preorder, to steps: a
+ * shape window (rule -1) or a statement a rule took (shape -1); other statements are skipped. */
+typedef struct { int32_t shape, rule; int arm; } TraceStep;
+typedef VEC(TraceStep) TraceSteps;
+bool trace_root(fp_program *p, const char *file, i64 line, Buf *bytes, TraceSteps *steps);
 
 /* ---------------------------------------------------------------- program.c */
 struct fp_program {
