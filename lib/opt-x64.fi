@@ -64,6 +64,7 @@ end
 @from "Intel SDM vol 2B, XOR: 31 /r; MOV: B8+rd id"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule set d:reg, v
+    opt.require_const v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
         if opt_q_val == v
@@ -96,6 +97,7 @@ end
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (ModRM mod=00)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule ld d:reg, [b:reg + o]
+    opt.require_const o
     if (o == 0) & ((b & 7) != 5)
         emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x8B, ((d&7)<<3)|(b&7)
         x.sib b
@@ -122,6 +124,7 @@ end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule st [b:reg + o], s:reg
 | (o == 0) & ((b & 7) != 5)
+    opt.require_const o
     emit 1, 0x48|((s>>3)<<2)|(b>>3), 0x89, ((s&7)<<3)|(b&7)
     x.sib b
 end
@@ -169,6 +172,7 @@ end
 @says "constant-fold shift left when d holds a known block constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shl d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val << n
@@ -182,6 +186,7 @@ end
 @says "constant-fold logical shift right when d holds a known non-negative constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shr d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         if opt_q_val >= 0
@@ -200,6 +205,7 @@ end
 @says "constant-fold arithmetic shift right when d holds a known constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule sar d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val >> n
@@ -996,6 +1002,7 @@ rule
     set d:reg, a
     set d, b
 =>
+    opt.require_const a
     set d, b
 end
 

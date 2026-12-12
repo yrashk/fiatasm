@@ -21,6 +21,11 @@
 ;        AArch64 and RV64 elide `push lr`/`pop lr` (`x1`) on every leaf function,
 ;        including looping and multi-`return` leaf functions.
 
+; Check operands before a specialization can bypass the base Lira refusal rules.
+@says "reject a bare register in a constant position, even if the operand is folded away"
+rule opt.require_const v => fill 0
+rule opt.require_const v:reg => assert 0, "expected a Lira constant, got a register"
+
 ; ---- 1. Intra-block constant & copy propagation ----
 
 @says "ensure an active basic-block ghost epoch (forgotten automatically at every label)"

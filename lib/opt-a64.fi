@@ -82,6 +82,7 @@ end
 @says "elide redundant constant load via intra-block ghost register tracking"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule set d:reg, v
+    opt.require_const v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
         if opt_q_val == v
@@ -112,16 +113,19 @@ end
 
 @says "invalidate ghost state on 64-bit load"
 rule ld d:reg, [b:reg + o]
+    opt.require_const o
     ldr d, [b + o]
     opt.gk.kill d
 end
 @says "invalidate ghost state on 32-bit load"
 rule ld4 d:reg, [b:reg + o]
+    opt.require_const o
     ldr4 d, [b + o]
     opt.gk.kill d
 end
 @says "invalidate ghost state on 8-bit load"
 rule ld1 d:reg, [b:reg + o]
+    opt.require_const o
     ldrb d, [b + o]
     opt.gk.kill d
 end
@@ -155,6 +159,7 @@ end
 @says "constant-fold shl when d holds a known block constant, else lsl + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shl d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val << n
@@ -168,6 +173,7 @@ end
 @says "constant-fold shr when d holds a known non-negative constant, else lsr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shr d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         if opt_q_val >= 0
@@ -186,6 +192,7 @@ end
 @says "constant-fold sar when d holds a known constant, else asr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule sar d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val >> n
@@ -1238,6 +1245,7 @@ rule
     mov d:reg, s:reg
     shl d, n
 =>
+    opt.require_const n
     lsl d, s, n
     opt.gk.kill d
 end
@@ -1248,6 +1256,7 @@ rule
     mov d:reg, s:reg
     shr d, n
 =>
+    opt.require_const n
     lsr d, s, n
     opt.gk.kill d
 end
@@ -1258,6 +1267,7 @@ rule
     mov d:reg, s:reg
     sar d, n
 =>
+    opt.require_const n
     asr d, s, n
     opt.gk.kill d
 end
@@ -1268,6 +1278,8 @@ rule
     ld d1:reg, [b:reg + o1]
     ld d2:reg, [b + o2]
 => if (o2 == o1 + 8) & (d1 != b) & (d1 != d2) & ((o1 & 7) == 0) & (o1 >= -512) & (o1 <= 504)
+    opt.require_const o1
+    opt.require_const o2
     ldp d1, d2, [b + o1]
     opt.gk.kill d1
     opt.gk.kill d2
@@ -1279,6 +1291,8 @@ rule
     st [b:reg + o1], s1:reg
     st [b + o2], s2:reg
 => if (o2 == o1 + 8) & ((o1 & 7) == 0) & (o1 >= -512) & (o1 <= 504)
+    opt.require_const o1
+    opt.require_const o2
     stp s1, s2, [b + o1]
 end
 
@@ -1288,6 +1302,7 @@ rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]
 =>
+    opt.require_const o
     str s, [b + o]
     if d != s
         mov d, s
@@ -1300,6 +1315,7 @@ rule
     set d:reg, a
     set d, b
 =>
+    opt.require_const a
     set d, b
 end
 

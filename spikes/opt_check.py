@@ -344,6 +344,30 @@ def test_ghost_label_forget():
             assert n2 == 2 * n1 and n1 > 0, f'{arch}: label did not forget ghost constant ({n1}B vs {n2}B)'
         print('ok  all: ghost constant/copy facts forgotten at every label (x64, a64, rv64)')
 
+def test_constant_operands():
+    """A fold or fusion must not turn a register into its encoding number."""
+    cases = ['set r0, r1', 'set r0, r1\nset r0, 2',
+             'ld r0, [r1 + r0]', 'st [r1 + r0], r2',
+             'st [r1 + r2], r0\nld r3, [r1 + r2]',
+             'ld r2, [r1 + r0]\nld r3, [r1 + 8]',
+             'st [r1 + 0], r2\nst [r1 + x8], r3']
+    for op in ('shl', 'shr', 'sar'):
+        cases.extend(f'{prefix}\n{op} r0, r1' for prefix in ('set r0, 7', 'mov r0, r2'))
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, 'operand.fi')
+        for arch in ('x64', 'a64', 'rv64'):
+            for body in cases:
+                if 'x8' in body and arch != 'a64':
+                    continue
+                with open(src, 'w') as f:
+                    f.write(f'include "{ROOT}/lib/lira-{arch}.fi"\n{body}\n')
+                for fiat in (FIAT0, FIAT):
+                    result = subprocess.run([fiat, '--with', f'{ROOT}/lib/opt-{arch}.fi',
+                                             src, os.path.join(td, 'out')], capture_output=True)
+                    assert result.returncode > 0 and b'constant' in result.stderr, (
+                        arch, fiat, body, result.stderr)
+
+
 def test_x64_div():
     """Read back the destination after DIV and after restoring both implicit registers."""
     qemu = shutil.which('qemu-x86_64') or 'qemu-x86_64-static'
@@ -551,6 +575,7 @@ def main():
     if failed:
         return 1
     test_ghost_label_forget()
+    test_constant_operands()
     test_x64_div()
     test_leaf_elision()
     test_provenance()

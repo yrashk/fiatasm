@@ -75,6 +75,7 @@ end
 @says "elide redundant constant load via intra-block ghost register tracking"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule set d:reg, v
+    opt.require_const v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
         if opt_q_val == v
@@ -147,6 +148,7 @@ end
 @says "constant-fold shl when d holds a known block constant, else slli + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shl d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val << n
@@ -160,6 +162,7 @@ end
 @says "constant-fold shr when d holds a known non-negative constant, else srli + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule shr d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         if opt_q_val >= 0
@@ -178,6 +181,7 @@ end
 @says "constant-fold sar when d holds a known constant, else srai + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 rule sar d:reg, n
+    opt.require_const n
     opt.gk.qconst d
     if (opt_q_hit == 1) & (n == n)
         let .nv = opt_q_val >> n
@@ -991,6 +995,7 @@ rule
     mov d:reg, s:reg
     shl d, n
 =>
+    opt.require_const n
     slli d, s, n
     opt.gk.kill d
 end
@@ -1001,6 +1006,7 @@ rule
     mov d:reg, s:reg
     shr d, n
 =>
+    opt.require_const n
     srli d, s, n
     opt.gk.kill d
 end
@@ -1011,6 +1017,7 @@ rule
     mov d:reg, s:reg
     sar d, n
 =>
+    opt.require_const n
     srai d, s, n
     opt.gk.kill d
 end
@@ -1149,6 +1156,7 @@ rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]
 => if fits(12, o)
+    opt.require_const o
     sd [b + o], s
     if d != s
         mov d, s
@@ -1161,6 +1169,7 @@ rule
     set d:reg, a
     set d, b
 =>
+    opt.require_const a
     set d, b
 end
 
