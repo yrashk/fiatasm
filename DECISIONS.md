@@ -184,3 +184,7 @@ The homepage pairs a static SVG with the same register example in the encoder. R
 ## 2026-12-12 – Link ISA mnemonics across libraries
 
 An architecture can split its instructions across several generated libraries. The rule browser searches them together for links such as `#x64:add` and puts exact native rule names first. Keep file filters for inspecting a single library. Revisit the lookup if the ISA catalog starts supplying rule IDs.
+
+## 2026-12-12 – Run optimizer examples through ordinary Fiat shapes
+
+An optimizer rule names an example with `@tested`. The example is a dormant rule in the overlay. Test-only shapes expand its setup, operation and result check. The x64 quotient bug survived a proof of the individual operations because the optimizer carried stale register facts between them. The harness now checks the sequence twice and credits only final-round matches inside `when`. This keeps test syntax out of the assembler. Revisit the layout if storing examples alongside rules measurably slows normal builds or a new target needs a different observation mechanism.

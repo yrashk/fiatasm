@@ -21,9 +21,17 @@
 ;        AArch64 and RV64 elide `push lr`/`pop lr` (`x1`) on every leaf function,
 ;        including looping and multi-`return` leaf functions.
 
+; Check operands before a specialization can bypass the base Lira refusal rules.
+@says "reject a bare register in a constant position, even if the operand is folded away"
+@tested "opt.test.constant"
+rule opt.require_const v => fill 0
+@tested "opt.test.invalid"
+rule opt.require_const v:reg => assert 0, "expected a Lira constant, got a register"
+
 ; ---- 1. Intra-block constant & copy propagation ----
 
 @says "ensure an active basic-block ghost epoch (forgotten automatically at every label)"
+@tested "opt.test.constant"
 rule opt.gk.ensure
     if !known(opt_bb_cur)
         if known(opt_bb_seq[0])
@@ -36,11 +44,13 @@ rule opt.gk.ensure
 end
 
 @says "invalidate all intra-block register constant and copy facts in O(1)"
+@tested "opt.test.call"
 rule opt.gk.kill_all
     ghost opt_bb_cur = ?
 end
 
 @says "bump write version of register r and invalidate its constant/copy facts (and any copies of r)"
+@tested "opt.test.compare_eq"
 rule opt.gk.kill r
     if known(opt_bb_cur)
         if known(opt_rv[r])
@@ -54,6 +64,7 @@ rule opt.gk.kill r
 end
 
 @says "record that register d now holds known 64-bit constant v in the current basic block"
+@tested "opt.test.constant"
 rule opt.gk.set_const d, v
     opt.gk.ensure
     if known(opt_rv[d])
@@ -71,6 +82,7 @@ rule opt.gk.set_const d, v
 end
 
 @says "record that register d is now a copy of s (and propagate constant if s is known)"
+@tested "opt.test.constant"
 rule opt.gk.set_copy d, s
     opt.gk.ensure
     if !known(opt_rv[s])
@@ -98,6 +110,7 @@ rule opt.gk.set_copy d, s
 end
 
 @says "query whether register r holds a known constant in current block -> opt_q_hit, opt_q_val"
+@tested "opt.test.constant"
 rule opt.gk.qconst r
     ghost opt_q_hit = 0
     if known(opt_bb_cur)
@@ -111,6 +124,7 @@ rule opt.gk.qconst r
 end
 
 @says "query whether register d already holds the same value as s -> opt_q_same (0 or 1)"
+@tested "opt.test.constant"
 rule opt.gk.qsame d, s
     ghost opt_q_same = 0
     if d == s
@@ -148,47 +162,56 @@ end
 ; elided on a stale fact, and after.
 
 @says "a compare to value writes d: forget its facts"
+@tested "opt.test.compare_eq"
 rule cset.eq d:reg, a:reg, x
     next cset.eq d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_ne"
 rule cset.ne d:reg, a:reg, x
     next cset.ne d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_lt"
 rule cset.lt d:reg, a:reg, x
     next cset.lt d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_ge"
 rule cset.ge d:reg, a:reg, x
     next cset.ge d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_le"
 rule cset.le d:reg, a:reg, x
     next cset.le d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_gt"
 rule cset.gt d:reg, a:reg, x
     next cset.gt d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_b"
 rule cset.b d:reg, a:reg, x
     next cset.b d, a, x
     opt.gk.kill d
 end
 
+@tested "opt.test.compare_ae"
 rule cset.ae d:reg, a:reg, x
     next cset.ae d, a, x
     opt.gk.kill d
 end
 
 @says "a register shift writes d and may use t0: forget both"
+@tested "opt.test.shl"
 rule shlv d:reg, s:reg
     opt.gk.kill t0
     next shlv d, s
@@ -196,6 +219,7 @@ rule shlv d:reg, s:reg
     opt.gk.kill t0
 end
 
+@tested "opt.test.shr"
 rule shrv d:reg, s:reg
     opt.gk.kill t0
     next shrv d, s
@@ -203,6 +227,7 @@ rule shrv d:reg, s:reg
     opt.gk.kill t0
 end
 
+@tested "opt.test.sar"
 rule sarv d:reg, s:reg
     opt.gk.kill t0
     next sarv d, s
@@ -213,6 +238,7 @@ end
 ; ---- 2. Whole-function leaf detection (indexed ghost memory + last()) ----
 
 @says "start a new function epoch on `begin` and set opt_fn_leaf = 1 if function has zero calls"
+@tested "opt.test.call"
 rule opt.fn.enter
     opt.gk.kill_all
     if known(opt_fn_cur[0])
@@ -229,6 +255,7 @@ rule opt.fn.enter
 end
 
 @says "mark the enclosing function as non-leaf (it clobbers link register via a call or device)"
+@tested "opt.test.call"
 rule opt.fn.mark_call
     opt.gk.kill_all
     if known(opt_fn_cur[0])
@@ -237,6 +264,7 @@ rule opt.fn.mark_call
 end
 
 @says "query whether the enclosing function is a leaf function -> opt_fn_leaf (0 or 1)"
+@tested "opt.test.call"
 rule opt.fn.qleaf
     ghost opt_fn_leaf = 0
     if known(opt_fn_cur[0])
@@ -244,4 +272,519 @@ rule opt.fn.qleaf
             ghost opt_fn_leaf = 1
         end
     end
+end
+
+; ---- Shared Lira examples. Only the verification harness invokes these rules. ----
+
+rule opt.test.constant
+    given
+        set r1, 42
+    when
+        set r0, 9
+        set r0, 11
+        mov r2, r0
+        mov r0, r2
+        add r0, r1
+    expect r0, 53
+end
+
+rule opt.test.copy
+    given
+        set r1, 42
+    when
+        set r0, 0
+        add r0, r1
+    expect r0, 42
+end
+
+rule opt.test.address
+    given
+        lea r1, scratch
+    when
+        lea r0, scratch + 8
+        sub r0, r1
+    expect r0, 8
+end
+
+rule opt.test.stack
+    given
+        set r2, 77
+    when
+        push r2
+        getsp r1
+        ld r0, [r1 + 0]
+        pop r3
+        add r0, r3
+    expect r0, 154
+end
+
+rule opt.test.push_pop
+    given
+        set r1, 23
+    when
+        push r1
+        pop r0
+    expect r0, 23
+end
+
+rule opt.test.forward
+    given
+        lea r1, scratch
+        set r2, 17
+    when
+        st [r1 + 0], r2
+        ld r0, [r1 + 0]
+    expect r0, 17
+end
+
+rule opt.test.loads
+    given
+        lea r1, scratch
+    when
+        ld1 r0, [r1 + 0]
+        ld4 r2, [r1 + 0]
+        add r0, r2
+    observe r0
+end
+
+rule opt.test.add
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        add r0, 3
+        add r0, r1
+    observe r0
+end
+
+rule opt.test.mov_add_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        add r0, r2
+    observe r0
+end
+
+rule opt.test.mov_add_imm
+    given
+        lea r2, scratch
+        ld r1, [r2 + 0]
+    when
+        mov r0, r1
+        add r0, 7
+    observe r0
+end
+
+rule opt.test.sub
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        sub r0, 3
+        sub r0, r1
+    observe r0
+end
+
+rule opt.test.mov_sub_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        sub r0, r2
+    observe r0
+end
+
+rule opt.test.mov_sub_imm
+    given
+        lea r2, scratch
+        ld r1, [r2 + 0]
+    when
+        mov r0, r1
+        sub r0, 7
+    observe r0
+end
+
+rule opt.test.mul
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        mul r0, 3
+        mul r0, r1
+    observe r0
+end
+
+rule opt.test.mov_mul_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        mul r0, r2
+    observe r0
+end
+
+rule opt.test.and
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        and r0, 3
+        and r0, r1
+    observe r0
+end
+
+rule opt.test.mov_and_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        and r0, r2
+    observe r0
+end
+
+rule opt.test.mov_and_imm
+    given
+        lea r2, scratch
+        ld r1, [r2 + 0]
+    when
+        mov r0, r1
+        and r0, 7
+    observe r0
+end
+
+rule opt.test.or
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        or r0, 3
+        or r0, r1
+    observe r0
+end
+
+rule opt.test.mov_or_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        or r0, r2
+    observe r0
+end
+
+rule opt.test.mov_or_imm
+    given
+        lea r2, scratch
+        ld r1, [r2 + 0]
+    when
+        mov r0, r1
+        or r0, 7
+    observe r0
+end
+
+rule opt.test.xor
+    given
+        lea r2, scratch
+        set r1, 11
+    when
+        ld r0, [r2 + 0]
+        xor r0, 3
+        xor r0, r1
+    observe r0
+end
+
+rule opt.test.mov_xor_reg
+    given
+        set r1, 37
+        set r2, 5
+    when
+        mov r0, r1
+        xor r0, r2
+    observe r0
+end
+
+rule opt.test.mov_xor_imm
+    given
+        lea r2, scratch
+        ld r1, [r2 + 0]
+    when
+        mov r0, r1
+        xor r0, 7
+    observe r0
+end
+
+rule opt.test.shl
+    given
+        set r1, -73
+        set r2, 67
+    when
+        mov r0, r1
+        shl r0, 2
+        shl r0, 3
+        shlv r0, r2
+    observe r0
+end
+
+rule opt.test.shr
+    given
+        set r1, -73
+        set r2, 67
+    when
+        mov r0, r1
+        shr r0, 2
+        shr r0, 3
+        shrv r0, r2
+    observe r0
+end
+
+rule opt.test.sar
+    given
+        set r1, -73
+        set r2, 67
+    when
+        mov r0, r1
+        sar r0, 2
+        sar r0, 3
+        sarv r0, r2
+    observe r0
+end
+
+rule opt.test.compare_eq
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.eq r0, r1, r2
+        jeq r1, 0, .skip
+        add r0, 2
+    .skip:
+        jeq r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_ne
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.ne r0, r1, r2
+        jne r1, 0, .skip
+        add r0, 2
+    .skip:
+        jne r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_lt
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.lt r0, r1, r2
+        jlt r1, 0, .skip
+        add r0, 2
+    .skip:
+        jlt r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_ge
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.ge r0, r1, r2
+        jge r1, 0, .skip
+        add r0, 2
+    .skip:
+        jge r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_le
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.le r0, r1, r2
+        jle r1, 0, .skip
+        add r0, 2
+    .skip:
+        jle r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_gt
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.gt r0, r1, r2
+        jgt r1, 0, .skip
+        add r0, 2
+    .skip:
+        jgt r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_b
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.b r0, r1, r2
+        jb r1, 0, .skip
+        add r0, 2
+    .skip:
+        jb r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.compare_ae
+    given
+        set r0, 0
+        set r1, -1
+        set r2, 3
+    when
+        cset.ae r0, r1, r2
+        jae r1, 0, .skip
+        add r0, 2
+    .skip:
+        jae r1, r2, .done
+        add r0, 4
+    .done:
+    observe r0
+end
+
+rule opt.test.call
+    given
+        set r0, 3
+    when
+        jmp .run
+    .f:
+        begin
+        add r0, 1
+        return
+    .run:
+        call .f
+        add r0, 1
+    expect r0, 5
+end
+
+rule opt.test.tail
+    given
+        set r0, 3
+    when
+        jmp .run
+    .f:
+        begin
+        call .g
+        return
+    .g:
+        begin
+        add r0, 7
+        return
+    .run:
+        lea r1, .f
+        callr r1
+    expect r0, 10
+end
+
+rule opt.test.c_abi
+    given
+        mov r0, ctx
+    when
+        jmp .run
+    .f:
+        c.enter
+        set r0, 29
+        c.leave
+    .run:
+        call .f
+        if ELF_MACHINE == 62
+            mov r0, r6
+        end
+    expect r0, 29
+end
+
+rule opt.test.device
+    given
+        set r0, 1
+        lea r1, scratch
+        set r2, 0
+    when
+        dev DEV_WRITE
+    expect r0, 0
+end
+
+rule opt.test.field
+    given
+        lea r2, scratch
+        as r2, *Pair
+        set r0, 73
+        as r0, t.u64
+    when
+        set r2, Pair.b, r0
+        get r1, r2, Pair.b
+    expect r1, 73
+end
+
+rule opt.test.index
+    given
+        lea r2, scratch
+        as r2, *Pair
+        set r3, 2
+    when
+        lea.f r0, r2, Pair.b
+        idx.ptr r2, r3
+        sub r2, r0
+    expect r2, 24
+end
+
+rule opt.test.invalid
+    given
+        set r1, 42
+    when
+        set r0, r1
+    reject
+end
+
+rule opt.test.div_alias
+    given
+        set r6, 10
+        set r2, 3
+    when
+        div r6, r2
+    expect r6, 3
 end

@@ -520,12 +520,22 @@ int64_t fiat_build_argv(fiat *f, int argc, const char *const *argv) {
     }
 
     buf_reset(&f->prov);
-    char pbuf[256];
+    buf_puts(&f->prov, "{\"format\":\"fiat.provenance\",\"version\":1,\"root\":\"");
     const char *root_name = (argc >= 2) ? argv[argc - 2] : "";
-    snprintf(pbuf, sizeof pbuf,
-             "{\"format\":\"fiat.provenance\",\"version\":1,\"root\":\"%s\",\"output\":{\"size\":%zu}}\n",
-             root_name, f->out.n);
-    buf_puts(&f->prov, pbuf);
+    for (const char *p = root_name; *p; p++) {
+      unsigned char c = (unsigned char)*p;
+      if (c < 32) {
+        char escape[7];
+        snprintf(escape, sizeof escape, "\\u%04x", (unsigned)c);
+        buf_puts(&f->prov, escape);
+      } else {
+        if (c == '"' || c == '\\') buf_puts(&f->prov, "\\");
+        buf_put(&f->prov, p, 1);
+      }
+    }
+    char tail[64];
+    snprintf(tail, sizeof tail, "\",\"output\":{\"size\":%zu}}\n", f->out.n);
+    buf_puts(&f->prov, tail);
   }
 
   free_build_scratch(f);

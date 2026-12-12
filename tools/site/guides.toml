@@ -26,6 +26,12 @@ title = 'Target Optimization Rulesets & Provenance'
 summary = 'Opt-in per-target optimization overlays (lib/opt-{x64,a64,rv64}.fi), Z3 SMT proofs, QEMU benchmarks, and byte provenance.'
 
 [[guide]]
+slug = 'optimizer-tests'
+path = 'docs/OPTIMIZER_TESTS.md'
+title = 'Test an optimizer rule'
+summary = 'Follow a missing quotient from a Lira example to the x86-64 rule. Run both builds and check which rewrite actually fired.'
+
+[[guide]]
 slug = 'translate'
 path = 'docs/TRANSLATE.md'
 title = 'Static x86-64 to AArch64 Translation'

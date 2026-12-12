@@ -36,6 +36,7 @@ For a known change, run the narrowest check that can catch a mistake.
 |---|---|
 | One native meaning | `make check-meaning ARCH=rv64 RULE=add` |
 | One portable operation against Unicorn | `make check-model ARCH=rv64 RULE=add` |
+| Optimizer rules and shapes | `python3 spikes/opt_check.py --inline`, then `make optcheck` |
 | One portable lowering | `make check-proof ARCH=x64 RULE=div` |
 | One port's meaning and SMT export | `python3 tests/means_check.py --only rv64 --rule add ports/c/fiat-c` |
 | SSA cases by name | `make check-ssa-case CASE='add i8'` |
@@ -43,6 +44,8 @@ For a known change, run the narrowest check that can catch a mistake.
 | ISA database for encoder work | `make port-db ARCH=rv64` prints the shared database path |
 
 `check-meaning` draws three random cases per selected form plus edge and solver cases. It requires the head to run on at least one oracle. `check-proof` runs every operand case for the head. Use `check-model` for the same operand set against Unicorn. Run `make prove-models` for the random sequences and multi-instruction checks. `check-ssa-case` matches a substring and skips trace collection. Only the full proofs check coverage across all arms.
+
+For every rule or shape in `lib/opt-*.fi`, link an [inline example](docs/OPTIMIZER_TESTS.md) with `@tested`. Exercise the rewrite in `when`. Check both builds against a known answer where possible.
 
 Keep the small database fixture cold in `make portcheck`. Use the C port's database for ISA encoder work.
 

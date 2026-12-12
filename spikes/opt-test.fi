@@ -1,0 +1,62 @@
+; Test-only Lira shapes for spikes/opt_check.py. Both builds run the same example.
+; The Linux harness enters main with ctx set. Report one 64-bit register before
+; clobbering r0..r2 for DEV_WRITE and terminating through DEV_EXIT. An explicit
+; expected value occupies the final eight bytes of the image after the exit.
+rule
+    given
+    setup...
+    when
+    body...
+    observe d:reg
+=>
+    setup...
+    opt.exercise
+        body...
+    opt.done
+    opt.report d
+end
+
+rule
+    given
+    setup...
+    when
+    body...
+    expect d:reg, v
+=>
+    given
+        setup...
+    when
+        body...
+    observe d
+    emit 8, v
+end
+
+; Only descendants of this shape count towards coverage.
+rule
+    opt.exercise
+    statements...
+    opt.done
+=>
+    statements...
+end
+
+rule opt.report d:reg
+    push d
+    getsp r1
+    set r0, 1
+    set r2, 8
+    dev DEV_WRITE
+    set r0, 0
+    dev DEV_EXIT
+end
+
+rule
+    given
+    setup...
+    when
+    body...
+    reject
+=>
+    setup...
+    body...
+end
