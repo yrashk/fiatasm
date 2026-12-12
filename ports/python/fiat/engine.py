@@ -972,8 +972,15 @@ def edge(t):
     return t.k == OP and t.s in (',', '[', ']')
 
 
-def assemble(path, args=(), overlays=(), read=None):
-    """Assemble the file at path. Returns the image as bytes; raises FiatErrors or FiatDie."""
+def assemble(path, args=(), overlays=(), read=None, backend=None):
+    """Assemble the file at path. Returns the image as bytes; raises FiatErrors or FiatDie.
+
+    backend: None for this Python engine, or the path of a fiat0-compatible
+    executable (build/fiat0, build/fiat) to run instead, much faster; see fiat.backend."""
+    if backend is not None:
+        if read is not None: raise ValueError('a backend reads files itself: read is not supported')
+        from .backend import assemble_with
+        return assemble_with(backend, path, args, overlays)
     ctx = Ctx(read)
     w = World(ctx)
     w.load(path, 0)

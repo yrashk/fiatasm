@@ -1,17 +1,20 @@
-"""CLI with fiat0's contract: python3 -m fiat [--with RULES.fi]... IN.fi OUT [ARG...]
-Writes OUT and exits 0, or prints 'fiat: ' and the diagnostics on stderr and exits 1."""
+"""CLI with fiat0's contract: python3 -m fiat [--backend EXE] [--with RULES.fi]... IN.fi OUT [ARG...]
+Writes OUT and exits 0, or prints 'fiat: ' and the diagnostics on stderr and exits 1.
+--backend EXE runs the fiat0-compatible executable EXE instead of the Python engine."""
 import os, sys, threading
 from .engine import assemble, FiatDie, FiatErrors
 
 
 def main(argv):
-    a, overs = 1, []
-    while a + 1 < len(argv) and argv[a] == '--with':
-        overs.append(argv[a + 1]); a += 2
+    a, overs, backend = 1, [], None
+    while a + 1 < len(argv) and argv[a] in ('--with', '--backend'):
+        if argv[a] == '--with': overs.append(argv[a + 1])
+        else: backend = argv[a + 1]
+        a += 2
     if len(argv) - a < 2:
-        sys.stderr.write('usage: fiat [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2
+        sys.stderr.write('usage: fiat [--backend EXE] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2
     try:
-        image = assemble(argv[a], argv[a + 2:], overs)
+        image = assemble(argv[a], argv[a + 2:], overs, backend=backend)
     except FiatErrors as e:
         sys.stderr.write('fiat: ' + ''.join(l + '\n' for l in e.lines)); return 1
     except FiatDie as e:

@@ -172,6 +172,7 @@ portcheck: fiat0
 	    cmp "$$dir/c-$$t" "$$dir/p-$$t"; echo "$$p: fiat-$$t identical"; \
 	  done; \
 	done
+	python3 tests/run.py ports/python/fiat-py-backend
 build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
 build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0

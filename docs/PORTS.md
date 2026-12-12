@@ -37,7 +37,7 @@ A port climbs in order. A level is done when its gate passes.
 
 | Port | Level | Notes |
 |---|---|---|
-| Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. |
+| Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. Opt-in fast backend: `backend="build/fiat0"` (or `--backend EXE`) runs any fiat0-compatible executable as a subprocess instead; no native code enters the Python process. |
 | Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). Built by `ports/rust/fiat-rust` with `cargo --offline`. |
 | C (`ports/c`) | L2 | `include/fiatport.h`: the model as public structs and `fp_assemble(path, args, overlays, read, user)`. No global state (one `World` per program and unit, `longjmp` for fatal errors), so one process can run many builds. Clean under ASan and UBSan. |
 | C++20 (`ports/cpp`) | L2 | Header-only `include/fiat/engine.hpp`: `fiat::assemble(path, args, overlays, read)` returns the image or throws `fiat::Diagnostics` / `fiat::Die`. Tokens are a `std::variant`; ids are strong types (`Ident<Tag>`); `Reader` and `TokenKind` are concepts. Builds clean with g++ and clang++ at `-Wall -Wextra`. |

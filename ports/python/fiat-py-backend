@@ -1,0 +1,4 @@
+#!/bin/sh
+# ports/python/fiat-py through the opt-in executable backend (default build/fiat0), for tests/run.py.
+d=$(dirname "$0")
+exec "$d/fiat-py" --backend "${FIAT_BACKEND:-build/fiat0}" "$@"
