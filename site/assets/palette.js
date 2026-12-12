@@ -1,4 +1,4 @@
-// fiatasm.org – Global Cmd+K / '/' Command Palette searching all pages, ISAs, examples, and 1,010 rules.
+// fiatasm.org – Global Cmd+K / '/' Command Palette searching all pages, ISAs, examples, and rules.
 (function () {
   const trigger = document.getElementById('cmdk-trigger');
   const rootPrefix = (trigger && trigger.dataset.root) || '';
@@ -10,7 +10,7 @@
     <div class="cmdk-dialog" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="cmdk-input-row">
         <span class="mono" style="color:var(--accent);font-weight:700">&gt;</span>
-        <input id="cmdk-input" type="search" placeholder="Search 1,010 rules, 8 ISAs, 13 examples, guides, SPEC..." autocomplete="off">
+        <input id="cmdk-input" type="search" placeholder="Search rules, ISAs, examples and guides…" autocomplete="off">
         <span class="cmdk-kbd">ESC</span>
       </div>
       <div class="cmdk-list" id="cmdk-list"></div>

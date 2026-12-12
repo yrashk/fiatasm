@@ -156,3 +156,7 @@ Newest first. Date, what, why, what would change it.
 - **What:** a port's `--meanings` loop (`docs/SIMULATE.md`) reads `undefined` as a number, `stop` or `track` (value plus mask of undefined bits). The SMT export turns undefined results and faulting divisions into fresh `undef.N`. Unlisted memory reads as a splitmix64-style fill of its address, and answers list only changed state. `tests/means_check.py` checks binding and runs against `build/fiatm` and the SMT export against the port's own runs with Z3. Python first; the other ports follow it.
 - **Why:** `fiatm` is the checked oracle, so ports agree with it bit for bit where bits are defined; `track` makes "where defined" checkable without guessing what hardware does. A deterministic fill catches reads of the wrong address that zeroed memory hides.
 - **Would change it:** a meaning whose undefined result must be a specific value (then SPEC 15 names it), or a faster SMT check than Z3 per statement.
+
+## 2026-12-12 – Show one instruction before the full encoder
+
+The homepage pairs a static SVG with the same register example in the encoder. Readers can follow the bytes before choosing a target. Keep the diagram inline so it inherits the page theme. If more examples need diagrams, generate their labels from the Lira sample table.

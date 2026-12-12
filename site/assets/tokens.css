@@ -2,48 +2,44 @@
 
 :root {
   color-scheme: dark;
-  --bg: #080908;
-  --bg-grid: rgba(244, 242, 236, 0.025);
-  --bg-grid-major: rgba(244, 242, 236, 0.055);
-  --surface: #0F1110;
-  --surface-2: #151816;
-  --surface-hover: #1B1F1C;
-  --border: #222623;
-  --border-strong: #353C37;
-  --ink: #F4F2EC;
-  --ink-muted: #909892;
-  --ink-dim: #5B635D;
-  --accent: #FF4D36;
-  --accent-hover: #FF634F;
-  --accent-soft: rgba(255, 77, 54, 0.13);
+  --bg: #0c0d10;
+  --surface: #131519;
+  --surface-2: #191b20;
+  --surface-hover: #23252b;
+  --border: #292c33;
+  --border-strong: #393d45;
+  --ink: #f6f5f2;
+  --ink-muted: #b4b7c0;
+  --ink-dim: #9397a2;
+  --accent: #ff632f;
+  --accent-hover: #ff804e;
+  --accent-soft: rgba(255, 99, 47, 0.13);
   --gold: #D8B25C;
   --gold-soft: rgba(216, 178, 92, 0.11);
   --ok: #34D399;
   --ok-soft: rgba(52, 211, 153, 0.11);
   --warn: #F59E0B;
   --warn-soft: rgba(245, 158, 11, 0.13);
-  --code-bg: #0B0D0C;
+  --code-bg: #0e1014;
   --tok-kw: #FF5E48;
   --tok-at: #E3BD6B;
   --tok-str: #5EE0A8;
   --tok-num: #6EB9F7;
   --tok-cls: #C89BF8;
-  --tok-cmt: #5B635D;
+  --tok-cmt: #9397a2;
   --tok-lbl: #F0CC7A;
-  --radius: 2px;
+  --radius: 6px;
   --radius-sm: 2px;
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --max-w: 1280px;
-  --header-h: 52px;
+  --header-h: 68px;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #F3F2EE;
-  --bg-grid: rgba(15, 17, 16, 0.035);
-  --bg-grid-major: rgba(15, 17, 16, 0.075);
   --surface: #FAF9F6;
   --surface-2: #ECEBE5;
   --surface-hover: #E3E2DA;
@@ -51,7 +47,7 @@
   --border-strong: #B0AEA4;
   --ink: #111312;
   --ink-muted: #525753;
-  --ink-dim: #7A7F7B;
+  --ink-dim: #626664;
   --accent: #CC321E;
   --accent-hover: #B02614;
   --accent-soft: rgba(204, 50, 30, 0.09);
@@ -67,6 +63,6 @@
   --tok-str: #0E7A53;
   --tok-num: #1A5899;
   --tok-cls: #6A38A3;
-  --tok-cmt: #7A7F7B;
+  --tok-cmt: #626664;
   --tok-lbl: #8A6514;
 }

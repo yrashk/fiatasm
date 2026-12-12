@@ -136,10 +136,11 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
       <ul class="nav-links" id="nav-links">{"".join(nav_items)}</ul>
       <div class="masthead-right">
         <button type="button" class="cmdk-trigger" id="cmdk-trigger" data-root="{root}" aria-label="Open command palette">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5L18 18"/></svg>
           <span>Search</span>
           <span class="cmdk-kbd">&#8984;K</span>
         </button>
-        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme">&#9680;</button>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button>
         <a class="icon-btn" href="{REPO_URL}" target="_blank" rel="noopener" aria-label="GitHub repository">{GH_SVG}</a>
         <a class="status-pill is-{escape(ci_state)}" id="ci-status-pill" href="{escape(ci_href)}"{ci_ext} data-verify-href="{root}verify/" title="{escape(ci_title)}"><span class="status-dot"></span><span class="status-label">{escape(ci_label)}</span></a>
         <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button>

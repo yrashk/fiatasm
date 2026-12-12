@@ -40,6 +40,10 @@
       });
     }
 
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      document.querySelectorAll('.doc-toc details').forEach(el => { el.open = false; });
+    }
+
     // Mobile nav toggle
     const navBtn = document.getElementById('nav-toggle');
     const navMenu = document.getElementById('nav-links');

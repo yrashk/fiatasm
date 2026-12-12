@@ -13,7 +13,8 @@
 
 .rules-toolbar input,
 .rules-toolbar select {
-  height: 34px;
+  min-width: 0;
+  height: 40px;
   padding: 0 10px;
   background: var(--code-bg);
   border: 1px solid var(--border);

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 540" role="img" aria-label="Lira add r0, r1 lowers to x86-64 add rdi, rsi, encoded as 48 01 f7">
+ <defs>
+  <radialGradient id="fade">
+   <stop offset=".52" stop-color="white"/><stop offset="1" stop-color="black"/>
+  </radialGradient>
+  <mask id="board">
+   <ellipse cx="330" cy="295" rx="365" ry="285" fill="url(#fade)"/>
+   <path d="M0 130H159V210H0Z M463 444H630V510H463Z" fill="black"/>
+  </mask>
+  <linearGradient id="metal" x2=".8" y2="1">
+   <stop stop-color="#15181c"/><stop offset=".47" stop-color="#45494f"/><stop offset="1" stop-color="#111316"/>
+  </linearGradient>
+  <linearGradient id="die" x2=".75" y2="1">
+   <stop stop-color="#ffac65"/><stop offset=".56" stop-color="#ff5725"/><stop offset="1" stop-color="#ea330b"/>
+  </linearGradient>
+  <radialGradient id="heat">
+   <stop stop-color="#ff4810" stop-opacity=".65"/><stop offset="1" stop-color="#ff4810" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="tracks" width="64" height="64" patternUnits="userSpaceOnUse">
+   <path d="M0 0H64V64" stroke="currentColor" fill="none" opacity=".19"/>
+   <path d="M0 3V0H3" stroke="currentColor" fill="none" opacity=".55"/>
+  </pattern>
+  <pattern id="pads" width="12" height="12" patternUnits="userSpaceOnUse">
+   <rect x="2" y="2" width="8" height="8" rx="1" fill="#929497"/>
+   <path d="M2 10V2H10" stroke="#e3ded7" fill="none"/>
+  </pattern>
+  <pattern id="pins" width="10" height="40" patternUnits="userSpaceOnUse">
+   <path d="M2 0V40" stroke="#64676a" stroke-width="6"/><path d="M0 0V40" stroke="#d8dadc" stroke-width="2"/>
+  </pattern>
+  <pattern id="etch" width="28" height="44" patternUnits="userSpaceOnUse">
+   <path d="M0 0H28V44H0Z M4 3V22L9 27V39H23V20L17 14V3Z M9 6V20L14 25V36 M13 6V17L19 23V36" fill="none" stroke="#868a8e" stroke-width=".85"/>
+  </pattern>
+  <g id="bus" fill="none" stroke="currentColor" stroke-width="1.1">
+   <path d="M80 -52H180L220 -92H338 M80 -46H183L223 -86H297 M80 -40H186L226 -80H320 M80 -34H189L229 -74H269 M80 -28H196L220 -52H276L340 12H402 M80 -22H200L224 -46H272L336 18H400 M80 -16H204L228 -40H268L332 24H379 M80 -10H217L240 -33H264L328 31H356 M90 0H310 M90 6H303 M100 18H230L287 75H370 M100 24H227L284 81H353 M100 30H224L281 87H383 M100 36H221L278 93H350 M100 42H210L300 132H398"/>
+   <circle cx="297" cy="-86" r="3"/><circle cx="269" cy="-74" r="3"/><circle cx="310" r="3"/><circle cx="353" cy="81" r="3"/>
+   <path stroke="#ff602e" stroke-width="2" d="M110 -34H189L229 -74H267 M110 24H227L284 81H350"/>
+  </g>
+  <g id="plate">
+   <path d="M-194 0L0 99L194 0V14L0 113L-194 14Z" fill="#16191c" stroke="#87898c"/>
+   <path d="M0 99L194 0V14L0 113Z" fill="#090b0d"/>
+   <g transform="matrix(.8 .408 -.8 .408 0 0)">
+    <rect x="-121" y="-121" width="242" height="242" fill="url(#metal)" stroke="#d3d3d3" stroke-width="2"/>
+    <rect x="-115" y="-115" width="230" height="230" fill="#16171a" stroke="#82868b"/>
+    <rect x="-110" y="-110" width="220" height="220" fill="url(#etch)"/>
+   </g>
+  </g>
+  <g id="rails" stroke="#ff6c34" stroke-dasharray="3 5">
+   <path d="M-194 0V112M194 0V112M0 99V211M-98 49V161M98 49V161"/>
+  </g>
+ </defs>
+ <g mask="url(#board)">
+ <g transform="translate(330 350)">
+  <g transform="matrix(.8 .408 -.8 .408 0 0)" color="var(--ink-dim)">
+   <rect x="-600" y="-700" width="1200" height="1300" fill="url(#tracks)"/>
+   <use href="#bus"/><use href="#bus" transform="rotate(90)"/><use href="#bus" transform="rotate(180)"/><use href="#bus" transform="rotate(270)"/>
+  </g>
+ </g>
+ </g>
+ <g transform="translate(330 350)">
+  <path transform="matrix(1 .51 0 1 -180 10)" fill="url(#pins)" d="M0 0H180V22H0Z"/>
+  <path transform="matrix(1 -.51 0 1 0 102)" fill="url(#pins)" d="M0 0H180V22H0Z"/>
+  <use href="#plate"/>
+  <rect transform="matrix(.8 .408 -.8 .408 0 0)" x="-108" y="-108" width="216" height="216" fill="url(#pads)"/>
+  <ellipse rx="220" ry="107" fill="url(#heat)"/>
+  <use href="#rails" y="-110"/>
+  <use href="#plate" y="-110"/>
+  <path d="M-193 -103L0 -5L193 -103" fill="none" stroke="#ff5c23" stroke-width="4"/>
+  <g transform="matrix(.8 .408 -.8 .408 0 -110)">
+   <rect x="-88" y="-88" width="176" height="176" fill="#16171a" stroke="#ff7a45" stroke-width="3"/>
+   <rect x="-81" y="-81" width="162" height="162" fill="url(#pads)"/>
+  </g>
+  <ellipse cy="-110" rx="232" ry="115" fill="url(#heat)"/>
+  <use href="#rails" y="-220"/>
+  <use href="#plate" y="-220"/>
+  <g transform="matrix(.8 .408 -.8 .408 0 -220)">
+   <rect x="-86" y="-86" width="172" height="172" fill="#151619" stroke="#aaa"/>
+   <rect x="-78" y="-78" width="156" height="156" fill="url(#die)" stroke="#ffb781" stroke-width="2"/>
+   <rect x="-71" y="-71" width="142" height="142" fill="none" stroke="#ffce9e"/>
+   <path transform="translate(-88 -94) scale(3)" d="M24 16h19v5.5H29.5V48H24V16zM18 27h22v4.5H18V27zm0 8h18v4.5H18V35z" fill="#16171a"/>
+  </g>
+ </g>
+ <g class="processor-labels">
+ <g fill="none" stroke="var(--ink-muted)">
+  <path d="M430 104L490 44H624M201 222L152 173H20M404 415L465 476H600"/>
+ </g>
+ <g fill="var(--accent)" stroke="var(--bg)" stroke-width="2">
+  <circle cx="430" cy="104" r="5"/><circle cx="201" cy="222" r="5"/><circle cx="404" cy="415" r="5"/>
+ </g>
+ <g font-family="monospace" font-size="13" letter-spacing="2" fill="var(--ink-muted)">
+  <text x="496" y="34">LIRA</text><text x="22" y="163">X86-64</text><text x="474" y="466">BYTES</text>
+ </g>
+ <g font-family="monospace" font-size="17" fill="var(--ink)">
+  <text x="496" y="67">add r0, r1</text><text x="22" y="196">add rdi, rsi</text><text x="474" y="499" fill="var(--accent)">48 01 f7</text>
+ </g>
+ </g>
+</svg>

@@ -4,8 +4,7 @@ from html import escape
 from pathlib import Path
 import tomllib
 
-from .highlight import highlight_code
-from .layout import Page, REPO_URL, root_of
+from .layout import ASSETS, Page, REPO_URL, root_of
 from .md import render_inline, render_markdown
 
 
@@ -64,18 +63,10 @@ def _render_toc(toc: list[tuple[int, str, str]], title: str = 'On this page') ->
         f'<li class="toc-h{lvl}"><a href="#{escape(slug)}">{escape(text)}</a></li>'
         for lvl, slug, text in toc
     )
-    return f'<aside class="doc-toc"><div class="doc-toc-title">{escape(title)}</div><ul>{items}</ul></aside>'
+    return f'<aside class="doc-toc"><details open><summary class="doc-toc-title">{escape(title)}</summary><ul>{items}</ul></details></aside>'
 
 
 def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
-    hero_rule = highlight_code(
-        'rule add d:reg, s:reg =>\n'
-        '    x.rex 1, s >> 3, 0, d >> 3\n'
-        '    emit 1, 0x01, 0xC0 | ((s & 7) << 3) | (d & 7)\n'
-        'end',
-        'fi',
-    )
-
     ex_tabs = []
     ex_panels = []
     for idx, s in enumerate(LIRA_EXCHANGE_SAMPLES):
@@ -106,53 +97,29 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
             f'<td>{render_inline(m["evidence"], "")}</td></tr>'
         )
 
-    intro = ('Fiat is a macro assembler that can assemble its own source. '
-             'It is written in Lira, a portable assembly language. '
-             'Fiat uses rules to define Lira, instruction sets, binary formats and types.')
+    intro = ('Fiat assembles its own source, written in Lira, a portable assembly language. '
+             'Rules define Lira, instruction sets, binary formats and types.')
     clone_cmd = 'git clone https://github.com/yrashk/fiatasm && cd fiatasm && make check'
 
     body = f'''
 <section class="hero">
   <div>
+    <p class="kicker">Self-hosting macro assembler</p>
     <h1>Fiat Assembler<span class="hero-dot">.</span></h1>
     <p class="lead">{intro}</p>
     <div class="btn-row">
-      <a class="btn btn-primary" href="try/">Try in browser &rarr;</a>
-      <a class="btn" href="rules/">&gt;_ Browse {metrics["rule_count"]} rules</a>
-      <a class="btn" href="isa/">ISAs ({metrics["isas_implemented"]}+{metrics["isas_planned"]})</a>
-    </div>
-    <div class="cmd-strip">
-      <span>$</span><code>{escape(clone_cmd)}</code>
-      <button type="button" class="copy-mini" data-copy="{escape(clone_cmd)}">copy</button>
+      <a class="btn btn-primary" href="try/">Try in browser <span aria-hidden="true">→</span></a>
+      <a class="btn" href="guides/"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 5Q6 2 1 4V16Q6 14 10 17Q14 14 19 16V4Q14 2 10 5V17"/></svg>Read the guides</a>
     </div>
   </div>
-
-  <div class="decree-card ds-panel" id="decree-instrument">
-    <div class="decree-tabs">
-      <div class="decree-tab-grp">
-        <button type="button" class="d-tab is-active" data-di-mode="x64">x86-64 ADD</button>
-        <button type="button" class="d-tab" data-di-mode="a64">AArch64 ADD</button>
-        <button type="button" class="d-tab" data-di-mode="rv64">RV64 ADD</button>
-      </div>
-      <a class="badge" href="verify/#lira-lowering-verification">Lira proof coverage &rarr;</a>
-    </div>
-    <div class="decree-controls">
-      <span>LIVE ENCODE:</span>
-      <label>dst <select id="di-dst" aria-label="Destination register"></select></label>
-      <label>src <select id="di-src" aria-label="Source register"></select></label>
-      <span class="mono" style="margin-left:auto;color:var(--ink)" id="di-asm">add rax, rcx</span>
-    </div>
-    <div class="decree-from" id="di-from">@from "Intel SDM Vol. 2A, ADD – Add"</div>
-    <pre class="decree-code"><code id="di-code"></code></pre>
-    <div class="bf-wrap">
-      <div class="bf-caption"><span>CPU MANUAL BIT-FIELD ENCODING</span><span>hover bytes or fields to cross-highlight rule</span></div>
-      <div class="bf-row" id="di-bf"></div>
-    </div>
-    <div class="decree-bytes">
-      <div class="byte-row" id="di-bytes"></div>
-      <span style="color:var(--ink-muted);font-size:11px">SPEC &sect;3.2 &middot; A = B = C</span>
-    </div>
-  </div>
+  <figure class="processor">
+    {(ASSETS / "processor.svg").read_text()}
+    <figcaption aria-hidden="true">
+      <span>Lira<code>{LIRA_EXCHANGE_SAMPLES[0]["lira"]}</code></span>
+      <span>x86-64<code>{LIRA_EXCHANGE_SAMPLES[0]["targets"][0][2]}</code></span>
+      <span>Bytes<code>{LIRA_EXCHANGE_SAMPLES[0]["targets"][0][1]}</code></span>
+    </figcaption>
+  </figure>
 </section>
 
 <section class="telemetry-ribbon ds-panel" aria-label="Live repository telemetry">
@@ -178,14 +145,49 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
   <div class="tel-cell">
     <span class="tel-k">Rules</span>
-    <span class="tel-v">{metrics["rule_count"]}</span>
-    <span class="tel-s">{metrics["isas_implemented"]}+{metrics["isas_planned"]} ISAs &middot; {metrics["from_count"]} @from</span>
+    <a class="tel-v" href="rules/">{metrics["rule_count"]:,}</a>
+    <span class="tel-s"><a href="isa/">{metrics["isas_implemented"]} ISAs</a> &middot; {metrics["from_count"]} @from</span>
+  </div>
+</section>
+
+<section class="encoding">
+  <div>
+    <p class="kicker">01 / Encoding</p>
+    <h2>From rule to bytes</h2>
+    <p>Choose a target and two registers. Fiat’s <code>add</code> rule shows how each register fits into the instruction.</p>
+    <a href="rules/">Browse {metrics["rule_count"]:,} rules →</a>
+  </div>
+  <div class="decree-card ds-panel" id="decree-instrument">
+    <div class="decree-tabs">
+      <div class="decree-tab-grp">
+        <button type="button" class="d-tab is-active" data-di-mode="x64">x86-64 ADD</button>
+        <button type="button" class="d-tab" data-di-mode="a64">AArch64 ADD</button>
+        <button type="button" class="d-tab" data-di-mode="rv64">RV64 ADD</button>
+      </div>
+      <a class="badge" href="verify/#lira-lowering-verification">Lira proof coverage &rarr;</a>
+    </div>
+    <div class="decree-controls">
+      <span>LIVE ENCODE:</span>
+      <label>dst <select id="di-dst" aria-label="Destination register"></select></label>
+      <label>src <select id="di-src" aria-label="Source register"></select></label>
+      <span class="mono" style="margin-left:auto;color:var(--ink)" id="di-asm">add rdi, rsi</span>
+    </div>
+    <div class="decree-from" id="di-from">@from "Intel SDM Vol. 2A, ADD – Add"</div>
+    <pre class="decree-code"><code id="di-code"></code></pre>
+    <div class="bf-wrap">
+      <div class="bf-caption"><span>CPU MANUAL BIT-FIELD ENCODING</span><span>hover bytes or fields to cross-highlight rule</span></div>
+      <div class="bf-row" id="di-bf"></div>
+    </div>
+    <div class="decree-bytes">
+      <div class="byte-row" id="di-bytes"></div>
+      <span style="color:var(--ink-muted);font-size:11px">SPEC &sect;3.2 &middot; A = B = C</span>
+    </div>
   </div>
 </section>
 
 <section class="xray-panel ds-panel" id="xray-panel" aria-labelledby="xray-heading">
-  <p class="kicker" style="margin-bottom:4px">0x01 // --WHY</p>
-  <h2 id="xray-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Byte provenance</h2>
+  <p class="kicker" style="margin-bottom:4px">02 / --why</p>
+  <h2 id="xray-heading">Byte provenance</h2>
   <p class="lead" style="margin:0 0 8px;font-size:14px">Choose an instruction in the byte ribbon to see its encoding rule and manual citation. The jump example also shows the ratchet arm Fiat selected.</p>
   <div class="xray-ribbon" id="xray-ribbon"></div>
   <div class="xray-trace" id="xray-trace"></div>
@@ -193,6 +195,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 
 <section class="lira-panel ds-panel" aria-labelledby="lira-heading">
   <div>
+    <p class="kicker">03 / Portable assembly</p>
     <h2 id="lira-heading">Lira across targets</h2>
     <p>Target libraries translate the same Lira instruction into native instructions or, on the Wasm host, Lira bytecode.</p>
     <p>In Latin, <em>fiat</em> means &ldquo;let it be done&rdquo;. Lira is named for Italy&rsquo;s former currency. Together the names are a nod to fiat money.</p>
@@ -208,8 +211,8 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 </section>
 
 <section class="circuit-panel ds-panel" id="circuit-panel" aria-labelledby="circuit-heading">
-  <p class="kicker" style="margin-bottom:4px">0x03 // DETERMINISTIC SELF-HOSTING</p>
-  <h2 id="circuit-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Cross-Build Byte-Identity Matrix (A = B = C)</h2>
+  <p class="kicker" style="margin-bottom:4px">04 / Self-hosting</p>
+  <h2 id="circuit-heading">Byte identity across hosts</h2>
   <p class="lead" style="margin:0;font-size:14px">Select a host to see which target binaries Fiat compares byte for byte across hosts.</p>
   <div class="circuit-grid">
     <div class="circuit-hosts">
@@ -229,7 +232,13 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
 </section>
 
-<h2>Three Explicit Layers</h2>
+<h2>Build from source</h2>
+<div class="cmd-strip">
+  <span>$</span><code>{escape(clone_cmd)}</code>
+  <button type="button" class="copy-mini" data-copy="{escape(clone_cmd)}">copy</button>
+</div>
+
+<h2>Inside Fiat</h2>
 <div class="layers-grid">
   <div class="card layer-card-1">
     <p class="kicker">LAYER 01 // PORTABLE LIRA</p>
@@ -254,7 +263,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 
     md = f'''# Fiat Assembler
 
-{intro}
+Fiat is a self-hosting macro assembler. {intro}
 
 ## Live Metrics
 - Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 64 KiB budget)
@@ -275,7 +284,7 @@ In Latin, *fiat* means "let it be done". Lira is named for Italy’s former curr
     return Page(
         path='',
         title='Fiat Assembler',
-        description=intro,
+        description="Fiat is a self-hosting macro assembler. " + intro,
         nav='home',
         body=body,
         markdown=md,
@@ -300,12 +309,10 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
     md_idx = ['# Guides', '']
     for g in cfg.get('guide', []):
         cards.append(
-            f'<div class="card">'
-            f'<p class="kicker">GUIDE</p>'
-            f'<h3><a href="{escape(g["slug"])}/">{escape(g["title"])}</a></h3>'
-            f'<p>{escape(g["summary"])}</p>'
-            f'<a class="badge" href="{escape(g["slug"])}/">Read guide &rarr;</a>'
-            f'</div>'
+            f'<a class="guide-row" href="{escape(g["slug"])}/">'
+            f'<code>{escape(g["path"])}</code>'
+            f'<div><h2>{escape(g["title"])}</h2><span>{escape(g["summary"])}</span></div>'
+            f'<span aria-hidden="true">→</span></a>'
         )
         md_idx.append(f'- [{g["title"]}]({g["slug"]}/index.md): {g["summary"]}')
 
@@ -314,7 +321,7 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
         title='Guides',
         description='Use types, mix Lira with native assembly, trace optimizations, or add an instruction to Fiat.',
         nav='guides',
-        body=f'<p class="kicker">0x02 // GUIDES</p><h1>Guides</h1><p class="lead">Use types, mix Lira with native assembly, trace optimizations, or add an instruction to Fiat.</p><div class="card-grid">{"".join(cards)}</div>',
+        body=f'<p class="kicker">0x02 // GUIDES</p><h1>Guides</h1><p class="lead">Use types, mix Lira with native assembly, trace optimizations, or add an instruction to Fiat.</p><div class="guide-list">{"".join(cards)}</div>',
         markdown='\n'.join(md_idx),
     ))
 

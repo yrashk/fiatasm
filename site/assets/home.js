@@ -115,8 +115,9 @@
       const opts = m.regs.map((r, i) => `<option value="${i}">${r[0]}</option>`).join('');
       dSel.innerHTML = opts;
       sSel.innerHTML = opts;
-      dSel.value = '0';
-      sSel.value = String(Math.min(1, m.regs.length - 1));
+      // Match the portable add r0, r1 example above.
+      dSel.value = curMode === 'x64' ? '5' : '0';
+      sSel.value = curMode === 'x64' ? '4' : '1';
     }
 
     function renderInstrument() {
