@@ -131,14 +131,18 @@ def check_constant_operands():
     print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
 
 
-def check_displacement_encodings():
+def check_encoding_mutations():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
     short_branch = ('jlt', ('r6', 'r0', 32))
-    # Flip a displacement bit in the native arm reached by each witness.
+    call_offset = 32
+    call = ('call', (call_offset,))
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
     for arch, case, pattern, arm, offset, bit in (
+        ('x64', call, 'rule call t', 0, 0, 0x01),
+        ('a64', call, 'rule bl t', 0, 3, 0x80),
+        ('rv64', call, 'rule jal d:reg, t', 0, 0, 0x80),
         ('x64', address, 'rule lea d:reg, t', 0, 3, 0x01),
         ('a64', address, 'rule adr d:reg, t', 0, 3, 0x20),
         ('rv64', address, 'rule auipc d:reg, imm', 0, 1, 0x10),
@@ -163,10 +167,20 @@ def check_displacement_encodings():
         )
         changed = bytearray(code)
         changed[offset] ^= bit
+        effect = 'a displacement bit flip'
+        if case == call:
+            # A wrong target alone would also give Z3 a counterexample.
+            decode = prove.ARCH_INFO[arch][1]
+            target = prove.bv64(origin + call_offset)
+            for data in (code, bytes(changed)):
+                assert decode(data, origin + len(data), origin).cond_pc == target, (
+                    f'{witness}: {data.hex()} did not reach {target}'
+                )
+            effect = 'a missing return address'
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
         results = prove.solve(arch, queries)
         assert results == ['unsat', 'sat'], f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
-        print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern} arm {arm + 1}')
+        print(f'ok  {witness}: Z3 found a counterexample for {effect} in {pattern} arm {arm + 1}')
 
 def main():
     check_constant_operands()
@@ -180,7 +194,7 @@ def main():
     check_compare_coverage()
     check_address_coverage()
     check_cset_shift_coverage()
-    check_displacement_encodings()
+    check_encoding_mutations()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.

@@ -74,17 +74,19 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (21 on RV64, 16 on AArch64, 20 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (22 on RV64, 17 on AArch64, 21 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
-`tools/prove.py` lowers each portable Lira statement on each ISA, decodes the native bytes back through the rules, and runs their meanings symbolically in Z3. It then proves the result equals the Lira statement's own meaning **for all inputs**: registers, memory, the stack, the continuation and the scratch registers the ABI may clobber. A trap path counts only where the Lira meaning traps too. The proof runs 17,540 cases on RV64, 17,462 on AArch64 and 18,468 on x86-64.
+`tools/prove.py` lowers each portable Lira statement on each ISA, decodes the native bytes back through the rules, and runs their meanings symbolically in Z3. It then proves the result equals the Lira statement's own meaning **for all inputs**: registers, memory, the stack, the continuation and the scratch registers the ABI may clobber. A trap path counts only where the Lira meaning traps too.
 
 `make optcheck` does the same for every rewrite in the optimization overlays (`lib/opt-*.fi`, see [OPTIMIZE](OPTIMIZE.md)): 202/202 proven on each ISA.
 
 Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware on chosen states. Tier 3 assumes meanings and proves lowerings for every state. A proof is only as good as the meanings it starts from, which is why tier 1 comes first.
 
 A decoder trained on a wrong displacement encoder can invert the error and recover the original operand. The source-level displacement plants use the emulators to check the emitted bytes directly. Wave 7 uses the original decoder for 13 byte mutations across addresses, direct jumps and conditional branches. It verifies each intended native arm in the final-round trace and requires a Z3 counterexample after flipping one displacement bit. The AArch64 and RV64 far cases check the inverted skip over the long jump.
+
+A call can reach the right address and still leave the callee with nowhere to return. Three more mutations replace a direct call with a jump. On x86-64 the jump skips the stack push. On AArch64 it leaves X30 unchanged. On RV64 it writes the return address to X0, which discards it. Wave 7 checks that both versions reach `origin + 32` before it asks Z3 to find a difference. Unicorn checks the corresponding edits to the source rules.
 
 ### 3.5 Tier 4: run Fiat on its meanings
 
@@ -104,7 +106,7 @@ x86-64 leaves many flags undefined: after `imul`, AF, ZF, SF and PF are architec
 | `mcheck` AArch64 | 429/438; FEAT_CSSC and FEAT_WFxT have no oracle |
 | `mcheck` x86-64 | 109/110 core (`syscall` has no oracle), 82/82 extension heads |
 | plants | all caught on each ISA |
-| `prove.py` | 17,540 / 17,462 / 18,468 cases from meanings |
+| `prove.py` | 23,455 RV64, 23,377 AArch64 and 24,383 x86-64 cases from meanings |
 | `optcheck` | 202/202 on each ISA |
 | self-build on `fiatm sim` | byte-identical on RV64, AArch64, x86-64 |
 
