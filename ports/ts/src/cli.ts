@@ -8,6 +8,7 @@
 // --emit-encoder writes a TypeScript encoder module (encoder.ts, docs/ENCODERS.md) generated from the rule
 // database IN.
 // Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
+// --meanings LIB[,LIB...] answers simulation and SMT requests (meanrun.ts, docs/SIMULATE.md) on the main thread.
 // The build runs on a worker thread with a 1 GiB stack: rules nest 256 deep. Only the worker
 // loads the engine (dynamic imports), so the main thread starts fast.
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
@@ -105,7 +106,9 @@ function prober(job: Job): void {
   });
 }
 
-if (isMainThread) {
+if (isMainThread && process.argv[2] === '--meanings') {
+  import('./meanrun.ts').then((m) => m.main(process.argv.slice(3))).then((rc) => { process.exitCode = rc; });
+} else if (isMainThread) {
   const w = new Worker(new URL(import.meta.url), { workerData: process.argv.slice(2), resourceLimits: { stackSizeMb: STACK_MB } });
   w.on('message', (rc: number) => { process.exitCode = rc; });
   w.on('error', (e) => { console.error(e); process.exitCode = 70; });
