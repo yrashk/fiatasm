@@ -18,7 +18,7 @@ Read this file, [`STATUS.md`](STATUS.md), [`DECISIONS.md`](DECISIONS.md), [`docs
 12. **Say where it came from.** Every native encoding rule carries `@from` with manual and section. Every non-obvious rule carries `@says`. Never write `@proven` or `@tested` without the run that shows it. Never invent a citation: omit it and write `@todo "source"`.
 13. Building Fiat must never need more than a C compiler, and after M2 not even that. Python is for checking only.
 14. A ghost is a claim about the machine or the program. If a rule cannot vouch for it, it must forget it.
-15. Prose style: terse. En dashes with spaces, no em dashes.
+15. **Edit for the reader.** Read and apply [Humanizer](.agents/skills/humanizer/SKILL.md) before finalizing docs, website copy, or drafts for the repository. Keep Fiat’s prose terse. Use spaced en dashes for breaks in prose. Preserve technical claims, code, commands, citations and link targets. Check any added detail against the repository.
 16. **Document `.fi` files.** Every `.fi` file opens with a header comment explaining its purpose, layer, invariants and register/ABI contracts. Non-obvious rules carry `@says`, native encodings carry `@from`, and Lira functions document their inputs, outputs and preserved/clobbered `s`-registers.
 17. **Prefer high-level assembly (`lib/types.fi`).** Use `struct`, `enum`, `bitfield`/`pack.*`, `init`, flow-sensitive TAL (`as`/`get`/`set`/`lea.f`/`idx.ptr`), `sig`/`fn`/`call.t`, `trait`/`impl`/`vcall`, and `:op` combinators instead of hand-computed byte offsets, raw header `emit`s, or unchecked bit-shifting. See [`docs/TYPES.md`](docs/TYPES.md). Keep refactors of existing code byte-identical.
 

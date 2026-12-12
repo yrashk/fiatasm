@@ -86,7 +86,7 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
     overview_body = f'''
 <p class="kicker">0x04 // ISA COVERAGE</p>
 <h1>ISAs &amp; Spec Coverage</h1>
-<p class="lead">Formal Schema v2 instruction catalogs extracted from upstream architecture specs (<code>docs/isa/*.json</code>) and verified offline against <code>lib/*.fi</code> by <code>tools/isa_coverage.py --check</code>.</p>
+<p class="lead">See which instructions each library implements. <code>tools/isa_coverage.py --check</code> compares <code>lib/*.fi</code> against the Schema v2 catalogs in <code>docs/isa/*.json</code> offline. The catalogs come from the upstream architecture specs.</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{impl_count} + {plan_count}</div><div class="metric-label">Implemented + planned ISAs</div><div class="metric-sub">hosts &amp; targets</div></div>
@@ -215,7 +215,7 @@ python3 tools/isa_coverage.py --detail air</code></pre>
 </div>
 
 <h2>Instruction Families &amp; Mnemonic Heatmap</h2>
-<p class="lead" style="margin-bottom:12px">Emerald tiles are implemented and click straight into the Rule Browser. Dim tiles are cataloged in the upstream spec but not yet implemented (click to copy the coverage lookup command).</p>
+<p class="lead" style="margin-bottom:12px">Select a green tile to open its rule. Select a dim tile to copy the coverage command for that missing mnemonic.</p>
 
 <div class="isa-filter-bar">
   <input id="isa-search" type="search" placeholder="Filter mnemonics in {escape(isa_id)}... (press /)" aria-label="Filter mnemonics">

@@ -270,11 +270,11 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     body = f'''
 <p class="kicker">0x05 // RULE BROWSER</p>
 <h1>Rule Browser</h1>
-<p class="lead">Every instruction encoding, Lira lowering, optimization overlay, binary format, and type rule decreed across <code>lib/*.fi</code>. Grouped by mnemonic in <strong>SPEC §3.2 evaluation order</strong> (later rules outrank earlier ones).</p>
+<p class="lead">Search <code>lib/*.fi</code> for instruction encodings, Lira lowerings, optimization overlays, formats and types. Within each mnemonic, later rules take precedence (SPEC §3.2).</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{stats["rule_count"]}</div><div class="metric-label">Total rules &amp; shapes</div><div class="metric-sub">across {stats["lib_count"]} lib/*.fi files</div></div>
-  <div class="metric-card"><div class="metric-val">{stats["from_count"]}</div><div class="metric-label">@from citations</div><div class="metric-sub">manual section hallmarks</div></div>
+  <div class="metric-card"><div class="metric-val">{stats["from_count"]}</div><div class="metric-label">@from citations</div><div class="metric-sub">manual sections</div></div>
   <div class="metric-card"><div class="metric-val">{stats["ratchet_count"]}</div><div class="metric-label">Ratcheted (|) rules</div><div class="metric-sub">shortest-first settling arms</div></div>
   <div class="metric-card"><div class="metric-val">{stats["ghost_count"]}</div><div class="metric-label">Ghost-state rules</div><div class="metric-sub">compile-time facts &amp; tables</div></div>
 </div>
@@ -311,6 +311,8 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     md_lines = [
         '# Rule Browser',
         '',
+        'The index covers instruction encodings, Lira lowerings, optimization overlays, formats and types in `lib/*.fi`. Later rules take precedence (SPEC §3.2).',
+        '',
         f'- Total rules & shapes across `{stats["lib_count"]}` libraries: **{stats["rule_count"]}**',
         f'- Rules carrying `@from` manual citations: **{stats["from_count"]}**',
         f'- Rules carrying `@proven` formal proof notes: **{stats["proven_count"]}**',
@@ -329,7 +331,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     return Page(
         path='rules/',
         title='Rule Browser',
-        description=f'Interactive catalog of {stats["rule_count"]} Fiat rules across {stats["lib_count"]} libraries with @from provenance and SPEC §3.2 precedence.',
+        description=f'Search {stats["rule_count"]} rules across {stats["lib_count"]} Fiat libraries. Read rule bodies and their @from citations.',
         nav='rules',
         body=body,
         markdown='\n'.join(md_lines),

@@ -243,7 +243,7 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
     body = f'''
 <p class="kicker">0x07 // ISSUES &amp; PRS GRAPH</p>
 <h1>Issues &amp; Pull Requests</h1>
-<p class="lead">Every issue and PR in <code>yrashk/fiatasm</code> and the directed links between them (<code>closes</code>, <code>sub</code>, <code>mention</code>). Circles are issues; squares are pull requests.</p>
+<p class="lead">Follow which pull requests close issues, how issues link to their sub-issues, and which items mention one another. Circles are issues. Squares are pull requests.</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{len(open_issues)}</div><div class="metric-label">Open issues</div><div class="metric-sub">active backlog</div></div>
@@ -295,7 +295,7 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
     return Page(
         path='issues/',
         title='Issues & PRs',
-        description='Interactive D3 force-directed dependency graph of yrashk/fiatasm issues and pull requests.',
+        description='Browse Fiat issues and pull requests by status, area or the links between them.',
         nav='issues',
         body=body,
         markdown='\n'.join(md_lines),
