@@ -253,6 +253,36 @@ def check_lift_forms():
     planted = re.sub(r'jne r6, r1,', 'jeq r1, r1,', lira)
     assert planted != lira and lift_check.check('a64', native, 0x400000, planted), 'a64: a planted jne lift proved'
     print('ok  wave6 lift: a planted always-taken branch for a64 `jne` is refused by the proof')
+    # All forms in one program: the lifter merges across forms where fewer Lira statements do (a dead `set r5, 1`, a
+    # run of arithmetic that is one `set`), and each merge must still be proved: a long window that is almost
+    # always 0 once agreed with `set r6, 0` on every sampled state.
+    for arch in CPUS:
+        body, n = [], 0
+        for form in LIFT_FORMS:
+            if form.endswith(' L'):
+                n += 1
+                body += [form[:-1] + f'L{n}', 'set r5, 1', f'L{n}:']
+            else:
+                body.append(form)
+        native = asm_raw(os.path.join(ROOT, 'lib', f'lira-{arch}.fi'), '\n'.join(body + ['set r5, 2']))
+        lira = lift_check.lift(arch, native, 0x400000)
+        unproved = lift_check.check(arch, native, 0x400000, lira)
+        assert not unproved, f'{arch} all forms in one program: lift not proved: {unproved}'
+        stmts = sum(1 for l in lira.splitlines() if l.strip() and not l.endswith(':'))
+        print(f'ok  wave6 lift: all {len(LIFT_FORMS)} forms in one {arch} program lift to {stmts} statements, every one proved')
+    # x64 `div` saves rax and rdx below the stack pointer. The x86-64 red zone keeps such bytes, so a `div` lift is
+    # refused when a later load may read them through a register that got the stack pointer (`getsp`), and kept
+    # when no register can hold a stack address, or with --red-zone 0. lift_check assumes those bytes dead.
+    lib = os.path.join(ROOT, 'lib', 'lira-x64.fi')
+    for src, lifts in (('getsp s1', False), ('mov s1, r0', True)):
+        native = asm_raw(lib, f'{src}\nsub s1, 8\ndiv r6, r1\nld r2, [s1 + 0]')
+        try:
+            lira = lift_check.lift('x64', native, 0x400000)
+            assert lifts, f'x64 {src!r}: div lifted although a load may read its stack bytes:\n{lira}'
+            assert not lift_check.check('x64', native, 0x400000, lira)
+        except ValueError as e:
+            assert not lifts and 'below the stack pointer' in str(e), f'x64 {src!r}: {e}'
+    print('ok  wave6 lift: x64 `div` stack bytes a later load may read (red zone) keep it from lifting')
 
 check_lsp()
 check_lift()

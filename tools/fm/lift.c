@@ -1,6 +1,8 @@
 /* lift.c – `fiatm lift`: native machine code to portable Lira, from rules and meanings alone (#17, #108, #128, #148).
  *
- *   fiatm lift x64|a64|rv64 IMAGE [BASE]     BASE hex, default 400000; prints Lira, one label per native statement
+ *   fiatm lift x64|a64|rv64 IMAGE [BASE] [--red-zone N]
+ *       BASE hex, default 400000; prints Lira, one label per native statement. N: the bytes below the stack pointer
+ *       the ABI keeps (default 128 on x64, System V; 0 on a64 and rv64, Linux).
  *
  * Bytes decode by running the native rules backwards (dis.c). A window of up to WINDOW statements (x86 `cmp` +
  * `jl`; the ten of x64 `div`) lifts to the first Lira statement whose portable meaning (lib/lira-means.fi and the
@@ -15,13 +17,15 @@
  *    registers, memory writes and non-flag scalars as the native window, and it defines at least one state.
  *    `undefined` in a native meaning reads as 0; in a Lira meaning it leaves the state out. States are TRIES
  *    random ones, then one per pair of the window's registers made equal and per register set to each of its
- *    numbers, so a compare is decided on equal operands, not by chance.
+ *    numbers, so a compare is decided on equal operands, not by chance. A window of more statements must also agree
+ *    on RICH states drawn wider (sample_rich): it may compute what is almost always one constant.
  * 3. Not Lira state, so a window may leave them changed when nothing reads them after it (following branches; a
  *    return or an indirect jump ends them, as the ABI does): flags, which must be dead; the lowering scratch
  *    registers `t0`/`t1`; and up to STACK_DEAD bytes below the final stack pointer (a lowering that saves registers
- *    there). The output says which: `; dead t1 = reg[11], stack 16`.
- * 4. Windows are chosen from the end back: at each statement the shortest window that lifts and leaves a liftable
- *    rest. Where lifting each statement in turn works, that is the lift.
+ *    there), which within the ABI's red zone must be shown unread (stack_dead). The output says which:
+ *    `; dead t1 = reg[11], stack 16`.
+ * 4. Windows are chosen from the end back: at each statement the window with the fewest Lira statements for it
+ *    and the rest, the shortest of those (rv64 `set r6, 0x123456789` is one `set`, not seven statements).
  * 5. A Lira statement with no meaning (`dev N`, `sys.*`: they leave the program) lifts a window when it assembles
  *    there to exactly the window's bytes (`; by bytes`).
  *
@@ -41,6 +45,7 @@
 
 #define WINDOW 12         /* statements lifted together at most: the longest lowering of one Lira statement */
 #define TRIES 64          /* sampled states per candidate */
+#define RICH 256          /* and richer ones for a window of more statements, once it agrees on those */
 #define MAXROWS 4096
 
 static void *xcalloc(size_t n, size_t k) {
@@ -114,6 +119,8 @@ typedef struct {
   int scratch[4], nscratch;      /* its lowering scratch registers: t0, t1 as lib/lira-{arch}.fi names them */
   int sp_reg, sp_scalar;         /* where the stack pointer is: a register of the file, or a scalar; -1 none */
   fm_rule **bytes; int nbytes;   /* Lira statements with no meaning (`dev N`, `sys.*`): lifted by their bytes */
+  int red_zone;                  /* bytes below the stack pointer the ABI keeps (x86-64 System V: 128) */
+  unsigned taint; int mem_sp, mem_other;   /* may hold a stack address: registers; stack memory; other memory */
 } Lifter;
 
 static State *state_new(Lifter *X) {
@@ -180,6 +187,31 @@ static void sample(Lifter *X, State *s, u64 *rng, int k, const u64 *nums, int nn
   for (int i = 0; i < nnums && i < 16; i++) { vals[nv++] = nums[i]; vals[nv++] = nums[i] - 1; vals[nv++] = nums[i] + 1; }
   for (int i = 0; i < fm_lib_nfiles(X->N); i++)
     for (int r = 0; r < fm_lib_file(X->N, i)->count; r++) s->R[i][r] = k % 2 ? vals[mix(rng) % (u64)nv] : mix(rng);
+  for (int i = 0; i < fm_lib_nscalars(X->N); i++) {
+    int b = fm_lib_scalar(X->N, i)->bits;
+    s->S[i] = b >= 64 ? mix(rng) : mix(rng) & (((u64)1 << b) - 1);
+  }
+  s->mem.n = 0;
+}
+
+/* A richer state for a window of more statements, which may compute a function that is almost always one value
+ * (a64 mul, udiv, msub, then shifts by a register: 0 unless r1 is large with small low bits): each register is a
+ * random value cut to a random width, then with its low six bits forced small, a power of two or one off, a small
+ * value, or a number of the window. */
+static void sample_rich(Lifter *X, State *s, u64 *rng, const u64 *nums, int nnums) {
+  for (int i = 0; i < fm_lib_nfiles(X->N); i++)
+    for (int r = 0; r < fm_lib_file(X->N, i)->count; r++) {
+      u64 v = mix(rng) >> (mix(rng) % 64);
+      switch (mix(rng) % 6) {
+      case 0: break;
+      case 1: v = (v & ~(u64)63) | (mix(rng) % 4); break;
+      case 2: v = ((u64)1 << (mix(rng) % 64)) + (mix(rng) % 3) - 1; break;
+      case 3: v = mix(rng) % 16; break;
+      case 4: v = nnums ? nums[mix(rng) % (u64)nnums] + (mix(rng) % 3) - 1 : v; break;
+      default: v = mix(rng); break;
+      }
+      s->R[i][r] = v;
+    }
   for (int i = 0; i < fm_lib_nscalars(X->N); i++) {
     int b = fm_lib_scalar(X->N, i)->bits;
     s->S[i] = b >= 64 ? mix(rng) : mix(rng) & (((u64)1 << b) - 1);
@@ -305,6 +337,174 @@ static unsigned writes_regs(const fm_body *b, const char *f) {
   return m;
 }
 
+/* ---------------------------------------------------------------- the bytes a window leaves below the stack pointer
+ *
+ * A window may leave bytes below its final stack pointer changed (x64 `div` saves rax and rdx there) only when
+ * nothing reads them after it. Below the stack pointer is dead under the AArch64 and RISC-V Linux ABIs; the x86-64
+ * System V ABI keeps a 128-byte red zone, and Lira's `getsp` can hand the stack pointer to a register, so there the
+ * bytes within red_zone of the stack pointer must be shown dead: the walk below follows the code after the window
+ * (branches too) with the stack pointer as an exact offset from its end value, and fails when
+ *   - a load at sp + c may touch a live byte, or one at an address the stack pointer may have reached (a register
+ *     that may hold a stack address, from tainted() below) is made while any byte is live;
+ *   - the stack pointer is set to anything but sp + c and a later load depends on it; or a jump is indirect.
+ * A store at sp + c kills its bytes, a rising stack pointer kills the bytes that fall more than red_zone below it,
+ * and a call or a return ends the walk (the callee owns the stack below the pointer; a return leaves the frame).
+ * Taint is found once for the image, flow-insensitively: a register may hold a stack address if anything stores
+ * one there, and memory too (a load then taints its target). The walk starts from that and clears a register its
+ * code overwrites with an untainted value. */
+
+typedef struct { const char *n; int off, ok; } SpTmp;
+typedef struct { SpTmp t[32]; int k; unsigned taint_t; } SpEnv;    /* temporaries holding sp + off; tainted ones */
+
+static int is_sp(const Lifter *X, const fm_x *x) {
+  return (x->k == X_REG && X->sp_reg >= 0 && X->gpr >= 0 && (int)x->v == X->sp_reg && !strcmp(x->s, fm_lib_file(X->N, X->gpr)->name))
+      || (x->k == X_ST && X->sp_scalar >= 0 && !strcmp(x->s, "sp"));
+}
+/* x is sp + *off */
+static int sp_off(const Lifter *X, const fm_x *x, const SpEnv *E, int *off) {
+  if (is_sp(X, x)) { *off = 0; return 1; }
+  if (x->k == X_TMP) { for (int i = E->k - 1; i >= 0; i--) if (!strcmp(E->t[i].n, x->s)) { *off = E->t[i].off; return E->t[i].ok; } return 0; }
+  if (x->k == X_BIN && (!strcmp(x->s, "+") || !strcmp(x->s, "-"))) {
+    int o;
+    if (x->b->k == X_K && sp_off(X, x->a, E, &o)) { long long c = (long long)x->b->v; *off = o + (int)(x->s[0] == '+' ? c : -c); return c > -65536 && c < 65536; }
+    if (x->s[0] == '+' && x->a->k == X_K && sp_off(X, x->b, E, &o)) { long long c = (long long)x->a->v; *off = o + (int)c; return c > -65536 && c < 65536; }
+  }
+  return 0;
+}
+static int tmp_idx(const SpEnv *E, const char *n) { for (int i = E->k - 1; i >= 0; i--) if (!strcmp(E->t[i].n, n)) return i; return -1; }
+static void tmp_set(SpEnv *E, const char *n, int ok, int off, int taint) {
+  int i = tmp_idx(E, n);
+  if (i < 0 && E->k < 32) i = E->k++;
+  if (i < 0) return;
+  E->t[i] = (SpTmp){n, off, ok};
+  if (taint) E->taint_t |= 1u << i; else E->taint_t &= ~(1u << i);
+}
+static int is_load(const fm_x *x) { return x->k == X_CALL && !strcmp(x->s, "load") && x->nargs == 2; }
+
+/* x may be a stack address: it reads the stack pointer, a tainted register or temporary, or a load from memory
+   that may hold one */
+static int tainted(const Lifter *X, const fm_x *x, unsigned regs, const SpEnv *E, int mem_sp, int mem_other) {
+  if (!x) return 0;
+  if (is_sp(X, x)) return 1;
+  if (x->k == X_REG && X->gpr >= 0 && x->v < 32 && !strcmp(x->s, fm_lib_file(X->N, X->gpr)->name)) return regs >> x->v & 1;
+  if (x->k == X_TMP) { int i = tmp_idx(E, x->s); return i >= 0 && (E->taint_t >> i & 1); }
+  if (is_load(x)) { int o; if (sp_off(X, x->args[1], E, &o) ? mem_sp : mem_other) return 1; }
+  if (tainted(X, x->a, regs, E, mem_sp, mem_other) || tainted(X, x->b, regs, E, mem_sp, mem_other)) return 1;
+  for (int i = 0; i < x->nargs; i++) if (tainted(X, x->args[i], regs, E, mem_sp, mem_other)) return 1;
+  return 0;
+}
+
+/* once per image: which registers, and which memory, may hold a stack address */
+static void taint_body(Lifter *X, const fm_body *b, SpEnv *E, int *changed) {
+  const char *f = X->gpr >= 0 ? fm_lib_file(X->N, X->gpr)->name : "";
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *s = b->v[i];
+    if (s->k == S_IF) { taint_body(X, &s->th, E, changed); taint_body(X, &s->el, E, changed); continue; }
+    int t = tainted(X, s->k == S_STORE ? s->c : s->a, X->taint, E, X->mem_sp, X->mem_other), o;
+    if (s->k == S_WREG && !strcmp(s->s, f) && (int)s->i != X->sp_reg && s->i < 32 && t && !(X->taint >> s->i & 1)) { X->taint |= 1u << s->i; *changed = 1; }
+    if (s->k == S_WTMP) { o = 0; int ok = sp_off(X, s->a, E, &o); tmp_set(E, s->s, ok, o, t); }
+    if (s->k == S_STORE && t) {
+      int *m = sp_off(X, s->b, E, &o) ? &X->mem_sp : &X->mem_other;
+      if (!*m) { *m = 1; *changed = 1; }
+    }
+  }
+}
+static void find_taint(Lifter *X, const Row *rows, int n) {
+  for (int changed = 1; changed; ) {
+    changed = 0;
+    for (int k = 0; k < n; k++) { SpEnv E = {0}; taint_body(X, rows[k].ir, &E, &changed); }
+  }
+}
+
+typedef struct { int d, exact; unsigned taint; unsigned char live[STACK_DEAD]; } Stk;
+
+static int stk_any(const Stk *s) { for (int j = 0; j < STACK_DEAD; j++) if (s->live[j]) return 1; return 0; }
+/* the byte at (end sp) + o, o < 0, is live[-o - 1] */
+static void stk_kill(Stk *s, int lo, int n) { for (int o = lo; o < lo + n; o++) if (o < 0 && -o - 1 < STACK_DEAD) s->live[-o - 1] = 0; }
+static void stk_deep(const Lifter *X, Stk *s) {        /* bytes more than red_zone below the stack pointer are dead */
+  if (s->exact) for (int j = 0; j < STACK_DEAD; j++) if (s->d + j + 1 > X->red_zone) s->live[j] = 0;
+}
+
+/* 1 when x reads no live byte: its loads, innermost first */
+static int stk_x(const Lifter *X, const fm_x *x, Stk *s, const SpEnv *E) {
+  if (!x) return 1;
+  if (!stk_x(X, x->a, s, E) || !stk_x(X, x->b, s, E)) return 0;
+  for (int i = 0; i < x->nargs; i++) if (!stk_x(X, x->args[i], s, E)) return 0;
+  if (!is_load(x)) return 1;
+  int o, n = x->args[0]->k == X_K ? (int)x->args[0]->v : 8;
+  if (sp_off(X, x->args[1], E, &o)) {
+    if (!s->exact) return !stk_any(s);
+    for (int k = 0; k < n; k++) { int a = s->d + o + k; if (a < 0 && -a - 1 < STACK_DEAD && s->live[-a - 1]) return 0; }
+    return 1;
+  }
+  return !tainted(X, x->args[1], s->taint, E, X->mem_sp, X->mem_other) || !stk_any(s);
+}
+
+static int stk_body(const Lifter *X, const fm_body *b, Stk *s, SpEnv *E) {
+  const char *f = X->gpr >= 0 ? fm_lib_file(X->N, X->gpr)->name : "";
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *x = b->v[i];
+    if (!stk_x(X, x->a, s, E) || !stk_x(X, x->b, s, E) || !stk_x(X, x->c, s, E)) return 0;
+    if (x->k == S_IF) {
+      Stk s2 = *s; SpEnv E2 = *E;
+      if (!stk_body(X, &x->th, s, E) || !stk_body(X, &x->el, &s2, &E2)) return 0;
+      if (!s2.exact || s2.d != s->d) s->exact = 0;
+      s->taint |= s2.taint;
+      for (int j = 0; j < STACK_DEAD; j++) s->live[j] |= s2.live[j];
+      continue;
+    }
+    int o, t = tainted(X, x->k == S_STORE ? x->c : x->a, s->taint, E, X->mem_sp, X->mem_other);
+    int to_sp = (x->k == S_WREG && !strcmp(x->s, f) && (int)x->i == X->sp_reg) || (x->k == S_WST && X->sp_scalar >= 0 && !strcmp(x->s, "sp"));
+    if (to_sp) {
+      if (s->exact && sp_off(X, x->a, E, &o)) s->d += o; else s->exact = 0;
+      stk_deep(X, s);
+    } else if (x->k == S_WREG && !strcmp(x->s, f) && x->i < 32) {
+      if (t) s->taint |= 1u << x->i; else s->taint &= ~(1u << x->i);
+    } else if (x->k == S_WTMP) { o = 0; int ok = sp_off(X, x->a, E, &o); tmp_set(E, x->s, ok, o, t); }
+    else if (x->k == S_STORE && s->exact && x->a->k == X_K && sp_off(X, x->b, E, &o)) stk_kill(s, s->d + o, (int)x->a->v);
+  }
+  return 1;
+}
+
+/* body saves its own end as a return address: a call that links (a64 `bl`, rv64 `jal ra`) */
+static int links(const fm_body *b, u64 ret) {
+  for (int i = 0; i < b->n; i++) {
+    const fm_s *x = b->v[i];
+    if ((x->k == S_WREG || x->k == S_WST) && x->a && (x->a->k == X_PCN || (x->a->k == X_K && x->a->v == ret))) return 1;
+    if (x->k == S_IF && (links(&x->th, ret) || links(&x->el, ret))) return 1;
+  }
+  return 0;
+}
+
+static int stk_same(const Stk *a, const Stk *b) {   /* a adds nothing to b */
+  if (!a->exact || !b->exact || a->d != b->d || (a->taint & ~b->taint)) return 0;
+  for (int j = 0; j < STACK_DEAD; j++) if (a->live[j] && !b->live[j]) return 0;
+  return 1;
+}
+
+/* Nothing from row k on reads a live byte of s. *at is the row that may. */
+static int stack_dead(const Lifter *X, const Row *rows, int n, int k, Stk **seen, Stk s, int *steps, int *at) {
+  while (k < n && stk_any(&s)) {
+    if (++*steps > 100000) { *at = k; return 0; }
+    if (seen[k]) { if (stk_same(&s, seen[k])) return 1; *at = k; return 0; }   /* a loop around with another stack */
+    seen[k] = malloc(sizeof s); *seen[k] = s;
+    int d0 = s.d, ex0 = s.exact;
+    SpEnv E = {0};
+    if (!stk_body(X, rows[k].ir, &s, &E)) { *at = k; return 0; }
+    int all = 0, nt = 0, has_if = 0; u64 t[16];
+    pcs(rows[k].ir, &all, t, &nt, &has_if);
+    if (all) {
+      int down = !s.exact || !ex0 || s.d < d0, up = s.exact && ex0 && s.d > d0;
+      if (nt == all && (down || links(rows[k].ir, rows[k].at + (u64)rows[k].size))) return 1;   /* a call */
+      if (nt != all) { if (up) return 1; *at = k; return 0; }   /* a return pops; any other indirect jump fails */
+      for (int i = 0; i < nt; i++) { int j = row_at(rows, n, t[i]); if (j >= 0 && !stack_dead(X, rows, n, j, seen, s, steps, at)) return 0; }
+      if (!has_if) return 1;
+    }
+    k++;
+  }
+  return 1;
+}
+
 /* ---------------------------------------------------------------- running a window and a candidate */
 
 typedef struct { u64 npc; const char *trap; int undefined; } Out;
@@ -344,17 +544,27 @@ static void run_lira(Lifter *X, fm_code *c, State *s, Out *o) {
 /* A pinned state: register dst of the native register file set to register src (src >= 0) or to the number val. */
 typedef struct { int dst, src; u64 val; } Pin;
 
+static int agrees_code(Lifter *, Row *, int, const char *, u64, fm_code *, const u64 *, int, const Pin *, int, unsigned,
+                       int *, State *, State *, State *);
 static int agrees(Lifter *X, Row *win, int w, const char *stmt, u64 origin, u64 end, const u64 *nums, int nnums,
                   const Pin *pins, int npins, unsigned skip, int *below, State *base, State *a, State *b) {
   fm_found f;
   fm_meaning *mn = fm_find(X->L, stmt, 1, &f);
-  if (!mn) { if (getenv("FIATM_LIFT_WHY") && !strcmp(getenv("FIATM_LIFT_WHY"), stmt)) fprintf(stderr, "lift: %s: no meaning\n", stmt); return 0; }
+  if (!mn) { if (getenv("FIATM_LIFT_WHY") && !strcmp(getenv("FIATM_LIFT_WHY"), stmt)) fprintf(stderr, "lift: %s: no meaning\n", stmt); free(f.t); return 0; }
   fm_label lab = {"$", origin};
   fm_body *ir = fm_bind(X->L, mn, &f, &lab, 1);
+  free(f.t);   /* the bound IR keeps no token: names are interned */
   if (!ir) return 0;
   fm_stmt one = {origin, (int)(end - origin), stmt, ir};
   fm_code *c = fm_compile(X->lm, &one, 1, 0);
-  if (!c) return 0;
+  if (!c) { fm_body_free(ir); return 0; }
+  int ok = agrees_code(X, win, w, stmt, origin, c, nums, nnums, pins, npins, skip, below, base, a, b);
+  fm_code_free(c); fm_body_free(ir);   /* each candidate binds and compiles once: a whole image's lift must not grow with its tries */
+  return ok;
+}
+
+static int agrees_code(Lifter *X, Row *win, int w, const char *stmt, u64 origin, fm_code *c, const u64 *nums, int nnums,
+                       const Pin *pins, int npins, unsigned skip, int *below, State *base, State *a, State *b) {
   u64 rng = seed_of(stmt);
   int defined = 0;
   const char *why = getenv("FIATM_LIFT_WHY");   /* explain why this candidate is rejected (stderr) */
@@ -364,9 +574,10 @@ static int agrees(Lifter *X, Row *win, int w, const char *stmt, u64 origin, u64 
   /* TRIES sampled states, then one per pin: each pair of the window's registers equal, each register equal to each
      of its numbers. A compare of two registers is decided on the pinned states, not by chance (a64 `jne r6, r1`
      against `jeq r1, r1`). */
-  for (int k = 0; k < TRIES + npins; k++) {
-    sample(X, base, &rng, k < TRIES ? k : 0, nums, nnums);
-    if (k >= TRIES && X->gpr >= 0) {
+  for (int k = 0; k < TRIES + npins + (w > 1 ? RICH : 0); k++) {
+    if (k < TRIES + npins) sample(X, base, &rng, k < TRIES ? k : 0, nums, nnums);
+    else sample_rich(X, base, &rng, nums, nnums);
+    if (k >= TRIES && k < TRIES + npins && X->gpr >= 0) {
       const Pin *p = &pins[k - TRIES];
       base->R[X->gpr][p->dst] = p->src >= 0 ? base->R[X->gpr][p->src] : p->val;
     }
@@ -528,19 +739,22 @@ static int lift_window(Lifter *X, Row *rows, int nrows, int k, int w, unsigned s
   Words regs, nums;
   operands(X, win, w, &regs, &nums);
   State *base = state_new(X), *a = state_new(X), *b = state_new(X);
-  /* code addresses the window computes (RV64 `auipc` + `addi`): run it once and keep register values that are a
-     statement's address or the image end */
-  {
+  /* values the window computes whatever its inputs: code addresses (RV64 `auipc` + `addi`), kept when they are a
+     statement's address or the image end, and for a longer window any constant it builds (RV64 `lui`, `addi`,
+     `slli`, ... for `set r6, 0x123456789`): run it on two states and keep a register both runs leave equal */
+  if (X->gpr >= 0) {
     u64 rng = seed_of(win[0].text);
-    sample(X, base, &rng, 0, NULL, 0);
-    Out o;
-    if (X->gpr >= 0 && !run_native(X, win, w, base, &o))
-      for (int r = 0; r < fm_lib_file(X->N, X->gpr)->count; r++) {
-        u64 v = base->R[X->gpr][r];
-        if (row_at(rows, nrows, v) >= 0 || v == rows[nrows - 1].at + (u64)rows[nrows - 1].size) {
-          char b[32]; snprintf(b, sizeof b, "%lld", (long long)v); words_add(&nums, b);
-        }
-      }
+    int nr = fm_lib_file(X->N, X->gpr)->count;
+    sample(X, a, &rng, 0, NULL, 0); sample(X, b, &rng, 1, NULL, 0);
+    u64 in_a[64] = {0}; for (int r = 0; r < nr && r < 64; r++) in_a[r] = a->R[X->gpr][r];
+    Out o1, o2;
+    int ok1 = !run_native(X, win, w, a, &o1), ok2 = w > 1 && !run_native(X, win, w, b, &o2);
+    for (int r = 0; ok1 && r < nr; r++) {
+      u64 v = a->R[X->gpr][r];
+      int code = row_at(rows, nrows, v) >= 0 || v == rows[nrows - 1].at + (u64)rows[nrows - 1].size;
+      int built = ok2 && r < 64 && v == b->R[X->gpr][r] && v != in_a[r] && r != X->sp_reg;
+      if (code || built) { char s[32]; snprintf(s, sizeof s, "%lld", (long long)v); words_add(&nums, s); }
+    }
   }
   u64 nv[16];
   for (int i = 0; i < nums.n; i++) nv[i] = (u64)strtoll(nums.v[i], NULL, 10);
@@ -693,6 +907,7 @@ static int setup(Lifter *X, const char *arch) {
   X->gpr = fm_lib_file_index(X->N, "reg");
   X->sp_reg = !strcmp(arch, "x64") ? 4 : !strcmp(arch, "rv64") ? 2 : -1;
   X->sp_scalar = fm_lib_scalar_index(X->N, "sp");
+  X->red_zone = !strcmp(arch, "x64") ? 128 : 0;   /* @says "x86-64 System V psABI 3.2.2: the 128-byte area beyond %rsp is the red zone; AArch64 and RISC-V Linux keep none" */
   for (int i = 0; i < fm_lib_nregs(X->L); i++) {
     const fm_reg *r = fm_lib_reg(X->L, i);
     if ((!strcmp(r->name, "t0") || !strcmp(r->name, "t1")) && !strcmp(r->cls, "reg") && X->nscratch < 4) X->scratch[X->nscratch++] = (int)r->v;
@@ -713,8 +928,16 @@ static int setup(Lifter *X, const char *arch) {
 }
 
 int fm_lift_main(int argc, char **argv) {
+  int red_zone = -1;                       /* --red-zone N: another ABI's (Windows x64 0, Apple arm64 128) */
+  for (int i = 0; i + 1 < argc; i++)
+    if (!strcmp(argv[i], "--red-zone")) {
+      red_zone = atoi(argv[i + 1]);
+      if (red_zone < 0 || red_zone > STACK_DEAD) red_zone = STACK_DEAD;
+      for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2];
+      argc -= 2; break;
+    }
   if (argc < 2 || (strcmp(argv[0], "x64") && strcmp(argv[0], "a64") && strcmp(argv[0], "rv64"))) {
-    fprintf(stderr, "usage: fiatm lift x64|a64|rv64 IMAGE [BASE_HEX]\n"); return 2;
+    fprintf(stderr, "usage: fiatm lift x64|a64|rv64 IMAGE [BASE_HEX] [--red-zone N]\n"); return 2;
   }
   FILE *f = fopen(argv[1], "rb");
   if (!f) { perror(argv[1]); return 1; }
@@ -725,6 +948,7 @@ int fm_lift_main(int argc, char **argv) {
   u64 base = argc > 2 ? strtoull(argv[2], NULL, 16) : 0x400000;
   Lifter X; memset(&X, 0, sizeof X);
   if (setup(&X, argv[0])) return 1;
+  if (red_zone >= 0) X.red_zone = red_zone;
 
   /* decode */
   Row *rows = xcalloc(MAXROWS, sizeof *rows); int nrows = 0;
@@ -749,24 +973,33 @@ int fm_lift_main(int argc, char **argv) {
     o += (size_t)size;
   }
 
+  find_taint(&X, rows, nrows);
+  Stk **sseen = xcalloc((size_t)nrows + 1, sizeof *sseen);
+  char stack_why[600] = "";                 /* a window that agreed but leaves bytes below sp that may be read */
+  int stack_at = -1;
+
   /* branch targets: a window may not have one inside it */
   u64 targets[MAXROWS]; int ntargets = 0;
   for (int i = 0; i < nrows; i++) { int all = 0, nt = 0; u64 t[16]; pcs(rows[i].ir, &all, t, &nt, NULL); for (int j = 0; j < nt && ntargets < MAXROWS; j++) targets[ntargets++] = t[j]; }
 
-  /* From the end back: at each statement the shortest window that lifts and leaves a liftable rest. Where lifting
-     each statement in turn works this is that lift; a lowering that a shorter window would cut through (x64
-     `div`: push, push, ..., pop, pop) is found whole. */
+  /* From the end back: at each statement the window that lifts with the fewest Lira statements for it and the rest
+     (cost), the shortest of those. A longer window is tried only when its rest costs less than the best so far, so
+     where lifting each statement in turn works, merging must pay: rv64 `set r6, 0x123456789` (seven statements) is
+     one `set`, and a lowering that a shorter window would cut through (x64 `div`: push, push, ..., pop, pop) is
+     found whole. */
   long tried = 0;
   char *seen = xcalloc((size_t)nrows + 1, 1);
   char (*stmts)[512] = xcalloc((size_t)nrows + 1, sizeof *stmts);
   int *take = xcalloc((size_t)nrows + 1, sizeof *take);
+  int *cost = xcalloc((size_t)nrows + 1, sizeof *cost);
   unsigned *usedv = xcalloc((size_t)nrows + 1, sizeof *usedv);
   int *belowv = xcalloc((size_t)nrows + 1, sizeof *belowv);
   int fail = -1;                            /* the last statement with no lift where the rest lifts: the reason */
   for (int i = nrows - 1; i >= 0; i--) {
-    for (int w = 1; w <= WINDOW && !take[i]; w++) {
+    for (int w = 1; w <= WINDOW; w++) {
       if (i + w > nrows) break;
       if (i + w < nrows && !take[i + w]) continue;
+      if (take[i] && 1 + cost[i + w] >= cost[i]) continue;   /* cannot beat the window found */
       int inside = 0;
       for (int j = 1; j < w; j++) for (int t = 0; t < ntargets; t++) if (targets[t] == rows[i + j].at) inside = 1;
       if (inside) break;                    /* a branch lands inside: the window is not one statement */
@@ -780,20 +1013,39 @@ int fm_lift_main(int argc, char **argv) {
         memset(seen, 0, (size_t)nrows);
         if (X.scratch[s] < 32 && dead(rows, nrows, i + w, seen, one)) skip |= 1u << X.scratch[s];
       }
-      if (lift_window(&X, rows, nrows, i, w, skip, &belowv[i], stmts[i], sizeof stmts[i], &tried)) {
-        take[i] = w;
-        for (int j = 0; j < w; j++) usedv[i] |= writes_regs(rows[i + j].ir, X.gpr >= 0 ? fm_lib_file(X.N, X.gpr)->name : "") & skip;
+      char stmt[512]; int below = 0;
+      if (!lift_window(&X, rows, nrows, i, w, skip, &below, stmt, sizeof stmt, &tried)) continue;
+      if (below && X.red_zone) {            /* the bytes it leaves below the stack pointer: nothing may read them */
+        Stk s; memset(&s, 0, sizeof s); s.exact = 1; s.taint = X.taint;
+        for (int j = 0; j < below && j < STACK_DEAD; j++) s.live[j] = 1;
+        stk_deep(&X, &s);
+        for (int j = 0; j < nrows; j++) { free(sseen[j]); sseen[j] = NULL; }
+        int steps = 0, at = -1;
+        if (!stack_dead(&X, rows, nrows, i + w, sseen, s, &steps, &at)) {
+          if (stack_at < 0 || i < stack_at) {
+            stack_at = i;
+            snprintf(stack_why, sizeof stack_why, " (%s would leave %d bytes below the stack pointer that '%s' at %#llx may read)",
+                     stmt, below, at >= 0 ? rows[at].text : "?", at >= 0 ? (unsigned long long)rows[at].at : 0ull);
+          }
+          if (getenv("FIATM_LIFT_WHY")) fprintf(stderr, "lift:%s\n", stack_why);
+          continue;
+        }
       }
+      take[i] = w; cost[i] = 1 + cost[i + w]; belowv[i] = below;
+      memcpy(stmts[i], stmt, sizeof stmt);
+      usedv[i] = 0;
+      for (int j = 0; j < w; j++) usedv[i] |= writes_regs(rows[i + j].ir, X.gpr >= 0 ? fm_lib_file(X.N, X.gpr)->name : "") & skip;
     }
     if (!take[i]) {
       int w = lift_bytes(&X, rows, nrows, i, code, base, n, stmts[i], sizeof stmts[i]);
-      if (w && (i + w == nrows || take[i + w])) { take[i] = w; snprintf(stmts[i] + strlen(stmts[i]), sizeof stmts[i] - strlen(stmts[i]), "    ; by bytes"); }
+      if (w && (i + w == nrows || take[i + w])) { take[i] = w; cost[i] = 1 + cost[i + w]; snprintf(stmts[i] + strlen(stmts[i]), sizeof stmts[i] - strlen(stmts[i]), "    ; by bytes"); }
     }
     if (!take[i] && fail < 0) fail = i;
   }
   if (nrows && !take[0]) {
     int i = fail;
-    fprintf(stderr, "lift: refusing to lift '%s' at %#llx: no Lira statement has its meaning\n", rows[i].text, (unsigned long long)rows[i].at);
+    fprintf(stderr, "lift: refusing to lift '%s' at %#llx: no Lira statement has its meaning%s\n", rows[i].text, (unsigned long long)rows[i].at,
+            stack_at >= 0 && stack_at <= i && i < stack_at + WINDOW ? stack_why : "");
     return 1;
   }
   Buf out = {0};

@@ -4,7 +4,7 @@
  *   fiatm means LIB[,LIB...] [STATEMENT]                               list meanings, or bind one statement
  *   fiatm dis LIB IMAGE [ADDRESS [SKIP [LENGTH]]]                     disassemble: the rules run backwards
  *   fiatm serve [--dis LIB] LIB[,LIB...]                               requests for the Python checkers (serve.c)
- *   fiatm lift x64|a64|rv64 IMAGE [BASE_HEX]                           native code to portable Lira (lift.c)
+ *   fiatm lift x64|a64|rv64 IMAGE [BASE_HEX] [--red-zone N]            native code to portable Lira (lift.c)
  *
  * The binary lives in build/; libraries are found under the repository root, its parent. */
 #define _XOPEN_SOURCE 700
