@@ -1,0 +1,40 @@
+/* encrun.c – driver for a generated C encoder (docs/ENCODERS.md, the check protocol); built by fiat-c-encrun.
+ *
+ * Compiled as one translation unit with the generated file, which fiat-c-encrun copies to enc.c beside it.
+ * Reads requests `RULE-ID<TAB>ARG...` from stdin (a register by name, a number in decimal) and writes one
+ * line each: the bytes as lowercase hex, `-` for none (no form covers the operands), `?` for an unknown rule. */
+#include "enc.c"
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+  size_t cap = 1 << 12, nw = 16;
+  char *line = malloc(cap);
+  const char **w = malloc(sizeof *w * nw);
+  uint8_t out[_fiat_max_bytes + 1];
+  if (!line || !w) return 2;
+  for (;;) {
+    size_t n = 0;
+    while (fgets(line + n, (int)(cap - n), stdin)) {   /* one whole line, however long */
+      n += strlen(line + n);
+      if (n && line[n - 1] == '\n') break;
+      if (n + 1 >= cap && !(line = realloc(line, cap *= 2))) return 2;
+    }
+    if (!n) break;
+    if (line[n - 1] == '\n') line[--n] = 0;
+    size_t k = 0;
+    for (char *p = line;;) {                          /* fields between tabs */
+      if (k == nw && !(w = realloc(w, sizeof *w * (nw *= 2)))) return 2;
+      w[k++] = p;
+      char *t = strchr(p, '\t');
+      if (!t) break;
+      *t = 0; p = t + 1;
+    }
+    int r = _fiat_encode(w[0], (int)k - 1, w + 1, out);
+    if (r == -2) fputs("?\n", stdout);
+    else if (r < 0) fputs("-\n", stdout);
+    else { for (int i = 0; i < r; i++) printf("%02x", out[i]); putchar('\n'); }
+  }
+  free(line); free(w);
+  return fflush(stdout) ? 1 : 0;
+}

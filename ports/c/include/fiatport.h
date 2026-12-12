@@ -7,6 +7,7 @@
  * Also L3 (docs/QUERY.md): fp_query answers what a program's rules do.
  * Also L3 (docs/RULEDB.md): fp_rule_db learns a library's encoding forms from probe builds.
  * Also L4 (docs/CODEGEN.md): fp_emit_code writes C that rebuilds a parsed model through fp_build.
+ * Also L4 (docs/ENCODERS.md): fp_emit_encoder writes C encoders from a rule database.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
 #ifndef FIATPORT_H
@@ -65,6 +66,10 @@ fp_result fp_query(const char *path, const char *q, int nargs, char **args, int 
 /* The rule database (docs/RULEDB.md) of the library at path, read from the file system: on success
  * data holds the text, the same bytes in every port and for every jobs (probe threads, at least 1). */
 fp_result fp_rule_db(const char *path, int jobs);
+
+/* A C99 encoder (docs/ENCODERS.md) generated from rule database text[0..n): on success data holds the
+ * source, which depends only on the text and source (the name in its header comment). */
+fp_result fp_emit_encoder(const char *text, int64_t n, const char *source);
 
 /* ---- programs: parse, link, run (as ports/python/fiat/engine.py) ---- */
 typedef struct fp_program fp_program;

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runner for headers written by `fiat-cpp --emit-encoder` (docs/ENCODERS.md, tests/encoder_check.py):
+#   fiat-cpp-encrun GEN < REQUESTS
+# Compiles src/encrun.cpp with GEN force-included (-O0, warnings are errors) and runs it. Executables
+# are cached in build/enc by GEN's size and CRC; a newer driver invalidates them.
+d=$(dirname "$0")
+[ $# -eq 1 ] && [ -r "$1" ] || { echo "usage: fiat-cpp-encrun GEN < REQUESTS" >&2; exit 2; }
+mkdir -p "$d/build/enc" || exit 70
+exe="$d/build/enc/$(cksum < "$1" | tr ' ' '-')"
+if [ ! -x "$exe" ] || [ "$d/src/encrun.cpp" -nt "$exe" ]; then
+  ${CXX:-c++} -std=c++20 -O0 -Wall -Wextra -Wpedantic -Werror -include "$1" -o "$exe.$$" "$d/src/encrun.cpp" >&2 &&
+    mv "$exe.$$" "$exe" || { rm -f "$exe.$$"; exit 70; }
+fi
+exec "$exe"

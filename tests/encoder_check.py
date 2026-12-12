@@ -31,6 +31,15 @@ def requests(text, n):
             vals = rc.sample(f, rng)
             out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), True))
         base = rc.sample(f, rng)
+        # the edges each number operand claims: every learned bit flipped, and the lowest negative value
+        for j, o in enumerate(f['ops']):
+            if o['cls'] is not None or not o['cols']: continue
+            b0 = rc.parse_num(o['base'])
+            edges = [b0 ^ sum(1 << b for b in o['cols'] if b < 63)]
+            if o['neg'] is not None: edges.append(o['neg'])
+            for e in edges:
+                vals = list(base); vals[j] = e
+                out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), True))
         for j, o in enumerate(f['ops']):
             vals = list(base)
             if o['cls'] is not None:

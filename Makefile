@@ -169,7 +169,7 @@ encodercheck: fiat0
 	for t in x64 a64 rv64; do \
 	  ports/c/fiat-c --rule-db lib/$$t.fi "$$dir/$$t.db"; \
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$dir/$$t.db"; \
-	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$dir/$$t.db" ports/python/fiat-py; \
+	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$dir/$$t.db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
 portcheck: fiat0
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
@@ -181,7 +181,7 @@ portcheck: fiat0
 	  done; \
 	done
 	python3 tests/ruledb_check.py $(PORTS)
-	python3 tests/encoder_check.py ports/python/fiat-py
+	python3 tests/encoder_check.py ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)

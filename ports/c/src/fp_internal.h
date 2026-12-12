@@ -17,6 +17,7 @@
  *   ruledb.c   the rule database (docs/RULEDB.md): forms learned from probe builds of a library
  *   program.c  the public entry points: parse, link, run, render
  *   build.c, codegen.c  generated code: the stream's reader (fp_build) and writer (fp_emit_code)
+ *   encoder.c  generated encoders (docs/ENCODERS.md): rule database text to C99 (fp_emit_encoder)
  *
  * Where seed/fiat0.c's functions live now:
  *   lex -> lex.c lex            load -> load.c load          parse -> parse.c parse, parse_rule, parse_shape
