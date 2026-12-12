@@ -84,3 +84,39 @@ slug = 'decisions'
 path = 'DECISIONS.md'
 title = 'Architecture Decisions'
 summary = 'Recorded design decisions, rationale, and failed approaches.'
+
+[[guide]]
+slug = 'ports'
+path = 'docs/PORTS.md'
+title = 'Engine Ports: Python, C, C++, Rust and TypeScript'
+summary = 'Five independent ports of the Fiat engine that check each other byte for byte: how to use them and how to build one.'
+
+[[guide]]
+slug = 'model'
+path = 'docs/MODEL.md'
+title = 'The Canonical Model Dump'
+summary = 'A program as every port parses it, in one text format, with location-free rule identity.'
+
+[[guide]]
+slug = 'query'
+path = 'docs/QUERY.md'
+title = 'Queries'
+summary = 'Ask which rule and arm took a statement, encode one statement against a library, and find rules by head, class or identity.'
+
+[[guide]]
+slug = 'codegen'
+path = 'docs/CODEGEN.md'
+title = 'Code from .fi'
+summary = 'Generate host-language source that builds a program model directly, checked by dump and byte equality.'
+
+[[guide]]
+slug = 'ruledb'
+path = 'docs/RULEDB.md'
+title = 'The Rule Database'
+summary = 'Register classes and encoding forms learned by flipping operand bits, written identically by every port.'
+
+[[guide]]
+slug = 'encoders'
+path = 'docs/ENCODERS.md'
+title = 'Encoders Generated from the Rule Database'
+summary = 'Plain encoders in each language, with no engine at run time; they carry rule conditions and say why they refuse.'
