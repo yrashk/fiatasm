@@ -19,6 +19,18 @@
 
 include "a64.fi"
 
+; `push` and `pop` pass straight through to a64.fi; restated here as Lira statements (SPEC 15) so a lifter
+; finds them among the Lira meanings: the slot is 16 bytes, keeping `sp` aligned.
+means push r:reg =>
+    sp = sp - 16
+    store(8, sp, r)
+end
+means pop r:reg =>
+    v = load(8, sp)
+    sp = sp + 16
+    r = v
+end
+
 let r0  : reg = x0
 let r1  : reg = x1
 let r2  : reg = x2

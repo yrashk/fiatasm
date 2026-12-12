@@ -39,14 +39,21 @@ def lift(arch, code, base=0x400000):
 
 
 def windows(lira, end):
-    """(origin, end, statement) per Lira statement: its labels name the native statements it lifts."""
+    """(origin, end, statement, dead, stack, by_bytes) per Lira statement: its labels name the native statements it
+    lifts; dead is the set of scratch registers the lifter found the window writes and nothing reads after it (`;
+    dead t1 = reg[11]`), stack the bytes below the final stack pointer it leaves changed (`stack 16`), and by_bytes
+    marks a statement with no meaning (`dev N`, `sys.*`) lifted because it assembles to the window's bytes."""
     out, labels = [], []
     for line in lira.splitlines():
-        m = re.fullmatch(r'L_([0-9a-f]+):', line.strip())
+        code, _, note = line.partition(';')
+        m = re.fullmatch(r'L_([0-9a-f]+):', code.strip())
         if m:
             labels.append(int(m.group(1), 16))
-        elif line.strip():
-            out.append([labels[0], None, re.sub(r'\bL_([0-9a-f]+)\b', lambda x: str(int(x.group(1), 16)), line.strip())])
+        elif code.strip():
+            stmt = re.sub(r'\bL_([0-9a-f]+)\b', lambda x: str(int(x.group(1), 16)), code.strip())
+            stack = re.search(r'stack (\d+)', note)
+            out.append([labels[0], None, stmt, {int(n) for n in re.findall(r'reg\[(\d+)\]', note)},
+                        int(stack.group(1)) if stack else 0, 'by bytes' in note])
             labels = []
     for k, w in enumerate(out):
         w[1] = out[k + 1][0] if k + 1 < len(out) else end
@@ -65,14 +72,27 @@ def solve(formula):
     return out
 
 
-def proves(arch, piece, stmt, origin, end):
-    """None when Z3 proves the statement equal to the native bytes piece at origin, else the reason."""
+def below_sp(mem, sp, n):
+    """mem with the n bytes below sp put back as they were: below the stack pointer is not Lira state."""
+    for k in range(1, n + 1):
+        a = f'(bvsub {sp} {mn.Smt.term(k)})'
+        mem = f'(store {mem} {a} (select init_mem {a}))'
+    return mem
+
+
+def proves(arch, piece, stmt, origin, end, dead=frozenset(), stack=0):
+    """None when Z3 proves the statement equal to the native bytes piece at origin, else the reason. Registers in
+    dead and the stack bytes below the final stack pointer may differ: the lifter found nothing reads them after
+    the window."""
     model = prove.ARCH_INFO[arch][1]
     st = model(piece, end, origin)
     writes, mem, next_pc, assumes = prove.SPEC_FROM_MEANINGS[arch].expect(stmt, origin, end)
+    if stack:
+        sp = st.r(model.sp_reg)
+        st.mem, mem = below_sp(st.mem, sp, stack), below_sp(mem, sp, stack)
     diffs = []
     for i in range(prove.ARCH_INFO[arch][2]):
-        if i == model.zero_reg:
+        if i == model.zero_reg or i in dead:
             continue
         want, got = writes.get(i, f'init_r{i}'), st.r(i)
         if got != want:
@@ -92,11 +112,27 @@ def proves(arch, piece, stmt, origin, end):
     return None if r == 'unsat' else f'Z3: {r}'
 
 
+def same_bytes(arch, piece, stmt, origin):
+    """None when stmt assembles at origin with lib/lira-{arch}.fi to exactly piece, else the reason."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        src, out = os.path.join(td, 'p.fi'), os.path.join(td, 'p.bin')
+        with open(src, 'w') as f:
+            f.write(f'include "{os.path.join(ROOT, "lib", f"lira-{arch}.fi")}"\norg {origin}\n{stmt}\n')
+        r = subprocess.run([os.path.join(ROOT, 'build', 'fiat'), src, out], capture_output=True, text=True)
+        if r.returncode:
+            return f'does not assemble: {r.stderr.strip()}'
+        got = open(out, 'rb').read()
+    return None if got == piece else f'assembles to {got.hex()}, not {piece.hex()}'
+
+
 def check(arch, code, base, lira):
     """Failures (statement, reason) of the lift lira of code at base; empty when every window is proved."""
     bad = []
-    for origin, end, stmt in windows(lira, base + len(code)):
-        why = proves(arch, code[origin - base:end - base], stmt, origin, end)
+    for origin, end, stmt, dead, stack, by_bytes in windows(lira, base + len(code)):
+        piece = code[origin - base:end - base]
+        why = (same_bytes(arch, piece, stmt, origin) if by_bytes
+               else proves(arch, piece, stmt, origin, end, dead, stack))
         if why:
             bad.append((f'{stmt} at {origin:#x}', why))
     return bad

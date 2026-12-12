@@ -4,7 +4,8 @@
  *
  * Bound IR (as tools/means.py). Expressions: K constant, REG (file, index, lo, bits, mode), ST scalar, TMP,
  * PC, PCN (pc.next), BIN, UN, CALL, UNDEF. Statements: WREG, WST, WTMP, WPC, STORE, IF, TRAP.
- * Memory is an arena per library: nothing is freed before the process ends. */
+ * Memory is an arena per library: nothing is freed before the process ends, except a binding passed to
+ * fm_body_free. */
 #ifndef FM_MEANS_H
 #define FM_MEANS_H
 #include "fm.h"
@@ -83,6 +84,7 @@ fm_meaning *fm_find(fm_lib *, const char *stmt, int portable, fm_found *out);
 typedef struct { const char *name; u64 v; } fm_label;
 /* Bind: NULL on error (message in fm_error()). */
 fm_body *fm_bind(fm_lib *, fm_meaning *, fm_found *, const fm_label *labels, int nlabels);
+void fm_body_free(fm_body *);   /* frees one fm_bind result whole (NULL is fine); nothing else may be passed */
 const char *fm_error(void);
 
 /* Python tuple notation of a bound IR, as repr(list) in tools/means.py. Returns a malloc'd string. */
