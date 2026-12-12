@@ -519,6 +519,16 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
   Form *f = s->f;
   if (s->phase == FULL) {
     f->linear = true;
+    /* Two columns changing one output bit need not combine by XOR. */
+    for (i64 k = 0; k < f->nb; k++) {
+      unsigned seen = 0;
+      for (int j = 0; j < f->nops; j++)
+        for (int b = 0; b < 64; b++) if (f->cols[j].has[b]) {
+          unsigned bits = f->cols[j].col[b][k];
+          if (seen & bits) f->linear = false;
+          seen |= bits;
+        }
+    }
     for (i64 i = 0; i < s->plan.n; i++) {
       const Ans *g = &res[i];
       if (!g->ok || !same_bytes(g->b, g->nb, s->want, f->nb) || strcmp(g->sig, f->sig)) f->linear = false;
@@ -617,6 +627,10 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
     u64 *w = s->plan.v[s->plan.n - 1].vals;
     memcpy(w, v, sizeof *w * (size_t)f->nops);
     w[j] = at_val(f, j, b0(f, j) ^ mask_of(&f->cols[j]), AT3);
+  } else {
+    u64 *w = put_val(f, -1, 0);
+    memcpy(w, v, sizeof *w * (size_t)f->nops);
+    plan_add(s, 'f', -1, 0, w, ~(u64)AT);
   }
   s->phase = FULL;
 out:

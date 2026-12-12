@@ -114,6 +114,8 @@ The homepage follows `add r0, r1` from Lira to x86-64 bytes. The interactive enc
 
 ## Known limitations & deferred follow-ups
 
+- Encoder learning uses finite probes. Regenerate older rule databases to pick up the inverted-address check and the rejection of overlapping output columns (#167, #168). Generated encoders now defer conditional helper calls to the engine (#169). The shared fixture covers signed addresses and operand names that collide after normalization (#170, #171).
+
 - SSA (`#118`): no floats or vectors; at most 6 call arguments, 4 device arguments and 10 block parameters; values live across a call always spill; no per-target overlays, so signed division is slow.
 - Bare-metal AArch64 Linux verification (`#1`) is still pending (Apple silicon AArch64 hardware runs in CI).
 - Wave 7 coverage gaps (`#79`) include additional translated control-flow and flag lifetimes, broader peephole coverage, remaining sampled operands and per-arm encoding mutation checks. The memory proofs cover effective addresses and the specified byte transfers on completed accesses. AArch64 `rem` checks `a - (a /u b) * b` for nonzero `b` and uses Euclidean division to relate it to remainder. The x86-64 `div`/`rem` memory comparison excludes the two eight-byte spill slots immediately below the incoming stack pointer.

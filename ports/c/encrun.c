@@ -8,6 +8,7 @@
 #include "enc.c"
 #include <stdio.h>
 #include <stdlib.h>
+#include <inttypes.h>
 
 int main(void) {
   size_t cap = 1 << 12, nw = 16;
@@ -33,8 +34,7 @@ int main(void) {
       *t = 0; p = t + 1;
     }
     const char *why = 0;
-    int64_t at = 0;
-    for (const char *c = k > 1 && w[1][0] == '@' ? w[1] + 1 : ""; *c >= '0' && *c <= '9'; c++) at = at * 10 + (*c - '0');
+    int64_t at = k > 1 && w[1][0] == '@' ? (int64_t)strtoimax(w[1] + 1, NULL, 10) : 0;
     int r = k < 2 ? -2 : _fiat_encode_why(w[0], at, (int)k - 2, w + 2, out, &why);
     if (r == -2) fputs("?\n", stdout);
     else if (r < 0) {

@@ -119,6 +119,7 @@ class Db {
         arms[arms.length - 1].body.push(l.startsWith('    stmt ') ? tokens(l.slice(9)) : ['if']);
       } else if (!l.startsWith(' ')) arms = null;
     }
+    let safe = false;
     let f: Form | null = null;
     const form = (): Form => { if (f === null) throw new FiatDie('rule database: a form line before any form'); return f; };
     const op = (): Op => {
@@ -130,7 +131,15 @@ class Db {
       const w = lines[i].split(/\s+/).filter((x) => x !== '');
       switch (w[0]) {
         case 'form': f = { id: w[1], k: Number(w[2]), arm: 0, bytes: { v: 0n, n: 0 }, pc: false, ops: [], linear: false }; this.forms.push(f); break;
-        case 'path': form().arm = Number(w[2]); break;
+        case 'path':
+          form().arm = Number(w[2]);
+          safe = true;
+          for (let j = 4; j < w.length; j += 3) {
+            const helper = this.arms.get(w[j]);
+            if (!helper || helper.length !== 1 || helper[0].guard.length ||
+                helper[0].body.some(st => st[0] === 'assert' || st[0] === 'if')) safe = false;
+          }
+          break;
         case 'bytes': form().bytes = hx(w[1]); break;
         case 'pc': form().pc = true; break;
         case 'op': {
@@ -141,7 +150,7 @@ class Db {
         case 'regs': op().regs = w.slice(1); break;
         case 'col': op().cols.set(Number(w[1]), hx(w[2]).v); break;
         case 'neg': { const o = op(); o.neg = parseNum(w[1]); o.sign = hx(w[3]).v; break; }
-        case 'linear': form().linear = w[1] === '1'; break;
+        case 'linear': form().linear = safe && w[1] === '1'; break;
         default: break;
       }
     }
@@ -420,7 +429,14 @@ export function emit(text: string, source = ''): string {
     const inner = `_fiat_e${ix++}`;
     const ops = forms[0].ops;
     const takes = rel.has(r.id);
-    const params = ops.map((op) => { const x = ident(op.name); return takes && x === 'at' ? 'at_' : x; });
+    const used = new Set<string>();
+    const params = ops.map((op) => {
+      const x = ident(op.name), base = takes && x === 'at' ? 'at_' : x;
+      let name = base;
+      for (let k = 2; used.has(name); k++) name = base + '_' + k;
+      used.add(name);
+      return name;
+    });
     const types = ops.map((op) => (op.cls !== null ? `${clsName.get(op.cls) ?? '_fiat_Arg'} | bigint` : 'bigint'));
     const decl = params.map((p, j) => `${p}: ${types[j]}`);
     const b: string[] = [];

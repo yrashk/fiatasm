@@ -46,7 +46,7 @@ if (app) {
   const treeEl = document.getElementById('try-tree');
   const bcEl = document.getElementById('sb-bc');
   const descEl = document.getElementById('sb-desc-text');
-  const mkBadgeEl = document.getElementById('sb-mk-badge');
+  let buildVersion = 0;
   const runMakeBtn = document.getElementById('sb-run-make');
   const editorHost = document.getElementById('sb-editor-host');
   const fileLabelEl = document.getElementById('try-file-label');
@@ -100,7 +100,7 @@ if (app) {
     if (path.endsWith('.fi')) return fiatLang;
     if (path.endsWith('Makefile') || path.endsWith('.include')) return makeLang;
     if (path.endsWith('.c') || path.endsWith('.h')) return cpp();
-    if (path.endsWith('.md')) return markdown();
+    if (path.endsWith('.md')) return [markdown(), EditorView.lineWrapping];
     return [];
   }
 
@@ -218,11 +218,11 @@ if (app) {
 
   // ---- Silent On-Demand Unkernel VM Boot ----
   async function ensureVmBooted() {
+    termPane.classList.remove('is-hidden');
+    requestAnimationFrame(fitTerm);
     if (vm && pty) return vm;
     if (vmBootPromise) return vmBootPromise;
 
-    termPane.classList.remove('is-hidden');
-    requestAnimationFrame(fitTerm);
     vmStatusEl.textContent = 'booting VM...';
 
     vmBootPromise = (async () => {
@@ -395,10 +395,13 @@ if (app) {
     for (const [dir, files] of groups.entries()) {
       const det = document.createElement('details');
       det.className = 'tree-dir';
-      if (needle || dir === dirOf(currentPath) || dir === 'examples/hello' || dir === 'examples/wasm') det.open = true;
-      const hasMk = Boolean(vfs[`${dir}/Makefile`]);
+      if (needle || dir === dirOf(currentPath)) det.open = true;
       const sum = document.createElement('summary');
-      sum.innerHTML = `<span>${dir.replace(/^examples\//, '')}/</span>${hasMk ? '<span class="tree-mk">Makefile</span>' : ''}`;
+      const folder = document.createElement('span');
+      folder.textContent = dir.replace(/^examples\//, '');
+      const count = document.createElement('small');
+      count.textContent = files.length;
+      sum.append(folder, count);
       det.appendChild(sum);
       for (const f of files) {
         const btn = document.createElement('button');
@@ -411,6 +414,45 @@ if (app) {
       }
       treeEl.appendChild(det);
     }
+  }
+
+  function showProject(proj) {
+    inspMetaEl.textContent = proj.hasMakefile ? 'Makefile' : '';
+    const panel = document.createElement('div');
+    panel.className = 'project-overview';
+    function add(tag, text) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      panel.append(el);
+      return el;
+    }
+    add('h3', proj.dir.split('/').pop());
+    if (proj.runCmd) {
+      add('p', 'Run this command in the Linux VM. The VM starts on demand.');
+      add('code', proj.runCmd);
+      const run = add('button', proj.runLabel);
+      run.className = 'btn project-run';
+      run.onclick = () => runMakeBtn.click();
+    } else {
+      add('p', 'Edit this file here or open the terminal to work with the project.');
+    }
+    const sources = Object.keys(vfs).filter(f => dirOf(f) === proj.dir && f.endsWith('.fi'));
+    if (sources.length) {
+      add('h4', 'Fiat sources');
+      for (const f of sources) {
+        const link = add('button', f.split('/').pop());
+        link.className = 'project-source';
+        link.onclick = () => {
+          if (sbFilter.value && !f.toLowerCase().includes(sbFilter.value.trim().toLowerCase())) {
+            sbFilter.value = '';
+            renderTree();
+          }
+          openFile(f);
+        };
+      }
+    }
+    inspBodyEl.replaceChildren(panel);
+    inspBodyEl.scrollTop = 0;
   }
 
   function openFile(path) {
@@ -430,7 +472,15 @@ if (app) {
     if (ghLinkEl) ghLinkEl.href = `${REPO_URL}/blob/master/${path}`;
     if (descEl) descEl.textContent = proj.desc || `${path} – edit with syntax highlighting or run via Makefile.`;
 
-    if (mkBadgeEl) mkBadgeEl.hidden = !proj.hasMakefile;
+    const canBuild = Boolean(proj.asmEntry);
+    assembleBtn.hidden = dlBtn.hidden = !canBuild;
+    runMakeBtn.classList.toggle('btn-primary', !canBuild);
+    document.querySelector('.insp-tabs').hidden = !canBuild;
+    document.querySelector('.project-label').hidden = canBuild;
+    document.getElementById('source-type').textContent = path.endsWith('.md') ? 'Markdown' : 'Source';
+    document.getElementById('sb-shortcuts').textContent = [
+      canBuild && 'Ctrl+Enter  Assemble', proj.runCmd && 'Ctrl+Shift+Enter  Run'
+    ].filter(Boolean).join('  ·  ');
     if (runMakeBtn) {
       runMakeBtn.textContent = proj.runLabel;
       runMakeBtn.title = proj.runCmd;
@@ -443,28 +493,37 @@ if (app) {
 
     treeEl.querySelectorAll('.tree-file').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.path === path);
+      if (b.dataset.path === path) b.parentElement.open = true;
     });
 
     if (proj.asmEntry) {
       runInstantAssemble(proj.asmEntry);
     } else {
-      inspMetaEl.textContent = proj.hasMakefile ? 'Makefile project' : 'source file';
-      inspBodyEl.textContent = proj.hasMakefile
-        ? `Detected ${proj.mkPath}.\n\nClick "${proj.runLabel}" above to boot the VM on demand and run:\n  ${proj.runCmd}`
-        : `${path} – edit here or run in the terminal below.`;
-      wasmBarEl.hidden = true;
+      clearBuild();
+      showProject(proj);
     }
+  }
+
+  function clearBuild() {
+    buildVersion++;
+    lastBuild = null;
+    dlBtn.disabled = true;
+    wasmBarEl.hidden = true;
+    inspBodyEl.classList.remove('is-hex');
+    inspBodyEl.replaceChildren();
   }
 
   async function runInstantAssemble(entryOverride = '') {
     const proj = detectProject(currentPath);
     const entry = entryOverride || proj.asmEntry;
     if (!entry) return;
+    clearBuild();
+    const version = buildVersion;
 
     inspMetaEl.textContent = `assembling ${entry.split('/').pop()}...`;
     try {
       const res = await assembleInBrowser(vfs, entry, cfg.fiat_wasm_url || 'fiat.wasm');
-      lastBuild = { ...res, entry };
+      if (version !== buildVersion) return;
       const fmt = detectFormat(res.output);
       if (res.exitCode !== 0) {
         inspMetaEl.textContent = `error (exit ${res.exitCode}, ${res.ms} ms)`;
@@ -474,10 +533,12 @@ if (app) {
         return;
       }
       inspMetaEl.textContent = `${fmt} · ${res.output.length} B · ${res.ms} ms`;
+      lastBuild = { ...res, entry };
       dlBtn.disabled = false;
       wasmBarEl.hidden = !fmt.startsWith('WebAssembly');
       renderInspector();
     } catch (e) {
+      if (version !== buildVersion) return;
       inspMetaEl.textContent = 'fiat.wasm unavailable';
       inspBodyEl.textContent = `Instant WebAssembly assembler error: ${e.message}`;
     }
@@ -485,6 +546,9 @@ if (app) {
 
   async function renderInspector() {
     if (!lastBuild) return;
+    const build = lastBuild;
+    const tab = currentInspTab;
+    const stale = () => build !== lastBuild || tab !== currentInspTab;
     if (currentInspTab === 'hex') {
       inspBodyEl.classList.add('is-hex');
       renderHexInspector(inspBodyEl, lastBuild.output);
@@ -496,6 +560,7 @@ if (app) {
       const rawArgs = (wasmArgInput && wasmArgInput.value.trim()) || '';
       const args = rawArgs ? rawArgs.split(/[\s,]+/).map((x) => Number(x)) : [];
       const res = await runWasmOutputInBrowser(lastBuild.output, fn, args);
+      if (stale()) return;
       if (res.exports && res.exports.length && wasmFnInput && !wasmFnInput.value) {
         wasmFnInput.placeholder = res.exports[0];
       }
@@ -517,9 +582,11 @@ if (app) {
       inspBodyEl.textContent = `Running fiat ${flag} in VM...`;
       try {
         const out = await vm.exec('/bin/sh', ['-c', `fiat ${flag} ~/${lastBuild.entry} /tmp/out 2>&1`]);
+        if (stale()) return;
         const dec = new TextDecoder();
         inspBodyEl.textContent = (out && out.stdout ? dec.decode(out.stdout) : '') || '(no output)';
       } catch (e) {
+        if (stale()) return;
         inspBodyEl.textContent = `VM exec error: ${e.message}`;
       }
     }

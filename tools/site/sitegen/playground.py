@@ -185,7 +185,6 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     <div class="sb-toolbar">
       <div class="sb-toolbar-grp">
-        <span class="badge badge-gold" id="sb-mk-badge" hidden>Makefile</span>
         <button type="button" class="btn btn-sm" id="sb-run-make" hidden>&#9654; make test</button>
         <button type="button" class="btn btn-primary btn-sm" id="try-assemble-btn">Assemble</button>
         <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download</button>
@@ -204,12 +203,12 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     <div class="sb-desc">
       <span id="sb-desc-text">Select any example or Makefile in the tree.</span>
-      <span class="mono" style="font-size:11px;color:var(--ink-dim)">Ctrl+Enter: assemble &middot; Ctrl+Shift+Enter: run Makefile</span>
+      <span class="mono" id="sb-shortcuts"></span>
     </div>
 
     <div class="sb-work" id="sb-work">
       <aside class="sb-sidebar" id="sb-sidebar">
-        <div class="sb-filter-wrap"><div class="kicker">Files</div>
+        <div class="sb-filter-wrap">
           <input id="sb-filter" class="sb-filter" type="search" placeholder="Filter {len(vfs)} files..." aria-label="Filter files">
         </div>
         <div class="tree-scroll" id="try-tree">Loading files...</div>
@@ -217,7 +216,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
       <div class="sb-split-panes">
         <div class="sb-editor-pane" id="sb-editor-pane">
-          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>Source</span></div>
+          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span id="source-type">Source</span></div>
           <div class="sb-editor-host" id="sb-editor-host"></div>
         </div>
 
@@ -225,6 +224,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
         <div class="sb-inspect-pane" id="sb-inspect-pane">
           <div class="pane-head">
+            <span class="project-label" hidden>Project overview</span>
             <div class="insp-tabs">
               <button type="button" class="insp-tab is-active" data-insp-tab="hex">Bytes</button>
               <button type="button" class="insp-tab" data-insp-tab="wasm">Wasm</button>
@@ -246,7 +246,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
       </div>
     </div>
 
-    <div class="term-pane" id="try-term-pane">
+    <div class="term-pane is-hidden" id="try-term-pane">
       <div class="repl-snippets" id="try-repl-bar" hidden>
         <span style="color:var(--ink-muted)">fiat-repl:</span>
         <button type="button" class="copy-mini" data-vm-cmd="mov x0, 42">mov x0, 42</button>

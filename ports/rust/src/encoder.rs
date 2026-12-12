@@ -184,6 +184,7 @@ impl Db {
             i += 1;
         }
         i += 1;
+        let mut safe = false;
         while at(i)? != "end" {
             let l = at(i)?;
             let w: Vec<&str> = l.split_whitespace().collect();
@@ -212,7 +213,13 @@ impl Db {
             match k {
                 "bytes" => f.bytes = hx(arg(1)?)?,
                 "pc" => f.pc = true,
-                "path" => f.arm = arg(2)?.parse().map_err(|_| bad(&format!("bad line {}", l)))?,
+                "path" => {
+                    f.arm = arg(2)?.parse().map_err(|_| bad(&format!("bad line {}", l)))?;
+                    safe = w.iter().skip(4).step_by(3).all(|id| {
+                        let Some([arm]) = db.arms.get(*id).map(Vec::as_slice) else { return false };
+                        arm.0.is_empty() && !arm.1.iter().any(|st| matches!(st.first().map(String::as_str), Some("assert" | "if")))
+                    });
+                }
                 "op" => {
                     let cls = arg(2)?;
                     let rel = if cls == "num" && arg(3)? == "rel" {
@@ -243,7 +250,7 @@ impl Db {
                     let (n, s) = (parse_num(arg(1)?)?, hx(arg(3)?)?);
                     last_op(f, k)?.neg = Some((n, s));
                 }
-                "linear" => f.linear = arg(1)? == "1",
+                "linear" => f.linear = safe && arg(1)? == "1",
                 _ => {}
             }
         }

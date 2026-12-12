@@ -35,6 +35,7 @@ def model_rules(text):
         if l.startswith('rule '): arms = out.setdefault(l.split(' ')[1], [])
         elif arms is not None and l.startswith('  arm'): arms.append((TOK.findall(l[5:]), []))
         elif arms is not None and l.startswith('    stmt ') and arms: arms[-1][1].append(TOK.findall(l[9:]))
+        elif arms and l.startswith('    ') and l[4:5] != ' ': arms[-1][1].append(['if'])
         elif not l.startswith(' '): arms = None
     return out
 
@@ -81,10 +82,21 @@ def requests(text, n):
     out = []
     classes = {}
     for (c, name), v in regval.items(): classes.setdefault(c, []).append(name)
-    for f in forms:
-        if f['pc'] or not f['linear']: continue
+    def unconditional(rid):
+        arms = rules.get(rid, [])
+        return len(arms) == 1 and not arms[0][0] and all(t[0] not in ('if', 'assert') for t in arms[0][1])
+
+    linear = [f for f in forms if not f['pc'] and f['linear']]
+    available = {f['id'] for f in linear if all(map(unconditional, f['helpers']))}
+    for f in linear:
         rng = random.Random(hashlib.sha256(f"{f['id']} {f['k']} enc".encode()).digest())
         add = lambda at, vals, inside: out.append((f['id'], at, vals, rc.text(pats[f['id']], f, vals), inside))
+        if not all(map(unconditional, f['helpers'])):
+            # A different, unconditional form may still encode the statement.
+            expected = False if f['id'] in available else None
+            add(rc.AT, rc.sample(f, rng, rc.AT), expected)
+            if pats[f['id']] == ['wrap', 'v']: add(rc.AT, [85], expected)
+            continue
         for _ in range(n):
             at = rc.address(f, rng)
             add(at, rc.sample(f, rng, at), True)
@@ -182,6 +194,7 @@ def main():
                 ok = g == w or (why is not None and (w is None or not inside)
                                 and (why in ERRS or why.startswith('condition fails: ')
                                      or (why in whys(rules.get(rid, [])) and f'assert failed: {why}\n' in said[i])))
+                if inside is None: ok = g == '?'
                 if ok and first is not None and g != first[i]:
                     ok, w = False, f'{w}; {ports[0]} answers {first[i]}'
                 if not ok:

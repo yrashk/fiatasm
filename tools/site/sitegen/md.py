@@ -106,6 +106,21 @@ def _is_table_sep(line: str) -> bool:
     return bool(cells) and all(re.match(r'^:?-{2,}:?$', c) for c in cells)
 
 
+_FENCE = re.compile(r'^```([A-Za-z0-9_+-]*)\s*$')
+
+
+def _render_fence(lines: list[str], start: int, lang: str) -> tuple[str, int]:
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    code_lines = []
+    i = start + 1
+    while i < len(lines) and not lines[i].strip().startswith('```'):
+        code_lines.append(lines[i].removeprefix(' ' * indent))
+        i += 1
+    highlighted = highlight_code('\n'.join(code_lines), lang)
+    cls = f' class="lang-{escape(lang)}"' if lang else ''
+    return f'<pre><code{cls}>{highlighted}</code></pre>', min(i + 1, len(lines))
+
+
 def render_markdown(md_text: str, root: str = '', strip_h1: bool = False) -> tuple[str, list[tuple[int, str, str]], str]:
     """Render Markdown to (html, toc_entries, first_h1_title).
     toc_entries is [(level, slug, plain_title)] for h2/h3 headings.
@@ -127,19 +142,10 @@ def render_markdown(md_text: str, root: str = '', strip_h1: bool = False) -> tup
             continue
 
         # Fenced code block
-        fm = re.match(r'^```([A-Za-z0-9_+-]*)\s*$', stripped)
+        fm = _FENCE.match(stripped)
         if fm:
-            lang = fm.group(1)
-            code_lines = []
-            i += 1
-            while i < n and not lines[i].strip().startswith('```'):
-                code_lines.append(lines[i])
-                i += 1
-            if i < n:
-                i += 1
-            highlighted = highlight_code('\n'.join(code_lines), lang)
-            cls = f' class="lang-{escape(lang)}"' if lang else ''
-            out.append(f'<pre><code{cls}>{highlighted}</code></pre>')
+            block, i = _render_fence(lines, i, fm.group(1))
+            out.append(block)
             continue
 
         # Horizontal rule
@@ -200,10 +206,19 @@ def render_markdown(md_text: str, root: str = '', strip_h1: bool = False) -> tup
             while i < n and re.match(r'^(\s*)([-*+]|\d+\.)\s+', lines[i]):
                 item_txt = re.sub(r'^(\s*)([-*+]|\d+\.)\s+', '', lines[i]).strip()
                 i += 1
+                parts = []
                 while i < n and lines[i].startswith('  ') and lines[i].strip() and not re.match(r'^(\s*)([-*+]|\d+\.)\s+', lines[i]):
-                    item_txt += ' ' + lines[i].strip()
-                    i += 1
-                items.append(f'<li>{render_inline(item_txt, root)}</li>')
+                    fm = _FENCE.match(lines[i].strip())
+                    if fm:
+                        parts.append(render_inline(item_txt, root))
+                        block, i = _render_fence(lines, i, fm.group(1))
+                        parts.append(block)
+                        item_txt = ''
+                    else:
+                        item_txt += ' ' + lines[i].strip()
+                        i += 1
+                parts.append(render_inline(item_txt.strip(), root))
+                items.append('<li>' + ''.join(parts) + '</li>')
             out.append(f'<{tag}>{"".join(items)}</{tag}>')
             continue
 
