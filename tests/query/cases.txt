@@ -198,43 +198,43 @@ stmt 0x400280 +4 add r0 , r1
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.op ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.1.0.w = bf_width [ RvR.op ]
-                stmt 0x400280 +0 assert ( 51 >= 0 ) & ( 51 < ( 1 << ~835.0.0.0.0.0.0.1.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.1.0.w = bf_width [ RvR.op ]
+                stmt 0x400280 +0 assert ( 51 >= 0 ) & ( 51 < ( 1 << ~864.0.0.0.0.0.0.1.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 51 << bf_shift [ RvR.op ] )
             stmt 0x400280 +0 pack.set RvR.rd , r0
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.rd ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.2.0.w = bf_width [ RvR.rd ]
-                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~835.0.0.0.0.0.0.2.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.2.0.w = bf_width [ RvR.rd ]
+                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~864.0.0.0.0.0.0.2.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r0 << bf_shift [ RvR.rd ] )
             stmt 0x400280 +0 pack.set RvR.f3 , 0
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.f3 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.3.0.w = bf_width [ RvR.f3 ]
-                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~835.0.0.0.0.0.0.3.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.3.0.w = bf_width [ RvR.f3 ]
+                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~864.0.0.0.0.0.0.3.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 0 << bf_shift [ RvR.f3 ] )
             stmt 0x400280 +0 pack.set RvR.rs1 , r0
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.rs1 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.4.0.w = bf_width [ RvR.rs1 ]
-                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~835.0.0.0.0.0.0.4.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.4.0.w = bf_width [ RvR.rs1 ]
+                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~864.0.0.0.0.0.0.4.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r0 << bf_shift [ RvR.rs1 ] )
             stmt 0x400280 +0 pack.set RvR.rs2 , r1
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.rs2 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.5.0.w = bf_width [ RvR.rs2 ]
-                stmt 0x400280 +0 assert ( r1 >= 0 ) & ( r1 < ( 1 << ~835.0.0.0.0.0.0.5.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.5.0.w = bf_width [ RvR.rs2 ]
+                stmt 0x400280 +0 assert ( r1 >= 0 ) & ( r1 < ( 1 << ~864.0.0.0.0.0.0.5.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r1 << bf_shift [ RvR.rs2 ] )
             stmt 0x400280 +0 pack.set RvR.f7 , 0
               rule pack.set@f2985318 arm 0
                 stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
                 stmt 0x400280 +0 assert bf_owner [ RvR.f7 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
-                stmt 0x400280 +0 let ~835.0.0.0.0.0.0.6.0.w = bf_width [ RvR.f7 ]
-                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~835.0.0.0.0.0.0.6.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.6.0.w = bf_width [ RvR.f7 ]
+                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~864.0.0.0.0.0.0.6.0.w ) ) , "bitfield value out of range for bit width"
                 stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 0 << bf_shift [ RvR.f7 ] )
             stmt 0x400280 +4 pack.emit
               rule pack.emit@1ae2d13c arm 0
@@ -264,11 +264,11 @@ stmt 0x4002c4 +3 mov r1 , r2
           rule opt.gk.ensure@147a92d3 arm 0
             stmt 0x4002c7 +0 ghost opt_bb_seq [ 0 ] = opt_bb_seq [ 0 ] + 1
             stmt 0x4002c7 +0 ghost opt_bb_cur = opt_bb_seq [ 0 ]
-        stmt 0x4002c7 +0 let ~1398.0.0.2.0.sver = opt_rv [ r2 ]
+        stmt 0x4002c7 +0 let ~1421.0.0.2.0.sver = opt_rv [ r2 ]
         stmt 0x4002c7 +0 ghost opt_rv [ r1 ] = opt_rv [ r1 ] + 1
         stmt 0x4002c7 +0 ghost opt_cp_gen [ r1 ] = opt_bb_cur
         stmt 0x4002c7 +0 ghost opt_cp_src [ r1 ] = r2
-        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1398.0.0.2.0.sver
+        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1421.0.0.2.0.sver
         stmt 0x4002c7 +0 ghost opt_k_gen [ r1 ] = 0
 
 === line-overlay-shape
