@@ -129,14 +129,33 @@ class Arm:
 
 
 class Rule:
-    __slots__ = ('pat', 'arms', 'older', 'over', 'where')
+    __slots__ = ('pat', 'arms', 'older', 'over', 'where', 'means')
 
     def __init__(self, where):
         self.pat, self.arms, self.older, self.over, self.where = [], [], None, 0, where
+        self.means = None   # its attached Meaning, for tools; never runs
 
     @property
     def head(self):
         return self.pat[0].t.s.name
+
+
+class Meaning:
+    """A meaning (SPEC 15): what a statement does, for tools; the engine never runs it.
+    pat: the pattern of a standalone meaning, None when attached to its rule.
+    lines: the token lines of its body, nested if/else/end included."""
+    __slots__ = ('pat', 'lines', 'where')
+
+    def __init__(self, where):
+        self.pat, self.lines, self.where = None, [], where
+
+
+class Decl:
+    """A `state` or `slice` declaration (SPEC 15): kind, the tokens after it, where."""
+    __slots__ = ('kind', 't', 'where')
+
+    def __init__(self, kind, t, where):
+        self.kind, self.t, self.where = kind, t, where
 
 
 class Not:
@@ -295,7 +314,9 @@ class World:
         self.pos = self.org = self.has_org = 0
         self.shapes = self.overshapes = None
         self.lc = None
-        self.plans = {}   # id(token list) -> (list, positions inst may change)
+        self.plans = {}
+        self.extras = []   # state, slice and standalone or unattached meanings, in load order
+        self.meant = {}    # id(rule header line) -> (line, attached Meaning)   # id(token list) -> (list, positions inst may change)
         self.wix = {}   # shape candidates by chain heads and first token, per round
         self.scope = self.sy('')
         self.cell = self.count = 0
@@ -354,6 +375,9 @@ class World:
         if depth > 64: die((path, 1), 'include cycle')
         self.sy(path)
         md = line = 0
+        # Meanings (SPEC 15) never run, but are kept for tools: last is the rule
+        # header line an attached meaning would follow, rd the depth of its block.
+        last, rd, m = None, 0, None
         for raw in d.split('\n'):
             line += 1
             w = (path, line)
@@ -361,19 +385,41 @@ class World:
             if not t: continue
             h = t[0].s.name if t[0].k == ID else ''
             if md:
-                md += is_(t[0], ID, 'if') - is_(t[0], ID, 'end'); continue
+                md += is_(t[0], ID, 'if') - is_(t[0], ID, 'end')
+                if md: m.lines.append(t)
+                continue
             if h in ('means', 'state', 'slice') and not (len(t) == 2 and is_(t[1], OP, ':')):
-                md = int(h == 'means' and (len(t) == 1 or is_(t[-1], OP, '=>'))); continue
+                md = int(h == 'means' and (len(t) == 1 or is_(t[-1], OP, '=>')))
+                if h != 'means':
+                    self.extras.append(Decl(h, t[1:], w)); continue
+                m = Meaning(w)
+                a = next((i for i, x in enumerate(t) if is_(x, OP, '=>')), -1)
+                if a >= 0:
+                    m.pat = self.pattern(t[1:a], w)
+                    if a + 1 < len(t): m.lines.append(t[a + 1:])
+                    self.extras.append(m)
+                else:
+                    if len(t) > 1: m.lines.append(t[1:])
+                    if last is not None and id(last) not in self.meant: self.meant[id(last)] = (last, m)
+                    else: self.extras.append(m)   # follows no rule, or a rule that has one
+                last = None
+                continue
             if is_(t[0], OP, '@'):
                 if len(t) < 2 or t[1].k != ID: die(w, 'an annotation is @word ...')
                 continue
+            if rd:
+                if h == 'if' or (h == 'rule' and not any(is_(x, OP, '=>') for x in t)): rd += 1
+                elif h == 'end': rd -= 1
+            elif h == 'rule' and len(t) > 1:
+                last = (t, w); rd = int(not any(is_(x, OP, '=>') for x in t))
+            else: last = None
             if h == 'include':
                 if len(t) != 2 or t[1].k != STR: die(w, 'include "path"')
                 self.load(self.resolve(path, t[1].s), depth + 1); continue
             if h == 'use' and len(t) >= 2 and t[1].k == STR:
                 if len(t) != 4 or not is_(t[2], ID, 'as') or t[3].k != ID: die(w, 'use "path" as NAME')
                 self.load_unit(self.resolve(path, t[1].s), t[3].s, depth + 1, w); continue
-            self.L.append((t, w))
+            self.L.append(last if last is not None and last[0] is t else (t, w))
         if md: die((path, line), 'means without end')
 
     # ------------------------------------------------------------------ blocks (L1)
@@ -429,6 +475,8 @@ class World:
                 if len(t) == 1:
                     p = self.parse_shape(out, p, w); continue
                 n = Node(RULE, w=w); r = n.r = Rule(w)
+                mt = self.meant.get(id(L[p]))
+                if mt is not None and mt[0] is L[p]: r.means = mt[1]
                 if a >= 0:
                     r.pat = self.pattern(t[1:a], w); m = Arm(); r.arms.append(m); self.capmark(r.pat, None, 1)
                     self.add(m.body, Node(STMT, t[a + 1:], w)); p += 1
@@ -1135,6 +1183,17 @@ def assemble(path, args=(), overlays=(), read=None, backend=None):
         if read is not None: raise ValueError('a backend reads files itself: read is not supported')
         from .backend import assemble_with
         return assemble_with(backend, path, args, overlays)
+    w, top, over, lastover = parse_program(path, args, overlays, read)
+    w.settle(top, lastover)
+    if w.errs: raise FiatErrors(w.errs)
+    return bytes(w.out)
+
+
+def parse_program(path, args=(), overlays=(), read=None):
+    """Load and parse a program and its overlays without running it.
+
+    Returns (world, top-level nodes, overlay nodes, last overlay shape). Units
+    named by `use` are built while loading, as SPEC 10.2 says."""
     ctx = Ctx(read)
     w = World(ctx)
     w.load(path, 0)
@@ -1154,6 +1213,4 @@ def assemble(path, args=(), overlays=(), read=None, backend=None):
         else: die(n.w, 'an overlay holds only rules')
     lastover = w.overshapes
     while lastover is not None and lastover.older is not None: lastover = lastover.older
-    w.settle(top, lastover)
-    if w.errs: raise FiatErrors(w.errs)
-    return bytes(w.out)
+    return w, top, over, lastover

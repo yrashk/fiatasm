@@ -1,20 +1,26 @@
 """CLI with fiat0's contract: python3 -m fiat [--backend EXE] [--with RULES.fi]... IN.fi OUT [ARG...]
 Writes OUT and exits 0, or prints 'fiat: ' and the diagnostics on stderr and exits 1.
---backend EXE runs the fiat0-compatible executable EXE instead of the Python engine."""
+--backend EXE runs the fiat0-compatible executable EXE instead of the Python engine.
+--dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling."""
 import os, sys, threading
 from .engine import assemble, FiatDie, FiatErrors
 
 
 def main(argv):
-    a, overs, backend = 1, [], None
-    while a + 1 < len(argv) and argv[a] in ('--with', '--backend'):
+    a, overs, backend, model = 1, [], None, False
+    while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model'):
+        if argv[a] == '--dump-model': model = True; a += 1; continue
         if argv[a] == '--with': overs.append(argv[a + 1])
         else: backend = argv[a + 1]
         a += 2
     if len(argv) - a < 2:
-        sys.stderr.write('usage: fiat [--backend EXE] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2
+        sys.stderr.write('usage: fiat [--backend EXE | --dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2
     try:
-        image = assemble(argv[a], argv[a + 2:], overs, backend=backend)
+        if model:
+            from .model import dump
+            image = dump(argv[a], overs).encode('latin-1')
+        else:
+            image = assemble(argv[a], argv[a + 2:], overs, backend=backend)
     except FiatErrors as e:
         sys.stderr.write('fiat: ' + ''.join(l + '\n' for l in e.lines)); return 1
     except FiatDie as e:
