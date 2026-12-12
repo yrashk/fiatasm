@@ -2,7 +2,8 @@
 # Runner for encoders written by `fiat-rust --emit-encoder DB OUT` (docs/ENCODERS.md, tests/encoder_check.py):
 #   fiat-rust-encrun ENCODER.rs < REQUESTS
 # Each request line is `RULE-ID<TAB>ARG...` (a register by name, a number in decimal); each answer line
-# is the bytes as lowercase hex, `-` for none, `?` for a rule without a function.
+# is the bytes as lowercase hex, `-` TAB the reason for none (`fiat_enc::why`; `\` as `\\`, bytes
+# outside printable ASCII as `\xHH`), `?` for a rule without a function.
 # Compiles ENCODER.rs alone as a library crate with rustc (std only, -D warnings -W missing_docs, so
 # the generated code is checked warning-free), then a small driver against it, into
 # target/enc/KEY, KEY a hash of ENCODER.rs and this script. Needs no port build.
@@ -29,7 +30,16 @@ if [ ! -x "$exe" ]; then
     '        match fiat_enc::BY_ID.binary_search_by(|e| e.0.cmp(w[0])) {' \
     '            Err(_) => out.push('"'"'?'"'"'),' \
     '            Ok(i) => match (fiat_enc::BY_ID[i].1)(&w[1..]) {' \
-    '                None => out.push('"'"'-'"'"'),' \
+    '                None => {' \
+    '                    out.push_str("-\t");' \
+    '                    for &c in fiat_enc::why(w[0], &w[1..]).unwrap_or("").as_bytes() {' \
+    '                        match c {' \
+    '                            b'"'"'\\'"'"' => out.push_str("\\\\"),' \
+    '                            b'"'"' '"'"'..=b'"'"'~'"'"' => out.push(c as char),' \
+    '                            _ => write!(out, "\\x{:02x}", c).unwrap(),' \
+    '                        }' \
+    '                    }' \
+    '                }' \
     '                Some(b) => b.iter().for_each(|x| write!(out, "{:02x}", x).unwrap()),' \
     '            },' \
     '        }' \

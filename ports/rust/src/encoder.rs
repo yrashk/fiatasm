@@ -14,6 +14,10 @@
 //!                      when no form covers the operands (the caller assembles with the engine)
 //!   `BY_ID`            `(rule id, entry)` sorted by id; an entry takes the operands as strings
 //!                      (a register by name or value, a number in decimal)
+//!   `why(id, args)`    why the rule's encoder refuses the operands (as `BY_ID` takes them), or
+//!                      `None` when it gives bytes (docs/ENCODERS.md, "Reasons")
+//! Inside, each rule is `_fiat_r_<fn>` returning `Result<Vec<u8>, &'static str>`; a form with
+//! carried conditions calls `_fiat_c_<fn>_<k>`, `Err` with the first failing one's reason.
 //!
 //! Names follow the spec: head and one word per operand (class or `n`), characters outside
 //! `[A-Za-z0-9_]` as `_`, a part with a leading digit prefixed with `_` (as the reference does),
@@ -27,6 +31,12 @@
 //! words (forms run to ~32 bytes). Runs of single-bit columns (operand and output bits both
 //! counting up by one, as `runs()` in the reference finds them) are one shift and mask, split
 //! over two words when they straddle one; other columns are one test and XOR per bit.
+//!
+//! Carried conditions (as `carried()` in the reference): earlier arms' guards negated, the arm's
+//! guard, its asserts up to the first `let` or `if`, when they read only operands, numbers, SPEC 4
+//! operators, parens and `fits`. Evaluation is SPEC 4's: `wrapping_*`, signed compares as 0/1,
+//! arithmetic `>>`, and helpers that err (`shift out of range`, `division by zero`) through `?`.
+//! A literal that does not fit `i64` is not carried (the reference has none in any library).
 //!
 //! Invariants: the output depends only on the database text (no path, time or hash order);
 //! generating twice gives the same bytes. The output compiles with `-D warnings -W missing_docs`.
@@ -51,6 +61,8 @@ struct Op {
 struct Form {
     id: String,
     k: String,
+    /// The arm of the rule the form encodes (the first `RULE-ID ARM` of its `path`).
+    arm: usize,
     bytes: Vec<u8>,
     pc: bool,
     ops: Vec<Op>,
@@ -65,11 +77,17 @@ struct Rule {
     place: String,
 }
 
+/// An arm of a model rule: its guard's tokens, and its top-level body statements as tokens (a
+/// four-space line other than `stmt`, such as `if`, as `["if"]`: a stop marker).
+type Arm = (Vec<String>, Vec<Vec<String>>);
+
 /// A parsed rule database.
 struct Db {
     rules: Vec<Rule>,
     classes: Vec<(String, Vec<(String, i64)>)>,
     forms: Vec<Form>,
+    /// Rule id to the arms of its top-level model rule.
+    arms: HashMap<String, Vec<Arm>>,
 }
 
 fn bad(msg: &str) -> Error {
@@ -113,7 +131,9 @@ impl Db {
             return Err(bad("not a fiat-ruledb 1 file"));
         }
         let at = |i: usize| lines.get(i).copied().ok_or_else(|| bad("truncated"));
-        let mut db = Db { rules: Vec::new(), classes: Vec::new(), forms: Vec::new() };
+        let mut db = Db { rules: Vec::new(), classes: Vec::new(), forms: Vec::new(), arms: HashMap::new() };
+        // the rule whose arms the lines below add to
+        let mut arms: Option<String> = None;
         let mut i = 1;
         while at(i)? != "forms" {
             let l = at(i)?;
@@ -136,6 +156,25 @@ impl Db {
                     pat,
                     place: w.get(2).copied().unwrap_or("").to_string(),
                 });
+                arms = if l.starts_with(' ') {
+                    None
+                } else {
+                    db.arms.entry(w[1].to_string()).or_default();
+                    Some(w[1].to_string())
+                };
+            } else if let (Some(r), Some(g)) = (&arms, l.strip_prefix("  arm")) {
+                if g.is_empty() || g.starts_with(' ') {
+                    db.arms.get_mut(r).unwrap().push((toks(g), Vec::new()));
+                }
+            } else if let (Some(r), true) = (&arms, l.len() > 4 && l.starts_with("    ") && !l[4..].starts_with(' ')) {
+                if let Some(a) = db.arms.get_mut(r).unwrap().last_mut() {
+                    a.1.push(match l.strip_prefix("    stmt ") {
+                        Some(t) => toks(t),
+                        None => vec!["if".to_string()],
+                    });
+                }
+            } else if !l.starts_with(' ') {
+                arms = None;
             }
             i += 1;
         }
@@ -154,6 +193,7 @@ impl Db {
                     pc: false,
                     ops: Vec::new(),
                     linear: false,
+                    arm: 0,
                 });
                 continue;
             }
@@ -167,6 +207,7 @@ impl Db {
             match k {
                 "bytes" => f.bytes = hx(arg(1)?)?,
                 "pc" => f.pc = true,
+                "path" => f.arm = arg(2)?.parse().map_err(|_| bad(&format!("bad line {}", l)))?,
                 "op" => {
                     let cls = arg(2)?;
                     f.ops.push(Op {
@@ -197,6 +238,352 @@ impl Db {
         }
         Ok(db)
     }
+}
+
+/// Whitespace as Python's `\s` reads a latin-1 line.
+fn space(c: char) -> bool {
+    c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
+}
+
+/// A model line's tokens, strings kept whole: `"(?:\\.|[^"\\])*"|\S+`.
+fn toks(l: &str) -> Vec<String> {
+    let c: Vec<char> = l.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if space(c[i]) {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        let mut closed = false;
+        if c[i] == '"' {
+            while j < c.len() {
+                match c[j] {
+                    '\\' if j + 1 < c.len() && c[j + 1] != '\n' => j += 2,
+                    '\\' => break,
+                    '"' => {
+                        closed = true;
+                        j += 1;
+                        break;
+                    }
+                    _ => j += 1,
+                }
+            }
+        }
+        if !closed {
+            j = i + 1;
+            while j < c.len() && !space(c[j]) {
+                j += 1;
+            }
+        }
+        out.push(c[i..j].iter().collect());
+        i = j;
+    }
+    out
+}
+
+/// Text from latin-1 chars (one per byte of the database): the bytes as UTF-8 where they are, else
+/// the chars as they are.
+fn text(chars: &str) -> String {
+    let b: Vec<u8> = chars.chars().map(|c| c as u32 as u8).collect();
+    String::from_utf8(b).unwrap_or_else(|_| chars.to_string())
+}
+
+/// A model string token's text: `\xHH` a byte, `\c` the char c.
+fn unquote(t: &str) -> String {
+    let c: Vec<char> = t.chars().collect();
+    let c = if c.len() < 2 { &[][..] } else { &c[1..c.len() - 1] };
+    let mut o = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '\\' && i + 1 < c.len() {
+            let h: String = c[i + 2..(i + 4).min(c.len())].iter().collect();
+            if c[i + 1] == 'x' && h.len() == 2 && h.chars().all(|d| d.is_ascii_hexdigit()) {
+                o.push(u8::from_str_radix(&h, 16).unwrap() as char);
+                i += 4;
+            } else {
+                o.push(c[i + 1]);
+                i += 2;
+            }
+        } else {
+            o.push(c[i]);
+            i += 1;
+        }
+    }
+    text(&o)
+}
+
+// Carried conditions (docs/ENCODERS.md): guards and asserts of the model, compiled to Rust with
+// Fiat's 64-bit semantics (SPEC 4). Wrapping `+ - *` and unary `-` are `wrapping_*` methods;
+// shifts, `/` and `%` are helpers that return `Err` with the engine's error, through `?`.
+
+/// Binding levels of SPEC 4's binary operators (higher binds tighter); all left-associative.
+fn level(t: &str) -> Option<u8> {
+    Some(match t {
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => 1,
+        "|" => 2,
+        "^" => 3,
+        "&" => 4,
+        "<<" | ">>" => 5,
+        "+" | "-" => 6,
+        "*" | "/" | "%" => 7,
+        _ => return None,
+    })
+}
+
+/// A compiled expression.
+enum Ex {
+    /// An `i64`. `prec`: 2 safe anywhere (a name, call, method chain or non-negative literal), 1 a
+    /// prefix expression (safe as a binary operand), 0 a binary expression. `lit`: an unsuffixed
+    /// literal, whose type comes from its context.
+    Int { s: String, prec: u8, lit: bool },
+    /// The comparison `a op b`, 0 or 1 as an `i64`; operands are already safe as binary operands.
+    Cmp { a: String, op: &'static str, b: String },
+    /// A `bool` call, negated when `neg`.
+    Bool { s: String, neg: bool },
+}
+
+/// The comparison that holds exactly when `op` does not.
+fn invert(op: &str) -> &'static str {
+    match op {
+        "==" => "!=",
+        "!=" => "==",
+        "<" => ">=",
+        ">=" => "<",
+        ">" => "<=",
+        _ => ">",
+    }
+}
+
+impl Ex {
+    /// As an `i64` expression.
+    fn int(self) -> Ex {
+        match self {
+            Ex::Int { .. } => self,
+            Ex::Cmp { a, op, b } => Ex::Int { s: format!("i64::from({} {} {})", a, op, b), prec: 2, lit: false },
+            Ex::Bool { s, neg } => Ex::Int { s: format!("i64::from({}{})", if neg { "!" } else { "" }, s), prec: 2, lit: false },
+        }
+    }
+    fn is_lit(&self) -> bool {
+        matches!(self, Ex::Int { lit: true, .. })
+    }
+    /// As a binary operand; `typed` suffixes a literal with `i64`.
+    fn operand(self, typed: bool) -> String {
+        match self.int() {
+            Ex::Int { s, lit: true, .. } if typed && s.starts_with('-') => format!("({}i64)", s),
+            Ex::Int { s, lit: true, .. } if typed => format!("{}i64", s),
+            Ex::Int { s, prec: 0, .. } => format!("({})", s),
+            Ex::Int { s, .. } => s,
+            _ => unreachable!(),
+        }
+    }
+    /// As a method receiver.
+    fn recv(self) -> String {
+        match self.int() {
+            Ex::Int { s, lit: true, .. } if s.starts_with('-') => format!("({}i64)", s),
+            Ex::Int { s, lit: true, .. } => format!("{}i64", s),
+            Ex::Int { s, prec: 2, .. } => s,
+            Ex::Int { s, .. } => format!("({})", s),
+            _ => unreachable!(),
+        }
+    }
+    /// As an argument of an `i64` parameter.
+    fn arg(self) -> String {
+        match self.int() {
+            Ex::Int { s, .. } => s,
+            _ => unreachable!(),
+        }
+    }
+    /// A `bool` expression that holds when the value is nonzero (`nonzero`) or zero.
+    fn test(self, nonzero: bool) -> String {
+        match self {
+            Ex::Cmp { a, op, b } => format!("{} {} {}", a, if nonzero { op } else { invert(op) }, b),
+            Ex::Bool { s, neg } => format!("{}{}", if neg == nonzero { "!" } else { "" }, s),
+            e => {
+                let lit = e.is_lit();
+                format!("{} {} 0", e.operand(lit), if nonzero { "!=" } else { "==" })
+            }
+        }
+    }
+}
+
+/// Precedence climbing over model tokens, as fiat0 parses (binary left-associative, unary on an
+/// atom). `var` maps an operand's name to its Rust name and index; `used` marks the ones read,
+/// `helpers` the helpers called.
+struct Expr<'a> {
+    t: &'a [String],
+    p: usize,
+    var: &'a HashMap<String, (String, usize)>,
+    used: Vec<usize>,
+    helpers: &'a mut HashSet<&'static str>,
+}
+
+impl Expr<'_> {
+    fn take(&mut self, want: Option<&str>) -> Option<String> {
+        let t = self.t.get(self.p)?;
+        if want.is_some_and(|w| w != t) {
+            return None;
+        }
+        self.p += 1;
+        Some(t.clone())
+    }
+
+    fn call(&mut self, h: &'static str, a: Ex, b: Ex) -> Ex {
+        self.helpers.insert(h);
+        Ex::Int { s: format!("{}({}, {})?", h, a.arg(), b.arg()), prec: 2, lit: false }
+    }
+
+    fn atom(&mut self) -> Option<Ex> {
+        let t = self.take(None)?;
+        let num = t.strip_prefix('-').unwrap_or(&t);
+        if !num.is_empty() && num.bytes().all(|c| c.is_ascii_digit()) {
+            let v: i64 = t.parse().ok()?;
+            return Some(Ex::Int { s: lit(v), prec: if v < 0 { 1 } else { 2 }, lit: v != i64::MIN });
+        }
+        if let Some((n, j)) = self.var.get(&t) {
+            self.used.push(*j);
+            return Some(Ex::Int { s: n.clone(), prec: 2, lit: false });
+        }
+        Some(match &t[..] {
+            "(" => {
+                let e = self.expr(1)?;
+                self.take(Some(")"))?;
+                e
+            }
+            "-" => match self.atom()? {
+                Ex::Int { s, lit: true, .. } => {
+                    let v = s.parse::<i64>().unwrap().wrapping_neg();
+                    Ex::Int { s: lit(v), prec: if v < 0 { 1 } else { 2 }, lit: v != i64::MIN }
+                }
+                e => Ex::Int { s: format!("{}.wrapping_neg()", e.recv()), prec: 2, lit: false },
+            },
+            "~" => match self.atom()?.int() {
+                Ex::Int { s, lit: true, .. } => {
+                    let v = !s.parse::<i64>().unwrap();
+                    Ex::Int { s: lit(v), prec: if v < 0 { 1 } else { 2 }, lit: v != i64::MIN }
+                }
+                Ex::Int { s, prec, .. } => {
+                    Ex::Int { s: if prec == 0 { format!("!({})", s) } else { format!("!{}", s) }, prec: 1, lit: false }
+                }
+                _ => unreachable!(),
+            },
+            "!" => match self.atom()? {
+                Ex::Cmp { a, op, b } => Ex::Cmp { a, op: invert(op), b },
+                Ex::Bool { s, neg } => Ex::Bool { s, neg: !neg },
+                e => {
+                    let lit = e.is_lit();
+                    Ex::Cmp { a: e.operand(lit), op: "==", b: "0".to_string() }
+                }
+            },
+            "fits" => {
+                self.take(Some("("))?;
+                let n = self.expr(1)?;
+                self.take(Some(","))?;
+                let v = self.expr(1)?;
+                self.take(Some(")"))?;
+                self.helpers.insert("_fiat_fits");
+                Ex::Bool { s: format!("_fiat_fits({}, {})", n.arg(), v.arg()), neg: false }
+            }
+            _ => return None,
+        })
+    }
+
+    fn expr(&mut self, lv: u8) -> Option<Ex> {
+        let mut a = self.atom()?;
+        while let Some(l) = self.t.get(self.p).and_then(|t| level(t)).filter(|&l| l >= lv) {
+            let t = self.take(None)?;
+            let b = self.expr(l + 1)?;
+            let typed = a.is_lit() && b.is_lit();
+            a = match &t[..] {
+                "+" => Ex::Int { s: format!("{}.wrapping_add({})", a.recv(), b.arg()), prec: 2, lit: false },
+                "-" => Ex::Int { s: format!("{}.wrapping_sub({})", a.recv(), b.arg()), prec: 2, lit: false },
+                "*" => Ex::Int { s: format!("{}.wrapping_mul({})", a.recv(), b.arg()), prec: 2, lit: false },
+                "/" => self.call("_fiat_div", a, b),
+                "%" => self.call("_fiat_rem", a, b),
+                "<<" => self.call("_fiat_shl", a, b),
+                ">>" => self.call("_fiat_sar", a, b),
+                "&" | "|" | "^" => {
+                    Ex::Int { s: format!("{} {} {}", a.operand(typed), t, b.operand(false)), prec: 0, lit: false }
+                }
+                _ => {
+                    let op = ["==", "!=", "<", "<=", ">", ">="].into_iter().find(|o| *o == t).unwrap();
+                    Ex::Cmp { a: a.operand(typed), op, b: b.operand(false) }
+                }
+            };
+        }
+        Some(a)
+    }
+}
+
+/// A model expression compiled to Rust, with the operands it reads; `None` when it is not carried.
+fn compile(
+    toks: &[String],
+    var: &HashMap<String, (String, usize)>,
+    helpers: &mut HashSet<&'static str>,
+) -> Option<(Ex, Vec<usize>)> {
+    let mut h = HashSet::new();
+    let mut x = Expr { t: toks, p: 0, var, used: Vec::new(), helpers: &mut h };
+    let e = x.expr(1)?;
+    if x.p != toks.len() {
+        return None;
+    }
+    let used = x.used;
+    helpers.extend(h);
+    Some((e, used))
+}
+
+/// One carried condition: a `bool` Rust expression that holds when the form must refuse, the
+/// reason, and the operands it reads.
+struct Carry {
+    fails: String,
+    why: String,
+    used: Vec<usize>,
+}
+
+/// The conditions carried into form `f`, in checking order (docs/ENCODERS.md).
+fn carried(
+    db: &Db,
+    f: &Form,
+    var: &HashMap<String, (String, usize)>,
+    helpers: &mut HashSet<&'static str>,
+) -> Vec<Carry> {
+    let no = Vec::new();
+    let arms = db.arms.get(&f.id).unwrap_or(&no);
+    let mut out = Vec::new();
+    for (g, _) in arms.iter().take(f.arm) {
+        if g.is_empty() {
+            continue;
+        }
+        if let Some((e, used)) = compile(g, var, helpers) {
+            out.push(Carry { fails: e.test(true), why: text(&format!("condition fails: ! ( {} )", g.join(" "))), used });
+        }
+    }
+    if let Some((g, body)) = arms.get(f.arm) {
+        if !g.is_empty() {
+            if let Some((e, used)) = compile(g, var, helpers) {
+                out.push(Carry { fails: e.test(false), why: text(&format!("condition fails: {}", g.join(" "))), used });
+            }
+        }
+        for st in body {
+            match st.first().map(|s| &s[..]) {
+                Some("if" | "let") => break,
+                Some("assert") => {}
+                _ => continue,
+            }
+            let mut x = &st[1..];
+            let mut why = None;
+            if x.len() > 2 && x[x.len() - 2] == "," && x[x.len() - 1].starts_with('"') {
+                why = Some(unquote(&x[x.len() - 1]));
+                x = &x[..x.len() - 2];
+            }
+            if let Some((e, used)) = compile(x, var, helpers) {
+                let why = why.unwrap_or_else(|| text(&format!("condition fails: {}", x.join(" "))));
+                out.push(Carry { fails: e.test(false), why, used });
+            }
+        }
+    }
+    out
 }
 
 /// Rust's keywords, strict and reserved (2015 to 2024), and `_`.
@@ -251,7 +638,8 @@ fn names(db: &Db) -> Vec<(String, String)> {
         last.insert(&f.id, f);
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
-    let mut used: HashSet<String> = HashSet::new();
+    // the generated crate's own public names
+    let mut used: HashSet<String> = ["CLASSES", "BY_ID", "why"].iter().map(|s| s.to_string()).collect();
     let mut out: Vec<(String, String)> = Vec::new();
     let mut done: HashSet<&str> = HashSet::new();
     for r in &db.rules {
@@ -502,6 +890,7 @@ pub fn emit(text: &str) -> Result<String> {
         );
     }
     let mut any_num = false;
+    let mut helpers: HashSet<&'static str> = HashSet::new();
     let mut out = o;
     let rules: HashMap<&str, &Rule> = db.rules.iter().rev().map(|r| (&r.id[..], r)).collect();
     for (rid, fname) in &fns {
@@ -511,8 +900,9 @@ pub fn emit(text: &str) -> Result<String> {
         let args: Vec<String> = forms[0].ops.iter().map(|op| fresh(ident(&op.name), &mut pused)).collect();
         // the body first: a parameter no form reads is written `_name`
         let mut used = vec![false; args.len()];
-        let mut o = String::new();
-        let mut tail = false;
+        // per form: (k, nw, pre, conds, body, carried conditions)
+        type Plan<'a> = (&'a Form, usize, String, Vec<String>, String, Vec<Carry>);
+        let mut plans: Vec<Plan> = Vec::new();
         for f in forms {
             let n = f.bytes.len();
             let mut nw = n.div_ceil(8).max(1);
@@ -527,7 +917,9 @@ pub fn emit(text: &str) -> Result<String> {
             let mut pre = String::new();
             let mut conds: Vec<String> = Vec::new();
             let mut body = String::new();
+            let mut var: HashMap<String, (String, usize)> = HashMap::new();
             for (j, (a, op)) in args.iter().zip(&f.ops).enumerate() {
+                var.insert(op.name.clone(), (a.clone(), j));
                 let conds_before = conds.len();
                 if op.cls.is_none() {
                     any_num = true;
@@ -590,36 +982,107 @@ pub fn emit(text: &str) -> Result<String> {
                     used[j] = true;
                 }
             }
-            let init: Vec<String> = words(&f.bytes, nw).iter().map(|w| format!("{:#x}", w)).collect();
-            let m = if body.is_empty() { "" } else { "mut " };
-            let _ = writeln!(o, "    // form {}", f.k);
-            o.push_str(&pre);
-            if conds.is_empty() {
-                let _ = writeln!(o, "    let {}_fiat_acc: [u64; {}] = [{}];", m, nw, init.join(", "));
-                for l in body.lines() {
-                    let _ = writeln!(o, "    {}", l);
-                }
-                let _ = writeln!(o, "    Some(_fiat_bytes(&_fiat_acc, {}))", n);
-                tail = true;
+            let carry = carried(&db, f, &var, &mut helpers);
+            let last = conds.is_empty() && carry.is_empty();
+            plans.push((f, nw, pre, conds, body, carry));
+            if last {
                 break;
             }
-            let cond = if conds.len() == 1 {
-                conds[0].clone()
-            } else {
-                let c: Vec<String> =
-                    conds.iter().map(|c| if c.contains("||") { format!("({})", c) } else { c.clone() }).collect();
-                c.join(" && ")
+        }
+        // forms after one that takes every operand are never tried
+        let tail = plans.last().is_some_and(|p| p.3.is_empty() && p.5.is_empty());
+        // the reason is kept only when some form can refuse with one and none takes every operand
+        let track = !tail && plans.iter().any(|p| !p.5.is_empty());
+        let mut o = String::new();
+        let mut checks = String::new();
+        if track {
+            o.push_str("    let mut _fiat_no = None;\n");
+        }
+        for (f, nw, pre, conds, body, carry) in &plans {
+            let n = f.bytes.len();
+            let init: Vec<String> = words(&f.bytes, *nw).iter().map(|w| format!("{:#x}", w)).collect();
+            let m = if body.is_empty() { "" } else { "mut " };
+            let _ = writeln!(o, "    // form {}", f.k);
+            o.push_str(pre);
+            // the encoding, at `ind`
+            let enc = |ind: &str, ret: bool| {
+                let mut e = String::new();
+                let _ = writeln!(e, "{}let {}_fiat_acc: [u64; {}] = [{}];", ind, m, nw, init.join(", "));
+                for l in body.lines() {
+                    let _ = writeln!(e, "{}{}", ind, l);
+                }
+                if ret {
+                    let _ = writeln!(e, "{}return Ok(_fiat_bytes(&_fiat_acc, {}));", ind, n);
+                } else {
+                    let _ = writeln!(e, "{}Ok(_fiat_bytes(&_fiat_acc, {}))", ind, n);
+                }
+                e
             };
-            let _ = writeln!(o, "    if {} {{", cond);
-            let _ = writeln!(o, "        let {}_fiat_acc: [u64; {}] = [{}];", m, nw, init.join(", "));
-            for l in body.lines() {
-                let _ = writeln!(o, "        {}", l);
+            if conds.is_empty() && carry.is_empty() {
+                o.push_str(&enc("    ", false));
+                break;
             }
-            let _ = writeln!(o, "        return Some(_fiat_bytes(&_fiat_acc, {}));", n);
-            o.push_str("    }\n");
+            let ind = if conds.is_empty() { "    " } else { "        " };
+            if !conds.is_empty() {
+                let cond = if conds.len() == 1 {
+                    conds[0].clone()
+                } else {
+                    let c: Vec<String> =
+                        conds.iter().map(|c| if c.contains("||") { format!("({})", c) } else { c.clone() }).collect();
+                    c.join(" && ")
+                };
+                let _ = writeln!(o, "    if {} {{", cond);
+            }
+            if carry.is_empty() {
+                o.push_str(&enc(ind, true));
+            } else {
+                // the carried conditions: one function, the first failing one's reason
+                let mut cu: Vec<usize> = carry.iter().flat_map(|c| c.used.iter().copied()).collect();
+                cu.sort_unstable();
+                cu.dedup();
+                let k: String = f.k.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                let cname = format!("_fiat_c_{}_{}", fname, k);
+                let ps: Vec<String> = cu.iter().map(|&j| format!("{}: i64", args[j])).collect();
+                let cs: Vec<String> = cu
+                    .iter()
+                    .map(|&j| if f.ops[j].cls.is_some() { format!("{}.value()", args[j]) } else { args[j].clone() })
+                    .collect();
+                for &j in &cu {
+                    used[j] = true;
+                }
+                let _ = writeln!(
+                    checks,
+                    "\n/// The conditions `{}` (form {}) carries from the model: `Err` with the first failing one's reason.\n\
+                     fn {}({}) -> Result<(), &'static str> {{",
+                    r.pat.join(" "),
+                    f.k,
+                    cname,
+                    ps.join(", ")
+                );
+                for c in carry {
+                    let _ = writeln!(checks, "    if {} {{\n        return Err({});\n    }}", c.fails, strlit(&c.why));
+                }
+                checks.push_str("    Ok(())\n}\n");
+                let call = format!("{}({})", cname, cs.join(", "));
+                if track {
+                    let _ = writeln!(o, "{}match {} {{", ind, call);
+                    let _ = writeln!(o, "{}    Err(w) => _fiat_no = _fiat_no.or(Some(w).filter(|w| !w.is_empty())),", ind);
+                    let _ = writeln!(o, "{}    Ok(()) => {{", ind);
+                    o.push_str(&enc(&format!("{}        ", ind), true));
+                    let _ = writeln!(o, "{}    }}", ind);
+                    let _ = writeln!(o, "{}}}", ind);
+                } else {
+                    let _ = writeln!(o, "{}if {}.is_ok() {{", ind, call);
+                    o.push_str(&enc(&format!("{}    ", ind), true));
+                    let _ = writeln!(o, "{}}}", ind);
+                }
+            }
+            if !conds.is_empty() {
+                o.push_str("    }\n");
+            }
         }
         if !tail {
-            o.push_str("    None\n");
+            o.push_str(if track { "    Err(_fiat_no.unwrap_or(_FIAT_NONE))\n" } else { "    Err(_FIAT_NONE)\n" });
         }
         o.push_str("}\n");
         let params: Vec<String> = forms[0]
@@ -635,21 +1098,49 @@ pub fn emit(text: &str) -> Result<String> {
                 }
             })
             .collect();
+        let pass: Vec<String> =
+            args.iter().zip(&used).map(|(a, &u)| if u { a.clone() } else { format!("_{}", a) }).collect();
         let _ = writeln!(
             out,
-            "\n/// `{}` ({}, {}). The bytes, or `None`.\npub fn {}({}) -> Option<Vec<u8>> {{",
+            "\n/// `{}` ({}, {}). The bytes, or `None`.\npub fn {}({}) -> Option<Vec<u8>> {{\n    _fiat_r_{}({}).ok()\n}}",
             r.pat.join(" "),
             rid,
             r.place,
             fname,
+            params.join(", "),
+            fname,
+            pass.join(", ")
+        );
+        let _ = writeln!(
+            out,
+            "\n/// `{}`: the bytes, or why not (docs/ENCODERS.md, \"Reasons\").\nfn _fiat_r_{}({}) -> Result<Vec<u8>, &'static str> {{",
+            r.pat.join(" "),
+            fname,
             params.join(", ")
         );
         out.push_str(&o);
+        out.push_str(&checks);
     }
     let mut o = out;
+    if !fns.is_empty() {
+        o.push_str("\n/// The reason when no form takes the operands.\nconst _FIAT_NONE: &str = \"no form takes the operands\";\n");
+    }
+    // SPEC 4's operators that can err, and fits, as the carried conditions call them
+    for (h, def) in [
+        ("_fiat_shl", "/// `a << b`, wrapping; a count outside 0..63 errs.\nfn _fiat_shl(a: i64, b: i64) -> Result<i64, &'static str> {\n    if (0..64).contains(&b) { Ok(a.wrapping_shl(b as u32)) } else { Err(\"shift out of range\") }\n}\n"),
+        ("_fiat_sar", "/// `a >> b`, arithmetic; a count outside 0..63 errs.\nfn _fiat_sar(a: i64, b: i64) -> Result<i64, &'static str> {\n    if (0..64).contains(&b) { Ok(a >> b) } else { Err(\"shift out of range\") }\n}\n"),
+        ("_fiat_div", "/// `a / b`, truncating and wrapping; a zero divisor errs.\nfn _fiat_div(a: i64, b: i64) -> Result<i64, &'static str> {\n    if b == 0 { Err(\"division by zero\") } else { Ok(a.wrapping_div(b)) }\n}\n"),
+        ("_fiat_rem", "/// `a % b`, truncating (`x % -1` is 0); a zero divisor errs.\nfn _fiat_rem(a: i64, b: i64) -> Result<i64, &'static str> {\n    if b == 0 { Err(\"division by zero\") } else { Ok(a.wrapping_rem(b)) }\n}\n"),
+        ("_fiat_fits", "/// SPEC 4's `fits(n, v)`: v is an n-bit signed value.\nfn _fiat_fits(n: i64, v: i64) -> bool {\n    n >= 64 || (n > 0 && (-(1i64 << (n - 1))..1i64 << (n - 1)).contains(&v))\n}\n"),
+    ] {
+        if helpers.contains(h) {
+            o.push('\n');
+            o.push_str(def);
+        }
+    }
     if any_num {
         o.push_str(
-            "\n/// A number operand as a tool writes it: decimal.\nfn _fiat_num(s: &str) -> Option<i64> {\n    s.parse().ok()\n}\n",
+            "\n/// A number operand as a tool writes it: decimal.\nfn _fiat_num(s: &str) -> Result<i64, &'static str> {\n    s.parse().map_err(|_| _FIAT_NONE)\n}\n",
         );
     }
     // entries for tools
@@ -663,13 +1154,13 @@ pub fn emit(text: &str) -> Result<String> {
             .iter()
             .enumerate()
             .map(|(j, op)| match &op.cls {
-                Some(c) => format!("{}::from_arg(_fiat_a{})?", cls[cix[&c[..]]].ty, j),
+                Some(c) => format!("{}::from_arg(_fiat_a{}).ok_or(_FIAT_NONE)?", cls[cix[&c[..]]].ty, j),
                 None => format!("_fiat_num(_fiat_a{})?", j),
             })
             .collect();
         let _ = writeln!(
             o,
-            "\nfn _fiat_e{}(a: &[&str]) -> Option<Vec<u8>> {{\n    match a {{\n        [{}] => {}({}),\n        _ => None,\n    }}\n}}",
+            "\nfn _fiat_e{}(a: &[&str]) -> Result<Vec<u8>, &'static str> {{\n    match a {{\n        [{}] => _fiat_r_{}({}),\n        _ => Err(_FIAT_NONE),\n    }}\n}}",
             i,
             pats.join(", "),
             fname,
@@ -685,10 +1176,22 @@ pub fn emit(text: &str) -> Result<String> {
          /// `None` when the operands are malformed or no form covers them.\n",
     );
     let _ = writeln!(o, "pub static BY_ID: [(&str, _fiat_Entry); {}] = [", ids.len());
-    for (i, rid) in ids {
-        let _ = writeln!(o, "    ({}, _fiat_e{}),", strlit(rid), i);
+    for (i, rid) in &ids {
+        let _ = writeln!(o, "    ({}, |a| _fiat_e{}(a).ok()),", strlit(rid), i);
     }
     o.push_str("];\n");
+    let _ = writeln!(
+        o,
+        "\n/// `BY_ID`'s entries, giving the reason for none.\nstatic _FIAT_WHY: [fn(&[&str]) -> Result<Vec<u8>, &'static str>; {}] = [{}];",
+        ids.len(),
+        ids.iter().map(|(i, _)| format!("_fiat_e{}", i)).collect::<Vec<_>>().join(", ")
+    );
+    o.push_str(
+        "\n/// Why the rule's encoder refuses the operands (as `BY_ID` takes them), or `None` when it gives\n\
+         /// bytes or there is no such rule (docs/ENCODERS.md, \"Reasons\").\n\
+         pub fn why(rule_id: &str, args: &[&str]) -> Option<&'static str> {\n    \
+         let i = BY_ID.binary_search_by(|e| e.0.cmp(rule_id)).ok()?;\n    _FIAT_WHY[i](args).err()\n}\n",
+    );
     Ok(o)
 }
 
