@@ -8,6 +8,7 @@ on stderr and exits 1.
 --rule-db writes the rule database (docs/RULEDB.md) of the library IN.fi to OUT.
 --emit-encoder writes a Python encoder module (docs/ENCODERS.md) generated from the rule database IN.
 --query Q writes the answer to query Q (docs/QUERY.md) to OUT instead of assembling.
+--meanings LIB[,LIB...] answers simulation and SMT requests on stdin (docs/SIMULATE.md).
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code | --rule-db | -
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] == '--meanings':
+        from .simulate import main as meanings_main
+        return meanings_main(argv[2:])
     a, overlays, backend, mode, q = 1, [], None, None, None
     while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model', '--emit-code', '--rule-db', '--emit-encoder', '--query'):
         if argv[a] in ('--dump-model', '--emit-code', '--rule-db', '--emit-encoder'):
