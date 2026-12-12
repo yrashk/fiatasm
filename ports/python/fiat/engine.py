@@ -102,6 +102,16 @@ def same1(x, y):
     return sameT(x.s, y.s)
 
 
+def tokkey(x):
+    """A hashable key equal for tokens same1 calls equal, or None for groups."""
+    k = x.k
+    if k == ID: return x.s
+    if k == OP: return ('o', x.s)
+    if k == STR: return ('s', x.s)
+    if k == NUM or k == POS: return (k, x.v)
+    return None
+
+
 # ------------------------------------------------------------------ model (L1)
 class Pat:
     __slots__ = ('lit', 't', 'cap', 'cls')
@@ -183,10 +193,22 @@ class G:
 
 
 FAIL = object()
+
+
+def _prec(s):
+    """Binary precedence of operator s, 0 if it is not one."""
+    c = s[0]; two = len(s) > 1
+    if c == '=': return 1 if two and s[1] == '=' else 0
+    if c == '!': return 1 if two else 0
+    if c in '<>': return 5 if two and s[1] != '=' else 1
+    return {'|': 2, '^': 3, '&': 4, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}.get(c, 0)
+
+
 TWO = ('=>', '<<', '>>', '==', '!=', '<=', '>=')
 ONE = set('-+*/%&|^~!<>=()[],:$@#{}?\x00')
 IDC = set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.')
 HEX = {c: int(c, 16) for c in '0123456789abcdefABCDEF'}
+PREC = {o: _prec(o) for o in (*TWO, *ONE)}
 
 
 class Ctx:
@@ -219,6 +241,8 @@ class World:
         self.pos = self.org = self.has_org = 0
         self.shapes = self.overshapes = None
         self.lc = None
+        self.plans = {}   # id(token list) -> (list, positions inst may change)
+        self.wix = {}   # shape candidates by chain heads and first token, per round
         self.scope = self.sy('')
         self.cell = self.count = 0
         self.dyn = ''
@@ -445,6 +469,13 @@ class World:
 
     # ------------------------------------------------------------------ expressions
     def eval(self, t):
+        if len(t) == 1:   # most expressions are one token: skip the parser
+            q = t[0]; k = q.k
+            if k == NUM: return (INT, 0, q.v, None, None)
+            if k == POS: return (INT, 1, q.v, None, None)
+            if k == ID:
+                a = self.name(q.s)
+                return a if a[4] is None else a[:4] + (None,)
         x = [t, 0]
         v = self.expr(x, 1)
         if x[1] != len(t): self.err('trailing tokens')
@@ -452,12 +483,7 @@ class World:
 
     @staticmethod
     def prec(t):
-        if t.k != OP: return 0
-        s = t.s; c = s[0]; two = len(s) > 1
-        if c == '=': return 1 if two and s[1] == '=' else 0
-        if c == '!': return 1 if two else 0
-        if c in '<>': return 5 if two and s[1] != '=' else 1
-        return {'|': 2, '^': 3, '&': 4, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7}.get(c, 0)
+        return PREC.get(t.s, 0) if t.k == OP else 0
 
     @staticmethod
     def peek(x, op):
@@ -624,23 +650,24 @@ class World:
 
     def inst(self, t, caps, hasd, d, path):
         """A statement with its captures, $ and .locals put in."""
-        o, extra = [], False
-        app = o.append
-        for x in t:
-            k = x.k
-            if k == ID:
+        e = self.plans.get(id(t))
+        if e is None or e[0] is not t:   # the entry holds t, so its id is not reused
+            e = self.plans[id(t)] = (t, [i for i, x in enumerate(t) if x.k == ID or (x.k == OP and x.s == '$')])
+        o, extra = t[:], False   # only names and $ can change: copy the rest at once
+        for i in e[1]:
+            x = t[i]
+            if x.k == ID:
                 s = x.s
                 c = caps
                 while c is not None and c.name is not s: c = c.next
                 if c is not None and c.items is None and not s.many:
-                    if len(c.t) == 1: x = c.t[0]
-                    else: x = Tok(GRP, c.t, n=len(c.t)); extra = True
+                    if len(c.t) == 1: o[i] = c.t[0]
+                    else: o[i] = Tok(GRP, c.t, n=len(c.t)); extra = True
                 elif s.local:
-                    nm = f'~{self.cell}{path}{x.s.name}' if path else self.scope.name + x.s.name
-                    x = Tok(ID, self.sy(nm), n=1)
-            elif k == OP and x.s == '$' and hasd:
-                x = Tok(POS, v=d)
-            app(x)
+                    nm = f'~{self.cell}{path}{s.name}' if path else self.scope.name + s.name
+                    o[i] = Tok(ID, self.sy(nm), n=1)
+            elif hasd:
+                o[i] = Tok(POS, v=d)
         if not extra: return o
         r, n = [], len(o)
         for i, x in enumerate(o):
@@ -700,7 +727,7 @@ class World:
         return v[0] == INT and v[2] != 0
 
     def fit(self, s, k, it, i, caps):
-        """Match shape s from line k against items it[i:]: (captures, items used), or None."""
+        """Match shape s from line k against items it[i:]: (captures, index past the items used), or None."""
         n = len(it)
         if k == len(s.l): return (caps, i) if self.allowed(s, caps) else None
         l = s.l[k]
@@ -732,22 +759,40 @@ class World:
             elif self.hit(s.l[0], t, None) is not FAIL: d += 1
         return None
 
-    def window(self, it):
-        s = self.overshapes or self.shapes
-        if s is None or not it: return None
-        was, self.lc = self.lc, {}   # instantiated lines, by item, while nothing runs
-        try:
-            t0 = self.line(it[0])
-            if not t0: return None
-            x0 = t0[0]
+    def candidates(self, x0):
+        """The shapes that can fit a statement starting with token x0, oldest last.
+
+        A shape whose first line starts with a literal word cannot fit a statement
+        that does not start with it. Shapes are declared only at top level, so the
+        chain is fixed by its heads within a round; the index is per round."""
+        heads = (self.overshapes, self.shapes)
+        ix = self.wix.get(heads)
+        if ix is None: ix = self.wix[heads] = {}
+        k = tokkey(x0)
+        r = ix.get(k) if k is not None else None
+        if r is None:
+            r, s = [], self.overshapes or self.shapes
             while s is not None:
                 l0 = s.l[0]
-                # a shape whose first line starts with a word that is not there cannot fit
-                if l0.many is None and l0.pat and l0.pat[0].lit and not same1(x0, l0.pat[0].t):
-                    s = s.older; continue
-                r = self.fit(s, 0, it, 0, None)
-                if r: return s, r[0], r[1]
+                if not (l0.many is None and l0.pat and l0.pat[0].lit and not same1(x0, l0.pat[0].t)): r.append(s)
                 s = s.older
+            if k is not None: ix[k] = r
+        return r
+
+    def window(self, it, b):
+        """The shape fitting items it[b:]: (shape, captures, items used), or None.
+
+        Leaves self.t0, the instantiated it[b], for exec to reuse when no shape fits."""
+        self.t0 = None
+        if b >= len(it) or (self.overshapes is None and self.shapes is None): return None
+        if it[b][0].k != STMT: return None
+        was, self.lc = self.lc, {}   # instantiated lines, by item, while nothing runs
+        try:
+            t0 = self.t0 = self.line(it[b])
+            if not t0: return None
+            for s in self.candidates(t0[0]):
+                r = self.fit(s, 0, it, b, None)
+                if r: return s, r[0], r[1] - b
             return None
         finally:
             self.lc = was
@@ -768,11 +813,13 @@ class World:
                 c = lookup(caps, x.t[0].s)
                 if c is not None:
                     it = it[:i] + list(c.items or []) + it[i + 1:]; continue
-            w = self.window(it[i:])
+            w = self.window(it, i)
             if w:
                 self.apply_shape(w, depth); i += w[2]
             else:
-                self.exec(x, caps, it[i][3] if it[i][2] else self.pos, it[i][4], depth); i += 1
+                # with $ given, exec instantiates exactly the line window just did
+                self.exec(x, caps, it[i][3] if it[i][2] else self.pos, it[i][4], depth, self.t0 if it[i][2] else None)
+                i += 1
 
     def first(self, h):
         return h.over if h.over else h.rules if h.rround == self.round else None
@@ -840,7 +887,8 @@ class World:
         else:
             s.gval, s.ground, s.gflow = v, self.round, self.flow
 
-    def exec(self, n, caps, d, path, depth):
+    def exec(self, n, caps, d, path, depth, pre=None):
+        """Run node n. pre: n's statement already instantiated with these captures, d and path."""
         if depth > 256: die(self.at, 'rules nest too deep')
         if n.k == IF:
             v = self.eval(self.inst(n.t, caps, 1, d, path))
@@ -848,7 +896,7 @@ class World:
                 self.err('if: condition is unknown'); v = UNKV
             self.seq(n.a if v[2] else n.b, caps, d, path, depth); return
         if n.k != STMT: die(n.w, 'rule inside a block')
-        t = self.inst(n.t, caps, 1, d, path)
+        t = pre if pre is not None else self.inst(n.t, caps, 1, d, path)
         if not t or t[0].k != ID:
             self.err('statement begins with a word'); return
         h = t[0].s; hn = h.name; r = t[1:]
@@ -916,6 +964,7 @@ class World:
         while True:
             self.round += 1; self.changed = int(self.round == 1); self.moved = self.ndecreed = 0; self.flow += 1
             self.pos = 0; self.out = bytearray(); self.errs = []; self.scope = self.sy(''); self.shapes = None
+            self.wix = {}
             if lastover is not None: lastover.older = None
             i = 0
             while i < len(top):
@@ -929,7 +978,7 @@ class World:
                     if lastover is not None: lastover.older = self.shapes
                     i += 1; continue
                 self.cell, self.count, self.dyn, self.under, self.has_org, self.at = i, 0, '', None, 0, n.w
-                w = self.window(it[i:])
+                w = self.window(it, i)
                 if w:
                     self.apply_shape(w, 0); i += w[2]
                 else:
