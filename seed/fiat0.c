@@ -133,9 +133,12 @@ static void load(const char *path, int depth) {
   char *own = sy(path)->name; int line = 0, md = 0; /* md: if/end depth inside a skipped meaning, SPEC 15 */
   for (char *s = d, *e = d + n; s <= e;) {
     char *q = memchr(s, '\n', (size_t)(e - s)); if (!q) q = e;
-    Where w = {own, ++line}; Span t = lex(s, q, w); s = q + 1; if (!t.n) continue;
-    const char *h = t.t[0].k == ID ? t.t[0].u.s->name : ""; if (md) { md += is(t.t[0], ID, k_if) - is(t.t[0], ID, k_end); continue; }
-    if ((!strcmp(h, "means") || !strcmp(h, "state") || !strcmp(h, "slice")) && !(t.n == 2 && is(t.t[1], OP, o_colon))) { md = !strcmp(h, "means") && (t.n == 1 || is(t.t[t.n-1], OP, o_arrow)); continue; } if (is(t.t[0], OP, o_at)) { if (t.n < 2 || t.t[1].k != ID) die(w, "an annotation is @word ..."); continue; }
+    Where w = {own, ++line}; Span t = lex(s, q, w); s = q + 1;
+    if (!t.n) continue;
+    const char *h = t.t[0].k == ID ? t.t[0].u.s->name : "";
+    if (md) { md += is(t.t[0], ID, k_if) - is(t.t[0], ID, k_end); continue; }
+    if ((!strcmp(h, "means") || !strcmp(h, "state") || !strcmp(h, "slice")) && !(t.n == 2 && is(t.t[1], OP, o_colon))) { md = !strcmp(h, "means") && (t.n == 1 || is(t.t[t.n-1], OP, o_arrow)); continue; }
+    if (is(t.t[0], OP, o_at)) { if (t.n < 2 || t.t[1].k != ID) die(w, "an annotation is @word ..."); continue; }
     if (is(t.t[0], ID, k_include)) {
       if (t.n != 2 || t.t[1].k != STR) die(w, "include \"path\"");
       char p[1024]; const char *sl = strrchr(path, '/'); int dl = t.t[1].u.b[0] == '/' || !sl ? 0 : (int)(sl - path + 1);
@@ -148,7 +151,8 @@ static void load(const char *path, int depth) {
     }
     if (nL == capL) L = realloc(L, sizeof *L * (size_t)(capL = capL * 2 + 256));
     L[nL++] = (Line){t, w};
-  } if (md) die((Where){own, line}, "means without end");
+  }
+  if (md) die((Where){own, line}, "means without end");
 }
 
 /* ---------------------------------------------------------------- blocks */

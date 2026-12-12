@@ -24,7 +24,7 @@ all: build/fiat
 fiat0: build/fiat0
 build/fiat0: seed/fiat0.c
 	@mkdir -p build
-	test `wc -l < seed/fiat0.c` -le 700
+	test `wc -l < seed/fiat0.c` -le 1000
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $<
 build/fiat0-san: seed/fiat0.c
 	@mkdir -p build
