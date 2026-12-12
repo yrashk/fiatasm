@@ -7,6 +7,7 @@
  * --emit-encoder writes a C99 encoder (docs/ENCODERS.md) generated from the rule database IN (run it
  * with fiat-c-encrun).
  * --query Q writes the answer to L3 query Q (docs/QUERY.md).
+ * --meanings LIB[,LIB...] answers L5 requests on stdin (docs/SIMULATE.md; fp_meanings).
  * Runs the build on a thread with a 1 GiB stack: rules nest 256 deep. */
 #include "fiat/fiat.h"
 #include <pthread.h>
@@ -19,6 +20,7 @@
 static int argc_; static char **argv_; static int rc_;
 static void *run(void *unused) {
   (void)unused;
+  if (argc_ > 1 && !strcmp(argv_[1], "--meanings")) { rc_ = fp_meanings(argc_ - 2, argv_ + 2); return NULL; }
   int a = 1, model = 0, code = 0, ruledb = 0, enc = 0, nover = 0; char *overs[256]; const char *query = NULL;
   while (a + 1 < argc_ && (!strcmp(argv_[a], "--with") || !strcmp(argv_[a], "--dump-model") || !strcmp(argv_[a], "--emit-code") ||
                            !strcmp(argv_[a], "--rule-db") || !strcmp(argv_[a], "--emit-encoder") ||
