@@ -462,6 +462,13 @@ inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds)
   Form &f = f_;
   if (phase_ == Full) {
     f.linear = std::ranges::all_of(res, [&](const Res &got) { return got && got->bytes == want_ && got->sig == f.sig; });
+    std::string seen(f.bytes.size(), 0);
+    for (const auto &cols : f.cols)
+      for (const auto &[bit, column] : cols)
+        for (size_t i = 0; i < column.size(); ++i) {
+          if (seen[i] & column[i]) f.linear = false;
+          seen[i] |= column[i];
+        }
     plan_.clear();
     auto k = f.linear || f.rel == SIZE_MAX ? std::nullopt : next_bias(f.bias, f.bytes.size());
     if (!k) phase_ = Done;

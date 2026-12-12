@@ -82,3 +82,5 @@ rule dz v
 end
 ; Page-aligned probes agree even though the statement address changes the byte.
 rule low => emit 1, $ & 255
+; Three input bits set the same flag. All three together hide the difference between OR and XOR.
+rule anybit v => emit 1, (v & 7) != 0

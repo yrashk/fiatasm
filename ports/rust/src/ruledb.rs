@@ -638,6 +638,15 @@ impl Learner {
         if let Phase::Full(want) = &s.phase {
             let f = &mut self.forms[s.f];
             f.linear = res.iter().all(|g| g.as_ref().is_some_and(|g| g.bytes == *want && g.sig == f.sig));
+            let mut seen = vec![0u8; f.bytes.len()];
+            for column in f.cols.iter().flat_map(|cols| cols.values()) {
+                for (used, bits) in seen.iter_mut().zip(column) {
+                    if *used & *bits != 0 {
+                        f.linear = false;
+                    }
+                    *used |= *bits;
+                }
+            }
             let k = if f.linear || f.rel == usize::MAX { None } else { next_bias(f.bias, f.bytes.len() as i64) };
             let Some(k) = k else {
                 s.phase = Phase::Done;

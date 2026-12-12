@@ -428,6 +428,13 @@ class Learner {
       else asks.push({ text: asks[0].text, at: ~AT });
       const res: (Answer | null)[] = yield asks;
       f.linear = res.every((got) => got !== null && same(got.bytes, want) && lib.sig(got.path) === f.sig);
+      const used = new Uint8Array(f.bytes.length);
+      for (const cols of f.cols) for (const column of cols.values()) {
+        for (let i = 0; i < column.length; i++) {
+          if (used[i] & column[i]) f.linear = false;
+          used[i] |= column[i];
+        }
+      }
       if (f.linear || f.rel < 0) return;
     }
   }
