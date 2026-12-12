@@ -609,6 +609,8 @@ inline void Stepper::fit() {
   if (f.rel != SIZE_MAX) {
     full[f.rel] = f.at_val(f.rel, f.b0(f.rel) ^ Learner::mask(f.cols[f.rel]), AT3);
     plan_.push_back({'f', SIZE_MAX, 0, std::move(full), AT3});
+  } else {
+    plan_.push_back({'f', SIZE_MAX, 0, std::move(full), ~AT});
   }
   phase_ = Full;
 }

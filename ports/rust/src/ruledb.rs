@@ -624,6 +624,8 @@ impl Learner {
                     let j = f.rel;
                     let x = f.at_val(j, f.b0(j) ^ mask(&f.cols[j]) as i64, AT3);
                     out.push((self.text(f.rule, &f.ops, &put(&v, j, x)), AT3));
+                } else {
+                    out.push((self.text(f.rule, &f.ops, &v), !AT));
                 }
                 out
             }

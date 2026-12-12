@@ -617,6 +617,10 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
     u64 *w = s->plan.v[s->plan.n - 1].vals;
     memcpy(w, v, sizeof *w * (size_t)f->nops);
     w[j] = at_val(f, j, b0(f, j) ^ mask_of(&f->cols[j]), AT3);
+  } else {
+    u64 *w = put_val(f, -1, 0);
+    memcpy(w, v, sizeof *w * (size_t)f->nops);
+    plan_add(s, 'f', -1, 0, w, ~(u64)AT);
   }
   s->phase = FULL;
 out:

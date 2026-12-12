@@ -80,3 +80,5 @@ rule dz v
     assert 1000 / (v - 3) != 999999
     emit 1, 0xE0, v
 end
+; Page-aligned probes agree even though the statement address changes the byte.
+rule low => emit 1, $ & 255

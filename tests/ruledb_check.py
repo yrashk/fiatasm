@@ -208,6 +208,7 @@ def main():
             rng = random.Random(hashlib.sha256(f"{f['id']} {f['k']}".encode()).digest())
             todo = [(at, sample(f, rng, at)) for at in (address(f, rng) for _ in range(n))]
             if any(o['rel'] is not None for o in f['ops']): todo += edges(f, rng)
+            else: todo.append((0x12345, sample(f, rng, AT)))
             for at, vals in todo:
                 t = text(pats[f['id']], f, vals)
                 want = encode(f, vals, regval, at)

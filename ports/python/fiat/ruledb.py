@@ -373,6 +373,7 @@ class Learner:
             v, want = self.full(f)
             asks = [(self.text(f.rule, ops, v), AT)]
             if f.rel >= 0: asks.append((self.text(f.rule, ops, self.put(v, f.rel, f.at(f.rel, f.b0(f.rel) ^ self.mask(f.cols[f.rel]), AT3))), AT3))
+            else: asks.append((asks[0][0], ~AT))
             res = yield asks
             f.linear = all(got is not None and got[0] == want and lib.sig(got[1]) == f.sig for got in res)
             if f.linear or f.rel < 0: return
