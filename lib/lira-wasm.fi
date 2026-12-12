@@ -4,7 +4,7 @@
 ;
 ; Architecture:
 ;   Emits a complete, valid WebAssembly 2.0 module whose Code section is a tight
-;   `loop` + `br_table` dispatch loop over 35 compact Lira bytecode ops, and whose
+;   `loop` + `br_table` dispatch loop over 46 compact Lira bytecode ops, and whose
 ;   Data section (loaded at `WASM_BASE = 0x10000`) holds the assembled Lira program
 ;   and inline data verbatim. Because `org WASM_BASE` anchors the Data section at
 ;   its exact linear-memory address, every label, `lea`, inline `emit`, and `callr`
@@ -51,7 +51,7 @@ let ctx : reg = 12
 let t0  : reg = 14
 let t1  : reg = 15
 
-; ---- Bytecode opcodes (0..34) ----
+; ---- Bytecode opcodes (0..45) ----
 
 let OP_SET   = 0
 let OP_MOV   = 1
@@ -88,7 +88,18 @@ let OP_CALLR = 31
 let OP_RET   = 32
 let OP_DEV   = 33
 let OP_GETSP = 34
-let OP_COUNT = 35
+let OP_CSET_EQ = 35
+let OP_CSET_NE = 36
+let OP_CSET_LT = 37
+let OP_CSET_GE = 38
+let OP_CSET_LE = 39
+let OP_CSET_GT = 40
+let OP_CSET_B  = 41
+let OP_CSET_AE = 42
+let OP_SHLV  = 43
+let OP_SHRV  = 44
+let OP_SARV  = 45
+let OP_COUNT = 46
 
 ; ---- Wasm local indices inside _start ----
 
@@ -209,6 +220,21 @@ rule w.case_jcc k, cmp_op
     w.else
         w.adv 7
     finish
+    br OP_COUNT - k
+end
+
+@says "emit one compare-to-value case (op, d, a, b): d = (a cmp b), the i32 result zero-extended"
+rule w.case_cset k, cmp_op
+    finish
+    w.reg_off 1
+    w.reg_off 2
+    i64.load 3, WASM_REGS
+    w.reg_off 3
+    i64.load 3, WASM_REGS
+    emit 1, cmp_op
+    i64.extend_i32_u
+    i64.store 3, WASM_REGS
+    w.adv 4
     br OP_COUNT - k
 end
 
@@ -443,6 +469,21 @@ body_start:
         w.adv 2
         br OP_COUNT - OP_GETSP
 
+        ; 35..42: OP_CSET_EQ..OP_CSET_AE
+        w.case_cset OP_CSET_EQ, 0x51        ; i64.eq
+        w.case_cset OP_CSET_NE, 0x52        ; i64.ne
+        w.case_cset OP_CSET_LT, 0x53        ; i64.lt_s
+        w.case_cset OP_CSET_GE, 0x59        ; i64.ge_s
+        w.case_cset OP_CSET_LE, 0x57        ; i64.le_s
+        w.case_cset OP_CSET_GT, 0x55        ; i64.gt_s
+        w.case_cset OP_CSET_B,  0x54        ; i64.lt_u
+        w.case_cset OP_CSET_AE, 0x5A        ; i64.ge_u
+
+        ; 43..45: OP_SHLV, OP_SHRV, OP_SARV (op, d, s): Wasm shifts take the count mod 64, as Lira does
+        w.case_alu OP_SHLV, 0x86            ; i64.shl
+        w.case_alu OP_SHRV, 0x88            ; i64.shr_u
+        w.case_alu OP_SARV, 0x87            ; i64.shr_s
+
         ; Default (invalid opcode) -> trap
         finish
         unreachable
@@ -617,6 +658,26 @@ rule jae a:reg, b:reg, t
     emit 1, OP_JAE, a, b
     emit 4, t
 end
+
+@says "compare to value: a constant x goes through t0, as for the branches"
+rule l.cset op, d:reg, a:reg, v
+    set t0, v
+    emit 1, op, d, a, t0
+end
+rule l.cset op, d:reg, a:reg, b:reg => emit 1, op, d, a, b
+
+rule cset.eq d:reg, a:reg, x => l.cset OP_CSET_EQ, d, a, x
+rule cset.ne d:reg, a:reg, x => l.cset OP_CSET_NE, d, a, x
+rule cset.lt d:reg, a:reg, x => l.cset OP_CSET_LT, d, a, x
+rule cset.ge d:reg, a:reg, x => l.cset OP_CSET_GE, d, a, x
+rule cset.le d:reg, a:reg, x => l.cset OP_CSET_LE, d, a, x
+rule cset.gt d:reg, a:reg, x => l.cset OP_CSET_GT, d, a, x
+rule cset.b  d:reg, a:reg, x => l.cset OP_CSET_B, d, a, x
+rule cset.ae d:reg, a:reg, x => l.cset OP_CSET_AE, d, a, x
+
+rule shlv d:reg, s:reg => emit 1, OP_SHLV, d, s
+rule shrv d:reg, s:reg => emit 1, OP_SHRV, d, s
+rule sarv d:reg, s:reg => emit 1, OP_SARV, d, s
 
 rule push s:reg => emit 1, OP_PUSH, s
 rule pop  d:reg => emit 1, OP_POP,  d

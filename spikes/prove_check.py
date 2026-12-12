@@ -86,6 +86,23 @@ def check_address_coverage():
         assert f'rule {rule} {detail}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing PC-relative address case')
 
+def check_cset_shift_coverage():
+    # The omitted cases alias d with x, and d with the x86-64 count register r3.
+    for arch, relation, rules, shift, shift_rules in (
+        ('x64', prove.CSET, ('x.setcc cc, d', 'x.0frr op2, r, b'), ('shlv', ('r3', 'r1')), ('shl d:reg, "cl"',)),
+        ('a64', ('cset.ge',), ('cset.ge d:reg',), ('shlv', ('r3', 'r1')), ('lslv d:reg, n:reg, m:reg',)),
+        ('rv64', ('cset.eq',), ('sltiu d:reg, s:reg, v',), ('shlv', ('r3', 'r1')), ('sll d:reg, a:reg, b:reg',)),
+    ):
+        omitted = {(relation[-1] if arch != 'x64' else 'cset.ge', ('r6', 'r0', 'r6')), shift}
+        cases = [case for case in prove.inputs(arch)
+                 if (case[0] in relation or case[0] == shift[0]) and case not in omitted]
+        diagnostics = missing_coverage(arch, cases)
+        for (op, args), patterns in zip(sorted(omitted, key=lambda case: case[0] == shift[0]), (rules, shift_rules)):
+            detail = f'missing 1 required operand case (first: {prove.statement(op, args, "")})'
+            for rule in patterns:
+                assert f'rule {rule} {detail}' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing aliased compare-to-value case and register shift case')
+
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
@@ -96,6 +113,7 @@ def main():
     check_memory_coverage()
     check_compare_coverage()
     check_address_coverage()
+    check_cset_shift_coverage()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.

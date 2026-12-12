@@ -55,8 +55,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
   - Do: read all input fields (or only zero `out` on error/unknown exit paths) whenever an output pointer may alias an input pointer.
   - Learned during M1 (`src/expr.fi`).
 
-- **Lira `div`/`rem` are unsigned and shifts require constant counts.** Fiat's expression `/` and `%` are signed truncating toward zero (with `INT64_MIN / -1` wrapping), and `<<`/`>>` take dynamic counts 0..63.
-  - Do: handle signs explicitly around Lira `div`/`rem` and loop 1-bit `shl`/`sar` for variable shift counts.
+- **Lira `div`/`rem` are unsigned.** Fiat's expression `/` and `%` are signed truncating toward zero (with `INT64_MIN / -1` wrapping).
+  - Do: handle signs explicitly around Lira `div`/`rem`. For variable shift counts use `shlv`/`shrv`/`sarv` (count mod 64, SPEC 7, `#137`); `src/` still loops 1-bit shifts from before they existed.
   - Learned during M1 (`src/expr.fi`).
 
 - **Memoized ratchet floors must be stored relative to the cell, not by absolute cell index.** In `seed/fiat0.c` `--session`, storing `Sym*` (`^<cell>.0`) in a memo entry leaked ratchet floors onto unrelated cells whenever an edit shifted cell indices.
@@ -118,6 +118,9 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **A prover that has run silently for minutes is stuck on one query.** Print each case with its time (`-v`), find the slow one, and look at both sides after `z3.simplify`. In `spikes/prove_ssa.py`, a reload came back as concatenated bytes and a 64-bit multiply then defeated bit-blasting. Keeping whole values in a shadow fixed it, and narrow results proved fast once split into their low bits and their sign-extended form.
 
 - **An expected value that is a sum can hide a wrong implementation.** `examples/ssa-native` first summed five leading-zero counts, and two deliberately broken x86-64 versions (`xor 62`, `xor 60`) still gave 230: inputs 0 and 63 are complements, so their errors cancel. Make each result land in its own digits (`((c4*100 + c3)*100 + ...)`), and break each implementation once to see the test fail (AGENTS.md rule 4).
+
+- **A rule the decoder never learned fails as "cannot decode", not as a missing rule.** `fiat --probe` listed `rule shl d:reg, "cl"` with `"`, `W:cl` (a capture), `"`, so x86-64 `shl d, cl` and `mov d, ["rip" + t]` never decoded and the first proof through them failed. Check `fiat --probe LIB </dev/null | grep 'RULE HEAD'` when a new native form will not decode.
+  - Learned during `#137`.
 
 - **`--probe` reads only the named file, not its includes.** The decoder learned 128 of 607 AArch64 rules because `lib/a64.fi` includes `gen/a64-ext.fi`. Flatten includes before probing (`tools/fm/dis.c` does), and when a decoder misses a rule, count what it learned first.
   - Learned during `#108`.
