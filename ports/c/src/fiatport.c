@@ -71,7 +71,7 @@ typedef struct { int32_t s; i64 i; Val v, last; i64 round; } G;
 
 /* ---------------------------------------------------------------- captures and items */
 typedef struct Cap Cap;
-typedef struct { int32_t n; const Cap *caps; int hasd; i64 d; const char *path; } Item;
+typedef struct { int32_t n; const Cap *caps; int hasd; i64 d; const char *path; fp_span lc; u64 lgen; } Item;  /* lc: line, cached for window lgen */
 struct Cap { int32_t name; fp_span t; const Item *items; i64 ni; int has_items; const Cap *next; };
 
 /* ---------------------------------------------------------------- context and world */
@@ -87,6 +87,7 @@ typedef struct {
 typedef struct { fp_span t; fp_where w; } Line;
 typedef struct World {
   Ctx *ctx; Arena P, S;
+  u64 lgen, lgens;
   Sym *syms; int32_t nsyms, capsyms; int32_t *htab; u64 hcap;
   G *gs; i64 ngs, capgs; i64 *gh; u64 gcap;
   Line *L; i64 nL, capL;
@@ -595,7 +596,10 @@ static void seq(World *w, const int32_t *v, i64 nv, const Cap *caps, i64 d, cons
 }
 static fp_span line_(World *w, const Item *i) {
   fp_node *n = &w->nodes[i->n]; if (n->k != FP_STMT) return (fp_span){NULL, -1};
-  return inst(w, n->t, i->caps, i->hasd, i->d, i->path);
+  if (!w->lgen) return inst(w, n->t, i->caps, i->hasd, i->d, i->path);
+  Item *m = (Item *)i;                          /* items live in writable arenas; only the cache changes */
+  if (m->lgen != w->lgen) { m->lc = inst(w, n->t, i->caps, i->hasd, i->d, i->path); m->lgen = w->lgen; }
+  return m->lc;
 }
 static int hit(World *w, const fp_sline *l, fp_span t, const Cap **c) { return t.n > 0 && match(w, l->pat, l->np, t.t, t.n, c); }
 static int agree(const Cap *caps, const Cap *m, const char *exclude) {
@@ -655,9 +659,17 @@ static int fit(World *w, int32_t si, int k, const Item *it, i64 n, i64 i, const 
 }
 static int window(World *w, const Item *it, i64 n, Win *win) {
   int32_t s = w->overshapes >= 0 ? w->overshapes : w->shapes_head;
-  if (s < 0 || line_(w, it).n <= 0) return 0;
-  for (; s >= 0; s = w->shapes[s].older) if (fit(w, s, 0, it, n, 0, NULL, win)) return 1;
-  return 0;
+  if (s < 0) return 0;
+  w->lgen = ++w->lgens;                         /* nothing runs inside a window, so lines can be cached */
+  fp_span t0 = line_(w, it); int r = 0;
+  if (t0.n > 0)
+    for (; s >= 0; s = w->shapes[s].older) {
+      const fp_sline *l0 = &w->shapes[s].l[0];   /* a shape whose first word is not there cannot fit */
+      if (l0->many < 0 && l0->np && l0->pat[0].lit && !sameT(t0.t, 1, &l0->pat[0].t, 1, NULL)) continue;
+      if (fit(w, s, 0, it, n, 0, NULL, win)) { r = 1; break; }
+    }
+  w->lgen = 0;
+  return r;
 }
 static void apply_shape(World *w, Win *win, int depth) {
   if (depth > 256) die(w, w->at, "rules nest too deep");
@@ -779,7 +791,7 @@ static void exec(World *w, int32_t node, const Cap *caps, i64 d, const char *pat
 /* ---------------------------------------------------------------- settling & isolated units */
 static void settle(World *w, const int32_t *top, i64 ntop, int32_t lastover) {
   Item *it = xrealloc(NULL, sizeof *it * (size_t)(ntop + 1));
-  for (i64 i = 0; i < ntop; i++) { it[i].n = top[i]; it[i].caps = NULL; it[i].hasd = 0; it[i].d = 0; it[i].path = ""; }
+  for (i64 i = 0; i < ntop; i++) { it[i].n = top[i]; it[i].caps = NULL; it[i].hasd = 0; it[i].d = 0; it[i].path = ""; it[i].lgen = 0; }
   for (int quiet = 0;;) {
     w->round++; w->changed = w->round == 1; w->moved = 0; w->ndecreed = 0; w->flow++;
     w->pos = 0; w->out.n = 0; w->errs.n = 0; w->scope = sy(w, ""); w->shapes_head = -1;
