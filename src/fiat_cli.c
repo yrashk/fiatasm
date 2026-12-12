@@ -308,8 +308,8 @@ static int ids_from_dump(const char *path, int nover, char **overs) {
   fp_result_free(&r);
   return got;
 }
-static void assign_rule_ids(const char *in_path, int nwith, const char **withs) {
-  ids_from_dump(in_path, nwith, (char **)withs);
+static void assign_rule_ids(const char *in_path, int nwith, char **withs) {
+  ids_from_dump(in_path, nwith, withs);
   for (int i = 0; i < g_nrules; i++) {
     if (!strstr(g_rules[i].id, "@unknown") || !g_rules[i].file[0]) continue;
     int tried = 0;   /* each file once */
@@ -1232,12 +1232,17 @@ static int run_session_mode(void) {
 /* ---- Main CLI ---- */
 
 int main(int argc, char **argv) {
-  const char *withs[16]; int nwith = 0;
+  /* Compact overlay paths into the already consumed option slots. */
+  char **withs = argv + 1;
+  int nwith = 0;
   const char *trace_out = NULL, *why_tgt = NULL, *prov_out = NULL, *names_out = NULL, *probe_lib = NULL;
   int opt_listing = 0, opt_prov_note = 0, opt_dwarf = 0, opt_cov = 0, opt_stats = 0, opt_session = 0;
   int i = 1;
   while (i < argc && argv[i][0] == '-') {
-    if (strcmp(argv[i], "--with") == 0 && i + 1 < argc) { if (nwith < 16) withs[nwith++] = argv[++i]; i++; }
+    if (strcmp(argv[i], "--with") == 0 && i + 1 < argc) {
+      withs[nwith++] = argv[i + 1];
+      i += 2;
+    }
     else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) { trace_out = argv[++i]; i++; }
     else if (strcmp(argv[i], "--why") == 0 && i + 1 < argc) { why_tgt = argv[++i]; i++; }
     else if (strcmp(argv[i], "--provenance") == 0 && i + 1 < argc) { prov_out = argv[++i]; i++; }
@@ -1269,10 +1274,11 @@ int main(int argc, char **argv) {
   fiat *f = fiat_new(&dev);
   if (!f) { fprintf(stderr, "fiat: fiat_new failed\n"); return 1; }
 
+  if (nwith > 30) { fprintf(stderr, "fiat: too many overlays\n"); fiat_free(f); return 2; }
   const char *av[64];
   int ac = 0;
   av[ac++] = "fiat";
-  for (int w = 0; w < nwith && ac + 2 < 60; w++) { av[ac++] = "--with"; av[ac++] = withs[w]; }
+  for (int w = 0; w < nwith; w++) { av[ac++] = "--with"; av[ac++] = withs[w]; }
   av[ac++] = in_path;
   av[ac++] = "<fiat:out>";
   while (i < argc && ac < 63) av[ac++] = argv[i++];

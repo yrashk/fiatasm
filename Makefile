@@ -355,7 +355,8 @@ build/fiatd: src/fiatd.c include/fiat.h build/libfiat.a
 	$(CC) -std=c99 -O2 -Wall -Wextra -pthread src/fiatd.c build/libfiat.a -o $@
 build/fiat-client: src/fiatc.c include/fiat.h build/libfiat.a
 	$(CC) -std=c99 -O2 -Wall -Wextra src/fiatc.c build/libfiat.a -o $@
-m8: build/fiat0 build/fiatd build/fiat-client
+m8: build/fiat0 build/fiat build/fiatd build/fiat-client
+	python3 spikes/cli_check.py
 	python3 spikes/m8_check.py
 wave3: build/fiat0 build/fiat-x64
 	python3 spikes/wave3_check.py
