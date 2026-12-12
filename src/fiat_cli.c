@@ -16,6 +16,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "../include/fiat.h"
+#include "../ports/c/include/fiatport.h"   /* the C port parses rules for their identity (SPEC 11) */
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -267,13 +268,53 @@ static RuleRec *find_rule(u64 ptr) {
   return NULL;
 }
 
+/* Identity is head@hash of the rule's pattern, guards and bodies, without location
+   (SPEC 11, docs/MODEL.md). Until assign_rule_ids runs, a rule's id is unknown. */
 static void compute_rule_id(RuleRec *rr) {
-  char buf[512];
-  snprintf(buf, sizeof buf, "%s:%d:%s", rr->file ? rr->file : "", rr->line, rr->head ? rr->head : "");
-  char sha[65];
-  sha256_hex((const u8 *)buf, strlen(buf), sha);
-  sha[8] = 0;
-  snprintf(rr->id, sizeof rr->id, "%s@%s", rr->head ? rr->head : "?", sha);
+  snprintf(rr->id, sizeof rr->id, "%s@unknown", rr->head ? rr->head : "?");
+}
+
+/* Fill ids from canonical model dumps of the C port: first the program with its
+   overlays, then, for rules not in it (units), the rule's own file. A rule found in
+   neither keeps head@unknown rather than a hash of something else. */
+static int ids_from_dump(const char *path, int nover, char **overs) {
+  fp_result r = fp_dump_model(path, nover, overs, NULL, NULL);
+  int got = 0;
+  if (r.ok) {
+    const char *p = (const char *)r.data, *e = p + r.size;
+    while (p < e) {
+      const char *nl = memchr(p, '\n', (size_t)(e - p)); if (!nl) nl = e;
+      const char *q = p; while (q < nl && *q == ' ') q++;
+      int kw = (size_t)(nl - q) > 5 && !memcmp(q, "rule ", 5) ? 5 : (size_t)(nl - q) > 6 && !memcmp(q, "shape ", 6) ? 6 : 0;
+      if (kw) {   /* rule HEAD@ID FILE:LINE, or shape HEAD@ID FILE:LINE */
+        const char *id = q + kw, *sp = memchr(id, ' ', (size_t)(nl - id));
+        const char *colon = NULL;
+        for (const char *c = nl - 1; sp && c > sp; c--) if (*c == ':') { colon = c; break; }
+        if (sp && colon) {
+          int line = atoi(colon + 1);
+          for (int i = 0; i < g_nrules; i++) {
+            RuleRec *rr = &g_rules[i];
+            if (rr->line == line && strlen(rr->file) == (size_t)(colon - sp - 1) && !memcmp(rr->file, sp + 1, (size_t)(colon - sp - 1)) &&
+                (size_t)(sp - id) < sizeof rr->id && strstr(rr->id, "@unknown")) {
+              memcpy(rr->id, id, (size_t)(sp - id)); rr->id[sp - id] = 0; got++;
+            }
+          }
+        }
+      }
+      p = nl + 1;
+    }
+  }
+  fp_result_free(&r);
+  return got;
+}
+static void assign_rule_ids(const char *in_path, int nwith, const char **withs) {
+  ids_from_dump(in_path, nwith, (char **)withs);
+  for (int i = 0; i < g_nrules; i++) {
+    if (!strstr(g_rules[i].id, "@unknown") || !g_rules[i].file[0]) continue;
+    int tried = 0;   /* each file once */
+    for (int j = 0; j < i && !tried; j++) tried = !strcmp(g_rules[j].file, g_rules[i].file);
+    if (!tried) ids_from_dump(g_rules[i].file, 0, NULL);
+  }
 }
 
 static int64_t cli_trace_cb(const void *record, int64_t n) {
@@ -1220,6 +1261,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  if (g_capture_events) assign_rule_ids(in_path, nwith, withs);
   fiat_bytes out = fiat_out(f);
   fiat_bytes names = fiat_names(f);
   fiat_bytes stats = fiat_stats(f);

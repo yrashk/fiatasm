@@ -263,8 +263,8 @@ LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o
-build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a
-	$(CC) -std=c99 -O2 -Wall -Wextra src/fiat_cli.c build/libfiat.a -o $@
+build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a ports/c/src/fiatport.c ports/c/include/fiatport.h
+	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include src/fiat_cli.c ports/c/src/fiatport.c build/libfiat.a -o $@
 libfiat: build/libfiat.a build/fiat-x64 build/libfiat_blob_a64.h
 	$(CC) -std=c99 -O2 -Wall -Wextra spikes/libfiat_test.c build/libfiat.a -o build/libfiat_test-x64
 	build/libfiat_test-x64 10000 build/fiat-x64
