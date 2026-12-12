@@ -149,17 +149,19 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
             )
         walk_sections.append(
             f'<section class="guide-group" id="walk-{escape(grp["id"])}">'
-            f'<h2>{escape(grp["title"])}</h2>'
-            f'<p>{escape(grp["text"])}</p>'
-            f'{"".join(steps_html)}</section>'
+            f'<div class="walk-intro"><h2>{escape(grp["title"])}</h2>'
+            f'<p>{escape(grp["text"])}</p></div><div class="walk-steps">'
+            f'{"".join(steps_html)}</div></section>'
         )
 
     vm_badge = 'Linux VM' if image_url else ('fiat.wasm' if has_fiat_wasm else 'offline')
 
     body = f'''
-<p class="kicker">0x01 // INTERACTIVE PLAYGROUND</p>
-<h1>Try Fiat in Your Browser</h1>
-<p class="lead">Open an example, edit its source in CodeMirror 6 and assemble it with <code>fiat.wasm</code>. Run Wasm output in the browser. When the Fiat AArch64 Linux image is available, use the unkernel VM to run a <code>Makefile</code> or open <code>fiat-repl</code> in the <code>xterm.js</code> terminal.</p>
+<div class="studio-head">
+  <div><p class="kicker">Interactive playground</p><h1>Try Fiat</h1></div>
+  <p>Pick an example and edit the source. Assemble with <code>fiat.wasm</code> to inspect the bytes, listing and rule trace.</p>
+  <a class="btn" href="../guides/">Read the guides →</a>
+</div>
 
 <div id="try-app" class="try-shell" data-config="{escape(json.dumps(client_cfg))}">
   <div class="sb-root" id="sb-root">
@@ -167,7 +169,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
       <div class="sb-winbar-left">
         <span class="sb-dot" aria-hidden="true"></span>
         <div class="try-modes">
-          <button type="button" class="try-mode is-active" data-try-mode="explorer">Examples Explorer</button>
+          <button type="button" class="try-mode is-active" data-try-mode="explorer">Examples</button>
           <button type="button" class="try-mode" data-try-mode="repl">fiat-repl</button>
           <button type="button" class="try-mode" data-try-mode="terminal">Terminal</button>
         </div>
@@ -176,7 +178,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
       <div class="sb-winbar-right">
         <button type="button" class="badge badge-gold" id="try-vm-status" style="cursor:pointer" title="Click to start Linux VM">{escape(vm_badge)}</button>
         <button type="button" class="copy-mini" id="sb-files-toggle">Files</button>
-        <button type="button" class="copy-mini" id="sb-term-toggle">Terminal</button>
+        <button type="button" class="copy-mini" id="sb-term-toggle">Console</button>
         <button type="button" class="copy-mini" id="sb-max-toggle">Maximize</button>
       </div>
     </div>
@@ -184,9 +186,9 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     <div class="sb-toolbar">
       <div class="sb-toolbar-grp">
         <span class="badge badge-gold" id="sb-mk-badge" hidden>Makefile</span>
-        <button type="button" class="btn btn-primary btn-sm" id="sb-run-make" hidden>&#9654; make test</button>
-        <button type="button" class="btn btn-sm" id="try-assemble-btn">&#9654; Assemble (fiat.wasm)</button>
-        <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download .bin</button>
+        <button type="button" class="btn btn-sm" id="sb-run-make" hidden>&#9654; make test</button>
+        <button type="button" class="btn btn-primary btn-sm" id="try-assemble-btn">Assemble</button>
+        <button type="button" class="btn btn-sm" id="try-download-btn" disabled>Download</button>
       </div>
       <div class="sb-toolbar-grp">
         <div class="sb-seg" role="group" aria-label="Editor keymap">
@@ -207,7 +209,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     <div class="sb-work" id="sb-work">
       <aside class="sb-sidebar" id="sb-sidebar">
-        <div class="sb-filter-wrap">
+        <div class="sb-filter-wrap"><div class="kicker">Files</div>
           <input id="sb-filter" class="sb-filter" type="search" placeholder="Filter {len(vfs)} files..." aria-label="Filter files">
         </div>
         <div class="tree-scroll" id="try-tree">Loading files...</div>
@@ -215,7 +217,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
       <div class="sb-split-panes">
         <div class="sb-editor-pane" id="sb-editor-pane">
-          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>CodeMirror 6</span></div>
+          <div class="pane-head"><span id="try-file-label">examples/hello/hello-a64.fi</span><span>Source</span></div>
           <div class="sb-editor-host" id="sb-editor-host"></div>
         </div>
 
@@ -224,10 +226,10 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
         <div class="sb-inspect-pane" id="sb-inspect-pane">
           <div class="pane-head">
             <div class="insp-tabs">
-              <button type="button" class="insp-tab is-active" data-insp-tab="hex">Hex / Bytes</button>
-              <button type="button" class="insp-tab" data-insp-tab="wasm">Browser Wasm</button>
+              <button type="button" class="insp-tab is-active" data-insp-tab="hex">Bytes</button>
+              <button type="button" class="insp-tab" data-insp-tab="wasm">Wasm</button>
               <button type="button" class="insp-tab" data-insp-tab="listing">Listing</button>
-              <button type="button" class="insp-tab" data-insp-tab="why">Why / @from</button>
+              <button type="button" class="insp-tab" data-insp-tab="why">Why</button>
               <button type="button" class="insp-tab" data-insp-tab="trace">Trace</button>
             </div>
             <span id="try-insp-meta">ready</span>

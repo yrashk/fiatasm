@@ -36,13 +36,14 @@
   function applyUrlParams() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('q')) state.q = params.get('q');
+    if (params.get('isa')) state.lib = 'isa:' + params.get('isa');
     if (params.get('lib')) state.lib = params.get('lib');
     if (params.get('layer')) state.layer = params.get('layer');
     if (window.location.hash && window.location.hash.length > 1) {
       const h = decodeURIComponent(window.location.hash.slice(1));
       const parts = h.split(':');
       if (parts.length === 2) {
-        const libCandidate = parts[0].includes('/') ? parts[0] : `lib/${parts[0]}.fi`;
+        const libCandidate = parts[0].includes('/') ? parts[0] : `isa:${parts[0]}`;
         state.lib = libCandidate;
         state.q = parts[1];
       } else {
@@ -56,7 +57,7 @@
 
   function matches(r) {
     if (state.layer !== 'all' && r.layer !== state.layer) return false;
-    if (state.lib !== 'all' && r.file !== state.lib) return false;
+    if (state.lib !== 'all' && r.file !== state.lib && 'isa:' + r.isa !== state.lib) return false;
     if (state.flags.has('from') && !r.from) return false;
     if (state.flags.has('says') && !r.says) return false;
     if (state.flags.has('proven') && !r.proven) return false;
@@ -107,6 +108,12 @@
 
   function render() {
     const filtered = allRules.filter(matches);
+    // Keep exact instruction names ahead of references in comments and bodies.
+    if (state.q) {
+      const needle = state.q.toLowerCase();
+      const priority = r => r.head.toLowerCase() === needle ? (r.layer === 'native' ? 2 : 1) : 0;
+      filtered.sort((a, b) => priority(b) - priority(a));
+    }
     if (statusEl) {
       statusEl.textContent = `${filtered.length} / ${allRules.length} rules`;
     }
@@ -216,6 +223,18 @@
       state.limit = 120;
       render();
     });
+  });
+
+  document.getElementById("reset-rules").addEventListener("click", () => {
+    qInput.value = state.q = "";
+    layerSel.value = state.layer = "all";
+    libSel.value = state.lib = "all";
+    groupSel.value = state.group = "head";
+    chips.forEach(c => c.classList.remove("is-on"));
+    state.flags.clear();
+    state.limit = 120;
+    history.replaceState(null, "", location.pathname);
+    render();
   });
 
   window.addEventListener('hashchange', function () {

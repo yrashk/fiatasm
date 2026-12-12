@@ -168,3 +168,59 @@
     }
   });
 })();
+
+// Local guide filters and reading position.
+(() => {
+  const tools = document.querySelector('.guide-tools');
+  if (tools) {
+    const rows = [...document.querySelectorAll('.guide-row')];
+    const search = tools.querySelector('input');
+    const buttons = tools.querySelectorAll('button');
+    let topic = 'All';
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const row of rows) {
+        row.hidden = (topic !== 'All' && row.dataset.topic !== topic) ||
+          !row.textContent.toLowerCase().includes(query);
+        if (!row.hidden) count++;
+      }
+      tools.querySelector('output').textContent = count ? count + (count === 1 ? ' guide' : ' guides') : 'No matches';
+    }
+    buttons.forEach(btn => btn.addEventListener('click', () => {
+      buttons.forEach(b => b.setAttribute('aria-pressed', b === btn));
+      topic = btn.textContent;
+      filter();
+    }));
+    search.addEventListener('input', filter);
+    tools.hidden = false;
+    filter();
+  }
+  document.querySelectorAll('.prose pre > code').forEach(code => {
+    const bar = document.createElement('div');
+    bar.className = 'code-label';
+    bar.textContent = code.className.replace(/^lang-/, '') || 'Code';
+    if (navigator.clipboard) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'copy-mini';
+      copy.dataset.copy = code.textContent;
+      copy.textContent = 'Copy';
+      bar.append(copy);
+    }
+    code.parentElement.before(bar);
+  });
+  const links = [...document.querySelectorAll('.doc-toc a')];
+  if (!links.length) return;
+  const headings = links.map(link => document.getElementById(link.hash.slice(1)));
+  let current;
+  function highlight() {
+    const link = links[headings.findLastIndex(h => h && h.getBoundingClientRect().top < 155)];
+    if (link === current) return;
+    current?.removeAttribute('aria-current');
+    current = link;
+    current?.setAttribute('aria-current', 'location');
+  }
+  window.addEventListener('scroll', highlight, {passive:true});
+  highlight();
+})();

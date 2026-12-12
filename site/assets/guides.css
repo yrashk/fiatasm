@@ -1,0 +1,19 @@
+.tracks,.guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; border:0; }
+.tracks section { padding:0 24px 20px; border:1px solid var(--border-strong); border-radius:14px; background:var(--surface); overflow:hidden; }
+.tracks .plate { float:none; display:block; margin:0 -24px; width:calc(100% + 48px); height:182px; background:radial-gradient(ellipse at bottom,var(--accent-soft),transparent 70%),radial-gradient(var(--border) .8px,transparent 1px) 0 0 / 14px 14px; border-bottom:1px solid var(--border); }
+.tracks h2 { margin:22px 0 0; font-size:23px; border:0; }
+.tracks ol { margin:0; padding:0; list-style:none; counter-reset:step; }
+.tracks li { counter-increment:step; }
+.tracks a { display:flex; gap:12px; align-items:baseline; color:var(--ink-muted); padding:12px 0; border-bottom:1px solid var(--border); font-size:14px; }
+.tracks a::before { content:counter(step,decimal-leading-zero); font:12px var(--font-mono); color:var(--accent); }
+.tracks li:last-child a { border:none; }
+.tracks a:hover { color:var(--ink); }
+#library { margin:58px 0 0; border:0; font-size:32px; padding:0; }
+.guide-row { color:var(--ink-muted); display:flex; flex-direction:column; align-items:start; gap:14px; padding:22px; position:relative; border:1px solid var(--border); border-radius:10px; }
+.guide-row:hover { background:var(--surface); text-decoration:none; border-color:var(--accent); }
+.guide-row::before { display:block; content:attr(data-topic); color:var(--accent); text-transform:uppercase; letter-spacing:.08em; font:11px var(--font-mono); }
+.guide-row > span { font-size:24px; position:absolute; right:20px; top:9px; }
+.guide-row h2 { border:none; padding:0; font-size:21px; margin:0 0 12px; }
+.guide-row code { order:2; margin-top:auto; color:var(--ink-dim); font-size:12px; }
+@media(max-width:950px) { .tracks { grid-template-columns:1fr; } .guide-list { grid-template-columns:repeat(2,minmax(0,1fr)); } .tracks .plate { float:right; width:32%; margin:20px 0 0 12px; border:0; } }
+@media(max-width:640px) { .guide-list { grid-template-columns:1fr; } .tracks .plate { float:none; width:100%; margin:0; height:140px; } }

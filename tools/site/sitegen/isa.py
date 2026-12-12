@@ -18,32 +18,6 @@ def load_isa_coverage(repo: Path) -> list[dict]:
     return json.loads(out)
 
 
-def _svg_bar_chart(rows: list[dict]) -> str:
-    row_h = 30
-    pad_t = 12
-    label_w = 110
-    bar_w = 520
-    right_w = 140
-    total_w = label_w + bar_w + right_w
-    total_h = pad_t + len(rows) * row_h + 10
-    parts = [
-        f'<svg viewBox="0 0 {total_w} {total_h}" width="100%" style="max-width:{total_w}px;height:auto;display:block" role="img" aria-label="ISA spec coverage comparison">'
-    ]
-    for idx, r in enumerate(rows):
-        y = pad_t + idx * row_h
-        pct = float(r['pct'])
-        w = max(3.0, bar_w * pct / 100.0) if r['implemented_spec'] > 0 else 0.0
-        fill = 'var(--ok)' if r['status'] == 'implemented' else 'var(--warn)'
-        parts.append(
-            f'<text x="0" y="{y + 15}" fill="var(--ink)" font-family="var(--font-mono)" font-size="12" font-weight="600">{escape(r["isa"])} ({escape(r["kind"])})</text>'
-            f'<rect x="{label_w}" y="{y + 4}" width="{bar_w}" height="14" rx="2" fill="var(--surface-2)" stroke="var(--border)"/>'
-            f'<rect x="{label_w}" y="{y + 4}" width="{w:.1f}" height="14" rx="2" fill="{fill}"/>'
-            f'<text x="{label_w + bar_w + 10}" y="{y + 15}" fill="var(--ink-muted)" font-family="var(--font-mono)" font-size="11.5">{r["implemented_spec"]} / {r["total_spec"]} ({pct:.1f}%)</text>'
-        )
-    parts.append('</svg>')
-    return ''.join(parts)
-
-
 def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
     pages: list[Page] = []
 
@@ -53,6 +27,7 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
     spec_total = sum(r['total_spec'] for r in rows)
     pub_rules = sum(r['public_rules'] for r in rows)
 
+    architecture_links = []
     tr_html = []
     md_rows = [
         '| ISA | Status | Kind | Library | Spec Coverage | Public Rules / Forms | Oracle |',
@@ -68,6 +43,13 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
         proof_badge = '<span class="badge badge-ok">Z3</span>' if oracle.get('smt_prover') else ''
         dis_badge = '<span class="badge badge-gold">dis</span>' if oracle.get('dis_roundtrip') else ''
         bar_cls = 'isa-bar is-planned' if r['status'] == 'planned' else 'isa-bar'
+        architecture_links.append(
+            f'<a href="{escape(r["isa"])}/" class="arch-row">'
+            f'<strong>{escape(r["isa"])}</strong><span>{escape(r["name"])}</span>'
+            f'<span class="meter"><i style="width:{r["pct"]}%"></i></span>'
+            f'<code>{r["implemented_spec"]} / {r["total_spec"]}</code>'
+            f'<b>{r["pct"]:.1f}%</b><span aria-hidden="true">→</span></a>'
+        )
         tr_html.append(
             f'<tr>'
             f'<td><a href="{escape(r["isa"])}/"><strong><code>{escape(r["isa"])}</code></strong></a><br><span style="font-size:12px;color:var(--ink-muted)">{escape(r["name"])}</span></td>'
@@ -95,11 +77,9 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
   <div class="metric-card"><div class="metric-val">100%</div><div class="metric-label">Offline parity gate</div><div class="metric-sub">tools/lint.py + isa_coverage.py</div></div>
 </div>
 
-<div class="chart-card">
-  <div class="kicker" style="margin-bottom:8px">Spec coverage by ISA</div>
-  {_svg_bar_chart(rows)}
-</div>
-
+<h2>Architecture coverage</h2>
+<div class="architectures">{"".join(architecture_links)}</div>
+<details class="isa-details"><summary>Libraries, operand forms and checks</summary>
 <div class="table-wrap">
   <table>
     <thead>
@@ -109,6 +89,7 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
   </table>
 </div>
 
+</details>
 <div class="card">
   <h3>Contribute missing ISA coverage</h3>
   <p>Pick any missing instruction family from an ISA page below and follow <a href="../guides/isa-protocol/">ISA Contribution Protocol</a>. Run locally:</p>
@@ -175,15 +156,21 @@ python3 tools/isa_coverage.py --detail air</code></pre>
       <span class="badge {"badge-ok" if fam["implemented_count"] else ""}">{fam["implemented_count"]} / {fam["total"]} ({fam["pct"]:.1f}%)</span>
     </div>
   </summary>
+  <div class="meter"><i style="width:{fam["pct"]}%"></i></div>
   <div class="mnem-grid">{"".join(tiles)}</div>
 </details>''')
             md_fams.append(f'- **{fam["name"]}** (`{fam["id"]}`): {fam["implemented_count"]} / {fam["total"]} ({fam["pct"]:.1f}%)')
 
         lib_cta = (
-            f'<a class="btn btn-primary btn-sm" href="../../rules/?lib={escape(r["library"])}">Browse {r["public_rules"]} rules in {escape(r["library"])} &rarr;</a>'
+            f'<a class="btn btn-primary btn-sm" href="../../rules/?isa={escape(isa_id)}&amp;layer=native">Browse {escape(isa_id)} encodings &rarr;</a>'
             if r['library'] else ''
         )
 
+        siblings = ''.join(
+            f'<a href="../{escape(other["isa"])}/"'
+            + (' aria-current="page"' if other["isa"] == isa_id else '')
+            + f'>{escape(other["isa"])}</a>' for other in rows
+        )
         detail_body = f'''
 <p class="kicker"><a href="../" style="color:var(--ink-muted)">0x04 // ISAs</a> / {escape(isa_id)}</p>
 <h1>{escape(r["name"])}</h1>
@@ -195,6 +182,8 @@ python3 tools/isa_coverage.py --detail air</code></pre>
   <a class="btn btn-sm" href="{REPO_URL}/blob/master/docs/isa/{escape(isa_id)}.json" target="_blank" rel="noopener">docs/isa/{escape(isa_id)}.json</a>
 </div>
 
+<nav class="isa-nav" aria-label="Architectures">{siblings}</nav>
+<details class="isa-details"><summary>Verification, registers and manuals</summary>
 <div class="card-grid">
   <div class="card">
     <h3>Oracle &amp; Verification</h3>
@@ -214,15 +203,16 @@ python3 tools/isa_coverage.py --detail air</code></pre>
   </div>
 </div>
 
-<h2>Instruction Families &amp; Mnemonic Heatmap</h2>
+</details>
+<h2>Instruction families</h2>
 <p class="lead" style="margin-bottom:12px">Select a green tile to open its rule. Select a dim tile to copy the coverage command for that missing mnemonic.</p>
 
 <div class="isa-filter-bar">
-  <input id="isa-search" type="search" placeholder="Filter mnemonics in {escape(isa_id)}... (press /)" aria-label="Filter mnemonics">
+  <input id="isa-search" type="search" placeholder="Find a family or mnemonic…" aria-label="Filter mnemonics">
   <button type="button" class="chip is-on" data-isa-filter="all">All</button>
   <button type="button" class="chip" data-isa-filter="ok">Covered ({r["implemented_spec"]})</button>
   <button type="button" class="chip" data-isa-filter="miss">Missing ({r["total_spec"] - r["implemented_spec"]})</button>
-  <span class="rules-status" id="isa-filter-status"></span>
+  <button type="button" id="fold-all" class="chip">Collapse all</button><span class="rules-status" id="isa-filter-status" aria-live="polite"></span>
 </div>
 
 {"".join(fam_cards)}

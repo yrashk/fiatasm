@@ -185,3 +185,27 @@
   text-overflow: ellipsis;
 }
 .graph-rel-item:hover { background: var(--surface-2); }
+
+.graph-board { display:grid; grid-template-columns:265px minmax(0,1fr); background:var(--surface); border:1px solid var(--border-strong); border-radius:14px; overflow:hidden; }
+.graph-controls { padding:22px; align-content:start; border:0; font:14px var(--font-sans); gap:12px; }
+.graph-controls strong { font-size:18px; }
+.graph-controls > span:not(#gcount) { width:100%; text-transform:uppercase; letter-spacing:.1em; margin-top:10px; font:11px var(--font-mono); }
+.graph-controls label { gap:3px; }
+.graph-controls input { accent-color:var(--accent); }
+.graph-controls input[type=search],.graph-controls select,.issue-heading input { width:100%; min-width:0; border:1px solid var(--border-strong); color:var(--ink); background:var(--code-bg); border-radius:6px; height:38px; padding:0 12px; }
+.graph-controls #greset { margin:0; padding:8px 14px; }
+.graph-stage { height:100%; min-height:520px; margin:0; border:0; border-left:1px solid var(--border); background:radial-gradient(var(--border) .8px,transparent 1px) 0 0 / 18px 18px,var(--code-bg); }
+.graph-legend { pointer-events:none; }
+.issue-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; margin:46px 0 20px; }
+.issue-heading h2 { margin:0; padding:0; border:0; font-size:30px; }
+.issue-heading input { max-width:340px; }
+[data-section=issues] td:nth-child(2) a { color:var(--ink); font-size:15px; font-weight:550; }
+@media(max-width:800px) {
+  .graph-board { grid-template-columns:minmax(0,1fr); }
+  .graph-stage { height:450px; min-height:0; }
+  .graph-controls { padding:14px; gap:8px; }
+  .graph-controls select { flex:1 1 110px; }
+}
+.zoom-tools { position:absolute; right:12px; top:12px; display:grid; gap:4px; }
+.zoom-tools button { width:36px; height:36px; font-size:20px; color:var(--ink); background:var(--surface); border:1px solid var(--border-strong); border-radius:6px; cursor:pointer; }
+.zoom-tools button:hover { color:var(--accent); }

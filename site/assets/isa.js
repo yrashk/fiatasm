@@ -14,13 +14,14 @@
     let total = 0;
     cards.forEach(function (card) {
       const items = Array.from(card.querySelectorAll('.mnem'));
+      const family = card.querySelector('summary > div').textContent.toLowerCase();
       let cardShown = 0;
       items.forEach(function (el) {
         total += 1;
         const ok = el.classList.contains('mnem-ok');
         const name = (el.dataset.mnem || el.textContent || '').toLowerCase();
         const matchMode = mode === 'all' || (mode === 'ok' && ok) || (mode === 'miss' && !ok);
-        const matchQ = !query || name.includes(query);
+        const matchQ = !query || family.includes(query) || name.includes(query);
         const visible = matchMode && matchQ;
         el.hidden = !visible;
         if (visible) {
@@ -29,11 +30,24 @@
         }
       });
       card.hidden = cardShown === 0;
+      if (query || mode !== 'all') card.open = !card.hidden;
     });
+    updateFold();
     if (statusEl) {
       statusEl.textContent = `${shown} / ${total} mnemonics`;
     }
   }
+
+  const fold = document.getElementById('fold-all');
+  function updateFold() {
+    fold.textContent = cards.some(c => !c.hidden && c.open) ? 'Collapse all' : 'Expand all';
+  }
+  fold.addEventListener('click', () => {
+    const expand = !cards.some(c => !c.hidden && c.open);
+    cards.forEach(c => { if (!c.hidden) c.open = expand; });
+    updateFold();
+  });
+  cards.forEach(c => c.addEventListener('toggle', updateFold));
 
   if (input) {
     input.addEventListener('input', function () {

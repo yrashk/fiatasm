@@ -166,3 +166,7 @@ Newest first. Date, what, why, what would change it.
 ## 2026-12-12 – Show one instruction before the full encoder
 
 The homepage pairs a static SVG with the same register example in the encoder. Readers can follow the bytes before choosing a target. Keep the diagram inline so it inherits the page theme. If more examples need diagrams, generate their labels from the Lira sample table.
+
+## 2026-12-12 – Link ISA mnemonics across libraries
+
+An architecture can split its instructions across several generated libraries. The rule browser searches them together for links such as `#x64:add` and puts exact native rule names first. Keep file filters for inspecting a single library. Revisit the lookup if the ISA catalog starts supplying rule IDs.

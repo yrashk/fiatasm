@@ -385,19 +385,20 @@ if (app) {
     for (const path of Object.keys(vfs).sort()) {
       if (needle && !path.toLowerCase().includes(needle)) continue;
       const parts = path.split('/');
-      const top = parts[0] === 'examples' ? `examples/${parts[1]}` : parts[0];
+      const top = parts[0] === 'examples' && parts.length > 2 ? `examples/${parts[1]}` : parts[0];
       if (!groups.has(top)) groups.set(top, []);
       groups.get(top).push(path);
     }
 
     treeEl.innerHTML = '';
+    if (!groups.size) treeEl.textContent = 'No matching files.';
     for (const [dir, files] of groups.entries()) {
       const det = document.createElement('details');
       det.className = 'tree-dir';
       if (needle || dir === dirOf(currentPath) || dir === 'examples/hello' || dir === 'examples/wasm') det.open = true;
       const hasMk = Boolean(vfs[`${dir}/Makefile`]);
       const sum = document.createElement('summary');
-      sum.innerHTML = `<span>${dir}/</span>${hasMk ? '<span class="tree-mk">Makefile</span>' : ''}`;
+      sum.innerHTML = `<span>${dir.replace(/^examples\//, '')}/</span>${hasMk ? '<span class="tree-mk">Makefile</span>' : ''}`;
       det.appendChild(sum);
       for (const f of files) {
         const btn = document.createElement('button');
@@ -431,7 +432,7 @@ if (app) {
 
     if (mkBadgeEl) mkBadgeEl.hidden = !proj.hasMakefile;
     if (runMakeBtn) {
-      runMakeBtn.textContent = `\u25B6 ${proj.runLabel}`;
+      runMakeBtn.textContent = proj.runLabel;
       runMakeBtn.title = proj.runCmd;
       runMakeBtn.dataset.runCmd = proj.runCmd;
       runMakeBtn.hidden = !proj.runCmd;
@@ -573,7 +574,19 @@ if (app) {
     });
   }
 
-  if (filesToggleBtn) filesToggleBtn.addEventListener('click', () => sbSidebar.classList.toggle('is-hidden'));
+  if (filesToggleBtn) {
+    const narrow = matchMedia('(max-width: 720px)');
+    function showFiles(show) {
+      sbSidebar.classList.toggle('is-hidden', !show);
+      filesToggleBtn.setAttribute('aria-expanded', String(show));
+    }
+    showFiles(!narrow.matches);
+    narrow.addEventListener('change', () => showFiles(!narrow.matches));
+    filesToggleBtn.addEventListener('click', () => showFiles(sbSidebar.classList.contains('is-hidden')));
+    treeEl.addEventListener('click', e => {
+      if (narrow.matches && e.target.closest('.tree-file')) showFiles(false);
+    });
+  }
   if (termToggleBtn) {
     termToggleBtn.addEventListener('click', () => {
       termPane.classList.toggle('is-hidden');

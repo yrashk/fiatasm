@@ -6,6 +6,8 @@ import hashlib
 from html import escape
 from pathlib import Path
 
+from .plates import plate
+
 SITE_URL = 'https://fiatasm.org/'
 REPO_URL = 'https://github.com/yrashk/fiatasm'
 ASSETS = Path(__file__).resolve().parents[3] / 'site' / 'assets'
@@ -104,6 +106,7 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
     for mj in page.module_js:
         js_tags.append(f'<script type="module" src="{asset_href(root, mj)}"></script>')
 
+    illustration = plate(page.nav) if page.path != 'guides/' and page.nav and page.nav not in ('home', 'try') else ''
     main_cls = ' class="wide"' if page.wide else ''
     canonical = SITE_URL + page.path
 
@@ -147,7 +150,8 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
       </div>
     </div>
   </header>
-  <main{main_cls}>
+  <main{main_cls} data-section="{page.nav}">
+{illustration}
 {page.body}
   </main>
   <footer>

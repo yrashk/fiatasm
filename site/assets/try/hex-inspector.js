@@ -126,12 +126,13 @@ export function renderHexInspector(container, bytes, maxBytes = 2048) {
     return `<button type="button" class="hx-seg ${r.cls}" style="flex:${pct.toFixed(2)}" data-jump-off="${r.start}" title="${r.name}: 0x${r.start.toString(16)}..0x${r.end.toString(16)} (${r.detail})"><span>${r.name}</span></button>`;
   }).join('');
 
-  // 2. Crisp Non-Wrapping 3-Column Hex Table (Offset | 16 Bytes | ASCII)
+  // Leave room for offsets and the matching ASCII column.
+  const columns = container.clientWidth >= 620 ? 16 : container.clientWidth >= 355 ? 8 : 4;
   const rows = [];
-  for (let off = 0; off < shown; off += 16) {
+  for (let off = 0; off < shown; off += columns) {
     const bCells = [];
     const aCells = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < columns; i++) {
       const p = off + i;
       if (p < shown) {
         const val = bytes[p];
@@ -201,7 +202,7 @@ export function renderHexInspector(container, bytes, maxBytes = 2048) {
   container.querySelectorAll('[data-jump-off]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const off = Number(btn.dataset.jumpOff);
-      const rowOff = off & ~15;
+      const rowOff = off - off % columns;
       const row = grid.querySelector(`[data-row-off="${rowOff}"]`);
       if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
       highlightOff(off);

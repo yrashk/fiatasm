@@ -100,7 +100,7 @@ Rules carry meanings (SPEC 15, `#108`). RV64IM, RV64 F/D/A/Zb*, AArch64 integer 
 
 ## Writing and website
 
-The homepage follows `add r0, r1` from Lira to x86-64 bytes. The interactive encoder opens on the same registers. The guides index lists source paths.
+The homepage follows `add r0, r1` from Lira to x86-64 bytes. The interactive encoder opens on the same registers. Guides group related topics into reading paths and support filename search. The ISA browser links to rules across generated libraries.
 
 `AGENTS.md` calls for a Humanizer pass on repository prose. The first pass revised the README, published guides and fiatasm.org page copy (#154).
 

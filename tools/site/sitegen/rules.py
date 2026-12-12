@@ -256,6 +256,9 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
         f'<option value="{escape(k)}">{escape(v)}</option>' for k, v in LAYER_META.items()
     ]
     lib_opts = [f'<option value="all">All libraries ({len(libs)})</option>'] + [
+        f'<option value="isa:{isa}">{isa} – all libraries</option>'
+        for isa in sorted(NATIVE_ISAS.values())
+    ] + [
         f'<option value="{escape(lb)}">{escape(lb)}</option>' for lb in libs
     ]
 
@@ -280,16 +283,19 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
 </div>
 
 <div id="rules-app" data-json="rules.json" data-repo="{REPO_URL}">
+  <aside class="rule-filters">
+    <div class="filter-title">Filters <button class="copy-mini" type="button" id="reset-rules">Clear all</button></div>
   <div class="rules-toolbar">
-    <input id="rule-search" type="search" placeholder="Filter by mnemonic, pattern, @from, @says, @proven, or body... (press /)" aria-label="Search rules">
-    <select id="rule-layer" aria-label="Filter by layer">{"".join(layer_opts)}</select>
-    <select id="rule-lib" aria-label="Filter by library">{"".join(lib_opts)}</select>
-    <select id="rule-group-mode" aria-label="Grouping mode">
-      <option value="head">Group by mnemonic (precedence)</option>
+    <input id="rule-search" type="search" placeholder="Search code or mnemonic…" aria-label="Search rules">
+    <label for="rule-layer">Layer</label><select id="rule-layer" aria-label="Filter by layer">{"".join(layer_opts)}</select>
+    <label for="rule-lib">ISA or library</label><select id="rule-lib" aria-label="Filter by library">{"".join(lib_opts)}</select>
+    <label for="rule-group-mode">Results</label><select id="rule-group-mode" aria-label="Grouping mode">
+      <option value="head">By mnemonic</option>
       <option value="flat">Flat list</option>
     </select>
   </div>
   <div class="rules-chips">
+    <span class="filter-label">Rule properties</span>
     <button type="button" class="chip" data-rule-chip="from">@from cited</button>
     <button type="button" class="chip" data-rule-chip="says">@says noted</button>
     <button type="button" class="chip" data-rule-chip="proven">@proven</button>
@@ -299,6 +305,7 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     <button type="button" class="chip" data-rule-chip="guard">Class guards</button>
     <span class="rules-status" id="rules-status">Loading {stats["rule_count"]} rules...</span>
   </div>
+  </aside>
   <div id="rules-list">
     <noscript><p>Enable JavaScript to filter rules interactively, or inspect <a href="rules.json">rules.json</a>.</p></noscript>
   </div>

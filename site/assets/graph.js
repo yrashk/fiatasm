@@ -183,7 +183,7 @@
       for (const n of nodes) {
         if (!vis.has(n)) continue;
         const qHit = q && (String(n.n) === q || (n.title || '').toLowerCase().includes(q));
-        const hi = !focus || n === focus || fset.has(n) || qHit;
+        const hi = q ? qHit : !focus || n === focus || fset.has(n);
         const rad = r(n);
         ctx.globalAlpha = hi ? 1 : 0.16;
         ctx.fillStyle = pal.map[key(n)] || pal.muted;
@@ -201,7 +201,7 @@
         }
         if (k >= 0.85 || n === focus || qHit || n.kind === 'epic') {
           ctx.fillStyle = pal.ink;
-          ctx.font = `${Math.max(9, 10.5 / k)}px var(--font-mono, monospace)`;
+          ctx.font = `${Math.max(9, 10.5 / k)}px monospace`;
           ctx.fillText(`#${n.n}`, n.x + rad + 3 / k, n.y + 3 / k);
         }
       }
@@ -291,11 +291,15 @@
       renderPin(pin);
       draw();
     });
+    function zoom(factor) {
+      k = Math.min(4, Math.max(0.25, k * factor));
+      draw();
+    }
+    $('g-in').addEventListener('click', () => zoom(1.3));
+    $('g-out').addEventListener('click', () => zoom(1 / 1.3));
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      k = Math.min(4.0, Math.max(0.25, k * f));
-      draw();
+      zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12);
     }, { passive: false });
 
     function refresh() {
@@ -314,9 +318,18 @@
     if (resetBtn) resetBtn.addEventListener('click', () => { k = 1.0; tx = 0; ty = 0; pin = null; renderPin(null); draw(); });
 
     window.addEventListener('resize', resize);
+    new MutationObserver(refresh).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     pal = palette();
     refilter();
     legend();
     resize();
   }
 })();
+
+const issueFilter = document.getElementById('issue-filter');
+issueFilter.addEventListener('input', () => {
+  const query = issueFilter.value.trim().toLowerCase();
+  document.querySelectorAll('main tbody tr').forEach(row => {
+    row.hidden = !row.textContent.toLowerCase().includes(query);
+  });
+});

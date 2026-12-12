@@ -130,13 +130,18 @@
         `<div class="bf-cell" data-rline="${f.line}"><span class="bf-bits">${f.bits}</span><span class="bf-name">${f.name}</span><span class="bf-val">${f.val}</span></div>`
       ).join('');
       bytesEl.innerHTML = enc.bytes.map((b) =>
-        `<span class="byte-chip" data-rline="${b.line}" title="${b.label}">${b.hx}</span>`
+        `<button type="button" class="byte-chip" data-rline="${b.line}" aria-label="${b.label} ${b.hx}">
+          <small>${b.label}</small>${b.hx}
+          <span class="bits">${[...bin(parseInt(b.hx, 16), 8)].map(bit => `<i class="bit-${bit}">${bit}</i>`).join('')}</span>
+        </button>`
       ).join('');
 
       const light = (ln) => {
         inst.querySelectorAll('[data-rline]').forEach((el) => el.classList.toggle('is-lit', ln !== null && Number(el.dataset.rline) === ln));
       };
       inst.querySelectorAll('.byte-chip, .bf-cell').forEach((el) => {
+        el.addEventListener('focus', () => light(Number(el.dataset.rline)));
+        el.addEventListener('blur', () => light(null));
         el.addEventListener('mouseenter', () => light(Number(el.dataset.rline)));
         el.addEventListener('mouseleave', () => light(null));
       });
@@ -145,7 +150,7 @@
     inst.querySelectorAll('[data-di-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         curMode = btn.dataset.diMode;
-        inst.querySelectorAll('[data-di-mode]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        inst.querySelectorAll('[data-di-mode]').forEach((b) => b.setAttribute('aria-pressed', b === btn));
         populateRegs();
         renderInstrument();
       });
@@ -171,21 +176,20 @@
 
     function showXray(idx) {
       const x = XRAY_DATA[idx];
-      rib.querySelectorAll('.xray-grp').forEach((b, i) => b.classList.toggle('is-active', i === idx));
+      rib.querySelectorAll('.xray-grp').forEach((b, i) => b.setAttribute('aria-pressed', i === idx));
       tr.innerHTML = `
-        <div class="xray-step"><div class="xray-step-k">01 // EMITTED INSTRUCTION</div><div class="xray-step-v">${x.off}: ${x.asm}</div></div>
-        <div class="xray-step"><div class="xray-step-k">02 // RULE CHAIN</div><div class="xray-step-v">${x.lira}<br><a href="${x.link}">${x.native}</a></div></div>
-        <div class="xray-step"><div class="xray-step-k">03 // MANUAL CITATION</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
-        <div class="xray-step"><div class="xray-step-k">04 // VERIFICATION</div><div class="xray-step-v"><a href="verify/#lira-lowering-verification">${x.evidence}</a></div></div>
+        <div class="xray-step"><div class="xray-step-k">Instruction</div><div class="xray-step-v">${x.off}: ${x.asm}</div></div>
+        <div class="xray-step"><div class="xray-step-k">Lira → x86-64</div><div class="xray-step-v">${x.lira}<br><a href="${x.link}">${x.native}</a></div></div>
+        <div class="xray-step"><div class="xray-step-k">Manual</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
+        <div class="xray-step"><div class="xray-step-k">Verification</div><div class="xray-step-v"><a href="verify/#lira-lowering-verification">${x.evidence}</a></div></div>
       `;
     }
 
     rib.innerHTML = XRAY_DATA.map((x, i) =>
-      `<button type="button" class="xray-grp${i === 0 ? ' is-active' : ''}" data-xidx="${i}"><span class="xray-off">${x.off}</span>${x.bytes}</button>`
+      `<button type="button" class="xray-grp" data-xidx="${i}"><span class="xray-off">${x.off}</span><span>${x.bytes}</span><strong>${x.asm}</strong></button>`
     ).join('');
     rib.querySelectorAll('.xray-grp').forEach((btn) => {
       btn.addEventListener('click', () => showXray(Number(btn.dataset.xidx)));
-      btn.addEventListener('mouseenter', () => showXray(Number(btn.dataset.xidx)));
     });
     showXray(0);
   }
@@ -202,7 +206,18 @@
     };
     function selectHost(h) {
       const ok = new Set(ROUTES[h] || []);
-      circ.querySelectorAll('[data-chost]').forEach((b) => b.classList.toggle('is-active', b.dataset.chost === h));
+      const start = 30 + Object.keys(ROUTES).indexOf(h) * 60;
+      const routes = circ.querySelector('.routes');
+      routes.replaceChildren();
+      // Five equal-height rows in the SVG and both lists.
+      circ.querySelectorAll('[data-ctarget]').forEach((target, i) => {
+        if (!ok.has(target.dataset.ctarget)) return;
+        const end = 30 + i * 60;
+        const curve = document.createElementNS(routes.namespaceURI, 'path');
+        curve.setAttribute('d', `M0 ${start} H44 C165 ${start} 155 ${end} 276 ${end} H320`);
+        routes.append(curve);
+      });
+      circ.querySelectorAll('[data-chost]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.chost === h));
       circ.querySelectorAll('[data-ctarget]').forEach((t) => {
         const hit = ok.has(t.dataset.ctarget);
         t.classList.toggle('is-lit', hit);
@@ -211,7 +226,6 @@
     }
     circ.querySelectorAll('[data-chost]').forEach((b) => {
       b.addEventListener('click', () => selectHost(b.dataset.chost));
-      b.addEventListener('mouseenter', () => selectHost(b.dataset.chost));
     });
     selectHost('x64');
   }

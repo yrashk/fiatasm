@@ -252,15 +252,20 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
   <div class="metric-card"><div class="metric-val"><a href="{REPO_URL}/issues/new" target="_blank" rel="noopener">+ New</a></div><div class="metric-label">File an issue</div><div class="metric-sub">GitHub tracker</div></div>
 </div>
 
+<div class="graph-board">
 <div class="graph-controls">
+  <strong>Explore connections</strong>
   <input id="gq" type="search" placeholder="Find #N or title..." aria-label="Search graph">
+  <span>Items</span>
   <label><input type="checkbox" id="g-open" checked> open</label>
   <label><input type="checkbox" id="g-closed" checked> closed</label>
   <label><input type="checkbox" id="g-pr" checked> PRs</label>
   <label><input type="checkbox" id="g-iso" checked> isolated</label>
+  <span>Relationships</span>
   <label><input type="checkbox" id="l-closes" checked> closes</label>
   <label><input type="checkbox" id="l-sub" checked> sub</label>
   <label><input type="checkbox" id="l-mention" checked> mention</label>
+  <span>Display</span>
   <select id="ga" aria-label="Filter by area"><option value="">All areas</option></select>
   <select id="gc" aria-label="Color by">
     <option value="status">Color: status</option>
@@ -277,13 +282,18 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
 
 <div class="graph-stage" id="gwrap" data-src="graph.json">
   <canvas id="gcanvas"></canvas>
+  <div class="zoom-tools">
+    <button type="button" aria-label="Zoom in" id="g-in">+</button>
+    <button type="button" aria-label="Zoom out" id="g-out">−</button>
+  </div>
   <div class="graph-legend" id="glegend"></div>
   <div class="graph-hint" id="ghint">laying out graph...</div>
   <div class="graph-tip" id="gtip" hidden></div>
   <aside class="graph-pin" id="gpin" hidden></aside>
 </div>
 
-<h2>Open Issues</h2>
+</div>
+<div class="issue-heading"><h2>Open issues</h2><input type="search" id="issue-filter" placeholder="Filter by title, label or #…" aria-label="Filter open issues"></div>
 <div class="table-wrap">
   <table>
     <thead><tr><th class="num">#</th><th>Title</th><th>Labels</th><th>Updated</th></tr></thead>
