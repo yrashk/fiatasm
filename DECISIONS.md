@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-12. Cycle through AND, OR and XOR for the register opcode tests (`#79`). Three substitutions per CPU exercise each operation once as the original and once as the replacement. Add the reverse cases if an encoder error escapes this set.
+
 - 2026-12-12. Check opcode swaps against a complete replacement statement (`#79`). A counterexample alone would also accept an accidental register change. One byte mask covers the two bits that distinguish x86-64 ADD and SUB and the single bit on AArch64 and RV64. Revisit the mask format for changes spanning multiple bytes.
 
 - 2026-12-12. Use `make check-site` for changes confined to site assets and the static generator. CPU proofs took minutes and missed broken pages. Local checks and CI share the path list in `tools/local_checks.py`. Keep the full suite for mixed changes and playground image inputs. Revisit if the assembler or image build starts consuming files on that list.
