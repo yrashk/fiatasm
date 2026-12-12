@@ -8,7 +8,7 @@ import { die } from './diag.ts';
 import type { Where } from './diag.ts';
 import { isMany, isOp, isWord, indexOfOp, word } from './tokens.ts';
 import type { Toks } from './tokens.ts';
-import { Rule, Shape, capPat, litPat, stmt } from './nodes.ts';
+import { NO_NOTES, Rule, Shape, capPat, litPat, stmt } from './nodes.ts';
 import type { Arm, Node, Not, Pat, Pattern, SLine } from './nodes.ts';
 import { resolve } from './loader.ts';
 import type { World } from './world.ts';
@@ -81,6 +81,7 @@ export function parse(w: World, out: Node[], p: number, inner: boolean): number 
     } else if (isWord(h, 'rule')) {
       if (t.length === 1) { p = parseShape(w, out, p, at); continue; }
       const means = w.meant.get(line) ?? null;
+      const notes = w.notes.get(line) ?? NO_NOTES;
       const a = indexOfOp(t, '=>');
       const arms: Arm[] = [];
       let pat: Pat[];
@@ -89,7 +90,7 @@ export function parse(w: World, out: Node[], p: number, inner: boolean): number 
         markCaps(pat, true);
         const body: Node[] = [];
         add(body, stmt(t.slice(a + 1), at));
-        arms.push({ guard: [], body });
+        arms.push({ guard: [], body, notes: NO_NOTES });
         p++;
       } else {
         pat = pattern(w, t.slice(1), at);
@@ -98,19 +99,20 @@ export function parse(w: World, out: Node[], p: number, inner: boolean): number 
         if (!beginsOp(w, p, '|')) {
           const body: Node[] = [];
           p = parse(w, body, p, true);
-          arms.push({ guard: [], body });
+          arms.push({ guard: [], body, notes: NO_NOTES });
         } else while (beginsOp(w, p, '|')) {   // | GUARD => STATEMENT, or | GUARD and a block
           const { toks: x, at: xw } = L[p];
+          const an = w.notes.get(L[p]) ?? NO_NOTES;
           const b = indexOfOp(x, '=>');
           const body: Node[] = [];
-          if (b >= 0) { add(body, stmt(x.slice(b + 1), xw)); arms.push({ guard: x.slice(1, b), body }); p++; }
-          else { p = parse(w, body, p + 1, true); arms.push({ guard: x.slice(1), body }); }
+          if (b >= 0) { add(body, stmt(x.slice(b + 1), xw)); arms.push({ guard: x.slice(1, b), body, notes: an }); p++; }
+          else { p = parse(w, body, p + 1, true); arms.push({ guard: x.slice(1), body, notes: an }); }
         }
         if (!atEnd(w, p)) die(at, 'block has no end');
         p++;
       }
       markCaps(pat, false);
-      add(out, new Rule(at, pat, arms, means));
+      add(out, new Rule(at, pat, arms, means, notes));
     } else if (isWord(h, 'end') || isWord(h, 'else')) die(at, isWord(h, 'end') ? 'stray end' : 'stray else');
     else { add(out, stmt(t, at)); p++; }
   }
@@ -119,7 +121,7 @@ export function parse(w: World, out: Node[], p: number, inner: boolean): number 
 
 /** `rule` alone: shape lines up to `=> [if GUARD]`, then the body up to `end`. The next line. */
 function parseShape(w: World, out: Node[], p: number, at: Where): number {
-  const L = w.lines;
+  const L = w.lines, p0 = p;
   let q = p + 1;
   while (q < L.length && !beginsOp(w, q, '=>')) q++;
   if (q === L.length) die(at, 'shape has no =>');
@@ -163,6 +165,6 @@ function parseShape(w: World, out: Node[], p: number, at: Where): number {
   p = parse(w, body, q + 1, true);
   if (!atEnd(w, p)) die(at, 'block has no end');
   for (const l of lines) markLine(l, false);
-  add(out, new Shape(at, lines, guard, body));
+  add(out, new Shape(at, lines, guard, body, w.notes.get(L[p0]) ?? NO_NOTES));
   return p + 1;
 }

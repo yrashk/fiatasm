@@ -14,7 +14,7 @@
 import { unreachable } from './diag.ts';
 import type { Where } from './diag.ts';
 import type { Tok, Toks } from './tokens.ts';
-import type { Body, Extra, Meaning, Node, Pattern, SLine } from './nodes.ts';
+import type { Body, Extra, Meaning, Node, Notes, Pattern, SLine } from './nodes.ts';
 import { parseProgram } from './engine.ts';
 import type { Program } from './engine.ts';
 import type { Reader, Sym, World } from './world.ts';
@@ -81,6 +81,9 @@ class Emitter {
     return `meaning(${this.where(m.at)}, ${pat}, [${m.lines.map((t) => this.toks(t)).join(', ')}])`;
   }
 
+  /** Annotations (SPEC 13): token lists, each starting with `@`. Emitted only when there are some. */
+  notes(ns: Notes): string { return '[' + ns.map((t) => this.toks(t)).join(', ') + ']'; }
+
   /** A shape line as built.ts's LineSpec: [gap/block symbol, lo, hi, exclusions, pattern]. */
   line(l: SLine): string {
     switch (l.kind) {
@@ -100,12 +103,15 @@ class Emitter {
       case 'stmt': return `stmt(${this.toks(n.toks)}, ${w})`;
       case 'if': return `if_(${this.toks(n.cond)}, ${this.body(n.then, ind)}, ${this.body(n.else, ind)}, ${w})`;
       case 'rule': {
-        const arms = '[' + n.arms.map((m) => `[${this.toks(m.guard)}, ${this.body(m.body, ind + 1)}]`).join(', ') + ']';
-        const means = n.means !== null ? `, ${this.meaning(n.means)}` : '';
-        return `rule(${w}, ${this.pat(n.pat)}, ${arms}${means})`;
+        const arms = '[' + n.arms.map((m) => `[${this.toks(m.guard)}, ${this.body(m.body, ind + 1)}${m.notes.length ? ', ' + this.notes(m.notes) : ''}]`).join(', ') + ']';
+        const means = n.means !== null ? this.meaning(n.means) : 'null';
+        const tail = n.notes.length ? `, ${means}, ${this.notes(n.notes)}` : n.means !== null ? `, ${means}` : '';
+        return `rule(${w}, ${this.pat(n.pat)}, ${arms}${tail})`;
       }
-      case 'shape':
-        return `shape(${w}, [${n.lines.map((l) => this.line(l)).join(', ')}], ${this.toks(n.guard)}, ${this.body(n.body, ind)})`;
+      case 'shape': {
+        const notes = n.notes.length ? ', ' + this.notes(n.notes) : '';
+        return `shape(${w}, [${n.lines.map((l) => this.line(l)).join(', ')}], ${this.toks(n.guard)}, ${this.body(n.body, ind)}${notes})`;
+      }
       default: return unreachable(n);
     }
   }

@@ -1,7 +1,8 @@
 // loader.ts – read source files into lexed lines; fiat0's load().
 //
 // Layer: port L0/L1. Follows `include` (cycle limit 64) and builds `use` units on the spot
-// (units.ts, SPEC 10.2), appending their exports as `let` lines. Annotations (`@word ...`) are
+// (units.ts, SPEC 10.2), appending their exports as `let` lines. Annotations (`@word ...`) stack
+// onto the next line appended (World.notes); those above means/state/slice/include/use are
 // dropped. Meanings and `state`/`slice` declarations (SPEC 15) never run but are kept for tools:
 // a meaning attaches to the closest preceding `rule NAME` header line (docs/MODEL.md), else it
 // goes to World.extras with the declarations, in load order.
@@ -33,6 +34,7 @@ export function load(w: World, path: string, depth: number): void {
   let last: Line | null = null, rd = 0;
   // open: a meaning whose body is still being read, and its if/end depth
   let open: { readonly m: Meaning; depth: number } | null = null;
+  let pending: Toks[] = [];   // annotations waiting for the line they describe
   for (const raw of text.split('\n')) {
     n++;
     const at: Where = [path, n];
@@ -46,6 +48,7 @@ export function load(w: World, path: string, depth: number): void {
       continue;
     }
     if ((h === 'means' || h === 'state' || h === 'slice') && !(t.length === 2 && isOp(t[1], ':'))) {
+      pending = [];   // the model keeps annotations on rules, arms and shapes only
       if (h !== 'means') { w.extras.push({ kind: h, toks: t.slice(1), at }); continue; }
       const a = indexOfOp(t, '=>');
       // fiat0 skips meanings unread: a malformed standalone pattern is dropped, no error
@@ -63,7 +66,7 @@ export function load(w: World, path: string, depth: number): void {
       last = null;
       continue;
     }
-    if (isOp(t[0], '@')) { if (t.length < 2 || t[1].kind !== 'id') die(at, 'an annotation is @word ...'); continue; }
+    if (isOp(t[0], '@')) { if (t.length < 2 || t[1].kind !== 'id') die(at, 'an annotation is @word ...'); pending.push(t); continue; }
     let line: Line | null = null;
     if (rd) {
       if (h === 'if' || (h === 'rule' && !hasArrow(t))) rd++;
@@ -71,6 +74,7 @@ export function load(w: World, path: string, depth: number): void {
     } else if (h === 'rule' && t.length > 1) {
       last = line = { toks: t, at }; rd = Number(!hasArrow(t));
     } else last = null;
+    if (h === 'include' || h === 'use') pending = [];
     if (h === 'include') {
       const a = t[1];
       if (t.length !== 2 || a.kind !== 'str') die(at, 'include "path"');
@@ -84,7 +88,9 @@ export function load(w: World, path: string, depth: number): void {
       loadUnit(w, resolve(path, u.s), p.sym, depth + 1, at);
       continue;
     }
-    w.lines.push(line ?? { toks: t, at });
+    const entry = line ?? { toks: t, at };
+    if (pending.length) { w.notes.set(entry, pending); pending = []; }
+    w.lines.push(entry);
   }
   if (open) die([path, n], 'means without end');
 }

@@ -10,7 +10,8 @@
 // SYMS; -1 stands for none.
 import { Rule, Shape, Meaning, Session, World, linkProgram, runProgram } from './engine.ts';
 import type { Body, Decl, Extra, Node, Not, Pat, Pattern, Program, Reader, SLine, Sym, Tok, Toks, Where } from './engine.ts';
-import { capPat, litPat, stmt } from './nodes.ts';
+import { NO_NOTES, capPat, litPat, stmt } from './nodes.ts';
+import type { Notes } from './nodes.ts';
 
 /** A generated module, as imported. */
 export interface Generated {
@@ -25,6 +26,8 @@ export interface Generated {
 type NotSpec = readonly [number, Pattern | null];
 /** A shape line as emitted: (gap or block symbol or -1, lo, hi (-1: a block), exclusions, pattern). */
 type LineSpec = readonly [number, number, number, readonly NotSpec[], Pattern];
+/** A rule arm as emitted: guard, body and, when it has some, its annotations. */
+type ArmSpec = readonly [Toks, Body, Notes?];
 
 /** Constructors the generated build(b) calls. All are arrow fields, so the module can destructure them. */
 export class Builder {
@@ -64,13 +67,14 @@ export class Builder {
   stmt = (t: Toks, w: Where): Node => stmt(t, w);
   if_ = (t: Toks, a: Body, b: Body, w: Where): Node => ({ kind: 'if', cond: t, then: a, else: b, at: w });
   meaning = (w: Where, pat: Pattern | null, lines: Toks[]): Meaning => new Meaning(w, pat, lines);
-  rule = (w: Where, pat: Pattern, arms: readonly (readonly [Toks, Body])[], means: Meaning | null = null): Node =>
-    new Rule(w, pat, arms.map(([guard, body]) => ({ guard, body })), means);
-  shape = (w: Where, lines: readonly LineSpec[], guard: Toks, body: Body): Node =>
+  /** arms: [guard, body] or [guard, body, notes]; notes: annotations, each token list from `@`. */
+  rule = (w: Where, pat: Pattern, arms: readonly ArmSpec[], means: Meaning | null = null, notes: Notes = NO_NOTES): Node =>
+    new Rule(w, pat, arms.map(([guard, body, an]) => ({ guard, body, notes: an ?? NO_NOTES })), means, notes);
+  shape = (w: Where, lines: readonly LineSpec[], guard: Toks, body: Body, notes: Notes = NO_NOTES): Node =>
     new Shape(w, lines.map(([many, lo, hi, nots, pat]): SLine =>
       many < 0 ? { kind: 'line', pat }
         : hi < 0 ? { kind: 'block', name: this.need(many) }
-          : { kind: 'gap', name: this.need(many), lo, hi, nots: nots.map(([has, p]): Not => (has >= 0 ? { kind: 'has', name: this.need(has) } : { kind: 'pat', pat: p ?? [] })) }), guard, body);
+          : { kind: 'gap', name: this.need(many), lo, hi, nots: nots.map(([has, p]): Not => (has >= 0 ? { kind: 'has', name: this.need(has) } : { kind: 'pat', pat: p ?? [] })) }), guard, body, notes);
   decl = (kind: string, t: Toks, w: Where): Decl => {
     if (kind !== 'state' && kind !== 'slice') throw new Error(`generated model: bad declaration ${kind}`);
     return { kind, toks: t, at: w };

@@ -1,7 +1,7 @@
 // nodes.ts – the parsed model (L1): statements, conditionals, rules, shapes, meanings, declarations.
 //
 // Layer: port L1. What parser.ts builds from source and built.ts builds from generated code; the
-// dump (model.ts) renders it. After parsing, a node's structure never changes. The only mutable
+// dump (model.ts) renders it. Annotations are kept on rules, arms and shapes as `notes`. After parsing, a node's structure never changes. The only mutable
 // fields are the links settling and linking rewire each round: Rule.older/overlay, Shape.older.
 import type { Where } from './diag.ts';
 import type { Tok, Toks } from './tokens.ts';
@@ -30,7 +30,12 @@ export type Body = readonly Node[];
 
 export const stmt = (toks: Toks, at: Where): Stmt => ({ kind: 'stmt', toks, at });
 
-export interface Arm { readonly guard: Toks; readonly body: Body }
+/** Annotations (SPEC 13): token lists, each starting with `@`. Inert: never part of identity, never run. */
+export type Notes = readonly Toks[];
+export const NO_NOTES: Notes = [];
+
+/** A rule arm: guard tokens (empty: always), body, and the annotations on its `|` line. */
+export interface Arm { readonly guard: Toks; readonly body: Body; readonly notes: Notes }
 
 export class Rule {
   readonly kind = 'rule';
@@ -39,10 +44,11 @@ export class Rule {
   readonly head: Sym;
   readonly arms: readonly Arm[];
   readonly means: Meaning | null;   // its attached meaning, for tools; never runs
+  readonly notes: Notes;            // annotations on its header line
   older: Rule | null = null;        // the next rule down with the same head
   overlay = false;
-  constructor(at: Where, pat: Pattern, arms: readonly Arm[], means: Meaning | null) {
-    this.at = at; this.pat = pat; this.head = headSym(pat); this.arms = arms; this.means = means;
+  constructor(at: Where, pat: Pattern, arms: readonly Arm[], means: Meaning | null, notes: Notes = NO_NOTES) {
+    this.at = at; this.pat = pat; this.head = headSym(pat); this.arms = arms; this.means = means; this.notes = notes;
   }
 }
 
@@ -63,9 +69,10 @@ export class Shape {
   readonly body: Body;
   /** The literal token every fitting window starts with, or null (the first-word skip). */
   readonly lead: Tok | null;
+  readonly notes: Notes;        // annotations on its `rule` line
   older: Shape | null = null;   // the next shape down
-  constructor(at: Where, lines: readonly SLine[], guard: Toks, body: Body) {
-    this.at = at; this.lines = lines; this.guard = guard; this.body = body;
+  constructor(at: Where, lines: readonly SLine[], guard: Toks, body: Body, notes: Notes = NO_NOTES) {
+    this.at = at; this.lines = lines; this.guard = guard; this.body = body; this.notes = notes;
     const l0 = lines[0];
     this.lead = l0.kind === 'line' && l0.pat.length && l0.pat[0].lit ? l0.pat[0].tok : null;
   }

@@ -69,7 +69,7 @@ export interface Tracer {
   rule(r: Rule, k: number): void;
 }
 
-/** A loaded, lexed source line. Identity matters: meanings attach to a header line object. */
+/** A loaded, lexed source line. Identity matters: meanings and annotations attach to a line object. */
 export interface Line { readonly toks: Toks; readonly at: Where }
 
 export class World {
@@ -80,6 +80,7 @@ export class World {
   lines: Line[] = [];
   extras: Extra[] = [];   // state, slice and standalone or unattached meanings, in load order
   readonly meant = new Map<Line, Meaning>();   // rule header line -> its attached meaning
+  readonly notes = new Map<Line, Toks[]>();     // line -> the annotations stacked above it (SPEC 13)
   readonly files = new Map<string, string | null>();   // file() reads, cached for the build
 
   // settling (settle.ts, exec.ts)

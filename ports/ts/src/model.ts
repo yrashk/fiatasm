@@ -2,7 +2,7 @@
 //
 // Layer: port L1. The dump renders what the engine parsed, the same in every port (make portcheck).
 // Rule identity is `head@hash`: the first 8 hex digits of SHA-256 over the canonical lines of the
-// rule's pattern, guards and bodies, without locations or annotations (SPEC 11). Strings are latin-1,
+// rule's pattern, guards and bodies, without locations or annotations (SPEC 11); annotations dump as `note` lines after it. Strings are latin-1,
 // one char per byte. Meanings and state declarations (SPEC 15) are dumped too, outside identity.
 // No dependencies: SHA-256 is written out below.
 import { unreachable } from './diag.ts';
@@ -10,12 +10,12 @@ import type { Where } from './diag.ts';
 import { headName } from './tokens.ts';
 import type { Tok, Toks } from './tokens.ts';
 import { headSym } from './nodes.ts';
-import type { Body, Extra, Meaning, Node, Pattern, Rule, Shape } from './nodes.ts';
+import type { Arm, Body, Extra, Meaning, Node, Notes, Pattern, Rule, Shape } from './nodes.ts';
 import { parseProgram } from './engine.ts';
 import type { Program } from './engine.ts';
 import type { Reader } from './world.ts';
 
-export const VERSION = 'fiat-model 1';
+export const VERSION = 'fiat-model 2';
 
 /** One token, canonically (also how L3 queries print tokens). Numbers print as signed 64-bit decimals. */
 function tok(x: Tok): string {
@@ -74,6 +74,7 @@ export function node(n: Node, ind: number, out: string[]): void {
       const text = ruleText(n);
       out.push(`${sp}rule ${n.head.name}@${digest(text)} ${where(n.at)}`);
       for (const l of text) out.push(sp + l);
+      noteLines(n.notes, n.arms, ind + 1, out);
       if (n.means !== null) {   // outside identity: the meaning is not the rule
         out.push(`${sp}  means ${where(n.means.at)}`);
         meaningLines(n.means, ind + 2, out);
@@ -85,11 +86,21 @@ export function node(n: Node, ind: number, out: string[]): void {
       const text = shapeText(n);
       out.push(`${sp}shape ${shapeId(n, text)} ${where(n.at)}`);
       for (const l of text) out.push(sp + l);
+      noteLines(n.notes, [], ind + 1, out);
       out.push(`${sp}end`);
       break;
     }
     default: unreachable(n);
   }
+}
+
+/** Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order. */
+function noteLines(notes: Notes, arms: readonly Arm[], ind: number, out: string[]): void {
+  const sp = '  '.repeat(ind);
+  for (const t of notes) out.push(rstrip(`${sp}note @${toks(t.slice(1))}`));
+  arms.forEach((m, k) => {
+    for (const t of m.notes) out.push(rstrip(`${sp}note arm ${k} @${toks(t.slice(1))}`));
+  });
 }
 
 /** A meaning's body, one line per statement, nested by if/else/end. */
