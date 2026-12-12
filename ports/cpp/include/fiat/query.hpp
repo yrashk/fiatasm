@@ -8,6 +8,8 @@
 //   rules HEAD      the rules for HEAD in the order the engine tries them
 //   class NAME      the rules with a capture of class NAME, in model order
 //   show ID         the model of the rules and shapes whose identity is ID
+//   means ID        the meanings of the rules and standalone meanings with identity ID, as trees
+//   notes @WORD     the rules and shapes annotated @WORD, with those annotations
 // Invariants: trees describe the final round, the one whose bytes are the image; a root is a
 // frame entered with an empty stack and carries the location of its top-level statement (the
 // window's first, for a shape). Recording costs nothing without a query: Trace is the world's
@@ -154,6 +156,116 @@ inline void walk(const World &w, std::span<const NodeId> nodes, std::vector<Node
   return v;
 }
 
+// A meaning statement (SPEC 15) as a fully bracketed tree; expressions by SPEC 4 precedence.
+class MeaningTree {
+ public:
+  MeaningTree(const World &w, const ModelWriter &m, std::span<const Tok> t, const Where &at) : w_(w), m_(m), t_(t), at_(at) {}
+
+  // One statement, without its if/else/end structure.
+  std::string stmt() {
+    auto id = t_.empty() ? nullptr : as<Id>(t_[0]);
+    if (!id) bad();
+    const std::string &h = w_.S(id->sym).name;
+    i_ = 1;
+    if (h == "if") return end("if " + expr(1));
+    if (h == "else" || h == "end") return end(h);
+    if (h == "trap") {
+      auto s = t_.size() == 2 ? as<Str>(t_[1]) : nullptr;
+      if (!s) bad();
+      return "trap " + ModelWriter::quote(*s->s);
+    }
+    if (h == "store" && op(Op::LParen)) {
+      std::vector<std::string> a = args();
+      if (a.size() != 3) bad();
+      return end("store " + a[0] + " " + a[1] + " " + a[2]);
+    }
+    std::string dest = h;
+    if (op(Op::LBrack)) { const std::string e = expr(1); need(Op::RBrack); dest = "(index " + h + " " + e + ")"; }
+    need(Op::Eq);
+    const std::string e = expr(1);
+    return end(dest == "pc" ? "pc " + e : "set " + dest + " " + e);
+  }
+  [[noreturn]] void bad() const { die(at_, "not a meaning statement: " + m_.toks(t_)); }
+
+ private:
+  const World &w_;
+  const ModelWriter &m_;
+  std::span<const Tok> t_;
+  const Where &at_;
+  size_t i_ = 0;
+
+  bool op(Op o) {
+    if (i_ < t_.size()) if (auto x = as<Op>(t_[i_]); x && *x == o) { i_++; return true; }
+    return false;
+  }
+  void need(Op o) { if (!op(o)) bad(); }
+  std::string end(std::string s) const { if (i_ != t_.size()) bad(); return s; }
+  // Comma-separated expressions after '(' up to its ')'.
+  std::vector<std::string> args() {
+    std::vector<std::string> a;
+    if (op(Op::RParen)) return a;
+    for (;;) {
+      a.push_back(expr(1));
+      if (op(Op::RParen)) return a;
+      need(Op::Comma);
+    }
+  }
+  std::string atom() {
+    if (i_ >= t_.size()) bad();
+    const Tok &x = t_[i_++];
+    if (auto n = as<Num>(x)) return std::to_string(n->v);
+    if (auto s = as<Str>(x)) return ModelWriter::quote(*s->s);
+    if (auto o = as<Op>(x)) {
+      if (*o == Op::LParen) { std::string e = expr(1); need(Op::RParen); return e; }
+      if (*o == Op::Minus) return "(neg " + atom() + ")";
+      if (*o == Op::Tilde) return "(not " + atom() + ")";
+      if (*o == Op::Bang) return "(lnot " + atom() + ")";
+      if (*o == Op::Dollar) return "$";
+      bad();
+    }
+    auto id = as<Id>(x);
+    if (!id) bad();
+    const std::string &n = w_.S(id->sym).name;
+    if (op(Op::LParen)) {
+      std::string o = "(" + n;
+      for (const auto &a : args()) o += " " + a;
+      return o + ")";
+    }
+    if (op(Op::LBrack)) { std::string e = expr(1); need(Op::RBrack); return "(index " + n + " " + e + ")"; }
+    return n;
+  }
+  std::string expr(int lv) {
+    std::string a = atom();
+    while (i_ < t_.size()) {
+      auto o = as<Op>(t_[i_]);
+      const int p = o ? eval_detail::prec[static_cast<size_t>(*o)] : 0;
+      if (!p || p < lv) break;
+      i_++;
+      a = "(" + std::string(text(*o)) + " " + a + " " + expr(p + 1) + ")";
+    }
+    return a;
+  }
+};
+
+// A meaning's statements as trees, two spaces per level under its header.
+inline void means_lines(const World &w, const ModelWriter &m, const Meaning &mn, Out &out) {
+  int d = 1;
+  for (const Toks &t : mn.lines) {
+    MeaningTree x(w, m, t, mn.w);
+    const std::string s = x.stmt();
+    if (s == "else" || s == "end") d--;
+    if (d < 1) x.bad();
+    out.push_back(std::string(static_cast<size_t>(2 * d), ' ') + s);
+    if (s.starts_with("if ") || s == "else") d++;
+  }
+  if (d != 1) die(mn.w, "means without end");
+}
+
+// A standalone meaning's identity: its head and the digest of its pattern line.
+[[nodiscard]] inline std::string means_id(const World &w, const ModelWriter &m, const Meaning &mn) {
+  return w.S(as<Id>(mn.pat[0].t)->sym).name + "@" + ModelWriter::digest({"  pat " + m.pattern(mn.pat)});
+}
+
 // Settle pr on eng, traced by whatever the world holds. The image; throws as run_program does.
 [[nodiscard]] inline std::string settle(Engine &eng, const Program &pr) {
   eng.settle(pr.top, pr.lastover);
@@ -233,8 +345,51 @@ template <Reader R = decltype(&read_file)>
     }
     if (hits.empty()) die({}, "query: no rule or shape " + arg);
     for (NodeId n : hits) m.node(w.nodes[n], 0, out);
+  } else if (verb == "means") {
+    Program pr = parse_program(path, args, overlays, std::move(read));
+    const World &w = *pr.w;
+    const ModelWriter m(w);
+    size_t hits = 0;
+    for (NodeId n : walk(pr))
+      if (auto rn = std::get_if<RuleNode>(&w.nodes[n].v); rn && m.rule_id(w.rules[rn->r]) == arg) {
+        hits++;
+        const auto &mn = w.rules[rn->r].means;
+        out.push_back("means " + arg + " " + (mn ? where_text(mn->w) : std::string("none")));
+        if (mn) means_lines(w, m, *mn, out);
+      }
+    for (const Extra &e : w.extras)
+      if (auto mp = std::get_if<SharedMeaning>(&e); mp && (*mp)->has_pat && means_id(w, m, **mp) == arg) {
+        hits++;
+        out.push_back("means " + arg + " " + where_text((*mp)->w));
+        means_lines(w, m, **mp, out);
+      }
+    if (!hits) die({}, "query: no rule or meaning " + arg);
+  } else if (verb == "notes") {
+    if (arg.size() < 2 || arg[0] != '@') die({}, "query: notes @WORD");
+    const std::string word = arg.substr(1);
+    Program pr = parse_program(path, args, overlays, std::move(read));
+    const World &w = *pr.w;
+    const ModelWriter m(w);
+    auto has = [&](const Notes &ns) {
+      Notes o;
+      for (const Toks &t : ns)
+        if (auto id = as<Id>(t[1]); id && w.S(id->sym).name == word) o.push_back(t);
+      return o;
+    };
+    for (NodeId n : walk(pr)) {
+      const Node &x = w.nodes[n];
+      const auto rn = std::get_if<RuleNode>(&x.v);
+      const Notes notes = has(rn ? w.rules[rn->r].notes : w.shapes[std::get<ShapeNode>(x.v).s].notes);
+      std::vector<Arm> arms;
+      bool any = !notes.empty();
+      if (rn)
+        for (const Arm &a : w.rules[rn->r].arms) { arms.push_back(Arm{{}, {}, has(a.notes)}); any |= !arms.back().notes.empty(); }
+      if (!any) continue;
+      out.push_back((rn ? "rule " + m.rule_id(w.rules[rn->r]) : "shape " + m.shape_id(w.shapes[std::get<ShapeNode>(x.v).s])) + " " + where_text(x.w));
+      m.note_lines(notes, arms, 1, out);
+    }
   } else {
-    die({}, "query: encode TEXT, line FILE:LINE, rules HEAD, class NAME or show ID");
+    die({}, "query: encode TEXT, line FILE:LINE, rules HEAD, class NAME, show ID, means ID or notes @WORD");
   }
   std::string s;
   for (const auto &l : out) { s += l; s += '\n'; }
