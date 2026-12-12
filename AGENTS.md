@@ -77,6 +77,14 @@ To break out, ask: *what bug, decision or unblocked work does this step produce?
 
 Every deferred finding, known limitation or stand-in to replace goes to an existing GitHub issue (comment there) or a new one (`area:*`, `kind:*`, gate, failing example) and is reflected in `STATUS.md` before stopping. Never leave a silent `TODO` in chat alone.
 
+## Bug priorities
+
+Use the highest reproduced impact and prefix bug titles with P0, P1 or P2. See [Bug priorities in Fiat](docs/BUG_PRIORITIES.md) for examples and evidence.
+
+- **P0 – Wrong code or data loss.** Wrong bytes for a supported instruction are P0, even for one operand or address. Include miscompiles, stale resident output, silent truncation and overwritten inputs. Investigate these first.
+- **P1 – Required operation fails.** Valid input fails, hangs or crashes, invalid input bypasses a required check, or a proof gate misses a planted error. Escalate confirmed wrong code on supported input to P0.
+- **P2 – Limited defect with correct output.** Examples include an incomplete diagnostic, a listing error or unnecessary fallback with identical bytes.
+
 ## Issue tracking and workload claiming
 
 Issues in `yrashk/fiatasm` are the coordination bus between agent sessions (modeled on `yrashk/ycxx`).
