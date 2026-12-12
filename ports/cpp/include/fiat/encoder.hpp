@@ -13,7 +13,11 @@
 //                         bytes, or std::nullopt when no form covers the operands (assemble with the
 //                         engine then)
 //   by_id, find_rule(id)  rule identity -> entry taking the operands as strings (a register by name or
-//                         value, a number in decimal), sorted by id: the analogue of Python's BY_ID
+//                         value, a number in decimal), sorted by id: the analogue of Python's BY_ID.
+//                         An entry's why(args) is the reason it refuses, std::nullopt when it gives bytes
+//   why(id, args)         the same by rule id (docs/ENCODERS.md, "Reasons"); std::nullopt for no such rule
+//   _fiat_rule_RULEFN     RULEFN with a leading `const char *&why` out-parameter: the reason, when it
+//                         refuses (a static string)
 //
 // Names: a function is the rule's head and one word per operand (its class, or `n` for a number),
 // joined by `_`, every character outside [A-Za-z0-9_] written `_`, a leading digit prefixed and a C++
@@ -25,6 +29,10 @@
 // least its neg. Bytes are kept as little-endian 64-bit words (forms reach ~32 bytes): base XOR the
 // columns of the differing operand bits XOR sign. Columns that form a field (runs(), as the reference
 // finds them) are one shift and mask per word they touch; other columns are one test-and-XOR each.
+// Carried conditions (docs/ENCODERS.md): once a form's operands fit, the guards and leading asserts of
+// its arm (carried()) are checked through _fiat_ok, with SPEC 4 helpers emitted only when some form has
+// one. Forms without carried conditions get no such code. A refusal's reason is the first fitting
+// form's first failing condition, or `no form takes the operands`; texts match the reference byte for byte.
 // Invariants: the output depends only on the database text and its file name; same input, same bytes.
 #pragma once
 #include <algorithm>
@@ -82,7 +90,7 @@ struct Op {
 
 struct Form {
   std::string id;
-  int k = 0;
+  int k = 0, arm = 0;  // arm: the rule's arm the form comes from (its path's first RULE-ID ARM)
   Bytes bytes;
   bool pc = false, linear = false;
   std::vector<Op> ops;
@@ -90,11 +98,16 @@ struct Form {
 
 struct Rule { std::string id, head; std::vector<std::string> pat; std::string where; };
 
+// An arm of a rule in the model section: its guard's tokens, and its top-level body statements as tokens
+// (`stmt` lines; any other line at that depth, an `if`, as {"if"}).
+struct Arm { std::vector<std::string> guard; std::vector<std::vector<std::string>> body; };
+
 // A parsed rule database: rules in model order, classes (in order, registers in order) and forms.
 struct Db {
   std::vector<Rule> rules;
   std::vector<std::pair<std::string, std::vector<std::pair<std::string, int64_t>>>> classes;
   std::vector<Form> forms;
+  std::map<std::string, std::vector<Arm>> arms;  // rule id -> arms, in order
 
   [[nodiscard]] const std::vector<std::pair<std::string, int64_t>> &cls(const std::string &c) const {
     for (const auto &[n, r] : classes)
@@ -127,6 +140,25 @@ struct Db {
   return w;
 }
 
+// Model tokens: a string literal whole (`"(?:\\.|[^"\\])*"`), else a run of non-space (`\S+`).
+[[nodiscard]] inline std::vector<std::string> tokens(std::string_view l) {
+  std::vector<std::string> t;
+  auto sp = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'; };
+  for (size_t i = 0; i < l.size();) {
+    if (sp(l[i])) { i++; continue; }
+    size_t j = i + 1;
+    if (l[i] == '"') {
+      while (j < l.size() && l[j] != '"' && !(l[j] == '\\' && (j + 1 == l.size() || l[j + 1] == '\n'))) j += l[j] == '\\' ? 2 : 1;
+      if (j < l.size() && l[j] == '"') { t.emplace_back(l.substr(i, j + 1 - i)); i = j + 1; continue; }
+      j = i + 1;
+    }
+    while (j < l.size() && !sp(l[j])) j++;
+    t.emplace_back(l.substr(i, j - i));
+    i = j;
+  }
+  return t;
+}
+
 [[nodiscard]] inline std::string_view strip(std::string_view s) {
   while (!s.empty() && std::string_view(" \t\r\n\v\f").find(s.front()) != std::string_view::npos) s.remove_prefix(1);
   while (!s.empty() && std::string_view(" \t\r\n\v\f").find(s.back()) != std::string_view::npos) s.remove_suffix(1);
@@ -148,6 +180,7 @@ struct Db {
   if (at(0) != "fiat-ruledb 1") throw Die{"not a fiat-ruledb 1 file"};
   Db db;
   size_t i = 1;
+  std::vector<Arm> *arms = nullptr;  // the arms of the top-level rule being read, if any
   for (; at(i) != "forms"; i++) {
     const std::string_view l = at(i), s = strip(l);
     if (l.starts_with("class ")) db.classes.emplace_back(std::string(l.substr(6)), std::vector<std::pair<std::string, int64_t>>{});
@@ -159,7 +192,11 @@ struct Db {
       const auto w = words(s, true);
       auto pat = words(strip(at(i + 1)).substr(4), true);
       db.rules.push_back({w[1], pat[0], pat, w.size() > 2 ? w[2] : std::string()});
-    }
+      arms = l.starts_with(" ") ? nullptr : &db.arms[w[1]];
+    } else if (arms && l.starts_with("  arm") && (l.size() == 5 || l[5] == ' ')) arms->push_back({tokens(l.substr(5)), {}});
+    else if (arms && !arms->empty() && l.size() > 4 && l.starts_with("    ") && l[4] != ' ')
+      arms->back().body.push_back(l.starts_with("    stmt ") ? tokens(l.substr(9)) : std::vector<std::string>{"if"});
+    else if (!l.starts_with(" ")) arms = nullptr;
   }
   for (i++; at(i) != "end"; i++) {
     const auto w = words(at(i));
@@ -168,7 +205,8 @@ struct Db {
     auto need = [&](size_t n) { if (w.size() < n) throw Die{"rule database: short " + k + " line"}; };
     auto form = [&]() -> Form & { if (db.forms.empty()) throw Die{"rule database: " + k + " outside a form"}; return db.forms.back(); };
     auto op = [&]() -> Op & { if (form().ops.empty()) throw Die{"rule database: " + k + " outside an op"}; return form().ops.back(); };
-    if (k == "form") { need(3); db.forms.push_back({w[1], std::stoi(w[2]), {}, false, false, {}}); }
+    if (k == "form") { need(3); db.forms.push_back({w[1], std::stoi(w[2]), 0, {}, false, false, {}}); }
+    else if (k == "path") { need(3); form().arm = std::stoi(w[2]); }
     else if (k == "bytes") { need(2); form().bytes = hex_bytes(w[1]); }
     else if (k == "pc") form().pc = true;
     else if (k == "op") { need(5); form().ops.push_back({w[1], w[2] == "num" ? std::nullopt : std::optional(w[2]), w[4], {}, {}, std::nullopt, {}}); }
@@ -193,7 +231,7 @@ inline bool reserved(std::string_view s) {
     "template", "this", "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "union", "unsigned",
     "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
     // names of the generated header, and macros the standard headers may define
-    "std", "fiat_encoder", "regs", "info", "from_name", "from_value", "bytes", "rule", "by_id", "find_rule",
+    "std", "fiat_encoder", "regs", "info", "from_name", "from_value", "bytes", "rule", "by_id", "find_rule", "why",
     "NULL", "EOF", "errno", "assert", "offsetof"};
   return kw.contains(s);
 }
@@ -286,6 +324,131 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
   std::string o;
   for (char c : s) o += c == '\n' || c == '\r' ? ' ' : c;
   return o;
+}
+
+// Carried conditions (docs/ENCODERS.md): guards and asserts of the model, compiled to C++ over the
+// generated header's SPEC 4 helpers (_fiat_add ..., 64-bit wrap; errors stick in _fiat_e). Every binary
+// operator is a helper call taking its operands as one braced list, so they are evaluated left to right,
+// as the reference does, and the first error is the one it would raise.
+struct Expr {
+  const std::vector<std::string> &t;
+  const std::map<std::string, std::pair<std::string, size_t>> &var;  // operand -> (C++ value, index)
+  std::set<size_t> &used;
+  size_t p = 0;
+
+  struct No {};  // not carried
+  static int level(std::string_view o) {
+    static const std::map<std::string_view, int> lv{{"==", 1}, {"!=", 1}, {"<", 1}, {"<=", 1}, {">", 1}, {">=", 1}, {"|", 2}, {"^", 3}, {"&", 4},
+                                                    {"<<", 5}, {">>", 5}, {"+", 6}, {"-", 6}, {"*", 7}, {"/", 7}, {"%", 7}};
+    const auto i = lv.find(o);
+    return i == lv.end() ? 0 : i->second;
+  }
+  static std::string helper(std::string_view o) {
+    static const std::map<std::string_view, std::string> h{
+      {"==", "eq"}, {"!=", "ne"}, {"<", "lt"}, {"<=", "le"}, {">", "gt"}, {">=", "ge"}, {"|", "or"}, {"^", "xor"}, {"&", "and"},
+      {"<<", "shl"}, {">>", "sar"}, {"+", "add"}, {"-", "sub"}, {"*", "mul"}, {"/", "div"}, {"%", "mod"}};
+    return "_fiat_" + h.at(o);
+  }
+  static bool errs(std::string_view o) { return o == "<<" || o == ">>" || o == "/" || o == "%"; }
+  static bool number(std::string_view s) {
+    size_t i = !s.empty() && s[0] == '-';
+    if (i == s.size()) return false;
+    for (; i < s.size(); i++)
+      if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+  }
+
+  const std::string &take() { if (p >= t.size()) throw No{}; return t[p++]; }
+  void take(std::string_view w) { if (take() != w) throw No{}; }
+  std::string atom() {
+    const std::string &x = take();
+    if (number(x)) {  // a decimal literal, mod 2^64
+      uint64_t v = 0;
+      for (char c : std::string_view(x).substr(x[0] == '-')) v = v * 10 + static_cast<uint64_t>(c - '0');
+      return i64(static_cast<int64_t>(x[0] == '-' ? ~v + 1 : v));
+    }
+    if (const auto i = var.find(x); i != var.end()) { used.insert(i->second.second); return i->second.first; }
+    if (x == "(") { std::string e = expr(1); take(")"); return e; }
+    if (x == "-") return "_fiat_neg(" + atom() + ")";
+    if (x == "~") return "(~" + atom() + ")";
+    if (x == "!") return "static_cast<std::int64_t>(!" + atom() + ")";
+    if (x == "fits") {
+      take("(");
+      std::string n = expr(1);
+      take(",");
+      std::string v = expr(1);
+      take(")");
+      return "_fiat_fits({" + n + ", " + v + "})";
+    }
+    throw No{};
+  }
+  std::string expr(int lv) {
+    std::string a = atom();
+    for (int l; p < t.size() && (l = level(t[p])) && l >= lv;) {
+      const std::string &o = t[p++];
+      a = helper(o) + (errs(o) ? "(_fiat_e, {" : "({") + a + ", " + expr(l + 1) + "})";
+    }
+    return a;
+  }
+};
+
+// C++ for a model expression (an int64), or nullopt when it is not carried.
+[[nodiscard]] inline std::optional<std::string> compile_expr(const std::vector<std::string> &toks, const std::map<std::string, std::pair<std::string, size_t>> &var, std::set<size_t> &used) {
+  std::set<size_t> u;
+  Expr x{toks, var, u};
+  try {
+    std::string e = x.expr(1);
+    if (x.p != toks.size()) return std::nullopt;
+    used.insert(u.begin(), u.end());
+    return e;
+  } catch (Expr::No) {
+    return std::nullopt;
+  }
+}
+
+// A model string token's text: `\xHH` is the byte, `\c` is c.
+[[nodiscard]] inline std::string unquote(std::string_view t) {
+  std::string o;
+  t = t.substr(1, t.size() - 2);
+  auto hexd = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); };
+  auto val = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
+  for (size_t i = 0; i < t.size(); i++) {
+    if (t[i] != '\\' || i + 1 == t.size()) { o += t[i]; continue; }
+    if (t[i + 1] == 'x' && i + 3 < t.size() && hexd(t[i + 2]) && hexd(t[i + 3])) { o += static_cast<char>(val(t[i + 2]) << 4 | val(t[i + 3])); i += 3; }
+    else o += t[++i];
+  }
+  return o;
+}
+
+[[nodiscard]] inline std::string join(const std::vector<std::string> &t, size_t from = 0, size_t to = std::string::npos) {
+  std::string o;
+  for (size_t i = from; i < std::min(to, t.size()); i++) o += (i > from ? " " : "") + t[i];
+  return o;
+}
+
+// (C++ test that the condition fails, reason when it does) carried into form f, in checking order.
+[[nodiscard]] inline std::vector<std::pair<std::string, std::string>> carried(const Db &db, const Form &f, const std::map<std::string, std::pair<std::string, size_t>> &var, std::set<size_t> &used) {
+  std::vector<std::pair<std::string, std::string>> out;
+  const auto ai = db.arms.find(f.id);
+  if (ai == db.arms.end()) return out;
+  const auto &arms = ai->second;
+  const size_t k = static_cast<size_t>(f.arm);
+  for (size_t j = 0; j < std::min(k, arms.size()); j++)
+    if (const auto &g = arms[j].guard; !g.empty())
+      if (const auto e = compile_expr(g, var, used)) out.emplace_back(*e + " != 0", "condition fails: ! ( " + join(g) + " )");
+  if (k >= arms.size()) return out;
+  if (const auto &g = arms[k].guard; !g.empty())
+    if (const auto e = compile_expr(g, var, used)) out.emplace_back(*e + " == 0", "condition fails: " + join(g));
+  for (const auto &st : arms[k].body) {
+    if (!st.empty() && (st[0] == "if" || st[0] == "let")) break;
+    if (st.empty() || st[0] != "assert") continue;
+    size_t end = st.size();
+    std::optional<std::string> why;
+    if (st.size() > 3 && st[end - 2] == "," && st[end - 1].starts_with('"')) { why = unquote(st[end - 1]); end -= 2; }
+    const std::vector<std::string> x(st.begin() + 1, st.begin() + static_cast<std::ptrdiff_t>(end));
+    if (const auto e = compile_expr(x, var, used)) out.emplace_back(*e + " == 0", why ? *why : "condition fails: " + join(x));
+  }
+  return out;
 }
 
 // Per word of the accumulator, the terms that XOR the columns of the set bits of d into it.
@@ -411,6 +574,10 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
   line("  for (std::size_t i = 0; i < n; i++) b[i] = static_cast<std::uint8_t>(acc[i / 8] >> (8 * (i % 8)));");
   line("  return b;");
   line("}");
+  line("");
+  line("inline constexpr const char *_fiat_none = \"no form takes the operands\";");
+  const size_t helpers_at = o.size();  // SPEC 4 helpers go here when some form carries a condition
+  bool any_carry = false;
 
   for (const auto &[rid, name] : fn) {
     const auto &forms = by.at(rid);
@@ -424,8 +591,9 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
     std::string pat;
     for (const auto &p : r.pat) pat += (pat.empty() ? "" : " ") + p;
     line("");
-    line("// " + comment(pat) + "  (" + comment(rid) + ", " + comment(r.where) + "). The bytes, or std::nullopt.");
-    std::string sig = "inline std::optional<bytes> " + name + "(";
+    std::string sig = "inline std::optional<bytes> _fiat_rule_" + name + "(const char *&_fiat_why, ";
+    std::set<size_t> cused;  // operands the carried conditions use
+    bool carry = false;
     std::string sig_decl;
     std::string fb;  // the forms; declarations go before them only when used
     auto fline = [&](std::string_view l) { fb.append(l).push_back('\n'); };
@@ -434,12 +602,14 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
       const size_t n = f->bytes.size(), nw = std::max<size_t>(1, (n + 7) / 8);
       std::vector<std::string> conds, body;
       std::map<size_t, std::vector<std::string>> acc;
+      std::map<std::string, std::pair<std::string, size_t>> var;
       auto add = [&](std::map<size_t, std::vector<std::string>> t) {
         for (auto &[w, v] : t) acc[w].insert(acc[w].end(), v.begin(), v.end());
       };
       for (size_t j = 0; j < args.size(); j++) {
         const Op &op = f->ops[j];
         const std::string &a = args[j];
+        var[op.name] = {op.cls ? "static_cast<std::int64_t>(" + a + ")" : a, j};
         if (op.cls) {
           const std::string rv = "_fiat_r_" + a;
           std::vector<int64_t> allowed;
@@ -479,6 +649,12 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
       for (size_t w = 0; w < bw.size(); w++) init += (w ? ", " : "") + uhex(bw[w]);
       std::string cond;
       for (const auto &c : conds) cond += (cond.empty() ? "" : " && ") + c;
+      if (const auto cc = carried(db, *f, var, cused); !cc.empty()) {  // checked once the operands fit
+        std::string y;
+        for (const auto &[c, why] : cc) y += c + " ? " + quote(why) + " : ";
+        cond += (cond.empty() ? "" : " && ") + std::string("_fiat_ok(_fiat_why, _fiat_e, ") + y + "nullptr)";
+        carry = true;
+      }
       fline("  if (" + (cond.empty() ? std::string("true") : cond) + ") {  // form " + std::to_string(f->k));
       fline("    " + std::string(acc.empty() && std::none_of(body.begin(), body.end(), [](const std::string &b) { return b.starts_with("    if ("); }) ? "const " : "") + "std::array<std::uint64_t, " + std::to_string(bw.size()) + "> _fiat_acc{" + init + "};");
       for (const auto &b : body)
@@ -496,15 +672,66 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
     for (size_t j = 0; j < args.size(); j++) {
       const std::string v = std::string("_fiat_") + (forms[0]->ops[j].cls ? "r_" : "n_") + args[j];
       if (uses(fb, v)) sig_decl += "  const std::uint64_t " + v + " = static_cast<std::uint64_t>(" + args[j] + ");\n";
-      const bool used = uses(fb, v) || uses(fb, "(" + args[j] + " < 0");
+      const bool used = uses(fb, v) || uses(fb, "(" + args[j] + " < 0") || cused.contains(j);
       sig += (j ? ", " : "") + std::string(used ? "" : "[[maybe_unused]] ") + params[j];
     }
+    if (args.empty()) sig.resize(sig.size() - 2);
+    line("// " + comment(pat) + "  (" + comment(rid) + ", " + comment(r.where) + "). The bytes, or std::nullopt and why.");
     line(sig + ") {");
+    if (carry) line("  _fiat_why = nullptr;");
+    if (carry) line("  const char *_fiat_e = nullptr;");
     o += sig_decl + fb;
+    line(carry ? "  if (!_fiat_why || !*_fiat_why) _fiat_why = _fiat_none;" : "  _fiat_why = _fiat_none;");
     line("  return std::nullopt;");
+    line("}");
+    any_carry |= carry;
+    std::string ps, as;
+    for (size_t j = 0; j < args.size(); j++) { ps += (j ? ", " : "") + params[j]; as += ", " + args[j]; }
+    line("");
+    line("// " + comment(pat) + "  (" + comment(rid) + ", " + comment(r.where) + "). The bytes, or std::nullopt.");
+    line("inline std::optional<bytes> " + name + "(" + ps + ") {");
+    line("  const char *_fiat_why = nullptr;");
+    line("  return _fiat_rule_" + name + "(_fiat_why" + as + ");");
     line("}");
   }
 
+  if (any_carry)
+    o.insert(helpers_at, R"H(
+// SPEC 4 arithmetic for carried conditions: 64-bit two's complement that wraps, comparisons giving 0 or
+// 1, `>>` arithmetic, `/` and `%` truncating. A shift count outside 0..63 or a zero divisor is an error:
+// the first one sticks in e. Operands come as one braced list, so they are evaluated left to right.
+struct _fiat_2 { std::int64_t a, b; };
+inline std::int64_t _fiat_w(std::uint64_t x) { return static_cast<std::int64_t>(x); }
+inline std::uint64_t _fiat_u(std::int64_t x) { return static_cast<std::uint64_t>(x); }
+inline std::int64_t _fiat_add(_fiat_2 x) { return _fiat_w(_fiat_u(x.a) + _fiat_u(x.b)); }
+inline std::int64_t _fiat_sub(_fiat_2 x) { return _fiat_w(_fiat_u(x.a) - _fiat_u(x.b)); }
+inline std::int64_t _fiat_mul(_fiat_2 x) { return _fiat_w(_fiat_u(x.a) * _fiat_u(x.b)); }
+inline std::int64_t _fiat_neg(std::int64_t a) { return _fiat_w(0 - _fiat_u(a)); }
+inline std::int64_t _fiat_and(_fiat_2 x) { return x.a & x.b; }
+inline std::int64_t _fiat_or(_fiat_2 x) { return x.a | x.b; }
+inline std::int64_t _fiat_xor(_fiat_2 x) { return x.a ^ x.b; }
+inline std::int64_t _fiat_eq(_fiat_2 x) { return x.a == x.b; }
+inline std::int64_t _fiat_ne(_fiat_2 x) { return x.a != x.b; }
+inline std::int64_t _fiat_lt(_fiat_2 x) { return x.a < x.b; }
+inline std::int64_t _fiat_le(_fiat_2 x) { return x.a <= x.b; }
+inline std::int64_t _fiat_gt(_fiat_2 x) { return x.a > x.b; }
+inline std::int64_t _fiat_ge(_fiat_2 x) { return x.a >= x.b; }
+inline std::int64_t _fiat_err(const char *&e, const char *what) { if (!e) e = what; return 0; }
+inline std::int64_t _fiat_shl(const char *&e, _fiat_2 x) { return x.b < 0 || x.b > 63 ? _fiat_err(e, "shift out of range") : _fiat_w(_fiat_u(x.a) << x.b); }
+inline std::int64_t _fiat_sar(const char *&e, _fiat_2 x) { return x.b < 0 || x.b > 63 ? _fiat_err(e, "shift out of range") : x.a >> x.b; }
+inline std::int64_t _fiat_div(const char *&e, _fiat_2 x) { return x.b == 0 ? _fiat_err(e, "division by zero") : x.b == -1 ? _fiat_neg(x.a) : x.a / x.b; }
+inline std::int64_t _fiat_mod(const char *&e, _fiat_2 x) { return x.b == 0 ? _fiat_err(e, "division by zero") : x.b == -1 ? 0 : x.a % x.b; }
+inline std::int64_t _fiat_fits(_fiat_2 x) {
+  return x.a >= 64 || (x.a > 0 && x.b >= -(std::int64_t{1} << (x.a - 1)) && x.b < (std::int64_t{1} << (x.a - 1)));
+}
+// Whether a form's carried conditions hold: y is the first failing one's reason (nullptr: none), unless
+// an error stuck in e. A refusal's reason is kept in why unless an earlier form's is there.
+inline bool _fiat_ok(const char *&why, const char *&e, const char *y) {
+  if (e) { y = e; e = nullptr; }
+  if (y && (!why || !*why)) why = y;
+  return !y;
+}
+)H");
   line("");
   line("// ------------------------------------------------------------------ by rule identity");
   line("");
@@ -521,33 +748,51 @@ inline void runs(const std::map<int, Bytes> &cols, std::vector<Run> &fields, std
   line("}");
   line("");
   line("template <class... A, std::size_t... I>");
-  line("inline std::optional<bytes> _fiat_apply(std::optional<bytes> (*f)(A...), std::span<const std::string_view> a, std::index_sequence<I...>) {");
+  line("inline std::optional<bytes> _fiat_apply(std::optional<bytes> (*f)(const char *&, A...), const char *&why, std::span<const std::string_view> a, std::index_sequence<I...>) {");
+  line("  why = _fiat_none;");
   line("  if (a.size() != sizeof...(A)) return std::nullopt;");
   line("  [[maybe_unused]] const std::tuple<std::optional<A>...> v{_fiat_arg<A>(a[I])...};");
   line("  if (!(std::get<I>(v).has_value() && ...)) return std::nullopt;");
-  line("  return f(*std::get<I>(v)...);");
+  line("  return f(why, *std::get<I>(v)...);");
+  line("}");
+  line("template <auto F> inline std::optional<bytes> _fiat_call(std::span<const std::string_view> a, const char *&why) {");
+  line("  return [&]<class... A>(std::optional<bytes> (*f)(const char *&, A...)) { return _fiat_apply(f, why, a, std::index_sequence_for<A...>{}); }(F);");
   line("}");
   line("template <auto F> inline std::optional<bytes> _fiat_entry(std::span<const std::string_view> a) {");
-  line("  return [&]<class... A>(std::optional<bytes> (*f)(A...)) { return _fiat_apply(f, a, std::index_sequence_for<A...>{}); }(F);");
+  line("  const char *why = nullptr;");
+  line("  return _fiat_call<F>(a, why);");
+  line("}");
+  line("template <auto F> inline std::optional<std::string_view> _fiat_reason(std::span<const std::string_view> a) {");
+  line("  const char *why = nullptr;");
+  line("  if (_fiat_call<F>(a, why)) return std::nullopt;");
+  line("  return std::string_view(why);");
   line("}");
   line("");
   line("// A rule by identity: its operands as strings (a register by name or value, a number in decimal).");
   line("struct rule {");
   line("  std::string_view id;");
   line("  std::optional<bytes> (*encode)(std::span<const std::string_view>);");
+  line("  std::optional<std::string_view> (*why)(std::span<const std::string_view>);  // nullopt: it gives bytes");
   line("};");
   std::vector<std::pair<std::string, std::string>> sorted = fn;
   std::sort(sorted.begin(), sorted.end());
   line("");
   line("// Every rule with a function, sorted by id.");
   line("inline constexpr std::array<rule, " + std::to_string(sorted.size()) + "> by_id{{");
-  for (const auto &[rid, name] : sorted) line("  {" + quote(rid) + ", &_fiat_entry<&" + name + ">},");
+  for (const auto &[rid, name] : sorted) line("  {" + quote(rid) + ", &_fiat_entry<&_fiat_rule_" + name + ">, &_fiat_reason<&_fiat_rule_" + name + ">},");
   line("}};");
   line("");
   line("// The rule with identity id, or nullptr.");
   line("inline const rule *find_rule(std::string_view id) {");
   line("  const auto *i = std::lower_bound(by_id.begin(), by_id.end(), id, [](const rule &r, std::string_view k) { return r.id < k; });");
   line("  return i != by_id.end() && i->id == id ? i : nullptr;");
+  line("}");
+  line("");
+  line("// Why rule id's encoder refuses the operands (docs/ENCODERS.md, \"Reasons\"), or std::nullopt when it");
+  line("// gives bytes or no rule has that id.");
+  line("inline std::optional<std::string_view> why(std::string_view id, std::span<const std::string_view> a) {");
+  line("  const rule *r = find_rule(id);");
+  line("  return r ? r->why(a) : std::nullopt;");
   line("}");
   line("");
   line("}  // namespace fiat_encoder");
