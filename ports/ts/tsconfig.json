@@ -9,5 +9,6 @@
     "types": [],
     "lib": ["es2022"]
   },
-  "include": ["src/engine.ts", "src/model.ts", "src/built.ts", "src/codegen.ts"]
+  "include": ["src/*.ts"],
+  "exclude": ["src/cli.ts", "src/genrun.ts"]
 }

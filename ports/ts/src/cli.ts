@@ -2,18 +2,17 @@
 // --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
 // --emit-code writes TypeScript that builds the model directly (codegen.ts, docs/CODEGEN.md).
 // Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
-// The build runs on a worker thread with a 1 GiB stack: rules nest 256 deep.
+// The build runs on a worker thread with a 1 GiB stack: rules nest 256 deep. Only the worker
+// loads the engine (dynamic imports), so the main thread starts fast.
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
-import { assemble, FiatDie, FiatErrors } from './engine.ts';
-import { dumpModel } from './model.ts';
-import { emit } from './codegen.ts';
 
 const read = (p: string): string | null => {
   try { return readFileSync(p).toString('latin1'); } catch { return null; }
 };
 
-function run(argv: string[]): number {
+async function run(argv: string[]): Promise<number> {
+  const { FiatDie, FiatErrors } = await import('./diag.ts');
   let a = 0;
   const overs: string[] = [];
   let model = '';
@@ -24,9 +23,9 @@ function run(argv: string[]): number {
   if (argv.length - a < 2) { process.stderr.write('usage: fiat-ts [--dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2; }
   let image: Uint8Array;
   try {
-    image = model === '--dump-model' ? Buffer.from(dumpModel(argv[a], overs, read), 'latin1')
-      : model ? Buffer.from(emit(argv[a], overs, read), 'ascii')
-      : assemble(argv[a], argv.slice(a + 2), overs, read);
+    image = model === '--dump-model' ? Buffer.from((await import('./model.ts')).dumpModel(argv[a], overs, read), 'latin1')
+      : model ? Buffer.from((await import('./codegen.ts')).emit(argv[a], overs, read), 'ascii')
+      : (await import('./engine.ts')).assemble(argv[a], argv.slice(a + 2), overs, read);
   } catch (e) {
     if (e instanceof FiatErrors) { process.stderr.write(Buffer.from('fiat: ' + e.lines.map((l) => l + '\n').join(''), 'latin1')); return 1; }
     if (e instanceof FiatDie) { process.stderr.write(Buffer.from(`fiat: ${e.message}\n`, 'latin1')); return 1; }
@@ -46,5 +45,5 @@ if (isMainThread) {
   w.on('message', (rc: number) => { process.exitCode = rc; });
   w.on('error', (e) => { console.error(e); process.exitCode = 70; });
 } else {
-  parentPort!.postMessage(run(workerData as string[]));
+  run(workerData as string[]).then((rc) => parentPort?.postMessage(rc));
 }

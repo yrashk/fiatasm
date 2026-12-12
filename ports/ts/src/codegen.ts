@@ -11,14 +11,19 @@
 // no Map order beyond the symbol table's insertion order, which loading fixes). Node lists are
 // split into closures of about CHUNK characters each, so V8 never compiles one huge function.
 // Oracles (tests/codegen_check.py): the built model dumps as the source does, and assembles the same.
-import { NUM, ID, OP, POS, GRP, STMT, IF, RULE, Decl, parseProgram } from './engine.ts';
-import type { Tok, Pat, Node, Meaning, Sym, Where, World, Reader } from './engine.ts';
+import { unreachable } from './diag.ts';
+import type { Where } from './diag.ts';
+import type { Tok, Toks } from './tokens.ts';
+import type { Body, Extra, Meaning, Node, Pattern, SLine } from './nodes.ts';
+import { parseProgram } from './engine.ts';
+import type { Program } from './engine.ts';
+import type { Reader, Sym, World } from './world.ts';
 
 const CHUNK = 1 << 16;
 
 /** A latin-1 string as an ASCII TypeScript string literal. */
 function lit(s: string): string {
-  return JSON.stringify(s).replace(/[\x7f-￿]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+  return JSON.stringify(s).replace(/[\x7f-\uffff]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 }
 
 class Emitter {
@@ -28,10 +33,10 @@ class Emitter {
 
   constructor(w: World) {
     let i = 0;
-    for (const s of w.tab.values()) this.ix.set(s, i++);
+    for (const s of w.syms.values()) this.ix.set(s, i++);
   }
 
-  sym(s: Sym | null): string { return s === null ? '-1' : String(this.ix.get(s)!); }
+  sym(s: Sym | null): string { return s === null ? '-1' : String(this.ix.get(s)); }
 
   where(w: Where): string {
     let f = this.files.get(w[0]);
@@ -41,30 +46,31 @@ class Emitter {
 
   /** A token: a shared constant for each distinct word, operator, number or string. */
   tok(x: Tok): string {
-    if (x.k === GRP) return `g(${x.g.map((y) => this.tok(y)).join(', ')})`;
+    if (x.kind === 'grp') return `g(${x.toks.map((y) => this.tok(y)).join(', ')})`;
     const c = this.call(x);
     let v = this.pool.get(c);
     if (v === undefined) { v = '$' + this.pool.size.toString(36); this.pool.set(c, v); }
     return v;
   }
 
-  private call(x: Exclude<Tok, { k: 5 }>): string {
-    switch (x.k) {
-      case ID: return `${x.local ? 'l' : 'i'}(${this.sym(x.s)})`;
-      case OP: return `o(${lit(x.s)})`;
-      case NUM: return `n(${x.v}n)`;
-      case POS: return `p(${x.v}n)`;
-      default: return `s(${lit(x.s)})`;
+  private call(x: Exclude<Tok, { kind: 'grp' }>): string {
+    switch (x.kind) {
+      case 'id': return `${x.local ? 'l' : 'i'}(${this.sym(x.sym)})`;
+      case 'op': return `o(${lit(x.op)})`;
+      case 'num': return `n(${x.v}n)`;
+      case 'pos': return `p(${x.v}n)`;
+      case 'str': return `s(${lit(x.s)})`;
+      default: return unreachable(x);
     }
   }
 
-  toks(t: Tok[]): string { return '[' + t.map((x) => this.tok(x)).join(', ') + ']'; }
+  toks(t: Toks): string { return '[' + t.map((x) => this.tok(x)).join(', ') + ']'; }
 
-  pat(p: Pat[]): string {
-    return '[' + p.map((q) => `q(${q.lit ? 1 : 0}, ${this.tok(q.t)}, ${this.sym(q.cap)}, ${this.sym(q.cls)})`).join(', ') + ']';
+  pat(p: Pattern): string {
+    return '[' + p.map((q) => `q(${q.lit ? 1 : 0}, ${this.tok(q.tok)}, ${this.sym(q.cap)}, ${this.sym(q.cls)})`).join(', ') + ']';
   }
 
-  body(nodes: Node[], ind: number): string {
+  body(nodes: Body, ind: number): string {
     if (!nodes.length) return '[]';
     const sp = '  '.repeat(ind);
     return '[\n' + nodes.map((n) => `${sp}  ${this.node(n, ind + 1)},\n`).join('') + sp + ']';
@@ -72,29 +78,40 @@ class Emitter {
 
   meaning(m: Meaning): string {
     const pat = m.pat !== null ? this.pat(m.pat) : 'null';
-    return `meaning(${this.where(m.w)}, ${pat}, [${m.lines.map((t) => this.toks(t)).join(', ')}])`;
+    return `meaning(${this.where(m.at)}, ${pat}, [${m.lines.map((t) => this.toks(t)).join(', ')}])`;
+  }
+
+  /** A shape line as built.ts's LineSpec: [gap/block symbol, lo, hi, exclusions, pattern]. */
+  line(l: SLine): string {
+    switch (l.kind) {
+      case 'line': return `[-1, 0, 0, [], ${this.pat(l.pat)}]`;
+      case 'block': return `[${this.sym(l.name)}, 0, -1, [], []]`;
+      case 'gap': {
+        const nots = l.nots.map((q) => (q.kind === 'has' ? `[${this.sym(q.name)}, null]` : `[-1, ${this.pat(q.pat)}]`));
+        return `[${this.sym(l.name)}, ${l.lo}, ${l.hi}, [${nots.join(', ')}], []]`;
+      }
+      default: return unreachable(l);
+    }
   }
 
   node(n: Node, ind: number): string {
-    const w = this.where(n.w);
-    if (n.k === STMT) return `stmt(${this.toks(n.t)}, ${w})`;
-    if (n.k === IF) return `if_(${this.toks(n.t)}, ${this.body(n.a, ind)}, ${this.body(n.b, ind)}, ${w})`;
-    if (n.k === RULE) {
-      const r = n.r!;
-      const arms = '[' + r.arms.map((m) => `[${this.toks(m.guard)}, ${this.body(m.body, ind + 1)}]`).join(', ') + ']';
-      const means = r.means !== null ? `, ${this.meaning(r.means)}` : '';
-      return `rule(${w}, ${this.pat(r.pat)}, ${arms}${means})`;
+    const w = this.where(n.at);
+    switch (n.kind) {
+      case 'stmt': return `stmt(${this.toks(n.toks)}, ${w})`;
+      case 'if': return `if_(${this.toks(n.cond)}, ${this.body(n.then, ind)}, ${this.body(n.else, ind)}, ${w})`;
+      case 'rule': {
+        const arms = '[' + n.arms.map((m) => `[${this.toks(m.guard)}, ${this.body(m.body, ind + 1)}]`).join(', ') + ']';
+        const means = n.means !== null ? `, ${this.meaning(n.means)}` : '';
+        return `rule(${w}, ${this.pat(n.pat)}, ${arms}${means})`;
+      }
+      case 'shape':
+        return `shape(${w}, [${n.lines.map((l) => this.line(l)).join(', ')}], ${this.toks(n.guard)}, ${this.body(n.body, ind)})`;
+      default: return unreachable(n);
     }
-    const s = n.sh!;
-    const lines = s.l.map((l) => {
-      const nots = '[' + l.nots.map((q) => `[${this.sym(q.has)}, ${q.has === null ? this.pat(q.pat) : 'null'}]`).join(', ') + ']';
-      return `[${this.sym(l.many)}, ${l.lo}, ${l.hi}, ${nots}, ${this.pat(l.pat)}]`;
-    });
-    return `shape(${w}, [${lines.join(', ')}], ${this.toks(s.guard)}, ${this.body(s.body, ind)})`;
   }
 
-  extra(e: Decl | Meaning): string {
-    return e instanceof Decl ? `decl(${lit(e.kind)}, ${this.toks(e.t)}, ${this.where(e.w)})` : this.meaning(e);
+  extra(e: Extra): string {
+    return e.kind === 'means' ? this.meaning(e) : `decl(${lit(e.kind)}, ${this.toks(e.toks)}, ${this.where(e.at)})`;
   }
 }
 
@@ -138,20 +155,19 @@ function constants(decls: string[]): string {
 }
 
 /** TypeScript source that builds the model of the program at path and its overlays. */
-export function emit(path: string, overlays: string[], read: Reader): string {
-  const [w, top, over] = parseProgram(path, [], overlays, read);
-  return emitWorld(w, top, over, path);
+export function emit(path: string, overlays: readonly string[], read: Reader): string {
+  return emitProgram(parseProgram(path, [], overlays, read), path);
 }
 
-export function emitWorld(w: World, top: Node[], over: Node[], src: string): string {
+/** TypeScript source that builds a loaded program; src names it in the header comment. */
+export function emitProgram({ world: w, top, over }: Program, src: string): string {
   const e = new Emitter(w);
   const [tdefs, texpr] = chunked('t', top.map((n) => e.node(n, 2)));
   const [odefs, oexpr] = chunked('o_', over.map((n) => e.node(n, 2)));
   const [xdefs, xexpr] = chunked('x', w.extras.map((x) => e.extra(x)));
-  const syms = [...w.tab.keys()];
+  const syms = [...w.syms.values()];
   const ghosts: number[] = [], units: string[] = [];
-  syms.forEach((name, i) => {
-    const s = w.tab.get(name)!;
+  syms.forEach((s, i) => {
     if (s.ghost) ghosts.push(i);
     if (s.ubytes !== null) units.push(`[${i}, ${lit(s.ubytes)}]`);
   });
@@ -163,14 +179,13 @@ export function emitWorld(w: World, top: Node[], over: Node[], src: string): str
 // with b, a Builder from ports/ts/src/built.ts. This module imports nothing: program(gen, read)
 // and run(gen, args, read) in built.ts take it as gen. Symbols are indexes into SYMS, -1 none.
 
-export const SYMS: readonly string[] = ${wrapped(syms.map(lit))};
+export const SYMS: readonly string[] = ${wrapped(syms.map((s) => lit(s.name)))};
 export const GHOSTS: readonly number[] = ${wrapped(ghosts.map(String))};
 export const UNITS: readonly (readonly [number, string])[] = ${wrapped(units)};
 export const F: readonly (string | null)[] = ${wrapped(files)};
 
-// b: a Builder (ports/ts/src/built.ts); untyped here so the module needs no import.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function build(b: any): [unknown[], unknown[], unknown[]] {
+// b: a Builder (ports/ts/src/built.ts), typed structurally so the module needs no import.
+export function build(b: Record<string, (...a: unknown[]) => unknown>): [unknown[], unknown[], unknown[]] {
   const { i, l, o, n, p, s, g, at, q, stmt, if_, meaning, rule, shape, decl } = b;
 ${constants(pool)}${tdefs}${odefs}${xdefs}  return [${texpr}, ${oexpr}, ${xexpr}];
 }

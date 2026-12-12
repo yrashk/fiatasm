@@ -50,11 +50,11 @@ The `read` argument, in every port, is the one function that `include`, `use`, `
 
 The parsed model is plain host data. Use these entry points:
 
-- Python: `fiat.engine.parse_program`.
-- C: `include/fiatport.h` structs.
-- C++: `fiat::parse_program`.
-- Rust: `parse_program` and `World::{nodes, rules, shapes, syms}`.
-- TypeScript: `parseProgram`.
+- Python: `fiat.engine.parse_program`; the module map by layer is in `fiat/__init__.py`.
+- C: `include/fiatport.h` structs, `fp_parse` / `fp_run` / `fp_render`; the module map is in `src/fp_internal.h`.
+- C++: `fiat::parse_program`; `Node` is a `std::variant`, the canonical dump is `fiat/dump.hpp`.
+- Rust: `parse_program` (returns `Result`) and `World::{nodes, rules, shapes, syms}`, arenas indexed by typed ids; `Error` implements `std::error::Error`.
+- TypeScript: `parseProgram` returns an unlinked `Program {world, top, over}`; `linkProgram` and `runProgram` finish it.
 
 The model holds rules with patterns, arms and guards; shapes with lines, gaps, blocks and exclusions; meanings; `state` and `slice` declarations; ghosts; and `use` units.
 
@@ -142,7 +142,7 @@ All five ports are at L4 (L3 is planned).
 
 - **CLI.** `fiat-<lang>` as in Part 1, with `--dump-model` at L1. At L4 the port also provides `--emit-code` and a runner `fiat-<lang>-gen` (`docs/CODEGEN.md`).
 - **Two steps.**
-  - First, a faithful mirror of `seed/fiat0.c`. Use the same function names (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side.
+  - First, a faithful mirror of `seed/fiat0.c`. Use the same function names (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. Step two may rename and split freely, but each port keeps a map from these names to its modules in its top-level header (all five have done step two).
   - Then, an idiomatic refactor in the language's own style.
   - The same gates keep both steps honest: bytes for execution, the model dump for structure. A deviation from `fiat0.c` in step one needs a comment.
 - **Load, link and run are separate.** Each port provides three steps:

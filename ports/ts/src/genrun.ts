@@ -26,7 +26,7 @@ async function main(argv: string[]): Promise<number> {
   const gen = (await import(pathToFileURL(resolve(argv[0])).href)) as Generated;
   let out: string, data: Uint8Array;
   try {
-    if (argv[1] === '--dump-model') { out = argv[2]; data = Buffer.from(render(...program(gen, read)), 'latin1'); }
+    if (argv[1] === '--dump-model') { out = argv[2]; data = Buffer.from(render(program(gen, read)), 'latin1'); }
     else { out = argv[1]; data = run(gen, argv.slice(2), read); }
   } catch (e) {
     if (e instanceof FiatErrors) { process.stderr.write(Buffer.from('fiat: ' + e.lines.map((l) => l + '\n').join(''), 'latin1')); return 1; }

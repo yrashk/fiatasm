@@ -5,19 +5,29 @@
 // rule's pattern, guards and bodies, without locations or annotations (SPEC 11). Strings are latin-1,
 // one char per byte. Meanings and state declarations (SPEC 15) are dumped too, outside identity.
 // No dependencies: SHA-256 is written out below.
-import { NUM, STR, ID, OP, POS, STMT, IF, RULE, Decl, parseProgram } from './engine.ts';
-import type { Tok, Pat, Node, Rule, Shape, Meaning, Where, Reader, World } from './engine.ts';
+import { unreachable } from './diag.ts';
+import type { Where } from './diag.ts';
+import { headName } from './tokens.ts';
+import type { Tok, Toks } from './tokens.ts';
+import { headSym } from './nodes.ts';
+import type { Body, Extra, Meaning, Node, Pattern, Rule, Shape } from './nodes.ts';
+import { parseProgram } from './engine.ts';
+import type { Program } from './engine.ts';
+import type { Reader } from './world.ts';
 
 export const VERSION = 'fiat-model 1';
 
 /** One token, canonically. Numbers print as signed 64-bit decimals. */
 function tok(x: Tok): string {
-  if (x.k === NUM) return BigInt.asIntN(64, x.v).toString();
-  if (x.k === ID) return x.s.name;
-  if (x.k === OP) return x.s !== '\0' ? x.s : '\\x00';
-  if (x.k === STR) return quote(x.s);
-  if (x.k === POS) return '$' + BigInt.asIntN(64, x.v).toString();
-  return x.g.length ? '( ' + toks(x.g) + ' )' : '( )';
+  switch (x.kind) {
+    case 'num': return BigInt.asIntN(64, x.v).toString();
+    case 'id': return x.sym.name;
+    case 'op': return x.op !== '\0' ? x.op : '\\x00';
+    case 'str': return quote(x.s);
+    case 'pos': return '$' + BigInt.asIntN(64, x.v).toString();
+    case 'grp': return x.toks.length ? '( ' + toks(x.toks) + ' )' : '( )';
+    default: return unreachable(x);
+  }
 }
 
 function quote(s: string): string {
@@ -31,49 +41,55 @@ function quote(s: string): string {
   return o + '"';
 }
 
-const toks = (t: Tok[]): string => t.map(tok).join(' ');
+const toks = (t: Toks): string => t.map(tok).join(' ');
 
 /** A pattern: the head bare, captures as NAME or NAME:CLASS, literal non-head words quoted. */
-function pattern(p: Pat[]): string {
+function pattern(p: Pattern): string {
   return p.map((q, i) => {
-    if (!q.lit) return q.cap!.name + (q.cls !== null ? ':' + q.cls.name : '');
-    if (q.t.k === ID && i) return quote(q.t.s.name);
-    return tok(q.t);
+    if (!q.lit) return q.cap.name + (q.cls !== null ? ':' + q.cls.name : '');
+    if (q.tok.kind === 'id' && i) return quote(q.tok.sym.name);
+    return tok(q.tok);
   }).join(' ');
 }
 
 // Python renders a missing file as None.
 const where = (w: Where): string => `${w[0] === null ? 'None' : w[0]}:${w[1]}`;
 const rstrip = (s: string): string => s.replace(/\s+$/, '');
-const headOf = (p: Pat[]): string => (p[0].t as { s: { name: string } }).s.name;
 
-function body(nodes: Node[], ind: number, out: string[]): void {
+function body(nodes: Body, ind: number, out: string[]): void {
   for (const n of nodes) node(n, ind, out);
 }
 
 function node(n: Node, ind: number, out: string[]): void {
   const sp = '  '.repeat(ind);
-  if (n.k === STMT) out.push(rstrip(`${sp}stmt ${toks(n.t)}`));
-  else if (n.k === IF) {
-    out.push(rstrip(`${sp}if ${toks(n.t)}`));
-    body(n.a, ind + 1, out);
-    if (n.b.length) { out.push(`${sp}else`); body(n.b, ind + 1, out); }
-    out.push(`${sp}end`);
-  } else if (n.k === RULE) {
-    const text = ruleText(n.r!);
-    out.push(`${sp}rule ${headOf(n.r!.pat)}@${digest(text)} ${where(n.w)}`);
-    for (const l of text) out.push(sp + l);
-    const mn = n.r!.means;
-    if (mn !== null) {   // outside identity: the meaning is not the rule
-      out.push(`${sp}  means ${where(mn.w)}`);
-      meaningLines(mn, ind + 2, out);
+  switch (n.kind) {
+    case 'stmt': out.push(rstrip(`${sp}stmt ${toks(n.toks)}`)); break;
+    case 'if':
+      out.push(rstrip(`${sp}if ${toks(n.cond)}`));
+      body(n.then, ind + 1, out);
+      if (n.else.length) { out.push(`${sp}else`); body(n.else, ind + 1, out); }
+      out.push(`${sp}end`);
+      break;
+    case 'rule': {
+      const text = ruleText(n);
+      out.push(`${sp}rule ${n.head.name}@${digest(text)} ${where(n.at)}`);
+      for (const l of text) out.push(sp + l);
+      if (n.means !== null) {   // outside identity: the meaning is not the rule
+        out.push(`${sp}  means ${where(n.means.at)}`);
+        meaningLines(n.means, ind + 2, out);
+      }
+      out.push(`${sp}end`);
+      break;
     }
-    out.push(`${sp}end`);
-  } else {
-    const text = shapeText(n.sh!);
-    out.push(`${sp}shape ${headOf(n.sh!.l[0].pat)}@${digest(text)} ${where(n.w)}`);
-    for (const l of text) out.push(sp + l);
-    out.push(`${sp}end`);
+    case 'shape': {
+      const text = shapeText(n);
+      const l0 = n.lines[0];
+      out.push(`${sp}shape ${l0.kind === 'line' ? headSym(l0.pat).name : ''}@${digest(text)} ${where(n.at)}`);
+      for (const l of text) out.push(sp + l);
+      out.push(`${sp}end`);
+      break;
+    }
+    default: unreachable(n);
   }
 }
 
@@ -81,7 +97,7 @@ function node(n: Node, ind: number, out: string[]): void {
 function meaningLines(m: Meaning, ind: number, out: string[]): void {
   let d = ind;
   for (const t of m.lines) {
-    const h = t[0].k === ID ? t[0].s.name : '';
+    const h = headName(t[0]);
     if (h === 'end') d--;
     out.push('  '.repeat(d - Number(h === 'else')) + toks(t));
     if (h === 'if') d++;
@@ -89,9 +105,9 @@ function meaningLines(m: Meaning, ind: number, out: string[]): void {
 }
 
 /** A state or slice declaration, or a meaning not attached to a rule. */
-function extra(e: Decl | Meaning, out: string[]): void {
-  if (e instanceof Decl) { out.push(rstrip(`${e.kind} ${where(e.w)} ${toks(e.t)}`)); return; }
-  out.push(`means ${where(e.w)}` + (e.pat !== null ? ' ' + pattern(e.pat) : ''));
+function extra(e: Extra, out: string[]): void {
+  if (e.kind !== 'means') { out.push(rstrip(`${e.kind} ${where(e.at)} ${toks(e.toks)}`)); return; }
+  out.push(`means ${where(e.at)}` + (e.pat !== null ? ' ' + pattern(e.pat) : ''));
   meaningLines(e, 1, out);
   out.push('end');
 }
@@ -108,11 +124,16 @@ function ruleText(r: Rule): string[] {
 
 function shapeText(s: Shape): string[] {
   const out: string[] = [];
-  for (const l of s.l) {
-    if (l.many === null) out.push('  line ' + pattern(l.pat));
-    else if (l.hi < 0) out.push(`  block ${l.many.name}`);
-    else out.push(`  gap ${l.many.name} ${l.lo} ${l.hi}`);
-    for (const q of l.nots) out.push(q.has !== null ? `    not has ${q.has.name}` : '    not ' + pattern(q.pat));
+  for (const l of s.lines) {
+    switch (l.kind) {
+      case 'line': out.push('  line ' + pattern(l.pat)); break;
+      case 'block': out.push(`  block ${l.name.name}`); break;
+      case 'gap':
+        out.push(`  gap ${l.name.name} ${l.lo} ${l.hi}`);
+        for (const q of l.nots) out.push(q.kind === 'has' ? `    not has ${q.name.name}` : '    not ' + pattern(q.pat));
+        break;
+      default: unreachable(l);
+    }
   }
   if (s.guard.length) out.push('  guard ' + toks(s.guard));
   out.push('  body');
@@ -120,25 +141,24 @@ function shapeText(s: Shape): string[] {
   return out;
 }
 
-const digest = (lines: string[]): string => sha256(lines.map((l) => l + '\n').join('')).slice(0, 8);
+const digest = (lines: readonly string[]): string => sha256(lines.map((l) => l + '\n').join('')).slice(0, 8);
 
 /** head@hash for a parsed Rule (SPEC 11). */
 export function ruleId(r: Rule): string {
-  return `${headOf(r.pat)}@${digest(ruleText(r))}`;
+  return `${r.head.name}@${digest(ruleText(r))}`;
 }
 
 /** The canonical model of the program at path and its overlays, as latin-1 text. */
-export function dumpModel(path: string, overlays: string[], read: Reader): string {
-  const [w, top, over] = parseProgram(path, [], overlays, read);
-  return render(w, top, over);
+export function dumpModel(path: string, overlays: readonly string[], read: Reader): string {
+  return render(parseProgram(path, [], overlays, read));
 }
 
 /** The canonical model of a loaded program: its world, top-level and overlay nodes. */
-export function render(w: World, top: Node[], over: Node[]): string {
+export function render({ world, top, over }: Program): string {
   const out = [VERSION];
   body(top, 0, out);
   if (over.length) { out.push('overlays'); body(over, 1, out); out.push('end'); }
-  for (const e of w.extras) extra(e, out);
+  for (const e of world.extras) extra(e, out);
   return out.map((l) => l + '\n').join('');
 }
 
