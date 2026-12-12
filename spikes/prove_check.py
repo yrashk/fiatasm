@@ -86,6 +86,33 @@ def check_address_coverage():
         assert f'rule {rule} {detail}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing PC-relative address case')
 
+# Lira operands that SPEC 7 makes constants. A register there used to be read as its number by each target in its
+# own way (rv64 `set r6, r0` was `li a6, 10`), while the portable meaning read it as the register's value (#128).
+CONSTANT_OPERANDS = ('set r6, r0', 'shl r6, r1', 'shr r6, r1', 'sar r6, r1', 'ld r6, [r0 + r1]',
+                     'ld4 r6, [r0 + r1]', 'ld1 r6, [r0 + r1]', 'st [r0 + r1], r2', 'st4 [r0 + r1], r2',
+                     'st1 [r0 + r1], r2')
+
+def check_constant_operands():
+    """A register where Lira takes a constant: every target refuses to assemble it and its meaning traps."""
+    with tempfile.TemporaryDirectory() as td:
+        src, out = os.path.join(td, 'p.fi'), os.path.join(td, 'p.bin')
+        for arch in ('x64', 'a64', 'rv64', 'wasm'):
+            for stmt in CONSTANT_OPERANDS:
+                with open(src, 'w') as f:
+                    f.write(f'include "{os.path.join(ROOT, "lib", f"lira-{arch}.fi")}"\n{stmt}\n')
+                r = run([FIAT, src, out])
+                assert r.returncode != 0 and 'assert failed' in r.stderr, f'{arch} accepted {stmt!r}'
+    for arch, spec in prove.SPEC_FROM_MEANINGS.items():
+        for stmt in CONSTANT_OPERANDS:
+            try:
+                spec.expect(stmt, 0x1000, 0x1004)
+            except ValueError as e:
+                assert 'traps' in str(e), f'{arch} {stmt!r}: {e}'
+            else:
+                raise AssertionError(f'{arch}: the meaning of {stmt!r} does not trap')
+    print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
+
+
 def check_displacement_encodings():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
@@ -124,6 +151,7 @@ def check_displacement_encodings():
         print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern} arm {arm + 1}')
 
 def main():
+    check_constant_operands()
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
         sys.stderr.write(r.stdout + r.stderr)
