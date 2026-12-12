@@ -141,3 +141,6 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Never encode a kind in an id string.** Provenance consumers told shapes from rules by the `shape@` prefix; when ids became the model's `head@hash`, `optcheck` broke silently until the gate. Give records an explicit field (`"kind"`) and test on it.
   - Learned during `#143`.
+
+- **Time a refactor against its own old binary, interleaved.** With five agents and a gate on one machine, the ratio-to-`fiat0` baseline flagged the refactored Rust port 1.55x slower on a64; an interleaved A/B against the saved pre-change binary showed it 0.84x. Save the binary before starting and use `tools/port_perf.py --against OLD PORT`.
+  - Learned during the idiomatic pass of the ports.
