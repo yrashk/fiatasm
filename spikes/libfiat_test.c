@@ -190,6 +190,19 @@ int main(int argc, char **argv) {
          (long long)out.size, ref_path, (long long)trace_hits);
 
   /* 2. Relocs (k=1 emits), fiat_tune, fiat_drop */
+  /* The root is a JSON string, even for long in-memory paths. */
+  char path[320], expected[512];
+  memset(path, 'a', 300);
+  strcpy(path + 300, "\"\\\n.fi");
+  assert(fiat_put(f, path, "emit 1, 7\n", 10) == 0);
+  assert(fiat_build(f, path) == 0);
+  pv = fiat_provenance(f);
+  int len = snprintf(expected, sizeof expected,
+      "{\"format\":\"fiat.provenance\",\"version\":1,\"root\":\"%.300s\\\"\\\\\\u000a.fi\","
+      "\"output\":{\"size\":1}}\n", path);
+  assert(pv.size == len && !memcmp(pv.data, expected, len));
+  assert(fiat_drop(f, path) == 0);
+
   check_memo_relocs();
   check_memo_rule_trace();
   const char *rel_src =
