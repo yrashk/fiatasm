@@ -38,7 +38,7 @@ The core knows these. Anything else is looked up as a rule.
 | `emit W, E, ...` | each E as W little-endian bytes, W in 1 2 4 8. A string contributes each of its bytes as W bytes |
 | `fill N` / `fill N, B` | N copies of byte B, default 0. 0 <= N <= 2^26 |
 | `org E` | cursor = E. Emits nothing |
-| `assert E` / `assert E, "why"` | E must be nonzero |
+| `assert E` / `assert E, "why"` | E must be nonzero. The diagnostic is `assert failed`, with `: why` when the second item is one string |
 | `if E` ... `else` ... `end` | exact condition, see 6. `else` optional. Nests |
 | `rule` ... | see 5. Top level only |
 | `next STATEMENT` | inside a rule: the same, as if this rule and all that outrank it did not exist |

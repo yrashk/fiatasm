@@ -232,7 +232,14 @@ void exec(World *w, int32_t node, const Scope *sc, int depth) {
         i64 i = 0;
         Val v = eval(w, next_item(rest, &i));
         if (v.st != V_INT) diag(w, "assert: unknown");
-        else if (!v.v) diag(w, "assert failed");
+        else if (!v.v) {                           /* a why that is one string token after the comma joins the message */
+          const fp_tok *y = rest.t + i;
+          if (i == rest.n - 1 && y->k == FP_STR) {
+            buf_printf(&w->errs, "%s:%lld: assert failed: ", w->at.file, (long long)w->at.line);
+            buf_put(&w->errs, y->p, (size_t)y->n);
+            buf_put(&w->errs, "\n", 1);
+          } else diag(w, "assert failed");
+        }
         break;
       }
       case KW_GHOST: set_ghost(w, t); break;

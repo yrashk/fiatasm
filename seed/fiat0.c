@@ -613,7 +613,10 @@ static void exec(Node *n, Cap *caps, i64 d, const char *path, int depth) {
     x = 0; if (i <= r.n && !num(eval(item(r, &i)), &x)) ERR("fill: unknown byte");
     char c = (char)x; pos += v; while (v--) put(&out, &c, 1);
   } else if (h == k_org) { if (num(eval(r), &v)) { org = v; has_org = 1; } else ERR("org: unknown"); }
-  else if (h == k_assert) { if (!num(eval(item(r, &i)), &v)) ERR("assert: unknown"); else if (!v) ERR("assert failed"); }
+  else if (h == k_assert) { if (!num(eval(item(r, &i)), &v)) ERR("assert: unknown"); else if (!v) {
+      if (i == r.n - 1 && r.t[i].k == STR) { say(&errs, "%s:%d: assert failed: ", at.file, at.line); put(&errs, r.t[i].u.b, (size_t)r.t[i].n); put(&errs, "\n", 1); }
+      else ERR("assert failed");
+    } }
   else if (h == k_ghost) set_ghost(t);
   else if (h == k_next && t.n > 1 && under && t.t[1].k == ID) apply(r, depth, under);
   else apply(t, depth, 0);

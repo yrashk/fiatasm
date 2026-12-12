@@ -18,7 +18,7 @@ from .evaluation import split_item
 from .nodes import IF, RULE, SHAPE, STMT, Node, Rule
 from .patterns import FAIL, Cap, lookup
 from .shapes import Item
-from .tokens import BYTES, ID, INT, M64, OP, UNK, UNKV, Sym, Tok, die, is_op
+from .tokens import BYTES, ID, INT, M64, OP, STR, UNK, UNKV, Sym, Tok, die, is_op
 
 
 class Executor:
@@ -202,7 +202,8 @@ class Executor:
             e, i = split_item(r, 0)
             v = self.evaluate(e)
             if v[0] != INT: self.err('assert: unknown')
-            elif not v[2]: self.err('assert failed')
+            elif not v[2]:   # a why that is one string token after the comma joins the message
+                self.err('assert failed: ' + r[i].data if i == len(r) - 1 and r[i].kind == STR else 'assert failed')
         elif hn == 'ghost': self._set_ghost(t)
         elif hn == 'next' and len(t) > 1 and self.current_rule is not None and t[1].kind == ID:
             self.apply(r, depth, self.current_rule)

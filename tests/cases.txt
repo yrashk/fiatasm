@@ -154,7 +154,17 @@ assert 1
 === assert-fails
 assert x == 2, "why"
 x:
+--- ! assert failed: why
+=== assert-fails-plain
+assert 0
 --- ! assert failed
+=== assert-why-from-rule
+rule lim v
+    assert v != 21, "lim does not take 21"
+    emit 1, v
+end
+lim 21
+--- ! assert failed: lim does not take 21
 === if-else
 let a = 3
 if a == 3

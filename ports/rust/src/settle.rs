@@ -271,10 +271,19 @@ impl World {
                 None => self.err("org: unknown"),
             },
             kw::ASSERT => {
-                let e = items(r).next().unwrap_or_default();
+                let mut it = items(r);
+                let e = it.next().unwrap_or_default();
                 match self.eval(e).as_i64() {
                     None => self.err("assert: unknown"),
-                    Some(0) => self.err("assert failed"),
+                    // a why that is one string token after the comma joins the message
+                    Some(0) => match (it.next(), it.next()) {
+                        (Some([Tok::Str(why)]), None) => {
+                            let mut m = b"assert failed: ".to_vec();
+                            m.extend_from_slice(why);
+                            self.err(m)
+                        }
+                        _ => self.err("assert failed"),
+                    },
                     Some(_) => {}
                 }
             }

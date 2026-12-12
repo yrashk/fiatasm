@@ -223,9 +223,12 @@ function stmt(w: World, t: Toks, path: string, depth: number): void {
       return;
     }
     case 'assert': {
-      const v = evaluate(w, commaItem(r, 0)[0]);
+      const [e, i] = commaItem(r, 0);
+      const v = evaluate(w, e);
+      const y = r[i];
       if (v.kind !== 'int') w.err('assert: unknown');
-      else if (v.v === 0n) w.err('assert failed');
+      // a why that is one string token after the comma joins the message
+      else if (v.v === 0n) w.err(i === r.length - 1 && y?.kind === 'str' ? `assert failed: ${y.s}` : 'assert failed');
       return;
     }
     case 'ghost': setGhost(w, t); return;

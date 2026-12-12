@@ -10,7 +10,8 @@ per number operand its edges (every learned bit flipped, its neg) and the consta
 asserts with their neighbours, and per form operands just outside it: a register it does not take, a number
 one bit too wide. Every answer must be the bytes EXE (default build/fiat0) assembles for the statement alone
 after LIB.fi; for a request outside every form `-` (none) is also right, and must be when EXE refuses the
-statement. `-` carries a reason (docs/ENCODERS.md, "Reasons") of a known shape, and all ports answer alike.
+statement. `-` carries a reason (docs/ENCODERS.md, "Reasons") of a known shape; an assert's why must be the one
+EXE reports. All ports answer alike.
 """
 import hashlib, os, random, re, subprocess, sys, tempfile
 
@@ -139,11 +140,13 @@ def main():
         open(src, 'w').write(f'include "{lib}"\n')
         subprocess.run([fiat, src, out], check=True)
         pre = len(open(out, 'rb').read())
-        want = []
+        want, said = [], []
         for _, _, t, _ in reqs:
             open(src, 'w').write(f'include "{lib}"\norg 0x10000\n{t}\n')
             r = subprocess.run([fiat, src, out], capture_output=True)
             want.append(open(out, 'rb').read()[pre:].hex() if r.returncode == 0 else None)
+            said.append(''.join('\\\\' if c == 92 else chr(c) if 32 <= c < 127 or c == 10 else f'\\x{c:02x}'
+                                for c in r.stderr))
         lines = ''.join('\t'.join([rid] + [v if isinstance(v, str) else str(v) for v in vals]) + '\n'
                         for rid, vals, _, _ in reqs)
         rules = model_rules(text)
@@ -161,7 +164,8 @@ def main():
             for i, ((rid, vals, t, inside), g, w) in enumerate(zip(reqs, got, want)):
                 why = g[2:] if g.startswith('-\t') else None
                 ok = g == w or (why is not None and (w is None or not inside)
-                                and (why in ERRS or why in whys(rules.get(rid, [])) or why.startswith('condition fails: ')))
+                                and (why in ERRS or why.startswith('condition fails: ')
+                                     or (why in whys(rules.get(rid, [])) and f'assert failed: {why}\n' in said[i])))
                 if ok and first is not None and g != first[i]:
                     ok, w = False, f'{w}; {ports[0]} answers {first[i]}'
                 if not ok:

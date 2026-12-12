@@ -342,9 +342,13 @@ class Engine {
       if (v.is_int()) { st_.org = v.v; st_.has_org = true; }
       else st_.err("org: unknown");
     } else if (h == k_.assert_) {
-      Val v = ev_.eval(item(r, 0).first);
+      auto [e, i] = item(r, 0);
+      Val v = ev_.eval(e);
       if (!v.is_int()) st_.err("assert: unknown");
-      else if (!v.v) st_.err("assert failed");
+      else if (!v.v) {  // a why that is one string token after the comma joins the message
+        const Str *why = i + 1 == r.size() ? std::get_if<Str>(&r[i].v) : nullptr;
+        st_.err(why ? "assert failed: " + std::string(*why->s) : std::string("assert failed"));
+      }
     } else if (h == k_.ghost) set_ghost(t);
     else if (h == k_.next && t.size() > 1 && st_.under && is<Id>(t[1])) apply(r, depth, st_.under);
     else apply(t, depth, {});
