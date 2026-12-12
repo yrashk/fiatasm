@@ -6,80 +6,89 @@ meanings and state declarations included, without lexing or parsing. Two oracles
 keep it honest (tests/codegen_check.py): the generated model dumps the same as
 the parsed one (docs/MODEL.md), and assembles to the same bytes.
 """
-from .engine import NUM, STR, ID, OP, POS, GRP, STMT, IF, RULE, parse_program
+from __future__ import annotations
+
+from typing import Iterable, Optional, Union
+
+from .engine import parse_program
+from .nodes import IF, RULE, STMT, Decl, Meaning, Node, Pat
+from .tokens import ID, NUM, OP, POS, STR, Sym, Tok, Where
 
 
 class Emitter:
-    def __init__(self, w):
-        self.ix = {id(s): i for i, s in enumerate(w.tab.values())}
-        self.files = {}
+    """Writes model objects as Builder calls; symbols by index, files by first use."""
 
-    def sym(self, s):
+    def __init__(self, w) -> None:
+        self.ix = {id(s): i for i, s in enumerate(w.symbols.values())}
+        self.files: dict[str, int] = {}
+
+    def sym(self, s: Optional[Sym]) -> str:
         return 'None' if s is None else str(self.ix[id(s)])
 
-    def where(self, w):
+    def where(self, w: Where) -> str:
         f = self.files.setdefault(w[0], len(self.files))
         return f'(F[{f}], {w[1]})'
 
-    def tok(self, x):
-        k = x.k
-        if k == ID: return f'(I, {self.sym(x.s)}, {x.n})'
-        if k == OP: return f'(O, {ascii(x.s)})'
-        if k == NUM: return f'(N, {x.v})'
-        if k == POS: return f'(P, {x.v})'
-        if k == STR: return f'(S, {ascii(x.s)})'
-        return f'(G, {self.toks(x.s)})'
+    def tok(self, x: Tok) -> str:
+        k = x.kind
+        if k == ID: return f'(I, {self.sym(x.data)}, {x.n})'
+        if k == OP: return f'(O, {ascii(x.data)})'
+        if k == NUM: return f'(N, {x.value})'
+        if k == POS: return f'(P, {x.value})'
+        if k == STR: return f'(S, {ascii(x.data)})'
+        return f'(G, {self.toks(x.data)})'
 
-    def toks(self, t):
+    def toks(self, t: list[Tok]) -> str:
         return '[' + ', '.join(self.tok(x) for x in t) + ']'
 
-    def pat(self, p):
-        return '[' + ', '.join(f'({q.lit}, {self.tok(q.t)}, {self.sym(q.cap)}, {self.sym(q.cls)})' for q in p) + ']'
+    def pat(self, p: list[Pat]) -> str:
+        return '[' + ', '.join(f'({q.lit}, {self.tok(q.tok)}, {self.sym(q.cap)}, {self.sym(q.cls)})' for q in p) + ']'
 
-    def body(self, nodes, ind):
+    def body(self, nodes: list[Node], ind: int) -> str:
         if not nodes: return '[]'
         sp = '    ' * ind
         return '[\n' + ''.join(f'{sp}    {self.node(n, ind + 1)},\n' for n in nodes) + sp + ']'
 
-    def meaning(self, m, ind):
+    def meaning(self, m: Meaning, ind: int) -> str:
         pat = self.pat(m.pat) if m.pat is not None else 'None'
         return f'b.meaning({self.where(m.where)}, {pat}, [' + ', '.join(self.toks(t) for t in m.lines) + '])'
 
-    def node(self, n, ind):
-        w = self.where(n.w)
-        if n.k == STMT: return f'b.stmt({self.toks(n.t)}, {w})'
-        if n.k == IF: return f'b.if_({self.toks(n.t)}, {self.body(n.a, ind)}, {self.body(n.b, ind)}, {w})'
-        if n.k == RULE:
-            r = n.r
+    def node(self, n: Node, ind: int) -> str:
+        w = self.where(n.where)
+        if n.kind == STMT: return f'b.stmt({self.toks(n.toks)}, {w})'
+        if n.kind == IF: return f'b.if_({self.toks(n.toks)}, {self.body(n.then, ind)}, {self.body(n.orelse, ind)}, {w})'
+        if n.kind == RULE:
+            r = n.rule
             arms = '[' + ', '.join(f'({self.toks(m.guard)}, {self.body(m.body, ind + 1)})' for m in r.arms) + ']'
             means = f', {self.meaning(r.means, ind)}' if r.means is not None else ''
             return f'b.rule({w}, {self.pat(r.pat)}, {arms}{means})'
-        s = n.sh
+        s = n.shape
         lines = []
-        for l in s.l:
+        for l in s.lines:
             nots = '[' + ', '.join(f'({self.sym(q.has)}, {self.pat(q.pat) if q.has is None else "None"})' for q in l.nots) + ']'
             lines.append(f'({self.sym(l.many)}, {l.lo}, {l.hi}, {nots}, {self.pat(l.pat)})')
         return f'b.shape({w}, [{", ".join(lines)}], {self.toks(s.guard)}, {self.body(s.body, ind)})'
 
-    def extra(self, e):
-        if hasattr(e, 'lines'): return self.meaning(e, 1)
-        return f'b.decl({ascii(e.kind)}, {self.toks(e.t)}, {self.where(e.where)})'
+    def extra(self, e: Union[Decl, Meaning]) -> str:
+        if isinstance(e, Meaning): return self.meaning(e, 1)
+        return f'b.decl({ascii(e.kind)}, {self.toks(e.toks)}, {self.where(e.where)})'
 
 
-def emit(path, overlays=(), read=None):
+def emit(path: str, overlays: Iterable[str] = (), read=None) -> str:
     """Python source that builds the model of the program at path and its overlays."""
     w, top, over, _ = parse_program(path, (), overlays, read)
     return emit_world(w, top, over, path)
 
 
-def emit_world(w, top, over, src):
+def emit_world(w, top: list[Node], over: list[Node], src: str) -> str:
+    """The module text for a loaded (unlinked) program; src names it in the docstring."""
     e = Emitter(w)
     body_top = e.body(top, 1)
     body_over = e.body(over, 1)
     extras = '[' + ''.join(f'\n        {e.extra(x)},' for x in w.extras) + ('\n    ]' if w.extras else ']')
-    syms = list(w.tab)
-    ghosts = [i for i, s in enumerate(w.tab.values()) if s.ghost]
-    units = [(i, s.ubytes) for i, s in enumerate(w.tab.values()) if s.has_unit]
+    syms = list(w.symbols)
+    ghosts = [i for i, s in enumerate(w.symbols.values()) if s.ghost]
+    units = [(i, s.unit_bytes) for i, s in enumerate(w.symbols.values()) if s.has_unit]
     files = sorted(e.files, key=e.files.get)
     return f'''"""The model of {ascii(src)[1:-1]}, generated by `fiat-py --emit-code`. Do not edit.
 

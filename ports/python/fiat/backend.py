@@ -10,11 +10,17 @@ Differences from the native engine:
 - every failure raises FiatErrors with the executable's diagnostic lines; the
   executable does not say whether a failure was fatal (FiatDie) or not.
 """
-import os, subprocess, tempfile
-from .engine import FiatErrors
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+from typing import Iterable
+
+from .tokens import FiatErrors
 
 
-def assemble_with(exe, path, args=(), overlays=()):
+def assemble_with(exe: str, path: str, args: Iterable[str] = (), overlays: Iterable[str] = ()) -> bytes:
     """Assemble with the executable exe. Returns the image as bytes; raises FiatErrors."""
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, 'out')
