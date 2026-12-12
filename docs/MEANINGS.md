@@ -74,7 +74,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (22 on RV64, 17 on AArch64, 21 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (23 on RV64, 18 on AArch64, 22 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
@@ -87,6 +87,8 @@ Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware o
 A decoder trained on a wrong displacement encoder can invert the error and recover the original operand. The source-level displacement plants use the emulators to check the emitted bytes directly. Wave 7 uses the original decoder for 13 byte mutations across addresses, direct jumps and conditional branches. It verifies each intended native arm in the final-round trace and requires a Z3 counterexample after flipping one displacement bit. The AArch64 and RV64 far cases check the inverted skip over the long jump.
 
 A call can reach the right address and still leave the callee with nowhere to return. Three more mutations replace a direct call with a jump. On x86-64 the jump skips the stack push. On AArch64 it leaves X30 unchanged. On RV64 it writes the return address to X0, which discards it. Wave 7 checks that both versions reach `origin + 32` before it asks Z3 to find a difference. Unicorn checks the corresponding edits to the source rules.
+
+An indirect call can save the right return address and still call the wrong function. On each CPU, the test flips one bit in the register field that selects the target of `callr r6`. Z3 must find a difference. When the test excludes the next program counter from the comparison, Z3 must prove that the remaining state agrees, including the saved return address. Unicorn checks the same register error in the encoder.
 
 ### 3.5 Tier 4: run Fiat on its meanings
 

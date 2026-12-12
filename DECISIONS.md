@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-12. Flip the target register for indirect-call tests (`#79`). Replacing a call with a register jump failed on x86-64 because the decoder rejected `40ffe0`. A register flip decodes on all three CPUs and isolates the target when the rest of the state agrees. Revisit lost-return tests for indirect calls when the decoder supports that jump.
+
 - 2026-12-12. Keep the destination fixed when testing a lost return address (`#79`). A wrong target alone gives Z3 a counterexample. Check the decoded PC of both direct calls against the source target. Use symbolic equality if the target becomes register-dependent.
 
 - 2026-12-12. Rule database format 2 (`#142`, `docs/RULEDB.md`): a number operand of a pc form is relative when probing the statement at a second address (AT2 = AT + 0x1000), with the operand shifted by the same amount, gives the same bytes and path. It is learned over its offset v - (at + K), and the record says `op NAME num rel K base OFF`. The bias K is tried in the order 0, nb, then 1 .. nb-1 by lowest set bit, highest first, and the first K that makes the form linear is kept. A third address that is not page-aligned (AT3 = 0x12344) exposes page-based rules (`adrp`) as not linear. Encoders of such rules take `at` first, and the check protocol sends `@ADDR`. Why: branches and pc-relative loads were the forms left to the engine; with this, rv64 has 13 of 15 relative forms linear, a64 34 of 36 and x64 41 of 41. The RV64 far branches need K = 4, which is neither 0 nor nb. Would change if a rule counts from beyond its own end (AArch32's PC + 8): then K must range past nb.
