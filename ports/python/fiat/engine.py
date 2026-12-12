@@ -52,12 +52,13 @@ class Tok:
 
 class Sym:
     __slots__ = ('name', 'val', 'old', 'round', 'rules', 'over', 'rround', 'ghost', 'capd', 'gval', 'glast',
-                 'ground', 'gflow', 'floor', 'ubytes', 'has_unit', 'many', 'local')
+                 'ground', 'gflow', 'floor', 'ubytes', 'has_unit', 'many', 'local', 'special')
 
     def __init__(self, name):
         self.name = name
         self.many = len(name) > 3 and name.endswith('...')
         self.local = name[0:1] == '.'
+        self.special = name in ('known', 'last', 'bytes', 'fits', 'len', 'file', 'arg')   # atom calls these
         self.val = self.old = self.gval = self.glast = UNKV
         self.round = self.rround = self.ghost = self.capd = self.ground = self.gflow = self.floor = self.has_unit = 0
         self.rules = self.over = self.ubytes = None
@@ -193,6 +194,59 @@ class G:
 
 
 FAIL = object()
+
+
+PROGS = {}   # expression shape -> postfix program, or False where the parser must run
+
+
+def compile_expr(key):
+    """The postfix program for an expression of this shape (see World.eval), or False.
+
+    Mirrors World.expr and World.atom exactly. False where they would report an
+    error or call a builtin (known, last, bytes, fits, len, file, arg), so that
+    every diagnostic still comes from the parser, in the same order.
+    Instructions are (op, token index, operator, precedence)."""
+    out, n = [], len(key)
+
+    class Bad(Exception): pass
+
+    def atom(i):
+        if i >= n: raise Bad
+        k = key[i]
+        if k == NUM: out.append((1, i, None, 0)); return i + 1
+        if k == POS: out.append((3, i, None, 0)); return i + 1
+        if k == STR: out.append((6, i, None, 0)); return i + 1
+        if k == GRP: out.append((7, i, None, 0)); return i + 1
+        if k == 'i': out.append((0, i, None, 0)); return i + 1
+        if k == 'G':
+            if i + 1 < n and key[i + 1] == '[':
+                j = expr(i + 2, 1) + 1   # the parser skips one token after the index, whatever it is
+                if j > n: raise Bad
+                out.append((4, i, None, 0)); return j
+            out.append((0, i, None, 0)); return i + 1
+        if k == '(':
+            j = expr(i + 1, 1)
+            if j >= n or key[j] != ')': raise Bad
+            return j + 1
+        if k in ('-', '~', '!'):
+            j = atom(i + 1); out.append((5, i, k, 0)); return j
+        raise Bad   # an unexpected operator, or a builtin
+
+    def expr(i, lv):
+        i = atom(i)
+        while i < n:
+            o = key[i]
+            p = PREC.get(o, 0) if isinstance(o, str) and o not in ('i', 'G', 'S') else 0
+            if not p or p < lv: break
+            i = expr(i + 1, p + 1)
+            out.append((2, None, o, p))
+        return i
+
+    try:
+        if expr(0, 1) != n: return False
+    except Bad:
+        return False
+    return out
 
 
 def _prec(s):
@@ -476,6 +530,18 @@ class World:
             if k == ID:
                 a = self.name(q.s)
                 return a if a[4] is None else a[:4] + (None,)
+        # Expressions repeat in shape with different operands: run a compiled
+        # postfix program for the shape (see compile_expr), else parse.
+        key = []
+        for q in t:
+            k = q.k
+            if k == OP: key.append(q.s)
+            elif k == ID: key.append('S' if q.s.special else 'G' if q.s.ghost else 'i')
+            else: key.append(k)
+        key = tuple(key)
+        prog = PROGS.get(key)
+        if prog is None: prog = PROGS[key] = compile_expr(key)
+        if prog: return self.run_prog(prog, t)
         x = [t, 0]
         v = self.expr(x, 1)
         if x[1] != len(t): self.err('trailing tokens')
@@ -568,6 +634,29 @@ class World:
             a = self.name(s)
         return a if a[4] is None else a[:4] + (None,)
 
+    def run_prog(self, prog, t):
+        st = []; push = st.append; pop = st.pop
+        for op, i, o, pr in prog:
+            if op == 0:   # a leaf name
+                a = self.name(t[i].s)
+                push(a if a[4] is None else a[:4] + (None,))
+            elif op == 1: push((INT, 0, t[i].v, None, None))
+            elif op == 2:
+                b = pop(); push(self.binary(o, pr, pop(), b))
+            elif op == 3: push((INT, 1, t[i].v, None, None))
+            elif op == 4:   # ghost memory, index on the stack
+                x = pop(); a = self.gmem(t[i].s, x[2]) if x[0] == INT else UNKV
+                push(a if a[4] is None else a[:4] + (None,))
+            elif op == 5:
+                a = pop()
+                if a[0] != INT: push(UNKV)
+                else:
+                    v = a[2]
+                    push((INT, 0, w64(-v) if o == '-' else ~v if o == '~' else int(not v), None, None))
+            elif op == 6: q = t[i]; push((BYTES, 0, q.n, q.s, None))
+            else: push(self.eval(t[i].s))
+        return st[0]
+
     def binary(self, op, pr, a, b):
         if a[0] != INT or b[0] != INT: return UNKV
         x, y = a[2], b[2]; c = op[0]
@@ -594,10 +683,20 @@ class World:
         return (INT, 0, q if c == '/' else x - q * y, None, None)
 
     def expr(self, x, lv):
-        a = self.atom(x)
-        toks = x[0]
-        while x[1] < len(toks):
-            t = toks[x[1]]; p = self.prec(t)
+        toks = x[0]; i = x[1]; n = len(toks)
+        # simple atoms inline; anything else goes through atom, in the same order
+        q = toks[i] if i < n else None
+        if q is None: a = self.atom(x)
+        elif q.k == NUM: a = (INT, 0, q.v, None, None); x[1] = i = i + 1
+        elif q.k == POS: a = (INT, 1, q.v, None, None); x[1] = i = i + 1
+        elif q.k == ID and not q.s.special and not q.s.ghost:
+            a = self.name(q.s); x[1] = i = i + 1
+            if a[4] is not None: a = a[:4] + (None,)
+        else: a = self.atom(x)
+        while x[1] < n:
+            t = toks[x[1]]
+            if t.k != OP: break
+            p = PREC.get(t.s, 0)
             if not p or p < lv: break
             x[1] += 1
             b = self.expr(x, p + 1)
@@ -785,12 +884,15 @@ class World:
         Leaves self.t0, the instantiated it[b], for exec to reuse when no shape fits."""
         self.t0 = None
         if b >= len(it) or (self.overshapes is None and self.shapes is None): return None
-        if it[b][0].k != STMT: return None
-        was, self.lc = self.lc, {}   # instantiated lines, by item, while nothing runs
+        x = it[b]; n = x[0]
+        if n.k != STMT: return None
+        t0 = self.t0 = self.inst(n.t, x[1], x[2], x[3], x[4])
+        if not t0: return None
+        cs = self.candidates(t0[0])
+        if not cs: return None
+        was, self.lc = self.lc, {id(x): t0}   # instantiated lines, by item, while nothing runs
         try:
-            t0 = self.t0 = self.line(it[b])
-            if not t0: return None
-            for s in self.candidates(t0[0]):
+            for s in cs:
                 r = self.fit(s, 0, it, b, None)
                 if r: return s, r[0], r[1] - b
             return None
@@ -866,7 +968,10 @@ class World:
         i, mem, ix = 2, 0, 0
         n = len(t)
         if n > 2 and is_(t[2], OP, '['):
-            j = next((q for q, x in enumerate(t) if is_(x, OP, '=')), n)
+            j = n
+            for q in range(n):
+                x = t[q]
+                if x.k == OP and x.s == '=': j = q; break
             mem = 1
             v = self.eval(t[3:j - 1] if j - 1 > 3 else [])
             if v[0] != INT:

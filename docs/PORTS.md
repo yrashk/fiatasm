@@ -54,9 +54,13 @@ Wall time to build each self-hosted core, one run on the development container (
 | Rust | 0.28 s | 0.11 s | 0.90 s |
 | C++20 | 0.37 s | 0.13 s | 1.28 s |
 | TypeScript | 0.92 s | 0.46 s | 2.4 s |
-| Python | 5.9 s | 1.7 s | 18.7 s |
+| Python (CPython 3.13) | 3.3 s | 0.94 s | 9.3 s |
+| Python (PyPy 7.3) | 2.6 s | 1.7 s | 4.2 s |
+| Python, `backend="build/fiat"` | 0.5 s | – | 1.7 s |
 
 Two deviations from `fiat0.c` make most of the difference, both in `window`. Neither changes a result.
 
 - **Lines cached per window.** Fitting shapes instantiates the same items again and again. Nothing executes while a window fits, so an item's instantiated line cannot change during it. Each port caches it by item for the duration of one window.
 - **First-word skip.** A shape whose first line starts with a literal word cannot fit a statement that does not start with it. Such shapes are skipped before `fit`.
+
+Python adds three more: shape candidates indexed per round by first token, `exec` reusing the line its window already instantiated, and expressions compiled once per token shape into postfix programs (shapes that would report a parse error or call a builtin still go through the parser, so diagnostics are unchanged). CPython is now interpreter-bound with a flat profile; the next step would be compiling rule bodies to Python closures, which belongs with the generators (#142).
