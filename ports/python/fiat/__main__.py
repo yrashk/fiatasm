@@ -1,0 +1,35 @@
+"""CLI with fiat0's contract: python3 -m fiat [--with RULES.fi]... IN.fi OUT [ARG...]
+Writes OUT and exits 0, or prints 'fiat: ' and the diagnostics on stderr and exits 1."""
+import os, sys, threading
+from .engine import assemble, FiatDie, FiatErrors
+
+
+def main(argv):
+    a, overs = 1, []
+    while a + 1 < len(argv) and argv[a] == '--with':
+        overs.append(argv[a + 1]); a += 2
+    if len(argv) - a < 2:
+        sys.stderr.write('usage: fiat [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2
+    try:
+        image = assemble(argv[a], argv[a + 2:], overs)
+    except FiatErrors as e:
+        sys.stderr.write('fiat: ' + ''.join(l + '\n' for l in e.lines)); return 1
+    except FiatDie as e:
+        sys.stderr.write(f'fiat: {e}\n'); return 1
+    try:
+        with open(argv[a + 1], 'wb') as f:
+            f.write(image)
+        os.chmod(argv[a + 1], 0o755)
+    except OSError:
+        sys.stderr.write('fiat: cannot write output\n'); return 1
+    return 0
+
+
+if __name__ == '__main__':
+    # Rules nest 256 deep and each level is several Python frames.
+    sys.setrecursionlimit(1 << 20)
+    threading.stack_size(1 << 29)
+    rc = []
+    t = threading.Thread(target=lambda: rc.append(main(sys.argv)))
+    t.start(); t.join()
+    sys.exit(rc[0] if rc else 70)

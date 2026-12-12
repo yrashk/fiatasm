@@ -1,0 +1,4 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/python/fiat-py IN OUT [ARG...]
+d=$(dirname "$0")
+PYTHONPATH="$d${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m fiat "$@"

@@ -76,7 +76,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse means
+CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse means portcheck
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -154,6 +154,17 @@ check: fiat0 lint conform fiat selfhost cross $(CHECKS)
 	@echo ALL GREEN
 conform: fiat0
 	python3 tests/run.py $(F)
+# Engine ports (docs/PORTS.md): every port must pass the cases and rebuild the self-hosted cores byte for byte.
+PORTS = ports/python/fiat-py
+portcheck: fiat0
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
+	for p in $(PORTS); do \
+	  python3 tests/run.py $$p; \
+	  for t in x64 a64 rv64; do \
+	    $(F) src/fiat-$$t.fi "$$dir/c-$$t"; $$p src/fiat-$$t.fi "$$dir/p-$$t"; \
+	    cmp "$$dir/c-$$t" "$$dir/p-$$t"; echo "$$p: fiat-$$t identical"; \
+	  done; \
+	done
 build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
 build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
@@ -317,4 +328,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
+.PHONY: all fiat0 smoke check lint portcheck regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
