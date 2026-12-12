@@ -123,6 +123,30 @@ int fm_serve_main(int argc, char **argv) {
       free(bytes);
       if (!ok) fputs("NONE\n", o);
       else fprintf(o, "OK\t%s\t%d\t%d\n", text, size, pref);
+    } else if (!strcmp(f[0], "P") && nf >= 2) {
+      /* P PC:HEX,PC:HEX,...: prefetch the decoder's checks for these instructions (fm_dis_prefetch) */
+      if (!dis) dis = fm_dis_new(dislib ? dislib : paths[0], NULL);
+      if (!dis) { fputs("ERR\tcannot learn the decoder\n", o); fflush(o); continue; }
+      int n = 1;
+      for (const char *p = f[1]; *p; p++) n += *p == ',';
+      const uint8_t **dv = malloc((size_t)n * sizeof *dv); size_t *lv = malloc((size_t)n * sizeof *lv);
+      u64 *pv = malloc((size_t)n * sizeof *pv);
+      int k = 0;
+      for (char *p = f[1]; *p && k < n;) {
+        char *e = strchr(p, ','); if (e) *e = 0;
+        char *c = strchr(p, ':');
+        if (c) {
+          size_t hl = strlen(c + 1) / 2; uint8_t *b = malloc(hl + 1);
+          for (size_t j = 0; j < hl; j++) { unsigned x; sscanf(c + 1 + 2 * j, "%2x", &x); b[j] = (uint8_t)x; }
+          pv[k] = (u64)strtoull(p, NULL, 10); dv[k] = b; lv[k] = hl; k++;
+        }
+        if (!e) break;
+        p = e + 1;
+      }
+      fm_dis_prefetch(dis, k, dv, lv, pv);
+      for (int j = 0; j < k; j++) free((void *)dv[j]);
+      free(dv); free(lv); free(pv);
+      fputs("OK\n", o);
     } else if (!strcmp(f[0], "C") && nf >= 2) {
       u64 a[8] = {0}, v = 0; int na = nf - 2 > 8 ? 8 : nf - 2;
       for (int k = 0; k < na; k++) a[k] = (u64)strtoull(f[2 + k], NULL, 10);

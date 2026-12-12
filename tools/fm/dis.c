@@ -1203,8 +1203,41 @@ static int finish(fm_dis *d, const char *x, const uint8_t *data, int L, u64 pc, 
   return 1;
 }
 
+/* The text table ti solves the first bytes to (in d->tb), or NULL: too short, no solution, or a value no
+   register of its class has. q and v are scratch of the sizes fm_dis_one allocates. */
+static const char *solve(fm_dis *d, int ti, const u64 *dw, u64 *q, i128 *v, int lim, u64 pc) {
+  Table *t = &d->t[ti];
+  if (t->L > lim || t->L == 0) return NULL;   /* L = 0: see the header */
+  const Rule *r = &d->rules[t->rule];
+  int nw = t->nw;
+  memcpy(q, dw, (size_t)nw * sizeof *q);
+  if (t->L % 8) q[nw - 1] &= ((u64)1 << (8 * (t->L % 8))) - 1;
+  vxor(q, t->f0, nw);
+  for (int i = 0; i < nw; i++) if (q[i] & ~t->mask[i]) return NULL;   /* bits no column moves: no solution, sooner */
+  u64 m[64]; u64 *mp = t->nm <= 64 ? m : xmalloc((size_t)t->nm * sizeof *mp);
+  memset(mp, 0, (size_t)t->nm * sizeof *mp);
+  for (int b = 0; b < t->nb; b++)
+    if (vbit(q, t->bpv[b])) { vxor(q, t->bvec + (size_t)b * (size_t)nw, nw); vxor(mp, t->bmm + (size_t)b * (size_t)t->nm, t->nm); }
+  if (!vzero(q, nw)) { if (mp != m) free(mp); return NULL; }
+  memcpy(v, t->base, (size_t)r->nn * sizeof *v);
+  for (int j = 0; j < t->ncols; j++) if (vbit(mp, j)) v[t->cn[j]] += t->cd[j];
+  if (mp != m) free(mp);
+  if (t->rel) for (int k = 0; k < r->nfree; k++) v[r->freev[k]] += (i128)pc;
+  const char *x = text(d, r, v);
+  return strchr(x, '?') ? NULL : x;
+}
+
+static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, char *out, size_t cap, int *size,
+                   int *pref, int second);
+
 int fm_dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, char *out, size_t cap, int *size,
                int *pref) {
+  return dis_one(d, data, len, pc, plain, out, cap, size, pref, 1);
+}
+
+/* second: also try the encodings not linear in an immediate, one value at a time (the prefetch leaves them out) */
+static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, char *out, size_t cap, int *size,
+                   int *pref, int second) {
   int nwmax = (d->maxL + 7) / 8 + 1;
   u64 *dw = xmalloc((size_t)nwmax * 3 * sizeof *dw), *q = dw + nwmax, *w = q + nwmax;
   int lim = len < (size_t)d->maxL ? (int)len : d->maxL;
@@ -1215,26 +1248,9 @@ int fm_dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, ch
   int ok = 0;
   for (int ti = 0; ti < d->nt && !ok; ti++) {
     Table *t = &d->t[ti];
-    if (t->L > lim || t->L == 0) continue;   /* L = 0: see the header */
     const Rule *r = &d->rules[t->rule];
-    int nw = t->nw;
-    memcpy(q, dw, (size_t)nw * sizeof *q);
-    if (t->L % 8) q[nw - 1] &= ((u64)1 << (8 * (t->L % 8))) - 1;
-    vxor(q, t->f0, nw);
-    int out_of_span = 0;    /* bits no column moves cannot be solved away: the same verdict, sooner */
-    for (int i = 0; i < nw; i++) if (q[i] & ~t->mask[i]) out_of_span = 1;
-    if (out_of_span) continue;
-    u64 m[64]; u64 *mp = t->nm <= 64 ? m : xmalloc((size_t)t->nm * sizeof *mp);
-    memset(mp, 0, (size_t)t->nm * sizeof *mp);
-    for (int b = 0; b < t->nb; b++)
-      if (vbit(q, t->bpv[b])) { vxor(q, t->bvec + (size_t)b * (size_t)nw, nw); vxor(mp, t->bmm + (size_t)b * (size_t)t->nm, t->nm); }
-    if (!vzero(q, nw)) { if (mp != m) free(mp); continue; }
-    memcpy(v, t->base, (size_t)r->nn * sizeof *v);
-    for (int j = 0; j < t->ncols; j++) if (vbit(mp, j)) v[t->cn[j]] += t->cd[j];
-    if (mp != m) free(mp);
-    if (t->rel) for (int k = 0; k < r->nfree; k++) v[r->freev[k]] += (i128)pc;
-    const char *x = text(d, r, v);
-    if (strchr(x, '?')) continue;
+    const char *x = solve(d, ti, dw, q, v, lim, pc);
+    if (!x) continue;
     /* the check's answer depends only on the bytes, and on the address for a pc-relative rule */
     HEnt *e = vkey(d, ti, t->rel ? 1 : 0, pc, data, t->L);
     if (!e->v) {
@@ -1253,7 +1269,7 @@ int fm_dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, ch
   }
   /* second pass for an encoding not linear in its immediate (AArch64 LSL is UBFM with immr = -n, imms = 63 - n):
      try each value of one small free immediate, linear-solve the rest, and keep what assembles to the bytes */
-  for (int ti = 0; ti < d->nt && !ok; ti++) {
+  for (int ti = 0; ti < d->nt && !ok && second; ti++) {
     Table *t = &d->t[ti];
     const Rule *r = &d->rules[t->rule];
     if (t->L > lim || t->rel || r->nfree != 1) continue;
@@ -1299,4 +1315,137 @@ int fm_dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain, ch
   }
   free(dw); free(v);
   return ok;
+}
+
+/* ------------------------------------------------------------------ prefetch: many checks, one probe build
+ *
+ * A check assembles a candidate text and compares the bytes. Each probe build loads the whole library, which is
+ * most of its cost, so fm_dis_prefetch gathers the unchecked first-pass candidates of many instructions and has
+ * the probe assemble them in one build ("*N", src/fiat_cli.c). It only fills vmemo, with the verdicts fm_dis_one
+ * would reach: a batch that fails is split in halves, and a single candidate goes through fasm as before.
+ * FIATM_BATCH_CHECK=1 also checks every batched result one at a time and stops on a difference. */
+
+typedef struct { int ti, kind; u64 pos; uint8_t *data; int L; char *text; } Cand;
+
+static char PENDING[1];
+
+static int fasm_batch(fm_dis *d, Cand *c, int n, uint8_t **got, int *gotn) {
+  if (!d->started && start_probe(d, 0)) d->dead = 1;
+  if (!d->to || d->dead) return -1;
+  const char *fl = d->t[c[0].ti].fl;
+  fprintf(d->to, "*%d%s%s\n", n, fl && *fl ? " " : "", fl ? fl : "");
+  for (int i = 0; i < n; i++) fprintf(d->to, "%llu\t%s\n", (unsigned long long)c[i].pos, c[i].text);
+  fflush(d->to);
+  char *line = NULL; size_t lc = 0;
+  ssize_t ln = getline(&line, &lc, d->from);
+  if (ln <= 0) { d->dead = 1; free(line); return -1; }
+  int rc = -1;
+  if (!strncmp(line, "OK", 2)) {
+    char *p = line + 2;
+    int i = 0;
+    for (; i < n; i++) {
+      while (*p == ' ') p++;
+      char *e = p;
+      while (*e && *e != ' ' && *e != '\n') e++;
+      got[i] = xmalloc((size_t)(e - p) / 2 + 1); gotn[i] = 0;
+      if (!(e - p == 1 && *p == '-'))
+        for (char *h = p; h + 1 < e; h += 2) got[i][gotn[i]++] = (uint8_t)(hexv(h[0]) * 16 + hexv(h[1]));
+      p = e;
+    }
+    rc = 0;
+  }
+  free(line);
+  return rc;
+}
+
+static void verify(fm_dis *d, Cand *c, int n, int check) {
+  if (n <= 0) return;
+  char *res;
+  if (n == 1) {
+    res = xmalloc(1);
+    res[0] = (char)same(fasm(d, c[0].text, c[0].pos, d->t[c[0].ti].fl), c[0].data, c[0].L);
+    vkey(d, c[0].ti, c[0].kind, c[0].pos, c[0].data, c[0].L)->v = res;
+    return;
+  }
+  uint8_t **got = xmalloc((size_t)n * sizeof *got); int *gotn = xmalloc((size_t)n * sizeof *gotn);
+  if (fasm_batch(d, c, n, got, gotn)) {
+    free(got); free(gotn);
+    verify(d, c, n / 2, check);
+    verify(d, c + n / 2, n - n / 2, check);
+    return;
+  }
+  for (int i = 0; i < n; i++) {
+    res = xmalloc(1);
+    res[0] = (char)(gotn[i] == c[i].L && !memcmp(got[i], c[i].data, (size_t)c[i].L));
+    if (check) {
+      const Asm *a = fasm(d, c[i].text, c[i].pos, d->t[c[i].ti].fl);
+      int an = a ? a->len : -1;
+      if (an != gotn[i] || (an > 0 && memcmp(a->data, got[i], (size_t)an))) {
+        fprintf(stderr, "fiatm: FIATM_BATCH_CHECK: %s at %llu: batch %d bytes, alone %d\n", c[i].text,
+                (unsigned long long)c[i].pos, gotn[i], an);
+        exit(3);
+      }
+    }
+    vkey(d, c[i].ti, c[i].kind, c[i].pos, c[i].data, c[i].L)->v = res;
+    free(got[i]);
+  }
+  free(got); free(gotn);
+}
+
+void fm_dis_prefetch(fm_dis *d, int n, const uint8_t *const *data, const size_t *len, const u64 *pc) {
+  int nwmax = (d->maxL + 7) / 8 + 1, nnmax = 1;
+  for (int i = 0; i < d->nrules; i++) if (d->rules[i].nn + 1 > nnmax) nnmax = d->rules[i].nn + 1;
+  u64 *dw = xmalloc((size_t)nwmax * 2 * sizeof *dw), *q = dw + nwmax;
+  i128 *v = xmalloc((size_t)nnmax * sizeof *v);
+  size_t *off = calloc((size_t)n, sizeof *off);
+  int check = getenv("FIATM_BATCH_CHECK") && !strcmp(getenv("FIATM_BATCH_CHECK"), "1");
+  for (int round = 0; round < 64; round++) {
+    Cand *c = NULL; int nc = 0, cc = 0, live = 0;
+    for (int i = 0; i < n; i++) {
+      if (off[i] >= len[i]) continue;
+      live++;
+      const uint8_t *b = data[i] + off[i];
+      int lim = len[i] - off[i] < (size_t)d->maxL ? (int)(len[i] - off[i]) : d->maxL;
+      u64 at = pc[i] + off[i];
+      load_word(dw, nwmax, b, lim);
+      for (int ti = 0; ti < d->nt; ti++) {
+        Table *t = &d->t[ti];
+        const char *x = solve(d, ti, dw, q, v, lim, at);
+        if (!x) continue;
+        HEnt *e = vkey(d, ti, t->rel ? 1 : 0, at, b, t->L);
+        if (e->v == PENDING) continue;
+        if (e->v) { if (((char *)e->v)[0]) break; continue; }   /* known: the first true one decides */
+        e->v = PENDING;
+        if (nc == cc) { cc = cc ? 2 * cc : 64; c = xrealloc(c, (size_t)cc * sizeof *c); }
+        c[nc].ti = ti; c[nc].kind = t->rel ? 1 : 0; c[nc].pos = at; c[nc].L = t->L;
+        c[nc].data = xmalloc((size_t)t->L); memcpy(c[nc].data, b, (size_t)t->L);
+        c[nc].text = xstrdup(x); nc++;
+      }
+    }
+    if (!live) { free(c); break; }
+    /* one batch per floor set (a batch's floors hold for all of it): stable, so the order within each is kept */
+    for (int a = 0; a < nc;) {
+      const char *fa = d->t[c[a].ti].fl ? d->t[c[a].ti].fl : "";
+      int b = a + 1;
+      for (int k = a + 1; k < nc; k++) {
+        const char *fk = d->t[c[k].ti].fl ? d->t[c[k].ti].fl : "";
+        if (!strcmp(fk, fa)) { Cand x = c[k]; memmove(c + b + 1, c + b, (size_t)(k - b) * sizeof *c); c[b++] = x; }
+      }
+      verify(d, c + a, b - a, check);
+      a = b;
+    }
+    for (int k = 0; k < nc; k++) { free(c[k].data); free(c[k].text); }
+    free(c);
+    /* advance each run by what its instruction decodes to, first pass only (vmemo hits); a run the first pass cannot
+       decode stops here, and D decodes it alone as before */
+    for (int i = 0; i < n; i++) {
+      if (off[i] >= len[i]) continue;
+      int size = 0;
+      char tx[8];
+      if (!dis_one(d, data[i] + off[i], len[i] - off[i], pc[i] + off[i], 0, tx, sizeof tx, &size, NULL, 0) || size <= 0)
+        off[i] = len[i];
+      else off[i] += (size_t)size;
+    }
+  }
+  free(off); free(dw); free(v);
 }

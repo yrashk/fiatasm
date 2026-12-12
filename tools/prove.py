@@ -616,6 +616,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
         while batch := list(islice(cases, 128)):
             total += len(batch)
             emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
+            ARCH_INFO[arch][1].prefetch([(code, origin) for code, origin, _ in emitted])
             formulas = []
             for (op, args), (code, origin, arms) in zip(batch, emitted):
                 try:

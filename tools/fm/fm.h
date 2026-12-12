@@ -30,6 +30,8 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path);   /* fiat_path 
  * plain = 1 also sets *pref: 1 if Fiat would pick these bytes for the text, 0 if not. Returns 1 decoded, 0 not. */
 int fm_dis_one(fm_dis *, const uint8_t *data, size_t len, u64 pc, int plain, char *text, size_t cap,
                int *size, int *pref);
+/* Check the first-pass candidates of many instructions in few probe builds; decoding them after is memo hits. */
+void fm_dis_prefetch(fm_dis *, int n, const uint8_t *const *data, const size_t *len, const u64 *pc);
 void fm_dis_free(fm_dis *);
 int fm_dis_main(int argc, char **argv);     /* `fiatm dis` (dis_main.c); argv[1] is the library */
 #endif

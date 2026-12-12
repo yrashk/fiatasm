@@ -35,6 +35,8 @@ Learning runs `fiat --probe` once per probe and dominates start-up (x86-64: abou
 - **Workers.** Rules are shared among `FIATM_JOBS` processes (default: one per online CPU), each with its own probe; the tables merge back in rule order, so the result is byte-identical to one process (x86-64: 26 s with 4).
 - **A cache.** The learned tables are kept in `build/fiatm-cache/`, keyed by a hash of the flattened library and the fiat binary, so a change to either relearns. A later start loads them in milliseconds. A damaged file is ignored and rebuilt; `FIATM_NO_CACHE=1` turns the cache off.
 
+Decoding checks each candidate by assembling its text again, and one `fiat --probe` build costs about 2–5 ms, nearly all of it loading the library. For many instructions at once, `fm_dis_prefetch` (`P` in `fiatm serve`, `means.Dis.prefetch`) gathers their unchecked candidates and has the probe assemble them in one build (`*N`: each statement at its own `org` between two labels). A failing batch is split in halves, a single candidate is checked alone as before, and the verdicts are the ones decoding would reach, so output does not change. `FIATM_BATCH_CHECK=1` also checks every batched result alone and stops on a difference. The provers prefetch each batch of 128 cases: `prove_models` runs about 4 times faster.
+
 ### 2.2 Executing: the statement's meaning
 
 The meanings reader (`tools/fm/means.c`) finds the rule that would assemble that text (later outranks earlier, [`SPEC.md`](../SPEC.md) §5) and binds its meaning to the operands. That gives a small IR: register and scalar writes, loads, stores, `if`, `pc`, `trap`.

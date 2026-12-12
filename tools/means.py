@@ -406,6 +406,13 @@ class Dis:
             s.memo[key] = (r[1], int(r[2]), (r[3] == '1') if plain else None) if r[0] == 'OK' else None
         return s.memo[key]
 
+    def prefetch(s, items):
+        """Check the decoder's candidates for many (data, pos) runs in few probe builds; one() on them is then
+        fast. Only a speed-up: answers are the same with or without it."""
+        items = [(bytes(d), p & M) for d, p in items if d]
+        if items:
+            s.srv.ask('P\t' + ','.join(f'{p}:{d.hex()}' for d, p in items))
+
     def all(s, data, pos):
         """Rows (address, bytes, text, preferred) for every statement; preferred None: a byte nothing decodes."""
         o = 0

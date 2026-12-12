@@ -66,6 +66,11 @@ class Model:
             dis = mn.Dis(s.lib_path)
             s._lib, s._dis = mn.Lib(s.lib_path), dis
 
+    def prefetch(s, runs):
+        """Warm the decoder for many (code, origin) runs at once: a speed-up only (means.Dis.prefetch)."""
+        s._setup()
+        s._dis.prefetch(runs)
+
     def statement(s, code, origin, pc):
         """The statement at pc and its bound meaning (cached by bytes and address)."""
         key = (bytes(code[pc - origin:pc - origin + 16]), pc)

@@ -940,6 +940,86 @@ static int run_probe_mode(const char *lib_path) {
   while (fgets(qline, sizeof qline, stdin)) {
     size_t ql = strlen(qline);
     while (ql > 0 && (qline[ql - 1] == '\n' || qline[ql - 1] == '\r')) qline[--ql] = 0;
+    /* Batch, bytes only: "*N [FLOORS]" then N lines "POS\tSTMT". One build of the whole library with every
+       statement at its own org between two labels; output bytes are concatenated (SPEC 2), the labels give each
+       statement's length. Reply "OK HEX..." (one field per statement, "-" for none) or "ERR" when any statement
+       fails: the caller splits the batch and asks again. Loading the library is most of a build, so N statements
+       cost about one. */
+    if (qline[0] == '*') {
+      char *bend = NULL;
+      long nb = strtol(qline + 1, &bend, 10);
+      /* optional floors for the whole batch, as for one statement: " PATH=FLOOR,..." (the trace answers them) */
+      g_npfloors = 0;
+      char *fp = bend && *bend == ' ' ? bend + 1 : NULL;
+      while (fp && *fp && g_npfloors < 64) {
+        char *cm = strchr(fp, ',');
+        if (cm) *cm = 0;
+        char *eq = strchr(fp, '=');
+        if (eq) {
+          *eq = 0;
+          strncpy(g_pfloors[g_npfloors].path, fp, 127);
+          g_pfloors[g_npfloors].path[127] = 0;
+          g_pfloors[g_npfloors].floor = atoi(eq + 1);
+          g_npfloors++;
+        }
+        fp = cm ? cm + 1 : NULL;
+      }
+      if (nb < 1 || nb > 65536) { printf("ERR\n"); fflush(stdout); continue; }
+      Buf src = {0};
+      bputs(&src, "include \""); bputs(&src, lib_path); bputs(&src, "\"\n");
+      int bad = 0;
+      for (long k = 0; k < nb; k++) {
+        if (!fgets(qline, sizeof qline, stdin)) { bad = 1; break; }
+        size_t bl = strlen(qline);
+        while (bl > 0 && (qline[bl - 1] == '\n' || qline[bl - 1] == '\r')) qline[--bl] = 0;
+        char *bt = strchr(qline, '\t');
+        if (!bt) { bad = 1; continue; }
+        *bt = 0;
+        char hdr[96];
+        snprintf(hdr, sizeof hdr, "org %lld\nfiat_probe_a%ld:\n", (long long)strtoll(qline, NULL, 0), k);
+        bputs(&src, hdr); bputs(&src, bt + 1);
+        snprintf(hdr, sizeof hdr, "\nfiat_probe_b%ld:\n", k);
+        bputs(&src, hdr);
+      }
+      if (bad) { free(src.d); printf("ERR\n"); fflush(stdout); continue; }
+      if (strcmp(last_head, "*") != 0) { fiat_put(f, lib_path, sf->data, (int64_t)sf->len); strcpy(last_head, "*"); }
+      fiat_put(f, "<probe.fi>", src.d, (int64_t)src.n);
+      free(src.d);
+      g_probe_sig.n = 0;
+      if (!g_npfloors) dev.trace = NULL;        /* bytes only: no signature, and no floors to answer */
+      int64_t brc = fiat_build(f, "<probe.fi>");
+      dev.trace = cli_trace_cb;
+      if (brc != 0) { printf("ERR\n"); fflush(stdout); continue; }
+      int64_t *len = calloc((size_t)nb * 2, sizeof *len);
+      fiat_bytes nm = fiat_names(f);
+      for (const char *p = (const char *)nm.data, *e = p + nm.size; p < e;) {
+        const char *nl = memchr(p, '\n', (size_t)(e - p));
+        if (!nl) nl = e;
+        long k; long long v; char ab;
+        if (sscanf(p, "fiat_probe_%c%ld %lld", &ab, &k, &v) == 3 && k >= 0 && k < nb && (ab == 'a' || ab == 'b'))
+          len[2 * k + (ab == 'b')] = v;
+        p = nl + 1;
+      }
+      fiat_bytes out = fiat_out(f);
+      int64_t at = 0, sum = 0;
+      for (long k = 0; k < nb && sum >= 0; k++) {
+        int64_t n = len[2 * k + 1] - len[2 * k];
+        sum = n < 0 ? -1 : sum + n;
+      }
+      if (sum != out.size) { free(len); printf("ERR\n"); fflush(stdout); continue; }   /* lengths must tile the image */
+      printf("OK");
+      for (long k = 0; k < nb; k++) {
+        int64_t n = len[2 * k + 1] - len[2 * k];
+        putchar(' ');
+        if (!n) putchar('-');
+        for (int64_t i = 0; i < n; i++) printf("%02x", out.data[at + i]);
+        at += n;
+      }
+      printf("\n");
+      free(len);
+      fflush(stdout);
+      continue;
+    }
     char *tab = strchr(qline, '\t');
     if (!tab) { printf("ERR\n"); fflush(stdout); continue; }
     *tab = 0;

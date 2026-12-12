@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Profile a slow client of `fiatm serve` from both ends.** `prove_models` looked like slow Python; timing each request type showed 80% in `D`, and timers in `dis.c` then showed each `fiat --probe` build costs a fixed library load (and that the filtered library always fails over to the full one, so it builds twice). Time requests by type first, then the C side (`gprof` works); batch work that pays a fixed cost per call.
+
 - **State the required proof coverage independently of the cases that run.** Dropping x86 shift cases left the old arm gate green. Derive finite operand sets from the portable contract and test omissions at both the arm and operand level (`#79`).
 
 - **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
