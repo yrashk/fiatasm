@@ -7,8 +7,36 @@
 //! access goes through `Ctx::read`, so embedders can serve virtual files.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashMap as StdHashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
+
+/// A fast multiplicative hasher for the symbol and ghost tables. Only lookups
+/// go through it; nothing iterates these maps in an order that reaches output.
+#[derive(Default)]
+struct FastHasher(u64);
+impl Hasher for FastHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, b: &[u8]) {
+        for c in b.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            self.write_u64(u64::from_le_bytes(w));
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+    fn write_i64(&mut self, x: i64) {
+        self.write_u64(x as u64);
+    }
+}
+type HashMap<K, V> = StdHashMap<K, V, BuildHasherDefault<FastHasher>>;
 
 pub type SymId = usize;
 pub type NodeId = usize;
@@ -277,6 +305,9 @@ pub struct World {
     has_org: bool,
     shapes_head: Option<ShapeId>,
     overshapes: Option<ShapeId>,
+    /// Instantiated lines of the items a window is fitting, by index; nothing runs inside a window.
+    lc: Vec<(u64, Option<Rc<[Tok]>>)>,
+    lgen: u64,
     scope: SymId,
     cell: usize,
     count: i64,
@@ -292,7 +323,7 @@ struct Ex<'a> {
 impl World {
     pub fn new(ctx: Rc<RefCell<Ctx>>) -> World {
         let mut syms = Vec::new();
-        let mut tab = HashMap::new();
+        let mut tab = HashMap::default();
         let mut sy = |s: &str| -> SymId {
             syms.push(Sym { name: s.as_bytes().to_vec(), ..Default::default() });
             tab.insert(s.as_bytes().to_vec(), syms.len() - 1);
@@ -308,9 +339,9 @@ impl World {
         let scope = sy("");
         World {
             ctx, syms, tab, kw, lines: Vec::new(), nodes: Vec::new(), rules: Vec::new(), shapes: Vec::new(),
-            files: HashMap::new(), gtab: HashMap::new(), out: Vec::new(), errs: Vec::new(), at: (None, 0),
+            files: HashMap::default(), gtab: HashMap::default(), out: Vec::new(), errs: Vec::new(), at: (None, 0),
             round: 0, changed: false, moved: false, ndecreed: 0, flow: 0, last_ndecreed: 0, pos: 0, org: 0,
-            has_org: false, shapes_head: None, overshapes: None, scope, cell: 0, count: 0, dyn_: Rc::from(""),
+            has_org: false, shapes_head: None, overshapes: None, lc: Vec::new(), lgen: 0, scope, cell: 0, count: 0, dyn_: Rc::from(""),
             under: None,
         }
     }
@@ -1133,7 +1164,18 @@ impl World {
         let t = n.t.clone();
         Some(self.inst(&t, &it.caps, it.hasd, it.d, &it.path))
     }
-    fn hit(&self, l: &SLine, t: &Option<Vec<Tok>>) -> Option<Caps> {
+    fn line_at(&mut self, it: &[Item], i: usize) -> Option<Rc<[Tok]>> {
+        if i >= self.lc.len() {
+            self.lc.resize(i + 1, (0, None));
+        }
+        if self.lc[i].0 == self.lgen {
+            return self.lc[i].1.clone();
+        }
+        let r: Option<Rc<[Tok]>> = self.line(&it[i]).map(Rc::from);
+        self.lc[i] = (self.lgen, r.clone());
+        r
+    }
+    fn hit(&self, l: &SLine, t: Option<&[Tok]>) -> Option<Caps> {
         match t {
             Some(t) if !t.is_empty() => self.matches(&l.pat, t, None),
             _ => None,
@@ -1219,8 +1261,8 @@ impl World {
                 if i >= n {
                     return None;
                 }
-                let t = self.line(&it[i]);
-                let m = self.hit(l, &t)?;
+                let t = self.line_at(it, i);
+                let m = self.hit(l, t.as_deref())?;
                 if !self.agree(&caps, &m, Some("$")) {
                     return None;
                 }
@@ -1253,8 +1295,8 @@ impl World {
             Some(many) => {
                 let mut d = 0;
                 for j in i..n {
-                    let t = self.line(&it[j]);
-                    if self.hit(&lines[k + 1], &t).is_some() {
+                    let t = self.line_at(it, j);
+                    if self.hit(&lines[k + 1], t.as_deref()).is_some() {
                         if d > 0 {
                             d -= 1;
                         } else {
@@ -1263,7 +1305,7 @@ impl World {
                                 return Some(r);
                             }
                         }
-                    } else if self.hit(&lines[0], &t).is_some() {
+                    } else if self.hit(&lines[0], t.as_deref()).is_some() {
                         d += 1;
                     }
                 }
@@ -1272,17 +1314,27 @@ impl World {
         }
     }
     fn window(&mut self, it: &[Item]) -> Option<(ShapeId, Caps, usize)> {
-        let mut s = self.overshapes.or(self.shapes_head)?;
+        let s = self.overshapes.or(self.shapes_head)?;
         if it.is_empty() {
             return None;
         }
-        match self.line(&it[0]) {
-            Some(t) if !t.is_empty() => {}
+        self.lgen += 1; // a fresh window: every cached line is stale
+        self.window_fit(s, it)
+    }
+    fn window_fit(&mut self, mut s: ShapeId, it: &[Item]) -> Option<(ShapeId, Caps, usize)> {
+        let t0 = match self.line_at(it, 0) {
+            Some(t) if !t.is_empty() => t,
             _ => return None,
-        }
+        };
         loop {
-            if let Some((c, used)) = self.fit(s, 0, it, 0, None) {
-                return Some((s, c, used));
+            let l0 = &self.shapes[s].l[0];
+            // a shape whose first word is not there cannot fit
+            let skip = l0.many.is_none()
+                && l0.pat.first().is_some_and(|p| p.lit && !same_t(&t0[..1], std::slice::from_ref(&p.t), None));
+            if !skip {
+                if let Some((c, used)) = self.fit(s, 0, it, 0, None) {
+                    return Some((s, c, used));
+                }
             }
             s = self.shapes[s].older?;
         }
