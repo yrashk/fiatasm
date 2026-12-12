@@ -1,4 +1,4 @@
-/* serve.c – `fiatm serve`: meanings and decoding for the Python checkers (prove.py, mcheck.py, mmodel.py, lift.py),
+/* serve.c – `fiatm serve`: meanings and decoding for the Python checkers (prove.py, mcheck.py, mmodel.py, lift_check.py),
  * which keep only their SMT side. One request per line on stdin, one answer per line on stdout; fields are
  * separated by tabs. Values print in decimal; IR prints in the Python literal notation of means.h.
  *

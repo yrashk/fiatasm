@@ -4,6 +4,7 @@
  *   fiatm means LIB[,LIB...] [STATEMENT]                               list meanings, or bind one statement
  *   fiatm dis LIB IMAGE [ADDRESS [SKIP [LENGTH]]]                     disassemble: the rules run backwards
  *   fiatm serve [--dis LIB] LIB[,LIB...]                               requests for the Python checkers (serve.c)
+ *   fiatm lift x64|a64|rv64 IMAGE [BASE_HEX]                           native code to portable Lira (lift.c)
  *
  * The binary lives in build/; libraries are found under the repository root, its parent. */
 #define _XOPEN_SOURCE 700
@@ -63,7 +64,8 @@ int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "sim")) return fm_sim_main(argc - 2, argv + 2);
   if (argc >= 2 && !strcmp(argv[1], "dis")) return fm_dis_main(argc - 1, argv + 1);
   if (argc >= 2 && !strcmp(argv[1], "serve")) return fm_serve_main(argc - 2, argv + 2);
+  if (argc >= 2 && !strcmp(argv[1], "lift")) return fm_lift_main(argc - 2, argv + 2);
   if (argc >= 2 && !strcmp(argv[1], "means")) return means_main(argc - 2, argv + 2);
-  fprintf(stderr, "usage: fiatm sim|means|serve|dis ...\n");
+  fprintf(stderr, "usage: fiatm sim|means|serve|dis|lift ...\n");
   return 2;
 }
