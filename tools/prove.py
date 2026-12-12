@@ -625,6 +625,10 @@ def source_arms(arch):
             line = ' '.join(line.split(';', 1)[0].split())
             if line == 'rule' or line.startswith('rule '):
                 signature = line.split('=>')[0].strip()
+                if line.partition('=>')[2].strip().startswith('assert 0,'):
+                    # A rejection, not a lowering (spikes/prove_check.py checks that it refuses).
+                    rule = None
+                    continue
                 rule = (number, signature)
                 entries[str(path), number, 0] = (signature, signature)
                 arm = 0

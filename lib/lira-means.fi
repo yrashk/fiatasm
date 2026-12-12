@@ -15,6 +15,8 @@
 
 @says "d = constant"
 means set d:reg, v => d = v
+@says "set takes a constant (SPEC 7): a register is not one, and a target would read its number"
+means set d:reg, s:reg => trap "set takes a constant; copy a register with mov"
 @says "register copy"
 means mov d:reg, s:reg => d = s
 @says "address of a label, position-independent"
@@ -28,6 +30,13 @@ means ld1 d:reg, [b:reg + o] => d = load(1, b + o)
 means st [b:reg + o], s:reg => store(8, b + o, s)
 means st4 [b:reg + o], s:reg => store(4, b + o, s)
 means st1 [b:reg + o], s:reg => store(1, b + o, s)
+@says "the offset is a constant (SPEC 7): a register there is no Lira address"
+means ld d:reg, [b:reg + o:reg] => trap "the offset of ld is a constant"
+means ld4 d:reg, [b:reg + o:reg] => trap "the offset of ld4 is a constant"
+means ld1 d:reg, [b:reg + o:reg] => trap "the offset of ld1 is a constant"
+means st [b:reg + o:reg], s:reg => trap "the offset of st is a constant"
+means st4 [b:reg + o:reg], s:reg => trap "the offset of st4 is a constant"
+means st1 [b:reg + o:reg], s:reg => trap "the offset of st1 is a constant"
 
 @says "d = d op x, x a register or a constant: a register operand reads as its value"
 means add d:reg, x => d = d + x
@@ -43,6 +52,10 @@ means rem d:reg, s:reg => d = urem(d, s)
 means shl d:reg, n => d = d << n
 means shr d:reg, n => d = lshr(d, n)
 means sar d:reg, n => d = d >> n
+@says "a register count is shlv, shrv or sarv: in shl, shr and sar it is not Lira, and targets disagreed on it"
+means shl d:reg, s:reg => trap "shl takes a constant count"
+means shr d:reg, s:reg => trap "shr takes a constant count"
+means sar d:reg, s:reg => trap "sar takes a constant count"
 @says "register shifts: the count is s mod 64, every target's native behaviour"
 means shlv d:reg, s:reg => d = d << (s & 63)
 means shrv d:reg, s:reg => d = lshr(d, s & 63)

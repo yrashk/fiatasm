@@ -298,3 +298,22 @@ rule sys.mmap
     mov r5, 0                               ; x5 = offset (0)
     l.sys 222                               ; __NR_mmap
 end
+
+; ---- Constant operands (SPEC 7) ----
+; A register name's value is its number, so the rules above would read `set d, s`, a register shift count or a
+; register memory offset as that number: each target did something different (#128). Lira has no such forms;
+; refuse them. Last in the file, so they outrank every rule above.
+
+@says "set takes a constant; a register copy is mov"
+rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "shift counts are constants 1..63; variable shifts are loops"
+rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
+rule shr d:reg, s:reg => assert 0, "shr takes a constant count"
+rule sar d:reg, s:reg => assert 0, "sar takes a constant count"
+@says "memory offsets are constants: add the register to the base first"
+rule ld  d:reg, [b:reg + o:reg] => assert 0, "the offset of ld is a constant"
+rule ld4 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld4 is a constant"
+rule ld1 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld1 is a constant"
+rule st  [b:reg + o:reg], s:reg => assert 0, "the offset of st is a constant"
+rule st4 [b:reg + o:reg], s:reg => assert 0, "the offset of st4 is a constant"
+rule st1 [b:reg + o:reg], s:reg => assert 0, "the offset of st1 is a constant"
