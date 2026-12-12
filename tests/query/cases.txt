@@ -107,7 +107,7 @@ query show pick@1748b477
 ---
 fiat-query 1
 show pick@1748b477
-rule pick@1748b477 tests/model/kinds.fi:12
+rule pick@1748b477 tests/model/kinds.fi:14
   pat pick d:reg , s
   arm s > 0
     stmt emit 1 , s
@@ -116,7 +116,7 @@ rule pick@1748b477 tests/model/kinds.fi:12
   note @says "a rule with arms"
   note arm 0 @proven "z3 (fixture)"
   note arm 1 @clobbers r2 , flags
-  means tests/model/kinds.fi:20
+  means tests/model/kinds.fi:22
     if s > 0
       d = s
     else
