@@ -144,6 +144,9 @@ def check_encoding_mutations():
     short_branch = ('jlt', ('r6', 'r0', 32))
     add = ('add', ('r0', 'r2'))
     sub = ('sub', ('r0', 'r2'))
+    bit_and = ('and', ('r0', 'r2'))
+    bit_or = ('or', ('r0', 'r2'))
+    bit_xor = ('xor', ('r0', 'r2'))
     mov_dst = ('mov', ('r0', 'r2'))
     mov_src = ('mov', ('r2', 'r0'))
     push = ('push', ('r0',))
@@ -152,6 +155,9 @@ def check_encoding_mutations():
     replacements = {
         add: (sub, 'ADD encoded as SUB'),
         sub: (add, 'SUB encoded as ADD'),
+        bit_and: (bit_or, 'AND encoded as OR'),
+        bit_or: (bit_xor, 'OR encoded as XOR'),
+        bit_xor: (bit_and, 'XOR encoded as AND'),
         # On all three CPUs the low register bit swaps r0 and r1.
         mov_dst: (('mov', ('r1', 'r2')), 'a wrong move destination'),
         mov_src: (('mov', ('r2', 'r1')), 'a wrong move source'),
@@ -170,6 +176,15 @@ def check_encoding_mutations():
         ('a64', sub, 'rule sub d:reg, n:reg, m:reg', 0, 3, 0x40),
         ('rv64', add, 'rule add d:reg, a:reg, b:reg', 0, 3, 0x40),
         ('rv64', sub, 'rule sub d:reg, a:reg, b:reg', 0, 3, 0x40),
+        ('x64', bit_and, 'rule and d:reg, s:reg', 0, 1, 0x28),
+        ('x64', bit_or, 'rule or d:reg, s:reg', 0, 1, 0x38),
+        ('x64', bit_xor, 'rule xor d:reg, s:reg', 0, 1, 0x10),
+        ('a64', bit_and, 'rule and d:reg, n:reg, m:reg', 0, 3, 0x20),
+        ('a64', bit_or, 'rule orr d:reg, n:reg, m:reg', 0, 3, 0x60),
+        ('a64', bit_xor, 'rule eor d:reg, n:reg, m:reg', 0, 3, 0x40),
+        ('rv64', bit_and, 'rule and d:reg, a:reg, b:reg', 0, 1, 0x10),
+        ('rv64', bit_or, 'rule or d:reg, a:reg, b:reg', 0, 1, 0x20),
+        ('rv64', bit_xor, 'rule xor d:reg, a:reg, b:reg', 0, 1, 0x30),
         ('x64', mov_dst, 'rule mov d:reg, s:reg', 0, 2, 0x01),
         ('x64', mov_src, 'rule mov d:reg, s:reg', 0, 2, 0x08),
         ('a64', mov_dst, 'rule mov d:reg, s:reg', 0, 0, 0x01),
