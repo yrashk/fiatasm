@@ -274,7 +274,7 @@ h4 { font-size: 14px; margin: 16px 0 6px; }
 /* ---- Repository metrics ---- */
 .telemetry-ribbon {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--border-strong);
   margin: 0 0 36px;

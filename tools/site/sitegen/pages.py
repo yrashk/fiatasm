@@ -132,12 +132,17 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   <a class="tel-cell" href="isa/">
     <span class="tel-k">Implemented ISAs</span>
     <span class="tel-v">{metrics["isas_implemented"]}</span>
-    <span class="tel-s">CPU, GPU, Wasm and eBPF</span>
+    <span class="tel-s">{escape(", ".join(r["isa"] for r in isa_rows if r["status"] == "implemented"))}</span>
   </a>
   <a class="tel-cell" href="isa/#coverage">
     <span class="tel-k">Covered mnemonics</span>
     <span class="tel-v">{metrics["isa_spec_covered"]:,}</span>
     <span class="tel-s">of {metrics["isa_spec_total"]:,} in the ISA catalogs</span>
+  </a>
+  <a class="tel-cell" href="rules/?layer=optimize">
+    <span class="tel-k">Optimization</span>
+    <span class="tel-v">{metrics["optimization_count"]:,}</span>
+    <span class="tel-s">{metrics["optimization_count"] - metrics["optimization_shapes"]:,} rules · {metrics["optimization_shapes"]:,} shapes</span>
   </a>
   <a class="tel-cell" href="guides/ports/">
     <span class="tel-k">Language ports</span>
@@ -257,6 +262,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 Fiat is a self-hosting macro assembler. {intro}
 
 ## Live Metrics
+- Optimization: **{metrics["optimization_count"]}** entries including {metrics["optimization_shapes"]} shapes
 - Language ports: **{len(metrics["ports"])}** ({", ".join(metrics["ports"])})
 - Example projects with Makefiles: **{metrics["example_projects"]}**
 - Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 64 KiB budget)

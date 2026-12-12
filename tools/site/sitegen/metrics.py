@@ -105,6 +105,8 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
         'isa_spec_total': total_spec_all,
         'lib_count': rule_stats['lib_count'],
         'rule_count': rule_stats['rule_count'],
+        'optimization_count': rule_stats['optimization_count'],
+        'optimization_shapes': rule_stats['optimization_shapes'],
         'from_count': rule_stats['from_count'],
         'milestones': milestones,
         'examples': examples,

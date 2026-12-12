@@ -232,6 +232,8 @@ def collect_rules(repo: Path) -> tuple[list[dict], dict[str, dict[str, list[str]
     stats = {
         'lib_count': len(lib_files),
         'rule_count': len(all_rules),
+        'optimization_count': sum(r['layer'] == 'optimize' for r in all_rules),
+        'optimization_shapes': sum(r['layer'] == 'optimize' and r['is_shape'] for r in all_rules),
         'from_count': sum(1 for r in all_rules if r['from']),
         'says_count': sum(1 for r in all_rules if r['says']),
         'proven_count': sum(1 for r in all_rules if r['proven']),

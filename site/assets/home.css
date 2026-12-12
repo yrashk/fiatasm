@@ -122,6 +122,4 @@ button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); bac
 }
 .tel-cell:hover { text-decoration:none; }
 .tel-cell:is(:hover,:focus-visible) .tel-v { color:var(--accent); }
-@media(max-width:800px) {
-  .tel-cell:last-child { grid-column:1/-1; }
-}
+.tel-s { overflow-wrap:anywhere; }
