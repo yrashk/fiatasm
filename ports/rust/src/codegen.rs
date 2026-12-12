@@ -7,8 +7,7 @@
 //! rustc fast on large models. Output is pure ASCII and depends only on the model.
 //! Oracles (tests/codegen_check.py): the built model dumps the same, and assembles the same.
 
-use crate::built::op_code;
-use crate::{guarded, parse_program, Error, Extra, Kind, Meaning, NodeId, Pat, Reader, Tok, World, Where};
+use crate::{parse_program, Extra, Meaning, NodeId, NodeKind, Not, Pat, Reader, Result, ShapeLine, SymId, Tok, Where, World};
 use std::collections::HashMap;
 
 /// `b"..."`: a byte string literal in pure ASCII.
@@ -28,46 +27,56 @@ fn lit(s: &[u8]) -> String {
     o
 }
 
+/// Interned byte strings, by first use.
+#[derive(Default)]
+struct Pool {
+    items: Vec<Vec<u8>>,
+    index: HashMap<Vec<u8>, i64>,
+}
+
+impl Pool {
+    fn intern(&mut self, s: &[u8]) -> i64 {
+        if let Some(&i) = self.index.get(s) {
+            return i;
+        }
+        self.items.push(s.to_vec());
+        let i = self.items.len() as i64 - 1;
+        self.index.insert(s.to_vec(), i);
+        i
+    }
+}
+
 struct Emitter<'a> {
     w: &'a World,
     code: Vec<i64>,
     /// Indexes in `code` where a top-level node starts: line breaks in the output.
     brk: Vec<usize>,
-    files: Vec<Vec<u8>>,
-    fix: HashMap<Vec<u8>, i64>,
-    strs: Vec<Vec<u8>>,
-    six: HashMap<Vec<u8>, i64>,
-}
-
-fn intern(v: &mut Vec<Vec<u8>>, ix: &mut HashMap<Vec<u8>, i64>, s: &[u8]) -> i64 {
-    *ix.entry(s.to_vec()).or_insert_with(|| {
-        v.push(s.to_vec());
-        v.len() as i64 - 1
-    })
+    files: Pool,
+    strs: Pool,
 }
 
 impl Emitter<'_> {
     fn put(&mut self, v: i64) {
         self.code.push(v);
     }
-    fn opt(&mut self, s: Option<usize>) {
-        self.put(s.map_or(-1, |s| s as i64));
+    fn sym(&mut self, s: SymId) {
+        self.put(s.0 as i64);
     }
-    fn where_(&mut self, at: &Where) {
-        let f = match &at.0 {
-            Some(f) => intern(&mut self.files, &mut self.fix, f),
-            None => -1,
-        };
+    fn opt(&mut self, s: Option<SymId>) {
+        self.put(s.map_or(-1, |s| s.0 as i64));
+    }
+    fn place(&mut self, at: &Where) {
+        let f = at.file.as_deref().map_or(-1, |f| self.files.intern(f));
         self.put(f);
-        self.put(at.1);
+        self.put(at.line);
     }
     fn tok(&mut self, x: &Tok) {
         match x {
-            Tok::Id(s, l) => self.code.extend([0, *s as i64, *l as i64]),
-            Tok::Op(o) => self.code.extend([1, op_code(o)]),
+            Tok::Id(s, l) => self.code.extend([0, s.0 as i64, *l as i64]),
+            Tok::Op(o) => self.code.extend([1, o.index() as i64]),
             Tok::Num(v) => self.code.extend([2, *v]),
             Tok::Str(s) => {
-                let i = intern(&mut self.strs, &mut self.six, s);
+                let i = self.strs.intern(s);
                 self.code.extend([3, i]);
             }
             Tok::Pos(v) => self.code.extend([4, *v]),
@@ -86,10 +95,17 @@ impl Emitter<'_> {
     fn pat(&mut self, p: &[Pat]) {
         self.put(p.len() as i64);
         for q in p {
-            self.put(q.lit as i64);
-            self.tok(&q.t);
-            self.put(q.cap as i64);
-            self.opt(q.cls);
+            match q {
+                Pat::Lit(t) => {
+                    self.put(0);
+                    self.tok(t);
+                }
+                Pat::Cap { name, cls } => {
+                    self.put(1);
+                    self.sym(*name);
+                    self.opt(*cls);
+                }
+            }
         }
     }
     fn body(&mut self, nodes: &[NodeId], top: bool) {
@@ -102,7 +118,7 @@ impl Emitter<'_> {
         }
     }
     fn meaning(&mut self, m: &Meaning) {
-        self.where_(&m.w);
+        self.place(&m.at);
         self.put(m.pat.is_some() as i64);
         if let Some(p) = &m.pat {
             self.pat(p);
@@ -115,23 +131,23 @@ impl Emitter<'_> {
     fn node(&mut self, n: NodeId) {
         let w = self.w;
         let nd = &w.nodes[n];
-        match nd.k {
-            Kind::Stmt => {
+        match &nd.kind {
+            NodeKind::Stmt(t) => {
                 self.put(0);
-                self.where_(&nd.w);
-                self.toks(&nd.t);
+                self.place(&nd.at);
+                self.toks(t);
             }
-            Kind::If => {
+            NodeKind::If { cond, then, otherwise } => {
                 self.put(1);
-                self.where_(&nd.w);
-                self.toks(&nd.t);
-                self.body(&nd.a, false);
-                self.body(&nd.b, false);
+                self.place(&nd.at);
+                self.toks(cond);
+                self.body(then, false);
+                self.body(otherwise, false);
             }
-            Kind::Rule(r) => {
-                let r = &w.rules[r];
+            NodeKind::Rule(r) => {
+                let r = &w.rules[*r];
                 self.put(2);
-                self.where_(&nd.w);
+                self.place(&nd.at);
                 self.pat(&r.pat);
                 self.put(r.arms.len() as i64);
                 for a in r.arms.iter() {
@@ -143,21 +159,39 @@ impl Emitter<'_> {
                     self.meaning(&w.meanings[m]);
                 }
             }
-            Kind::Shape(s) => {
-                let s = &w.shapes[s];
+            NodeKind::Shape(s) => {
+                let s = &w.shapes[*s];
                 self.put(3);
-                self.where_(&nd.w);
-                self.put(s.l.len() as i64);
-                for l in s.l.iter() {
-                    self.opt(l.many);
-                    self.code.extend([l.lo, l.hi, l.nots.len() as i64]);
-                    for q in &l.nots {
-                        self.opt(q.has);
-                        if q.has.is_none() {
-                            self.pat(&q.pat);
+                self.place(&nd.at);
+                self.put(s.lines.len() as i64);
+                for l in s.lines.iter() {
+                    match l {
+                        ShapeLine::Stmt(p) => {
+                            self.put(0);
+                            self.pat(p);
+                        }
+                        ShapeLine::Gap { name, lo, hi, nots } => {
+                            self.put(1);
+                            self.sym(*name);
+                            self.code.extend([*lo, *hi, nots.len() as i64]);
+                            for q in nots {
+                                match q {
+                                    Not::Has(h) => {
+                                        self.put(0);
+                                        self.sym(*h);
+                                    }
+                                    Not::Pat(p) => {
+                                        self.put(1);
+                                        self.pat(p);
+                                    }
+                                }
+                            }
+                        }
+                        ShapeLine::Block(name) => {
+                            self.put(2);
+                            self.sym(*name);
                         }
                     }
-                    self.pat(&l.pat);
                 }
                 self.toks(&s.guard);
                 self.body(&s.body, false);
@@ -168,9 +202,10 @@ impl Emitter<'_> {
         self.brk.push(self.code.len());
         match e {
             Extra::Decl(k, t, at) => {
-                self.code.extend([0, *k as i64]);
+                self.put(0);
+                self.sym(*k);
                 self.toks(t);
-                self.where_(at);
+                self.place(at);
             }
             Extra::Means(m) => {
                 let w = self.w;
@@ -201,16 +236,14 @@ fn num(v: i64) -> String {
 }
 
 /// Rust source that builds the model of the program at `path` and its overlays.
-pub fn emit_code(path: &[u8], overlays: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>, Error> {
-    guarded(|| {
-        let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read);
-        Ok(emit_world(&w, &top, &over, path).into_bytes())
-    })
+pub fn emit_code(path: &[u8], overlays: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>> {
+    let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read)?;
+    Ok(emit_world(&w, &top, &over, path).into_bytes())
 }
 
 /// Rust source for a loaded world, its top-level and overlay nodes; `src` names the source.
 pub fn emit_world(w: &World, top: &[NodeId], over: &[NodeId], src: &[u8]) -> String {
-    let mut e = Emitter { w, code: Vec::new(), brk: Vec::new(), files: Vec::new(), fix: HashMap::new(), strs: Vec::new(), six: HashMap::new() };
+    let mut e = Emitter { w, code: Vec::new(), brk: Vec::new(), files: Pool::default(), strs: Pool::default() };
     e.body(top, true);
     e.brk.push(e.code.len());
     e.body(over, true);
@@ -231,12 +264,12 @@ pub fn emit_world(w: &World, top: &[NodeId], over: &[NodeId], src: &[u8]) -> Str
          use fiat::{{Error, NodeId, Reader, World}};\n\n"
     );
     table(&mut o, "Symbol names, by id.", "SYMS", "&[&[u8]]", w.syms.iter().map(|s| lit(&s.name)));
-    let ghosts = w.syms.iter().enumerate().filter(|(_, s)| s.ghost).map(|(i, _)| i.to_string());
+    let ghosts = w.syms.enumerate().filter(|(_, s)| s.ghost).map(|(i, _)| i.0.to_string());
     table(&mut o, "Ghost symbols.", "GHOSTS", "&[u32]", ghosts);
-    let units = w.syms.iter().enumerate().filter_map(|(i, s)| s.ubytes.as_ref().map(|b| format!("({}, {})", i, lit(b))));
+    let units = w.syms.enumerate().filter_map(|(i, s)| s.unit_bytes.as_ref().map(|b| format!("({}, {})", i.0, lit(b))));
     table(&mut o, "`use` unit symbols and their built bytes.", "UNITS", "&[(u32, &[u8])]", units);
-    table(&mut o, "File names, by index.", "FILES", "&[&[u8]]", e.files.iter().map(|f| lit(f)));
-    table(&mut o, "String tokens, by index.", "STRS", "&[&[u8]]", e.strs.iter().map(|f| lit(f)));
+    table(&mut o, "File names, by index.", "FILES", "&[&[u8]]", e.files.items.iter().map(|f| lit(f)));
+    table(&mut o, "String tokens, by index.", "STRS", "&[&[u8]]", e.strs.items.iter().map(|f| lit(f)));
     // CODE: one top-level node or extra per line, wrapped near 100 columns.
     o.push_str("/// Top-level nodes, overlay nodes and extras.\npub static CODE: &[i64] = &[\n");
     let (mut line, mut b) = (String::from("   "), 0);

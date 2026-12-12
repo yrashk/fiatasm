@@ -8,74 +8,59 @@
 //!
 //! `code` is prefix-encoded `i64`s; `-1` is "none", symbols index `syms`:
 //! - program: BODY(top) BODY(over) n EXTRA*n
-//! - BODY: n NODE*n; TOKS: n TOK*n; WHERE: file line; PAT: n (lit TOK cap cls)*n
-//! - TOK: 0 sym local | 1 op | 2 num | 3 str | 4 pos | 5 TOKS (a group); `op` indexes `op_of`
+//! - BODY: n NODE*n; TOKS: n TOK*n; WHERE: file line; PAT: n (0 TOK | 1 cap cls)*n
+//! - TOK: 0 sym local | 1 op | 2 num | 3 str | 4 pos | 5 TOKS (a group); `op` indexes `Op::ALL`
 //! - NODE: 0 WHERE TOKS (stmt) | 1 WHERE TOKS BODY BODY (if)
-//!   | 2 WHERE PAT n (TOKS BODY)*n has MEANING? (rule)
-//!   | 3 WHERE n (many lo hi m (has PAT?)*m PAT)*n TOKS BODY (shape; PAT? only when has is -1)
+//!   | 2 WHERE PAT n (TOKS BODY)*n has MEANING? (rule) | 3 WHERE n LINE*n TOKS BODY (shape)
+//! - LINE: 0 PAT (statement) | 1 name lo hi m (0 sym | 1 PAT)*m (gap) | 2 name (block)
 //! - MEANING: WHERE haspat PAT? n TOKS*n; EXTRA: 0 kind TOKS WHERE (state/slice) | 1 MEANING
 //!
-//! Nodes, rules and shapes enter their arenas in post-order, as the parser adds them.
+//! Invariant: nodes, rules and shapes enter their arenas in post-order, as the parser adds
+//! them. The tables come from `codegen`; a malformed table is a bug there and panics.
 
-use crate::{
-    guarded, link_program, run_program, Arm, Bytes, Ctx, Error, Extra, Kind, Meaning, Node, NodeId, Not, Pat,
-    Reader, Rule, SLine, Shape, Tok, World, ONE, TWO,
-};
+use crate::ids::{MeaningId, NodeId, SymId};
+use crate::token::{Bytes, Op, Tok, Where};
+use crate::world::{Arm, Ctx, Extra, Meaning, Node, NodeKind, Not, Pat, Reader, Rule, Shape, ShapeLine, World};
+use crate::{link_program, render, run_program, Result};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// A generated program: the tables `fiat-rust --emit-code` writes.
 pub struct Program<'a> {
+    /// Symbol names, by id.
     pub syms: &'a [&'a [u8]],
+    /// Ghost symbols.
     pub ghosts: &'a [u32],
+    /// `use` unit symbols and their images.
     pub units: &'a [(u32, &'a [u8])],
+    /// File names, by index.
     pub files: &'a [&'a [u8]],
+    /// String tokens, by index.
     pub strs: &'a [&'a [u8]],
+    /// Top-level nodes, overlay nodes and extras.
     pub code: &'a [i64],
-}
-
-/// Operator `i`: the two-character operators, then the one-character ones, then `\0`.
-pub fn op_of(i: i64) -> &'static str {
-    let i = i as usize;
-    if i < TWO.len() {
-        TWO[i]
-    } else if i < TWO.len() + ONE.len() {
-        &ONE[i - TWO.len()..i - TWO.len() + 1]
-    } else {
-        "\0"
-    }
-}
-
-/// The index `op_of` maps back to `o`.
-pub fn op_code(o: &str) -> i64 {
-    if let Some(i) = TWO.iter().position(|x| *x == o) {
-        return i as i64;
-    }
-    match ONE.find(o) {
-        Some(i) if o.len() == 1 => (TWO.len() + i) as i64,
-        _ => (TWO.len() + ONE.len()) as i64,
-    }
 }
 
 struct Builder<'a> {
     w: World,
-    y: Vec<usize>,
+    y: Vec<SymId>,
     files: Vec<Bytes>,
     strs: Vec<Bytes>,
-    code: &'a [i64],
-    p: usize,
+    code: std::slice::Iter<'a, i64>,
 }
 
 impl Builder<'_> {
     fn next(&mut self) -> i64 {
-        self.p += 1;
-        self.code[self.p - 1]
+        *self.code.next().expect("generated code table ends early")
     }
-    fn sym(&mut self) -> usize {
-        let i = self.next() as usize;
+    fn count(&mut self) -> usize {
+        self.next() as usize
+    }
+    fn sym(&mut self) -> SymId {
+        let i = self.count();
         self.y[i]
     }
-    fn sym_opt(&mut self) -> Option<usize> {
+    fn sym_opt(&mut self) -> Option<SymId> {
         match self.next() {
             i if i < 0 => None,
             i => Some(self.y[i as usize]),
@@ -87,156 +72,132 @@ impl Builder<'_> {
                 let s = self.sym();
                 Tok::Id(s, self.next() != 0)
             }
-            1 => Tok::Op(op_of(self.next())),
+            1 => Tok::Op(Op::from_index(self.count()).expect("operator index")),
             2 => Tok::Num(self.next()),
             3 => {
-                let i = self.next() as usize;
+                let i = self.count();
                 Tok::Str(self.strs[i].clone())
             }
             4 => Tok::Pos(self.next()),
-            _ => Tok::Grp(Rc::from(self.toks())),
+            _ => Tok::Grp(self.toks()),
         }
     }
-    fn toks(&mut self) -> Vec<Tok> {
-        let n = self.next();
+    fn toks(&mut self) -> Rc<[Tok]> {
+        let n = self.count();
         (0..n).map(|_| self.tok()).collect()
     }
-    fn where_(&mut self) -> crate::Where {
+    fn place(&mut self) -> Where {
         let f = self.next();
-        let file = if f < 0 { None } else { Some(self.files[f as usize].clone()) };
-        (file, self.next())
+        let file = usize::try_from(f).ok().map(|f| self.files[f].clone());
+        Where::new(file, self.next())
     }
     fn pat(&mut self) -> Vec<Pat> {
-        let n = self.next();
+        let n = self.count();
         (0..n)
-            .map(|_| {
-                let lit = self.next() != 0;
-                let t = self.tok();
-                let cap = self.sym();
-                Pat { lit, t, cap, cls: self.sym_opt() }
+            .map(|_| match self.next() {
+                0 => Pat::Lit(self.tok()),
+                _ => {
+                    let name = self.sym();
+                    Pat::Cap { name, cls: self.sym_opt() }
+                }
             })
             .collect()
     }
     fn body(&mut self) -> Rc<[NodeId]> {
-        let n = self.next();
-        let v: Vec<NodeId> = (0..n).map(|_| self.node()).collect();
-        Rc::from(v)
+        let n = self.count();
+        (0..n).map(|_| self.node()).collect()
     }
-    fn push(&mut self, k: Kind, t: Vec<Tok>, a: Rc<[NodeId]>, b: Rc<[NodeId]>, w: crate::Where) -> NodeId {
-        self.w.nodes.push(Node { k, t: Rc::from(t), a, b, w });
-        self.w.nodes.len() - 1
+    fn line(&mut self) -> ShapeLine {
+        match self.next() {
+            0 => ShapeLine::Stmt(self.pat()),
+            1 => {
+                let (name, lo, hi, m) = (self.sym(), self.next(), self.next(), self.count());
+                let nots = (0..m)
+                    .map(|_| match self.next() {
+                        0 => Not::Has(self.sym()),
+                        _ => Not::Pat(self.pat()),
+                    })
+                    .collect();
+                ShapeLine::Gap { name, lo, hi, nots }
+            }
+            _ => ShapeLine::Block(self.sym()),
+        }
     }
     fn node(&mut self) -> NodeId {
         let k = self.next();
-        let w = self.where_();
-        let none = || -> Rc<[NodeId]> { Rc::from([]) };
-        match k {
-            0 => {
-                let t = self.toks();
-                self.push(Kind::Stmt, t, none(), none(), w)
-            }
+        let at = self.place();
+        let kind = match k {
+            0 => NodeKind::Stmt(self.toks()),
             1 => {
-                let t = self.toks();
-                let (a, b) = (self.body(), self.body());
-                self.push(Kind::If, t, a, b, w)
+                let cond = self.toks();
+                let (then, otherwise) = (self.body(), self.body());
+                NodeKind::If { cond, then, otherwise }
             }
             2 => {
-                let pat = self.pat();
-                let n = self.next();
-                let arms: Vec<Arm> = (0..n).map(|_| Arm { guard: Rc::from(self.toks()), body: self.body() }).collect();
+                let pat = self.pat().into();
+                let n = self.count();
+                let arms = (0..n).map(|_| Arm { guard: self.toks(), body: self.body() }).collect();
                 let means = if self.next() != 0 { Some(self.meaning()) } else { None };
-                self.w.rules.push(Rule { pat: Rc::from(pat), arms: Rc::from(arms), older: None, over: false, w: w.clone(), means });
-                let r = self.w.rules.len() - 1;
-                self.push(Kind::Rule(r), Vec::new(), none(), none(), w)
+                NodeKind::Rule(self.w.rules.push(Rule { pat, arms, older: None, over: false, at: at.clone(), means }))
             }
             _ => {
-                let n = self.next();
-                let mut l = Vec::new();
-                for _ in 0..n {
-                    let (many, lo, hi) = (self.sym_opt(), self.next(), self.next());
-                    let m = self.next();
-                    let mut nots = Vec::new();
-                    for _ in 0..m {
-                        let has = self.sym_opt();
-                        let pat = if has.is_none() { self.pat() } else { Vec::new() };
-                        nots.push(Not { has, pat });
-                    }
-                    l.push(SLine { many, lo, hi, nots, pat: self.pat() });
-                }
-                let guard = Rc::from(self.toks());
-                let body = self.body();
-                self.w.shapes.push(Shape { l: Rc::from(l), guard, body, older: None, w: w.clone() });
-                let s = self.w.shapes.len() - 1;
-                self.push(Kind::Shape(s), Vec::new(), none(), none(), w)
+                let n = self.count();
+                let lines = (0..n).map(|_| self.line()).collect();
+                let (guard, body) = (self.toks(), self.body());
+                NodeKind::Shape(self.w.shapes.push(Shape { lines, guard, body, older: None, at: at.clone() }))
             }
-        }
+        };
+        self.w.nodes.push(Node { kind, at })
     }
-    fn meaning(&mut self) -> usize {
-        let w = self.where_();
+    fn meaning(&mut self) -> MeaningId {
+        let at = self.place();
         let pat = if self.next() != 0 { Some(self.pat()) } else { None };
-        let n = self.next();
-        let lines = (0..n).map(|_| Rc::from(self.toks())).collect();
-        self.w.meanings.push(Meaning { pat, lines, w });
-        self.w.meanings.len() - 1
+        let n = self.count();
+        let lines = (0..n).map(|_| self.toks()).collect();
+        self.w.meanings.push(Meaning { pat, lines, at })
     }
 }
 
 /// Build a generated program's model: (world, top-level nodes, overlay nodes), as
 /// `load_program` gives them. `read` serves files for `file()`; `None` reads the file system.
 pub fn program(g: &Program, read: Option<Reader>) -> (World, Vec<NodeId>, Vec<NodeId>) {
-    let ctx = Ctx { args: Vec::new(), src_overs: Vec::new(), loading_overlay: false, read: read.unwrap_or_else(|| Box::new(crate::read_file)) };
-    let mut w = World::new(Rc::new(RefCell::new(ctx)));
-    let y: Vec<usize> = g.syms.iter().map(|s| w.sy(s)).collect(); // the symbol table, in the original order
+    let mut w = World::new(Rc::new(RefCell::new(Ctx::new(read))));
+    let y: Vec<SymId> = g.syms.iter().map(|s| w.sy(s)).collect(); // the symbol table, in the original order
     for &i in g.ghosts {
         w.syms[y[i as usize]].ghost = true;
     }
     for &(i, b) in g.units {
-        w.syms[y[i as usize]].ubytes = Some(Rc::from(b));
+        w.syms[y[i as usize]].unit_bytes = Some(Rc::from(b));
     }
-    let files = g.files.iter().map(|f| Rc::from(*f)).collect();
-    let strs = g.strs.iter().map(|f| Rc::from(*f)).collect();
-    let mut b = Builder { w, y, files, strs, code: g.code, p: 0 };
+    let files = g.files.iter().map(|&f| Rc::from(f)).collect();
+    let strs = g.strs.iter().map(|&s| Rc::from(s)).collect();
+    let mut b = Builder { w, y, files, strs, code: g.code.iter() };
     let top = b.body().to_vec();
     let over = b.body().to_vec();
-    let n = b.next();
+    let n = b.count();
     for _ in 0..n {
         let e = if b.next() == 0 {
-            let k = b.sym();
-            let t = Rc::from(b.toks());
-            Extra::Decl(k, t, b.where_())
+            let (k, t) = (b.sym(), b.toks());
+            Extra::Decl(k, t, b.place())
         } else {
             Extra::Means(b.meaning())
         };
         b.w.extras.push(e);
     }
-    assert_eq!(b.p, g.code.len(), "generated code table has trailing data");
+    assert!(b.code.next().is_none(), "generated code table has trailing data");
     (b.w, top, over)
 }
 
 /// Assemble a generated program with ARGs (as fiat0's ARG...): the image, or its errors.
-pub fn run(g: &Program, args: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>, Error> {
-    guarded(|| {
-        let (mut w, top, over) = program(g, read);
-        w.ctx.borrow_mut().args = args;
-        let lastover = link_program(&mut w, &over);
-        run_program(w, &top, lastover)
-    })
+pub fn run(g: &Program, args: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>> {
+    let (mut w, top, over) = program(g, read);
+    w.ctx.borrow_mut().args = args;
+    let lastover = link_program(&mut w, &over)?;
+    run_program(w, &top, lastover)
 }
 
 /// The canonical model dump (docs/MODEL.md) of a generated program.
-pub fn dump(g: &Program) -> Result<Vec<u8>, Error> {
-    guarded(|| {
-        let (w, top, over) = program(g, None);
-        Ok(crate::render(&w, &top, &over))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn op_codes_round_trip() {
-        for o in crate::TWO.iter().copied().chain((0..crate::ONE.len()).map(|i| &crate::ONE[i..i + 1])).chain(["\0"]) {
-            assert_eq!(super::op_of(super::op_code(o)), o);
-        }
-    }
+pub fn dump(g: &Program) -> Result<Vec<u8>> {
+    let (w, top, over) = program(g, None);
+    Ok(render(&w, &top, &over))
 }

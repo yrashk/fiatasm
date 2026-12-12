@@ -4,9 +4,9 @@
 //! identity is `head@hash`, the first 8 hex digits of SHA-256 over the canonical text of the
 //! rule's pattern, guards and bodies, without locations or annotations (SPEC 11). Meanings and
 //! state declarations (SPEC 15) are dumped too, outside identity. Text is
-//! built as bytes; a `String` result holds one char per byte (latin-1), as in the Python port.
+//! built as bytes; `rule_id` gives a `String` with one char per byte (latin-1).
 
-use crate::{guarded, parse_program, Error, Extra, Kind, Meaning, NodeId, Pat, Reader, RuleId, ShapeId, Tok, World};
+use crate::{head, parse_program, Extra, Meaning, NodeId, NodeKind, Op, Pat, Reader, Result, RuleId, ShapeId, ShapeLine, Not, SymId, Tok, Where, World};
 
 const VERSION: &str = "fiat-model 1";
 
@@ -16,16 +16,8 @@ fn cat(parts: &[&[u8]]) -> Line {
     parts.concat()
 }
 
-fn name(w: &World, s: usize) -> &[u8] {
-    &w.syms[s].name
-}
-
-/// The head symbol of a pattern.
-fn head(p: &[Pat]) -> usize {
-    match p[0].t {
-        Tok::Id(h, _) => h,
-        _ => unreachable!(),
-    }
+fn name(w: &World, s: SymId) -> &[u8] {
+    w.name_of(s)
 }
 
 /// `s` in double quotes; `"` and `\` escaped, other non-printables as `\xHH`.
@@ -49,8 +41,8 @@ fn tok(w: &World, x: &Tok) -> Line {
     match x {
         Tok::Num(v) => v.to_string().into_bytes(),
         Tok::Id(s, _) => name(w, *s).to_vec(),
-        Tok::Op("\0") => b"\\x00".to_vec(),
-        Tok::Op(o) => o.as_bytes().to_vec(),
+        Tok::Op(Op::Nul) => b"\\x00".to_vec(),
+        Tok::Op(o) => o.as_str().as_bytes().to_vec(),
         Tok::Str(s) => quote(s),
         Tok::Pos(v) => format!("${}", v).into_bytes(),
         Tok::Grp(g) if g.is_empty() => b"( )".to_vec(),
@@ -64,20 +56,13 @@ fn toks(w: &World, t: &[Tok]) -> Line {
 
 /// A pattern: the head bare, captures as NAME or NAME:CLASS, literal words quoted.
 fn pattern(w: &World, p: &[Pat]) -> Line {
-    let mut o = Vec::new();
-    for (i, q) in p.iter().enumerate() {
-        o.push(if !q.lit {
-            match q.cls {
-                Some(c) => cat(&[name(w, q.cap), b":", name(w, c)]),
-                None => name(w, q.cap).to_vec(),
-            }
-        } else if let (Tok::Id(s, _), true) = (&q.t, i > 0) {
-            quote(name(w, *s))
-        } else {
-            tok(w, &q.t)
-        });
-    }
-    o.join(&b' ')
+    let one = |(i, q): (usize, &Pat)| match q {
+        Pat::Cap { name: c, cls: Some(k) } => cat(&[name(w, *c), b":", name(w, *k)]),
+        Pat::Cap { name: c, cls: None } => name(w, *c).to_vec(),
+        Pat::Lit(Tok::Id(s, _)) if i > 0 => quote(name(w, *s)),
+        Pat::Lit(t) => tok(w, t),
+    };
+    p.iter().enumerate().map(one).collect::<Vec<_>>().join(&b' ')
 }
 
 /// A line without trailing whitespace (Python's `rstrip()`).
@@ -97,34 +82,34 @@ fn body(w: &World, nodes: &[NodeId], ind: usize, out: &mut Vec<Line>) {
 fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
     let sp = vec![b' '; 2 * ind];
     let nd = &w.nodes[n];
-    let at = place(&nd.w);
-    match nd.k {
-        Kind::Stmt => out.push(rstrip(cat(&[&sp, b"stmt ", &toks(w, &nd.t)]))),
-        Kind::If => {
-            out.push(rstrip(cat(&[&sp, b"if ", &toks(w, &nd.t)])));
-            body(w, &nd.a, ind + 1, out);
-            if !nd.b.is_empty() {
+    let at = place(&nd.at);
+    match nd.kind {
+        NodeKind::Stmt(ref t) => out.push(rstrip(cat(&[&sp, b"stmt ", &toks(w, t)]))),
+        NodeKind::If { ref cond, ref then, ref otherwise } => {
+            out.push(rstrip(cat(&[&sp, b"if ", &toks(w, cond)])));
+            body(w, then, ind + 1, out);
+            if !otherwise.is_empty() {
                 out.push(cat(&[&sp, b"else"]));
-                body(w, &nd.b, ind + 1, out);
+                body(w, otherwise, ind + 1, out);
             }
             out.push(cat(&[&sp, b"end"]));
         }
-        Kind::Rule(r) => {
+        NodeKind::Rule(r) => {
             let text = rule_text(w, r);
-            let h = name(w, head(&w.rules[r].pat));
+            let h = name(w, w.rules[r].head());
             out.push(cat(&[&sp, b"rule ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
             if let Some(m) = w.rules[r].means {
                 // Outside identity: the meaning is not the rule.
                 let m = &w.meanings[m];
-                out.push(cat(&[&sp, b"  means ", &place(&m.w)]));
+                out.push(cat(&[&sp, b"  means ", &place(&m.at)]));
                 meaning_lines(w, m, ind as i64 + 2, out);
             }
             out.push(cat(&[&sp, b"end"]));
         }
-        Kind::Shape(s) => {
+        NodeKind::Shape(s) => {
             let text = shape_text(w, s);
-            let h = name(w, head(&w.shapes[s].l[0].pat));
+            let h = name(w, w.shapes[s].head());
             out.push(cat(&[&sp, b"shape ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
             out.extend(text.iter().map(|l| cat(&[&sp, l])));
             out.push(cat(&[&sp, b"end"]));
@@ -132,15 +117,15 @@ fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
     }
 }
 
-fn place(at: &crate::Where) -> Line {
-    cat(&[at.0.as_deref().unwrap_or(b"None"), format!(":{}", at.1).as_bytes()])
+fn place(at: &Where) -> Line {
+    cat(&[at.file.as_deref().unwrap_or(b"None"), format!(":{}", at.line).as_bytes()])
 }
 
 /// A meaning's body, one line per statement, nested by if/else/end.
 fn meaning_lines(w: &World, m: &Meaning, ind: i64, out: &mut Vec<Line>) {
     let mut d = ind;
     for t in &m.lines {
-        let h: &[u8] = if let Tok::Id(s, _) = t[0] { name(w, s) } else { b"" };
+        let h: &[u8] = t[0].sym().map_or(b"", |s| name(w, s));
         if h == b"end" {
             d -= 1;
         }
@@ -158,7 +143,7 @@ fn extra(w: &World, e: &Extra, out: &mut Vec<Line>) {
         Extra::Decl(k, t, at) => out.push(rstrip(cat(&[name(w, *k), b" ", &place(at), b" ", &toks(w, t)]))),
         Extra::Means(m) => {
             let m = &w.meanings[*m];
-            let mut l = cat(&[b"means ", &place(&m.w)]);
+            let mut l = cat(&[b"means ", &place(&m.at)]);
             if let Some(p) = &m.pat {
                 l = cat(&[&l, b" ", &pattern(w, p)]);
             }
@@ -183,17 +168,19 @@ fn rule_text(w: &World, r: RuleId) -> Vec<Line> {
 fn shape_text(w: &World, s: ShapeId) -> Vec<Line> {
     let s = &w.shapes[s];
     let mut out = Vec::new();
-    for l in s.l.iter() {
-        out.push(match l.many {
-            None => cat(&[b"  line ", &pattern(w, &l.pat)]),
-            Some(m) if l.hi < 0 => cat(&[b"  block ", name(w, m)]),
-            Some(m) => cat(&[b"  gap ", name(w, m), format!(" {} {}", l.lo, l.hi).as_bytes()]),
-        });
-        for q in &l.nots {
-            out.push(match q.has {
-                Some(h) => cat(&[b"    not has ", name(w, h)]),
-                None => cat(&[b"    not ", &pattern(w, &q.pat)]),
-            });
+    for l in s.lines.iter() {
+        match l {
+            ShapeLine::Stmt(p) => out.push(cat(&[b"  line ", &pattern(w, p)])),
+            ShapeLine::Block(m) => out.push(cat(&[b"  block ", name(w, *m)])),
+            ShapeLine::Gap { name: m, lo, hi, nots } => {
+                out.push(cat(&[b"  gap ", name(w, *m), format!(" {} {}", lo, hi).as_bytes()]));
+                for q in nots {
+                    out.push(match q {
+                        Not::Has(h) => cat(&[b"    not has ", name(w, *h)]),
+                        Not::Pat(p) => cat(&[b"    not ", &pattern(w, p)]),
+                    });
+                }
+            }
         }
     }
     if !s.guard.is_empty() {
@@ -223,17 +210,11 @@ fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
 }
 
-/// The canonical model of the program at `path` and its overlays, as text (one char per byte).
+/// The canonical model of the program at `path` and its overlays (docs/MODEL.md).
 /// `read` serves file contents; `None` reads the file system.
-pub fn dump_model(
-    path: &[u8],
-    overlays: Vec<Vec<u8>>,
-    read: Option<Reader>,
-) -> Result<String, Error> {
-    guarded(|| {
-        let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read);
-        Ok(latin1(&render(&w, &top, &over)))
-    })
+pub fn dump_model(path: &[u8], overlays: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>> {
+    let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read)?;
+    Ok(render(&w, &top, &over))
 }
 
 /// The canonical model of a loaded program: its world, top-level and overlay nodes, as bytes.
