@@ -51,7 +51,11 @@ The gate also requires 18 native arms for PC-relative addresses, immediate arith
 
 The emulator-backed meanings check catches 13 displacement bit flips across three address rules, four direct-jump forms and six conditional-branch arms. A false comparison at a fixed far target exercises the inverted skip on AArch64 and RV64. Three more mutations turn direct calls into jumps to the same target. Unicorn and Z3 catch the missing return address on the x86-64 stack, in AArch64 X30 or in RV64 X1.
 
-Three indirect-call mutations flip a bit in the target register of `callr r6`. Unicorn and Z3 catch all three. Z3 also proves that each altered call still saves the correct return address. For all 19 mutations, Wave 7 checks the native arm in the final-round trace, proves the original bytes and requires a Z3 counterexample for the altered bytes.
+Three indirect-call mutations flip a bit in the target register of `callr r6`. Unicorn and Z3 catch all three. Z3 also proves that each altered call still saves the correct return address.
+
+Six stack mutations change the source of `push r0` or the destination of `pop r0` to `r1`. Unicorn catches each change. Z3 proves that the altered bytes implement the same operation on `r1`, including the stack pointer and memory effects.
+
+For all 25 mutations, Wave 7 checks the native arm in the final-round trace, proves the original bytes and requires a Z3 counterexample for the altered bytes.
 
 Adjacent store forwarding is proved over symbolic offsets, with 8,788 assembled store/load pairs and seven refusal cases per target. Store forwarding across one register move also has a symbolic offset proof for all 52 register alias patterns. The move must preserve the address base and stored value. The gate proves 108 assembled folds and checks 110 byte-identical refusal cases per target. Unbound `$` in a repeated capture prevents a shape match because each statement has its own address.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-12. Use `r0` for the push and pop mutations (`#79`). Flipping the low register bit selects `r1` on all three CPUs, so the gate can prove exactly what the altered bytes do. The earlier `r6` case selected AArch64 X7, which has no portable name. Revisit the pair if a register mapping changes.
+
 - 2026-12-12. Assemble SSA proof functions in groups of 64. Each function owns its local names. Place each group at the previous end address and retain the same external call target. A single assembly spent minutes building the image and recording the trace. Compare the bytes, entry addresses and final-round coverage across a group boundary in `tests/ssa/batches.py`. Revisit if functions start referring to each other. Skip traces only for filtered proofs, which make no coverage claim.
 
 - 2026-12-12. Group lowering queries within a batch when they differ only by renaming independent 64-bit register inputs and fresh undefined values. Z3 sees an original query. Every case still assembles, decodes and contributes its own trace. Revisit if inputs gain different sorts or constraints outside the query. Renaming registers alone saved no x64 division queries because fresh values have distinct names too.
