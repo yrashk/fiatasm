@@ -35,18 +35,61 @@ def parse(tokens, token):
     return tuple(form)
 
 
+# A constant, an initial register or an `undefined` value in an emitted SMT expression.
+LITERAL = re.compile(r'#x[0-9a-fA-F]+|#b[01]+|undef_\d+|init_r\d+')
+EXPRESSIONS = {}
+
+
 def compile_transition(state):
-    """Compile the emitted SMT expressions to concrete, width-aware evaluation."""
+    """Compile the emitted SMT expressions to concrete, width-aware evaluation: a function (regs, memory) -> (regs,
+    pc, memory). Each expression is compiled on its own, and expressions that differ only in their constants and
+    registers share one compiled function (a decoded run is far more often new than its shape). A shape names each
+    distinct constant by its digit count and first-occurrence index, as `#x16@0`, and each distinct register by its
+    index, as `init_r@0`; the function reads them from k and r."""
+
+    def evaluator(expr):
+        if expr.startswith('init_r') and expr[6:].isdigit():
+            index = int(expr[6:])
+            return lambda regs, memory: regs[index]
+        constants, registers = {}, {}
+
+        def hole(match):
+            literal = match.group(0)
+            if literal.startswith('undef_'):
+                return 'undef_'       # each reads as 0 (build_expression)
+            if literal.startswith('init_r'):
+                return f'init_r@{registers.setdefault(literal, len(registers))}'
+            index = constants.setdefault(literal, len(constants))
+            return f'{literal[:2]}{len(literal) - 2}@{index}'
+
+        shape = LITERAL.sub(hole, expr)
+        function = EXPRESSIONS.get(shape)
+        if function is None:
+            function = EXPRESSIONS[shape] = build_expression(shape)
+        values = tuple(int(literal[2:], 16 if literal[1] == 'x' else 2) for literal in constants)
+        indices = tuple(int(name[6:]) for name in registers)
+        return lambda regs, memory: function(regs, memory, values, indices)
+
+    regs = [evaluator(expr) for expr in state.regs.values()]
+    pc, mem = evaluator(state.cond_pc), evaluator(state.mem)
+
+    def transition(registers, memory):
+        return (tuple(value(registers, memory) for value in regs), pc(registers, memory), mem(registers, memory))
+    return transition
+
+
+def build_expression(shape):
+    """Compile one expression shape (see compile_transition) to a function (regs, memory, k, r) -> value."""
     cache = {}
-    lines = ['def transition(regs, memory):']
+    lines = ['def expression(regs, memory, k, r):']
 
     def term(node):
         if node in cache:
             return cache[node]
         width = None
         if isinstance(node, str):
-            if node.startswith('init_r'):
-                return f'regs[{int(node[6:])}]', 64
+            if node.startswith('init_r@'):
+                return f'regs[r[{node[7:]}]]', 64
             if node == 'init_mem':
                 return 'memory', None
             if node.startswith('undef_'):
@@ -55,8 +98,8 @@ def compile_transition(state):
             if node in ('true', 'false'):
                 return str(node == 'true'), None
             if node.startswith(('#x', '#b')):
-                base, bits = (16, 4) if node[1] == 'x' else (2, 1)
-                return str(int(node[2:], base)), (len(node) - 2) * bits
+                digits, index = node[2:].split('@')
+                return f'k[{index}]', int(digits) * (4 if node[1] == 'x' else 1)
             raise ValueError(f'unknown SMT atom {node}')
         op, *args = node
         evaluated = [term(arg) for arg in args]
@@ -125,13 +168,10 @@ def compile_transition(state):
         tokens = iter(re.findall(r'\(|\)|[^()\s]+', expr))
         return term(parse(tokens, next(tokens)))[0]
 
-    regs = ', '.join(convert(expr) for expr in state.regs.values())
-    pc, mem = convert(state.cond_pc), convert(state.mem)
-    lines.append(f'    return ({regs}), {pc}, {mem}')
+    lines.append(f'    return {convert(shape)}')
     namespace = {'signed': lambda v, n: v - (1 << n) if v >> (n - 1) else v}
     exec(compile('\n'.join(lines), '<decoder transition>', 'exec'), namespace)
-    return namespace['transition']
-
+    return namespace['expression']
 
 def emulator(arch):
     if arch == 'x64':
@@ -413,8 +453,8 @@ def samples(arch, count, fiat):
             got_stack = u.mem_read(STACK, len(stack))
             bad_regs = {i: (hex(a), hex(b)) for i, (a, b) in enumerate(zip(got_regs, want_regs)) if a != b}
             if (bad_regs or got_pc != want_pc or stray_writes
-                    or any(byte != want_mem[DATA + i] for i, byte in enumerate(got_data))
-                    or any(byte != want_mem[STACK + i] for i, byte in enumerate(got_stack))):
+                    or got_data != bytes(map(want_mem.__getitem__, range(DATA, DATA + len(got_data))))
+                    or got_stack != bytes(map(want_mem.__getitem__, range(STACK, STACK + len(got_stack))))):
                 raise AssertionError(f'{arch} {op} {args} ({raw.hex()}): '
                                      f'regs={bad_regs}, pc={got_pc:#x}/{want_pc:#x}, '
                                      f'writes outside test memory={stray_writes}, '

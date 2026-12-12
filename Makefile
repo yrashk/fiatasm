@@ -228,13 +228,16 @@ settle: build/fiat
 	python3 spikes/settle.py
 semantics reverse: build/fiat build/fiatm
 	python3 spikes/$@.py
+# The three targets are independent: one process each, run at once, output shown in a fixed order.
 means: build/fiat build/fiatm
-	python3 tools/mcheck.py rv64 --tests 300
-	python3 tools/mcheck.py a64 --tests 300
-	python3 tools/mcheck.py x64 --tests 300
-	python3 tools/mcheck.py rv64 --plant
-	python3 tools/mcheck.py a64 --plant
-	python3 tools/mcheck.py x64 --plant
+	@pids=; for a in rv64 a64 x64; do \
+	  { python3 tools/mcheck.py $$a --tests 300 && python3 tools/mcheck.py $$a --plant; } > build/means-$$a.log 2>&1 & \
+	  pids="$$pids $$!"; \
+	done; \
+	rc=0; for p in $$pids; do wait $$p || rc=1; done; \
+	for a in rv64 a64 x64; do echo "python3 tools/mcheck.py $$a --tests 300 && python3 tools/mcheck.py $$a --plant"; \
+	  cat build/means-$$a.log; done; \
+	exit $$rc
 translate: build/fiat0
 	python3 spikes/translate.py
 observe: build/fiat build/fiat-x64
@@ -270,7 +273,7 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c
+FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c
 build/fiatm: $(FM_SRC) tools/fm/*.h
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
@@ -316,7 +319,7 @@ wave4: build/fiat.wasm build/fiat-x64
 	cmp build/fiat-x64 build/fiat-x64-from-wasm
 	node tools/fiat-wasm.js build/fiat.wasm src/fiat-wasm.fi build/fiat-wasm-from-wasm
 	cmp build/fiat.wasm build/fiat-wasm-from-wasm
-wave6: build/fiat
+wave6: build/fiat build/fiatm
 	python3 spikes/lsp_check.py
 wave7: build/fiat build/fiatm
 	python3 spikes/prove_check.py

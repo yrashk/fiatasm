@@ -1,12 +1,10 @@
 # Native Specialization in Lira
 
-Portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) lowers to native instructions through `lib/lira-*.fi`. Because Lira registers share class `:reg` and numeric values with native registers on native backends (`lib/lira-x64.fi`, `lib/lira-a64.fi`, `lib/lira-rv64.fi`), you can specialize hot code with native assembly directly – with zero core changes and no preprocessor.
-
-This guide covers the three working patterns, when to use each, and the caveats to watch for.
+Mix native instructions into portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) to specialize a hot path. On the x86-64, AArch64 and RISC-V 64 backends (`lib/lira-x64.fi`, `lib/lira-a64.fi`, `lib/lira-rv64.fi`), Lira registers share the `:reg` class and numeric values with native registers. Use an inline condition for a whole loop or a rule or overlay for a reusable operation. These forms need no preprocessor or assembler changes.
 
 ## Target identification
 
-Native ELF Lira backends already decree `ELF_MACHINE`:
+Native ELF Lira backends define `ELF_MACHINE`.
 
 | Backend | `ELF_MACHINE` |
 |---|---|
@@ -15,7 +13,7 @@ Native ELF Lira backends already decree `ELF_MACHINE`:
 | `lib/lira-rv64.fi` | `243` (`EM_RISCV`) |
 | `lib/lira-wasm.fi` | *(not defined – Wasm is not ELF)* |
 
-If a program also targets `lib/lira-wasm.fi` (or non-ELF targets), decree uniform constants at the top of each target entry point before any code or rules run:
+If a program also targets `lib/lira-wasm.fi` (or non-ELF targets), define the same constants at the top of each target entry point before any code or rules run:
 
 ```fiat
 let TARGET_X64  = 1
@@ -25,7 +23,7 @@ let TARGET_WASM = 4
 let TARGET      = TARGET_X64
 ```
 
-Decreeing `TARGET` upfront guarantees it is known in round 1 everywhere.
+Defining `TARGET` at the top of each entry point makes it available in round 1.
 
 ---
 
@@ -79,7 +77,7 @@ rule zero_reg d:reg
 end
 ```
 
-`TARGET` **must** be decreed on every target that includes this rule (see caveats below).
+`TARGET` must be defined on every target that includes this rule (see caveats below).
 
 ### 2b. `if` inside a single rule body
 
@@ -149,7 +147,7 @@ Why this is usually the best fit in Fiat:
 
 - **Zero target checks inside rules:** the target build selects its own overlay.
 - **Clean layer separation:** portable Lira files stay ISA-neutral (`AGENTS.md` #7).
-- **Trivial A/B verification and benchmarking:** build with and without `--with opt-x64.fi` and compare behavior and speed.
+- Build with and without `--with opt-x64.fi` to compare behavior and speed.
 - **Proof and audit friendly:** extracted rules have small, explicit register contracts suited to SMT equivalence proofs (`tools/prove.py` + `@proven`), and `--coverage`, `--why`, and `--provenance` report every specialization that fired.
 - **Automatic fallback:** adding a new target (including `lib/lira-wasm.fi`) works immediately via the portable rules.
 
@@ -178,7 +176,7 @@ Fiat intentionally has no text preprocessor:
    - `if TARGET == ...` errors in the final round (`if: condition is unknown`).
    - `| TARGET == ...` errors in the final round (`guard: unknown value`) and treats unknown as true during settling (ratchet).
    - Shape `=> if TARGET == ...` treats unknown as **false** without error.
-   Decree `TARGET` upfront on every target if using `if` or `|`.
+   Define `TARGET` at the top of the entry point on every target if using `if` or `|`.
 
 4. **Rule ranking order (`SPEC.md` §5).**
    Later rules outrank earlier ones. Always define the portable/general rule **first** and specialized rules **after** it (or place specializations in a `with` / `--with` overlay, which outranks all program rules regardless of position).

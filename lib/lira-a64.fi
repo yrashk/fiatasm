@@ -15,6 +15,7 @@
 ;     exit with `return` (which pops `lr` and executes `ret`).
 ;   - `a64.fi`'s `push`/`pop` always adjust `sp` by 16 bytes, keeping `sp` 16-byte
 ;     aligned at every call boundary.
+;   - `cset.*` is `cmp` + `cset`; `shlv`, `shrv`, `sarv` are `lslv`, `lsrv`, `asrv`.
 
 include "a64.fi"
 
@@ -133,6 +134,48 @@ rule jae a:reg, b, t
     cmp a, b
     b.hs t
 end
+
+; ---- Compare to value and register shifts (SPEC §7) ----
+; `cset.CC d` (one operand) is the native a64.fi rule; the three-operand Lira form compares first.
+; d is written only after a and x are read, so it may alias either.
+
+rule cset.eq d:reg, a:reg, x
+    cmp a, x
+    cset.eq d
+end
+rule cset.ne d:reg, a:reg, x
+    cmp a, x
+    cset.ne d
+end
+rule cset.lt d:reg, a:reg, x
+    cmp a, x
+    cset.lt d
+end
+rule cset.ge d:reg, a:reg, x
+    cmp a, x
+    cset.ge d
+end
+rule cset.le d:reg, a:reg, x
+    cmp a, x
+    cset.le d
+end
+rule cset.gt d:reg, a:reg, x
+    cmp a, x
+    cset.gt d
+end
+rule cset.b  d:reg, a:reg, x
+    cmp a, x
+    cset.lo d
+end
+rule cset.ae d:reg, a:reg, x
+    cmp a, x
+    cset.hs d
+end
+
+@says "LSLV, LSRV and ASRV take the count mod 64, as Lira does"
+rule shlv d:reg, s:reg => lslv d, d, s
+rule shrv d:reg, s:reg => lsrv d, d, s
+rule sarv d:reg, s:reg => asrv d, d, s
 
 ; ---- Prologues, stack and C-ABI boundary ----
 
@@ -255,3 +298,22 @@ rule sys.mmap
     mov r5, 0                               ; x5 = offset (0)
     l.sys 222                               ; __NR_mmap
 end
+
+; ---- Constant operands (SPEC 7) ----
+; A register name's value is its number, so the rules above would read `set d, s`, a register shift count or a
+; register memory offset as that number: each target did something different (#128). Lira has no such forms;
+; refuse them. Last in the file, so they outrank every rule above.
+
+@says "set takes a constant; a register copy is mov"
+rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "shift counts are constants 1..63; variable shifts are loops"
+rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
+rule shr d:reg, s:reg => assert 0, "shr takes a constant count"
+rule sar d:reg, s:reg => assert 0, "sar takes a constant count"
+@says "memory offsets are constants: add the register to the base first"
+rule ld  d:reg, [b:reg + o:reg] => assert 0, "the offset of ld is a constant"
+rule ld4 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld4 is a constant"
+rule ld1 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld1 is a constant"
+rule st  [b:reg + o:reg], s:reg => assert 0, "the offset of st is a constant"
+rule st4 [b:reg + o:reg], s:reg => assert 0, "the offset of st4 is a constant"
+rule st1 [b:reg + o:reg], s:reg => assert 0, "the offset of st1 is a constant"

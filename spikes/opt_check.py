@@ -257,6 +257,16 @@ def build_opt_cases():
                   lambda a, m, s, e: ({m['r0']: bv64(5)}, 'init_mem', bv64(e + 4), [])))
     cases.append(('ghost const jeq F', 'set r0, 5\njeq r0, 6, target',
                   lambda a, m, s, e: ({m['r0']: bv64(5)}, 'init_mem', bv64(e), [])))
+    # Compare to value and register shifts write d (and x86-64's t0) through untracked native rules
+    cases.append(('ghost kill cset', 'set r0, 5\ncset.eq r0, r1, r2\nadd r0, 1',
+                  lambda a, m, s, e: ({m['r0']: f'(bvadd (ite (= {reg(m,"r1")} {reg(m,"r2")}) {bv64(1)} {bv64(0)})'
+                                                f' {bv64(1)})'}, 'init_mem', bv64(e), [])))
+    cases.append(('ghost kill shlv', 'set r1, 3\nshlv r1, r2\nadd r1, 1',
+                  lambda a, m, s, e: ({m['r1']: f'(bvadd (bvshl {bv64(3)} (bvand {reg(m,"r2")} {bv64(63)}))'
+                                                f' {bv64(1)})'}, 'init_mem', bv64(e), [])))
+    cases.append(('ghost kill shlv r3', 'set r3, 2\nshrv r0, r1\nshlv r3, r3\nadd r3, 1',
+                  lambda a, m, s, e: ({m['r0']: f'(bvlshr {reg(m,"r0")} (bvand {reg(m,"r1")} {bv64(63)}))',
+                                       m['r3']: bv64(9)}, 'init_mem', bv64(e), [])))
     return cases
 
 def build_types_cases():

@@ -74,7 +74,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (17 on RV64, 12 on AArch64, 15 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, an encoding with a swapped field. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (21 on RV64, 16 on AArch64, 20 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
@@ -84,9 +84,11 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware on chosen states. Tier 3 assumes meanings and proves lowerings for every state. A proof is only as good as the meanings it starts from, which is why tier 1 comes first.
 
+A decoder trained on a wrong displacement encoder can invert the error and recover the original operand. The source-level displacement plants use the emulators to check the emitted bytes directly. Wave 7 uses the original decoder for 13 byte mutations across addresses, direct jumps and conditional branches. It verifies each intended native arm in the final-round trace and requires a Z3 counterexample after flipping one displacement bit. The AArch64 and RV64 far cases check the inverted skip over the long jump.
+
 ### 3.5 Tier 4: run Fiat on its meanings
 
-The last check is whole programs. `fiatm sim` (see [SIMULATOR](SIMULATOR.md)) runs Fiat's own RV64, AArch64 and x86-64 binaries using nothing but rules and meanings. Each of them assembles `src/fiat-x64.fi`, the self-hosted core, and the output must be byte-identical to the native build.
+`fiatm sim` runs Fiat’s RV64, AArch64 and x86-64 binaries using the same rules and meanings. See [SIMULATOR](SIMULATOR.md). Each of them assembles `src/fiat-x64.fi`, the self-hosted core, and the output must be byte-identical to the native build.
 
 On x86-64 that is about 3.8 billion statements: every instruction Fiat uses, in every combination its own source drives it through. A wrong meaning for any of them, a decoding gap or a missing system call shows up as a byte difference or a fault.
 
@@ -127,6 +129,8 @@ python3 tools/prove.py
 ```
 
 Meanings are read, bound and run in C (`tools/fm`, built as `build/fiatm`): the reader, the decoder, exact IEEE 754 arithmetic and the block compiler. The Python checkers keep only what needs Z3 and the emulators; `tools/means.py` asks `fiatm serve` for the rest, one request per line. The C reader was checked against the Python one it replaced on every rule of `rv64`, `a64`, `x64` and the portable libraries (find, bind and runs from random states: 0 differences, except `decodebitmasks` with N above 1, which C refuses), and its IEEE 754 code on 6.3 million cases.
+
+`fiatm lift x64|a64|rv64 IMAGE [BASE_HEX]` lifts machine code to portable Lira: each native statement, or a flag producer and its consumer, becomes the first Lira statement whose portable meaning agrees with it on sampled states. It does not prove; `python3 tools/lift_check.py ARCH IMAGE` lifts and proves every statement with Z3.
 
 `mcheck` needs `pip install unicorn z3-solver` and `qemu-user-static` for the QEMU tier. It prints one `DIFFER` line per disagreement, naming the slot and both values.
 

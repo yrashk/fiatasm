@@ -10,7 +10,8 @@ Reading libraries, finding and binding meanings, concrete execution and decoding
   Concrete                concrete operations and execution of a bound meaning over a Python machine state
   Machine, Memory         a concrete machine; memory stays in Python (tests fill it and watch its reads and writes)
   Smt                     execute a bound meaning symbolically, giving SMT-LIB2 terms (prover)
-  Dis(lib)                decode one statement from bytes (rules run backwards, tools/fm/dis.c)
+  Dis(lib)                decode one statement from bytes (rules run backwards, tools/fm/dis.c); Dis.run decodes,
+                          finds and binds a whole run in one request
 
 Bound IR. Expressions: ('k', n) constant, ('reg', file, index, lo, bits, mode) register or slice, ('st', name) scalar
 state, ('tmp', name), ('pc',), ('pcn',), ('bin', op, a, b), ('un', op, a), ('call', f, [args]), ('undef',).
@@ -31,6 +32,32 @@ import ast, os, re, subprocess, sys
 M = (1 << 64) - 1
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIATM = os.environ.get('FIATM') or os.path.join(ROOT, 'build', 'fiatm')
+
+
+_NUMBER = re.compile(r'(?<![\w.])-?\d+')
+_BUILDERS = {}
+
+
+def _literal(text):
+    """ast.literal_eval of a bound IR as fiatm prints it, faster: IRs that differ only in their numbers share one
+    compiled builder, which makes fresh tuples and lists from the numbers (an IR is far more often new than its
+    shape). The first IR of each shape also goes through literal_eval, and the builder must give the same, or the
+    shape keeps going through literal_eval: a digit run taken from inside a quoted name (`'int 3'`) shows there, as
+    the builder keeps quoted text as it is."""
+    shape = _NUMBER.sub('\x01', text)
+    build = _BUILDERS.get(shape)
+    if build is None:
+        want = ast.literal_eval(text)       # only literals pass
+        if shape not in _BUILDERS:
+            parts = shape.split('\x01')
+            code = parts[0] + ''.join(f'n[{i}]{part}' for i, part in enumerate(parts[1:]))
+            try:
+                build = eval(compile(f'lambda n: {code}', '<bound IR>', 'eval'), {'__builtins__': {}})
+                _BUILDERS[shape] = build if build([int(n) for n in _NUMBER.findall(text)]) == want else None
+            except (SyntaxError, IndexError, ValueError):
+                _BUILDERS[shape] = None
+        return want
+    return build([int(n) for n in _NUMBER.findall(text)])
 
 
 class BindError(KeyError, ValueError):
@@ -208,7 +235,7 @@ class Lib:
         if key not in s.memo:
             r = s.srv.ask(f'B\t{int(caps.portable)}\t{caps.stmt}\t' + ' '.join(f'{n}={v}' for n, v in lab))
             if r[0] == 'OK':
-                s.memo[key] = ast.literal_eval(r[2])
+                s.memo[key] = _literal(r[2])
             else:
                 s.memo[key] = BindError(r[1] if len(r) > 1 else f'no meaning: {caps.stmt}')
         v = s.memo[key]
@@ -405,6 +432,22 @@ class Dis:
             r = s.srv.ask(f'D\t{pos & M}\t{data.hex()}\t{int(plain)}')
             s.memo[key] = (r[1], int(r[2]), (r[3] == '1') if plain else None) if r[0] == 'OK' else None
         return s.memo[key]
+
+    def run(s, data, pos):
+        """Decode, find and bind each statement of a run in one request (X in tools/fm/serve.c): a list of
+        (address, text, size, IR or a BindError, or None for no meaning), as one(data, pos, plain=False),
+        Lib.find and Lib.bind with {'$': address} would give for this library. Stops before bytes nothing decodes."""
+        r = s.srv.ask(f'X\t{pos & M}\t{bytes(data).hex()}')
+        if r[0] != 'OK':
+            raise RuntimeError(r[1] if len(r) > 1 else 'X failed')
+        out, pc = [], pos
+        for k in range(1, len(r), 4):
+            text, size, kind, payload = r[k:k + 4]
+            size = int(size)
+            ir = _literal(payload) if kind == 'B' else BindError(payload) if kind == 'E' else None
+            out.append((pc, text, size, ir))
+            pc += size
+        return out
 
     def prefetch(s, items):
         """Check the decoder's candidates for many (data, pos) runs in few probe builds; one() on them is then

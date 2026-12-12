@@ -14,4 +14,5 @@ u64 fm_sim_steps(fm_sim *);
 size_t fm_sim_blocks(fm_sim *);
 int fm_sim_exit(fm_sim *);
 int fm_sim_main(int argc, char **argv);            /* the `sim` command */
+int fm_lift_main(int argc, char **argv);           /* the `lift` command (lift.c) */
 #endif

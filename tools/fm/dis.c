@@ -26,6 +26,9 @@
  * Probe protocol (src/fiat_cli.c run_probe_mode): query `POS FLOORS\tTEXT`, FLOORS `path=arm,...`; answer
  * `OK HEX [path:arm:narms;...]` or `ERR`. */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "fm.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -37,6 +40,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utime.h>
 
 __extension__ typedef __int128 i128;
 
@@ -250,6 +254,11 @@ struct fm_dis {
   HMap memo, vmemo;
   Sb tb;                       /* scratch text */
   int maxL;
+  /* tables by one byte of the instruction (build_index): the tables, in order, that byte value b at byte ixpos
+     allows are ixlist[ixoff[b]..ixoff[b + 1]); built on first use, NULL before */
+  int ixpos, *ixoff, *ixlist;
+  /* per table, for fm_dis_prefetch: candidates checked, and how many of them failed to assemble */
+  int *tseen, *tfail;
 };
 
 static int find_cls(fm_dis *d, const char *name) {
@@ -1110,7 +1119,11 @@ fm_dis *fm_dis_new(const char *lib_path, const char *fiat_path) {
   fclose(fb);
   d->key = h;
   char *cpath = cache_path(d, lib_path);
-  if (cpath && cache_load(d, cpath) == 0) { free(cpath); return d; }   /* the probe starts on first use */
+  if (cpath && cache_load(d, cpath) == 0) {   /* the probe starts on first use */
+    utime(cpath, NULL);   /* marks the file as in use: a cache kept between runs (CI) drops files no run touched */
+    free(cpath);
+    return d;
+  }
   forget_tables(d);
 
   if (start_probe(d, 1)) { free(cpath); fm_dis_free(d); return NULL; }
@@ -1172,6 +1185,7 @@ void fm_dis_free(fm_dis *d) {
     free(t->base); free(t->fl); free(t->tops);
   }
   free(d->t);
+  free(d->ixoff); free(d->ixlist); free(d->tseen); free(d->tfail);
   hm_free(&d->memo, asm_free);
   hm_free(&d->vmemo, free);
   free(d->tb.d);
@@ -1181,6 +1195,50 @@ void fm_dis_free(fm_dis *d) {
 /* ------------------------------------------------------------------ decoding (dis.py one, enum) */
 
 static int same(const Asm *a, const uint8_t *data, int L) { return a && a->len == L && !memcmp(a->data, data, (size_t)L); }
+
+/* An index of the tables by one byte of the instruction, so that decoding solves only the tables that byte allows
+   instead of all of them (thousands; solving was most of a decode). Table t can match byte value b at position p
+   only if (b ^ f0) & ~mask is 0 in that byte, the first test solve makes; a table no longer than p is in every
+   list, and an empty table (L = 0) in none, as solve never matches it. Lists keep table order, so the first match
+   is the same table as in a full scan. The position is the one of bytes 0-3 with the shortest lists in total. */
+static int ixbyte(const u64 *w, int p) { return (int)(w[p / 8] >> (8 * (p % 8)) & 0xff); }
+static void build_index(fm_dis *d) {
+  long best = -1;
+  int pos = 0, top = d->maxL < 4 ? d->maxL : 4;
+  for (int p = 0; p < top; p++) {
+    long cost = 0;
+    for (int ti = 0; ti < d->nt; ti++) {
+      const Table *t = &d->t[ti];
+      if (t->L == 0) continue;
+      int m = ixbyte(t->mask, p), free_bits = 0;
+      for (; m; m >>= 1) free_bits += m & 1;
+      cost += t->L <= p ? 256 : 1L << free_bits;
+    }
+    if (best < 0 || cost < best) { best = cost; pos = p; }
+  }
+  d->ixpos = pos;
+  d->ixoff = xmalloc(257 * sizeof *d->ixoff);
+  int n = 0, cap = 0;
+  d->ixlist = NULL;
+  for (int b = 0; b < 256; b++) {
+    d->ixoff[b] = n;
+    for (int ti = 0; ti < d->nt; ti++) {
+      const Table *t = &d->t[ti];
+      if (t->L == 0) continue;
+      if (t->L > pos && ((b ^ ixbyte(t->f0, pos)) & ~ixbyte(t->mask, pos) & 0xff)) continue;
+      if (n == cap) { cap = cap ? 2 * cap : 1024; d->ixlist = xrealloc(d->ixlist, (size_t)cap * sizeof *d->ixlist); }
+      d->ixlist[n++] = ti;
+    }
+  }
+  d->ixoff[256] = n;
+}
+/* The tables to try, in order, for an instruction whose first lim bytes are data: [*lo, *hi) of d->ixlist. With
+   fewer bytes than the index position, every table that fits is in any list. */
+static void candidates(fm_dis *d, const uint8_t *data, int lim, int *lo, int *hi) {
+  if (!d->ixoff) build_index(d);
+  int b = lim > d->ixpos ? data[d->ixpos] : 0;
+  *lo = d->ixoff[b]; *hi = d->ixoff[b + 1];
+}
 
 /* vmemo values: "\1" true / "\0" false for checks, "\0" none or "\1TEXT" for enum */
 static HEnt *vkey(fm_dis *d, int ti, int kind, u64 pos, const uint8_t *data, int L) {
@@ -1245,8 +1303,10 @@ static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain
   for (int i = 0; i < d->nrules; i++) if (d->rules[i].nn + 1 > nnmax) nnmax = d->rules[i].nn + 1;
   i128 *v = xmalloc((size_t)nnmax * sizeof *v);
   load_word(dw, nwmax, data, lim);
-  int ok = 0;
-  for (int ti = 0; ti < d->nt && !ok; ti++) {
+  int ok = 0, lo, hi;
+  candidates(d, data, lim, &lo, &hi);
+  for (int k = lo; k < hi && !ok; k++) {
+    int ti = d->ixlist[k];
     Table *t = &d->t[ti];
     const Rule *r = &d->rules[t->rule];
     const char *x = solve(d, ti, dw, q, v, lim, pc);
@@ -1269,7 +1329,8 @@ static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain
   }
   /* second pass for an encoding not linear in its immediate (AArch64 LSL is UBFM with immr = -n, imms = 63 - n):
      try each value of one small free immediate, linear-solve the rest, and keep what assembles to the bytes */
-  for (int ti = 0; ti < d->nt && !ok && second; ti++) {
+  for (int k = lo; k < hi && !ok && second; k++) {
+    int ti = d->ixlist[k];
     Table *t = &d->t[ti];
     const Rule *r = &d->rules[t->rule];
     if (t->L > lim || t->rel || r->nfree != 1) continue;
@@ -1322,13 +1383,16 @@ static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain
  * A check assembles a candidate text and compares the bytes. Each probe build loads the whole library, which is
  * most of its cost, so fm_dis_prefetch gathers the unchecked first-pass candidates of many instructions and has
  * the probe assemble them in one build ("*N", src/fiat_cli.c). It only fills vmemo, with the verdicts fm_dis_one
- * would reach: a batch that fails is split in halves, and a single candidate goes through fasm as before.
+ * would reach: when a batch fails at a statement the probe names, that one is checked alone and the rest batched
+ * again; a batch that fails otherwise is split in halves; a single candidate goes through fasm as before.
  * FIATM_BATCH_CHECK=1 also checks every batched result one at a time and stops on a difference. */
 
 typedef struct { int ti, kind; u64 pos; uint8_t *data; int L; char *text; } Cand;
 
 static char PENDING[1];
 
+/* 0: got holds each statement's bytes; -1: the batch failed; 1 + K: it failed at statement K (the probe says
+   "ERR K" when the diagnostic names one) */
 static int fasm_batch(fm_dis *d, Cand *c, int n, uint8_t **got, int *gotn) {
   if (!d->started && start_probe(d, 0)) d->dead = 1;
   if (!d->to || d->dead) return -1;
@@ -1353,22 +1417,46 @@ static int fasm_batch(fm_dis *d, Cand *c, int n, uint8_t **got, int *gotn) {
       p = e;
     }
     rc = 0;
+  } else if (!strncmp(line, "ERR ", 4)) {
+    long k = strtol(line + 4, NULL, 10);
+    if (k >= 0 && k < n) rc = 1 + (int)k;
   }
   free(line);
   return rc;
 }
+
+/* A table whose candidates often fail to assemble (AArch64 `ubfx` read from an `lsr`: lsb + width > 64) would
+   fail batch after batch, and each failure costs a build of the whole library (about 5 ms) where a candidate alone
+   costs a build of the rules for its head (about 0.4 ms). So a table's candidates go alone once one in 16 of them
+   has failed. The verdicts are the same either way. */
+static int alone(const fm_dis *d, int ti) { return d->tfail[ti] && 16 * d->tfail[ti] >= d->tseen[ti]; }
 
 static void verify(fm_dis *d, Cand *c, int n, int check) {
   if (n <= 0) return;
   char *res;
   if (n == 1) {
     res = xmalloc(1);
-    res[0] = (char)same(fasm(d, c[0].text, c[0].pos, d->t[c[0].ti].fl), c[0].data, c[0].L);
+    const Asm *a = fasm(d, c[0].text, c[0].pos, d->t[c[0].ti].fl);
+    res[0] = (char)same(a, c[0].data, c[0].L);
     vkey(d, c[0].ti, c[0].kind, c[0].pos, c[0].data, c[0].L)->v = res;
+    d->tseen[c[0].ti]++; d->tfail[c[0].ti] += !a;
     return;
   }
   uint8_t **got = xmalloc((size_t)n * sizeof *got); int *gotn = xmalloc((size_t)n * sizeof *gotn);
-  if (fasm_batch(d, c, n, got, gotn)) {
+  int rc = fasm_batch(d, c, n, got, gotn);
+  if (rc > 0) {
+    /* statement K failed the build: check it alone, as a single candidate always is, and the rest again */
+    free(got); free(gotn);
+    int k = rc - 1;
+    verify(d, c + k, 1, check);
+    Cand *rest = xmalloc((size_t)(n - 1) * sizeof *rest);
+    memcpy(rest, c, (size_t)k * sizeof *rest);
+    memcpy(rest + k, c + k + 1, (size_t)(n - 1 - k) * sizeof *rest);
+    verify(d, rest, n - 1, check);
+    free(rest);
+    return;
+  }
+  if (rc) {
     free(got); free(gotn);
     verify(d, c, n / 2, check);
     verify(d, c + n / 2, n - n / 2, check);
@@ -1387,6 +1475,7 @@ static void verify(fm_dis *d, Cand *c, int n, int check) {
       }
     }
     vkey(d, c[i].ti, c[i].kind, c[i].pos, c[i].data, c[i].L)->v = res;
+    d->tseen[c[i].ti]++;
     free(got[i]);
   }
   free(got); free(gotn);
@@ -1399,6 +1488,7 @@ void fm_dis_prefetch(fm_dis *d, int n, const uint8_t *const *data, const size_t 
   i128 *v = xmalloc((size_t)nnmax * sizeof *v);
   size_t *off = calloc((size_t)n, sizeof *off);
   int check = getenv("FIATM_BATCH_CHECK") && !strcmp(getenv("FIATM_BATCH_CHECK"), "1");
+  if (!d->tseen) { d->tseen = calloc((size_t)d->nt + 1, sizeof *d->tseen); d->tfail = calloc((size_t)d->nt + 1, sizeof *d->tfail); }
   for (int round = 0; round < 64; round++) {
     Cand *c = NULL; int nc = 0, cc = 0, live = 0;
     for (int i = 0; i < n; i++) {
@@ -1408,7 +1498,10 @@ void fm_dis_prefetch(fm_dis *d, int n, const uint8_t *const *data, const size_t 
       int lim = len[i] - off[i] < (size_t)d->maxL ? (int)(len[i] - off[i]) : d->maxL;
       u64 at = pc[i] + off[i];
       load_word(dw, nwmax, b, lim);
-      for (int ti = 0; ti < d->nt; ti++) {
+      int lo, hi;
+      candidates(d, b, lim, &lo, &hi);
+      for (int k = lo; k < hi; k++) {
+        int ti = d->ixlist[k];
         Table *t = &d->t[ti];
         const char *x = solve(d, ti, dw, q, v, lim, at);
         if (!x) continue;
@@ -1431,7 +1524,13 @@ void fm_dis_prefetch(fm_dis *d, int n, const uint8_t *const *data, const size_t 
         const char *fk = d->t[c[k].ti].fl ? d->t[c[k].ti].fl : "";
         if (!strcmp(fk, fa)) { Cand x = c[k]; memmove(c + b + 1, c + b, (size_t)(k - b) * sizeof *c); c[b++] = x; }
       }
-      verify(d, c + a, b - a, check);
+      /* candidates of tables that often fail go alone, the rest in one batch (stable) */
+      int m = a;
+      for (int k = a; k < b; k++) {
+        if (alone(d, c[k].ti)) verify(d, c + k, 1, check);
+        else { Cand x = c[k]; c[k] = c[m]; c[m++] = x; }
+      }
+      verify(d, c + a, m - a, check);
       a = b;
     }
     for (int k = 0; k < nc; k++) { free(c[k].data); free(c[k].text); }

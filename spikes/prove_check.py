@@ -86,7 +86,90 @@ def check_address_coverage():
         assert f'rule {rule} {detail}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing PC-relative address case')
 
+def check_cset_shift_coverage():
+    # The omitted cases alias d with x, and d with the x86-64 count register r3.
+    for arch, relation, rules, shift, shift_rules in (
+        ('x64', prove.CSET, ('x.setcc cc, d', 'x.0frr op2, r, b'), ('shlv', ('r3', 'r1')), ('shl d:reg, "cl"',)),
+        ('a64', ('cset.ge',), ('cset.ge d:reg',), ('shlv', ('r3', 'r1')), ('lslv d:reg, n:reg, m:reg',)),
+        ('rv64', ('cset.eq',), ('sltiu d:reg, s:reg, v',), ('shlv', ('r3', 'r1')), ('sll d:reg, a:reg, b:reg',)),
+    ):
+        omitted = {(relation[-1] if arch != 'x64' else 'cset.ge', ('r6', 'r0', 'r6')), shift}
+        cases = [case for case in prove.inputs(arch)
+                 if (case[0] in relation or case[0] == shift[0]) and case not in omitted]
+        diagnostics = missing_coverage(arch, cases)
+        for (op, args), patterns in zip(sorted(omitted, key=lambda case: case[0] == shift[0]), (rules, shift_rules)):
+            detail = f'missing 1 required operand case (first: {prove.statement(op, args, "")})'
+            for rule in patterns:
+                assert f'rule {rule} {detail}' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing aliased compare-to-value case and register shift case')
+
+
+# Lira operands that SPEC 7 makes constants. A register there used to be read as its number by each target in its
+# own way (rv64 `set r6, r0` was `li a6, 10`), while the portable meaning read it as the register's value (#128).
+CONSTANT_OPERANDS = ('set r6, r0', 'shl r6, r1', 'shr r6, r1', 'sar r6, r1', 'ld r6, [r0 + r1]',
+                     'ld4 r6, [r0 + r1]', 'ld1 r6, [r0 + r1]', 'st [r0 + r1], r2', 'st4 [r0 + r1], r2',
+                     'st1 [r0 + r1], r2')
+
+def check_constant_operands():
+    """A register where Lira takes a constant: every target refuses to assemble it and its meaning traps."""
+    with tempfile.TemporaryDirectory() as td:
+        src, out = os.path.join(td, 'p.fi'), os.path.join(td, 'p.bin')
+        for arch in ('x64', 'a64', 'rv64', 'wasm'):
+            for stmt in CONSTANT_OPERANDS:
+                with open(src, 'w') as f:
+                    f.write(f'include "{os.path.join(ROOT, "lib", f"lira-{arch}.fi")}"\n{stmt}\n')
+                r = run([FIAT, src, out])
+                assert r.returncode != 0 and 'assert failed' in r.stderr, f'{arch} accepted {stmt!r}'
+    for arch, spec in prove.SPEC_FROM_MEANINGS.items():
+        for stmt in CONSTANT_OPERANDS:
+            try:
+                spec.expect(stmt, 0x1000, 0x1004)
+            except ValueError as e:
+                assert 'traps' in str(e), f'{arch} {stmt!r}: {e}'
+            else:
+                raise AssertionError(f'{arch}: the meaning of {stmt!r} does not trap')
+    print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
+
+
+def check_displacement_encodings():
+    address = ('lea', ('r6', 32))
+    short_jump = ('jmp', (32,))
+    short_branch = ('jlt', ('r6', 'r0', 32))
+    # Flip a displacement bit in the native arm reached by each witness.
+    # mcheck plants the source-level errors and checks against an emulator.
+    # This check feeds wrong bytes to the decoder trained on the original rules.
+    for arch, case, pattern, arm, offset, bit in (
+        ('x64', address, 'rule lea d:reg, t', 0, 3, 0x01),
+        ('a64', address, 'rule adr d:reg, t', 0, 3, 0x20),
+        ('rv64', address, 'rule auipc d:reg, imm', 0, 1, 0x10),
+        ('x64', short_jump, 'rule jmp.short t', 0, 1, 0x01),
+        ('x64', ('jmp', (512,)), 'rule jmp.near t', 0, 1, 0x01),
+        ('a64', short_jump, 'rule b t', 0, 0, 0x01),
+        ('rv64', short_jump, 'rule rv.jal d, off', 0, 2, 0x40),
+        ('x64', short_branch, 'rule x.jcc cc, t', 0, 4, 0x01),
+        ('x64', ('jlt', ('r6', 'r0', 512)), 'rule x.jcc cc, t', 1, 5, 0x01),
+        ('a64', short_branch, 'rule a.bcc cc, t', 0, 4, 0x20),
+        ('a64', ('jlt', ('r6', 'r0', 1 << 21)), 'rule a.bcc cc, t', 1, 4, 0x20),
+        ('rv64', short_branch, 'rule rv.bcc f3, s1, s2, t', 0, 1, 0x02),
+        ('rv64', ('jlt', ('r6', 'r0', 8192)), 'rule rv.bcc f3, s1, s2, t', 1, 1, 0x02),
+    ):
+        (code, origin, arms), = prove.assemble(arch, [case], FIAT, trace=True)
+        witness = f'{arch} {prove.statement(*case, "origin")}'
+        required = prove.source_arms(arch)
+        native = os.path.join(ROOT, 'lib', f'{arch}.fi')
+        assert any(key[0] == native and key[2] == arm and required[key].pattern.partition(' |')[0] == pattern
+                   for key in arms & required.keys()), (
+            f'{witness}: expected a final-round trace for {pattern} arm {arm + 1}'
+        )
+        changed = bytearray(code)
+        changed[offset] ^= bit
+        queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
+        results = prove.solve(arch, queries)
+        assert results == ['unsat', 'sat'], f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
+        print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern} arm {arm + 1}')
+
 def main():
+    check_constant_operands()
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
         sys.stderr.write(r.stdout + r.stderr)
@@ -96,6 +179,8 @@ def main():
     check_memory_coverage()
     check_compare_coverage()
     check_address_coverage()
+    check_cset_shift_coverage()
+    check_displacement_encodings()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.

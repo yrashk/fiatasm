@@ -174,7 +174,7 @@
       tr.innerHTML = `
         <div class="xray-step"><div class="xray-step-k">01 // EMITTED INSTRUCTION</div><div class="xray-step-v">${x.off}: ${x.asm}</div></div>
         <div class="xray-step"><div class="xray-step-k">02 // RULE CHAIN</div><div class="xray-step-v">${x.lira}<br><a href="${x.link}">${x.native}</a></div></div>
-        <div class="xray-step"><div class="xray-step-k">03 // @FROM HALLMARK</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
+        <div class="xray-step"><div class="xray-step-k">03 // MANUAL CITATION</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
         <div class="xray-step"><div class="xray-step-k">04 // VERIFICATION</div><div class="xray-step-v"><a href="verify/#lira-lowering-verification">${x.evidence}</a></div></div>
       `;
     }

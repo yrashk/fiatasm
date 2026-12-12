@@ -1,6 +1,6 @@
 # Target Optimization Rulesets, Verification & Provenance
 
-In Fiat, optimization uses the same mechanism as assembly itself: ordinary rules and multi-statement shapes laid over a program as an opt-in overlay ([`SPEC.md`](../SPEC.md) §§5.1, 12). There is no second optimization language, no hidden pass, and no unattributed rewrite – every optimized byte remains traceable to the source statement, the optimization rule or shape, its proof/test annotation, and the native ISA manual citation.
+Fiat optimizes through opt-in overlays of ordinary rules and multi-statement shapes ([`SPEC.md`](../SPEC.md) §§5.1, 12). Trace an optimized byte to its source statement and the rule or shape that rewrote it. The trace also shows the proof or test annotation and native manual citation when present.
 
 ## 1. Using the per-target rulesets
 
@@ -33,7 +33,7 @@ Prefer `with` or `--with`: overlay rules outrank program rules regardless of inc
 
 ## 2. How the optimizations work
 
-Fiat supports three complementary optimization forms inside an overlay – all written as ordinary rules and shapes, zero compiler passes:
+An overlay can replace one instruction, combine several statements, or use compile-time ghost facts to guide rewrites.
 
 1. **Guarded single-statement rules (`|` with fallthrough):** An overlay rule handles the special cases it improves (zero constants, powers of two, bitmask immediates, compare-with-zero, direct `lib/types.fi` `lea.f`/`idx.ptr`) and leaves all other operands to fall through to `lib/lira-*.fi`.
 2. **Multi-statement peephole shapes (`rule ... => ... end`):** Shapes match consecutive statements (at top level and inside rule expansions) before individual statements expand, fusing 2-op → 3-op ALU, `ldp`/`stp`, AArch64 post-increment pointer loops, typed `lib/types.fi` `get; get` / `set; set`, coalesced RV64 pushes/pops, and tail calls.

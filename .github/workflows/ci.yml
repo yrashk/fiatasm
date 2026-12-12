@@ -22,8 +22,20 @@ jobs:
           python3 -m pip install --break-system-packages -q unicorn z3-solver nvidia-cuda-tileiras nvidia-cuda-nvcc nvidia-nvvm
       - name: Check Metal AIR against LLVM 18
         run: make aircheck AIR_LLVM_BIN=/usr/lib/llvm-18/bin
+      # Learned decoder tables (docs/SIMULATOR.md 2.1). Each file is keyed inside by the library text and the fiat
+      # binary, so an older cache only saves what still matches; the rest is learned again.
+      - name: Restore the decoder cache
+        uses: actions/cache@v4
+        with:
+          path: build/fiatm-cache
+          key: fiatm-cache-${{ hashFiles('lib/**', 'src/**', 'include/**', 'tools/fm/**') }}
+          restore-keys: fiatm-cache-
       - name: Run full check suite
-        run: make check
+        run: |
+          mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
+          make check
+          # keep only the tables this run loaded or learned (fiatm touches a file it loads)
+          find build/fiatm-cache -type f ! -newer build/fiatm-cache.start -delete
       - name: Emit site-metrics artifact
         if: github.event_name == 'push'
         run: |

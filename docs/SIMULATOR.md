@@ -1,6 +1,6 @@
 # A Simulator Made of Rules and Meanings
 
-`fiatm sim` (`build/fiatm`, C99, `make build/fiatm`) runs static Linux ELF binaries for RV64, AArch64 and x86-64. It has no instruction decoder and no instruction semantics of its own. It decodes bytes by running Fiat's encoding rules backwards, and it executes each decoded statement by the statement's **meaning** ([MEANINGS](MEANINGS.md), [`SPEC.md`](../SPEC.md) §15). To support a new instruction, you write its rule and meaning; the simulator needs no change.
+`fiatm sim` (`build/fiatm`, C99, `make build/fiatm`) runs static Linux ELF binaries for RV64, AArch64 and x86-64. It runs Fiat’s encoding rules backwards to decode bytes, then executes each statement’s **meaning** ([MEANINGS](MEANINGS.md), [`SPEC.md`](../SPEC.md) §15). Write an encoding rule and its meaning to add an instruction.
 
 The simulator is also the final check on the meanings themselves. It runs Fiat's own self-build, about 3.8 billion statements on x86-64, and the result must match the native build byte for byte.
 
@@ -28,14 +28,16 @@ The machine is chosen from the ELF header (`e_machine`), and with it the library
 
 The decoder (`tools/fm/dis.c`) is built from a library's rules when the simulator starts. It assembles each rule with probe operands, learns which bits are fixed and which come from each operand, and so learns every arm of every rule, including arms the assembler would never pick ([`SPEC.md`](../SPEC.md) §6). The simulator asks it for the statement at the pc and gets back Fiat source text, such as `add rax, rdx`, and its size.
 
-If the bytes match no rule, the simulator stops with `cannot decode`. That is a gap in the rules, not in the simulator.
+If the bytes match no rule, the simulator stops with `cannot decode`. Check whether the library covers that form.
 
 Learning runs `fiat --probe` once per probe and dominates start-up (x86-64: about 75 s in one process). Two things cut it:
 
 - **Workers.** Rules are shared among `FIATM_JOBS` processes (default: one per online CPU), each with its own probe; the tables merge back in rule order, so the result is byte-identical to one process (x86-64: 26 s with 4).
-- **A cache.** The learned tables are kept in `build/fiatm-cache/`, keyed by a hash of the flattened library and the fiat binary, so a change to either relearns. A later start loads them in milliseconds. A damaged file is ignored and rebuilt; `FIATM_NO_CACHE=1` turns the cache off.
+- **A cache.** The learned tables are kept in `build/fiatm-cache/`, keyed by a hash of the flattened library and the fiat binary, so a change to either relearns. A later start loads them in milliseconds. A damaged file is ignored and rebuilt; `FIATM_NO_CACHE=1` turns the cache off. Loading a file touches it, and CI keeps the directory between runs (`actions/cache`) and drops the files a run did not touch.
 
-Decoding checks each candidate by assembling its text again, and one `fiat --probe` build costs about 2–5 ms, nearly all of it loading the library. For many instructions at once, `fm_dis_prefetch` (`P` in `fiatm serve`, `means.Dis.prefetch`) gathers their unchecked candidates and has the probe assemble them in one build (`*N`: each statement at its own `org` between two labels). A failing batch is split in halves, a single candidate is checked alone as before, and the verdicts are the ones decoding would reach, so output does not change. `FIATM_BATCH_CHECK=1` also checks every batched result alone and stops on a difference. The provers prefetch each batch of 128 cases: `prove_models` runs about 4 times faster.
+Decoding checks each candidate by assembling its text again, and one `fiat --probe` build costs about 2–5 ms, nearly all of it loading the library. For many instructions at once, `fm_dis_prefetch` (`P` in `fiatm serve`, `means.Dis.prefetch`) gathers their unchecked candidates and has the probe assemble them in one build (`*N`: each statement at its own `org` between two labels). When a batch fails, the probe names the statement (`ERR K`), which is checked alone, and the rest is batched again (a failure it cannot place splits the batch in halves). A table whose candidates often fail to assemble (AArch64 `ubfx` read from an `lsr`) has its candidates checked alone, which builds only the rules for their head. A single candidate is checked alone as before, and the verdicts are the ones decoding would reach, so output does not change. `FIATM_BATCH_CHECK=1` also checks every batched result alone and stops on a difference. The provers prefetch each batch of 128 cases: `prove_models` runs about 4 times faster.
+
+Decoding solves only the tables that one byte of the instruction allows. The decoder indexes its tables by the byte (of the first four) whose fixed bits split them best; each list keeps table order, so the first match is the same as in a full scan (x86-64: decoding about 3 times faster). The provers ask `fiatm serve` for a whole run at once (`X`: decode, find and bind each statement, `means.Dis.run`) instead of three requests per statement.
 
 ### 2.2 Executing: the statement's meaning
 

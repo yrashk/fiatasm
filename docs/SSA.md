@@ -1,8 +1,8 @@
 # SSA: a portable intermediate language
 
-Fiat's SSA language is a target for compilers, DSLs and tools. A producer writes typed values and basic blocks, never registers. `lib/ssa.fi` lowers it to portable Lira, so one program runs on x86-64, AArch64, RISC-V 64 and WebAssembly. Like Lira, it is a library of rules, not part of the core.
+Fiat's SSA language is a target for compilers, DSLs and tools. Write typed values and basic blocks. The rules in `lib/ssa.fi` allocate registers and lower the program to portable Lira for x86-64, AArch64, RISC-V 64 and WebAssembly.
 
-Status: integer language implemented and proved (issue #111). See [Limits](#limits) for what is not done yet.
+Issue #111 implemented and proved the integer language. See [Limits](#limits) for the remaining work.
 
 ## 1. A first program
 
@@ -145,7 +145,8 @@ A branch's arguments are assigned to the target's parameters all at once, so `br
 - **Block parameters** live in fixed registers: parameter `i` is pool register `i`. A branch moves its arguments there as a parallel move, saving one register in `r6` per cycle.
 - **Narrow types** are kept sign-extended: after any operation that could leave junk above bit N, a `shl`/`sar` pair restores the form. Unsigned operations on narrow values zero-extend copies of their operands first.
 - **Division** checks for zero first. Signed division works on magnitudes, because Lira's `div` is unsigned.
-- **Variable shifts** shift one bit at a time, because Lira's shifts take constant counts.
+- **Comparisons** are one Lira `cset.*` (SPEC 7): no branch. `ugt` and `ule` swap the operands of `cset.b` and `cset.ae`.
+- **Variable shifts** are one Lira `shlv`/`shrv`/`sarv`, which take the count mod 64; a narrow count is masked to its width first.
 - **Calls** spill the values in `r1`–`r5` that outlive the call, move the arguments to `r0`–`r5` as a parallel move, and take the result from `r0`. `callr` parks the pointer in a frame slot while the arguments move.
 - **Frame**: `begin`, then pushes of the `s`-registers the function uses, then one push per frame slot. Slot `m` is `[sp + 8*m]`, reached with `getsp`. The slot count and saved registers are known only at the end of the function and are settled through `last()`.
 
@@ -250,5 +251,5 @@ Open work is tracked in issue #118:
 
 - No `f32`/`f64` or vectors.
 - At most 6 function arguments, 4 device arguments and 10 block parameters.
-- Only the portable path exists: no direct per-target overlays, so code is correct but not fast (variable shifts loop, signed division branches).
+- Only the portable path exists: no direct per-target overlays, so code is correct but not fast (signed division branches).
 - Values live across a call are spilled even when an `s`-register is free.
