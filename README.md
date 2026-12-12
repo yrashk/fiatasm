@@ -2,8 +2,6 @@
 
 Fiat is a small, self-hosted macro assembler. Its core handles bytes, names, rules and guards. Libraries define instruction sets and file formats.
 
-> A program is a set of decrees. Assembly is checking that they hold.
-
 Fiat is written in Lira, a portable assembly language defined by rules. A target library maps a Lira instruction to a native instruction, and an encoding rule emits its bytes.
 
     Lira            ld  r0, [s0 + 8]          portable: what Fiat is written in
