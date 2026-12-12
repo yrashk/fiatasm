@@ -436,7 +436,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
   <div class="card">
     <span class="badge badge-gold">GNU as / objdump</span>
     <h3>Native ISA Differential Check</h3>
-    <p><code>spikes/isa_diff.py</code> compares x86-64 and AArch64 encodings against GNU binutils, verifies invalid-operand rejection, and round-trips through <code>tools/dis.py</code>.</p>
+    <p><code>spikes/isa_diff.py</code> compares x86-64 and AArch64 encodings against GNU binutils, verifies invalid-operand rejection, and round-trips through the disassembler (<code>tools/fm/dis.c</code>).</p>
   </div>
   <div class="card">
     <span class="badge badge-ok">LLVM 18 / Metal / SPIR-V / tileiras</span>

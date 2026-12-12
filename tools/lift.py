@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Native x86-64 / AArch64 -> portable Lira lifter (GROWTH Wave 6, #17).
 
-Uses `tools/dis.py` to decode native machine code back to Fiat native statements,
+Uses the disassembler (`means.Dis`, tools/fm/dis.c) to decode native machine code back to Fiat native statements,
 then lifts each verified instruction into portable Lira (`r0`..`r6`, `s0`..`s4`, `ctx`).
 Refuses any instruction whose semantics cannot be vouched for (no silent loss).
 
@@ -11,9 +11,11 @@ Usage:
 import importlib.util, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_spec = importlib.util.spec_from_file_location('fiat_dis', os.path.join(ROOT, 'tools', 'dis.py'))
-fiat_dis = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fiat_dis)
+_spec = importlib.util.spec_from_file_location('fiat_means', os.path.join(ROOT, 'tools', 'means.py'))
+fiat_dis = sys.modules.get('fiat_means') or importlib.util.module_from_spec(_spec)
+if 'fiat_means' not in sys.modules:
+    sys.modules['fiat_means'] = fiat_dis
+    _spec.loader.exec_module(fiat_dis)
 
 X64_TO_LIRA = {
     'rdi': 'r0', 'rsi': 'r1', 'rdx': 'r2', 'rcx': 'r3',

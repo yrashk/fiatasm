@@ -381,7 +381,7 @@ for _w, _n, _ext in (('w', 4, 'sext(32, {})'), ('d', 8, '{}')):
                                         f'    x = {_x}\n    t = {_t}\n{_body}\n    d = t\nend')
 
 
-# ---- F, D and CSR meanings (SPEC 15, `tools/ieee.py`). Rounding: the rule's `rm` operand, or the rm its
+# ---- F, D and CSR meanings (SPEC 15, `tools/fm/ieee.c`). Rounding: the rule's `rm` operand, or the rm its
 # default form encodes; 7 reads `frm`; 5 and 6 (or frm above 4) are illegal.
 
 def _fp_rm(pattern, text):

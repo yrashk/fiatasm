@@ -12,7 +12,7 @@
  *   --coverage         overlay rule hit counts and @for staleness
  *   --names FILE       sorted symbol table (`NAME VAL K`)
  *   --stats            rounds, cells, executed, reused
- *   --probe LIB.fi     interactive rule probe protocol for tools/dis.py
+ *   --probe LIB.fi     interactive rule probe protocol for the disassembler (tools/fm/dis.c)
  */
 #define _POSIX_C_SOURCE 200809L
 #include "../include/fiat.h"
@@ -762,7 +762,7 @@ static void append_dwarf_sections(Buf *img, const char *root_src) {
   free(dline.d); free(dabbrev.d); free(dinfo.d);
 }
 
-/* ---- --probe LIB.fi mode for tools/dis.py (runs self-hosted libfiat) ---- */
+/* ---- --probe LIB.fi mode for the disassembler, tools/fm/dis.c (runs self-hosted libfiat) ---- */
 
 static int64_t cli_open(const char *path, int64_t flags) {
   int fd = open(path, flags == 0 ? O_RDONLY : (O_WRONLY | O_CREAT | O_TRUNC), 0755);
