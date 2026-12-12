@@ -1,11 +1,13 @@
-// cli.ts – fiat0-compatible CLI over engine.ts: fiat-ts [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]
+// cli.ts – fiat0-compatible CLI over engine.ts: fiat-ts [--dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]
 // --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
+// --emit-code writes TypeScript that builds the model directly (codegen.ts, docs/CODEGEN.md).
 // Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
 // The build runs on a worker thread with a 1 GiB stack: rules nest 256 deep.
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { assemble, FiatDie, FiatErrors } from './engine.ts';
 import { dumpModel } from './model.ts';
+import { emit } from './codegen.ts';
 
 const read = (p: string): string | null => {
   try { return readFileSync(p).toString('latin1'); } catch { return null; }
@@ -14,15 +16,17 @@ const read = (p: string): string | null => {
 function run(argv: string[]): number {
   let a = 0;
   const overs: string[] = [];
-  let model = false;
-  while (a + 1 < argv.length && (argv[a] === '--with' || argv[a] === '--dump-model')) {
-    if (argv[a] === '--dump-model') { model = true; a += 1; continue; }
+  let model = '';
+  while (a + 1 < argv.length && (argv[a] === '--with' || argv[a] === '--dump-model' || argv[a] === '--emit-code')) {
+    if (argv[a] !== '--with') { model = argv[a]; a += 1; continue; }
     overs.push(argv[a + 1]); a += 2;
   }
-  if (argv.length - a < 2) { process.stderr.write('usage: fiat-ts [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2; }
+  if (argv.length - a < 2) { process.stderr.write('usage: fiat-ts [--dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]\n'); return 2; }
   let image: Uint8Array;
   try {
-    image = model ? Buffer.from(dumpModel(argv[a], overs, read), 'latin1') : assemble(argv[a], argv.slice(a + 2), overs, read);
+    image = model === '--dump-model' ? Buffer.from(dumpModel(argv[a], overs, read), 'latin1')
+      : model ? Buffer.from(emit(argv[a], overs, read), 'ascii')
+      : assemble(argv[a], argv.slice(a + 2), overs, read);
   } catch (e) {
     if (e instanceof FiatErrors) { process.stderr.write(Buffer.from('fiat: ' + e.lines.map((l) => l + '\n').join(''), 'latin1')); return 1; }
     if (e instanceof FiatDie) { process.stderr.write(Buffer.from(`fiat: ${e.message}\n`, 'latin1')); return 1; }

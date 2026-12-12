@@ -6,7 +6,7 @@
 // one char per byte. Meanings and state declarations (SPEC 15) are dumped too, outside identity.
 // No dependencies: SHA-256 is written out below.
 import { NUM, STR, ID, OP, POS, STMT, IF, RULE, Decl, parseProgram } from './engine.ts';
-import type { Tok, Pat, Node, Rule, Shape, Meaning, Where, Reader } from './engine.ts';
+import type { Tok, Pat, Node, Rule, Shape, Meaning, Where, Reader, World } from './engine.ts';
 
 export const VERSION = 'fiat-model 1';
 
@@ -130,6 +130,11 @@ export function ruleId(r: Rule): string {
 /** The canonical model of the program at path and its overlays, as latin-1 text. */
 export function dumpModel(path: string, overlays: string[], read: Reader): string {
   const [w, top, over] = parseProgram(path, [], overlays, read);
+  return render(w, top, over);
+}
+
+/** The canonical model of a loaded program: its world, top-level and overlay nodes. */
+export function render(w: World, top: Node[], over: Node[]): string {
   const out = [VERSION];
   body(top, 0, out);
   if (over.length) { out.push('overlays'); body(over, 1, out); out.push('end'); }

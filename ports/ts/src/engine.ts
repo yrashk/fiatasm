@@ -915,9 +915,9 @@ export class World {
   }
 }
 
-/** Assemble the file at path. Returns the image; throws FiatErrors or FiatDie. */
 /** Load and parse a program and its overlays without running it (Python parse_program).
- * Returns the world, top-level nodes, overlay nodes and the oldest overlay shape. */
+ * Returns the world, top-level nodes, overlay nodes and the oldest overlay shape.
+ * Units named by `use` are built while loading (SPEC 10.2). */
 export function parseProgram(path: string, args: string[], overlays: string[], read: Reader): [World, Node[], Node[], Shape | null] {
   const ctx = new Ctx(read);
   const w = new World(ctx);
@@ -929,6 +929,11 @@ export function parseProgram(path: string, args: string[], overlays: string[], r
   const over: Node[] = [];
   for (const p of [...ctx.srcOvers, ...overlays]) { w.L = []; w.load(p, 0); w.parse(over, 0, false); }
   ctx.loadingOverlay = false;
+  return [w, top, over, linkProgram(w, over)];
+}
+
+/** Put overlay rules and shapes above the program's (SPEC 12). Returns the oldest overlay shape. */
+export function linkProgram(w: World, over: Node[]): Shape | null {
   for (const n of over) {
     if (n.k === RULE) {
       const r = n.r!, h = (r.pat[0].t as { s: Sym }).s;
@@ -938,12 +943,18 @@ export function parseProgram(path: string, args: string[], overlays: string[], r
   }
   let lastover = w.overshapes;
   while (lastover && lastover.older) lastover = lastover.older;
-  return [w, top, over, lastover];
+  return lastover;
 }
 
-export function assemble(path: string, args: string[], overlays: string[], read: Reader): Uint8Array {
-  const [w, top, , lastover] = parseProgram(path, args, overlays, read);
+/** Settle a loaded program (from parseProgram or linkProgram). The image; throws FiatErrors. */
+export function runProgram(w: World, top: Node[], lastover: Shape | null): Uint8Array {
   w.settle(top, lastover);
   if (w.errs.length) throw new FiatErrors(w.errs);
   return Uint8Array.from(w.out);
+}
+
+/** Assemble the file at path. Returns the image; throws FiatErrors or FiatDie. */
+export function assemble(path: string, args: string[], overlays: string[], read: Reader): Uint8Array {
+  const [w, top, , lastover] = parseProgram(path, args, overlays, read);
+  return runProgram(w, top, lastover);
 }
