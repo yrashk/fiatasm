@@ -67,7 +67,8 @@ export class Node {
   constructor(k: number, t: Tok[], w: Where) { this.k = k; this.t = t; this.w = w; }
 }
 interface Cap { name: Sym; t: Tok[]; items: Item[] | null; next: Cap | null }
-interface Item { n: Node; caps: Cap | null; hasd: boolean; d: bigint; path: string }
+// lc: the instantiated line, cached for window lg (nothing runs inside a window)
+interface Item { n: Node; caps: Cap | null; hasd: boolean; d: bigint; path: string; lc: Tok[] | null; lg: number }
 interface G { v: Val; last: Val; round: number }
 interface Win { s: Shape; caps: Cap | null; used: number }
 
@@ -122,6 +123,7 @@ export class World {
   round = 0; changed = false; moved = false; ndecreed = 0; flow = 0; lastNdecreed = 0;
   pos = 0n; org = 0n; hasOrg = false;
   shapes: Shape | null = null; overshapes: Shape | null = null;
+  lgen = 0; inwin = false;
   scope: Sym; cell = 0; count = 0; dyn = ''; under: Rule | null = null;
 
   readonly ctx: Ctx;
@@ -553,9 +555,14 @@ export class World {
 
   // ---------------------------------------------------------------- execution
   seq(v: Node[], caps: Cap | null, d: bigint, path: string, depth: number): void {
-    this.run(v.map((n) => ({ n, caps, hasd: true, d, path })), depth);
+    this.run(v.map((n) => ({ n, caps, hasd: true, d, path, lc: null, lg: 0 })), depth);
   }
-  line(it: Item): Tok[] | null { return it.n.k === STMT ? this.inst(it.n.t, it.caps, it.hasd, it.d, it.path) : null; }
+  line(it: Item): Tok[] | null {
+    if (it.n.k !== STMT) return null;
+    if (!this.inwin) return this.inst(it.n.t, it.caps, it.hasd, it.d, it.path);
+    if (it.lg !== this.lgen) { it.lc = this.inst(it.n.t, it.caps, it.hasd, it.d, it.path); it.lg = this.lgen; }
+    return it.lc;
+  }
   hit(l: SLine, t: Tok[] | null): Cap | null | false { return t && t.length ? this.match(l.pat, 0, t, 0, null) : false; }
   agree(caps: Cap | null, m: Cap | null, exclude: string | null): boolean {
     for (; m; m = m.next) {
@@ -631,10 +638,17 @@ export class World {
   window(it: Item[]): Win | null {
     let s = this.overshapes ?? this.shapes;
     if (!s || !it.length) return null;
-    const t = this.line(it[0]);
-    if (!t || !t.length) return null;
-    for (; s; s = s.older) { const w = this.fit(s, 0, it, 0, null); if (w) return w; }
-    return null;
+    this.lgen++; this.inwin = true;   // a fresh window: every cached line is stale
+    try {
+      const t = this.line(it[0]);
+      if (!t || !t.length) return null;
+      for (; s; s = s.older) {
+        const l0 = s.l[0];   // a shape whose first word is not there cannot fit
+        if (l0.many === null && l0.pat.length && l0.pat[0].lit && !sameT([t[0]], [l0.pat[0].t])) continue;
+        const w = this.fit(s, 0, it, 0, null); if (w) return w;
+      }
+      return null;
+    } finally { this.inwin = false; }
   }
   applyShape(w: Win, depth: number): void {
     if (depth > 256) die(this.at, 'rules nest too deep');
@@ -789,7 +803,7 @@ export class World {
 
   // ---------------------------------------------------------------- settling & isolated units
   settle(top: Node[], lastover: Shape | null): void {
-    const it: Item[] = top.map((n) => ({ n, caps: null, hasd: false, d: 0n, path: '' }));
+    const it: Item[] = top.map((n) => ({ n, caps: null, hasd: false, d: 0n, path: '', lc: null, lg: 0 }));
     let quiet = 0;
     for (;;) {
       this.round++; this.changed = this.round === 1; this.moved = false; this.ndecreed = 0; this.flow++;
