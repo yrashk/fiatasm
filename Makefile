@@ -156,6 +156,9 @@ conform: fiat0
 	python3 tests/run.py $(F)
 # Engine ports (docs/PORTS.md): every port must pass the cases and rebuild the self-hosted cores byte for byte.
 PORTS = ports/python/fiat-py
+ifneq ($(shell command -v cargo),)
+PORTS += ports/rust/fiat-rust
+endif
 portcheck: fiat0
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for p in $(PORTS); do \

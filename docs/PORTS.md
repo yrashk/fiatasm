@@ -20,7 +20,8 @@ A port climbs in order. A level is done when its gate passes.
 ## Contract for every engine port
 
 - **CLI:** `ports/<lang>/fiat-<lang> [--with RULES.fi]... IN.fi OUT [ARG...]`, the same as `fiat0`: write OUT and exit 0, or print `fiat: ` and the diagnostics and exit nonzero.
-- **Structure follows `seed/fiat0.c`.** Same names for the same functions (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. A deviation needs a comment.
+- **Two steps.** First a faithful mirror of `fiat0.c`, byte-identical. Then an idiomatic refactor in the language's own style, kept byte-identical by the same gate.
+- **Structure follows `seed/fiat0.c`** in step one. Same names for the same functions (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. A deviation needs a comment.
 - **64-bit.** Every value is a wrapped two's-complement 64-bit integer. Python masks; JavaScript uses `BigInt`; C and Rust use wrapping arithmetic. Division truncates toward zero; `>>` is arithmetic.
 - **No order leaks.** Hash-map iteration never reaches output or diagnostics order (rule 5). Where `fiat0.c` walks a hash table, the result must not depend on the walk order; sort when it might.
 - **Files through a device.** `include`, `use`, `with` and `file()` read through one injectable function, so embedders can serve virtual files.
@@ -37,3 +38,4 @@ A port climbs in order. A level is done when its gate passes.
 | Port | Level | Notes |
 |---|---|---|
 | Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. About 40x slower than `fiat0`. |
+| Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). About 1.5x `fiat0`. Built by `ports/rust/fiat-rust` with `cargo --offline`. |
