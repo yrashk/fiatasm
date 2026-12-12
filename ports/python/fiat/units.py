@@ -25,7 +25,7 @@ def load_unit(world: World, path: str, prefix: Sym, depth: int) -> list[list[Tok
     loader = Loader(unit)
     loader.load(path, depth)
     top = []
-    Parser(unit, loader.lines, loader.meant).parse(top, 0, False)
+    Parser(unit, loader.lines, loader.meant, loader.notes).parse(top, 0, False)
     unit.settle(top, None)
     if unit.errs: raise FiatErrors(unit.errs)
     prefix.unit_bytes = bytes(unit.out).decode('latin-1'); prefix.has_unit = 1

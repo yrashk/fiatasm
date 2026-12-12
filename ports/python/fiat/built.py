@@ -60,15 +60,19 @@ class Builder:
         m.lines = [self.toks(t) for t in lines]
         return m
 
-    def rule(self, w: Where, pat: list[tuple], arms: list[tuple], means: Optional[Meaning] = None) -> Node:
+    def rule(self, w: Where, pat: list[tuple], arms: list[tuple], means: Optional[Meaning] = None,
+             notes: list = ()) -> Node:
+        """arms: (guard, body) or (guard, body, notes); notes: annotations, each token list from `@`."""
         n = Node(RULE, where=w); r = n.rule = Rule(w)
         r.pat = self.pat(pat)
-        for guard, body in arms:
-            m = Arm(); m.guard = self.toks(guard); m.body = body; r.arms.append(m)
+        for a in arms:
+            m = Arm(); m.guard = self.toks(a[0]); m.body = a[1]; r.arms.append(m)
+            if len(a) > 2: m.notes = [self.toks(t) for t in a[2]]
         r.means = means
+        r.notes = [self.toks(t) for t in notes]
         return n
 
-    def shape(self, w: Where, lines: list[tuple], guard: list[tuple], body: list[Node]) -> Node:
+    def shape(self, w: Where, lines: list[tuple], guard: list[tuple], body: list[Node], notes: list = ()) -> Node:
         n = Node(SHAPE, where=w); s = n.shape = Shape(w)
         for many, lo, hi, nots, pat in lines:
             l = ShapeLine(); l.many, l.lo, l.hi = self.sym(many), lo, hi
@@ -78,6 +82,7 @@ class Builder:
             l.pat = self.pat(pat)
             s.lines.append(l)
         s.guard = self.toks(guard); s.body = body
+        s.notes = [self.toks(t) for t in notes]
         return n
 
     def decl(self, kind: str, t: list[tuple], w: Where) -> Decl:

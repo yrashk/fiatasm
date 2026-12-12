@@ -8,7 +8,7 @@ The dump covers the program at `IN.fi` with its includes, `--with` overlays and 
 
 ## Format
 
-Lines, each ending in `\n`. The first is `fiat-model 1`. Then the top-level nodes in source order, an `overlays` ... `end` section if there are overlays, and the extras (state declarations and meanings not attached to a rule) in load order. Nesting indents by two spaces.
+Lines, each ending in `\n`. The first is `fiat-model 2` (version 2 added annotations). Then the top-level nodes in source order, an `overlays` ... `end` section if there are overlays, and the extras (state declarations and meanings not attached to a rule) in load order. Nesting indents by two spaces.
 
 | Line | Meaning |
 |---|---|
@@ -17,15 +17,19 @@ Lines, each ending in `\n`. The first is `fiat-model 1`. Then the top-level node
 | `rule HEAD@ID FILE:LINE` ... `end` | a rule: `pat`, then each arm, then its meaning if it has one |
 | `  pat P` | the pattern |
 | `  arm T...` | an arm and its guard (none: `arm` alone), then its body nodes |
+| `  note @WORD T...` / `  note arm K @WORD T...` | an annotation (SPEC 13) on the rule's header, or on arm K's `|` line, in source order; after the arms, before `means` |
 | `  means FILE:LINE` | the rule's attached meaning, its lines below |
 | `shape HEAD@ID FILE:LINE` ... `end` | a shape: its lines, `guard`, `body` |
 | `  line P` / `  gap NAME... LO HI` / `  block NAME...` | a statement line, a bounded gap, an open block |
 | `    not P` / `    not has NAME` | an exclusion on the gap above, in model order (the reverse of source order) |
 | `  guard T...` / `  body` | the shape's guard, then its body nodes |
+| `  note @WORD T...` | an annotation on the shape's `rule` line, after its body |
 | `state FILE:LINE T...` / `slice FILE:LINE T...` | a state or slice declaration (SPEC 15), the tokens after the keyword |
 | `means FILE:LINE [P]` ... `end` | a standalone meaning with its pattern, or, without one, a meaning that follows no rule |
 
 **Tokens** are separated by one space. Numbers are signed 64-bit decimal: the lexer wraps, so `-9223372036854775808` written in source dumps as `- -9223372036854775808`. Strings are quoted, with `\\`, `\"` and `\xHH` for bytes outside printable ASCII. Positions are `$N`, groups `( ... )`. Operators and names are as written. A line whose token list is empty has no trailing space.
+
+**Annotations** stack on the next line that is not one. The model keeps those on rule headers, arms and shapes; annotations above a statement, label, `means`, `state`, `include` or `use` line are dropped. Like meanings they are outside identity: `@from`, `@proven` and friends are claims about a rule, not the rule.
 
 **Patterns** print the head bare, captures as `NAME` or `NAME:CLASS`, literal words after the head quoted (`"loud"`), other literals as tokens.
 

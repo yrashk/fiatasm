@@ -57,10 +57,11 @@ def _arrow(t: list[Tok]) -> int:
 class Parser:
     """Parses one file's lines (from fiat.loader.Loader) into nodes."""
 
-    def __init__(self, world: World, lines: list, meant: dict) -> None:
+    def __init__(self, world: World, lines: list, meant: dict, notes: Optional[dict] = None) -> None:
         self.world = world
         self.lines = lines
         self.meant = meant
+        self.notes = notes if notes is not None else {}   # id(line) -> its annotations
 
     def _add(self, out: list[Node], n: Node) -> Node:
         t = n.toks
@@ -112,6 +113,7 @@ class Parser:
         n = Node(RULE, where=w); r = n.rule = Rule(w)
         mt = self.meant.get(id(L[p]))
         if mt is not None and mt[0] is L[p]: r.means = mt[1]
+        r.notes = self.notes.get(id(L[p]), [])
         if a >= 0:
             r.pat = pattern(t[1:a], w, intern); m = Arm(); r.arms.append(m); _mark_captures(r.pat, None, 1)
             self._add(m.body, Node(STMT, t[a + 1:], w)); p += 1
@@ -122,6 +124,7 @@ class Parser:
             else:
                 while self._begins_op(p, '|'):
                     m = Arm(); r.arms.append(m); x, xw = L[p]
+                    m.notes = self.notes.get(id(L[p]), [])
                     b = _arrow(x)
                     if b >= 0:
                         m.guard = x[1:b]; self._add(m.body, Node(STMT, x[b + 1:], xw)); p += 1
@@ -139,6 +142,7 @@ class Parser:
         while q < len(L) and not self._begins_op(q, '=>'): q += 1
         if q == len(L): die(w, 'shape has no =>')
         s = Shape(w)
+        s.notes = self.notes.get(id(L[p]), [])
         for i in range(p + 1, q):
             x, xw = L[i]
             pv = s.lines[-1] if s.lines else None

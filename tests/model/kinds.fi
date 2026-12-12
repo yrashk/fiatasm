@@ -4,10 +4,15 @@ state reg[4] zero 0
 state cf, zf : 1
 slice wreg = reg[0:32] write zext
 let r1 : reg = 1
+@from "fixture: a one-line rule"
+@cost 3
 rule n x => emit 1, x
 means cf = 0
+@says "a rule with arms"
 rule pick d:reg, s
+@proven "z3 (fixture)"
 | s > 0 => emit 1, s
+@clobbers r2, flags
 | 1
     emit 1, 0 - s
 end
@@ -24,6 +29,7 @@ means n x =>
 end
 means 3
 rule shout "loud" x => emit 1, "a\\b é", x
+@says "a shape with a gap"
 rule
     n 1
     g... 0, 5

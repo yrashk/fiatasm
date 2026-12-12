@@ -15,7 +15,7 @@ from .engine import parse_program
 from .nodes import IF, RULE, STMT, Decl, Meaning, Node, Pat, Rule, Shape
 from .tokens import ID, NUM, OP, POS, STR, Tok, Where
 
-VERSION = 'fiat-model 1'
+VERSION = 'fiat-model 2'
 
 
 def tok(x: Tok) -> str:
@@ -78,6 +78,7 @@ def node(n: Node, ind: int, out: list[str]) -> None:
         text = rule_text(r)
         out.append(f'{sp}rule {r.head}@{digest(text)} {where(n.where)}')
         out.extend(sp + l for l in text)
+        note_lines(r.notes, r.arms, ind + 1, out)
         if r.means is not None:   # outside identity: the meaning is not the rule
             out.append(f'{sp}  means {where(r.means.where)}')
             meaning_lines(r.means, ind + 2, out)
@@ -86,7 +87,16 @@ def node(n: Node, ind: int, out: list[str]) -> None:
         text = shape_text(n.shape)
         out.append(f'{sp}shape {n.shape.lines[0].pat[0].tok.data.name}@{digest(text)} {where(n.where)}')
         out.extend(sp + l for l in text)
+        note_lines(n.shape.notes, (), ind + 1, out)
         out.append(f'{sp}end')
+
+
+def note_lines(notes: list, arms, ind: int, out: list[str]) -> None:
+    """Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order."""
+    sp = '  ' * ind
+    for t in notes: out.append(f'{sp}note @{toks(t[1:])}'.rstrip(' '))
+    for k, m in enumerate(arms):
+        for t in m.notes: out.append(f'{sp}note arm {k} @{toks(t[1:])}'.rstrip(' '))
 
 
 def meaning_lines(m: Meaning, ind: int, out: list[str]) -> None:

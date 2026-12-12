@@ -33,6 +33,7 @@ class Loader:
         self.world = world
         self.lines: list[Line] = []
         self.meant: dict[int, tuple[Line, Meaning]] = {}   # id(rule header line) -> (line, its meaning)
+        self.notes: dict[int, list[list[Tok]]] = {}          # id(line) -> the annotations stacked above it
 
     def load(self, path: str, depth: int) -> None:
         """Append the lines of the file at path (an include at depth)."""
@@ -48,6 +49,7 @@ class Loader:
         # rule_depth: the depth of that rule's block, while inside it.
         last: Optional[Line] = None
         rule_depth, m = 0, None
+        pending: list[list[Tok]] = []   # annotations waiting for the line they describe
         for raw in text.split('\n'):
             line_no += 1
             w = (path, line_no)
@@ -59,6 +61,7 @@ class Loader:
                 if meaning_depth: m.lines.append(t)
                 continue
             if h in ('means', 'state', 'slice') and not (len(t) == 2 and is_op(t[1], ':')):
+                pending = []   # the model keeps annotations on rules, arms and shapes only
                 meaning_depth = int(h == 'means' and (len(t) == 1 or is_op(t[-1], '=>')))
                 if h != 'means':
                     extras.append(Decl(h, t[1:], w)); continue
@@ -78,7 +81,7 @@ class Loader:
                 continue
             if is_op(t[0], '@'):
                 if len(t) < 2 or t[1].kind != ID: die(w, 'an annotation is @word ...')
-                continue
+                pending.append(t); continue
             if rule_depth:
                 if h == 'if' or (h == 'rule' and not any(is_op(x, '=>') for x in t)): rule_depth += 1
                 elif h == 'end': rule_depth -= 1
@@ -86,6 +89,7 @@ class Loader:
                 last = (t, w); rule_depth = int(not any(is_op(x, '=>') for x in t))
             else:
                 last = None
+            if h in ('include', 'use'): pending = []
             if h == 'include':
                 if len(t) != 2 or t[1].kind != STR: die(w, 'include "path"')
                 self.load(resolve(path, t[1].data), depth + 1); continue
@@ -94,7 +98,9 @@ class Loader:
                 for toks in load_unit(world, resolve(path, t[1].data), t[3].data, depth + 1):
                     lines.append((toks, w))
                 continue
-            lines.append(last if last is not None and last[0] is t else (t, w))
+            entry = last if last is not None and last[0] is t else (t, w)
+            if pending: self.notes[id(entry)] = pending; pending = []
+            lines.append(entry)
         if meaning_depth: die((path, line_no), 'means without end')
 
 
@@ -102,4 +108,4 @@ def parse_file(world: World, path: str, out: list[Node]) -> None:
     """Load the file at path into world and parse its nodes onto out."""
     loader = Loader(world)
     loader.load(path, 0)
-    Parser(world, loader.lines, loader.meant).parse(out, 0, False)
+    Parser(world, loader.lines, loader.meant, loader.notes).parse(out, 0, False)

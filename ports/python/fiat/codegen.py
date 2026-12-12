@@ -59,15 +59,22 @@ class Emitter:
         if n.kind == IF: return f'b.if_({self.toks(n.toks)}, {self.body(n.then, ind)}, {self.body(n.orelse, ind)}, {w})'
         if n.kind == RULE:
             r = n.rule
-            arms = '[' + ', '.join(f'({self.toks(m.guard)}, {self.body(m.body, ind + 1)})' for m in r.arms) + ']'
-            means = f', {self.meaning(r.means, ind)}' if r.means is not None else ''
-            return f'b.rule({w}, {self.pat(r.pat)}, {arms}{means})'
+            arms = '[' + ', '.join(f'({self.toks(m.guard)}, {self.body(m.body, ind + 1)}'
+                                   + (f', {self.notes(m.notes)})' if m.notes else ')') for m in r.arms) + ']'
+            means = f', means={self.meaning(r.means, ind)}' if r.means is not None else ''
+            notes = f', notes={self.notes(r.notes)}' if r.notes else ''
+            return f'b.rule({w}, {self.pat(r.pat)}, {arms}{means}{notes})'
         s = n.shape
         lines = []
         for l in s.lines:
             nots = '[' + ', '.join(f'({self.sym(q.has)}, {self.pat(q.pat) if q.has is None else "None"})' for q in l.nots) + ']'
             lines.append(f'({self.sym(l.many)}, {l.lo}, {l.hi}, {nots}, {self.pat(l.pat)})')
-        return f'b.shape({w}, [{", ".join(lines)}], {self.toks(s.guard)}, {self.body(s.body, ind)})'
+        notes = f', notes={self.notes(s.notes)}' if s.notes else ''
+        return f'b.shape({w}, [{", ".join(lines)}], {self.toks(s.guard)}, {self.body(s.body, ind)}{notes})'
+
+    def notes(self, notes: list) -> str:
+        """Annotations (SPEC 13): token lists, each starting with `@`."""
+        return '[' + ', '.join(self.toks(t) for t in notes) + ']'
 
     def extra(self, e: Union[Decl, Meaning]) -> str:
         if isinstance(e, Meaning): return self.meaning(e, 1)

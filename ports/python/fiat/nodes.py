@@ -26,17 +26,18 @@ class Pat:
 
 class Arm:
     """A rule arm: its guard tokens (empty: always) and body nodes."""
-    __slots__ = ('guard', 'body')
+    __slots__ = ('guard', 'body', 'notes')
 
     def __init__(self) -> None:
         self.guard: list[Tok] = []
         self.body: list[Node] = []
+        self.notes: list[list[Tok]] = []   # annotations on the arm's `|` line, inert (SPEC 13)
 
 
 class Rule:
     """A rule (SPEC 6): pattern, arms in order, the next older rule of its head,
     over = 1 for an overlay rule (SPEC 12), means its attached Meaning (never runs)."""
-    __slots__ = ('pat', 'arms', 'older', 'over', 'where', 'means')
+    __slots__ = ('pat', 'arms', 'older', 'over', 'where', 'means', 'notes')
 
     def __init__(self, where: Where) -> None:
         self.pat: list[Pat] = []
@@ -45,6 +46,7 @@ class Rule:
         self.over = 0
         self.where = where
         self.means: Optional[Meaning] = None
+        self.notes: list[list[Tok]] = []   # annotations on the rule's header line, inert (SPEC 13)
 
     @property
     def head(self) -> str:
@@ -95,7 +97,7 @@ class ShapeLine:
 
 class Shape:
     """A shape: its lines, guard tokens, body nodes and the next older shape."""
-    __slots__ = ('lines', 'guard', 'body', 'older', 'where')
+    __slots__ = ('lines', 'guard', 'body', 'older', 'where', 'notes')
 
     def __init__(self, where: Where) -> None:
         self.lines: list[ShapeLine] = []
@@ -103,6 +105,7 @@ class Shape:
         self.body: list[Node] = []
         self.older: Optional[Shape] = None
         self.where = where
+        self.notes: list[list[Tok]] = []   # annotations on the shape's `rule` line, inert (SPEC 13)
 
 
 class Node:
