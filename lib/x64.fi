@@ -153,11 +153,16 @@ rule x.mem r, b, o
     emit 1, 0x40|((r&7)<<3)|(b&7)
     x.sib b
     emit 1, o
-|
-    assert fits(32, o), "displacement must fit signed 32 bits"
+| fits(32, o)
     emit 1, 0x80|((r&7)<<3)|(b&7)
     x.sib b
     emit 4, o
+| (o == 0) & ((b&7) != 5)
+    ; mod=00, no displacement (rm=101 would mean RIP-relative): never chosen here, emitted by `opt-x64.fi`
+    emit 1, ((r&7)<<3)|(b&7)
+    x.sib b
+|
+    assert fits(32, o), "displacement must fit signed 32 bits"
 end
 
 @says "REX(w) + opcode + ModRM/SIB/disp for register-memory instruction"
@@ -276,7 +281,12 @@ means store(8, t, s)
 ; 32-bit moves (zero-extend to 64-bit GPR)
 @from "Intel SDM vol 2B, MOV: B8+rd id"
 rule mov d:reg32, v
+| 1
     emit 1, 0x40|(d>>3), 0xB8|(d&7)
+    emit 4, v
+| d < 8
+    ; without REX: never chosen here (uniform REX), emitted by `opt-x64.fi`
+    emit 1, 0xB8|d
     emit 4, v
 end
 means d = v
@@ -386,6 +396,11 @@ rule lea d:reg, t
     emit 4, t - $ - 7
 end
 means d = t
+
+@says "effective address [base + disp]"
+@from "Intel SDM vol 2A, LEA: REX.W 8D /r"
+rule lea d:reg, [b:reg + o] => x.rm 0x48, 0x8D, d, b, o
+means d = b + o
 
 @says "effective address of SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (SIB)"
@@ -638,7 +653,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2C, XOR: 31 /r (32-bit)"
-rule xor d:reg32, s:reg32 => x.rr32 0x31, s, d
+rule xor d:reg32, s:reg32
+| 1
+    x.rr32 0x31, s, d
+| (d < 8) & (s < 8)
+    ; without REX: never chosen here (uniform REX), emitted by `opt-x64.fi`
+    emit 1, 0x31, 0xC0|((s&7)<<3)|(d&7)
+end
 means
     a = d
     b = s
@@ -670,6 +691,28 @@ rule imul d:reg, s:reg => emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&
 means
     r = d * s
     h = mulh(d, s)
+    cf = h != (r >> 63)
+    of = h != (r >> 63)
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    d = r
+end
+
+@says "signed multiply by an immediate: imm8 sign-extended (6B) or imm32 (69); CF and OF set when the product overflows"
+@from "Intel SDM vol 2A, IMUL: REX.W 6B /r ib, REX.W 69 /r id"
+rule imul d:reg, s:reg, v
+| fits(8, v)
+    emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x6B, 0xC0|((d&7)<<3)|(s&7), v
+|
+    assert fits(32, v), "imul immediate must fit signed 32 bits"
+    emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x69, 0xC0|((d&7)<<3)|(s&7)
+    emit 4, v
+end
+means
+    r = s * v
+    h = mulh(s, v)
     cf = h != (r >> 63)
     of = h != (r >> 63)
     sf = undefined
