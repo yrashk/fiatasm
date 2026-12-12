@@ -9,7 +9,7 @@ d=$(dirname "$0")
 cxx=${CXX:-c++}
 o="$d/build/genrun.o"
 mkdir -p "$d/build/gen" || exit 70
-if [ ! -f "$o" ] || [ -n "$(find "$d/src/genrun.cpp" "$d/include" -newer "$o" 2>/dev/null | head -1)" ]; then
+if [ ! -f "$o" ] || [ -n "$(find "$d/src/genrun.cpp" "$d/src/cli.hpp" "$d/include" -newer "$o" 2>/dev/null | head -1)" ]; then
   $cxx -std=c++20 -O2 -Wall -Wextra -I"$d/include" -c -o "$o.$$" "$d/src/genrun.cpp" >&2 && mv "$o.$$" "$o" || exit 70
 fi
 exe="$d/build/gen/$(cksum < "$1" | tr ' ' '-')"

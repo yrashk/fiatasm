@@ -22,13 +22,13 @@ class Emitter {
   }
 
   // The generated C++ source for the program w loaded from src, with top-level and overlay nodes.
-  std::string emit(const std::vector<NodeId> &top, const std::vector<NodeId> &over, std::string_view src) {
+  [[nodiscard]] std::string emit(std::span<const NodeId> top, std::span<const NodeId> over, std::string_view src) {
     std::vector<int64_t> head{static_cast<int64_t>(w_.syms.size())};
     std::vector<int64_t> ghosts, units;
-    for (size_t i = 0; i < w_.syms.size(); i++) {
-      const Sym &s = w_.syms[i];
-      if (s.ghost) ghosts.push_back(static_cast<int64_t>(i));
-      if (s.ubytes) { units.push_back(static_cast<int64_t>(i)); units.push_back(intern(*s.ubytes)); }
+    for (SymId id : w_.syms.ids()) {
+      const Sym &s = w_.S(id);
+      if (s.ghost) ghosts.push_back(id.v);
+      if (s.ubytes) { units.push_back(id.v); units.push_back(intern(*s.ubytes)); }
     }
     head.push_back(static_cast<int64_t>(ghosts.size()));
     head.insert(head.end(), ghosts.begin(), ghosts.end());
@@ -39,8 +39,10 @@ class Emitter {
     brk(); put(static_cast<int64_t>(w_.extras.size()));
     for (const Extra &e : w_.extras) {
       brk();
-      if (auto d = std::get_if<Decl>(&e)) { put(0); put(intern(d->kind)); toks(d->t); where(d->w); }
-      else { put(1); meaning(*std::get<std::shared_ptr<const Meaning>>(e)); }
+      std::visit(overloaded{
+        [&](const Decl &d) { put(0); put(intern(d.kind)); toks(d.t); where(d.w); },
+        [&](const SharedMeaning &m) { put(1); meaning(*m); },
+      }, e);
     }
     head.push_back(static_cast<int64_t>(files_.size()));
     head.insert(head.end(), files_.begin(), files_.end());
@@ -117,13 +119,7 @@ class Emitter {
   void tok(const Tok &x) {
     std::visit(overloaded{
       [&](const Id &i) { put(0); sym(i.sym); put(i.local); },
-      [&](const Op &op) {
-        put(1);
-        int64_t k = 32;
-        for (int64_t j = 0; j < 32; j++) if (OPS[j] == op.s) k = j;
-        if (k == 32 && op.s[0]) throw Die{"emit: unknown operator"};
-        put(k);
-      },
+      [&](Op op) { put(1); put(static_cast<int64_t>(op)); },
       [&](const Num &n) { put(2); put(n.v); },
       [&](const Pos &p) { put(3); put(p.v); },
       [&](const Str &s) { put(4); put(intern(*s.s)); },
@@ -131,7 +127,7 @@ class Emitter {
     }, x.v);
   }
   void toks(std::span<const Tok> t) { put(static_cast<int64_t>(t.size())); for (const Tok &x : t) tok(x); }
-  void pat(const std::vector<Pat> &p) {
+  void pat(const Pattern &p) {
     put(static_cast<int64_t>(p.size()));
     for (const Pat &q : p) { put(q.lit); tok(q.t); sym(q.cap); sym(q.cls); }
   }
@@ -142,28 +138,27 @@ class Emitter {
     put(static_cast<int64_t>(m.lines.size()));
     for (const Toks &t : m.lines) toks(t);
   }
-  void body(const std::vector<NodeId> &nodes, bool top = false) {
+  void body(std::span<const NodeId> nodes, bool top = false) {
     if (top) brk();
     put(static_cast<int64_t>(nodes.size()));
-    for (NodeId n : nodes) { if (top) brk(); node(at(w_.nodes, n)); }
+    for (NodeId n : nodes) { if (top) brk(); node(w_.nodes[n]); }
   }
   void node(const Node &n) {
-    put(static_cast<int64_t>(n.k));
+    put(static_cast<int64_t>(n.v.index()));   // stmt 0, if 1, rule 2, shape 3 (fiat/image.hpp)
     where(n.w);
-    switch (n.k) {
-      case Kind::Stmt: toks(*n.t); break;
-      case Kind::If: toks(*n.t); body(n.a); body(n.b); break;
-      case Kind::Rule: {
-        const Rule &r = at(w_.rules, n.rule);
+    std::visit(overloaded{
+      [&](const StmtNode &s) { toks(*s.t); },
+      [&](const IfNode &f) { toks(*f.t); body(f.then); body(f.else_); },
+      [&](const RuleNode &rn) {
+        const Rule &r = w_.rules[rn.r];
         pat(r.pat);
         put(static_cast<int64_t>(r.arms.size()));
         for (const Arm &m : r.arms) { toks(m.guard); body(m.body); }
         put(r.means != nullptr);
         if (r.means) meaning(*r.means);
-        break;
-      }
-      case Kind::Shape: {
-        const Shape &s = at(w_.shapes, n.shape);
+      },
+      [&](const ShapeNode &sn) {
+        const Shape &s = w_.shapes[sn.s];
         put(static_cast<int64_t>(s.l.size()));
         for (const SLine &l : s.l) {
           sym(l.many); put(l.lo); put(l.hi);
@@ -173,17 +168,16 @@ class Emitter {
         }
         toks(s.guard);
         body(s.body);
-        break;
-      }
-    }
+      },
+    }, n.v);
   }
 };
 
 // C++ source that builds the model of the program at path and its overlays (docs/CODEGEN.md).
 // Throws Diagnostics or Die.
 template <Reader R = decltype(&read_file)>
-std::string emit_code(const std::string &path, std::vector<std::string> overlays = {}, R read = &read_file) {
-  Program pr = parse_program(path, {}, std::move(overlays), read);
+[[nodiscard]] std::string emit_code(const std::string &path, std::vector<std::string> overlays = {}, R read = &read_file) {
+  Program pr = parse_program(path, {}, std::move(overlays), std::move(read));
   return Emitter(*pr.w).emit(pr.top, pr.over, path);
 }
 

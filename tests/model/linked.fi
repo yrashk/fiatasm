@@ -12,3 +12,7 @@ emit 1, "a\b ??= ?? */ ${x} `t` é"
 tag U.R
 op 3
 emit 1, g, len(arg(0))
+; Never runs: every operator once, so a wrong operator mapping in a generator shows in the dump.
+if 0
+    ops => << >> == != <= >= - + * / % & | ^ ~ ! < > = , : $ @ # { } ? ( x ) [ y ]
+end

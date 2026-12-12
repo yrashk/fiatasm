@@ -71,7 +71,7 @@ void fp_program_free(fp_program *p);
  * source in its header comment. The text is pure ASCII and depends only on the model. */
 fp_result fp_emit_code(fp_program *p, const char *src);
 /* A generated model: code is a stream of int64 walked by fp_build, pool the bytes of symbol
- * names, strings and unit images, addressed by offset and length (format: fiatport.c, "builder"). */
+ * names, strings and unit images, addressed by offset and length (format: src/build.c). */
 #define FP_GEN_VERSION 1
 typedef struct { const int64_t *code; int64_t ncode; const char *pool; int64_t npool; } fp_gen;
 /* The program g describes, unlinked, as fp_parse's before linking. NULL and *diag if g is malformed. */

@@ -35,7 +35,7 @@ in id order, children before parents.
 
 | Port | `GEN` | Shape | Entry points | a64 `GEN` |
 |---|---|---|---|---|
-| C | `.c` | `POOL[]` string literal + `CODE[]` int64 stream (`I()`, `O()`, `N()` ... macros); `fp_build` walks it, bounds-checked | `fiat_gen_program(read, user, diag)` (rename with `-DFIAT_GEN_NAME`), then `fp_run` / `fp_render` | 1.24 MB, cc -O0 + run 0.65 s |
+| C | `.c` | `POOL[]` string literal + `CODE[]` int64 stream (`I()`, `O()`, `N()` ... macros); `fp_build` (`src/build.c`) walks it, bounds-checked | `fiat_gen_program(read, user, diag)` (rename with `-DFIAT_GEN_NAME`), then `fp_run` / `fp_render` | 1.24 MB, cc -O0 + run 0.65 s |
 | C++20 | `.cpp` | `pool[]`, `str[]` offsets, `code[]` int64 words; `fiat::built::Builder` | `fiat::generated::image`; `fiat::built::program` / `run` | 1.08 MB, 0.6 s uncached, 0.13 s cached |
 | Rust | `.rs` | `SYMS`, `GHOSTS`, `UNITS`, `FILES`, `STRS`, one `CODE: &[i64]` | `PROGRAM`, `program(read)`, `run(args, read)` | 1.12 MB, rustc -O1 + dump 0.7 s |
 | TypeScript | `.ts` | imports nothing; shared token constants, bodies in ~64 KB closures, `build(b)` | `program(gen, read)` / `run(gen, args, read)` in `src/built.ts` | 0.94 MB, import 0.2 s |

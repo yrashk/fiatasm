@@ -13,7 +13,7 @@
 //   n NODE...   n NODE...   n EXTRA...  top-level nodes, overlay nodes, extras
 // WHERE  file line                      file: an index into files or -1
 // TOKS   n TOK...
-// TOK    0 s local | 1 op | 2 v | 3 v | 4 x | 5 TOKS   id, op (OPS index, 32: NUL), num, pos, str, group
+// TOK    0 s local | 1 op | 2 v | 3 v | 4 x | 5 TOKS   id, op (fiat::Op value, 32: NUL), num, pos, str, group
 // PAT    n (lit TOK cap cls)...         cap, cls: s
 // NODE   0 WHERE TOKS                   stmt
 //        1 WHERE TOKS n NODE... n NODE...                         if, then and else
