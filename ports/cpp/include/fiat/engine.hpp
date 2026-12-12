@@ -61,7 +61,7 @@ template <TokenKind T> bool is(const Tok &t) { return std::holds_alternative<T>(
 inline constexpr const char *OPS[] = {"=>", "<<", ">>", "==", "!=", "<=", ">=", "-", "+", "*", "/", "%", "&", "|", "^", "~", "!",
                                       "<", ">", "=", "(", ")", "[", "]", ",", ":", "$", "@", "#", "{", "}", "?"};
 inline const char *op_of(std::string_view s) {
-  for (const char *o : OPS) if (s == o) return o;
+  for (const char *o : OPS) if (s.size() == (o[1] ? 2u : 1u) && s[0] == o[0] && (s.size() == 1 || s[1] == o[1])) return o;
   static const char nul[] = "";
   return s.size() == 1 && s[0] == 0 ? nul : nullptr;
 }
@@ -76,16 +76,14 @@ template <class... F> struct overloaded : F... { using F::operator()...; };
 inline bool same_t(std::span<const Tok> a, std::span<const Tok> b, const char *exclude = nullptr) {
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); i++) {
-    if (a[i].v.index() != b[i].v.index()) return false;
-    bool ok = std::visit(overloaded{
-      [&](const Num &x) { return x.v == std::get<Num>(b[i].v).v; },
-      [&](const Pos &x) { return x.v == std::get<Pos>(b[i].v).v; },
-      [&](const Id &x) { return x.sym == std::get<Id>(b[i].v).sym; },
-      [&](const Op &x) { return x.s == std::get<Op>(b[i].v).s && x.s != exclude; },
-      [&](const Str &x) { return *x.s == *std::get<Str>(b[i].v).s; },
-      [&](const Grp &x) { return same_t(*x.g, *std::get<Grp>(b[i].v).g, exclude); },
-    }, a[i].v);
-    if (!ok) return false;
+    const auto &x = a[i].v, &y = b[i].v;   // hot: get_if on known kinds, not visit
+    if (x.index() != y.index()) return false;
+    if (auto p = std::get_if<Id>(&x)) { if (p->sym != std::get_if<Id>(&y)->sym) return false; }
+    else if (auto p = std::get_if<Op>(&x)) { if (p->s != std::get_if<Op>(&y)->s || p->s == exclude) return false; }
+    else if (auto p = std::get_if<Num>(&x)) { if (p->v != std::get_if<Num>(&y)->v) return false; }
+    else if (auto p = std::get_if<Pos>(&x)) { if (p->v != std::get_if<Pos>(&y)->v) return false; }
+    else if (auto p = std::get_if<Str>(&x)) { if (*p->s != *std::get_if<Str>(&y)->s) return false; }
+    else if (!same_t(*std::get_if<Grp>(&x)->g, *std::get_if<Grp>(&y)->g, exclude)) return false;
   }
   return true;
 }
@@ -362,6 +360,10 @@ class World {
   }
   std::vector<std::pair<SharedToks, Where>> lines;
   ShapeId overshapes;
+  // Instantiated lines of the items a window is fitting, by index; nothing runs inside a window.
+  struct LineSlot { uint64_t gen = 0; std::shared_ptr<const Toks> t; };
+  std::vector<LineSlot> lc;
+  uint64_t lgen = 0;
 
  private:
   struct G { Val v, last; int64_t round = 0; };
@@ -667,7 +669,16 @@ class World {
     if (n.k != Kind::Stmt) return std::nullopt;
     return inst(*n.t, i.caps, i.hasd, i.d, *i.path);
   }
-  std::optional<Caps> hit(const SLine &l, const std::optional<Toks> &t) {
+  const Toks *line_at(std::span<const Item> it, size_t i) {
+    if (i >= lc.size()) lc.resize(i + 1);
+    if (LineSlot &c = lc[i]; c.gen != lgen) {
+      auto t = line(it[i]);
+      c.gen = lgen;
+      c.t = t ? std::make_shared<const Toks>(std::move(*t)) : nullptr;
+    }
+    return lc[i].t.get();
+  }
+  std::optional<Caps> hit(const SLine &l, const Toks *t) {
     if (!t || t->empty()) return std::nullopt;
     return match(l.pat, *t, nullptr);
   }
@@ -716,7 +727,7 @@ class World {
     size_t n = it.size();
     if (!l.many) {
       if (i >= n) return std::nullopt;
-      auto m = hit(l, line(it[i]));
+      auto m = hit(l, line_at(it, i));
       if (!m || !agree(caps, *m, O_DOLLAR)) return std::nullopt;
       for (Caps x = *m; x; x = x->next) if (!lookup(caps, x->name)) caps = bind_cap(caps, x->name, x->t);
       return fit(si, k + 1, it, i + 1, std::move(caps));
@@ -731,7 +742,7 @@ class World {
     }
     int d = 0;   // a block: nested openers need their own closers
     for (size_t j = i; j < n; j++) {
-      auto t = line(it[j]);
+      auto t = line_at(it, j);
       if (hit(s.l[k + 1], t)) {
         if (d) d--;
         else if (auto r = fit(si, k + 1, it, j, held(j))) return r;
@@ -742,8 +753,14 @@ class World {
   std::optional<Win> window(std::span<const Item> it) {
     ShapeId s = overshapes ? overshapes : shapes_head;
     if (!s || it.empty()) return std::nullopt;
-    if (auto t = line(it[0]); !t || t->empty()) return std::nullopt;
-    for (; s; s = at(shapes, s).older) if (auto w = fit(s, 0, it, 0, nullptr)) return w;
+    ++lgen;   // a fresh window: every cached line is stale
+    const Toks *t0 = line_at(it, 0);
+    if (!t0 || t0->empty()) return std::nullopt;
+    for (; s; s = at(shapes, s).older) {
+      const SLine &l0 = at(shapes, s).l[0];   // a shape whose first word is not there cannot fit
+      if (!l0.many && !l0.pat.empty() && l0.pat[0].lit && !same_t(std::span(*t0).first(1), std::span(&l0.pat[0].t, 1))) continue;
+      if (auto w = fit(s, 0, it, 0, nullptr)) return w;
+    }
     return std::nullopt;
   }
   void apply_shape(const Win &w, int depth) {
