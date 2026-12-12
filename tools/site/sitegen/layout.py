@@ -81,7 +81,7 @@ def asset_href(root: str, rel: str) -> str:
 
 def render_page(page: Page, ci_status: dict | None = None) -> str:
     root = root_of(page.path)
-    full_title = 'fiatasm – Assembly by decree' if not page.path else f'{page.title} – fiatasm'
+    full_title = page.title if not page.path else f'{page.title} – fiatasm'
 
     nav_items = []
     for key, label, href in NAV:
@@ -151,7 +151,7 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
   </main>
   <footer>
     <div class="footer-inner">
-      <div>fiatasm.org &middot; Apache-2.0 &middot; Assembly by decree, backed by nothing but its own assembler.</div>
+      <div>fiatasm.org &middot; Apache-2.0</div>
       <div class="footer-links">
         <a href="{root}llms.txt">llms.txt</a>
         <a href="{root}{page.path}index.md">this page (.md)</a>
@@ -180,8 +180,6 @@ def write_llms_txt(out_dir: Path, pages: list[Page]) -> None:
         sections.setdefault(p.llms_section, []).append(p)
     lines = [
         '# fiatasm.org',
-        '',
-        '> Fiat: assembly by decree. A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely as ordinary rules over portable Lira.',
         '',
         'Every page on fiatasm.org has a Markdown twin at `<url>index.md`.',
         '',
