@@ -23,7 +23,7 @@ fn name(w: &World, s: SymId) -> &[u8] {
 }
 
 /// `s` in double quotes; `"` and `\` escaped, other non-printables as `\xHH`.
-fn quote(s: &[u8]) -> Line {
+pub(crate) fn quote(s: &[u8]) -> Line {
     let mut o = vec![b'"'];
     for &c in s {
         if c == b'"' || c == b'\\' {
@@ -57,7 +57,7 @@ pub(crate) fn toks(w: &World, t: &[Tok]) -> Line {
 }
 
 /// A pattern: the head bare, captures as NAME or NAME:CLASS, literal words quoted.
-fn pattern(w: &World, p: &[Pat]) -> Line {
+pub(crate) fn pattern(w: &World, p: &[Pat]) -> Line {
     let one = |(i, q): (usize, &Pat)| match q {
         Pat::Cap { name: c, cls: Some(k) } => cat(&[name(w, *c), b":", name(w, *k)]),
         Pat::Cap { name: c, cls: None } => name(w, *c).to_vec(),
@@ -121,7 +121,7 @@ pub(crate) fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
 }
 
 /// Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order.
-fn note_lines(w: &World, notes: &[Rc<[Tok]>], arms: &[Arm], ind: usize, out: &mut Vec<Line>) {
+pub(crate) fn note_lines(w: &World, notes: &[Rc<[Tok]>], arms: &[Arm], ind: usize, out: &mut Vec<Line>) {
     let sp = vec![b' '; 2 * ind];
     for t in notes {
         out.push(rstrip(cat(&[&sp, b"note @", &toks(w, &t[1..])])));
@@ -208,7 +208,7 @@ fn shape_text(w: &World, s: ShapeId) -> Vec<Line> {
     out
 }
 
-fn digest(lines: &[Line]) -> String {
+pub(crate) fn digest(lines: &[Line]) -> String {
     let mut m = Vec::new();
     for l in lines {
         m.extend_from_slice(l);
