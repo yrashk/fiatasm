@@ -10,9 +10,9 @@ Fiat's core knows bytes, names, rules and guards. It knows no CPU and no file fo
       -> native     ldr x0, [x19 + 8]         x64.fi / a64.fi: real instructions, usable directly
         -> bytes    60 06 40 f9               emit
 
-All three layers run inside Fiat. There is no external assembler or linker. To build it: `make fiat0`, which needs only a C compiler.
+All three layers run inside Fiat. There is no external assembler or linker. To build it: `make`, which produces `build/fiat` and needs only a C compiler.
 
-`build/fiat0 --listing IN OUT` prints every layer; `--why 0x400389` explains any byte, line or name; `--provenance FILE` follows every output byte to its source and the manual page behind it.
+`build/fiat --listing IN OUT` prints every layer; `--why 0x400389` explains any byte, line or name; `--provenance FILE` follows every output byte to its source and the manual page behind it.
 
 Read in this order: `AGENTS.md`, `STATUS.md`, `SPEC.md`, `PLAN.md`, then `GROWTH.md` when PLAN reaches M3. Run `make check` first.
 
@@ -99,8 +99,8 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `docs/SPECIALIZATION.md` | Interleaving portable Lira with native assembly specialization (patterns & caveats) |
 | `docs/OPTIMIZE.md` | Per-target optimization rulesets (`lib/opt-*.fi`), Z3 SMT proofs, QEMU benchmarks & provenance |
 | `docs/isa/*.json` | Formal Schema v2 ISA manifests & official manual refs (`tools/extract_isa_spec.py`, `tools/isa_coverage.py`) |
-| `src/` | **Self-hosted Fiat core in portable Lira** with Linux x64, AArch64 and RISC-V 64 entry points, and macOS arm64 |
-| `seed/fiat0.c` | **The C99 bootstrap & reference CLI.** Implements SPEC 1–6, 11–13 (`--trace`, `--why`, `--listing`, `--provenance`, `--coverage`, `--probe`, `--session`) |
+| `src/` | **Self-hosted Fiat core in portable Lira** (`fiat-{x64,a64,rv64,macos-arm64}`), embeddable `libfiat` + `build/fiat` CLI (`--trace`, `--why`, `--listing`, `--provenance`, `--coverage`, `--probe`, `--session`) |
+| `seed/fiat0.c` | **The C99 bootstrap** (<= 700 lines). Implements SPEC 1–6, `use`/`bytes`, and `--with` |
 | `lib/x64.fi` `lib/a64.fi` | Native instruction subsets |
 | `lib/lira-x64.fi` `lib/lira-a64.fi` | Lira lowered to native |
 | `lib/opt-x64.fi` `lib/opt-a64.fi` `lib/opt-rv64.fi` | Opt-in per-target optimization overlays (`with` / `--with`), proved with Z3 and measured under QEMU |

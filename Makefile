@@ -1,4 +1,4 @@
-# The bootstrap needs only a C compiler and make:   make fiat0
+# Default `make` builds build/fiat (needs only a C compiler and make); `make fiat0` builds only the C bootstrap.
 # Linux `make check` also needs Python 3, Node, QEMU user-mode (AArch64 and RISC-V),
 # the AArch64 GNU cross-compiler and Unicorn.
 # Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu && pip install unicorn
@@ -20,6 +20,7 @@ REPL_GUEST_x86-64 = build/fiat-repl-linux-x64
 REPL_GUEST_rv64 = build/fiat-repl-linux-rv64
 FIAT_QEMU_IMAGE ?= fiat-repl-qemu:local
 
+all: build/fiat
 fiat0: build/fiat0
 build/fiat0: seed/fiat0.c
 	@mkdir -p build
@@ -81,6 +82,7 @@ REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
 CHECKS += replcheck
 else ifeq ($(HOST),Linux-aarch64)
+LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
 REPL_ASM = build/fiat-a64
 endif
@@ -304,4 +306,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
+.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
