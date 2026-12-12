@@ -27,6 +27,26 @@ declarations are carried, so the generated model dumps the same as the source.
 
 `src/fiat-a64.fi` gives a 1.5 MB module: import 0.7 s, build 0.06 s.
 
+## C, C++, Rust and TypeScript
+
+The four compiled or typed ports emit data, not code trees, so large cores
+compile in under a second. All four tables replay the parser's order: symbols
+in id order, children before parents.
+
+| Port | `GEN` | Shape | Entry points | a64 `GEN` |
+|---|---|---|---|---|
+| C | `.c` | `POOL[]` string literal + `CODE[]` int64 stream (`I()`, `O()`, `N()` ... macros); `fp_build` walks it, bounds-checked | `fiat_gen_program(read, user, diag)` (rename with `-DFIAT_GEN_NAME`), then `fp_run` / `fp_render` | 1.24 MB, cc -O0 + run 0.65 s |
+| C++20 | `.cpp` | `pool[]`, `str[]` offsets, `code[]` int64 words; `fiat::built::Builder` | `fiat::generated::image`; `fiat::built::program` / `run` | 1.08 MB, 0.6 s uncached, 0.13 s cached |
+| Rust | `.rs` | `SYMS`, `GHOSTS`, `UNITS`, `FILES`, `STRS`, one `CODE: &[i64]` | `PROGRAM`, `program(read)`, `run(args, read)` | 1.12 MB, rustc -O1 + dump 0.7 s |
+| TypeScript | `.ts` | imports nothing; shared token constants, bodies in ~64 KB closures, `build(b)` | `program(gen, read)` / `run(gen, args, read)` in `src/built.ts` | 0.94 MB, import 0.2 s |
+
+`PORT-gen` caches compiled runners under the port's ignored `build/` or
+`target/` directory; nothing prunes them.
+
+TypeScript gains no speed from generated code: Node's type stripping costs
+about as much as the port's own lexer and parser. It is a model-delivery
+format there.
+
 ## Port contract
 
 Every port `PORT` (as in `make portcheck`) that generates code provides:
@@ -41,15 +61,11 @@ Every port `PORT` (as in `make portcheck`) that generates code provides:
 ## Oracles
 
 `tests/codegen_check.py PORT...` (in `make portcheck`), for every port with a
-`PORT-gen`, on `tests/model/kinds.fi` and `src/fiat-{x64,a64,rv64}.fi`:
+`PORT-gen`, on `tests/model/kinds.fi`, `tests/model/linked.fi` (with an ARG) and
+`src/fiat-{x64,a64,rv64}.fi`:
 
 1. the model built from the generated code dumps (`docs/MODEL.md`) the same as
    the Python reference parsing the source;
 2. it assembles the same bytes as `fiat0`.
 
 A planted change to one emitted number makes check 1 fail.
-
-## Other ports
-
-C, C++, Rust and TS emitters follow the same contract; the Python generator is
-the reference.

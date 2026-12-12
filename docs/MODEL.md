@@ -4,7 +4,7 @@ What an engine parsed, as text that every engine port writes the same way. It is
 
     ports/<lang>/fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT
 
-The dump covers the program at `IN.fi` with its includes, `--with` overlays and source `with "path"` overlays, loaded and parsed but not run. Units named by `use` are built while loading (SPEC 10.2), but their models are not part of the dump. `tests/model_check.py` compares every port's dump with the Python port's on `src/fiat-{x64,a64,rv64}.fi`, the libraries with meanings and `tests/model/kinds.fi`, which holds every form below.
+The dump covers the program at `IN.fi` with its includes, `--with` overlays and source `with "path"` overlays, loaded and parsed but not run. Units named by `use` are built while loading (SPEC 10.2), but their models are not part of the dump. What the program sees of a unit is in it: the `let UNIT.NAME = V` statements a `use` adds, in bytewise name order (`fiat0` walks its hash table; ports never follow hash or symbol order). `tests/model_check.py` compares every port's dump with the Python port's on `src/fiat-{x64,a64,rv64}.fi`, the libraries with meanings, `tests/model/kinds.fi`, which holds every form below, and `tests/model/linked.fi` (a unit, a source overlay, ghosts, args, awkward string bytes).
 
 ## Format
 

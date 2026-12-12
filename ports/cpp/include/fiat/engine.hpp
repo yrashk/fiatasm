@@ -951,8 +951,16 @@ class World {
     u.settle(top, {});
     if (!u.errs.empty()) throw Diagnostics{u.errs};
     S(prefix).ubytes = std::make_shared<const std::string>(u.out);
-    for (const Sym &s : u.syms) {
-      if (s.round != u.round || s.val.st != St::Int || s.name.find_first_of(".~") != std::string::npos) continue;
+    // Exports in bytewise name order (docs/MODEL.md), not symbol order (AGENTS rule 5).
+    std::vector<const Sym *> ex;
+    for (const Sym &s : u.syms)
+      if (s.round == u.round && s.val.st == St::Int && s.name.find_first_of(".~") == std::string::npos) ex.push_back(&s);
+    std::sort(ex.begin(), ex.end(), [](const Sym *a, const Sym *b) {
+      return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+                                          [](char x, char y) { return (unsigned char)x < (unsigned char)y; });
+    });
+    for (const Sym *sp : ex) {
+      const Sym &s = *sp;
       Toks ts{{Id{k_let}}, {Id{sy(S(prefix).name + "." + s.name)}}};
       if (s.val.cls) { ts.push_back({Op{O_COLON}}); ts.push_back({Id{sy(at(u.syms, s.val.cls).name)}}); }
       ts.push_back({Op{O_EQ}}); ts.push_back({Num{s.val.v}});

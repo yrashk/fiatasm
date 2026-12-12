@@ -865,9 +865,21 @@ static void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_
   if (u->errs.n) { Buf *b = &w->ctx->fatal; b->n = 0; put(b, u->errs.d, u->errs.n); longjmp(w->ctx->jb, 2); }
   uint8_t *ub = grab(&w->P, u->out.n + 1); if (u->out.n) memcpy(ub, u->out.d, u->out.n);
   Sym *p = &w->syms[prefix]; p->ubytes = ub; p->ulen = (i64)u->out.n; p->has_unit = 1;
+  /* Exports in bytewise name order (docs/MODEL.md), not symbol or hash order (AGENTS rule 5). */
+  int32_t *ex = malloc(sizeof *ex * (size_t)(u->nsyms + 1)), nex = 0;
   for (int32_t s = 0; s < u->nsyms; s++) {
     Sym *y = &u->syms[s];
     if (y->round != u->round || y->val.st != INT || memchr(y->name, '.', (size_t)y->len) || memchr(y->name, '~', (size_t)y->len)) continue;
+    int32_t i = nex++;
+    for (; i > 0; i--) {   /* insertion sort: units export few names */
+      Sym *z = &u->syms[ex[i - 1]]; int n = y->len < z->len ? y->len : z->len, c = memcmp(y->name, z->name, (size_t)n);
+      if (c > 0 || (c == 0 && y->len > z->len)) break;
+      ex[i] = ex[i - 1];
+    }
+    ex[i] = s;
+  }
+  for (int32_t e = 0; e < nex; e++) {
+    Sym *y = &u->syms[ex[e]];
     fp_tok *ts = grab(&w->P, sizeof *ts * 6); int tn = 0;
     ts[tn].k = FP_ID; ts[tn++].sym = w->k_let;
     Buf q = {0}; put(&q, w->syms[prefix].name, (size_t)w->syms[prefix].len); put(&q, ".", 1); put(&q, y->name, (size_t)y->len);
@@ -876,6 +888,7 @@ static void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_
     ts[tn].k = FP_OP; ts[tn++].op = O_EQ; ts[tn].k = FP_NUM; ts[tn++].v = y->val.v;
     addline(w, (fp_span){ts, tn}, at);
   }
+  free(ex);
 }
 
 /* ---------------------------------------------------------------- the canonical model (docs/MODEL.md) */

@@ -13,7 +13,7 @@ import os, re, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # every model form (tests/model/kinds.fi), then libraries with state and meanings
-MEANT = ['tests/model/kinds.fi', 'lib/x64.fi', 'lib/a64.fi', 'lib/rv64.fi', 'lib/lira-means.fi']
+MEANT = ['tests/model/kinds.fi', 'tests/model/linked.fi', 'lib/x64.fi', 'lib/a64.fi', 'lib/rv64.fi', 'lib/lira-means.fi']
 
 BASE = 'rule twice x\n| x > 0 => emit 1, x * 2\n| 1 => emit 1, 0\nend\ntwice 3\n'
 SAME = {

@@ -1,0 +1,2 @@
+; Overlay for linked.fi: puts op above the program's rule (SPEC 12).
+rule op x => emit 1, x + 0x40

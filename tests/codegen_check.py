@@ -5,12 +5,14 @@ Usage: tests/codegen_check.py PORT...   e.g. ports/python/fiat-py ports/c/fiat-c
 A port takes part when PORT-gen exists. For each source:
   PORT --emit-code SRC GEN            writes the generated code (extension from PORT-gen --ext);
   PORT-gen GEN --dump-model OUT       must equal fiat-py --dump-model SRC (the reference dump);
-  PORT-gen GEN OUT                    must equal fiat0's bytes for SRC.
+  PORT-gen GEN OUT ARG...             must equal fiat0's bytes for SRC ARG....
 """
 import os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES = ['tests/model/kinds.fi', 'src/fiat-x64.fi', 'src/fiat-a64.fi', 'src/fiat-rv64.fi']
+# Source -> ARGs. linked.fi covers a unit, a source overlay, ghosts, args and awkward string bytes.
+SOURCES = {'tests/model/kinds.fi': [], 'tests/model/linked.fi': ['xyz'],
+           'src/fiat-x64.fi': [], 'src/fiat-a64.fi': [], 'src/fiat-rv64.fi': []}
 FIAT0 = 'build/fiat0'
 REF = 'ports/python/fiat-py'
 
@@ -31,7 +33,7 @@ def main():
         ref = {}
         for src in SOURCES:
             stem = os.path.join(tmp, src.replace('/', '_').replace('.', '_').replace('-', '_'))
-            r1, r2 = run([REF, '--dump-model', src, stem + '.dump']), run([FIAT0, src, stem + '.bin'])
+            r1, r2 = run([REF, '--dump-model', src, stem + '.dump']), run([FIAT0, src, stem + '.bin'] + SOURCES[src])
             if r1.returncode or r2.returncode: print(f'FAIL {src}: reference did not build'); return 1
             ref[src] = (read(stem + '.dump'), read(stem + '.bin'))
         for port in ports:
@@ -44,7 +46,7 @@ def main():
                 r = run([port, '--emit-code', src, gen])
                 if r.returncode:
                     bad += 1; print(f'FAIL {name} {src}: --emit-code: {r.stderr.decode().strip()[:300]}'); continue
-                r1, r2 = run([port + '-gen', gen, '--dump-model', stem + '.dump']), run([port + '-gen', gen, stem + '.bin'])
+                r1, r2 = run([port + '-gen', gen, '--dump-model', stem + '.dump']), run([port + '-gen', gen, stem + '.bin'] + SOURCES[src])
                 same_model = not r1.returncode and read(stem + '.dump') == ref[src][0]
                 same_bytes = not r2.returncode and read(stem + '.bin') == ref[src][1]
                 ok = same_model and same_bytes

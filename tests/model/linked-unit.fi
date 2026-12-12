@@ -1,0 +1,6 @@
+; Unit for linked.fi (tests/codegen_check.py).
+let VAL = 0x11
+let R : reg = 3
+rule helper => emit 1, 0xAA, 0xBB
+L:
+    helper

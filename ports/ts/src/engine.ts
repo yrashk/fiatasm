@@ -905,8 +905,10 @@ export class World {
     let ub = '';
     for (const c of u.out) ub += String.fromCharCode(c);
     prefix.ubytes = ub;
-    for (const s of u.tab.values()) {
-      if (s.round !== u.round || s.val.st !== INT || s.name.includes('.') || s.name.includes('~')) continue;
+    // Exports in bytewise name order (docs/MODEL.md), not symbol order (AGENTS rule 5). Names hold one byte per char.
+    const ex = [...u.tab.values()].filter(s => s.round === u.round && s.val.st === INT && !s.name.includes('.') && !s.name.includes('~'));
+    ex.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const s of ex) {
       const ts: Tok[] = [{ k: ID, s: this.sy('let'), local: false }, { k: ID, s: this.sy(`${prefix.name}.${s.name}`), local: false }];
       if (s.val.cls) ts.push({ k: OP, s: ':' }, { k: ID, s: this.sy(s.val.cls.name), local: false });
       ts.push({ k: OP, s: '=' }, { k: NUM, v: s.val.v });

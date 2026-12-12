@@ -1163,7 +1163,7 @@ class World:
         u.settle(top, None)
         if u.errs: raise FiatErrors(u.errs)
         prefix.ubytes = bytes(u.out).decode('latin-1'); prefix.has_unit = 1
-        for name in sorted(u.tab):
+        for name in sorted(u.tab):  # bytewise name order (docs/MODEL.md)
             s = u.tab[name]
             if s.round != u.round or s.val[0] != INT or '.' in name or '~' in name: continue
             ts = [Tok(ID, self.sy('let')), Tok(ID, self.sy(f'{prefix.name}.{name}'))]

@@ -1842,10 +1842,14 @@ impl World {
             std::panic::panic_any(Error::Diagnostics(u.errs));
         }
         self.syms[prefix].ubytes = Some(Rc::from(&u.out[..]));
-        for s in &u.syms {
-            if s.round != u.round || s.val.st != INT || s.name.contains(&b'.') || s.name.contains(&b'~') {
-                continue;
-            }
+        // Exports in bytewise name order (docs/MODEL.md), not symbol order (AGENTS rule 5).
+        let mut ex: Vec<_> = u
+            .syms
+            .iter()
+            .filter(|s| s.round == u.round && s.val.st == INT && !s.name.contains(&b'.') && !s.name.contains(&b'~'))
+            .collect();
+        ex.sort_by(|a, b| a.name.cmp(&b.name));
+        for s in ex {
             let mut ts = vec![Tok::Id(self.kw.let_, false)];
             let q = [&self.syms[prefix].name[..], b".", &s.name].concat();
             ts.push(Tok::Id(self.sy(&q), false));

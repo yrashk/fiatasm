@@ -32,7 +32,8 @@ Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model t
 
     fiat-<lang> [--with RULES.fi]... IN.fi OUT [ARG...]      # assemble, like fiat0
     fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT  # canonical model (docs/MODEL.md)
-    fiat-py --emit-code [--with RULES.fi]... IN.fi OUT.py    # generated code (docs/CODEGEN.md)
+    fiat-<lang> --emit-code [--with RULES.fi]... IN.fi GEN  # generated code (docs/CODEGEN.md)
+    fiat-<lang>-gen GEN OUT [ARG...]                         # build GEN's model and assemble
 
 On success the command writes OUT and exits 0. On failure it prints `fiat: ` followed by the diagnostics and exits nonzero.
 
@@ -86,7 +87,7 @@ The model is ordinary data, so walk it to drive your own tools:
 - read meanings;
 - emit an encoder table.
 
-The C, C++, Rust and TypeScript generators follow the same contract (`docs/CODEGEN.md`, `#142`).
+The C, C++, Rust and TypeScript generators follow the same contract and write data tables in their own language (`docs/CODEGEN.md`, `#142`).
 
 ## Fast execution from Python and TypeScript
 
@@ -135,7 +136,7 @@ A port climbs in order. A level is done when its gate passes, not when its code 
 | L3 query | statement -> rule chain and arm; encode one statement; rules by head or class | goldens shared across ports (planned) |
 | L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
 
-All five ports are at L2 and L1. Python is at L4; C, C++, Rust and TypeScript are in progress.
+All five ports are at L4 (L3 is planned).
 
 ## The contract
 
