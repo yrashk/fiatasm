@@ -6,6 +6,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Profile a slow client of `fiatm serve` from both ends.** `prove_models` looked like slow Python; timing each request type showed 80% in `D`, and timers in `dis.c` then showed each `fiat --probe` build costs a fixed library load (and that the filtered library always fails over to the full one, so it builds twice). Time requests by type first, then the C side (`gprof` works); batch work that pays a fixed cost per call.
 
+- **Count a batch protocol's outcomes before tuning it.** AArch64 `prove_models` spent 23 s in probe builds: 8,549 of 10,113 batches failed on `ubfx` candidates the decoder reads from `lsr`, and each failure was bisected with whole-library builds. Naming the failing statement and checking often-failing tables alone cut it to 4 s. Likewise, time Z3 by operation family: x86-64 `div`/`rem` (0.6 s each) were 215 of 265 s of `prove.py` (`#132`).
+
 - **State the required proof coverage independently of the cases that run.** Dropping x86 shift cases left the old arm gate green. Derive finite operand sets from the portable contract and test omissions at both the arm and operand level (`#79`).
 
 - **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
