@@ -1,4 +1,4 @@
-/* fp_internal.h – the one internal header of the C port; the public API is include/fiatport.h.
+/* fp_internal.h – the one internal header of the C port; the public API is include/fiat/fiat.h.
  *
  * Layer: SPEC.md 1-6, 10.2, 12 and 15 (port levels L0-L2), the canonical model (L1, docs/MODEL.md),
  * queries (L3, docs/QUERY.md) and generated code (L4, docs/CODEGEN.md). Modules, in pipeline order:
@@ -37,7 +37,7 @@
  * Pointers into a VEC are invalidated by the next push. */
 #ifndef FP_INTERNAL_H
 #define FP_INTERNAL_H
-#include "fiatport.h"
+#include "fiat/fiat.h"
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdbool.h>

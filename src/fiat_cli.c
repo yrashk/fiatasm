@@ -16,7 +16,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "../include/fiat.h"
-#include "../ports/c/include/fiatport.h"   /* the C port parses rules for their identity (SPEC 11) */
+#include "../ports/c/include/fiat/fiat.h"   /* the C port parses rules for their identity (SPEC 11) */
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>

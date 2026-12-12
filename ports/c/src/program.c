@@ -1,4 +1,4 @@
-/* program.c – the public entry points of include/fiatport.h: parse, link, run, render.
+/* program.c – the public entry points of include/fiat/fiat.h: parse, link, run, render.
  *
  * Layer: the API, mirroring ports/python/fiat/engine.py: fp_parse is parse_program (load and parse
  * the program, then source `with` overlays, then caller overlays, then link), fp_build (build.c)

@@ -182,10 +182,10 @@ fp_result fp_emit_code(fp_program *p, const char *src) {
   buf_puts(&b,
     " *\n"
     " * fiat_gen_program(read, user, diag) gives the program as fp_parse would before linking:\n"
-    " * fp_render dumps it, fp_run assembles it (ports/c/include/fiatport.h). FIAT_GEN_NAME renames\n"
+    " * fp_render dumps it, fp_run assembles it (ports/c/include/fiat/fiat.h). FIAT_GEN_NAME renames\n"
     " * the function. CODE follows the grammar in ports/c/src/build.c; POOL holds symbol names,\n"
     " * strings and unit images, addressed by offset and length. */\n"
-    "#include \"fiatport.h\"\n\n"
+    "#include \"fiat/fiat.h\"\n\n"
     "#ifndef FIAT_GEN_NAME\n#define FIAT_GEN_NAME fiat_gen_program\n#endif\n"
     "#define I(sym, local) FP_ID, sym, local\n#define O(op) FP_OP, op\n#define N(v) FP_NUM, v\n#define P(v) FP_POS, v\n"
     "#define S(off, len) FP_STR, off, len\n#define G(n) FP_GRP, n\n\n"

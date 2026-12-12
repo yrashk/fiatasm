@@ -4,7 +4,7 @@
  *   GEN OUT [ARG...]       assemble it, as fiat0 IN.fi OUT ARG... would
  * Exits 0, or prints "fiat: " and the diagnostics and exits 1. Like main.c, it runs on a thread
  * with a 1 GiB stack: rules nest 256 deep. */
-#include "fiatport.h"
+#include "fiat/fiat.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>

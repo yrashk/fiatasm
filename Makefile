@@ -278,9 +278,9 @@ LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o
-# The C port's library: every source but its two mains (ports/c may split fiatport.c).
+# The C port's library: every source but its two mains (ports/c may split its sources).
 PORT_C_SRC = $(filter-out ports/c/src/main.c ports/c/src/genrun.c,$(wildcard ports/c/src/*.c))
-build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a $(PORT_C_SRC) $(wildcard ports/c/include/*.h ports/c/src/*.h)
+build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a $(PORT_C_SRC) $(wildcard ports/c/include/fiat/*.h ports/c/src/*.h)
 	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include src/fiat_cli.c $(PORT_C_SRC) build/libfiat.a -pthread -o $@
 libfiat: build/libfiat.a build/fiat-x64 build/libfiat_blob_a64.h
 	$(CC) -std=c99 -O2 -Wall -Wextra spikes/libfiat_test.c build/libfiat.a -o build/libfiat_test-x64

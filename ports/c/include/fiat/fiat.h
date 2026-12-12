@@ -1,4 +1,4 @@
-/* fiatport.h – C99 engine port of Fiat (docs/PORTS.md, #139).
+/* fiat/fiat.h – C99 engine port of Fiat (docs/PORTS.md, #139).
  *
  * Layer: port L0 (tokens), L1 (model) and L2 (execution) of SPEC.md sections 1-6, 10.2 and 12.
  * Unlike seed/fiat0.c this library has no global state: every world (the program and each
@@ -10,8 +10,8 @@
  * Also L4 (docs/ENCODERS.md): fp_emit_encoder writes C encoders from a rule database.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
-#ifndef FIATPORT_H
-#define FIATPORT_H
+#ifndef FIAT_FIAT_H
+#define FIAT_FIAT_H
 #include <stddef.h>
 #include <stdint.h>
 

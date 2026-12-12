@@ -16,7 +16,7 @@ This guide has two parts: **using a port** and **building or changing a port**.
 | Port | Where | Entry point | Errors |
 |---|---|---|---|
 | Python | `ports/python` | `fiat.assemble(path, args, overlays, read=None, backend=None)` | `FiatErrors` (diagnostics), `FiatDie` (fatal) |
-| C | `ports/c` | `fp_assemble(path, nargs, args, nover, overs, read, user)` in `include/fiatport.h` | `fp_result` with `ok`, diagnostics |
+| C | `ports/c` | `fp_assemble(path, nargs, args, nover, overs, read, user)` in `include/fiat/fiat.h` | `fp_result` with `ok`, diagnostics |
 | C++20 | `ports/cpp` | `fiat::assemble(path, args, overlays, read)` in `include/fiat/engine.hpp` (header-only) | throws `fiat::Diagnostics` / `fiat::Die` |
 | Rust | `ports/rust` | `fiat::assemble(path, args, overlays, read)` | `Error::{Diagnostics, Fatal}` |
 | TypeScript | `ports/ts` | `assemble(path, args, overlays, read)` in `src/engine.ts` (Node 22.18+, no build step) | throws `FiatErrors` / `FiatDie` |
@@ -52,7 +52,7 @@ The `read` argument, in every port, is the one function that `include`, `use`, `
 The parsed model is plain host data. Use these entry points:
 
 - Python: `fiat.engine.parse_program`; the module map by layer is in `fiat/__init__.py`.
-- C: `include/fiatport.h` structs, `fp_parse` / `fp_run` / `fp_render`; the module map is in `src/fp_internal.h`.
+- C: `include/fiat/fiat.h` structs, `fp_parse` / `fp_run` / `fp_render`; the module map is in `src/fp_internal.h`.
 - C++: `fiat::parse_program`; `Node` is a `std::variant`, the canonical dump is `fiat/dump.hpp`.
 - Rust: `parse_program` (returns `Result`) and `World::{nodes, rules, shapes, syms}`, arenas indexed by typed ids; `Error` implements `std::error::Error`.
 - TypeScript: `parseProgram` returns an unlinked `Program {world, top, over}`; `linkProgram` and `runProgram` finish it.

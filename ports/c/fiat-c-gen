@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runner for C written by `fiat-c --emit-code` (docs/CODEGEN.md, tests/codegen_check.py):
 #   fiat-c-gen --ext | GEN.c --dump-model OUT | GEN.c OUT [ARG...]
-# Builds the port (every src/*.c but main.c) into build/libfiatport.a once, then compiles GEN.c
+# Builds the port (every src/*.c but main.c) into build/libfiat-c.a once, then compiles GEN.c
 # at -O0 with it in a temporary directory and runs it.
 d=$(cd "$(dirname "$0")" && pwd)
 if [ "$1" = --ext ]; then echo .c; exit 0; fi
 if [ $# -lt 2 ]; then echo "usage: fiat-c-gen --ext | GEN.c --dump-model OUT | GEN.c OUT [ARG...]" >&2; exit 2; fi
 cc=${CC:-cc}
-lib="$d/build/libfiatport.a"
+lib="$d/build/libfiat-c.a"
 if [ ! -f "$lib" ] || [ -n "$(find "$d/src" "$d/include" -newer "$lib" 2>/dev/null | head -1)" ]; then
   mkdir -p "$d/build" && t=$(mktemp -d "$d/build/lib.XXXXXX") || exit 70
   for f in "$d"/src/*.c; do   # the library and genrun.c, not the CLI's main.c

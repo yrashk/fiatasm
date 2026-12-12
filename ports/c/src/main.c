@@ -1,4 +1,4 @@
-/* main.c – fiat0-compatible CLI over fiatport.h: fiat-c [--dump-model | --emit-code | --rule-db | --emit-encoder | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
+/* main.c – fiat0-compatible CLI over fiat/fiat.h: fiat-c [--dump-model | --emit-code | --rule-db | --emit-encoder | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
  * Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
  * --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling;
  * --emit-code writes C source that builds the model (docs/CODEGEN.md; run it with fiat-c-gen).
@@ -8,7 +8,7 @@
  * with fiat-c-encrun).
  * --query Q writes the answer to L3 query Q (docs/QUERY.md).
  * Runs the build on a thread with a 1 GiB stack: rules nest 256 deep. */
-#include "fiatport.h"
+#include "fiat/fiat.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
