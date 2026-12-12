@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Extend the native arm inventory to AArch64 and RV64 (`#79`). List the portable operations that must exercise each helper so a proved case through a different caller cannot fill the gap. Add the remaining signatures as their operand and branch-path obligations are identified.
 - 2026-12-11. SSA values are block-local (`#111`, `docs/SSA.md`): a block uses only its parameters and its own definitions, and block parameter `i` always lives in pool register `i`. Every block is then straight-line code, branches need no agreement beyond those fixed homes, and loops need no lifetime extension. Producers pass live values as block arguments. Would change if the move cost at branches matters more than the simplicity, e.g. a dominance-based allocator emitted by a tool.
 - 2026-12-11. SSA names are Fiat local names (`.x`) under a function label the producer writes (`gcd:` then `func (...)`). Plain global names collided with target register names (`x1` on AArch64 and RISC-V) and across functions. Letting a rule-emitted label set the local scope would avoid the label line but changes `.x` in existing source. Would change with a core way for a rule to open a scope.
 - 2026-12-11. SSA division and shifts are total, with RISC-V's results: `x / 0 = -1`, `x % 0 = x`, `MIN / -1 = MIN`, `MIN % -1 = 0`, shift counts mod 64. Every operation then means the same on every target, and RV64 maps one to one. Would change only with a trap mechanism the language defines.
