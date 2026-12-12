@@ -2,7 +2,11 @@
 ; so every port, the slow reference included, learns it in seconds.
 ;   - register classes, one with a value no encoding takes (r7 below `sp`)
 ;   - unsigned and signed number fields, arms chosen by range (two forms of one rule)
-;   - a pc-relative rule, a rule that is not linear, a rule with a gap (not learned)
+;   - pc-relative rules (docs/RULEDB.md, "Relative operands"): `jr` counts from the statement's end; `bz`
+;     scales and splits its offset like a RISC-V branch, with a far arm when it does not fit; `pg` takes a
+;     page delta, shift-invariant at page-aligned addresses only (relative but not linear); `here` reads `$`
+;     another way (plain pc)
+;   - a rule that is not linear, a rule with a gap (not learned)
 ;   - a helper rule reached through others, and a rule whose pattern a later rule shadows
 ;   - a field with a gap of 8 bits (catches the bit-window size) and a rule with three forms found from one
 ;     parent (catches the seed order)
@@ -37,6 +41,16 @@ rule jr t
     emit 1, 0x50
     emit 4, t - $ - 5
 end
+@says "near: a 13-bit even offset scattered like RV64 B-type; far: a whole 32-bit offset"
+rule bz s:gpr, t
+| fits(13, t - $) & (((t - $) & 1) == 0)
+    emit 4, 0x63 | (s << 15) | ((((t - $) >> 1) & 0xF) << 8) | ((((t - $) >> 5) & 0x3F) << 25) | ((((t - $) >> 11) & 1) << 7) | ((((t - $) >> 12) & 1) << 31)
+|
+    emit 2, 0x67 | (s << 8)
+    emit 4, t - $
+end
+rule pg t => emit 1, 0x5B, (t >> 12) - ($ >> 12)
+rule here t => emit 1, 0x5A, (t ^ ($ >> 12)) & 0xFF
 rule sq d:gpr, v => emit 1, 0x60 | d, v * v
 rule many x... => emit 1, 0x70
 rule gap v

@@ -2,8 +2,10 @@
 """Run a generated Python encoder (docs/ENCODERS.md, the check protocol).
 
 usage: fiat-py-encrun ENCODER.py < REQUESTS
-Each request line is `RULE-ID<TAB>ARG...`: a register by name, a number in decimal. Each answer line is the
-bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"), or `?` for a rule without a function.
+Each request line is `RULE-ID<TAB>@ADDR<TAB>ARG...`: the statement's address and a number in decimal, a
+register by name. The address goes first to the rules in TAKES_AT and is dropped for the others. Each answer
+line is the bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"), or `?` for a
+rule without a function.
 """
 import importlib.machinery, importlib.util, sys
 
@@ -15,7 +17,8 @@ for line in sys.stdin:
     w = line.rstrip('\n').split('\t')
     f = m.BY_ID.get(w[0])
     if f is None: out.append('?'); continue
-    args = [a if not (a[:1].isdigit() or a[:1] == '-') else int(a) for a in w[1:]]
+    args = [a if not (a[:1].isdigit() or a[:1] == '-') else int(a) for a in w[2:]]
+    if w[0] in m.TAKES_AT: args.insert(0, int(w[1][1:]))
     b = f(*args)
     if b is not None: out.append(b.hex()); continue
     r = m.why(w[0], *args)

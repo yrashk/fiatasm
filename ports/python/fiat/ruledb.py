@@ -35,8 +35,9 @@ from .query import Trace, shape_id, walk
 from .tokens import ID, INT, M64, FiatDie, FiatErrors, die
 from .world import read_file
 
-VERSION = 'fiat-ruledb 1'
+VERSION = 'fiat-ruledb 2'
 AT, AT2 = 0x10000, 0x11000    # where probes sit; the second tells pc-relative forms
+AT3 = 0x12344                 # where relative forms are checked again: not page aligned, so `$ & -4096` shows
 SEEDS = (0, 1, 2, 4, 8)       # number operands at base: the first the library accepts
 MAX_FORMS = 32                # forms learned per rule
 BITS = 8                      # bits of a number operand probed per step
@@ -143,7 +144,7 @@ class Op:
 
 
 class Form:
-    __slots__ = ('rule', 'k', 'sig', 'base', 'bytes', 'pc', 'cols', 'regs', 'neg', 'sign', 'linear', 'ops')
+    __slots__ = ('rule', 'k', 'sig', 'base', 'bytes', 'pc', 'cols', 'regs', 'neg', 'sign', 'linear', 'ops', 'rel', 'bias', 'off')
 
     def __init__(self, rule: Rule, k: int, sig: str, base: list[int], b: bytes) -> None:
         self.rule, self.k, self.sig, self.base, self.bytes = rule, k, sig, base, b
@@ -154,6 +155,23 @@ class Form:
         self.sign: list[Optional[bytes]] = []
         self.linear = True
         self.ops: list[Op] = []
+        self.rel = -1                  # the relative operand of a pc form, or -1
+        self.bias = 0                  # K: its offset counts from the statement's address + K
+        self.off = 0                   # its base offset: its base value - (AT + K)
+
+    def b0(self, j: int) -> int:
+        """Operand j's base in the space it is learned in: the offset for the relative operand."""
+        return self.off if j == self.rel else self.base[j]
+
+    def at(self, j: int, x: int, at: int = AT) -> int:
+        """The value operand j takes for x in its learned space, in a statement at at."""
+        return s64(at + self.bias + x) if j == self.rel else x
+
+
+def s64(v: int) -> int:
+    """v wrapped to a signed 64-bit value."""
+    v &= M64
+    return v - (1 << 64) if v >> 63 else v
 
 
 def xor(a: bytes, b: bytes) -> bytes:
@@ -264,59 +282,89 @@ class Learner:
     def steps(self, f: Form, n: int, seeds_of: list):
         """A form's probes, step by step: a generator that yields (text, at) lists and is sent the answers.
 
-        Step 1: the base at AT2 (does the form depend on where it sits?) and every other register of each
-        register operand. Each step then flips the next window of BITS bits of each number operand, and
-        sets it to -(1 << b) for the next window of b: bits go on while a window keeps the path (or none has
-        yet), negative values while a whole window does. Last, one statement with every operand set."""
-        lib, ops, seq = self.lib, f.ops, [0]
-        hits: list[tuple[str, int, int, bytes]] = []
-        bit_lo = {j: 0 for j, o in enumerate(ops) if o.cls is None}
-        neg_lo = dict(bit_lo)
-        seen = {j: False for j in bit_lo}
-        plan: list[tuple[str, int, int, list[int], int]] = [('pc', -1, 0, f.base, AT2)]
-        for j, o in enumerate(ops):
-            if o.cls is not None:
-                for v, _ in lib.classes[o.cls]:
-                    if v != f.base[j]: plan.append(('reg', j, v, self.put(f.base, j, v), AT))
-        first = True
-        while True:
-            for j in sorted(bit_lo):
-                lo = bit_lo[j]
-                for b in range(lo, min(lo + BITS, 64)): plan.append(('bit', j, b, self.put(f.base, j, f.base[j] ^ (1 << b)), AT))
-            for j in sorted(neg_lo):
-                lo = neg_lo[j]
-                for b in range(lo, min(lo + BITS, 64)): plan.append(('neg', j, b, self.put(f.base, j, -(1 << b)), AT))
-            res = yield [(self.text(f.rule, ops, p[3]), p[4]) for p in plan]
-            win: dict[tuple[str, int], list[bool]] = {}
-            for p, got in zip(plan, res):
-                key = (n, seq[0]); seq[0] += 1
-                if p[0] == 'pc':
-                    f.pc = got is None or got[0] != f.bytes or lib.sig(got[1]) != f.sig
-                    continue
-                ok = got is not None and got[1] and got[1][0][0] is f.rule
-                same = ok and len(got[0]) == len(f.bytes) and lib.sig(got[1]) == f.sig
-                if same: hits.append((p[0], p[1], p[2], got[0]))
-                elif ok: seeds_of.append((key, f.rule, ops, p[3], got))
-                win.setdefault((p[0], p[1]), []).append(bool(same))
-            if first and f.pc: return
-            first = False
-            for j in list(bit_lo):
-                w = win.get(('bit', j), [])
-                if any(w): seen[j] = True
-                if (seen[j] and not any(w)) or bit_lo[j] + BITS >= 64: del bit_lo[j]
-                else: bit_lo[j] += BITS
-            for j in list(neg_lo):
-                w = win.get(('neg', j), [])
-                if not w or not all(w) or neg_lo[j] + BITS >= 64: del neg_lo[j]
-                else: neg_lo[j] += BITS
-            plan = []
-            if not bit_lo and not neg_lo: break
-        self.fit(f, hits)
-        if not f.linear: return
-        v, want = self.full(f)
-        res = yield [(self.text(f.rule, ops, v), AT)]
-        got = res[0]
-        if got is None or got[0] != want or lib.sig(got[1]) != f.sig: f.linear = False
+        Step 1: the base at AT2 (does the form depend on where it sits?), per number operand the base with
+        that operand moved by AT2 - AT at AT2 (is it the offset that matters?), every other register of each
+        register operand, and the first windows. Each step then flips the next window of BITS bits of each
+        number operand, and sets it to -(1 << b) for the next window of b: bits go on while a window keeps
+        the path (or none has yet), negative values while every probe of a window from the lowest kept bit
+        up does. Last, one statement with every operand set.
+
+        A pc form ends after step 1 unless a moved base gave the base's bytes and path. Then the first such
+        operand is relative: learning starts again, with that operand over its offset v - (address + K),
+        K = 0, from the base offset 0 if it keeps the path, and the last statement is also built at AT3. If
+        that is not linear, learning starts once more with K the form's byte count (counting from the end)."""
+        lib, ops = self.lib, f.ops
+        seq = [0]
+        nums = [j for j, o in enumerate(ops) if o.cls is None]
+        orig = (list(f.base), f.bytes)
+        first = [('pc', -1, 0, f.base, AT2)]
+        first += [('shift', j, 0, self.put(f.base, j, s64(f.base[j] + AT2 - AT)), AT2) for j in nums]
+        moved: list[int] = []
+        for k in (None, 0, len(f.bytes)):
+            if k is not None:
+                if f.rel >= 0 and k == f.bias: return    # no other bias to try
+                f.base, f.bytes = list(orig[0]), orig[1]
+                f.rel, f.bias = moved[0], k
+                res = yield [(self.text(f.rule, ops, self.put(f.base, f.rel, s64(AT + k))), AT)]
+                got = res[0]
+                if got is not None and len(got[0]) == len(f.bytes) and lib.sig(got[1]) == f.sig:
+                    f.base[f.rel], f.bytes = s64(AT + k), got[0]
+                f.off = s64(f.base[f.rel] - AT - k)
+                f.cols, f.regs, f.neg, f.sign = [], [], [], []
+            hits: list[tuple[str, int, int, bytes]] = []
+            bit_lo = {j: 0 for j in nums}
+            neg_lo = dict(bit_lo)
+            seen = {j: False for j in nums}
+            plan = first if k is None else []
+            for j, o in enumerate(ops):
+                if o.cls is not None:
+                    for v, _ in lib.classes[o.cls]:
+                        if v != f.base[j]: plan.append(('reg', j, v, self.put(f.base, j, v), AT))
+            while True:
+                for j in sorted(bit_lo):
+                    lo = bit_lo[j]
+                    for b in range(lo, min(lo + BITS, 64)): plan.append(('bit', j, b, self.put(f.base, j, f.at(j, f.b0(j) ^ (1 << b))), AT))
+                for j in sorted(neg_lo):
+                    lo = neg_lo[j]
+                    for b in range(lo, min(lo + BITS, 64)): plan.append(('neg', j, b, self.put(f.base, j, f.at(j, -(1 << b))), AT))
+                res = yield [(self.text(f.rule, ops, p[3]), p[4]) for p in plan]
+                win: dict[tuple[str, int], list[tuple[int, bool]]] = {}
+                for p, got in zip(plan, res):
+                    key = (n, seq[0]); seq[0] += 1
+                    if p[0] == 'pc':
+                        f.pc = got is None or got[0] != f.bytes or lib.sig(got[1]) != f.sig
+                        continue
+                    if p[0] == 'shift':
+                        if got is not None and got[0] == f.bytes and lib.sig(got[1]) == f.sig: moved.append(p[1])
+                        continue
+                    ok = got is not None and got[1] and got[1][0][0] is f.rule
+                    same = ok and len(got[0]) == len(f.bytes) and lib.sig(got[1]) == f.sig
+                    if same: hits.append((p[0], p[1], p[2], got[0]))
+                    elif ok: seeds_of.append((key, f.rule, ops, p[3], got))
+                    win.setdefault((p[0], p[1]), []).append((p[2], bool(same)))
+                plan = []
+                if k is None and f.pc: break
+                for j in list(bit_lo):
+                    w = [x for _, x in win.get(('bit', j), [])]
+                    if any(w): seen[j] = True
+                    if (seen[j] and not any(w)) or bit_lo[j] + BITS >= 64: del bit_lo[j]
+                    else: bit_lo[j] += BITS
+                for j in list(neg_lo):
+                    low = min((h[2] for h in hits if h[0] == 'bit' and h[1] == j), default=0)
+                    w = [x for b, x in win.get(('neg', j), []) if b >= low]
+                    if not all(w) or neg_lo[j] + BITS >= 64: del neg_lo[j]
+                    else: neg_lo[j] += BITS
+                if not bit_lo and not neg_lo: break
+            if k is None and f.pc:
+                if not moved: return
+                continue
+            self.fit(f, hits)
+            v, want = self.full(f)
+            asks = [(self.text(f.rule, ops, v), AT)]
+            if f.rel >= 0: asks.append((self.text(f.rule, ops, self.put(v, f.rel, f.at(f.rel, f.b0(f.rel) ^ self.mask(f.cols[f.rel]), AT3))), AT3))
+            res = yield asks
+            f.linear = all(got is not None and got[0] == want and lib.sig(got[1]) == f.sig for got in res)
+            if f.linear or f.rel < 0: return
 
     def fit(self, f: Form, hits: list) -> None:
         """Columns, registers and negative ranges of a form from the probes that kept its path."""
@@ -341,15 +389,21 @@ class Learner:
             f.cols.append(cols); f.regs.append([])
             negs = {h[2]: h[3] for h in mine if h[0] == 'neg'}
             sign, low = None, None
-            p = self.pred(f, cols, (-1 ^ f.base[j]) & self.mask(cols))
-            if 0 in negs and p is not None:
-                sign = xor(p, negs[0])
-                for b in range(64):
-                    if b not in negs: break
-                    q = self.pred(f, cols, (-(1 << b) ^ f.base[j]) & self.mask(cols))
+            m, g, lo = self.mask(cols), self.gaps(cols), min(cols, default=0)
+            p = self.pred(f, cols, (-(1 << lo) ^ f.b0(j)) & m)
+            if lo in negs and p is not None:
+                sign = xor(p, negs[lo])
+                for b in range(lo, 64):
+                    if b not in negs or (-(1 << b) ^ f.b0(j)) & g: break
+                    q = self.pred(f, cols, (-(1 << b) ^ f.b0(j)) & m)
                     if q is None or xor(q, sign) != negs[b]: break
                     low = -(1 << b)
             f.neg.append(low); f.sign.append(sign if low is not None else None)
+
+    @staticmethod
+    def gaps(cols: dict[int, bytes]) -> int:
+        """The bits below the highest learned bit that are not learned: a negative value must keep the base's."""
+        return ((1 << max(cols)) - 1) & ~Learner.mask(cols) if cols else 0
 
     @staticmethod
     def mask(cols: dict[int, bytes]) -> int:
@@ -379,11 +433,11 @@ class Learner:
                 vals = [self.lib.classes[o.cls][self.order(o.cls, x)][0] for x in f.regs[j]]
                 x = max(vals, key=lambda y: (bin(y ^ f.base[j]).count('1'), -y))
             else:
-                x = f.base[j] ^ self.mask(f.cols[j])
-            p = self.pred(f, f.cols[j], x ^ f.base[j])
+                x = f.b0(j) ^ self.mask(f.cols[j])
+            p = self.pred(f, f.cols[j], x ^ f.b0(j))
             assert p is not None
             want = xor(want, xor(p, f.bytes))
-            v[j] = x
+            v[j] = f.at(j, x)
         return v, want
 
 
@@ -401,13 +455,15 @@ def build(path: str, read=None) -> str:
         out.append(f'form {lib.rid(f.rule)} {f.k}')
         out.append(f'  path {f.sig}')
         out.append(f'  bytes {hexb(f.bytes)}')
-        if f.pc:
+        if f.pc and f.rel < 0:
             out.append('  pc')
             continue
         for j, o in enumerate(f.ops):
             if o.cls is not None:
                 out.append(f'  op {o.name} {o.cls} base {lib.classes[o.cls][[x[0] for x in lib.classes[o.cls]].index(f.base[j])][1]}')
                 out.append('    regs ' + ' '.join(f.regs[j]))
+            elif j == f.rel:
+                out.append(f'  op {o.name} num rel {f.bias} base {num(f.off)}')
             else:
                 out.append(f'  op {o.name} num base {num(f.base[j])}')
             for i in sorted(f.cols[j]):
