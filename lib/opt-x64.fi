@@ -146,13 +146,22 @@ rule pop d:reg
     next pop d
     opt.gk.kill d
 end
-@says "invalidate ghost state on div"
+@says "native DIV overwrites both implicit results before l.div copies one out"
+@tested "spikes/opt_check.py (QEMU)"
+rule div s:reg
+    next div s
+    opt.gk.kill rax
+    opt.gk.kill rdx
+end
+@says "l.div stages the divisor in scratch t1"
 rule div d:reg, s:reg
+    opt.gk.kill t1
     next div d, s
     opt.gk.kill d
 end
 @says "invalidate ghost state on rem"
 rule rem d:reg, s:reg
+    opt.gk.kill t1
     next rem d, s
     opt.gk.kill d
 end

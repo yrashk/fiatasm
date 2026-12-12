@@ -344,6 +344,36 @@ def test_ghost_label_forget():
             assert n2 == 2 * n1 and n1 > 0, f'{arch}: label did not forget ghost constant ({n1}B vs {n2}B)'
         print('ok  all: ghost constant/copy facts forgotten at every label (x64, a64, rv64)')
 
+def test_x64_div():
+    """Read back the destination after DIV and after restoring both implicit registers."""
+    qemu = shutil.which('qemu-x86_64') or 'qemu-x86_64-static'
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, 'division.fi')
+        binary = os.path.join(td, 'division')
+        for op, d, s, expected in [('div', 'r0', 'r1', 3), ('div', 'r0', 'r0', 1),
+                                    ('div', 'r6', 'r2', 3), ('rem', 'r2', 'r6', 1)]:
+            with open(src, 'w') as f:
+                f.write(f'''include "{ROOT}/lib/lira-x64.fi"
+include "{ROOT}/lib/elf.fi"
+include "{ROOT}/lib/linux.fi"
+main:
+    begin
+    set {s}, 3
+    set {d}, 10
+    {op} {d}, {s}
+    mov r0, {d}
+    dev DEV_EXIT
+image_end:
+org image_end + 8192
+bss_end:
+''')
+            for fiat in (FIAT0, FIAT):
+                subprocess.run([fiat, '--with', f'{ROOT}/lib/opt-x64.fi', src, binary], check=True)
+                os.chmod(binary, 0o755)
+                result = subprocess.run([qemu, binary]).returncode
+                assert result == expected, (fiat, op, d, s, result, expected)
+
+
 def test_leaf_elision():
     """Verify leaf-function begin/return elision shrinks leaf fns, preserves non-leaf fns, and runs under QEMU."""
     qemu_for = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
@@ -521,6 +551,7 @@ def main():
     if failed:
         return 1
     test_ghost_label_forget()
+    test_x64_div()
     test_leaf_elision()
     test_provenance()
     return 0
