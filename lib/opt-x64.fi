@@ -23,6 +23,7 @@ include "opt-ghost.fi"
 
 @says "internal compact constant emitter (2-3B xor r32 for 0, 5-6B mov r32 for u32, else mov d, v)"
 @from "Intel SDM vol 2B, XOR: 31 /r (32-bit zero-extends); MOV: B8+rd id (32-bit zero-extends)"
+@tested "opt.test.constant"
 rule opt.x64.emit_set d, v
 | v == 0
     if d < 8
@@ -44,15 +45,18 @@ end
 
 @says "internal LEA [base + disp32] encoding"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r"
+@tested "opt.test.mov_add_imm"
 rule opt.x64.lea_disp d, b, o => x.rm 0x48, 0x8D, d, b, o
 
 @says "internal non-rematching fallback for mov + add reg"
+@tested "opt.test.rsp"
 rule opt.x64.mov_add_r d, s, r
     x.rr 0x89, s, d
     x.rr 0x01, r, d
 end
 
 @says "internal non-rematching fallback for mov + sub reg"
+@tested "opt.test.mov_sub_reg"
 rule opt.x64.mov_sub_r d, s, r
     x.rr 0x89, s, d
     x.rr 0x29, r, d
@@ -63,6 +67,7 @@ end
 @says "compact constant load with intra-block ghost-register redundant-set elision"
 @from "Intel SDM vol 2B, XOR: 31 /r; MOV: B8+rd id"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule set d:reg, v
     opt.require_const v
     opt.gk.qconst d
@@ -81,6 +86,7 @@ end
 
 @says "elide self-move and intra-block redundant copy/same-constant move via ghost registers"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule mov d:reg, s:reg
     opt.gk.qsame d, s
     if opt_q_same == 1
@@ -96,6 +102,7 @@ end
 @says "compact mod=00 encoding for zero-offset 64-bit load (when base low 3 bits != 5) + ghost kill"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (ModRM mod=00)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.stack"
 rule ld d:reg, [b:reg + o]
     opt.require_const o
     if (o == 0) & ((b & 7) != 5)
@@ -108,12 +115,14 @@ rule ld d:reg, [b:reg + o]
 end
 
 @says "invalidate ghost constant/copy state on 32-bit load"
+@tested "opt.test.loads"
 rule ld4 d:reg, [b:reg + o]
     next ld4 d, [b + o]
     opt.gk.kill d
 end
 
 @says "invalidate ghost constant/copy state on 8-bit load"
+@tested "opt.test.loads"
 rule ld1 d:reg, [b:reg + o]
     next ld1 d, [b + o]
     opt.gk.kill d
@@ -122,6 +131,7 @@ end
 @says "compact mod=00 encoding for zero-offset 64-bit store when base low 3 bits != 5 (not rbp/r13)"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (ModRM mod=00)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.forward"
 rule st [b:reg + o], s:reg
 | (o == 0) & ((b & 7) != 5)
     opt.require_const o
@@ -130,47 +140,83 @@ rule st [b:reg + o], s:reg
 end
 
 @says "invalidate ghost state on lea, getsp, pop, div, rem"
+@tested "opt.test.address"
 rule lea d:reg, t
     next lea d, t
     opt.gk.kill d
 end
 @says "invalidate ghost state on SIB lea"
+@tested "opt.test.sib"
 rule lea d:reg, [b:reg + i:reg * s + o]
     x.sib_rm 0x48, 0x8D, d, b, i, s, o
     opt.gk.kill d
 end
 @says "invalidate ghost state on getsp"
+@tested "opt.test.stack"
 rule getsp d:reg
     next getsp d
     opt.gk.kill d
 end
 @says "invalidate ghost state on pop"
+@tested "opt.test.stack"
 rule pop d:reg
     next pop d
     opt.gk.kill d
 end
 @says "native DIV overwrites both implicit results before l.div copies one out"
-@tested "spikes/opt_check.py (QEMU)"
+@tested "opt.test.quotient"
 rule div s:reg
     next div s
     opt.gk.kill rax
     opt.gk.kill rdx
 end
+
+rule opt.test.quotient
+    given
+        set r0, 10
+        set r1, 3
+    when
+        div r0, r1
+    expect r0, 3
+end
+
 @says "l.div stages the divisor in scratch t1"
+@tested "opt.test.self_div"
 rule div d:reg, s:reg
     opt.gk.kill t1
     next div d, s
     opt.gk.kill d
 end
+
+rule opt.test.self_div
+    given
+        set r0, 10
+    when
+        div r0, r0
+    expect r0, 1
+end
+
 @says "invalidate ghost state on rem"
+@tested "opt.test.remainder"
 rule rem d:reg, s:reg
     opt.gk.kill t1
     next rem d, s
     opt.gk.kill d
 end
 
+rule opt.test.remainder
+    given
+        set r2, 10
+        set r6, 3
+    when
+        rem r2, r6
+    expect r2, 1
+end
+
+
 @says "constant-fold shift left when d holds a known block constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shl"
 rule shl d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -185,6 +231,7 @@ end
 
 @says "constant-fold logical shift right when d holds a known non-negative constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shr"
 rule shr d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -204,6 +251,7 @@ end
 
 @says "constant-fold arithmetic shift right when d holds a known constant, else invalidate"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sar"
 rule sar d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -217,18 +265,21 @@ rule sar d:reg, n
 end
 @says "invalidate ghost state on variable shift left by cl"
 @from "Intel SDM vol 2B, SHL: REX.W D3 /4"
+@tested "opt.test.shl"
 rule shl d:reg, "cl"
     emit 1, 0x48|(d>>3), 0xD3, 0xE0|(d&7)
     opt.gk.kill d
 end
 @says "invalidate ghost state on variable shift right by cl"
 @from "Intel SDM vol 2B, SHR: REX.W D3 /5"
+@tested "opt.test.shr"
 rule shr d:reg, "cl"
     emit 1, 0x48|(d>>3), 0xD3, 0xE8|(d&7)
     opt.gk.kill d
 end
 @says "invalidate ghost state on variable arithmetic shift right by cl"
 @from "Intel SDM vol 2B, SAR: REX.W D3 /7"
+@tested "opt.test.sar"
 rule sar d:reg, "cl"
     emit 1, 0x48|(d>>3), 0xD3, 0xF8|(d&7)
     opt.gk.kill d
@@ -237,48 +288,57 @@ end
 ; ---- Call / ABI boundary ghost invalidation ----
 
 @says "invalidate intra-block ghost facts on function calls, devices, and ABI boundaries"
+@tested "opt.test.call"
 rule call t
     opt.gk.kill_all
     next call t
 end
 @says "invalidate intra-block ghost facts on indirect memory calls"
 @from "Intel SDM vol 2A, CALL: FF /2"
+@tested "opt.test.device"
 rule call [b:reg + o]
     opt.gk.kill_all
     emit 1, 0x40|(b>>3), 0xFF
     x.mem 2, b, o
 end
 @says "invalidate intra-block ghost facts on indirect calls"
+@tested "opt.test.tail"
 rule callr r:reg
     opt.gk.kill_all
     next callr r
 end
 @says "invalidate intra-block ghost facts on device calls"
+@tested "opt.test.device"
 rule dev n
     opt.gk.kill_all
     next dev n
 end
 @says "invalidate intra-block ghost facts on function entry"
+@tested "opt.test.call"
 rule begin
     opt.gk.kill_all
     next begin
 end
 @says "invalidate intra-block ghost facts on return"
+@tested "opt.test.call"
 rule return
     opt.gk.kill_all
     next return
 end
 @says "invalidate intra-block ghost facts on C-ABI entry"
+@tested "opt.test.c_abi"
 rule c.enter
     opt.gk.kill_all
     next c.enter
 end
 @says "invalidate intra-block ghost facts on C-ABI exit"
+@tested "opt.test.c_abi"
 rule c.leave
     opt.gk.kill_all
     next c.leave
 end
 @says "invalidate intra-block ghost facts on Linux syscall helper"
+@tested "opt.test.sys"
 rule l.sys n
     opt.gk.kill_all
     next l.sys n
@@ -288,6 +348,7 @@ end
 
 @says "internal immediate add with ghost constant folding, elision of 0, and 3-byte inc/dec"
 @from "Intel SDM vol 2A, INC: REX.W FF /0; DEC: REX.W FF /1"
+@tested "opt.test.add"
 rule opt.x64.add_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -313,9 +374,11 @@ end
 
 @says "add immediate: ghost constant fold, elide 0, or 3-byte inc/dec"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.add"
 rule add d:reg, v => opt.x64.add_imm d, v
 @says "add reg-reg: propagate known constant RHS into immediate path, else native add"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.add"
 rule add d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -329,6 +392,7 @@ end
 
 @says "internal immediate sub with ghost constant folding, elision of 0, and 3-byte dec/inc"
 @from "Intel SDM vol 2A, DEC: REX.W FF /1; INC: REX.W FF /0"
+@tested "opt.test.sub"
 rule opt.x64.sub_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -354,9 +418,11 @@ end
 
 @says "sub immediate: ghost constant fold, elide 0, or 3-byte dec/inc"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sub"
 rule sub d:reg, v => opt.x64.sub_imm d, v
 @says "sub reg-reg: zero on d==s, propagate known constant RHS, else native sub"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sub"
 rule sub d:reg, s:reg
     if d == s
         set d, 0
@@ -373,6 +439,7 @@ rule sub d:reg, s:reg
 end
 
 @says "internal immediate and with ghost constant folding and 0/-1 simplification"
+@tested "opt.test.and"
 rule opt.x64.and_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -394,9 +461,11 @@ end
 
 @says "and immediate: ghost constant fold or 0/-1 simplification"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.and"
 rule and d:reg, v => opt.x64.and_imm d, v
 @says "and reg-reg: elide d==s, propagate known constant RHS, else native and"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.and"
 rule and d:reg, s:reg
     if d == s
         fill 0
@@ -413,6 +482,7 @@ rule and d:reg, s:reg
 end
 
 @says "internal immediate or with ghost constant folding and 0/-1 simplification"
+@tested "opt.test.or"
 rule opt.x64.or_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -434,9 +504,11 @@ end
 
 @says "or immediate: ghost constant fold or 0/-1 simplification"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.or"
 rule or d:reg, v => opt.x64.or_imm d, v
 @says "or reg-reg: elide d==s, propagate known constant RHS, else native or"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.or"
 rule or d:reg, s:reg
     if d == s
         fill 0
@@ -453,6 +525,7 @@ rule or d:reg, s:reg
 end
 
 @says "internal immediate xor with ghost constant folding and 0/-1 (3-byte not) simplification"
+@tested "opt.test.xor"
 rule opt.x64.xor_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -474,9 +547,11 @@ end
 
 @says "xor immediate: ghost constant fold, elide 0, or 3-byte not for -1"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.xor"
 rule xor d:reg, v => opt.x64.xor_imm d, v
 @says "xor reg-reg: zero on d==s, propagate known constant RHS, else native xor"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.xor"
 rule xor d:reg, s:reg
     if d == s
         set d, 0
@@ -494,6 +569,7 @@ end
 
 @says "internal multiply strength reduction: shift, LEA (*3/*5/*9), or 1-instr IMUL imm8/imm32"
 @from "Intel SDM vol 2A, IMUL: REX.W 6B /r ib, REX.W 69 /r id; LEA: REX.W 8D /r"
+@tested "opt.test.mul"
 rule opt.x64.mul_imm_raw d, v
 | v == 0 => set d, 0
 | v == 1 => fill 0
@@ -528,6 +604,7 @@ rule opt.x64.mul_imm_raw d, v
 end
 
 @says "internal immediate mul with ghost constant folding"
+@tested "opt.test.mul"
 rule opt.x64.mul_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -540,9 +617,11 @@ end
 
 @says "strength-reduce multiply by constant (with ghost constant folding)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mul"
 rule mul d:reg, v => opt.x64.mul_imm d, v
 @says "mul reg-reg: propagate known constant RHS into shift/LEA/IMUL-imm, else native imul"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mul"
 rule mul d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -557,6 +636,7 @@ end
 ; ---- Compare-with-zero & constant-propagated branches ----
 
 @says "internal jeq immediate with static folding and 3-byte test a, a for 0"
+@tested "opt.test.compare_eq"
 rule opt.x64.jeq_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -575,9 +655,11 @@ rule opt.x64.jeq_imm a, v, t
 end
 @says "compare equal with 0 via test a, a or fold statically when a is known constant"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_eq"
 rule jeq a:reg, v, t => opt.x64.jeq_imm a, v, t
 @says "register-register jeq with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_eq"
 rule jeq a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -601,6 +683,7 @@ rule jeq a:reg, b:reg, t
 end
 
 @says "internal jne immediate with static folding and 3-byte test a, a for 0"
+@tested "opt.test.compare_ne"
 rule opt.x64.jne_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -619,9 +702,11 @@ rule opt.x64.jne_imm a, v, t
 end
 @says "compare not-equal with 0 via test a, a or fold statically when a is known constant"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ne"
 rule jne a:reg, v, t => opt.x64.jne_imm a, v, t
 @says "register-register jne with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ne"
 rule jne a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -645,6 +730,7 @@ rule jne a:reg, b:reg, t
 end
 
 @says "internal jlt immediate with static folding and test a, a for 0"
+@tested "opt.test.compare_lt"
 rule opt.x64.jlt_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -663,9 +749,11 @@ rule opt.x64.jlt_imm a, v, t
 end
 @says "signed < 0 via test a, a or static fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_lt"
 rule jlt a:reg, v, t => opt.x64.jlt_imm a, v, t
 @says "register-register jlt with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_lt"
 rule jlt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -683,6 +771,7 @@ rule jlt a:reg, b:reg, t
 end
 
 @says "internal jge immediate with static folding and test a, a for 0"
+@tested "opt.test.compare_ge"
 rule opt.x64.jge_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -701,9 +790,11 @@ rule opt.x64.jge_imm a, v, t
 end
 @says "signed >= 0 via test a, a or static fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ge"
 rule jge a:reg, v, t => opt.x64.jge_imm a, v, t
 @says "register-register jge with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ge"
 rule jge a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -721,6 +812,7 @@ rule jge a:reg, b:reg, t
 end
 
 @says "internal jle immediate with static folding and test a, a for 0"
+@tested "opt.test.compare_le"
 rule opt.x64.jle_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -739,9 +831,11 @@ rule opt.x64.jle_imm a, v, t
 end
 @says "signed <= 0 via test a, a or static fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_le"
 rule jle a:reg, v, t => opt.x64.jle_imm a, v, t
 @says "register-register jle with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_le"
 rule jle a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -759,6 +853,7 @@ rule jle a:reg, b:reg, t
 end
 
 @says "internal jgt immediate with static folding and test a, a for 0"
+@tested "opt.test.compare_gt"
 rule opt.x64.jgt_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -777,9 +872,11 @@ rule opt.x64.jgt_imm a, v, t
 end
 @says "signed > 0 via test a, a or static fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_gt"
 rule jgt a:reg, v, t => opt.x64.jgt_imm a, v, t
 @says "register-register jgt with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_gt"
 rule jgt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -798,11 +895,13 @@ end
 
 @says "unsigned < 0 is always false (elide branch)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_b"
 rule jb a:reg, v, t
 | v == 0 => fill 0
 end
 @says "register-register jb pass-through with self-elision and zero-RHS elision"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_b"
 rule jb a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -825,11 +924,13 @@ end
 
 @says "unsigned >= 0 is always true (unconditional jump)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ae"
 rule jae a:reg, v, t
 | v == 0 => jmp t
 end
 @says "register-register jae pass-through with self-fold and zero-RHS fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ae"
 rule jae a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -854,6 +955,7 @@ end
 
 @says "specialize lib/types.fi lea.f into single-instruction x86-64 LEA [b + off] while preserving TAL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.index"
 rule lea.f d:reg, b:reg, f:field
     rt.check b, fld_owner[f] + TY_PTR_STEP
     if (d != b) & (fld_off[f] != 0) & fits(32, fld_off[f])
@@ -873,6 +975,7 @@ end
 @says "specialize lib/types.fi idx.ptr: 1-instr SIB LEA for 2/4/8B elems, scratch t1 (no stack spill) otherwise"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (SIB)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.index"
 rule idx.ptr p:reg, i:reg
     rt.read p
     assert rt_ok[0] == 1, "idx.ptr requires a typed pointer register"
@@ -898,6 +1001,7 @@ end
 
 @says "typed lib/types.fi store-to-load forwarding for 8-byte fields"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.field"
 rule
     set b:reg, f:field, s:reg
     get d:reg, b, f
@@ -915,6 +1019,7 @@ end
 
 @says "fuse zero-then-add copy idiom into a single mov (when d != s)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.copy"
 rule
     set d:reg, 0
     add d, s:reg
@@ -924,6 +1029,7 @@ end
 
 @says "fuse mov d, s; add d, imm32 into single-instruction LEA d, [s + imm]"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_add_imm"
 rule
     mov d:reg, s:reg
     add d, v
@@ -944,6 +1050,7 @@ end
 
 @says "fuse mov d, s; add d, r into single-instruction LEA d, [s + r] (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_add"
 rule
     mov d:reg, s:reg
     add d, r:reg
@@ -962,8 +1069,18 @@ rule
     end
 end
 
+rule opt.test.mov_add
+    given
+        set r1, 0x100000000
+    when
+        mov r0, r1
+        add r0, r0
+    expect r0, 0x200000000
+end
+
 @says "fuse mov d, s; sub d, imm32 into single-instruction LEA d, [s - imm]"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_sub_imm"
 rule
     mov d:reg, s:reg
     sub d, v
@@ -984,6 +1101,7 @@ end
 
 @says "keep mov d, s; sub d, r on native reg path (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_sub_reg"
 rule
     mov d:reg, s:reg
     sub d, r:reg
@@ -998,6 +1116,7 @@ end
 
 @says "elide dead first constant load when immediately overwritten"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule
     set d:reg, a
     set d, b
@@ -1008,6 +1127,7 @@ end
 
 @says "cancel adjacent push/pop into register copy (or nothing when same reg)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.push_pop"
 rule
     push a:reg
     pop b:reg
@@ -1019,6 +1139,7 @@ end
 
 @says "adjacent store-to-load forwarding: replace immediate reload with mov (or elide)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.forward"
 rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]
@@ -1030,11 +1151,44 @@ rule
 end
 
 @says "tail-call optimization: replace call t; return with jmp t"
-@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+@tested "opt.test.tail"
 rule
     call t
     return
 =>
     opt.gk.kill_all
     jmp t
+end
+
+rule opt.test.sib
+    given
+        set r1, 9
+        set r2, 2
+    when
+        lea r0, [r1 + r2 * 2 + 1]
+    expect r0, 14
+end
+
+rule opt.test.rsp
+    given
+        set r1, 9
+    when
+        mov r0, r1
+        add r0, rsp
+        sub r0, rsp
+    expect r0, 9
+end
+
+rule opt.test.sys
+    given
+        set r0, 1
+        lea r1, scratch
+        set r2, 0
+    when
+        jmp .run
+    .write:
+        sys.write
+    .run:
+        call .write
+    expect rax, 0
 end

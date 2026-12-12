@@ -20,7 +20,7 @@ include "opt-ghost.fi"
 ; ---- Leaf-function begin/return elision & ABI ghost invalidation ----
 
 @says "elide push lr in leaf functions (zero calls/devs between begin and next begin)"
-@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+@tested "opt.test.call"
 rule begin
     opt.fn.enter
     if opt_fn_leaf == 0
@@ -29,7 +29,7 @@ rule begin
 end
 
 @says "elide pop lr in leaf functions (emit bare ret when begin did not push lr)"
-@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+@tested "opt.test.call"
 rule return
     opt.fn.qleaf
     opt.gk.kill_all
@@ -42,36 +42,42 @@ rule return
 end
 
 @says "mark enclosing function non-leaf and invalidate ghost block state on call"
+@tested "opt.test.call"
 rule call t
     opt.fn.mark_call
     bl t
 end
 
 @says "mark enclosing function non-leaf and invalidate ghost block state on indirect call"
+@tested "opt.test.tail"
 rule callr r:reg
     opt.fn.mark_call
     blr r
 end
 
 @says "mark enclosing function non-leaf and invalidate ghost block state on device call"
+@tested "opt.test.device"
 rule dev n
     opt.fn.mark_call
     next dev n
 end
 
 @says "invalidate ghost block state on C-ABI entry"
+@tested "opt.test.c_abi"
 rule c.enter
     opt.gk.kill_all
     next c.enter
 end
 
 @says "invalidate ghost block state on C-ABI exit"
+@tested "opt.test.c_abi"
 rule c.leave
     opt.gk.kill_all
     next c.leave
 end
 
 @says "invalidate ghost block state on Linux syscall helper"
+@tested "opt.test.sys"
 rule l.sys n
     opt.gk.kill_all
     next l.sys n
@@ -81,6 +87,7 @@ end
 
 @says "elide redundant constant load via intra-block ghost register tracking"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule set d:reg, v
     opt.require_const v
     opt.gk.qconst d
@@ -99,6 +106,7 @@ end
 
 @says "elide self-move and intra-block redundant copy/same-constant move via ghost registers"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule mov d:reg, s:reg
     opt.gk.qsame d, s
     if opt_q_same == 1
@@ -112,52 +120,80 @@ end
 ; ---- Memory loads & register-writing invalidation ----
 
 @says "invalidate ghost state on 64-bit load"
+@tested "opt.test.stack"
 rule ld d:reg, [b:reg + o]
     opt.require_const o
     ldr d, [b + o]
     opt.gk.kill d
 end
 @says "invalidate ghost state on 32-bit load"
+@tested "opt.test.loads"
 rule ld4 d:reg, [b:reg + o]
     opt.require_const o
     ldr4 d, [b + o]
     opt.gk.kill d
 end
 @says "invalidate ghost state on 8-bit load"
+@tested "opt.test.loads"
 rule ld1 d:reg, [b:reg + o]
     opt.require_const o
     ldrb d, [b + o]
     opt.gk.kill d
 end
 @says "invalidate ghost state on lea"
+@tested "opt.test.address"
 rule lea d:reg, t
     adr d, t
     opt.gk.kill d
 end
 @says "invalidate ghost state on getsp"
+@tested "opt.test.stack"
 rule getsp d:reg
     next getsp d
     opt.gk.kill d
 end
 @says "invalidate ghost state on pop"
+@tested "opt.test.stack"
 rule pop d:reg
     next pop d
     opt.gk.kill d
 end
 @says "invalidate ghost state on div"
+@tested "opt.test.self_div"
 rule div d:reg, s:reg
     udiv d, d, s
     opt.gk.kill d
 end
+
+rule opt.test.self_div
+    given
+        set r0, 10
+    when
+        div r0, r0
+    expect r0, 1
+end
+
 @says "invalidate ghost state on rem"
+@tested "opt.test.remainder"
 rule rem d:reg, s:reg
     udiv t1, d, s
     msub d, t1, s, d
     opt.gk.kill d
 end
 
+rule opt.test.remainder
+    given
+        set r2, 10
+        set r6, 3
+    when
+        rem r2, r6
+    expect r2, 1
+end
+
+
 @says "constant-fold shl when d holds a known block constant, else lsl + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shl"
 rule shl d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -172,6 +208,7 @@ end
 
 @says "constant-fold shr when d holds a known non-negative constant, else lsr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shr"
 rule shr d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -191,6 +228,7 @@ end
 
 @says "constant-fold sar when d holds a known constant, else asr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sar"
 rule sar d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -206,6 +244,7 @@ end
 ; ---- Compare-with-zero branches (CBZ / CBNZ) & ghost constant propagation ----
 
 @says "internal jeq immediate with static folding and single-instruction CBZ for 0"
+@tested "opt.test.compare_eq"
 rule opt.a64.jeq_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -223,9 +262,11 @@ rule opt.a64.jeq_imm a, v, t
 end
 @says "fuse compare-with-zero equal branch into single-instruction CBZ or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_eq"
 rule jeq a:reg, v, t => opt.a64.jeq_imm a, v, t
 @says "register-register jeq with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_eq"
 rule jeq a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -249,6 +290,7 @@ rule jeq a:reg, b:reg, t
 end
 
 @says "internal jne immediate with static folding and single-instruction CBNZ for 0"
+@tested "opt.test.compare_ne"
 rule opt.a64.jne_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -266,9 +308,11 @@ rule opt.a64.jne_imm a, v, t
 end
 @says "fuse compare-with-zero not-equal branch into single-instruction CBNZ or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ne"
 rule jne a:reg, v, t => opt.a64.jne_imm a, v, t
 @says "register-register jne with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ne"
 rule jne a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -292,6 +336,7 @@ rule jne a:reg, b:reg, t
 end
 
 @says "signed < with static constant folding"
+@tested "opt.test.compare_lt"
 rule opt.a64.jlt_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -304,8 +349,10 @@ rule opt.a64.jlt_imm a, v, t
     end
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_lt"
 rule jlt a:reg, v, t => opt.a64.jlt_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_lt"
 rule jlt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -323,6 +370,7 @@ rule jlt a:reg, b:reg, t
 end
 
 @says "signed >= with static constant folding"
+@tested "opt.test.compare_ge"
 rule opt.a64.jge_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -335,8 +383,10 @@ rule opt.a64.jge_imm a, v, t
     end
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ge"
 rule jge a:reg, v, t => opt.a64.jge_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ge"
 rule jge a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -354,6 +404,7 @@ rule jge a:reg, b:reg, t
 end
 
 @says "signed <= with static constant folding"
+@tested "opt.test.compare_le"
 rule opt.a64.jle_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -366,8 +417,10 @@ rule opt.a64.jle_imm a, v, t
     end
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_le"
 rule jle a:reg, v, t => opt.a64.jle_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_le"
 rule jle a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -385,6 +438,7 @@ rule jle a:reg, b:reg, t
 end
 
 @says "signed > with static constant folding"
+@tested "opt.test.compare_gt"
 rule opt.a64.jgt_imm a, v, t
     opt.gk.qconst a
     if (opt_q_hit == 1) & (v == v)
@@ -397,8 +451,10 @@ rule opt.a64.jgt_imm a, v, t
     end
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_gt"
 rule jgt a:reg, v, t => opt.a64.jgt_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_gt"
 rule jgt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -417,11 +473,13 @@ end
 
 @says "unsigned < 0 is always false (elide branch)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_b"
 rule jb a:reg, v, t
 | v == 0 => fill 0
 end
 @says "register-register jb pass-through with self/zero-RHS elision"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_b"
 rule jb a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -444,11 +502,13 @@ end
 
 @says "unsigned >= 0 is always true (unconditional branch)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ae"
 rule jae a:reg, v, t
 | v == 0 => b t
 end
 @says "register-register jae pass-through with self/zero-RHS fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.compare_ae"
 rule jae a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -472,6 +532,7 @@ end
 ; ---- Arithmetic & logical immediate encodings + ghost constant folding/propagation ----
 
 @says "internal immediate add with ghost constant folding and elision of 0"
+@tested "opt.test.add"
 rule opt.a64.add_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -488,9 +549,11 @@ rule opt.a64.add_imm d, v
 end
 @says "add immediate: ghost constant fold or elide 0"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.add"
 rule add d:reg, v => opt.a64.add_imm d, v
 @says "add reg-reg: propagate known constant RHS, else 3-op ADD"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.add"
 rule add d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -503,6 +566,7 @@ rule add d:reg, s:reg
 end
 
 @says "internal immediate sub with ghost constant folding and elision of 0"
+@tested "opt.test.sub"
 rule opt.a64.sub_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -519,9 +583,11 @@ rule opt.a64.sub_imm d, v
 end
 @says "sub immediate: ghost constant fold or elide 0"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sub"
 rule sub d:reg, v => opt.a64.sub_imm d, v
 @says "sub reg-reg: zero on d==s, propagate known constant RHS, else 3-op SUB"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sub"
 rule sub d:reg, s:reg
     if d == s
         set d, 0
@@ -538,6 +604,7 @@ rule sub d:reg, s:reg
 end
 
 @says "internal AArch64 logical bitmask AND immediate emitter"
+@tested "opt.test.and"
 rule opt.a64.and_imm_raw d, v
 | v == 0 => set d, 0
 | v == -1 => fill 0
@@ -602,6 +669,7 @@ rule opt.a64.and_imm_raw d, v
 end
 
 @says "internal immediate and with ghost constant folding"
+@tested "opt.test.and"
 rule opt.a64.and_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -613,9 +681,11 @@ rule opt.a64.and_imm d, v
 end
 @says "single-instruction AND with AArch64 logical bitmask immediates and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.and"
 rule and d:reg, v => opt.a64.and_imm d, v
 @says "and reg-reg: elide d==s, propagate known constant RHS, else 3-op AND"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.and"
 rule and d:reg, s:reg
     if d == s
         fill 0
@@ -632,6 +702,7 @@ rule and d:reg, s:reg
 end
 
 @says "internal AArch64 logical bitmask ORR immediate emitter"
+@tested "opt.test.or"
 rule opt.a64.or_imm_raw d, v
 | v == 0 => fill 0
 | v == -1 => set d, -1
@@ -678,6 +749,7 @@ rule opt.a64.or_imm_raw d, v
 end
 
 @says "internal immediate or with ghost constant folding"
+@tested "opt.test.or"
 rule opt.a64.or_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -689,9 +761,11 @@ rule opt.a64.or_imm d, v
 end
 @says "single-instruction ORR with AArch64 logical bitmask immediates and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.or"
 rule or d:reg, v => opt.a64.or_imm d, v
 @says "or reg-reg: elide d==s, propagate known constant RHS, else 3-op ORR"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.or"
 rule or d:reg, s:reg
     if d == s
         fill 0
@@ -708,6 +782,7 @@ rule or d:reg, s:reg
 end
 
 @says "internal AArch64 logical bitmask EOR immediate emitter"
+@tested "opt.test.xor"
 rule opt.a64.xor_imm_raw d, v
 | v == 0 => fill 0
 | v == -1
@@ -741,6 +816,7 @@ rule opt.a64.xor_imm_raw d, v
 end
 
 @says "internal immediate xor with ghost constant folding"
+@tested "opt.test.xor"
 rule opt.a64.xor_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -752,9 +828,11 @@ rule opt.a64.xor_imm d, v
 end
 @says "single-instruction EOR with AArch64 logical bitmask immediates, MVN for -1, and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.xor"
 rule xor d:reg, v => opt.a64.xor_imm d, v
 @says "xor reg-reg: zero on d==s, propagate known constant RHS, else 3-op EOR"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.xor"
 rule xor d:reg, s:reg
     if d == s
         set d, 0
@@ -772,6 +850,7 @@ end
 
 @says "internal multiply strength reduction: shift (2^k) or shifted-reg ADD (*3/*5/*9)"
 @from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
+@tested "opt.test.mul"
 rule opt.a64.mul_imm_raw d, v
 | v == 0 => set d, 0
 | v == 1 => fill 0
@@ -799,6 +878,7 @@ rule opt.a64.mul_imm_raw d, v
 end
 
 @says "internal immediate mul with ghost constant folding"
+@tested "opt.test.mul"
 rule opt.a64.mul_imm d, v
     opt.gk.qconst d
     if (opt_q_hit == 1) & (v == v)
@@ -810,9 +890,11 @@ rule opt.a64.mul_imm d, v
 end
 @says "strength-reduce multiply by constant with ghost constant folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mul"
 rule mul d:reg, v => opt.a64.mul_imm d, v
 @says "mul reg-reg: propagate known constant RHS into shift/ADD-lsl, else 3-op MUL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mul"
 rule mul d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -828,6 +910,7 @@ end
 
 @says "specialize lib/types.fi lea.f into single 3-op AArch64 ADD d, b, off while preserving TAL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.index"
 rule lea.f d:reg, b:reg, f:field
     rt.check b, fld_owner[f] + TY_PTR_STEP
     if (d != b) & (fld_off[f] != 0) & (fld_off[f] >= 0) & (fld_off[f] < 4096)
@@ -847,6 +930,7 @@ end
 @says "specialize lib/types.fi idx.ptr: 1-instr ADD shifted-reg for 2..64B powers of 2, scratch t1 otherwise"
 @from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.index"
 rule idx.ptr p:reg, i:reg
     rt.read p
     assert rt_ok[0] == 1, "idx.ptr requires a typed pointer register"
@@ -897,6 +981,7 @@ end
 
 @says "fuse adjacent lib/types.fi 8-byte struct field gets into single AArch64 LDP while preserving TAL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.typed_pair"
 rule
     get d1:reg, b:reg, f1:field
     get d2:reg, b, f2:field
@@ -911,6 +996,7 @@ end
 
 @says "fuse adjacent lib/types.fi 8-byte struct field sets into single AArch64 STP while preserving TAL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.typed_pair"
 rule
     set b:reg, f1:field, s1:reg
     set b, f2:field, s2:reg
@@ -923,6 +1009,7 @@ end
 
 @says "typed lib/types.fi store-to-load forwarding for 8-byte fields"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.field"
 rule
     set b:reg, f:field, s:reg
     get d:reg, b, f
@@ -942,6 +1029,7 @@ end
 
 @says "fuse 64-bit load [p + 0] + pointer increment into single AArch64 LDR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_add_imm"
 rule
     ld d:reg, [p:reg + 0]
     add p, v
@@ -952,6 +1040,7 @@ rule
 end
 @says "keep 64-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_add_reg"
 rule
     ld d:reg, [p:reg + 0]
     add p, r:reg
@@ -964,6 +1053,7 @@ end
 
 @says "fuse 64-bit load [p + 0] + pointer decrement into single AArch64 LDR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_sub_imm"
 rule
     ld d:reg, [p:reg + 0]
     sub p, v
@@ -974,6 +1064,7 @@ rule
 end
 @says "keep 64-bit load + reg sub on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_sub_reg"
 rule
     ld d:reg, [p:reg + 0]
     sub p, r:reg
@@ -986,6 +1077,7 @@ end
 
 @says "fuse 64-bit store [p + 0] + pointer increment into single AArch64 STR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_add_imm"
 rule
     st [p:reg + 0], s:reg
     add p, v
@@ -995,6 +1087,7 @@ rule
 end
 @says "keep 64-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_add_reg"
 rule
     st [p:reg + 0], s:reg
     add p, r:reg
@@ -1006,6 +1099,7 @@ end
 
 @says "fuse 64-bit store [p + 0] + pointer decrement into single AArch64 STR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_sub_imm"
 rule
     st [p:reg + 0], s:reg
     sub p, v
@@ -1015,6 +1109,7 @@ rule
 end
 @says "keep 64-bit store + reg sub on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post8_sub_reg"
 rule
     st [p:reg + 0], s:reg
     sub p, r:reg
@@ -1027,6 +1122,7 @@ end
 @says "fuse 8-bit load [p + 0] + pointer increment into single AArch64 LDRB post-index"
 @from "Arm ARM A-profile, C6.2 LDRB (immediate, post-index): 0x38400400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post1_add_imm"
 rule
     ld1 d:reg, [p:reg + 0]
     add p, v
@@ -1037,6 +1133,7 @@ rule
 end
 @says "keep 8-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post1_add_reg"
 rule
     ld1 d:reg, [p:reg + 0]
     add p, r:reg
@@ -1050,6 +1147,7 @@ end
 @says "fuse 8-bit store [p + 0] + pointer increment into single AArch64 STRB post-index"
 @from "Arm ARM A-profile, C6.2 STRB (immediate, post-index): 0x38000400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post1_add_imm"
 rule
     st1 [p:reg + 0], s:reg
     add p, v
@@ -1059,6 +1157,7 @@ rule
 end
 @says "keep 8-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post1_add_reg"
 rule
     st1 [p:reg + 0], s:reg
     add p, r:reg
@@ -1071,6 +1170,7 @@ end
 @says "fuse 32-bit load [p + 0] + pointer increment into single AArch64 LDR (32-bit) post-index"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index, 32-bit): 0xB8400400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post4_add_imm"
 rule
     ld4 d:reg, [p:reg + 0]
     add p, v
@@ -1081,6 +1181,7 @@ rule
 end
 @says "keep 32-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post4_add_reg"
 rule
     ld4 d:reg, [p:reg + 0]
     add p, r:reg
@@ -1094,6 +1195,7 @@ end
 @says "fuse 32-bit store [p + 0] + pointer increment into single AArch64 STR (32-bit) post-index"
 @from "Arm ARM A-profile, C6.2 STR (immediate, post-index, 32-bit): 0xB8000400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post4_add_imm"
 rule
     st4 [p:reg + 0], s:reg
     add p, v
@@ -1103,6 +1205,7 @@ rule
 end
 @says "keep 32-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.post4_add_reg"
 rule
     st4 [p:reg + 0], s:reg
     add p, r:reg
@@ -1116,6 +1219,7 @@ end
 
 @says "fuse zero-then-add copy idiom into a single mov (when d != s)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.copy"
 rule
     set d:reg, 0
     add d, s:reg
@@ -1125,6 +1229,7 @@ end
 
 @says "fuse 2-op mov d, s; add d, imm12 into 3-op AArch64 ADD d, s, imm12"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_add_imm"
 rule
     mov d:reg, s:reg
     add d, v
@@ -1141,6 +1246,7 @@ end
 
 @says "fuse 2-op mov d, s; add d, r into 3-op AArch64 ADD d, s, r (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_add_reg"
 rule
     mov d:reg, s:reg
     add d, r:reg
@@ -1155,6 +1261,7 @@ end
 
 @says "fuse 2-op mov d, s; sub d, imm12 into 3-op AArch64 SUB d, s, imm12"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_sub_imm"
 rule
     mov d:reg, s:reg
     sub d, v
@@ -1171,6 +1278,7 @@ end
 
 @says "fuse 2-op mov d, s; sub d, r into 3-op AArch64 SUB d, s, r (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_sub_reg"
 rule
     mov d:reg, s:reg
     sub d, r:reg
@@ -1185,6 +1293,7 @@ end
 
 @says "fuse mov d, s; and d, r into 3-op AArch64 AND d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_and_reg"
 rule
     mov d:reg, s:reg
     and d, r:reg
@@ -1199,6 +1308,7 @@ end
 
 @says "fuse mov d, s; or d, r into 3-op AArch64 ORR d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_or_reg"
 rule
     mov d:reg, s:reg
     or d, r:reg
@@ -1213,6 +1323,7 @@ end
 
 @says "fuse mov d, s; xor d, r into 3-op AArch64 EOR d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_xor_reg"
 rule
     mov d:reg, s:reg
     xor d, r:reg
@@ -1227,6 +1338,7 @@ end
 
 @says "fuse mov d, s; mul d, r into 3-op AArch64 MUL d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.mov_mul_reg"
 rule
     mov d:reg, s:reg
     mul d, r:reg
@@ -1241,6 +1353,7 @@ end
 
 @says "fuse mov d, s; shl d, n into 3-op AArch64 LSL d, s, n"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shl"
 rule
     mov d:reg, s:reg
     shl d, n
@@ -1252,6 +1365,7 @@ end
 
 @says "fuse mov d, s; shr d, n into 3-op AArch64 LSR d, s, n"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.shr"
 rule
     mov d:reg, s:reg
     shr d, n
@@ -1263,6 +1377,7 @@ end
 
 @says "fuse mov d, s; sar d, n into 3-op AArch64 ASR d, s, n"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.sar"
 rule
     mov d:reg, s:reg
     sar d, n
@@ -1274,6 +1389,7 @@ end
 
 @says "fuse adjacent 64-bit loads at consecutive 8-byte offsets into single LDP"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.pair"
 rule
     ld d1:reg, [b:reg + o1]
     ld d2:reg, [b + o2]
@@ -1287,6 +1403,7 @@ end
 
 @says "fuse adjacent 64-bit stores at consecutive 8-byte offsets into single STP"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.pair"
 rule
     st [b:reg + o1], s1:reg
     st [b + o2], s2:reg
@@ -1298,6 +1415,7 @@ end
 
 @says "adjacent store-to-load forwarding: replace immediate reload with mov (or elide)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.forward"
 rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]
@@ -1311,6 +1429,7 @@ end
 
 @says "elide dead first constant load when immediately overwritten"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.constant"
 rule
     set d:reg, a
     set d, b
@@ -1321,6 +1440,7 @@ end
 
 @says "cancel adjacent push/pop into register copy (or nothing when same reg)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
+@tested "opt.test.push_pop"
 rule
     push a:reg
     pop b:reg
@@ -1331,7 +1451,7 @@ rule
 end
 
 @says "tail-call optimization: branch directly (skipping pop lr on leaf functions)"
-@tested "spikes/opt_check.py + tests/run.py (QEMU)"
+@tested "opt.test.tail"
 rule
     call t
     return
@@ -1344,4 +1464,177 @@ rule
         pop lr
         b t
     end
+end
+
+rule opt.test.sys
+    given
+        set r0, 1
+        lea r1, scratch
+        set r2, 0
+    when
+        jmp .run
+    .write:
+        sys.write
+    .run:
+        call .write
+    expect r0, 0
+end
+
+rule opt.test.pair
+    given
+        lea r2, scratch
+        set r0, 10
+        set r1, 13
+    when
+        st [r2 + 0], r0
+        st [r2 + 8], r1
+        ld r3, [r2 + 0]
+        ld r4, [r2 + 8]
+        sub r4, r3
+    expect r4, 3
+end
+
+rule opt.test.typed_pair
+    given
+        lea r2, scratch
+        as r2, *Pair
+        set r0, 10
+        set r1, 13
+        as r0, t.u64
+        as r1, t.u64
+    when
+        set r2, Pair.a, r0
+        set r2, Pair.b, r1
+        get r3, r2, Pair.a
+        get r4, r2, Pair.b
+        sub r4, r3
+    expect r4, 3
+end
+
+rule opt.test.post8_add_imm
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st [r1 + 0], r0
+        add r1, 8
+        ld r4, [r2 + 0]
+        add r2, 8
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post8_add_reg
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st [r1 + 0], r0
+        add r1, r3
+        ld r4, [r2 + 0]
+        add r2, r3
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post8_sub_imm
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st [r1 + 0], r0
+        sub r1, 8
+        ld r4, [r2 + 0]
+        sub r2, 8
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post8_sub_reg
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st [r1 + 0], r0
+        sub r1, r3
+        ld r4, [r2 + 0]
+        sub r2, r3
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post1_add_imm
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st1 [r1 + 0], r0
+        add r1, 8
+        ld1 r4, [r2 + 0]
+        add r2, 8
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post1_add_reg
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st1 [r1 + 0], r0
+        add r1, r3
+        ld1 r4, [r2 + 0]
+        add r2, r3
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post4_add_imm
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st4 [r1 + 0], r0
+        add r1, 8
+        ld4 r4, [r2 + 0]
+        add r2, 8
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
+end
+
+rule opt.test.post4_add_reg
+    given
+        lea r1, scratch + 16
+        set r3, 8
+        set r0, 11
+        mov r2, r1
+    when
+        st4 [r1 + 0], r0
+        add r1, r3
+        ld4 r4, [r2 + 0]
+        add r2, r3
+        sub r1, r2
+        add r4, r1
+    expect r4, 11
 end

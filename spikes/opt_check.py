@@ -2,17 +2,17 @@
 """Formal Z3 SMT proofs, byte-identity, and provenance gate for lib/opt-{x64,a64,rv64}.fi.
 
 Verifies:
-1. Every specialized rule arm and multi-statement shape in lib/opt-{x64,a64,rv64}.fi
-   is formally equivalent to unoptimized Lira lowering over all 2^64 register values
-   and arbitrary memory states (z3 QF_ABV unsat), including aliasing edge cases
-   (r6/rax=0 on x64, r0/x0=0 on a64, rbp/r13 zero-offset loads, d == r, d == s).
+1. Inline Fiat examples exercise the named rule in the final round, with matching
+   results before and after optimization. Z3 checks both versions of the proof
+   corpus against the expected register, memory, stack and branch effects.
 2. Source-level `with "lib/opt-<arch>.fi"` and CLI `--with lib/opt-<arch>.fi` produce
    byte-identical output across fiat0 and build/fiat.
 3. `--provenance`, `--why`, `--trace`, and `--coverage` account for every byte and
    attribute both single-statement rules and multi-statement shapes with `overlay: true`
    and `@says`/`@proven`/`@tested` annotations.
 """
-import importlib.util, json, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIAT = os.path.join(ROOT, 'build', 'fiat')
@@ -26,7 +26,13 @@ bv64 = prove.bv64
 load_le = prove.load_le
 store_le = prove.store_le
 
-def build_opt_cases():
+def saved_slot(arch, regs, sp, name):
+    """Plain push/pop leaves the saved value below the restored stack pointer."""
+    addr = f'(bvsub init_r{sp} {bv64(prove.ARCH_INFO[arch][4])})'
+    return store_le('init_mem', addr, f'init_r{regs[name]}', 8)
+
+
+def build_opt_cases(plain=False):
     """Return list of (label, asm_str, spec_fn) exercising every rule arm & shape in lib/opt-*.fi."""
     def reg(m, name): return f'init_r{m[name]}'
     def sp(s): return f'init_r{s}'
@@ -87,6 +93,10 @@ def build_opt_cases():
         ('jb',  lambda a, b: f'(bvult {a} {b})'),
         ('jae', lambda a, b: f'(bvuge {a} {b})'),
     ]:
+        cases.append((f'cset.{op[1:]}', f'cset.{op[1:]} r0, r1, r2',
+                      lambda a, m, s, e, cmpfn=cmpfn: (
+                          {m['r0']: f'(ite {cmpfn(reg(m,"r1"), reg(m,"r2"))} {bv64(1)} {bv64(0)})'},
+                          'init_mem', bv64(e), [])))
         cases.append((f'{op} r0,0', f'{op} r0, 0, target',
                       lambda a, m, s, e, cmpfn=cmpfn: (
                           {}, 'init_mem', f'(ite {cmpfn(reg(m,"r0"), bv64(0))} {bv64(e + 4)} {bv64(e)})', [])))
@@ -144,9 +154,9 @@ def build_opt_cases():
     cases.append(('shape dead set', 'set r0, 123\nset r0, 456',
                   lambda a, m, s, e: ({m['r0']: bv64(456)}, 'init_mem', bv64(e), [])))
     cases.append(('shape push+pop same', 'push r0\npop r0',
-                  lambda a, m, s, e: ({}, 'init_mem', bv64(e), [])))
+                  lambda a, m, s, e: ({}, saved_slot(a, m, s, 'r0') if plain else 'init_mem', bv64(e), [])))
     cases.append(('shape push+pop diff', 'push r1\npop r0',
-                  lambda a, m, s, e: ({m['r0']: reg(m, 'r1')}, 'init_mem', bv64(e), [])))
+                  lambda a, m, s, e: ({m['r0']: reg(m, 'r1')}, saved_slot(a, m, s, 'r1') if plain else 'init_mem', bv64(e), [])))
     cases.append(('shape st+ld diff', 'st [r2 + 16], r1\nld r0, [r2 + 16]',
                   lambda a, m, s, e: ({m['r0']: reg(m, 'r1')},
                                       store_le('init_mem', f'(bvadd {reg(m,"r2")} {bv64(16)})', reg(m, 'r1'), 8),
@@ -267,9 +277,28 @@ def build_opt_cases():
     cases.append(('ghost kill shlv r3', 'set r3, 2\nshrv r0, r1\nshlv r3, r3\nadd r3, 1',
                   lambda a, m, s, e: ({m['r0']: f'(bvlshr {reg(m,"r0")} (bvand {reg(m,"r1")} {bv64(63)}))',
                                        m['r3']: bv64(9)}, 'init_mem', bv64(e), [])))
+    for op, expr in [('and', 'bvand'), ('or', 'bvor'), ('xor', 'bvxor')]:
+        cases.append((f'mov+{op} immediate', f'mov r0, r1\n{op} r0, 7',
+                      lambda a, m, s, e, expr=expr: (
+                          {m['r0']: f'({expr} {reg(m,"r1")} {bv64(7)})'}, 'init_mem', bv64(e), [])))
+    for op, expr in [('shr', 'bvlshr'), ('sar', 'bvashr')]:
+        cases.append((op, f'{op} r0, 3', lambda a, m, s, e, expr=expr: (
+            {m['r0']: f'({expr} {reg(m,"r0")} {bv64(3)})'}, 'init_mem', bv64(e), [])))
+    for op, sz in [('ld', 8), ('ld4', 4), ('st', 8), ('st4', 4), ('st1', 1)]:
+        for step in (['sub'] if op == 'ld' else ['add', 'sub'] if op == 'st' else ['add']):
+            load = op.startswith('ld')
+            args = 'r0, [r1 + 0]' if load else '[r1 + 0], r0'
+            def pointer_step(a, m, s, e, step=step, sz=sz, load=load):
+                ptr, val = reg(m, 'r1'), reg(m, 'r0')
+                writes = {m['r1']: f'(bv{step} {ptr} {reg(m,"r2")})'}
+                if load:
+                    writes[m['r0']] = load_le('init_mem', ptr, sz)
+                mem = 'init_mem' if load else store_le('init_mem', ptr, val, sz)
+                return writes, mem, bv64(e), []
+            cases.append((f'{op}+{step} reg', f'{op} {args}\n{step} r1, r2', pointer_step))
     return cases
 
-def build_types_cases():
+def build_types_cases(plain=False):
     """Return (preamble, cases) proving direct lib/types.fi specializations in lib/opt-*.fi."""
     def reg(m, name): return f'init_r{m[name]}'
     types_inc = os.path.join(ROOT, 'lib', 'types.fi')
@@ -306,7 +335,7 @@ def build_types_cases():
         cases.append((f'types idx.ptr *{elem_sz}', f'as r1, *{ty}\nidx.ptr r1, r2',
                       lambda a, m, s, e, elem_sz=elem_sz: (
                           {m['r1']: f'(bvadd {reg(m,"r1")} (bvmul {reg(m,"r2")} {bv64(elem_sz)}))'},
-                          'init_mem', bv64(e), [])))
+                          saved_slot(a, m, s, 'r6') if plain and elem_sz > 1 else 'init_mem', bv64(e), [])))
     # Typed adjacent get;get (LDP on a64) and set;set (STP on a64) and set;get forwarding
     cases.append(('types get+get pair', 'as r2, *Pair\nget r0, r2, Pair.a\nget r1, r2, Pair.b',
                   lambda a, m, s, e: ({
@@ -368,43 +397,128 @@ def test_constant_operands():
                         arch, fiat, body, result.stderr)
 
 
-def test_x64_div():
-    """Read back the destination after DIV and after restoring both implicit registers."""
-    qemu = shutil.which('qemu-x86_64') or 'qemu-x86_64-static'
+def exercise_hits(trace):
+    """Only credit matches below opt.exercise in the final settling round."""
+    last = None
+    hits, exercise = set(), set()
+    with trace.open() as events:
+        for line in events:
+            event = json.loads(line)
+            if last != event['round']:
+                last = event['round']
+                hits.clear()
+                exercise.clear()
+            if event.get('rule', '').startswith('opt.exercise@') or event['parent'] in exercise:
+                exercise.add(event['id'])
+                if event.get('overlay'):
+                    hits.add((Path(event['file']).name, event['line']))
+    return hits
+
+
+def qemu_for(arch):
+    name = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}[arch]
+    return shutil.which(name) or name + '-static'
+
+
+def test_inline(arch, coverage):
+    # The overlay defines dormant examples. Copy just the example into the plain
+    # source so both builds expand the same Fiat shape without importing any rewrites.
+    opt = Path(ROOT, 'lib', f'opt-{arch}.fi')
+    examples = {}
+    for path in (opt, Path(ROOT, 'lib', 'opt-ghost.fi')):
+        text = path.read_text()
+        for name, body in re.findall(r'^rule (opt\.test\.[\w.]+)[ \t]*\n(.*?)^end\s*$', text, re.M | re.S):
+            assert name not in examples, f'duplicate example {name}'
+            examples[name] = body
+
     with tempfile.TemporaryDirectory() as td:
-        src = os.path.join(td, 'division.fi')
-        binary = os.path.join(td, 'division')
-        for op, d, s, expected in [('div', 'r0', 'r1', 3), ('div', 'r0', 'r0', 1),
-                                    ('div', 'r6', 'r2', 3), ('rem', 'r2', 'r6', 1)]:
-            with open(src, 'w') as f:
-                f.write(f'''include "{ROOT}/lib/lira-x64.fi"
+        src, binary = Path(td, 'example.fi'), Path(td, 'example')
+        for name, body in examples.items():
+            outcome = body.strip().splitlines()[-1].split()[0]
+            assert outcome in ('expect', 'observe', 'reject'), name
+            expected = None
+            for flags in ([], ['--with', opt]):
+                fixture = '' if flags else f'rule {name}\n{body}end\n'
+                src.write_text(f'''include "{ROOT}/lib/lira-{arch}.fi"
 include "{ROOT}/lib/elf.fi"
 include "{ROOT}/lib/linux.fi"
+include "{ROOT}/spikes/opt-test.fi"
+include "{ROOT}/lib/types.fi"
+struct Pair
+    field Pair.a :: t.u64
+    field Pair.b :: t.u64
+struct.end
+scratch:
+    emit 8, 0x1234567887654321, 0, 0, 0, 0
+{fixture}
 main:
     begin
-    set {s}, 3
-    set {d}, 10
-    {op} {d}, {s}
-    mov r0, {d}
-    dev DEV_EXIT
+    {name}
 image_end:
 org image_end + 8192
 bss_end:
 ''')
-            for fiat in (FIAT0, FIAT):
-                subprocess.run([fiat, '--with', f'{ROOT}/lib/opt-x64.fi', src, binary], check=True)
-                os.chmod(binary, 0o755)
-                result = subprocess.run([qemu, binary]).returncode
-                assert result == expected, (fiat, op, d, s, result, expected)
+                trace = Path(td, 'events')
+                command = [FIAT, '--trace', trace, *flags] if flags else [FIAT]
+                if outcome == 'reject':
+                    result = subprocess.run([*command, src, binary], capture_output=True)
+                    assert result.returncode > 0 and b'constant' in result.stderr, (arch, name, result.stderr)
+                    if flags:
+                        coverage.setdefault(name, []).append(result.stderr)
+                    continue
+                subprocess.run([*command, src, binary], check=True)
+                bootstrap = Path(td, 'bootstrap')
+                subprocess.run([FIAT0, *flags, src, bootstrap], check=True)
+                assert bootstrap.read_bytes() == binary.read_bytes(), (arch, name, flags, 'bootstrap differs')
+                binary.chmod(0o755)
+                got = subprocess.check_output([qemu_for(arch), binary], timeout=10)
+                assert len(got) == 8, (arch, name, got)
+                if expected is None:
+                    expected = binary.read_bytes()[-8:] if outcome == 'expect' else got
+                if outcome == 'expect':
+                    assert expected == binary.read_bytes()[-8:], (arch, name, 'expect changed')
+                assert got == expected, (arch, name, flags, got.hex(), expected.hex())
+                if flags:
+                    hits = exercise_hits(trace)
+                    for filename, number in hits:
+                        coverage.setdefault((filename, number), set()).add(name)
+    print(f'ok  {arch}: {len(examples)} inline examples plain and optimized')
+
+
+def check_examples(path, coverage):
+    """Each optimizer rule must name an example that actually chose it."""
+    count = 0
+    example = None
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        code = line.split(';', 1)[0].strip()
+        if not code:
+            continue
+        if code.startswith('@'):
+            match = re.fullmatch(r'@tested\s+"(opt\.test\.[\w.]+)"', code)
+            if match:
+                example = match[1]
+            continue
+        if code.split()[:1] == ['rule'] and not code.startswith('rule opt.test.'):
+            count += 1
+            where = f'{path.name}:{n} {code}'
+            assert example, f'{where} needs an inline @tested example'
+            # Refusals produce diagnostics instead of a successful assembly trace.
+            refusal = re.search(r'=> assert 0, "([^"]+)"', code)
+            if refusal:
+                errors = coverage.get(example, [])
+                assert errors and all(refusal[1].encode() in error for error in errors), where
+            else:
+                hits = coverage.get((path.name, n), set())
+                assert example in hits, f'{where} missed by {example} in when (hit by {sorted(hits)})'
+        example = None
+    print(f'ok  {path.name}: {count} rule and shape examples checked')
 
 
 def test_leaf_elision():
-    """Verify leaf-function begin/return elision shrinks leaf fns, preserves non-leaf fns, and runs under QEMU."""
-    qemu_for = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
+    """Verify stack elision on leaf functions and preservation on non-leaves."""
     with tempfile.TemporaryDirectory() as td:
         for arch in ('x64', 'a64', 'rv64'):
-            qemu_name = qemu_for[arch]
-            qemu = shutil.which(qemu_name) or shutil.which(f'{qemu_name}-static') or qemu_name
+            qemu = qemu_for(arch)
             inc_lira = os.path.join(ROOT, 'lib', f'lira-{arch}.fi')
             inc_elf = os.path.join(ROOT, 'lib', 'elf.fi')
             inc_lin = os.path.join(ROOT, 'lib', 'linux.fi')
@@ -550,34 +664,36 @@ def test_provenance():
             print(f'ok  {arch}: provenance + --why + --coverage + byte-identity ({len(d_base)}B -> {len(d_cli)}B, {len(ov_rules)} overlay rule/shape hits)')
 
 def main():
-    cases = build_opt_cases()
-    types_pre, types_cases = build_types_cases()
-    total = len(cases) + len(types_cases)
+    coverage = {}
+    for arch in ('x64', 'a64', 'rv64'):
+        test_inline(arch, coverage)
+        check_examples(Path(ROOT, 'lib', f'opt-{arch}.fi'), coverage)
+    check_examples(Path(ROOT, 'lib', 'opt-ghost.fi'), coverage)
+    if sys.argv[1:] == ['--inline']:
+        return 0
+    test_leaf_elision()
     failed = 0
     for arch in ('x64', 'a64', 'rv64'):
-        opt = os.path.join(ROOT, 'lib', f'opt-{arch}.fi')
-        ok_cnt = 0
-        for label, asm_str, spec_fn in cases:
-            ok, msg = prove.prove_case(arch, asm_str, spec_fn, fiat=FIAT0, overlay=opt)
-            if ok:
-                ok_cnt += 1
-            else:
-                failed += 1
-                print(f'  FAIL {arch:4s} {label:22s} -> {msg}', file=sys.stderr)
-        for label, asm_str, spec_fn in types_cases:
-            ok, msg = prove.prove_case(arch, asm_str, spec_fn, fiat=FIAT0, overlay=opt, preamble=types_pre)
-            if ok:
-                ok_cnt += 1
-            else:
-                failed += 1
-                print(f'  FAIL {arch:4s} {label:22s} -> {msg}', file=sys.stderr)
-        print(f'ok  {arch}: {ok_cnt}/{total} optimization rules & shapes formally proved (z3 QF_ABV unsat)')
+        opt = Path(ROOT, 'lib', f'opt-{arch}.fi')
+        for mode, overlay in [('plain', None), ('optimized', opt)]:
+            plain = overlay is None
+            pre, typed = build_types_cases(plain)
+            cases = build_opt_cases(plain)
+            passed = 0
+            for preamble, group in [('', cases), (pre, typed)]:
+                for label, asm, spec_fn in group:
+                    ok, msg = prove.prove_case(arch, asm, spec_fn, fiat=FIAT0, overlay=overlay,
+                                               preamble=preamble)
+                    if ok:
+                        passed += 1
+                    else:
+                        failed += 1
+                        print(f'FAIL {arch} {mode} {label}: {msg}', file=sys.stderr)
+            print(f'{arch} {mode}: {passed}/{len(cases)+len(typed)} proofs passed')
     if failed:
         return 1
     test_ghost_label_forget()
     test_constant_operands()
-    test_x64_div()
-    test_leaf_elision()
     test_provenance()
     return 0
 
