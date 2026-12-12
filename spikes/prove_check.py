@@ -58,6 +58,21 @@ def check_memory_coverage():
             assert f'rule {pattern} {missing}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing byte-load case in the native rule and address helper')
 
+def check_compare_coverage():
+    for arch, rules in (
+        ('x64', ('cmp d:reg, s:reg', 'jl t', 'x.jcc cc, t |')),
+        ('a64', ('cmp n:reg, m:reg', 'b.lt t', 'a.bcc cc, t |', 'b t')),
+        ('rv64', ('blt a:reg, b:reg, t', 'rv.bcc f3, s1, s2, t |', 'rv.b f3, s1, s2, off', 'rv.jal d, off')),
+    ):
+        delta = -prove.FAR_TARGET[arch]
+        omitted = ('jlt', ('r6', 'r0', delta))
+        cases = [case for case in prove.inputs(arch) if case[0] in prove.COMPARE and case != omitted]
+        diagnostics = missing_coverage(arch, cases)
+        detail = f'missing 1 required operand case (first: jlt r6, r0, origin + {delta})'
+        for rule in rules:
+            assert f'rule {rule} {detail}' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing far backward comparison case')
+
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
@@ -66,6 +81,7 @@ def main():
     print(r.stdout.strip())
     check_shift_coverage()
     check_memory_coverage()
+    check_compare_coverage()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.

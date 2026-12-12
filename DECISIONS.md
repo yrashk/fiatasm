@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Require native compare-and-branch traces for each portable relation at short and far targets (`#79`). The far backward omission now fails at the comparison and branch helpers even when the remaining cases prove. Update the representative targets if the lowering paths change. Keep the symbolic comparator and displacement proofs for the full ranges.
 - 2026-12-11. Require native memory traces for each portable width and register pair at offsets that exercise direct and materialized addressing (`#79`). A missing byte-load tuple now fails at its native encoding and helper. Use the symbolic displacement proofs for the full offset domain. Update the selected offsets if address lowering changes.
 - 2026-12-11. Extend the native arm inventory to AArch64 and RV64 (`#79`). List the portable operations that must exercise each helper so a proved case through a different caller cannot fill the gap. Add the remaining signatures as their operand and branch-path obligations are identified.
 - 2026-12-11. SSA values are block-local (`#111`, `docs/SSA.md`): a block uses only its parameters and its own definitions, and block parameter `i` always lives in pool register `i`. Every block is then straight-line code, branches need no agreement beyond those fixed homes, and loops need no lifetime extension. Producers pass live values as block arguments. Would change if the move cost at branches matters more than the simplicity, e.g. a dominance-based allocator emitted by a tool.
