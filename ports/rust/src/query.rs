@@ -11,6 +11,8 @@
 //! | `rules HEAD` | the rules for HEAD in the order `apply` tries them |
 //! | `class NAME` | the rules with a capture of class NAME, in model order |
 //! | `show ID` | the model of the rules and shapes whose identity is ID |
+//! | `means ID` | the meanings of the rules and standalone meanings with identity ID, as trees |
+//! | `notes @WORD` | the rules and shapes annotated @WORD, with those annotations |
 //!
 //! Recording is free when no query runs: `World::trace` is `None`, and `exec`, `apply_shape`
 //! and the arm choice in `apply` each check it once. With a [`Trace`], statements and shape
@@ -20,9 +22,10 @@
 
 use crate::error::{Error, Result};
 use crate::ids::{NodeId, RuleId, ShapeId};
-use crate::model::{node, place, rule_key, shape_key, toks, Line};
-use crate::token::{Tok, Where};
-use crate::world::{read_file, NodeKind, Pat, Reader, World};
+use crate::model::{digest, node, note_lines, pattern, place, quote, rule_key, shape_key, toks, Line};
+use crate::token::{Op, Tok, Where};
+use crate::world::{read_file, Arm, Extra, Meaning, NodeKind, Pat, Reader, World};
+use std::rc::Rc;
 use crate::{parse_program, settle_program};
 
 const VERSION: &[u8] = b"fiat-query 1";
@@ -189,6 +192,168 @@ fn model_nodes(path: &[u8], args: Vec<Vec<u8>>, overs: Vec<Vec<u8>>, read: Optio
     Ok((w, ns))
 }
 
+/// A meaning statement (SPEC 15) as a fully bracketed tree; expressions by SPEC 4 precedence.
+struct Tree<'a> {
+    w: &'a World,
+    t: &'a [Tok],
+    i: usize,
+    at: &'a Where,
+}
+
+type Tr<T> = std::result::Result<T, ()>;
+
+impl Tree<'_> {
+    fn op(&mut self, o: Op) -> bool {
+        if matches!(self.t.get(self.i), Some(Tok::Op(x)) if *x == o) {
+            self.i += 1;
+            return true;
+        }
+        false
+    }
+    fn need(&mut self, o: Op) -> Tr<()> {
+        if self.op(o) { Ok(()) } else { Err(()) }
+    }
+    fn end(&self, s: Line) -> Tr<Line> {
+        if self.i == self.t.len() { Ok(s) } else { Err(()) }
+    }
+    /// Comma-separated expressions after `(` up to its `)`.
+    fn args(&mut self) -> Tr<Vec<Line>> {
+        let mut a = Vec::new();
+        if self.op(Op::RParen) {
+            return Ok(a);
+        }
+        loop {
+            a.push(self.expr(1)?);
+            if self.op(Op::RParen) {
+                return Ok(a);
+            }
+            self.need(Op::Comma)?;
+        }
+    }
+    fn atom(&mut self) -> Tr<Line> {
+        let x = self.t.get(self.i).ok_or(())?;
+        self.i += 1;
+        match x {
+            Tok::Num(v) => Ok(v.to_string().into_bytes()),
+            Tok::Str(s) => Ok(quote(s)),
+            Tok::Op(Op::LParen) => {
+                let e = self.expr(1)?;
+                self.need(Op::RParen)?;
+                Ok(e)
+            }
+            Tok::Op(o @ (Op::Minus | Op::Tilde | Op::Bang)) => {
+                let u: &[u8] = match o {
+                    Op::Minus => b"(neg ",
+                    Op::Tilde => b"(not ",
+                    _ => b"(lnot ",
+                };
+                Ok(cat(&[u, &self.atom()?, b")"]))
+            }
+            Tok::Op(Op::Dollar) => Ok(b"$".to_vec()),
+            Tok::Id(s, _) => {
+                let n = self.w.name_of(*s);
+                if self.op(Op::LParen) {
+                    let mut o = cat(&[b"(", n]);
+                    for a in self.args()? {
+                        o = cat(&[&o, b" ", &a]);
+                    }
+                    o.push(b')');
+                    Ok(o)
+                } else if self.op(Op::LBracket) {
+                    let e = self.expr(1)?;
+                    self.need(Op::RBracket)?;
+                    Ok(cat(&[b"(index ", n, b" ", &e, b")"]))
+                } else {
+                    Ok(n.to_vec())
+                }
+            }
+            _ => Err(()),
+        }
+    }
+    fn expr(&mut self, lv: i32) -> Tr<Line> {
+        let mut a = self.atom()?;
+        while let Some(Tok::Op(o)) = self.t.get(self.i) {
+            let (o, p) = (*o, o.prec());
+            if p == 0 || p < lv {
+                break;
+            }
+            self.i += 1;
+            let b = self.expr(p + 1)?;
+            a = cat(&[b"(", o.as_str().as_bytes(), b" ", &a, b" ", &b, b")"]);
+        }
+        Ok(a)
+    }
+    /// One statement, without its `if`/`else`/`end` structure.
+    fn stmt(&mut self) -> Tr<Line> {
+        let Some(Tok::Id(h, _)) = self.t.first() else { return Err(()) };
+        let h = self.w.name_of(*h);
+        self.i = 1;
+        match h {
+            b"if" => {
+                let e = self.expr(1)?;
+                return self.end(cat(&[b"if ", &e]));
+            }
+            b"else" | b"end" => return self.end(h.to_vec()),
+            b"trap" => {
+                return match self.t {
+                    [_, Tok::Str(s)] => Ok(cat(&[b"trap ", &quote(s)])),
+                    _ => Err(()),
+                }
+            }
+            b"store" if self.op(Op::LParen) => {
+                let a = self.args()?;
+                if a.len() != 3 {
+                    return Err(());
+                }
+                return self.end(cat(&[b"store ", &a[0], b" ", &a[1], b" ", &a[2]]));
+            }
+            _ => {}
+        }
+        let dest = if self.op(Op::LBracket) {
+            let e = self.expr(1)?;
+            self.need(Op::RBracket)?;
+            cat(&[b"(index ", h, b" ", &e, b")"])
+        } else {
+            h.to_vec()
+        };
+        self.need(Op::Assign)?;
+        let e = self.expr(1)?;
+        self.end(if dest == b"pc" { cat(&[b"pc ", &e]) } else { cat(&[b"set ", &dest, b" ", &e]) })
+    }
+    fn bad(&self) -> Error {
+        Error::fatal(self.at, cat(&[b"not a meaning statement: ", &toks(self.w, self.t)]))
+    }
+}
+
+/// A meaning's statements as trees, two spaces per level under its header.
+fn means_lines(w: &World, m: &Meaning, out: &mut Vec<Line>) -> Result<()> {
+    let mut d = 1usize;
+    for t in &m.lines {
+        let mut x = Tree { w, t, i: 0, at: &m.at };
+        let s = x.stmt().map_err(|_| x.bad())?;
+        if s == b"else" || s == b"end" {
+            if d == 1 {
+                return Err(x.bad());
+            }
+            d -= 1;
+        }
+        let opens = s.starts_with(b"if ") || s == b"else";
+        out.push(cat(&[&vec![b' '; 2 * d], &s]));
+        if opens {
+            d += 1;
+        }
+    }
+    if d != 1 {
+        return Err(Error::fatal(&m.at, "means without end"));
+    }
+    Ok(())
+}
+
+/// A standalone meaning's identity: its head and the digest of its pattern line.
+fn means_key(w: &World, p: &[Pat]) -> Line {
+    cat(&[w.name_of(crate::head(p)), b"@", digest(&[cat(&[b"  pat ", &pattern(w, p)])]).as_bytes()])
+}
+
 fn die(msg: impl AsRef<[u8]>) -> Error {
     Error::fatal(&Where::default(), msg)
 }
@@ -272,7 +437,64 @@ pub fn query(path: &[u8], q: &[u8], args: Vec<Vec<u8>>, overs: Vec<Vec<u8>>, rea
                 node(&w, n, 0, &mut out);
             }
         }
-        _ => return Err(die("query: encode TEXT, line FILE:LINE, rules HEAD, class NAME or show ID")),
+        b"means" => {
+            let (w, ns) = model_nodes(path, args, overs, read)?;
+            let mut hits = 0;
+            for n in ns {
+                let NodeKind::Rule(r) = w.nodes[n].kind else { continue };
+                if rule_key(&w, r) != arg {
+                    continue;
+                }
+                hits += 1;
+                match w.rules[r].means {
+                    Some(m) => {
+                        let m = &w.meanings[m];
+                        out.push(cat(&[b"means ", arg, b" ", &place(&m.at)]));
+                        means_lines(&w, m, &mut out)?;
+                    }
+                    None => out.push(cat(&[b"means ", arg, b" none"])),
+                }
+            }
+            for e in &w.extras {
+                let Extra::Means(m) = e else { continue };
+                let m = &w.meanings[*m];
+                let Some(p) = &m.pat else { continue };
+                if means_key(&w, p) == arg {
+                    hits += 1;
+                    out.push(cat(&[b"means ", arg, b" ", &place(&m.at)]));
+                    means_lines(&w, m, &mut out)?;
+                }
+            }
+            if hits == 0 {
+                return Err(die(cat(&[b"query: no rule or meaning ", arg])));
+            }
+        }
+        b"notes" => {
+            if arg.len() < 2 || arg[0] != b'@' {
+                return Err(die("query: notes @WORD"));
+            }
+            let word = &arg[1..];
+            let (w, ns) = model_nodes(path, args, overs, read)?;
+            let has = |ns: &[Rc<[Tok]>]| -> Rc<[Rc<[Tok]>]> {
+                ns.iter().filter(|t| matches!(t.get(1), Some(Tok::Id(s, _)) if w.name_of(*s) == word)).cloned().collect()
+            };
+            for n in ns {
+                let (head, notes, arms): (Line, _, Vec<Arm>) = match w.nodes[n].kind {
+                    NodeKind::Rule(r) => {
+                        let arms = w.rules[r].arms.iter().map(|a| Arm { guard: a.guard.clone(), body: a.body.clone(), notes: has(&a.notes) }).collect();
+                        (cat(&[b"rule ", &rule_key(&w, r)]), has(&w.rules[r].notes), arms)
+                    }
+                    NodeKind::Shape(s) => (cat(&[b"shape ", &shape_key(&w, s)]), has(&w.shapes[s].notes), Vec::new()),
+                    _ => continue,
+                };
+                if notes.is_empty() && arms.iter().all(|a| a.notes.is_empty()) {
+                    continue;
+                }
+                out.push(cat(&[&head, b" ", &place(&w.nodes[n].at)]));
+                note_lines(&w, &notes, &arms, 1, &mut out);
+            }
+        }
+        _ => return Err(die("query: encode TEXT, line FILE:LINE, rules HEAD, class NAME, show ID, means ID or notes @WORD")),
     }
     let mut s = Vec::new();
     for l in out {
@@ -306,6 +528,6 @@ mod tests {
     #[test]
     fn unknown_query_is_an_error() {
         let e = query(b"m.fi", b"frob", vec![], vec![], file("")).unwrap_err();
-        assert_eq!(e.report(), b"fiat: query: encode TEXT, line FILE:LINE, rules HEAD, class NAME or show ID\n");
+        assert_eq!(e.report(), b"fiat: query: encode TEXT, line FILE:LINE, rules HEAD, class NAME, show ID, means ID or notes @WORD\n");
     }
 }

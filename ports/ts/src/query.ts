@@ -8,6 +8,8 @@
 //   rules HEAD      the rules for HEAD in the order apply() tries them
 //   class NAME      the rules with a capture of class NAME, in model order
 //   show ID         the model of the rules and shapes whose identity is ID
+//   means ID        the meanings of the rules and standalone meanings with identity ID, as trees
+//   notes @WORD     the rules and shapes annotated @WORD, with those annotations
 // Recording: a Trace is the World's `trace` (world.ts Tracer) on the one world that answers the
 // query; exec(), applyShape() and apply() call it only when it is not null, so a normal build pays
 // one null check per statement, shape and rule application. Trees are the final round's: roots
@@ -16,10 +18,12 @@
 import { die } from './diag.ts';
 import type { Where } from './diag.ts';
 import type { Toks } from './tokens.ts';
-import type { Node, Rule, Shape } from './nodes.ts';
+import { headSym } from './nodes.ts';
+import type { Arm, Meaning, Node, Notes, Pattern, Rule, Shape } from './nodes.ts';
+import { PREC } from './eval.ts';
 import { linkProgram, parseProgram, runProgram } from './engine.ts';
 import { below, first } from './exec.ts';
-import { node as modelNode, ruleId, shapeId, toks, where as whereText } from './model.ts';
+import { digest, node as modelNode, noteLines, pattern, quote, ruleId, shapeId, toks, where as whereText } from './model.ts';
 import type { Reader, Tracer, World } from './world.ts';
 
 export const VERSION = 'fiat-query 1';
@@ -110,6 +114,113 @@ export function* walk(nodes: readonly Node[]): Generator<Rule | Shape> {
   }
 }
 
+const UNARY: ReadonlyMap<string, string> = new Map([['-', 'neg'], ['~', 'not'], ['!', 'lnot']]);
+
+/** A meaning statement (SPEC 15) as a fully bracketed tree; expressions by SPEC 4 precedence. */
+class MeaningTree {
+  private i = 0;
+  private readonly t: Toks;
+  private readonly at: Where;
+  constructor(t: Toks, at: Where) { this.t = t; this.at = at; }
+
+  bad(): never { die(this.at, 'not a meaning statement: ' + toks(this.t)); }
+
+  private op(o: string): boolean {
+    const x = this.t[this.i];
+    if (x !== undefined && x.kind === 'op' && x.op === o) { this.i++; return true; }
+    return false;
+  }
+  private need(o: string): void { if (!this.op(o)) this.bad(); }
+  private end(s: string): string { if (this.i !== this.t.length) this.bad(); return s; }
+
+  /** Comma-separated expressions after '(' up to its ')'. */
+  private args(): string[] {
+    const a: string[] = [];
+    if (this.op(')')) return a;
+    for (;;) {
+      a.push(this.expr(1));
+      if (this.op(')')) return a;
+      this.need(',');
+    }
+  }
+  private atom(): string {
+    const x = this.t[this.i++];
+    if (x === undefined) this.bad();
+    switch (x.kind) {
+      case 'num': return BigInt.asIntN(64, x.v).toString();
+      case 'str': return quote(x.s);
+      case 'op': {
+        if (x.op === '(') { const e = this.expr(1); this.need(')'); return e; }
+        const u = UNARY.get(x.op);
+        if (u !== undefined) return `(${u} ${this.atom()})`;
+        if (x.op === '$') return '$';
+        return this.bad();
+      }
+      case 'id': {
+        const n = x.sym.name;
+        if (this.op('(')) return '(' + [n, ...this.args()].join(' ') + ')';
+        if (this.op('[')) { const e = this.expr(1); this.need(']'); return `(index ${n} ${e})`; }
+        return n;
+      }
+      default: return this.bad();
+    }
+  }
+  private expr(lv: number): string {
+    let a = this.atom();
+    for (;;) {
+      const x = this.t[this.i];
+      const p = x !== undefined && x.kind === 'op' ? PREC.get(x.op) ?? 0 : 0;
+      if (!p || p < lv || x === undefined || x.kind !== 'op') break;
+      this.i++;
+      a = `(${x.op} ${a} ${this.expr(p + 1)})`;
+    }
+    return a;
+  }
+  /** One statement, without its if/else/end structure. */
+  stmt(): string {
+    const t = this.t;
+    if (!t.length || t[0].kind !== 'id') this.bad();
+    const h = t[0].kind === 'id' ? t[0].sym.name : '';
+    this.i = 1;
+    if (h === 'if') return this.end('if ' + this.expr(1));
+    if (h === 'else' || h === 'end') return this.end(h);
+    if (h === 'trap') {
+      const s = t[1];
+      if (t.length !== 2 || s.kind !== 'str') this.bad();
+      return 'trap ' + quote(s.s);
+    }
+    if (h === 'store' && this.op('(')) {
+      const a = this.args();
+      if (a.length !== 3) this.bad();
+      return this.end('store ' + a.join(' '));
+    }
+    let dest = h;
+    if (this.op('[')) { const e = this.expr(1); this.need(']'); dest = `(index ${h} ${e})`; }
+    this.need('=');
+    const e = this.expr(1);
+    return this.end(dest === 'pc' ? `pc ${e}` : `set ${dest} ${e}`);
+  }
+}
+
+/** A meaning's statements as trees, two spaces per level under its header. */
+function meansLines(m: Meaning, out: string[]): void {
+  let d = 1;
+  for (const t of m.lines) {
+    const x = new MeaningTree(t, m.at);
+    const s = x.stmt();
+    if (s === 'else' || s === 'end') d--;
+    if (d < 1) x.bad();
+    out.push('  '.repeat(d) + s);
+    if (s.startsWith('if ') || s === 'else') d++;
+  }
+  if (d !== 1) die(m.at, 'means without end');
+}
+
+/** A standalone meaning's identity: its head and the digest of its pattern line. */
+function meansId(p: Pattern): string {
+  return `${headSym(p).name}@${digest(['  pat ' + pattern(p)])}`;
+}
+
 /** Run the program with a Trace on its world: the trace and the image. */
 function traced(path: string, args: readonly string[], overlays: readonly string[], read: Reader): [Trace, Uint8Array] {
   const { world, top, over } = parseProgram(path, args, overlays, read);
@@ -172,7 +283,41 @@ export function query(path: string, q: string, args: readonly string[], overlays
       for (const n of hits) modelNode(n, 0, out);
       break;
     }
-    default: die(null, 'query: encode TEXT, line FILE:LINE, rules HEAD, class NAME or show ID');
+    case 'means': {
+      const { world, top, over } = parseProgram(path, args, overlays, read);
+      linkProgram(world, over);
+      let hits = 0;
+      for (const n of walk([...top, ...over])) {
+        if (n.kind !== 'rule' || ruleId(n) !== arg) continue;
+        hits++;
+        out.push(`means ${arg} ` + (n.means !== null ? whereText(n.means.at) : 'none'));
+        if (n.means !== null) meansLines(n.means, out);
+      }
+      for (const e of world.extras) {
+        if (e.kind !== 'means' || e.pat === null || meansId(e.pat) !== arg) continue;
+        hits++;
+        out.push(`means ${arg} ${whereText(e.at)}`);
+        meansLines(e, out);
+      }
+      if (!hits) die(null, `query: no rule or meaning ${arg}`);
+      break;
+    }
+    case 'notes': {
+      if (arg.length < 2 || arg[0] !== '@') die(null, 'query: notes @WORD');
+      const word = arg.slice(1);
+      const { world, top, over } = parseProgram(path, args, overlays, read);
+      linkProgram(world, over);
+      const has = (ns: Notes): Notes => ns.filter((t) => t[1] !== undefined && t[1].kind === 'id' && t[1].sym.name === word);
+      for (const n of walk([...top, ...over])) {
+        const notes = has(n.notes);
+        const arms: Arm[] = n.kind === 'rule' ? n.arms.map((a) => ({ guard: a.guard, body: a.body, notes: has(a.notes) })) : [];
+        if (!notes.length && arms.every((a) => !a.notes.length)) continue;
+        out.push(`${n.kind} ${n.kind === 'rule' ? ruleId(n) : shapeId(n)} ${whereText(n.at)}`);
+        noteLines(notes, arms, 1, out);
+      }
+      break;
+    }
+    default: die(null, 'query: encode TEXT, line FILE:LINE, rules HEAD, class NAME, show ID, means ID or notes @WORD');
   }
   return out.map((l) => l + '\n').join('');
 }

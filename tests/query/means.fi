@@ -1,0 +1,42 @@
+; Query fixture (tests/query_check.py, docs/QUERY.md): meanings whose trees show
+; SPEC 4 precedence and associativity, every statement form, and annotations for
+; `notes`. The cores skip meanings, so the program is one byte.
+state reg[4] zero 0
+state xmmh[4]
+state cf : 1
+let r1 : reg = 1
+@from "fixture: left association"
+@cost 2
+rule sub3 d:reg, a, b, c => emit 1, 0
+means d = a - b - c + -a * ~b / !c % 3
+@from "fixture: every level"
+rule mix d:reg, a, b
+@cost 1
+| a > 0 => emit 1, a
+@cost 3
+| 1 => emit 1, 0
+end
+means
+    if a << 2 | b ^ a & b == a >> 1 + b
+        d = (a - b) - (b - a)
+    else
+        xmmh[idx(d) - 1] = fexc(fadd(64, a, b, 0))
+        store(8, d + $ * 2, -1)
+    end
+    cf = undefined
+    pc = pc.next
+end
+rule nomeaning x => emit 1, x
+@from "fixture: a shape"
+rule
+    sub3 r1, 1, 2, 3
+=>
+    emit 1, 1
+end
+means sub3 d:reg, a, b, c =>
+    if 0xFFFFFFFFFFFFFFFF < 0x7F
+        trap "never"
+    end
+    d = clz(a) + load(8, b)
+end
+nomeaning 7

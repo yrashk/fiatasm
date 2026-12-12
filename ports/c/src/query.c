@@ -7,6 +7,8 @@
  *   rules HEAD      the rules for HEAD in the order apply tries them
  *   class NAME      the rules with a capture of class NAME, in model order
  *   show ID         the model of every rule and shape whose identity is ID
+ *   means ID        the meanings of the rules and standalone meanings with identity ID, as trees
+ *   notes @WORD     the rules and shapes annotated @WORD, with those annotations
  *
  * Recording: fp_query sets World.trace on the program's world only (units are other worlds), and
  * exec.c calls the trace_* hooks below, each behind one `if (w->trace)`. A Frame is a statement or
@@ -160,13 +162,202 @@ static uint8_t *read_appended(void *user, const char *path, int64_t *n) {
   return d;
 }
 
+/* ---------------------------------------------------------------- means: meanings as trees */
+/* A meaning statement (SPEC 15) as a fully bracketed tree; expressions by SPEC 4 precedence.
+ * Each function appends to b; bad is set on any syntax error, and the caller reports the line. */
+typedef struct { World *w; const fp_tok *t; i64 n, i; bool bad; } Tree;
+
+static int tree_prec(const fp_tok *t) {
+  if (t->k != FP_OP) return 0;
+  const char *s = t->op; bool two = s[0] && s[1];
+  switch (s[0]) {
+    case '=': return two && s[1] == '=' ? 1 : 0;
+    case '!': return two ? 1 : 0;
+    case '<': case '>': return two && s[1] != '=' ? 5 : 1;
+    case '|': return 2;
+    case '^': return 3;
+    case '&': return 4;
+    case '+': case '-': return 6;
+    case '*': case '/': case '%': return 7;
+    default: return 0;
+  }
+}
+static bool tree_op(Tree *x, enum Op o) {
+  if (x->i < x->n && isop(&x->t[x->i], o)) { x->i++; return true; }
+  return false;
+}
+static void tree_need(Tree *x, enum Op o) { if (!tree_op(x, o)) x->bad = true; }
+static void tree_expr(Tree *x, Buf *b, int lv);
+/* Comma-separated expressions after '(' up to its ')', each preceded by a space; their count. */
+static int tree_args(Tree *x, Buf *b) {
+  int k = 0;
+  if (tree_op(x, OP_RP)) return 0;
+  while (!x->bad) {
+    buf_put(b, " ", 1); tree_expr(x, b, 1); k++;
+    if (tree_op(x, OP_RP)) return k;
+    tree_need(x, OP_COMMA);
+  }
+  return k;
+}
+static void tree_atom(Tree *x, Buf *b) {
+  if (x->bad) return;
+  if (x->i >= x->n) { x->bad = true; return; }
+  const fp_tok *t = &x->t[x->i++];
+  switch (t->k) {
+    case FP_NUM: buf_printf(b, "%lld", (long long)t->v); return;
+    case FP_STR: model_quote(b, t->p, t->n); return;
+    case FP_OP:
+      if (t->op == fp_ops[OP_LP]) { tree_expr(x, b, 1); tree_need(x, OP_RP); return; }
+      if (t->op == fp_ops[OP_MINUS] || t->op == fp_ops[OP_TILDE] || t->op == fp_ops[OP_BANG]) {
+        buf_puts(b, t->op == fp_ops[OP_MINUS] ? "(neg " : t->op == fp_ops[OP_TILDE] ? "(not " : "(lnot ");
+        tree_atom(x, b); buf_put(b, ")", 1); return;
+      }
+      if (t->op == fp_ops[OP_DOLLAR]) { buf_put(b, "$", 1); return; }
+      x->bad = true; return;
+    case FP_ID: {
+      const Sym *y = sym(x->w, t->sym);
+      if (tree_op(x, OP_LP)) { buf_put(b, "(", 1); buf_put(b, y->name, (size_t)y->len); tree_args(x, b); buf_put(b, ")", 1); return; }
+      if (tree_op(x, OP_LB)) {
+        buf_puts(b, "(index "); buf_put(b, y->name, (size_t)y->len); buf_put(b, " ", 1);
+        tree_expr(x, b, 1); tree_need(x, OP_RB); buf_put(b, ")", 1); return;
+      }
+      buf_put(b, y->name, (size_t)y->len); return;
+    }
+    default: x->bad = true;
+  }
+}
+/* Precedence climbing: a left operand already in b becomes "(OP A B)". */
+static void tree_expr(Tree *x, Buf *b, int lv) {
+  size_t from = b->n;
+  tree_atom(x, b);
+  while (!x->bad && x->i < x->n) {
+    const fp_tok *t = &x->t[x->i];
+    int p = tree_prec(t);
+    if (!p || p < lv) break;
+    x->i++;
+    size_t len = b->n - from;
+    char *a = xrealloc(NULL, len + 1);
+    memcpy(a, b->d + from, len);
+    b->n = from;
+    buf_printf(b, "(%s ", t->op); buf_put(b, a, len); buf_put(b, " ", 1);
+    free(a);
+    tree_expr(x, b, p + 1);
+    buf_put(b, ")", 1);
+  }
+}
+/* One statement into b, without indentation or newline; its kind: 'i' if, 'e' else, 'n' end, 's' other. */
+static int tree_stmt(Tree *x, Buf *b) {
+  const fp_tok *t = x->t;
+  if (!x->n || t[0].k != FP_ID) { x->bad = true; return 's'; }
+  const Sym *h = sym(x->w, t[0].sym);
+  int kind = 's';
+  x->i = 1;
+  if (isid(&t[0], KW_IF)) { buf_puts(b, "if "); tree_expr(x, b, 1); kind = 'i'; }
+  else if (isid(&t[0], KW_ELSE) || isid(&t[0], KW_END)) { kind = isid(&t[0], KW_ELSE) ? 'e' : 'n'; buf_puts(b, kind == 'e' ? "else" : "end"); }
+  else if (h->len == 4 && !memcmp(h->name, "trap", 4)) {
+    if (x->n != 2 || t[1].k != FP_STR) { x->bad = true; return kind; }
+    buf_puts(b, "trap "); model_quote(b, t[1].p, t[1].n); x->i = 2;
+  } else if (h->len == 5 && !memcmp(h->name, "store", 5) && tree_op(x, OP_LP)) {
+    buf_puts(b, "store");
+    if (tree_args(x, b) != 3) x->bad = true;
+  } else {
+    Buf dest = {0};
+    if (tree_op(x, OP_LB)) {
+      buf_puts(&dest, "(index "); buf_put(&dest, h->name, (size_t)h->len); buf_put(&dest, " ", 1);
+      tree_expr(x, &dest, 1); tree_need(x, OP_RB); buf_put(&dest, ")", 1);
+    } else buf_put(&dest, h->name, (size_t)h->len);
+    tree_need(x, OP_EQ);
+    if (dest.n == 2 && !memcmp(dest.d, "pc", 2)) buf_puts(b, "pc ");
+    else { buf_puts(b, "set "); buf_put(b, dest.d, dest.n); buf_put(b, " ", 1); }
+    free(dest.d);
+    tree_expr(x, b, 1);
+  }
+  if (x->i != x->n) x->bad = true;
+  return kind;
+}
+/* A meaning's statements, two spaces per level under its header; false and err set on a bad line. */
+static bool means_lines(Buf *b, World *w, const Meaning *m, Buf *err) {
+  int d = 1;
+  for (i64 i = 0; i < m->lines.n; i++) {
+    Tree x = {w, m->lines.v[i].t, m->lines.v[i].n, 0, false};
+    Buf s = {0};
+    int kind = tree_stmt(&x, &s);
+    if (kind == 'e' || kind == 'n') d--;
+    if (x.bad || d < 1) {
+      model_where(err, m->at); buf_puts(err, ": not a meaning statement: ");
+      model_toks(err, w, x.t, x.n); buf_put(err, "\n", 1);
+      free(s.d); return false;
+    }
+    for (int k = 0; k < d; k++) buf_put(b, "  ", 2);
+    buf_put(b, s.d, s.n); buf_put(b, "\n", 1);
+    free(s.d);
+    if (kind == 'i' || kind == 'e') d++;
+  }
+  if (d != 1) { model_where(err, m->at); buf_puts(err, ": means without end\n"); return false; }
+  return true;
+}
+/* A standalone meaning's identity: its head and the digest of its pattern line. */
+static void means_id(Buf *b, World *w, const Meaning *m) {
+  Buf text = {0};
+  buf_puts(&text, "  pat "); model_pattern(&text, w, m->pat, m->np); buf_put(&text, "\n", 1);
+  char hex[9];
+  sha256_hex8(text.d, text.n, hex);
+  const Sym *y = sym(w, m->pat[0].t.sym);
+  buf_put(b, y->name, (size_t)y->len); buf_printf(b, "@%s", hex);
+  free(text.d);
+}
+
 /* Every rule and shape node, nested ones included, in model order. */
-typedef struct { const char *arg; Buf *b; int hits; } Walk;
-static void walk(World *w, const int32_t *v, i64 n, bool show, Walk *k) {
+typedef struct { const char *arg; Buf *b; int hits; char mode; Buf *err; } Walk;
+/* The annotations of notes whose word is word, into kept (reused). */
+typedef VEC(fp_span) Spans;
+static fp_notes notes_with(World *w, fp_notes notes, const char *word, Spans *kept) {
+  kept->n = 0;
+  for (i64 i = 0; i < notes.n; i++) {
+    const fp_tok *t = &notes.v[i].t[1];
+    const Sym *y = sym(w, t->sym);
+    if ((size_t)y->len == strlen(word) && !memcmp(y->name, word, (size_t)y->len)) *VEC_PUSH(*kept) = notes.v[i];
+  }
+  fp_notes r = {kept->v, kept->n};
+  return r;
+}
+static void walk(World *w, const int32_t *v, i64 n, Walk *k) {
   for (i64 i = 0; i < n; i++) {
     const fp_node *x = &w->nodes.v[v[i]];
-    if (x->k == FP_IF) { walk(w, x->a, x->na, show, k); walk(w, x->b, x->nb, show, k); continue; }
+    if (x->k == FP_IF) { walk(w, x->a, x->na, k); walk(w, x->b, x->nb, k); continue; }
     if (x->k != FP_RULE && x->k != FP_SHAPE) continue;
+    bool show = k->mode == 's';
+    if (k->mode == 'n') {                        /* notes @WORD: the matching header and arm notes */
+      const char *word = k->arg + 1;
+      Spans kept = {0};
+      fp_notes head = x->k == FP_RULE ? w->rules.v[x->id].notes : w->shapes.v[x->id].notes;
+      bool any = notes_with(w, head, word, &kept).n > 0;
+      if (x->k == FP_RULE)
+        for (int a = 0; a < w->rules.v[x->id].na && !any; a++) any = notes_with(w, w->rules.v[x->id].arm[a].notes, word, &kept).n > 0;
+      if (any) {
+        buf_puts(k->b, x->k == FP_RULE ? "rule " : "shape "); model_id(k->b, w, x->k, x->id);
+        buf_put(k->b, " ", 1); model_where(k->b, x->w); buf_put(k->b, "\n", 1);
+        model_notes(k->b, w, notes_with(w, head, word, &kept), -1, 1);
+        if (x->k == FP_RULE)
+          for (int a = 0; a < w->rules.v[x->id].na; a++) model_notes(k->b, w, notes_with(w, w->rules.v[x->id].arm[a].notes, word, &kept), a, 1);
+      }
+      free(kept.v);
+      continue;
+    }
+    if (k->mode == 'm') {                        /* means ID: rules first, standalone meanings after */
+      if (x->k != FP_RULE || k->err->n) continue;
+      Buf id = {0};
+      model_id(&id, w, FP_RULE, x->id);
+      if (!strcmp(id.d, k->arg)) {
+        k->hits++;
+        int32_t mi = w->rules.v[x->id].means;
+        buf_printf(k->b, "means %s ", k->arg);
+        if (mi < 0) buf_puts(k->b, "none\n");
+        else { model_where(k->b, w->meanings.v[mi].at); buf_put(k->b, "\n", 1); means_lines(k->b, w, &w->meanings.v[mi], k->err); }
+      }
+      free(id.d);
+      continue;
+    }
     if (show) {
       Buf id = {0};
       model_id(&id, w, x->k, x->id);
@@ -262,16 +453,33 @@ fp_result fp_query(const char *path, const char *q, int nargs, char **args, int 
         buf_puts(&b, w->rules.v[x].over ? " overlay\n" : "\n");
       }
     }
-  } else if (!strcmp(verb, "class") || !strcmp(verb, "show")) {
-    p = program(path, nargs, args, nover, overs, read, user, NULL, true, &r);
+  } else if (!strcmp(verb, "class") || !strcmp(verb, "show") || !strcmp(verb, "means") || !strcmp(verb, "notes")) {
+    if (*verb == 'n' && (arg[0] != '@' || !arg[1])) buf_puts(&err, "query: notes @WORD\n");
+    else p = program(path, nargs, args, nover, overs, read, user, NULL, true, &r);
     if (p) {
-      Walk k = {arg, &b, 0};
-      bool show = *verb == 's';
-      walk(p->w, p->top.v, p->top.n, show, &k);
-      walk(p->w, p->over.v, p->over.n, show, &k);
-      if (show && !k.hits) buf_printf(&err, "query: no rule or shape %s\n", arg);
+      Walk k = {arg, &b, 0, *verb, &err};
+      walk(p->w, p->top.v, p->top.n, &k);
+      walk(p->w, p->over.v, p->over.n, &k);
+      if (*verb == 'm') {
+        World *w = p->w;
+        for (i64 i = 0; i < w->extras.n && !err.n; i++) {
+          if (w->extras.v[i].meaning < 0) continue;
+          const Meaning *m = &w->meanings.v[w->extras.v[i].meaning];
+          if (!m->pat) continue;
+          Buf id = {0};
+          means_id(&id, w, m);
+          if (!strcmp(id.d, arg)) {
+            k.hits++;
+            buf_printf(&b, "means %s ", arg); model_where(&b, m->at); buf_put(&b, "\n", 1);
+            means_lines(&b, w, m, &err);
+          }
+          free(id.d);
+        }
+        if (!k.hits && !err.n) buf_printf(&err, "query: no rule or meaning %s\n", arg);
+      }
+      if (*verb == 's' && !k.hits) buf_printf(&err, "query: no rule or shape %s\n", arg);
     }
-  } else buf_puts(&err, "query: encode TEXT, line FILE:LINE, rules HEAD, class NAME or show ID\n");
+  } else buf_puts(&err, "query: encode TEXT, line FILE:LINE, rules HEAD, class NAME, show ID, means ID or notes @WORD\n");
   arena_free(&tr.mem); free(tr.stack.v); free(tr.text.d);
   free(verb); free(arg);
   bool ran = p != NULL;
