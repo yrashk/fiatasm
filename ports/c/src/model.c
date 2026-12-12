@@ -1,10 +1,10 @@
 /* model.c – the canonical model dump (docs/MODEL.md, port level L1).
  *
  * Layer: reads a parsed or built World, never runs it. Output is the same bytes in every port:
- * `fiat-model 1`, the top-level nodes, an overlays section, then the extras. Lines with tokens are
+ * `fiat-model 2`, the top-level nodes, an overlays section, then the extras. Lines with tokens are
  * right-stripped as Python's str.rstrip() would strip latin-1 text (the dump is latin-1; bytes
  * are written as they are). A rule's or shape's identity hashes its canonical lines, indented as
- * at top level, without location, annotations or meaning. */
+ * at top level, without location, annotations or meaning; annotations follow as `note` lines. */
 #include "fp_internal.h"
 
 /* End a line started at `from`: strip trailing whitespace, then "\n". */
@@ -118,7 +118,20 @@ void model_id(Buf *b, World *w, int kind, int32_t id) {
   free(text.d);
 }
 
-/* rule|shape HEAD@ID FILE:LINE, the identity lines re-indented, the meaning, end. */
+/* note [arm K] @WORD T...: each annotation of notes (arm K, or the header when arm < 0), stripped. */
+static void put_notes(Buf *b, World *w, fp_notes notes, int arm, int depth) {
+  for (i64 i = 0; i < notes.n; i++) {
+    size_t from = b->n;
+    indent(b, depth);
+    buf_puts(b, "note ");
+    if (arm >= 0) buf_printf(b, "arm %d ", arm);
+    buf_put(b, "@", 1);
+    model_toks(b, w, notes.v[i].t + 1, notes.v[i].n - 1);
+    end_line(b, from);
+  }
+}
+
+/* rule|shape HEAD@ID FILE:LINE, the identity lines re-indented, the notes, the meaning, end. */
 static void put_definition(Buf *b, World *w, const fp_node *n, int depth) {
   Buf text = {0};
   indent(b, depth);
@@ -133,6 +146,11 @@ static void put_definition(Buf *b, World *w, const fp_node *n, int depth) {
     indent(b, depth); buf_put(b, text.d + i, len);
     i += len;
   }
+  if (n->k == FP_RULE) {                         /* outside identity: annotations are claims about the rule */
+    const fp_rule *r = &w->rules.v[n->id];
+    put_notes(b, w, r->notes, -1, depth + 1);
+    for (int k = 0; k < r->na; k++) put_notes(b, w, r->arm[k].notes, k, depth + 1);
+  } else put_notes(b, w, w->shapes.v[n->id].notes, -1, depth + 1);
   if (n->k == FP_RULE && w->rules.v[n->id].means >= 0) {   /* outside identity: the meaning is not the rule */
     const Meaning *m = &w->meanings.v[w->rules.v[n->id].means];
     indent(b, depth + 1); buf_puts(b, "means "); model_where(b, m->at); buf_put(b, "\n", 1);
@@ -172,7 +190,7 @@ static void put_extra(Buf *b, World *w, const Extra *x) {
 }
 
 void dump_model(World *w, Buf *b, const Ids *top, const Ids *over) {
-  buf_puts(b, "fiat-model 1\n");
+  buf_puts(b, "fiat-model 2\n");
   put_body(b, w, top->v, top->n, 0);
   if (over->n) { buf_puts(b, "overlays\n"); put_body(b, w, over->v, over->n, 1); buf_puts(b, "end\n"); }
   for (i64 i = 0; i < w->extras.n; i++) put_extra(b, w, &w->extras.v[i]);

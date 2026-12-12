@@ -95,7 +95,7 @@ World *world_new(Ctx *c) {
 void world_free(World *w) {
   arena_free(&w->perm); arena_free(&w->scratch);
   for (i64 i = 0; i < w->meanings.n; i++) free(w->meanings.v[i].lines.v);
-  free(w->syms.v); free(w->slots); free(w->cells.v); free(w->cell_slots); free(w->lines.v);
+  free(w->syms.v); free(w->slots); free(w->cells.v); free(w->cell_slots); free(w->lines.v); free(w->pending.v);
   free(w->nodes.v); free(w->rules.v); free(w->shapes.v); free(w->meanings.v); free(w->extras.v);
   free(w->out.d); free(w->errs.d);
   free(w);

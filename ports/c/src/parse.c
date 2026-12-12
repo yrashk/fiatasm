@@ -4,7 +4,9 @@
  * parents; build.c replays the same order, so ids match. Child id lists are moved into perm.
  * While a rule or shape body is parsed its capture names are marked Sym.captured, so that
  * `ghost NAME` with a captured NAME does not declare a ghost. A source `with "path"` at top level
- * queues an overlay file (Ctx.src_overlays) instead of becoming a node. */
+ * queues an overlay file (Ctx.src_overlays) instead of becoming a node. Annotations the loader
+ * stacked on a rule header, an arm's `|` line or a shape's `rule` line are kept there (SPEC 13,
+ * inert); those on any other line are dropped. */
 #include "fp_internal.h"
 
 fp_node node_new(int kind, fp_span t, fp_where at) {
@@ -91,7 +93,7 @@ static i64 parse_shape(World *w, Ids *out, i64 p, fp_where at) {
   if (q == w->lines.n) die(w, at, "shape has no =>");
   fp_shape s;
   memset(&s, 0, sizeof s);
-  s.older = -1; s.w = at;
+  s.older = -1; s.w = at; s.notes = w->lines.v[p].notes;
   s.l = grab(&w->perm, sizeof *s.l * (size_t)(q - p));
   for (i64 i = p + 1; i < q; i++) {
     fp_span x = w->lines.v[i].toks;
@@ -135,9 +137,9 @@ static i64 parse_shape(World *w, Ids *out, i64 p, fp_where at) {
 
 typedef VEC(fp_arm) Arms;
 
-static void add_arm(Arms *arms, fp_span guard, Ids *body, World *w) {
+static void add_arm(Arms *arms, fp_span guard, Ids *body, fp_notes notes, World *w) {
   fp_arm *a = VEC_PUSH(*arms);
-  a->guard = guard; a->nbody = body->n; a->body = keep_ids(w, body);
+  a->guard = guard; a->nbody = body->n; a->body = keep_ids(w, body); a->notes = notes;
 }
 
 /* rule PATTERN => STMT, or rule PATTERN / body / end, or rule PATTERN / | GUARD [=> STMT] ... / end. */
@@ -147,14 +149,14 @@ static i64 parse_rule(World *w, Ids *out, i64 p) {
   i64 arrow = find_op(t, OP_ARROW);
   fp_rule r;
   memset(&r, 0, sizeof r);
-  r.older = -1; r.w = at; r.means = w->lines.v[p].means;
+  r.older = -1; r.w = at; r.means = w->lines.v[p].means; r.notes = w->lines.v[p].notes;
   Arms arms = {0};
   if (arrow >= 0) {
     r.pat = pattern(w, cut(t, 1, arrow), &r.np, at);
     mark_captures(w, r.pat, r.np, -1, true);
     Ids body = {0};
     add_node(w, &body, node_new(FP_STMT, cut(t, arrow + 1, t.n), at));
-    add_arm(&arms, (fp_span){0, 0}, &body, w);
+    add_arm(&arms, (fp_span){0, 0}, &body, (fp_notes){0}, w);
     p++;
   } else {
     r.pat = pattern(w, cut(t, 1, t.n), &r.np, at);
@@ -163,16 +165,17 @@ static i64 parse_rule(World *w, Ids *out, i64 p) {
     if (!begins_op(w, p, OP_BAR)) {
       Ids body = {0};
       p = parse(w, &body, p, true);
-      add_arm(&arms, (fp_span){0, 0}, &body, w);
+      add_arm(&arms, (fp_span){0, 0}, &body, (fp_notes){0}, w);
     } else while (begins_op(w, p, OP_BAR)) {
       fp_span x = w->lines.v[p].toks;
       fp_where xw = w->lines.v[p].at;
+      fp_notes notes = w->lines.v[p].notes;
       i64 b = find_op(x, OP_ARROW);
       Ids body = {0};
       fp_span guard;
       if (b >= 0) { guard = cut(x, 1, b); add_node(w, &body, node_new(FP_STMT, cut(x, b + 1, x.n), xw)); p++; }
       else { guard = cut(x, 1, x.n); p = parse(w, &body, p + 1, true); }
-      add_arm(&arms, guard, &body, w);
+      add_arm(&arms, guard, &body, notes, w);
     }
     if (!at_end(w, p)) die(w, at, "block has no end");
     p++;

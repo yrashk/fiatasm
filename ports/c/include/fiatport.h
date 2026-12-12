@@ -28,12 +28,15 @@ typedef struct { const fp_tok *t; int64_t n; } fp_span;
 typedef struct { const char *file; int64_t line; } fp_where;
 
 typedef struct { int lit; fp_tok t; int32_t cap, cls; } fp_pat;            /* cls -1: none */
-typedef struct { fp_span guard; const int32_t *body; int64_t nbody; } fp_arm;
+/* Annotations (SPEC 13) on a rule header, arm or shape: token lists from `@`, in source order; never run. */
+typedef struct { const fp_span *v; int64_t n; } fp_notes;
+typedef struct { fp_span guard; const int32_t *body; int64_t nbody; fp_notes notes; } fp_arm;
 typedef struct { fp_pat *pat; int np; fp_arm *arm; int na; int32_t older; int over; fp_where w;
-                 int32_t means; } fp_rule;                                  /* means: attached meaning (SPEC 15), -1: none; never run */
+                 int32_t means; fp_notes notes; } fp_rule;                                  /* means: attached meaning (SPEC 15), -1: none; never run */
 typedef struct { int32_t has; fp_pat *pat; int np; } fp_not;               /* has -1: a pattern */
 typedef struct { int32_t many; int64_t lo, hi; fp_not *nots; int nn; fp_pat *pat; int np; } fp_sline;  /* hi < 0: block */
-typedef struct { fp_sline *l; int nl; fp_span guard; const int32_t *body; int64_t nbody; int32_t older; fp_where w; } fp_shape;
+typedef struct { fp_sline *l; int nl; fp_span guard; const int32_t *body; int64_t nbody; int32_t older; fp_where w;
+                 fp_notes notes; } fp_shape;
 enum { FP_STMT, FP_IF, FP_RULE, FP_SHAPE };
 typedef struct { int k; int32_t id; fp_span t; const int32_t *a, *b; int64_t na, nb; fp_where w; } fp_node;
 
@@ -76,7 +79,7 @@ void fp_program_free(fp_program *p);
 fp_result fp_emit_code(fp_program *p, const char *src);
 /* A generated model: code is a stream of int64 walked by fp_build, pool the bytes of symbol
  * names, strings and unit images, addressed by offset and length (format: src/build.c). */
-#define FP_GEN_VERSION 1
+#define FP_GEN_VERSION 2   /* 2: annotations */
 typedef struct { const int64_t *code; int64_t ncode; const char *pool; int64_t npool; } fp_gen;
 /* The program g describes, unlinked, as fp_parse's before linking. NULL and *diag if g is malformed. */
 fp_program *fp_build(const fp_gen *g, fp_read_fn read, void *user, char **diag);

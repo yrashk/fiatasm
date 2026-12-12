@@ -68,6 +68,11 @@ static void put_meaning(Emitter *e, const Meaning *m, int depth) {
   for (i64 i = 0; i < m->lines.n; i++) { put_newline(e, depth + 1); put_toks(e, m->lines.v[i]); }
 }
 
+static void put_notes(Emitter *e, fp_notes notes) {
+  put_num(e, notes.n);
+  for (i64 i = 0; i < notes.n; i++) put_toks(e, notes.v[i]);
+}
+
 static void put_body(Emitter *e, const int32_t *v, i64 n, int depth);
 static void put_rule(Emitter *e, const fp_rule *r, int depth) {
   put_pattern(e, r->pat, r->np);
@@ -76,9 +81,11 @@ static void put_rule(Emitter *e, const fp_rule *r, int depth) {
     put_newline(e, depth + 1);
     put_toks(e, r->arm[i].guard);
     put_body(e, r->arm[i].body, r->arm[i].nbody, depth + 2);
+    put_notes(e, r->arm[i].notes);
   }
   if (r->means >= 0) { put_newline(e, depth + 1); put_num(e, 1); put_meaning(e, &e->w->meanings.v[r->means], depth + 1); }
   else put_num(e, 0);
+  put_notes(e, r->notes);
 }
 static void put_shape(Emitter *e, const fp_shape *s, int depth) {
   put_num(e, s->nl);
@@ -92,6 +99,7 @@ static void put_shape(Emitter *e, const fp_shape *s, int depth) {
   put_newline(e, depth + 1);
   put_toks(e, s->guard);
   put_body(e, s->body, s->nbody, depth + 1);
+  put_notes(e, s->notes);
 }
 static void put_node(Emitter *e, int32_t id, int depth) {
   static const char *const tag[] = {"FP_STMT, ", "FP_IF, ", "FP_RULE, ", "FP_SHAPE, "};

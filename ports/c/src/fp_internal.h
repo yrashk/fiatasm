@@ -166,7 +166,8 @@ typedef struct {
   VEC(World *) worlds;                           /* owned: the program first, then units */
 } Ctx;
 
-typedef struct { fp_span toks; fp_where at; int32_t means; } SrcLine;   /* means: meaning of a rule header, -1 none */
+/* means: meaning of a rule header, -1 none; notes: the annotations stacked above the line */
+typedef struct { fp_span toks; fp_where at; int32_t means; fp_notes notes; } SrcLine;
 /* A meaning (SPEC 15): what a statement does, for tools; never run. pat NULL when attached to a rule. */
 typedef struct { fp_pat *pat; int np; VEC(fp_span) lines; fp_where at; } Meaning;
 /* kind KW_STATE / KW_SLICE: a declaration of toks; KW_MEANS: the meaning with index `meaning`. */
@@ -180,6 +181,7 @@ struct World {
   VEC(Sym) syms; int32_t *slots; u64 nslots;     /* symbols, and their open-addressing hash index */
   VEC(GhostCell) cells; i64 *cell_slots; u64 ncell_slots;
   VEC(SrcLine) lines;                            /* loaded, not yet parsed */
+  VEC(fp_span) pending;                          /* load.c: annotations waiting for the line they describe */
   VEC(fp_node) nodes; VEC(fp_rule) rules; VEC(fp_shape) shapes;
   VEC(Meaning) meanings; VEC(Extra) extras;      /* extras: state, slice, unattached meanings in load order */
   /* settling (SPEC 3) */

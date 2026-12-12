@@ -8,11 +8,13 @@
  *   program := VERSION nsym (off len)^nsym nghost sym^nghost nunit (sym off len)^nunit body body nextra extra^nextra
  *   body    := n node^n                       (top-level, then overlay nodes)
  *   node    := FP_STMT where toks | FP_IF where toks body body
- *            | FP_RULE where pat narm (toks body)^narm (0 | 1 meaning) | FP_SHAPE where nline sline^nline toks body
+ *            | FP_RULE where pat narm (toks body notes)^narm (0 | 1 meaning) notes
+ *            | FP_SHAPE where nline sline^nline toks body notes
  *   sline   := many lo hi nnot (has pat)^nnot pat         (many, has: -1 none; nots in model order)
  *   pat     := n (lit tok cap cls)^n           toks := n tok^n         where := file-sym line
  *   tok     := FP_NUM v | FP_POS v | FP_ID sym local | FP_OP op-index | FP_STR off len | FP_GRP toks
  *   meaning := where (0 | 1 pat) n toks^n      extra := 0 kind-sym where toks | 1 meaning
+ *   notes   := n toks^n                        (annotations, each from its `@`; version 2)
  * Pool offsets address fp_gen.pool; strings and unit images point into it, so it must outlive
  * the program. */
 #include "fp_internal.h"
@@ -94,6 +96,16 @@ static int32_t read_meaning(Reader *r) {
   return m;
 }
 
+static fp_notes read_notes(Reader *r) {
+  i64 n = next_count(r);
+  fp_span *v = n ? grab(&r->w->perm, sizeof *v * (size_t)n) : NULL;
+  for (i64 i = 0; i < n; i++) {
+    v[i] = read_toks(r);
+    if (v[i].n < 2 || !isop(&v[i].t[0], OP_AT) || v[i].t[1].k != FP_ID) malformed(r);
+  }
+  return (fp_notes){v, n};
+}
+
 static void read_body(Reader *r, Ids *out);
 static const int32_t *read_ids(Reader *r, i64 *n) {
   Ids v = {0};
@@ -111,8 +123,11 @@ static int32_t read_rule(Reader *r, fp_where at) {
   if (!x.np || x.pat[0].t.k != FP_ID) malformed(r);
   x.na = (int)next_count(r);
   x.arm = grab(&w->perm, sizeof *x.arm * (size_t)(x.na + 1));
-  for (int i = 0; i < x.na; i++) { x.arm[i].guard = read_toks(r); x.arm[i].body = read_ids(r, &x.arm[i].nbody); }
+  for (int i = 0; i < x.na; i++) {
+    x.arm[i].guard = read_toks(r); x.arm[i].body = read_ids(r, &x.arm[i].nbody); x.arm[i].notes = read_notes(r);
+  }
   if (next_flag(r)) x.means = read_meaning(r);
+  x.notes = read_notes(r);
   *VEC_PUSH(w->rules) = x;
   return (int32_t)(w->rules.n - 1);
 }
@@ -135,6 +150,7 @@ static int32_t read_shape(Reader *r, fp_where at) {
   if (s.l[0].many >= 0 || !s.l[0].np || s.l[0].pat[0].t.k != FP_ID) malformed(r);
   s.guard = read_toks(r);
   s.body = read_ids(r, &s.nbody);
+  s.notes = read_notes(r);
   *VEC_PUSH(w->shapes) = s;
   return (int32_t)(w->shapes.n - 1);
 }

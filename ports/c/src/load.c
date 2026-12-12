@@ -3,7 +3,9 @@
  * Layer: between the lexer and the parser. load() reads a file through Ctx.read, keeps its bytes in
  * perm, lexes it line by line and appends non-empty lines to World.lines, expanding `include` in
  * place and building `use` units on the spot (unit.c). Annotations (`@word ...`) are checked and
- * dropped. `state`, `slice` and `means` never run (SPEC 15) but are kept for the model dump:
+ * stack onto the next line appended (SrcLine.notes), so the parser can keep those on rule headers,
+ * arms and shapes; a `means`, `state`, `slice`, `include` or `use` line drops them (docs/MODEL.md).
+ * `state`, `slice` and `means` never run (SPEC 15) but are kept for the model dump:
  * declarations go to World.extras; a meaning attaches to the closest preceding `rule NAME ...`
  * header when nothing but annotations, declarations and the rule's own block come between,
  * otherwise it is an extra too. A malformed standalone `means` pattern is dropped without error,
@@ -38,7 +40,7 @@ Meaning *meaning_new(World *w, fp_where at, int32_t *index) {
 
 static void meaning_line(World *w, int32_t m, fp_span t) { *VEC_PUSH(w->meanings.v[m].lines) = t; }
 
-/* What load() tracks across lines of one file for meanings. */
+/* What load() tracks across lines of one file for meanings and annotations. */
 typedef struct {
   i64 rule_line;        /* World.lines index of the rule header a meaning would attach to, -1 none */
   i64 rule_depth;       /* open blocks inside that rule */
@@ -48,6 +50,7 @@ typedef struct {
 
 /* A `means`, `state` or `slice` line. */
 static void load_declaration(World *w, MeansState *ms, int32_t head, fp_span t, fp_where at) {
+  w->pending.n = 0;                              /* the model keeps annotations on rules, arms and shapes only */
   if (head != KW_MEANS) { add_extra(w, head, -1, cut(t, 1, t.n), at); return; }
   ms->means_depth = t.n == 1 || isop(&t.t[t.n - 1], OP_ARROW);
   int32_t m;
@@ -91,6 +94,7 @@ void load(World *w, const char *path, int depth) {
   const char *file = sym(w, intern(w, path, (int)strlen(path)))->name;
   if (depth > MAX_INCLUDE_DEPTH) die(w, (fp_where){file, 1}, "include cycle");
   MeansState ms = {-1, 0, 0, -1};
+  w->pending.n = 0;
   i64 line = 0;
   for (const uint8_t *s = d, *e = d + n; s <= e;) {
     const uint8_t *q = memchr(s, '\n', (size_t)(e - s));
@@ -111,9 +115,11 @@ void load(World *w, const char *path, int depth) {
     }
     if (isop(&t.t[0], OP_AT)) {
       if (t.n < 2 || t.t[1].k != FP_ID) die(w, at, "an annotation is @word ...");
+      *VEC_PUSH(w->pending) = t;
       continue;
     }
     track_rule(w, &ms, head, t);
+    if (head == KW_INCLUDE || head == KW_USE) w->pending.n = 0;
     if (head == KW_INCLUDE) {
       if (t.n != 2 || t.t[1].k != FP_STR) die(w, at, "include \"path\"");
       load(w, resolve(w, path, t.t[1].p, t.t[1].n), depth + 1);
@@ -125,6 +131,13 @@ void load(World *w, const char *path, int depth) {
       continue;
     }
     add_line(w, t, at);
+    if (w->pending.n) {
+      fp_span *v = grab(&w->perm, sizeof *v * (size_t)w->pending.n);
+      memcpy(v, w->pending.v, sizeof *v * (size_t)w->pending.n);
+      w->lines.v[w->lines.n - 1].notes = (fp_notes){v, w->pending.n};
+      w->pending.n = 0;
+    }
   }
+  w->pending.n = 0;                              /* annotations ending a file describe nothing */
   if (ms.means_depth) die(w, (fp_where){file, line}, "means without end");
 }
