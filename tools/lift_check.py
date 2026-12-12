@@ -52,8 +52,12 @@ def windows(lira, end):
         elif code.strip():
             stmt = re.sub(r'\bL_([0-9a-f]+)\b', lambda x: str(int(x.group(1), 16)), code.strip())
             if not labels and out:
-                # a window lifted to several statements (#161): they follow its labels, one per line
+                # a window lifted to several statements (#161): they follow its labels, one per line, the note last
                 out[-1][2] += '\n' + stmt
+                out[-1][3] |= {int(n) for n in re.findall(r'reg\[(\d+)\]', note)}
+                stack = re.search(r'stack (\d+)', note)
+                if stack:
+                    out[-1][4] = int(stack.group(1))
                 continue
             stack = re.search(r'stack (\d+)', note)
             out.append([labels[0], None, stmt, {int(n) for n in re.findall(r'reg\[(\d+)\]', note)},
@@ -84,13 +88,31 @@ def below_sp(mem, sp, n):
     return mem
 
 
-def proves(arch, piece, stmt, origin, end, dead=frozenset(), stack=0):
+def vslots(lira):
+    """{k: native register} for each slot v register v_k the lift names (`; v0 is reg[10]`, SPEC 7)."""
+    return {int(k): int(j) for k, j in re.findall(r'^; v(\d+) is reg\[(\d+)\]$', lira, re.M)}
+
+
+def proves(arch, piece, stmt, origin, end, dead=frozenset(), stack=0, slots=None, temps=None):
     """None when Z3 proves the statement equal to the native bytes piece at origin, else the reason. Registers in
     dead and the stack bytes below the final stack pointer may differ: the lifter found nothing reads them after
-    the window."""
+    the window. slots {k: j}: the Lira slot register v_k is native register j, before and after; temps: slot
+    registers that stand for no native register, written before they are read."""
     model = prove.ARCH_INFO[arch][1]
     st = model(piece, end, origin)
     writes, mem, next_pc, assumes = prove.SPEC_FROM_MEANINGS[arch].expect(stmt, origin, end)
+    for k, j in (slots or {}).items():
+        def same(t, k=k, j=j):
+            return re.sub(rf'\binit_vreg{k}\b', f'init_r{j}', t) if isinstance(t, str) else t
+        v = writes.pop(('vreg', k), None)
+        writes = {i: same(t) for i, t in writes.items()}
+        if v is not None:
+            writes[j] = same(v)
+        mem, next_pc, assumes = same(mem), same(next_pc), [same(a) for a in assumes]
+    for k in temps or ():                   # a temporary (`; v2 is a temporary`) carries nothing the code reads
+        writes.pop(('vreg', k), None)
+    if any(isinstance(i, tuple) for i in writes):
+        return f'writes a v register the lift does not name: {sorted(i for i in writes if isinstance(i, tuple))}'
     if stack:
         sp = st.r(model.sp_reg)
         st.mem, mem = below_sp(st.mem, sp, stack), below_sp(mem, sp, stack)
@@ -133,10 +155,12 @@ def same_bytes(arch, piece, stmt, origin):
 def check(arch, code, base, lira):
     """Failures (statement, reason) of the lift lira of code at base; empty when every window is proved."""
     bad = []
+    slots = vslots(lira)
+    temps = {int(k) for k in re.findall(r'^; v(\d+) is a temporary$', lira, re.M)}
     for origin, end, stmt, dead, stack, by_bytes in windows(lira, base + len(code)):
         piece = code[origin - base:end - base]
         why = (same_bytes(arch, piece, stmt, origin) if by_bytes
-               else proves(arch, piece, stmt, origin, end, dead, stack))
+               else proves(arch, piece, stmt, origin, end, dead, stack, slots, temps))
         if why:
             bad.append((f'{stmt} at {origin:#x}', why))
     return bad

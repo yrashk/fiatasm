@@ -292,6 +292,19 @@ LIFT_SEQS = (
     ('a64', 'a64.fi', 'L:\nldrb.pre w2, [x0 + 1]\ncbnz w2, L', 'ld1 r2, [r0 + 1]|add r0, 1|jne r2, 0, L_400000'),
     ('a64', 'a64.fi', 'nop\nadd x6, x0, x1', 'mov r6, r1|add r6, r0'),
     ('x64', 'x64.fi', 'neg rdi', 'mul r0, -1'),
+    # a value with no Lira register goes through a temporary v register (SPEC 7)
+    ('a64', 'a64.fi', 'madd x3, x1, x2, x3', 'mov v0, r1|mul v0, r2|add r3, v0'),
+    # r11 is read after x64 `nop` (`pc = pc.next` falls through) and on the back edge to the window's own start
+    ('x64', 'x64.fi', 'mov r11, rdi\nnop\nadd rax, r11', 'mov v1, r0|add r6, v1'),
+    ('x64', 'x64.fi', 'L:\nadd rax, r11\nmov r11, rdi\nsub rdx, 1\njne L', 'add r6, v1|mov v1, r0|sub r2, 1|jne r2, 0, L_400000'),
+    # a 32-bit compare of two loaded bytes is the 64-bit one (random states never take this branch)
+    ('a64', 'a64.fi', 'L:\nnop\nldrb x4, [x0 + x3]\nldrb x5, [x1 + x3]\nadd x3, x3, 1\ncmp w4, w5\nb.eq L',
+     'mov r4, r0|add r4, r3|ld1 r4, [r4 + 0]|mov r5, r1|add r5, r3|ld1 r5, [r5 + 0]|add r3, 1|jeq r4, r5, L_400000'),
+)
+# ... and of registers whose high words Lira would compare too is refused, not lifted to a wrong `jeq`
+LIFT_REFUSED = (
+    ('a64', 'a64.fi', 'L:\nnop\ncmp w4, 5\nb.eq L'),
+    ('a64', 'a64.fi', 'L:\nnop\nldrb x5, [x1 + x3]\nadd x3, x3, 1\ncmp w4, w5\nb.eq L'),
 )
 
 def check_lift_seq():
@@ -301,13 +314,89 @@ def check_lift_seq():
             lira = lift_check.lift(arch, native, 0x400000)
         except ValueError as e:
             raise AssertionError(f'{arch} {body!r}: {e}')
-        got = '|'.join(l.strip() for l in lira.splitlines() if l.strip() and not l.endswith(':'))
+        got = '|'.join(l.split(';')[0].strip() for l in lira.splitlines() if l.split(';')[0].strip() and not l.endswith(':'))
         assert got == want, f'{arch} {body!r} lifted to {got!r}, want {want!r}'
         unproved = lift_check.check(arch, native, 0x400000, lira)
         assert not unproved, f'{arch} {body!r} lift not proved: {unproved}\n{lira}'
     print(f'ok  wave6 lift: {len(LIFT_SEQS)} windows lift to several Lira statements or none, every one proved')
+    for arch, lib, body in LIFT_REFUSED:
+        native = asm_raw(os.path.join(ROOT, 'lib', lib), body)
+        try:
+            lira = lift_check.lift(arch, native, 0x400000)
+        except ValueError:
+            continue
+        raise AssertionError(f'{arch} {body!r}: a 32-bit compare lifted to a 64-bit one:\n{lira}')
+    print(f'ok  wave6 lift: {len(LIFT_REFUSED)} 32-bit compares no Lira statement equals are refused')
+
+# Registers compiled code keeps values in that Lira does not name lift to v registers (SPEC 7, #161): x86-64 r10
+# and r11, AArch64 x24 and x25. The lift is proved, re-emitted for all three targets and run: a v register is a
+# native register where the target has a free one and a slot in the ctx block where it has not (x86-64 always,
+# AArch64 and RISC-V 64 for these), so ctx points into mapped memory.
+LIFT_V = {
+    'x64': ('''
+    mov r10, rdi
+    mov r11, rsi
+    mov rax, 0
+    and rdx, 7
+top:
+    cmp rdx, 0
+    je done
+    add rax, r10
+    imul r10, r11
+    xor r11, rax
+    sub rdx, 1
+    jmp top
+done:
+    add rax, r11
+''', 'x64.fi'),
+    'a64': ('''
+    mov x24, x0
+    mov x25, x1
+    mov x6, 0
+    lsr x2, x2, 61
+top:
+    cmp x2, 0
+    b.eq done
+    add x6, x6, x24
+    mul x24, x24, x25
+    eor x25, x25, x6
+    sub x2, x2, 1
+    b top
+done:
+    add x6, x6, x25
+''', 'a64.fi'),
+}
+CTX_REG = {'x64': UC_X86_REG_R15, 'a64': UC_ARM64_REG_X28, 'rv64': UC_RISCV_REG_X23}
+
+def run_ctx(arch, code, args):
+    uarch, mode, inputs, result = CPUS[arch]
+    u = Uc(uarch, mode); u.mem_map(0x400000, 0x10000); u.mem_write(0x400000, code)
+    u.reg_write(CTX_REG[arch], 0x408000)
+    for reg, value in zip(inputs, args):
+        u.reg_write(reg, value)
+    u.emu_start(0x400000, 0x400000 + len(code), count=2000)
+    return u.reg_read(result)
+
+def check_lift_v():
+    for src, (body, lib) in LIFT_V.items():
+        native = asm_raw(os.path.join(ROOT, 'lib', lib), body)
+        lira = lift_check.lift(src, native, 0x400000)
+        assert re.search(r'^; v\d+ is reg\[', lira, re.M), f'{src}: no v register in the lift\n{lira}'
+        unproved = lift_check.check(src, native, 0x400000, lira)
+        assert not unproved, f'{src} lift not proved: {unproved}\n{lira}'
+        out = {arch: asm_raw(os.path.join(ROOT, 'lib', f'lira-{arch}.fi'), lira) for arch in CPUS}
+        rng = random.Random(7)
+        for i in range(100):
+            args = [rng.getrandbits(64) for _ in range(3)]
+            want = run_ctx(src, native, args)
+            got = {arch: run_ctx(arch, code, args) for arch, code in out.items()}
+            assert all(v == want for v in got.values()), \
+                f'v lift mismatch {src} #{i}: native={want:#x} ' + ' '.join(f'{a}={v:#x}' for a, v in got.items()) + '\n' + lira
+        names = sorted(set(re.findall(r'^; (v\d+) is', lira, re.M)))
+        print(f'ok  wave6 lift: {src} values in {", ".join(names)} (v registers) -> proved, re-emitted, 100/100 inputs agree')
 
 check_lsp()
 check_lift()
 check_lift_forms()
 check_lift_seq()
+check_lift_v()
