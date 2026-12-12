@@ -160,6 +160,12 @@ rule pop d:reg
 end
 @says "invalidate ghost state on div"
 @tested "opt.test.self_div"
+@property quotient
+@given r0, r1
+@assume r1 != 0
+@when div r0, r1
+@ensure r0 == udiv(old(r0), old(r1))
+@ensure r1 == old(r1)
 rule div d:reg, s:reg
     udiv d, d, s
     opt.gk.kill d
@@ -1247,6 +1253,12 @@ end
 @says "fuse 2-op mov d, s; add d, r into 3-op AArch64 ADD d, s, r (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_add_reg"
+@property double_copy
+@given r0, r1
+@when mov r0, r1
+@when add r0, r0
+@ensure r0 == old(r1) + old(r1)
+@ensure r1 == old(r1)
 rule
     mov d:reg, s:reg
     add d, r:reg

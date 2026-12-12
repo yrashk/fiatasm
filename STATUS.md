@@ -25,6 +25,10 @@ Single source of truth for what is true of the codebase right now. Update this f
 | Wave 7. SMT proofs & proof-gated search | **done, wider coverage in #79** | See [Lira lowering verification](#lira-lowering-verification). |
 | SSA intermediate language (`#111`) | **done** | `lib/ssa.fi` lowers `docs/SSA.md` to portable Lira: `i8`–`i64`/`ptr` types with conversions, functions with up to 6 arguments, block arguments, `switch`, calls, `callr`, devices, 1/2/4/8-byte memory, total division, linear-scan allocation with spilling, parallel moves. `make ssacheck`: 51 programs and 40 random high-pressure programs give `tools/ssa_interp.py`'s output on x86-64, AArch64, RISC-V 64 and WebAssembly, with `fiat-x64` matching `fiat0` byte for byte; `spikes/prove_ssa.py` proves about 1700 cases (with the SPEC 7 `cset.*`, `shlv`, `shrv` and `sarv` statements on their own) against `tools/ssa_means.py` and fires every rule in `lib/ssa.fi`. `examples/bf/` compiles Brainfuck to SSA end to end; `examples/ssa-native/` mixes SSA with native x86-64, AArch64 and RISC-V 64 functions (`docs/SSA.md` §9). SSA on ISAs without a Lira lowering, and native code inside SSA functions, are #124 |
 
+## Rule properties
+
+[`make propertycheck`](docs/PROPERTIES.md) runs 12 properties on native rules, optimizer rules and shapes, and a WebAssembly byte encoder. Ten also check concrete and symbolic meanings. The Linux proof suite runs the checker and its planted failures (#191).
+
 ## Lira lowering verification
 
 Z3 compares Fiat's emitted instruction bytes, interpreted by a CPU model, with Lira semantics. For each assembled operand case, it searches for a difference over symbolic initial register values and memory. An `unsat` result rules out a difference under that case's assumptions.

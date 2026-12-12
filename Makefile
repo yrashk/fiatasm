@@ -1,7 +1,7 @@
 # Default `make` builds build/fiat (needs only a C compiler and make); `make fiat0` builds only the C bootstrap.
 # Linux `make check` also needs Python 3, Node, QEMU user-mode (AArch64 and RISC-V),
 # the AArch64 GNU cross-compiler and Unicorn.
-# Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu && pip install unicorn
+# Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu && pip install unicorn z3-solver
 # The CI AIR oracle uses llvm-18 and AIR_LLVM_BIN=/usr/lib/llvm-18/bin.
 # Apple silicon `make check` needs Python 3, Node and the standard macOS tools.
 # `make wave7` needs Z3 and Unicorn on either host.
@@ -155,7 +155,7 @@ endif
 COMMON_CHECKS = fiat0 lint conform fiat selfhost cross
 .PHONY: check-core check-proofs check-models check-ssa check-means check-ports
 check-core: $(COMMON_CHECKS) $(CORE_CHECKS) check-helpers
-check-proofs: prove-lowering
+check-proofs: prove-lowering propertycheck
 check-models: prove-models
 check-ssa: ssacheck prove-sequences
 check-means: means
@@ -349,6 +349,14 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 	python3 spikes/search_check.py
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
+.PHONY: propertycheck
+build/prop_choices.so: tools/prop_choices.c
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O2 -fPIC -shared $< -o $@
+propertycheck: build/fiat build/fiatm build/prop_choices.so
+	python3 tools/property_check.py
+	python3 spikes/property_check_test.py
+
 optcheck: build/fiat build/fiat0 build/fiatm
 	python3 spikes/opt_check.py
 bench-opt: build/fiat

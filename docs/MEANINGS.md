@@ -42,6 +42,8 @@ A wrong meaning is worse than none: every tool built on it inherits the mistake 
 | 3 | `tools/prove.py`, `make optcheck` | Do lowerings and rewrites keep meaning, for all inputs? | wrong lowerings, wrong optimizations |
 | 4 | `fiatm sim` self-build | Does a whole real program run correctly on meanings alone? | missing instructions, decoder gaps, interactions |
 
+A [rule property](PROPERTIES.md) can test the same assertion against QEMU, concrete meanings and Z3. Run `make propertycheck` to include planted errors and their replays.
+
 ### 3.1 Tier 1: against emulators, in the assembly direction
 
 `mcheck` assembles a statement **as written** with Fiat, runs exactly those bytes on an emulator from a chosen state, runs the statement's meaning from the same state, and compares the end states: registers, the scalar state the emulator exposes, every byte either side wrote, the next pc and any trap.

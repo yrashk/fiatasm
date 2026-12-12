@@ -701,6 +701,11 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 ADD (shifted register)"
+@property add_sum
+@given x0, x1
+@when add x0, x0, x1
+@ensure x0 == old(x0) + old(x1)
+@ensure x1 == old(x1)
 rule add d:reg, n:reg, m:reg => a.rrr 0x8B000000, d, n, m
 means d = n + m
 @from "Arm ARM A-profile, C6.2 SUB (shifted register)"

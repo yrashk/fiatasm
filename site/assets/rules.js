@@ -67,7 +67,7 @@
     if (state.flags.has('guard') && !r.is_guard) return false;
     if (state.q) {
       const needle = state.q.toLowerCase();
-      const hay = `${r.head} ${r.pattern} ${r.file} ${r.layer || ''} ${r.from || ''} ${r.says || ''} ${r.proven || ''} ${r.tested || ''} ${r.body_text || ''}`.toLowerCase();
+      const hay = `${r.head} ${r.pattern} ${r.file} ${r.layer || ''} ${r.from || ''} ${r.says || ''} ${r.proven || ''} ${r.tested || ''} ${(r.properties || []).join(' ')} ${r.body_text || ''}`.toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     return true;
@@ -85,6 +85,9 @@
     if (r.is_guard) badges.push('<span class="badge badge-warn">guard</span>');
     if (r.proven) badges.push(`<span class="badge badge-ok">@proven${typeof r.proven === 'string' ? ' ' + esc(r.proven) : ''}</span>`);
     if (r.tested) badges.push(`<span class="badge">@tested ${esc(r.tested)}</span>`);
+    for (const property of r.properties || []) {
+      badges.push(`<a class="badge" href="../guides/properties/">@property ${esc(property)}</a>`);
+    }
     if (r.from) badges.push(`<span class="badge badge-gold">@from ${esc(r.from)}</span>`);
 
     const ghLink = `${repoUrl}/blob/master/${r.file}#L${r.line}`;

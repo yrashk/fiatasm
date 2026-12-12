@@ -1,0 +1,89 @@
+# Check a rule with generated inputs
+
+In [#185](https://github.com/yrashk/fiatasm/issues/185), the x86-64 optimizer kept the dividend in the result register. The division itself was correct. The optimizer removed the copy that returned the quotient.
+
+The [inline example](OPTIMIZER_TESTS.md) checks 10 divided by 3. A property generalizes that example. Give the rule two 64-bit inputs, exclude division by zero, and require the quotient **and** the unchanged divisor.
+
+```fi
+@property quotient
+@given r0, r1
+@assume r1 != 0
+@when div r0, r1
+@ensure r0 == udiv(old(r0), old(r1))
+@ensure r1 == old(r1)
+rule div s:reg
+    next div s
+    opt.gk.kill rax
+    opt.gk.kill rdx
+end
+```
+
+This [native DIV rule](../lib/opt-x64.fi) runs inside the lowering of Lira’s two-operand `div`. The checker verifies that each optimized case actually reaches the annotated definition. The second assertion catches a broken lowering that returns the right quotient while overwriting the divisor.
+
+## Run and replay
+
+On Linux with the [build dependencies](../Makefile), run the whole property suite, including deliberate failures.
+
+```sh
+make propertycheck
+```
+
+For one property, choose a seed and case count or supply the input words in declaration order.
+
+```sh
+python3 tools/property_check.py --property opt-x64.quotient --seed 7 --cases 128
+python3 tools/property_check.py --property opt-x64.quotient --replay 1,2
+```
+
+Reintroducing the original bug shrinks to that last pair. The plain build and the meaning produce 0. The faulty optimized code produces 1. The report includes the input, each output, the failing predicate, the emitted bytes for the sequence and a replay command. The reducer tries small words and clears individual bits while preserving the preconditions and failed checks. It finds a simpler witness without guaranteeing a global minimum.
+
+## Three checks, three questions
+
+1. **What did the CPU execute?** Fiat assembles batches of inputs into a Linux program. QEMU runs the emitted machine code and reports all declared registers. For an overlay, both plain and optimized versions must satisfy the assertions and agree on those registers.
+2. **What does the source mean?** The C meaning engine binds the statements as written, before any decoding. It executes them on the same inputs. The checker compares each declared result with QEMU and checks the assertions again.
+3. **Can the meaning violate the property?** Z3 searches the bound meaning for a counterexample over all declared 64-bit input values satisfying the assumptions. A satisfying model supplies a concrete input for execution and shrinking. Unsatisfiable assumptions, possible traps or undefined arithmetic, solver timeouts and unknown answers fail the check.
+
+An `unsat` result covers the assertions about the meaning for these fixed instructions and register assignments. QEMU tests the encoding and optimization on the generated inputs. A symbolic result says nothing about untested encodings or the correctness of an emulator.
+
+## Write a property
+
+Place the annotation group immediately above a rule or shape. Stack groups to check more than one property. The checker uses the library filename without `.fi` plus the property name as its selector. The annotations travel in the [canonical model](MODEL.md) and leave emitted code and rule identities unchanged.
+
+| Annotation | Contract |
+| --- | --- |
+| `@property NAME [TARGET]` | Start a named property. The target defaults to the file stem, such as `x64` or `opt-rv64`. |
+| `@given r0, r1` | Initialize and observe these registers. Declare each physical register once. Use the target’s native names or Lira’s `r0` through `r6`. |
+| `@assume r1 != 0` | Filter initial states. Multiple assumptions all apply. |
+| `@when STATEMENT` | Execute one ordinary assembly statement. Repeat for a sequence. |
+| `@ensure EXPRESSION` | Assert a comparison on the result. Use `old(r)` for an input. Multiple assertions all apply. |
+
+Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions.
+
+For a multi-statement shape, keep every statement in the group. This example checks aliasing. Both operands of the addition must read the copied value.
+
+```fi
+@property double_copy
+@given r0, r1
+@when mov r0, r1
+@when add r0, r0
+@ensure r0 == old(r1) + old(r1)
+@ensure r1 == old(r1)
+```
+
+The [checker](../tools/property_check.py) runs native properties on `x64`, `a64` and `rv64`. Use `opt-x64`, `opt-a64` or `opt-rv64` for Lira overlays. The current symbolic path handles straight-line register operations. Initialize all inputs. Keep the harness stack, device table and output pointer intact. Flags, memory, control flow and traps require the broader [meaning checks](MEANINGS.md). The [C generator](../tools/prop_choices.c) varies values at fixed operand positions. Write separate groups for other register assignments.
+
+## Rules without a meaning
+
+Use an explicit CPU-only target such as `cpu-x64` for a helper like `x.rr`. This mode runs the assertions in the execution harness and skips symbolic claims. Ordinary targets fail if a required meaning is missing.
+
+For a byte encoder, give the input widths and check the output directly. This example from [wasm.fi](../lib/wasm.fi) verifies the length limit and decodes the emitted unsigned LEB128 value.
+
+```fi
+@property unsigned_leb bytes
+@given n:u32
+@when uleb n
+@ensure size <= 5
+@ensure uleb == old(n)
+```
+
+Byte inputs support `u8`, `u16`, `u32` and `u64`. The available observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.

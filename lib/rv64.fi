@@ -263,6 +263,11 @@ means d = s >> n
 ; ---- RV64I Register-Register ALU & RV64M Multiply/Divide ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 ADD"
+@property add_sum
+@given x10, x11
+@when add x10, x10, x11
+@ensure x10 == old(x10) + old(x11)
+@ensure x11 == old(x11)
 rule add  d:reg, a:reg, b:reg => rv.r 0x00, 0, 0x33, d, a, b
 means d = a + b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SUB"

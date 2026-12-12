@@ -51,6 +51,8 @@ The example is an ordinary named rule. A normal build never invokes it. The [tes
 
 Choose one ending. The harness runs each example in its own Linux executable. It provides a writable `scratch` area of five 64-bit words, initially `0x1234567887654321` followed by four zeros. To check a store, load the value back into the register you observe. For a branch, arrange for the two paths to produce distinct values. Compare offsets rather than absolute code addresses because optimization can move labels.
 
+For many input values and more than one observed register, add a [rule property](PROPERTIES.md).
+
 ## Exercise a shape
 
 A shape matches adjacent statements. Keep the whole sequence inside `when`. Here the second instruction reads the destination of the first, so a fused addition must use the new value twice.

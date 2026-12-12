@@ -165,6 +165,12 @@ rule pop d:reg
 end
 @says "native DIV overwrites both implicit results before l.div copies one out"
 @tested "opt.test.quotient"
+@property quotient
+@given r0, r1
+@assume r1 != 0
+@when div r0, r1
+@ensure r0 == udiv(old(r0), old(r1))
+@ensure r1 == old(r1)
 rule div s:reg
     next div s
     opt.gk.kill rax
@@ -1051,6 +1057,12 @@ end
 @says "fuse mov d, s; add d, r into single-instruction LEA d, [s + r] (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_add"
+@property double_copy
+@given r0, r1
+@when mov r0, r1
+@when add r0, r0
+@ensure r0 == old(r1) + old(r1)
+@ensure r1 == old(r1)
 rule
     mov d:reg, s:reg
     add d, r:reg

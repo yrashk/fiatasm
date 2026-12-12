@@ -205,6 +205,8 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                 'says': ' '.join(pending_at.get('says', [])),
                 'proven': ' '.join(pending_at.get('proven', [])),
                 'tested': ' '.join(pending_at.get('tested', [])),
+                **({'properties': [v.split()[0] for v in pending_at['property'] if v]}
+                   if 'property' in pending_at else {}),
                 'todo': ' '.join(pending_at.get('todo', [])),
                 'body_text': full_body[:400],
                 'body_html': highlight_code(preview, 'fi') if preview else '',
