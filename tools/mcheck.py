@@ -1157,10 +1157,30 @@ def make_tests(isa, rules, n, rnd, use_z3=True, reserved=()):
     return tests + extra
 
 
+def far_branch_tests(isa, rules):
+    """Force the inverted skip in each far conditional expansion."""
+    if isa.name == 'a64':
+        head, stmt = 'b.lt', 'b.lt $ + 2097152'
+        state = {('st', 'nf'): 0, ('st', 'vf'): 0}
+    elif isa.name == 'rv64':
+        head, stmt = 'blt', 'blt x16, x10, $ + 8192'
+        state = {('reg', 16): 1, ('reg', 10): 0}
+    else:
+        return []
+    rule = next((r for r in rules if r.head == head), None)
+    if rule is None:
+        return []
+    test = Test(rule, [stmt], rand_regs(isa, random.Random(1)) | state, 'far fallthrough')
+    (test.code, test.at), = assemble(isa, [[stmt]])
+    assert len(test.code) == 8, f'{isa.name} {stmt}: expected a skip and a jump'
+    test.sizes, test.starts = [len(test.code)], [test.at]
+    return [test]
+
+
 def check(isa, n, seed, heads=None, use_z3=True, lib=None, quiet=False):
     rnd = random.Random(seed)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
-    tests = make_tests(isa, rules, n, rnd, use_z3)
+    tests = make_tests(isa, rules, n, rnd, use_z3) + far_branch_tests(isa, rules)
     lib = lib or isa.lib
     bad, skipped, kinds, why = [], Counter(), Counter(), Counter()
     skipped_heads = defaultdict(set)
@@ -1648,6 +1668,10 @@ PLANTS = {
          'jmp.short', 'short JMP displacement bit flipped'),
         ('x64.fi', 'emit 1, 0xE9\n    emit 4, t - $ - 5', 'emit 1, 0xE9\n    emit 4, (t - $ - 5) ^ 1',
          'jmp.near', 'near JMP displacement bit flipped'),
+        ('x64.fi', 'emit 1, 0x70|cc, t - $ - 2', 'emit 1, 0x70|cc, (t - $ - 2) ^ 1',
+         'jl', 'short JCC displacement bit flipped'),
+        ('x64.fi', 'emit 1, 0x0F, 0x80|cc\n    emit 4, t - $ - 6',
+         'emit 1, 0x0F, 0x80|cc\n    emit 4, (t - $ - 6) ^ 1', 'jl', 'near JCC displacement bit flipped'),
         ('x64.fi', '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = mxcsr |',
          '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = 0x1F80 |', 'cvtsi2sd',
          'cvtsi2sd replacing the sticky flags (QEMU only)'),
@@ -1688,6 +1712,10 @@ PLANTS = {
          'rule auipc d:reg, imm => rv.u 0x17, d, imm ^ 0x1000', 'auipc', 'AUIPC displacement bit flipped'),
         ('rv64.fi', '(((off>>1)&0x3FF)<<21)', '((((off>>1)&0x3FF)<<21) ^ 0x400000)',
          'jal', 'JAL displacement bit flipped'),
+        ('rv64.fi', 'rv.b f3, s1, s2, t - $', 'rv.b f3, s1, s2, (t - $) ^ 4',
+         'blt', 'short BLT displacement bit flipped'),
+        ('rv64.fi', 'rv.b f3 ^ 1, s1, s2, 8', 'rv.b f3 ^ 1, s1, s2, 12',
+         'blt', 'far BLT skip displacement bit flipped'),
     ],
     'a64': [
         ('a64.fi', '        d = sext(32, load(4, a + o))', '        d = load(4, a + o)', 'ldrsw', 'ldrsw zero-extending'),
@@ -1703,6 +1731,11 @@ PLANTS = {
          'adr', 'ADR displacement bit flipped'),
         ('a64.fi', 'emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)',
          'emit 4, (0x14000000|(((t-$)>>2)&0x3FFFFFF)) ^ 1', 'b', 'B displacement bit flipped'),
+        ('a64.fi', '0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc',
+         '(0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc) ^ 0x20',
+         'b.lt', 'short B.cond displacement bit flipped'),
+        ('a64.fi', 'emit 4, 0x54000040|(cc^1)', 'emit 4, 0x54000060|(cc^1)',
+         'b.lt', 'far B.cond skip displacement bit flipped'),
         ('a64.fi', '    sp = sp - 16\n    store(8, sp, r)', '    store(8, sp - 8, r)\n    sp = sp - 16', 'push', 'push storing in the wrong slot'),
         ('a64.fi', '        d = fsub(64, n, m, 0)', '        d = fsub(64, m, n, 0)', 'fsub', 'fsub reversed'),
         ('a64.fi', '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 1',
