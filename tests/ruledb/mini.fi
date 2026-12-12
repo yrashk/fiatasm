@@ -90,3 +90,5 @@ rule checked v
     emit 1, v
 end
 rule wrap v => checked v
+; The first two operands normalize to the same identifier. The third also needs a unique name.
+rule two a.b, a_b, a_b_2 => emit 1, a.b, a_b, a_b_2

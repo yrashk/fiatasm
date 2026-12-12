@@ -137,8 +137,16 @@ def takes_at(db: Db) -> set[str]:
 
 def args_of(ops: list[Op], at: bool) -> list[str]:
     """Parameter names: `at` first when the rule takes the address (an operand named `at` is then `at_`)."""
-    a = [ident(o.name) for o in ops]
-    return ['at'] + [x + '_' if x == 'at' else x for x in a] if at else a
+    args = ['at'] if at else []
+    for op in ops:
+        base = ident(op.name)
+        if at and base == 'at': base = 'at_'
+        name, k = base, 2
+        while name in args:
+            name = f'{base}_{k}'
+            k += 1
+        args.append(name)
+    return args
 
 
 def gaps(cols: dict[int, bytes]) -> int:

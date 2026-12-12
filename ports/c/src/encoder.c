@@ -945,6 +945,16 @@ static bool emit(Gen *g, Buf *o, const char *source) {
       const Op *op = &first->ops.v[k];
       args[k] = ident_s(g, op->name);
       if (g->at && !strcmp(args[k], "at")) args[k] = "at_";
+      const char *base = args[k];
+      for (int suffix = 2;; suffix++) {
+        i64 j = 0;
+        while (j < k && strcmp(args[j], args[k])) j++;
+        if (j == k) break;
+        Buf name = {0};
+        buf_printf(&name, "%s_%d", base, suffix);
+        args[k] = dup(g, name.d, name.n);
+        free(name.d);
+      }
       const Class *c = op->cls ? find_class(g, op->cls) : NULL;
       if (op->cls && !c) { free(params.d); free(pass.d); free(rb.d); BAD("form %s: no class %s\n", first->id, op->cls); }
       if (c && c->isenum) buf_printf(&params, "enum %s %s, ", c->tag, args[k]);

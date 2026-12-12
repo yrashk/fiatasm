@@ -429,7 +429,14 @@ export function emit(text: string, source = ''): string {
     const inner = `_fiat_e${ix++}`;
     const ops = forms[0].ops;
     const takes = rel.has(r.id);
-    const params = ops.map((op) => { const x = ident(op.name); return takes && x === 'at' ? 'at_' : x; });
+    const used = new Set<string>();
+    const params = ops.map((op) => {
+      const x = ident(op.name), base = takes && x === 'at' ? 'at_' : x;
+      let name = base;
+      for (let k = 2; used.has(name); k++) name = base + '_' + k;
+      used.add(name);
+      return name;
+    });
     const types = ops.map((op) => (op.cls !== null ? `${clsName.get(op.cls) ?? '_fiat_Arg'} | bigint` : 'bigint'));
     const decl = params.map((p, j) => `${p}: ${types[j]}`);
     const b: string[] = [];

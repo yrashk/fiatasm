@@ -267,10 +267,12 @@ inline bool reserved(std::string_view s) {
 
 // Distinct names: a name seen before gets _2, _3, ... (in call order).
 struct Namer {
-  std::map<std::string, int> seen;
+  std::set<std::string> taken;
   std::string operator()(const std::string &n) {
-    const int k = ++seen[n];
-    return k == 1 ? n : n + "_" + std::to_string(k);
+    std::string name = n;
+    for (int k = 2; !taken.insert(name).second; ++k)
+      name = n + "_" + std::to_string(k);
+    return name;
   }
 };
 
