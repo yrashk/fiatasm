@@ -33,6 +33,11 @@ class Symbols {
     tab_.emplace(std::string(s), id);
     return id;
   }
+  // The SymId of an interned word; absent (-1) if it never was.
+  [[nodiscard]] SymId find(std::string_view s) const {
+    auto i = tab_.find(s);
+    return i == tab_.end() ? SymId{} : i->second;
+  }
   [[nodiscard]] Sym &operator[](SymId s) { return syms_[s]; }
   [[nodiscard]] const Sym &operator[](SymId s) const { return syms_[s]; }
   [[nodiscard]] size_t size() const { return syms_.size(); }
@@ -104,6 +109,8 @@ struct ShapeNode { ShapeId s; };
 struct Node { std::variant<StmtNode, IfNode, RuleNode, ShapeNode> v; Where w; };
 
 // ------------------------------------------------------------------ the world
+class Tracer;   // fiat/settle.hpp: the L3 query hook
+
 class World {
  public:
   std::shared_ptr<Context> ctx;
@@ -114,6 +121,7 @@ class World {
   IdVec<ShapeId, Shape> shapes;
   std::vector<Extra> extras;   // state, slice and standalone or unattached meanings, in load order
   ShapeId overshapes;          // the newest overlay shape (link_program)
+  Tracer *trace = nullptr;     // set only while answering a query (fiat/query.hpp)
 
   explicit World(std::shared_ptr<Context> c) : ctx(std::move(c)) {}
   [[nodiscard]] SymId sy(std::string_view s) { return syms.intern(s); }

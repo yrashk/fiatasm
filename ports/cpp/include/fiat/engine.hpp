@@ -7,7 +7,8 @@
 //   values.hpp   Val, wrapping arithmetic            state.hpp   State (one settle's mutable state)
 //   match.hpp    Caps, Item, Matcher                 eval.hpp    Evaluator
 //   shapes.hpp   Fitter                              settle.hpp  Engine          units.hpp   build_unit
-// and, outside the engine: dump.hpp (canonical model, rule identity), codegen.hpp, built.hpp, image.hpp.
+// and, outside the engine: dump.hpp (canonical model, rule identity), codegen.hpp, built.hpp, image.hpp,
+// query.hpp (L3 queries, hooked in through settle.hpp's Tracer).
 // Invariants: output is byte-identical to build/fiat0 (make portcheck); every value is a wrapping
 // int64; no unordered-container iteration order reaches output.
 //

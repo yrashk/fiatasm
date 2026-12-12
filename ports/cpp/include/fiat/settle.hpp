@@ -8,10 +8,23 @@
 // Invariants: overlay rules and shapes sit above the program's (link_program); a rule site is
 // named by the top-level cell and the path of sites above it, so floors and `.locals` are stable
 // across rounds; nothing in the output depends on hash order or addresses.
+// L3 queries attach a Tracer to the world (World::trace); without one each hook is a null test.
 #pragma once
 #include <fiat/shapes.hpp>
 
 namespace fiat {
+
+// What a query (fiat/query.hpp) records while a program settles: each statement as instantiated
+// and each shape application (enter ... leave, nested), and the rule and arm that took the
+// statement entered last. Hooks see the state as it is when they fire.
+class Tracer {
+ public:
+  virtual ~Tracer() = default;
+  virtual void enter(const State &st, std::span<const Tok> stmt) = 0;
+  virtual void enter(const State &st, const Win &shape) = 0;
+  virtual void leave(const State &st) = 0;
+  virtual void rule(RuleId r, size_t arm) = 0;   // arm: its index within rule r, from 0
+};
 
 class Engine {
  public:
@@ -93,6 +106,20 @@ class Engine {
 
   [[nodiscard]] State &state() { return st_; }
 
+  // The newest rule for head h: overlay rules first, then this round's program rules.
+  [[nodiscard]] RuleId first(SymId h) {
+    if (RuleId o = w_.S(h).over) return o;
+    const SymState &y = st_[h];
+    return y.rround == st_.round ? y.rules : RuleId{};
+  }
+  // The rule after r for head h: overlay rules lead into program rules.
+  [[nodiscard]] RuleId below(RuleId r, SymId h) {
+    const Rule &x = w_.rules[r];
+    if (x.older) return x.older;
+    const SymState &y = st_[h];
+    return x.over && y.rround == st_.round ? y.rules : RuleId{};
+  }
+
  private:
   World &w_;
   const Keywords &k_;
@@ -117,6 +144,20 @@ class Engine {
     SharedStr dyn_;
     int64_t count_;
     RuleId under_;
+  };
+
+  // Tells the world's Tracer, if any, of a statement or shape application for its lifetime.
+  class Traced {
+   public:
+    template <class What> Traced(Tracer *t, const State &st, const What &what) : t_(t), st_(st) {
+      if (t_) [[unlikely]] t_->enter(st_, what);
+    }
+    ~Traced() { if (t_) [[unlikely]] t_->leave(st_); }
+    Traced(const Traced &) = delete;
+    Traced &operator=(const Traced &) = delete;
+   private:
+    Tracer *t_;
+    const State &st_;
   };
 
   // PATH.N: the name of the Nth rule site under PATH.
@@ -154,23 +195,13 @@ class Engine {
     }
   }
   void apply_shape(const Win &w, int depth) {
+    const Traced traced(w_.trace, st_, w);
     if (depth > 256) die(st_.wat, "rules nest too deep");
     auto me = sub(*st_.dyn, st_.count++);
     Site site(st_, me, st_.under);
     seq(w_.shapes[w.s].body, w.caps, st_.pos, me, depth + 1);
   }
 
-  [[nodiscard]] RuleId first(SymId h) {
-    if (RuleId o = w_.S(h).over) return o;
-    const SymState &y = st_[h];
-    return y.rround == st_.round ? y.rules : RuleId{};
-  }
-  [[nodiscard]] RuleId below(RuleId r, SymId h) {
-    const Rule &x = w_.rules[r];
-    if (x.older) return x.older;
-    const SymState &y = st_[h];
-    return x.over && y.rround == st_.round ? y.rules : RuleId{};
-  }
   // Run the first arm, at or above this site's floor, of the newest rule matching t; skip: for
   // `next`, start below that rule.
   void apply(std::span<const Tok> t, int depth, RuleId skip) {
@@ -196,6 +227,7 @@ class Engine {
           else st_.err("guard: unknown value");   // true for now; fatal if it never resolves
         }
         if (idx != st_[fl].floor && idx) { st_[fl].floor = idx; st_.changed = st_.moved = true; }
+        if (Tracer *tr = w_.trace) [[unlikely]] tr->rule(r, static_cast<size_t>(&m - w_.rules[r].arms.data()));
         Site site(st_, sub(*me, idx), r);
         seq(m.body, *caps, here, st_.dyn, depth + 1);
         return;
@@ -257,6 +289,7 @@ class Engine {
     if (!sn) die(n.w, "rule inside a block");
     const Toks tv = m_.inst(*sn->t, caps, d, *path);
     const std::span<const Tok> t = tv;
+    const Traced traced(w_.trace, st_, t);
     auto hid = t.empty() ? nullptr : as<Id>(t[0]);
     if (!hid) { st_.err("statement begins with a word"); return; }
     const SymId h = hid->sym;

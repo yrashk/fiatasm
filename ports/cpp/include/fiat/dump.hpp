@@ -82,7 +82,7 @@ class ModelWriter {
       },
       [&](const ShapeNode &sn) {
         const Shape &s = w_.shapes[sn.s];
-        headed(sp, "shape ", as<Id>(s.l[0].pat[0].t)->sym, shape_text(s), n.w, out);
+        headed(sp, "shape ", shape_head(s), shape_text(s), n.w, out);
         out.push_back(sp + "end");
       },
     }, n.v);
@@ -138,6 +138,9 @@ class ModelWriter {
   }
   // head@hash for a parsed rule (SPEC 11).
   [[nodiscard]] std::string rule_id(const Rule &r) const { return name(r.head()) + "@" + digest(rule_text(r)); }
+  // head@hash for a parsed shape, its head the first word of its first line.
+  [[nodiscard]] std::string shape_id(const Shape &s) const { return name(shape_head(s)) + "@" + digest(shape_text(s)); }
+  [[nodiscard]] static SymId shape_head(const Shape &s) { return as<Id>(s.l[0].pat[0].t)->sym; }
 
  private:
   static constexpr std::string_view hex = "0123456789abcdef";
