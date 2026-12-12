@@ -32,6 +32,11 @@ TARGETS = {
 def select(paths, linux):
     if paths is None:
         return ['check']
+    # The playground image and its manifest also feed the ARM image jobs.
+    web = [p.startswith(('site/', 'tools/site/sitegen/')) or
+           p in ('tools/site/build', 'tools/site/guides.toml') for p in paths]
+    if any(web):
+        return ['check-site'] if all(web) else ['check']
     targets = set()
     for path in paths:
         if path in ('AGENTS.md', 'README.md', 'STATUS.md', 'DECISIONS.md', 'PLAN.md') or (

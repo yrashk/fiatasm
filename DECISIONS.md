@@ -4,6 +4,8 @@ Newest first. Date, what, why, what would change it.
 
 - 2026-12-12. Check opcode swaps against a complete replacement statement (`#79`). A counterexample alone would also accept an accidental register change. One byte mask covers the two bits that distinguish x86-64 ADD and SUB and the single bit on AArch64 and RV64. Revisit the mask format for changes spanning multiple bytes.
 
+- 2026-12-12. Use `make check-site` for changes confined to site assets and the static generator. CPU proofs took minutes and missed broken pages. Local checks and CI share the path list in `tools/local_checks.py`. Keep the full suite for mixed changes and playground image inputs. Revisit if the assembler or image build starts consuming files on that list.
+
 - 2026-12-12. Hold `r2` fixed when testing the source and destination fields of `mov` (`#79`). Using `r0` and `r1` together would turn a bit flip into a self-move. Keep the operands distinct unless testing aliasing.
 
 - 2026-12-12. Use `r0` for the push and pop mutations (`#79`). Flipping the low register bit selects `r1` on all three CPUs, so the gate can prove exactly what the altered bytes do. The earlier `r6` case selected AArch64 X7, which has no portable name. Revisit the pair if a register mapping changes.
