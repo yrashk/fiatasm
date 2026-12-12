@@ -74,7 +74,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (27 on RV64, 22 on AArch64, 26 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (29 on RV64, 24 on AArch64, 28 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
@@ -93,6 +93,8 @@ An indirect call can save the right return address and still call the wrong func
 A push and a pop can hide each other’s errors if both use the wrong register. Wave 7 checks them separately. On each CPU, flipping the low register bit changes `push r0` to `push r1` and `pop r0` to `pop r1`. Z3 must find a counterexample for the original operand and prove the altered bytes correct for `r1`. On RV64 the bit belongs to the store or load that moves the value. The stack adjustment stays intact.
 
 For a register move, changing either operand can produce a counterexample. How do we know which one changed? Wave 7 checks that the altered bytes for `mov r0, r2` write to `r1` and still read from `r2`. For `mov r2, r0`, it checks that the bytes read from `r1` and still write to `r2`. On RV64 these tests exercise `addi` with an immediate of zero.
+
+What if the registers are right but the operation is wrong? On x86-64, changing `48 01 d7` to `48 29 d7` turns `add r0, r2` into `sub r0, r2`. Wave 7 checks both directions on all three CPUs. Z3 must find a counterexample for the original operation and prove the altered bytes implement the other one with the same operands.
 
 ### 3.5 Tier 4: run Fiat on its meanings
 

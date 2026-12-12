@@ -57,7 +57,9 @@ Six stack mutations change the source of `push r0` or the destination of `pop r0
 
 Six `mov` mutations change the destination in `mov r0, r2` or the source in `mov r2, r0`. Unicorn catches both errors on each CPU. Z3 proves that the altered bytes substitute `r1` for `r0` and keep `r2` in its original role.
 
-For all 31 mutations, Wave 7 checks the native arm in the final-round trace, proves the original bytes and requires a Z3 counterexample for the altered bytes.
+Six arithmetic mutations swap `add r0, r2` and `sub r0, r2` in both directions on all three CPUs. Unicorn catches each swap. Z3 proves that the altered bytes perform the opposite operation on the same registers.
+
+For all 37 mutations, Wave 7 checks the native arm in the final-round trace, proves the original bytes and requires a Z3 counterexample for the altered bytes.
 
 Adjacent store forwarding is proved over symbolic offsets, with 8,788 assembled store/load pairs and seven refusal cases per target. Store forwarding across one register move also has a symbolic offset proof for all 52 register alias patterns. The move must preserve the address base and stored value. The gate proves 108 assembled folds and checks 110 byte-identical refusal cases per target. Unbound `$` in a repeated capture prevents a shape match because each statement has its own address.
 

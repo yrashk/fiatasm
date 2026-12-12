@@ -142,23 +142,34 @@ def check_encoding_mutations():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
     short_branch = ('jlt', ('r6', 'r0', 32))
+    add = ('add', ('r0', 'r2'))
+    sub = ('sub', ('r0', 'r2'))
     mov_dst = ('mov', ('r0', 'r2'))
     mov_src = ('mov', ('r2', 'r0'))
     push = ('push', ('r0',))
     pop = ('pop', ('r0',))
-    # On all three CPUs the low register bit swaps r0 and r1.
-    register_changes = {
-        mov_dst: (('r1', 'r2'), 'a wrong move destination'),
-        mov_src: (('r2', 'r1'), 'a wrong move source'),
-        push: (('r1',), 'a wrong stack data register'),
-        pop: (('r1',), 'a wrong stack data register'),
+    # Prove the exact statement encoded by each altered instruction.
+    replacements = {
+        add: (sub, 'ADD encoded as SUB'),
+        sub: (add, 'SUB encoded as ADD'),
+        # On all three CPUs the low register bit swaps r0 and r1.
+        mov_dst: (('mov', ('r1', 'r2')), 'a wrong move destination'),
+        mov_src: (('mov', ('r2', 'r1')), 'a wrong move source'),
+        push: (('push', ('r1',)), 'a wrong stack data register'),
+        pop: (('pop', ('r1',)), 'a wrong stack data register'),
     }
     indirect = ('callr', ('r6',))
     call_offset = 32
     call = ('call', (call_offset,))
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
-    for arch, case, pattern, arm, offset, bit in (
+    for arch, case, pattern, arm, offset, mask in (
+        ('x64', add, 'rule add d:reg, s:reg', 0, 1, 0x28),
+        ('x64', sub, 'rule sub d:reg, s:reg', 0, 1, 0x28),
+        ('a64', add, 'rule add d:reg, n:reg, m:reg', 0, 3, 0x40),
+        ('a64', sub, 'rule sub d:reg, n:reg, m:reg', 0, 3, 0x40),
+        ('rv64', add, 'rule add d:reg, a:reg, b:reg', 0, 3, 0x40),
+        ('rv64', sub, 'rule sub d:reg, a:reg, b:reg', 0, 3, 0x40),
         ('x64', mov_dst, 'rule mov d:reg, s:reg', 0, 2, 0x01),
         ('x64', mov_src, 'rule mov d:reg, s:reg', 0, 2, 0x08),
         ('a64', mov_dst, 'rule mov d:reg, s:reg', 0, 0, 0x01),
@@ -200,7 +211,7 @@ def check_encoding_mutations():
             f'{witness}: expected a final-round trace for {pattern} arm {arm + 1}'
         )
         changed = bytearray(code)
-        changed[offset] ^= bit
+        changed[offset] ^= mask
         effect = 'a displacement bit flip'
         if case == call:
             # A wrong target alone would also give Z3 a counterexample.
@@ -213,9 +224,9 @@ def check_encoding_mutations():
             effect = 'a missing return address'
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
         expected = ['unsat', 'sat']
-        if case in register_changes:
-            changed_args, effect = register_changes[case]
-            queries.append(prove.mismatch(arch, case[0], changed_args, bytes(changed), origin))
+        if case in replacements:
+            replacement, effect = replacements[case]
+            queries.append(prove.mismatch(arch, *replacement, bytes(changed), origin))
             expected.append('unsat')
         elif case == indirect:
             # Ignore only the next PC. The mutant must still save the right return address.
