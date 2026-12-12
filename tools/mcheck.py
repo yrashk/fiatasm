@@ -538,8 +538,10 @@ class X64(Isa):
     def prelude(s, rule, stmt, rnd):
         if rule.head == 'ldmxcsr':      # a valid MXCSR to load: no emulator raises #GP for reserved bits
             return ['stmxcsr ' + stmt.split(None, 1)[1]]
-        if rule.head == 'ret':          # a return address that is somewhere: pushed from a register
-            return [f'push {rnd.choice(["rax", "rbx", "rsi", "r9", "r12"])}']
+        if rule.head == 'ret':          # return to just past the test: lea (7 bytes), push (2: Fiat always emits REX), ret (1)
+            r = rnd.choice(["rax", "rbx", "rsi", "r9", "r12"])   # a random return address is rarely mapped
+            return [f'mov rsp, {SCR + SCR_SIZE // 2}',               # a stack in the scratch area
+                    f'lea {r}, $ + 10', f'push {r}']
         return []
 
     def q_blind(s, rule):
