@@ -196,12 +196,12 @@ For each library set (`rv64`, `a64`, `x64`, and `lira-{rv64,a64,x64}` with `lib/
 - **Simulate:** `RUN` with undefined read as 0 and as all ones equals `fiatm`'s `MK`/`MX` exactly. `RUN ... track` agrees with both on every bit it calls defined.
 - **SMT:** with Z3, the export with its inputs fixed to the state and memory to the fill must have no model whose end state (pc, trap, every register and scalar, every byte stored and no other byte changed) differs from the port's `track` run on a defined bit, with every `undef.N` free; and none differing from its run with undefined as 0 when every `undef.N` is 0. Both must be unsat.
 
-A planted mistake must be caught before the gate is trusted: a `mulhsu` sign, `RDN` and `RUP` swapped, `bvashr` written `bvlshr`, `RTN` and `RTP` swapped in the export. After editing a Python file to plant a mistake, remove `__pycache__`: an edit of the same size in the same second leaves a stale `.pyc` ([LESSONS](LESSONS.md)).
+A planted mistake must be caught before the gate is trusted: a `mulhsu` sign, `RDN` and `RUP` swapped, `bvashr` written `bvlshr`, `RTN` and `RTP` swapped in the export's rounding-mode table (swapped in the NX test they change nothing). After editing a Python file to plant a mistake, remove `__pycache__`: an edit of the same size in the same second leaves a stale `.pyc` ([LESSONS](LESSONS.md)).
 
 ## 8. Adding L5 to a port
 
 1. Mirror `fiat/meanings.py` (it mirrors `means.c`): the lexer, the reader, `find`, `bind`, the IR text. Check with `IR` requests only: `--no-smt` and compare.
 2. Mirror `fiat/ieee754.py` with exact integers (a 128-bit type or bignums; the reference uses Python integers). Port its edge cases literally, garbage bits included.
 3. The interpreter and the request loop (`fiat/simulate.py`), then `track`.
-4. The SMT export (`fiat/smt.py`), term for term, so the text is byte-identical.
+4. The SMT export (`fiat/smt.py`), term for term, so the text is byte-identical. Python evaluates arguments left to right and names terms as it goes; where the order is unspecified (C, C++), build each term in its own statement.
 5. `python3 tests/means_check.py --full ports/<lang>/fiat-<lang>`, then plant a break and see it caught.

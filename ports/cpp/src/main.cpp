@@ -8,6 +8,7 @@
 // --emit-encoder writes a C++ encoder header (docs/ENCODERS.md, fiat/encoder.hpp) generated from the
 // rule database IN; --with and ARGs are ignored.
 // --query Q writes the answer to query Q (docs/QUERY.md, fiat/query.hpp) to OUT instead of assembling.
+// --meanings LIB[,LIB...] answers simulation and SMT requests on stdin (docs/SIMULATE.md, fiat/simulate.hpp).
 #include <span>
 #include <vector>
 #include <fiat/codegen.hpp>
@@ -15,10 +16,12 @@
 #include <fiat/encoder.hpp>
 #include <fiat/query.hpp>
 #include <fiat/ruledb.hpp>
+#include <fiat/simulate.hpp>
 #include "cli.hpp"
 
 namespace {
 int run(std::span<const std::string> argv) {
+  if (argv.size() > 1 && argv[1] == "--meanings") return fiat::meanings::main({argv.begin() + 2, argv.end()});
   size_t a = 1;
   std::vector<std::string> overs;
   std::string mode;
