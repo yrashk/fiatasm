@@ -669,7 +669,7 @@ static void folded(const fm_x *x, Words *nums) {
   if (!x) return;
   if (x->k == X_BIN || x->k == X_K) {
     Env E = {0}; int ok = 1; u64 v = fold(x, &E, &ok);
-    if (ok && v >= 1 && v <= 63) { char b[32]; snprintf(b, sizeof b, "%llu", (unsigned long long)v); words_add(nums, b); }
+    if (ok && v <= 63) { char b[32]; snprintf(b, sizeof b, "%llu", (unsigned long long)v); words_add(nums, b); }
   }
   folded(x->a, nums); folded(x->b, nums);
   for (int i = 0; i < x->nargs; i++) folded(x->args[i], nums);
