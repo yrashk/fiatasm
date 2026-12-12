@@ -109,6 +109,10 @@ def compile_transition(state):
                 expr = f'{a} // {b} if {b} else {mask}'
             elif op == 'bvurem':
                 expr = f'{a} % {b} if {b} else {a}'
+            elif op == 'bvneg':
+                expr = f'-{a} & {mask}'
+            elif op == 'bvnot':
+                expr = f'~{a} & {mask}'
             else:
                 raise ValueError(f'unknown SMT operator {op}')
         name = f'v{len(cache)}'
