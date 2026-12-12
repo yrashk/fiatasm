@@ -12,17 +12,32 @@ A generator turns a rule database (`docs/RULEDB.md`) into plain source in a host
 - **One function per rule** that has a form that is linear and not pc. Its parameters are the rule's operands in pattern order: a register (by name, or by value in the class), or a 64-bit number. It returns the bytes, or none when no form covers the operands; the caller then assembles with the engine. Its doc comment is the rule's pattern, identity and place.
 - **`BY_ID`**: rule identity to function, for tools that find rules with `--query` or in the model.
 
-**Names.** A function is named by the rule's head and one word per operand (its class, or `n` for a number), joined by `_`, every character outside `[A-Za-z0-9_]` written `_`, a leading digit or a keyword of the language prefixed or suffixed with `_`. A name seen before gets `_2`, `_3`, ... in rule order, the first suffix still free. Names are per language: a keyword, a standard library name the language forbids redefining, or a name the generated code itself uses (`BY_ID`, `CLASSES`, ...) gets `_`; register aliases get no function of their own. Generated code's own names begin with `_fiat_`.
+**Names.** A function is named by the rule's head and one word per operand (its class, or `n` for a number), joined by `_`, every character outside `[A-Za-z0-9_]` written `_`, a leading digit or a keyword of the language prefixed or suffixed with `_`. A name seen before gets `_2`, `_3`, ... in rule order, the first suffix still free. Names are per language: a keyword, a standard library name the language forbids redefining, or a name the generated code itself uses (`BY_ID`, `CLASSES`, `why` in Python, ...) gets `_`; register aliases get no function of their own. Generated code's own names begin with `_fiat_`.
 
 **Edge shapes** every generator must survive under strict lints: a column with no output bits, a number that learned all 64 bits (no condition at all), a number with no learned bits (a parameter never read), forms longer than 8 bytes, and fields crossing a 64-bit word.
 
 **Encoding** (docs/RULEDB.md, "Encoding with a form"). Forms are tried in database order. A form takes the operands when every register is in its `regs` and every number either differs from its base only in learned bits (as 64-bit values) or is negative and at least its `neg`. The bytes are the form's base bytes XOR the columns of the operand bits that differ from the base, XOR `sign` for a number in its negative range.
 
+**Carried conditions.** Learning sees conditions only through the bits it flips, so a condition such as `v != 0x55` that every single bit and the all-ones value pass is invisible to it. The generator carries the conditions it can read straight from the model section into the form, checked after the form's register and number conditions hold, in this order:
+
+1. for each arm before the form's arm (the first `RULE-ID ARM` of its `path`), in order, that its guard is zero;
+2. that the form's arm's guard is nonzero;
+3. that each `assert E` / `assert E, "why"` statement of that arm's body is nonzero, in order, up to the body's first `let` or `if`.
+
+Only an expression whose tokens are all numbers, the form's operands, the operators of SPEC 4 (`== != < <= > >= | ^ & << >> + - * / %`, unary `- ~ !`), parentheses and `fits ( E , E )` is carried; any other is left to learning. An operand is its value (a register's value in its class). Evaluation follows SPEC 4 exactly: 64-bit two's complement that wraps, signed comparisons giving 0 or 1, `>>` arithmetic, `/` and `%` truncating toward zero with `x / -1` wrapping, and `fits` as there. A shift count outside 0..63 or a zero divisor is an error, as in the engine. A carried condition that fails or errors makes the form refuse, and the next form is tried. Refusing more than the learned bits would is always safe: the caller falls back to the engine.
+
+**Reasons.** An encoder also says why it refused. The reason comes from the first form, in order, whose register and number conditions hold, and is that form's first failing condition:
+- the `why` of a failing assert;
+- `shift out of range` or `division by zero` for a condition whose evaluation errs;
+- otherwise `condition fails: E`. E is the condition's model tokens, and an earlier arm's guard is written `! ( E )`.
+
+An empty why counts as no reason, so the next form's reason is used. With no such form, the reason is `no form takes the operands`. The language decides how the reason is exposed. In Python it is `why(rule_id, *args)`, which gives the reason, or None when the encoder gives bytes.
+
 **Tight code.** Columns that are one output bit each, with operand bits and output bits both counting up by one, form a field and are emitted as one shift and mask (`((d >> 3) & 0x1) << 2`). Other columns stay one test and XOR per bit. The bytes are the same either way.
 
 ## Check
 
-`tests/encoder_check.py PORT...` (in `make portcheck`, on `tests/ruledb/mini.fi`): each PORT generates its encoder and runs it with `PORT-encrun GENERATED` (requests `RULE-ID<TAB>ARG...` on stdin, a register by name, a number in decimal; answers lowercase hex, `-` for none, `?` for a rule without a function). Requests are samples of every linear form, per number operand its edges (every learned bit flipped, its `neg`), and per form operands just outside it (a register it does not take, a number one bit too wide). An answer must be the bytes `fiat0` assembles for the statement alone after the library; `-` is also right outside every form, and is the only right answer when `fiat0` refuses the statement.
+`tests/encoder_check.py PORT...` (in `make portcheck`, on `tests/ruledb/mini.fi`): each PORT generates its encoder and runs it with `PORT-encrun GENERATED` (requests `RULE-ID<TAB>ARG...` on stdin, a register by name, a number in decimal; answers lowercase hex, `-` TAB reason for none (the reason's bytes outside printable ASCII and `\` written as `\xHH` and `\\`), `?` for a rule without a function). Requests are samples of every linear form, per number operand its edges (every learned bit flipped, its `neg`), per number operand the constants of its rule's carried conditions and their neighbours (each number literal, and each run of literals and operators without parentheses folded, and ±1 of each), and per form operands just outside it (a register it does not take, a number one bit too wide). An answer must be the bytes `fiat0` assembles for the statement alone after the library; `-` is also right outside every form, and is the only right answer when `fiat0` refuses the statement. A reason must be `no form takes the operands`, one of the rule's assert whys, an evaluation error, or start with `condition fails: `, and every port must give the same answer, reason included.
 
 `make encodercheck` runs it on `lib/{x64,a64,rv64}.fi` with databases from the C port: 1459, 4773 and 2976 answers per port, all right in all five ports.
 

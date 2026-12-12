@@ -15,13 +15,19 @@
 //                     64-bit). Returns the bytes (Uint8Array) or null when no form covers the operands
 //   BY_ID             Map rule id -> (args: readonly (string | bigint)[]) => Uint8Array | null, the
 //                     uniform entry for tools (a register by name or value, a number as bigint)
+//   why(id, args)     why the rule's encoder refuses the operands (docs/ENCODERS.md, "Reasons"), or null
+//                     when it gives bytes; byte-identical to encoder.py's why()
 // Names as encoder.py, with TypeScript's reserved words suffixed `_`; a name seen before gets `_2`, `_3`, ...
 // in rule order (skipping any already taken). The generated module's own names begin with `_fiat_`.
 // Encoding: forms in database order; a form takes the operands when every register is in its `regs` and
 // every number differs from its base only in learned bits (as 64-bit values) or is negative and >= `neg`.
 // Bytes are the base XOR the columns of the differing operand bits (fields as one shift and mask, as
 // runs() finds them; other columns one test and XOR each), XOR `sign` in the negative range. The bytes
-// are a bigint accumulator, little-endian, of the form's width (forms reach ~32 bytes).
+// are a bigint accumulator, little-endian, of the form's width (forms reach ~32 bytes). After a form's
+// register and number conditions hold, the conditions carried from the model (earlier arms' guards zero, its
+// arm's guard and leading asserts nonzero; carried()) are checked in bigint with SPEC 4 semantics; a failing
+// one or an evaluation error (_FiatError) refuses the form, and the first such form's reason is kept. A form
+// with nothing carried gets no try/reason scaffolding.
 // Invariants: the output is pure ASCII and depends only on the database text and the source name given.
 import { FiatDie } from './diag.ts';
 
@@ -54,6 +60,7 @@ interface Op {
 interface Form {
   readonly id: string;
   readonly k: number;
+  arm: number;                   // the first arm of its path
   bytes: { v: bigint; n: number };
   pc: boolean;
   readonly ops: Op[];
@@ -62,10 +69,18 @@ interface Form {
 
 interface Rule { readonly id: string; readonly head: string; readonly pat: readonly string[]; readonly where: string }
 
-/** A parsed rule database: rules in model order, classes (name -> registers by name, last value wins) and forms. */
+/** A model line's tokens, strings kept whole. */
+const tokens = (s: string): string[] => s.match(/"(?:\\[^]|[^"\\])*"|\S+/g) ?? [];
+
+/** An arm of a rule: its guard tokens, and its top-level body statements as tokens (an `if` line as ['if']). */
+interface Arm { readonly guard: string[]; readonly body: string[][] }
+
+/** A parsed rule database: rules in model order, classes (name -> registers by name, last value wins), the arms of
+ * each top-level rule (encoder.py Db.arms) and forms. */
 class Db {
   readonly rules: Rule[] = [];
   readonly classes = new Map<string, Map<string, bigint>>();
+  readonly arms = new Map<string, Arm[]>();
   readonly forms: Form[] = [];
 
   constructor(text: string) {
@@ -77,6 +92,7 @@ class Db {
     };
     let i = 1;
     let cls: Map<string, bigint> | null = null;
+    let arms: Arm[] | null = null;
     for (; at(i) !== 'forms'; i++) {
       const l = lines[i], s = l.trim();
       if (l.startsWith('class ')) { cls = new Map(); this.classes.set(l.slice(6), cls); }
@@ -87,7 +103,15 @@ class Db {
         const w = s.split(' ');
         const pat = lines[i + 1].trim().slice(4).split(' ');
         this.rules.push({ id: w[1], head: pat[0], pat, where: w.length > 2 ? w[2] : '' });
-      }
+        if (l.startsWith(' ')) arms = null;
+        else {
+          arms = this.arms.get(w[1]) ?? null;
+          if (arms === null) { arms = []; this.arms.set(w[1], arms); }
+        }
+      } else if (arms !== null && l.startsWith('  arm') && (l.length === 5 || l[5] === ' ')) arms.push({ guard: tokens(l.slice(5)), body: [] });
+      else if (arms !== null && arms.length && l.startsWith('    ') && l[4] !== ' ') {
+        arms[arms.length - 1].body.push(l.startsWith('    stmt ') ? tokens(l.slice(9)) : ['if']);
+      } else if (!l.startsWith(' ')) arms = null;
     }
     let f: Form | null = null;
     const form = (): Form => { if (f === null) throw new FiatDie('rule database: a form line before any form'); return f; };
@@ -99,7 +123,8 @@ class Db {
     for (i++; at(i) !== 'end'; i++) {
       const w = lines[i].split(/\s+/).filter((x) => x !== '');
       switch (w[0]) {
-        case 'form': f = { id: w[1], k: Number(w[2]), bytes: { v: 0n, n: 0 }, pc: false, ops: [], linear: false }; this.forms.push(f); break;
+        case 'form': f = { id: w[1], k: Number(w[2]), arm: 0, bytes: { v: 0n, n: 0 }, pc: false, ops: [], linear: false }; this.forms.push(f); break;
+        case 'path': form().arm = Number(w[2]); break;
         case 'bytes': form().bytes = hx(w[1]); break;
         case 'pc': form().pc = true; break;
         case 'op': form().ops.push({ name: w[1], cls: w[2] === 'num' ? null : w[2], base: w[4], cols: new Map(), regs: [], neg: null, sign: 0n }); break;
@@ -130,7 +155,7 @@ function names(db: Db): Map<string, string> {
   const usable = new Set(db.forms.filter((f) => f.linear && !f.pc).map((f) => f.id));
   const first = new Map<string, Form>();
   for (const f of db.forms) if (!first.has(f.id)) first.set(f.id, f);
-  const seen = new Map<string, number>(), taken = new Set<string>(['CLASSES', 'BY_ID']);
+  const seen = new Map<string, number>(), taken = new Set<string>(['CLASSES', 'BY_ID', 'why']);
   const out = new Map<string, string>();
   for (const r of db.rules) {
     const f = first.get(r.id);
@@ -177,6 +202,105 @@ function spread(d: string, cols: ReadonlyMap<number, bigint>): string {
   return terms.length ? terms.join(' ^ ') : '0n';
 }
 
+// Carried conditions (docs/ENCODERS.md): guards and asserts of the model, compiled to TypeScript bigint
+// expressions with Fiat's 64-bit semantics (SPEC 4) over the generated helpers. An expression is carried only
+// when it uses nothing but the form's operands, numbers, the operators of SPEC 4, parentheses and fits.
+const LEVEL: ReadonlyMap<string, number> = new Map([['==', 1], ['!=', 1], ['<', 1], ['<=', 1], ['>', 1], ['>=', 1],
+  ['|', 2], ['^', 3], ['&', 4], ['<<', 5], ['>>', 5], ['+', 6], ['-', 6], ['*', 7], ['/', 7], ['%', 7]]);
+/** An operand of === or !==: a bare literal widened to bigint, else TypeScript rejects comparing two literals. */
+const eq = (a: string): string => (/^\(?-?[0-9]+n\)?$/.test(a) ? `(${a} as bigint)` : a);
+const BIN: ReadonlyMap<string, (a: string, b: string) => string> = new Map([
+  ['+', (a: string, b: string) => `_fiat_w(${a} + ${b})`], ['-', (a: string, b: string) => `_fiat_w(${a} - ${b})`],
+  ['*', (a: string, b: string) => `_fiat_w(${a} * ${b})`], ['/', (a: string, b: string) => `_fiat_div(${a}, ${b})`],
+  ['%', (a: string, b: string) => `_fiat_mod(${a}, ${b})`], ['<<', (a: string, b: string) => `_fiat_shl(${a}, ${b})`],
+  ['>>', (a: string, b: string) => `_fiat_sar(${a}, ${b})`], ['&', (a: string, b: string) => `(${a} & ${b})`],
+  ['|', (a: string, b: string) => `(${a} | ${b})`], ['^', (a: string, b: string) => `(${a} ^ ${b})`],
+  ['==', (a: string, b: string) => `_fiat_b(${eq(a)} === ${eq(b)})`], ['!=', (a: string, b: string) => `_fiat_b(${eq(a)} !== ${eq(b)})`],
+  ['<', (a: string, b: string) => `_fiat_b(${a} < ${b})`], ['<=', (a: string, b: string) => `_fiat_b(${a} <= ${b})`],
+  ['>', (a: string, b: string) => `_fiat_b(${a} > ${b})`], ['>=', (a: string, b: string) => `_fiat_b(${a} >= ${b})`]]);
+const UN: ReadonlyMap<string, (a: string) => string> = new Map([
+  ['-', (a: string) => `_fiat_w(-${a})`], ['~', (a: string) => `(~${a})`], ['!', (a: string) => `_fiat_b(${eq(a)} === 0n)`]]);
+
+/** Not carried: the expression uses something outside SPEC 4, or does not parse. */
+class NotCarried extends Error {}
+
+/** Precedence climbing over model tokens, as fiat0 parses (binary left-associative, unary on an atom). */
+class Expr {
+  p = 0;
+  readonly t: readonly string[];
+  readonly vars: ReadonlyMap<string, string>;
+  constructor(t: readonly string[], vars: ReadonlyMap<string, string>) { this.t = t; this.vars = vars; }
+  peek(): string | undefined { return this.t[this.p]; }
+  take(want?: string): string {
+    const t = this.peek();
+    if (t === undefined || (want !== undefined && t !== want)) throw new NotCarried();
+    this.p++;
+    return t;
+  }
+  atom(): string {
+    const t = this.take();
+    if (/^-?[0-9]+$/.test(t)) { const v = BigInt(t); return v < 0n ? `(${v}n)` : `${v}n`; }
+    const v = this.vars.get(t);
+    if (v !== undefined) return v;
+    if (t === '(') { const e = this.expr(1); this.take(')'); return e; }
+    const u = UN.get(t);
+    if (u !== undefined) return u(this.atom());
+    if (t === 'fits') {
+      this.take('('); const n = this.expr(1); this.take(','); const x = this.expr(1); this.take(')');
+      return `_fiat_fits(${n}, ${x})`;
+    }
+    throw new NotCarried();
+  }
+  expr(lv: number): string {
+    let a = this.atom();
+    for (;;) {
+      const t = this.peek(), l = t === undefined ? undefined : LEVEL.get(t), f = t === undefined ? undefined : BIN.get(t);
+      if (l === undefined || f === undefined || l < lv) return a;
+      this.p++;
+      a = f(a, this.expr(l + 1));
+    }
+  }
+}
+
+/** A TypeScript bigint expression for a model expression, or null when it is not carried. */
+function compileExpr(toks: readonly string[], vars: ReadonlyMap<string, string>): string | null {
+  const x = new Expr(toks, vars);
+  try {
+    const e = x.expr(1);
+    return x.p === toks.length ? e : null;
+  } catch (e) {
+    if (e instanceof NotCarried) return null;
+    throw e;
+  }
+}
+
+/** A model string token's text (bytes as latin-1): `\xHH` is the byte, `\c` is c. */
+const unquote = (t: string): string =>
+  t.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|[^\n])/g, (_m, g: string) => (g.length === 3 ? String.fromCharCode(parseInt(g.slice(1), 16)) : g));
+
+/** [test that the condition fails, reason then] carried into form f, in checking order (encoder.py carried()). */
+function carried(db: Db, f: Form, vars: ReadonlyMap<string, string>): [string, string][] {
+  const arms = db.arms.get(f.id) ?? [], k = f.arm, out: [string, string][] = [];
+  for (const { guard: g } of arms.slice(0, k)) {
+    const e = g.length ? compileExpr(g, vars) : null;
+    if (e !== null) out.push([`${eq(e)} !== 0n`, `condition fails: ! ( ${g.join(' ')} )`]);
+  }
+  if (k < arms.length) {
+    const { guard: g, body } = arms[k];
+    const e = g.length ? compileExpr(g, vars) : null;
+    if (e !== null) out.push([`${eq(e)} === 0n`, `condition fails: ${g.join(' ')}`]);
+    for (const st of body) {
+      if (st[0] === 'if' || st[0] === 'let') break;
+      if (st[0] !== 'assert') continue;
+      let x = st.slice(1), why: string | null = null;
+      if (x.length > 2 && x[x.length - 2] === ',' && x[x.length - 1].startsWith('"')) { why = unquote(x[x.length - 1]); x = x.slice(0, -2); }
+      const c = compileExpr(x, vars);
+      if (c !== null) out.push([`${eq(c)} === 0n`, why ?? `condition fails: ${x.join(' ')}`]);
+    }
+  }
+  return out;
+}
+
 /** A latin-1 string as an ASCII TypeScript string literal. */
 function lit(s: string): string {
   return JSON.stringify(s).replace(/[\x7f-￿]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
@@ -184,6 +308,23 @@ function lit(s: string): string {
 
 /** A latin-1 string as ASCII text for a comment (no comment end in it). */
 const note = (s: string): string => s.replace(/[^\x20-\x7e]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0')).replace(/\*\//g, '*\\/');
+
+/** Helpers of carried conditions, by name: emitted only when used. */
+const HELPERS: readonly [string, readonly string[]][] = [
+  ['_FiatError', ['class _FiatError extends Error {}']],
+  ['_fiat_w(', ['const _fiat_w = (x: bigint): bigint => BigInt.asIntN(64, x);']],
+  ['_fiat_b(', ['const _fiat_b = (c: boolean): bigint => (c ? 1n : 0n);']],
+  ['_fiat_shl(', ['function _fiat_shl(a: bigint, b: bigint): bigint {',
+    "  if (b < 0n || b > 63n) throw new _FiatError('shift out of range');", '  return BigInt.asIntN(64, a << b);', '}']],
+  ['_fiat_sar(', ['function _fiat_sar(a: bigint, b: bigint): bigint {',
+    "  if (b < 0n || b > 63n) throw new _FiatError('shift out of range');", '  return a >> b;', '}']],
+  ['_fiat_div(', ['function _fiat_div(a: bigint, b: bigint): bigint {',
+    "  if (b === 0n) throw new _FiatError('division by zero');", '  return BigInt.asIntN(64, a / b);', '}']],
+  ['_fiat_mod(', ['function _fiat_mod(a: bigint, b: bigint): bigint {',
+    "  if (b === 0n) throw new _FiatError('division by zero');", '  return a % b;', '}']],
+  ['_fiat_fits(', ['function _fiat_fits(n: bigint, v: bigint): bigint {',
+    '  return _fiat_b(n >= 64n || (n > 0n && -(1n << (n - 1n)) <= v && v < 1n << (n - 1n)));', '}']],
+];
 
 /** The TypeScript encoder module for a rule database's text. */
 export function emit(text: string, source = ''): string {
@@ -227,7 +368,12 @@ export function emit(text: string, source = ''): string {
     '  const b = new Uint8Array(n);',
     '  for (let i = 0; i < n; i++) { b[i] = Number(v & 0xffn); v >>= 8n; }',
     '  return b;',
-    '}', '');
+    '}', '',
+    '/** The bytes of an encoding, or null for a reason. */',
+    "const _fiat_ok = (r: Uint8Array | string): Uint8Array | null => (typeof r === 'string' ? null : r);",
+    '',
+    "const _FIAT_NONE = 'no form takes the operands';",
+    '');
   // register sets a form takes, shared by content
   const sets = new Map<string, string>(), setDefs: string[] = [];
   const setOf = (vals: readonly bigint[]): string => {
@@ -254,11 +400,15 @@ export function emit(text: string, source = ''): string {
     const b: string[] = [];
     b.push(`/** ${note(r.pat.join(' '))}  (${note(r.id)}, ${note(r.where)}). The bytes, or null. */`);
     b.push(`export function ${name}(${params.map((p, j) => `${p}: ${types[j]}`).join(', ')}): Uint8Array | null {`);
-    b.push(`  return ${inner}([${params.join(', ')}]);`);
+    b.push(`  return _fiat_ok(${inner}([${params.join(', ')}]));`);
     b.push('}', '');
-    b.push(`function ${inner}(_fiat_a: readonly _fiat_Arg[]): Uint8Array | null {`);
-    b.push(`  if (_fiat_a.length !== ${ops.length}) return null;`);
+    b.push(`/** ${note(r.id)}: the bytes, or why not. */`);
+    b.push(`function ${inner}(_fiat_a: readonly _fiat_Arg[]): Uint8Array | string {`);
+    b.push(`  if (_fiat_a.length !== ${ops.length}) return _FIAT_NONE;`);
+    const at = b.length;
+    let no = false;
     for (const f of forms) {
+      const vars = new Map<string, string>();
       const pre: string[] = [], conds: string[] = [], body: string[] = [`    let _fiat_acc = ${big(f.bytes.v)};`];
       f.ops.forEach((op, j) => {
         if (op.cls !== null) {
@@ -269,6 +419,7 @@ export function emit(text: string, source = ''): string {
           const v = `_fiat_r${j}`;
           pre.push(`  const ${v} = _fiat_reg(${clsName.get(op.cls)}, _fiat_a[${j}]);`);
           conds.push(`${v} !== null && ${setOf(allowed)}.has(${v})`);
+          vars.set(op.name, v);
           if (op.cols.size) body.push(`    _fiat_d = ${v} ^ ${dec(base)};`, `    _fiat_acc ^= ${spread('_fiat_d', op.cols)};`);
         } else {
           const base = parseNum(op.base);
@@ -277,6 +428,7 @@ export function emit(text: string, source = ''): string {
           const v = `_fiat_n${j}`;
           const within = `((${v} ^ ${dec(base)}) & ${big(~mask & M64)}) === 0n`;
           pre.push(`  const ${v} = _fiat_a[${j}];`);
+          vars.set(op.name, v);
           if (op.cols.size) body.push(`    _fiat_d = (${v} ^ ${dec(base)}) & ${big(mask)};`, `    _fiat_acc ^= ${spread('_fiat_d', op.cols)};`);
           if (op.neg !== null) {
             conds.push(`typeof ${v} === 'bigint' && (${within} || (${dec(op.neg)} <= ${v} && ${v} < 0n))`);
@@ -288,17 +440,47 @@ export function emit(text: string, source = ''): string {
       b.push(`  { // form ${f.k}`);
       b.push(...pre.map((l) => '  ' + l));
       b.push(`    if (${conds.length ? conds.join(' && ') : 'true'}) {`);
-      b.push(...body.map((l) => '  ' + l));
-      b.push(`      return _fiat_bytes(_fiat_acc, ${f.bytes.n});`);
+      const carry = carried(db, f, vars);
+      if (carry.length) {
+        // the first failing condition, or an evaluation error, is the form's reason; the first form's reason is kept
+        no = true;
+        b.push('      let _fiat_why: string | null;',
+          '      try {',
+          `        _fiat_why = ${carry.map(([c, why]) => `${c} ? ${lit(why)} : `).join('')}null;`,
+          '      } catch (_fiat_e) {',
+          '        if (!(_fiat_e instanceof _FiatError)) throw _fiat_e;',
+          '        _fiat_why = _fiat_e.message;',
+          '      }',
+          '      if (_fiat_why !== null) _fiat_no ||= _fiat_why;',
+          '      else {');
+        b.push(...body.map((l) => '    ' + l));
+        b.push(`        return _fiat_bytes(_fiat_acc, ${f.bytes.n});`, '      }');
+      } else {
+        b.push(...body.map((l) => '  ' + l));
+        b.push(`      return _fiat_bytes(_fiat_acc, ${f.bytes.n});`);
+      }
       b.push('    }', '  }');
     }
-    b.push('  return null;', '}', '');
+    if (no) b.splice(at, 0, "  let _fiat_no = '';");
+    b.push(no ? '  return _fiat_no || _FIAT_NONE;' : '  return _FIAT_NONE;', '}', '');
     bodies.push(...b);
     byId.push(`  [${lit(r.id)}, ${inner}],`);
   }
+  // the helpers of carried conditions the bodies use (a helper uses only those listed before it)
+  const used = (h: string): boolean => bodies.some((l) => l.includes(h)) || HELPERS.some(([n, d]) => n !== h && d.some((l) => l.includes(h)) && used(n));
+  const helpers = HELPERS.filter(([n]) => used(n));
+  if (helpers.length) o.push("// Carried conditions (docs/ENCODERS.md) in Fiat's 64-bit arithmetic (SPEC 4); an evaluation error is a reason.", ...helpers.flatMap(([, d]) => d), '');
   o.push(...setDefs, '', ...bodies,
+    '/** Rule identity -> its encoder, giving the bytes or why not. */',
+    'const _FIAT_E: ReadonlyMap<string, (args: readonly _fiat_Arg[]) => Uint8Array | string> = new Map<string, (args: readonly _fiat_Arg[]) => Uint8Array | string>([',
+    ...byId, ']);', '',
     '/** Rule identity -> its encoder over operands given as names, values or numbers. */',
-    'export const BY_ID: ReadonlyMap<string, (args: readonly _fiat_Arg[]) => Uint8Array | null> = new Map<string, (args: readonly _fiat_Arg[]) => Uint8Array | null>([',
-    ...byId, ']);');
+    'export const BY_ID: ReadonlyMap<string, (args: readonly _fiat_Arg[]) => Uint8Array | null> = new Map<string, (args: readonly _fiat_Arg[]) => Uint8Array | null>(',
+    '  [..._FIAT_E].map(([id, f]): [string, (args: readonly _fiat_Arg[]) => Uint8Array | null] => [id, (a) => _fiat_ok(f(a))]));', '',
+    '/** Why the rule\'s encoder refuses the operands (docs/ENCODERS.md, "Reasons"), or null when it gives bytes or the rule has no encoder. */',
+    'export function why(id: string, args: readonly _fiat_Arg[]): string | null {',
+    '  const r = _FIAT_E.get(id)?.(args);',
+    "  return typeof r === 'string' ? r : null;",
+    '}');
   return o.map((l) => l + '\n').join('');
 }

@@ -2,7 +2,8 @@
 // mirroring ports/python/fiat-py-encrun:
 //   fiat-ts-encrun ENCODER < REQUESTS
 // Each request line is `RULE-ID<TAB>ARG...`: a register by name, a number in decimal. Each answer line is the
-// bytes as lowercase hex, `-` for none (no form covers the operands), or `?` for a rule without a function.
+// bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"; `\` as `\\`, characters
+// outside printable ASCII as `\xHH`), or `?` for a rule without a function.
 // Node strips types only from files named .ts, and ENCODER may have any name: it is copied to a temporary
 // directory as encoder.ts, imported (it imports nothing) and the copy removed. Nothing is compiled.
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -11,7 +12,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 type Arg = string | bigint;
-interface Encoder { readonly BY_ID: ReadonlyMap<string, (args: readonly Arg[]) => Uint8Array | null> }
+interface Encoder {
+  readonly BY_ID: ReadonlyMap<string, (args: readonly Arg[]) => Uint8Array | null>;
+  readonly why: (id: string, args: readonly Arg[]) => string | null;
+}
 
 async function main(argv: string[]): Promise<number> {
   if (argv.length !== 1) { process.stderr.write('usage: fiat-ts-encrun ENCODER < REQUESTS\n'); return 2; }
@@ -31,8 +35,11 @@ async function main(argv: string[]): Promise<number> {
     const w = line.split('\t');
     const f = m.BY_ID.get(w[0]);
     if (f === undefined) { out.push('?'); continue; }
-    const b = f(w.slice(1).map((a): Arg => (/^[0-9-]/.test(a) ? BigInt(a) : a)));
-    out.push(b === null ? '-' : Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''));
+    const args = w.slice(1).map((a): Arg => (/^[0-9-]/.test(a) ? BigInt(a) : a));
+    const b = f(args);
+    if (b !== null) { out.push(Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')); continue; }
+    const r = m.why(w[0], args) ?? '';
+    out.push('-\t' + r.replace(/[^ -~]|\\/g, (c) => (c === '\\' ? '\\\\' : '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'))));
   }
   process.stdout.write(out.map((l) => l + '\n').join(''));
   return 0;

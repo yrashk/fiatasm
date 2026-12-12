@@ -6,6 +6,8 @@
 ;   - a helper rule reached through others, and a rule whose pattern a later rule shadows
 ;   - a field with a gap of 8 bits (catches the bit-window size) and a rule with three forms found from one
 ;     parent (catches the seed order)
+;   - conditions learning cannot see, which encoders carry (docs/ENCODERS.md): a guard, an assert with a why
+;     over a folded constant, and an earlier arm that takes one value of a later arm's range
 let r0 : gpr = 0
 let r1 : gpr = 1
 let r2 : gpr = 2
@@ -47,3 +49,14 @@ rule tri v
     emit 4, v
 end
 rule nop => emit 1, 0x90
+rule ne v
+| v != 0x55 => emit 1, 0xC0, v
+end
+rule lim d:gpr, v
+    assert v != 3 * 7, "lim does not take 21"
+    emit 1, 0xB0 | d, v
+end
+rule pick v
+| v == 7 => emit 1, 0xD0
+| => emit 1, 0xD1, v
+end

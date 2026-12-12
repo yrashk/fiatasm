@@ -3,7 +3,7 @@
 
 usage: fiat-py-encrun ENCODER.py < REQUESTS
 Each request line is `RULE-ID<TAB>ARG...`: a register by name, a number in decimal. Each answer line is the
-bytes as lowercase hex, `-` for none (no form covers the operands), or `?` for a rule without a function.
+bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"), or `?` for a rule without a function.
 """
 import importlib.machinery, importlib.util, sys
 
@@ -17,5 +17,7 @@ for line in sys.stdin:
     if f is None: out.append('?'); continue
     args = [a if not (a[:1].isdigit() or a[:1] == '-') else int(a) for a in w[1:]]
     b = f(*args)
-    out.append('-' if b is None else b.hex())
+    if b is not None: out.append(b.hex()); continue
+    r = m.why(w[0], *args)
+    out.append('-\t' + ''.join('\\\\' if c == '\\' else c if ' ' <= c <= '~' else f'\\x{ord(c):02x}' for c in r))
 sys.stdout.write(''.join(l + '\n' for l in out))

@@ -5,12 +5,14 @@ usage: tests/encoder_check.py [--fiat EXE] [--samples N] [--lib LIB.fi --db DB] 
 
 The database is DB, or the one the first PORT writes for LIB.fi (default tests/ruledb/mini.fi). Each PORT
 generates its encoder with `--emit-encoder DB OUT` and runs it with `PORT-encrun OUT` (requests on stdin,
-answers on stdout). Requests are N samples of every linear form (as tests/ruledb_check.py draws them) and,
-per form, operands just outside it: a register it does not take, a number one bit too wide. Every answer
-must be the bytes EXE (default build/fiat0) assembles for the statement alone after LIB.fi; for a sample
-outside every form `-` (none) is also right, and must be when EXE refuses the statement.
+answers on stdout). Requests are N samples of every linear form (as tests/ruledb_check.py draws them),
+per number operand its edges (every learned bit flipped, its neg) and the constants of its rule's guards and
+asserts with their neighbours, and per form operands just outside it: a register it does not take, a number
+one bit too wide. Every answer must be the bytes EXE (default build/fiat0) assembles for the statement alone
+after LIB.fi; for a request outside every form `-` (none) is also right, and must be when EXE refuses the
+statement. `-` carries a reason (docs/ENCODERS.md, "Reasons") of a known shape, and all ports answer alike.
 """
-import hashlib, os, random, subprocess, sys, tempfile
+import hashlib, os, random, re, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ruledb_check as rc  # noqa: E402
@@ -18,9 +20,61 @@ import ruledb_check as rc  # noqa: E402
 ROOT = rc.ROOT
 
 
+TOK = re.compile(r'"(?:\\.|[^"\\])*"|\S+')
+FOLD = {'+', '-', '*', '<<', '>>', '|', '&', '^'}
+ERRS = {'no form takes the operands', 'shift out of range', 'division by zero'}
+
+
+def model_rules(text):
+    """{rule id: [(guard tokens, [top-level body statement tokens])]} from the database's model section."""
+    out, arms = {}, None
+    for l in text.split('\n'):
+        if l == 'forms': break
+        if l.startswith('rule '): arms = out.setdefault(l.split(' ')[1], [])
+        elif arms is not None and l.startswith('  arm'): arms.append((TOK.findall(l[5:]), []))
+        elif arms is not None and l.startswith('    stmt ') and arms: arms[-1][1].append(TOK.findall(l[9:]))
+        elif not l.startswith(' '): arms = None
+    return out
+
+
+def conditions(arms):
+    """Token lists of every guard and top-level assert of a rule."""
+    out = [g for g, _ in arms if g]
+    for _, body in arms:
+        out += [s[1:] for s in body if s and s[0] == 'assert']
+    return out
+
+
+def constants(toks):
+    """Number literals, and runs of literals and foldable operators evaluated, of a token list."""
+    num = lambda t: re.fullmatch(r'-?\d+', t) is not None
+    out, i = set(), 0
+    while i < len(toks):
+        if not num(toks[i]): i += 1; continue
+        j = i + 1
+        while j + 1 < len(toks) and toks[j] in FOLD and num(toks[j + 1]): j += 2
+        out.add(int(toks[i]))
+        if j > i + 1:
+            try: out.add(rc.parse_num(hex(eval(' '.join(toks[i:j])) & ((1 << 64) - 1))))
+            except Exception: pass
+        i = j
+    return out
+
+
+def whys(arms):
+    """The whys of a rule's asserts, escaped as the check protocol writes them."""
+    out = set()
+    for _, body in arms:
+        for s in body:
+            if s and s[0] == 'assert' and len(s) > 2 and s[-2] == ',' and s[-1].startswith('"'):
+                out.add(s[-1][1:-1].replace('\\"', '"'))
+    return out
+
+
 def requests(text, n):
     """(rule id, values, statement, inside) for every linear form: samples inside it, probes outside."""
     pats, forms, regval = rc.load(text)
+    rules = model_rules(text)
     out = []
     classes = {}
     for (c, name), v in regval.items(): classes.setdefault(c, []).append(name)
@@ -40,6 +94,14 @@ def requests(text, n):
             for e in edges:
                 vals = list(base); vals[j] = e
                 out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), True))
+        # the constants of the rule's guards and asserts and their neighbours: values bit flips never reach
+        consts = sorted({c + d for t in conditions(rules.get(f['id'], [])) for c in constants(t) for d in (-1, 0, 1)
+                         if -(1 << 63) <= c + d < 1 << 63})
+        for j, o in enumerate(f['ops']):
+            if o['cls'] is not None or not o['cols']: continue
+            for c in consts:
+                vals = list(base); vals[j] = c
+                out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), False))
         for j, o in enumerate(f['ops']):
             vals = list(base)
             if o['cls'] is not None:
@@ -84,7 +146,8 @@ def main():
             want.append(open(out, 'rb').read()[pre:].hex() if r.returncode == 0 else None)
         lines = ''.join('\t'.join([rid] + [v if isinstance(v, str) else str(v) for v in vals]) + '\n'
                         for rid, vals, _, _ in reqs)
-        bad = 0
+        rules = model_rules(text)
+        bad, first = 0, None
         for port in ports:
             gen = os.path.join(d, 'enc')
             r = subprocess.run([*port.split(), '--emit-encoder', db, gen], capture_output=True, text=True, cwd=ROOT)
@@ -95,8 +158,12 @@ def main():
             got = r.stdout.split('\n')[:-1]
             if len(got) != len(reqs): sys.exit(f'FAIL {port}-encrun: {len(got)} answers to {len(reqs)} requests')
             pb = 0
-            for (rid, vals, t, inside), g, w in zip(reqs, got, want):
-                ok = g == w or (g == '-' and not inside)
+            for i, ((rid, vals, t, inside), g, w) in enumerate(zip(reqs, got, want)):
+                why = g[2:] if g.startswith('-\t') else None
+                ok = g == w or (why is not None and (w is None or not inside)
+                                and (why in ERRS or why in whys(rules.get(rid, [])) or why.startswith('condition fails: ')))
+                if ok and first is not None and g != first[i]:
+                    ok, w = False, f'{w}; {ports[0]} answers {first[i]}'
                 if not ok:
                     pb += 1
                     if pb <= 10: print(f'FAIL {port}: {t}: encoder {g}, engine {w if w is not None else "error"}')
@@ -104,6 +171,7 @@ def main():
             print(f'encoders: {port}: {len(reqs) - pb}/{len(reqs)} answers right '
                   f'({inside} inside a form, {len(reqs) - inside} outside)')
             bad += pb
+            if first is None: first = got
     sys.exit(1 if bad else 0)
 
 
