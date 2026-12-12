@@ -1081,21 +1081,67 @@ class RequiredArm(NamedTuple):
     operands: frozenset[tuple[str, tuple]] = frozenset()
 
 
-def x64_inherited_operands():
+def inherited_native_operands(arch):
     """The portable operand domains, independent of the generated test cases."""
-    regs = X64_LIRA
-    binary = {op: frozenset((op, args) for args in product(regs, repeat=2))
-              for op in ('mov', 'add', 'sub', 'and', 'or', 'xor')}
-    return {
-        **{f'rule {op} d:reg, s:reg': cases for op, cases in binary.items()},
-        'rule imul d:reg, s:reg': frozenset(('mul', args) for args in product(regs, repeat=2)),
-        **{f'rule {op} d:reg, n': frozenset((op, args) for args in product(regs, range(1, 64)))
-           for op in SHIFTS},
-        **{f'rule {op} r:reg': frozenset((op, (reg,)) for reg in regs) for op in ('push', 'pop')},
-        # Source-level branch proofs cover the rel32 field over symbolic targets.
-        'rule call t': frozenset(),
-        'rule x.rr op, r, b': frozenset().union(*binary.values()),
+    regs = ARCH_INFO[arch][0]
+    alu = ('add', 'sub', 'and', 'or', 'xor', 'mul')
+    x64_binary = ('mov', 'add', 'sub', 'and', 'or', 'xor')
+    shifts = ('shl', 'shr', 'sar')
+    register_pairs = tuple(product(regs, repeat=2))
+    shift_operands = tuple(product(regs, range(1, 64)))
+    single_registers = tuple((reg,) for reg in regs)
+    operands = {
+        **dict.fromkeys(('mov', *alu, 'div', 'rem'), register_pairs),
+        **dict.fromkeys(shifts, shift_operands),
+        **dict.fromkeys(('push', 'pop', 'getsp', 'callr'), single_registers),
     }
+    # Empty entries require trace evidence. The direct call encoders have
+    # separate symbolic displacement proofs in spikes/prove_branches.py.
+    uses = {
+        'x64': {
+            **{f'rule {op} d:reg, s:reg': (op,) for op in x64_binary},
+            'rule imul d:reg, s:reg': ('mul',),
+            **{f'rule {op} d:reg, n': (op,) for op in shifts},
+            'rule push r:reg': ('push',),
+            'rule pop r:reg': ('pop',),
+            'rule call t': (),
+            'rule x.rr op, r, b': x64_binary,
+        },
+        'a64': {
+            'rule mov d:reg, s:reg': ('mov',),
+            **{f'rule {native} d:reg, n:reg, m:reg': (op,)
+               for op, native in zip(alu, ('add', 'sub', 'and', 'orr', 'eor', 'mul'), strict=True)},
+            'rule udiv d:reg, n:reg, m:reg': ('div', 'rem'),
+            'rule msub d:reg, n:reg, m:reg, a:reg': ('rem',),
+            'rule a.rrr op, d, n, m': ('mov', *alu, 'div', 'rem'),
+            'rule lsl d:reg, s:reg, n': ('shl',),
+            'rule lsr d:reg, s:reg, n': ('shr',),
+            'rule asr d:reg, s:reg, n': ('sar',),
+            'rule push r:reg': ('push',),
+            'rule pop r:reg': ('pop',),
+            'rule blr n:reg': ('callr',),
+            'rule bl t': (),
+        },
+        'rv64': {
+            **{f'rule {op} d:reg, a:reg, b:reg': (op,) for op in alu},
+            'rule divu d:reg, a:reg, b:reg': ('div',),
+            'rule remu d:reg, a:reg, b:reg': ('rem',),
+            'rule rv.r f7, f3, op, d, s1, s2': (*alu, 'div', 'rem'),
+            'rule addi d:reg, s:reg, v': ('mov', 'push', 'pop', 'getsp'),
+            'rule rv.i f3, op, d, s1, imm': ('mov', 'push', 'pop', 'getsp', 'callr'),
+            'rule slli d:reg, s:reg, n': ('shl',),
+            'rule srli d:reg, s:reg, n': ('shr',),
+            'rule srai d:reg, s:reg, n': ('sar',),
+            'rule rv.s f3, rs2, rs1, imm': ('push',),
+            'rule sd [b:reg + o], s:reg': ('push',),
+            'rule ld d:reg, [b:reg + o]': ('pop',),
+            'rule jalr d:reg, s:reg, o': ('callr',),
+            'rule rv.jal d, off': (),
+            'rule jal d:reg, t': (),
+        },
+    }[arch]
+    return {signature: frozenset((op, args) for op in operations for args in operands[op])
+            for signature, operations in uses.items()}
 
 
 def source_arms(arch):
@@ -1104,7 +1150,7 @@ def source_arms(arch):
     native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
-    inherited = x64_inherited_operands() if arch == 'x64' else {}
+    inherited = inherited_native_operands(arch)
     entries = {}
     for path in paths:
         rule = None

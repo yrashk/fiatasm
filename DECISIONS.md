@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Extend the native arm inventory to AArch64 and RV64 (`#79`). List the portable operations that must exercise each helper so a proved case through a different caller cannot fill the gap. Add the remaining signatures as their operand and branch-path obligations are identified.
 - 2026-12-11. Require inherited x86-64 lowering arms by source signature and check finite portable operand sets independently of the proof generator (`#79`). Deleting shift inputs had left the old arm count green. Add other inherited forms as their signatures and supported operand sets are identified.
 - 2026-12-11. Keep `r11` in the signed-32 arm of x86 immediate ALU encoding and reject larger values on that operand, including in translated `add`, `sub` and `cmp` (`#79`). The wide encoder already reserves `r11` for materialization. Keeping a signed-32 arm for the alias lets forward operands settle within range. Revisit if a wide encoding can support `r11` within the same scratch contract.
 - 2026-12-11. Allow store forwarding across one explicit register move when its destination aliases neither the address base nor the stored value (`#79`). Check all register equality patterns over symbolic offsets. Broaden the sequence when each intervening instruction's register and memory effects are modeled.

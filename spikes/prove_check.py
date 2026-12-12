@@ -21,18 +21,23 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 def check_shift_coverage():
-    cases = [case for case in prove.inputs('x64')
-             if case[0] == 'shr' and case[1] != ('r6', 63)]
-    output, errors = StringIO(), StringIO()
-    with patch.object(prove, 'inputs', return_value=iter(cases)), redirect_stdout(output), redirect_stderr(errors):
-        success = prove.prove_all(('x64',), fiat=FIAT)
-    diagnostics = errors.getvalue()
-    assert not success, output.getvalue() + diagnostics
-    assert f'{len(cases)}/{len(cases)} operand cases proved' in output.getvalue(), output.getvalue()
-    for op in ('shl', 'sar'):
-        assert f'no proved case for rule {op} d:reg, n' in diagnostics, diagnostics
-    assert 'rule shr d:reg, n missing 1 required operand case (first: shr r6, 63)' in diagnostics, diagnostics
-    print('ok  x64 coverage rejects missing shift families and a single missing shift operand')
+    for arch, shifts, operands in (
+        ('x64', ('shl', 'shr', 'sar'), 'd:reg, n'),
+        ('a64', ('lsl', 'lsr', 'asr'), 'd:reg, s:reg, n'),
+        ('rv64', ('slli', 'srli', 'srai'), 'd:reg, s:reg, n'),
+    ):
+        left, right, arithmetic = shifts
+        cases = [case for case in prove.inputs(arch) if case[0] == 'shr' and case[1] != ('r6', 63)]
+        output, errors = StringIO(), StringIO()
+        with patch.object(prove, 'inputs', return_value=iter(cases)), redirect_stdout(output), redirect_stderr(errors):
+            success = prove.prove_all((arch,), fiat=FIAT)
+        diagnostics = errors.getvalue()
+        assert not success, output.getvalue() + diagnostics
+        assert f'{len(cases)}/{len(cases)} operand cases proved' in output.getvalue(), output.getvalue()
+        for op in (left, arithmetic):
+            assert f'no proved case for rule {op} {operands}' in diagnostics, diagnostics
+        assert f'rule {right} {operands} missing 1 required operand case (first: shr r6, 63)' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects missing shift families and a single missing shift operand')
 
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
