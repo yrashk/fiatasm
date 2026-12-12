@@ -1769,7 +1769,7 @@ def plant(isa_cls, n, seed):
     name = isa_cls().name
     files = (f'{name}.fi', f'gen/{name}-ext.fi')
     for where, old, new, head, what in PLANTS[name]:
-        with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'lib')) as td:
+        with tempfile.TemporaryDirectory(prefix=".tmp", dir=os.path.join(ROOT, 'lib')) as td:
             os.makedirs(f'{td}/gen')
             for f in files:
                 text = open(os.path.join(ROOT, 'lib', f)).read()

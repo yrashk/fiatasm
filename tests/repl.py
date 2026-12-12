@@ -214,7 +214,7 @@ emit 4, repl_payload - repl_branch
 repl_done:
 lea x10, repl_payload
 """
-    with tempfile.TemporaryDirectory(dir=".") as directory:
+    with tempfile.TemporaryDirectory(prefix=".tmp", dir=".") as directory:
         source = Path(directory) / "native.fi"
         image = Path(directory) / "native.bin"
         source.write_text('include "../lib/lira-rv64.fi"\n' + branch_and_data)
@@ -249,7 +249,7 @@ def test_guided_lessons():
 
 
 def test_changed_include():
-    with tempfile.TemporaryDirectory(dir=".") as directory:
+    with tempfile.TemporaryDirectory(prefix=".tmp", dir=".") as directory:
         source = Path(directory) / "data.fi"
         source.write_text("included_data:\nemit 1, 65\n")
         process = subprocess.Popen(

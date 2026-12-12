@@ -10,34 +10,61 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, proofs, models, ssa, means, ports]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain and emulators
+        if: matrix.suite == 'core'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc make python3 python3-pip nodejs qemu-user-static gcc-aarch64-linux-gnu z3
           sudo apt-get install -y -qq --no-install-recommends llvm-18 spirv-tools
           python3 -m pip install --break-system-packages -q unicorn z3-solver nvidia-cuda-tileiras nvidia-cuda-nvcc nvidia-nvvm
-      - name: Check Metal AIR against LLVM 18
-        run: make aircheck AIR_LLVM_BIN=/usr/lib/llvm-18/bin
+      - name: Install solvers and emulators
+        if: matrix.suite != 'core'
+        run: |
+          sudo apt-get update -qq
+          packages=(z3)
+          case "${{ matrix.suite }}" in
+            means|ssa) packages+=(qemu-user-static) ;;
+          esac
+          sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
+          python3 -m pip install --break-system-packages -q unicorn z3-solver
+      # A piped crash handler ignores RLIMIT_CORE. Hundreds of expected guest
+      # traps would each start it on this disposable GitHub-hosted runner.
+      - name: Let QEMU's zero core limit take effect
+        if: matrix.suite == 'means'
+        run: sudo sysctl -w kernel.core_pattern=core
       # Learned decoder tables (docs/SIMULATOR.md 2.1). Each file is keyed inside by the library text and the fiat
       # binary, so an older cache only saves what still matches; the rest is learned again.
       - name: Restore the decoder cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
+        id: decoder
         with:
           path: build/fiatm-cache
           key: fiatm-cache-${{ hashFiles('lib/**', 'src/**', 'include/**', 'tools/fm/**') }}
           restore-keys: fiatm-cache-
-      - name: Run full check suite
+      - name: Run Linux checks
+        env:
+          AIR_LLVM_BIN: /usr/lib/llvm-18/bin
         run: |
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
-          make check
+          make -j3 --output-sync=target check-${{ matrix.suite }}
           # keep only the tables this run loaded or learned (fiatm touches a file it loads)
           find build/fiatm-cache -type f ! -newer build/fiatm-cache.start -delete
+      # One writer for the shared cache. Core exercises all three decoders.
+      - uses: actions/cache/save@v4
+        if: matrix.suite == 'core' && steps.decoder.outputs.cache-hit != 'true'
+        with:
+          path: build/fiatm-cache
+          key: ${{ steps.decoder.outputs.cache-primary-key }}
       - name: Emit site-metrics artifact
-        if: github.event_name == 'push'
+        if: matrix.suite == 'core' && github.event_name == 'push'
         run: |
           mkdir -p build/site-data
           python3 - <<'PY' > build/site-data/site-metrics.json
@@ -53,11 +80,19 @@ jobs:
           }, indent=2))
           PY
       - name: Upload site-metrics
-        if: github.event_name == 'push'
+        if: matrix.suite == 'core' && github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: site-metrics
           path: build/site-data/site-metrics.json
+
+  # Preserve the required check name even when a matrix job fails.
+  check:
+    needs: linux
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.linux.result }}" = success && echo ALL GREEN
 
   macos-arm64:
     runs-on: macos-15
@@ -114,7 +149,22 @@ jobs:
         run: |
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           tools/site/playground/image/base export build/playground/base.tar
+      - name: Fingerprint playground inputs
+        id: inputs
+        run: |
+          # Include file modes and paths, but ignore checkout timestamps.
+          staged=$(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C build/playground/fiat . | sha256sum | cut -d' ' -f1)
+          base=$(docker image inspect --format '{{.Id}}' "ghcr.io/yrashk/fiatasm-playground-base:$(tools/site/playground/image/base tag)")
+          echo "key=erofs-${{ hashFiles('tools/site/playground/image/**', 'tools/site/playground/playground.toml', '.github/workflows/ci.yml') }}-$base-$staged" >> "$GITHUB_OUTPUT"
+      - name: Restore smoke-tested playground filesystem
+        id: filesystem
+        uses: actions/cache@v4
+        with:
+          path: build/playground/image/fiat.erofs
+          key: ${{ steps.inputs.outputs.key }}
       - name: Build and smoke-test fiat.erofs
+        env:
+          PLAYGROUND_CACHE_HIT: ${{ steps.filesystem.outputs.cache-hit }}
         run: tools/site/playground/image/build-image build/playground/base.tar build/playground/fiat build/playground/image
       - name: Upload playground-image artifact
         uses: actions/upload-artifact@v4

@@ -32,7 +32,7 @@ build/fiat0-san: seed/fiat0.c
 ifeq ($(HOST),Darwin-arm64)
 HOST_FIAT = $(MAC)
 LIBFIAT_ARCH = a64
-CHECKS = machocheck wasm aircheck spirvcheck tileircheck examples-check twins settle replcheck m7
+CHECKS = $(COMMON_CHECKS) machocheck wasm aircheck spirvcheck tileircheck examples-check twins settle replcheck m7
 REPL_SRC = src/fiat-repl-macos-arm64.fi
 REPL_ASM = $(MAC)
 REPL_VERIFY = codesign --verify --strict $(REPL)
@@ -76,11 +76,12 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse means portcheck
+CHECKS = check-core check-proofs check-models check-ssa check-means check-ports
+CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
-CHECKS += replcheck
+CORE_CHECKS += replcheck
 else ifeq ($(HOST),Linux-aarch64)
 LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
@@ -150,7 +151,26 @@ replcheck: $(REPL) build/fiat-qemu
 	python3 tests/repl.py $(REPL)
 endif
 
-check: fiat0 lint conform fiat selfhost cross $(CHECKS)
+# CI partitions the same targets as check. Keep the platform-specific checks above.
+COMMON_CHECKS = fiat0 lint conform fiat selfhost cross
+.PHONY: check-core check-proofs check-models check-ssa check-means check-ports
+check-core: $(COMMON_CHECKS) $(CORE_CHECKS)
+check-proofs: prove-lowering
+check-models: prove-models
+check-ssa: ssacheck prove-sequences
+check-means: means
+check-ports: portcheck
+# Concurrent clients otherwise each learn the same cold decoder. Disassembling
+# an empty file loads or learns the tables without decoding any instructions.
+.PHONY: check-decoders
+check-decoders: build/fiat build/fiatm
+	@set -e; for a in x64 a64 rv64; do build/fiatm dis lib/$$a.fi /dev/null; done
+ifneq ($(filter check check-core check-ssa wave7,$(MAKECMDGOALS)),)
+ifneq ($(HOST),Darwin-arm64)
+isa optcheck wave6 reverse prove-lowering prove-sequences prove-models ssacheck: | check-decoders
+endif
+endif
+check: $(CHECKS)
 	@echo ALL GREEN
 conform: fiat0
 	python3 tests/run.py $(F)
@@ -171,12 +191,13 @@ encodercheck: fiat0
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$dir/$$t.db"; \
 	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$dir/$$t.db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
-portcheck: fiat0
+portcheck: fiat0 build/fiatm
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
+	for t in x64 a64 rv64; do $(F) src/fiat-$$t.fi "$$dir/c-$$t"; done; \
 	for p in $(PORTS); do \
 	  python3 tests/run.py $$p; \
 	  for t in x64 a64 rv64; do \
-	    $(F) src/fiat-$$t.fi "$$dir/c-$$t"; $$p src/fiat-$$t.fi "$$dir/p-$$t"; \
+	    $$p src/fiat-$$t.fi "$$dir/p-$$t"; \
 	    cmp "$$dir/c-$$t" "$$dir/p-$$t"; echo "$$p: fiat-$$t identical"; \
 	  done; \
 	done
@@ -322,7 +343,9 @@ wave4: build/fiat.wasm build/fiat-x64
 	cmp build/fiat.wasm build/fiat-wasm-from-wasm
 wave6: build/fiat build/fiatm
 	python3 spikes/lsp_check.py
-wave7: build/fiat build/fiatm
+.PHONY: prove-lowering prove-sequences prove-models
+wave7: prove-lowering prove-sequences prove-models
+prove-lowering: build/fiat build/fiatm
 	python3 spikes/prove_check.py
 	python3 spikes/prove_immediates.py
 	python3 spikes/prove_rv_literals.py
@@ -331,8 +354,10 @@ wave7: build/fiat build/fiatm
 	python3 spikes/prove_compare.py
 	python3 spikes/prove_syscalls.py
 	python3 spikes/prove_devices.py
-	python3 spikes/prove_sequences.py
 	python3 spikes/prove_stack.py
+prove-sequences: build/fiat build/fiatm
+	python3 spikes/prove_sequences.py
+prove-models: build/fiat build/fiatm
 	python3 spikes/prove_models.py
 spirvcheck: $(HOST_FIAT) build/fiat0
 	python3 spikes/spirv_check.py $(HOST_FIAT)
@@ -346,7 +371,7 @@ examples-check: $(HOST_FIAT) build/fiat build/libfiat.a
 	python3 tools/examples_check.py $(HOST_FIAT)
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
-ssacheck: build/fiat0 build/fiat-x64 build/fiat
+ssacheck: build/fiat0 build/fiat-x64 build/fiat build/fiatm
 	python3 tests/ssa/run.py --self $(F)
 	python3 spikes/ssa_fuzz.py $(F) 40 1
 	python3 spikes/prove_ssa.py build/fiat

@@ -6,7 +6,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 | Milestone | Status | Evidence |
 |---|---|---|
-| M0. Intake | **done** | `make check` ends `ALL GREEN`; CI workflow in `.github/workflows/ci.yml` |
+| M0. Intake | **done** | `make check` ends `ALL GREEN`; Linux CI runs `check-core`, `check-proofs`, `check-models`, `check-ssa`, `check-means` and `check-ports` in parallel. Run one with `make check-core` or all with `make -j3 check`. macOS runs `make check`. |
 | M1. Core in Lira (`src/`) | **done** | `src/{state,mem,lex,block,name,expr,match,exec,settle,main,fiat-x64,fiat-a64}.fi`; 106/106 conformance pass on x64 and a64; 30,000+ differential fuzz programs with 0 differences |
 | M2. Self-hosting (`A = B = C`) | **done** | `stage0(src/fiat-x64.fi)` = `A` = `B` = `C` byte-for-byte (`make selfhost`); 31,476 bytes (<= 64 KB budget; originally 26,912 bytes at M2) |
 | M3. Both CPUs (`{x64, a64}` × `{x64, a64}`) | **done** | All four cross-build routes `{x64, a64} × {x64, a64}` byte-identical (`make cross`); 106/106 conformance pass on both CPUs; real AArch64 hardware verified on Apple silicon (`macos-15` CI runs native conformance, signed `A = B = C` self-hosting, and Linux ELF cross-builds); bare-metal AArch64 Linux still tracked in `#1` |
