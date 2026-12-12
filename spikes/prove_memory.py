@@ -240,10 +240,14 @@ def prove_x64_memory(liracode, nativecode):
             address_check = 'true'
             if wide:
                 loaded, *words = words
-                # LEA takes a read of both inputs before changing r11.
-                lea = x64_access(words[:5], 0x48, (0x8d,), scratch, BASE, bv64(0), index=scratch)
+                # LEA takes a read of both inputs before changing r11. Its zero offset may also take the SIB
+                # form without a displacement (`x.sib_mod` arm 2), one byte shorter.
+                lea_nodisp = ('x.sib_mod', 2) in path.chosen
+                n = 4 if lea_nodisp else 5
+                lea = x64_access(words[:n], 0x48, (0x8d,), scratch, BASE, bv64(0), index=scratch,
+                                 nodisp=lea_nodisp)
                 address_check = f'(and (= {loaded.dest} {scratch}) (= {loaded.value} {VALUE}) {lea})'
-                words = words[5:]
+                words = words[n:]
             base, offset = (scratch, bv64(0)) if wide else (BASE, VALUE)
             access = x64_access(words, rex, opcodes, DATA, base, offset, nodisp=('x.mem', 2) in path.chosen)
             # The helper uses the full-width sequence precisely beyond disp32.

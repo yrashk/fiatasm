@@ -106,8 +106,10 @@ def address_and_call(arch, path, regs):
         nodisp = ('x.mem', 2) in path.chosen      # the mod=00 arm of x.mem: no displacement (decode-only)
         if isinstance(words[0], Materialized):
             materialized, *words = words
-            lea = x64_access(words[:5], 0x48, (0x8d,), scratch, ctx, bv64(0), index=scratch)
-            call = x64_access(words[5:], 0x40, (0xff,), bv64(2), scratch, bv64(0), nodisp=nodisp)
+            lea_nodisp = ('x.sib_mod', 2) in path.chosen   # the SIB form without a displacement (decode-only)
+            n = 4 if lea_nodisp else 5
+            lea = x64_access(words[:n], 0x48, (0x8d,), scratch, ctx, bv64(0), index=scratch, nodisp=lea_nodisp)
+            call = x64_access(words[n:], 0x40, (0xff,), bv64(2), scratch, bv64(0), nodisp=nodisp)
             return (f'(and (= {materialized.dest} {scratch}) (= {materialized.value} {OFFSET}) '
                     f'(distinct {OFFSET} {sign_extend(32, OFFSET)}) {lea} {call})')
         return x64_access(words, 0x40, (0xff,), bv64(2), ctx, OFFSET, nodisp=nodisp)
@@ -164,8 +166,8 @@ def prove_indices(arch, liracode, nativecode):
         if answer != 'unsat':
             raise AssertionError(f'{arch} symbolic device {label}: {answer}')
     count = reach.count('sat')
-    # x64: 2 x.sib_mod arms x 3 x.mem arms through lea, and 3 x.mem arms direct (any arm may be chosen, SPEC 6)
-    if count != {'x64': 9, 'a64': 3, 'rv64': 2}[arch]:
+    # x64: 3 x.sib_mod arms x 3 x.mem arms through lea, and 3 x.mem arms direct (any arm may be chosen, SPEC 6)
+    if count != {'x64': 12, 'a64': 3, 'rv64': 2}[arch]:
         raise ValueError(f'{arch} symbolic device coverage changed: {count} reachable paths')
     print(f'devices: {arch}: {count} paths proved for every valid index, invalid indices rejected')
 

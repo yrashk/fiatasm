@@ -632,6 +632,9 @@ DECODE_ONLY = {
     'x64': ('rule x.mem r, b, o | (o == 0) & ((b&7) != 5)',
             'rule mov d:reg32, v | 1', 'rule mov d:reg32, v | d < 8'),
 }
+# Register classes portable Lira never lowers to (r0-r6 are full registers): an arm of a rule over one is a
+# native form outside the lowering, checked by tools/mcheck.py (meanings) and spikes/isa_diff.py (encodings).
+NATIVE_ONLY_CLASSES = {'a64': (':wreg',)}
 
 
 def source_arms(arch):
@@ -690,6 +693,8 @@ def source_arms(arch):
                 continue
         if head in (*SYSCALLS, 'l.sys', 'dev', 'l.dev.call'):
             # The syscall and device lowerings have separate ABI proofs.
+            continue
+        if any(c in signature for c in NATIVE_ONLY_CLASSES.get(arch, ())):
             continue
         if pattern in DECODE_ONLY.get(arch, ()):
             # Alternatives the assembler never picks (SPEC 6), there so that optimizer output decodes;

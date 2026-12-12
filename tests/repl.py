@@ -358,7 +358,7 @@ def test_terminal(panels=False):
         assert b"@stack" in maps and b"@image" in maps and b"@data" not in maps
         send(b"\x03:rule no\t")
         if IS_X64:
-            assert b"nop  not" in read_until(b"nop  not")
+            assert b"nop  nop2  not" in read_until(b"nop  nop2  not")
             send(b"p")
         send(b"\r")
         assert b"rule nop =>" in read_until(b"rule nop =>")

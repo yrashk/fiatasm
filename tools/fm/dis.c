@@ -441,6 +441,26 @@ static void learn(fm_dis *d, int ri, const i128 *zero, const Asm *first) {
       for (int j = 0; j < np; j++) if (!strcmp(plans[j], s.d)) dup = 1;
       if (dup) free(s.d); else { GROW(plans, np, cp); plans[np++] = s.d; }
     }
+  /* and pairs: each one-floor plan's own nodes floored again (x64 without REX and without displacement is two
+     arms, of the rule and of its address helper); first-seen order after all one-floor plans */
+  for (int p1 = 1, n1 = np; p1 < n1; p1++) {
+    const Asm *a1 = fasm(d, text(d, r, zero), 0, plans[p1]);
+    if (!a1) continue;
+    size_t pl1 = strcspn(plans[p1], "=");
+    for (int k = 0; k < a1->nnodes; k++) {
+      if (strlen(a1->np[k]) == pl1 && !strncmp(a1->np[k], plans[p1], pl1)) continue;
+      for (int i = 1; i < a1->nna[k]; i++) {
+        Sb s = {0}, t = {0}; char ib[16];
+        snprintf(ib, sizeof ib, "%d", i);
+        sb_puts(&s, plans[p1]); sb_putc(&s, ','); sb_puts(&s, a1->np[k]); sb_putc(&s, '='); sb_puts(&s, ib);
+        sb_puts(&t, a1->np[k]); sb_putc(&t, '='); sb_puts(&t, ib); sb_putc(&t, ','); sb_puts(&t, plans[p1]);
+        int dup = 0;
+        for (int j = 0; j < np; j++) if (!strcmp(plans[j], s.d) || !strcmp(plans[j], t.d)) dup = 1;
+        free(t.d);
+        if (dup) free(s.d); else { GROW(plans, np, cp); plans[np++] = s.d; }
+      }
+    }
+  }
   int rel = 0;
   if (r->nfree) {
     const Asm *far = fasm(d, text(d, r, zero), 4096, "");

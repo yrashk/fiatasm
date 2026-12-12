@@ -7,6 +7,9 @@
 ;   - Moves, zero/sign-extending moves, ALU, shifts/rotates, bit ops, cmovcc, setcc
 ;   - Atomics (`xchg`, `lock.cmpxchg`, `lock.xadd`, fences)
 ;   - SSE2 scalar & packed floating-point (`movsd`/`movss`/`movq`, arithmetic, `ucomisd`, converts)
+;   - The forms `gcc -O2` emits (#161): 32-bit immediates, byte compares, `shr.1` (D1), `nop [m]`/`nop2`,
+;     `jmp reg`, SIB loads and compares. Encodings without REX or without a displacement are arms the
+;     assembler never picks (it keeps a uniform REX); they are there so that compiler output decodes.
 ;
 ; Conventions & invariants:
 ;   - `r11` is scratch for wide `x.imm` encodings. As a destination it accepts signed 32-bit immediates.
@@ -134,6 +137,24 @@ rule x.rr op, r, b => emit 1, 0x48|((r>>3)<<2)|(b>>3), op, 0xC0|((r&7)<<3)|(b&7)
 @from "Intel SDM vol 2A, §2.1 Instruction Format (REX, ModRM)"
 rule x.rr32 op, r, b => emit 1, 0x40|((r>>3)<<2)|(b>>3), op, 0xC0|((r&7)<<3)|(b&7)
 
+@says "32-bit register pair as x.rr32; the arm without REX is never chosen and decodes compiler output"
+@from "Intel SDM vol 2A, §2.2.1 REX Prefixes (REX is optional when no extended register is named)"
+rule x.rr32n op, r, b
+| 1
+    x.rr32 op, r, b
+| (r < 8) & (b < 8)
+    emit 1, op, 0xC0|((r&7)<<3)|(b&7)
+end
+
+@says "8-bit register pair as x.rr32; without REX only al, cl, dl and bl keep their meaning (4-7 are ah-bh)"
+@from "Intel SDM vol 2A, §3.4.1.1 General-Purpose Registers in 64-Bit Mode (byte registers without REX)"
+rule x.rr8n op, r, b
+| 1
+    x.rr32 op, r, b
+| (r < 4) & (b < 4)
+    emit 1, op, 0xC0|((r&7)<<3)|(b&7)
+end
+
 @says "2-byte 0F opcode: REX.W + 0F + op2 + ModRM(mod=11, reg=r, rm=b)"
 @from "Intel SDM vol 2A, §2.1 Instruction Format (two-byte opcode)"
 rule x.0frr op2, r, b => emit 1, 0x48|((r>>3)<<2)|(b>>3), 0x0F, op2, 0xC0|((r&7)<<3)|(b&7)
@@ -187,9 +208,55 @@ end
 rule x.sib_mod r, b, i, s, o
 | fits(8, o)
     emit 1, 0x40|((r&7)<<3)|4, (((s>>1)-(s>>3))<<6)|((i&7)<<3)|(b&7), o
+| (o == 0) & ((b&7) != 5)
+    ; mod=00, no displacement (base 101 would mean disp32 and no base): never chosen, since fits(8, 0)
+    ; picks the arm above; decoded from compiler output
+    emit 1, ((r&7)<<3)|4, (((s>>1)-(s>>3))<<6)|((i&7)<<3)|(b&7)
 |
     emit 1, 0x80|((r&7)<<3)|4, (((s>>1)-(s>>3))<<6)|((i&7)<<3)|(b&7)
     emit 4, o
+end
+
+@says "SIB operand checks: index not rsp, disp32, scale 1, 2, 4 or 8"
+@from "Intel SDM vol 2A, §2.1.5 Table 2-3 (SIB Byte)"
+rule x.sib_ok i, s, o
+    assert i != 4, "rsp cannot be a SIB index"
+    assert fits(32, o), "displacement must fit signed 32 bits"
+    assert (s == 1) | (s == 2) | (s == 4) | (s == 8), "SIB scale must be 1, 2, 4 or 8"
+end
+
+@says "0F op2 with [b + i*s + o] for an operand of reg class w (0x48 64-bit, 0x40 32-bit dest); the arm without REX is never chosen"
+@from "Intel SDM vol 2A, §2.1 Instruction Format (two-byte opcode, SIB) and §2.2.1 REX Prefixes"
+rule x.sib0f w, op2, r, b, i, s, o
+| 1
+    x.sib_ok i, s, o
+    emit 1, w|((r>>3)<<2)|((i>>3)<<1)|(b>>3), 0x0F, op2
+    x.sib_mod r, b, i, s, o
+| (w == 0x40) & (r < 8) & (b < 8) & (i < 8)
+    x.sib_ok i, s, o
+    emit 1, 0x0F, op2
+    x.sib_mod r, b, i, s, o
+end
+
+@says "0F op2 with [b + o], REX as x.sib0f"
+@from "Intel SDM vol 2A, §2.1 Instruction Format (two-byte opcode) and §2.2.1 REX Prefixes"
+rule x.rm0f w, op2, r, b, o
+| 1
+    emit 1, w|((r>>3)<<2)|(b>>3), 0x0F, op2
+    x.mem r, b, o
+| (w == 0x40) & (r < 8) & (b < 8)
+    emit 1, 0x0F, op2
+    x.mem r, b, o
+end
+
+@says "one-byte opcode with [b + o] and REX(0x40); the arm without REX is never chosen"
+@from "Intel SDM vol 2A, §2.2.1 REX Prefixes"
+rule x.rm32n op, r, b, o
+| 1
+    x.rm 0x40, op, r, b, o
+| (r < 8) & (b < 8)
+    emit 1, op
+    x.mem r, b, o
 end
 
 @says "ALU reg, imm: sign-extended imm8 or imm32, or imm64 via r11 for other destinations"
@@ -291,7 +358,7 @@ rule mov d:reg32, v
 end
 means d = v
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
-rule mov d:reg32, s:reg32 => x.rr32 0x89, s, d
+rule mov d:reg32, s:reg32 => x.rr32n 0x89, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
 rule mov d:reg32, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
@@ -370,10 +437,32 @@ rule movzx1 d:reg, [b:reg + o]
     x.mem d, b, o
 end
 means d = load(1, b + o)
+@says "8-bit load zero-extended to 32 bits, and so to 64 (uniform REX; the arm without REX is never chosen)"
+@from "Intel SDM vol 2B, MOVZX: 0F B6 /r (r32, m8)"
+rule movzx1 d:reg32, [b:reg + o] => x.rm0f 0x40, 0xB6, d, b, o
+means d = load(1, b + o)
+@says "8-bit load of [b + i*s + o] zero-extended"
+@from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r (SIB)"
+rule movzx1 d:reg, [b:reg + i:reg * s + o] => x.sib0f 0x48, 0xB6, d, b, i, s, o
+means d = load(1, b + i * s + o)
+@from "Intel SDM vol 2B, MOVZX: 0F B6 /r (r32, m8, SIB)"
+rule movzx1 d:reg32, [b:reg + i:reg * s + o] => x.sib0f 0x40, 0xB6, d, b, i, s, o
+means d = load(1, b + i * s + o)
 
 ; Zero- and sign-extending register moves
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
 rule movzx d:reg, s:reg8  => x.0frr 0xB6, d, s
+means d = s
+@says "MOVZX r32, r8 under uniform REX; without REX only al, cl, dl and bl (4-7 are ah-bh), never chosen"
+@from "Intel SDM vol 2B, MOVZX: 0F B6 /r (r32, r8)"
+rule x.movzx8 d, s
+| 1
+    emit 1, 0x40|((d>>3)<<2)|(s>>3), 0x0F, 0xB6, 0xC0|((d&7)<<3)|(s&7)
+| (d < 8) & (s < 4)
+    emit 1, 0x0F, 0xB6, 0xC0|(d<<3)|s
+end
+@from "Intel SDM vol 2B, MOVZX: 0F B6 /r (r32, r8)"
+rule movzx d:reg32, s:reg8 => x.movzx8 d, s
 means d = s
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B7 /r"
 rule movzx d:reg, s:reg16 => x.0frr 0xB7, d, s
@@ -387,6 +476,10 @@ means d = sext(16, s)
 @from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
 rule movsx d:reg, s:reg32 => x.rr 0x63, d, s
 means d = sext(32, s)
+@says "32-bit load of [b + i*s + o] sign-extended to 64 bits"
+@from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
+rule movsx4 d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x63, d, b, i, s, o
+means d = sext(32, load(4, b + i * s + o))
 
 @says "RIP-relative effective address (ModRM mod=00 rm=101); disp32 from next instruction"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (RIP-relative)"
@@ -406,6 +499,91 @@ means d = b + o
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (SIB)"
 rule lea d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8D, d, b, i, s, o
 means d = b + i * s + o
+@says "32-bit effective address: the sum is cut to 32 bits and zero-extended"
+@from "Intel SDM vol 2A, LEA: 8D /r (32-bit operand size)"
+rule lea d:reg32, [b:reg + o] => x.rm32n 0x8D, d, b, o
+means d = (b + o) & 0xffffffff
+@from "Intel SDM vol 2A, CMP: REX.W 39 /r (SIB)"
+rule cmp [b:reg + i:reg * s + o], q:reg => x.sib_rm 0x48, 0x39, q, b, i, s, o
+means
+    x = load(8, b + i * s + o)
+    y = q
+    r = (x - y)
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 63) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
+@says "byte store to [b + i*s + o] under uniform REX; without REX only al, cl, dl and bl (4-7 are ah-bh), never chosen"
+@from "Intel SDM vol 2B, MOV: REX 88 /r and 88 /r"
+rule x.st8sib q, b, i, s, o
+| 1
+    x.sib_rm 0x40, 0x88, q, b, i, s, o
+| (q < 4) & (b < 8) & (i < 8)
+    x.sib_ok i, s, o
+    emit 1, 0x88
+    x.sib_mod q, b, i, s, o
+end
+@from "Intel SDM vol 2B, MOV: REX 88 /r (SIB)"
+rule mov [b:reg + i:reg * s + o], q:reg8 => x.st8sib q, b, i, s, o
+means store(1, b + i * s + o, q)
+@says "compare a byte in memory with an 8-bit immediate (uniform REX; the arm without REX is never chosen)"
+@from "Intel SDM vol 2A, CMP: 80 /7 ib"
+rule x.cmp1 b, o, v
+| 1
+    emit 1, 0x40|(b>>3), 0x80
+    x.mem 7, b, o
+    emit 1, v
+| b < 8
+    emit 1, 0x80
+    x.mem 7, b, o
+    emit 1, v
+end
+@from "Intel SDM vol 2A, CMP: 80 /7 ib"
+rule cmp1 [b:reg + o], v
+    assert fits(8, v) | ((v >> 8) == 0), "cmp1 immediate must fit 8 bits"
+    x.cmp1 b, o, v
+end
+means
+    x = load(1, b + o)
+    y = v & 0xff
+    r = (x - y) & 0xff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 7) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 7) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
+@from "Intel SDM vol 2A, CMP: 80 /7 ib (SIB)"
+rule x.cmp1sib b, i, s, o, v
+| 1
+    x.sib_rm 0x40, 0x80, 7, b, i, s, o
+    emit 1, v
+| (b < 8) & (i < 8)
+    x.sib_ok i, s, o
+    emit 1, 0x80
+    x.sib_mod 7, b, i, s, o
+    emit 1, v
+end
+@from "Intel SDM vol 2A, CMP: 80 /7 ib (SIB)"
+rule cmp1 [b:reg + i:reg * s + o], v
+    assert fits(8, v) | ((v >> 8) == 0), "cmp1 immediate must fit 8 bits"
+    x.cmp1sib b, i, s, o, v
+end
+means
+    x = load(1, b + i * s + o)
+    y = v & 0xff
+    r = (x - y) & 0xff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 7) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 7) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
 
 ; ---- Arithmetic, logic, shifts, rotates and bit operations ----
 
@@ -421,6 +599,20 @@ means
     cf = ult(r, a)
     of = lshr((a ^ r) & (b ^ r), 63) & 1
     af = lshr(a ^ b ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, ADD: REX.W 03 /r (SIB)"
+rule add d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x03, d, b, i, s, o
+means
+    x = d
+    y = load(8, b + i * s + o)
+    r = (x + y)
+    cf = ult(r, x)
+    of = lshr((x ^ r) & (y ^ r), 63) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
     sf = lshr(r, 63) & 1
     zf = r == 0
     pf = (cpop(r & 255) & 1) == 0
@@ -595,9 +787,192 @@ means
     pf = (cpop(r & 255) & 1) == 0
 end
 
+; 32-bit ALU with an immediate and 8-bit compares (the forms compilers emit)
+@says "32-bit ALU reg, imm: 83 /n ib or 81 /n id under uniform REX; the arms without REX and the EAX form (opcode 8n+5) are never chosen"
+@from "Intel SDM vol 2A, Group 1 opcodes 83 /n ib, 81 /n id; ADD 05 id, OR 0D id, AND 25 id, SUB 2D id, XOR 35 id, CMP 3D id"
+rule x.imm32 n, d, v
+| fits(8, v)
+    emit 1, 0x40|(d>>3), 0x83, 0xC0|(n<<3)|(d&7), v
+| fits(8, v) & (d < 8)
+    emit 1, 0x83, 0xC0|(n<<3)|(d&7), v
+| 1
+    emit 1, 0x40|(d>>3), 0x81, 0xC0|(n<<3)|(d&7)
+    emit 4, v & 0xFFFFFFFF
+| d < 8
+    emit 1, 0x81, 0xC0|(n<<3)|(d&7)
+    emit 4, v & 0xFFFFFFFF
+| d == 0
+    emit 1, (n<<3)|5
+    emit 4, v & 0xFFFFFFFF
+end
+@from "Intel SDM vol 2A, ADD: 83 /0 ib, 81 /0 id (32-bit)"
+rule add d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 0, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = (x + y) & 0xffffffff
+    cf = ult(r, x)
+    of = lshr((x ^ r) & (y ^ r), 31) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, OR: 83 /1 ib, 81 /1 id (32-bit)"
+rule or d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 1, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = x | y
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, AND: 83 /4 ib, 81 /4 id (32-bit)"
+rule and d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 4, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = x & y
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, SUB: 83 /5 ib, 81 /5 id (32-bit)"
+rule sub d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 5, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = (x - y) & 0xffffffff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 31) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, XOR: 83 /6 ib, 81 /6 id (32-bit)"
+rule xor d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 6, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = x ^ y
+    cf = 0
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2A, CMP: 83 /7 ib, 81 /7 id (32-bit)"
+rule cmp d:reg32, v
+    assert ((v >> 32) == 0) | ((v >> 32) == -1), "32-bit immediate: the upper bits must be all 0 or all 1"
+    x.imm32 7, d, v
+end
+means
+    x = d
+    y = v & 0xffffffff
+    r = (x - y) & 0xffffffff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 31) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
+@says "32-bit negate and complement under uniform REX; the arms without REX are never chosen"
+@from "Intel SDM vol 2B, NEG: F7 /3; NOT: F7 /2"
+rule x.f7 n, d
+| 1
+    emit 1, 0x40|(d>>3), 0xF7, 0xC0|(n<<3)|(d&7)
+| d < 8
+    emit 1, 0xF7, 0xC0|(n<<3)|(d&7)
+end
+@from "Intel SDM vol 2B, NEG: F7 /3 (32-bit)"
+rule neg d:reg32 => x.f7 3, d
+means
+    x = d
+    r = (-x) & 0xffffffff
+    cf = x != 0
+    of = x == 0x80000000
+    af = lshr(x ^ r, 4) & 1
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, NOT: F7 /2 (32-bit)"
+rule not d:reg32 => x.f7 2, d
+means d = (~d) & 0xffffffff
+@says "compare a byte register with an 8-bit immediate (uniform REX; the arms without REX and the AL form are never chosen)"
+@from "Intel SDM vol 2A, CMP: 80 /7 ib, 3C ib"
+rule x.cmp8i d, v
+| 1
+    emit 1, 0x40|(d>>3), 0x80, 0xF8|(d&7), v
+| d < 4
+    emit 1, 0x80, 0xF8|(d&7), v
+| d == 0
+    emit 1, 0x3C, v
+end
+@from "Intel SDM vol 2A, CMP: 80 /7 ib"
+rule cmp d:reg8, v
+    assert fits(8, v) | ((v >> 8) == 0), "8-bit compare immediate must fit 8 bits"
+    x.cmp8i d, v
+end
+means
+    x = d
+    y = v & 0xff
+    r = (x - y) & 0xff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 7) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 7) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
+@from "Intel SDM vol 2A, CMP: 38 /r"
+rule cmp d:reg8, q:reg8 => x.rr8n 0x38, q, d
+means
+    x = d
+    y = q
+    r = (x - y) & 0xff
+    cf = ult(x, y)
+    of = lshr((x ^ y) & (x ^ r), 7) & 1
+    af = lshr(x ^ y ^ r, 4) & 1
+    sf = lshr(r, 7) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+end
+
 ; 32-bit register-register ALU
 @from "Intel SDM vol 2A, ADD: 01 /r (32-bit)"
-rule add d:reg32, s:reg32 => x.rr32 0x01, s, d
+rule add d:reg32, s:reg32 => x.rr32n 0x01, s, d
 means
     a = d
     b = s
@@ -611,7 +986,7 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, OR: 09 /r (32-bit)"
-rule or  d:reg32, s:reg32 => x.rr32 0x09, s, d
+rule or  d:reg32, s:reg32 => x.rr32n 0x09, s, d
 means
     a = d
     b = s
@@ -625,7 +1000,7 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, AND: 21 /r (32-bit)"
-rule and d:reg32, s:reg32 => x.rr32 0x21, s, d
+rule and d:reg32, s:reg32 => x.rr32n 0x21, s, d
 means
     a = d
     b = s
@@ -639,7 +1014,7 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SUB: 29 /r (32-bit)"
-rule sub d:reg32, s:reg32 => x.rr32 0x29, s, d
+rule sub d:reg32, s:reg32 => x.rr32n 0x29, s, d
 means
     a = d
     b = s
@@ -673,7 +1048,7 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, CMP: 39 /r (32-bit)"
-rule cmp d:reg32, s:reg32 => x.rr32 0x39, s, d
+rule cmp d:reg32, s:reg32 => x.rr32n 0x39, s, d
 means
     a = d
     b = s
@@ -928,6 +1303,90 @@ means
         pf = (cpop(r & 255) & 1) == 0
         d = r
     end
+end
+
+@says "shift by one: its own opcode D1, one byte shorter than C1 ib; a separate head so that it decodes"
+@from "Intel SDM vol 2B, SAL/SAR/SHL/SHR: D1 /4, D1 /5, D1 /7"
+rule x.d1 m, d
+| 1
+    emit 1, 0x40|(d>>3), 0xD1, m|(d&7)
+| d < 8
+    emit 1, 0xD1, m|(d&7)
+end
+@from "Intel SDM vol 2B, SHL: REX.W D1 /4"
+rule shl.1 d:reg => emit 1, 0x48|(d>>3), 0xD1, 0xE0|(d&7)
+means
+    r = d << 1
+    cf = lshr(d, 63) & 1
+    of = lshr(r, 63) ^ cf
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, SHL: D1 /4 (32-bit)"
+rule shl.1 d:reg32 => x.d1 0xE0, d
+means
+    x = d
+    r = (x << 1) & 0xffffffff
+    cf = lshr(x, 31) & 1
+    of = lshr(r, 31) ^ cf
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, SHR: REX.W D1 /5"
+rule shr.1 d:reg => emit 1, 0x48|(d>>3), 0xD1, 0xE8|(d&7)
+means
+    r = lshr(d, 1)
+    cf = d & 1
+    of = lshr(d, 63)
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, SHR: D1 /5 (32-bit)"
+rule shr.1 d:reg32 => x.d1 0xE8, d
+means
+    x = d
+    r = lshr(x, 1)
+    cf = x & 1
+    of = lshr(x, 31) & 1
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, SAR: REX.W D1 /7"
+rule sar.1 d:reg => emit 1, 0x48|(d>>3), 0xD1, 0xF8|(d&7)
+means
+    r = d >> 1
+    cf = d & 1
+    of = 0
+    af = undefined
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@from "Intel SDM vol 2B, SAR: D1 /7 (32-bit)"
+rule sar.1 d:reg32 => x.d1 0xF8, d
+means
+    x = d
+    r = (sext(32, x) >> 1) & 0xffffffff
+    cf = x & 1
+    of = 0
+    af = undefined
+    sf = lshr(r, 31) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
 end
 
 ; Bit test, scan and population count
@@ -1771,6 +2230,24 @@ end
 @from "Intel SDM vol 2B, NOP: 90"
 rule nop => emit 1, 0x90
 means pc = pc.next
+@says "two-byte nop: 66 90 (xchg ax, ax)"
+@from "Intel SDM vol 2B, NOP: Table 4-12 Recommended Multi-Byte Sequence of NOP Instruction"
+rule nop2 => emit 1, 0x66, 0x90
+means pc = pc.next
+@says "multi-byte nop with a memory operand that is never accessed; compilers pad with it"
+@from "Intel SDM vol 2B, NOP: 0F 1F /0"
+rule nop [b:reg + o] => x.rm0f 0x40, 0x1F, 0, b, o
+means pc = pc.next
+@from "Intel SDM vol 2B, NOP: 0F 1F /0 (SIB)"
+rule nop [b:reg + i:reg * s + o] => x.sib0f 0x40, 0x1F, 0, b, i, s, o
+means pc = pc.next
+@says "nop with a 16-bit operand-size prefix, as in Table 4-12"
+@from "Intel SDM vol 2B, NOP: 66 0F 1F /0"
+rule nop2 [b:reg + i:reg * s + o]
+    emit 1, 0x66
+    x.sib0f 0x40, 0x1F, 0, b, i, s, o
+end
+means pc = pc.next
 @from "Intel SDM vol 2B, UD2: 0F 0B"
 rule ud2 => emit 1, 0x0F, 0x0B
 means trap "illegal"
@@ -1817,6 +2294,17 @@ rule jmp t
 | => jmp.near t
 end
 means pc = t
+@says "indirect jump through a register (uniform REX; the arm without REX is never chosen); after jmp t, which would read the register as an address"
+@from "Intel SDM vol 2A, JMP: FF /4"
+rule x.jmpr d
+| 1
+    emit 1, 0x40|(d>>3), 0xFF, 0xE0|(d&7)
+| d < 8
+    emit 1, 0xFF, 0xE0|(d&7)
+end
+@from "Intel SDM vol 2A, JMP: FF /4"
+rule jmp d:reg => x.jmpr d
+means pc = d
 
 @from "Intel SDM vol 2A, CALL: E8 cd"
 rule call t

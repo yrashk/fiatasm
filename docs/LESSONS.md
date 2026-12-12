@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Give a decode-only encoding its own rule.** An x86-64 arm without REX added under `movzx1 d:reg` (reached by Lira `ld1`) broke `spikes/prove_memory.py`, which models any later arm as reachable by the ratchet. `movzx1 d:reg32` (MOVZX r32, m8) is the instruction gcc writes, decodes faithfully and leaves the lowering untouched. The decoder learns tables from zero operands with at most two floors, so an arm whose guard pins an immediate (`n == 1`) also needs its own head (`shr.1`). Decode real compiler output (`fiatm dis`) before adding rules: it shows which arms are missing (`#161`).
+
 - **Probe a translator with every form before extending it.** The lifter passed its three test programs, yet a loop lowering each SPEC 7 form and lifting it back, with Z3 on each result, found a wrong branch pick, three decoder operand bugs and a wrong RV64 meaning in seconds. Write that probe first (now `check_lift_forms` in `spikes/lsp_check.py`) and grow the gate from it. Then lift all forms as one program too: merging windows across forms let sampling accept `set r6, 0` for an arithmetic run that is almost always 0, which no single form showed.
 
 - **A capture without `:reg` takes a register as its number.** `rule set d:reg, v` accepted `set r6, r0` and RV64 emitted `li a6, 10`; the meaning read the register's value. A lifted program agreed on two ISAs and not on the third. `build/fiat --why LABEL` on each lifted statement named the rule in one command; read code only after that. Where a constant is meant, add a later `x:reg` rule that refuses, and a meaning that traps (`#128`).

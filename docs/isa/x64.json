@@ -72,6 +72,24 @@
     ],
     "setz": [
       "sete"
+    ],
+    "cmp1": [
+      "cmp"
+    ],
+    "movsx4": [
+      "movsxd"
+    ],
+    "nop2": [
+      "nop"
+    ],
+    "sar.1": [
+      "sar"
+    ],
+    "shl.1": [
+      "shl"
+    ],
+    "shr.1": [
+      "shr"
     ]
   },
   "spec_source": {
