@@ -47,7 +47,7 @@ Each of the eight portable comparison relations requires every register pair at 
 
 The gate also requires 18 native arms for PC-relative addresses, immediate arithmetic and logic, x86-64 division, direct jumps and returns. It requires every portable destination at selected address and immediate boundaries, all x86-64 division and remainder register pairs, and both x86-64 direct jump forms. Omitting `lea r6, origin + 32` fails the gate at x86-64 `lea`, AArch64 `adr` and RV64 `auipc`.
 
-The emulator-backed meanings check catches 13 displacement bit flips: three address rules, four direct-jump forms and six conditional-branch arms. A false comparison at a fixed far target exercises the inverted skip on AArch64 and RV64. Wave 7 checks the native arm in the final-round trace and requires a Z3 counterexample for the altered bytes after proving the original.
+The emulator-backed meanings check catches 13 displacement bit flips across three address rules, four direct-jump forms and six conditional-branch arms. A false comparison at a fixed far target exercises the inverted skip on AArch64 and RV64. Wave 7 checks the native arm in the final-round trace and requires a Z3 counterexample for the altered bytes after proving the original.
 
 Adjacent store forwarding is proved over symbolic offsets, with 8,788 assembled store/load pairs and seven refusal cases per target. Store forwarding across one register move also has a symbolic offset proof for all 52 register alias patterns. The move must preserve the address base and stored value. The gate proves 108 assembled folds and checks 110 byte-identical refusal cases per target. Unbound `$` in a repeated capture prevents a shape match because each statement has its own address.
 
