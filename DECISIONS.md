@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-12. Hold `r2` fixed when testing the source and destination fields of `mov` (`#79`). Using `r0` and `r1` together would turn a bit flip into a self-move. Keep the operands distinct unless testing aliasing.
+
 - 2026-12-12. Use `r0` for the push and pop mutations (`#79`). Flipping the low register bit selects `r1` on all three CPUs, so the gate can prove exactly what the altered bytes do. The earlier `r6` case selected AArch64 X7, which has no portable name. Revisit the pair if a register mapping changes.
 
 - 2026-12-12. Assemble SSA proof functions in groups of 64. Each function owns its local names. Place each group at the previous end address and retain the same external call target. A single assembly spent minutes building the image and recording the trace. Compare the bytes, entry addresses and final-round coverage across a group boundary in `tests/ssa/batches.py`. Revisit if functions start referring to each other. Skip traces only for filtered proofs, which make no coverage claim.
