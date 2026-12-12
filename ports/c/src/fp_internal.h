@@ -285,6 +285,9 @@ void sha256_hex8(const void *d, size_t n, char out[9]);   /* the first 8 hex dig
 void dump_model(World *w, Buf *b, const Ids *top, const Ids *over);
 void model_toks(Buf *b, World *w, const fp_tok *t, i64 n);   /* tokens as the model prints them */
 void model_where(Buf *b, fp_where at);                         /* FILE:LINE */
+void model_quote(Buf *b, const uint8_t *s, i64 n);             /* a string token */
+void model_pattern(Buf *b, World *w, const fp_pat *p, int np); /* a pattern as the model prints it */
+void model_notes(Buf *b, World *w, fp_notes notes, int arm, int depth);   /* note [arm K] @WORD lines */
 void model_node(Buf *b, World *w, int32_t node, int depth);   /* one node's model, depth levels in */
 void model_id(Buf *b, World *w, int kind, int32_t id);        /* HEAD@ID of rule or shape id (kind FP_RULE, FP_SHAPE) */
 
