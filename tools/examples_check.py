@@ -83,6 +83,20 @@ def run_host_target(tmp, prefix, want_out, targets=("x64", "a64", "rv64", "macos
             assert got == want_out, f"{prefix}-{t}: got {got!r}, want {want_out!r}"
 
 
+def check_bf(tmp):
+    """The Brainfuck front end: bf2ssa, SSA, four targets, outputs and byte identity."""
+    out = os.path.join(tmp, "bf")
+    run(["make", "-s", "-C", "examples/bf", f"OUT={out}", f"FIAT={HOST_FIAT}", "test"])
+    wrappers = sorted(f for f in os.listdir(out) if f.endswith(".fi"))
+    if os.path.exists(FIAT0):
+        for fn in wrappers:
+            ref = os.path.join(out, fn[:-3] + ".seed")
+            run([FIAT0, os.path.join(out, fn), ref])
+            assert open(ref, "rb").read() == open(os.path.join(out, fn[:-3]), "rb").read(), \
+                f"byte mismatch {HOST_FIAT} vs fiat0 for {fn}"
+    print(f"ok  examples/bf ({len(wrappers)} builds byte-identical, outputs checked)")
+
+
 def check_headers():
     count = 0
     for dirpath, _, filenames in os.walk(os.path.join(ROOT, "examples")):
@@ -302,6 +316,7 @@ def main():
     check_headers()
     with tempfile.TemporaryDirectory() as tmp:
         check_hello(tmp)
+        check_bf(tmp)
         check_types(tmp)
         check_custom_isa(tmp)
         check_wasm(tmp)

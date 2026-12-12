@@ -1,0 +1,51 @@
+; Selection sort of signed 32-bit words; returns a weighted sum of the result.
+; expect: 23622321438
+test:
+func () : i64
+    def .p = addr .arr
+    br .outer(.p, 0)
+block .outer(.a : ptr, .i : i64)
+    def .e = eq .i, 11
+    brif .e, .sum(.a, 0, 0), .scan(.a, .i, .i, .i)
+block .scan(.a1 : ptr, .i1 : i64, .j : i64, .m : i64)
+    def .e1 = eq .j, 12
+    brif .e1, .swap(.a1, .i1, .m), .cmp(.a1, .i1, .j, .m)
+block .cmp(.a2 : ptr, .i2 : i64, .j2 : i64, .m2 : i64)
+    def .oj = shl .j2, 2
+    def .pj = add .a2, .oj
+    def .vj = sload32 .pj
+    def .om = shl .m2, 2
+    def .pm = add .a2, .om
+    def .vm = sload32 .pm
+    def .lt = slt .vj, .vm
+    def .m3 = select .lt, .j2, .m2
+    def .j3 = add .j2, 1
+    br .scan(.a2, .i2, .j3, .m3)
+block .swap(.a3 : ptr, .i3 : i64, .m4 : i64)
+    def .oi = shl .i3, 2
+    def .pi = add .a3, .oi
+    def .om4 = shl .m4, 2
+    def .pm4 = add .a3, .om4
+    def .x = load32 .pi
+    def .y = load32 .pm4
+    store32 .pi, .y
+    store32 .pm4, .x
+    def .i4 = add .i3, 1
+    br .outer(.a3, .i4)
+block .sum(.a5 : ptr, .k : i64, .s : i64)
+    def .e5 = eq .k, 12
+    brif .e5, .out(.s), .add(.a5, .k, .s)
+block .add(.a6 : ptr, .k6 : i64, .s6 : i64)
+    def .o6 = shl .k6, 2
+    def .p6 = add .a6, .o6
+    def .v6 = sload32 .p6
+    def .k7 = add .k6, 1
+    def .w = mul .v6, .k7
+    def .s7 = add .s6, .w
+    br .sum(.a6, .k7, .s7)
+block .out(.r : i64)
+    ret .r
+endf
+.arr:
+    emit 4, 5, -3, 2147483647, 0, -2147483648, 17, 17, -1, 99, 4, -100, 8
+    align 8

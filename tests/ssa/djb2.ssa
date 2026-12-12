@@ -1,0 +1,30 @@
+; The djb2 string hash in 32-bit arithmetic, which wraps.
+; expect: 1596112590
+hash:
+func (.p : ptr) : i32
+    def .h : i32 = const 5381
+    br .loop(.p, .h)
+block .loop(.q : ptr, .g : i32)
+    def .c = load8 .q
+    brif .c, .step(.q, .g, .c), .out(.g)
+block .step(.q1 : ptr, .g1 : i32, .c1 : i64)
+    def .s : i32 = shl .g1, 5
+    def .t = add .s, .g1
+    def .c2 : i32 = trunc .c1
+    def .u = add .t, .c2
+    def .q2 = add .q1, 1
+    br .loop(.q2, .u)
+block .out(.r : i32)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .p = addr .s
+    def .h = call hash(.p)
+    def .x = sext .h
+    ret .x
+endf
+.s:
+    emit 1, "Portable SSA, lowered to every ISA", 0
+    align 8

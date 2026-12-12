@@ -1,0 +1,38 @@
+; Min, max and clamp through select, signed and unsigned.
+; expect: 301105
+clamp:
+func (.x : i64, .lo : i64, .hi : i64) : i64
+    def .a = slt .x, .lo
+    def .b = select .a, .lo, .x
+    def .c = sgt .b, .hi
+    def .d = select .c, .hi, .b
+    ret .d
+endf
+
+test:
+func () : i64
+    def .a = call clamp(-50, -10, 10)
+    def .b = call clamp(50, -10, 10)
+    def .c = call clamp(3, -10, 10)
+    def .x = const -1
+    def .y = const 5
+    def .u = ult .x, .y
+    def .v = uge .x, .y
+    def .w = ule .y, .x
+    def .z = ugt .y, .x
+    def .mn = select .u, .x, .y
+    def .s = add .a, .b
+    def .s1 = mul .s, 10
+    def .s2 = add .s1, .c
+    def .s3 = mul .s2, 10
+    def .s4 = add .s3, .u
+    def .s5 = mul .s4, 10
+    def .s6 = add .s5, .v
+    def .s7 = mul .s6, 10
+    def .s8 = add .s7, .w
+    def .s9 = mul .s8, 10
+    def .t = add .s9, .z
+    def .t1 = mul .t, 10
+    def .t2 = add .t1, .mn
+    ret .t2
+endf

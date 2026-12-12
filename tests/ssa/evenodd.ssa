@@ -1,0 +1,35 @@
+; Mutual recursion.
+; expect: 110
+even:
+func (.n : i64) : i64
+    brif .n, .rec(.n), .yes()
+block .yes()
+    ret 1
+block .rec(.m : i64)
+    def .m1 = sub .m, 1
+    def .r = call odd(.m1)
+    ret .r
+endf
+
+odd:
+func (.n : i64) : i64
+    brif .n, .rec(.n), .no()
+block .no()
+    ret 0
+block .rec(.m : i64)
+    def .m1 = sub .m, 1
+    def .r = call even(.m1)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .a = call even(100)
+    def .b = call odd(77)
+    def .c = call even(33)
+    def .x = mul .a, 100
+    def .y = mul .b, 10
+    def .s = add .x, .y
+    def .t = add .s, .c
+    ret .t
+endf

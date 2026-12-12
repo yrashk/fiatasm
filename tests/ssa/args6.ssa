@@ -1,0 +1,36 @@
+; Six arguments, constants among them, and a void function called for effect.
+; expect: 123456
+digits:
+func (.a : i64, .b : i64, .c : i64, .d : i64, .e : i64, .f : i64) : i64
+    def .x1 = mul .a, 10
+    def .x2 = add .x1, .b
+    def .x3 = mul .x2, 10
+    def .x4 = add .x3, .c
+    def .x5 = mul .x4, 10
+    def .x6 = add .x5, .d
+    def .x7 = mul .x6, 10
+    def .x8 = add .x7, .e
+    def .x9 = mul .x8, 10
+    def .x10 = add .x9, .f
+    ret .x10
+endf
+
+poke:
+func (.p : ptr, .v : i64) : void
+    store64 .p, .v
+    ret void
+endf
+
+test:
+func () : i64
+    def .one = const 1
+    def .five = const 5
+    def .p = addr .cell
+    do poke(.p, 4)
+    def .four = load64 .p
+    def .r = call digits(.one, 2, 3, .four, .five, 6)
+    ret .r
+endf
+.cell:
+    fill 8
+    align 4

@@ -1,0 +1,38 @@
+; Fifteen values live at once: five must spill to frame slots.
+; expect: 1272
+test:
+func () : i64
+    def .v1 = const 1
+    def .v2 = const 2
+    def .v3 = const 3
+    def .v4 = const 4
+    def .v5 = const 5
+    def .v6 = const 6
+    def .v7 = const 7
+    def .v8 = const 8
+    def .v9 = const 9
+    def .v10 = const 10
+    def .v11 = const 11
+    def .v12 = const 12
+    def .v13 = const 13
+    def .v14 = const 14
+    def .v15 = const 15
+    def .s1 = mul .v1, .v15
+    def .s2 = mul .v2, .v14
+    def .s3 = mul .v3, .v13
+    def .s4 = mul .v4, .v12
+    def .s5 = mul .v5, .v11
+    def .s6 = mul .v6, .v10
+    def .s7 = mul .v7, .v9
+    def .s8 = mul .v8, .v8
+    def .t1 = add .s1, .s2
+    def .t2 = add .s3, .s4
+    def .t3 = add .s5, .s6
+    def .t4 = add .s7, .s8
+    def .u1 = add .t1, .t2
+    def .u2 = add .t3, .t4
+    def .w = add .u1, .u2
+    def .w2 = mul .w, .v2
+    def .r = add .w2, 528
+    ret .r
+endf

@@ -852,6 +852,31 @@ set_ghost:
     ld r2, [ctx + CTX_OP_EQ]
     jne r1, r2, .bad_syntax
 
+    ; The written name must be a ghost: a rule capture after `ghost` is not one (SPEC §5.2)
+    ld r0, [s0 + TOK_SIZE + TOK_V]          ; Sym* s
+    if HAS_MEMO
+        push r0
+        ld r2, [r0 + SYM_GHOST]
+        add r2, MEMO_READ_GHOST_CLASS         ; 0 -> absent, 1 -> present
+        set r1, 0
+        call memo_add_sym_read
+        pop r0
+    end
+    ld r1, [r0 + SYM_GHOST]
+    jne r1, 0, .is_ghost
+    push r0
+    call err_begin
+    lea r0, str_ghost_not1
+    call err_cstr
+    pop r0
+    ld r0, [r0 + SYM_NAME]
+    call err_cstr
+    lea r0, str_ghost_not2
+    call err_cstr
+    call err_nl
+    jmp .done
+.is_ghost:
+
     ; RHS e = cut(t, i+1, nt)
     mov r5, s2
     add r5, 1
@@ -1606,6 +1631,10 @@ str_ghost_unk:
     emit 1, "ghost: unknown value", 0
 str_ghost_syn:
     emit 1, "ghost NAME = E, or ghost NAME[E] = E", 0
+str_ghost_not1:
+    emit 1, "ghost: ", 0
+str_ghost_not2:
+    emit 1, " is not a ghost", 0
 str_guard_unk:
     emit 1, "guard: unknown value", 0
 str_no_rule:

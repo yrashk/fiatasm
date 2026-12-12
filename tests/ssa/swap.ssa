@@ -1,0 +1,23 @@
+; Block arguments that swap and rotate: parallel moves with cycles.
+; expect: 3002
+test:
+func () : i64
+    def .a = const 1
+    def .b = const 2
+    def .c = const 3
+    def .n = const 5
+    br .loop(.a, .b, .c, .n)
+block .loop(.x : i64, .y : i64, .z : i64, .k : i64)
+    def .done = eq .k, 0
+    brif .done, .out(.x, .y, .z), .step(.x, .y, .z, .k)
+block .step(.x1 : i64, .y1 : i64, .z1 : i64, .k1 : i64)
+    def .k2 = sub .k1, 1
+    br .loop(.y1, .z1, .x1, .k2)
+block .out(.p : i64, .q : i64, .r : i64)
+    def .p1 = mul .p, 1000
+    def .q1 = mul .q, 10
+    def .s = add .p1, .q1
+    def .s2 = add .s, .r
+    def .s3 = sub .s2, 10
+    ret .s3
+endf

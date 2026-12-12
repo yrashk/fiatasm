@@ -8,6 +8,12 @@ title = 'High-Level Assembly (lib/types.fi)'
 summary = 'Zero-cost structs, enums, bitfields, flow-sensitive TAL, trait/impl vtables, and :op combinators over portable Lira.'
 
 [[guide]]
+slug = 'ssa'
+path = 'docs/SSA.md'
+title = 'SSA: a Portable Intermediate Language'
+summary = 'Typed values and blocks with arguments, lowered by rules (lib/ssa.fi) to x86-64, AArch64, RISC-V 64 and WebAssembly.'
+
+[[guide]]
 slug = 'specialization'
 path = 'docs/SPECIALIZATION.md'
 title = 'Native Specialization in Lira'

@@ -148,6 +148,8 @@ node_add:
     ld r4, [r3 + TOK_SIZE + TOK_K]
     jne r4, TOK_ID_K, .append
     ld r4, [r3 + TOK_SIZE + TOK_V]
+    ld r5, [r4 + SYM_CAPD]                  ; a capture of the enclosing rule is not a ghost
+    jne r5, 0, .append
     as r4, *Sym
     set.t r5, 1, t.i64
     set r4, Sym.ghost, r5
@@ -156,6 +158,54 @@ node_add:
     mov r1, s1
     set r2, NODE_SIZE
     call buf_put
+    pop s1
+    pop s0
+    return
+
+; cap_mark(pat=r0, np=r1, many=r2, on=r3) – set Sym.capd = on for every capture in
+; pat[0..np) and for the run name many (if nonzero). node_add then leaves a capture written
+; after `ghost` unmarked: the word bound to it at the call is the ghost (SPEC §5.2).
+; Clobbers r0..r4. Preserves s0..s4.
+cap_mark:
+    begin
+    jeq r2, 0, .pats
+    st [r2 + SYM_CAPD], r3
+.pats:
+    jle r1, 0, .done
+    ld r4, [r0 + PAT_LIT]
+    jne r4, 0, .next
+    ld r4, [r0 + PAT_CAP]
+    st [r4 + SYM_CAPD], r3
+.next:
+    add r0, PAT_SIZE
+    sub r1, 1
+    jmp .pats
+.done:
+    return
+
+; shape_mark(shape=r0, on=r1) – cap_mark over every pattern line of a shape. Preserves s0..s4.
+shape_mark:
+    begin
+    push s0
+    push s1
+    push s2
+    push s3
+    mov s2, r1
+    ld s0, [r0 + SH_LINES]
+    ld s1, [r0 + SH_NL]
+.loop:
+    jle s1, 0, .done
+    ld r0, [s0 + SL_PAT]
+    ld r1, [s0 + SL_NP]
+    ld r2, [s0 + SL_MANY]
+    mov r3, s2
+    call cap_mark
+    add s0, SL_SIZE
+    sub s1, 1
+    jmp .loop
+.done:
+    pop s3
+    pop s2
     pop s1
     pop s0
     return
@@ -539,6 +589,11 @@ parse_blocks:
     st [r5 + RULE_PAT], r0
     ld r1, [ctx + 200]
     st [r5 + RULE_NP], r1
+    push r5
+    set r2, 0
+    set r3, 1
+    call cap_mark                           ; captures are not ghosts inside the body
+    pop r5
     push r5                                 ; stack: [Rule*]
     push s3                                 ; stack: [Rule*, Line*]
     add s1, 1                               ; p++
@@ -748,6 +803,9 @@ parse_blocks:
     st [r5 + RULE_NP], r1
     push r5
     push r4
+    set r2, 0
+    set r3, 1
+    call cap_mark                           ; captures are not ghosts inside the body
 
     ; Allocate 1 Arm
     mov r0, ctx
@@ -794,6 +852,11 @@ parse_blocks:
 
 .emit_rule_node:
     push r5
+    ld r0, [r5 + RULE_PAT]
+    ld r1, [r5 + RULE_NP]
+    set r2, 0
+    set r3, 0
+    call cap_mark
     if HAS_MEMO
         mov r0, r5
         call memo_hash_rule
@@ -1159,6 +1222,13 @@ parse_blocks:
     call die_msg
 
 .sh_body:
+    push r5
+    push r6
+    mov r0, r6
+    set r1, 1
+    call shape_mark                         ; captures are not ghosts inside the body
+    pop r6
+    pop r5
     push r6
     push s3
     mov r0, r6
@@ -1182,6 +1252,9 @@ parse_blocks:
     pop s3
     pop r6
     push r6
+    mov r0, r6
+    set r1, 0
+    call shape_mark
     if HAS_MEMO
         mov r0, r6
         call memo_hash_shape

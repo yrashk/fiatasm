@@ -1,0 +1,16 @@
+; The straight-line spike from issue 111.
+; expect: 167
+test:
+func () : i64
+    def .a = const 3
+    def .b = const 4
+    def .c = mul .a, .a
+    def .d = mul .b, .b
+    def .e = add .c, .d
+    def .f = const 1
+    def .g = sub .e, .f
+    def .h = add .g, .g
+    def .i = mul .h, .b
+    def .j = sub .i, .e
+    ret .j
+endf

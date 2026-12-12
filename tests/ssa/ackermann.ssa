@@ -1,0 +1,29 @@
+; Ackermann's function: deep, irregular recursion.
+; expect: 9061
+ack:
+func (.m : i64, .n : i64) : i64
+    brif .m, .m1(.m, .n), .m0(.n)
+block .m0(.a : i64)
+    def .r = add .a, 1
+    ret .r
+block .m1(.b : i64, .c : i64)
+    def .d = sub .b, 1
+    brif .c, .both(.b, .c, .d), .n0(.d)
+block .n0(.e : i64)
+    def .r2 = call ack(.e, 1)
+    ret .r2
+block .both(.f : i64, .g : i64, .h : i64)
+    def .g1 = sub .g, 1
+    def .i = call ack(.f, .g1)
+    def .r3 = call ack(.h, .i)
+    ret .r3
+endf
+
+test:
+func () : i64
+    def .a = call ack(2, 3)
+    def .b = call ack(3, 3)
+    def .x = mul .a, 1000
+    def .r = add .x, .b
+    ret .r
+endf

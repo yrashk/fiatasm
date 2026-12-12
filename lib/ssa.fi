@@ -1,0 +1,1659 @@
+; ssa.fi – Portable SSA intermediate language as a rule library, lowered to portable Lira.
+;
+; Layer: SSA -> Lira (SPEC §7) -> native. Include after a Lira lowering (`lira-x64.fi`,
+; `lira-a64.fi`, `lira-rv64.fi` or `lira-wasm.fi`). The language is defined in `docs/SSA.md`;
+; this file is its portable lowering and contains no target knowledge.
+;
+; Invariants:
+;   - A value is a decree of class `ssa.val` whose number is its id. Fiat decrees a name once,
+;     so single assignment is checked by the core ("x decreed twice").
+;   - Values are block-local. A block sees only its parameters and the values it defines;
+;     everything else arrives as a block argument. So every block is straight-line code and
+;     allocation never has to agree with another block, except on block parameters, whose
+;     homes are fixed: parameter i lives in pool register i.
+;   - Liveness comes from settling: each use records a tick in `ssa.lu[v]`, and
+;     `last(ssa.lu[v])` tells a use whether it is the final one.
+;   - Allocation is linear scan over a pool of ten registers. When the pool is full, the
+;     value whose interval ends last goes to a frame slot (Poletto and Sarkar).
+;   - Types: a value of type iN (8, 16, 32, 64; ptr is 64) is held as the 64-bit sign
+;     extension of its N bits. `ssa.fix` restores that form after any operation that could
+;     break it; unsigned operations on narrow values zero-extend a copy (`ssa.zx`).
+;   - All library state is ghost memory under `ssa.`; names starting with `ssa.` are reserved.
+;   - Every rule here is proved against `tools/ssa_means.py` by `spikes/prove_ssa.py`, which
+;     fails if some rule fires in no proved case.
+;
+; Register and ABI contract (portable Lira names only):
+;   - Pool, in allocation order: r1 r2 r3 r4 r5 s0 s1 s2 s3 s4 (register indexes 1-5, 7-11).
+;   - Scratch: r0 and r6 (indexes 0 and 6). They never hold a value between statements.
+;   - Calls follow Lira's convention: arguments in r0-r5 (devices r0-r3), result in r0,
+;     r0-r6 volatile.
+;     SSA functions preserve every s-register they use, and assume their callees do too.
+;   - Frame: after `begin`, the function pushes the s-registers it uses, then reserves K
+;     slots by K pushes. Slot m is at [sp + 8*m] (`getsp`); push slots are at least 8 bytes.
+;
+; Register index i: 0-6 = r0-r6, 7-11 = s0-s4. A location is a register index, or 100 + m
+; for frame slot m.
+
+; ---- Ghost registers for operands (set by `ssa.reg`, forgotten at labels) ----
+ghost ssa.ga = ?
+ghost ssa.gb = ?
+ghost ssa.gc = ?
+ghost ssa.gd = ?
+ghost ssa.gx = ?
+
+; ---- Ghost memory ----
+ghost ssa.n[0] = 0                          ; next value id
+ghost ssa.t[0] = 0                          ; tick: one per definition or use
+ghost ssa.f[0] = 0                          ; current function (1-based), 0 outside
+ghost ssa.nf[0] = 0                         ; functions so far
+ghost ssa.b[0] = 0                          ; current block (1-based)
+ghost ssa.nb[0] = 0                         ; blocks so far
+ghost ssa.open[0] = 0                       ; 1 while the current block lacks a terminator
+ghost ssa.smax[0] = 0                       ; most frame slots any function has used
+ghost ssa.pm.n[0] = 0                       ; parallel move: number of moves
+ghost ssa.want[0] = 0                       ; width a `def x : TYPE` stated, 0 if none
+ghost ssa.insw[0] = 0                       ; 1 between `switch` and `default`
+
+; ---- Register indexes ----
+
+@says "g := the Lira register with index i (0-6 = r0-r6, 7-11 = s0-s4)"
+rule ssa.reg g, i
+    assert (i >= 0) & (i <= 11), "ssa: bad register index"
+    if i == 0
+        ghost g = r0
+    end
+    if i == 1
+        ghost g = r1
+    end
+    if i == 2
+        ghost g = r2
+    end
+    if i == 3
+        ghost g = r3
+    end
+    if i == 4
+        ghost g = r4
+    end
+    if i == 5
+        ghost g = r5
+    end
+    if i == 6
+        ghost g = r6
+    end
+    if i == 7
+        ghost g = s0
+    end
+    if i == 8
+        ghost g = s1
+    end
+    if i == 9
+        ghost g = s2
+    end
+    if i == 10
+        ghost g = s3
+    end
+    if i == 11
+        ghost g = s4
+    end
+end
+
+; Pool position k (0-9) as a register index: r1-r5, then s0-s4.
+; Used as the expression `k + 1 + (k >= 5)`.
+
+; ---- Values ----
+
+@says "decree x as the next value, defined now in the current block"
+rule ssa.new x
+    assert ssa.open[0] == 1, "ssa: a definition outside an open block"
+    let x : ssa.val = ssa.n[0]
+    ghost ssa.t[0] = ssa.t[0] + 1
+    ghost ssa.lu[ssa.n[0]] = ssa.t[0]
+    ghost ssa.blk[ssa.n[0]] = ssa.b[0]
+    ghost ssa.dead[ssa.n[0]] = 0
+    ghost ssa.loc[ssa.n[0]] = -1
+    ghost ssa.ty[ssa.n[0]] = 64
+    ghost ssa.n[0] = ssa.n[0] + 1
+end
+
+@says "decree x with width n (8, 16, 32 or 64); a stated type overrides n only if norm"
+@says "norm = 1: the result is normalized to the stated type; 0: the type must equal n"
+rule ssa.newt x, n, norm
+    ssa.new x
+    if ssa.want[0] != 0
+        if norm == 0
+            assert ssa.want[0] == n, "ssa: stated type differs from the operands' type; convert with trunc, zext or sext"
+        end
+        ghost ssa.ty[x] = ssa.want[0]
+        ghost ssa.want[0] = 0
+    else
+        ghost ssa.ty[x] = n
+    end
+end
+
+@says "normalize register g to x's width: a narrow value is kept sign-extended to 64 bits"
+rule ssa.fix g, x
+    if ssa.ty[x] < 64
+        shl g, 64 - ssa.ty[x]
+        sar g, 64 - ssa.ty[x]
+    end
+end
+
+@says "zero-extend register g from width n (n < 64 only)"
+rule ssa.zx g, n
+    if n < 64
+        shl g, 64 - n
+        shr g, 64 - n
+    end
+end
+
+@says "values a and b must have the same type"
+rule ssa.same a, b
+    assert ssa.ty[a] == ssa.ty[b], "ssa: operand types differ"
+end
+
+@says "count a use of v; values are block-local"
+rule ssa.use v
+    assert ssa.open[0] == 1, "ssa: a use outside an open block"
+    assert ssa.blk[v] == ssa.b[0], "ssa: value defined in another block; pass it as a block argument"
+    ghost ssa.t[0] = ssa.t[0] + 1
+    ghost ssa.lu[v] = ssa.t[0]
+end
+
+@says "release v's location after its final use, once (mul a, a uses a twice)"
+rule ssa.done v
+    if ssa.lu[v] == last(ssa.lu[v])
+        if ssa.dead[v] == 0
+            ghost ssa.dead[v] = 1
+            if ssa.loc[v] >= 100
+                ghost ssa.sb[ssa.loc[v] - 100] = 0
+            else
+                if ssa.loc[v] >= 0
+                    ghost ssa.own[ssa.loc[v]] = -1
+                end
+            end
+        end
+    end
+end
+
+; ---- Frame slots ----
+
+@says "give v the first free frame slot at or after m"
+rule ssa.slot v, m
+    if known(ssa.sb[m])
+        if ssa.sb[m] == 1
+            ssa.slot v, m + 1
+        else
+            ssa.slot.take v, m
+        end
+    else
+        ssa.slot.take v, m
+    end
+end
+
+rule ssa.slot.take v, m
+    ghost ssa.sb[m] = 1
+    ghost ssa.loc[v] = 100 + m
+    if m + 1 > ssa.ns[ssa.f[0]]
+        ghost ssa.ns[ssa.f[0]] = m + 1
+    end
+    if m + 1 > ssa.smax[0]
+        ghost ssa.smax[0] = m + 1
+    end
+end
+
+@says "free every slot index below n"
+rule ssa.slots.clear n
+    if n > 0
+        ghost ssa.sb[n - 1] = 0
+        ssa.slots.clear n - 1
+    end
+end
+
+; ---- Registers ----
+
+@says "take register i for value v"
+rule ssa.take v, i
+    ghost ssa.own[i] = v
+    ghost ssa.loc[v] = i
+    if i >= 7
+        ghost ssa.su[ssa.f[0] * 8 + i - 7] = 1
+    end
+end
+
+@says "ssa.fr[0] := first free pool register at or after i, or -1"
+rule ssa.free i
+    if i > 11
+        ghost ssa.fr[0] = -1
+    else
+        if i == 6
+            ssa.free 7
+        else
+            if ssa.own[i] < 0
+                ghost ssa.fr[0] = i
+            else
+                ssa.free i + 1
+            end
+        end
+    end
+end
+
+@says "ssa.vr[0] := pool register whose value ends last, ignoring values p and q"
+rule ssa.victim i, p, q
+    if i <= 11
+        if i != 6
+            if ssa.own[i] >= 0
+                if ssa.own[i] != p
+                    if ssa.own[i] != q
+                        if last(ssa.lu[ssa.own[i]]) > ssa.ve[0]
+                            ghost ssa.vr[0] = i
+                            ghost ssa.ve[0] = last(ssa.lu[ssa.own[i]])
+                        end
+                    end
+                end
+            end
+        end
+        ssa.victim i + 1, p, q
+    end
+end
+
+@says "store the value in register i to a new frame slot; the register becomes free"
+rule ssa.spill i
+    let .w = ssa.own[i]
+    ssa.slot .w, 0
+    ssa.reg ssa.gx, i
+    getsp r6
+    st [r6 + 8 * (ssa.loc[.w] - 100)], ssa.gx
+    ghost ssa.own[i] = -1
+end
+
+@says "give v a location; prefer not to spill p and q, operands about to be read (they would reload)"
+@says "linear scan: a full pool spills whichever interval ends last, v's own included"
+rule ssa.alloc v, p, q
+    ssa.free 1
+    if ssa.fr[0] >= 0
+        ssa.take v, ssa.fr[0]
+    else
+        ghost ssa.vr[0] = -1
+        ghost ssa.ve[0] = last(ssa.lu[v])
+        ssa.victim 1, p, q
+        if ssa.vr[0] >= 0
+            let .i = ssa.vr[0]
+            ssa.spill .i
+            ssa.take v, .i
+        else
+            ssa.slot v, 0
+        end
+    end
+end
+
+; ---- Moving values in and out of registers ----
+
+@says "g := the register v is read from: its own, or s if v lives in a slot. Emits nothing"
+rule ssa.at g, v, s
+    if ssa.loc[v] >= 100
+        ssa.reg g, s
+    else
+        ssa.reg g, ssa.loc[v]
+    end
+end
+
+@says "g := the register holding v, loading it into register s first if v is in a slot"
+rule ssa.fetch g, v, s
+    ssa.at g, v, s
+    if ssa.loc[v] >= 100
+        getsp g
+        ld g, [g + 8 * (ssa.loc[v] - 100)]
+    end
+end
+
+@says "g := the register to compute v in: its own, or r0 if v lives in a slot"
+rule ssa.dest g, v
+    if ssa.loc[v] >= 100
+        ssa.reg g, 0
+    else
+        ssa.reg g, ssa.loc[v]
+    end
+end
+
+@says "store register g to v's slot, if v lives in one (g is never r6)"
+rule ssa.store v, g
+    if ssa.loc[v] >= 100
+        getsp r6
+        st [r6 + 8 * (ssa.loc[v] - 100)], g
+    end
+end
+
+@says "copy v into register g, from its register or its slot"
+rule ssa.into g, v
+    if ssa.loc[v] >= 100
+        getsp g
+        ld g, [g + 8 * (ssa.loc[v] - 100)]
+    else
+        ssa.reg ssa.gx, ssa.loc[v]
+        ssa.mov g, ssa.gx
+    end
+end
+
+@says "register copy that drops self-moves"
+rule ssa.mov d:reg, s:reg
+    if d != s
+        mov d, s
+    end
+end
+
+; ---- Lists: `ssa.each H, (a, b, ...)` runs `H a`, `H b`, ... in order ----
+; At most 10 items: the longest list the language allows (block parameters).
+
+rule ssa.each h, ( )
+end
+
+rule ssa.each h, ( xa )
+    h xa
+end
+
+rule ssa.each h, ( xa , xb )
+    h xa
+    h xb
+end
+
+rule ssa.each h, ( xa , xb , xc )
+    h xa
+    h xb
+    h xc
+end
+
+rule ssa.each h, ( xa , xb , xc , xd )
+    h xa
+    h xb
+    h xc
+    h xd
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe , xf )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+    h xf
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+    h xf
+    h xg
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+    h xf
+    h xg
+    h xh
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh , xi )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+    h xf
+    h xg
+    h xh
+    h xi
+end
+
+rule ssa.each h, ( xa , xb , xc , xd , xe , xf , xg , xh , xi , xj )
+    h xa
+    h xb
+    h xc
+    h xd
+    h xe
+    h xf
+    h xg
+    h xh
+    h xi
+    h xj
+end
+
+
+
+@says "release, after their final use, every value with id lo or above"
+rule ssa.done.from lo
+    if lo < ssa.n[0]
+        ssa.done lo
+        ssa.done.from lo + 1
+    end
+end
+
+; ---- Parallel moves ----
+;
+; A parallel move sets several registers at once from locations that may overlap them. Each
+; move whose destination no pending move still reads is emitted; when only cycles remain,
+; one destination is saved in r6 and its readers read r6 instead. r6 is never a destination.
+
+@says "start an empty parallel move"
+rule ssa.pm.begin
+    ghost ssa.pm.n[0] = 0
+end
+
+@says "add the move: register index d := location s (a register index, or 100 + slot)"
+rule ssa.pm.add d, s
+    let .i = ssa.pm.n[0]
+    ghost ssa.pm.d[.i] = d
+    ghost ssa.pm.s[.i] = s
+    ghost ssa.pm.k[.i] = (s) == (d)
+    ghost ssa.pm.n[0] = .i + 1
+end
+
+@says "ssa.pm.bl[0] := 1 if a pending move other than i, from j on, reads move i's destination"
+rule ssa.pm.blocked i, j
+    if j < ssa.pm.n[0]
+        if j != i
+            if ssa.pm.k[j] == 0
+                if ssa.pm.s[j] == ssa.pm.d[i]
+                    ghost ssa.pm.bl[0] = 1
+                end
+            end
+        end
+        ssa.pm.blocked i, j + 1
+    end
+end
+
+@says "ssa.pm.sel[0] := the first pending move from i on that nothing blocks"
+rule ssa.pm.pick i
+    if i < ssa.pm.n[0]
+        if ssa.pm.k[i] == 0
+            ghost ssa.pm.bl[0] = 0
+            ssa.pm.blocked i, 0
+            if ssa.pm.bl[0] == 0
+                ghost ssa.pm.sel[0] = i
+            else
+                ssa.pm.pick i + 1
+            end
+        else
+            ssa.pm.pick i + 1
+        end
+    end
+end
+
+@says "ssa.pm.sel[0] := the first pending move from i on"
+rule ssa.pm.pending i
+    if i < ssa.pm.n[0]
+        if ssa.pm.k[i] == 0
+            ghost ssa.pm.sel[0] = i
+        else
+            ssa.pm.pending i + 1
+        end
+    end
+end
+
+@says "pending moves from j on that read register r read r6 instead"
+rule ssa.pm.redirect r, j
+    if j < ssa.pm.n[0]
+        if ssa.pm.k[j] == 0
+            if ssa.pm.s[j] == r
+                ghost ssa.pm.s[j] = 6
+            end
+        end
+        ssa.pm.redirect r, j + 1
+    end
+end
+
+@says "add the move: register index d := constant c (source 999)"
+rule ssa.pm.addc d, c
+    let .i = ssa.pm.n[0]
+    ghost ssa.pm.d[.i] = d
+    ghost ssa.pm.s[.i] = 999
+    ghost ssa.pm.c[.i] = c
+    ghost ssa.pm.k[.i] = 0
+    ghost ssa.pm.n[0] = .i + 1
+end
+
+@says "emit move i"
+rule ssa.pm.emit i
+    ghost ssa.pm.k[i] = 1
+    ssa.reg ssa.gd, ssa.pm.d[i]
+    if ssa.pm.s[i] == 999
+        set ssa.gd, ssa.pm.c[i]
+    else
+        ssa.pm.emit.loc i
+    end
+end
+
+rule ssa.pm.emit.loc i
+    if ssa.pm.s[i] >= 100
+        getsp ssa.gd
+        ld ssa.gd, [ssa.gd + 8 * (ssa.pm.s[i] - 100)]
+    else
+        ssa.reg ssa.gx, ssa.pm.s[i]
+        ssa.mov ssa.gd, ssa.gx
+    end
+end
+
+@says "emit every move, breaking cycles through r6"
+rule ssa.pm.run
+    ghost ssa.pm.sel[0] = -1
+    ssa.pm.pick 0
+    if ssa.pm.sel[0] >= 0
+        let .i = ssa.pm.sel[0]
+        ssa.pm.emit .i
+        ssa.pm.run
+    else
+        ssa.pm.pending 0
+        if ssa.pm.sel[0] >= 0
+            let .j = ssa.pm.sel[0]
+            ssa.reg ssa.gx, ssa.pm.d[.j]
+            mov r6, ssa.gx
+            ssa.pm.redirect ssa.pm.d[.j], 0
+            ssa.pm.run
+        end
+    end
+end
+
+; ---- Functions ----
+
+@says "push every s-register the current function uses, from index i (s0 = 7) up"
+rule ssa.save i
+    if i <= 11
+        if last(ssa.su[ssa.f[0] * 8 + i - 7]) == 1
+            ssa.reg ssa.gx, i
+            push ssa.gx
+        end
+        ssa.save i + 1
+    end
+end
+
+@says "pop the s-registers ssa.save pushed, from index i (s4 = 11) down"
+rule ssa.restore i
+    if i >= 7
+        if last(ssa.su[ssa.f[0] * 8 + i - 7]) == 1
+            ssa.reg ssa.gx, i
+            pop ssa.gx
+        end
+        ssa.restore i - 1
+    end
+end
+
+@says "reserve n frame slots"
+rule ssa.pushn n
+    if n > 0
+        push r6
+        ssa.pushn n - 1
+    end
+end
+
+@says "release n frame slots"
+rule ssa.popn n
+    if n > 0
+        pop r6
+        ssa.popn n - 1
+    end
+end
+
+@says "start a block: every register and slot is free"
+rule ssa.block.enter
+    ghost ssa.nb[0] = ssa.nb[0] + 1
+    ghost ssa.b[0] = ssa.nb[0]
+    ghost ssa.open[0] = 1
+    ssa.pool.clear 0
+    ssa.slots.clear ssa.smax[0]
+end
+
+rule ssa.pool.clear i
+    if i <= 11
+        ghost ssa.own[i] = -1
+        ssa.pool.clear i + 1
+    end
+end
+
+@says "end a block with a terminator"
+rule ssa.term
+    assert ssa.open[0] == 1, "ssa: a terminator outside an open block"
+    assert ssa.insw[0] == 0, "ssa: switch without default"
+    ghost ssa.open[0] = 0
+end
+
+@says "open a function returning width rt (0: nothing) at the label just written"
+@says "the frame size and saved s-registers are forward references, settled through last()"
+rule ssa.func rt
+    assert ssa.f[0] == 0, "ssa: func inside func; close it with endf"
+    ghost ssa.nf[0] = ssa.nf[0] + 1
+    ghost ssa.f[0] = ssa.nf[0]
+    ghost ssa.rt[ssa.f[0]] = rt
+    ghost ssa.ns[ssa.f[0]] = 0
+    ghost ssa.su[ssa.f[0] * 8 + 0] = 0
+    ghost ssa.su[ssa.f[0] * 8 + 1] = 0
+    ghost ssa.su[ssa.f[0] * 8 + 2] = 0
+    ghost ssa.su[ssa.f[0] * 8 + 3] = 0
+    ghost ssa.su[ssa.f[0] * 8 + 4] = 0
+    begin
+    ssa.save 7
+    ssa.pushn last(ssa.ns[ssa.f[0]])
+    ssa.block.enter
+end
+
+@says "function parameter i: arrives in ri (r0-r5), lives in pool register i"
+rule ssa.fparam.def x, n
+    assert ssa.pi[0] < 6, "ssa: more than 6 function parameters"
+    ssa.new x
+    ghost ssa.ty[x] = n
+    ssa.take x, ssa.pi[0] + 1 + (ssa.pi[0] >= 5)
+    ssa.pm.add ssa.pi[0] + 1 + (ssa.pi[0] >= 5), ssa.pi[0]
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+
+@says "a narrow parameter receives its argument truncated to its type"
+rule ssa.fix.from lo
+    if lo < ssa.n[0]
+        ssa.reg ssa.gx, ssa.loc[lo]
+        ssa.fix ssa.gx, lo
+        ssa.fix.from lo + 1
+    end
+end
+
+@says "define the entry block's parameters from the Lira argument registers"
+rule ssa.entry ps
+    ghost ssa.pi[0] = 0
+    ghost ssa.p0[0] = ssa.n[0]
+    ssa.pm.begin
+    ssa.each ssa.fparam, ps
+    ssa.pm.run
+    ssa.fix.from ssa.p0[0]
+    ssa.done.from ssa.p0[0]
+end
+
+@says "NAME: then func (PARAMS) : TYPE – a function; its body is its entry block"
+@says "the label is the caller's, so the function's .locals are NAME.locals"
+rule func ps
+    ssa.func 0
+    ssa.entry ps
+end
+
+@says "end the current function"
+rule endf
+    assert ssa.f[0] != 0, "ssa: endf outside func"
+    assert ssa.open[0] == 0, "ssa: the last block has no terminator"
+    ghost ssa.f[0] = 0
+end
+
+@says "restore the frame and return"
+rule ssa.epilogue
+    ssa.popn last(ssa.ns[ssa.f[0]])
+    ssa.restore 11
+    return
+end
+
+; ---- Blocks ----
+
+@says "block parameter i lives in pool register i, so every branch knows where to put it"
+rule ssa.bparam.def x, n
+    assert ssa.pi[0] < 10, "ssa: more than 10 block parameters"
+    ssa.new x
+    ghost ssa.ty[x] = n
+    ghost ssa.pty[ssa.cb[0] * 16 + ssa.pi[0]] = n
+    ssa.take x, ssa.pi[0] + 1 + (ssa.pi[0] >= 5)
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+
+@says "block NAME(PARAMS) – a labelled block whose parameters arrive from its branches"
+rule block nm ps
+    assert ssa.f[0] != 0, "ssa: block outside func"
+    assert ssa.open[0] == 0, "ssa: the previous block has no terminator"
+nm:
+    ssa.block.enter
+    ghost ssa.cb[0] = nm
+    ghost ssa.pi[0] = 0
+    ghost ssa.p0[0] = ssa.n[0]
+    ssa.each ssa.bparam, ps
+    ghost ssa.arity[nm] = ssa.pi[0]
+    ssa.done.from ssa.p0[0]
+end
+
+; ---- Terminators ----
+
+@says "constant block argument, normalized to the parameter's type"
+rule ssa.barg c
+    let .n = last(ssa.pty[ssa.jt[0] * 16 + ssa.pi[0]])
+    ssa.pm.addc ssa.pi[0] + 1 + (ssa.pi[0] >= 5), (c) << (64 - .n) >> (64 - .n)
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+
+@says "block argument: count the use and move it to the target's parameter register"
+rule ssa.barg v:ssa.val
+    ssa.use v
+    assert ssa.ty[v] == last(ssa.pty[ssa.jt[0] * 16 + ssa.pi[0]]), "ssa: block argument type differs from the parameter's"
+    ssa.pm.add ssa.pi[0] + 1 + (ssa.pi[0] >= 5), ssa.loc[v]
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+
+@says "move the arguments into target t's parameter registers"
+rule ssa.jump t, ps
+    ghost ssa.jt[0] = t
+    ghost ssa.pi[0] = 0
+    ssa.pm.begin
+    ssa.each ssa.barg, ps
+    assert last(ssa.arity[t]) == ssa.pi[0], "ssa: wrong number of block arguments"
+    ssa.pm.run
+    jmp t
+end
+
+@says "br T(ARGS) – jump to block T"
+rule br t ps
+    ssa.jump t, ps
+    ssa.term
+end
+
+@says "brif C, T(ARGS), F(ARGS) – to T if C is nonzero, else to F"
+rule brif c:ssa.val, t ps, f qs
+    ssa.use c
+    ssa.fetch ssa.gc, c, 6
+    jeq ssa.gc, 0, .no
+    ssa.jump t, ps
+.no:
+    ssa.jump f, qs
+    ssa.term
+end
+
+@says "switch V – begins a multiway branch: `case K, T(ARGS)` lines, then `default T(ARGS)`"
+rule switch v:ssa.val
+    assert ssa.open[0] == 1, "ssa: switch outside an open block"
+    assert ssa.insw[0] == 0, "ssa: switch inside switch"
+    ghost ssa.insw[0] = 1
+    ghost ssa.sw[0] = v
+end
+
+@says "case K, T(ARGS) – to T if the switch value equals K (normalized to its type)"
+rule case k, t ps
+    assert ssa.insw[0] == 1, "ssa: case outside switch"
+    let .v = ssa.sw[0]
+    let .n = ssa.ty[.v]
+    ssa.use .v
+    ssa.fetch ssa.gc, .v, 6
+    jne ssa.gc, (k) << (64 - .n) >> (64 - .n), .no
+    ssa.jump t, ps
+.no:
+end
+
+@says "default T(ARGS) – ends a switch: to T when no case matched"
+rule default t ps
+    assert ssa.insw[0] == 1, "ssa: default outside switch"
+    ghost ssa.insw[0] = 0
+    ssa.jump t, ps
+    ssa.term
+end
+
+@says "ret K – return a constant, normalized to the function's type"
+rule ret c
+    let .n = ssa.rt[ssa.f[0]]
+    assert .n != 0, "ssa: ret with a value in a void function"
+    set r0, (c) << (64 - .n) >> (64 - .n)
+    ssa.epilogue
+    ssa.term
+end
+
+@says "ret V – return V in r0"
+rule ret v:ssa.val
+    ssa.use v
+    assert ssa.ty[v] == ssa.rt[ssa.f[0]], "ssa: return type differs from the function's"
+    ssa.into r0, v
+    ssa.epilogue
+    ssa.term
+end
+
+@says "ret void – return nothing"
+rule ret "void"
+    assert ssa.rt[ssa.f[0]] == 0, "ssa: ret void in a function with a result"
+    ssa.epilogue
+    ssa.term
+end
+
+@says "unreachable – exit with status 134 if control ever arrives (only inside a func)"
+rule unreachable
+| ssa.f[0] != 0
+    set r0, 134
+    dev DEV_EXIT
+    ssa.term
+end
+
+; ---- Definitions ----
+
+@says "x = constant, normalized to x's type (default i64)"
+rule def x = "const" c
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    set ssa.gd, (c) << (64 - ssa.ty[x]) >> (64 - ssa.ty[x])
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "x = a, of a's type"
+rule def x = "copy" a:ssa.val
+    ssa.use a
+    ssa.done a
+    ssa.newt x, ssa.ty[a], 0
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "x = address of label l"
+rule def x = "addr" l
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    lea ssa.gd, l
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "x = a f b over two-address Lira: d := a, then d f= b, then wrap to the type"
+@says "d is a's register when a dies here, or any register but b's, so mov d, a never clobbers b"
+rule ssa.op2 x, a, b, f
+    ssa.same a, b
+    ssa.use a
+    ssa.use b
+    ssa.done a
+    ssa.newt x, ssa.ty[b], 0
+    ssa.alloc x, b, -1
+    ssa.fetch ssa.gb, b, 6
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    f ssa.gd, ssa.gb
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done b
+    ssa.done x
+end
+
+@says "x = a f constant, wrapped to a's type"
+rule ssa.op2i x, a, c, f
+    ssa.use a
+    ssa.done a
+    ssa.newt x, ssa.ty[a], 0
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    f ssa.gd, c
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+rule def x = "add" a:ssa.val, c => ssa.op2i x, a, c, add
+rule def x = "add" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, add
+rule def x = "sub" a:ssa.val, c => ssa.op2i x, a, c, sub
+rule def x = "sub" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, sub
+rule def x = "mul" a:ssa.val, c => ssa.op2i x, a, c, mul
+rule def x = "mul" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, mul
+rule def x = "and" a:ssa.val, c => ssa.op2i x, a, c, and
+rule def x = "and" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, and
+rule def x = "or" a:ssa.val, c => ssa.op2i x, a, c, or
+rule def x = "or" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, or
+rule def x = "xor" a:ssa.val, c => ssa.op2i x, a, c, xor
+rule def x = "xor" a:ssa.val, b:ssa.val => ssa.op2 x, a, b, xor
+
+@says "shift by a constant; the count is taken mod the width, as by every target"
+@says "a logical right shift (zx = 1) sees a narrow value zero-extended"
+rule ssa.shifti x, a, c, f, zx
+    ssa.use a
+    ssa.done a
+    ssa.newt x, ssa.ty[a], 0
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    if zx
+        ssa.zx ssa.gd, ssa.ty[a]
+    end
+    if (c & (ssa.ty[a] - 1)) != 0
+        f ssa.gd, c & (ssa.ty[a] - 1)
+    end
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "shift by a value, mod the width; Lira shifts take constants, so loop one bit at a time"
+rule ssa.shift x, a, b, f, zx
+    ssa.use a
+    ssa.use b
+    ssa.done a
+    ssa.newt x, ssa.ty[a], 0
+    ssa.alloc x, b, -1
+    ssa.fetch ssa.gb, b, 6
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    if zx
+        ssa.zx ssa.gd, ssa.ty[a]
+    end
+    ssa.mov r6, ssa.gb
+    and r6, ssa.ty[a] - 1
+.loop:
+    jeq r6, 0, .out
+    ssa.dest ssa.gd, x
+    f ssa.gd, 1
+    sub r6, 1
+    jmp .loop
+.out:
+    ssa.dest ssa.gd, x
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done b
+    ssa.done x
+end
+rule def x = "shl" a:ssa.val, c => ssa.shifti x, a, c, shl, 0
+rule def x = "shl" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shl, 0
+rule def x = "shr" a:ssa.val, c => ssa.shifti x, a, c, shr, 1
+rule def x = "shr" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shr, 1
+rule def x = "sar" a:ssa.val, c => ssa.shifti x, a, c, sar, 0
+rule def x = "sar" a:ssa.val, b:ssa.val => ssa.shift x, a, b, sar, 0
+
+@says "unsigned division and remainder on zero-extended operands; x / 0 = -1 (all ones), x % 0 = x"
+@says "a narrow divisor is zero-extended into r6, so b's own register is never changed"
+rule ssa.udiv x, a, b, f, z
+    ssa.same a, b
+    ssa.use a
+    ssa.use b
+    ssa.done a
+    ssa.newt x, ssa.ty[b], 0
+    ssa.alloc x, b, -1
+    ssa.fetch ssa.gb, b, 6
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    ssa.zx ssa.gd, ssa.ty[x]
+    ghost ssa.dv[0] = ssa.loc[b]
+    if (ssa.loc[b] >= 100) | (ssa.ty[x] < 64)
+        ghost ssa.dv[0] = 6
+        ssa.mov r6, ssa.gb
+        ssa.zx r6, ssa.ty[x]
+    end
+    ssa.reg ssa.gb, ssa.dv[0]
+    jne ssa.gb, 0, .nz
+    z
+    jmp .out
+.nz:
+    ssa.reg ssa.gb, ssa.dv[0]
+    ssa.dest ssa.gd, x
+    f ssa.gd, ssa.gb
+.out:
+    ssa.dest ssa.gd, x
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done b
+    ssa.done x
+end
+
+@says "the zero-divisor results: a / 0 = -1; a % 0 = a, which d already holds"
+rule ssa.div0 => set ssa.gd, -1
+rule ssa.rem0 => ssa.nop
+rule ssa.nop
+end
+
+@says "a constant divisor becomes a private value .k of a's type, then the value form applies"
+rule ssa.divk x, a, c, op
+    let .w = ssa.want[0]
+    ghost ssa.want[0] = ssa.ty[a]
+    def .k = const c
+    ghost ssa.want[0] = .w
+    def x = op a, .k
+end
+rule def x = "udiv" a:ssa.val, c => ssa.divk x, a, c, udiv
+rule def x = "urem" a:ssa.val, c => ssa.divk x, a, c, urem
+rule def x = "sdiv" a:ssa.val, c => ssa.divk x, a, c, sdiv
+rule def x = "srem" a:ssa.val, c => ssa.divk x, a, c, srem
+rule def x = "udiv" a:ssa.val, b:ssa.val => ssa.udiv x, a, b, div, ssa.div0
+rule def x = "urem" a:ssa.val, b:ssa.val => ssa.udiv x, a, b, rem, ssa.rem0
+
+@says "temporaries for signed division: three of r0-r4 and r6, none of them d or b's register"
+@says "they are saved on the stack around their use, so they may hold live values"
+rule ssa.temps i, d, b
+    if i <= 6
+        if (i != d) & (i != b) & (i != 5)
+            if ssa.tn[0] < 3
+                ghost ssa.tr[ssa.tn[0]] = i
+                ghost ssa.tn[0] = ssa.tn[0] + 1
+            end
+        end
+        ssa.temps i + 1, d, b
+    end
+end
+
+@says "signed division and remainder on magnitudes: |a| /u |b|, then the sign"
+@says "x / 0 = -1, x % 0 = x, MIN / -1 = MIN and MIN % -1 = 0, as in RISC-V"
+@says "|MIN| = 2^63 unsigned, so MIN / -1 needs no special case; narrow results wrap back"
+rule ssa.sdiv x, a, b, f, z, isrem
+    ssa.same a, b
+    ssa.use a
+    ssa.use b
+    ssa.newt x, ssa.ty[b], 0
+    ssa.alloc x, a, b
+    ssa.fetch ssa.gb, b, 6
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    jne ssa.gb, 0, .nz
+    z
+    jmp .out
+.nz:
+    ghost ssa.tn[0] = 0
+    ghost ssa.di[0] = ssa.loc[x]
+    if ssa.loc[x] >= 100
+        ghost ssa.di[0] = 0
+    end
+    ghost ssa.bi[0] = ssa.loc[b]
+    if ssa.loc[b] >= 100
+        ghost ssa.bi[0] = 6
+    end
+    ssa.temps 0, ssa.di[0], ssa.bi[0]
+    ssa.reg ssa.gd, ssa.di[0]
+    ssa.reg ssa.gb, ssa.bi[0]
+    ssa.reg ssa.ga, ssa.tr[0]                ; T: |b|
+    ssa.reg ssa.gc, ssa.tr[1]                ; S: sign mask of a, then of the result
+    ssa.reg ssa.gx, ssa.tr[2]                ; U: sign mask of b
+    push ssa.ga
+    push ssa.gc
+    push ssa.gx
+    mov ssa.gc, ssa.gd
+    sar ssa.gc, 63
+    xor ssa.gd, ssa.gc
+    sub ssa.gd, ssa.gc
+    mov ssa.ga, ssa.gb
+    mov ssa.gx, ssa.gb
+    sar ssa.gx, 63
+    xor ssa.ga, ssa.gx
+    sub ssa.ga, ssa.gx
+    f ssa.gd, ssa.ga
+    if isrem == 0
+        xor ssa.gc, ssa.gx
+    end
+    xor ssa.gd, ssa.gc
+    sub ssa.gd, ssa.gc
+    pop ssa.gx
+    pop ssa.gc
+    pop ssa.ga
+.out:
+    ssa.dest ssa.gd, x
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done a
+    ssa.done b
+    ssa.done x
+end
+
+rule def x = "sdiv" a:ssa.val, b:ssa.val => ssa.sdiv x, a, b, div, ssa.div0, 0
+rule def x = "srem" a:ssa.val, b:ssa.val => ssa.sdiv x, a, b, rem, ssa.rem0, 1
+
+; ---- Comparisons: 1 if the relation holds, else 0 ----
+;
+; Narrow values are kept sign-extended, which preserves both signed and unsigned order
+; among values of one width, so every comparison works on the 64-bit registers as they are.
+
+@says "x = (a j b) as 0 or 1; x is written after both operands are read, so it may reuse theirs"
+rule ssa.cmp x, a, b, j, sw
+    ssa.same a, b
+    ssa.use a
+    ssa.use b
+    ssa.done a
+    ssa.done b
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.fetch ssa.ga, a, 0
+    ssa.fetch ssa.gb, b, 6
+    if sw
+        j ssa.gb, ssa.ga, .yes
+    else
+        j ssa.ga, ssa.gb, .yes
+    end
+    ssa.dest ssa.gd, x
+    set ssa.gd, 0
+    jmp .out
+.yes:
+    ssa.dest ssa.gd, x
+    set ssa.gd, 1
+.out:
+    ssa.dest ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "x = (a j c) for a constant c, normalized to a's type; a swapped relation compares from r6"
+rule ssa.cmpi x, a, c, j, sw
+    let .n = ssa.ty[a]
+    ssa.use a
+    ssa.done a
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.fetch ssa.ga, a, 0
+    if sw
+        set r6, (c) << (64 - .n) >> (64 - .n)
+        j r6, ssa.ga, .yes
+    else
+        j ssa.ga, (c) << (64 - .n) >> (64 - .n), .yes
+    end
+    ssa.dest ssa.gd, x
+    set ssa.gd, 0
+    jmp .out
+.yes:
+    ssa.dest ssa.gd, x
+    set ssa.gd, 1
+.out:
+    ssa.dest ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+rule def x = "eq" a:ssa.val, c => ssa.cmpi x, a, c, jeq, 0
+rule def x = "eq" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jeq, 0
+rule def x = "ne" a:ssa.val, c => ssa.cmpi x, a, c, jne, 0
+rule def x = "ne" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jne, 0
+rule def x = "slt" a:ssa.val, c => ssa.cmpi x, a, c, jlt, 0
+rule def x = "slt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jlt, 0
+rule def x = "sle" a:ssa.val, c => ssa.cmpi x, a, c, jle, 0
+rule def x = "sle" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jle, 0
+rule def x = "sgt" a:ssa.val, c => ssa.cmpi x, a, c, jgt, 0
+rule def x = "sgt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jgt, 0
+rule def x = "sge" a:ssa.val, c => ssa.cmpi x, a, c, jge, 0
+rule def x = "sge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jge, 0
+rule def x = "ult" a:ssa.val, c => ssa.cmpi x, a, c, jb, 0
+rule def x = "ult" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jb, 0
+rule def x = "uge" a:ssa.val, c => ssa.cmpi x, a, c, jae, 0
+rule def x = "uge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jae, 0
+rule def x = "ugt" a:ssa.val, c => ssa.cmpi x, a, c, jb, 1
+rule def x = "ugt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jb, 1
+rule def x = "ule" a:ssa.val, c => ssa.cmpi x, a, c, jae, 1
+rule def x = "ule" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jae, 1
+
+@says "x = c ? a : b; each path reads one of a and b, then writes x"
+rule def x = "select" c:ssa.val, a:ssa.val, b:ssa.val
+    ssa.same a, b
+    ssa.use c
+    ssa.use a
+    ssa.use b
+    ssa.done c
+    ssa.done a
+    ssa.done b
+    ssa.newt x, ssa.ty[a], 0
+    ssa.alloc x, -1, -1
+    ssa.fetch ssa.gc, c, 6
+    jeq ssa.gc, 0, .no
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    jmp .out
+.no:
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, b
+.out:
+    ssa.dest ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+; ---- Width changes ----
+
+@says "x = a, zero-extended from width n if zx, then normalized to x's type (default dflt)"
+rule ssa.conv x, a, n, zx, dflt
+    ssa.use a
+    ssa.done a
+    ssa.newt x, dflt, 1
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    if zx
+        ssa.zx ssa.gd, n
+    end
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "the narrow value as an unsigned wider one, i.e. zero-extended"
+rule def x = "zext" a:ssa.val => ssa.conv x, a, ssa.ty[a], 1, 64
+@says "the narrow value as a signed wider one; narrow values are already sign-extended"
+rule def x = "sext" a:ssa.val => ssa.conv x, a, 64, 0, 64
+@says "the low bits of a, as the stated type"
+rule def x = "trunc" a:ssa.val => ssa.conv x, a, 64, 0, ssa.ty[a]
+@says "bit operations on i64: the low n bits of a, zero- or sign-extended"
+rule def x = "zext8" a:ssa.val => ssa.conv x, a, 8, 1, 64
+rule def x = "sext8" a:ssa.val => ssa.sxn x, a, 8
+rule def x = "zext16" a:ssa.val => ssa.conv x, a, 16, 1, 64
+rule def x = "sext16" a:ssa.val => ssa.sxn x, a, 16
+rule def x = "zext32" a:ssa.val => ssa.conv x, a, 32, 1, 64
+rule def x = "sext32" a:ssa.val => ssa.sxn x, a, 32
+
+@says "x = the low n bits of a, sign-extended"
+rule ssa.sxn x, a, n
+    ssa.use a
+    ssa.done a
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.into ssa.gd, a
+    shl ssa.gd, 64 - n
+    sar ssa.gd, 64 - n
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+; ---- Memory: loads and stores of 1, 2, 4 or 8 bytes at p + constant ----
+
+@says "x = the n-byte value at p + o, zero-extended, sign-extended if sx, then as x's type"
+rule ssa.load x, p, o, op, n, sx
+    ssa.use p
+    ssa.done p
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.fetch ssa.ga, p, 6
+    ssa.dest ssa.gd, x
+    op ssa.gd, [ssa.ga + o]
+    if sx
+        shl ssa.gd, 64 - 8 * n
+        sar ssa.gd, 64 - 8 * n
+    end
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "store the low n bytes of v at p + o"
+rule ssa.st p, o, v, op
+    assert ssa.open[0] == 1, "ssa: a store outside an open block"
+    ssa.use p
+    ssa.use v
+    ssa.fetch ssa.ga, p, 6
+    ssa.fetch ssa.gb, v, 0
+    op [ssa.ga + o], ssa.gb
+    ssa.done p
+    ssa.done v
+end
+rule def x = "load8" p:ssa.val => ssa.load x, p, 0, ld1, 1, 0
+rule def x = "load8" p:ssa.val, o => ssa.load x, p, o, ld1, 1, 0
+rule def x = "sload8" p:ssa.val => ssa.load x, p, 0, ld1, 1, 1
+rule def x = "sload8" p:ssa.val, o => ssa.load x, p, o, ld1, 1, 1
+rule store8 p:ssa.val, v:ssa.val => ssa.st p, 0, v, st1
+rule store8 p:ssa.val, o, v:ssa.val => ssa.st p, o, v, st1
+rule def x = "load32" p:ssa.val => ssa.load x, p, 0, ld4, 4, 0
+rule def x = "load32" p:ssa.val, o => ssa.load x, p, o, ld4, 4, 0
+rule def x = "sload32" p:ssa.val => ssa.load x, p, 0, ld4, 4, 1
+rule def x = "sload32" p:ssa.val, o => ssa.load x, p, o, ld4, 4, 1
+rule store32 p:ssa.val, v:ssa.val => ssa.st p, 0, v, st4
+rule store32 p:ssa.val, o, v:ssa.val => ssa.st p, o, v, st4
+rule def x = "load64" p:ssa.val => ssa.load x, p, 0, ld, 8, 0
+rule def x = "load64" p:ssa.val, o => ssa.load x, p, o, ld, 8, 0
+rule store64 p:ssa.val, v:ssa.val => ssa.st p, 0, v, st
+rule store64 p:ssa.val, o, v:ssa.val => ssa.st p, o, v, st
+
+@says "ssa.tr[0] := the first of r0-r3 that is neither register index i nor j"
+rule ssa.temp1 i, j
+    ghost ssa.tr[0] = 0
+    if (i == 0) | (j == 0)
+        ghost ssa.tr[0] = 1
+        if (i == 1) | (j == 1)
+            ghost ssa.tr[0] = 2
+            if (i == 2) | (j == 2)
+                ghost ssa.tr[0] = 3
+            end
+        end
+    end
+end
+
+@says "x = the 2 bytes at p + o: Lira has no 2-byte load, so two byte loads joined in a saved temporary"
+rule ssa.load16 x, p, o, sx
+    ssa.use p
+    ssa.newt x, 64, 1
+    ssa.alloc x, p, -1
+    ssa.fetch ssa.ga, p, 6
+    ssa.dest ssa.gd, x
+    let .pi = ssa.loc[p]
+    let .di = ssa.loc[x]
+    ssa.temp1 (.pi >= 100) * 6 + (.pi < 100) * .pi, (.di >= 100) * 0 + (.di < 100) * .di
+    ssa.reg ssa.gx, ssa.tr[0]
+    ld1 ssa.gd, [ssa.ga + (o) + 1]
+    shl ssa.gd, 8
+    push ssa.gx
+    ld1 ssa.gx, [ssa.ga + o]
+    or ssa.gd, ssa.gx
+    pop ssa.gx
+    if sx
+        shl ssa.gd, 48
+        sar ssa.gd, 48
+    end
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done p
+    ssa.done x
+end
+
+@says "store the low 2 bytes of v at p + o as two byte stores"
+rule ssa.store16 p, o, v
+    assert ssa.open[0] == 1, "ssa: a store outside an open block"
+    ssa.use p
+    ssa.use v
+    ssa.fetch ssa.ga, p, 6
+    ssa.fetch ssa.gb, v, 0
+    let .pi = ssa.loc[p]
+    let .vi = ssa.loc[v]
+    ssa.temp1 (.pi >= 100) * 6 + (.pi < 100) * .pi, (.vi >= 100) * 0 + (.vi < 100) * .vi
+    ssa.reg ssa.gx, ssa.tr[0]
+    st1 [ssa.ga + o], ssa.gb
+    push ssa.gx
+    ssa.mov ssa.gx, ssa.gb
+    shr ssa.gx, 8
+    st1 [ssa.ga + (o) + 1], ssa.gx
+    pop ssa.gx
+    ssa.done p
+    ssa.done v
+end
+rule def x = "load16" p:ssa.val => ssa.load16 x, p, 0, 0
+rule def x = "load16" p:ssa.val, o => ssa.load16 x, p, o, 0
+rule def x = "sload16" p:ssa.val => ssa.load16 x, p, 0, 1
+rule def x = "sload16" p:ssa.val, o => ssa.load16 x, p, o, 1
+rule store16 p:ssa.val, v:ssa.val => ssa.store16 p, 0, v
+rule store16 p:ssa.val, o, v:ssa.val => ssa.store16 p, o, v
+
+; ---- Calls ----
+
+rule ssa.carg.use c
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+rule ssa.carg.use v:ssa.val
+    ssa.use v
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+rule ssa.carg.move c
+    ssa.pm.addc ssa.pi[0], c
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+rule ssa.carg.move v:ssa.val
+    ssa.pm.add ssa.pi[0], ssa.loc[v]
+    ghost ssa.pi[0] = ssa.pi[0] + 1
+end
+rule ssa.carg.done c
+end
+rule ssa.carg.done v:ssa.val => ssa.done v
+
+@says "spill every value in r1-r5 that lives past this call: calls clobber r0-r6"
+rule ssa.save.vol i
+    if i <= 5
+        if ssa.own[i] >= 0
+            if ssa.lu[ssa.own[i]] != last(ssa.lu[ssa.own[i]])
+                ssa.spill i
+            end
+        end
+        ssa.save.vol i + 1
+    end
+end
+
+@says "count the uses of a call's arguments (at most max) and spill what the call would clobber"
+rule ssa.call.pre ps, max
+    assert ssa.open[0] == 1, "ssa: a call outside an open block"
+    ghost ssa.pi[0] = 0
+    ssa.each ssa.carg.use, ps
+    assert ssa.pi[0] <= max, "ssa: too many call arguments"
+end
+
+@says "move the arguments to r0, r1, ... as one parallel move"
+rule ssa.call.args ps
+    ssa.save.vol 1
+    ghost ssa.pi[0] = 0
+    ssa.pm.begin
+    ssa.each ssa.carg.move, ps
+    ssa.pm.run
+end
+
+@says "call f with at most 6 arguments in r0-r5; afterwards r1-r5 hold nothing"
+rule ssa.call f, ps
+    ssa.call.pre ps, 6
+    ssa.call.args ps
+    call f
+    ssa.each ssa.carg.done, ps
+end
+
+@says "call device n with at most 4 arguments in r0-r3; devices clobber r0-r6 like calls"
+rule ssa.dev n, ps
+    ssa.call.pre ps, 4
+    ssa.call.args ps
+    dev n
+    ssa.each ssa.carg.done, ps
+end
+
+@says "call the function whose address is p; p waits in a frame slot while the arguments move"
+rule ssa.callr p, ps
+    ssa.use p
+    ssa.call.pre ps, 6
+    ssa.save.vol 1
+    ssa.slot -1, 0
+    ssa.fetch ssa.ga, p, 6
+    getsp r0
+    st [r0 + 8 * (ssa.loc[-1] - 100)], ssa.ga
+    ssa.call.args ps
+    getsp r6
+    ld r6, [r6 + 8 * (ssa.loc[-1] - 100)]
+    callr r6
+    ghost ssa.sb[ssa.loc[-1] - 100] = 0
+    ssa.each ssa.carg.done, ps
+    ssa.done p
+end
+
+@says "x := r0 after a call, as x's type (default i64)"
+rule ssa.result x
+    ssa.newt x, 64, 1
+    ssa.alloc x, -1, -1
+    ssa.dest ssa.gd, x
+    ssa.mov ssa.gd, r0
+    ssa.fix ssa.gd, x
+    ssa.store x, ssa.gd
+    ssa.done x
+end
+
+@says "x = f(ARGS)"
+rule def x = "call" f ps
+    ssa.call f, ps
+    ssa.result x
+end
+
+@says "x = (*p)(ARGS)"
+rule def x = "callr" p:ssa.val ps
+    ssa.callr p, ps
+    ssa.result x
+end
+
+@says "x = device n (ARGS), e.g. dev DEV_WRITE(fd, buf, len)"
+rule def x = "dev" n ps
+    ssa.dev n, ps
+    ssa.result x
+end
+
+@says "do f(ARGS), do callr p(ARGS), do dev n(ARGS) – call for effects"
+rule do f ps => ssa.call f, ps
+rule do "callr" p:ssa.val ps => ssa.callr p, ps
+rule do "dev" n ps => ssa.dev n, ps
+
+; ---- Types: `def x : TYPE = ...`, parameters, results ----
+rule ssa.fparam x : "i8" => ssa.fparam.def x, 8
+rule ssa.fparam x : "i16" => ssa.fparam.def x, 16
+rule ssa.fparam x : "i32" => ssa.fparam.def x, 32
+rule ssa.fparam x : "i64" => ssa.fparam.def x, 64
+rule ssa.fparam x : "ptr" => ssa.fparam.def x, 64
+rule ssa.bparam x : "i8" => ssa.bparam.def x, 8
+rule ssa.bparam x : "i16" => ssa.bparam.def x, 16
+rule ssa.bparam x : "i32" => ssa.bparam.def x, 32
+rule ssa.bparam x : "i64" => ssa.bparam.def x, 64
+rule ssa.bparam x : "ptr" => ssa.bparam.def x, 64
+rule func ps : "i8"
+    ssa.func 8
+    ssa.entry ps
+end
+rule func ps : "i16"
+    ssa.func 16
+    ssa.entry ps
+end
+rule func ps : "i32"
+    ssa.func 32
+    ssa.entry ps
+end
+rule func ps : "i64"
+    ssa.func 64
+    ssa.entry ps
+end
+rule func ps : "ptr"
+    ssa.func 64
+    ssa.entry ps
+end
+rule func ps : "void"
+    ssa.func 0
+    ssa.entry ps
+end
+@says "def x : TYPE = OP ARGS states the result type; the op word and each argument stay single operands"
+@says "(a multi-token capture is re-parenthesised on substitution, so OP and calls get their own patterns)"
+rule def x : "i8" = o a
+    ghost ssa.want[0] = 8
+    def x = o a
+end
+rule def x : "i8" = o a, b
+    ghost ssa.want[0] = 8
+    def x = o a, b
+end
+rule def x : "i8" = o a, b, c
+    ghost ssa.want[0] = 8
+    def x = o a, b, c
+end
+rule def x : "i8" = "call" f ps
+    ghost ssa.want[0] = 8
+    ssa.call f, ps
+    ssa.result x
+end
+rule def x : "i8" = "callr" p:ssa.val ps
+    ghost ssa.want[0] = 8
+    ssa.callr p, ps
+    ssa.result x
+end
+rule def x : "i8" = "dev" n ps
+    ghost ssa.want[0] = 8
+    ssa.dev n, ps
+    ssa.result x
+end
+rule def x : "i16" = o a
+    ghost ssa.want[0] = 16
+    def x = o a
+end
+rule def x : "i16" = o a, b
+    ghost ssa.want[0] = 16
+    def x = o a, b
+end
+rule def x : "i16" = o a, b, c
+    ghost ssa.want[0] = 16
+    def x = o a, b, c
+end
+rule def x : "i16" = "call" f ps
+    ghost ssa.want[0] = 16
+    ssa.call f, ps
+    ssa.result x
+end
+rule def x : "i16" = "callr" p:ssa.val ps
+    ghost ssa.want[0] = 16
+    ssa.callr p, ps
+    ssa.result x
+end
+rule def x : "i16" = "dev" n ps
+    ghost ssa.want[0] = 16
+    ssa.dev n, ps
+    ssa.result x
+end
+rule def x : "i32" = o a
+    ghost ssa.want[0] = 32
+    def x = o a
+end
+rule def x : "i32" = o a, b
+    ghost ssa.want[0] = 32
+    def x = o a, b
+end
+rule def x : "i32" = o a, b, c
+    ghost ssa.want[0] = 32
+    def x = o a, b, c
+end
+rule def x : "i32" = "call" f ps
+    ghost ssa.want[0] = 32
+    ssa.call f, ps
+    ssa.result x
+end
+rule def x : "i32" = "callr" p:ssa.val ps
+    ghost ssa.want[0] = 32
+    ssa.callr p, ps
+    ssa.result x
+end
+rule def x : "i32" = "dev" n ps
+    ghost ssa.want[0] = 32
+    ssa.dev n, ps
+    ssa.result x
+end
+rule def x : "i64" = o a
+    ghost ssa.want[0] = 64
+    def x = o a
+end
+rule def x : "i64" = o a, b
+    ghost ssa.want[0] = 64
+    def x = o a, b
+end
+rule def x : "i64" = o a, b, c
+    ghost ssa.want[0] = 64
+    def x = o a, b, c
+end
+rule def x : "i64" = "call" f ps
+    ghost ssa.want[0] = 64
+    ssa.call f, ps
+    ssa.result x
+end
+rule def x : "i64" = "callr" p:ssa.val ps
+    ghost ssa.want[0] = 64
+    ssa.callr p, ps
+    ssa.result x
+end
+rule def x : "i64" = "dev" n ps
+    ghost ssa.want[0] = 64
+    ssa.dev n, ps
+    ssa.result x
+end
+rule def x : "ptr" = o a
+    ghost ssa.want[0] = 64
+    def x = o a
+end
+rule def x : "ptr" = o a, b
+    ghost ssa.want[0] = 64
+    def x = o a, b
+end
+rule def x : "ptr" = o a, b, c
+    ghost ssa.want[0] = 64
+    def x = o a, b, c
+end
+rule def x : "ptr" = "call" f ps
+    ghost ssa.want[0] = 64
+    ssa.call f, ps
+    ssa.result x
+end
+rule def x : "ptr" = "callr" p:ssa.val ps
+    ghost ssa.want[0] = 64
+    ssa.callr p, ps
+    ssa.result x
+end
+rule def x : "ptr" = "dev" n ps
+    ghost ssa.want[0] = 64
+    ssa.dev n, ps
+    ssa.result x
+end

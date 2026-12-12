@@ -1,0 +1,20 @@
+; Recursive factorial.
+; expect: 2432902008176640000
+fact:
+func (.n : i64) : i64
+    def .small = sle .n, 1
+    brif .small, .one(), .rec(.n)
+block .one()
+    ret 1
+block .rec(.m : i64)
+    def .m1 = sub .m, 1
+    def .f = call fact(.m1)
+    def .r = mul .f, .m
+    ret .r
+endf
+
+test:
+func () : i64
+    def .r = call fact(20)
+    ret .r
+endf

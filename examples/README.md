@@ -7,6 +7,7 @@ linkers.
 | Example | What it shows |
 |---|---|
 | [`hello/`](hello/) | One portable Lira source assembled to five targets (Linux x64/a64/rv64, macOS arm64, WebAssembly) + `--listing`/`--why`/`--provenance` |
+| [`bf/`](bf/) | An external front end: a Brainfuck compiler in C that emits portable SSA ([`docs/SSA.md`](../docs/SSA.md)), lowered to four targets |
 | [`types/`](types/) | Zero-cost high-level assembly (`lib/types.fi`): `struct`, `enum`, `bitfield`, TAL, `trait`/`impl` vtables, and `reduce` |
 | [`custom-isa/`](custom-isa/) | Defining your own target in ~60 lines: a Brainfuck-to-native compiler using ghost stacks for nested loops |
 | [`air/`](air/) | Apple Metal AIR 2.5 compute kernels (`vector_add`, `axpy`, bounds-checked `threshold`) + Metal GPU runner |

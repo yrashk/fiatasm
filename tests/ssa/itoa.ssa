@@ -1,0 +1,46 @@
+; Print numbers in decimal through the write device, digits built backwards in memory.
+; expect: 34
+print:
+func (.n : i64) : i64
+    def .p = addr .buf
+    def .end = add .p, 31
+    def .nl = const 10
+    store8 .end, .nl
+    def .neg = slt .n, 0
+    def .z = const 0
+    def .mag = sub .z, .n
+    def .a = select .neg, .mag, .n
+    br .digit(.end, .a, .neg, .p)
+block .digit(.q : ptr, .v : i64, .s : i64, .b : ptr)
+    def .q1 = sub .q, 1
+    def .d = urem .v, 10
+    def .c = add .d, 48
+    store8 .q1, .c
+    def .v1 = udiv .v, 10
+    brif .v1, .digit(.q1, .v1, .s, .b), .sign(.q1, .s, .b)
+block .sign(.q2 : ptr, .s2 : i64, .b2 : ptr)
+    brif .s2, .minus(.q2, .b2), .write(.q2, .b2)
+block .minus(.q3 : ptr, .b3 : ptr)
+    def .q4 = sub .q3, 1
+    def .m = const 45
+    store8 .q4, .m
+    br .write(.q4, .b3)
+block .write(.q5 : ptr, .b5 : ptr)
+    def .e5 = add .b5, 32
+    def .len = sub .e5, .q5
+    def .w = dev DEV_WRITE(1, .q5, .len)
+    ret .w
+endf
+.buf:
+    fill 32
+    align 8
+
+test:
+func () : i64
+    def .a = call print(0)
+    def .b = call print(-9223372036854775807)
+    def .c = call print(1234567890)
+    def .s = add .a, .b
+    def .t = add .s, .c
+    ret .t
+endf

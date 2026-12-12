@@ -1,0 +1,30 @@
+; Population count by clearing the lowest set bit, summed over several words.
+; expect: 64080200
+pop:
+func (.x : i64) : i64
+    br .loop(.x, 0)
+block .loop(.v : i64, .n : i64)
+    brif .v, .body(.v, .n), .out(.n)
+block .body(.w : i64, .k : i64)
+    def .w1 = sub .w, 1
+    def .w2 = and .w, .w1
+    def .k1 = add .k, 1
+    br .loop(.w2, .k1)
+block .out(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .a = call pop(-1)
+    def .b = call pop(0x5555)
+    def .c = call pop(0x8000000000000001)
+    def .d = call pop(0)
+    def .s1 = mul .a, 1000000
+    def .s2 = mul .b, 10000
+    def .s3 = mul .c, 100
+    def .t = add .s1, .s2
+    def .t1 = add .t, .s3
+    def .t2 = add .t1, .d
+    ret .t2
+endf

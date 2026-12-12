@@ -1,0 +1,27 @@
+; Integer square root by Newton's method, unsigned division.
+; expect: 1000009
+isqrt:
+func (.n : i64) : i64
+    def .z = eq .n, 0
+    brif .z, .zero(), .start(.n, .n)
+block .zero()
+    ret 0
+block .start(.m : i64, .x : i64)
+    def .q = udiv .m, .x
+    def .s = add .x, .q
+    def .y = shr .s, 1
+    def .lt = ult .y, .x
+    brif .lt, .start(.m, .y), .done(.x)
+block .done(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .a = call isqrt(1000000000000)
+    def .b = call isqrt(99)
+    def .c = call isqrt(-1)
+    def .t = add .a, .b
+    def .u = sub .t, .c
+    ret .u
+endf

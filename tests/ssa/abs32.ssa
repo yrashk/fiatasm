@@ -1,0 +1,26 @@
+; Absolute values and signs of i32 values, including the minimum, which wraps.
+; expect: 4
+abs:
+func (.x : i32) : i32
+    def .z : i32 = const 0
+    def .neg = slt .x, .z
+    def .m = sub .z, .x
+    def .r = select .neg, .m, .x
+    ret .r
+endf
+
+test:
+func () : i64
+    def .a : i32 = const -5
+    def .b : i32 = const 2147483647
+    def .c : i32 = const -2147483648
+    def .ra = call abs(.a)
+    def .rb = call abs(.b)
+    def .rc = call abs(.c)
+    def .xa = sext .ra
+    def .xb = sext .rb
+    def .xc = sext .rc
+    def .s = add .xa, .xb
+    def .t = add .s, .xc
+    ret .t
+endf

@@ -1,0 +1,24 @@
+; xorshift64 pseudo-random generator: 1000 steps, folded.
+; expect: 753920773
+test:
+func () : i64
+    br .loop(88172645463325252, 1000, 0)
+block .loop(.x : i64, .n : i64, .acc : i64)
+    brif .n, .step(.x, .n, .acc), .out(.x, .acc)
+block .step(.a : i64, .k : i64, .s : i64)
+    def .b = shl .a, 13
+    def .c = xor .a, .b
+    def .d = shr .c, 7
+    def .e = xor .c, .d
+    def .f = shl .e, 17
+    def .g = xor .e, .f
+    def .h = shr .g, 60
+    def .s1 = add .s, .h
+    def .k1 = sub .k, 1
+    br .loop(.g, .k1, .s1)
+block .out(.r : i64, .t : i64)
+    def .m = and .r, 0xffff
+    def .u = mul .t, 100000
+    def .v = add .u, .m
+    ret .v
+endf

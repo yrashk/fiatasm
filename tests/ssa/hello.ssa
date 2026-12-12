@@ -1,0 +1,13 @@
+; Device calls: write a string, then return its length.
+; expect: 13
+test:
+func () : i64
+    def .fd = const 1
+    def .p = addr .msg
+    def .n = const 13
+    def .w = dev DEV_WRITE(.fd, .p, .n)
+    ret .w
+endf
+.msg:
+    emit 1, "hello, world", 10
+    align 4

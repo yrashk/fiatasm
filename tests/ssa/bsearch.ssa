@@ -1,0 +1,46 @@
+; Binary search in a sorted table of 32-bit words.
+; expect: 4999
+find:
+func (.t : ptr, .n : i64, .key : i64) : i64
+    br .loop(.t, 0, .n, .key)
+block .loop(.p : ptr, .lo : i64, .hi : i64, .k : i64)
+    def .e = sge .lo, .hi
+    brif .e, .miss(), .probe(.p, .lo, .hi, .k)
+block .miss()
+    ret -1
+block .probe(.p1 : ptr, .lo1 : i64, .hi1 : i64, .k1 : i64)
+    def .s = add .lo1, .hi1
+    def .mid = shr .s, 1
+    def .o = shl .mid, 2
+    def .a = add .p1, .o
+    def .v = sload32 .a
+    def .eq = eq .v, .k1
+    brif .eq, .hit(.mid), .side(.p1, .lo1, .hi1, .k1, .mid, .v)
+block .hit(.m : i64)
+    ret .m
+block .side(.p2 : ptr, .lo2 : i64, .hi2 : i64, .k2 : i64, .m2 : i64, .v2 : i64)
+    def .lt = slt .v2, .k2
+    def .m3 = add .m2, 1
+    def .nlo = select .lt, .m3, .lo2
+    def .nhi = select .lt, .hi2, .m2
+    br .loop(.p2, .nlo, .nhi, .k2)
+endf
+
+test:
+func () : i64
+    def .t = addr .table
+    def .a = call find(.t, 10, 13)
+    def .b = call find(.t, 10, -40)
+    def .c = call find(.t, 10, 8)
+    def .d = call find(.t, 10, 1000)
+    def .x = mul .a, 1000
+    def .y = mul .b, 100
+    def .z = mul .c, 10
+    def .s = add .x, .y
+    def .s1 = add .s, .z
+    def .s2 = add .s1, .d
+    ret .s2
+endf
+.table:
+    emit 4, -40, -7, 0, 2, 5, 13, 21, 34, 55, 1000
+    align 8
