@@ -529,6 +529,10 @@ def native_address_alu_control_operands(arch):
         **{(f'rule {op}i d:reg, s:reg, v', 0): register_literals(op, (-2048, -129, 0, 127, 2047))
            for op in ('and', 'or', 'xor')},
     }
+DECODE_ONLY = {
+    'x64': ('rule x.mem r, b, o | (o == 0) & ((b&7) != 5)',
+            'rule mov d:reg32, v | 1', 'rule mov d:reg32, v | d < 8'),
+}
 
 
 def source_arms(arch):
@@ -583,6 +587,10 @@ def source_arms(arch):
                 continue
         if head in (*SYSCALLS, 'l.sys', 'dev', 'l.dev.call'):
             # The syscall and device lowerings have separate ABI proofs.
+            continue
+        if pattern in DECODE_ONLY.get(arch, ()):
+            # Alternatives the assembler never picks (SPEC 6), there so that optimizer output decodes;
+            # `make optcheck` proves the rewrites that emit them.
             continue
         if arch == 'rv64' and pattern == 'rule jeq a:reg, v':
             # An assert-only rejection, checked by spikes/prove_sequences.py.

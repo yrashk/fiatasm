@@ -153,16 +153,16 @@ rule x.mem r, b, o
     emit 1, 0x40|((r&7)<<3)|(b&7)
     x.sib b
     emit 1, o
-| fits(32, o)
-    emit 1, 0x80|((r&7)<<3)|(b&7)
-    x.sib b
-    emit 4, o
 | (o == 0) & ((b&7) != 5)
-    ; mod=00, no displacement (rm=101 would mean RIP-relative): never chosen here, emitted by `opt-x64.fi`
+    ; mod=00, no displacement (rm=101 would mean RIP-relative): never chosen, since fits(8, 0)
+    ; picks the arm above; emitted by `opt-x64.fi` and decoded through this arm (SPEC 6)
     emit 1, ((r&7)<<3)|(b&7)
     x.sib b
 |
     assert fits(32, o), "displacement must fit signed 32 bits"
+    emit 1, 0x80|((r&7)<<3)|(b&7)
+    x.sib b
+    emit 4, o
 end
 
 @says "REX(w) + opcode + ModRM/SIB/disp for register-memory instruction"

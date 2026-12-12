@@ -1,0 +1,136 @@
+# Meanings and How They Are Checked
+
+A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. Fiat's cores skip meanings, so they never change a byte. Tools read them: a simulator runs programs on them, a prover proves Lira lowerings and optimizations from them, and a lifter turns machine code back into Lira with them. [`SPEC.md`](../SPEC.md) §15 is the normative language; this guide explains the idea and, mostly, how we know the meanings are right.
+
+## 1. What a meaning looks like
+
+A meaning follows its rule:
+
+```fiat
+rule add  d:reg, a:reg, b:reg => rv.r 0x00, 0, 0x33, d, a, b
+means d = a + b
+```
+
+A library declares the state its meanings touch: register files, slices of them and named scalars such as x86 flags.
+
+```fiat
+state reg[32] zero 0            ; reg 0 reads 0 and ignores writes
+state cf : 1                    ; an x86 flag
+slice wreg = reg[0:32] write zext
+```
+
+The meaning language is small: assignments, `store`, `pc = E`, `if` ... `else` ... `end`, `trap "why"`, and 64-bit wrapping expressions with a few builtins (`load`, `sext`, `ult`, `mulh`, `udiv128`, `clz`, `crc32`, IEEE 754 arithmetic). Where a manual leaves a result undefined (many x86 flags), the meaning says `undefined`. Tools then either refuse to depend on it or try it both ways (§4.4).
+
+Portable Lira statements have meanings too, in `lib/lira-means.fi`, so `add r0, r1` and its lowering on each ISA can be compared.
+
+Coverage today: RV64IM with F/D/A/Zb*; AArch64 integer, scalar FP and the generated ARMv8.0–8.7 rules; x86-64 integer, flags, SSE2 scalar and packed FP, MXCSR, plus the generated scalar extensions (BMI1/2, CRC32, `cmpxchg`, ...). SIMD files (`a64-simd`, VEX/AVX) have none yet.
+
+## 2. Why meanings live next to rules
+
+Before meanings, each tool that needed instruction semantics had its own copy: the prover had a hand-written CPU model per ISA, the lifter had regexes, a translator would have had a third. Each copy could be wrong in its own way, and nothing checked that they agreed with each other or with the rules.
+
+With meanings there is one description per instruction, next to its encoding, checked once against real machines and then reused by every tool. `tools/prove.py` no longer has a hand-written CPU model for any ISA.
+
+## 3. A meaning is only as good as its check
+
+A wrong meaning is worse than none: every tool built on it inherits the mistake and reports success. So the checks are adversarial and come in tiers. Each tier catches what the one before cannot.
+
+| Tier | Tool | Question | Catches |
+|---|---|---|---|
+| 1 | `tools/mcheck.py` | Does the meaning match a CPU on chosen states? | wrong semantics for single instructions |
+| 2 | `mcheck.py --plant` | Would tier 1 notice a mistake? | blind spots in the checker itself |
+| 3 | `tools/prove.py`, `make optcheck` | Do lowerings and rewrites keep meaning, for all inputs? | wrong lowerings, wrong optimizations |
+| 4 | `tools/sim.py` self-build | Does a whole real program run correctly on meanings alone? | missing instructions, decoder gaps, interactions |
+
+### 3.1 Tier 1: against emulators, in the assembly direction
+
+`mcheck` assembles a statement **as written** with Fiat, runs exactly those bytes on an emulator from a chosen state, runs the statement's meaning from the same state, and compares the end states: registers, the scalar state the emulator exposes, every byte either side wrote, the next pc and any trap.
+
+The decoder is never involved. If it were, a wrong encoding could hide behind the meaning of whatever instruction it actually decodes to: `mov` emitted as `movsx` would be checked against `movsx`'s meaning and pass. Running assembled bytes ties each meaning to its own rule.
+
+Inputs come from four sources:
+
+1. **Edge values.** 0, ±1, powers of two and their neighbours, the 32-bit and 64-bit boundaries, alternating bit patterns, and for floating point zeros, infinities, quiet and signalling NaNs and subnormals.
+2. **Every path.** For each path through the meaning (each `if` arm, each `trap`), Z3 finds a state that reaches it.
+3. **Every plausible mistake.** `mcheck` mutates the meaning at each site: signed and unsigned swapped, arithmetic and logical shift, sign and zero extension, `<` and `<=`, `mulh` and `mulhu`. For each mutant, Z3 finds a state where the mutant and the meaning differ. A meaning that is wrong in one of these ways is caught by construction, not by luck.
+4. **Random states.**
+
+Two oracles run every test:
+
+- **Unicorn** in process, fast and per instruction.
+- **QEMU 8.2 user mode** (`qemu-*-static -cpu max`): many tests are batched into one ELF, and its register dumps are compared with the same program run on meanings.
+
+Unicorn is QEMU code, so the two share bugs and count as one oracle used two ways. They differ in version (QEMU 5 and 8.2), which has caught real disagreements.
+
+### 3.2 When the oracle is wrong
+
+Meanings follow the architecture manual, not an emulator. Where an emulator departs from the manual, `mcheck` skips or blinds exactly that and nothing more, and the departure is recorded in [`DECISIONS.md`](../DECISIONS.md). Examples on x86-64:
+
+- `BLSI` sets CF for a nonzero source per the SDM. Both emulators clear it, so that one bit is not compared.
+- For SSE NaN results, the SDM picks the first source. QEMU picks the larger significand, so lanes where both sources are NaN are skipped.
+- `LDMXCSR` with reserved bits set raises #GP per the SDM. No emulator does, so it is unchecked.
+
+Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck` ignores those bits and only those. An earlier version ignored the whole word whenever any bit in it was undefined, and a planted flag mistake slipped through tier 2 because of it ([`LESSONS.md`](LESSONS.md)).
+
+### 3.3 Tier 2: plants
+
+`mcheck ISA --plant` edits the libraries with known mistakes (17 on RV64, 12 on AArch64, 15 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, an encoding with a swapped field. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every `make check`.
+
+### 3.4 Tier 3: proofs
+
+`tools/prove.py` lowers each portable Lira statement on each ISA, decodes the native bytes back through the rules, and runs their meanings symbolically in Z3. It then proves the result equals the Lira statement's own meaning **for all inputs**: registers, memory, the stack, the continuation and the scratch registers the ABI may clobber. A trap path counts only where the Lira meaning traps too. The proof runs 17,540 cases on RV64, 17,462 on AArch64 and 18,468 on x86-64.
+
+`make optcheck` does the same for every rewrite in the optimization overlays (`lib/opt-*.fi`, see [OPTIMIZE](OPTIMIZE.md)): 202/202 proven on each ISA.
+
+Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware on chosen states. Tier 3 assumes meanings and proves lowerings for every state. A proof is only as good as the meanings it starts from, which is why tier 1 comes first.
+
+### 3.5 Tier 4: run Fiat on its meanings
+
+The last check is whole programs. `tools/sim.py` (see [SIMULATOR](SIMULATOR.md)) runs Fiat's own RV64, AArch64 and x86-64 binaries using nothing but rules and meanings. Each of them assembles `src/fiat-x64.fi`, the self-hosted core, and the output must be byte-identical to the native build.
+
+On x86-64 that is about 3.8 billion statements: every instruction Fiat uses, in every combination its own source drives it through. A wrong meaning for any of them, a decoding gap or a missing system call shows up as a byte difference or a fault.
+
+#### Undefined values
+
+x86-64 leaves many flags undefined: after `imul`, AF, ZF, SF and PF are architecturally anything. The simulator reads `undefined` as one fixed value (`--undef`). The self-build is run twice, with undefined as 0 and as all ones. Both produce the native bytes, which shows Fiat's output never depends on an undefined flag. That property is about the program, not the CPU, and no emulator run can show it.
+
+## 4. Reading the results
+
+| Check | Result |
+|---|---|
+| `mcheck` RV64 | 233/233 instructions, 0 differences |
+| `mcheck` AArch64 | 429/438; FEAT_CSSC and FEAT_WFxT have no oracle |
+| `mcheck` x86-64 | 109/110 core (`syscall` has no oracle), 82/82 extension heads |
+| plants | all caught on each ISA |
+| `prove.py` | 17,540 / 17,462 / 18,468 cases from meanings |
+| `optcheck` | 202/202 on each ISA |
+| self-build on `sim.py` | byte-identical on RV64, AArch64, x86-64 |
+
+The live numbers are in [`STATUS.md`](../STATUS.md).
+
+## 5. Running the checks
+
+```bash
+make means
+```
+
+```bash
+python3 tools/mcheck.py x64 --rule imul --tests 2000 --oracle both
+```
+
+```bash
+python3 tools/mcheck.py a64 --plant
+```
+
+```bash
+python3 tools/prove.py
+```
+
+`mcheck` needs `pip install unicorn z3-solver` and `qemu-user-static` for the QEMU tier. It prints one `DIFFER` line per disagreement, naming the slot and both values.
+
+## 6. Adding a meaning
+
+1. Write it after the rule, citing the manual section the rule's `@from` already names.
+2. Run `mcheck ISA --rule HEAD --tests 2000 --oracle both` until there are no differences. If an emulator departs from the manual, follow the manual, blind exactly the departing bits in `mcheck`, and record the departure in `DECISIONS.md`.
+3. If the meaning introduces a new kind of mistake, add a plant and confirm it is caught.
+4. Run `make check`. Proofs, optcheck and the simulator pick the meaning up without further work.
