@@ -133,10 +133,10 @@ A port climbs in order. A level is done when its gate passes, not when its code 
 | L0 tokens | SPEC 2 lexer | through L2 |
 | L1 model | `.fi` -> rules, arms, patterns, shapes, ghosts, meanings, declarations as host data | `tests/model_check.py`: dump identical to the Python reference |
 | L2 execute | SPEC 1–6, 10.2, 12: settling, ratchet, shapes, ghosts, units, overlays | `tests/run.py` passes every case; `src/fiat-{x64,a64,rv64}.fi` byte-identical to `build/fiat0` |
-| L3 query | statement -> rule chain and arm; encode one statement; rules by head or class | goldens shared across ports (planned) |
+| L3 query | `--query`: statement -> rule chain and arm; encode one statement; rules by head, class or id (`docs/QUERY.md`) | `tests/query_check.py`: goldens shared across ports; `encode` agrees with `fiat0` |
 | L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
 
-All five ports are at L4 (L3 is planned).
+All five ports are at L4. L3 queries are in the Python reference; the other four are in progress.
 
 ## The contract
 

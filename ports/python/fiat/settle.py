@@ -94,6 +94,7 @@ class Executor:
                     else: self.err('guard: unknown value')
                 if idx != fl.floor and idx:
                     fl.floor = idx; self.changed = self.moved = 1
+                if self.trace is not None: self.trace.rule(r, m)   # L3 query (fiat.query)
                 was, save, held = self.site, self.count, self.current_rule
                 self.count, self.site, self.current_rule = 0, self._sub(me, idx), r
                 self._seq(m.body, caps, here, self.site, depth + 1)

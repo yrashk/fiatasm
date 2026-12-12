@@ -66,6 +66,7 @@ class World(Evaluator, Matcher, ShapeFitter, Executor):
         self.first_line: Optional[list[Tok]] = None       # the instance window made of its first item
         self.plans: dict[int, tuple] = {}                 # id(statement) -> (it, indexes inst may change)
         self.shape_index: dict = {}                       # shape candidates by chain heads and first token
+        self.trace = None                                 # a fiat.query.Trace while answering a query, else None
 
     def intern(self, name: str) -> Sym:
         """The Sym called name, made on first use."""

@@ -1,0 +1,25 @@
+; Query fixture (tests/query_check.py, docs/QUERY.md): rule chains with
+; guarded arms, `next`, a shape over two statements, labels and a ghost.
+rule out x => emit 1, x
+rule out x
+| x > 0xFF => emit 2, x
+| 1 => next out x
+end
+rule pair a, b
+    out a
+    out b
+end
+rule
+    out 1
+    out 2
+=>
+    emit 1, 0x12
+end
+start:
+pair 3, 0x1234
+out 1
+out 2
+ghost g = 5
+out g
+out 3
+out 4

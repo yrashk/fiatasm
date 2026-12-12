@@ -1,0 +1,7 @@
+; Overlay for chains.fi (tests/query/cases.txt): a shape above the program's.
+rule
+    out 3
+    out 4
+=>
+    emit 1, 0x34
+end

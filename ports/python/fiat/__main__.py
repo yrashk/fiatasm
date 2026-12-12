@@ -5,6 +5,7 @@ on stderr and exits 1.
 --backend EXE runs the fiat0-compatible executable EXE instead of the Python engine.
 --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
 --emit-code writes a Python module that builds the model directly (docs/CODEGEN.md).
+--query Q writes the answer to query Q (docs/QUERY.md) to OUT instead of assembling.
 """
 from __future__ import annotations
 
@@ -15,22 +16,26 @@ from .cli import report, run_main
 from .engine import assemble
 from .tokens import FiatDie, FiatErrors
 
-USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code] [--with RULES.fi]... IN.fi OUT [ARG...]\n'
+USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n'
 
 
 def main(argv: list[str]) -> int:
-    a, overlays, backend, mode = 1, [], None, None
-    while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model', '--emit-code'):
+    a, overlays, backend, mode, q = 1, [], None, None, None
+    while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model', '--emit-code', '--query'):
         if argv[a] in ('--dump-model', '--emit-code'):
             mode = argv[a]; a += 1; continue
         if argv[a] == '--with': overlays.append(argv[a + 1])
+        elif argv[a] == '--query': q = argv[a + 1]
         else: backend = argv[a + 1]
         a += 2
     if len(argv) - a < 2:
         sys.stderr.write(USAGE); return 2
     src, out = argv[a], argv[a + 1]
     try:
-        if mode == '--dump-model':
+        if q is not None:
+            from .query import query
+            image = query(src, q, argv[a + 2:], overlays).encode('latin-1')
+        elif mode == '--dump-model':
             from .model import dump
             image = dump(src, overlays).encode('latin-1')
         elif mode == '--emit-code':
