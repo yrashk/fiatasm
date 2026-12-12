@@ -39,3 +39,4 @@ A port climbs in order. A level is done when its gate passes.
 |---|---|---|
 | Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. About 40x slower than `fiat0`. |
 | Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). About 1.5x `fiat0`. Built by `ports/rust/fiat-rust` with `cargo --offline`. |
+| C (`ports/c`) | L2 | `include/fiatport.h`: the model as public structs and `fp_assemble(path, args, overlays, read, user)`. No global state (one `World` per program and unit, `longjmp` for fatal errors), so one process can run many builds. About `fiat0`'s speed. Clean under ASan and UBSan. |

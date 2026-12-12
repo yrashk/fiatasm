@@ -1,0 +1,8 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/c/fiat-c IN OUT [ARG...]. Builds on first use.
+d=$(dirname "$0")
+b="$d/build/fiat-c"
+if [ ! -x "$b" ] || [ -n "$(find "$d/src" "$d/include" -newer "$b" 2>/dev/null | head -1)" ]; then
+  mkdir -p "$d/build" && ${CC:-cc} -std=c99 -O2 -Wall -Wextra -I"$d/include" -o "$b" "$d/src/fiatport.c" "$d/src/main.c" -lpthread >&2 || exit 70
+fi
+exec "$b" "$@"
