@@ -28,10 +28,6 @@ zig=${ZIG:-$(command -v zig || true)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-echo "build-image: assembling merged rootfs tar" >&2
-python3 "$here/assemble" "$base_tar" "$staged_fiat" "$work/merged.tar"
-gzip -1 "$work/merged.tar"
-
 echo "build-image: fetching unkernel @ $commit" >&2
 git init -q "$work/unkernel"
 git -C "$work/unkernel" fetch -q --depth 1 "$repo" "$commit"
@@ -48,22 +44,33 @@ if base64.b64encode(hashlib.new(algo, open(sys.argv[1], 'rb').read()).digest()).
 PY
 mkdir -p "$work/kwbase" "$work/lists" "$work/distro"
 tar -xzf "$tgz" -O package/dist/unkernel.wasm > "$work/kwbase/unkernel.wasm"
-cp "$work/unkernel/guest/distro/debian/boot-files" "$here/warm-files" "$work/lists/"
 
-(
-  export DEBIAN_TARBALL="$work/merged.tar.gz"
-  export KW_BASE_OUT="$work/kwbase"
-  export KW_DISTRO_OUT="$work/distro"
-  export KW_BUILD="$work/kwbuild"
-  export KW_DISTRO_FORMATS=erofs
-  export KW_DISTRO_TRACE=0
-  export KW_DEBIAN_APT_CACHE=0
-  export ZIG="$zig"
-  KW_DISTRO=debian KW_DISTRO_DIR="$work/lists" "$work/unkernel/guest/distro/debian/build.sh"
-  "$work/unkernel/guest/build.sh" index
-) >&2
+# Only CI opts in after an exact match on the base, staged tree and build scripts.
+# Always verify the SDK, boot the image and write metadata for the current commit.
+if [ "${PLAYGROUND_CACHE_HIT:-}" = true ]; then
+  erofs="$out_dir/fiat.erofs"
+else
+  echo "build-image: assembling merged rootfs tar" >&2
+  python3 "$here/assemble" "$base_tar" "$staged_fiat" "$work/merged.tar"
+  gzip -1 "$work/merged.tar"
 
-erofs="$work/distro/debian.erofs"
+  cp "$work/unkernel/guest/distro/debian/boot-files" "$here/warm-files" "$work/lists/"
+
+  (
+    export DEBIAN_TARBALL="$work/merged.tar.gz"
+    export KW_BASE_OUT="$work/kwbase"
+    export KW_DISTRO_OUT="$work/distro"
+    export KW_BUILD="$work/kwbuild"
+    export KW_DISTRO_FORMATS=erofs
+    export KW_DISTRO_TRACE=0
+    export KW_DEBIAN_APT_CACHE=0
+    export ZIG="$zig"
+    KW_DISTRO=debian KW_DISTRO_DIR="$work/lists" "$work/unkernel/guest/distro/debian/build.sh"
+    "$work/unkernel/guest/build.sh" index
+  ) >&2
+
+  erofs="$work/distro/debian.erofs"
+fi
 [ -f "$erofs" ] || { echo "build-image: unkernel did not produce $erofs" >&2; exit 1; }
 
 # Mandatory VM smoke test: verify make, fiat-a64, fiat --why, and qemu-x86_64-static
@@ -84,7 +91,7 @@ if [ -f "$work/unkernel/guest/tools/vm-run.ts" ]; then
 fi
 
 mkdir -p "$out_dir"
-cp "$erofs" "$out_dir/fiat.erofs"
+if [ "$erofs" != "$out_dir/fiat.erofs" ]; then cp "$erofs" "$out_dir/fiat.erofs"; fi
 sha=$(sha256sum "$out_dir/fiat.erofs" | awk '{print $1}')
 size=$(stat -c '%s' "$out_dir/fiat.erofs")
 rev=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo "dev")

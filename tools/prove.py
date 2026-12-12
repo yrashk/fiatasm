@@ -15,6 +15,7 @@ import argparse
 from collections import Counter, defaultdict, deque
 from itertools import islice, product
 import json
+import re
 import os
 from pathlib import Path
 import struct
@@ -342,6 +343,47 @@ _SOLVERS = []
 
 def solve(arch, formulas):
     return solve_later(arch, formulas)()
+
+
+INPUT_TOKEN = re.compile(r'(?<![^()\s])(init_r|undef_)[0-9]+(?![^()\s])')
+
+
+def solve_cases(arch, formulas):
+    """Group this batch of lowering checks by renaming free inputs.
+
+    Registers and fresh undef_N values are independent 64-bit constants. Numbering
+    them by first use preserves aliases and extends to a permutation of the
+    declarations. The key is only for grouping. Z3 gets the original query.
+    """
+    registers = {f'init_r{i}' for i in range(ARCH_INFO[arch][2])}
+
+    def key(formula):
+        # Restrict renaming to the flat, unquoted terms emitted by mismatch.
+        if any(mark in formula for mark in ('|', '"', ';', 'let', 'forall', 'exists', 'lambda')):
+            return formula
+        names = {'init_r': {}, 'undef_': {}}
+
+        def rename(match):
+            token = match[0]
+            if match[1] == 'init_r' and token not in registers:
+                return token
+            group = names[match[1]]
+            return group.setdefault(token, f'{match[1]}{len(group)}')
+
+        return INPUT_TOKEN.sub(rename, formula)
+
+    groups, unique, indices = {}, [], []
+    for formula in formulas:
+        index = groups.setdefault(key(formula), len(unique))
+        if index == len(unique):
+            unique.append(formula)
+        indices.append(index)
+    wait = solve_later(arch, unique)
+
+    def answers():
+        results = wait()
+        return [results[i] for i in indices]
+    return answers
 
 
 def solve_later(arch, formulas):
@@ -740,7 +782,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                     except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
                         messages.append(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})')
                         formulas.append('true')
-                pending.append((batch, emitted, messages, solve_later(arch, formulas)))
+                pending.append((batch, emitted, messages, solve_cases(arch, formulas)))
                 if len(pending) < 3:
                     continue
             if not pending:

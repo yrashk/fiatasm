@@ -15,8 +15,11 @@ def ref(p):
     return f'{h:016x} {n:016x}'
 bad = 0
 for p in sorted(glob.glob('**/*.fi', recursive=True)):
+    if p.startswith("build/"):  # generated scratch files can change during parallel checks
+        continue
     a = subprocess.run(['build/lexer-x64', p], capture_output=True, text=True).stdout.strip()
     b = subprocess.run(['qemu-aarch64-static', 'build/lexer-a64', p], capture_output=True, text=True).stdout.strip()
-    ok = ref(p) == a == b; bad += not ok
-    print('ok ' if ok else 'BAD', p, ref(p), a if not ok else '', b if not ok else '')
+    expected = ref(p)
+    ok = expected == a == b; bad += not ok
+    print('ok ' if ok else 'BAD', p, expected, a if not ok else '', b if not ok else '')
 sys.exit(bad)

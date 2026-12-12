@@ -1769,7 +1769,7 @@ def plant(isa_cls, n, seed):
     name = isa_cls().name
     files = (f'{name}.fi', f'gen/{name}-ext.fi')
     for where, old, new, head, what in PLANTS[name]:
-        with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, 'lib')) as td:
+        with tempfile.TemporaryDirectory(prefix=".tmp", dir=os.path.join(ROOT, 'lib')) as td:
             os.makedirs(f'{td}/gen')
             for f in files:
                 text = open(os.path.join(ROOT, 'lib', f)).read()
@@ -1820,11 +1820,11 @@ def main():
     failed, seen = False, set()
     if a.oracle in ('unicorn', 'both'):
         ran, bad, kinds = check(isa, a.tests, a.seed, heads, not a.no_z3)
-        failed |= bool(bad) or not ran
+        failed |= bool(bad) or (not heads and not ran)
         seen |= kinds
     if a.oracle in ('qemu', 'both'):
         ran, bad, kinds = check_qemu(isa, a.tests, a.seed, heads)
-        failed |= bool(bad) or not ran
+        failed |= bool(bad) or (not heads and not ran)
         seen |= kinds
         ran, bad, kinds = check_traps(isa, heads)
         failed |= bool(bad)
@@ -1832,8 +1832,10 @@ def main():
         ran, bad, kinds = check_faults(isa, 3, a.seed, heads)
         failed |= bool(bad)
     rules = [r for r in isa.rules() if not heads or r.head in heads]
-    never = sorted({r.head for r in rules} - seen - set(isa.no_oracle))
-    none = sorted(({r.head for r in rules} - seen) & set(isa.no_oracle))
+    # A single selected instruction may be known only to QEMU (e.g. rv64
+    # cpop). Every requested head must actually run on at least one oracle.
+    never = sorted(heads - seen if heads else {r.head for r in rules} - seen - set(isa.no_oracle))
+    none = [] if heads else sorted(({r.head for r in rules} - seen) & set(isa.no_oracle))
     print(f'mcheck {isa.name}: {len(seen)}/{len({r.head for r in rules})} instructions with meanings checked by an oracle'
           + (f'; no oracle: {" ".join(none)}' if none else '')
           + (f'; never checked: {" ".join(never)}' if never else '') + f' ({time.time() - t0:.0f}s)')

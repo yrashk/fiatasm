@@ -309,7 +309,7 @@ ORACLE_CONFIG = {
     'rv64': {
         'lib': 'lib/rv64.fi',
         'gen': 'lib/gen/rv64-ext.fi',
-        'clang': ['--target=riscv64-linux-gnu', '-march=rv64gc_zicsr_zifencei_zba_zbb_zbc_zbs', '-mno-relax'],
+        'clang': ['--target=riscv64-linux-gnu', '-march=rv64gc_zba_zbb_zbc_zbs', '-mno-relax'],
         'negatives': [
             'addiw x5, x6, 4096',
             'slliw x5, x6, 32',

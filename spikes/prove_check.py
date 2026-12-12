@@ -203,7 +203,23 @@ def check_encoding_mutations():
         assert results == expected, f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
         print(f'ok  {witness}: Z3 found a counterexample for {effect} in {pattern} arm {arm + 1}')
 
+def check_solver_groups():
+    # The first and third differ only by a permutation. The middle one aliases
+    # its registers, so it has the opposite answer. Keep every case in order.
+    queries = ['(distinct init_r7 init_r0)', '(distinct init_r7 init_r7)',
+               '(distinct init_r0 init_r7)', '(distinct init_r3 init_r3)']
+    with patch.object(prove, 'solve_later', wraps=prove.solve_later) as solve:
+        assert prove.solve_cases('x64', queries)() == ['sat', 'unsat', 'sat', 'unsat']
+        assert solve.call_args.args[1] == queries[:2]
+    fresh = ['(distinct undef_8 init_r3)', '(distinct undef_32 init_r0)', '(distinct undef_8 undef_8)']
+    with patch.object(prove, 'solve_later', wraps=prove.solve_later) as solve:
+        assert prove.solve_cases('x64', fresh)() == ['sat', 'sat', 'unsat']
+        assert solve.call_args.args[1] == [fresh[0], fresh[2]]
+    assert prove.solve_cases('x64', ['false', 'true', 'false'])() == ['unsat', 'sat', 'unsat']
+
+
 def main():
+    check_solver_groups()
     check_constant_operands()
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:

@@ -34,7 +34,8 @@ int main() {
     const auto b = r->encode(at, a);
     if (!b) {
       out += "-\t";
-      for (const char ch : r->why(at, a).value_or("")) {
+      const auto reason = r->why(at, a).value_or("");
+      for (const char ch : reason) {
         const auto c = static_cast<unsigned char>(ch);
         if (c == '\\') out += "\\\\";
         else if (c >= 0x20 && c < 0x7f) out += ch;

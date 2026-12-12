@@ -375,9 +375,11 @@ def check_narrow_loads(arch, fiat):
     print(f'models: {arch}: {len(cases)} narrow load sequences cross-checked in Unicorn', flush=True)
 
 
-def samples(arch, count, fiat):
+def samples(arch, count, fiat, rule=None):
     rng = random.Random(7901)
-    proof_inputs = list(inputs(arch))
+    proof_inputs = [(op, args) for op, args in inputs(arch) if rule is None or op == rule]
+    if not proof_inputs:
+        sys.exit(f'models: no proof inputs for {arch} {rule!r}')
     cases = chain(proof_inputs, random_inputs(arch, count, random.Random(7902)))
     u, reg_ids, pc_id = emulator(arch)
     # Space for the generated sequences and their far branch targets.
@@ -463,6 +465,9 @@ def samples(arch, count, fiat):
                 op_counts[op] += 1
             completed += 1
     # begin on x86-64 is empty and contributes no emulator instructions.
+    if rule is not None:
+        print(f'models: {arch} {rule}: {completed} proof inputs checked, {sum(op_counts.values())} emulator runs')
+        return
     print(f'models: {arch}: {sum(op_counts.values())} emulator runs, {len(encodings)} distinct byte sequences, '
           f'{len(op_counts)} instruction families', flush=True)
 
@@ -470,9 +475,17 @@ def samples(arch, count, fiat):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--arch', choices=ARCH_INFO)
-    ap.add_argument('--count', type=int, default=100_000, help='Random sequences in addition to the proof inputs')
+    ap.add_argument('--rule', help='Check just one portable operation on its proof inputs (requires --arch)')
+    ap.add_argument('--count', type=int, help='Random sequences in addition to the proof inputs')
     ap.add_argument('--fiat', default='build/fiat')
     args = ap.parse_args()
+    if args.rule is not None:
+        if not args.arch or args.count is not None:
+            ap.error('--rule requires --arch and excludes --count')
+        samples(args.arch, 0, args.fiat, args.rule)
+        return
+    if args.count is None:
+        args.count = 100_000
     if args.count < 0:
         ap.error('--count must be nonnegative')
     if not args.arch:
