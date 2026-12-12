@@ -19,3 +19,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([FIAT, *overlays, src, out], check=True)
     assert src.read_text() == source, 'overlay options shifted OUT onto the input'
     assert out.read_bytes() == bytes([17]), 'last overlay must win'
+
+    src.write_text('emit 1, arg(0), arg(60), arg(100), arg(101)\n')
+    args = [str(i) for i in range(101)]
+    for opts in ([], overlays * 2):
+        subprocess.run([FIAT, *opts, src, out, *args], check=True)
+        assert out.read_bytes() == b'060100', 'argument list truncated'

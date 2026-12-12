@@ -108,7 +108,7 @@ struct fiat {
 
   /* Build arguments & tuning */
   char *tune;
-  const char *argv[64];
+  const char *const *argv;  /* borrowed only while executing the engine */
   int argc;
 
   /* Persistent outputs (valid until next fiat_build / fiat_free) */
@@ -444,15 +444,12 @@ int64_t fiat_tune(fiat *f, const char *path) {
 }
 
 int64_t fiat_build_argv(fiat *f, int argc, const char *const *argv) {
-  if (!f || argc < 1 || argc > 63) return 1;
+  if (!f || argc < 1 || !argv) return 1;
   buf_reset(&f->diag);
   free_build_scratch(f);
   f->rounds = f->cells = f->executed = f->reused = 0;
   f->exit_hit = 0;
   f->exit_code = 0;
-  for (int i = 0; i < argc; i++) f->argv[i] = argv[i];
-  f->argv[argc] = NULL;
-  f->argc = argc;
 
   /* Allocate 4096-byte zeroed ctx page with fiat_dev at offset 0 */
   void *ctx_page = NULL;
@@ -474,6 +471,8 @@ int64_t fiat_build_argv(fiat *f, int argc, const char *const *argv) {
     *(int64_t *)((uint8_t *)ctx_page + 0x568) = (int64_t)f->memo_sz;
   }
 
+  f->argv = argv;
+  f->argc = argc;
   fiat *prev_tls = tls_fiat;
   tls_fiat = f;
   typedef int64_t (*entry_fn)(void *);
@@ -481,6 +480,8 @@ int64_t fiat_build_argv(fiat *f, int argc, const char *const *argv) {
     ((entry_fn)f->code)(ctx_page);
   }
   tls_fiat = prev_tls;
+  f->argv = NULL;
+  f->argc = 0;
   free(ctx_page);
 
   /* Format stats */

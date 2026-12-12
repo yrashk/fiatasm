@@ -1274,16 +1274,18 @@ int main(int argc, char **argv) {
   fiat *f = fiat_new(&dev);
   if (!f) { fprintf(stderr, "fiat: fiat_new failed\n"); return 1; }
 
-  if (nwith > 30) { fprintf(stderr, "fiat: too many overlays\n"); fiat_free(f); return 2; }
-  const char *av[64];
+  /* Repacking removes observability options and never increases argc. */
+  const char **av = calloc((size_t)argc, sizeof *av);
+  if (!av) { perror("fiat: arguments"); fiat_free(f); return 1; }
   int ac = 0;
   av[ac++] = "fiat";
   for (int w = 0; w < nwith; w++) { av[ac++] = "--with"; av[ac++] = withs[w]; }
   av[ac++] = in_path;
   av[ac++] = "<fiat:out>";
-  while (i < argc && ac < 63) av[ac++] = argv[i++];
+  while (i < argc) av[ac++] = argv[i++];
 
   int64_t rc = fiat_build_argv(f, ac, av);
+  free(av);
   if (rc != 0) {
     fiat_bytes diag = fiat_diag(f);
     if (diag.size) fwrite(diag.data, 1, (size_t)diag.size, stderr);
