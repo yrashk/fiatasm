@@ -1,6 +1,6 @@
 # A Simulator Made of Rules and Meanings
 
-`fiatm sim` (`build/fiatm`, C99, `make build/fiatm`) runs static Linux ELF binaries for RV64, AArch64 and x86-64. It has no instruction decoder and no instruction semantics of its own. It decodes bytes by running Fiat's encoding rules backwards, and it executes each decoded statement by the statement's **meaning** ([MEANINGS](MEANINGS.md), [`SPEC.md`](../SPEC.md) §15). To support a new instruction, you write its rule and meaning; the simulator needs no change.
+`fiatm sim` (`build/fiatm`, C99, `make build/fiatm`) runs static Linux ELF binaries for RV64, AArch64 and x86-64. It runs Fiat’s encoding rules backwards to decode bytes, then executes each statement’s **meaning** ([MEANINGS](MEANINGS.md), [`SPEC.md`](../SPEC.md) §15). Write an encoding rule and its meaning to add an instruction.
 
 The simulator is also the final check on the meanings themselves. It runs Fiat's own self-build, about 3.8 billion statements on x86-64, and the result must match the native build byte for byte.
 
@@ -28,7 +28,7 @@ The machine is chosen from the ELF header (`e_machine`), and with it the library
 
 The decoder (`tools/fm/dis.c`) is built from a library's rules when the simulator starts. It assembles each rule with probe operands, learns which bits are fixed and which come from each operand, and so learns every arm of every rule, including arms the assembler would never pick ([`SPEC.md`](../SPEC.md) §6). The simulator asks it for the statement at the pc and gets back Fiat source text, such as `add rax, rdx`, and its size.
 
-If the bytes match no rule, the simulator stops with `cannot decode`. That is a gap in the rules, not in the simulator.
+If the bytes match no rule, the simulator stops with `cannot decode`. Check whether the library covers that form.
 
 Learning runs `fiat --probe` once per probe and dominates start-up (x86-64: about 75 s in one process). Two things cut it:
 

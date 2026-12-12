@@ -95,6 +95,10 @@ Rules carry meanings (SPEC 15, `#108`). RV64IM, RV64 F/D/A/Zb*, AArch64 integer 
 - `lib/ssa.fi`: portable SSA language (`docs/SSA.md`) as rules over portable Lira; `tools/ssa_means.py` holds its meanings, `tools/ssa_interp.py` is its reference interpreter and `spikes/prove_ssa.py` its proof.
 - `lib/types.fi`: pure-library higher-level programming layer over portable Lira (zero core changes, idempotent and self-contained; see `docs/TYPES.md`) – basic & compound types (`t.void`, `t.bool`, `t.u8`–`t.u64`, `t.i8`–`t.i64`, `t.ptr`, `*T`, `T[N]`), `struct`/`enum`/`bitfield` + `init`/`pack.*`, function `sig`/`fn`/`call.t`/`callr.t` with flow-sensitive ghost register types (TAL, forgotten at labels), `trait`/`impl` vtables (embedded `vcall` and fat-pointer `vcall.fat`), and first-class `:op` combinators (`apply`/`reduce`). Adopted across the entire self-hosted core (`src/state.fi` 18 core structs + `src/{mem,name,lex,expr,match,block,exec,settle}.fi` TAL `as`/`get`/`set`/`lea.f`), binary formats (`lib/elf-types.fi`, `lib/elf{,-seg,-obj}.fi`, `lib/macho.fi`), and ISAs (`lib/ebpf.fi`, `lib/rv64.fi`); verified by `spikes/types_check.py` (x64/a64/rv64 byte-identical across `fiat0` and `fiat-x64`, x64 native execution, and 10 compile-time negative rejection tests).
 
+## Writing and website
+
+`AGENTS.md` calls for a Humanizer pass on repository prose. The first pass revised the README, published guides and fiatasm.org page copy (#154).
+
 ## Known limitations & deferred follow-ups
 
 - SSA (`#118`): no floats or vectors; at most 6 call arguments, 4 device arguments and 10 block parameters; values live across a call always spill; no per-target overlays, so signed division is slow.

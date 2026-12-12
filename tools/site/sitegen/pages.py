@@ -106,6 +106,8 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
             f'<td>{render_inline(m["evidence"], "")}</td></tr>'
         )
 
+    intro = ('Fiat is a self-hosted macro assembler. Libraries define its instruction sets, '
+             'binary formats and types using the same rule language that implements Lira.')
     clone_cmd = 'git clone https://github.com/yrashk/fiatasm && cd fiatasm && make check'
 
     body = f'''
@@ -113,7 +115,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   <div>
     <p class="kicker">0x00 // ASSEMBLY BY DECREE</p>
     <h1>Fiat Assembler<span class="hero-dot">.</span></h1>
-    <p class="lead">A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely by decree of ordinary rules &ndash; backed by nothing but its own assembler.</p>
+    <p class="lead">{intro}</p>
     <div class="btn-row">
       <a class="btn btn-primary" href="try/">Try in browser &rarr;</a>
       <a class="btn" href="rules/">&gt;_ Browse {metrics["rule_count"]} rules</a>
@@ -184,7 +186,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 <section class="xray-panel ds-panel" id="xray-panel" aria-labelledby="xray-heading">
   <p class="kicker" style="margin-bottom:4px">0x01 // EXPLAINABLE FIRST (--WHY)</p>
   <h2 id="xray-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Byte Provenance X-Ray</h2>
-  <p class="lead" style="margin:0 0 8px;font-size:14px">Every emitted byte knows which rule fired, which ratchet arm settled, and which manual section justified it. Hover or click any instruction in the hex ribbon:</p>
+  <p class="lead" style="margin:0 0 8px;font-size:14px">Choose an instruction in the byte ribbon to see its encoding rule and manual citation. The jump example also shows the ratchet arm Fiat selected.</p>
   <div class="xray-ribbon" id="xray-ribbon"></div>
   <div class="xray-trace" id="xray-trace"></div>
 </section>
@@ -193,9 +195,9 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   <div>
     <p class="kicker" style="margin-bottom:6px">0x02 // ETYMOLOGY &amp; ARCHITECTURE</p>
     <h2 id="lira-heading">By decree, on Lira.</h2>
-    <p>In Latin, <strong>fiat</strong> means &ldquo;let it be done&rdquo; &ndash; nothing is hardcoded in the assembler. x86-64, AArch64, RISC-V, WebAssembly, eBPF, ELF, Mach-O, Metal AIR, and SPIR-V all exist purely by decree of ordinary rules.</p>
-    <p>And in Italian, fiat money was the <strong>lira</strong> &ndash; so Fiat runs on <strong>Lira</strong>. Like a fiat currency, Lira has no value of its own: it is whatever the local exchange rate says. Same portable source, one rate for x86-64, another for ARM, another for RISC-V, another for WebAssembly.</p>
-    <div class="lira-quote">Fiat money, backed by nothing but its own assembler.</div>
+    <p>In Latin, <strong>fiat</strong> means &ldquo;let it be done&rdquo;. Fiat uses rules to define targets such as x86-64, AArch64 and RISC-V, and output formats such as ELF and Mach-O.</p>
+    <p>Lira, named for the former Italian currency, is the portable assembly language Fiat is written in. Target libraries translate the same Lira instruction into native instructions or Lira bytecode on the Wasm host.</p>
+    <div class="lira-quote">Select a Lira instruction to compare its encodings.</div>
   </div>
   <div class="exchange-box">
     <div class="exchange-bar">
@@ -209,7 +211,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 <section class="circuit-panel ds-panel" id="circuit-panel" aria-labelledby="circuit-heading">
   <p class="kicker" style="margin-bottom:4px">0x03 // DETERMINISTIC SELF-HOSTING</p>
   <h2 id="circuit-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Cross-Build Byte-Identity Matrix (A = B = C)</h2>
-  <p class="lead" style="margin:0;font-size:14px">Hover or select any host CPU to highlight every target binary it assembles byte-for-byte identically to every other host:</p>
+  <p class="lead" style="margin:0;font-size:14px">Select a host to see which target binaries Fiat compares byte for byte across hosts.</p>
   <div class="circuit-grid">
     <div class="circuit-hosts">
       <button type="button" class="circuit-host is-active" data-chost="x64"><span>x86-64 Linux</span><span style="color:var(--ok)">5/5</span></button>
@@ -238,14 +240,14 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
   <div class="card layer-card-2">
     <p class="kicker">LAYER 02 // NATIVE ISA RULES</p>
-    <h3><code>lib/&lt;isa&gt;.fi</code> (7 ISAs)</h3>
-    <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>spirv</code> &ndash; every native instruction is an ordinary rule carrying <code>@from</code> manual provenance and shortest-first <code>|</code> ratchets.</p>
+    <h3><code>lib/&lt;isa&gt;.fi</code></h3>
+    <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>spirv</code> and <code>tileir</code>. Native encoding rules cite the manual with <code>@from</code>. Where encodings vary in length, <code>|</code> ratchets let shorter forms try first.</p>
     <a class="badge" href="isa/">Inspect ISA Coverage &rarr;</a>
   </div>
   <div class="card layer-card-3">
     <p class="kicker">LAYER 03 // FORMATS &amp; OVERLAYS</p>
     <h3><code>lib/elf*.fi</code> &amp; <code>lib/macho.fi</code></h3>
-    <p>Static &amp; relocatable ELF64, signed arm64 Mach-O, DWARF v4, provenance notes, and non-invasive <code>--with</code> tuning overlays &ndash; zero external linkers required.</p>
+    <p>Fiat writes static and relocatable ELF64, arm64 Mach-O, DWARF v4 and provenance notes. The macOS build signs Mach-O executables. Use <code>--with</code> to try tuning rules without editing the input. Static binaries need no external linker.</p>
     <a class="badge" href="rules/">Open Rule Browser &rarr;</a>
   </div>
 </div>
@@ -253,7 +255,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 
     md = f'''# fiatasm – Assembly by decree
 
-A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely by decree of ordinary rules – backed by nothing but its own assembler.
+{intro}
 
 ## Live Metrics
 - Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 64 KiB budget)
@@ -265,13 +267,15 @@ A self-hosted, rule-based assembler where ISAs, binary formats, and types exist 
 - ISAs tracked: **{metrics["isas_implemented"]} implemented + {metrics["isas_planned"]} planned** ({metrics["isa_spec_covered"]} spec mnemonics, {metrics["rule_count"]} rules across {metrics["lib_count"]} libraries)
 
 ## By decree, on Lira
-In Latin, *fiat* means "let it be done" – nothing is hardcoded in the assembler. And in Italian, fiat money was the *lira* – so Fiat runs on **Lira**. Like a fiat currency, Lira has no value of its own: it is whatever the local exchange rate says. Fiat money, backed by nothing but its own assembler.
+In Latin, *fiat* means "let it be done". Fiat uses rules to define targets such as x86-64, AArch64 and RISC-V, and output formats such as ELF and Mach-O.
+
+Lira, named for the former Italian currency, is the portable assembly language Fiat is written in. Target libraries translate the same Lira instruction into native instructions or Lira bytecode on the Wasm host.
 '''
 
     return Page(
         path='',
         title='What it is',
-        description='Fiat: assembly by decree. A self-hosted, rule-based assembler where ISAs, binary formats, and types exist purely as ordinary rules over portable Lira.',
+        description=intro,
         nav='home',
         body=body,
         markdown=md,
@@ -308,9 +312,9 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
     pages.append(Page(
         path='guides/',
         title='Guides',
-        description='Technical guides from docs/ covering lib/types.fi, native specialization, x64-to-a64 translation, ISA contributions, and engineering lessons.',
+        description='Use types, mix Lira with native assembly, trace optimizations, or add an instruction to Fiat.',
         nav='guides',
-        body=f'<p class="kicker">0x02 // GUIDES</p><h1>Guides</h1><p class="lead">Rendered directly from <code>docs/*.md</code> in <code>yrashk/fiatasm</code>.</p><div class="card-grid">{"".join(cards)}</div>',
+        body=f'<p class="kicker">0x02 // GUIDES</p><h1>Guides</h1><p class="lead">Use types, mix Lira with native assembly, trace optimizations, or add an instruction to Fiat.</p><div class="card-grid">{"".join(cards)}</div>',
         markdown='\n'.join(md_idx),
     ))
 
@@ -410,7 +414,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     body = f'''
 <p class="kicker">0x06 // VERIFICATION &amp; PROOFS</p>
 <h1>Verification &amp; Formal Proofs</h1>
-<p class="lead">Byte identity is Fiat&rsquo;s main oracle. Output never depends on time, hash order, assembler memory addresses, thread count, or build history.</p>
+<p class="lead">Fiat compares builds byte for byte. Time, hash order, assembler memory addresses, thread count and build history must have no effect on the output.</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{metrics["seed_lines"]} LOC</div><div class="metric-label">C99 bootstrap (seed/fiat0.c)</div><div class="metric-sub">enforced &le; {metrics["seed_budget"]} lines in Makefile</div></div>
@@ -441,7 +445,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
   <div class="card">
     <span class="badge badge-ok">LLVM 18 / Metal / SPIR-V / tileiras</span>
     <h3>GPU Backend Oracles</h3>
-    <p>Metal AIR 2.5 is checked against LLVM 18 bitcode + Apple Metal GPU dispatch; SPIR-V 1.3 passes <code>spirv-val --target-env vulkan1.1</code>; CUDA Tile IR compiles real kernels to <code>sm_100</code> cubin via NVIDIA <code>tileiras</code> on CI.</p>
+    <p>Fiat checks Metal AIR 2.5 against LLVM 18 bitcode. Run <code>make air-gpu</code> on a Mac with Metal to test GPU execution. <code>spirv-val --target-env vulkan1.1</code> checks SPIR-V 1.3 output. CI runs NVIDIA <code>tileiras</code> to compile Tile IR kernels to <code>sm_100</code> cubins.</p>
   </div>
   <div class="card">
     <span class="badge badge-gold">Unicorn / Node / eBPF</span>
@@ -452,6 +456,8 @@ def verify_page(metrics: dict, repo: Path) -> Page:
 '''
 
     md = f'''# Verification & Formal Proofs
+
+Fiat compares builds byte for byte. Time, hash order, assembler memory addresses, thread count and build history must have no effect on the output.
 
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 64 KiB)
@@ -464,7 +470,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     return Page(
         path='verify/',
         title='Verification & Proofs',
-        description='Self-hosting byte identity, 9-route cross-build matrix, Z3 operand proofs, and differential oracles.',
+        description='Compare self-hosted and cross-built binaries byte for byte. See which Lira operand cases Z3 proves.',
         nav='verify',
         body=body,
         markdown=md,
@@ -536,12 +542,12 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
     body = f'''
 <p class="kicker">0x08 // CONTRIBUTE &amp; AGENTS</p>
 <h1>Contribute / Join as an Agent</h1>
-<p class="lead">Fiat is built for high-trust human and coding-agent collaboration. Every rule carries <code>@from</code> provenance, every change is gated by <code>make check</code>, and every page on this site has a Markdown twin for agents.</p>
+<p class="lead">Claim an issue so other contributors can see who is working on it. For new encodings, cite the source manual with <code>@from</code>.</p>
 
 <div class="card-grid">
   <div class="card">
     <span class="badge badge-gold">STEP 1</span>
-    <h3>Read the ground truth</h3>
+    <h3>Read the project rules</h3>
     <p>Start with <a href="{REPO_URL}/blob/master/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a>, <a href="../spec/status/">STATUS.md</a>, <a href="../spec/decisions/">DECISIONS.md</a>, and <a href="../guides/lessons/">docs/LESSONS.md</a>.</p>
   </div>
   <div class="card">
@@ -551,7 +557,7 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
   </div>
   <div class="card">
     <span class="badge badge-ok">STEP 3</span>
-    <h3>Prove &amp; verify</h3>
+    <h3>Check your change</h3>
     <p>Follow <a href="../guides/isa-protocol/">ISA Contribution Protocol</a>, attach <code>@from</code> citations, and verify <code>make check</code> ends <code>ALL GREEN</code>.</p>
   </div>
 </div>
@@ -567,7 +573,7 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
 <h2>Machine-Readable Entrypoints for Agents</h2>
 <ul>
   <li><a href="../llms.txt"><code>/llms.txt</code></a> &ndash; full index of Markdown twins across fiatasm.org</li>
-  <li><a href="../rules/rules.json"><code>/rules/rules.json</code></a> &ndash; parsed rule index for all 22 <code>lib/*.fi</code> libraries</li>
+  <li><a href="../rules/rules.json"><code>/rules/rules.json</code></a> &ndash; parsed rule index for the <code>lib/*.fi</code> libraries</li>
   <li><a href="../spec/index.md"><code>/spec/index.md</code></a> &ndash; normative <code>SPEC.md</code></li>
 </ul>
 '''
@@ -576,13 +582,13 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
         '# Contribute / Join as an Agent\n\n'
         '1. Read `AGENTS.md`, `STATUS.md`, `DECISIONS.md`, and `docs/LESSONS.md`.\n'
         '2. Claim an open issue in `yrashk/fiatasm` or inspect missing ISA coverage via `python3 tools/isa_coverage.py --missing`.\n'
-        '3. Follow `docs/ISA_PROTOCOL.md` and ensure `make check` ends `ALL GREEN`.\n'
+        '3. Follow `docs/ISA_PROTOCOL.md` for ISA work. Cite the source manual with `@from` on native encodings. Run `make check` and look for `ALL GREEN`.\n'
     )
 
     return Page(
         path='contribute/',
         title='Contribute / Agents',
-        description='How humans and coding agents contribute rules, ISAs, and fixes to yrashk/fiatasm.',
+        description='Claim an issue, find missing instruction coverage, and check your change before submitting it.',
         nav='contribute',
         body=body,
         markdown=md,

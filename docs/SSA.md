@@ -1,8 +1,8 @@
 # SSA: a portable intermediate language
 
-Fiat's SSA language is a target for compilers, DSLs and tools. A producer writes typed values and basic blocks, never registers. `lib/ssa.fi` lowers it to portable Lira, so one program runs on x86-64, AArch64, RISC-V 64 and WebAssembly. Like Lira, it is a library of rules, not part of the core.
+Fiat's SSA language is a target for compilers, DSLs and tools. Write typed values and basic blocks. The rules in `lib/ssa.fi` allocate registers and lower the program to portable Lira for x86-64, AArch64, RISC-V 64 and WebAssembly.
 
-Status: integer language implemented and proved (issue #111). See [Limits](#limits) for what is not done yet.
+Issue #111 implemented and proved the integer language. See [Limits](#limits) for the remaining work.
 
 ## 1. A first program
 
