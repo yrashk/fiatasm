@@ -237,7 +237,7 @@ Every optimization rule and multi-statement shape emits `DEV_TRACE` events from 
 build/fiat --with lib/opt-a64.fi --coverage src/fiat-a64.fi build/fiat-a64-opt
 ```
 
-```text
+```listing
 lib/opt-a64.fi:33: jeq: applied 158
 lib/opt-a64.fi:45: jne: applied 68
 lib/opt-a64.fi:101: and: applied 7
@@ -255,7 +255,7 @@ Single-statement strength reduction on x86-64 (`mul r1, 8` → `shl r1, 3`):
 build/fiat --with lib/opt-x64.fi --why 0x40025b benchmarks/suite-x64.fi build/suite-opt
 ```
 
-```text
+```listing
 0x40025b +4  mul r1, 8                               ; bytes per matrix    <- benchmarks/suite.fi:90
   0x40025b +4  rule mul d:reg, v    <- lib/opt-x64.fi:131  [mul@139f007a] (overlay)
     @says strength-reduce multiply by constant: zero, identity, shift, LEA (*3/*5/*9), or 1-instr IMUL imm8/imm32
@@ -271,7 +271,7 @@ Multi-statement peephole shape on AArch64 (`mov s1, r1; add s1, 7` → `add s1, 
 build/fiat --with lib/opt-a64.fi --why 0x400234 src/fiat-a64.fi build/fiat-a64-opt
 ```
 
-```text
+```listing
 0x400234 +4  mov s1, r1                              ; s1 = requested size    <- src/mem.fi:90
   0x400234 +4  rule    <- lib/opt-a64.fi:1121  [mov@4f293064] (overlay)
     @says fuse 2-op mov d, s; add d, imm12 into 3-op AArch64 ADD d, s, imm12
@@ -289,7 +289,7 @@ Compare-with-zero optimization on RISC-V 64 (`jeq r5, 0, .ht_miss` → `beq r5, 
 build/fiat --with lib/opt-rv64.fi --why 0x400840 benchmarks/suite-rv64.fi build/suite-rv64-opt
 ```
 
-```text
+```listing
 0x400840 +4  jeq r5, 0, .ht_miss    <- benchmarks/suite.fi:410
   0x400840 +4  rule jeq a:reg, v, t    <- lib/opt-rv64.fi:32  [jeq@957a56ca] (overlay)
     @says compare equal to zero directly against x0 (1 instr instead of li t0, 0 + beq)

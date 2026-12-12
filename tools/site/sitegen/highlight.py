@@ -1,6 +1,7 @@
 """Server-side syntax highlighting for Fiat (.fi), C, shell, assembly, and JSON."""
 
 from html import escape
+import keyword
 import re
 
 FIAT_KEYWORDS = {
@@ -44,6 +45,16 @@ SH_KEYWORDS = {
     'cc', 'gcc', 'cmp', 'test', 'echo', 'cd',
 }
 
+SSA_KEYWORDS = FIAT_KEYWORDS | {
+    'func', 'block', 'def', 'endf', 'br', 'brif', 'ret', 'const', 'copy', 'addr',
+    'udiv', 'urem', 'sdiv', 'srem', 'eq', 'ne', 'slt', 'sle', 'sgt', 'sge',
+    'ult', 'ule', 'ugt', 'uge', 'select', 'zext', 'sext', 'trunc',
+    *(f'{op}{bits}' for op in ('load', 'store', 'sload', 'zext', 'sext') for bits in (8, 16, 32, 64)),
+}
+SSA_TYPES = {'void', 'i8', 'i16', 'i32', 'i64', 'ptr'}
+ASM_KEYWORDS = FIAT_KEYWORDS | {'test', 'je', 'bsr', 'ret', 'clz', 'addi', 'beq', 'srli', 'jal', 'jalr'}
+ASM_REGS = FIAT_REGS | {'rax', 'rdi', *(f'x{i}' for i in range(32))}
+
 _FIAT_RE = re.compile(
     r'(?P<cmt>;[^\n]*)'
     r'|(?P<at>@[A-Za-z_][A-Za-z0-9_.-]*)'
@@ -51,6 +62,7 @@ _FIAT_RE = re.compile(
     r'|(?P<op>::|=>)'
     r'|(?P<cls>:[A-Za-z_][A-Za-z0-9_.]*)'
     r'|(?P<lbl>^\s*[.A-Za-z_][A-Za-z0-9_.]*:(?!:))'
+    r'|(?P<local>(?<![\w.])\.[A-Za-z_]\w*)'
     r'|(?P<num>\b0x[0-9A-Fa-f_]+\b|\b0b[01_]+\b|\b\d+\b)'
     r'|(?P<id>\b[A-Za-z_][A-Za-z0-9_.]*\b)',
     re.MULTILINE,
@@ -66,11 +78,30 @@ _C_RE = re.compile(
 )
 
 _SH_RE = re.compile(
-    r'(?P<cmt>#[^\n]*)'
+    r'(?P<kw>^[ \t]*(?:\$ )?[\w./-]+)'
+    r'|(?P<cls>(?<!\S)--?[A-Za-z][\w-]*)'
+    r'|(?P<num>\b(?:0x[\da-fA-F]+|\d+)\b)'
+    r'|(?P<cmt>#[^\n]*)'
     r'|(?P<str>"(?:\\.|[^"\\])*"|\'[^\']*\')'
     r'|(?P<at>\$[A-Za-z0-9_{}?@*#]+)'
     r'|(?P<id>\b[A-Za-z_][A-Za-z0-9_.-]*\b)',
     re.MULTILINE,
+)
+
+
+_PY_RE = re.compile(
+    r'(?P<cmt>#[^\n]*)'
+    r'''|(?P<str>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')'''
+    r'|(?P<num>\b\d+\b)'
+    r'|(?P<lbl>\b[A-Za-z_]\w*(?=\())'
+    r'|(?P<id>\b[A-Za-z_]\w*)'
+)
+
+_JSON_RE = re.compile(
+    r'(?P<cls>"(?:\\.|[^"\\])*"(?=\s*:))'
+    r'|(?P<str>"(?:\\.|[^"\\])*")'
+    r'|(?P<num>-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?)'
+    r'|(?P<kw>true|false|null)'
 )
 
 
@@ -91,22 +122,9 @@ def _apply_regex(text: str, pattern: re.Pattern, keywords: set[str], types: set[
                 out.append(f'<span class="tok-lbl">{escape(tok)}</span>')
             else:
                 out.append(escape(tok))
-        elif kind == 'cmt':
-            out.append(f'<span class="tok-cmt">{escape(tok)}</span>')
-        elif kind == 'at':
-            out.append(f'<span class="tok-at">{escape(tok)}</span>')
-        elif kind == 'str':
-            out.append(f'<span class="tok-str">{escape(tok)}</span>')
-        elif kind == 'cls':
-            out.append(f'<span class="tok-cls">{escape(tok)}</span>')
-        elif kind == 'lbl':
-            out.append(f'<span class="tok-lbl">{escape(tok)}</span>')
-        elif kind == 'num':
-            out.append(f'<span class="tok-num">{escape(tok)}</span>')
-        elif kind == 'op':
-            out.append(f'<span class="tok-kw">{escape(tok)}</span>')
         else:
-            out.append(escape(tok))
+            style = {'op': 'kw', 'local': 'lbl'}.get(kind, kind)
+            out.append(f'<span class="tok-{style}">{escape(tok)}</span>')
         pos = m.end()
     if pos < len(text):
         out.append(escape(text[pos:]))
@@ -115,7 +133,15 @@ def _apply_regex(text: str, pattern: re.Pattern, keywords: set[str], types: set[
 
 def highlight_code(text: str, lang: str = '') -> str:
     lang = (lang or '').strip().lower()
-    if lang in ('fi', 'fiat', 'fiatasm', 'lira', 'asm'):
+    if lang == 'ssa':
+        return _apply_regex(text, _FIAT_RE, SSA_KEYWORDS, SSA_TYPES, FIAT_REGS)
+    if lang in ('asm', 'listing'):
+        return _apply_regex(text, _FIAT_RE, ASM_KEYWORDS, FIAT_TYPES, ASM_REGS)
+    if lang in ('py', 'python'):
+        return _apply_regex(text, _PY_RE, set(keyword.kwlist))
+    if lang == 'json':
+        return _apply_regex(text, _JSON_RE, set())
+    if lang in ('fi', 'fiat', 'fiatasm', 'lira'):
         return _apply_regex(text, _FIAT_RE, FIAT_KEYWORDS, FIAT_TYPES, FIAT_REGS)
     if lang in ('c', 'h', 'cpp', 'c++'):
         return _apply_regex(text, _C_RE, C_KEYWORDS)

@@ -8,7 +8,7 @@ feed the model to their own compiler, optimizer, verifier or simulator. Issue
 
 ## Python (reference)
 
-```
+```sh
 python3 -m fiat --emit-code [--with RULES.fi]... IN.fi OUT.py
 ```
 

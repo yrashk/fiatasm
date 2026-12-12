@@ -6,7 +6,7 @@ Issue #111 implemented and proved the integer language. See [Limits](#limits) fo
 
 ## 1. A first program
 
-```
+```ssa
 ; gcd.ssa
 gcd:
 func (.a : i64, .b : i64) : i64
@@ -24,7 +24,7 @@ endf
 
 Build it with a target's Lira lowering, then `lib/ssa.fi`:
 
-```
+```fiat
 include "lib/lira-x64.fi"      ; or lira-a64.fi, lira-rv64.fi, lira-wasm.fi
 include "lib/elf.fi"
 include "lib/linux.fi"
@@ -61,7 +61,7 @@ Representation, which Lira code calling SSA sees: an `iN` value is held as the 6
 
 ## 4. Functions
 
-```
+```ssa
 NAME:
 func (PARAMS) : TYPE        ; TYPE void, or no `: TYPE`, for a function returning nothing
     ...blocks...
@@ -75,7 +75,7 @@ endf
 
 ## 5. Blocks
 
-```
+```ssa
 block .NAME(PARAMS)
     statements
     one terminator
@@ -167,7 +167,7 @@ An SSA `call f(...)` keeps no value in `r0`–`r6` across the call, so a native 
 
 `examples/ssa-native/` has one SSA program that calls a native `clz64` (count leading zeros), written once per ISA. The SSA side is portable:
 
-```
+```ssa
 test:
 func () : i64
     def .v1 = const 1
@@ -178,7 +178,7 @@ endf
 
 Each ISA supplies `clz64` in its own instructions, using what it has:
 
-```
+```asm
 ; clz-x64.fi: bsr is undefined for zero, so zero is a branch
 clz64:
     test rdi, rdi
@@ -211,7 +211,7 @@ clz64:
 
 A build includes the ISA's Lira lowering, `lib/ssa.fi`, the SSA and the native file:
 
-```
+```fiat
 include "lib/lira-a64.fi"       ; brings in lib/a64.fi
 include "lib/elf.fi"
 include "lib/linux.fi"

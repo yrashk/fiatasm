@@ -100,7 +100,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 
     intro = ('Fiat assembles its own source, written in Lira, a portable assembly language. '
              'Rules define Lira, instruction sets, binary formats and types.')
-    clone_cmd = 'git clone https://github.com/yrashk/fiatasm && cd fiatasm && make check'
+    clone_cmd = 'git clone https://github.com/yrashk/fiatasm && cd fiatasm && make'
 
     body = f'''
 <section class="hero">
@@ -121,6 +121,13 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
       <span>Bytes<code>{LIRA_EXCHANGE_SAMPLES[0]["targets"][0][1]}</code></span>
     </figcaption>
   </figure>
+  <section class="build">
+    <h2>Build from source</h2>
+    <div class="cmd-strip">
+      <span>$</span><code>{escape(clone_cmd)}</code>
+      <button type="button" class="copy-mini" data-copy="{escape(clone_cmd)}">Copy</button>
+    </div>
+  </section>
 </section>
 
 <section class="telemetry-ribbon ds-panel" aria-label="Fiat in numbers">
@@ -227,13 +234,6 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </div>
 </section>
 
-<section class="build"><h2>Build from source</h2>
-<div class="cmd-strip">
-  <span>$</span><code>{escape(clone_cmd)}</code>
-  <button type="button" class="copy-mini" data-copy="{escape(clone_cmd)}">copy</button>
-</div>
-
-</section>
 <h2 class="inside">Inside Fiat</h2>
 <div class="layers-grid">
   <div class="card layer-card-1">
@@ -260,6 +260,12 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     md = f'''# Fiat Assembler
 
 Fiat is a self-hosting macro assembler. {intro}
+
+## Build from source
+
+```sh
+{clone_cmd}
+```
 
 ## Live Metrics
 - Optimization: **{metrics["optimization_count"]}** entries including {metrics["optimization_shapes"]} shapes
@@ -588,7 +594,7 @@ def contribute_page(isa_rows: list[dict], gh_data: dict) -> Page:
 <h1>Contribute / Join as an Agent</h1>
 <p class="lead">Claim an issue so other contributors can see who is working on it. For new encodings, cite the source manual with <code>@from</code>.</p>
 
-<div class="card-grid">
+<div class="card-grid contribution-steps">
   <div class="card">
     <span class="badge badge-gold">STEP 1</span>
     <h3>Read the project rules</h3>

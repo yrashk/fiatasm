@@ -370,6 +370,15 @@ h4 { font-size: 14px; margin: 16px 0 6px; }
 .card h3 { margin: 0 0 6px; font-size: 15.5px; overflow-wrap: anywhere; }
 .card p { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-muted); }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin: 16px 0 28px; }
+.contribution-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.contribution-steps .card { display: flex; flex-direction: column; align-items: flex-start; padding: 20px; }
+.contribution-steps h3 { margin: 14px 0 8px; font-size: 17px; line-height: 1.3; }
+.contribution-steps p { margin: 0; font-size: 14px; }
+.contribution-steps code { white-space: nowrap; }
+@media (max-width: 859px) {
+  .contribution-steps { grid-template-columns: minmax(0, 1fr); }
+}
+
 
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--surface); margin: 14px 0 24px; }
 table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
