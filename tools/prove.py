@@ -1248,6 +1248,40 @@ def native_compare_operands(arch):
     }
 
 
+def native_address_alu_control_operands(arch):
+    """Require native address, immediate arithmetic, division and control-flow forms."""
+    regs = ARCH_INFO[arch][0]
+    literals = (-129, 0, 127, 128, 4096, 0x123456789ABCDEF0)
+    returns = frozenset((op, ()) for op in ('return', 'c.leave', 'c.ret0'))
+
+    def register_literals(op, values):
+        return frozenset((op, args) for args in product(regs, values))
+
+    if arch == 'x64':
+        # Target offsets are relative to the first byte. The short JMP
+        # displacement is relative to the end of the two-byte instruction.
+        return {
+            ('rule lea d:reg, t', 0): register_literals('lea', (-128, 32, 128, -512, 512)),
+            **{(f'rule {op} d:reg, v', 0): register_literals(op, literals)
+               for op in ('add', 'sub', 'and', 'or', 'xor')},
+            ('rule div s:reg', 0): frozenset((op, args) for op in ('div', 'rem') for args in product(regs, regs)),
+            ('rule jmp.short t', 0): frozenset(('jmp', (delta,)) for delta in (32, 128)),
+            ('rule jmp.near t', 0): frozenset(('jmp', (delta,)) for delta in (-128, -512, 512)),
+            ('rule ret', 0): returns,
+        }
+    if arch == 'a64':
+        return {
+            ('rule adr d:reg, t', 0): register_literals('lea', (32, -(1 << 20), (1 << 20) - 1)),
+            **{(f'rule {op} d:reg, n:reg, v', 0): register_literals(op, literals) for op in ('add', 'sub')},
+            ('rule ret', 0): returns,
+        }
+    return {
+        ('rule auipc d:reg, imm', 0): register_literals('lea', (32, -0x80000801, 0x7ffff800, 1 << 40)),
+        **{(f'rule {op}i d:reg, s:reg, v', 0): register_literals(op, (-2048, -129, 0, 127, 2047))
+           for op in ('and', 'or', 'xor')},
+    }
+
+
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
     paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
@@ -1255,7 +1289,8 @@ def source_arms(arch):
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
     native_operands = {(signature, 0): operands for signature, operands in inherited_native_operands(arch).items()}
-    for requirements in (native_memory_operands(arch), native_compare_operands(arch)):
+    for requirements in (native_memory_operands(arch), native_compare_operands(arch),
+                         native_address_alu_control_operands(arch)):
         for arm, operands in requirements.items():
             native_operands[arm] = native_operands.get(arm, frozenset()) | operands
     entries = {}
