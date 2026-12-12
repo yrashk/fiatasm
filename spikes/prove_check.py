@@ -20,6 +20,15 @@ import prove
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
+def missing_coverage(arch, cases):
+    output, errors = StringIO(), StringIO()
+    with patch.object(prove, 'inputs', return_value=iter(cases)), redirect_stdout(output), redirect_stderr(errors):
+        success = prove.prove_all((arch,), fiat=FIAT)
+    diagnostics = errors.getvalue()
+    assert not success, output.getvalue() + diagnostics
+    assert f'{len(cases)}/{len(cases)} operand cases proved' in output.getvalue(), output.getvalue()
+    return diagnostics
+
 def check_shift_coverage():
     for arch, shifts, operands in (
         ('x64', ('shl', 'shr', 'sar'), 'd:reg, n'),
@@ -28,16 +37,26 @@ def check_shift_coverage():
     ):
         left, right, arithmetic = shifts
         cases = [case for case in prove.inputs(arch) if case[0] == 'shr' and case[1] != ('r6', 63)]
-        output, errors = StringIO(), StringIO()
-        with patch.object(prove, 'inputs', return_value=iter(cases)), redirect_stdout(output), redirect_stderr(errors):
-            success = prove.prove_all((arch,), fiat=FIAT)
-        diagnostics = errors.getvalue()
-        assert not success, output.getvalue() + diagnostics
-        assert f'{len(cases)}/{len(cases)} operand cases proved' in output.getvalue(), output.getvalue()
+        diagnostics = missing_coverage(arch, cases)
         for op in (left, arithmetic):
             assert f'no proved case for rule {op} {operands}' in diagnostics, diagnostics
         assert f'rule {right} {operands} missing 1 required operand case (first: shr r6, 63)' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects missing shift families and a single missing shift operand')
+
+def check_memory_coverage():
+    omitted = ('ld1', ('r6', 'r0', -1))
+    for arch, load, helper, extra_callers in (
+        ('x64', 'movzx1', 'x.sib b', ()),
+        ('a64', 'ldrb', 'a.mem op, uop, sh, r, b, o | fits(9, o)', ()),
+        ('rv64', 'lbu', 'rv.i f3, op, d, s1, imm', ('mov', 'push', 'pop', 'getsp', 'callr')),
+    ):
+        operations = {*prove.LOAD, *prove.STORE, *extra_callers}
+        cases = [case for case in prove.inputs(arch) if case[0] in operations and case != omitted]
+        diagnostics = missing_coverage(arch, cases)
+        missing = f'missing 1 required operand case (first: {prove.statement(*omitted, "")})'
+        for pattern in (f'{load} d:reg, [b:reg + o]', helper):
+            assert f'rule {pattern} {missing}' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing byte-load case in the native rule and address helper')
 
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
@@ -46,6 +65,7 @@ def main():
         sys.exit(1)
     print(r.stdout.strip())
     check_shift_coverage()
+    check_memory_coverage()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.
