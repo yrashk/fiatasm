@@ -173,6 +173,7 @@ portcheck: fiat0
 	  done; \
 	done
 	python3 tests/run.py ports/python/fiat-py-backend
+	python3 tests/model_check.py $(PORTS)
 build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
 build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0

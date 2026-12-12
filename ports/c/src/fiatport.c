@@ -84,7 +84,10 @@ typedef struct {
   struct World **worlds; int nworlds, capworlds;
 } Ctx;
 
-typedef struct { fp_span t; fp_where w; } Line;
+typedef struct { fp_span t; fp_where w; int32_t means; } Line;   /* means: the meaning attached to a rule header, -1: none */
+/* A meaning (SPEC 15): what a statement does, for tools; never run. pat NULL when attached to its rule. */
+typedef struct { fp_pat *pat; int np; fp_span *l; i64 nl, cap; fp_where w; } Meaning;
+typedef struct { int32_t kind, m; fp_span t; fp_where w; } Extra;   /* kind k_state/k_slice: a declaration of t; k_means: meaning m */
 typedef struct World {
   Ctx *ctx; Arena P, S;
   u64 lgen, lgens;
@@ -94,6 +97,7 @@ typedef struct World {
   fp_node *nodes; int32_t nnodes, capnodes;
   fp_rule *rules; int32_t nrules, caprules;
   fp_shape *shapes; int32_t nshapes, capshapes;
+  Meaning *ms; int32_t nms, capms; Extra *xs; int32_t nxs, capxs;   /* meanings and extras (state, slice, unattached meanings) in load order */
   Buf out, errs; fp_where at;
   i64 round, ndecreed, flow, last_ndecreed, pos, org; int changed, moved, has_org;
   int32_t shapes_head, overshapes, scope, under;
@@ -160,7 +164,9 @@ static World *world_new(Ctx *c) {
 }
 static void world_free(World *w) {
   drop(&w->P); drop(&w->S); free(w->syms); free(w->htab); free(w->gs); free(w->gh); free(w->L);
-  free(w->nodes); free(w->rules); free(w->shapes); free(w->out.d); free(w->errs.d); free(w);
+  free(w->nodes); free(w->rules); free(w->shapes); free(w->out.d); free(w->errs.d);
+  for (int32_t i = 0; i < w->nms; i++) free(w->ms[i].l);
+  free(w->ms); free(w->xs); free(w);
 }
 
 static int sameT(const fp_tok *a, i64 n, const fp_tok *b, i64 m, const char *exclude) {
@@ -222,7 +228,12 @@ static char *resolve(World *w, const char *base, const uint8_t *rel, i64 n) {
   char *p = grab(&w->P, dl + (size_t)n + 1); memcpy(p, base, dl); memcpy(p + dl, rel, (size_t)n); return p;
 }
 static void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_where at);
-static void addline(World *w, fp_span t, fp_where at) { GROW(w->L, w->nL, w->capL); w->L[w->nL].t = t; w->L[w->nL].w = at; w->nL++; }
+static void addline(World *w, fp_span t, fp_where at) { GROW(w->L, w->nL, w->capL); w->L[w->nL].t = t; w->L[w->nL].w = at; w->L[w->nL].means = -1; w->nL++; }
+static fp_pat *pattern(World *w, fp_span t, int *np, fp_where at);
+static void extra(World *w, int32_t kind, int32_t m, fp_span t, fp_where at) {
+  GROW(w->xs, w->nxs, w->capxs); Extra *x = &w->xs[w->nxs++]; x->kind = kind; x->m = m; x->t = t; x->w = at;
+}
+static void mline(Meaning *m, fp_span t) { GROW(m->l, m->nl, m->cap); m->l[m->nl++] = t; }
 static void load(World *w, const char *path, int depth) {
   i64 n = 0; uint8_t *d = w->ctx->read(w->ctx->user, path, &n);
   fp_where none = {NULL, 0};
@@ -232,16 +243,39 @@ static void load(World *w, const char *path, int depth) {
   fp_where top = {own, 1};
   if (depth > 64) die(w, top, "include cycle");
   i64 line = 0, md = 0;
+  /* Meanings never run but are kept for tools: last is the L index of the rule header an attached
+   * meaning would follow (-1: none), rd the depth of that rule's block, m the meaning being read. */
+  i64 last = -1, rd = 0; int32_t m = -1;
   for (const uint8_t *s = d, *e = d + n; s <= e;) {
     const uint8_t *q = memchr(s, '\n', (size_t)(e - s)); if (!q) q = e;
     fp_where at = {own, ++line}; fp_span t = lex(w, s, q, at); s = q + 1;
     if (!t.n) continue;
     int32_t h = t.t[0].k == FP_ID ? t.t[0].sym : -1;
-    if (md) { md += isid(&t.t[0], w->k_if) - isid(&t.t[0], w->k_end); continue; }
+    if (md) { md += isid(&t.t[0], w->k_if) - isid(&t.t[0], w->k_end); if (md) mline(&w->ms[m], t); continue; }
     if ((h == w->k_means || h == w->k_state || h == w->k_slice) && !(t.n == 2 && isop(&t.t[1], O_COLON))) {
-      md = h == w->k_means && (t.n == 1 || isop(&t.t[t.n - 1], O_ARROW)); continue;
+      md = h == w->k_means && (t.n == 1 || isop(&t.t[t.n - 1], O_ARROW));
+      if (h != w->k_means) { extra(w, h, -1, cut(t, 1, t.n), at); continue; }
+      GROW(w->ms, w->nms, w->capms); m = w->nms++; memset(&w->ms[m], 0, sizeof *w->ms); w->ms[m].w = at;
+      i64 a = findop(t, O_ARROW);
+      if (a >= 0) {
+        if (a + 1 < t.n) mline(&w->ms[m], cut(t, a + 1, t.n));
+        if (a > 1 && t.t[1].k == FP_ID) {   /* fiat0 skips meanings unread: a malformed pattern is dropped, no error */
+          w->ms[m].pat = pattern(w, cut(t, 1, a), &w->ms[m].np, at);
+          extra(w, h, m, t, at);
+        }
+      } else {
+        if (t.n > 1) mline(&w->ms[m], cut(t, 1, t.n));
+        if (last >= 0 && w->L[last].means < 0) w->L[last].means = m;
+        else extra(w, h, m, t, at);      /* follows no rule, or a rule that has one */
+      }
+      last = -1; continue;
     }
     if (isop(&t.t[0], O_AT)) { if (t.n < 2 || t.t[1].k != FP_ID) die(w, at, "an annotation is @word ..."); continue; }
+    if (rd) {
+      if (h == w->k_if || (h == w->k_rule && findop(t, O_ARROW) < 0)) rd++;
+      else if (h == w->k_end) rd--;
+    } else if (h == w->k_rule && t.n > 1) { last = w->nL; rd = findop(t, O_ARROW) < 0; }
+    else last = -1;
     if (h == w->k_include) {
       if (t.n != 2 || t.t[1].k != FP_STR) die(w, at, "include \"path\"");
       load(w, resolve(w, path, t.t[1].p, t.t[1].n), depth + 1); continue;
@@ -309,7 +343,7 @@ static i64 parse_shape(World *w, Ids *out, i64 p, fp_where at) {
     } else if (isop(&x.t[0], O_BANG)) {
       if (!pv || pv->many < 0 || pv->hi < 0) die(w, xw, "! follows a gap");
       fp_not *nn = grab(&w->P, sizeof *nn * (size_t)(pv->nn + 1));
-      memcpy(nn + 1, pv->nots, sizeof *nn * (size_t)pv->nn); pv->nots = nn; pv->nn++;   /* newest first */
+      if (pv->nn) { memcpy(nn + 1, pv->nots, sizeof *nn * (size_t)pv->nn); } pv->nots = nn; pv->nn++;   /* newest first */
       nn->has = -1;
       if (x.n == 3 && isid(&x.t[1], w->k_has) && x.t[2].k == FP_ID) nn->has = x.t[2].sym;
       else if (x.n == 3 && x.t[1].k == FP_ID && isop(&x.t[2], O_COLON)) { nn->pat = label_pat(w, x.t + 1); nn->np = 2; }
@@ -353,7 +387,7 @@ static i64 parse(World *w, Ids *out, i64 p, int inner) {
     } else if (isid(h, w->k_rule)) {
       if (t.n == 1) { p = parse_shape(w, out, p, at); continue; }
       i64 a = findop(t, O_ARROW);
-      fp_rule r; memset(&r, 0, sizeof r); r.older = -1; r.w = at;
+      fp_rule r; memset(&r, 0, sizeof r); r.older = -1; r.w = at; r.means = w->L[p].means;
       fp_arm *arms = NULL; int narms = 0, caparms = 0;
       if (a >= 0) {
         r.pat = pattern(w, cut(t, 1, a), &r.np, at); capmark(w, r.pat, r.np, -1, 1);
@@ -842,13 +876,164 @@ static void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_
   }
 }
 
+/* ---------------------------------------------------------------- the canonical model (docs/MODEL.md) */
+/* SHA-256 (FIPS 180-4), for rule and shape identity: head@ and the first 8 hex digits. */
+static uint32_t ror(uint32_t x, int n) { return x >> n | x << (32 - n); }
+static void sha_block(uint32_t h[8], const uint8_t *p) {
+  static const uint32_t K[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+    0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+    0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+    0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+    0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  uint32_t m[64], v[8];
+  for (int i = 0; i < 16; i++) m[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
+  for (int i = 16; i < 64; i++)
+    m[i] = m[i - 16] + (ror(m[i - 15], 7) ^ ror(m[i - 15], 18) ^ m[i - 15] >> 3) + m[i - 7] + (ror(m[i - 2], 17) ^ ror(m[i - 2], 19) ^ m[i - 2] >> 10);
+  memcpy(v, h, sizeof v);
+  for (int i = 0; i < 64; i++) {
+    uint32_t t1 = v[7] + (ror(v[4], 6) ^ ror(v[4], 11) ^ ror(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + K[i] + m[i];
+    uint32_t t2 = (ror(v[0], 2) ^ ror(v[0], 13) ^ ror(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
+    memmove(v + 1, v, sizeof *v * 7); v[4] += t1; v[0] = t1 + t2;
+  }
+  for (int i = 0; i < 8; i++) h[i] += v[i];
+}
+static void digest(const char *d, size_t n, char out[9]) {
+  uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  uint8_t t[128]; size_t i = 0;
+  for (; i + 64 <= n; i += 64) sha_block(h, (const uint8_t *)d + i);
+  size_t r = n - i, z = r < 56 ? 64 : 128; memset(t, 0, sizeof t); if (r) memcpy(t, d + i, r); t[r] = 0x80;
+  for (int k = 0; k < 8; k++) t[z - 1 - k] = (uint8_t)((u64)n * 8 >> (8 * k));
+  sha_block(h, t); if (z == 128) sha_block(h, t + 64);
+  snprintf(out, 9, "%08x", (unsigned)h[0]);
+}
+
+/* Rendering. Each line goes to a Buf ending in "\n"; endl strips trailing whitespace as Python's
+ * str.rstrip() would on latin-1 text. Bytes are written as they are: the dump is latin-1. */
+static void endl(Buf *b, size_t from) {
+  while (b->n > from && strchr(" \t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0", b->d[b->n - 1]) && b->d[b->n - 1]) b->n--;
+  put(b, "\n", 1);
+}
+static void indent(Buf *b, int ind) { for (int i = 0; i < ind; i++) put(b, "  ", 2); }
+static void quote(Buf *b, const uint8_t *s, i64 n) {
+  put(b, "\"", 1);
+  for (i64 i = 0; i < n; i++) {
+    if (s[i] == '"' || s[i] == '\\') { put(b, "\\", 1); put(b, s + i, 1); }
+    else if (s[i] >= 0x20 && s[i] < 0x7f) put(b, s + i, 1);
+    else putf(b, "\\x%02x", s[i]);
+  }
+  put(b, "\"", 1);
+}
+static void r_toks(World *w, Buf *b, const fp_tok *t, i64 n);
+static void r_tok(World *w, Buf *b, const fp_tok *x) {
+  switch (x->k) {
+    case FP_NUM: putf(b, "%lld", (long long)x->v); break;
+    case FP_ID: put(b, w->syms[x->sym].name, (size_t)w->syms[x->sym].len); break;
+    case FP_OP: if (*x->op) put(b, x->op, strlen(x->op)); else put(b, "\\x00", 4); break;
+    case FP_STR: quote(b, x->p, x->n); break;
+    case FP_POS: putf(b, "$%lld", (long long)x->v); break;
+    default: put(b, "( ", 2); r_toks(w, b, x->p, x->n); put(b, x->n ? " )" : ")", x->n ? 2 : 1);
+  }
+}
+static void r_toks(World *w, Buf *b, const fp_tok *t, i64 n) { for (i64 i = 0; i < n; i++) { if (i) put(b, " ", 1); r_tok(w, b, &t[i]); } }
+/* The head bare, captures NAME or NAME:CLASS, literal non-head words quoted. */
+static void r_pattern(World *w, Buf *b, const fp_pat *p, int np) {
+  for (int i = 0; i < np; i++) {
+    if (i) put(b, " ", 1);
+    const Sym *c = !p[i].lit ? &w->syms[p[i].cap] : p[i].t.k == FP_ID && i ? &w->syms[p[i].t.sym] : NULL;
+    if (!p[i].lit) { put(b, c->name, (size_t)c->len); if (p[i].cls >= 0) { put(b, ":", 1); put(b, w->syms[p[i].cls].name, (size_t)w->syms[p[i].cls].len); } }
+    else if (c) quote(b, (const uint8_t *)c->name, c->len);
+    else r_tok(w, b, &p[i].t);
+  }
+}
+static void r_node(World *w, Buf *b, int32_t id, int ind);
+static void r_where(Buf *b, fp_where at) { put(b, at.file, strlen(at.file)); putf(b, ":%lld", (long long)at.line); }
+/* A meaning's body, one line per statement, nested by if/else/end; not stripped. */
+static void meaning_lines(World *w, Buf *b, const Meaning *m, int ind) {
+  int d = ind;
+  for (i64 i = 0; i < m->nl; i++) {
+    const fp_tok *h = &m->l[i].t[0];
+    if (isid(h, w->k_end)) d--;
+    indent(b, d - isid(h, w->k_else)); r_toks(w, b, m->l[i].t, m->l[i].n); put(b, "\n", 1);
+    if (isid(h, w->k_if)) d++;
+  }
+}
+static void r_body(World *w, Buf *b, const int32_t *v, i64 n, int ind) { for (i64 i = 0; i < n; i++) r_node(w, b, v[i], ind); }
+/* rule_text: the lines identity hashes – pattern, then each arm's guard and body. */
+static void rule_text(World *w, Buf *b, const fp_rule *r) {
+  put(b, "  pat ", 6); r_pattern(w, b, r->pat, r->np); put(b, "\n", 1);
+  for (int i = 0; i < r->na; i++) {
+    size_t s = b->n; put(b, "  arm ", 6); r_toks(w, b, r->arm[i].guard.t, r->arm[i].guard.n); endl(b, s);
+    r_body(w, b, r->arm[i].body, r->arm[i].nbody, 2);
+  }
+}
+/* shape_text: lines, gaps and their nots in model order, the guard, then the body. */
+static void shape_text(World *w, Buf *b, const fp_shape *s) {
+  for (int i = 0; i < s->nl; i++) {
+    const fp_sline *l = &s->l[i]; const Sym *m = l->many >= 0 ? &w->syms[l->many] : NULL;
+    if (!m) { put(b, "  line ", 7); r_pattern(w, b, l->pat, l->np); }
+    else if (l->hi < 0) { put(b, "  block ", 8); put(b, m->name, (size_t)m->len); }
+    else { put(b, "  gap ", 6); put(b, m->name, (size_t)m->len); putf(b, " %lld %lld", (long long)l->lo, (long long)l->hi); }
+    put(b, "\n", 1);
+    for (int k = 0; k < l->nn; k++) {
+      const fp_not *q = &l->nots[k];
+      if (q->has >= 0) { put(b, "    not has ", 12); put(b, w->syms[q->has].name, (size_t)w->syms[q->has].len); }
+      else { put(b, "    not ", 8); r_pattern(w, b, q->pat, q->np); }
+      put(b, "\n", 1);
+    }
+  }
+  if (s->guard.n) { put(b, "  guard ", 8); r_toks(w, b, s->guard.t, s->guard.n); put(b, "\n", 1); }
+  put(b, "  body\n", 7);
+  r_body(w, b, s->body, s->nbody, 2);
+}
+static void r_node(World *w, Buf *b, int32_t id, int ind) {
+  const fp_node *n = &w->nodes[id]; size_t s = b->n;
+  if (n->k == FP_STMT) { indent(b, ind); put(b, "stmt ", 5); r_toks(w, b, n->t.t, n->t.n); endl(b, s); return; }
+  if (n->k == FP_IF) {
+    indent(b, ind); put(b, "if ", 3); r_toks(w, b, n->t.t, n->t.n); endl(b, s);
+    r_body(w, b, n->a, n->na, ind + 1);
+    if (n->nb) { indent(b, ind); put(b, "else\n", 5); r_body(w, b, n->b, n->nb, ind + 1); }
+    indent(b, ind); put(b, "end\n", 4); return;
+  }
+  Buf t = {0}; int32_t head; char h[9];
+  if (n->k == FP_RULE) { rule_text(w, &t, &w->rules[n->id]); head = w->rules[n->id].pat[0].t.sym; }
+  else { shape_text(w, &t, &w->shapes[n->id]); head = w->shapes[n->id].l[0].pat[0].t.sym; }
+  digest(t.d, t.n, h);
+  indent(b, ind); putf(b, "%s ", n->k == FP_RULE ? "rule" : "shape"); put(b, w->syms[head].name, (size_t)w->syms[head].len);
+  putf(b, "@%s ", h); r_where(b, n->w); put(b, "\n", 1);
+  for (size_t i = 0; i < t.n;) { const char *e = memchr(t.d + i, '\n', t.n - i); indent(b, ind); put(b, t.d + i, (size_t)(e - t.d - i) + 1); i = (size_t)(e - t.d) + 1; }
+  if (n->k == FP_RULE && w->rules[n->id].means >= 0) {   /* outside identity: the meaning is not the rule */
+    const Meaning *m = &w->ms[w->rules[n->id].means];
+    indent(b, ind + 1); put(b, "means ", 6); r_where(b, m->w); put(b, "\n", 1);
+    meaning_lines(w, b, m, ind + 2);
+  }
+  indent(b, ind); put(b, "end\n", 4); free(t.d);
+}
+/* A state or slice declaration, or a meaning not attached to a rule. */
+static void r_extra(World *w, Buf *b, const Extra *x) {
+  size_t s = b->n; put(b, w->syms[x->kind].name, (size_t)w->syms[x->kind].len); put(b, " ", 1); r_where(b, x->w);
+  if (x->m < 0) { put(b, " ", 1); r_toks(w, b, x->t.t, x->t.n); endl(b, s); return; }
+  const Meaning *m = &w->ms[x->m];
+  if (m->pat) { put(b, " ", 1); r_pattern(w, b, m->pat, m->np); }
+  put(b, "\n", 1); meaning_lines(w, b, m, 1); put(b, "end\n", 4);
+}
+static void dump_model(World *w, Buf *b, const Ids *top, const Ids *over) {
+  put(b, "fiat-model 1\n", 13);
+  r_body(w, b, top->d, top->n, 0);
+  if (over->n) { put(b, "overlays\n", 9); r_body(w, b, over->d, over->n, 1); put(b, "end\n", 4); }
+  for (int32_t i = 0; i < w->nxs; i++) r_extra(w, b, &w->xs[i]);
+}
+
 static uint8_t *read_fs(void *user, const char *path, int64_t *n) {
   (void)user; FILE *f = fopen(path, "rb"); if (!f) return NULL;
   Buf b = {0}; char t[65536]; size_t k; while ((k = fread(t, 1, sizeof t, f)) > 0) put(&b, t, k);
   fclose(f); *n = (int64_t)b.n; if (!b.d) b.d = xrealloc(NULL, 1); return (uint8_t *)b.d;
 }
 
-fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user) {
+/* Builds the program at path (model 0: assembles; 1: only loads and parses it and its overlays,
+ * source `with` files first, and renders the canonical model). */
+static fp_result build(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user, int model) {
   init_ops();
   fp_result res; memset(&res, 0, sizeof res);
   Ctx *c = xrealloc(NULL, sizeof *c); memset(c, 0, sizeof *c);
@@ -868,10 +1053,15 @@ fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char 
       else if (n->k == FP_SHAPE) { w->shapes[n->id].older = w->overshapes; w->overshapes = n->id; }
       else die(w, n->w, "an overlay holds only rules");
     }
-    int32_t lastover = w->overshapes; while (lastover >= 0 && w->shapes[lastover].older >= 0) lastover = w->shapes[lastover].older;
-    settle(w, top.d, top.n, lastover);
-    if (w->errs.n) { res.diag = strcpy(xrealloc(NULL, w->errs.n + 1), w->errs.d); }
-    else { res.ok = 1; res.size = (int64_t)w->out.n; res.data = xrealloc(NULL, w->out.n + 1); if (w->out.n) memcpy(res.data, w->out.d, w->out.n); }
+    if (model) {
+      Buf b = {0}; dump_model(w, &b, &top, &over);
+      res.ok = 1; res.size = (int64_t)b.n; res.data = (uint8_t *)(b.d ? b.d : xrealloc(NULL, 1));
+    } else {
+      int32_t lastover = w->overshapes; while (lastover >= 0 && w->shapes[lastover].older >= 0) lastover = w->shapes[lastover].older;
+      settle(w, top.d, top.n, lastover);
+      if (w->errs.n) { res.diag = strcpy(xrealloc(NULL, w->errs.n + 1), w->errs.d); }
+      else { res.ok = 1; res.size = (int64_t)w->out.n; res.data = xrealloc(NULL, w->out.n + 1); if (w->out.n) memcpy(res.data, w->out.d, w->out.n); }
+    }
   } else {
     Buf *b = &c->fatal; if (how == 1) put(b, "\n", 1);
     res.diag = strcpy(xrealloc(NULL, b->n + 1), b->d ? b->d : "");
@@ -881,5 +1071,11 @@ fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char 
   for (int i = 0; i < c->nsrc; i++) free(c->src_overs[i]);
   free(c->worlds); free(c->src_overs); free(c->fatal.d); free(c);
   return res;
+}
+fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user) {
+  return build(path, nargs, args, nover, overs, read, user, 0);
+}
+fp_result fp_dump_model(const char *path, int nover, char **overs, fp_read_fn read, void *user) {
+  return build(path, 0, NULL, nover, overs, read, user, 1);
 }
 void fp_result_free(fp_result *r) { free(r->data); free(r->diag); memset(r, 0, sizeof *r); }

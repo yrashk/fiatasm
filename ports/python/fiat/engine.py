@@ -314,9 +314,9 @@ class World:
         self.pos = self.org = self.has_org = 0
         self.shapes = self.overshapes = None
         self.lc = None
-        self.plans = {}
+        self.plans = {}    # id(token list) -> (list, positions inst may change)
         self.extras = []   # state, slice and standalone or unattached meanings, in load order
-        self.meant = {}    # id(rule header line) -> (line, attached Meaning)   # id(token list) -> (list, positions inst may change)
+        self.meant = {}    # id(rule header line) -> (line, attached Meaning)
         self.wix = {}   # shape candidates by chain heads and first token, per round
         self.scope = self.sy('')
         self.cell = self.count = 0
@@ -395,9 +395,11 @@ class World:
                 m = Meaning(w)
                 a = next((i for i, x in enumerate(t) if is_(x, OP, '=>')), -1)
                 if a >= 0:
-                    m.pat = self.pattern(t[1:a], w)
+                    # fiat0 skips meanings unread, so a malformed pattern is no error: drop it
+                    if a > 1 and t[1].k == ID:
+                        m.pat = self.pattern(t[1:a], w)
+                        self.extras.append(m)
                     if a + 1 < len(t): m.lines.append(t[a + 1:])
-                    self.extras.append(m)
                 else:
                     if len(t) > 1: m.lines.append(t[1:])
                     if last is not None and id(last) not in self.meant: self.meant[id(last)] = (last, m)

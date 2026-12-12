@@ -9,5 +9,5 @@
     "types": [],
     "lib": ["es2022"]
   },
-  "include": ["src/engine.ts"]
+  "include": ["src/engine.ts", "src/model.ts"]
 }

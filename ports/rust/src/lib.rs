@@ -11,6 +11,9 @@ use std::collections::HashMap as StdHashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
+mod model;
+pub use model::{dump_model, rule_id};
+
 /// A fast multiplicative hasher for the symbol and ghost tables. Only lookups
 /// go through it; nothing iterates these maps in an order that reaches output.
 #[derive(Default)]
@@ -44,6 +47,8 @@ pub type RuleId = usize;
 pub type ShapeId = usize;
 pub type Bytes = Rc<[u8]>;
 pub type Where = (Option<Bytes>, i64);
+/// Serves a file's contents by path, or `None` if it cannot be read.
+pub type Reader = Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>;
 
 /// A token. `Id(sym, rewritten)`: rewritten is true for a local name already given its scope.
 #[derive(Clone, Debug)]
@@ -115,6 +120,25 @@ pub struct Rule {
     pub older: Option<RuleId>,
     pub over: bool,
     pub w: Where,
+    /// Its attached meaning (SPEC 15), an index into `World::meanings`; never runs.
+    pub means: Option<usize>,
+}
+
+/// A meaning (SPEC 15): what a statement does, for tools; the engine never runs it.
+/// `pat` is the pattern of a standalone meaning, `None` when attached to its rule;
+/// `lines` are the token lines of its body, nested if/else/end included.
+pub struct Meaning {
+    pub pat: Option<Vec<Pat>>,
+    pub lines: Vec<Rc<[Tok]>>,
+    pub w: Where,
+}
+
+/// What load records for tools besides the program, in load order.
+pub enum Extra {
+    /// A `state` or `slice` declaration: its keyword, the tokens after it, where.
+    Decl(SymId, Rc<[Tok]>, Where),
+    /// A standalone or unattached meaning, an index into `World::meanings`.
+    Means(usize),
 }
 
 pub struct Not {
@@ -218,7 +242,7 @@ pub struct Ctx {
     pub args: Vec<Vec<u8>>,
     pub src_overs: Vec<Vec<u8>>,
     pub loading_overlay: bool,
-    pub read: Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>,
+    pub read: Reader,
 }
 
 pub fn read_file(p: &[u8]) -> Option<Vec<u8>> {
@@ -289,6 +313,11 @@ pub struct World {
     pub nodes: Vec<Node>,
     pub rules: Vec<Rule>,
     pub shapes: Vec<Shape>,
+    pub meanings: Vec<Meaning>,
+    /// State, slice and standalone or unattached meanings, in load order.
+    pub extras: Vec<Extra>,
+    /// Index of a rule header line in `lines` -> its attached meaning; cleared with `lines`.
+    meant: HashMap<usize, usize>,
     files: HashMap<Vec<u8>, Option<Bytes>>,
     gtab: HashMap<(SymId, i64), G>,
     pub out: Vec<u8>,
@@ -339,6 +368,7 @@ impl World {
         let scope = sy("");
         World {
             ctx, syms, tab, kw, lines: Vec::new(), nodes: Vec::new(), rules: Vec::new(), shapes: Vec::new(),
+            meanings: Vec::new(), extras: Vec::new(), meant: HashMap::default(),
             files: HashMap::default(), gtab: HashMap::default(), out: Vec::new(), errs: Vec::new(), at: (None, 0),
             round: 0, changed: false, moved: false, ndecreed: 0, flow: 0, last_ndecreed: 0, pos: 0, org: 0,
             has_org: false, shapes_head: None, overshapes: None, lc: Vec::new(), lgen: 0, scope, cell: 0, count: 0, dyn_: Rc::from(""),
@@ -459,20 +489,54 @@ impl World {
         self.sy(path);
         let (mut md, mut line) = (0i64, 0i64);
         let kw = (self.kw.if_, self.kw.end, self.kw.means, self.kw.state, self.kw.slice, self.kw.include, self.kw.use_, self.kw.as_);
+        // Meanings (SPEC 15) never run, but are kept for tools: last is the index in `lines`
+        // of the rule header an attached meaning would follow, rd the depth of its block.
+        let (mut last, mut rd, mut m): (Option<usize>, i64, usize) = (None, 0, 0);
         for raw in d.split(|&c| c == b'\n') {
             line += 1;
             let w: Where = (Some(own.clone()), line);
-            let t = self.lex(raw, &w);
+            let t: Rc<[Tok]> = Rc::from(self.lex(raw, &w));
             if t.is_empty() {
                 continue;
             }
             let h = if let Tok::Id(s, _) = t[0] { Some(s) } else { None };
             if md != 0 {
                 md += self.is_id(&t[0], kw.0) as i64 - self.is_id(&t[0], kw.1) as i64;
+                if md != 0 {
+                    self.meanings[m].lines.push(t);
+                }
                 continue;
             }
             if (h == Some(kw.2) || h == Some(kw.3) || h == Some(kw.4)) && !(t.len() == 2 && is_op(&t[1], ":")) {
                 md = (h == Some(kw.2) && (t.len() == 1 || is_op(&t[t.len() - 1], "=>"))) as i64;
+                if h != Some(kw.2) {
+                    self.extras.push(Extra::Decl(h.unwrap(), Rc::from(&t[1..]), w));
+                    continue;
+                }
+                let mut mn = Meaning { pat: None, lines: Vec::new(), w: w.clone() };
+                m = self.meanings.len();
+                if let Some(a) = t.iter().position(|x| is_op(x, "=>")) {
+                    if a + 1 < t.len() {
+                        mn.lines.push(Rc::from(&t[a + 1..]));
+                    }
+                    // fiat0 skips meanings unread: a malformed pattern is dropped, no error
+                    if a > 1 && matches!(t[1], Tok::Id(..)) {
+                        mn.pat = Some(self.pattern(&t[1..a], &w));
+                        self.extras.push(Extra::Means(m));
+                    }
+                } else {
+                    if t.len() > 1 {
+                        mn.lines.push(Rc::from(&t[1..]));
+                    }
+                    match last {
+                        Some(l) if !self.meant.contains_key(&l) => {
+                            self.meant.insert(l, m);
+                        }
+                        _ => self.extras.push(Extra::Means(m)), // follows no rule, or a rule that has one
+                    }
+                }
+                self.meanings.push(mn);
+                last = None;
                 continue;
             }
             if is_op(&t[0], "@") {
@@ -480,6 +544,20 @@ impl World {
                     die(&w, "an annotation is @word ...");
                 }
                 continue;
+            }
+            let arrow = t.iter().any(|x| is_op(x, "=>"));
+            if rd != 0 {
+                if h == Some(kw.0) || (h == Some(self.kw.rule) && !arrow) {
+                    rd += 1;
+                } else if h == Some(kw.1) {
+                    rd -= 1;
+                }
+            } else if h == Some(self.kw.rule) && t.len() > 1 {
+                // A rule line is never an include or use: it is pushed at this index below.
+                last = Some(self.lines.len());
+                rd = !arrow as i64;
+            } else {
+                last = None;
             }
             if h == Some(kw.5) {
                 match (t.len(), &t[1..]) {
@@ -504,7 +582,7 @@ impl World {
                     continue;
                 }
             }
-            self.lines.push((Rc::from(t), w));
+            self.lines.push((t, w));
         }
         if md != 0 {
             die(&(Some(own), line), "means without end");
@@ -613,6 +691,7 @@ impl World {
                     p = self.parse_shape(out, p, &w);
                     continue;
                 }
+                let p0 = p;
                 let a = t.iter().position(|x| is_op(x, "=>"));
                 let pat;
                 let mut arms = Vec::new();
@@ -653,7 +732,8 @@ impl World {
                     p += 1;
                 }
                 self.capmark(&pat, None, false);
-                self.rules.push(Rule { pat: Rc::from(pat), arms: Rc::from(arms), older: None, over: false, w: w.clone() });
+                let means = self.meant.get(&p0).copied();
+                self.rules.push(Rule { pat: Rc::from(pat), arms: Rc::from(arms), older: None, over: false, w: w.clone(), means });
                 let r = self.rules.len() - 1;
                 let n = Node { k: Kind::Rule(r), t: Rc::from([]), a: Rc::from([]), b: Rc::from([]), w };
                 self.add(out, n);
@@ -1777,67 +1857,66 @@ impl World {
     }
 }
 
-/// Assemble the file at `path` with extra arguments and overlay files. Returns the image.
-/// `read` serves file contents; `None` reads the file system.
-pub fn assemble(
+/// Load and parse a program and its overlays without running it. Returns the
+/// world, top-level nodes, overlay nodes and the last overlay shape. Dies on error.
+pub fn parse_program(
     path: &[u8],
     args: Vec<Vec<u8>>,
     overlays: Vec<Vec<u8>>,
-    read: Option<Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>>,
-) -> Result<Vec<u8>, Error> {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let ctx = Rc::new(RefCell::new(Ctx {
-            args: Vec::new(),
-            src_overs: Vec::new(),
-            loading_overlay: false,
-            read: read.unwrap_or_else(|| Box::new(read_file)),
-        }));
-        let mut w = World::new(ctx.clone());
-        w.load(path, 0);
-        let mut top = Vec::new();
-        w.parse(&mut top, 0, false);
-        ctx.borrow_mut().args = args;
-        ctx.borrow_mut().loading_overlay = true;
-        let mut over = Vec::new();
-        let files: Vec<Vec<u8>> = ctx.borrow().src_overs.iter().cloned().chain(overlays).collect();
-        for p in files {
-            w.lines.clear();
-            w.load(&p, 0);
-            w.parse(&mut over, 0, false);
-        }
-        ctx.borrow_mut().loading_overlay = false;
-        for &n in &over {
-            match w.nodes[n].k {
-                Kind::Rule(r) => {
-                    let h = match w.rules[r].pat[0].t {
-                        Tok::Id(h, _) => h,
-                        _ => unreachable!(),
-                    };
-                    w.rules[r].over = true;
-                    w.rules[r].older = w.syms[h].over;
-                    w.syms[h].over = Some(r);
-                }
-                Kind::Shape(s) => {
-                    w.shapes[s].older = w.overshapes;
-                    w.overshapes = Some(s);
-                }
-                _ => die(&w.nodes[n].w.clone(), "an overlay holds only rules"),
-            }
-        }
-        let mut lastover = w.overshapes;
-        while let Some(l) = lastover {
-            match w.shapes[l].older {
-                Some(o) => lastover = Some(o),
-                None => break,
-            }
-        }
-        w.settle(&top, lastover);
-        if !w.errs.is_empty() {
-            return Err(Error::Diagnostics(std::mem::take(&mut w.errs)));
-        }
-        Ok(std::mem::take(&mut w.out))
+    read: Option<Reader>,
+) -> (World, Vec<NodeId>, Vec<NodeId>, Option<ShapeId>) {
+    let ctx = Rc::new(RefCell::new(Ctx {
+        args: Vec::new(),
+        src_overs: Vec::new(),
+        loading_overlay: false,
+        read: read.unwrap_or_else(|| Box::new(read_file)),
     }));
-    match r {
+    let mut w = World::new(ctx.clone());
+    w.load(path, 0);
+    let mut top = Vec::new();
+    w.parse(&mut top, 0, false);
+    ctx.borrow_mut().args = args;
+    ctx.borrow_mut().loading_overlay = true;
+    let mut over = Vec::new();
+    let files: Vec<Vec<u8>> = ctx.borrow().src_overs.iter().cloned().chain(overlays).collect();
+    for p in files {
+        w.lines.clear();
+        w.meant.clear();
+        w.load(&p, 0);
+        w.parse(&mut over, 0, false);
+    }
+    ctx.borrow_mut().loading_overlay = false;
+    for &n in &over {
+        match w.nodes[n].k {
+            Kind::Rule(r) => {
+                let h = match w.rules[r].pat[0].t {
+                    Tok::Id(h, _) => h,
+                    _ => unreachable!(),
+                };
+                w.rules[r].over = true;
+                w.rules[r].older = w.syms[h].over;
+                w.syms[h].over = Some(r);
+            }
+            Kind::Shape(s) => {
+                w.shapes[s].older = w.overshapes;
+                w.overshapes = Some(s);
+            }
+            _ => die(&w.nodes[n].w.clone(), "an overlay holds only rules"),
+        }
+    }
+    let mut lastover = w.overshapes;
+    while let Some(l) = lastover {
+        match w.shapes[l].older {
+            Some(o) => lastover = Some(o),
+            None => break,
+        }
+    }
+    (w, top, over, lastover)
+}
+
+/// Run `f`, turning a fatal error or diagnostics raised as a panic into an `Error`.
+pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(r) => r,
         Err(e) => match e.downcast::<Die>() {
             Ok(d) => Err(Error::Fatal(d.0)),
@@ -1847,4 +1926,22 @@ pub fn assemble(
             },
         },
     }
+}
+
+/// Assemble the file at `path` with extra arguments and overlay files. Returns the image.
+/// `read` serves file contents; `None` reads the file system.
+pub fn assemble(
+    path: &[u8],
+    args: Vec<Vec<u8>>,
+    overlays: Vec<Vec<u8>>,
+    read: Option<Reader>,
+) -> Result<Vec<u8>, Error> {
+    guarded(|| {
+        let (mut w, top, _, lastover) = parse_program(path, args, overlays, read);
+        w.settle(&top, lastover);
+        if !w.errs.is_empty() {
+            return Err(Error::Diagnostics(std::mem::take(&mut w.errs)));
+        }
+        Ok(std::mem::take(&mut w.out))
+    })
 }

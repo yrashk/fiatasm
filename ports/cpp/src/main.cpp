@@ -1,10 +1,11 @@
-// main.cpp – fiat0-compatible CLI over fiat/engine.hpp: fiat-cpp [--with RULES.fi]... IN.fi OUT [ARG...]
+// main.cpp – fiat0-compatible CLI over fiat/engine.hpp: fiat-cpp [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]
 // Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
+// --dump-model writes the canonical model (docs/MODEL.md, fiat/model.hpp) to OUT instead of assembling.
 // Runs the build on a thread with a 1 GiB stack: rules nest 256 deep.
 #include <pthread.h>
 #include <sys/stat.h>
 #include <cstdio>
-#include <fiat/engine.hpp>
+#include <fiat/model.hpp>
 
 namespace {
 std::vector<std::string> argv_;
@@ -13,11 +14,16 @@ int rc_ = 0;
 int run() {
   size_t a = 1;
   std::vector<std::string> overs;
-  while (a + 1 < argv_.size() && argv_[a] == "--with") { overs.push_back(argv_[a + 1]); a += 2; }
-  if (argv_.size() < a + 2) { std::fputs("usage: fiat-cpp [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); return 2; }
+  bool model = false;
+  while (a + 1 < argv_.size() && (argv_[a] == "--with" || argv_[a] == "--dump-model")) {
+    if (argv_[a] == "--dump-model") { model = true; a++; continue; }
+    overs.push_back(argv_[a + 1]); a += 2;
+  }
+  if (argv_.size() < a + 2) { std::fputs("usage: fiat-cpp [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); return 2; }
   std::string image;
   try {
-    image = fiat::assemble(argv_[a], {argv_.begin() + static_cast<ptrdiff_t>(a) + 2, argv_.end()}, overs);
+    image = model ? fiat::dump_model(argv_[a], overs)
+                  : fiat::assemble(argv_[a], {argv_.begin() + static_cast<ptrdiff_t>(a) + 2, argv_.end()}, overs);
   } catch (const fiat::Diagnostics &d) {
     std::string s = "fiat: ";
     for (const auto &l : d.lines) s += l + "\n";

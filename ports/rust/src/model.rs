@@ -1,0 +1,315 @@
+//! Canonical model dump and rule identity (docs/MODEL.md), mirroring `ports/python/fiat/model.py`.
+//!
+//! Layer: port L1. The dump renders what the engine parsed, the same in every port. Rule
+//! identity is `head@hash`, the first 8 hex digits of SHA-256 over the canonical text of the
+//! rule's pattern, guards and bodies, without locations or annotations (SPEC 11). Meanings and
+//! state declarations (SPEC 15) are dumped too, outside identity. Text is
+//! built as bytes; a `String` result holds one char per byte (latin-1), as in the Python port.
+
+use crate::{guarded, parse_program, Error, Extra, Kind, Meaning, NodeId, Pat, Reader, RuleId, ShapeId, Tok, World};
+
+const VERSION: &str = "fiat-model 1";
+
+type Line = Vec<u8>;
+
+fn cat(parts: &[&[u8]]) -> Line {
+    parts.concat()
+}
+
+fn name(w: &World, s: usize) -> &[u8] {
+    &w.syms[s].name
+}
+
+/// The head symbol of a pattern.
+fn head(p: &[Pat]) -> usize {
+    match p[0].t {
+        Tok::Id(h, _) => h,
+        _ => unreachable!(),
+    }
+}
+
+/// `s` in double quotes; `"` and `\` escaped, other non-printables as `\xHH`.
+fn quote(s: &[u8]) -> Line {
+    let mut o = vec![b'"'];
+    for &c in s {
+        if c == b'"' || c == b'\\' {
+            o.extend_from_slice(&[b'\\', c]);
+        } else if (0x20..0x7f).contains(&c) {
+            o.push(c);
+        } else {
+            o.extend_from_slice(format!("\\x{:02x}", c).as_bytes());
+        }
+    }
+    o.push(b'"');
+    o
+}
+
+/// One token, canonically.
+fn tok(w: &World, x: &Tok) -> Line {
+    match x {
+        Tok::Num(v) => v.to_string().into_bytes(),
+        Tok::Id(s, _) => name(w, *s).to_vec(),
+        Tok::Op("\0") => b"\\x00".to_vec(),
+        Tok::Op(o) => o.as_bytes().to_vec(),
+        Tok::Str(s) => quote(s),
+        Tok::Pos(v) => format!("${}", v).into_bytes(),
+        Tok::Grp(g) if g.is_empty() => b"( )".to_vec(),
+        Tok::Grp(g) => cat(&[b"( ", &toks(w, g), b" )"]),
+    }
+}
+
+fn toks(w: &World, t: &[Tok]) -> Line {
+    t.iter().map(|x| tok(w, x)).collect::<Vec<_>>().join(&b' ')
+}
+
+/// A pattern: the head bare, captures as NAME or NAME:CLASS, literal words quoted.
+fn pattern(w: &World, p: &[Pat]) -> Line {
+    let mut o = Vec::new();
+    for (i, q) in p.iter().enumerate() {
+        o.push(if !q.lit {
+            match q.cls {
+                Some(c) => cat(&[name(w, q.cap), b":", name(w, c)]),
+                None => name(w, q.cap).to_vec(),
+            }
+        } else if let (Tok::Id(s, _), true) = (&q.t, i > 0) {
+            quote(name(w, *s))
+        } else {
+            tok(w, &q.t)
+        });
+    }
+    o.join(&b' ')
+}
+
+/// A line without trailing whitespace (Python's `rstrip()`).
+fn rstrip(mut l: Line) -> Line {
+    while l.last().is_some_and(|c| c.is_ascii_whitespace()) {
+        l.pop();
+    }
+    l
+}
+
+fn body(w: &World, nodes: &[NodeId], ind: usize, out: &mut Vec<Line>) {
+    for &n in nodes {
+        node(w, n, ind, out);
+    }
+}
+
+fn node(w: &World, n: NodeId, ind: usize, out: &mut Vec<Line>) {
+    let sp = vec![b' '; 2 * ind];
+    let nd = &w.nodes[n];
+    let at = place(&nd.w);
+    match nd.k {
+        Kind::Stmt => out.push(rstrip(cat(&[&sp, b"stmt ", &toks(w, &nd.t)]))),
+        Kind::If => {
+            out.push(rstrip(cat(&[&sp, b"if ", &toks(w, &nd.t)])));
+            body(w, &nd.a, ind + 1, out);
+            if !nd.b.is_empty() {
+                out.push(cat(&[&sp, b"else"]));
+                body(w, &nd.b, ind + 1, out);
+            }
+            out.push(cat(&[&sp, b"end"]));
+        }
+        Kind::Rule(r) => {
+            let text = rule_text(w, r);
+            let h = name(w, head(&w.rules[r].pat));
+            out.push(cat(&[&sp, b"rule ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
+            out.extend(text.iter().map(|l| cat(&[&sp, l])));
+            if let Some(m) = w.rules[r].means {
+                // Outside identity: the meaning is not the rule.
+                let m = &w.meanings[m];
+                out.push(cat(&[&sp, b"  means ", &place(&m.w)]));
+                meaning_lines(w, m, ind as i64 + 2, out);
+            }
+            out.push(cat(&[&sp, b"end"]));
+        }
+        Kind::Shape(s) => {
+            let text = shape_text(w, s);
+            let h = name(w, head(&w.shapes[s].l[0].pat));
+            out.push(cat(&[&sp, b"shape ", h, b"@", digest(&text).as_bytes(), b" ", &at]));
+            out.extend(text.iter().map(|l| cat(&[&sp, l])));
+            out.push(cat(&[&sp, b"end"]));
+        }
+    }
+}
+
+fn place(at: &crate::Where) -> Line {
+    cat(&[at.0.as_deref().unwrap_or(b"None"), format!(":{}", at.1).as_bytes()])
+}
+
+/// A meaning's body, one line per statement, nested by if/else/end.
+fn meaning_lines(w: &World, m: &Meaning, ind: i64, out: &mut Vec<Line>) {
+    let mut d = ind;
+    for t in &m.lines {
+        let h: &[u8] = if let Tok::Id(s, _) = t[0] { name(w, s) } else { b"" };
+        if h == b"end" {
+            d -= 1;
+        }
+        let n = (d - (h == b"else") as i64).max(0) as usize;
+        out.push(cat(&[&vec![b' '; 2 * n], &toks(w, t)]));
+        if h == b"if" {
+            d += 1;
+        }
+    }
+}
+
+/// A state or slice declaration, or a meaning not attached to a rule.
+fn extra(w: &World, e: &Extra, out: &mut Vec<Line>) {
+    match e {
+        Extra::Decl(k, t, at) => out.push(rstrip(cat(&[name(w, *k), b" ", &place(at), b" ", &toks(w, t)]))),
+        Extra::Means(m) => {
+            let m = &w.meanings[*m];
+            let mut l = cat(&[b"means ", &place(&m.w)]);
+            if let Some(p) = &m.pat {
+                l = cat(&[&l, b" ", &pattern(w, p)]);
+            }
+            out.push(l);
+            meaning_lines(w, m, 1, out);
+            out.push(b"end".to_vec());
+        }
+    }
+}
+
+/// The lines identity hashes: pattern, then each arm's guard and body.
+fn rule_text(w: &World, r: RuleId) -> Vec<Line> {
+    let r = &w.rules[r];
+    let mut out = vec![cat(&[b"  pat ", &pattern(w, &r.pat)])];
+    for m in r.arms.iter() {
+        out.push(rstrip(cat(&[b"  arm ", &toks(w, &m.guard)])));
+        body(w, &m.body, 2, &mut out);
+    }
+    out
+}
+
+fn shape_text(w: &World, s: ShapeId) -> Vec<Line> {
+    let s = &w.shapes[s];
+    let mut out = Vec::new();
+    for l in s.l.iter() {
+        out.push(match l.many {
+            None => cat(&[b"  line ", &pattern(w, &l.pat)]),
+            Some(m) if l.hi < 0 => cat(&[b"  block ", name(w, m)]),
+            Some(m) => cat(&[b"  gap ", name(w, m), format!(" {} {}", l.lo, l.hi).as_bytes()]),
+        });
+        for q in &l.nots {
+            out.push(match q.has {
+                Some(h) => cat(&[b"    not has ", name(w, h)]),
+                None => cat(&[b"    not ", &pattern(w, &q.pat)]),
+            });
+        }
+    }
+    if !s.guard.is_empty() {
+        out.push(cat(&[b"  guard ", &toks(w, &s.guard)]));
+    }
+    out.push(b"  body".to_vec());
+    body(w, &s.body, 2, &mut out);
+    out
+}
+
+fn digest(lines: &[Line]) -> String {
+    let mut m = Vec::new();
+    for l in lines {
+        m.extend_from_slice(l);
+        m.push(b'\n');
+    }
+    sha256(&m)[..4].iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// `head@hash` for a parsed rule (SPEC 11).
+pub fn rule_id(w: &World, r: RuleId) -> String {
+    let h = name(w, head(&w.rules[r].pat));
+    latin1(&cat(&[h, b"@", digest(&rule_text(w, r)).as_bytes()]))
+}
+
+fn latin1(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
+}
+
+/// The canonical model of the program at `path` and its overlays, as text (one char per byte).
+/// `read` serves file contents; `None` reads the file system.
+pub fn dump_model(
+    path: &[u8],
+    overlays: Vec<Vec<u8>>,
+    read: Option<Reader>,
+) -> Result<String, Error> {
+    guarded(|| {
+        let (w, top, over, _) = parse_program(path, Vec::new(), overlays, read);
+        let mut out = vec![VERSION.as_bytes().to_vec()];
+        body(&w, &top, 0, &mut out);
+        if !over.is_empty() {
+            out.push(b"overlays".to_vec());
+            body(&w, &over, 1, &mut out);
+            out.push(b"end".to_vec());
+        }
+        for e in &w.extras {
+            extra(&w, e, &mut out);
+        }
+        let mut s = Vec::new();
+        for l in out {
+            s.extend_from_slice(&l);
+            s.push(b'\n');
+        }
+        Ok(latin1(&s))
+    })
+}
+
+/// SHA-256 (FIPS 180-4).
+fn sha256(msg: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] =
+        [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut m = msg.to_vec();
+    m.push(0x80);
+    while m.len() % 64 != 56 {
+        m.push(0);
+    }
+    m.extend_from_slice(&((msg.len() as u64) * 8).to_be_bytes());
+    for c in m.chunks(64) {
+        let mut s = [0u32; 64];
+        for i in 0..16 {
+            s[i] = u32::from_be_bytes([c[4 * i], c[4 * i + 1], c[4 * i + 2], c[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = s[i - 15].rotate_right(7) ^ s[i - 15].rotate_right(18) ^ (s[i - 15] >> 3);
+            let s1 = s[i - 2].rotate_right(17) ^ s[i - 2].rotate_right(19) ^ (s[i - 2] >> 10);
+            s[i] = s[i - 16].wrapping_add(s0).wrapping_add(s[i - 7]).wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(s[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+        }
+        for (a, b) in h.iter_mut().zip(v) {
+            *a = a.wrapping_add(b);
+        }
+    }
+    let mut o = [0u8; 32];
+    for (i, x) in h.iter().enumerate() {
+        o[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes());
+    }
+    o
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sha256_vectors() {
+        let hex = |b: [u8; 32]| b.iter().map(|x| format!("{:02x}", x)).collect::<String>();
+        assert_eq!(hex(super::sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(hex(super::sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let long = vec![b'a'; 1000];
+        assert_eq!(hex(super::sha256(&long)), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    }
+}

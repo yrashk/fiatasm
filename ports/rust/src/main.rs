@@ -1,5 +1,6 @@
-//! CLI with fiat0's contract: fiat-rust [--with RULES.fi]... IN.fi OUT [ARG...]
+//! CLI with fiat0's contract: fiat-rust [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]
 //! Writes OUT and exits 0, or prints `fiat: ` and the diagnostics on stderr and exits 1.
+//! `--dump-model` writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -16,17 +17,28 @@ fn main() {
 
 fn run() -> i32 {
     let argv: Vec<Vec<u8>> = std::env::args_os().map(|a| a.into_vec()).collect();
-    let (mut a, mut overs) = (1, Vec::new());
-    while a + 1 < argv.len() && argv[a] == b"--with" {
+    let (mut a, mut overs, mut model) = (1, Vec::new(), false);
+    while a + 1 < argv.len() && (argv[a] == b"--with" || argv[a] == b"--dump-model") {
+        if argv[a] == b"--dump-model" {
+            model = true;
+            a += 1;
+            continue;
+        }
         overs.push(argv[a + 1].clone());
         a += 2;
     }
     if argv.len() < a + 2 {
-        eprintln!("usage: fiat-rust [--with RULES.fi]... IN.fi OUT [ARG...]");
+        eprintln!("usage: fiat-rust [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]");
         return 2;
     }
     let mut err = std::io::stderr();
-    match fiat::assemble(&argv[a], argv[a + 2..].to_vec(), overs, None) {
+    let image = if model {
+        // One char per byte: back to latin-1 bytes.
+        fiat::dump_model(&argv[a], overs, None).map(|s| s.chars().map(|c| c as u8).collect())
+    } else {
+        fiat::assemble(&argv[a], argv[a + 2..].to_vec(), overs, None)
+    };
+    match image {
         Ok(image) => {
             let p = std::ffi::OsStr::from_bytes(&argv[a + 1]);
             if std::fs::write(p, &image).is_err() {

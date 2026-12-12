@@ -49,9 +49,23 @@ export interface Pat { lit: boolean; t: Tok; cap: Sym | null; cls: Sym | null }
 export interface Arm { guard: Tok[]; body: Node[] }
 export class Rule {
   pat: Pat[] = []; arms: Arm[] = []; older: Rule | null = null; over = false;
+  means: Meaning | null = null;   // its attached Meaning, for tools; never runs
   readonly w: Where;
   constructor(w: Where) { this.w = w; }
   get head(): string { return (this.pat[0].t as { s: Sym }).s.name; }
+}
+/** A meaning (SPEC 15): what a statement does, for tools; the engine never runs it.
+ * pat: the pattern of a standalone meaning, null when attached to its rule.
+ * lines: the token lines of its body, nested if/else/end included. */
+export class Meaning {
+  pat: Pat[] | null = null; lines: Tok[][] = [];
+  readonly w: Where;
+  constructor(w: Where) { this.w = w; }
+}
+/** A `state` or `slice` declaration (SPEC 15): kind, the tokens after it, where. */
+export class Decl {
+  readonly kind: string; readonly t: Tok[]; readonly w: Where;
+  constructor(kind: string, t: Tok[], w: Where) { this.kind = kind; this.t = t; this.w = w; }
 }
 export interface Not { has: Sym | null; pat: Pat[] }
 export interface SLine { many: Sym | null; lo: number; hi: number; nots: Not[]; pat: Pat[] }
@@ -115,6 +129,8 @@ export class Ctx {
 export class World {
   tab = new Map<string, Sym>();
   L: [Tok[], Where][] = [];
+  extras: (Decl | Meaning)[] = [];   // state, slice and standalone or unattached meanings, in load order
+  meant = new Map<[Tok[], Where], Meaning>();   // rule header line (by identity) -> attached Meaning
   files = new Map<string, string | null>();
   gtab = new Map<Sym, Map<bigint, G>>();
   out: number[] = [];
@@ -181,17 +197,46 @@ export class World {
     if (depth > 64) die([path, 1], 'include cycle');
     this.sy(path);
     let md = 0, line = 0;
+    // Meanings (SPEC 15) never run, but are kept for tools: last is the rule
+    // header line an attached meaning would follow, rd the depth of its block.
+    let last: [Tok[], Where] | null = null, rd = 0, m: Meaning | null = null;
     for (const raw of d.split('\n')) {
       line++;
       const w: Where = [path, line];
       const t = this.lex(raw, w);
       if (!t.length) continue;
       const h = t[0].k === ID ? t[0].s.name : '';
-      if (md) { md += Number(isId(t[0], 'if')) - Number(isId(t[0], 'end')); continue; }
+      if (md) {
+        md += Number(isId(t[0], 'if')) - Number(isId(t[0], 'end'));
+        if (md) m!.lines.push(t);
+        continue;
+      }
       if ((h === 'means' || h === 'state' || h === 'slice') && !(t.length === 2 && isOp(t[1], ':'))) {
-        md = Number(h === 'means' && (t.length === 1 || isOp(t[t.length - 1], '=>'))); continue;
+        md = Number(h === 'means' && (t.length === 1 || isOp(t[t.length - 1], '=>')));
+        if (h !== 'means') { this.extras.push(new Decl(h, t.slice(1), w)); continue; }
+        m = new Meaning(w);
+        const a = t.findIndex((x) => isOp(x, '=>'));
+        if (a >= 0) {
+          if (a + 1 < t.length) m.lines.push(t.slice(a + 1));
+          if (a > 1 && t[1].k === ID) {   // fiat0 skips meanings unread: a malformed pattern is dropped, no error
+            m.pat = this.pattern(t.slice(1, a), w);
+            this.extras.push(m);
+          }
+        } else {
+          if (t.length > 1) m.lines.push(t.slice(1));
+          if (last !== null && !this.meant.has(last)) this.meant.set(last, m);
+          else this.extras.push(m);   // follows no rule, or a rule that has one
+        }
+        last = null;
+        continue;
       }
       if (isOp(t[0], '@')) { if (t.length < 2 || t[1].k !== ID) die(w, 'an annotation is @word ...'); continue; }
+      if (rd) {
+        if (h === 'if' || (h === 'rule' && !t.some((x) => isOp(x, '=>')))) rd++;
+        else if (h === 'end') rd--;
+      } else if (h === 'rule' && t.length > 1) {
+        last = [t, w]; rd = Number(!t.some((x) => isOp(x, '=>')));
+      } else last = null;
       if (h === 'include') {
         const a = t[1];
         if (t.length !== 2 || a.k !== STR) die(w, 'include "path"');
@@ -203,7 +248,7 @@ export class World {
         if (t.length !== 4 || !isId(t[2], 'as') || p.k !== ID) die(w, 'use "path" as NAME');
         this.loadUnit(World.resolve(path, u.s), p.s, depth + 1, w); continue;
       }
-      this.L.push([t, w]);
+      this.L.push(last !== null && last[0] === t ? last : [t, w]);
     }
     if (md) die([path, line], 'means without end');
   }
@@ -258,6 +303,8 @@ export class World {
         if (t.length === 1) { p = this.parseShape(out, p, w); continue; }
         const a = t.findIndex((x) => isOp(x, '=>'));
         const n = new Node(RULE, [], w), r = (n.r = new Rule(w));
+        const mt = this.meant.get(L[p]);
+        if (mt !== undefined) r.means = mt;
         if (a >= 0) {
           r.pat = this.pattern(t.slice(1, a), w);
           const m: Arm = { guard: [], body: [] }; r.arms.push(m); World.capmark(r.pat, null, true);
@@ -869,7 +916,9 @@ export class World {
 }
 
 /** Assemble the file at path. Returns the image; throws FiatErrors or FiatDie. */
-export function assemble(path: string, args: string[], overlays: string[], read: Reader): Uint8Array {
+/** Load and parse a program and its overlays without running it (Python parse_program).
+ * Returns the world, top-level nodes, overlay nodes and the oldest overlay shape. */
+export function parseProgram(path: string, args: string[], overlays: string[], read: Reader): [World, Node[], Node[], Shape | null] {
   const ctx = new Ctx(read);
   const w = new World(ctx);
   w.load(path, 0);
@@ -889,6 +938,11 @@ export function assemble(path: string, args: string[], overlays: string[], read:
   }
   let lastover = w.overshapes;
   while (lastover && lastover.older) lastover = lastover.older;
+  return [w, top, over, lastover];
+}
+
+export function assemble(path: string, args: string[], overlays: string[], read: Reader): Uint8Array {
+  const [w, top, , lastover] = parseProgram(path, args, overlays, read);
   w.settle(top, lastover);
   if (w.errs.length) throw new FiatErrors(w.errs);
   return Uint8Array.from(w.out);

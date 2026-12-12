@@ -27,7 +27,8 @@ typedef struct { const char *file; int64_t line; } fp_where;
 
 typedef struct { int lit; fp_tok t; int32_t cap, cls; } fp_pat;            /* cls -1: none */
 typedef struct { fp_span guard; const int32_t *body; int64_t nbody; } fp_arm;
-typedef struct { fp_pat *pat; int np; fp_arm *arm; int na; int32_t older; int over; fp_where w; } fp_rule;
+typedef struct { fp_pat *pat; int np; fp_arm *arm; int na; int32_t older; int over; fp_where w;
+                 int32_t means; } fp_rule;                                  /* means: attached meaning (SPEC 15), -1: none; never run */
 typedef struct { int32_t has; fp_pat *pat; int np; } fp_not;               /* has -1: a pattern */
 typedef struct { int32_t many; int64_t lo, hi; fp_not *nots; int nn; fp_pat *pat; int np; } fp_sline;  /* hi < 0: block */
 typedef struct { fp_sline *l; int nl; fp_span guard; const int32_t *body; int64_t nbody; int32_t older; fp_where w; } fp_shape;
@@ -46,5 +47,9 @@ typedef struct {
 
 /* Assemble path with extra arguments and overlay files. read NULL reads the file system. */
 fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user);
+/* The canonical model (docs/MODEL.md) of path and its overlays, loaded and parsed but not run:
+ * on success data holds the text, the same bytes in every port. Rule and shape identity is
+ * HEAD@HASH, the first 8 hex digits of SHA-256 over the canonical lines (SPEC 11). */
+fp_result fp_dump_model(const char *path, int nover, char **overs, fp_read_fn read, void *user);
 void fp_result_free(fp_result *r);
 #endif

@@ -1,5 +1,6 @@
-/* main.c – fiat0-compatible CLI over fiatport.h: fiat-c [--with RULES.fi]... IN.fi OUT [ARG...]
+/* main.c – fiat0-compatible CLI over fiatport.h: fiat-c [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]
  * Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
+ * --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
  * Runs the build on a thread with a 1 GiB stack: rules nest 256 deep. */
 #include "fiatport.h"
 #include <pthread.h>
@@ -10,12 +11,15 @@
 static int argc_; static char **argv_; static int rc_;
 static void *run(void *unused) {
   (void)unused;
-  int a = 1;
-  while (a + 1 < argc_ && !strcmp(argv_[a], "--with")) a += 2;
-  if (argc_ - a < 2) { fputs("usage: fiat-c [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); rc_ = 2; return NULL; }
-  char *overs[256]; int nover = 0;
-  for (int i = 1; i < a && nover < 256; i += 2) overs[nover++] = argv_[i + 1];
-  fp_result r = fp_assemble(argv_[a], argc_ - a - 2, argv_ + a + 2, nover, overs, NULL, NULL);
+  int a = 1, model = 0, nover = 0; char *overs[256];
+  while (a + 1 < argc_ && (!strcmp(argv_[a], "--with") || !strcmp(argv_[a], "--dump-model"))) {
+    if (!strcmp(argv_[a], "--dump-model")) { model = 1; a++; continue; }
+    if (nover < 256) overs[nover++] = argv_[a + 1];
+    a += 2;
+  }
+  if (argc_ - a < 2) { fputs("usage: fiat-c [--dump-model] [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); rc_ = 2; return NULL; }
+  fp_result r = model ? fp_dump_model(argv_[a], nover, overs, NULL, NULL)
+                      : fp_assemble(argv_[a], argc_ - a - 2, argv_ + a + 2, nover, overs, NULL, NULL);
   if (!r.ok) { fprintf(stderr, "fiat: %s", r.diag); fp_result_free(&r); rc_ = 1; return NULL; }
   FILE *f = fopen(argv_[a + 1], "wb");
   if (!f || (r.size && fwrite(r.data, 1, (size_t)r.size, f) != (size_t)r.size) || fclose(f)) { fputs("fiat: cannot write output\n", stderr); rc_ = 1; }

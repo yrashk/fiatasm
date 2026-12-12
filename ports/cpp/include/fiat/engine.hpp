@@ -118,7 +118,12 @@ struct Sym {
 };
 struct Pat { bool lit; Tok t; SymId cap; SymId cls; };
 struct Arm { Toks guard; std::vector<NodeId> body; };
-struct Rule { std::vector<Pat> pat; std::vector<Arm> arms; RuleId older; bool over = false; Where w; };
+// A meaning (SPEC 15): what a statement does, for tools; the engine never runs it. has_pat: a
+// standalone meaning keyed by pat; otherwise it follows its rule. lines: its body, if/else/end included.
+struct Meaning { bool has_pat = false; std::vector<Pat> pat; std::vector<Toks> lines; Where w; };
+struct Decl { std::string kind; Toks t; Where w; };           // a `state` or `slice` declaration (SPEC 15)
+using Extra = std::variant<Decl, std::shared_ptr<const Meaning>>;
+struct Rule { std::vector<Pat> pat; std::vector<Arm> arms; RuleId older; bool over = false; Where w; std::shared_ptr<const Meaning> means; };
 struct Not { SymId has; std::vector<Pat> pat; };
 struct SLine { SymId many; int64_t lo = 0, hi = 0; std::vector<Not> nots; std::vector<Pat> pat; };   // hi < 0: block
 struct Shape { std::vector<SLine> l; Toks guard; std::vector<NodeId> body; ShapeId older; Where w; };
@@ -238,27 +243,53 @@ class World {
     if (depth > 64) die({own, 1}, "include cycle");
     sy(path);
     int64_t md = 0, line = 0;
+    // Meanings (SPEC 15) never run, but are kept for tools: last is the rule header line an
+    // attached meaning would follow, rd the depth of its block, m the meaning being read.
+    SharedToks last; int64_t rd = 0; std::shared_ptr<Meaning> m;
     std::string_view all(*d);
-    for (size_t s = 0;;) {
+    for (size_t s = 0; s <= all.size();) {   // s past the end: the last line is read
       size_t q = all.find('\n', s); if (q == std::string_view::npos) q = all.size();
       Where w{own, ++line};
-      Toks t = lex(all.substr(s, q - s), w);
-      bool last = q == all.size(); s = q + 1;
+      auto tp = std::make_shared<const Toks>(lex(all.substr(s, q - s), w));
+      const Toks &t = *tp;
+      s = q + 1;
       if (!t.empty()) {
         SymId h = as<Id>(t[0]) ? as<Id>(t[0])->sym : SymId{};
-        if (md) md += is_id(t[0], k_if) - is_id(t[0], k_end);
-        else if ((h == k_means || h == k_state || h == k_slice) && !(t.size() == 2 && is_op(t[1], O_COLON)))
+        auto arrow = [](const Toks &x) { return std::ranges::find_if(x, [](const Tok &y) { return is_op(y, O_ARROW); }); };
+        if (md) { md += is_id(t[0], k_if) - is_id(t[0], k_end); if (md) m->lines.push_back(t); continue; }
+        if ((h == k_means || h == k_state || h == k_slice) && !(t.size() == 2 && is_op(t[1], O_COLON))) {
           md = h == k_means && (t.size() == 1 || is_op(t.back(), O_ARROW));
-        else if (is_op(t[0], O_AT)) { if (t.size() < 2 || !is<Id>(t[1])) die(w, "an annotation is @word ..."); }
-        else if (h == k_include) {
+          if (h != k_means) { extras.emplace_back(std::in_place_type<Decl>, S(h).name, Toks(t.begin() + 1, t.end()), w); continue; }
+          m = std::make_shared<Meaning>(); m->w = w;
+          if (auto a = arrow(t); a != t.end()) {
+            size_t ai = static_cast<size_t>(a - t.begin());
+            if (ai + 1 < t.size()) m->lines.emplace_back(a + 1, t.end());
+            if (ai > 1 && is<Id>(t[1])) {   // fiat0 skips meanings unread: a malformed pattern is dropped, no error
+              m->has_pat = true; m->pat = pattern(std::span(t).subspan(1, ai - 1), w);
+              extras.push_back(m);
+            }
+          } else {
+            if (t.size() > 1) m->lines.emplace_back(t.begin() + 1, t.end());
+            if (last && !meant.contains(last.get())) meant.emplace(last.get(), std::pair{last, m});
+            else extras.push_back(m);   // follows no rule, or a rule that has one
+          }
+          last = nullptr;
+          continue;
+        }
+        if (is_op(t[0], O_AT)) { if (t.size() < 2 || !is<Id>(t[1])) die(w, "an annotation is @word ..."); continue; }
+        if (rd) {
+          if (h == k_if || (h == k_rule && arrow(t) == t.end())) rd++;
+          else if (h == k_end) rd--;
+        } else if (h == k_rule && t.size() > 1) { last = tp; rd = arrow(t) == t.end(); }
+        else last = nullptr;
+        if (h == k_include) {
           if (t.size() != 2 || !is<Str>(t[1])) die(w, "include \"path\"");
           load(resolve(path, *as<Str>(t[1])->s), depth + 1);
         } else if (h == k_use && t.size() >= 2 && is<Str>(t[1])) {
           if (t.size() != 4 || !is_id(t[2], k_as) || !is<Id>(t[3])) die(w, "use \"path\" as NAME");
           load_unit(resolve(path, *as<Str>(t[1])->s), as<Id>(t[3])->sym, depth + 1, w);
-        } else lines.push_back({std::make_shared<const Toks>(std::move(t)), w});
+        } else lines.push_back({tp, w});
       }
-      if (last) break;
     }
     if (md) die({own, line}, "means without end");
   }
@@ -285,6 +316,7 @@ class World {
         if (t.size() == 1) { p = parse_shape(out, p, w); continue; }
         auto a = std::ranges::find_if(t, [](const Tok &x) { return is_op(x, O_ARROW); });
         Rule r; r.w = w;
+        if (auto mt = meant.find(tp.get()); mt != meant.end()) r.means = mt->second.second;
         if (a != t.end()) {
           size_t ai = static_cast<size_t>(a - t.begin());
           r.pat = pattern(std::span(t).subspan(1, ai - 1), w); capmark(r.pat, {}, true);
@@ -360,6 +392,7 @@ class World {
   }
   std::vector<std::pair<SharedToks, Where>> lines;
   ShapeId overshapes;
+  std::vector<Extra> extras;   // state, slice and standalone or unattached meanings, in load order
   // Instantiated lines of the items a window is fitting, by index; nothing runs inside a window.
   struct LineSlot { uint64_t gen = 0; std::shared_ptr<const Toks> t; };
   std::vector<LineSlot> lc;
@@ -378,6 +411,8 @@ class World {
   std::unordered_map<std::string, SymId, TransparentHash, std::equal_to<>> tab;
   std::unordered_map<std::string, std::optional<std::shared_ptr<const std::string>>> files;
   std::unordered_map<GKey, G, GHash> gtab;
+  // Rule header line -> its attached meaning; the key line is held so its address stays unique.
+  std::unordered_map<const Toks *, std::pair<SharedToks, std::shared_ptr<const Meaning>>> meant;
   SymId k_end, k_else, k_if, k_rule, k_let, k_emit, k_fill, k_org, k_assert, k_ghost, k_next, k_include, k_with, k_use, k_as,
     k_bytes, k_known, k_has, k_last, k_fits, k_len, k_file, k_arg, k_means, k_state, k_slice, scope;
   Where wat;
@@ -926,23 +961,27 @@ class World {
   }
 };
 
-// Assemble the file at path with extra arguments and overlay files. Returns the image.
-// Throws Diagnostics or Die. read serves file contents.
+// A loaded and parsed program, not yet settled: the root's top-level nodes, the overlay nodes
+// (source `with` files, then --with files) and the oldest overlay shape.
+struct Program { std::unique_ptr<World> w; std::vector<NodeId> top, over; ShapeId lastover; };
+
+// Load and parse the program at path and its overlays without running it. Units named by
+// `use` are built while loading (SPEC 10.2). Throws Diagnostics or Die.
 template <Reader R = decltype(&read_file)>
-std::string assemble(const std::string &path, std::vector<std::string> args = {}, std::vector<std::string> overlays = {}, R read = &read_file) {
+Program parse_program(const std::string &path, std::vector<std::string> args = {}, std::vector<std::string> overlays = {}, R read = &read_file) {
   auto ctx = std::make_shared<Ctx>();
   ctx->read = read;
-  World w(ctx);
+  Program pr{std::make_unique<World>(ctx), {}, {}, {}};
+  World &w = *pr.w;
   w.load(path, 0);
-  std::vector<NodeId> top, over;
-  w.parse(top, 0, false);
+  w.parse(pr.top, 0, false);
   ctx->args = std::move(args);
   ctx->loading_overlay = true;
   std::vector<std::string> files = ctx->src_overs;
   files.insert(files.end(), overlays.begin(), overlays.end());
-  for (const auto &p : files) { w.lines.clear(); w.load(p, 0); w.parse(over, 0, false); }
+  for (const auto &p : files) { w.lines.clear(); w.load(p, 0); w.parse(pr.over, 0, false); }
   ctx->loading_overlay = false;
-  for (NodeId n : over) {
+  for (NodeId n : pr.over) {
     Node &x = at(w.nodes, n);
     if (x.k == Kind::Rule) {
       Rule &r = at(w.rules, x.rule); SymId h = as<Id>(r.pat[0].t)->sym;
@@ -951,9 +990,18 @@ std::string assemble(const std::string &path, std::vector<std::string> args = {}
       at(w.shapes, x.shape).older = w.overshapes; w.overshapes = x.shape;
     } else die(x.w, "an overlay holds only rules");
   }
-  ShapeId lastover = w.overshapes;
-  while (lastover && at(w.shapes, lastover).older) lastover = at(w.shapes, lastover).older;
-  w.settle(top, lastover);
+  pr.lastover = w.overshapes;
+  while (pr.lastover && at(w.shapes, pr.lastover).older) pr.lastover = at(w.shapes, pr.lastover).older;
+  return pr;
+}
+
+// Assemble the file at path with extra arguments and overlay files. Returns the image.
+// Throws Diagnostics or Die. read serves file contents.
+template <Reader R = decltype(&read_file)>
+std::string assemble(const std::string &path, std::vector<std::string> args = {}, std::vector<std::string> overlays = {}, R read = &read_file) {
+  Program pr = parse_program(path, std::move(args), std::move(overlays), read);
+  World &w = *pr.w;
+  w.settle(pr.top, pr.lastover);
   if (!w.errs.empty()) throw Diagnostics{w.errs};
   return w.out;
 }
