@@ -457,13 +457,13 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     body = f'''
 <div class="verify">
   <header class="v-intro">
-    <p class="kicker">Verification / 01 – 04</p>
+    <p class="kicker">Verification / 01 – 05</p>
     <h1>How Fiat checks its work<span>.</span></h1>
     <p>An assembler can rebuild itself perfectly and still put a sum in the wrong register. Follow one addition through the checks that catch mistakes like this.</p>
     <nav aria-label="Verification sections">
       <a href="#rebuild">01 Rebuild</a><a href="#encoding">02 Encode</a>
       <a href="#execution">03 Execute</a><a href="#lira-lowering-verification">04 Prove</a>
-      <a href="index.md">Full reference (.md) ↗</a>
+      <a href="#optimizer-tests">05 Optimize</a><a href="index.md">Full reference (.md) ↗</a>
     </nav>
   </header>
 
@@ -542,6 +542,24 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     </figure>
   </section>
 
+  <section class="v-step" id="optimizer-tests">
+    <div>
+      <p class="kicker">05 / Optimization</p>
+      <h2>Did the quotient survive?</h2>
+      <p>An x86-64 optimization once dropped the instruction that copied the quotient back to <code>r0</code>. The CPU divided 10 by 3, but the program still returned 10.</p>
+      <p>Fiat runs the example twice under QEMU. Both builds must return 3. The assembly trace must also show that the example used the rule under test.</p>
+      <a href="../guides/optimizer-tests/">Write an inline optimizer test →</a>
+      <code class="v-cmd">make optcheck</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>Integer division <span>Lira / x86-64</span></figcaption>
+      <div class="v-answer"><b>Given</b><code>r0 = 10, r1 = 3</code></div>
+      <div class="v-answer"><b>When</b><code>div r0, r1</code></div>
+      <div class="v-answer"><b>Expect</b><code>r0 = 3</code></div>
+      <div class="v-result"><strong>Plain · 3</strong><strong>Optimized · 3</strong></div>
+    </figure>
+  </section>
+
   <section class="v-more">
     <p class="kicker">Beyond the CPU</p>
     <h2>Other targets have their own checks</h2>
@@ -583,6 +601,7 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
 - `make semantics` compares Unicorn execution with the Python model.
 - `make check-proof ARCH=x64 RULE=add` checks the addition example with Z3.
 - `make prove-models` compares the proof models with Unicorn.
+- `make optcheck` runs [inline examples](../guides/optimizer-tests/) and proofs before and after optimization.
 - `make check` runs the full gate. See the [Makefile]({REPO_URL}/blob/master/Makefile) for dependencies.
 
 {evidence}

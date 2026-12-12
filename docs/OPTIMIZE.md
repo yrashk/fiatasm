@@ -169,19 +169,9 @@ Optimization rulesets pass three independent verification layers before any `@pr
 
 [`tools/prove.py`](../tools/prove.py) assembles Lira instructions with Fiat, decodes the actual emitted machine-code bytes (x86-64, AArch64, and RV64) into 64-bit bit-vector (`QF_ABV`) SMT-LIB2 state transitions, and asks `z3` to find any counterexample across all $2^{64}$ register values and arbitrary memory states where final Lira registers, stack pointer, memory, or next PC could differ from the portable Lira specification.
 
-[`spikes/opt_check.py`](../spikes/opt_check.py) (`make optcheck`) runs **202 targeted SMT proof cases per ISA (606/606 `z3 QF_ABV unsat`)** covering every rule arm, peephole shape, post-increment pointer loop, direct `lib/types.fi` specialization (`lea.f`, `idx.ptr` sizes 1–40, typed `get;get`/`set;set`/`set;get`), and ghost-register constant/copy propagation rule in `lib/opt-{x64,a64,rv64}.fi`, plus explicit zero-numbered register canaries (`r6` = `rax = 0` on x64, `r0` = `x0 = 0` on a64), `Rt == Rn` post-index canaries, ghost label-forgetting verification, and QEMU leaf/non-leaf execution checks:
+Run `make optcheck` to check 224 proof cases per target with and without optimization. The plain lowering of a balanced push and pop writes a saved value below the restored stack pointer. A rewrite may remove both operations. The proof checks the exact memory expected for each version.
 
-```sh
-make optcheck
-# ok  x64: 202/202 optimization rules & shapes formally proved (z3 QF_ABV unsat)
-# ok  a64: 202/202 optimization rules & shapes formally proved (z3 QF_ABV unsat)
-# ok  rv64: 202/202 optimization rules & shapes formally proved (z3 QF_ABV unsat)
-# ok  all: ghost constant/copy facts forgotten at every label (x64, a64, rv64)
-# ok  all: leaf-function begin/return elision + non-leaf preservation verified under QEMU (x64, a64, rv64)
-# ok  x64: provenance + --why + --coverage + byte-identity (42B -> 18B, 25 overlay rule/shape hits)
-# ok  a64: provenance + --why + --coverage + byte-identity (40B -> 24B, 22 overlay rule/shape hits)
-# ok  rv64: provenance + --why + --coverage + byte-identity (40B -> 24B, 22 overlay rule/shape hits)
-```
+[Inline optimizer tests](OPTIMIZER_TESTS.md) run both builds under QEMU and check the final trace. Each rule or shape must name an example that exercises it. Rejection tests check the diagnostic. A passing example covers the path it took.
 
 For discovering new candidate rules offline, [`tools/search.py`](../tools/search.py) `--prove` gates every candidate on a Z3 `unsat` proof before emitting an annotated overlay (verified by [`spikes/prove_check.py`](../spikes/prove_check.py)).
 
@@ -357,6 +347,6 @@ Excerpt from `build/fiat --with lib/opt-a64.fi --provenance prov.json src/fiat-a
 ## 6. Adding new optimization rules
 
 1. Add the rule or shape to `lib/opt-<arch>.fi` (or your own overlay file) with `@says` (and `@from` if emitting raw bytes directly).
-2. Add a proof case to [`spikes/opt_check.py`](../spikes/opt_check.py) (extending [`tools/prove.py`](../tools/prove.py) if a new native opcode is emitted) and run `make optcheck`.
-3. Only after Z3 returns `unsat` (or tests pass for cross-frame rewrites like tail calls), add `@proven "..."` or `@tested "..."`.
+2. Add an [inline example](OPTIMIZER_TESTS.md) and link it with `@tested`. Add a proof case to [`spikes/opt_check.py`](../spikes/opt_check.py) (extending [`tools/prove.py`](../tools/prove.py) if a new native opcode is emitted) and run `make optcheck`.
+3. Add `@proven "..."` only after Z3 returns `unsat` for the case.
 4. Run `make bench-opt` to confirm static size, exact dynamic guest instruction count, and QEMU runtime improve while preserving exact outputs.

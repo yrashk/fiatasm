@@ -80,7 +80,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 `tools/prove.py` lowers each portable Lira statement on each ISA, decodes the native bytes back through the rules, and runs their meanings symbolically in Z3. It then proves the result equals the Lira statement's own meaning **for all inputs**: registers, memory, the stack, the continuation and the scratch registers the ABI may clobber. A trap path counts only where the Lira meaning traps too.
 
-`make optcheck` does the same for every rewrite in the optimization overlays (`lib/opt-*.fi`, see [OPTIMIZE](OPTIMIZE.md)): 202/202 proven on each ISA.
+`make optcheck` checks each proof case with and without the [optimization overlay](OPTIMIZE.md). The [inline examples](OPTIMIZER_TESTS.md) also check which rules ran.
 
 Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware on chosen states. Tier 3 assumes meanings and proves lowerings for every state. A proof is only as good as the meanings it starts from, which is why tier 1 comes first.
 
@@ -117,7 +117,7 @@ x86-64 leaves many flags undefined: after `imul`, AF, ZF, SF and PF are architec
 | `mcheck` x86-64 | 109/110 core (`syscall` has no oracle), 82/82 extension heads |
 | plants | all caught on each ISA |
 | `prove.py` | 23,455 RV64, 23,377 AArch64 and 24,383 x86-64 cases from meanings |
-| `optcheck` | 202/202 on each ISA |
+| `optcheck` | 224 cases in each mode per ISA |
 | self-build on `fiatm sim` | byte-identical on RV64, AArch64, x86-64 |
 
 The live numbers are in [`STATUS.md`](../STATUS.md).
