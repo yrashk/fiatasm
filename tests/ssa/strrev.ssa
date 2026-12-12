@@ -1,0 +1,82 @@
+; Copy a string, reverse the copy in place, compare it with the original and print both.
+; expect: 24
+len:
+func (.s : ptr) : i64
+    br .loop(.s, 0)
+block .loop(.p : ptr, .n : i64)
+    def .q = add .p, .n
+    def .c = load8 .q
+    def .n1 = add .n, 1
+    brif .c, .loop(.p, .n1), .out(.n)
+block .out(.r : i64)
+    ret .r
+endf
+
+cmp:
+func (.a : ptr, .b : ptr, .n : i64) : i64
+    br .loop(.a, .b, .n)
+block .loop(.x : ptr, .y : ptr, .k : i64)
+    brif .k, .step(.x, .y, .k), .same()
+block .same()
+    ret 0
+block .step(.x1 : ptr, .y1 : ptr, .k1 : i64)
+    def .c = load8 .x1
+    def .d = load8 .y1
+    def .ne = ne .c, .d
+    def .x2 = add .x1, 1
+    def .y2 = add .y1, 1
+    def .k2 = sub .k1, 1
+    brif .ne, .diff(.c, .d), .loop(.x2, .y2, .k2)
+block .diff(.c1 : i64, .d1 : i64)
+    def .r = sub .c1, .d1
+    ret .r
+endf
+
+test:
+func () : i64
+    def .s = addr .src
+    def .d = addr .dst
+    def .n = call len(.s)
+    br .copy(.s, .d, .n, 0)
+block .copy(.s1 : ptr, .d1 : ptr, .n1 : i64, .i : i64)
+    def .e = eq .i, .n1
+    brif .e, .rev(.s1, .d1, .n1, 0), .cb(.s1, .d1, .n1, .i)
+block .cb(.s2 : ptr, .d2 : ptr, .n2 : i64, .i2 : i64)
+    def .a = add .s2, .i2
+    def .c = load8 .a
+    def .b = add .d2, .i2
+    store8 .b, .c
+    def .i3 = add .i2, 1
+    br .copy(.s2, .d2, .n2, .i3)
+block .rev(.s3 : ptr, .d3 : ptr, .n3 : i64, .lo : i64)
+    def .hi0 = sub .n3, .lo
+    def .hi = sub .hi0, 1
+    def .done = sge .lo, .hi
+    brif .done, .fin(.s3, .d3, .n3), .rb(.s3, .d3, .n3, .lo, .hi)
+block .rb(.s4 : ptr, .d4 : ptr, .n4 : i64, .lo4 : i64, .hi4 : i64)
+    def .pa = add .d4, .lo4
+    def .pb = add .d4, .hi4
+    def .x = load8 .pa
+    def .y = load8 .pb
+    store8 .pa, .y
+    store8 .pb, .x
+    def .lo5 = add .lo4, 1
+    br .rev(.s4, .d4, .n4, .lo5)
+block .fin(.s5 : ptr, .d5 : ptr, .n5 : i64)
+    def .k = call cmp(.s5, .d5, .n5)
+    def .nl = add .d5, .n5
+    def .ten = const 10
+    store8 .nl, .ten
+    def .sl = add .s5, .n5
+    store8 .sl, .ten
+    def .n6 = add .n5, 1
+    do dev DEV_WRITE(1, .d5, .n6)
+    def .w = dev DEV_WRITE(1, .s5, .n6)
+    def .r = add .k, .w
+    ret .r
+endf
+.src:
+    emit 1, "stressed", 0, 0
+.dst:
+    fill 16
+    align 8

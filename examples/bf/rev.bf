@@ -1,0 +1,2 @@
+Echo the input reversed
+>,[>,]<[.<]

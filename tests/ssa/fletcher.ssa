@@ -1,0 +1,30 @@
+; Fletcher-16 checksum with i16 running sums reduced by unsigned remainder.
+; expect: 64554
+test:
+func () : i64
+    def .p = addr .msg
+    def .z : i16 = const 0
+    br .loop(.p, 0, .z, .z)
+block .loop(.q : ptr, .i : i64, .a : i16, .b : i16)
+    def .e = eq .i, 26
+    brif .e, .out(.a, .b), .step(.q, .i, .a, .b)
+block .step(.q1 : ptr, .i1 : i64, .a1 : i16, .b1 : i16)
+    def .r = add .q1, .i1
+    def .c = load8 .r
+    def .c16 : i16 = trunc .c
+    def .a2 = add .a1, .c16
+    def .a3 = urem .a2, 255
+    def .b2 = add .b1, .a3
+    def .b3 = urem .b2, 255
+    def .i2 = add .i1, 1
+    br .loop(.q1, .i2, .a3, .b3)
+block .out(.x : i16, .y : i16)
+    def .x1 = zext .x
+    def .y1 = zext .y
+    def .h = shl .y1, 8
+    def .s = or .h, .x1
+    ret .s
+endf
+.msg:
+    emit 1, "abcdefghijklmnopqrstuvwxyz"
+    align 8

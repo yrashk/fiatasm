@@ -1,0 +1,27 @@
+; Three nested loops: the number of (i, j, k) below 30 with i*j + k divisible by 7.
+; expect: 3979
+test:
+func () : i64
+    br .li(0, 0)
+block .li(.i : i64, .n : i64)
+    def .ei = eq .i, 30
+    brif .ei, .out(.n), .lj(.i, 0, .n)
+block .lj(.i1 : i64, .j : i64, .n1 : i64)
+    def .ej = eq .j, 30
+    def .i2 = add .i1, 1
+    brif .ej, .li(.i2, .n1), .lk(.i1, .j, 0, .n1)
+block .lk(.i3 : i64, .j3 : i64, .k : i64, .n3 : i64)
+    def .ek = eq .k, 30
+    def .j4 = add .j3, 1
+    brif .ek, .lj(.i3, .j4, .n3), .body(.i3, .j3, .k, .n3)
+block .body(.i5 : i64, .j5 : i64, .k5 : i64, .n5 : i64)
+    def .p = mul .i5, .j5
+    def .q = add .p, .k5
+    def .r = urem .q, 7
+    def .z = eq .r, 0
+    def .n6 = add .n5, .z
+    def .k6 = add .k5, 1
+    br .lk(.i5, .j5, .k6, .n6)
+block .out(.res : i64)
+    ret .res
+endf

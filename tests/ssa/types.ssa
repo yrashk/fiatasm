@@ -1,0 +1,32 @@
+; Narrow integer types wrap at their width; conversions between them.
+; expect: -66
+test:
+func () : i64
+    def .a : i8 = const 100
+    def .b : i8 = const 100
+    def .c = add .a, .b
+    def .d = sext .c
+    def .e : i16 = const 300
+    def .f : i8 = trunc .e
+    def .g = sext .f
+    def .h = zext .c
+    def .i : i32 = const 0x7fffffff
+    def .j = add .i, 1
+    def .k = sext .j
+    def .l = eq .k, -2147483648
+    def .m : i8 = const -1
+    def .n = shr .m, 4
+    def .o = zext .n
+    def .p = ugt .m, .a
+    def .s1 = add .d, .g
+    def .s2 = add .s1, .h
+    def .s3 = add .s2, .l
+    def .s4 = add .s3, .o
+    def .s5 = add .s4, .p
+    def .q : i8 = const 7
+    def .r : i8 = sdiv .c, .q
+    def .r2 = sext .r
+    def .s6 = add .s5, .r2
+    def .s7 = sub .s6, 263
+    ret .s7
+endf

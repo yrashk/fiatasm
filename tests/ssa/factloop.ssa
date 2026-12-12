@@ -1,0 +1,15 @@
+; Iterative factorial, wrapping past 2^63.
+; expect: 7034535277573963776
+test:
+func () : i64
+    br .loop(1, 1)
+block .loop(.i : i64, .acc : i64)
+    def .more = sle .i, 25
+    brif .more, .body(.i, .acc), .out(.acc)
+block .body(.j : i64, .a : i64)
+    def .a1 = mul .a, .j
+    def .j1 = add .j, 1
+    br .loop(.j1, .a1)
+block .out(.r : i64)
+    ret .r
+endf

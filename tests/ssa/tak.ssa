@@ -1,0 +1,24 @@
+; Takeuchi's function: many calls with three live arguments.
+; expect: 7
+tak:
+func (.x : i64, .y : i64, .z : i64) : i64
+    def .lt = slt .y, .x
+    brif .lt, .rec(.x, .y, .z), .base(.z)
+block .base(.r : i64)
+    ret .r
+block .rec(.a : i64, .b : i64, .c : i64)
+    def .a1 = sub .a, 1
+    def .b1 = sub .b, 1
+    def .c1 = sub .c, 1
+    def .p = call tak(.a1, .b, .c)
+    def .q = call tak(.b1, .c, .a)
+    def .s = call tak(.c1, .a, .b)
+    def .t = call tak(.p, .q, .s)
+    ret .t
+endf
+
+test:
+func () : i64
+    def .r = call tak(18, 12, 6)
+    ret .r
+endf

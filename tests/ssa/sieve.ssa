@@ -1,0 +1,42 @@
+; Sieve of Eratosthenes over bytes: primes below 2000.
+; expect: 303
+test:
+func () : i64
+    def .p = addr .flags
+    br .outer(.p, 2)
+block .outer(.b : ptr, .i : i64)
+    def .sq = mul .i, .i
+    def .end = sge .sq, 2000
+    brif .end, .count(.b, 2, 0), .test(.b, .i)
+block .test(.b2 : ptr, .i2 : i64)
+    def .q = add .b2, .i2
+    def .f = load8 .q
+    brif .f, .next(.b2, .i2), .mark(.b2, .i2, .i2)
+block .mark(.b3 : ptr, .i3 : i64, .j : i64)
+    def .j1 = add .j, .i3
+    def .over = sge .j1, 2000
+    brif .over, .next(.b3, .i3), .set(.b3, .i3, .j1)
+block .set(.b4 : ptr, .i4 : i64, .j4 : i64)
+    def .q4 = add .b4, .j4
+    def .one = const 1
+    store8 .q4, .one
+    br .mark(.b4, .i4, .j4)
+block .next(.b5 : ptr, .i5 : i64)
+    def .i6 = add .i5, 1
+    br .outer(.b5, .i6)
+block .count(.b7 : ptr, .k : i64, .n : i64)
+    def .e = eq .k, 2000
+    brif .e, .out(.n), .cbody(.b7, .k, .n)
+block .cbody(.b8 : ptr, .k8 : i64, .n8 : i64)
+    def .q8 = add .b8, .k8
+    def .f8 = load8 .q8
+    def .pr = eq .f8, 0
+    def .n9 = add .n8, .pr
+    def .k9 = add .k8, 1
+    br .count(.b8, .k9, .n9)
+block .out(.r : i64)
+    ret .r
+endf
+.flags:
+    fill 2000
+    align 8

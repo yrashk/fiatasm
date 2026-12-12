@@ -1,0 +1,52 @@
+; Digit sums and decimal palindromes, with signed and unsigned division.
+; expect: 1984485
+dsum:
+func (.n : i64) : i64
+    br .loop(.n, 0)
+block .loop(.v : i64, .s : i64)
+    brif .v, .step(.v, .s), .out(.s)
+block .step(.v1 : i64, .s1 : i64)
+    def .d = srem .v1, 10
+    def .s2 = add .s1, .d
+    def .v2 = sdiv .v1, 10
+    br .loop(.v2, .s2)
+block .out(.r : i64)
+    ret .r
+endf
+
+rev:
+func (.n : i64) : i64
+    br .loop(.n, 0)
+block .loop(.v : i64, .r : i64)
+    brif .v, .step(.v, .r), .out(.r)
+block .step(.v1 : i64, .r1 : i64)
+    def .d = urem .v1, 10
+    def .r2 = mul .r1, 10
+    def .r3 = add .r2, .d
+    def .v2 = udiv .v1, 10
+    br .loop(.v2, .r3)
+block .out(.o : i64)
+    ret .o
+endf
+
+test:
+func () : i64
+    def .a = call dsum(987654321)
+    def .b = call dsum(-12345)
+    br .pal(1, 0, .a, .b)
+block .pal(.i : i64, .n : i64, .a1 : i64, .b1 : i64)
+    def .e = eq .i, 10000
+    brif .e, .out(.n, .a1, .b1), .chk(.i, .n, .a1, .b1)
+block .chk(.j : i64, .k : i64, .a2 : i64, .b2 : i64)
+    def .r = call rev(.j)
+    def .p = eq .r, .j
+    def .k1 = add .k, .p
+    def .j1 = add .j, 1
+    br .pal(.j1, .k1, .a2, .b2)
+block .out(.cnt : i64, .x : i64, .y : i64)
+    def .t = mul .cnt, 10000
+    def .u = mul .x, 100
+    def .s = add .t, .u
+    def .s1 = add .s, .y
+    ret .s1
+endf

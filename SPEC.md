@@ -175,7 +175,7 @@ Ghosts are registers and memory that exist only while assembling. They emit noth
 - **Ghost memory is never forgotten** within a round. It suits claims about the program: counters, tables, string pools.
 - A ghost set from a single word also takes that word's class, so a ghost can hold a register and be used as an operand.
 - Reading an unset ghost is unknown. Ask `known(G)` first. The honest pattern is to refuse: `assert known(fl), "flags are not known here"`.
-- Every name that appears after the word `ghost` anywhere is a ghost everywhere.
+- Every name that appears after the word `ghost` anywhere is a ghost everywhere, except a capture of the enclosing rule or shape: there the word bound at each use is written, and it must already be a ghost (`ghost: q is not a ghost`). Declare such ghosts at top level, e.g. `ghost g = ?`, so that a library passing ghosts as parameters never turns a user's word into a ghost.
 
 A ghost is the author's claim; Fiat does not check it. A rule that changes the machine must update the ghosts that describe it. `lib/x64-on-a64.fi` is the worked example.
 

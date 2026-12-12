@@ -1,0 +1,30 @@
+; Least common multiple of 1..40 through repeated gcd.
+; expect: 5342931457063200
+gcd:
+func (.a : i64, .b : i64) : i64
+    brif .b, .step(.a, .b), .done(.a)
+block .step(.x : i64, .y : i64)
+    def .r = urem .x, .y
+    br .done2(.y, .r)
+block .done2(.p : i64, .q : i64)
+    def .g = call gcd(.p, .q)
+    ret .g
+block .done(.v : i64)
+    ret .v
+endf
+
+test:
+func () : i64
+    br .loop(1, 1)
+block .loop(.i : i64, .l : i64)
+    def .e = eq .i, 41
+    brif .e, .out(.l), .body(.i, .l)
+block .body(.j : i64, .m : i64)
+    def .g = call gcd(.m, .j)
+    def .q = udiv .m, .g
+    def .m1 = mul .q, .j
+    def .j1 = add .j, 1
+    br .loop(.j1, .m1)
+block .out(.r : i64)
+    ret .r
+endf

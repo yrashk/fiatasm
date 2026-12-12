@@ -1,0 +1,30 @@
+; Modular exponentiation by squaring, unsigned remainder.
+; expect: 146545085
+powmod:
+func (.b : i64, .e : i64, .m : i64) : i64
+    def .b0 = urem .b, .m
+    br .loop(.b0, .e, .m, 1)
+block .loop(.x : i64, .k : i64, .md : i64, .acc : i64)
+    brif .k, .step(.x, .k, .md, .acc), .done(.acc)
+block .step(.x1 : i64, .k1 : i64, .md1 : i64, .acc1 : i64)
+    def .bit = and .k1, 1
+    def .p = mul .acc1, .x1
+    def .pm = urem .p, .md1
+    def .acc2 = select .bit, .pm, .acc1
+    def .sq = mul .x1, .x1
+    def .x2 = urem .sq, .md1
+    def .k2 = shr .k1, 1
+    br .loop(.x2, .k2, .md1, .acc2)
+block .done(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .a = call powmod(3, 200, 1000007)
+    def .b = call powmod(2, 62, 1000000007)
+    def .c = call powmod(7, 0, 13)
+    def .s = add .a, .b
+    def .t = add .s, .c
+    ret .t
+endf

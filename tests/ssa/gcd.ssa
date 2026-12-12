@@ -1,0 +1,22 @@
+; gcd from issue 111: block arguments, a loop, a call.
+; expect: 21
+gcd:
+func (.a : i64, .b : i64) : i64
+    br .loop(.a, .b)
+block .loop(.x : i64, .y : i64)
+    def .z = eq .y, 0
+    brif .z, .done(.x), .step(.x, .y)
+block .step(.x1 : i64, .y1 : i64)
+    def .r = urem .x1, .y1
+    br .loop(.y1, .r)
+block .done(.x2 : i64)
+    ret .x2
+endf
+
+test:
+func () : i64
+    def .a = const 1071
+    def .b = const 462
+    def .g = call gcd(.a, .b)
+    ret .g
+endf

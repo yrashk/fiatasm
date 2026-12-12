@@ -1,0 +1,48 @@
+; A table of function pointers in memory, filled at run time, called in a loop.
+; expect: 214
+inc:
+func (.x : i64) : i64
+    def .y = add .x, 1
+    ret .y
+endf
+
+dbl:
+func (.x : i64) : i64
+    def .y = shl .x, 1
+    ret .y
+endf
+
+neg:
+func (.x : i64) : i64
+    def .z = const 0
+    def .y = sub .z, .x
+    ret .y
+endf
+
+test:
+func () : i64
+    def .t = addr .tab
+    def .f0 = addr inc
+    def .f1 = addr dbl
+    def .f2 = addr neg
+    store64 .t, .f0
+    store64 .t, 8, .f1
+    store64 .t, 16, .f2
+    br .loop(.t, 0, 1)
+block .loop(.p : ptr, .i : i64, .v : i64)
+    def .e = eq .i, 20
+    brif .e, .out(.v), .body(.p, .i, .v)
+block .body(.p1 : ptr, .i1 : i64, .v1 : i64)
+    def .k = urem .i1, 3
+    def .o = shl .k, 3
+    def .q = add .p1, .o
+    def .f : ptr = load64 .q
+    def .v2 = callr .f(.v1)
+    def .i2 = add .i1, 1
+    br .loop(.p1, .i2, .v2)
+block .out(.r : i64)
+    ret .r
+endf
+.tab:
+    fill 24
+    align 8

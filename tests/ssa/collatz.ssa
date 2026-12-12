@@ -1,0 +1,41 @@
+; Collatz steps for every start below 1000: the longest chain's start.
+; expect: 871178
+steps:
+func (.n : i64) : i64
+    br .loop(.n, 0)
+block .loop(.x : i64, .k : i64)
+    def .one = eq .x, 1
+    brif .one, .done(.k), .step(.x, .k)
+block .step(.y : i64, .c : i64)
+    def .odd = and .y, 1
+    def .c1 = add .c, 1
+    brif .odd, .up(.y, .c1), .down(.y, .c1)
+block .up(.u : i64, .cu : i64)
+    def .t = mul .u, 3
+    def .t1 = add .t, 1
+    br .loop(.t1, .cu)
+block .down(.d : i64, .cd : i64)
+    def .h = shr .d, 1
+    br .loop(.h, .cd)
+block .done(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    br .loop(1, 0, 0)
+block .loop(.i : i64, .best : i64, .arg : i64)
+    def .end = eq .i, 1000
+    brif .end, .out(.arg, .best), .body(.i, .best, .arg)
+block .body(.j : i64, .b : i64, .a : i64)
+    def .s = call steps(.j)
+    def .gt = sgt .s, .b
+    def .nb = select .gt, .s, .b
+    def .na = select .gt, .j, .a
+    def .j1 = add .j, 1
+    br .loop(.j1, .nb, .na)
+block .out(.r : i64, .len : i64)
+    def .x = mul .r, 1000
+    def .y = add .x, .len
+    ret .y
+endf

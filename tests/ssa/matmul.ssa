@@ -1,0 +1,65 @@
+; 3x3 matrix product with 64-bit loads and stores; returns the trace plus a corner.
+; expect: 61002
+mat:
+func (.a : ptr, .b : ptr, .c : ptr) : void
+    br .row(.a, .b, .c, 0)
+block .row(.a1 : ptr, .b1 : ptr, .c1 : ptr, .i : i64)
+    def .e = eq .i, 3
+    brif .e, .done(), .col(.a1, .b1, .c1, .i, 0)
+block .col(.a2 : ptr, .b2 : ptr, .c2 : ptr, .i2 : i64, .j : i64)
+    def .e2 = eq .j, 3
+    def .i3 = add .i2, 1
+    brif .e2, .row(.a2, .b2, .c2, .i3), .dot(.a2, .b2, .c2, .i2, .j, 0, 0)
+block .dot(.a3 : ptr, .b3 : ptr, .c3 : ptr, .i4 : i64, .j4 : i64, .k : i64, .s : i64)
+    def .e3 = eq .k, 3
+    brif .e3, .put(.a3, .b3, .c3, .i4, .j4, .s), .mac(.a3, .b3, .c3, .i4, .j4, .k, .s)
+block .mac(.a5 : ptr, .b5 : ptr, .c5 : ptr, .i5 : i64, .j5 : i64, .k5 : i64, .s5 : i64)
+    def .r3 = mul .i5, 3
+    def .ia = add .r3, .k5
+    def .oa = shl .ia, 3
+    def .pa = add .a5, .oa
+    def .x = load64 .pa
+    def .kr = mul .k5, 3
+    def .ib = add .kr, .j5
+    def .ob = shl .ib, 3
+    def .pb = add .b5, .ob
+    def .y = load64 .pb
+    def .xy = mul .x, .y
+    def .s6 = add .s5, .xy
+    def .k6 = add .k5, 1
+    br .dot(.a5, .b5, .c5, .i5, .j5, .k6, .s6)
+block .put(.a6 : ptr, .b6 : ptr, .c6 : ptr, .i6 : i64, .j6 : i64, .s7 : i64)
+    def .r6 = mul .i6, 3
+    def .ic = add .r6, .j6
+    def .oc = shl .ic, 3
+    def .pc = add .c6, .oc
+    store64 .pc, .s7
+    def .j7 = add .j6, 1
+    br .col(.a6, .b6, .c6, .i6, .j7)
+block .done()
+    ret void
+endf
+
+test:
+func () : i64
+    def .a = addr .ma
+    def .b = addr .mb
+    def .c = addr .mc
+    do mat(.a, .b, .c)
+    def .t0 = load64 .c
+    def .t1 = load64 .c, 32
+    def .t2 = load64 .c, 64
+    def .t3 = load64 .c, 16
+    def .s = add .t0, .t1
+    def .s1 = add .s, .t2
+    def .s2 = mul .s1, 1000
+    def .s3 = add .s2, .t3
+    ret .s3
+endf
+.ma:
+    emit 8, 1, 2, 3, 4, 5, 6, 7, 8, 9
+.mb:
+    emit 8, 9, -8, 7, 6, 5, -4, 3, 2, 1
+.mc:
+    fill 72
+    align 8

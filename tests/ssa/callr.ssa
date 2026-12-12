@@ -1,0 +1,38 @@
+; Calls through function pointers chosen at run time.
+; expect: 120
+twice:
+func (.x : i64) : i64
+    def .y = add .x, .x
+    ret .y
+endf
+
+square:
+func (.x : i64) : i64
+    def .y = mul .x, .x
+    ret .y
+endf
+
+apply:
+func (.f : ptr, .x : i64, .n : i64) : i64
+    br .loop(.f, .x, .n)
+block .loop(.g : ptr, .v : i64, .k : i64)
+    def .stop = eq .k, 0
+    brif .stop, .done(.v), .step(.g, .v, .k)
+block .step(.h : ptr, .w : i64, .m : i64)
+    def .w1 = callr .h(.w)
+    def .m1 = sub .m, 1
+    br .loop(.h, .w1, .m1)
+block .done(.r : i64)
+    ret .r
+endf
+
+test:
+func () : i64
+    def .t = addr twice
+    def .s = addr square
+    def .a = call apply(.t, 3, 2)
+    def .b = call apply(.s, .a, 1)
+    def .c = call apply(.t, .a, 1)
+    def .d = sub .b, .c
+    ret .d
+endf
