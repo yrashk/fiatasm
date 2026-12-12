@@ -1,0 +1,82 @@
+; Rule-database fixture (tests/ruledb_check.py, docs/RULEDB.md): a small library with every kind of form,
+; so every port, the slow reference included, learns it in seconds.
+;   - register classes, one with a value no encoding takes (r7 below `sp`)
+;   - unsigned and signed number fields, arms chosen by range (two forms of one rule)
+;   - pc-relative rules (docs/RULEDB.md, "Relative operands"): `jr` counts from the statement's end; `bz`
+;     scales and splits its offset like a RISC-V branch, with a far arm counting from its second part
+;     ($ + 2, a bias neither 0 nor the byte count) when it does not fit; `pg` takes a
+;     page delta, shift-invariant at page-aligned addresses only (relative but not linear); `here` reads `$`
+;     another way (plain pc)
+;   - a rule that is not linear, a rule with a gap (not learned)
+;   - a helper rule reached through others, and a rule whose pattern a later rule shadows
+;   - a field with a gap of 8 bits (catches the bit-window size) and a rule with three forms found from one
+;     parent (catches the seed order)
+;   - conditions learning cannot see, which encoders carry (docs/ENCODERS.md): a guard, an assert with a why
+;     over a folded constant, an earlier arm that takes one value of a later arm's range, and an assert whose
+;     evaluation errs for one value (division by zero at v = 3)
+let r0 : gpr = 0
+let r1 : gpr = 1
+let r2 : gpr = 2
+let r3 : gpr = 3
+let r4 : gpr = 4
+let r5 : gpr = 5
+let r6 : gpr = 6
+let sp : gpr = 7
+let f0 : fpr = 0
+let f1 : fpr = 1
+
+rule m.op o, d, s => emit 1, o, (d << 4) | s
+rule mov d:gpr, s:gpr => m.op 0x10, d, s
+rule fmov d:fpr, s:fpr => m.op 0x11, d, s
+@says "sp has no encoding as a source"
+rule push s:gpr => emit 1, 0x20 | s
+rule push "sp" => assert 0, "push sp is not encodable"
+rule ldi d:gpr, v
+| fits(8, v) => emit 1, 0x30 | d, v
+| fits(32, v)
+    emit 1, 0x38 | d
+    emit 4, v
+end
+rule out p => emit 1, 0x40, p
+rule jr t
+    emit 1, 0x50
+    emit 4, t - $ - 5
+end
+@says "near: a 13-bit even offset scattered like RV64 B-type; far: a whole 32-bit offset from the jump after the 2-byte prefix"
+rule bz s:gpr, t
+| fits(13, t - $) & (((t - $) & 1) == 0)
+    emit 4, 0x63 | (s << 15) | ((((t - $) >> 1) & 0xF) << 8) | ((((t - $) >> 5) & 0x3F) << 25) | ((((t - $) >> 11) & 1) << 7) | ((((t - $) >> 12) & 1) << 31)
+|
+    emit 2, 0x67 | (s << 8)
+    emit 4, t - ($ + 2)
+end
+rule pg t => emit 1, 0x5B, (t >> 12) - ($ >> 12)
+rule here t => emit 1, 0x5A, (t ^ ($ >> 12)) & 0xFF
+rule sq d:gpr, v => emit 1, 0x60 | d, v * v
+rule many x... => emit 1, 0x70
+rule gap v
+| (v & 0xFFFFFFFFFFFF0FF0) == 0 => emit 1, 0x80, v & 0xFF, v >> 8
+end
+rule tri v
+| fits(8, v) => emit 1, 0xA0, v
+| fits(16, v) => emit 1, 0xA1, v, v >> 8
+| fits(32, v)
+    emit 1, 0xA2
+    emit 4, v
+end
+rule nop => emit 1, 0x90
+rule ne v
+| v != 0x55 => emit 1, 0xC0, v
+end
+rule lim d:gpr, v
+    assert v != 3 * 7, "lim does not take 21"
+    emit 1, 0xB0 | d, v
+end
+rule pick v
+| v == 7 => emit 1, 0xD0
+| => emit 1, 0xD1, v
+end
+rule dz v
+    assert 1000 / (v - 3) != 999999
+    emit 1, 0xE0, v
+end

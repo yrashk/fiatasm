@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "types": [],
+    "lib": ["es2022"]
+  },
+  "include": ["src/*.ts"],
+  "exclude": ["src/cli.ts", "src/genrun.ts", "src/encrun.ts", "src/meanrun.ts"]
+}

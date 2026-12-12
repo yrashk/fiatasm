@@ -1,0 +1,5 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/python/fiat-py IN OUT [ARG...]
+# PYTHON picks the interpreter (default python3); PyPy runs the same code about 2.5x faster.
+d=$(dirname "$0")
+PYTHONPATH="$d${PYTHONPATH:+:$PYTHONPATH}" exec "${PYTHON:-python3}" -m fiat "$@"

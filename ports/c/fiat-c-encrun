@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runner for C written by `fiat-c --emit-encoder` (docs/ENCODERS.md, tests/encoder_check.py):
+#   fiat-c-encrun GENERATED.c < REQUESTS
+# Compiles GENERATED with encrun.c (strict: -std=c99 -pedantic -Wall -Wextra -Werror) into a binary
+# cached under build/encrun/ by the SHA-256 of both sources and the compiler command, then runs it.
+d=$(cd "$(dirname "$0")" && pwd)
+if [ $# -ne 1 ]; then echo "usage: fiat-c-encrun GENERATED.c < REQUESTS" >&2; exit 2; fi
+cc=${CC:-cc}
+flags="-std=c99 -pedantic -O1 -Wall -Wextra -Werror"
+key=$( { cat "$1" "$d/encrun.c" || exit 70; echo "$cc $flags"; } | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16) || exit 70
+bin="$d/build/encrun/$key/encrun"
+if [ ! -x "$bin" ]; then
+  mkdir -p "$d/build/encrun" && t=$(mktemp -d "$d/build/encrun/tmp.XXXXXX") || exit 70
+  cp "$1" "$t/enc.c" && cp "$d/encrun.c" "$t/encrun.c" &&
+    $cc $flags -o "$t/encrun" "$t/encrun.c" >&2 || { rm -rf "$t"; exit 70; }
+  mkdir -p "$d/build/encrun/$key" && mv "$t/encrun" "$bin.$$" && mv "$bin.$$" "$bin"
+  rm -rf "$t"
+fi
+exec "$bin"

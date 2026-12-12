@@ -482,8 +482,8 @@ def test_provenance():
             assert at == len(d_cli), f'{arch}: provenance size mismatch {at} != {len(d_cli)}'
             # Both single-statement overlay rules AND multi-statement overlay shapes must appear in provenance rules!
             ov_rules = [r for b in rec['bytes'] for r in b.get('rules', []) if r.get('overlay')]
-            assert any(r['id'].startswith('shape@') for r in ov_rules), f'{arch}: no overlay shape in provenance!'
-            assert any(not r['id'].startswith('shape@') for r in ov_rules), f'{arch}: no overlay rule in provenance!'
+            assert any(r.get('kind') == 'shape' for r in ov_rules), f'{arch}: no overlay shape in provenance!'
+            assert any(not r.get('kind') == 'shape' for r in ov_rules), f'{arch}: no overlay rule in provenance!'
             assert any(r.get('proven') for r in ov_rules), f'{arch}: missing @proven in provenance rules!'
             assert 'shape: applied' in r_cli.stdout, f'{arch}: shape missing from --coverage:\n{r_cli.stdout}'
 

@@ -1542,6 +1542,31 @@ exec_node:
     end
     ld r0, [s4 + 24 + VAL_V]
     jne r0, 0, .exit
+    ; a why that is one string token after the comma is part of the message (SPEC 3)
+    ld r0, [s4 + 0]                         ; index past the condition's comma
+    mov r1, s1
+    sub r1, 1
+    jne r0, r1, .as_plain
+    mul r0, TOK_SIZE
+    add r0, s0
+    as r0, *Tok
+    get r1, r0, Tok.k
+    jne r1, TOK_STR_K, .as_plain
+    push r0
+    call err_begin
+    lea r0, str_as_fail
+    call err_cstr
+    lea r0, str_colon_sp
+    call err_cstr
+    pop r0
+    get r1, r0, Tok.v
+    get r2, r0, Tok.n
+    mov r0, ctx
+    add r0, CTX_ERRS
+    call buf_put
+    call err_nl
+    jmp .exit
+.as_plain:
     lea r0, str_as_fail
     call err_msg
     jmp .exit

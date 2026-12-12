@@ -35,6 +35,19 @@ emit 1, 1<2, 2<=1, 1==1, 1!=1, -1<0, 3>=3
 emit 1, 0-7/2, (0-7)/2, (0-7)%2, 7%-2
 ---
 fdfdff01
+=== means-malformed-pattern-is-skipped
+means 5 => x = 1
+means =>
+    y = 2
+end
+emit 1, 7
+---
+07
+=== division-by-minus-one
+emit 1, 7 % -1, 0-7 % -1
+emit 8, (0-9223372036854775807-1) / -1, 5 / -1
+---
+0000 0000000000000080 fbffffffffffffff
 === division-by-zero
 emit 1, 1/0
 --- ! division by zero
@@ -141,7 +154,17 @@ assert 1
 === assert-fails
 assert x == 2, "why"
 x:
+--- ! assert failed: why
+=== assert-fails-plain
+assert 0
 --- ! assert failed
+=== assert-why-from-rule
+rule lim v
+    assert v != 21, "lim does not take 21"
+    emit 1, v
+end
+lim 21
+--- ! assert failed: lim does not take 21
 === if-else
 let a = 3
 if a == 3
@@ -848,6 +871,19 @@ L:
     helper
 ---
 11 22 02 01 aa bb cc f3
+=== use-with-is-unit-local
+use "u.fi" as U
+rule op x => emit 1, x
+op 3
+emit 1, bytes(U)
+<<< u.fi
+with "over.fi"
+rule op x => emit 1, x
+op 5
+<<< over.fi
+rule op x => emit 1, x + 0x40
+---
+03 45
 === use-bad-syntax
 use "u1.fi"
 --- ! use

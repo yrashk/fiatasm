@@ -1,0 +1,16 @@
+[package]
+name = "fiat"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Fiat engine port of seed/fiat0.c (docs/PORTS.md)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "fiat-rust"
+path = "src/main.rs"
+
+[profile.release]
+debug = false

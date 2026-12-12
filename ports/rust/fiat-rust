@@ -1,0 +1,8 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/rust/fiat-rust IN OUT [ARG...]
+d=$(dirname "$0")
+b="$d/target/release/fiat-rust"
+if [ ! -x "$b" ] || [ -n "$(find "$d/src" "$d/Cargo.toml" -newer "$b" 2>/dev/null | head -1)" ]; then
+  cargo build -q --release --offline --manifest-path "$d/Cargo.toml" >&2 || exit 70
+fi
+exec "$b" "$@"

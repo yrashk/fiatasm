@@ -1,0 +1,4 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/ts/fiat-ts IN OUT [ARG...]. Node 22.18+ runs the TypeScript directly.
+d=$(dirname "$0")
+exec node --no-warnings --experimental-strip-types "$d/src/cli.ts" "$@"

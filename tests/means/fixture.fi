@@ -1,0 +1,18 @@
+; fixture.fi – Meanings that guard tests/means_check.py against mistakes its sample can miss.
+;
+; Layer: test fixture, read with lib/lira-rv64.fi's register names. Every meaning here is checked in full:
+;   every statement drawn, every state, SMT on every state (docs/SIMULATE.md 7).
+; Contract: standalone portable meanings only; each one names the mistake it guards.
+
+@says "both arms store the same byte: the merged SMT memory must keep the store"
+means fxboth a:reg, b:reg =>
+    if a
+        store(1, b, 5)
+    else
+        store(1, b, 5)
+    end
+    a = load(1, b)
+end
+
+@says "arithmetic shift: an all-ones value shifted by 63 tells bvashr from bvlshr"
+means fxsar d:reg, s:reg => d = d >> (s & 63)

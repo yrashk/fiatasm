@@ -106,24 +106,8 @@ main:
     ; Load source `with` overlays first, then CLI `--with` overlays so CLI outranks source
     set r0, 1
     st [ctx + CTX_IN_OVER], r0
-    set s4, 0                               ; byte offset into CTX_SRC_OVERS
-.src_over_loop:
-    ld r1, [ctx + CTX_SRC_OVERS + BUF_LEN]
-    jae s4, r1, .cli_over_start
-    set r0, 0
-    st [ctx + CTX_LINES + BUF_LEN], r0
-    ld r0, [ctx + CTX_SRC_OVERS + BUF_DATA]
-    add r0, s4
-    ld r0, [r0 + 0]                         ; char* path
-    set r1, 0
-    call load_file
     mov r0, s2                              ; over
-    set r1, 0
-    set r2, 0
-    call parse_blocks
-    add s4, 8
-    jmp .src_over_loop
-
+    call src_overlays
 .cli_over_start:
     set s4, 1                               ; CLI `--with` arg index
 .cli_over_loop:
@@ -145,10 +129,106 @@ main:
 .cli_over_done:
     set r0, 0
     st [ctx + CTX_IN_OVER], r0
+    mov r0, s2
+    call install_overlays
 
+    ; Record extra CLI args: base = a + 2, count = argc - a - 2
+    mov r0, s1
+    add r0, 2
+    st [ctx + CTX_ARG_BASE], r0
+    mov r1, s0
+    sub r1, r0
+    st [ctx + CTX_ARG_COUNT], r1
+
+    ; Run settle loop
+    mov r0, s3
+    call settle
+
+    ; If any errors in final round: print "fiat: <errs>" to stderr and exit 1
+    ld r2, [ctx + CTX_ERRS + BUF_LEN]
+    jeq r2, 0, .write_out
+    lea r0, str_fiat_pfx
+    call write_cstr_err
+    set r0, 2                               ; stderr
+    ld r1, [ctx + CTX_ERRS + BUF_DATA]
+    ld r2, [ctx + CTX_ERRS + BUF_LEN]
+    dev DEV_WRITE
+    set r0, 1
+    dev DEV_EXIT
+
+.write_out:
+    ; Open OUT (argv[a + 1]) with O_WRONLY|O_CREAT|O_TRUNC (0x241)
+    mov r0, s1
+    add r0, 1
+    dev DEV_ARG
+    set r1, 0x241
+    dev DEV_OPEN
+    jlt r0, 0, .write_fail
+    mov s4, r0                              ; fd
+
+    ; Write full output buffer in a loop (handles partial writes)
+    ld s2, [ctx + CTX_OUT + BUF_DATA]
+    ld s3, [ctx + CTX_OUT + BUF_LEN]
+.w_loop:
+    jeq s3, 0, .w_done
+    mov r0, s4
+    mov r1, s2
+    mov r2, s3
+    dev DEV_WRITE
+    jle r0, 0, .write_fail
+    add s2, r0
+    sub s3, r0
+    jmp .w_loop
+.w_done:
+    mov r0, s4
+    dev DEV_CLOSE
+    jlt r0, 0, .write_fail
+    return
+
+.write_fail:
+    set r0, 0
+    set r1, 0
+    lea r2, str_cant_write
+    call die_msg
+
+
+; ---- src_overlays(over=r0): parse every source `with` overlay in CTX_SRC_OVERS into the Nodes Buf over.
+; The caller sets CTX_IN_OVER. Preserves s0..s4.
+src_overlays:
+    begin
+    push s2
+    push s4
+    mov s2, r0
+    set s4, 0                               ; byte offset into CTX_SRC_OVERS
+.loop:
+    ld r1, [ctx + CTX_SRC_OVERS + BUF_LEN]
+    jae s4, r1, .done
+    set r0, 0
+    st [ctx + CTX_LINES + BUF_LEN], r0
+    ld r0, [ctx + CTX_SRC_OVERS + BUF_DATA]
+    add r0, s4
+    ld r0, [r0 + 0]                         ; char* path
+    set r1, 0
+    call load_file
+    mov r0, s2                              ; over
+    set r1, 0
+    set r2, 0
+    call parse_blocks
+    add s4, 8
+    jmp .loop
+
+.done:
+    pop s4
+    pop s2
+    return
+
+; ---- install_overlays(over=r0): register the overlay rules and shapes of the Nodes Buf over, newest
+; first, and set CTX_LASTOVER to the oldest overlay shape (SPEC 12). Preserves s0..s4.
+install_overlays:
+    begin
     ; Register overlay rules and shapes
-    ld r4, [s2 + BUF_DATA]                  ; Node* cursor
-    ld r5, [s2 + BUF_LEN]
+    ld r4, [r0 + BUF_DATA]                  ; Node* cursor
+    ld r5, [r0 + BUF_LEN]
     add r5, r4                              ; Node* end
 .over_loop:
     jae r4, r5, .over_done
@@ -235,64 +315,7 @@ main:
     st [ctx + CTX_LASTOVER], r0
 .no_lastover:
 
-    ; Record extra CLI args: base = a + 2, count = argc - a - 2
-    mov r0, s1
-    add r0, 2
-    st [ctx + CTX_ARG_BASE], r0
-    mov r1, s0
-    sub r1, r0
-    st [ctx + CTX_ARG_COUNT], r1
-
-    ; Run settle loop
-    mov r0, s3
-    call settle
-
-    ; If any errors in final round: print "fiat: <errs>" to stderr and exit 1
-    ld r2, [ctx + CTX_ERRS + BUF_LEN]
-    jeq r2, 0, .write_out
-    lea r0, str_fiat_pfx
-    call write_cstr_err
-    set r0, 2                               ; stderr
-    ld r1, [ctx + CTX_ERRS + BUF_DATA]
-    ld r2, [ctx + CTX_ERRS + BUF_LEN]
-    dev DEV_WRITE
-    set r0, 1
-    dev DEV_EXIT
-
-.write_out:
-    ; Open OUT (argv[a + 1]) with O_WRONLY|O_CREAT|O_TRUNC (0x241)
-    mov r0, s1
-    add r0, 1
-    dev DEV_ARG
-    set r1, 0x241
-    dev DEV_OPEN
-    jlt r0, 0, .write_fail
-    mov s4, r0                              ; fd
-
-    ; Write full output buffer in a loop (handles partial writes)
-    ld s2, [ctx + CTX_OUT + BUF_DATA]
-    ld s3, [ctx + CTX_OUT + BUF_LEN]
-.w_loop:
-    jeq s3, 0, .w_done
-    mov r0, s4
-    mov r1, s2
-    mov r2, s3
-    dev DEV_WRITE
-    jle r0, 0, .write_fail
-    add s2, r0
-    sub s3, r0
-    jmp .w_loop
-.w_done:
-    mov r0, s4
-    dev DEV_CLOSE
-    jlt r0, 0, .write_fail
     return
-
-.write_fail:
-    set r0, 0
-    set r1, 0
-    lea r2, str_cant_write
-    call die_msg
 
 ; ---- Isolated unit loader (`use "path" as P`, SPEC §10.2) ----
 ; load_unit(sub_path=r0, prefix_sym=r1, depth=r2, caller_file=r3, caller_line=r4).
@@ -357,6 +380,19 @@ load_unit:
     set r1, 0
     set r2, 0
     call parse_blocks
+    ; The unit's own source `with` overlays apply inside the unit only (SPEC 10.2)
+    mov r0, ctx
+    add r0, CTX_ARENA_P
+    set r1, BUF_SIZE
+    call arena_alloc
+    push r0                                 ; unit overlay Nodes Buf
+    set r1, 1
+    st [ctx + CTX_IN_OVER], r1
+    call src_overlays
+    set r0, 0
+    st [ctx + CTX_IN_OVER], r0
+    pop r0
+    call install_overlays
     pop r0                                  ; sub_top
     call settle
 

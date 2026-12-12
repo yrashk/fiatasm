@@ -1,0 +1,59 @@
+; Model-dump fixture (tests/model_check.py): every node, pattern, shape and
+; meaning form, so the ports' dumps are compared on all of them.
+state reg[4] zero 0
+state cf, zf : 1
+slice wreg = reg[0:32] write zext
+let r1 : reg = 1
+@says "dropped at a state line"
+state spare : 1
+@from "fixture: a one-line rule"
+@cost 3
+rule n x => emit 1, x
+means cf = 0
+@says "a rule with arms"
+rule pick d:reg, s
+@proven "z3 (fixture)"
+| s > 0 => emit 1, s
+@clobbers r2, flags
+| 1
+    emit 1, 0 - s
+end
+@says "an annotation between a rule and its meaning"
+means
+    if s > 0
+        d = s
+    else
+        d = 0 - s
+    end
+end
+means n x =>
+    pc = pc.next
+end
+means 3
+rule shout "loud" x => emit 1, "a\\b é", x
+@says "a shape with a gap"
+rule
+    n 1
+    g... 0, 5
+    ! has x
+    ! n 3
+    ! l:
+    n 9
+=> if 1
+    emit 1, 0xEE
+    g...
+end
+rule
+    n 2
+    b...
+    n 8
+=>
+    emit 1, $ - $
+end
+if 0
+    n -9223372036854775807 - 1
+else
+end
+@says "dropped at a plain statement"
+n 7
+rule tail => emit 1, 0xAA

@@ -1,0 +1,18 @@
+; Codegen and model fixture (tests/codegen_check.py, tests/model_check.py): a `use`
+; unit, a source `with` overlay, ghosts, args and strings with bytes that need
+; escaping in every host language (quote-free: Fiat strings have no escapes).
+use "linked-unit.fi" as U
+with "linked-over.fi"
+rule tag x:reg => emit 1, 0xF0 | x
+rule op x => emit 1, x
+ghost g = 5
+ghost g = g + 1
+emit 1, U.VAL, len(bytes(U)), bytes(U)
+emit 1, "a\b ??= ?? */ ${x} `t` é"
+tag U.R
+op 3
+emit 1, g, len(arg(0))
+; Never runs: every operator once, so a wrong operator mapping in a generator shows in the dump.
+if 0
+    ops => << >> == != <= >= - + * / % & | ^ ~ ! < > = , : $ @ # { } ? ( x ) [ y ]
+end

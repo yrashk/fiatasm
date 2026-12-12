@@ -273,7 +273,7 @@ build/fiat --with lib/opt-a64.fi --why 0x400234 src/fiat-a64.fi build/fiat-a64-o
 
 ```text
 0x400234 +4  mov s1, r1                              ; s1 = requested size    <- src/mem.fi:90
-  0x400234 +4  rule    <- lib/opt-a64.fi:201  [shape@758bf718] (overlay)
+  0x400234 +4  rule    <- lib/opt-a64.fi:1121  [mov@4f293064] (overlay)
     @says fuse 2-op mov d, s; add d, imm12 into 3-op AArch64 ADD d, s, imm12
     @proven z3 QF_ABV (spikes/opt_check.py)
     0x400234 +4  rule add d:reg, n:reg, v => a.imm 0x91000000, 0x8B000000, d, n, v    <- src/../lib/a64.fi:302  [add@22bfe92c]
@@ -319,9 +319,10 @@ Excerpt from `build/fiat --with lib/opt-a64.fi --provenance prov.json src/fiat-a
   "line": 90,
   "rules": [
     {
-      "id": "shape@758bf718",
+      "id": "mov@4f293064",
+      "kind": "shape",
       "file": "lib/opt-a64.fi",
-      "line": 201,
+      "line": 1121,
       "overlay": true,
       "offset": 564,
       "size": 4,

@@ -4,6 +4,9 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Port `fiat0` function by function, not from the SPEC.** The Python port (`#136`) mirrored `seed/fiat0.c` name for name, Val as a tuple, captures as a linked list, and passed every case and all three self-hosted cores on its first run. `tests/run.py` takes any `CMD IN OUT`, so a port is testable before it has any other harness.
+- **A sampled oracle check can pass a wrong port: run the reference beside it.** `bvashr` written `bvlshr` passed `tests/means_check.py` for one port alone, because no sampled state told the shifts apart; comparing the export byte for byte with the Python port caught it. Comparing four ports also exposed a reference bug (both `if` arms storing the same byte lost the store) that no library reached. Keep a fixture checked whole for mistakes a sample misses (`tests/means/fixture.fi`).
+- **TS port files under `tsc` cannot use Node types or parameter properties.** `ports/ts/tsconfig.json` sets `types: []` and `erasableSyntaxOnly`; stdin and process I/O live in entry files excluded from the type check (`cli.ts`, `genrun.ts`, `encrun.ts`, `meanrun.ts`).
 - **Probe a translator with every form before extending it.** The lifter passed its three test programs, yet a loop lowering each SPEC 7 form and lifting it back, with Z3 on each result, found a wrong branch pick, three decoder operand bugs and a wrong RV64 meaning in seconds. Write that probe first (now `check_lift_forms` in `spikes/lsp_check.py`) and grow the gate from it. Then lift all forms as one program too: merging windows across forms let sampling accept `set r6, 0` for an arithmetic run that is almost always 0, which no single form showed.
 
 - **A capture without `:reg` takes a register as its number.** `rule set d:reg, v` accepted `set r6, r0` and RV64 emitted `li a6, 10`; the meaning read the register's value. A lifted program agreed on two ISAs and not on the third. `build/fiat --why LABEL` on each lifted statement named the rule in one command; read code only after that. Where a constant is meant, add a later `x:reg` rule that refuses, and a meaning that traps (`#128`).
@@ -144,3 +147,24 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Run long gates on a snapshot of the tree.** Simulated Fiat reads `lib/` at run time, and a rebase or edit mid-run changes what it assembles; `wave7` reads source line numbers at run time too. Copy `src/`, `lib/`, `tools/` and the binary to a scratch directory first (the x86-64 sim gate took 18 minutes).
   - Learned during `#108`.
+
+- **Freeze the reference and its fixture before fanning out port agents.** Four agents wrote `--dump-model` while the Python reference and `tests/model/kinds.fi` were still changing; each round of reference fixes meant re-briefing all four. Commit the reference, the fixture and the checker first, then brief once.
+  - Learned during `#143`.
+
+- **Never encode a kind in an id string.** Provenance consumers told shapes from rules by the `shape@` prefix; when ids became the model's `head@hash`, `optcheck` broke silently until the gate. Give records an explicit field (`"kind"`) and test on it.
+  - Learned during `#143`.
+
+- **Time a refactor against its own old binary, interleaved.** With five agents and a gate on one machine, the ratio-to-`fiat0` baseline flagged the refactored Rust port 1.55x slower on a64; an interleaved A/B against the saved pre-change binary showed it 0.84x. Save the binary before starting and use `tools/port_perf.py --against OLD PORT`. When even that is noisy, count instructions: `valgrind --tool=cachegrind --cache-sim=no` (or `lackey --basic-counts=yes`) is deterministic to about 2%; the C and TS agents settled their doubts that way (`#157`).
+  - Learned during the idiomatic pass of the ports.
+
+- **Splitting a hot function to add a hook costs instructions.** Adding L3 trace hooks, the C port first moved `exec`'s statement body into its own function: +0.5% instructions on rv64 from lost inlining. Keeping one function with a null check before and after cost 0.15%. Measure hooks in hot paths with cachegrind `Ir`, not wall time.
+  - Learned during L3 queries.
+
+- **Clear `__pycache__` after planting a break in a Python file.** Restoring a planted `RDN`/`RUP` swap with `cp` in the same second, at the same size, left a stale `.pyc`, and the clean code then "failed" the gate. Delete `__pycache__` after each plant and each restore (or run with `PYTHONDONTWRITEBYTECODE=1`).
+  - Learned during L5.
+
+- **Kill a learner's process group, not its parent.** `fiat-py --rule-db` spreads probes over a `multiprocessing` pool; killing the parent left four workers running for an hour on a deleted snapshot, and every later timing on the machine was off by 2x. Start long learners with `setsid` and stop them with `kill -- -PGID`, or check `ps` for orphans before timing anything.
+  - Learned during `#142`.
+
+- **Learn the ISA databases with a compiled port first.** On `lib/{rv64,a64,x64}.fi` the C, C++, Rust and TypeScript ports take 2–16 minutes each; the Python reference takes about an hour for rv64 alone under load. Settle design questions (here, which biases to try) on the C port's databases and `ruledb_check --lib --db`. The reference learns `tests/ruledb/mini.fi` only (owner decision during `#142`); its ISA encoders are checked on the C port's databases.
+  - Learned during `#142`.

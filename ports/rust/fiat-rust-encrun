@@ -1,0 +1,62 @@
+#!/bin/sh
+# Runner for encoders written by `fiat-rust --emit-encoder DB OUT` (docs/ENCODERS.md, tests/encoder_check.py):
+#   fiat-rust-encrun ENCODER.rs < REQUESTS
+# Each request line is `RULE-ID<TAB>@ADDR<TAB>ARG...` (the statement's address and a number in decimal,
+# a register by name); each answer line
+# is the bytes as lowercase hex, `-` TAB the reason for none (`fiat_enc::why`; `\` as `\\`, bytes
+# outside printable ASCII as `\xHH`), `?` for a rule without a function.
+# Compiles ENCODER.rs alone as a library crate with rustc (std only, -D warnings -W missing_docs, so
+# the generated code is checked warning-free), then a small driver against it, into
+# target/enc/KEY, KEY a hash of ENCODER.rs and this script. Needs no port build.
+d=$(cd "$(dirname "$0")" && pwd)
+[ $# -eq 1 ] || { echo "usage: fiat-rust-encrun ENCODER.rs < REQUESTS" >&2; exit 2; }
+gen=$1
+key=$(cat "$gen" "$0" | sha256sum | cut -c1-16) || exit 70
+c="$d/target/enc/$key"
+exe="$c/encrun"
+if [ ! -x "$exe" ]; then
+  mkdir -p "$c" || exit 70
+  t=$(mktemp -d "$c/build.XXXXXX") || exit 70
+  cp "$gen" "$t/enc.rs" &&
+  printf '%s\n' \
+    '//! Encoder runner: requests on stdin, answers on stdout (docs/ENCODERS.md, the check protocol).' \
+    'use std::fmt::Write as _;' \
+    'use std::io::{Read, Write};' \
+    'fn main() {' \
+    '    let mut input = String::new();' \
+    '    std::io::stdin().read_to_string(&mut input).expect("stdin");' \
+    '    let mut out = String::new();' \
+    '    for line in input.lines() {' \
+    '        let w: Vec<&str> = line.split('"'"'\t'"'"').collect();' \
+    '        let at: i64 = w.get(1).and_then(|s| s.strip_prefix('"'"'@'"'"')).and_then(|s| s.parse().ok()).unwrap_or(0);' \
+    '        let args = if w.len() > 2 { &w[2..] } else { &[][..] };' \
+    '        match fiat_enc::BY_ID.binary_search_by(|e| e.0.cmp(w[0])) {' \
+    '            Err(_) => out.push('"'"'?'"'"'),' \
+    '            Ok(i) => match (fiat_enc::BY_ID[i].1)(at, args) {' \
+    '                None => {' \
+    '                    out.push_str("-\t");' \
+    '                    for &c in fiat_enc::why(w[0], at, args).unwrap_or("").as_bytes() {' \
+    '                        match c {' \
+    '                            b'"'"'\\'"'"' => out.push_str("\\\\"),' \
+    '                            b'"'"' '"'"'..=b'"'"'~'"'"' => out.push(c as char),' \
+    '                            _ => write!(out, "\\x{:02x}", c).unwrap(),' \
+    '                        }' \
+    '                    }' \
+    '                }' \
+    '                Some(b) => b.iter().for_each(|x| write!(out, "{:02x}", x).unwrap()),' \
+    '            },' \
+    '        }' \
+    '        out.push('"'"'\n'"'"');' \
+    '    }' \
+    '    std::io::stdout().write_all(out.as_bytes()).expect("stdout");' \
+    '}' > "$t/main.rs" &&
+  rustc --edition 2021 --crate-type rlib --crate-name fiat_enc -C opt-level=0 -D warnings -W missing_docs \
+    -o "$t/libfiat_enc.rlib" "$t/enc.rs" >&2 &&
+  rustc --edition 2021 -C opt-level=0 -D warnings --extern fiat_enc="$t/libfiat_enc.rlib" \
+    -o "$t/encrun" "$t/main.rs" >&2 &&
+  mv "$t/encrun" "$exe"
+  rc=$?
+  rm -rf "$t"
+  [ $rc -eq 0 ] || exit 70
+fi
+exec "$exe"

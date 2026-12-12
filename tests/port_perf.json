@@ -1,0 +1,17 @@
+{
+ "fiat-c a64": 0.593,
+ "fiat-c rv64": 0.251,
+ "fiat-c x64": 0.45,
+ "fiat-cpp a64": 1.03,
+ "fiat-cpp rv64": 0.55,
+ "fiat-cpp x64": 0.929,
+ "fiat-py a64": 8.865,
+ "fiat-py rv64": 4.161,
+ "fiat-py x64": 9.72,
+ "fiat-rust a64": 0.866,
+ "fiat-rust rv64": 0.389,
+ "fiat-rust x64": 0.729,
+ "fiat-ts a64": 3.993,
+ "fiat-ts rv64": 0.958,
+ "fiat-ts x64": 2.474
+}

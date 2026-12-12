@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runner for modules written by `fiat-ts --emit-code` (docs/CODEGEN.md, tests/codegen_check.py). Node 22.18+ runs the TypeScript directly.
+d=$(dirname "$0")
+exec node --no-warnings --experimental-strip-types "$d/src/genrun.ts" "$@"

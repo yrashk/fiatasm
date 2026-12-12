@@ -1,0 +1,446 @@
+; L3 query goldens (docs/QUERY.md, tests/query_check.py). Goldens come from the Python
+; reference (`tests/query_check.py --record ports/python/fiat-py`) and every port must match.
+
+=== encode-chain-next
+program tests/query/chains.fi
+query encode pair 1, 0x300
+---
+fiat-query 1
+encode pair 1, 0x300
+bytes 01 00 03
+stmt 0x7 +3 pair 1 , 768
+  rule pair@65f7995e arm 0
+    stmt 0x7 +1 out 1
+      rule out@66fa5f2a arm 1
+        stmt 0x7 +1 next out 1
+          rule out@558f2d7c arm 0
+            stmt 0x7 +1 emit 1 , 1
+    stmt 0x8 +2 out 768
+      rule out@66fa5f2a arm 0
+        stmt 0x8 +2 emit 2 , 768
+
+=== encode-guard-arm
+program tests/query/chains.fi
+query encode out 0x1FF
+---
+fiat-query 1
+encode out 0x1FF
+bytes ff 01
+stmt 0x7 +2 out 511
+  rule out@66fa5f2a arm 0
+    stmt 0x7 +2 emit 2 , 511
+
+=== line-shape
+program tests/query/chains.fi
+query line tests/query/chains.fi:20
+---
+fiat-query 1
+line tests/query/chains.fi:20
+bytes 12
+shape out@31d73af0 0x3 +1 covers 2
+  stmt 0x3 +1 emit 1 , 18
+
+=== line-ghost
+program tests/query/chains.fi
+query line tests/query/chains.fi:23
+---
+fiat-query 1
+line tests/query/chains.fi:23
+bytes 05
+stmt 0x4 +1 out g
+  rule out@66fa5f2a arm 1
+    stmt 0x4 +1 next out g
+      rule out@558f2d7c arm 0
+        stmt 0x4 +1 emit 1 , g
+
+=== rules-try-order
+program tests/query/chains.fi
+query rules out
+---
+fiat-query 1
+rules out
+rule out@66fa5f2a tests/query/chains.fi:4
+rule out@558f2d7c tests/query/chains.fi:3
+
+=== rules-unknown-head
+program tests/query/chains.fi
+query rules nope
+---
+fiat-query 1
+rules nope
+
+=== show-shape
+program tests/query/chains.fi
+query show out@31d73af0
+---
+fiat-query 1
+show out@31d73af0
+shape out@31d73af0 tests/query/chains.fi:12
+  line out 1
+  line out 2
+  body
+    stmt emit 1 , 18
+end
+
+=== rules-overlay-first
+program tests/model/linked.fi
+arg xyz
+query rules op
+---
+fiat-query 1
+rules op
+rule op@f9a4de09 tests/model/linked-over.fi:2 overlay
+rule op@ff624473 tests/model/linked.fi:7
+
+=== class-reg
+program tests/model/linked.fi
+arg xyz
+query class reg
+---
+fiat-query 1
+class reg
+rule tag@d668d7cc tests/model/linked.fi:6
+
+=== show-rule-with-meaning
+program tests/model/kinds.fi
+query show pick@1748b477
+---
+fiat-query 1
+show pick@1748b477
+rule pick@1748b477 tests/model/kinds.fi:14
+  pat pick d:reg , s
+  arm s > 0
+    stmt emit 1 , s
+  arm 1
+    stmt emit 1 , 0 - s
+  note @says "a rule with arms"
+  note arm 0 @proven "z3 (fixture)"
+  note arm 1 @clobbers r2 , flags
+  means tests/model/kinds.fi:22
+    if s > 0
+      d = s
+    else
+      d = 0 - s
+    end
+end
+
+=== encode-unit-and-overlay
+program tests/model/linked.fi
+arg xyz
+query encode tag U.R
+---
+fiat-query 1
+encode tag U.R
+bytes f3
+stmt 0x22 +1 tag U.R
+  rule tag@d668d7cc arm 0
+    stmt 0x22 +1 emit 1 , 240 | U.R
+
+=== line-overlay
+program tests/model/linked.fi
+arg xyz
+query line tests/model/linked.fi:13
+---
+fiat-query 1
+line tests/model/linked.fi:13
+bytes 43
+stmt 0x1f +1 op 3
+  rule op@f9a4de09 arm 0
+    stmt 0x1f +1 emit 1 , 3 + 64
+
+=== encode-x64-lea
+program examples/custom-isa/hi-x64.fi
+query encode lea ctx, image_end + 0
+---
+fiat-query 1
+encode lea ctx, image_end + 0
+bytes 4c 8d 3d f9 ff ff ff
+stmt 0x4002ed +7 lea ctx , image_end + 0
+  rule lea@ace28914 arm 0
+    stmt 0x4002ed +0 assert fits ( 32 , ( image_end + 0 ) - $4195053 - 7 ) , "RIP-relative address displacement must fit signed 32 bits"
+    stmt 0x4002ed +3 emit 1 , 72 | ( ( ctx >> 3 ) << 2 ) , 141 , 5 | ( ( ctx & 7 ) << 3 )
+    stmt 0x4002f0 +4 emit 4 , ( image_end + 0 ) - $4195053 - 7
+
+=== encode-a64-add
+program examples/custom-isa/hi-a64.fi
+query encode add r0, r1
+---
+fiat-query 1
+encode add r0, r1
+bytes 00 00 01 8b
+stmt 0x400260 +4 add r0 , r1
+  rule add@0c96da8c arm 0
+    stmt 0x400260 +4 add r0 , r0 , r1
+      rule add@88fb6c59 arm 0
+        stmt 0x400260 +4 a.rrr 2332033024 , r0 , r0 , r1
+          rule a.rrr@c7d18428 arm 0
+            stmt 0x400260 +4 emit 4 , 2332033024 | ( r1 << 16 ) | ( r0 << 5 ) | r0
+
+=== encode-rv64-add
+program examples/custom-isa/hi-rv64.fi
+query encode add r0, r1
+---
+fiat-query 1
+encode add r0, r1
+bytes 33 05 b5 00
+stmt 0x400280 +4 add r0 , r1
+  rule add@3b4a2ea6 arm 0
+    stmt 0x400280 +4 next add r0 , r0 , r1
+      rule add@ab15219b arm 0
+        stmt 0x400280 +4 rv.r 0 , 0 , 51 , r0 , r0 , r1
+          rule rv.r@827e5a0b arm 0
+            stmt 0x400280 +0 pack.start RvR
+              rule pack.start@7c4b804a arm 0
+                stmt 0x400280 +0 assert ty_kind [ RvR ] == TY_BFIELD , "pack.start requires a bitfield type"
+                stmt 0x400280 +0 ghost pk_cur [ 0 ] = RvR
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = 0
+            stmt 0x400280 +0 pack.set RvR.op , 51
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.op ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.1.0.w = bf_width [ RvR.op ]
+                stmt 0x400280 +0 assert ( 51 >= 0 ) & ( 51 < ( 1 << ~864.0.0.0.0.0.0.1.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 51 << bf_shift [ RvR.op ] )
+            stmt 0x400280 +0 pack.set RvR.rd , r0
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.rd ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.2.0.w = bf_width [ RvR.rd ]
+                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~864.0.0.0.0.0.0.2.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r0 << bf_shift [ RvR.rd ] )
+            stmt 0x400280 +0 pack.set RvR.f3 , 0
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.f3 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.3.0.w = bf_width [ RvR.f3 ]
+                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~864.0.0.0.0.0.0.3.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 0 << bf_shift [ RvR.f3 ] )
+            stmt 0x400280 +0 pack.set RvR.rs1 , r0
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.rs1 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.4.0.w = bf_width [ RvR.rs1 ]
+                stmt 0x400280 +0 assert ( r0 >= 0 ) & ( r0 < ( 1 << ~864.0.0.0.0.0.0.4.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r0 << bf_shift [ RvR.rs1 ] )
+            stmt 0x400280 +0 pack.set RvR.rs2 , r1
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.rs2 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.5.0.w = bf_width [ RvR.rs2 ]
+                stmt 0x400280 +0 assert ( r1 >= 0 ) & ( r1 < ( 1 << ~864.0.0.0.0.0.0.5.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( r1 << bf_shift [ RvR.rs2 ] )
+            stmt 0x400280 +0 pack.set RvR.f7 , 0
+              rule pack.set@f2985318 arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.set outside pack.start"
+                stmt 0x400280 +0 assert bf_owner [ RvR.f7 ] == pk_cur [ 0 ] , "pack.set field does not belong to bitfield"
+                stmt 0x400280 +0 let ~864.0.0.0.0.0.0.6.0.w = bf_width [ RvR.f7 ]
+                stmt 0x400280 +0 assert ( 0 >= 0 ) & ( 0 < ( 1 << ~864.0.0.0.0.0.0.6.0.w ) ) , "bitfield value out of range for bit width"
+                stmt 0x400280 +0 ghost pk_val [ 0 ] = pk_val [ 0 ] | ( 0 << bf_shift [ RvR.f7 ] )
+            stmt 0x400280 +4 pack.emit
+              rule pack.emit@1ae2d13c arm 0
+                stmt 0x400280 +0 assert pk_cur [ 0 ] != 0 , "pack.emit outside pack.start"
+                stmt 0x400280 +4 emit ty_size [ pk_cur [ 0 ] ] , pk_val [ 0 ]
+                stmt 0x400284 +0 ghost pk_cur [ 0 ] = 0
+
+=== encode-x64-overlay-rules
+program examples/custom-isa/hi-x64.fi
+with lib/opt-x64.fi
+query encode mov r1, r2
+---
+fiat-query 1
+encode mov r1, r2
+bytes 48 89 d6
+stmt 0x4002c4 +3 mov r1 , r2
+  rule mov@0b5546f8 arm 0
+    stmt 0x4002c4 +0 opt.gk.qsame r1 , r2
+      rule opt.gk.qsame@27117e2a arm 0
+        stmt 0x4002c4 +0 ghost opt_q_same = 0
+    stmt 0x4002c4 +3 x.rr 137 , r2 , r1
+      rule x.rr@a53e235e arm 0
+        stmt 0x4002c4 +3 emit 1 , 72 | ( ( r2 >> 3 ) << 2 ) | ( r1 >> 3 ) , 137 , 192 | ( ( r2 & 7 ) << 3 ) | ( r1 & 7 )
+    stmt 0x4002c7 +0 opt.gk.set_copy r1 , r2
+      rule opt.gk.set_copy@0076777f arm 0
+        stmt 0x4002c7 +0 opt.gk.ensure
+          rule opt.gk.ensure@147a92d3 arm 0
+            stmt 0x4002c7 +0 ghost opt_bb_seq [ 0 ] = opt_bb_seq [ 0 ] + 1
+            stmt 0x4002c7 +0 ghost opt_bb_cur = opt_bb_seq [ 0 ]
+        stmt 0x4002c7 +0 let ~1421.0.0.2.0.sver = opt_rv [ r2 ]
+        stmt 0x4002c7 +0 ghost opt_rv [ r1 ] = opt_rv [ r1 ] + 1
+        stmt 0x4002c7 +0 ghost opt_cp_gen [ r1 ] = opt_bb_cur
+        stmt 0x4002c7 +0 ghost opt_cp_src [ r1 ] = r2
+        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1421.0.0.2.0.sver
+        stmt 0x4002c7 +0 ghost opt_k_gen [ r1 ] = 0
+
+=== line-overlay-shape
+program tests/query/chains.fi
+with tests/query/chains-over.fi
+query line tests/query/chains.fi:24
+---
+fiat-query 1
+line tests/query/chains.fi:24
+bytes 34
+shape out@60876494 0x5 +1 covers 2
+  stmt 0x5 +1 emit 1 , 52
+
+=== means-precedence
+program tests/query/means.fi
+query means sub3@ad39ef1b
+---
+fiat-query 1
+means sub3@ad39ef1b
+means sub3@ad39ef1b tests/query/means.fi:11
+  set d (+ (- (- a b) c) (% (/ (* (neg a) (not b)) (lnot c)) 3))
+
+=== means-every-statement
+program tests/query/means.fi
+query means mix@26542be0
+---
+fiat-query 1
+means mix@26542be0
+means mix@26542be0 tests/query/means.fi:19
+  if (== (| (<< a 2) (^ b (& a b))) (>> a (+ 1 b)))
+    set d (- (- a b) (- b a))
+  else
+    set (index xmmh (- (idx d) 1)) (fexc (fadd 64 a b 0))
+    store 8 (+ d (* $ 2)) (neg 1)
+  end
+  set cf undefined
+  pc pc.next
+
+=== means-none
+program tests/query/means.fi
+query means nomeaning@6a4609cf
+---
+fiat-query 1
+means nomeaning@6a4609cf
+means nomeaning@6a4609cf none
+
+=== means-standalone-fixture
+program tests/query/means.fi
+query means sub3@46b2daac
+---
+fiat-query 1
+means sub3@46b2daac
+means sub3@46b2daac tests/query/means.fi:36
+  if (< -1 127)
+    trap "never"
+  end
+  set d (+ (clz a) (load 8 b))
+
+=== means-rv64-nested-if
+program lib/rv64.fi
+query means div@538325ea
+---
+fiat-query 1
+means div@538325ea
+means div@538325ea lib/rv64.fi:301
+  if (== b 0)
+    set d (neg 1)
+  else
+    if (& (== a -9223372036854775808) (== b (neg 1)))
+      set d a
+    else
+      set d (/ a b)
+    end
+  end
+
+=== means-rv64-branch
+program lib/rv64.fi
+query means beq@c22a07c6
+---
+fiat-query 1
+means beq@c22a07c6
+means beq@c22a07c6 lib/rv64.fi:399
+  if (== a b)
+    pc t
+  end
+
+=== means-rv64-none
+program lib/rv64.fi
+query means rv.r@827e5a0b
+---
+fiat-query 1
+means rv.r@827e5a0b
+means rv.r@827e5a0b none
+
+=== means-a64-trap-store
+program lib/a64.fi
+query means ldaddal@48d50485
+---
+fiat-query 1
+means ldaddal@48d50485
+means ldaddal@48d50485 lib/a64.fi:1046
+  set a b
+  if (== (idx b) 31)
+    set a sp
+  end
+  if (> (+ (& a 15) 8) 16)
+    trap "misaligned"
+  end
+  set v (load 8 a)
+  store 8 a (+ v s)
+  set t v
+
+=== means-x64-file-write
+program lib/x64.fi
+query means movsd@eeb60e57
+---
+fiat-query 1
+means movsd@eeb60e57
+means movsd@eeb60e57 lib/x64.fi:1275
+  set d (load 8 (+ b o))
+  set (index xmmh (idx d)) 0
+
+=== means-x64-store
+program lib/x64.fi
+query means mov@b07c595c
+---
+fiat-query 1
+means mov@b07c595c
+means mov@b07c595c lib/x64.fi:261
+  store 8 (+ (+ b (* i s)) o) sreg
+
+=== means-standalone-lira
+program lib/lira-means.fi
+query means ld@fca05e29
+---
+fiat-query 1
+means ld@fca05e29
+means ld@fca05e29 lib/lira-means.fi:26
+  set d (load 8 (+ b o))
+
+=== notes-from
+program tests/query/means.fi
+query notes @from
+---
+fiat-query 1
+notes @from
+rule sub3@ad39ef1b tests/query/means.fi:10
+  note @from "fixture: left association"
+rule mix@26542be0 tests/query/means.fi:13
+  note @from "fixture: every level"
+shape sub3@6bb6576b tests/query/means.fi:31
+  note @from "fixture: a shape"
+
+=== notes-cost-arms
+program tests/query/means.fi
+query notes @cost
+---
+fiat-query 1
+notes @cost
+rule sub3@ad39ef1b tests/query/means.fi:10
+  note @cost 2
+rule mix@26542be0 tests/query/means.fi:13
+  note arm 0 @cost 1
+  note arm 1 @cost 3
+
+=== notes-x64-clobbers
+program lib/x64.fi
+query notes @clobbers
+---
+fiat-query 1
+notes @clobbers
+rule x.imm@f061c66d lib/x64.fi:198
+  note @clobbers r11
+rule div@a06e404e lib/x64.fi:728
+  note @clobbers rax , rdx
