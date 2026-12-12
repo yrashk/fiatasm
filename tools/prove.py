@@ -529,6 +529,8 @@ def native_address_alu_control_operands(arch):
         **{(f'rule {op}i d:reg, s:reg, v', 0): register_literals(op, (-2048, -129, 0, 127, 2047))
            for op in ('and', 'or', 'xor')},
     }
+
+
 DECODE_ONLY = {
     'x64': ('rule x.mem r, b, o | (o == 0) & ((b&7) != 5)',
             'rule mov d:reg32, v | 1', 'rule mov d:reg32, v | d < 8'),
