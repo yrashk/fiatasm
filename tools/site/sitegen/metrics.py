@@ -54,6 +54,9 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
     conformance_cases = _count_conformance_cases(repo / 'tests' / 'cases.txt')
     milestones = _parse_milestones(repo / 'STATUS.md')
     examples = _count_examples(repo / 'examples')
+    port_names = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'rust': 'Rust', 'ts': 'TypeScript'}
+    ports = [port_names.get(d.name, d.name) for d in sorted((repo / 'ports').iterdir())
+             if d.is_dir() and any(d.glob('fiat-*'))]
 
     # Read CI site-metrics.json if present, or measure local build/ binaries
     ci_metrics_path = repo / 'build' / 'site-data' / 'site-metrics.json'
@@ -105,4 +108,6 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
         'from_count': rule_stats['from_count'],
         'milestones': milestones,
         'examples': examples,
+        'example_projects': len(list((repo / 'examples').glob('*/Makefile'))),
+        'ports': ports,
     }

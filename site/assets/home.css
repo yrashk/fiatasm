@@ -120,3 +120,8 @@ button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); bac
   .routes { stroke-width:5; }
   .cmd-strip { font-size:12px; padding:12px; }
 }
+.tel-cell:hover { text-decoration:none; }
+.tel-cell:is(:hover,:focus-visible) .tel-v { color:var(--accent); }
+@media(max-width:800px) {
+  .tel-cell:last-child { grid-column:1/-1; }
+}

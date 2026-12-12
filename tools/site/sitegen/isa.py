@@ -77,7 +77,7 @@ def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
   <div class="metric-card"><div class="metric-val">100%</div><div class="metric-label">Offline parity gate</div><div class="metric-sub">tools/lint.py + isa_coverage.py</div></div>
 </div>
 
-<h2>Architecture coverage</h2>
+<h2 id="coverage">Architecture coverage</h2>
 <div class="architectures">{"".join(architecture_links)}</div>
 <details class="isa-details"><summary>Libraries, operand forms and checks</summary>
 <div class="table-wrap">

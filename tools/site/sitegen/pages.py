@@ -123,32 +123,32 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   </figure>
 </section>
 
-<section class="telemetry-ribbon ds-panel" aria-label="Live repository telemetry">
-  <div class="tel-cell">
-    <span class="tel-k">Self-hosted x64</span>
-    <span class="tel-v">{metrics["fiat_x64_kib"]} KiB</span>
-    <span class="tel-s">budget &le; 64 KiB &middot; wasm {metrics["fiat_wasm_kib"]} KiB</span>
-  </div>
-  <div class="tel-cell">
-    <span class="tel-k">C99 Bootstrap</span>
-    <span class="tel-v">{metrics["seed_lines"]} LOC</span>
-    <span class="tel-s">seed/fiat0.c &le; {metrics["seed_budget"]} lines</span>
-  </div>
-  <div class="tel-cell">
-    <span class="tel-k">Byte Identity</span>
-    <span class="tel-v">{metrics["cross_routes_ok"]} / {metrics["cross_routes_total"]}</span>
-    <span class="tel-s">x64/a64/rv64 + macOS + Wasm</span>
-  </div>
-  <div class="tel-cell">
-    <span class="tel-k">Lira Verification</span>
-    <a class="tel-v" href="verify/#lira-lowering-verification">Z3 + Unicorn</a>
-    <span class="tel-s">Operand proofs and CPU model checks</span>
-  </div>
-  <div class="tel-cell">
+<section class="telemetry-ribbon ds-panel" aria-label="Fiat in numbers">
+  <a class="tel-cell" href="rules/">
     <span class="tel-k">Rules</span>
-    <a class="tel-v" href="rules/">{metrics["rule_count"]:,}</a>
-    <span class="tel-s"><a href="isa/">{metrics["isas_implemented"]} ISAs</a> &middot; {metrics["from_count"]} @from</span>
-  </div>
+    <span class="tel-v">{metrics["rule_count"]:,}</span>
+    <span class="tel-s">{metrics["lib_count"]} libraries · {metrics["from_count"]:,} citations</span>
+  </a>
+  <a class="tel-cell" href="isa/">
+    <span class="tel-k">Implemented ISAs</span>
+    <span class="tel-v">{metrics["isas_implemented"]}</span>
+    <span class="tel-s">CPU, GPU, Wasm and eBPF</span>
+  </a>
+  <a class="tel-cell" href="isa/#coverage">
+    <span class="tel-k">Covered mnemonics</span>
+    <span class="tel-v">{metrics["isa_spec_covered"]:,}</span>
+    <span class="tel-s">of {metrics["isa_spec_total"]:,} in the ISA catalogs</span>
+  </a>
+  <a class="tel-cell" href="guides/ports/">
+    <span class="tel-k">Language ports</span>
+    <span class="tel-v">{len(metrics["ports"])}</span>
+    <span class="tel-s">{escape(", ".join(metrics["ports"]))}</span>
+  </a>
+  <a class="tel-cell" href="try/">
+    <span class="tel-k">Example projects</span>
+    <span class="tel-v">{metrics["example_projects"]}</span>
+    <span class="tel-s">Open in the playground →</span>
+  </a>
 </section>
 
 <section class="encoding" id="decree-instrument">
@@ -257,6 +257,8 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 Fiat is a self-hosting macro assembler. {intro}
 
 ## Live Metrics
+- Language ports: **{len(metrics["ports"])}** ({", ".join(metrics["ports"])})
+- Example projects with Makefiles: **{metrics["example_projects"]}**
 - Self-hosted x86-64 core: **{metrics["fiat_x64_kib"]} KiB** (<= 64 KiB budget)
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - WebAssembly host (`build/fiat.wasm`): **{metrics["fiat_wasm_kib"]} KiB**
