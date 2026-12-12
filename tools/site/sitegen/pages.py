@@ -446,62 +446,124 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     heading = '## Lira lowering verification'
     section = status.split(f'\n{heading}\n', 1)[1].split('\n## ', 1)[0].strip()
     evidence = f'{heading}\n\n{section}'
-    evidence_html, _, _ = render_markdown(evidence, root='../')
-    hosts = ['x64 (Linux)', 'a64 (Linux)', 'rv64 (Linux)', 'arm64 (macOS)', 'wasm (Node)']
-    targets = ['fiat-x64', 'fiat-a64', 'fiat-rv64', 'fiat-macos-arm64', 'fiat.wasm']
-    matrix_rows = []
-    for h in hosts:
-        cells = []
-        for t in targets:
-            if h.startswith('wasm') and t not in ('fiat-x64', 'fiat.wasm'):
-                cells.append('<td class="matrix-na">&ndash;</td>')
-            elif h.startswith('arm64 (macOS)') and t == 'fiat.wasm':
-                cells.append('<td class="matrix-na">&ndash;</td>')
-            else:
-                cells.append('<td class="matrix-ok">&#10003; identical</td>')
-        matrix_rows.append(f'<tr><td><strong>{escape(h)}</strong></td>{"".join(cells)}</tr>')
-
+    evidence_html, _, _ = render_markdown(section, root='../')
+    sample = LIRA_EXCHANGE_SAMPLES[0]
+    _, add_bytes, add_native, _ = sample['targets'][0]
+    generations = ''.join(
+        f'<div class="v-gen"><small>{name}</small><strong>{stage}</strong>'
+        f'<span class="v-bars" aria-hidden="true"></span></div>'
+        for name, stage in [('Seed build', 'A'), ('A builds', 'B'), ('B builds', 'C')]
+    )
     body = f'''
-<p class="kicker">0x06 // VERIFICATION &amp; PROOFS</p>
-<h1>Verification &amp; Formal Proofs</h1>
-<p class="lead">Fiat compares builds byte for byte. Time, hash order, assembler memory addresses, thread count and build history must have no effect on the output.</p>
+<div class="verify">
+  <header class="v-intro">
+    <p class="kicker">Verification / 01 – 04</p>
+    <h1>How Fiat checks its work<span>.</span></h1>
+    <p>An assembler can rebuild itself perfectly and still put a sum in the wrong register. Follow one addition through the checks that catch mistakes like this.</p>
+    <nav aria-label="Verification sections">
+      <a href="#rebuild">01 Rebuild</a><a href="#encoding">02 Encode</a>
+      <a href="#execution">03 Execute</a><a href="#lira-lowering-verification">04 Prove</a>
+      <a href="index.md">Full reference (.md) ↗</a>
+    </nav>
+  </header>
 
-<div class="metrics-grid">
-  <div class="metric-card"><div class="metric-val">{metrics["seed_lines"]} LOC</div><div class="metric-label">C99 bootstrap (seed/fiat0.c)</div><div class="metric-sub">enforced &le; {metrics["seed_budget"]} lines in Makefile</div></div>
-  <div class="metric-card"><div class="metric-val">A = B = C</div><div class="metric-label">3-stage self-hosting</div><div class="metric-sub">fiat-x64: {metrics["fiat_x64_kib"]} KiB (&le; 64 KiB)</div></div>
-  <div class="metric-card"><div class="metric-val">Z3</div><div class="metric-label">Lira operand proofs (QF_ABV)</div><div class="metric-sub">x64, a64 and rv64</div></div>
-  <div class="metric-card"><div class="metric-val">30,000+</div><div class="metric-label">Differential fuzz programs</div><div class="metric-sub">0 diffs across seed &amp; self-hosted</div></div>
-</div>
+  <section class="v-step" id="rebuild">
+    <div>
+      <p class="kicker">01 / Reproducibility</p>
+      <h2>Can Fiat rebuild itself?</h2>
+      <p>A small C program builds the first x86-64 assembler. That assembler builds the next one, which builds a third. A single changed byte fails the check.</p>
+      <p>Fiat also builds the same target on different hosts. An AArch64 host and an x86-64 host must produce identical RISC-V binaries.</p>
+      <code class="v-cmd">make selfhost cross</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>Three builds <span>Linux / x86-64</span></figcaption>
+      <div class="v-gens">{generations}</div>
+      <div class="v-result"><strong>A = B = C</strong> Same bytes at every stage</div>
+    </figure>
+  </section>
 
-<section class="prose">
-  {evidence_html}
-</section>
+  <section class="v-step" id="encoding">
+    <div>
+      <p class="kicker">02 / Instruction encoding</p>
+      <h2>Do the bytes say “add”?</h2>
+      <p>In Lira, Fiat’s portable assembly language, <code>{sample['lira']}</code> adds the second register to the first. On x86-64 those registers are <code>rdi</code> and <code>rsi</code>.</p>
+      <p>Fiat and GNU as assemble native instructions independently. The test compares what <code>objdump</code> reads back and checks that Fiat rejects invalid operands.</p>
+      <code class="v-cmd">make isa</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>From source to bytes <span>x86-64</span></figcaption>
+      <div class="v-trace">
+        <div><small>Lira</small><code>{sample['lira']}</code></div>
+        <div><small>Native</small><code>{add_native}</code></div>
+        <div><small>Bytes</small><code>{''.join(f'<b>{byte}</b>' for byte in add_bytes.split())}</code></div>
+      </div>
+      <div class="v-result"><strong>↳ objdump</strong><code>{add_native}</code></div>
+    </figure>
+  </section>
 
-<h2>Cross-Build Byte-Identity Matrix</h2>
-<div class="table-wrap">
-  <table>
-    <thead><tr><th>Host \\ Target</th>{"".join(f"<th>{escape(t)}</th>" for t in targets)}</tr></thead>
-    <tbody>{"".join(matrix_rows)}</tbody>
-  </table>
-</div>
+  <section class="v-step" id="execution">
+    <div>
+      <p class="kicker">03 / Execution</p>
+      <h2>Did the right register change?</h2>
+      <p>Fiat runs the bytes in Unicorn, a CPU emulator. A separate Python model computes the expected result from the same inputs. The test compares the registers on x86-64, AArch64 and RISC-V.</p>
+      <p>Try changing the destination in this example. The sum is still 12, but the program reads the wrong value from <code>rdi</code>.</p>
+      <code class="v-cmd">make semantics</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>Register example <span>7 + 5</span></figcaption>
+      <div class="v-switch" role="group" aria-label="Example destination register">
+        <button type="button" data-dest="rdi" aria-pressed="true">Write rdi</button>
+        <button type="button" data-dest="rsi" aria-pressed="false">Write rsi</button>
+      </div>
+      <div class="v-regs">
+        <small>Register</small><small>Before</small><small>Expected</small><small>After</small>
+        <code>rdi</code><span>7</span><span>12</span><b id="v-rdi">12</b>
+        <code>rsi</code><span>5</span><span>5</span><b id="v-rsi">5</b>
+      </div>
+      <div class="v-result" aria-live="polite"><code id="v-insn">{add_native}</code><strong id="v-match">Both match</strong></div>
+    </figure>
+  </section>
 
-<h2>External Oracles &amp; Proof Gates</h2>
-<div class="card-grid">
-  <div class="card">
-    <span class="badge badge-gold">GNU as / objdump</span>
-    <h3>Native ISA Differential Check</h3>
-    <p><code>spikes/isa_diff.py</code> compares x86-64 and AArch64 encodings against GNU binutils, verifies invalid-operand rejection, and round-trips through the disassembler (<code>tools/fm/dis.c</code>).</p>
-  </div>
-  <div class="card">
-    <span class="badge badge-ok">LLVM 18 / Metal / SPIR-V / tileiras</span>
-    <h3>GPU Backend Oracles</h3>
-    <p>Fiat checks Metal AIR 2.5 against LLVM 18 bitcode. Run <code>make air-gpu</code> on a Mac with Metal to test GPU execution. <code>spirv-val --target-env vulkan1.1</code> checks SPIR-V 1.3 output. CI runs NVIDIA <code>tileiras</code> to compile Tile IR kernels to <code>sm_100</code> cubins.</p>
-  </div>
-  <div class="card">
-    <span class="badge badge-gold">Unicorn / Node / eBPF</span>
-    <h3>Execution Semantics</h3>
-    <p>6,696 emulated semantics cases per CPU (<code>spikes/semantics.py</code>), Node.js WebAssembly validation/execution, and RFC 9669 eBPF VM tests.</p>
-  </div>
+  <section class="v-step" id="lira-lowering-verification">
+    <div>
+      <p class="kicker">04 / Formal proof</p>
+      <h2>What if the test missed an input?</h2>
+      <p>For a chosen instruction and operands, the Z3 solver looks for any starting values that make the CPU model disagree with Lira. If it finds one, those values show how to reproduce the error.</p>
+      <p>A proof covers the modeled behavior of that case. Fiat separately checks which rule branches were exercised and tests the CPU model against Unicorn.</p>
+      <code class="v-cmd">make check-proof ARCH=x64 RULE=add</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>Question for Z3 <span>64-bit addition</span></figcaption>
+      <div class="v-formula"><small>Can these results differ?</small>
+        <div><span>Lira</span><b>≠</b><span>CPU model</span></div>
+      </div>
+      <div class="v-answer"><b>sat</b> Yes. Z3 gives a counterexample.</div>
+      <div class="v-answer"><b>unsat</b> No difference for this case in the model.</div>
+    </figure>
+  </section>
+
+  <section class="v-more">
+    <p class="kicker">Beyond the CPU</p>
+    <h2>Other targets have their own checks</h2>
+    <dl>
+      <div><dt>WebAssembly</dt><dd>Node.js loads and runs the generated modules. The tests compare program output with expected results.</dd><dd><code>make wasm</code></dd></div>
+      <div><dt>eBPF</dt><dd>A virtual machine runs the instructions from Fiat’s ELF object and checks the result.</dd><dd><code>make wave3</code></dd></div>
+      <div><dt>Metal AIR</dt><dd>LLVM 18 reads the bitcode. On a Mac with Metal, <code>make air-gpu</code> also runs kernels on the GPU.</dd><dd><code>make aircheck</code></dd></div>
+      <div><dt>SPIR-V</dt><dd><code>spirv-val</code> checks the generated module against the Vulkan 1.1 rules.</dd><dd><code>make spirvcheck</code></dd></div>
+      <div><dt>Tile IR</dt><dd>NVIDIA’s <code>tileiras</code> compiles the generated kernels into GPU binaries in CI.</dd><dd><code>make tileircheck</code></dd></div>
+    </dl>
+  </section>
+
+  <section class="v-more">
+    <p class="kicker">Technical reference</p>
+    <h2>Reproduce the checks</h2>
+    <p>Run <code>make check</code> on Linux for the full suite. The final line should read <code>ALL GREEN</code>.</p>
+    <nav aria-label="Verification resources"><a href="{REPO_URL}/blob/master/Makefile">Build requirements ↗</a>
+    <a href="{REPO_URL}/actions/workflows/ci.yml">CI runs ↗</a><a href="index.md">Agent reference (.md) ↗</a></nav>
+    <details class="v-details"><summary>Proof coverage, assumptions and test cases</summary>
+      <div class="prose">{evidence_html}</div>
+    </details>
+  </section>
 </div>
 '''
 
@@ -512,7 +574,16 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
 - C99 bootstrap (`seed/fiat0.c`): **{metrics["seed_lines"]} / {metrics["seed_budget"]} lines**
 - Self-hosting: `A = B = C` byte-for-byte (`build/fiat-x64` = {metrics["fiat_x64_kib"]} KiB <= 64 KiB)
 - Cross-build matrix: 9/9 Linux routes (`{{x64, a64, rv64}}^2`) + macOS arm64 + Wasm host byte-identical
-- Conformance suite: **{metrics["conformance_cases"]}** cases; 30,000+ differential fuzz programs; 6,696 semantics cases per CPU.
+- Conformance suite: **{metrics["conformance_cases"]}** cases.
+
+## Reproduce on Linux
+
+- `make selfhost cross` compares successive builds and host/target routes.
+- `make isa` compares native encodings using GNU binutils.
+- `make semantics` compares Unicorn execution with the Python model.
+- `make check-proof ARCH=x64 RULE=add` checks the addition example with Z3.
+- `make prove-models` compares the proof models with Unicorn.
+- `make check` runs the full gate. See the [Makefile]({REPO_URL}/blob/master/Makefile) for dependencies.
 
 {evidence}
 '''
@@ -522,6 +593,8 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
         title='Verification & Proofs',
         description='Compare self-hosted and cross-built binaries byte for byte. See which Lira operand cases Z3 proves.',
         nav='verify',
+        css=['verify.css'],
+        js=['verify.js'],
         body=body,
         markdown=md,
     )
