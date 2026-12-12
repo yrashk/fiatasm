@@ -142,12 +142,20 @@ def check_encoding_mutations():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
     short_branch = ('jlt', ('r6', 'r0', 32))
+    push = ('push', ('r0',))
+    pop = ('pop', ('r0',))
     indirect = ('callr', ('r6',))
     call_offset = 32
     call = ('call', (call_offset,))
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
     for arch, case, pattern, arm, offset, bit in (
+        ('x64', push, 'rule push r:reg', 0, 1, 0x01),
+        ('x64', pop, 'rule pop r:reg', 0, 1, 0x01),
+        ('a64', push, 'rule push r:reg', 0, 0, 0x01),
+        ('a64', pop, 'rule pop r:reg', 0, 0, 0x01),
+        ('rv64', push, 'rule sd [b:reg + o], s:reg', 0, 6, 0x10),
+        ('rv64', pop, 'rule ld d:reg, [b:reg + o]', 0, 0, 0x80),
         ('x64', indirect, 'rule call r:reg', 0, 2, 0x01),
         ('a64', indirect, 'rule blr n:reg', 0, 0, 0x20),
         ('rv64', indirect, 'rule jalr d:reg, s:reg, o', 0, 1, 0x80),
@@ -190,7 +198,12 @@ def check_encoding_mutations():
             effect = 'a missing return address'
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
         expected = ['unsat', 'sat']
-        if case == indirect:
+        if case in (push, pop):
+            # On all three CPUs the low register bit swaps r0 and r1.
+            queries.append(prove.mismatch(arch, case[0], ('r1',), bytes(changed), origin))
+            expected.append('unsat')
+            effect = 'a wrong stack data register'
+        elif case == indirect:
             # Ignore only the next PC. The mutant must still save the right return address.
             end = origin + len(changed)
             state = prove.ARCH_INFO[arch][1](bytes(changed), end, origin)

@@ -74,7 +74,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (23 on RV64, 18 on AArch64, 22 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (25 on RV64, 20 on AArch64, 24 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
@@ -89,6 +89,8 @@ A decoder trained on a wrong displacement encoder can invert the error and recov
 A call can reach the right address and still leave the callee with nowhere to return. Three more mutations replace a direct call with a jump. On x86-64 the jump skips the stack push. On AArch64 it leaves X30 unchanged. On RV64 it writes the return address to X0, which discards it. Wave 7 checks that both versions reach `origin + 32` before it asks Z3 to find a difference. Unicorn checks the corresponding edits to the source rules.
 
 An indirect call can save the right return address and still call the wrong function. On each CPU, the test flips one bit in the register field that selects the target of `callr r6`. Z3 must find a difference. When the test excludes the next program counter from the comparison, Z3 must prove that the remaining state agrees, including the saved return address. Unicorn checks the same register error in the encoder.
+
+A push and a pop can hide each other’s errors if both use the wrong register. Wave 7 checks them separately. On each CPU, flipping the low register bit changes `push r0` to `push r1` and `pop r0` to `pop r1`. Z3 must find a counterexample for the original operand and prove the altered bytes correct for `r1`. On RV64 the bit belongs to the store or load that moves the value. The stack adjustment stays intact.
 
 ### 3.5 Tier 4: run Fiat on its meanings
 
