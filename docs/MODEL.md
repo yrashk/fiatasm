@@ -17,7 +17,7 @@ Lines, each ending in `\n`. The first is `fiat-model 2` (version 2 added annotat
 | `rule HEAD@ID FILE:LINE` ... `end` | a rule: `pat`, then each arm, then its meaning if it has one |
 | `  pat P` | the pattern |
 | `  arm T...` | an arm and its guard (none: `arm` alone), then its body nodes |
-| `  note @WORD T...` / `  note arm K @WORD T...` | an annotation (SPEC 13) on the rule's header, or on arm K's `|` line, in source order; after the arms, before `means` |
+| `  note @WORD T...` / `  note arm K @WORD T...` | an annotation (SPEC 13) on the rule's header, or on arm K's guard line, in source order; after the arms, before `means` |
 | `  means FILE:LINE` | the rule's attached meaning, its lines below |
 | `shape HEAD@ID FILE:LINE` ... `end` | a shape: its lines, `guard`, `body` |
 | `  line P` / `  gap NAME... LO HI` / `  block NAME...` | a statement line, a bounded gap, an open block |
