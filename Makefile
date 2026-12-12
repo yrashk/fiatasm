@@ -161,10 +161,15 @@ check-ssa: ssacheck prove-sequences
 check-means: means
 check-ports: portcheck
 # Agent inner loop. Only check prints ALL GREEN.
-.PHONY: check-quick check-local check-local-plan check-helpers check-meaning check-proof check-model check-ssa-case port-db
+.PHONY: check-site check-quick check-local check-local-plan check-helpers check-meaning check-proof check-model check-ssa-case port-db
 check-helpers:
 	python3 tests/local_check.py
 check-quick: conform lint selfhost
+check-site: build/fiat.wasm
+	tools/site/playground/image/base check
+	python3 tools/site/build
+	@find build/site/assets -type f \( -name '*.js' -o -name '*.mjs' \) \
+		-exec sh -ec 'for file do node --input-type=module --check < "$$file" || { echo "$$file" >&2; exit 1; }; done' sh {} +
 check-local-plan:
 	@python3 tools/local_checks.py
 check-local:

@@ -10,6 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from local_checks import changed, select
 from port_db import database
 
+web = ['site/assets/verify.css', 'tools/site/sitegen/pages.py', 'tools/site/build', 'tools/site/guides.toml']
+for linux in (True, False):
+    assert select(web, linux) == ['check-site']
+    for other in ('src/fiat-x64.fi', 'tools/site/playground/image/base', 'tools/site/playground/playground.toml',
+                  'tools/site/new-tool', '.github/workflows/ci.yml', 'tests/repl.py', 'docs/SSA.md', 'unknown'):
+        assert select([*web, other], linux) == ['check']
 assert select([], True) == ['check-quick']
 assert select(['AGENTS.md', 'docs/PORTS.md'], True) == ['check-quick']
 assert select(['tests/ssa/test.fi', 'spikes/ssa_fuzz.py', 'tools/mcheck.py'], True) == [

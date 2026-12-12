@@ -4,7 +4,7 @@ Read this file, [`STATUS.md`](STATUS.md), [`DECISIONS.md`](DECISIONS.md), [`docs
 
 ## Core rules
 
-1. Run `make conform` (inner loop) or `make check` (gate) before changing anything. `make check` must end `ALL GREEN`.
+1. For website-only work, use the website checks below. Otherwise run `make conform` (inner loop) or `make check` (gate) before changing anything. `make check` must end `ALL GREEN`.
 2. `SPEC.md` is normative. `src/fiat-*.fi` (the self-hosted Lira core) and `seed/fiat0.c` (the C99 bootstrap and reference CLI) both implement it. If any two disagree, decide which is wrong, fix all, and add a case to `tests/cases.txt`. Never let an implementation quietly define the language.
 3. A milestone is done when its gate passes, not when its code exists. Do milestones in order unless `PLAN.md` marks them parallel.
 4. See a test fail before trusting it: break the code it guards once.
@@ -24,7 +24,11 @@ Read this file, [`STATUS.md`](STATUS.md), [`DECISIONS.md`](DECISIONS.md), [`docs
 
 ## Fast two-loop testing
 
-Run `make check-quick` after each edit. It runs conformance, lint and the self-host byte comparison. Reuse the checkout and `build/fiatm-cache` between edits.
+**Website only.** Run `make check-site` before and after editing files under `site/` or `tools/site/sitegen/`, or editing `tools/site/build` or `tools/site/guides.toml`. It builds the Wasm assembler and the offline site, checks internal links, validates the playground definition and parses the JavaScript. Check changed layouts on desktop and mobile.
+
+Before pushing, fetch the destination branch and run `CHECK_BASE=origin/master make check-local-plan` (substitute the destination if different). Only an exact `check-site` result permits `make check-site` in place of the full gate. Mixed changes, playground image inputs, workflow edits and missing history require the full gate.
+
+For other work, run `make check-quick` after each edit. It runs conformance, lint and the self-host byte comparison. Reuse the checkout and `build/fiatm-cache` between edits.
 
 For a known change, run the narrowest check that can catch a mistake.
 
@@ -44,7 +48,7 @@ Keep the small database fixture cold in `make portcheck`. Use the C port's datab
 
 Run `make check-local-plan` to see the targets for staged, unstaged and untracked files. `make -j3 check-local` runs them. Set `CHECK_BASE=origin/master` to include committed changes since the merge base. A clean checkout runs the quick checks. Shared sources (including `lib/`), unknown paths and unavailable Git history select the full gate. Use the focused commands above while editing those sources.
 
-Before finishing a milestone or pushing, run `make check` (`make -j3 check` on Linux). Require `ALL GREEN`. The provers already use several CPUs. If multiple agents share a machine, bound each prover with `PROVE_JOBS` and decoder learning with `FIATM_JOBS`.
+Except for the website-only case above, before finishing a milestone or pushing, run `make check` (`make -j3 check` on Linux). Require `ALL GREEN`. The provers already use several CPUs. If multiple agents share a machine, bound each prover with `PROVE_JOBS` and decoder learning with `FIATM_JOBS`.
 
 ## Self-improvement (`docs/LESSONS.md`)
 
