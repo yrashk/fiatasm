@@ -86,6 +86,20 @@ def check_address_coverage():
         assert f'rule {rule} {detail}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing PC-relative address case')
 
+def check_address_encodings():
+    case = ('lea', ('r6', 32))
+    # Flip a displacement bit in the traced RIP-relative LEA, ADR, or AUIPC.
+    # mcheck plants the source-level errors and checks against an emulator.
+    # This check feeds wrong bytes to the decoder trained on the original rules.
+    for arch, offset, bit in (('x64', 3, 0x01), ('a64', 3, 0x20), ('rv64', 1, 0x10)):
+        (code, origin, _), = prove.assemble(arch, [case], FIAT)
+        changed = bytearray(code)
+        changed[offset] ^= bit
+        queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
+        results = prove.solve(arch, queries)
+        assert results == ['unsat', 'sat'], f'{arch} lea: {code.hex()} -> {changed.hex()}: {results}'
+        print(f'ok  {arch} Z3 found a counterexample for a PC-relative displacement bit flip')
+
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
@@ -96,6 +110,7 @@ def main():
     check_memory_coverage()
     check_compare_coverage()
     check_address_coverage()
+    check_address_encodings()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.
