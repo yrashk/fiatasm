@@ -24,7 +24,7 @@ Everything is decided by assembling statements, so the database knows only what 
 
 ## Encoding with a form
 
-For operand values that take the form's path: bytes = base bytes XOR the columns of the bits in which each operand differs from its base. A register must be in `regs`. A number v ≥ 0 must differ from the base only in learned bits. A negative v needs `neg` with v ≥ neg, and adds `sign`: bytes = base XOR columns((v XOR base) masked to learned bits) XOR sign. A generator tries a rule's forms in order and falls back to the engine when none applies, and always for **pc** forms.
+For operand values that take the form's path: bytes = base bytes XOR the columns of the bits in which each operand differs from its base. A register must be in `regs`. A number v is encoded by its 64-bit difference from the base when that differs only in learned bits, whatever v's sign. Otherwise a negative v needs `neg` with v ≥ neg, and adds `sign`: bytes = base XOR columns((v XOR base) masked to learned bits) XOR sign. A generator tries a rule's forms in order and falls back to the engine when none applies, and always for **pc** forms.
 
 ## Format
 

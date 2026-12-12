@@ -163,6 +163,14 @@ NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 ifeq ($(shell test "$(NODE_MAJOR)" -ge 22 2>/dev/null && echo y),y)
 PORTS += ports/ts/fiat-ts
 endif
+# Rule databases and generated encoders on the cores' libraries (docs/RULEDB.md, docs/ENCODERS.md): slow, not in check.
+encodercheck: fiat0
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
+	for t in x64 a64 rv64; do \
+	  ports/c/fiat-c --rule-db lib/$$t.fi "$$dir/$$t.db"; \
+	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$dir/$$t.db"; \
+	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$dir/$$t.db" ports/python/fiat-py; \
+	done
 portcheck: fiat0
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for p in $(PORTS); do \
@@ -173,6 +181,7 @@ portcheck: fiat0
 	  done; \
 	done
 	python3 tests/ruledb_check.py $(PORTS)
+	python3 tests/encoder_check.py ports/python/fiat-py
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)
@@ -345,4 +354,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: all fiat0 smoke check lint portcheck portperf regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
+.PHONY: all fiat0 smoke check lint portcheck portperf encodercheck regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means

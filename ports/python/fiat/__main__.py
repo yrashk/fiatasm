@@ -6,6 +6,7 @@ on stderr and exits 1.
 --dump-model writes the canonical model (docs/MODEL.md) to OUT instead of assembling.
 --emit-code writes a Python module that builds the model directly (docs/CODEGEN.md).
 --rule-db writes the rule database (docs/RULEDB.md) of the library IN.fi to OUT.
+--emit-encoder writes a Python encoder module (docs/ENCODERS.md) generated from the rule database IN.
 --query Q writes the answer to query Q (docs/QUERY.md) to OUT instead of assembling.
 """
 from __future__ import annotations
@@ -17,13 +18,13 @@ from .cli import report, run_main
 from .engine import assemble
 from .tokens import FiatDie, FiatErrors
 
-USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code | --rule-db | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n'
+USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code | --rule-db | --emit-encoder | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n'
 
 
 def main(argv: list[str]) -> int:
     a, overlays, backend, mode, q = 1, [], None, None, None
-    while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model', '--emit-code', '--rule-db', '--query'):
-        if argv[a] in ('--dump-model', '--emit-code', '--rule-db'):
+    while a + 1 < len(argv) and argv[a] in ('--with', '--backend', '--dump-model', '--emit-code', '--rule-db', '--emit-encoder', '--query'):
+        if argv[a] in ('--dump-model', '--emit-code', '--rule-db', '--emit-encoder'):
             mode = argv[a]; a += 1; continue
         if argv[a] == '--with': overlays.append(argv[a + 1])
         elif argv[a] == '--query': q = argv[a + 1]
@@ -39,6 +40,10 @@ def main(argv: list[str]) -> int:
         elif mode == '--dump-model':
             from .model import dump
             image = dump(src, overlays).encode('latin-1')
+        elif mode == '--emit-encoder':
+            from .encoder import emit as emit_encoder
+            with open(src, encoding='latin-1') as f:
+                image = emit_encoder(f.read(), os.path.basename(src)).encode('latin-1')
         elif mode == '--rule-db':
             from .ruledb import build
             image = build(src).encode('latin-1')

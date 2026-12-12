@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Run a generated Python encoder (docs/ENCODERS.md, the check protocol).
+
+usage: fiat-py-encrun ENCODER.py < REQUESTS
+Each request line is `RULE-ID<TAB>ARG...`: a register by name, a number in decimal. Each answer line is the
+bytes as lowercase hex, `-` for none (no form covers the operands), or `?` for a rule without a function.
+"""
+import importlib.machinery, importlib.util, sys
+
+loader = importlib.machinery.SourceFileLoader('encoder', sys.argv[1])   # any file name, .py or not
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader('encoder', loader))
+loader.exec_module(m)
+out = []
+for line in sys.stdin:
+    w = line.rstrip('\n').split('\t')
+    f = m.BY_ID.get(w[0])
+    if f is None: out.append('?'); continue
+    args = [a if not (a[:1].isdigit() or a[:1] == '-') else int(a) for a in w[1:]]
+    b = f(*args)
+    out.append('-' if b is None else b.hex())
+sys.stdout.write(''.join(l + '\n' for l in out))

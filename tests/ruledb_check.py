@@ -83,7 +83,7 @@ def encode(f, vals, regval):
             mask = sum(1 << b for b in o['cols'])
             d = (v ^ base) & M64
             sign = None
-            if v < 0:
+            if d & ~mask and v < 0:   # outside the learned bits: the negative range
                 d &= mask; sign = o['sign']
         b = 0
         while d:
