@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
+#include "cli_output.h"
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -71,15 +71,6 @@ static int64_t fs_read(int64_t h, void *b, int64_t n) { return read((int)h, b, (
 static int64_t fs_write(int64_t h, const void *b, int64_t n) { return write((int)h, b, (size_t)n); }
 static int64_t fs_close(int64_t h) { return close((int)h); }
 
-static int write_out_file(const char *path, const uint8_t *data, size_t n) {
-  FILE *fp = fopen(path, "wb");
-  if (!fp) return 1;
-  if (n && fwrite(data, 1, n, fp) != n) { fclose(fp); return 1; }
-  fclose(fp);
-  chmod(path, 0755);
-  return 0;
-}
-
 static int run_in_process(const char *in_path, const char *out_path) {
   fiat_dev dev;
   memset(&dev, 0, sizeof dev);
@@ -94,7 +85,7 @@ static int run_in_process(const char *in_path, const char *out_path) {
     return 1;
   }
   fiat_bytes o = fiat_out(f);
-  int w = write_out_file(out_path, o.data, (size_t)o.size);
+  int w = write_output(out_path, o.data, (size_t)o.size, 1);
   fiat_free(f);
   return w;
 }
@@ -134,7 +125,7 @@ int main(int argc, char **argv) {
             }
             free(rp); rp = NULL;
             if (st == ST_OK && rpc(sfd, 3, OP_OUT, NULL, 0, &st, &rp, &rn) == 0 && st == ST_OK) {
-              int w = write_out_file(out_path, rp, rn);
+              int w = write_output(out_path, rp, rn, 1);
               free(rp); close(sfd);
               return w;
             }
