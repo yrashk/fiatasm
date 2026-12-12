@@ -1,5 +1,5 @@
 // cli.hpp – what the two command-line programs share (src/main.cpp, src/genrun.cpp): running on
-// a big stack, reporting errors as fiat0 does, writing OUT.
+// a big stack, reporting errors as fiat0 does, writing OUT, running independent jobs in parallel.
 //
 // Layer: CLI, outside the header-only library. POSIX only (pthread stack size, chmod).
 // Contract: on failure print "fiat: " and the diagnostics or the fatal message on stderr and
@@ -7,7 +7,14 @@
 #pragma once
 #include <pthread.h>
 #include <sys/stat.h>
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <mutex>
+#include <thread>
+#include <vector>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -54,6 +61,47 @@ template <class F> [[nodiscard]] std::optional<std::string> attempt(F &&make) {
   if (!started) return job.f();
   pthread_join(t, nullptr);
   return job.rc;
+}
+
+// A fiat::Map that runs body(i) for i in [0, n) on up to jobs threads, each on a 1 GiB stack, taking
+// indexes from a shared counter; those that cannot start leave the work to the others and this one.
+[[nodiscard]] inline std::function<void(size_t, const std::function<void(size_t)> &)> parallel(size_t jobs) {
+  return [jobs](size_t n, const std::function<void(size_t)> &body) {
+    struct Job { const std::function<void(size_t)> *body; size_t n; std::atomic<size_t> next{0}; std::exception_ptr err; std::mutex mu; };
+    Job job{&body, n, {}, {}, {}};
+    auto work = [](void *p) -> void * {
+      auto *j = static_cast<Job *>(p);
+      for (size_t i; (i = j->next.fetch_add(1)) < j->n;) {
+        try {
+          (*j->body)(i);
+        } catch (...) {
+          const std::lock_guard g(j->mu);
+          if (!j->err) j->err = std::current_exception();
+        }
+      }
+      return nullptr;
+    };
+    std::vector<pthread_t> ts;
+    for (size_t k = 1; k < std::min(jobs, n); k++) {
+      pthread_attr_t at;
+      pthread_attr_init(&at);
+      pthread_attr_setstacksize(&at, size_t{1} << 30);
+      pthread_t t;
+      if (pthread_create(&t, &at, work, &job) == 0) ts.push_back(t);
+      pthread_attr_destroy(&at);
+    }
+    work(&job);
+    for (pthread_t t : ts) pthread_join(t, nullptr);
+    if (job.err) std::rethrow_exception(job.err);
+  };
+}
+
+// FIAT_JOBS, or the CPU count.
+[[nodiscard]] inline size_t jobs() {
+  const char *e = std::getenv("FIAT_JOBS");
+  const long v = e && *e ? std::strtol(e, nullptr, 10) : 0;
+  if (v > 0) return static_cast<size_t>(v);
+  return std::max(1u, std::thread::hardware_concurrency());
 }
 
 }  // namespace fiat::cli

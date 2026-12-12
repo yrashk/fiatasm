@@ -1,14 +1,17 @@
 // main.cpp – fiat0-compatible CLI over fiat/engine.hpp:
-//   fiat-cpp [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
+//   fiat-cpp [--dump-model | --emit-code | --rule-db | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]
 // Writes OUT and exits 0, or prints "fiat: " and the diagnostics on stderr and exits 1.
 // --dump-model writes the canonical model (docs/MODEL.md, fiat/dump.hpp) to OUT instead of assembling.
 // --emit-code writes C++ that builds the model directly (docs/CODEGEN.md, fiat/codegen.hpp).
+// --rule-db writes the rule database of the library IN.fi (docs/RULEDB.md, fiat/ruledb.hpp) to OUT,
+// probing on FIAT_JOBS threads (default: the CPU count); --with and ARGs are ignored, as in the reference.
 // --query Q writes the answer to query Q (docs/QUERY.md, fiat/query.hpp) to OUT instead of assembling.
 #include <span>
 #include <vector>
 #include <fiat/codegen.hpp>
 #include <fiat/dump.hpp>
 #include <fiat/query.hpp>
+#include <fiat/ruledb.hpp>
 #include "cli.hpp"
 
 namespace {
@@ -17,18 +20,19 @@ int run(std::span<const std::string> argv) {
   std::vector<std::string> overs;
   std::string mode;
   std::optional<std::string> q;
-  while (a + 1 < argv.size() && (argv[a] == "--with" || argv[a] == "--dump-model" || argv[a] == "--emit-code" || argv[a] == "--query")) {
-    if (argv[a] == "--dump-model" || argv[a] == "--emit-code") { mode = argv[a]; a++; continue; }
+  while (a + 1 < argv.size() && (argv[a] == "--with" || argv[a] == "--dump-model" || argv[a] == "--emit-code" || argv[a] == "--rule-db" || argv[a] == "--query")) {
+    if (argv[a] == "--dump-model" || argv[a] == "--emit-code" || argv[a] == "--rule-db") { mode = argv[a]; a++; continue; }
     (argv[a] == "--with" ? overs.emplace_back() : q.emplace()) = argv[a + 1];
     a += 2;
   }
-  if (argv.size() < a + 2) { fiat::cli::say("usage: fiat-cpp [--dump-model | --emit-code | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n"); return 2; }
+  if (argv.size() < a + 2) { fiat::cli::say("usage: fiat-cpp [--dump-model | --emit-code | --rule-db | --query Q] [--with RULES.fi]... IN.fi OUT [ARG...]\n"); return 2; }
   const std::string &in = argv[a];
   const std::vector<std::string> args(argv.begin() + static_cast<ptrdiff_t>(a) + 2, argv.end());
   auto image = fiat::cli::attempt([&] {
     if (q) return fiat::query(in, *q, args, overs);
     if (mode == "--dump-model") return fiat::dump_model(in, overs);
     if (mode == "--emit-code") return fiat::emit_code(in, overs);
+    if (mode == "--rule-db") return fiat::rule_db(in, fiat::cli::parallel(fiat::cli::jobs()));
     return fiat::assemble(in, args, overs);
   });
   return image && fiat::cli::write_out(argv[a + 1], *image, true) ? 0 : 1;
