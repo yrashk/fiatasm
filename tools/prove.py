@@ -411,6 +411,7 @@ def inherited_native_operands(arch):
             **{f'rule {op} d:reg, n': (op,) for op in shifts},
             'rule push r:reg': ('push',),
             'rule pop r:reg': ('pop',),
+            'rule call r:reg': ('callr',),
             'rule call t': (),
             'rule x.rr op, r, b': x64_binary,
         },

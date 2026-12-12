@@ -131,15 +131,26 @@ def check_constant_operands():
     print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
 
 
+def check_indirect_call_coverage():
+    for arch, rule in (('x64', 'call r:reg'), ('a64', 'blr n:reg'), ('rv64', 'jalr d:reg, s:reg, o')):
+        cases = [case for case in prove.inputs(arch) if case[0] == 'callr' and case[1] != ('r6',)]
+        diagnostics = missing_coverage(arch, cases)
+        assert f'rule {rule} missing 1 required operand case (first: callr r6)' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing indirect-call register')
+
 def check_encoding_mutations():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
     short_branch = ('jlt', ('r6', 'r0', 32))
+    indirect = ('callr', ('r6',))
     call_offset = 32
     call = ('call', (call_offset,))
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
     for arch, case, pattern, arm, offset, bit in (
+        ('x64', indirect, 'rule call r:reg', 0, 2, 0x01),
+        ('a64', indirect, 'rule blr n:reg', 0, 0, 0x20),
+        ('rv64', indirect, 'rule jalr d:reg, s:reg, o', 0, 1, 0x80),
         ('x64', call, 'rule call t', 0, 0, 0x01),
         ('a64', call, 'rule bl t', 0, 3, 0x80),
         ('rv64', call, 'rule jal d:reg, t', 0, 0, 0x80),
@@ -178,8 +189,18 @@ def check_encoding_mutations():
                 )
             effect = 'a missing return address'
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
+        expected = ['unsat', 'sat']
+        if case == indirect:
+            # Ignore only the next PC. The mutant must still save the right return address.
+            end = origin + len(changed)
+            state = prove.ARCH_INFO[arch][1](bytes(changed), end, origin)
+            writes, mem, _, assumes = prove.expected(arch, *case, origin, end)
+            queries.append(prove.state_mismatch(arch, state, (writes, mem, state.cond_pc, assumes),
+                                                watch_link=True))
+            expected.append('unsat')
+            effect = 'a wrong target register'
         results = prove.solve(arch, queries)
-        assert results == ['unsat', 'sat'], f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
+        assert results == expected, f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
         print(f'ok  {witness}: Z3 found a counterexample for {effect} in {pattern} arm {arm + 1}')
 
 def main():
@@ -194,6 +215,7 @@ def main():
     check_compare_coverage()
     check_address_coverage()
     check_cset_shift_coverage()
+    check_indirect_call_coverage()
     check_encoding_mutations()
 
     with tempfile.TemporaryDirectory() as td:
