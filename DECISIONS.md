@@ -116,3 +116,9 @@ Newest first. Date, what, why, what would change it.
 - **What:** `build/fiat` provenance and `--why` JSON rule records carry `"kind": "rule"` or `"kind": "shape"`. Shape ids are the model's `head@hash`, not `shape@hash`.
 - **Why:** one identity per rule or shape everywhere (`#143`); kind is a separate field, not a prefix.
 - **Would change it:** nothing foreseen.
+
+## 2026-12-12 – Port speed is guarded by ratio to fiat0
+
+- **What:** `make portperf` (`tools/port_perf.py`) fails when a port's best-of-3 time on a self-hosted core, divided by `fiat0`'s in the same run, exceeds 1.3x its baseline in `tests/port_perf.json` (plus 0.05 s slack for sub-second builds). It is required for every idiomatic-pass commit, and kept out of `make check`.
+- **Why:** the idiomatic refactor must not silently give back the speed work. A ratio to `fiat0` cancels machine speed and steady load; absolute times do not. Timing under a loaded gate flakes, so it is not in `check`.
+- **Would change it:** a quiet CI runner, then it could join `check`; or a benchmark suite broader than the three cores.

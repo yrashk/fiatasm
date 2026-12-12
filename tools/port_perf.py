@@ -3,7 +3,8 @@
 
 Times each port building src/fiat-{x64,a64,rv64}.fi, best of N, and divides by build/fiat0's
 best time in the same run, so machine speed and steady load mostly cancel. Fails when a
-ratio exceeds its baseline in tests/port_perf.json by more than --tolerance (default 1.3x).
+ratio exceeds its baseline in tests/port_perf.json by more than --tolerance (default 1.3x)
+and the time exceeds the baseline's by more than SLACK seconds.
 
   tools/port_perf.py [--runs N] [--tolerance X] [--record] PORT...
 --record rewrites the baseline for the ports given. Run on an otherwise idle machine.
@@ -13,6 +14,7 @@ import argparse, json, os, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORES = ['x64', 'a64', 'rv64']
 BASE = os.path.join(ROOT, 'tests', 'port_perf.json')
+SLACK = 0.05
 
 
 def best(cmd, runs):
@@ -49,7 +51,8 @@ def main():
                 if a.record:
                     base[key] = round(ratio, 3); print(f'record {key}: {t:.2f}s = {ratio:.2f}x fiat0'); continue
                 if key not in base: print(f'new    {key}: {t:.2f}s = {ratio:.2f}x fiat0 (no baseline)'); continue
-                ok = ratio <= base[key] * a.tolerance
+                # Sub-second builds are noisy: also allow SLACK seconds over the scaled baseline.
+                ok = ratio <= base[key] * a.tolerance or t <= base[key] * ref[c] + SLACK
                 bad += not ok
                 print(f"{'ok    ' if ok else 'SLOWER'} {key}: {t:.2f}s = {ratio:.2f}x fiat0, baseline {base[key]:.2f}x")
     if a.record:

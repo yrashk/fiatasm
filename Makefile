@@ -175,6 +175,9 @@ portcheck: fiat0
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)
+# Port speed guard (tools/port_perf.py): no port slower than 1.3x its baseline. Not in check: timing needs an idle machine.
+portperf: fiat0
+	python3 tools/port_perf.py $(PORTS)
 build/fiat-x64: src/fiat-x64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
 	$(F) $< $@
 build/fiat-a64: src/fiat-a64.fi src/*.fi lib/*.fi lib/gen/*.fi build/fiat0
@@ -264,8 +267,10 @@ LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o
-build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a ports/c/src/fiatport.c ports/c/include/fiatport.h
-	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include src/fiat_cli.c ports/c/src/fiatport.c build/libfiat.a -o $@
+# The C port's library: every source but its two mains (ports/c may split fiatport.c).
+PORT_C_SRC = $(filter-out ports/c/src/main.c ports/c/src/genrun.c,$(wildcard ports/c/src/*.c))
+build/fiat: src/fiat_cli.c include/fiat.h build/libfiat.a $(PORT_C_SRC) $(wildcard ports/c/include/*.h ports/c/src/*.h)
+	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include src/fiat_cli.c $(PORT_C_SRC) build/libfiat.a -o $@
 libfiat: build/libfiat.a build/fiat-x64 build/libfiat_blob_a64.h
 	$(CC) -std=c99 -O2 -Wall -Wextra spikes/libfiat_test.c build/libfiat.a -o build/libfiat_test-x64
 	build/libfiat_test-x64 10000 build/fiat-x64
@@ -338,4 +343,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: all fiat0 smoke check lint portcheck regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
+.PHONY: all fiat0 smoke check lint portcheck portperf regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means

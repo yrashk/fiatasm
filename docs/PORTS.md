@@ -176,6 +176,7 @@ All five ports are at L4 (L3 is planned).
 ## Changing a port
 
 - The inner loop is `python3 tests/run.py ports/<lang>/fiat-<lang>` plus the model check.
+- **Speed is a gate too.** `make portperf` (`tools/port_perf.py`) times every port on the three cores against `tests/port_perf.json`, as a ratio to `fiat0` in the same run, and fails at more than 1.3x the baseline. Run it on an idle machine before committing a refactor; rerun with `--runs 5` before believing a failure. Re-record (`--record`) only for a deliberate, explained change.
 - The gate is `make portcheck`. It runs every port whose toolchain is present, the Python backend wrapper, the model check and the codegen check. Run `make check` before pushing.
 - A change to shared behaviour lands in all five ports and `fiat0` at once, with a case.
 - When several agents work on ports in parallel, first commit the reference, the fixture and the checker. Then brief each agent once (`docs/LESSONS.md`).

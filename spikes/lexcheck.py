@@ -4,14 +4,14 @@ LEX = re.compile(r'''(?P<ws>[ \t\r]+|;.*)|(?P<num>0[xX][0-9a-fA-F_]+|0[bB][01_]+
 |(?P<op>=>|<<|>>|==|!=|<=|>=|[-+*/%&|^~!<>=()\[\],:$@#{}?])''', re.X)
 def ref(p):
     h, n = 0xcbf29ce484222325, 0
-    for l in open(p):
+    for l in open(p, encoding='latin-1'):   # Fiat lexes bytes: one char per byte
         i = 0
         l = l.rstrip('\n')
         while i < len(l):
             m = LEX.match(l, i); i = m.end()
             if m.lastgroup == 'ws': continue
             n += 1
-            for b in m.group().encode() + b'\n': h = ((h ^ b) * 0x100000001b3) % 2**64
+            for b in m.group().encode('latin-1') + b'\n': h = ((h ^ b) * 0x100000001b3) % 2**64
     return f'{h:016x} {n:016x}'
 bad = 0
 for p in sorted(glob.glob('**/*.fi', recursive=True)):
