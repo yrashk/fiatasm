@@ -29,6 +29,27 @@ static void *xrealloc(void *p, size_t n) {
   if (!p) { fprintf(stderr, "fm: out of memory\n"); exit(2); }
   return p;
 }
+/* Bound IR (fm_bind) is tracked in a region so fm_body_free can release one binding whole: binding shares
+ * constants, captures and statements between branches, so its nodes do not form a tree that could be walked and
+ * freed. Only nodes made while binding are tracked; names stay interned and meanings stay as read. */
+typedef struct { void **p; int n, cap; } Region;
+static Region *g_rg;
+static void *track(void *p) {
+  if (g_rg) {
+    if (g_rg->n == g_rg->cap) { g_rg->cap = g_rg->cap ? 2 * g_rg->cap : 64; g_rg->p = xrealloc(g_rg->p, sizeof *g_rg->p * (size_t)g_rg->cap); }
+    g_rg->p[g_rg->n++] = p;
+  }
+  return p;
+}
+static void *tmalloc(size_t n) { return track(xmalloc(n)); }
+static void *trealloc(void *old, size_t n) {   /* a vector made while binding moves; one made before is not tracked */
+  void *p = xrealloc(old, n);
+  if (g_rg) {
+    if (!old) track(p);
+    else for (int i = g_rg->n - 1; i >= 0; i--) if (g_rg->p[i] == old) { g_rg->p[i] = p; break; }
+  }
+  return p;
+}
 #define PUSH(arr, n, cap, x) do { if ((n) == (cap)) { (cap) = (cap) ? 2 * (cap) : 8; \
   (arr) = xrealloc((arr), sizeof *(arr) * (cap)); } (arr)[(n)++] = (x); } while (0)
 
@@ -178,7 +199,7 @@ static int func_arity(const char *f) {
   return fm_ieee_arity(f);
 }
 
-static fm_x *xnew(int k) { fm_x *x = xmalloc(sizeof *x); x->k = k; return x; }
+static fm_x *xnew(int k) { fm_x *x = tmalloc(sizeof *x); x->k = k; return x; }
 static fm_x *xk(u64 v) { fm_x *x = xnew(X_K); x->v = v; return x; }
 
 typedef struct { const fm_tok *t; int n, p; const char *where; int bad; } Px;
@@ -262,8 +283,8 @@ static int split_args(const fm_tok *t, int n, int *lo, int *hi, int max) {
   return parts + 1;
 }
 
-static fm_s *snew(int k) { fm_s *s = xmalloc(sizeof *s); s->k = k; return s; }
-static void bpush(fm_body *b, fm_s *s) { b->v = xrealloc(b->v, sizeof *b->v * (size_t)(b->n + 1)); b->v[b->n++] = s; }
+static fm_s *snew(int k) { fm_s *s = tmalloc(sizeof *s); s->k = k; return s; }
+static void bpush(fm_body *b, fm_s *s) { b->v = trealloc(b->v, sizeof *b->v * (size_t)(b->n + 1)); b->v[b->n++] = s; }
 
 static fm_s *parse_stmt(const fm_tok *t, int n, const char *where) {
   if (n && is_word(&t[0], "trap")) {
@@ -921,7 +942,7 @@ static fm_x *name_free(Bx *B, fm_x *e) {
   if (e->k == X_UN) { fm_x *x = xnew(X_UN); x->s = e->s; x->a = name_free(B, e->a); return B->bad ? NULL : x; }
   if (e->k == X_BIN) { fm_x *x = xnew(X_BIN); x->s = e->s; x->a = name_free(B, e->a); x->b = name_free(B, e->b); return B->bad ? NULL : x; }
   if (e->k == X_CALL) {
-    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = xmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
+    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = tmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
     for (int i = 0; i < e->nargs; i++) { x->args[i] = name_free(B, e->args[i]); if (B->bad) return NULL; }
     return x;
   }
@@ -986,7 +1007,7 @@ static fm_x *fix(Bx *B, fm_x *e) {
     x->b = fix(B, e->b); return B->bad ? NULL : fold(B, x);
   }
   if (e->k == X_CALL) {
-    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = xmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
+    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = tmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
     for (int i = 0; i < e->nargs; i++) { x->args[i] = fix(B, e->args[i]); if (B->bad) return NULL; }
     return fold(B, x);
   }
@@ -1030,11 +1051,11 @@ static fm_x *expr(Bx *B, fm_x *e) {
       }
       fm_x *in = e->args[0];
       char nm[64]; snprintf(nm, sizeof nm, "fexc.%s", in->s);
-      fm_x *x = xnew(X_CALL); x->s = I(nm); x->nargs = in->nargs; x->args = xmalloc(sizeof *x->args * (size_t)(in->nargs + 1));
+      fm_x *x = xnew(X_CALL); x->s = I(nm); x->nargs = in->nargs; x->args = tmalloc(sizeof *x->args * (size_t)(in->nargs + 1));
       for (int i = 0; i < in->nargs; i++) { x->args[i] = expr(B, in->args[i]); if (B->bad) return NULL; }
       return fold(B, x);
     }
-    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = xmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
+    fm_x *x = xnew(X_CALL); x->s = e->s; x->nargs = e->nargs; x->args = tmalloc(sizeof *x->args * (size_t)(e->nargs + 1));
     for (int i = 0; i < e->nargs; i++) { x->args[i] = expr(B, e->args[i]); if (B->bad) return NULL; }
     return fold(B, x);
   }
@@ -1129,15 +1150,27 @@ static fm_body ends_at_trap(fm_body b) {
   return out;
 }
 
+typedef struct { fm_body body; Region rg; } Bound;   /* body first: fm_body_free casts back */
+
 fm_body *fm_bind(fm_lib *L, fm_meaning *m, fm_found *f, const fm_label *labels, int nlabels) {
   Bx B; memset(&B, 0, sizeof B);
   B.L = L; B.m = m; B.f = f; B.labels = labels; B.nlabels = nlabels;
   g_err[0] = 0;
+  Bound *r = xmalloc(sizeof *r);
+  Region *was = g_rg; g_rg = &r->rg;
   fm_body out = {0};
-  if (!stmts(&B, &m->body, &out)) return NULL;
-  fm_body *r = xmalloc(sizeof *r);
-  *r = ends_at_trap(out);
-  return r;
+  int ok = stmts(&B, &m->body, &out);
+  if (ok) r->body = ends_at_trap(out);
+  g_rg = was;
+  if (!ok) { fm_body_free(&r->body); return NULL; }
+  return &r->body;
+}
+
+void fm_body_free(fm_body *b) {
+  if (!b) return;
+  Bound *r = (Bound *)b;
+  for (int i = 0; i < r->rg.n; i++) free(r->rg.p[i]);
+  free(r->rg.p); free(r);
 }
 
 /* ------------------------------------------------------------------ Python notation */

@@ -273,13 +273,18 @@ fm_code *fm_compile(fm_mach *m, const fm_stmt *run, int n, int dflags) {
     X.m = m; X.c = c; X.here = run[k].at; X.size = run[k].size;
     st(&X, bodies ? &bodies[k] : run[k].ir);
     emit(c, O_STEP);
-    if (X.bad) { fm_seterr("cannot compile %s (unknown register or state)", run[k].text ? run[k].text : "?"); return NULL; }
+    if (X.bad) { fm_seterr("cannot compile %s (unknown register or state)", run[k].text ? run[k].text : "?"); fm_code_free(c); return NULL; }
     c->end = run[k].at + (u64)run[k].size;
   }
   c->steps = n;
   return c;
 }
 u64 fm_code_end(fm_code *c) { return c->end; }
+void fm_code_free(fm_code *c) {
+  if (!c) return;
+  for (int i = 0; i < c->nchunks; i++) free(c->chunks[i]);
+  free(c->chunks); free(c->ops); free(c);
+}
 
 /* ---- running */
 

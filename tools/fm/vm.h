@@ -32,6 +32,7 @@ typedef struct fm_code fm_code;
 fm_code *fm_compile(fm_mach *, const fm_stmt *run, int n, int dead_flags);
 /* Run it. Returns 0 and sets *npc (the next pc), *trap (NULL: none) and *steps; -1 on a fault (m->fault). */
 int fm_exec(fm_mach *, fm_code *, u64 *npc, const char **trap, int *steps);
+void fm_code_free(fm_code *);               /* frees what fm_compile returned (NULL is fine) */
 u64 fm_code_end(fm_code *);                 /* the address after the last statement */
 
 /* IR walking helpers */

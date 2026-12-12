@@ -12,9 +12,10 @@
  * encodings not linear in it (AArch64 LSL as UBFM).
  *
  * Invariants.
- * - Same answers as tools/dis.py: same probes in the same order, same tables in the same order (stable sort by
- *   length, longest first), same memo keys. Operand values are exact (signed 128-bit; Python ints are
- *   unbounded, but no learned value leaves +-2^65), words and column masks are arbitrary-width bit vectors.
+ * - Same tables as tools/dis.py (now removed): same probes in the same order, same tables in the same order
+ *   (stable sort by length, longest first). Operand values are exact (signed 128-bit; no learned value leaves
+ *   +-2^65), words and column masks are arbitrary-width bit vectors. Unlike dis.py, a free operand prints as its
+ *   field's own bits, sign-extended (solve, `canon`), when that text assembles to the same bytes.
  * - Deterministic: no hash order or addresses reach the output. Floors plans are tried in first-seen order
  *   (`()` first); dis.py iterates a Python set there, whose order depends on PYTHONHASHSEED.
  * - One deliberate difference: a table whose encoding is empty (L = 0, e.g. `rt.forget_vol` in rv64) never
@@ -1263,7 +1264,12 @@ static int finish(fm_dis *d, const char *x, const uint8_t *data, int L, u64 pc, 
 
 /* The text table ti solves the first bytes to (in d->tb), or NULL: too short, no solution, or a value no
    register of its class has. q and v are scratch of the sizes fm_dis_one allocates. */
-static const char *solve(fm_dis *d, int ti, const u64 *dw, u64 *q, i128 *v, int lim, u64 pc) {
+/* canon: a table learned from -1 (a free operand counting down) solves a w-bit field to u - 2^w, with every bit
+   the encoding ignores set (RV64 `auipc` drops the low 12). The source more likely wrote the field's own bits,
+   sign-extended from bit w - 1 (`add x6, x6, 7`, not -4089; `auipc x16, 0`, not 4095), so solve gives that and sets
+   *moved. The caller checks that text first and falls back to the raw one (canon 0) if it does not assemble. */
+static const char *solve(fm_dis *d, int ti, const u64 *dw, u64 *q, i128 *v, int lim, u64 pc, int canon, int *moved) {
+  if (moved) *moved = 0;
   Table *t = &d->t[ti];
   if (t->L > lim || t->L == 0) return NULL;   /* L = 0: see the header */
   const Rule *r = &d->rules[t->rule];
@@ -1281,6 +1287,17 @@ static const char *solve(fm_dis *d, int ti, const u64 *dw, u64 *q, i128 *v, int 
   for (int j = 0; j < t->ncols; j++) if (vbit(mp, j)) v[t->cn[j]] += t->cd[j];
   if (mp != m) free(mp);
   if (t->rel) for (int k = 0; k < r->nfree; k++) v[r->freev[k]] += (i128)pc;
+  if (canon && !t->rel)
+    for (int k = 0; k < r->nfree; k++) {
+      int n = r->freev[k], w = t->tops[n];
+      if (t->base[n] >= 0 || w < 2 || w > 120) continue;
+      /* keep the bits the encoding holds (a column moves them), the rest 0, then sign-extend from bit w - 1 */
+      i128 held = 0;
+      for (int j = 0; j < t->ncols; j++) if (t->cn[j] == n) held |= -t->cd[j];
+      i128 u = v[n] & held;
+      if (u >> (w - 1) & 1) u -= (i128)1 << w;
+      if (u != v[n]) { v[n] = u; if (moved) *moved = 1; }
+    }
   const char *x = text(d, r, v);
   return strchr(x, '?') ? NULL : x;
 }
@@ -1309,22 +1326,28 @@ static int dis_one(fm_dis *d, const uint8_t *data, size_t len, u64 pc, int plain
     int ti = d->ixlist[k];
     Table *t = &d->t[ti];
     const Rule *r = &d->rules[t->rule];
-    const char *x = solve(d, ti, dw, q, v, lim, pc);
+    int moved;
+    const char *x = solve(d, ti, dw, q, v, lim, pc, 1, &moved);
     if (!x) continue;
-    /* the check's answer depends only on the bytes, and on the address for a pc-relative rule */
-    HEnt *e = vkey(d, ti, t->rel ? 1 : 0, pc, data, t->L);
-    if (!e->v) {
-      char *xs = xstrdup(x);
-      char *res = xmalloc(1);
-      res[0] = (char)same(fasm(d, xs, pc, t->fl), data, t->L);
-      e = vkey(d, ti, t->rel ? 1 : 0, pc, data, t->L);
-      e->v = res;
-      free(xs);
-    }
-    if (((char *)e->v)[0]) {
-      char *xs = xstrdup(text(d, r, v));
-      ok = finish(d, xs, data, t->L, pc, plain, out, cap, size, pref);
-      free(xs);
+    /* the check's answer depends only on the bytes, and on the address for a pc-relative rule; kind 3 is the raw
+       text of a table whose canonical one (solve) failed */
+    for (int raw = 0; raw <= moved && !ok; raw++) {
+      if (raw && !(x = solve(d, ti, dw, q, v, lim, pc, 0, NULL))) break;
+      int kind = raw ? 3 : t->rel ? 1 : 0;
+      HEnt *e = vkey(d, ti, kind, pc, data, t->L);
+      if (!e->v) {
+        char *xs = xstrdup(x);
+        char *res = xmalloc(1);
+        res[0] = (char)same(fasm(d, xs, pc, t->fl), data, t->L);
+        e = vkey(d, ti, kind, pc, data, t->L);
+        e->v = res;
+        free(xs);
+      }
+      if (((char *)e->v)[0]) {
+        char *xs = xstrdup(text(d, r, v));
+        ok = finish(d, xs, data, t->L, pc, plain, out, cap, size, pref);
+        free(xs);
+      }
     }
   }
   /* second pass for an encoding not linear in its immediate (AArch64 LSL is UBFM with immr = -n, imms = 63 - n):
@@ -1503,7 +1526,7 @@ void fm_dis_prefetch(fm_dis *d, int n, const uint8_t *const *data, const size_t 
       for (int k = lo; k < hi; k++) {
         int ti = d->ixlist[k];
         Table *t = &d->t[ti];
-        const char *x = solve(d, ti, dw, q, v, lim, at);
+        const char *x = solve(d, ti, dw, q, v, lim, at, 1, NULL);
         if (!x) continue;
         HEnt *e = vkey(d, ti, t->rel ? 1 : 0, at, b, t->L);
         if (e->v == PENDING) continue;
