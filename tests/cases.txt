@@ -871,6 +871,19 @@ L:
     helper
 ---
 11 22 02 01 aa bb cc f3
+=== use-with-is-unit-local
+use "u.fi" as U
+rule op x => emit 1, x
+op 3
+emit 1, bytes(U)
+<<< u.fi
+with "over.fi"
+rule op x => emit 1, x
+op 5
+<<< over.fi
+rule op x => emit 1, x + 0x40
+---
+03 45
 === use-bad-syntax
 use "u1.fi"
 --- ! use

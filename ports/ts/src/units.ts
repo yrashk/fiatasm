@@ -6,6 +6,7 @@
 // never symbol order (AGENTS rule 5). Names holding `.` or `~` (locals) are not exported.
 import type { Where } from './diag.ts';
 import { FiatErrors } from './diag.ts';
+import { linkProgram } from './engine.ts';
 import { load } from './loader.ts';
 import { parse } from './parser.ts';
 import { settle } from './settle.ts';
@@ -17,10 +18,22 @@ import type { Sym } from './world.ts';
 
 export function loadUnit(w: World, path: string, prefix: Sym, depth: number, at: Where): void {
   const u = new World(w.session);
+  const session = w.session, first = session.srcOvers.length, outer = session.loadingOverlay;
+  session.loadingOverlay = false;   // a unit is a world of its own, wherever its `use` stands
   load(u, path, depth);
   const top: Node[] = [];
   parse(u, top, 0, false);
-  settle(u, top, null);
+  // the unit's own `with` overlays apply inside it only (SPEC 10.2)
+  const mine = session.srcOvers.splice(first);
+  session.loadingOverlay = true;
+  const over: Node[] = [];
+  for (const p of mine) {
+    u.lines = [];
+    load(u, p, 0);
+    parse(u, over, 0, false);
+  }
+  session.loadingOverlay = outer;
+  settle(u, top, linkProgram(u, over));
   if (u.errs.length) throw new FiatErrors(u.errs);
   let image = '';
   for (const c of u.out) image += String.fromCharCode(c);

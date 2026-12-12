@@ -47,11 +47,10 @@ char *fatal_text(Ctx *c, JumpKind how) {
   return xstrdup(c->fatal.d ? c->fatal.d : "");
 }
 
-/* Overlay rules and shapes above the program's (SPEC 12). */
-static void link_program(fp_program *p) {
-  World *w = p->w;
-  for (i64 i = 0; i < p->over.n; i++) {
-    const fp_node *n = &w->nodes.v[p->over.v[i]];
+/* Overlay rules and shapes above the world's (SPEC 12). The oldest overlay shape, or -1. */
+int32_t link_overlays(World *w, const Ids *over) {
+  for (i64 i = 0; i < over->n; i++) {
+    const fp_node *n = &w->nodes.v[over->v[i]];
     if (n->k == FP_RULE) {
       fp_rule *r = &w->rules.v[n->id];
       Sym *y = sym(w, r->pat[0].t.sym);
@@ -63,7 +62,11 @@ static void link_program(fp_program *p) {
   }
   int32_t last = w->overshapes;                  /* settle hangs program shapes below the oldest */
   while (last >= 0 && w->shapes.v[last].older >= 0) last = w->shapes.v[last].older;
-  p->lastover = last;
+  return last;
+}
+
+static void link_program(fp_program *p) {
+  p->lastover = link_overlays(p->w, &p->over);
   p->linked = true;
 }
 

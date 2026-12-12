@@ -32,29 +32,6 @@ namespace fiat {
 // (source `with` files, then --with files) and the oldest overlay shape (set by link_program).
 struct Program { std::unique_ptr<World> w; std::vector<NodeId> top, over; ShapeId lastover; };
 
-// Put overlay rules and shapes above the program's (SPEC 12). Returns the oldest overlay shape.
-inline ShapeId link_program(World &w, const std::vector<NodeId> &over) {
-  for (NodeId n : over) {
-    const Node &x = w.nodes[n];
-    std::visit(overloaded{
-      [&](const RuleNode &rn) {
-        Rule &r = w.rules[rn.r];
-        Sym &h = w.S(r.head());
-        r.over = true;
-        r.older = h.over;
-        h.over = rn.r;
-      },
-      [&](const ShapeNode &sn) {
-        w.shapes[sn.s].older = w.overshapes;
-        w.overshapes = sn.s;
-      },
-      [&](const auto &) { die(x.w, "an overlay holds only rules"); },
-    }, x.v);
-  }
-  ShapeId last = w.overshapes;
-  while (last && w.shapes[last].older) last = w.shapes[last].older;
-  return last;
-}
 
 // Settle a linked program and return its image. Throws Diagnostics or Die.
 [[nodiscard]] inline std::string run_program(World &w, const std::vector<NodeId> &top, ShapeId lastover) {
@@ -75,7 +52,7 @@ template <Reader R = decltype(&read_file)>
   World &w = *pr.w;
   std::vector<std::string> with;            // source `with "path"` overlays
   std::vector<std::string> *sink = &with;   // nullptr once overlays load: `with` is then a statement
-  auto use = [&ctx, &sink](const std::string &p, int d) { return build_unit(ctx, sink, p, d); };
+  auto use = [&ctx](const std::string &p, int d) { return build_unit(ctx, p, d); };
   {
     Loader ld(w, use);
     ld.load(path, 0);

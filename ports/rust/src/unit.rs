@@ -16,10 +16,26 @@ impl World {
     /// Build the unit at `path` and bind it to `prefix`; its exports become lines at `at`.
     pub(crate) fn load_unit(&mut self, path: &[u8], prefix: SymId, depth: i32, at: &Where) -> Result<()> {
         let mut u = World::new(self.ctx.clone());
+        let first = self.ctx.borrow().src_overs.len();
+        // a unit is a world of its own, wherever its `use` stands
+        let outer = std::mem::replace(&mut self.ctx.borrow_mut().loading_overlay, false);
         u.load(path, depth)?;
         let mut top = Vec::new();
         u.parse(&mut top, 0, false)?;
-        u.settle(&top, None)?;
+        // the unit's own `with` overlays apply inside it only (SPEC 10.2)
+        let files: Vec<Vec<u8>> = self.ctx.borrow_mut().src_overs.split_off(first);
+        self.ctx.borrow_mut().loading_overlay = true;
+        let mut over = Vec::new();
+        for p in files {
+            u.lines.clear();
+            u.meant.clear();
+            u.notes.clear();
+            u.load(&p, 0)?;
+            u.parse(&mut over, 0, false)?;
+        }
+        self.ctx.borrow_mut().loading_overlay = outer;
+        let last = crate::link_program(&mut u, &over)?;
+        u.settle(&top, last)?;
         if !u.errs.is_empty() {
             return Err(Error::Diagnostics(u.errs));
         }

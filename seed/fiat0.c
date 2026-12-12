@@ -647,6 +647,21 @@ static void settle_nodes(Nodes top, Shape *lastover) {
   }
   free(it);
 }
+/* source `with` overlays from the first, then n CLI ones (argv pairs); the last overlay shape */
+static Shape *overlays(int first, char **cli, int n) {
+  Nodes over = {0}; loading_overlay = 1;
+  for (int i = first; i < nsrc_overs; i++) { nL = 0; load(src_overs[i], 0); parse(&over, 0, 0); }
+  for (int i = 0; i < n; i++) { nL = 0; load(cli[2*i+1], 0); parse(&over, 0, 0); }
+  loading_overlay = 0;
+  for (int i = 0; i < over.c; i++) {
+    Node *n = &over.n[i];
+    if (n->k == RULE) { Sym *h = n->r->pat[0].t.u.s; n->r->over = 1; n->r->older = h->over; h->over = n->r; }
+    else if (n->k == SHAPE) { n->sh->older = overshapes; overshapes = n->sh; }
+    else die(n->w, "an overlay holds only rules");
+  }
+  Shape *last = overshapes; while (last && last->older) last = last->older;
+  return last;
+}
 static void load_unit(const char *path, Sym *prefix, int depth, Where w) {
   Line *sL = L; int snL = nL, scapL = capL; Buf sout = out, serrs = errs;
   i64 spos = pos, sorg = org; int shorg = has_org, sr = round_, sc = changed, sm = moved, sf = flow, snd = ndecreed, slnd = last_ndecreed;
@@ -658,7 +673,8 @@ static void load_unit(const char *path, Sym *prefix, int depth, Where w) {
   Sym *saved_kw[38] = {k_end,k_else,k_if,k_rule,k_let,k_emit,k_fill,k_org,k_assert,k_ghost,k_next,k_include,k_with,k_use,k_as,k_bytes,k_known,k_has,k_last,k_fits,k_len,k_file,k_arg,o_arrow,o_bar,o_colon,o_comma,o_lb,o_rb,o_lp,o_rp,o_dollar,o_eq,o_q,o_at,o_minus,o_tilde,o_bang};
   Sym **kwp[38] = {&k_end,&k_else,&k_if,&k_rule,&k_let,&k_emit,&k_fill,&k_org,&k_assert,&k_ghost,&k_next,&k_include,&k_with,&k_use,&k_as,&k_bytes,&k_known,&k_has,&k_last,&k_fits,&k_len,&k_file,&k_arg,&o_arrow,&o_bar,&o_colon,&o_comma,&o_lb,&o_rb,&o_lp,&o_rp,&o_dollar,&o_eq,&o_q,&o_at,&o_minus,&o_tilde,&o_bang};
   for (int i = 0; i < 38; i++) *kwp[i] = sy(saved_kw[i]->name);
-  Nodes utop = {0}; load(path, depth); parse(&utop, 0, 0); settle_nodes(utop, 0);
+  Nodes utop = {0}; int sov = nsrc_overs, slo = loading_overlay; loading_overlay = 0; load(path, depth); parse(&utop, 0, 0);
+  settle_nodes(utop, overlays(sov, 0, 0)); nsrc_overs = sov; loading_overlay = slo;   /* a unit's `with` is its own (SPEC 10.2) */
   if (errs.n) { fprintf(stderr, "fiat: %.*s", (int)errs.n, errs.d); exit(1); }
   char *ub = NEW(P, char, out.n + 1); if (out.n) memcpy(ub, out.d, out.n);
   prefix->ubytes = ub; prefix->ulen = (i64)out.n; prefix->has_unit = 1;
@@ -685,22 +701,11 @@ int main(int argc, char **argv) {
     {&k_assert,"assert"},{&k_ghost,"ghost"},{&k_next,"next"},{&k_include,"include"},{&k_with,"with"},{&k_use,"use"},{&k_as,"as"},{&k_bytes,"bytes"},{&k_known,"known"},{&k_has,"has"},{&k_last,"last"},{&k_fits,"fits"},{&k_len,"len"},{&k_file,"file"},{&k_arg,"arg"},
     {&o_arrow,"=>"},{&o_bar,"|"},{&o_colon,":"},{&o_comma,","},{&o_lb,"["},{&o_rb,"]"},{&o_lp,"("},{&o_rp,")"},{&o_dollar,"$"},{&o_eq,"="},{&o_q,"?"},{&o_at,"@"},{&o_minus,"-"},{&o_tilde,"~"},{&o_bang,"!"}};
   for (size_t i = 0; i < sizeof kw / sizeof *kw; i++) *kw[i].p = sy(kw[i].s);
-  int a = 1, w0 = 1; Nodes over = {0}, top = {0};
+  int a = 1, w0 = 1; Nodes top = {0};
   while (a + 1 < argc && !strcmp(argv[a], "--with")) a += 2;
   if (argc - a < 2) { fputs("usage: fiat0 [--with RULES.fi]... IN.fi OUT [ARG...]\n", stderr); return 2; }
   nL = 0; load(argv[a], 0); parse(&top, 0, 0); args = argv + a + 2; nargs = argc - a - 2;
-  loading_overlay = 1;
-  for (int i = 0; i < nsrc_overs; i++) { nL = 0; load(src_overs[i], 0); parse(&over, 0, 0); }
-  for (int i = w0; i < a; i += 2) { nL = 0; load(argv[i+1], 0); parse(&over, 0, 0); }
-  loading_overlay = 0;
-  for (int i = 0; i < over.c; i++) {
-    Node *n = &over.n[i];
-    if (n->k == RULE) { Sym *h = n->r->pat[0].t.u.s; n->r->over = 1; n->r->older = h->over; h->over = n->r; }
-    else if (n->k == SHAPE) { n->sh->older = overshapes; overshapes = n->sh; }
-    else die(n->w, "an overlay holds only rules");
-  }
-  Shape *lastover = overshapes; while (lastover && lastover->older) lastover = lastover->older;
-  settle_nodes(top, lastover);
+  settle_nodes(top, overlays(0, argv + w0, (a - w0) / 2));
   if (errs.n) { fprintf(stderr, "fiat: %.*s", (int)errs.n, errs.d); return 1; }
   FILE *f = fopen(argv[a+1], "wb"); if (!f || (out.n && fwrite(out.d, 1, out.n, f) != out.n) || fclose(f)) die((Where){0, 0}, "cannot write output");
   chmod(argv[a+1], 0755); return 0;

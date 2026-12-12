@@ -24,9 +24,18 @@ def load_unit(world: World, path: str, prefix: Sym, depth: int) -> list[list[Tok
     unit = World(world.ctx)
     loader = Loader(unit)
     loader.load(path, depth)
+    first, outer = len(world.ctx.src_overs), world.ctx.loading_overlay
+    world.ctx.loading_overlay = 0   # a unit is a world of its own, wherever its `use` stands
     top = []
     Parser(unit, loader.lines, loader.meant, loader.notes).parse(top, 0, False)
-    unit.settle(top, None)
+    # the unit's own source `with` overlays apply inside the unit only (SPEC 10.2)
+    from .engine import link_program, parse_file
+    ctx, over = world.ctx, []
+    ctx.loading_overlay = 1
+    for p in ctx.src_overs[first:]: parse_file(unit, p, over)
+    ctx.loading_overlay = outer
+    del ctx.src_overs[first:]
+    unit.settle(top, link_program(unit, over))
     if unit.errs: raise FiatErrors(unit.errs)
     prefix.unit_bytes = bytes(unit.out).decode('latin-1'); prefix.has_unit = 1
     intern = world.intern

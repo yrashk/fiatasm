@@ -279,6 +279,7 @@ static inline int32_t rule_below(World *w, int32_t r, int32_t head) {
   return x->older >= 0 ? x->older : x->over && sym(w, head)->rules_round == w->round ? sym(w, head)->rules : -1;
 }
 void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_where at);
+int32_t link_overlays(World *w, const Ids *over);   /* program.c: overlay rules and shapes above the world's */
 
 /* ---------------------------------------------------------------- sha256.c, model.c */
 void sha256_hex8(const void *d, size_t n, char out[9]);   /* the first 8 hex digits of SHA-256 */

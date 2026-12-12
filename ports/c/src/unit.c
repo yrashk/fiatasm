@@ -42,11 +42,20 @@ static void add_export(World *w, World *u, int32_t prefix, const Sym *y, fp_wher
 
 void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_where at) {
   World *u = world_new(w->ctx);                  /* owned by the Ctx, freed with the program */
-  Ids top = {0};
+  Ids top = {0}, over = {0};
+  Ctx *c = w->ctx;
+  i64 first = c->src_overlays.n;
+  bool outer = c->loading_overlay;
+  c->loading_overlay = false;                    /* a unit is a world of its own, wherever its `use` stands */
   load(u, path, depth);
   parse(u, &top, 0, false);
-  settle(u, top.v, top.n, -1);
-  free(top.v);
+  c->loading_overlay = true;                     /* the unit's own `with` overlays apply inside it only (SPEC 10.2) */
+  for (i64 i = first; i < c->src_overlays.n; i++) { u->lines.n = 0; load(u, c->src_overlays.v[i], 0); parse(u, &over, 0, false); }
+  c->loading_overlay = outer;
+  for (i64 i = first; i < c->src_overlays.n; i++) free(c->src_overlays.v[i]);
+  c->src_overlays.n = first;
+  settle(u, top.v, top.n, link_overlays(u, &over));
+  free(top.v); free(over.v);
   if (u->errs.n) {
     Buf *b = &w->ctx->fatal;
     b->n = 0;

@@ -295,7 +295,7 @@ Rounds always restart from nothing; only cell executions are reused. So history 
 
     use "path" as P
 
-A unit is a world of its own with its own settle loop (**implemented in `seed/fiat0.c` and self-hosted `src/`**, with `k = 0` name exports as `P.name` preserving classes and assembled image as `bytes(P)`). Uses form an acyclic graph; `use` is recognized as a unit directive only when followed by a string literal so user rules named `use` remain valid. The **export hash** covers names, rules and, only if some user reads it, bytes. A user is stale only if an export hash it read has changed: early cutoff across units.
+A unit is a world of its own with its own settle loop (**implemented in `seed/fiat0.c` and self-hosted `src/`**, with `k = 0` name exports as `P.name` preserving classes and assembled image as `bytes(P)`). Its own top-level `with "path"` overlays (12) apply while building it and never reach the program that uses it, wherever the `use` stands; a program that wants an overlay names it itself. Uses form an acyclic graph; `use` is recognized as a unit directive only when followed by a string literal so user rules named `use` remain valid. The **export hash** covers names, rules and, only if some user reads it, bytes. A user is stale only if an export hash it read has changed: early cutoff across units.
 
 The first payoff is that `x64.fi` is read once per process, not once per build.
 
@@ -370,7 +370,7 @@ Tuning needs no language of its own. A tuning file is a file of rules, laid over
     | v == 0 => xor d, d
     end
 
-- `--with` may repeat. A source file may also apply overlays with `with "path"` (resolved relative to the containing file, like `include`). Overlay rules and shapes are visible from the first line and **outrank every rule of the program**. Later overlays outrank earlier ones, and CLI `--with` outranks source `with "path"`.
+- `--with` may repeat. A source file may also apply overlays with `with "path"` (resolved relative to the containing file, like `include`). Overlay rules and shapes are visible from the first line and **outrank every rule of the program**. Later overlays outrank earlier ones, and CLI `--with` outranks source `with "path"`. CLI overlays apply to the program, not to its units (10.2).
 - An overlay holds only rules and shapes (`with` inside an overlay is an error; `include` may still splice rules and shapes).
 - Every overlay (CLI or source) is an input: named in provenance and part of every memo key.
 - `--coverage` says how often each overlay rule was applied. `@for "RULE-ID"` names the rule it was written against, and coverage reports it as stale once that rule has changed.
