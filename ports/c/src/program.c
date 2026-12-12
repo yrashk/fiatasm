@@ -16,6 +16,7 @@ uint8_t *read_file(void *user, const char *path, int64_t *n) {
   char t[65536];
   size_t k;
   while ((k = fread(t, 1, sizeof t, f)) > 0) buf_put(&b, t, k);
+  if (ferror(f)) { fclose(f); free(b.d); return NULL; }
   fclose(f);
   *n = (int64_t)b.n;
   return (uint8_t *)(b.d ? b.d : xrealloc(NULL, 1));

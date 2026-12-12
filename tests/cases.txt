@@ -1021,3 +1021,12 @@ end
 cset.eq 9, 1, 2
 ---
 0309
+
+=== an unreadable directory is not an empty include
+include "."
+emit 1, 42
+--- ! cannot read
+
+=== a failed file read is not a zero-length string
+emit 1, len(file("."))
+--- ! cannot read

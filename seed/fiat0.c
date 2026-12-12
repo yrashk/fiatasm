@@ -93,6 +93,7 @@ static Line *L; static int nL, capL;
 static char *slurp(const char *path, i64 *n) {
   FILE *f = fopen(path, "rb"); if (!f) return 0;
   Buf b = {0}; char t[65536]; size_t k; while ((k = fread(t, 1, sizeof t, f)) > 0) put(&b, t, k);
+  if (ferror(f)) { fclose(f); free(b.d); return 0; }
   fclose(f); put(&b, "", 1); *n = (i64)b.n - 1; return b.d;
 }
 static int idc(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.'; }
