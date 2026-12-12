@@ -1,8 +1,6 @@
 # Native Specialization in Lira
 
-Portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) lowers to native instructions through `lib/lira-*.fi`. Because Lira registers share class `:reg` and numeric values with native registers on native backends (`lib/lira-x64.fi`, `lib/lira-a64.fi`, `lib/lira-rv64.fi`), you can specialize hot code with native assembly directly – with zero core changes and no preprocessor.
-
-This guide covers the three working patterns, when to use each, and the caveats to watch for.
+Mix native instructions into portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) to specialize a hot path. On the x86-64, AArch64 and RISC-V 64 backends (`lib/lira-x64.fi`, `lib/lira-a64.fi`, `lib/lira-rv64.fi`), Lira registers share the `:reg` class and numeric values with native registers. Use an inline condition for a whole loop or a rule or overlay for a reusable operation. These forms need no preprocessor or assembler changes.
 
 ## Target identification
 
@@ -149,7 +147,7 @@ Why this is usually the best fit in Fiat:
 
 - **Zero target checks inside rules:** the target build selects its own overlay.
 - **Clean layer separation:** portable Lira files stay ISA-neutral (`AGENTS.md` #7).
-- **Trivial A/B verification and benchmarking:** build with and without `--with opt-x64.fi` and compare behavior and speed.
+- Build with and without `--with opt-x64.fi` to compare behavior and speed.
 - **Proof and audit friendly:** extracted rules have small, explicit register contracts suited to SMT equivalence proofs (`tools/prove.py` + `@proven`), and `--coverage`, `--why`, and `--provenance` report every specialization that fired.
 - **Automatic fallback:** adding a new target (including `lib/lira-wasm.fi`) works immediately via the portable rules.
 

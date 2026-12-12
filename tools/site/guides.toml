@@ -5,7 +5,7 @@
 slug = 'types'
 path = 'docs/TYPES.md'
 title = 'High-Level Assembly (lib/types.fi)'
-summary = 'Zero-cost structs, enums, bitfields, flow-sensitive TAL, trait/impl vtables, and :op combinators over portable Lira.'
+summary = 'Define structs, enums and bitfields in Lira. Check register types at assembly time and call methods through vtables.'
 
 [[guide]]
 slug = 'ssa'
@@ -17,7 +17,7 @@ summary = 'Typed values and blocks with arguments, lowered by rules (lib/ssa.fi)
 slug = 'specialization'
 path = 'docs/SPECIALIZATION.md'
 title = 'Native Specialization in Lira'
-summary = 'Mixing portable Lira with native assembly directly – three patterns, tradeoffs, and invariants.'
+summary = 'Mix portable Lira with native instructions using inline conditions, guarded rules or overlays.'
 
 [[guide]]
 slug = 'optimize'
@@ -53,13 +53,13 @@ summary = 'Public bytecode through 13.5 and opt-in, version-locked SIMT preview 
 slug = 'isa-protocol'
 path = 'docs/ISA_PROTOCOL.md'
 title = 'ISA Contribution Protocol'
-summary = 'End-to-end playbook for adding missing instruction coverage or a new target/host ISA with Schema v2 manifests.'
+summary = 'Add instructions or support a new ISA. Update the Schema v2 manifest and verify the encodings.'
 
 [[guide]]
 slug = 'lessons'
 path = 'docs/LESSONS.md'
 title = 'Engineering Lessons'
-summary = 'Recurring pitfalls and recoveries captured across Fiat development.'
+summary = 'Debug rule matching, compare emulator results, and check that a proof covers the cases you expect.'
 
 [[document]]
 slug = 'spec'
@@ -71,7 +71,7 @@ summary = 'Normative specification of Fiat syntax, rule precedence, settling, ra
 slug = 'status'
 path = 'STATUS.md'
 title = 'Implementation Status'
-summary = 'Single source of truth for completed milestones, binaries, libraries, and known limitations.'
+summary = 'See which assemblers, libraries and targets work today and where support is incomplete.'
 
 [[document]]
 slug = 'plan'

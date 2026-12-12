@@ -1,6 +1,6 @@
 # x86-64 to AArch64 Translation Design Note (M6b)
 
-`lib/x64-on-a64.fi` translates x86-64 assembly source directly into AArch64 machine code using ordinary Fiat rules and ghost registers. This note documents the design boundaries for **system calls** and **memory ordering** before implementing them.
+`lib/x64-on-a64.fi` translates x86-64 assembly source directly into AArch64 machine code using ordinary Fiat rules and ghost registers. Translation of system calls and memory ordering is still design work.
 
 ## 1. Flag semantics (implemented)
 
@@ -21,7 +21,7 @@ Linux x86-64 and Linux AArch64 differ in three ways:
 2. **Syscall numbers:** completely distinct tables (e.g. `write`: 1 vs 64; `exit`: 60 vs 93; `mmap`: 9 vs 222).
 3. **Removed legacy syscalls on AArch64:** `open` (x86-64 #2) does not exist on AArch64; it must be rewritten to `openat(AT_FDCWD=-100, path, flags, mode)` (#56). Similarly `stat`/`unlink`/`mkdir` become `*at` variants.
 
-**Rule:** static translation can only translate `syscall` when the syscall number is statically known (tracked via a ghost `sys_nr` set by `mov rax, imm` and forgotten on any write to `rax` or label). Unknown dynamic syscall numbers must be refused with `assert known(sys_nr)` rather than emitting a broken `svc 0`.
+**Rule:** static translation can only translate `syscall` when the syscall number is statically known (tracked via a ghost `sys_nr` set by `mov rax, imm` and forgotten on any write to `rax` or label). Use `assert known(sys_nr)` to reject unknown dynamic syscall numbers and prevent an incorrect `svc 0`.
 
 ## 3. Memory ordering (design)
 

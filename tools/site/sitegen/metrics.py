@@ -86,7 +86,7 @@ def collect_metrics(repo: Path, isa_rows: list[dict], rule_stats: dict) -> dict:
 
     return {
         'seed_lines': seed_lines,
-        'seed_budget': 700,
+        'seed_budget': 1000,
         'fiat_x64_bytes': fiat_x64_bytes,
         'fiat_x64_kib': round(fiat_x64_bytes / 1024.0, 1),
         'fiat_x64_budget': 65536,
