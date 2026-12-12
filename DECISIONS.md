@@ -131,3 +131,15 @@ Newest first. Date, what, why, what would change it.
 - **What:** `make portperf` (`tools/port_perf.py`) fails when a port's best-of-3 time on a self-hosted core, divided by `fiat0`'s in the same run, exceeds 1.3x its baseline in `tests/port_perf.json` (plus 0.05 s slack for sub-second builds). It is required for every idiomatic-pass commit, and kept out of `make check`.
 - **Why:** the idiomatic refactor must not silently give back the speed work. A ratio to `fiat0` cancels machine speed and steady load; absolute times do not. Timing under a loaded gate flakes, so it is not in `check`.
 - **Would change it:** a quiet CI runner, then it could join `check`; or a benchmark suite broader than the three cores.
+
+## 2026-12-12 – `means` and `notes` queries; standalone meanings get identities
+
+- **What:** `--query 'means ID'` answers a meaning as an indented tree (`means ID FILE:LINE`, or `means ID none`); `notes @WORD` lists every rule and shape carrying `@WORD`, in model order. A standalone `means PATTERN => ...` has identity `HEAD@HASH` over its canonical line `  pat PATTERN\n`, without the body. Answers go in model order, rules first, then standalone meanings in load order. Builtin calls are shown, not checked. Contract: `docs/QUERY.md`.
+- **Why:** the rule DB (#142) needs meanings and annotations by identity. Leaving the body out matches rule identity, where meaning is outside it too.
+- **Would change it:** a consumer that needs a meaning's body in its identity, or a structured (non-text) answer format.
+
+## 2026-12-12 – L5 simulation in ports: undefined bits are tracked, SMT checked by Z3
+
+- **What:** a port's `--meanings` loop (`docs/SIMULATE.md`) reads `undefined` as a number, `stop` or `track` (value plus mask of undefined bits). The SMT export turns undefined results and faulting divisions into fresh `undef.N`. Unlisted memory reads as a splitmix64-style fill of its address, and answers list only changed state. `tests/means_check.py` checks binding and runs against `build/fiatm` and the SMT export against the port's own runs with Z3. Python first; the other ports follow it.
+- **Why:** `fiatm` is the checked oracle, so ports agree with it bit for bit where bits are defined; `track` makes "where defined" checkable without guessing what hardware does. A deterministic fill catches reads of the wrong address that zeroed memory hides.
+- **Would change it:** a meaning whose undefined result must be a specific value (then SPEC 15 names it), or a faster SMT check than Z3 per statement.
