@@ -8,6 +8,7 @@ linkers.
 |---|---|
 | [`hello/`](hello/) | One portable Lira source assembled to five targets (Linux x64/a64/rv64, macOS arm64, WebAssembly) + `--listing`/`--why`/`--provenance` |
 | [`bf/`](bf/) | An external front end: a Brainfuck compiler in C that emits portable SSA ([`docs/SSA.md`](../docs/SSA.md)), lowered to four targets |
+| [`ssa-native/`](ssa-native/) | Portable SSA calling a function written in native x86-64, AArch64 and RISC-V 64 instructions, in one build ([`docs/SSA.md`](../docs/SSA.md) §9) |
 | [`types/`](types/) | Zero-cost high-level assembly (`lib/types.fi`): `struct`, `enum`, `bitfield`, TAL, `trait`/`impl` vtables, and `reduce` |
 | [`custom-isa/`](custom-isa/) | Defining your own target in ~60 lines: a Brainfuck-to-native compiler using ghost stacks for nested loops |
 | [`air/`](air/) | Apple Metal AIR 2.5 compute kernels (`vector_add`, `axpy`, bounds-checked `threshold`) + Metal GPU runner |

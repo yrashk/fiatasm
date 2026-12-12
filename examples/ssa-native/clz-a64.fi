@@ -1,0 +1,9 @@
+; clz-a64.fi – Native AArch64 `clz64` for clz.ssa.
+;
+; Layer: native AArch64 (lib/a64.fi), called from SSA with Lira's convention
+; (lib/lira-a64.fi): argument and result in x0 (Lira r0). Clobbers nothing else.
+; `clz` gives 64 for zero, so there is no branch.
+
+clz64:
+    clz x0, x0
+    ret

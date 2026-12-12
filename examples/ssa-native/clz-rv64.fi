@@ -1,0 +1,17 @@
+; clz-rv64.fi – Native RISC-V 64 `clz64` for clz.ssa.
+;
+; Layer: native RV64I (lib/rv64.fi), called from SSA with Lira's convention
+; (lib/lira-rv64.fi): argument and result in a0 = x10 (Lira r0). Clobbers x11 (Lira r1,
+; volatile). RV64I has no count-leading-zeros instruction (that is Zbb's `clz`), so this
+; shifts right until the value is zero: clz = 64 - bit length.
+
+clz64:
+    addi x11, x0, 64
+.loop:
+    beq x10, x0, .done
+    srli x10, x10, 1
+    addi x11, x11, -1
+    jal x0, .loop
+.done:
+    addi x10, x11, 0
+    jalr x0, x1, 0
