@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Profile a slow client of `fiatm serve` from both ends.** `prove_models` looked like slow Python; timing each request type showed 80% in `D`, and timers in `dis.c` then showed each `fiat --probe` build costs a fixed library load (and that the filtered library always fails over to the full one, so it builds twice). Time requests by type first, then the C side (`gprof` works); batch work that pays a fixed cost per call.
+
 - **State the required proof coverage independently of the cases that run.** Dropping x86 shift cases left the old arm gate green. Derive finite operand sets from the portable contract and test omissions at both the arm and operand level (`#79`).
 
 - **Compare complete expected stack writes.** Modeling the expected stack as two `store_le` operations made the balanced push/pop proof quick and checked the exact slots. An address-range exclusion took longer and left the slot contents unchecked.
@@ -26,7 +28,6 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Guard recursive varint encoding on a known nonzero continuation.** Tile IR section lengths can be forward references. `if rest != 0` enters the one-byte path while the length is unknown. An `else` that recurses on an unknown length exhausts the rule-nesting limit before the first round can settle.
 
-- **Check tooling imports on the CI Python version.** Python 3.12's `dataclasses` imports `inspect`, which picks up `tools/dis.py` instead of the standard library `dis` when scripts run from `tools/`. Use `NamedTuple` for immutable spec records in these tools.
 
 - **Resolve standalone Metal tools through the compiler driver.** `xcrun --sdk macosx metal -print-prog-name=metal-tt` found the toolchain component when `xcrun --find metal-tt` failed. Use `metal -x ir -S -emit-llvm` to check raw AIR and `metal-validate` on the linked library or native archive.
 - **Review REPL state changes through live inputs.** Editing an include between queries exposes stale inspection, and an oversized PTY paste exposes partial staging. A successful cold suite alone misses both.
@@ -116,5 +117,19 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **A prover that has run silently for minutes is stuck on one query.** Print each case with its time (`-v`), find the slow one, and look at both sides after `z3.simplify`. In `spikes/prove_ssa.py`, a reload came back as concatenated bytes and a 64-bit multiply then defeated bit-blasting. Keeping whole values in a shadow fixed it, and narrow results proved fast once split into their low bits and their sign-extended form.
 
-
 - **An expected value that is a sum can hide a wrong implementation.** `examples/ssa-native` first summed five leading-zero counts, and two deliberately broken x86-64 versions (`xor 62`, `xor 60`) still gave 230: inputs 0 and 63 are complements, so their errors cancel. Make each result land in its own digits (`((c4*100 + c3)*100 + ...)`), and break each implementation once to see the test fail (AGENTS.md rule 4).
+
+- **`--probe` reads only the named file, not its includes.** The decoder learned 128 of 607 AArch64 rules because `lib/a64.fi` includes `gen/a64-ext.fi`. Flatten includes before probing (`tools/fm/dis.c` does), and when a decoder misses a rule, count what it learned first.
+  - Learned during `#108`.
+
+- **Read the architecture's pseudocode before matching an emulator.** AArch64 alignment meanings were tuned twice to Unicorn and QEMU before `AArch64.UnalignedAccessFaults` in the A64 XML settled them (FEAT_LSE2, 16-byte rule). Emulator disagreements with the pseudocode are quirks to skip by name, not the meaning to write.
+  - Learned during `#108`.
+
+- **Find a QEMU fault in a long test program with `-d exec,nochain,in_asm`.** The last block executed names the faulting statement; drop that block and rerun rather than bisecting by hand (`mcheck.faulting_statement`).
+  - Learned during `#108`.
+
+- **Ignore undefined bits, not whole words.** The QEMU tier of `mcheck` dropped a dump slot when the runs with `undefined` as 0 and as all-ones differed, so one undefined x86 flag left all of RFLAGS unchecked; a planted carry bug passed 300 tests. Compare `(got ^ want) & ~(want ^ alt)`, and plant a mistake in each new kind of state before trusting a tier.
+  - Learned during `#108`.
+
+- **Run long gates on a snapshot of the tree.** Simulated Fiat reads `lib/` at run time, and a rebase or edit mid-run changes what it assembles; `wave7` reads source line numbers at run time too. Copy `src/`, `lib/`, `tools/` and the binary to a scratch directory first (the x86-64 sim gate took 18 minutes).
+  - Learned during `#108`.

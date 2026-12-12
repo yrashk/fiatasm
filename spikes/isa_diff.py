@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """M4 differential oracle: assemble x86-64 and AArch64 instruction families with Fiat and
 GNU as, compare objdump disassembly line-for-line, check negative cases fail cleanly,
-and verify tools/dis.py round-trips every form."""
+and verify the disassembler (tools/fm/dis.c) round-trips every form."""
 import os, re, subprocess, sys, tempfile
 sys.path.insert(0, 'tools')
-import dis
+import means as dis
 
 def disasm_raw(arch, data, vma=0x400000):
     with tempfile.TemporaryDirectory() as d:
@@ -356,8 +356,8 @@ for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BA
     back = asm_fiat(arch, [x for _, _, x, _ in rows])
     rt_ok = (back == f_bytes)
     if not rt_ok:
-        mismatches += 1; print(f'BAD {arch} dis.py round-trip failed')
+        mismatches += 1; print(f'BAD {arch} disassembler round-trip failed')
     bad += mismatches + neg_fail
-    print(f'{"ok " if mismatches + neg_fail == 0 else "BAD"} {arch}: {len(pairs)} forms vs gas ({mismatches} diff), {len(negs)} invalid rejected ({neg_fail} bad), dis.py round-trip={rt_ok} ({raw_bytes} raw bytes of {len(f_bytes)})')
+    print(f'{"ok " if mismatches + neg_fail == 0 else "BAD"} {arch}: {len(pairs)} forms vs gas ({mismatches} diff), {len(negs)} invalid rejected ({neg_fail} bad), disassembler round-trip={rt_ok} ({raw_bytes} raw bytes of {len(f_bytes)})')
 
 sys.exit(bad > 0)

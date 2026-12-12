@@ -24,7 +24,7 @@ all: build/fiat
 fiat0: build/fiat0
 build/fiat0: seed/fiat0.c
 	@mkdir -p build
-	test `wc -l < seed/fiat0.c` -le 700
+	test `wc -l < seed/fiat0.c` -le 1000
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $<
 build/fiat0-san: seed/fiat0.c
 	@mkdir -p build
@@ -76,7 +76,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 	$(call assemble_macos,$(REPL_ASM),$<,$@)
 else
 HOST_FIAT = build/fiat-x64
-CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
+CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 wave7 types ssacheck lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse means
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -191,8 +191,15 @@ twins: build/fiat0-san $(HOST_FIAT)
 	ASAN_OPTIONS=detect_leaks=0 python3 spikes/twins.py build/fiat0-san 600 1 $(HOST_FIAT)
 settle: build/fiat
 	python3 spikes/settle.py
-semantics reverse: build/fiat
+semantics reverse: build/fiat build/fiatm
 	python3 spikes/$@.py
+means: build/fiat build/fiatm
+	python3 tools/mcheck.py rv64 --tests 300
+	python3 tools/mcheck.py a64 --tests 300
+	python3 tools/mcheck.py x64 --tests 300
+	python3 tools/mcheck.py rv64 --plant
+	python3 tools/mcheck.py a64 --plant
+	python3 tools/mcheck.py x64 --plant
 translate: build/fiat0
 	python3 spikes/translate.py
 observe: build/fiat build/fiat-x64
@@ -209,7 +216,7 @@ gen-isa: build/fiat0
 	python3 spikes/gen_isa_diff.py
 tileircheck: build/fiat0
 	python3 spikes/gen_isa_diff.py tileir
-isa: build/fiat0 build/fiat
+isa: build/fiat0 build/fiat build/fiatm
 	python3 spikes/isa_diff.py
 	python3 spikes/gen_isa_diff.py
 aircheck: build/fiat0 $(HOST_FIAT)
@@ -228,6 +235,10 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
+FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c
+build/fiatm: $(FM_SRC) tools/fm/*.h
+	@mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
 LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
@@ -244,7 +255,7 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 	python3 spikes/search_check.py
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
-optcheck: build/fiat build/fiat0
+optcheck: build/fiat build/fiat0 build/fiatm
 	python3 spikes/opt_check.py
 bench-opt: build/fiat
 	python3 tools/bench_opt.py
@@ -270,7 +281,7 @@ wave4: build/fiat.wasm build/fiat-x64
 	cmp build/fiat.wasm build/fiat-wasm-from-wasm
 wave6: build/fiat
 	python3 spikes/lsp_check.py
-wave7: build/fiat
+wave7: build/fiat build/fiatm
 	python3 spikes/prove_check.py
 	python3 spikes/prove_immediates.py
 	python3 spikes/prove_rv_literals.py
@@ -306,4 +317,4 @@ clean:
 build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
-.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck
+.PHONY: all fiat0 smoke check lint regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means

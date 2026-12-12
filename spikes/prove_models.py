@@ -6,6 +6,7 @@ from itertools import chain, islice, product
 from pathlib import Path
 import random
 import re
+import subprocess
 import sys
 
 from unicorn import Uc, UcError, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
@@ -48,6 +49,9 @@ def compile_transition(state):
                 return f'regs[{int(node[6:])}]', 64
             if node == 'init_mem':
                 return 'memory', None
+            if node.startswith('undef_'):
+                # A meaning's `undefined` (e.g. a guarded zero divisor): any value; a reached one would differ.
+                return '0', 64
             if node in ('true', 'false'):
                 return str(node == 'true'), None
             if node.startswith(('#x', '#b')):
@@ -106,6 +110,10 @@ def compile_transition(state):
                 expr = f'{a} // {b} if {b} else {mask}'
             elif op == 'bvurem':
                 expr = f'{a} % {b} if {b} else {a}'
+            elif op == 'bvneg':
+                expr = f'-{a} & {mask}'
+            elif op == 'bvnot':
+                expr = f'~{a} & {mask}'
             else:
                 raise ValueError(f'unknown SMT operator {op}')
         name = f'v{len(cache)}'
@@ -360,6 +368,7 @@ def samples(arch, count, fiat):
     encodings = set()
     while batch := list(islice(cases, 128)):
         emitted = assemble(arch, batch, fiat)
+        decode.prefetch([(raw, CODE + (completed + k) * 128) for k, (raw, _, _) in enumerate(emitted)])
         for (op, args), (raw, _, _) in zip(batch, emitted):
             origin = CODE + completed * 128
             end = origin + len(raw)
@@ -426,7 +435,21 @@ def main():
     args = ap.parse_args()
     if args.count < 0:
         ap.error('--count must be nonnegative')
-    for arch in (args.arch,) if args.arch else ARCH_INFO:
+    if not args.arch:
+        # The targets are independent: one process each, run at once, output shown in a fixed order.
+        procs = [(arch, subprocess.Popen([sys.executable, __file__, '--arch', arch, '--count', str(args.count),
+                                          '--fiat', args.fiat], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         text=True)) for arch in ARCH_INFO]
+        failed = []
+        for arch, proc in procs:
+            out = proc.communicate()[0]
+            print(out, end='', flush=True)
+            if proc.returncode:
+                failed.append(arch)
+        if failed:
+            sys.exit(f'models: failed on {", ".join(failed)}')
+        return
+    for arch in (args.arch,):
         if arch in ('x64', 'a64'):
             check_narrow_loads(arch, args.fiat)
             check_arithmetic_branches(arch, args.fiat)

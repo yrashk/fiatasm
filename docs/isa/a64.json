@@ -48,6 +48,12 @@
     "str.post": [
       "str"
     ],
+    "ldrb.post": [
+      "ldrb"
+    ],
+    "strb.post": [
+      "strb"
+    ],
     "fldr": [
       "ldr"
     ],

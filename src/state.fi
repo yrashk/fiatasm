@@ -356,6 +356,10 @@ let CTX_GTAB     = 0x290                    ; GCell** (GTAB_N buckets)
 let CTX_EMPTY_SYM = 0x298                   ; Sym* for ""
 let CTX_SRC_OVERS = 0x2A0                   ; Buf   (24 bytes, array of char* from source `with`)
 let CTX_IN_OVER   = 0x2B8                   ; 1 while loading an overlay file
+let CTX_KW_MEANS  = 0x2C0                   ; interned "means" (SPEC §15)
+let CTX_KW_STATE  = 0x2C8                   ; interned "state"
+let CTX_KW_SLICE  = 0x2D0                   ; interned "slice"
+let CTX_MEANS_D   = 0x2D8                   ; if/end depth inside a skipped `means` block (0 = outside)
 
 ; ---- Interned keyword / operator Sym* cache (0x300..0x41F) ----
 let CTX_KW_END     = 0x300

@@ -110,7 +110,7 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `lib/air.fi` | Apple Metal AIR compute bytecode |
 | `lib/tileir.fi` | [NVIDIA CUDA Tile IR bytecode](docs/TILEIR.md), public 13.1–13.5 and opt-in 13.5 SIMT preview |
 | `include/fiat.h` | Library ABI |
-| `tools/dis.py` | Disassembler: the same rules, run backwards |
+| `tools/fm/` | `fiatm`: disassembler (the same rules, run backwards), meanings and a simulator made of them, in C99 |
 | `lib/x64-on-a64.fi` | Translation sketch: x86-64 source to AArch64 bytes |
 | `examples/` | Runnable examples across targets, `lib/types.fi`, custom DSLs, C interop, JIT, overlays, and multi-unit builds (`make examples-check`) |
 | `tests/` | Conformance suite, runnable against any Fiat binary |

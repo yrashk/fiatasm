@@ -10,9 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-# Prevent tools/dis.py from shadowing Python's stdlib `dis` (needed by unicorn -> inspect).
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _SCRIPT_DIR]
 
 ROOT = os.path.dirname(_SCRIPT_DIR)
 FIAT0 = os.path.join(ROOT, "build", "fiat0")

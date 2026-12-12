@@ -7,6 +7,11 @@
 ;   - `x0`..`x31` (class `reg`, encoding 0..31; `x0` is hardwired zero, `x1` = ra, `x2` = sp).
 ;   - Register names `t0`/`t1`/`s0`..`s4`/`r0`..`r6` are intentionally left to `lira-rv64.fi`.
 ;
+; Meanings (SPEC 15):
+;   - Every instruction rule is followed by `means`: what it does to `reg[32]`, memory and `pc`.
+;     Operands mean what the encoding stores. `tools/mcheck.py rv64` checks each meaning against
+;     emulators running the bytes the rule emits.
+;
 ; Branch relaxation:
 ;   - Conditional branches (`beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu`) use a ratcheted
 ;     two-arm rule: 4-byte B-type when target is within ±4 KiB, else an inverted B-type
@@ -44,6 +49,12 @@ let x28 : reg = 28
 let x29 : reg = 29
 let x30 : reg = 30
 let x31 : reg = 31
+
+@says "machine state for meanings (SPEC 15): x0..x31, and x0 reads 0 and ignores writes"
+state reg[32] zero 0
+@says "LR/SC reservation: address and whether it is held (one hart)"
+state resv : 64
+state resv.valid : 1
 
 include "types.fi"
 
@@ -161,9 +172,11 @@ end
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 Integer Register-Immediate (LUI)"
 rule lui d:reg, imm => rv.u 0x37, d, imm
+means d = sext(32, imm & 0xFFFFF000)
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 Integer Register-Immediate (AUIPC)"
 rule auipc d:reg, imm => rv.u 0x17, d, imm
+means d = pc + sext(32, imm & 0xFFFFF000)
 
 @says "materialise signed 31/32-bit constant into d using 1 (ADDI) or 2 (LUI+ADDI) instructions"
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 LUI / ADDI"
@@ -205,121 +218,230 @@ rule li d:reg, v
         rv.i 0, 0x13, d, d, .u0
     end
 end
+means d = v
 
 ; ---- RV64I Register-Immediate ALU & shifts ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ADDI"
 rule addi  d:reg, s:reg, v => rv.i 0, 0x13, d, s, v
+means d = s + v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 SLTI"
 rule slti  d:reg, s:reg, v => rv.i 2, 0x13, d, s, v
+means d = s < v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 SLTIU"
 rule sltiu d:reg, s:reg, v => rv.i 3, 0x13, d, s, v
+means d = ult(s, v)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 XORI"
 rule xori  d:reg, s:reg, v => rv.i 4, 0x13, d, s, v
+means d = s ^ v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ORI"
 rule ori   d:reg, s:reg, v => rv.i 6, 0x13, d, s, v
+means d = s | v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ANDI"
 rule andi  d:reg, s:reg, v => rv.i 7, 0x13, d, s, v
+means d = s & v
 
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SLLI"
 rule slli d:reg, s:reg, n
-    assert n >= 0 & n < 64
+    assert (n >= 0) & (n < 64)
     emit 4, ((n & 63)<<20)|(s<<15)|(1<<12)|(d<<7)|0x13
 end
+means d = s << n
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SRLI"
 rule srli d:reg, s:reg, n
-    assert n >= 0 & n < 64
+    assert (n >= 0) & (n < 64)
     emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13
 end
+means d = lshr(s, n)
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SRAI"
 rule srai d:reg, s:reg, n
-    assert n >= 0 & n < 64
+    assert (n >= 0) & (n < 64)
     emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13
 end
+means d = s >> n
 
 ; ---- RV64I Register-Register ALU & RV64M Multiply/Divide ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 ADD"
 rule add  d:reg, a:reg, b:reg => rv.r 0x00, 0, 0x33, d, a, b
+means d = a + b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SUB"
 rule sub  d:reg, a:reg, b:reg => rv.r 0x20, 0, 0x33, d, a, b
+means d = a - b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLL"
 rule sll  d:reg, a:reg, b:reg => rv.r 0x00, 1, 0x33, d, a, b
+means d = a << (b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLT"
 rule slt  d:reg, a:reg, b:reg => rv.r 0x00, 2, 0x33, d, a, b
+means d = a < b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLTU"
 rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b
+means d = ult(a, b)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 XOR"
 rule xor  d:reg, a:reg, b:reg => rv.r 0x00, 4, 0x33, d, a, b
+means d = a ^ b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SRL"
 rule srl  d:reg, a:reg, b:reg => rv.r 0x00, 5, 0x33, d, a, b
+means d = lshr(a, b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SRA"
 rule sra  d:reg, a:reg, b:reg => rv.r 0x20, 5, 0x33, d, a, b
+means d = a >> (b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 OR"
 rule or   d:reg, a:reg, b:reg => rv.r 0x00, 6, 0x33, d, a, b
+means d = a | b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 AND"
 rule and  d:reg, a:reg, b:reg => rv.r 0x00, 7, 0x33, d, a, b
+means d = a & b
 
 @from "RISC-V Unprivileged ISA v20191213, §7.1 M Extension (MUL)"
 rule mul  d:reg, a:reg, b:reg => rv.r 0x01, 0, 0x33, d, a, b
+means d = a * b
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (DIV)"
 rule div  d:reg, a:reg, b:reg => rv.r 0x01, 4, 0x33, d, a, b
+means
+    if b == 0
+        d = -1
+    else
+        if (a == 0x8000000000000000) & (b == -1)
+            d = a
+        else
+            d = a / b
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (DIVU)"
 rule divu d:reg, a:reg, b:reg => rv.r 0x01, 5, 0x33, d, a, b
+means
+    if b == 0
+        d = -1
+    else
+        d = udiv(a, b)
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (REM)"
 rule rem  d:reg, a:reg, b:reg => rv.r 0x01, 6, 0x33, d, a, b
+means
+    if b == 0
+        d = a
+    else
+        if (a == 0x8000000000000000) & (b == -1)
+            d = 0
+        else
+            d = a % b
+        end
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (REMU)"
 rule remu d:reg, a:reg, b:reg => rv.r 0x01, 7, 0x33, d, a, b
+means
+    if b == 0
+        d = a
+    else
+        d = urem(a, b)
+    end
+end
 
 ; ---- Loads & stores ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.6 / §5.3 Loads (LB, LH, LW, LD, LBU, LHU, LWU)"
 rule lb  d:reg, [b:reg + o] => rv.i 0, 0x03, d, b, o
+means d = sext(8, load(1, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LH"
 rule lh  d:reg, [b:reg + o] => rv.i 1, 0x03, d, b, o
+means d = sext(16, load(2, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LW"
 rule lw  d:reg, [b:reg + o] => rv.i 2, 0x03, d, b, o
+means d = sext(32, load(4, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LD"
 rule ld  d:reg, [b:reg + o] => rv.i 3, 0x03, d, b, o
+means d = load(8, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LBU"
 rule lbu d:reg, [b:reg + o] => rv.i 4, 0x03, d, b, o
+means d = load(1, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LHU"
 rule lhu d:reg, [b:reg + o] => rv.i 5, 0x03, d, b, o
+means d = load(2, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LWU"
 rule lwu d:reg, [b:reg + o] => rv.i 6, 0x03, d, b, o
+means d = load(4, b + o)
 
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SB"
 rule sb [b:reg + o], s:reg => rv.s 0, s, b, o
+means store(1, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SH"
 rule sh [b:reg + o], s:reg => rv.s 1, s, b, o
+means store(2, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SW"
 rule sw [b:reg + o], s:reg => rv.s 2, s, b, o
+means store(4, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 SD"
 rule sd [b:reg + o], s:reg => rv.s 3, s, b, o
+means store(8, b + o, s)
 
 ; ---- Jumps, branches, and system ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.5.1 JAL"
 rule jal  d:reg, t => rv.jal d, t - $
+means
+    d = pc + 4
+    pc = t
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.1 JALR"
 rule jalr d:reg, s:reg, o => rv.i 0, 0x67, d, s, o
+means
+    n = (s + o) & -2      ; read s before writing d: they may be the same register
+    d = pc + 4
+    pc = n
+end
 
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BEQ"
 rule beq  a:reg, b:reg, t => rv.bcc 0, a, b, t
+means
+    if a == b
+        pc = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BNE"
 rule bne  a:reg, b:reg, t => rv.bcc 1, a, b, t
+means
+    if a != b
+        pc = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BLT"
 rule blt  a:reg, b:reg, t => rv.bcc 4, a, b, t
+means
+    if a < b
+        pc = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BGE"
 rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t
+means
+    if a >= b
+        pc = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BLTU"
 rule bltu a:reg, b:reg, t => rv.bcc 6, a, b, t
+means
+    if ult(a, b)
+        pc = t
+    end
+end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BGEU"
 rule bgeu a:reg, b:reg, t => rv.bcc 7, a, b, t
+means
+    if !ult(a, b)
+        pc = t
+    end
+end
 
 @from "RISC-V Unprivileged ISA v20191213, §2.8 Environment Call (ECALL)"
 rule ecall => emit 4, 0x00000073
+means trap "ecall"
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 NOP (ADDI x0, x0, 0)"
 rule nop   => emit 4, 0x00000013
+means pc = pc + 4
 
 include "gen/rv64-ext.fi"

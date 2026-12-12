@@ -12,7 +12,7 @@
  *   --coverage         overlay rule hit counts and @for staleness
  *   --names FILE       sorted symbol table (`NAME VAL K`)
  *   --stats            rounds, cells, executed, reused
- *   --probe LIB.fi     interactive rule probe protocol for tools/dis.py
+ *   --probe LIB.fi     interactive rule probe protocol for the disassembler (tools/fm/dis.c)
  */
 #define _POSIX_C_SOURCE 200809L
 #include "../include/fiat.h"
@@ -762,7 +762,7 @@ static void append_dwarf_sections(Buf *img, const char *root_src) {
   free(dline.d); free(dabbrev.d); free(dinfo.d);
 }
 
-/* ---- --probe LIB.fi mode for tools/dis.py (runs self-hosted libfiat) ---- */
+/* ---- --probe LIB.fi mode for the disassembler, tools/fm/dis.c (runs self-hosted libfiat) ---- */
 
 static int64_t cli_open(const char *path, int64_t flags) {
   int fd = open(path, flags == 0 ? O_RDONLY : (O_WRONLY | O_CREAT | O_TRUNC), 0755);
@@ -801,6 +801,52 @@ static int run_probe_mode(const char *lib_path) {
     while (l > 0 && (line[l-1] == ' ' || line[l-1] == '\t')) line[--l] = 0;
     if (!l || line[0] == '@') continue;
 
+    /* SPEC 15: meanings and state declarations are exported verbatim, one MEANS/STATE record per line.
+       An attached meaning directly follows its RULE record. */
+    {
+      size_t wl = 0;
+      while (isalnum((unsigned char)line[wl]) || line[wl] == '_' || line[wl] == '.') wl++;
+      const char *rest = line + wl;
+      while (*rest == ' ' || *rest == '\t') rest++;
+      int is_label = *rest == ':' && rest[1] == 0;
+      if (!is_label && (wl == 5 && (!strncmp(line, "state", 5) || !strncmp(line, "slice", 5)))) {
+        printf("STATE %s\n", line);
+        continue;
+      }
+      if (!is_label && wl == 5 && !strncmp(line, "means", 5)) {
+        printf("MEANS %s\n", line);
+        int block = !*rest || (l >= 2 && line[l-2] == '=' && line[l-1] == '>');
+        int depth = block;
+        while (depth > 0 && i + 1 < sf->nlines) {
+          const char *r2 = sf->lines[++i];
+          while (*r2 == ' ' || *r2 == '\t') r2++;
+          char ml[512]; size_t k = 0;
+          while (r2[k] && r2[k] != ';' && k + 1 < sizeof ml) { ml[k] = r2[k]; k++; }
+          while (k > 0 && (ml[k-1] == ' ' || ml[k-1] == '\t')) k--;
+          ml[k] = 0;
+          if (!k) continue;
+          if (!strncmp(ml, "if", 2) && (ml[2] == 0 || ml[2] == ' ' || ml[2] == '\t' || ml[2] == '(')) depth++;
+          else if (!strcmp(ml, "end")) depth--;
+          printf("MEANS %s\n", ml);
+        }
+        continue;
+      }
+    }
+    /* A shape rule (`rule` alone; patterns on the following lines): the whole block goes to base_lib, so the
+       `let`s in its body are not read as top-level declarations. */
+    if (strcmp(line, "rule") == 0) {
+      bputs(&base_lib, raw); bputc(&base_lib, '\n');
+      int depth = 1;
+      while (i + 1 < sf->nlines && depth > 0) {
+        const char *r2 = sf->lines[++i];
+        bputs(&base_lib, r2); bputc(&base_lib, '\n');
+        const char *t2 = r2;
+        while (*t2 == ' ' || *t2 == '\t') t2++;
+        if ((strncmp(t2, "if ", 3) == 0 || strncmp(t2, "rule ", 5) == 0) && !strstr(t2, "=>")) depth++;
+        else if (strncmp(t2, "end", 3) == 0 && (t2[3] == 0 || t2[3] == ' ' || t2[3] == '\t' || t2[3] == ';')) depth--;
+      }
+      continue;
+    }
     /* let NAME : CLS = NUM */
     if (strncmp(line, "let ", 4) == 0) {
       bputs(&base_lib, raw); bputc(&base_lib, '\n');
@@ -894,6 +940,86 @@ static int run_probe_mode(const char *lib_path) {
   while (fgets(qline, sizeof qline, stdin)) {
     size_t ql = strlen(qline);
     while (ql > 0 && (qline[ql - 1] == '\n' || qline[ql - 1] == '\r')) qline[--ql] = 0;
+    /* Batch, bytes only: "*N [FLOORS]" then N lines "POS\tSTMT". One build of the whole library with every
+       statement at its own org between two labels; output bytes are concatenated (SPEC 2), the labels give each
+       statement's length. Reply "OK HEX..." (one field per statement, "-" for none) or "ERR" when any statement
+       fails: the caller splits the batch and asks again. Loading the library is most of a build, so N statements
+       cost about one. */
+    if (qline[0] == '*') {
+      char *bend = NULL;
+      long nb = strtol(qline + 1, &bend, 10);
+      /* optional floors for the whole batch, as for one statement: " PATH=FLOOR,..." (the trace answers them) */
+      g_npfloors = 0;
+      char *fp = bend && *bend == ' ' ? bend + 1 : NULL;
+      while (fp && *fp && g_npfloors < 64) {
+        char *cm = strchr(fp, ',');
+        if (cm) *cm = 0;
+        char *eq = strchr(fp, '=');
+        if (eq) {
+          *eq = 0;
+          strncpy(g_pfloors[g_npfloors].path, fp, 127);
+          g_pfloors[g_npfloors].path[127] = 0;
+          g_pfloors[g_npfloors].floor = atoi(eq + 1);
+          g_npfloors++;
+        }
+        fp = cm ? cm + 1 : NULL;
+      }
+      if (nb < 1 || nb > 65536) { printf("ERR\n"); fflush(stdout); continue; }
+      Buf src = {0};
+      bputs(&src, "include \""); bputs(&src, lib_path); bputs(&src, "\"\n");
+      int bad = 0;
+      for (long k = 0; k < nb; k++) {
+        if (!fgets(qline, sizeof qline, stdin)) { bad = 1; break; }
+        size_t bl = strlen(qline);
+        while (bl > 0 && (qline[bl - 1] == '\n' || qline[bl - 1] == '\r')) qline[--bl] = 0;
+        char *bt = strchr(qline, '\t');
+        if (!bt) { bad = 1; continue; }
+        *bt = 0;
+        char hdr[96];
+        snprintf(hdr, sizeof hdr, "org %lld\nfiat_probe_a%ld:\n", (long long)strtoll(qline, NULL, 0), k);
+        bputs(&src, hdr); bputs(&src, bt + 1);
+        snprintf(hdr, sizeof hdr, "\nfiat_probe_b%ld:\n", k);
+        bputs(&src, hdr);
+      }
+      if (bad) { free(src.d); printf("ERR\n"); fflush(stdout); continue; }
+      if (strcmp(last_head, "*") != 0) { fiat_put(f, lib_path, sf->data, (int64_t)sf->len); strcpy(last_head, "*"); }
+      fiat_put(f, "<probe.fi>", src.d, (int64_t)src.n);
+      free(src.d);
+      g_probe_sig.n = 0;
+      if (!g_npfloors) dev.trace = NULL;        /* bytes only: no signature, and no floors to answer */
+      int64_t brc = fiat_build(f, "<probe.fi>");
+      dev.trace = cli_trace_cb;
+      if (brc != 0) { printf("ERR\n"); fflush(stdout); continue; }
+      int64_t *len = calloc((size_t)nb * 2, sizeof *len);
+      fiat_bytes nm = fiat_names(f);
+      for (const char *p = (const char *)nm.data, *e = p + nm.size; p < e;) {
+        const char *nl = memchr(p, '\n', (size_t)(e - p));
+        if (!nl) nl = e;
+        long k; long long v; char ab;
+        if (sscanf(p, "fiat_probe_%c%ld %lld", &ab, &k, &v) == 3 && k >= 0 && k < nb && (ab == 'a' || ab == 'b'))
+          len[2 * k + (ab == 'b')] = v;
+        p = nl + 1;
+      }
+      fiat_bytes out = fiat_out(f);
+      int64_t at = 0, sum = 0;
+      for (long k = 0; k < nb && sum >= 0; k++) {
+        int64_t n = len[2 * k + 1] - len[2 * k];
+        sum = n < 0 ? -1 : sum + n;
+      }
+      if (sum != out.size) { free(len); printf("ERR\n"); fflush(stdout); continue; }   /* lengths must tile the image */
+      printf("OK");
+      for (long k = 0; k < nb; k++) {
+        int64_t n = len[2 * k + 1] - len[2 * k];
+        putchar(' ');
+        if (!n) putchar('-');
+        for (int64_t i = 0; i < n; i++) printf("%02x", out.data[at + i]);
+        at += n;
+      }
+      printf("\n");
+      free(len);
+      fflush(stdout);
+      continue;
+    }
     char *tab = strchr(qline, '\t');
     if (!tab) { printf("ERR\n"); fflush(stdout); continue; }
     *tab = 0;

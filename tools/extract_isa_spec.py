@@ -438,6 +438,8 @@ def extract_a64():
             'ldr.post': ['ldr'],
             'str.pre': ['str'],
             'str.post': ['str'],
+            'ldrb.post': ['ldrb'],
+            'strb.post': ['strb'],
             'fldr': ['ldr'],
             'fstr': ['str'],
             'dmb.ish': ['dmb'],

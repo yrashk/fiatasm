@@ -1,0 +1,88 @@
+; lira-means.fi – Meanings of portable Lira statements (SPEC 7, SPEC 15).
+;
+; Layer: meanings only. The cores skip every line of this file, so including it changes no byte. Tools read it
+;   with the register names of one target (`lib/lira-{x64,a64,rv64}.fi`) and compare each statement's meaning
+;   with the meanings of the native instructions it lowers to (`tools/prove.py`).
+;
+; Contract:
+;   - Registers are Lira's (`r0`..`r6`, `s0`..`s4`, `ctx`); each target maps them to its own `reg[N]`.
+;   - One meaning per statement, many lowerings: every arm of every target's rule must implement it.
+;   - Statements whose meaning depends on the target's stack and call conventions (`push`, `pop`, `begin`,
+;     `return`, `call`, `callr`, `getsp`, `c.enter`, `c.leave`, `c.ret0`) carry attached meanings in the target's
+;     `lira-*.fi`, after the rule they describe. `dev N` and the `sys.*` shims leave the program: they have
+;     contracts in `tools/prove.py`, not meanings.
+;   - `div` and `rem` by zero are undefined (SPEC 7): `udiv`/`urem` with a zero divisor give `undefined`.
+
+@says "d = constant"
+means set d:reg, v => d = v
+@says "register copy"
+means mov d:reg, s:reg => d = s
+@says "address of a label, position-independent"
+means lea d:reg, t => d = t
+
+@says "loads: 8, 4 or 1 bytes, zero-extended"
+means ld d:reg, [b:reg + o] => d = load(8, b + o)
+means ld4 d:reg, [b:reg + o] => d = load(4, b + o)
+means ld1 d:reg, [b:reg + o] => d = load(1, b + o)
+@says "stores: the low 8, 4 or 1 bytes"
+means st [b:reg + o], s:reg => store(8, b + o, s)
+means st4 [b:reg + o], s:reg => store(4, b + o, s)
+means st1 [b:reg + o], s:reg => store(1, b + o, s)
+
+@says "d = d op x, x a register or a constant: a register operand reads as its value"
+means add d:reg, x => d = d + x
+means sub d:reg, x => d = d - x
+means and d:reg, x => d = d & x
+means or d:reg, x => d = d | x
+means xor d:reg, x => d = d ^ x
+means mul d:reg, x => d = d * x
+@says "unsigned; a zero divisor is undefined"
+means div d:reg, s:reg => d = udiv(d, s)
+means rem d:reg, s:reg => d = urem(d, s)
+@says "constant shifts 1..63"
+means shl d:reg, n => d = d << n
+means shr d:reg, n => d = lshr(d, n)
+means sar d:reg, n => d = d >> n
+
+means jmp t => pc = t
+@says "compare and branch: signed, except jb and jae"
+means jeq a:reg, x, t =>
+    if a == x
+        pc = t
+    end
+end
+means jne a:reg, x, t =>
+    if a != x
+        pc = t
+    end
+end
+means jlt a:reg, x, t =>
+    if a < x
+        pc = t
+    end
+end
+means jle a:reg, x, t =>
+    if a <= x
+        pc = t
+    end
+end
+means jgt a:reg, x, t =>
+    if a > x
+        pc = t
+    end
+end
+means jge a:reg, x, t =>
+    if a >= x
+        pc = t
+    end
+end
+means jb a:reg, x, t =>
+    if ult(a, x)
+        pc = t
+    end
+end
+means jae a:reg, x, t =>
+    if !ult(a, x)
+        pc = t
+    end
+end

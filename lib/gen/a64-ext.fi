@@ -11,52 +11,226 @@
 
 @from "Arm ARM (A64 XML 2023-12), ABS (ABS_32_dp_1src)"
 rule abs d:wreg, n:wreg => emit 4, 0x5AC02000 | d | (n << 5)
+means
+    x = sext(32, n)
+    if x < 0
+        d = -x
+    else
+        d = x
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), ABS (ABS_64_dp_1src)"
 rule abs d:reg, n:reg => emit 4, 0xDAC02000 | d | (n << 5)
+means
+    x = n
+    if x < 0
+        d = -x
+    else
+        d = x
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_32_addsub_carry)"
 rule adc d:wreg, n:wreg, m:wreg => emit 4, 0x1A000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = m
+    u = x + y + ci
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_64_addsub_carry)"
 rule adc d:reg, n:reg, m:reg => emit 4, 0x9A000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = m
+    u = x + y + ci
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ADCS (ADCS_32_addsub_carry)"
 rule adcs d:wreg, n:wreg, m:wreg => emit 4, 0x3A000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = m
+    u = x + y + ci
+    nf = lshr(u, 31) & 1
+    zf = (u & 0xffffffff) == 0
+    cf = lshr(u, 32) & 1
+    vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ADCS (ADCS_64_addsub_carry)"
 rule adcs d:reg, n:reg, m:reg => emit 4, 0xBA000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = m
+    u = x + y + ci
+    nf = lshr(u, 63) & 1
+    zf = (u & 0xffffffffffffffff) == 0
+    cf = ult(u, x) | ((u == x) & ci)
+    vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_32_addsub_shift)"
 rule adds d:wreg, n:wreg, m:wreg => emit 4, 0x2B000000 | d | (n << 5) | (m << 16)
+means
+    ci = 0
+    x = n
+    y = m
+    u = x + y + ci
+    nf = lshr(u, 31) & 1
+    zf = (u & 0xffffffff) == 0
+    cf = lshr(u, 32) & 1
+    vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_64_addsub_shift)"
 rule adds d:reg, n:reg, m:reg => emit 4, 0xAB000000 | d | (n << 5) | (m << 16)
+means
+    ci = 0
+    x = n
+    y = m
+    u = x + y + ci
+    nf = lshr(u, 63) & 1
+    zf = (u & 0xffffffffffffffff) == 0
+    cf = ult(u, x) | ((u == x) & ci)
+    vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_32_log_shift)"
 rule ands d:wreg, n:wreg, m:wreg => emit 4, 0x6A000000 | d | (n << 5) | (m << 16)
+means
+    r = n & m
+    nf = lshr(r, 31) & 1
+    zf = (r & 0xffffffff) == 0
+    cf = 0
+    vf = 0
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_64_log_shift)"
 rule ands d:reg, n:reg, m:reg => emit 4, 0xEA000000 | d | (n << 5) | (m << 16)
+means
+    r = n & m
+    nf = lshr(r, 63) & 1
+    zf = (r & 0xffffffffffffffff) == 0
+    cf = 0
+    vf = 0
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDA_64P_dp_1src)"
 rule autda d:reg, n:reg => emit 4, 0xDAC11800 | d | (n << 5)
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDZA_64Z_dp_1src)"
 rule autdza d:reg => emit 4, 0xDAC13BE0 | d
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDB_64P_dp_1src)"
 rule autdb d:reg, n:reg => emit 4, 0xDAC11C00 | d | (n << 5)
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDZB_64Z_dp_1src)"
 rule autdzb d:reg => emit 4, 0xDAC13FE0 | d
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA_64P_dp_1src)"
 rule autia d:reg, n:reg => emit 4, 0xDAC11000 | d | (n << 5)
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIZA_64Z_dp_1src)"
 rule autiza d:reg => emit 4, 0xDAC133E0 | d
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA1716_HI_hints)"
 rule autia1716 => emit 4, 0xD503219F
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x17 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIASP_HI_hints)"
 rule autiasp => emit 4, 0xD50323BF
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIAZ_HI_hints)"
 rule autiaz => emit 4, 0xD503239F
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB_64P_dp_1src)"
 rule autib d:reg, n:reg => emit 4, 0xDAC11400 | d | (n << 5)
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIZB_64Z_dp_1src)"
 rule autizb d:reg => emit 4, 0xDAC137E0 | d
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    d = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB1716_HI_hints)"
 rule autib1716 => emit 4, 0xD50321DF
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x17 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBSP_HI_hints)"
 rule autibsp => emit 4, 0xD50323FF
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBZ_HI_hints)"
 rule autibz => emit 4, 0xD50323DF
+means
+    if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+        trap "illegal"
+    end
+    x30 = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_32M_bitfield)"
 rule bfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
@@ -64,6 +238,13 @@ rule bfm d:wreg, n:wreg, immr, imms
     assert imms >= 0
     assert imms < 32
     emit 4, 0x33000000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
+end
+means
+    if imms >= immr
+        d = (d & ~((1 << (imms - immr + 1)) - 1)) | (lshr(n, immr) & ((1 << (imms - immr + 1)) - 1))
+    else
+        d = (d & ~(((1 << (imms + 1)) - 1) << (32 - immr))) | ((n & ((1 << (imms + 1)) - 1)) << (32 - immr))
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_64M_bitfield)"
 rule bfm d:reg, n:reg, immr, imms
@@ -73,58 +254,293 @@ rule bfm d:reg, n:reg, immr, imms
     assert imms < 64
     emit 4, 0xB3400000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
 end
+means
+    if imms >= immr
+        d = (d & ~((1 << (imms - immr + 1)) - 1)) | (lshr(n, immr) & ((1 << (imms - immr + 1)) - 1))
+    else
+        d = (d & ~(((1 << (imms + 1)) - 1) << (64 - immr))) | ((n & ((1 << (imms + 1)) - 1)) << (64 - immr))
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_32_log_shift)"
 rule bic d:wreg, n:wreg, m:wreg => emit 4, 0x0A200000 | d | (n << 5) | (m << 16)
+means
+    r = n & ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_64_log_shift)"
 rule bic d:reg, n:reg, m:reg => emit 4, 0x8A200000 | d | (n << 5) | (m << 16)
+means
+    r = n & ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), BICS (BICS_32_log_shift)"
 rule bics d:wreg, n:wreg, m:wreg => emit 4, 0x6A200000 | d | (n << 5) | (m << 16)
+means
+    r = n & ~m
+    nf = lshr(r, 31) & 1
+    zf = (r & 0xffffffff) == 0
+    cf = 0
+    vf = 0
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), BICS (BICS_64_log_shift)"
 rule bics d:reg, n:reg, m:reg => emit 4, 0xEA200000 | d | (n << 5) | (m << 16)
+means
+    r = n & ~m
+    nf = lshr(r, 63) & 1
+    zf = (r & 0xffffffffffffffff) == 0
+    cf = 0
+    vf = 0
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAAZ_64_branch_reg)"
 rule blraaz n:reg => emit 4, 0xD63F081F | (n << 5)
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAA_64P_branch_reg)"
 rule blraa n:reg, m:reg => emit 4, 0xD73F0800 | (n << 5) | m
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRABZ_64_branch_reg)"
 rule blrabz n:reg => emit 4, 0xD63F0C1F | (n << 5)
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAB_64P_branch_reg)"
 rule blrab n:reg, m:reg => emit 4, 0xD73F0C00 | (n << 5) | m
+means
+    x30 = pc.next
+    pc = undefined
+end
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAAZ_64_branch_reg)"
 rule braaz n:reg => emit 4, 0xD61F081F | (n << 5)
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAA_64P_branch_reg)"
 rule braa n:reg, m:reg => emit 4, 0xD71F0800 | (n << 5) | m
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRABZ_64_branch_reg)"
 rule brabz n:reg => emit 4, 0xD61F0C1F | (n << 5)
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAB_64P_branch_reg)"
 rule brab n:reg, m:reg => emit 4, 0xD71F0C00 | (n << 5) | m
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C32_comswap)"
 rule cas s:wreg, t:wreg, [n:reg] => emit 4, 0x88A07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if v == zext(32, s)
+        store(4, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASA_C32_comswap)"
 rule casa s:wreg, t:wreg, [n:reg] => emit 4, 0x88E07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if v == zext(32, s)
+        store(4, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASL_C32_comswap)"
 rule casl s:wreg, t:wreg, [n:reg] => emit 4, 0x88A0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if v == zext(32, s)
+        store(4, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C64_comswap)"
 rule cas s:reg, t:reg, [n:reg] => emit 4, 0xC8A07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if v == zext(64, s)
+        store(8, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASA_C64_comswap)"
 rule casa s:reg, t:reg, [n:reg] => emit 4, 0xC8E07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if v == zext(64, s)
+        store(8, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASL_C64_comswap)"
 rule casl s:reg, t:reg, [n:reg] => emit 4, 0xC8A0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if v == zext(64, s)
+        store(8, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASAB_C32_comswap)"
 rule casab s:wreg, t:wreg, [n:reg] => emit 4, 0x08E07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if v == zext(8, s)
+        store(1, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASALB_C32_comswap)"
 rule casalb s:wreg, t:wreg, [n:reg] => emit 4, 0x08E0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if v == zext(8, s)
+        store(1, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASB_C32_comswap)"
 rule casb s:wreg, t:wreg, [n:reg] => emit 4, 0x08A07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if v == zext(8, s)
+        store(1, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASLB_C32_comswap)"
 rule caslb s:wreg, t:wreg, [n:reg] => emit 4, 0x08A0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if v == zext(8, s)
+        store(1, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASAH_C32_comswap)"
 rule casah s:wreg, t:wreg, [n:reg] => emit 4, 0x48E07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if v == zext(16, s)
+        store(2, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASALH_C32_comswap)"
 rule casalh s:wreg, t:wreg, [n:reg] => emit 4, 0x48E0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if v == zext(16, s)
+        store(2, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASH_C32_comswap)"
 rule cash s:wreg, t:wreg, [n:reg] => emit 4, 0x48A07C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if v == zext(16, s)
+        store(2, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASLH_C32_comswap)"
 rule caslh s:wreg, t:wreg, [n:reg] => emit 4, 0x48A0FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if v == zext(16, s)
+        store(2, a, t)
+    end
+    s = v
+end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASP_CP32_comswappr)"
 rule casp s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
@@ -132,6 +548,23 @@ rule casp s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (t & 1) == 0
     assert t2 == t + 1
     emit 4, 0x08207C00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    v2 = load(4, a + 4)
+    if (v == zext(32, s)) & (v2 == zext(32, s2))
+        store(4, a, t)
+        store(4, a + 4, t2)
+    end
+    s = v
+    s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPA_CP32_comswappr)"
 rule caspa s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
@@ -141,6 +574,23 @@ rule caspa s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert t2 == t + 1
     emit 4, 0x08607C00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
 end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    v2 = load(4, a + 4)
+    if (v == zext(32, s)) & (v2 == zext(32, s2))
+        store(4, a, t)
+        store(4, a + 4, t2)
+    end
+    s = v
+    s2 = v2
+end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPAL_CP32_comswappr)"
 rule caspal s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
@@ -148,6 +598,23 @@ rule caspal s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (t & 1) == 0
     assert t2 == t + 1
     emit 4, 0x0860FC00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    v2 = load(4, a + 4)
+    if (v == zext(32, s)) & (v2 == zext(32, s2))
+        store(4, a, t)
+        store(4, a + 4, t2)
+    end
+    s = v
+    s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPL_CP32_comswappr)"
 rule caspl s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
@@ -157,6 +624,23 @@ rule caspl s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert t2 == t + 1
     emit 4, 0x0820FC00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
 end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    v2 = load(4, a + 4)
+    if (v == zext(32, s)) & (v2 == zext(32, s2))
+        store(4, a, t)
+        store(4, a + 4, t2)
+    end
+    s = v
+    s2 = v2
+end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASP_CP64_comswappr)"
 rule casp s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
@@ -164,6 +648,23 @@ rule casp s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (t & 1) == 0
     assert t2 == t + 1
     emit 4, 0x48207C00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    v2 = load(8, a + 8)
+    if (v == zext(64, s)) & (v2 == zext(64, s2))
+        store(8, a, t)
+        store(8, a + 8, t2)
+    end
+    s = v
+    s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPA_CP64_comswappr)"
 rule caspa s:reg, s2:reg, t:reg, t2:reg, [n:reg]
@@ -173,6 +674,23 @@ rule caspa s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert t2 == t + 1
     emit 4, 0x48607C00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
 end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    v2 = load(8, a + 8)
+    if (v == zext(64, s)) & (v2 == zext(64, s2))
+        store(8, a, t)
+        store(8, a + 8, t2)
+    end
+    s = v
+    s2 = v2
+end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPAL_CP64_comswappr)"
 rule caspal s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
@@ -180,6 +698,23 @@ rule caspal s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (t & 1) == 0
     assert t2 == t + 1
     emit 4, 0x4860FC00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    v2 = load(8, a + 8)
+    if (v == zext(64, s)) & (v2 == zext(64, s2))
+        store(8, a, t)
+        store(8, a + 8, t2)
+    end
+    s = v
+    s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPL_CP64_comswappr)"
 rule caspl s:reg, s2:reg, t:reg, t2:reg, [n:reg]
@@ -189,6 +724,23 @@ rule caspl s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert t2 == t + 1
     emit 4, 0x4820FC00 | ((s & 31) << 16) | ((n & 31) << 5) | (t & 31)
 end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    v2 = load(8, a + 8)
+    if (v == zext(64, s)) & (v2 == zext(64, s2))
+        store(8, a, t)
+        store(8, a + 8, t2)
+    end
+    s = v
+    s2 = v2
+end
 @from "Arm ARM (A64 XML 2023-12), CCMN_reg (CCMN_32_condcmp_reg)"
 rule ccmn n:wreg, m:wreg, nzcv, cond
     assert nzcv >= 0
@@ -196,6 +748,26 @@ rule ccmn n:wreg, m:wreg, nzcv, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x3A400000 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        ci = 0
+        x = n
+        y = m
+        u = x + y + ci
+        nf = lshr(u, 31) & 1
+        zf = (u & 0xffffffff) == 0
+        cf = lshr(u, 32) & 1
+        vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CCMN_reg (CCMN_64_condcmp_reg)"
 rule ccmn n:reg, m:reg, nzcv, cond
@@ -205,6 +777,26 @@ rule ccmn n:reg, m:reg, nzcv, cond
     assert cond < 16
     emit 4, 0xBA400000 | (n << 5) | (m << 16) | nzcv | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        ci = 0
+        x = n
+        y = m
+        u = x + y + ci
+        nf = lshr(u, 63) & 1
+        zf = (u & 0xffffffffffffffff) == 0
+        cf = ult(u, x) | ((u == x) & ci)
+        vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CCMP_reg (CCMP_32_condcmp_reg)"
 rule ccmp n:wreg, m:wreg, nzcv, cond
     assert nzcv >= 0
@@ -212,6 +804,26 @@ rule ccmp n:wreg, m:wreg, nzcv, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x7A400000 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        ci = 1
+        x = n
+        y = ~m & 0xffffffff
+        u = x + y + ci
+        nf = lshr(u, 31) & 1
+        zf = (u & 0xffffffff) == 0
+        cf = lshr(u, 32) & 1
+        vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CCMP_reg (CCMP_64_condcmp_reg)"
 rule ccmp n:reg, m:reg, nzcv, cond
@@ -221,35 +833,83 @@ rule ccmp n:reg, m:reg, nzcv, cond
     assert cond < 16
     emit 4, 0xFA400000 | (n << 5) | (m << 16) | nzcv | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        ci = 1
+        x = n
+        y = ~m & 0xffffffffffffffff
+        u = x + y + ci
+        nf = lshr(u, 63) & 1
+        zf = (u & 0xffffffffffffffff) == 0
+        cf = ult(u, x) | ((u == x) & ci)
+        vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CLS_int (CLS_32_dp_1src)"
 rule cls d:wreg, n:wreg => emit 4, 0x5AC01400 | d | (n << 5)
+means
+    y = (n ^ (n << 1)) & 0xffffffff
+    d = clz(lshr(y, 1)) - 33
+end
 @from "Arm ARM (A64 XML 2023-12), CLS_int (CLS_64_dp_1src)"
 rule cls d:reg, n:reg => emit 4, 0xDAC01400 | d | (n << 5)
+means
+    y = n ^ (n << 1)
+    d = clz(lshr(y, 1)) - 1
+end
 @from "Arm ARM (A64 XML 2023-12), CNT (CNT_32_dp_1src)"
 rule cnt d:wreg, n:wreg => emit 4, 0x5AC01C00 | d | (n << 5)
+means d = cpop(n)
 @from "Arm ARM (A64 XML 2023-12), CNT (CNT_64_dp_1src)"
 rule cnt d:reg, n:reg => emit 4, 0xDAC01C00 | d | (n << 5)
+means d = cpop(n)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32B_32C_dp_2src)"
 rule crc32b d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04000 | d | (n << 5) | (m << 16)
+means d = crc32(0xEDB88320, n, m, 1)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32H_32C_dp_2src)"
 rule crc32h d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04400 | d | (n << 5) | (m << 16)
+means d = crc32(0xEDB88320, n, m, 2)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32W_32C_dp_2src)"
 rule crc32w d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04800 | d | (n << 5) | (m << 16)
+means d = crc32(0xEDB88320, n, m, 4)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32X_64C_dp_2src)"
 rule crc32x d:wreg, n:wreg, m:reg => emit 4, 0x9AC04C00 | d | (n << 5) | (m << 16)
+means d = crc32(0xEDB88320, n, m, 8)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CB_32C_dp_2src)"
 rule crc32cb d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05000 | d | (n << 5) | (m << 16)
+means d = crc32(0x82F63B78, n, m, 1)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CH_32C_dp_2src)"
 rule crc32ch d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05400 | d | (n << 5) | (m << 16)
+means d = crc32(0x82F63B78, n, m, 2)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CW_32C_dp_2src)"
 rule crc32cw d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05800 | d | (n << 5) | (m << 16)
+means d = crc32(0x82F63B78, n, m, 4)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CX_64C_dp_2src)"
 rule crc32cx d:wreg, n:wreg, m:reg => emit 4, 0x9AC05C00 | d | (n << 5) | (m << 16)
+means d = crc32(0x82F63B78, n, m, 8)
 @from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_32_condsel)"
 rule csel d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1A800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
 rule csel d:reg, n:reg, m:reg, cond
@@ -257,11 +917,31 @@ rule csel d:reg, n:reg, m:reg, cond
     assert cond < 16
     emit 4, 0x9A800000 | d | (n << 5) | (m << 16) | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_32_condsel)"
 rule csinc d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1A800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m + 1
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
 rule csinc d:reg, n:reg, m:reg, cond
@@ -269,11 +949,31 @@ rule csinc d:reg, n:reg, m:reg, cond
     assert cond < 16
     emit 4, 0x9A800400 | d | (n << 5) | (m << 16) | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m + 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_32_condsel)"
 rule csinv d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x5A800000 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = ~m
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_64_condsel)"
 rule csinv d:reg, n:reg, m:reg, cond
@@ -281,11 +981,31 @@ rule csinv d:reg, n:reg, m:reg, cond
     assert cond < 16
     emit 4, 0xDA800000 | d | (n << 5) | (m << 16) | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = ~m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_32_condsel)"
 rule csneg d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x5A800400 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = -m
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_64_condsel)"
 rule csneg d:reg, n:reg, m:reg, cond
@@ -293,412 +1013,2618 @@ rule csneg d:reg, n:reg, m:reg, cond
     assert cond < 16
     emit 4, 0xDA800400 | d | (n << 5) | (m << 16) | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = -m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_32_dp_1src)"
 rule ctz d:wreg, n:wreg => emit 4, 0x5AC01800 | d | (n << 5)
+means d = ctz(n | 0x100000000)
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_64_dp_1src)"
 rule ctz d:reg, n:reg => emit 4, 0xDAC01800 | d | (n << 5)
+means d = ctz(n)
 @from "Arm ARM (A64 XML 2023-12), EON (EON_32_log_shift)"
 rule eon d:wreg, n:wreg, m:wreg => emit 4, 0x4A200000 | d | (n << 5) | (m << 16)
+means
+    r = n ^ ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), EON (EON_64_log_shift)"
 rule eon d:reg, n:reg, m:reg => emit 4, 0xCA200000 | d | (n << 5) | (m << 16)
+means
+    r = n ^ ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), ERETA (ERETAA_64E_branch_reg)"
 rule eretaa => emit 4, 0xD69F0BFF
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ERETA (ERETAB_64E_branch_reg)"
 rule eretab => emit 4, 0xD69F0FFF
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_32_memop)"
 rule ldadd s:wreg, t:wreg, [n:reg] => emit 4, 0xB8200000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDA_32_memop)"
 rule ldadda s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDL_32_memop)"
 rule ldaddl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8600000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_64_memop)"
 rule ldadd s:reg, t:reg, [n:reg] => emit 4, 0xF8200000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDA_64_memop)"
 rule ldadda s:reg, t:reg, [n:reg] => emit 4, 0xF8A00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDL_64_memop)"
 rule ldaddl s:reg, t:reg, [n:reg] => emit 4, 0xF8600000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDAB_32_memop)"
 rule ldaddab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDALB_32_memop)"
 rule ldaddalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDB_32_memop)"
 rule ldaddb s:wreg, t:wreg, [n:reg] => emit 4, 0x38200000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDLB_32_memop)"
 rule ldaddlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38600000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDAH_32_memop)"
 rule ldaddah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDALH_32_memop)"
 rule ldaddalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E00000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDH_32_memop)"
 rule ldaddh s:wreg, t:wreg, [n:reg] => emit 4, 0x78200000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDLH_32_memop)"
 rule ldaddlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78600000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v + s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_32L_memop)"
 rule ldapr t:wreg, [n:reg] => emit 4, 0xB8BFC000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_64L_memop)"
 rule ldapr t:reg, [n:reg] => emit 4, 0xF8BFC000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPRB (LDAPRB_32L_memop)"
 rule ldaprb t:wreg, [n:reg] => emit 4, 0x38BFC000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPRH (LDAPRH_32L_memop)"
 rule ldaprh t:wreg, [n:reg] => emit 4, 0x78BFC000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_32_ldapstl_unscaled)"
 rule ldapur t:wreg, [n:reg] => emit 4, 0x99400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_64_ldapstl_unscaled)"
 rule ldapur t:reg, [n:reg] => emit 4, 0xD9400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURB (LDAPURB_32_ldapstl_unscaled)"
 rule ldapurb t:wreg, [n:reg] => emit 4, 0x19400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURH (LDAPURH_32_ldapstl_unscaled)"
 rule ldapurh t:wreg, [n:reg] => emit 4, 0x59400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_32_ldapstl_unscaled)"
 rule ldapursb t:wreg, [n:reg] => emit 4, 0x19C00000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_64_ldapstl_unscaled)"
 rule ldapursb t:reg, [n:reg] => emit 4, 0x19800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_32_ldapstl_unscaled)"
 rule ldapursh t:wreg, [n:reg] => emit 4, 0x59C00000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_64_ldapstl_unscaled)"
 rule ldapursh t:reg, [n:reg] => emit 4, 0x59800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSW (LDAPURSW_64_ldapstl_unscaled)"
 rule ldapursw t:reg, [n:reg] => emit 4, 0x99800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    t = sext(32, load(4, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR32_ldstord)"
 rule ldar t:wreg, [n:reg] => emit 4, 0x88DFFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR64_ldstord)"
 rule ldar t:reg, [n:reg] => emit 4, 0xC8DFFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDARB (LDARB_LR32_ldstord)"
 rule ldarb t:wreg, [n:reg] => emit 4, 0x08DFFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDARH (LDARH_LR32_ldstord)"
 rule ldarh t:wreg, [n:reg] => emit 4, 0x48DFFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXP (LDAXP_LP32_ldstexclp)"
 rule ldaxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F8000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    v = load(4, a + 0)
+    v2 = load(4, a + 4)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXP (LDAXP_LP64_ldstexclp)"
 rule ldaxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F8000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    v = load(8, a + 0)
+    v2 = load(8, a + 8)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXR (LDAXR_LR32_ldstexclr)"
 rule ldaxr t:wreg, [n:reg] => emit 4, 0x885FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXR (LDAXR_LR64_ldstexclr)"
 rule ldaxr t:reg, [n:reg] => emit 4, 0xC85FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXRB (LDAXRB_LR32_ldstexclr)"
 rule ldaxrb t:wreg, [n:reg] => emit 4, 0x085FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    excl = a
+    excl.valid = 1
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDAXRH (LDAXRH_LR32_ldstexclr)"
 rule ldaxrh t:wreg, [n:reg] => emit 4, 0x485FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLR_32_memop)"
 rule ldclr s:wreg, t:wreg, [n:reg] => emit 4, 0xB8201000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRA_32_memop)"
 rule ldclra s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRAL_32_memop)"
 rule ldclral s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRL_32_memop)"
 rule ldclrl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8601000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLR_64_memop)"
 rule ldclr s:reg, t:reg, [n:reg] => emit 4, 0xF8201000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRA_64_memop)"
 rule ldclra s:reg, t:reg, [n:reg] => emit 4, 0xF8A01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRAL_64_memop)"
 rule ldclral s:reg, t:reg, [n:reg] => emit 4, 0xF8E01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRL_64_memop)"
 rule ldclrl s:reg, t:reg, [n:reg] => emit 4, 0xF8601000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRAB_32_memop)"
 rule ldclrab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRALB_32_memop)"
 rule ldclralb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRB_32_memop)"
 rule ldclrb s:wreg, t:wreg, [n:reg] => emit 4, 0x38201000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRLB_32_memop)"
 rule ldclrlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38601000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRAH_32_memop)"
 rule ldclrah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRALH_32_memop)"
 rule ldclralh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E01000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRH_32_memop)"
 rule ldclrh s:wreg, t:wreg, [n:reg] => emit 4, 0x78201000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRLH_32_memop)"
 rule ldclrlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78601000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v & ~s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEOR_32_memop)"
 rule ldeor s:wreg, t:wreg, [n:reg] => emit 4, 0xB8202000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORA_32_memop)"
 rule ldeora s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORAL_32_memop)"
 rule ldeoral s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORL_32_memop)"
 rule ldeorl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8602000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEOR_64_memop)"
 rule ldeor s:reg, t:reg, [n:reg] => emit 4, 0xF8202000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORA_64_memop)"
 rule ldeora s:reg, t:reg, [n:reg] => emit 4, 0xF8A02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORAL_64_memop)"
 rule ldeoral s:reg, t:reg, [n:reg] => emit 4, 0xF8E02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORL_64_memop)"
 rule ldeorl s:reg, t:reg, [n:reg] => emit 4, 0xF8602000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORAB_32_memop)"
 rule ldeorab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORALB_32_memop)"
 rule ldeoralb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORB_32_memop)"
 rule ldeorb s:wreg, t:wreg, [n:reg] => emit 4, 0x38202000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORLB_32_memop)"
 rule ldeorlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38602000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORAH_32_memop)"
 rule ldeorah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORALH_32_memop)"
 rule ldeoralh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E02000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORH_32_memop)"
 rule ldeorh s:wreg, t:wreg, [n:reg] => emit 4, 0x78202000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORLH_32_memop)"
 rule ldeorlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78602000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v ^ s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDNP_gen (LDNP_32_ldstnapair_offs)"
 rule ldnp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x28400000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(4, a + 0)
+    v2 = load(4, a + 4)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDNP_gen (LDNP_64_ldstnapair_offs)"
 rule ldnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8400000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(8, a + 0)
+    v2 = load(8, a + 8)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDPSW (LDPSW_64_ldstpair_off)"
 rule ldpsw t1:reg, t2:reg, [n:reg] => emit 4, 0x69400000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = sext(32, load(4, a + 0))
+    v2 = sext(32, load(4, a + 4))
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSET_32_memop)"
 rule ldset s:wreg, t:wreg, [n:reg] => emit 4, 0xB8203000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETA_32_memop)"
 rule ldseta s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETAL_32_memop)"
 rule ldsetal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETL_32_memop)"
 rule ldsetl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8603000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSET_64_memop)"
 rule ldset s:reg, t:reg, [n:reg] => emit 4, 0xF8203000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETA_64_memop)"
 rule ldseta s:reg, t:reg, [n:reg] => emit 4, 0xF8A03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETAL_64_memop)"
 rule ldsetal s:reg, t:reg, [n:reg] => emit 4, 0xF8E03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETL_64_memop)"
 rule ldsetl s:reg, t:reg, [n:reg] => emit 4, 0xF8603000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETAB_32_memop)"
 rule ldsetab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETALB_32_memop)"
 rule ldsetalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETB_32_memop)"
 rule ldsetb s:wreg, t:wreg, [n:reg] => emit 4, 0x38203000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETLB_32_memop)"
 rule ldsetlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38603000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETAH_32_memop)"
 rule ldsetah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETALH_32_memop)"
 rule ldsetalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E03000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETH_32_memop)"
 rule ldseth s:wreg, t:wreg, [n:reg] => emit 4, 0x78203000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETLH_32_memop)"
 rule ldsetlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78603000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, v | s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAX_32_memop)"
 rule ldsmax s:wreg, t:wreg, [n:reg] => emit 4, 0xB8204000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, v) < sext(32, s)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXA_32_memop)"
 rule ldsmaxa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, v) < sext(32, s)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXAL_32_memop)"
 rule ldsmaxal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, v) < sext(32, s)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXL_32_memop)"
 rule ldsmaxl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8604000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, v) < sext(32, s)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAX_64_memop)"
 rule ldsmax s:reg, t:reg, [n:reg] => emit 4, 0xF8204000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, v) < sext(64, s)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXA_64_memop)"
 rule ldsmaxa s:reg, t:reg, [n:reg] => emit 4, 0xF8A04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, v) < sext(64, s)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXAL_64_memop)"
 rule ldsmaxal s:reg, t:reg, [n:reg] => emit 4, 0xF8E04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, v) < sext(64, s)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXL_64_memop)"
 rule ldsmaxl s:reg, t:reg, [n:reg] => emit 4, 0xF8604000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, v) < sext(64, s)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXAB_32_memop)"
 rule ldsmaxab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, v) < sext(8, s)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXALB_32_memop)"
 rule ldsmaxalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, v) < sext(8, s)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXB_32_memop)"
 rule ldsmaxb s:wreg, t:wreg, [n:reg] => emit 4, 0x38204000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, v) < sext(8, s)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXLB_32_memop)"
 rule ldsmaxlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38604000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, v) < sext(8, s)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXAH_32_memop)"
 rule ldsmaxah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, v) < sext(16, s)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXALH_32_memop)"
 rule ldsmaxalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E04000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, v) < sext(16, s)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXH_32_memop)"
 rule ldsmaxh s:wreg, t:wreg, [n:reg] => emit 4, 0x78204000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, v) < sext(16, s)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXLH_32_memop)"
 rule ldsmaxlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78604000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, v) < sext(16, s)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMIN_32_memop)"
 rule ldsmin s:wreg, t:wreg, [n:reg] => emit 4, 0xB8205000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, s) < sext(32, v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINA_32_memop)"
 rule ldsmina s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, s) < sext(32, v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINAL_32_memop)"
 rule ldsminal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, s) < sext(32, v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINL_32_memop)"
 rule ldsminl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8605000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if sext(32, s) < sext(32, v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMIN_64_memop)"
 rule ldsmin s:reg, t:reg, [n:reg] => emit 4, 0xF8205000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, s) < sext(64, v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINA_64_memop)"
 rule ldsmina s:reg, t:reg, [n:reg] => emit 4, 0xF8A05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, s) < sext(64, v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINAL_64_memop)"
 rule ldsminal s:reg, t:reg, [n:reg] => emit 4, 0xF8E05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, s) < sext(64, v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINL_64_memop)"
 rule ldsminl s:reg, t:reg, [n:reg] => emit 4, 0xF8605000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if sext(64, s) < sext(64, v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINAB_32_memop)"
 rule ldsminab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, s) < sext(8, v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINALB_32_memop)"
 rule ldsminalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, s) < sext(8, v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINB_32_memop)"
 rule ldsminb s:wreg, t:wreg, [n:reg] => emit 4, 0x38205000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, s) < sext(8, v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINLB_32_memop)"
 rule ldsminlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38605000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if sext(8, s) < sext(8, v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINAH_32_memop)"
 rule ldsminah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, s) < sext(16, v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINALH_32_memop)"
 rule ldsminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E05000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, s) < sext(16, v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINH_32_memop)"
 rule ldsminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78205000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, s) < sext(16, v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINLH_32_memop)"
 rule ldsminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78605000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if sext(16, s) < sext(16, v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_32_ldst_unpriv)"
 rule ldtr t:wreg, [n:reg] => emit 4, 0xB8400800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_64_ldst_unpriv)"
 rule ldtr t:reg, [n:reg] => emit 4, 0xF8400800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRB (LDTRB_32_ldst_unpriv)"
 rule ldtrb t:wreg, [n:reg] => emit 4, 0x38400800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRH (LDTRH_32_ldst_unpriv)"
 rule ldtrh t:wreg, [n:reg] => emit 4, 0x78400800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_32_ldst_unpriv)"
 rule ldtrsb t:wreg, [n:reg] => emit 4, 0x38C00800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_64_ldst_unpriv)"
 rule ldtrsb t:reg, [n:reg] => emit 4, 0x38800800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_32_ldst_unpriv)"
 rule ldtrsh t:wreg, [n:reg] => emit 4, 0x78C00800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_64_ldst_unpriv)"
 rule ldtrsh t:reg, [n:reg] => emit 4, 0x78800800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDTRSW (LDTRSW_64_ldst_unpriv)"
 rule ldtrsw t:reg, [n:reg] => emit 4, 0xB8800800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(32, load(4, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAX_32_memop)"
 rule ldumax s:wreg, t:wreg, [n:reg] => emit 4, 0xB8206000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(v, zext(32, s))
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXA_32_memop)"
 rule ldumaxa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(v, zext(32, s))
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXAL_32_memop)"
 rule ldumaxal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(v, zext(32, s))
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXL_32_memop)"
 rule ldumaxl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8606000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(v, zext(32, s))
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAX_64_memop)"
 rule ldumax s:reg, t:reg, [n:reg] => emit 4, 0xF8206000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(v, zext(64, s))
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXA_64_memop)"
 rule ldumaxa s:reg, t:reg, [n:reg] => emit 4, 0xF8A06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(v, zext(64, s))
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXAL_64_memop)"
 rule ldumaxal s:reg, t:reg, [n:reg] => emit 4, 0xF8E06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(v, zext(64, s))
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXL_64_memop)"
 rule ldumaxl s:reg, t:reg, [n:reg] => emit 4, 0xF8606000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(v, zext(64, s))
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXAB_32_memop)"
 rule ldumaxab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(v, zext(8, s))
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXALB_32_memop)"
 rule ldumaxalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(v, zext(8, s))
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXB_32_memop)"
 rule ldumaxb s:wreg, t:wreg, [n:reg] => emit 4, 0x38206000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(v, zext(8, s))
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXLB_32_memop)"
 rule ldumaxlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38606000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(v, zext(8, s))
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXAH_32_memop)"
 rule ldumaxah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(v, zext(16, s))
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXALH_32_memop)"
 rule ldumaxalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E06000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(v, zext(16, s))
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXH_32_memop)"
 rule ldumaxh s:wreg, t:wreg, [n:reg] => emit 4, 0x78206000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(v, zext(16, s))
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXLH_32_memop)"
 rule ldumaxlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78606000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(v, zext(16, s))
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMIN_32_memop)"
 rule ldumin s:wreg, t:wreg, [n:reg] => emit 4, 0xB8207000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(zext(32, s), v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINA_32_memop)"
 rule ldumina s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(zext(32, s), v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINAL_32_memop)"
 rule lduminal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(zext(32, s), v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINL_32_memop)"
 rule lduminl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8607000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    if ult(zext(32, s), v)
+        store(4, a, s)
+    else
+        store(4, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMIN_64_memop)"
 rule ldumin s:reg, t:reg, [n:reg] => emit 4, 0xF8207000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(zext(64, s), v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINA_64_memop)"
 rule ldumina s:reg, t:reg, [n:reg] => emit 4, 0xF8A07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(zext(64, s), v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINAL_64_memop)"
 rule lduminal s:reg, t:reg, [n:reg] => emit 4, 0xF8E07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(zext(64, s), v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINL_64_memop)"
 rule lduminl s:reg, t:reg, [n:reg] => emit 4, 0xF8607000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if ult(zext(64, s), v)
+        store(8, a, s)
+    else
+        store(8, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINAB_32_memop)"
 rule lduminab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(zext(8, s), v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINALB_32_memop)"
 rule lduminalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(zext(8, s), v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINB_32_memop)"
 rule lduminb s:wreg, t:wreg, [n:reg] => emit 4, 0x38207000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(zext(8, s), v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINLB_32_memop)"
 rule lduminlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38607000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    if ult(zext(8, s), v)
+        store(1, a, s)
+    else
+        store(1, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINAH_32_memop)"
 rule lduminah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(zext(16, s), v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINALH_32_memop)"
 rule lduminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E07000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(zext(16, s), v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINH_32_memop)"
 rule lduminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78207000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(zext(16, s), v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINLH_32_memop)"
 rule lduminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78607000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    if ult(zext(16, s), v)
+        store(2, a, s)
+    else
+        store(2, a, v)
+    end
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_32_ldst_unscaled)"
 rule ldur t:wreg, [n:reg] => emit 4, 0xB8400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_64_ldst_unscaled)"
 rule ldur t:reg, [n:reg] => emit 4, 0xF8400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDURB (LDURB_32_ldst_unscaled)"
 rule ldurb t:wreg, [n:reg] => emit 4, 0x38400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDURH (LDURH_32_ldst_unscaled)"
 rule ldurh t:wreg, [n:reg] => emit 4, 0x78400000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_32_ldst_unscaled)"
 rule ldursb t:wreg, [n:reg] => emit 4, 0x38C00000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_64_ldst_unscaled)"
 rule ldursb t:reg, [n:reg] => emit 4, 0x38800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(8, load(1, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_32_ldst_unscaled)"
 rule ldursh t:wreg, [n:reg] => emit 4, 0x78C00000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_64_ldst_unscaled)"
 rule ldursh t:reg, [n:reg] => emit 4, 0x78800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(16, load(2, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDURSW (LDURSW_64_ldst_unscaled)"
 rule ldursw t:reg, [n:reg] => emit 4, 0xB8800000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    t = sext(32, load(4, a))
+end
 @from "Arm ARM (A64 XML 2023-12), LDXP (LDXP_LP32_ldstexclp)"
 rule ldxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F0000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    v = load(4, a + 0)
+    v2 = load(4, a + 4)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDXP (LDXP_LP64_ldstexclp)"
 rule ldxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F0000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    v = load(8, a + 0)
+    v2 = load(8, a + 8)
+    t1 = v
+    t2 = v2
+    if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
+        t1 = undefined
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR32_ldstexclr)"
 rule ldxr t:wreg, [n:reg] => emit 4, 0x885F7C00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(4, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR64_ldstexclr)"
 rule ldxr t:reg, [n:reg] => emit 4, 0xC85F7C00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(8, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDXRB (LDXRB_LR32_ldstexclr)"
 rule ldxrb t:wreg, [n:reg] => emit 4, 0x085F7C00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    excl = a
+    excl.valid = 1
+    t = load(1, a)
+end
 @from "Arm ARM (A64 XML 2023-12), LDXRH (LDXRH_LR32_ldstexclr)"
 rule ldxrh t:wreg, [n:reg] => emit 4, 0x485F7C00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    excl = a
+    excl.valid = 1
+    t = load(2, a)
+end
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_32_log_shift)"
 rule orn d:wreg, n:wreg, m:wreg => emit 4, 0x2A200000 | d | (n << 5) | (m << 16)
+means
+    r = n | ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_64_log_shift)"
 rule orn d:reg, n:reg, m:reg => emit 4, 0xAA200000 | d | (n << 5) | (m << 16)
+means
+    r = n | ~m
+    d = r
+end
 @from "Arm ARM (A64 XML 2023-12), PACDA (PACDA_64P_dp_1src)"
 rule pacda d:reg, n:reg => emit 4, 0xDAC10800 | d | (n << 5)
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDA (PACDZA_64Z_dp_1src)"
 rule pacdza d:reg => emit 4, 0xDAC12BE0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDB (PACDB_64P_dp_1src)"
 rule pacdb d:reg, n:reg => emit 4, 0xDAC10C00 | d | (n << 5)
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDB (PACDZB_64Z_dp_1src)"
 rule pacdzb d:reg => emit 4, 0xDAC12FE0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIA_64P_dp_1src)"
 rule pacia d:reg, n:reg => emit 4, 0xDAC10000 | d | (n << 5)
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIZA_64Z_dp_1src)"
 rule paciza d:reg => emit 4, 0xDAC123E0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIA1716_HI_hints)"
 rule pacia1716 => emit 4, 0xD503211F
+means x17 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIASP_HI_hints)"
 rule paciasp => emit 4, 0xD503233F
+means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIAZ_HI_hints)"
 rule paciaz => emit 4, 0xD503231F
+means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIB_64P_dp_1src)"
 rule pacib d:reg, n:reg => emit 4, 0xDAC10400 | d | (n << 5)
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIZB_64Z_dp_1src)"
 rule pacizb d:reg => emit 4, 0xDAC127E0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIB1716_HI_hints)"
 rule pacib1716 => emit 4, 0xD503215F
+means x17 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIBSP_HI_hints)"
 rule pacibsp => emit 4, 0xD503237F
+means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIBZ_HI_hints)"
 rule pacibz => emit 4, 0xD503235F
+means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), RETA (RETAA_64E_branch_reg)"
 rule retaa => emit 4, 0xD65F0BFF
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), RETA (RETAB_64E_branch_reg)"
 rule retab => emit 4, 0xD65F0FFF
+means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_32_dp_1src)"
 rule rev16 d:wreg, n:wreg => emit 4, 0x5AC00400 | d | (n << 5)
+means d = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_64_dp_1src)"
 rule rev16 d:reg, n:reg => emit 4, 0xDAC00400 | d | (n << 5)
+means d = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
 @from "Arm ARM (A64 XML 2023-12), REV32_int (REV32_64_dp_1src)"
 rule rev32 d:reg, n:reg => emit 4, 0xDAC00800 | d | (n << 5)
+means
+    x = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
+    d = (lshr(x, 16) & 0xffff0000ffff) | ((x & 0xffff0000ffff) << 16)
+end
 @from "Arm ARM (A64 XML 2023-12), RMIF (RMIF_only_rmif)"
 rule rmif n:reg, sh, mask
     assert sh >= 0
@@ -707,14 +3633,65 @@ rule rmif n:reg, sh, mask
     assert mask < 16
     emit 4, 0xBA000400 | (n << 5) | ((sh & 0x3F) << 15) | mask
 end
+means
+    r = lshr(n, sh) | (n << ((64 - sh) & 63))
+    if mask & 8
+        nf = lshr(r, 3) & 1
+    end
+    if mask & 4
+        zf = lshr(r, 2) & 1
+    end
+    if mask & 2
+        cf = lshr(r, 1) & 1
+    end
+    if mask & 1
+        vf = r & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SBC (SBC_32_addsub_carry)"
 rule sbc d:wreg, n:wreg, m:wreg => emit 4, 0x5A000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = ~m & 0xffffffff
+    u = x + y + ci
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SBC (SBC_64_addsub_carry)"
 rule sbc d:reg, n:reg, m:reg => emit 4, 0xDA000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = ~m & 0xffffffffffffffff
+    u = x + y + ci
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SBCS (SBCS_32_addsub_carry)"
 rule sbcs d:wreg, n:wreg, m:wreg => emit 4, 0x7A000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = ~m & 0xffffffff
+    u = x + y + ci
+    nf = lshr(u, 31) & 1
+    zf = (u & 0xffffffff) == 0
+    cf = lshr(u, 32) & 1
+    vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SBCS (SBCS_64_addsub_carry)"
 rule sbcs d:reg, n:reg, m:reg => emit 4, 0xFA000000 | d | (n << 5) | (m << 16)
+means
+    ci = cf
+    x = n
+    y = ~m & 0xffffffffffffffff
+    u = x + y + ci
+    nf = lshr(u, 63) & 1
+    zf = (u & 0xffffffffffffffff) == 0
+    cf = ult(u, x) | ((u == x) & ci)
+    vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_32M_bitfield)"
 rule sbfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
@@ -722,6 +3699,13 @@ rule sbfm d:wreg, n:wreg, immr, imms
     assert imms >= 0
     assert imms < 32
     emit 4, 0x13000000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
+end
+means
+    if imms >= immr
+        d = sext(imms - immr + 1, lshr(n, immr))
+    else
+        d = sext(imms + 1, n) << (32 - immr)
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_64M_bitfield)"
 rule sbfm d:reg, n:reg, immr, imms
@@ -731,112 +3715,642 @@ rule sbfm d:reg, n:reg, immr, imms
     assert imms < 64
     emit 4, 0x93400000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
 end
+means
+    if imms >= immr
+        d = sext(imms - immr + 1, lshr(n, immr))
+    else
+        d = sext(imms + 1, n) << (64 - immr)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SETF (SETF8_only_setf)"
 rule setf8 n:wreg => emit 4, 0x3A00080D | (n << 5)
+means
+    nf = lshr(n, 7) & 1
+    zf = (n & 0xff) == 0
+    vf = (lshr(n, 8) ^ lshr(n, 7)) & 1
+end
 @from "Arm ARM (A64 XML 2023-12), SETF (SETF16_only_setf)"
 rule setf16 n:wreg => emit 4, 0x3A00480D | (n << 5)
+means
+    nf = lshr(n, 15) & 1
+    zf = (n & 0xffff) == 0
+    vf = (lshr(n, 16) ^ lshr(n, 15)) & 1
+end
 @from "Arm ARM (A64 XML 2023-12), SMADDL (SMADDL_64WA_dp_3src)"
 rule smaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B200000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a + sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_32_dp_2src)"
 rule smax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06000 | d | (n << 5) | (m << 16)
+means
+    if sext(32, n) < sext(32, m)
+        d = m
+    else
+        d = n
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_64_dp_2src)"
 rule smax d:reg, n:reg, m:reg => emit 4, 0x9AC06000 | d | (n << 5) | (m << 16)
+means
+    if n < m
+        d = m
+    else
+        d = n
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_32_dp_2src)"
 rule smin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06800 | d | (n << 5) | (m << 16)
+means
+    if sext(32, n) < sext(32, m)
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_64_dp_2src)"
 rule smin d:reg, n:reg, m:reg => emit 4, 0x9AC06800 | d | (n << 5) | (m << 16)
+means
+    if n < m
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), SMSUBL (SMSUBL_64WA_dp_3src)"
 rule smsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B208000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a - sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMULH (SMULH_64_dp_3src)"
 rule smulh d:reg, n:reg, m:reg => emit 4, 0x9B407C00 | d | (n << 5) | (m << 16)
+means d = mulh(n, m)
 @from "Arm ARM (A64 XML 2023-12), STLR (STLR_SL32_ldstord)"
 rule stlr t:wreg, [n:reg] => emit 4, 0x889FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    store(4, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLR (STLR_SL64_ldstord)"
 rule stlr t:reg, [n:reg] => emit 4, 0xC89FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    store(8, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLRB (STLRB_SL32_ldstord)"
 rule stlrb t:wreg, [n:reg] => emit 4, 0x089FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(1, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLRH (STLRH_SL32_ldstord)"
 rule stlrh t:wreg, [n:reg] => emit 4, 0x489FFC00 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    store(2, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_32_ldapstl_unscaled)"
 rule stlur t:wreg, [n:reg] => emit 4, 0x99000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    store(4, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_64_ldapstl_unscaled)"
 rule stlur t:reg, [n:reg] => emit 4, 0xD9000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    store(8, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLURB (STLURB_32_ldapstl_unscaled)"
 rule stlurb t:wreg, [n:reg] => emit 4, 0x19000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(1, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLURH (STLURH_32_ldapstl_unscaled)"
 rule stlurh t:wreg, [n:reg] => emit 4, 0x59000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    store(2, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STLXP (STLXP_SP32_ldstexclp)"
 rule stlxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(4, a, t1)
+        store(4, a + 4, t2)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STLXP (STLXP_SP64_ldstexclp)"
 rule stlxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(8, a, t1)
+        store(8, a + 8, t2)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STLXR (STLXR_SR32_ldstexclr)"
 rule stlxr s:wreg, t:wreg, [n:reg] => emit 4, 0x8800FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(4, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STLXRB (STLXRB_SR32_ldstexclr)"
 rule stlxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x0800FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if excl.valid & (excl == a)
+        store(1, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STLXRH (STLXRH_SR32_ldstexclr)"
 rule stlxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x4800FC00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(2, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STNP_gen (STNP_32_ldstnapair_offs)"
 rule stnp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x28000000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(4, a, t1)
+    store(4, a + 4, t2)
+end
 @from "Arm ARM (A64 XML 2023-12), STNP_gen (STNP_64_ldstnapair_offs)"
 rule stnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8000000 | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(8, a, t1)
+    store(8, a + 8, t2)
+end
 @from "Arm ARM (A64 XML 2023-12), STTR (STTR_32_ldst_unpriv)"
 rule sttr t:wreg, [n:reg] => emit 4, 0xB8000800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(4, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STTR (STTR_64_ldst_unpriv)"
 rule sttr t:reg, [n:reg] => emit 4, 0xF8000800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(8, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STTRB (STTRB_32_ldst_unpriv)"
 rule sttrb t:wreg, [n:reg] => emit 4, 0x38000800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(1, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STTRH (STTRH_32_ldst_unpriv)"
 rule sttrh t:wreg, [n:reg] => emit 4, 0x78000800 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(2, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_32_ldst_unscaled)"
 rule stur t:wreg, [n:reg] => emit 4, 0xB8000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(4, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_64_ldst_unscaled)"
 rule stur t:reg, [n:reg] => emit 4, 0xF8000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(8, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STURB (STURB_32_ldst_unscaled)"
 rule sturb t:wreg, [n:reg] => emit 4, 0x38000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(1, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STURH (STURH_32_ldst_unscaled)"
 rule sturh t:wreg, [n:reg] => emit 4, 0x78000000 | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    store(2, a, t)
+end
 @from "Arm ARM (A64 XML 2023-12), STXP (STXP_SP32_ldstexclp)"
 rule stxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(4, a, t1)
+        store(4, a + 4, t2)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STXP (STXP_SP64_ldstexclp)"
 rule stxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 16) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(8, a, t1)
+        store(8, a + 8, t2)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STXR (STXR_SR32_ldstexclr)"
 rule stxr s:wreg, t:wreg, [n:reg] => emit 4, 0x88007C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(4, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STXRB (STXRB_SR32_ldstexclr)"
 rule stxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x08007C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if excl.valid & (excl == a)
+        store(1, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), STXRH (STXRH_SR32_ldstexclr)"
 rule stxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x48007C00 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    if excl.valid & (excl == a)
+        store(2, a, t)
+        s = 0
+    else
+        s = 1
+    end
+    excl.valid = 0
+end
 @from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_32_addsub_shift)"
 rule subs d:wreg, n:wreg, m:wreg => emit 4, 0x6B000000 | d | (n << 5) | (m << 16)
+means
+    ci = 1
+    x = n
+    y = ~m & 0xffffffff
+    u = x + y + ci
+    nf = lshr(u, 31) & 1
+    zf = (u & 0xffffffff) == 0
+    cf = lshr(u, 32) & 1
+    vf = lshr((x ^ u) & (y ^ u), 31) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_64_addsub_shift)"
 rule subs d:reg, n:reg, m:reg => emit 4, 0xEB000000 | d | (n << 5) | (m << 16)
+means
+    ci = 1
+    x = n
+    y = ~m & 0xffffffffffffffff
+    u = x + y + ci
+    nf = lshr(u, 63) & 1
+    zf = (u & 0xffffffffffffffff) == 0
+    cf = ult(u, x) | ((u == x) & ci)
+    vf = lshr((x ^ u) & (y ^ u), 63) & 1
+    d = u
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWP_32_memop)"
 rule swp s:wreg, t:wreg, [n:reg] => emit 4, 0xB8208000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPA_32_memop)"
 rule swpa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPL_32_memop)"
 rule swpl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8608000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 4) > 16
+        trap "misaligned"
+    end
+    v = load(4, a)
+    store(4, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWP_64_memop)"
 rule swp s:reg, t:reg, [n:reg] => emit 4, 0xF8208000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPA_64_memop)"
 rule swpa s:reg, t:reg, [n:reg] => emit 4, 0xF8A08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPL_64_memop)"
 rule swpl s:reg, t:reg, [n:reg] => emit 4, 0xF8608000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPAB_32_memop)"
 rule swpab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPALB_32_memop)"
 rule swpalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPB_32_memop)"
 rule swpb s:wreg, t:wreg, [n:reg] => emit 4, 0x38208000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPLB_32_memop)"
 rule swplb s:wreg, t:wreg, [n:reg] => emit 4, 0x38608000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    v = load(1, a)
+    store(1, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPAH_32_memop)"
 rule swpah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPALH_32_memop)"
 rule swpalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E08000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPH_32_memop)"
 rule swph s:wreg, t:wreg, [n:reg] => emit 4, 0x78208000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPLH_32_memop)"
 rule swplh s:wreg, t:wreg, [n:reg] => emit 4, 0x78608000 | (s << 16) | t | (n << 5)
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    if ((a & 15) + 2) > 16
+        trap "misaligned"
+    end
+    v = load(2, a)
+    store(2, a, s)
+    t = v
+end
 @from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_32M_bitfield)"
 rule ubfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
@@ -844,6 +4358,13 @@ rule ubfm d:wreg, n:wreg, immr, imms
     assert imms >= 0
     assert imms < 32
     emit 4, 0x53000000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
+end
+means
+    if imms >= immr
+        d = lshr(n, immr) & ((1 << (imms - immr + 1)) - 1)
+    else
+        d = (n & ((1 << (imms + 1)) - 1)) << (32 - immr)
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
 rule ubfm d:reg, n:reg, immr, imms
@@ -853,32 +4374,74 @@ rule ubfm d:reg, n:reg, immr, imms
     assert imms < 64
     emit 4, 0xD3400000 | d | (n << 5) | ((immr & 0x3F) << 16) | ((imms & 0x3F) << 10)
 end
+means
+    if imms >= immr
+        d = lshr(n, immr) & ((1 << (imms - immr + 1)) - 1)
+    else
+        d = (n & ((1 << (imms + 1)) - 1)) << (64 - immr)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UDF_perm_undef (UDF_only_perm_undef)"
 rule udf imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0x00000000 | (imm & 0xFFFF)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), UMADDL (UMADDL_64WA_dp_3src)"
 rule umaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA00000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a + n * m
 @from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_32_dp_2src)"
 rule umax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06400 | d | (n << 5) | (m << 16)
+means
+    if ult(n, m)
+        d = m
+    else
+        d = n
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_64_dp_2src)"
 rule umax d:reg, n:reg, m:reg => emit 4, 0x9AC06400 | d | (n << 5) | (m << 16)
+means
+    if ult(n, m)
+        d = m
+    else
+        d = n
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_32_dp_2src)"
 rule umin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06C00 | d | (n << 5) | (m << 16)
+means
+    if ult(n, m)
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_64_dp_2src)"
 rule umin d:reg, n:reg, m:reg => emit 4, 0x9AC06C00 | d | (n << 5) | (m << 16)
+means
+    if ult(n, m)
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UMSUBL (UMSUBL_64WA_dp_3src)"
 rule umsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA08000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a - n * m
 @from "Arm ARM (A64 XML 2023-12), UMULH (UMULH_64_dp_3src)"
 rule umulh d:reg, n:reg, m:reg => emit 4, 0x9BC07C00 | d | (n << 5) | (m << 16)
+means d = mulhu(n, m)
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACD_64Z_dp_1src)"
 rule xpacd d:reg => emit 4, 0xDAC147E0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACI_64Z_dp_1src)"
 rule xpaci d:reg => emit 4, 0xDAC143E0 | d
+means d = undefined
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACLRI_HI_hints)"
 rule xpaclri => emit 4, 0xD50320FF
+means x30 = undefined
 
 ; ---- A64 Scalar Floating-Point Extensions ----
 
@@ -890,6 +4453,43 @@ rule fccmp n:sreg, m:sreg, nzcv, cond
     assert cond < 16
     emit 4, 0x1E200400 | (n << 5) | (m << 16) | nzcv | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        if fisnan(32, n) | fisnan(32, m)
+            nf = 0
+            zf = 0
+            cf = 1
+            vf = 1
+        else
+            if feq(32, n, m)
+                nf = 0
+                zf = 1
+                cf = 1
+                vf = 0
+            else
+                if flt(32, n, m)
+                    nf = 1
+                    zf = 0
+                    cf = 0
+                    vf = 0
+                else
+                    nf = 0
+                    zf = 0
+                    cf = 1
+                    vf = 0
+                end
+            end
+        end
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_D_floatccmp)"
 rule fccmp n:freg, m:freg, nzcv, cond
     assert nzcv >= 0
@@ -897,6 +4497,43 @@ rule fccmp n:freg, m:freg, nzcv, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1E600400 | (n << 5) | (m << 16) | nzcv | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        if fisnan(64, n) | fisnan(64, m)
+            nf = 0
+            zf = 0
+            cf = 1
+            vf = 1
+        else
+            if feq(64, n, m)
+                nf = 0
+                zf = 1
+                cf = 1
+                vf = 0
+            else
+                if flt(64, n, m)
+                    nf = 1
+                    zf = 0
+                    cf = 0
+                    vf = 0
+                else
+                    nf = 0
+                    zf = 0
+                    cf = 1
+                    vf = 0
+                end
+            end
+        end
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_S_floatccmp)"
 rule fccmpe n:sreg, m:sreg, nzcv, cond
@@ -906,6 +4543,43 @@ rule fccmpe n:sreg, m:sreg, nzcv, cond
     assert cond < 16
     emit 4, 0x1E200410 | (n << 5) | (m << 16) | nzcv | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        if fisnan(32, n) | fisnan(32, m)
+            nf = 0
+            zf = 0
+            cf = 1
+            vf = 1
+        else
+            if feq(32, n, m)
+                nf = 0
+                zf = 1
+                cf = 1
+                vf = 0
+            else
+                if flt(32, n, m)
+                    nf = 1
+                    zf = 0
+                    cf = 0
+                    vf = 0
+                else
+                    nf = 0
+                    zf = 0
+                    cf = 1
+                    vf = 0
+                end
+            end
+        end
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_D_floatccmp)"
 rule fccmpe n:freg, m:freg, nzcv, cond
     assert nzcv >= 0
@@ -914,11 +4588,58 @@ rule fccmpe n:freg, m:freg, nzcv, cond
     assert cond < 16
     emit 4, 0x1E600410 | (n << 5) | (m << 16) | nzcv | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        if fisnan(64, n) | fisnan(64, m)
+            nf = 0
+            zf = 0
+            cf = 1
+            vf = 1
+        else
+            if feq(64, n, m)
+                nf = 0
+                zf = 1
+                cf = 1
+                vf = 0
+            else
+                if flt(64, n, m)
+                    nf = 1
+                    zf = 0
+                    cf = 0
+                    vf = 0
+                else
+                    nf = 0
+                    zf = 0
+                    cf = 1
+                    vf = 0
+                end
+            end
+        end
+    else
+        nf = lshr(nzcv, 3) & 1
+        zf = lshr(nzcv, 2) & 1
+        cf = lshr(nzcv, 1) & 1
+        vf = nzcv & 1
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_S_floatsel)"
 rule fcsel d:sreg, n:sreg, m:sreg, cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1E200C00 | d | (n << 5) | (m << 16) | (cond << 12)
+end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_D_floatsel)"
 rule fcsel d:freg, n:freg, m:freg, cond
@@ -926,232 +4647,957 @@ rule fcsel d:freg, n:freg, m:freg, cond
     assert cond < 16
     emit 4, 0x1E600C00 | d | (n << 5) | (m << 16) | (cond << 12)
 end
+means
+    k = cond >> 1
+    c = ((k == 0) & zf) | ((k == 1) & cf) | ((k == 2) & nf) | ((k == 3) & vf) | ((k == 4) & cf & !zf) | ((k == 5) & (nf == vf)) | ((k == 6) & !zf & (nf == vf)) | (k == 7)
+    c = c ^ ((cond & 1) & (cond != 15))
+    if c
+        d = n
+    else
+        d = m
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32S_float2int)"
 rule fcvtas d:wreg, n:sreg => emit 4, 0x1E240000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 1, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_64S_float2int)"
 rule fcvtas d:reg, n:sreg => emit 4, 0x9E240000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 1, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32D_float2int)"
 rule fcvtas d:wreg, n:freg => emit 4, 0x1E640000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 1, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_64D_float2int)"
 rule fcvtas d:reg, n:freg => emit 4, 0x9E640000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 1, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_32S_float2int)"
 rule fcvtau d:wreg, n:sreg => emit 4, 0x1E250000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 0, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_64S_float2int)"
 rule fcvtau d:reg, n:sreg => emit 4, 0x9E250000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 0, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_32D_float2int)"
 rule fcvtau d:wreg, n:freg => emit 4, 0x1E650000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 0, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_64D_float2int)"
 rule fcvtau d:reg, n:freg => emit 4, 0x9E650000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 0, 4)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_32S_float2int)"
 rule fcvtms d:wreg, n:sreg => emit 4, 0x1E300000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 1, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_64S_float2int)"
 rule fcvtms d:reg, n:sreg => emit 4, 0x9E300000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 1, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_32D_float2int)"
 rule fcvtms d:wreg, n:freg => emit 4, 0x1E700000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 1, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_64D_float2int)"
 rule fcvtms d:reg, n:freg => emit 4, 0x9E700000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 1, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_32S_float2int)"
 rule fcvtmu d:wreg, n:sreg => emit 4, 0x1E310000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 0, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_64S_float2int)"
 rule fcvtmu d:reg, n:sreg => emit 4, 0x9E310000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 0, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_32D_float2int)"
 rule fcvtmu d:wreg, n:freg => emit 4, 0x1E710000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 0, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_64D_float2int)"
 rule fcvtmu d:reg, n:freg => emit 4, 0x9E710000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 0, 2)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_32S_float2int)"
 rule fcvtns d:wreg, n:sreg => emit 4, 0x1E200000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 1, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_64S_float2int)"
 rule fcvtns d:reg, n:sreg => emit 4, 0x9E200000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 1, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_32D_float2int)"
 rule fcvtns d:wreg, n:freg => emit 4, 0x1E600000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 1, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_64D_float2int)"
 rule fcvtns d:reg, n:freg => emit 4, 0x9E600000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 1, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_32S_float2int)"
 rule fcvtnu d:wreg, n:sreg => emit 4, 0x1E210000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 0, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_64S_float2int)"
 rule fcvtnu d:reg, n:sreg => emit 4, 0x9E210000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 0, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_32D_float2int)"
 rule fcvtnu d:wreg, n:freg => emit 4, 0x1E610000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 0, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_64D_float2int)"
 rule fcvtnu d:reg, n:freg => emit 4, 0x9E610000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 0, 0)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_32S_float2int)"
 rule fcvtps d:wreg, n:sreg => emit 4, 0x1E280000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 1, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_64S_float2int)"
 rule fcvtps d:reg, n:sreg => emit 4, 0x9E280000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 1, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_32D_float2int)"
 rule fcvtps d:wreg, n:freg => emit 4, 0x1E680000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 1, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_64D_float2int)"
 rule fcvtps d:reg, n:freg => emit 4, 0x9E680000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 1, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_32S_float2int)"
 rule fcvtpu d:wreg, n:sreg => emit 4, 0x1E290000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 0, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_64S_float2int)"
 rule fcvtpu d:reg, n:sreg => emit 4, 0x9E290000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 0, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_32D_float2int)"
 rule fcvtpu d:wreg, n:freg => emit 4, 0x1E690000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 0, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_64D_float2int)"
 rule fcvtpu d:reg, n:freg => emit 4, 0x9E690000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 0, 3)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_32S_float2int)"
 rule fcvtzu d:wreg, n:sreg => emit 4, 0x1E390000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 32, 0, 1)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_64S_float2int)"
 rule fcvtzu d:reg, n:sreg => emit 4, 0x9E390000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = 0
+    else
+        d = f2i(32, n, 64, 0, 1)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_32D_float2int)"
 rule fcvtzu d:wreg, n:freg => emit 4, 0x1E790000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 32, 0, 1)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_64D_float2int)"
 rule fcvtzu d:reg, n:freg => emit 4, 0x9E790000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 0, 1)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FJCVTZS (FJCVTZS_32D_float2int)"
 rule fjcvtzs d:wreg, n:freg => emit 4, 0x1E7E0000 | d | (n << 5)
+means
+    r = fjcvt(64, n)
+    d = r
+    nf = 0
+    zf = lshr(r, 32) & 1
+    cf = 0
+    vf = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FMADD_float (FMADD_S_floatdp3)"
 rule fmadd d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F000000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n
+    z = a
+    if fissnan(32, z)
+        d = z | 0x400000
+    else
+        if fissnan(32, x)
+            d = x | 0x400000
+        else
+            if fissnan(32, m)
+                d = m | 0x400000
+            else
+                if fisnan(32, z)
+                    if (((x & 0x7fffffff) == 0x7f800000) & ((m & 0x7fffffff) == 0)) | (((x & 0x7fffffff) == 0) & ((m & 0x7fffffff) == 0x7f800000))
+                        d = 0x7fc00000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(32, x)
+                        d = x
+                    else
+                        if fisnan(32, m)
+                            d = m
+                        else
+                            d = fma(32, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMADD_float (FMADD_D_floatdp3)"
 rule fmadd d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F400000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n
+    z = a
+    if fissnan(64, z)
+        d = z | 0x8000000000000
+    else
+        if fissnan(64, x)
+            d = x | 0x8000000000000
+        else
+            if fissnan(64, m)
+                d = m | 0x8000000000000
+            else
+                if fisnan(64, z)
+                    if (((x & 0x7fffffffffffffff) == 0x7ff0000000000000) & ((m & 0x7fffffffffffffff) == 0)) | (((x & 0x7fffffffffffffff) == 0) & ((m & 0x7fffffffffffffff) == 0x7ff0000000000000))
+                        d = 0x7ff8000000000000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(64, x)
+                        d = x
+                    else
+                        if fisnan(64, m)
+                            d = m
+                        else
+                            d = fma(64, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_S_floatdp2)"
 rule fmax d:sreg, n:sreg, m:sreg => emit 4, 0x1E204800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fmax(32, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_D_floatdp2)"
 rule fmax d:freg, n:freg, m:freg => emit 4, 0x1E604800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fmax(64, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_S_floatdp2)"
 rule fmaxnm d:sreg, n:sreg, m:sreg => emit 4, 0x1E206800 | d | (n << 5) | (m << 16)
+means
+    if fissnan(32, n) | fissnan(32, m) | (fisnan(32, n) & fisnan(32, m))
+        d = fprop(32, n, m)
+    else
+        d = fmax(32, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_D_floatdp2)"
 rule fmaxnm d:freg, n:freg, m:freg => emit 4, 0x1E606800 | d | (n << 5) | (m << 16)
+means
+    if fissnan(64, n) | fissnan(64, m) | (fisnan(64, n) & fisnan(64, m))
+        d = fprop(64, n, m)
+    else
+        d = fmax(64, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_S_floatdp2)"
 rule fmin d:sreg, n:sreg, m:sreg => emit 4, 0x1E205800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fmin(32, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_D_floatdp2)"
 rule fmin d:freg, n:freg, m:freg => emit 4, 0x1E605800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fmin(64, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_S_floatdp2)"
 rule fminnm d:sreg, n:sreg, m:sreg => emit 4, 0x1E207800 | d | (n << 5) | (m << 16)
+means
+    if fissnan(32, n) | fissnan(32, m) | (fisnan(32, n) & fisnan(32, m))
+        d = fprop(32, n, m)
+    else
+        d = fmin(32, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_D_floatdp2)"
 rule fminnm d:freg, n:freg, m:freg => emit 4, 0x1E607800 | d | (n << 5) | (m << 16)
+means
+    if fissnan(64, n) | fissnan(64, m) | (fisnan(64, n) & fisnan(64, m))
+        d = fprop(64, n, m)
+    else
+        d = fmin(64, n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_S_floatdp3)"
 rule fmsub d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F008000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n ^ 0x80000000
+    z = a
+    if fissnan(32, z)
+        d = z | 0x400000
+    else
+        if fissnan(32, x)
+            d = x | 0x400000
+        else
+            if fissnan(32, m)
+                d = m | 0x400000
+            else
+                if fisnan(32, z)
+                    if (((x & 0x7fffffff) == 0x7f800000) & ((m & 0x7fffffff) == 0)) | (((x & 0x7fffffff) == 0) & ((m & 0x7fffffff) == 0x7f800000))
+                        d = 0x7fc00000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(32, x)
+                        d = x
+                    else
+                        if fisnan(32, m)
+                            d = m
+                        else
+                            d = fma(32, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_D_floatdp3)"
 rule fmsub d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F408000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n ^ 0x8000000000000000
+    z = a
+    if fissnan(64, z)
+        d = z | 0x8000000000000
+    else
+        if fissnan(64, x)
+            d = x | 0x8000000000000
+        else
+            if fissnan(64, m)
+                d = m | 0x8000000000000
+            else
+                if fisnan(64, z)
+                    if (((x & 0x7fffffffffffffff) == 0x7ff0000000000000) & ((m & 0x7fffffffffffffff) == 0)) | (((x & 0x7fffffffffffffff) == 0) & ((m & 0x7fffffffffffffff) == 0x7ff0000000000000))
+                        d = 0x7ff8000000000000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(64, x)
+                        d = x
+                    else
+                        if fisnan(64, m)
+                            d = m
+                        else
+                            d = fma(64, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_S_floatdp3)"
 rule fnmadd d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F200000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n ^ 0x80000000
+    z = a ^ 0x80000000
+    if fissnan(32, z)
+        d = z | 0x400000
+    else
+        if fissnan(32, x)
+            d = x | 0x400000
+        else
+            if fissnan(32, m)
+                d = m | 0x400000
+            else
+                if fisnan(32, z)
+                    if (((x & 0x7fffffff) == 0x7f800000) & ((m & 0x7fffffff) == 0)) | (((x & 0x7fffffff) == 0) & ((m & 0x7fffffff) == 0x7f800000))
+                        d = 0x7fc00000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(32, x)
+                        d = x
+                    else
+                        if fisnan(32, m)
+                            d = m
+                        else
+                            d = fma(32, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_D_floatdp3)"
 rule fnmadd d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F600000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n ^ 0x8000000000000000
+    z = a ^ 0x8000000000000000
+    if fissnan(64, z)
+        d = z | 0x8000000000000
+    else
+        if fissnan(64, x)
+            d = x | 0x8000000000000
+        else
+            if fissnan(64, m)
+                d = m | 0x8000000000000
+            else
+                if fisnan(64, z)
+                    if (((x & 0x7fffffffffffffff) == 0x7ff0000000000000) & ((m & 0x7fffffffffffffff) == 0)) | (((x & 0x7fffffffffffffff) == 0) & ((m & 0x7fffffffffffffff) == 0x7ff0000000000000))
+                        d = 0x7ff8000000000000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(64, x)
+                        d = x
+                    else
+                        if fisnan(64, m)
+                            d = m
+                        else
+                            d = fma(64, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_S_floatdp3)"
 rule fnmsub d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F208000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n
+    z = a ^ 0x80000000
+    if fissnan(32, z)
+        d = z | 0x400000
+    else
+        if fissnan(32, x)
+            d = x | 0x400000
+        else
+            if fissnan(32, m)
+                d = m | 0x400000
+            else
+                if fisnan(32, z)
+                    if (((x & 0x7fffffff) == 0x7f800000) & ((m & 0x7fffffff) == 0)) | (((x & 0x7fffffff) == 0) & ((m & 0x7fffffff) == 0x7f800000))
+                        d = 0x7fc00000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(32, x)
+                        d = x
+                    else
+                        if fisnan(32, m)
+                            d = m
+                        else
+                            d = fma(32, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_D_floatdp3)"
 rule fnmsub d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F608000 | d | (n << 5) | (m << 16) | (a << 10)
+means
+    x = n
+    z = a ^ 0x8000000000000000
+    if fissnan(64, z)
+        d = z | 0x8000000000000
+    else
+        if fissnan(64, x)
+            d = x | 0x8000000000000
+        else
+            if fissnan(64, m)
+                d = m | 0x8000000000000
+            else
+                if fisnan(64, z)
+                    if (((x & 0x7fffffffffffffff) == 0x7ff0000000000000) & ((m & 0x7fffffffffffffff) == 0)) | (((x & 0x7fffffffffffffff) == 0) & ((m & 0x7fffffffffffffff) == 0x7ff0000000000000))
+                        d = 0x7ff8000000000000
+                    else
+                        d = z
+                    end
+                else
+                    if fisnan(64, x)
+                        d = x
+                    else
+                        if fisnan(64, m)
+                            d = m
+                        else
+                            d = fma(64, x, m, z, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_S_floatdp2)"
 rule fnmul d:sreg, n:sreg, m:sreg => emit 4, 0x1E208800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m) ^ 0x80000000
+    else
+        d = fmul(32, n, m, 0) ^ 0x80000000
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_D_floatdp2)"
 rule fnmul d:freg, n:freg, m:freg => emit 4, 0x1E608800 | d | (n << 5) | (m << 16)
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m) ^ 0x8000000000000000
+    else
+        d = fmul(64, n, m, 0) ^ 0x8000000000000000
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_S_floatdp1)"
 rule frint32x d:sreg, n:sreg => emit 4, 0x1E28C000 | d | (n << 5)
+means
+    r = frint(32, n, 0)
+    if fisnan(32, n) | !flt(32, r, 0x4f000000) | flt(32, r, 0xcf000000)   ; out of range: the most negative
+        d = 0xcf000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_D_floatdp1)"
 rule frint32x d:freg, n:freg => emit 4, 0x1E68C000 | d | (n << 5)
+means
+    r = frint(64, n, 0)
+    if fisnan(64, n) | !flt(64, r, 0x41e0000000000000) | flt(64, r, 0xc1e0000000000000)   ; out of range: the most negative
+        d = 0xc1e0000000000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_S_floatdp1)"
 rule frint32z d:sreg, n:sreg => emit 4, 0x1E284000 | d | (n << 5)
+means
+    r = frint(32, n, 1)
+    if fisnan(32, n) | !flt(32, r, 0x4f000000) | flt(32, r, 0xcf000000)   ; out of range: the most negative
+        d = 0xcf000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_D_floatdp1)"
 rule frint32z d:freg, n:freg => emit 4, 0x1E684000 | d | (n << 5)
+means
+    r = frint(64, n, 1)
+    if fisnan(64, n) | !flt(64, r, 0x41e0000000000000) | flt(64, r, 0xc1e0000000000000)   ; out of range: the most negative
+        d = 0xc1e0000000000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_S_floatdp1)"
 rule frint64x d:sreg, n:sreg => emit 4, 0x1E29C000 | d | (n << 5)
+means
+    r = frint(32, n, 0)
+    if fisnan(32, n) | !flt(32, r, 0x5f000000) | flt(32, r, 0xdf000000)   ; out of range: the most negative
+        d = 0xdf000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_D_floatdp1)"
 rule frint64x d:freg, n:freg => emit 4, 0x1E69C000 | d | (n << 5)
+means
+    r = frint(64, n, 0)
+    if fisnan(64, n) | !flt(64, r, 0x43e0000000000000) | flt(64, r, 0xc3e0000000000000)   ; out of range: the most negative
+        d = 0xc3e0000000000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_S_floatdp1)"
 rule frint64z d:sreg, n:sreg => emit 4, 0x1E294000 | d | (n << 5)
+means
+    r = frint(32, n, 1)
+    if fisnan(32, n) | !flt(32, r, 0x5f000000) | flt(32, r, 0xdf000000)   ; out of range: the most negative
+        d = 0xdf000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_D_floatdp1)"
 rule frint64z d:freg, n:freg => emit 4, 0x1E694000 | d | (n << 5)
+means
+    r = frint(64, n, 1)
+    if fisnan(64, n) | !flt(64, r, 0x43e0000000000000) | flt(64, r, 0xc3e0000000000000)   ; out of range: the most negative
+        d = 0xc3e0000000000000
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_S_floatdp1)"
 rule frinta d:sreg, n:sreg => emit 4, 0x1E264000 | d | (n << 5)
+means d = frint(32, n, 4)
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_D_floatdp1)"
 rule frinta d:freg, n:freg => emit 4, 0x1E664000 | d | (n << 5)
+means d = frint(64, n, 4)
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_S_floatdp1)"
 rule frinti d:sreg, n:sreg => emit 4, 0x1E27C000 | d | (n << 5)
+means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_D_floatdp1)"
 rule frinti d:freg, n:freg => emit 4, 0x1E67C000 | d | (n << 5)
+means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_S_floatdp1)"
 rule frintm d:sreg, n:sreg => emit 4, 0x1E254000 | d | (n << 5)
+means d = frint(32, n, 2)
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_D_floatdp1)"
 rule frintm d:freg, n:freg => emit 4, 0x1E654000 | d | (n << 5)
+means d = frint(64, n, 2)
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_S_floatdp1)"
 rule frintn d:sreg, n:sreg => emit 4, 0x1E244000 | d | (n << 5)
+means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_D_floatdp1)"
 rule frintn d:freg, n:freg => emit 4, 0x1E644000 | d | (n << 5)
+means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_S_floatdp1)"
 rule frintp d:sreg, n:sreg => emit 4, 0x1E24C000 | d | (n << 5)
+means d = frint(32, n, 3)
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_D_floatdp1)"
 rule frintp d:freg, n:freg => emit 4, 0x1E64C000 | d | (n << 5)
+means d = frint(64, n, 3)
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_S_floatdp1)"
 rule frintx d:sreg, n:sreg => emit 4, 0x1E274000 | d | (n << 5)
+means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_D_floatdp1)"
 rule frintx d:freg, n:freg => emit 4, 0x1E674000 | d | (n << 5)
+means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_S_floatdp1)"
 rule frintz d:sreg, n:sreg => emit 4, 0x1E25C000 | d | (n << 5)
+means d = frint(32, n, 1)
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_D_floatdp1)"
 rule frintz d:freg, n:freg => emit 4, 0x1E65C000 | d | (n << 5)
+means d = frint(64, n, 1)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S32_float2int)"
 rule ucvtf d:sreg, n:wreg => emit 4, 0x1E230000 | d | (n << 5)
+means d = i2f(32, n, 32, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D32_float2int)"
 rule ucvtf d:freg, n:wreg => emit 4, 0x1E630000 | d | (n << 5)
+means d = i2f(64, n, 32, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S64_float2int)"
 rule ucvtf d:sreg, n:reg => emit 4, 0x9E230000 | d | (n << 5)
+means d = i2f(32, n, 64, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D64_float2int)"
 rule ucvtf d:freg, n:reg => emit 4, 0x9E630000 | d | (n << 5)
+means d = i2f(64, n, 64, 0, 0)
 
 ; ---- A64 System, Hint & Exception Instructions ----
 
 @from "Arm ARM (A64 XML 2023-12), AXFLAG (AXFLAG_M_pstate)"
 rule axflag => emit 4, 0xD500405F
+means
+    z = zf | vf
+    c = cf & !vf
+    nf = 0
+    zf = z
+    cf = c
+    vf = 0
+end
 @from "Arm ARM (A64 XML 2023-12), BRK (BRK_EX_exception)"
 rule brk imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4200000 | ((imm & 0xFFFF) << 5)
 end
+means trap "brk"
 @from "Arm ARM (A64 XML 2023-12), CFINV (CFINV_M_pstate)"
 rule cfinv => emit 4, 0xD500401F
+means cf = !cf
 @from "Arm ARM (A64 XML 2023-12), CLREX (CLREX_BN_barriers)"
 rule clrex imm
     assert imm >= 0
     assert imm < 16
     emit 4, 0xD503305F | ((imm & 0xF) << 8)
 end
+means excl.valid = 0
 @from "Arm ARM (A64 XML 2023-12), CSDB (CSDB_HI_hints)"
 rule csdb => emit 4, 0xD503229F
+means
+end
 @from "Arm ARM (A64 XML 2023-12), DCPS1 (DCPS1_DC_exception)"
 rule dcps1 imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00001 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DCPS2 (DCPS2_DC_exception)"
 rule dcps2 imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00002 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DCPS3 (DCPS3_DC_exception)"
 rule dcps3 imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00003 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DGH (DGH_HI_hints)"
 rule dgh => emit 4, 0xD50320DF
+means
+end
 @from "Arm ARM (A64 XML 2023-12), DMB (DMB_BO_barriers)"
 rule dmb opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD50330BF | (opt << 8)
 end
+means
+end
 @from "Arm ARM (A64 XML 2023-12), DRPS (DRPS_64E_branch_reg)"
 rule drps => emit 4, 0xD6BF03E0
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DSB (DSB_BO_barriers)"
 rule dsb opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD503309F | (opt << 8)
 end
+means
+end
 @from "Arm ARM (A64 XML 2023-12), ERET (ERET_64E_branch_reg)"
 rule eret => emit 4, 0xD69F03E0
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ESB (ESB_HI_hints)"
 rule esb => emit 4, 0xD503221F
+means
+end
 @from "Arm ARM (A64 XML 2023-12), HINT (HINT_HM_hints)"
 rule hint imm
     assert imm >= 0
     assert imm < 128
     emit 4, 0xD503201F | ((imm & 0x7F) << 5)
+end
+means
+    if ((imm >= 28) & (imm < 32)) | (imm == 12) | (imm == 14)   ; AUT*: may fault
+        if undefined & 1        ; FEAT_FPAC: a failed authentication faults
+            trap "illegal"
+        end
+    end
+    if (imm == 7) | ((imm >= 24) & (imm < 32))   ; XPACLRI, PAC*SP, AUT*SP, ...Z: x30 under keys
+        x30 = undefined
+    end
+    if (imm >= 8) & (imm < 16) & ((imm & 1) == 0)   ; PAC*1716, AUT*1716: x17 under keys
+        x17 = undefined
+    end
 end
 @from "Arm ARM (A64 XML 2023-12), HLT (HLT_EX_exception)"
 rule hlt imm
@@ -1159,17 +5605,21 @@ rule hlt imm
     assert imm < 65536
     emit 4, 0xD4400000 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), HVC (HVC_EX_exception)"
 rule hvc imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4000002 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ISB (ISB_BI_barriers)"
 rule isb opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD50330DF | (opt << 8)
+end
+means
 end
 @from "Arm ARM (A64 XML 2023-12), MRS (MRS_RS_systemmove)"
 rule mrs t:reg, op0, op1, crn, crm, op2
@@ -1201,16 +5651,23 @@ rule msr op0, op1, crn, crm, op2, t:reg
 end
 @from "Arm ARM (A64 XML 2023-12), SB (SB_only_barriers)"
 rule sb => emit 4, 0xD50330FF
+means
+end
 @from "Arm ARM (A64 XML 2023-12), SEV (SEV_HI_hints)"
 rule sev => emit 4, 0xD503209F
+means
+end
 @from "Arm ARM (A64 XML 2023-12), SEVL (SEVL_HI_hints)"
 rule sevl => emit 4, 0xD50320BF
+means
+end
 @from "Arm ARM (A64 XML 2023-12), SMC (SMC_EX_exception)"
 rule smc imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4000003 | ((imm & 0xFFFF) << 5)
 end
+means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), SYS (SYS_CR_systeminstrs)"
 rule sys op1, crn, crm, op2, t:reg
     assert op1 >= 0
@@ -1237,13 +5694,33 @@ rule sysl t:reg, op1, crn, crm, op2
 end
 @from "Arm ARM (A64 XML 2023-12), WFE (WFE_HI_hints)"
 rule wfe => emit 4, 0xD503205F
+means
+end
 @from "Arm ARM (A64 XML 2023-12), WFET (WFET_only_systeminstrswithreg)"
 rule wfet t:reg => emit 4, 0xD5031000 | t
+means
+end
 @from "Arm ARM (A64 XML 2023-12), WFI (WFI_HI_hints)"
 rule wfi => emit 4, 0xD503207F
+means
+end
 @from "Arm ARM (A64 XML 2023-12), WFIT (WFIT_only_systeminstrswithreg)"
 rule wfit t:reg => emit 4, 0xD5031020 | t
+means
+end
 @from "Arm ARM (A64 XML 2023-12), XAFLAG (XAFLAG_M_pstate)"
 rule xaflag => emit 4, 0xD500403F
+means
+    n = !cf & !zf
+    z = zf & cf
+    c = cf | zf
+    v = !cf & zf
+    nf = n
+    zf = z
+    cf = c
+    vf = v
+end
 @from "Arm ARM (A64 XML 2023-12), YIELD (YIELD_HI_hints)"
 rule yield => emit 4, 0xD503203F
+means
+end

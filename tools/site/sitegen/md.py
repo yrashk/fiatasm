@@ -17,12 +17,16 @@ REPO_DOC_ROUTES = {
     'docs/TRANSLATE.md': 'guides/translate/',
     'docs/ISA_PROTOCOL.md': 'guides/isa-protocol/',
     'docs/LESSONS.md': 'guides/lessons/',
+    'docs/MEANINGS.md': 'guides/meanings/',
+    'docs/SIMULATOR.md': 'guides/simulator/',
     'TYPES.md': 'guides/types/',
     'SPECIALIZATION.md': 'guides/specialization/',
     'OPTIMIZE.md': 'guides/optimize/',
     'TRANSLATE.md': 'guides/translate/',
     'ISA_PROTOCOL.md': 'guides/isa-protocol/',
     'LESSONS.md': 'guides/lessons/',
+    'MEANINGS.md': 'guides/meanings/',
+    'SIMULATOR.md': 'guides/simulator/',
     'AGENTS.md': 'contribute/',
 }
 

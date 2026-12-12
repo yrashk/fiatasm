@@ -45,6 +45,7 @@ The core knows these. Anything else is looked up as a rule.
 | `ghost NAME = E` / `ghost NAME[E] = E` | compile-time state, see 5.2 |
 | `include "path"` | splice a file's lines here. Relative to the including file. Cycles are errors |
 | `with "path"` | apply an overlay file of rules and shapes, see 12. Relative to the containing file. Top level only |
+| `means` ... / `state` ... / `slice` ... | what instructions do, for tools. The core skips them, see 15 |
 
 `emit` checks range: for W < 8, `-(2^(8W-1)) <= v < 2^(8W)`.
 
@@ -419,9 +420,9 @@ So any byte can be followed to the source line, the rule, and the page of the ma
 
 ## 14. Disassembly: rules run backwards
 
-**Implemented in `tools/dis.py`; no decoding tables, no change to the rules.**
+**Implemented in `tools/fm/dis.c`; no decoding tables, no change to the rules.**
 
-    tools/dis.py lib/x64.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
+    build/fiatm dis lib/x64.fi IMAGE [ADDRESS [SKIP [LENGTH]]]
 
 1. **Learn.** Assemble each rule with sample operands, flipping one operand bit at a time. Which output bits moved says where that operand lives. Encodings are nearly always linear over bits; where they are not (x86's SIB byte), the odd register is tried value by value.
 2. **Solve.** Given bytes, find operands by elimination.
@@ -430,3 +431,50 @@ So any byte can be followed to the source line, the rule, and the page of the ma
 Because of step 3, a printed instruction always assembles to exactly those bytes. What no rule can produce is printed as bytes. `spikes/reverse.py`: all 943 x86-64 and 912 AArch64 code bytes of the Lira tokeniser decode and reassemble identically.
 
 Known limits: it knows only what the library knows; operands may be spelled oddly (`lsl x0, x0, -61` for `lsl x0, x0, 3`, the same bits); code and data are not told apart; a rule with two free immediates is skipped; names, labels and Lira are not recovered, though shapes run in reverse could lift native code back to Lira (**unvalidated**).
+
+## 15. Meanings: what instructions do
+
+A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. The cores skip meanings, so they never change a byte. Tools read them: `tools/mcheck.py` checks them against emulators, `tools/prove.py` proves Lira lowerings from them, and `--probe` exports them (`MEANS` and `STATE` lines).
+
+**Skipping (implemented in `seed/fiat0.c` and `src/lex.fi`).** A line whose first word is `means`, `state` or `slice`, and which is not the label `means:`, is skipped. A `means` line opens a block if it is `means` alone or its last token is `=>`. A block runs to its matching `end`, counting `if` ... `end` inside. A file that ends inside a block is an error: `means without end`.
+
+**State.** A library declares the machine state its meanings use:
+
+    state reg[32] zero 0            ; a register file; reg 0 reads 0 and ignores writes
+    state resv : 64                 ; named scalars of a width
+    slice wreg = reg[0:32] write zext   ; a register class that is part of a file
+
+A register's class names its file, or a slice of one. A slice write is `zext` (clear the rest), `sext` or `merge` (keep the rest).
+
+**Attaching.** A meaning follows its rule (`means STMT`, or `means` and an indented block ended by `end`), or stands alone, keyed by a pattern in rule syntax (`means PATTERN => STMT`, or `means PATTERN =>` and a block). For a statement, the rule that applies (later outranks earlier, 5) gives the meaning. If that rule has none, the latest standalone meaning whose pattern matches gives it.
+
+**Language.** Statements: `NAME = E` (a register, a state scalar or a temporary), `FILE[E] = E` (an element of a declared file; E must fold to a constant once captures are bound, as in `xmmh[idx(d)]`), `pc = E`, `store(N, ADDR, E)`, `if E` ... `else` ... `end`, `trap "why"`. Expressions are those of 4 over 64-bit values, wrapping, with captures and names. Also:
+
+| Term | Value |
+|---|---|
+| `pc`, `pc.next` | address of this statement; address after it |
+| `load(N, A)` | N bytes at A, little-endian, zero-extended |
+| `sext(N, E)`, `zext(N, E)` | the low N bits, extended |
+| `ult`, `ule`, `lshr`, `udiv`, `urem` | unsigned forms |
+| `mulh`, `mulhu`, `mulhsu` | high half of the 128-bit product |
+| `udiv128`, `urem128`, `sdiv128`, `srem128` `(HI, LO, D)` | quotient or remainder of the 128-bit HI:LO by D, truncated to 64 bits (x86 `DIV`/`IDIV`; the meaning traps first when the quotient does not fit) |
+| `FILE[E]` | an element of a declared file, as for writes |
+| `clz`, `ctz`, `cpop`, `clmul`, `clmulh`, `clmulr` | bit counts; carry-less products |
+| `fits(N, E)` | 1 if E is an N-bit signed value |
+| `idx(R)` | the number of register capture R |
+| `decodebitmasks(N, immr, imms)` | the AArch64 logical immediate (Arm `DecodeBitMasks`) |
+| `crc32(POLY, ACC, V, N)` | ACC updated with the low N bytes of V by the reflected polynomial POLY, no inversion (Arm `CRC32*`) |
+| `fadd`, `fsub`, `fmul`, `fdiv` `(W, A, B, RM)`; `fsqrt(W, A, RM)`; `fma(W, A, B, C, RM)` | IEEE 754 binary32 or binary64 (W), exactly rounded in RISC-V mode RM (0 RNE, 1 RTZ, 2 RDN, 3 RUP, 4 RMM); a NaN result is the canonical NaN |
+| `f2i(W, A, N, SIGNED, RM)`, `i2f(W, A, N, SIGNED, RM)`, `f2f(W, A, W2, RM)` | conversions; an invalid `f2i` saturates as RISC-V does |
+| `feq`, `flt`, `fle`, `fmin`, `fmax` `(W, A, B)`; `fclass(W, A)`; `fisnan(W, A)` | comparisons and classes (RISC-V `fmin`/`fmax`, F 2.2) |
+| `frint(W, A, RM)` | A rounded to an integral value in its own format (Arm `FRINT*`) |
+| `fjcvt(64, A)` | A truncated to int32 modulo 2^32, 0 for NaN and infinity; bit 32 is 1 when exact and in range (Arm `FJCVTZS`) |
+| `fissnan(W, A)` | 1 if A is a signalling NaN |
+| `fprop(W, A, B)` | the NaN AArch64 returns for NaN operands (default NaN off: the first signalling, else the first quiet, quietened) |
+| `fbox(32, A)`, `funbox(32, A)` | RISC-V NaN-boxing of a single in a 64-bit register |
+| `fexc(OP(...))` | the RISC-V exception flags (NV 16, DZ 8, OF 4, UF 2, NX 1) that OP raises; tininess after rounding |
+| `undefined` | any value |
+
+Comparisons and `>>` are signed. A shift by 64 or more gives 0 (`>>` gives the sign). A zero divisor in `/`, `%`, `udiv`, `urem` or the 128-bit forms gives `undefined`. Statements run in order. A meaning that does not set `pc` falls through to `pc.next`. `trap` ends the meaning: what follows it does not run, and what ran before it stays. A write to the zero register is evaluated and discarded, so a load into it still touches memory.
+
+**Checked.** A meaning is checked in the assembly direction: the statement as written is assembled, and the bytes run on an emulator from the same state. The decoder is never used to check. `tools/mcheck.py` draws inputs from edge values, Z3 models of every path and of every mutant of the meaning, and random states. It compares against Unicorn and QEMU, and it must catch the planted mistakes it carries (`--plant`).

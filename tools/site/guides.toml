@@ -32,6 +32,18 @@ title = 'Static x86-64 to AArch64 Translation'
 summary = 'Translating x86-64 assembly to AArch64 machine code with ordinary rules and ghost flags.'
 
 [[guide]]
+slug = 'meanings'
+path = 'docs/MEANINGS.md'
+title = 'Meanings and How They Are Checked'
+summary = 'What each instruction does, next to its encoding: checked against emulators, by planted mistakes, by Z3 proofs and by running Fiat itself.'
+
+[[guide]]
+slug = 'simulator'
+path = 'docs/SIMULATOR.md'
+title = 'A Simulator Made of Rules and Meanings'
+summary = 'Running RV64, AArch64 and x86-64 Linux binaries with no hand-written decoder or semantics, and the self-build that checks it.'
+
+[[guide]]
 slug = 'tileir'
 path = 'docs/TILEIR.md'
 title = 'CUDA Tile IR Bytecode'
