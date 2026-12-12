@@ -24,8 +24,23 @@ Read this file, [`STATUS.md`](STATUS.md), [`DECISIONS.md`](DECISIONS.md), [`docs
 
 ## Fast two-loop testing
 
-- **Inner loop (seconds):** build `make fiat0` and run `make conform` or a single spike/dump check while iterating.
-- **Gate:** run `make check` before finishing a milestone or pushing. CI confirms; it does not debug.
+Run `make check-quick` after each edit. It runs conformance, lint and the self-host byte comparison. Reuse the checkout and `build/fiatm-cache` between edits.
+
+For a known change, run the narrowest check that can catch a mistake.
+
+| Work | Command |
+|---|---|
+| One native meaning | `make check-meaning ARCH=rv64 RULE=add` |
+| One portable lowering | `make check-proof ARCH=x64 RULE=div` |
+| One port's meaning and SMT export | `python3 tests/means_check.py --only rv64 --rule add ports/c/fiat-c` |
+| SSA programs and proofs | `make ssacheck` |
+| ISA database for encoder work | `make port-db ARCH=rv64` prints the shared database path |
+
+`check-meaning` draws three random cases per selected form plus edge and solver cases. It requires the head to run on at least one oracle. `check-proof` runs every operand case for the head. Only the full proof checks coverage across all arms. Keep the small database fixture cold in `make portcheck`. Use the C port's database for ISA encoder work.
+
+Run `make check-local-plan` to see the targets for staged, unstaged and untracked files. `make -j3 check-local` runs them. Set `CHECK_BASE=origin/master` to include committed changes since the merge base. A clean checkout runs the quick checks. Shared sources (including `lib/`), unknown paths and unavailable Git history select the full gate. Use the focused commands above while editing those sources.
+
+Before finishing a milestone or pushing, run `make check` (`make -j3 check` on Linux). Require `ALL GREEN`. The provers already use several CPUs. If multiple agents share a machine, bound each prover with `PROVE_JOBS` and decoder learning with `FIATM_JOBS`.
 
 ## Self-improvement (`docs/LESSONS.md`)
 

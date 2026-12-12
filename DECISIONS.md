@@ -2,6 +2,9 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-12. Group lowering queries within a batch when they differ only by renaming independent 64-bit register inputs and fresh undefined values. Z3 sees an original query. Every case still assembles, decodes and contributes its own trace. Revisit if inputs gain different sorts or constraints outside the query. Renaming registers alone saved no x64 division queries because fresh values have distinct names too.
+- 2026-12-12. Agents can select checks from the working tree. Unknown changes run the full gate. Keep the gate independent of Git history. Cache the C port's ISA databases for encoder work and keep learning the small fixture in all ports. Revisit the cache inputs if a native library starts reading files outside `lib/`.
+
 - 2026-12-12. Flip the target register for indirect-call tests (`#79`). Replacing a call with a register jump failed on x86-64 because the decoder rejected `40ffe0`. A register flip decodes on all three CPUs and isolates the target when the rest of the state agrees. Revisit lost-return tests for indirect calls when the decoder supports that jump.
 
 - 2026-12-12. Keep the destination fixed when testing a lost return address (`#79`). A wrong target alone gives Z3 a counterexample. Check the decoded PC of both direct calls against the source target. Use symbolic equality if the target becomes register-dependent.

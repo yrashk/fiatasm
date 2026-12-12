@@ -6,6 +6,8 @@ A rule database is a library's model (`docs/MODEL.md`) plus the **forms** learne
 
 **Status:** format 2 (relative operands), in all five ports (reference `ports/python/fiat/ruledb.py`); `make portcheck` checks them on `tests/ruledb/mini.fi`. The Python reference learns that fixture only; ISA databases come from the C port (`make encodercheck`), which `ruledb_check --lib --db` checks against the engine. Relative forms found and linear: rv64 15 / 13, a64 36 / 34, x64 41 / 41; no plain pc form is left in the three libraries (`adrp` and forms of the branch helpers `rv.bcc` and `a.bcc` stay relative but not linear).
 
+For repeated encoder checks, `make port-db ARCH=rv64` prints `build/ruledb/rv64.db`. The C port learns the database once. `make encodercheck` uses the same cache for x64, a64 and rv64. A change to the C executable, cache helper or library sources, or a checksum mismatch, forces a rebuild. To test the learner itself, invoke the port directly as above.
+
 ## Learning
 
 Everything is decided by assembling statements, so the database knows only what the engine does, and is checked against it.

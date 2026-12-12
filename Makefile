@@ -154,12 +154,35 @@ endif
 # CI partitions the same targets as check. Keep the platform-specific checks above.
 COMMON_CHECKS = fiat0 lint conform fiat selfhost cross
 .PHONY: check-core check-proofs check-models check-ssa check-means check-ports
-check-core: $(COMMON_CHECKS) $(CORE_CHECKS)
+check-core: $(COMMON_CHECKS) $(CORE_CHECKS) check-helpers
 check-proofs: prove-lowering
 check-models: prove-models
 check-ssa: ssacheck prove-sequences
 check-means: means
 check-ports: portcheck
+# Agent inner loop. Only check prints ALL GREEN.
+.PHONY: check-quick check-local check-local-plan check-helpers check-meaning check-proof port-db
+check-helpers:
+	python3 tests/local_check.py
+check-quick: conform lint selfhost
+check-local-plan:
+	@python3 tools/local_checks.py
+check-local:
+	@targets=$$(python3 tools/local_checks.py) || exit 1; \
+	echo "$(MAKE) $$targets"; $(MAKE) $$targets
+
+# ARCH is a native target. RULE names a native instruction for mcheck,
+# or a portable Lira operation for the lowering proof.
+.PHONY: check-rule-args
+check-rule-args:
+	@test -n "$(ARCH)" && test -n "$(RULE)" || { echo 'Specify ARCH and RULE'; exit 2; }
+check-proof: check-rule-args build/fiat build/fiatm
+	python3 tools/prove.py --arch "$(ARCH)" --rule "$(RULE)"
+check-meaning: check-rule-args build/fiat build/fiatm
+	python3 tools/mcheck.py "$(ARCH)" --tests 3 --rule "$(RULE)"
+port-db:
+	@python3 tools/port_db.py "$(ARCH)"
+
 # Concurrent clients otherwise each learn the same cold decoder. Disassembling
 # an empty file loads or learns the tables without decoding any instructions.
 .PHONY: check-decoders
@@ -185,11 +208,10 @@ PORTS += ports/ts/fiat-ts
 endif
 # Rule databases and generated encoders on the cores' libraries (docs/RULEDB.md, docs/ENCODERS.md): slow, not in check.
 encodercheck: fiat0
-	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
-	for t in x64 a64 rv64; do \
-	  ports/c/fiat-c --rule-db lib/$$t.fi "$$dir/$$t.db"; \
-	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$dir/$$t.db"; \
-	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$dir/$$t.db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
+	@set -e; for t in x64 a64 rv64; do \
+	  db=$$(python3 tools/port_db.py $$t); \
+	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$db"; \
+	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
 portcheck: fiat0 build/fiatm
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
