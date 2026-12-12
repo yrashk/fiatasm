@@ -116,32 +116,39 @@ def check_constant_operands():
 def check_displacement_encodings():
     address = ('lea', ('r6', 32))
     short_jump = ('jmp', (32,))
+    short_branch = ('jlt', ('r6', 'r0', 32))
     # Flip a displacement bit in the native arm reached by each witness.
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
-    for arch, case, pattern, offset, bit in (
-        ('x64', address, 'rule lea d:reg, t', 3, 0x01),
-        ('a64', address, 'rule adr d:reg, t', 3, 0x20),
-        ('rv64', address, 'rule auipc d:reg, imm', 1, 0x10),
-        ('x64', short_jump, 'rule jmp.short t', 1, 0x01),
-        ('x64', ('jmp', (512,)), 'rule jmp.near t', 1, 0x01),
-        ('a64', short_jump, 'rule b t', 0, 0x01),
-        ('rv64', short_jump, 'rule rv.jal d, off', 2, 0x40),
+    for arch, case, pattern, arm, offset, bit in (
+        ('x64', address, 'rule lea d:reg, t', 0, 3, 0x01),
+        ('a64', address, 'rule adr d:reg, t', 0, 3, 0x20),
+        ('rv64', address, 'rule auipc d:reg, imm', 0, 1, 0x10),
+        ('x64', short_jump, 'rule jmp.short t', 0, 1, 0x01),
+        ('x64', ('jmp', (512,)), 'rule jmp.near t', 0, 1, 0x01),
+        ('a64', short_jump, 'rule b t', 0, 0, 0x01),
+        ('rv64', short_jump, 'rule rv.jal d, off', 0, 2, 0x40),
+        ('x64', short_branch, 'rule x.jcc cc, t', 0, 4, 0x01),
+        ('x64', ('jlt', ('r6', 'r0', 512)), 'rule x.jcc cc, t', 1, 5, 0x01),
+        ('a64', short_branch, 'rule a.bcc cc, t', 0, 4, 0x20),
+        ('a64', ('jlt', ('r6', 'r0', 1 << 21)), 'rule a.bcc cc, t', 1, 4, 0x20),
+        ('rv64', short_branch, 'rule rv.bcc f3, s1, s2, t', 0, 1, 0x02),
+        ('rv64', ('jlt', ('r6', 'r0', 8192)), 'rule rv.bcc f3, s1, s2, t', 1, 1, 0x02),
     ):
         (code, origin, arms), = prove.assemble(arch, [case], FIAT, trace=True)
         witness = f'{arch} {prove.statement(*case, "origin")}'
         required = prove.source_arms(arch)
         native = os.path.join(ROOT, 'lib', f'{arch}.fi')
-        assert any(key[0] == native and required[key].pattern == pattern
+        assert any(key[0] == native and key[2] == arm and required[key].pattern.partition(' |')[0] == pattern
                    for key in arms & required.keys()), (
-            f'{witness}: expected a final-round trace for {pattern}'
+            f'{witness}: expected a final-round trace for {pattern} arm {arm + 1}'
         )
         changed = bytearray(code)
         changed[offset] ^= bit
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
         results = prove.solve(arch, queries)
         assert results == ['unsat', 'sat'], f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
-        print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern}')
+        print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern} arm {arm + 1}')
 
 def main():
     check_constant_operands()

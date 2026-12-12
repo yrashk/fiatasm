@@ -4,7 +4,7 @@ Mix native instructions into portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) to 
 
 ## Target identification
 
-Native ELF Lira backends already decree `ELF_MACHINE`:
+Native ELF Lira backends define `ELF_MACHINE`.
 
 | Backend | `ELF_MACHINE` |
 |---|---|
@@ -13,7 +13,7 @@ Native ELF Lira backends already decree `ELF_MACHINE`:
 | `lib/lira-rv64.fi` | `243` (`EM_RISCV`) |
 | `lib/lira-wasm.fi` | *(not defined – Wasm is not ELF)* |
 
-If a program also targets `lib/lira-wasm.fi` (or non-ELF targets), decree uniform constants at the top of each target entry point before any code or rules run:
+If a program also targets `lib/lira-wasm.fi` (or non-ELF targets), define the same constants at the top of each target entry point before any code or rules run:
 
 ```fiat
 let TARGET_X64  = 1
@@ -23,7 +23,7 @@ let TARGET_WASM = 4
 let TARGET      = TARGET_X64
 ```
 
-Decreeing `TARGET` upfront guarantees it is known in round 1 everywhere.
+Defining `TARGET` at the top of each entry point makes it available in round 1.
 
 ---
 
@@ -77,7 +77,7 @@ rule zero_reg d:reg
 end
 ```
 
-`TARGET` **must** be decreed on every target that includes this rule (see caveats below).
+`TARGET` must be defined on every target that includes this rule (see caveats below).
 
 ### 2b. `if` inside a single rule body
 
@@ -176,7 +176,7 @@ Fiat intentionally has no text preprocessor:
    - `if TARGET == ...` errors in the final round (`if: condition is unknown`).
    - `| TARGET == ...` errors in the final round (`guard: unknown value`) and treats unknown as true during settling (ratchet).
    - Shape `=> if TARGET == ...` treats unknown as **false** without error.
-   Decree `TARGET` upfront on every target if using `if` or `|`.
+   Define `TARGET` at the top of the entry point on every target if using `if` or `|`.
 
 4. **Rule ranking order (`SPEC.md` §5).**
    Later rules outrank earlier ones. Always define the portable/general rule **first** and specialized rules **after** it (or place specializations in a `with` / `--with` overlay, which outranks all program rules regardless of position).
