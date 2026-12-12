@@ -18,9 +18,10 @@
 //   eval.ts     evaluate, commaItem                  fiat0 eval, atom, expr, item
 //   patterns.ts match, inst, Caps                    fiat0 match, inst
 //   shapes.ts   lineOf, fit, window                  fiat0 line_, fit, window
-//   exec.ts     run, exec, apply, applyShape, seq    fiat0 exec, apply
+//   exec.ts     run, exec, stmt, apply, applyShape, seq  fiat0 exec, apply
 //   settle.ts   settle                               fiat0 settle
 //   units.ts    loadUnit                             fiat0 load_unit
+//   query.ts    query, Trace (L3, docs/QUERY.md)     (no fiat0 counterpart)
 import { die, FiatErrors } from './diag.ts';
 import { load } from './loader.ts';
 import { parse } from './parser.ts';

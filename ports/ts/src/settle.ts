@@ -37,7 +37,7 @@ export function settle(w: World, top: readonly Node[], lastover: Shape | null): 
       }
       w.cell = i; w.count = 0; w.dyn = ''; w.under = null; w.hasOrg = false; w.at = n.at;
       const win = window(w, items, i);
-      if (win) { applyShape(w, win, 0); i = win.end; }
+      if (win) { applyShape(w, win, win.end - i, 0); i = win.end; }
       else { exec(w, n, null, w.pos, '', 0); i++; }
       if (w.hasOrg) w.pos = w.org;
     }

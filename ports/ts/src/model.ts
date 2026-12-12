@@ -17,7 +17,7 @@ import type { Reader } from './world.ts';
 
 export const VERSION = 'fiat-model 1';
 
-/** One token, canonically. Numbers print as signed 64-bit decimals. */
+/** One token, canonically (also how L3 queries print tokens). Numbers print as signed 64-bit decimals. */
 function tok(x: Tok): string {
   switch (x.kind) {
     case 'num': return BigInt.asIntN(64, x.v).toString();
@@ -41,7 +41,7 @@ function quote(s: string): string {
   return o + '"';
 }
 
-const toks = (t: Toks): string => t.map(tok).join(' ');
+export const toks = (t: Toks): string => t.map(tok).join(' ');
 
 /** A pattern: the head bare, captures as NAME or NAME:CLASS, literal non-head words quoted. */
 function pattern(p: Pattern): string {
@@ -53,14 +53,14 @@ function pattern(p: Pattern): string {
 }
 
 // Python renders a missing file as None.
-const where = (w: Where): string => `${w[0] === null ? 'None' : w[0]}:${w[1]}`;
+export const where = (w: Where): string => `${w[0] === null ? 'None' : w[0]}:${w[1]}`;
 const rstrip = (s: string): string => s.replace(/\s+$/, '');
 
 function body(nodes: Body, ind: number, out: string[]): void {
   for (const n of nodes) node(n, ind, out);
 }
 
-function node(n: Node, ind: number, out: string[]): void {
+export function node(n: Node, ind: number, out: string[]): void {
   const sp = '  '.repeat(ind);
   switch (n.kind) {
     case 'stmt': out.push(rstrip(`${sp}stmt ${toks(n.toks)}`)); break;
@@ -83,8 +83,7 @@ function node(n: Node, ind: number, out: string[]): void {
     }
     case 'shape': {
       const text = shapeText(n);
-      const l0 = n.lines[0];
-      out.push(`${sp}shape ${l0.kind === 'line' ? headSym(l0.pat).name : ''}@${digest(text)} ${where(n.at)}`);
+      out.push(`${sp}shape ${shapeId(n, text)} ${where(n.at)}`);
       for (const l of text) out.push(sp + l);
       out.push(`${sp}end`);
       break;
@@ -146,6 +145,12 @@ const digest = (lines: readonly string[]): string => sha256(lines.map((l) => l +
 /** head@hash for a parsed Rule (SPEC 11). */
 export function ruleId(r: Rule): string {
   return `${r.head.name}@${digest(ruleText(r))}`;
+}
+
+/** head@hash for a Shape: its first line's head and the hash of its canonical lines. */
+export function shapeId(s: Shape, text: readonly string[] = shapeText(s)): string {
+  const l0 = s.lines[0];
+  return `${l0.kind === 'line' ? headSym(l0.pat).name : ''}@${digest(text)}`;
 }
 
 /** The canonical model of the program at path and its overlays, as latin-1 text. */

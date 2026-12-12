@@ -57,6 +57,18 @@ export class Session {
   constructor(read: Reader) { this.read = read; }
 }
 
+/** What an L3 query (query.ts) records the expansion tree through. A World's trace is null in a
+ * normal build, so recording costs one null check per statement, shape and rule application. */
+export interface Tracer {
+  /** A statement, instantiated as t, starts at w.pos; pop() ends it. */
+  stmt(w: World, t: Toks): void;
+  /** A shape s took covers statements and its body starts; pop() ends it. */
+  shape(w: World, s: Shape, covers: number): void;
+  pop(w: World): void;
+  /** The running statement took rule r, arm k (its index within r, from 0). */
+  rule(r: Rule, k: number): void;
+}
+
 /** A loaded, lexed source line. Identity matters: meanings attach to a header line object. */
 export interface Line { readonly toks: Toks; readonly at: Where }
 
@@ -83,6 +95,7 @@ export class World {
   scope: Sym; cell = 0; count = 0; dyn = ''; under: Rule | null = null;
   // the per-window line cache (shapes.ts): generation, and whether a window is fitting
   lineGen = 0; inWindow = false;
+  trace: Tracer | null = null;   // an L3 query's recorder (query.ts), else null
 
   constructor(session: Session) { this.session = session; this.scope = this.intern(''); }
 

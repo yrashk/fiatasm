@@ -36,13 +36,21 @@ function run(w: World, it: readonly Item[], depth: number): void {
       }
     }
     const win = window(w, it, i);
-    if (win) { applyShape(w, win, depth); i = win.end; }
+    if (win) { applyShape(w, win, win.end - i, depth); i = win.end; }
     else { exec(w, x, cur.caps, cur.pos ?? w.pos, cur.path, depth); i++; }
   }
 }
 
-/** Run a fitted shape's body at the current position, one call level down. */
-export function applyShape(w: World, win: Win, depth: number): void {
+/** Run a fitted shape's body at the current position, one call level down. covers: the
+ * statements the window took, for an L3 query's trace. */
+export function applyShape(w: World, win: Win, covers: number, depth: number): void {
+  const tr = w.trace;
+  if (tr === null) { shapeBody(w, win, depth); return; }
+  tr.shape(w, win.shape, covers);
+  try { shapeBody(w, win, depth); } finally { tr.pop(w); }
+}
+
+function shapeBody(w: World, win: Win, depth: number): void {
   if (depth > MAX_DEPTH) die(w.at, 'rules nest too deep');
   const was = w.dyn, me = w.sub(w.dyn, w.count++), save = w.count;
   w.count = 0; w.dyn = me;
@@ -51,9 +59,9 @@ export function applyShape(w: World, win: Win, depth: number): void {
 }
 
 /** The newest rule headed by h this round, overlays first. */
-const first = (w: World, h: Sym): Rule | null => h.over ?? (h.rround === w.round ? h.rules : null);
+export const first = (w: World, h: Sym): Rule | null => h.over ?? (h.rround === w.round ? h.rules : null);
 /** The rule below r: an older one, or past the last overlay rule the newest program rule. */
-const below = (w: World, r: Rule, h: Sym): Rule | null => r.older ?? (r.overlay && h.rround === w.round ? h.rules : null);
+export const below = (w: World, r: Rule, h: Sym): Rule | null => r.older ?? (r.overlay && h.rround === w.round ? h.rules : null);
 
 /** Apply the rules headed by t's first word; `next` starts below skip. */
 function apply(w: World, t: Toks, depth: number, skip: Rule | null): void {
@@ -81,6 +89,7 @@ function apply(w: World, t: Toks, depth: number, skip: Rule | null): void {
         else w.err('guard: unknown value');   // true for now; fatal if it never resolves
       }
       if (idx !== fl.floor && idx) { fl.floor = idx; w.changed = w.moved = true; }
+      if (w.trace !== null) w.trace.rule(r, r.arms.indexOf(m));   // L3 query (query.ts)
       const was = w.dyn, save = w.count, held = w.under;
       w.count = 0; w.dyn = w.sub(me, idx); w.under = r;
       seq(w, m.body, caps, here, w.dyn, depth + 1);
@@ -178,6 +187,14 @@ export function exec(w: World, n: Node, caps: Caps, pos: bigint, path: string, d
     default: unreachable(n);
   }
   const t = inst(w, n.toks, caps, pos, path);
+  const tr = w.trace;
+  if (tr === null) { stmt(w, t, path, depth); return; }
+  tr.stmt(w, t);
+  try { stmt(w, t, path, depth); } finally { tr.pop(w); }
+}
+
+/** Execute an instantiated statement t: a built-in, or the rules its head names. */
+function stmt(w: World, t: Toks, path: string, depth: number): void {
   const t0 = t[0];
   if (!t.length || t0.kind !== 'id') { w.err('statement begins with a word'); return; }
   const h = t0.sym, r = t.slice(1);
