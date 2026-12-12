@@ -186,6 +186,7 @@ portcheck: fiat0
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)
 	python3 tests/query_check.py $(PORTS)
+	python3 tests/means_check.py ports/python/fiat-py
 # Port speed guard (tools/port_perf.py): no port slower than 1.3x its baseline. Not in check: timing needs an idle machine.
 portperf: fiat0
 	python3 tools/port_perf.py $(PORTS)

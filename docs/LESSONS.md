@@ -155,3 +155,6 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Splitting a hot function to add a hook costs instructions.** Adding L3 trace hooks, the C port first moved `exec`'s statement body into its own function: +0.5% instructions on rv64 from lost inlining. Keeping one function with a null check before and after cost 0.15%. Measure hooks in hot paths with cachegrind `Ir`, not wall time.
   - Learned during L3 queries.
+
+- **Clear `__pycache__` after planting a break in a Python file.** Restoring a planted `RDN`/`RUP` swap with `cp` in the same second, at the same size, left a stale `.pyc`, and the clean code then "failed" the gate. Delete `__pycache__` after each plant and each restore (or run with `PYTHONDONTWRITEBYTECODE=1`).
+  - Learned during L5.

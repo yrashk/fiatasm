@@ -120,3 +120,9 @@ slug = 'encoders'
 path = 'docs/ENCODERS.md'
 title = 'Encoders Generated from the Rule Database'
 summary = 'Plain encoders in each language, with no engine at run time; they carry rule conditions and say why they refuse.'
+
+[[guide]]
+slug = 'simulate'
+path = 'docs/SIMULATE.md'
+title = 'Simulating Meanings in a Port'
+summary = 'Port level L5: run one statement on its meaning, mark undefined bits, and export it to SMT-LIB2, checked against fiatm and Z3.'
