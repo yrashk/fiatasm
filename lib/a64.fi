@@ -755,6 +755,18 @@ means
     cf = ule(v, x)
     vf = lshr((x ^ v) & (x ^ r), 31) & 1
 end
+@says "CMP (shifted register), 32-bit: SUBS with Rd = wzr. After the immediate form, which an untyped v lets match a register: without it `cmp w4, w5` assembled as `cmp w4, 5`"
+@from "Arm ARM A-profile, C6.2 CMP (shifted register)"
+rule cmp n:wreg, m:wreg => a.rrr 0x6B000000, 31, n, m
+means
+    x = n
+    y = m
+    r = (x - y) & 0xFFFFFFFF
+    nf = lshr(r, 31)
+    zf = r == 0
+    cf = ule(y, x)
+    vf = lshr((x ^ y) & (x ^ r), 31) & 1
+end
 @says "MOV (wide immediate), 32-bit: MOVZ for one 16-bit half, MOVN for an inverted one, else MOVZ + MOVK. A v whose upper 32 bits are all ones is its low 32 bits (mov w2, -1). Fields are masked so the decoder solves each alone"
 @from "Arm ARM A-profile, C6.2 MOVZ / MOVN / MOVK"
 rule mov d:wreg, v

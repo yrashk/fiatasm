@@ -245,6 +245,8 @@ A64_PAIRS = [
     ('subs w1, w1, 1', 'subs w1, w1, #1'),
     ('cmp w3, 45', 'cmp w3, #45'),
     ('cmp w30, 4095', 'cmp w30, #4095'),
+    ('cmp w4, w5', 'cmp w4, w5'),
+    ('cmp w30, w0', 'cmp w30, w0'),
     ('subs x3, x3, 1', 'subs x3, x3, #1'),
     ('cmn x1, 1', 'cmn x1, #1'),
     ('cmn x30, 4095', 'cmn x30, #4095'),
