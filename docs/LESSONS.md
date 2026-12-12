@@ -166,5 +166,5 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 - **Kill a learner's process group, not its parent.** `fiat-py --rule-db` spreads probes over a `multiprocessing` pool; killing the parent left four workers running for an hour on a deleted snapshot, and every later timing on the machine was off by 2x. Start long learners with `setsid` and stop them with `kill -- -PGID`, or check `ps` for orphans before timing anything.
   - Learned during `#142`.
 
-- **Learn the ISA databases with a compiled port first.** On `lib/{rv64,a64,x64}.fi` the C, C++, Rust and TypeScript ports take 2–16 minutes each; the Python reference takes about an hour for rv64 alone under load. Settle design questions (here, which biases to try) on the C port's databases and `ruledb_check --lib --db`, then run the reference once on a snapshot of `ports/`.
+- **Learn the ISA databases with a compiled port first.** On `lib/{rv64,a64,x64}.fi` the C, C++, Rust and TypeScript ports take 2–16 minutes each; the Python reference takes about an hour for rv64 alone under load. Settle design questions (here, which biases to try) on the C port's databases and `ruledb_check --lib --db`. The reference learns `tests/ruledb/mini.fi` only (owner decision during `#142`); its ISA encoders are checked on the C port's databases.
   - Learned during `#142`.

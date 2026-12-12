@@ -4,7 +4,7 @@ A rule database is a library's model (`docs/MODEL.md`) plus the **forms** learne
 
     ports/<lang>/fiat-<lang> --rule-db LIB.fi OUT
 
-**Status:** format 2 (relative operands), in all five ports (reference `ports/python/fiat/ruledb.py`); `make portcheck` checks them on `tests/ruledb/mini.fi`. Relative forms found and linear: rv64 15 / 13, a64 36 / 34, x64 41 / 41; no plain pc form is left in the three libraries (`adrp` and forms of the branch helpers `rv.bcc` and `a.bcc` stay relative but not linear).
+**Status:** format 2 (relative operands), in all five ports (reference `ports/python/fiat/ruledb.py`); `make portcheck` checks them on `tests/ruledb/mini.fi`. The Python reference learns that fixture only; ISA databases come from the C port (`make encodercheck`), which `ruledb_check --lib --db` checks against the engine. Relative forms found and linear: rv64 15 / 13, a64 36 / 34, x64 41 / 41; no plain pc form is left in the three libraries (`adrp` and forms of the branch helpers `rv.bcc` and `a.bcc` stay relative but not linear).
 
 ## Learning
 
