@@ -1823,7 +1823,8 @@ def plant(isa_cls, n, seed):
     name = isa_cls().name
     files = (f'{name}.fi', f'gen/{name}-ext.fi')
     for where, old, new, head, what in PLANTS[name]:
-        with tempfile.TemporaryDirectory(prefix=".tmp", dir=os.path.join(ROOT, 'lib')) as td:
+        # Site builds package every .fi under lib/, including concurrent mutations.
+        with tempfile.TemporaryDirectory(prefix="mcheck-", dir=os.path.join(ROOT, 'build')) as td:
             os.makedirs(f'{td}/gen')
             for f in files:
                 text = open(os.path.join(ROOT, 'lib', f)).read()
