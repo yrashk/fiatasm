@@ -918,6 +918,9 @@ static int run_probe_mode(const char *lib_path) {
         if (j + 2 < nt && strcmp(toks[j + 1], ":") == 0) {
           snprintf(items[np++], 128, "C:%s:%s", toks[j], toks[j + 2]);
           j += 2;
+        } else if (j + 2 < nt && strcmp(toks[j], "\"") == 0 && strcmp(toks[j + 2], "\"") == 0) {
+          snprintf(items[np++], 128, "L:%s", toks[j + 1]);   /* "word" matches the word literally (SPEC 5) */
+          j += 2;
         } else if (isalpha((unsigned char)toks[j][0]) || toks[j][0] == '_') {
           snprintf(items[np++], 128, "W:%s", toks[j]);
         } else {

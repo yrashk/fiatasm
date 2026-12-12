@@ -52,10 +52,14 @@ means rem d:reg, s:reg => d = urem(d, s)
 means shl d:reg, n => d = d << n
 means shr d:reg, n => d = lshr(d, n)
 means sar d:reg, n => d = d >> n
-@says "a register count is not Lira (variable shifts are loops): targets disagree on it"
+@says "a register count is shlv, shrv or sarv: in shl, shr and sar it is not Lira, and targets disagreed on it"
 means shl d:reg, s:reg => trap "shl takes a constant count"
 means shr d:reg, s:reg => trap "shr takes a constant count"
 means sar d:reg, s:reg => trap "sar takes a constant count"
+@says "register shifts: the count is s mod 64, every target's native behaviour"
+means shlv d:reg, s:reg => d = d << (s & 63)
+means shrv d:reg, s:reg => d = lshr(d, s & 63)
+means sarv d:reg, s:reg => d = d >> (s & 63)
 
 means jmp t => pc = t
 @says "compare and branch: signed, except jb and jae"
@@ -99,3 +103,13 @@ means jae a:reg, x, t =>
         pc = t
     end
 end
+
+@says "compare to value: 1 if the relation of the matching branch holds, else 0; x a register or a constant"
+means cset.eq d:reg, a:reg, x => d = a == x
+means cset.ne d:reg, a:reg, x => d = a != x
+means cset.lt d:reg, a:reg, x => d = a < x
+means cset.le d:reg, a:reg, x => d = a <= x
+means cset.gt d:reg, a:reg, x => d = a > x
+means cset.ge d:reg, a:reg, x => d = a >= x
+means cset.b d:reg, a:reg, x => d = ult(a, x)
+means cset.ae d:reg, a:reg, x => d = !ult(a, x)

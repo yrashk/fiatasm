@@ -228,8 +228,10 @@ Portable assembly. 64-bit registers. Not a virtual machine: each statement is a 
 | `st [b + E], s` `st4` `st1` | store |
 | `add sub and or xor mul d, x` | d = d op x; x register or constant |
 | `div rem d, s` | unsigned; s a register; zero divisor is undefined |
-| `shl shr sar d, N` | constant N, 1..63. Variable shifts: write a loop |
+| `shl shr sar d, N` | constant N, 1..63 |
+| `shlv shrv sarv d, s` | shift d by s mod 64; s a register |
 | `jeq jne jlt jle jgt jge jb jae a, x, label` | compare and branch; jb, jae unsigned |
+| `cset.eq cset.ne cset.lt cset.le cset.gt cset.ge cset.b cset.ae d, a, x` | d = 1 if the compare of `jeq` ... `jae` holds, else 0; x register or constant |
 | `jmp l` `call l` `callr r` | |
 | `begin` / `return` | function prologue and epilogue. Every called function starts with `begin`. `return` without `begin` is broken on AArch64 |
 | `push r` / `pop r` | balanced pairs. Slot size is target-dependent: never address the stack directly |

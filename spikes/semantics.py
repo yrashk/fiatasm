@@ -36,6 +36,19 @@ for op,f in cc.items():
             e=dict(v)
             if not f(v[a],bv): e[o]=77
             cases.append((f'{op} {a}, {b}, L#\nset {o}, 77\nL#:',v,e))
+for op,f in cc.items():                    # cset.CC d, a, x: the branch relations as 0/1 values (SPEC 7)
+    k='cset.'+{'jeq':'eq','jne':'ne','jlt':'lt','jge':'ge','jle':'le','jgt':'gt','jb':'b','jae':'ae'}[op]
+    for a in R:
+        for b in R+IM:
+            v={r:val() for r in R}; bv=v[b] if b in R else b&M
+            if rnd.random()<.3 and b in R and a!=b: v[b]=bv=v[a]
+            d=rnd.choice([a,R[(R.index(a)+1)%12]]+([b] if b in R else []))
+            e=dict(v); e[d]=int(f(v[a],bv)); cases.append((f'{k} {d}, {a}, {b}',v,e))
+for op,f in (('shlv',lambda x,n:x<<n&M),('shrv',lambda x,n:x>>n),('sarv',lambda x,n:(sg(x)>>n)&M)):
+    for d in R:                             # register shifts: count mod 64, every register pair
+        for s in R:
+            v={r:val() for r in R}; v[s]=rnd.choice([0,1,63,64,65,127,M,rnd.getrandbits(64),rnd.getrandbits(6)])
+            e=dict(v); e[d]=f(v[d],v[s]&63); cases.append((f'{op} {d}, {s}',v,e))
 DATA=0x900000
 for b in R:
     for o in (0,1,8,-8,127,128,-129,255,-256,4095,4096,32760):
