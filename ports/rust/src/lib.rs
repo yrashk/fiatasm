@@ -23,6 +23,7 @@
 //! | `model`, `codegen`, `built`, `genrun` | model dump (L1), generated code (L4) |
 //! | `query` | queries (L3): expansion trees, rule lookup |
 //! | `ruledb` | rule database (L3): forms learned by probing a library |
+//! | `encoder` | encoders generated from a rule database (L4, docs/ENCODERS.md) |
 //!
 //! Where `fiat0.c`'s functions went:
 //!
@@ -43,6 +44,7 @@
 
 pub mod built;
 pub mod codegen;
+pub mod encoder;
 mod error;
 mod eval;
 pub mod genrun;
