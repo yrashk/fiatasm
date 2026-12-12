@@ -1,0 +1,33 @@
+; clz.ssa – Portable SSA calling a native function (docs/SSA.md §8).
+;
+; `clz64` is not SSA: each target supplies it in native assembly (clz-x64.fi, clz-a64.fi,
+; clz-rv64.fi). To SSA it is an ordinary function label called with Lira's convention:
+; argument in r0, result in r0, s0-s4 and ctx preserved.
+; Packs the leading-zero counts of 0, 1, 255, 0x10000 and 1 << 63 (64, 63, 56, 47, 0) two
+; decimal digits each, the first count lowest, so a wrong count shows in its own digits.
+; expect: 47566364
+
+test:
+func () : i64
+    def .v0 = const 0
+    def .c0 = call clz64(.v0)
+    def .v1 = const 1
+    def .c1 = call clz64(.v1)
+    def .v2 = const 255
+    def .c2 = call clz64(.v2)
+    def .v3 = const 65536
+    def .c3 = call clz64(.v3)
+    def .sh = const 63
+    def .v4 = shl .v1, .sh
+    def .c4 = call clz64(.v4)
+    def .h = const 100
+    def .p4 = mul .c4, .h
+    def .p3 = add .p4, .c3
+    def .q3 = mul .p3, .h
+    def .p2 = add .q3, .c2
+    def .q2 = mul .p2, .h
+    def .p1 = add .q2, .c1
+    def .q1 = mul .p1, .h
+    def .p0 = add .q1, .c0
+    ret .p0
+endf

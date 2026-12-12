@@ -32,7 +32,7 @@ include "lib/ssa.fi"
 include "gcd.ssa"
 ```
 
-The function is an ordinary Lira function: `call gcd` with arguments in `r0` and `r1` gets the result in `r0`. `tests/ssa/run.py` shows complete wrappers for all four targets. `examples/bf/` is a whole front end: a Brainfuck compiler in C that writes this language.
+The function is an ordinary Lira function: `call gcd` with arguments in `r0` and `r1` gets the result in `r0`. `tests/ssa/run.py` shows complete wrappers for all four targets. `examples/bf/` is a whole front end: a Brainfuck compiler in C that writes this language. SSA also mixes with native code: the same build can call functions written in x86-64, AArch64 or RISC-V 64 instructions (§9).
 
 ## 2. Lexical rules
 
@@ -120,7 +120,7 @@ Division follows RISC-V's rules (*The RISC-V Instruction Set Manual, Volume I*, 
 
 Memory is little-endian. Loads and stores take effect in program order, and so do calls. A load or store at an address the program does not own is outside the language: what happens is the target's.
 
-The meanings are written once, as code, in `tools/ssa_means.py`. The reference interpreter and the prover (§9) both use them.
+The meanings are written once, as code, in `tools/ssa_means.py`. The reference interpreter and the prover (§10) both use them.
 
 ## 7. Terminators
 
@@ -149,7 +149,91 @@ A branch's arguments are assigned to the target's parameters all at once, so `br
 - **Calls** spill the values in `r1`–`r5` that outlive the call, move the arguments to `r0`–`r5` as a parallel move, and take the result from `r0`. `callr` parks the pointer in a frame slot while the arguments move.
 - **Frame**: `begin`, then pushes of the `s`-registers the function uses, then one push per frame slot. Slot `m` is `[sp + 8*m]`, reached with `getsp`. The slot count and saved registers are known only at the end of the function and are settled through `last()`.
 
-## 9. How it is checked
+## 9. With native code
+
+SSA is lowered to Lira, but Lira is only a layer of rules over a native ISA: `lib/lira-x64.fi` includes `lib/x64.fi`, `lib/lira-a64.fi` includes `lib/a64.fi`, and `lib/lira-rv64.fi` includes `lib/rv64.fi`. A build that includes a Lira lowering therefore also has every native instruction of that ISA, and one source can hold SSA functions, Lira functions and native functions side by side. They share one label space and one calling convention, Lira's:
+
+| | Arguments | Result | Free to clobber | Must preserve |
+|---|---|---|---|---|
+| Lira | `r0`–`r5` | `r0` | `r0`–`r6`, `t0`, `t1` | `s0`–`s4`, `ctx`, stack |
+| x86-64 | `rdi rsi rdx rcx r8 r9` | `rdi` | those, `rax`, `r10`, `r11` | `rbx rbp r12 r13 r14 r15`, `rsp` |
+| AArch64 | `x0`–`x5` | `x0` | `x0`–`x6`, `x16`, `x17` | `x19`–`x23`, `x28`, `sp`, `x30` until return |
+| RISC-V 64 | `x10`–`x15` (`a0`–`a5`) | `x10` | `x10`–`x16`, `x5`, `x6` | `x18`–`x23`, `sp`, `x1` until return |
+
+An SSA `call f(...)` keeps no value in `r0`–`r6` across the call, so a native callee only has to keep the right-hand column. Registers Lira does not map (AArch64 `x7`–`x15`, `x24`–`x27`; RISC-V `x7`–`x9`, `x17`, `x24`–`x31`) hold nothing of SSA's either. In the other direction, an SSA function is entered the way Lira's `call` enters it.
+
+### Example
+
+`examples/ssa-native/` has one SSA program that calls a native `clz64` (count leading zeros), written once per ISA. The SSA side is portable:
+
+```
+test:
+func () : i64
+    def .v1 = const 1
+    def .c1 = call clz64(.v1)       ; 63
+    ...
+endf
+```
+
+Each ISA supplies `clz64` in its own instructions, using what it has:
+
+```
+; clz-x64.fi: bsr is undefined for zero, so zero is a branch
+clz64:
+    test rdi, rdi
+    je .zero
+    bsr rax, rdi
+    xor rax, 63
+    mov rdi, rax
+    ret
+.zero:
+    mov rdi, 64
+    ret
+
+; clz-a64.fi: clz gives 64 for zero
+clz64:
+    clz x0, x0
+    ret
+
+; clz-rv64.fi: RV64I has no clz (Zbb does), so count shifts
+clz64:
+    addi x11, x0, 64
+.loop:
+    beq x10, x0, .done
+    srli x10, x10, 1
+    addi x11, x11, -1
+    jal x0, .loop
+.done:
+    addi x10, x11, 0
+    jalr x0, x1, 0
+```
+
+A build includes the ISA's Lira lowering, `lib/ssa.fi`, the SSA and the native file:
+
+```
+include "lib/lira-a64.fi"       ; brings in lib/a64.fi
+include "lib/elf.fi"
+include "lib/linux.fi"
+include "lib/std.fi"
+include "lib/ssa.fi"
+include "tests/ssa/harness.fi"  ; main: calls test, prints r0
+include "examples/ssa-native/clz.ssa"
+include "examples/ssa-native/clz-a64.fi"
+image_end:
+let bss_end = image_end + 0x10000
+```
+
+`make -C examples test-ssa-native` builds and runs all three. `tools/examples_check.py` also checks that each build is byte-identical between the self-hosted assembler and `fiat0`. The proofs in §10 cover the SSA and Lira sides; native code you write is yours to get right.
+
+### Where this stops
+
+- **WebAssembly.** `lib/lira-wasm.fi` runs Lira as bytecode inside one WebAssembly function, so there is no native code to call.
+- **Other ISAs.** eBPF, native WebAssembly (`lib/wasm.fi`), SPIR-V, AIR and Tile IR have no Lira lowering, so SSA cannot target them yet. eBPF has too few registers for Lira; the others need structured control flow or are SSA themselves. Issue #124 proposes splitting `lib/ssa.fi` into a front end and per-target hooks, with eBPF first.
+- **Inside a function.** An SSA function body cannot contain native instructions, because the allocator would not know what they clobber. Put native code in its own function and call it (#124).
+- **A new ISA** gets SSA for free once it has a `lib/lira-<isa>.fi` (14 registers or more).
+- **C.** On AArch64 and RISC-V 64, Lira's argument and result registers are C's, and `s0`–`s4` and `ctx` are callee-saved in C. On x86-64 C returns in `rax`, not `rdi`. Calling C from SSA is untested: SSA does not keep the stack aligned the way C expects.
+
+## 10. How it is checked
 
 - **Meanings.** `tools/ssa_means.py` states what each operation means, as Z3-style expressions over 64-bit words.
 - **Interpreter.** `tools/ssa_interp.py` runs SSA from those meanings. It shares no code with the library.

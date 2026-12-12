@@ -1,0 +1,16 @@
+; clz-x64.fi – Native x86-64 `clz64` for clz.ssa.
+;
+; Layer: native x86-64 (lib/x64.fi), called from SSA with Lira's convention
+; (lib/lira-x64.fi): argument and result in rdi (Lira r0). Clobbers rax (Lira r6, volatile
+; and SSA scratch). `bsr` leaves its destination undefined for zero, so zero is a branch.
+
+clz64:
+    test rdi, rdi
+    je .zero
+    bsr rax, rdi                ; index of the highest set bit, 0-63
+    xor rax, 63                 ; 63 - index
+    mov rdi, rax
+    ret
+.zero:
+    mov rdi, 64
+    ret
