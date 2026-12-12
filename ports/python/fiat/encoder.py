@@ -7,10 +7,12 @@ each learned rule as the engine does, for the operands its linear forms cover.
 Generated module:
   CLASSES        {class: {register name: value}}, in the database's order
   <rule fn>(...) one function per rule with a linear form: operands in pattern
-                 order, registers by name or value, numbers as ints. Returns the
-                 bytes, or None when no form covers the operands (the caller
-                 assembles with the engine then)
+                 order, registers by name or value, numbers as ints, after the
+                 statement's address `at` when a form has a relative operand.
+                 Returns the bytes, or None when no form covers the operands (the
+                 caller assembles with the engine then)
   BY_ID          {rule id: function}, for tools that find rules by identity
+  TAKES_AT       the rule ids whose function takes `at` first
   why(id, *args) why the rule's encoder refuses the operands, or None when it
                  gives bytes (docs/ENCODERS.md, "Reasons")
 
@@ -30,7 +32,7 @@ import re
 
 TOK = re.compile(r'"(?:\\.|[^"\\])*"|\S+')
 NUM = re.compile(r'-?\d+')
-RESERVED = {'CLASSES', 'BY_ID', 'why'}
+RESERVED = {'CLASSES', 'BY_ID', 'TAKES_AT', 'why'}
 
 M64 = (1 << 64) - 1
 
@@ -46,10 +48,10 @@ def hx(s: str) -> bytes:
 
 
 class Op:
-    __slots__ = ('name', 'cls', 'base', 'cols', 'regs', 'neg', 'sign')
+    __slots__ = ('name', 'cls', 'base', 'cols', 'regs', 'neg', 'sign', 'rel')
 
-    def __init__(self, name: str, cls, base: str) -> None:
-        self.name, self.cls, self.base = name, cls, base
+    def __init__(self, name: str, cls, base: str, rel=None) -> None:
+        self.name, self.cls, self.base, self.rel = name, cls, base, rel
         self.cols: dict[int, bytes] = {}
         self.regs: list[str] = []
         self.neg = None
@@ -69,7 +71,7 @@ class Db:
 
     def __init__(self, text: str) -> None:
         lines = text.split('\n')
-        if lines[0] != 'fiat-ruledb 1': raise ValueError('not a fiat-ruledb 1 file')
+        if lines[0] != 'fiat-ruledb 2': raise ValueError('not a fiat-ruledb 2 file')
         self.rules: list[tuple[str, str, list[str], str]] = []
         self.classes: dict[str, list[tuple[str, int]]] = {}
         self.forms: list[Form] = []
@@ -103,7 +105,9 @@ class Db:
             elif k == 'path': f.arm = int(w[2])
             elif k == 'bytes': f.bytes = hx(w[1])
             elif k == 'pc': f.pc = True
-            elif k == 'op': f.ops.append(Op(w[1], None if w[2] == 'num' else w[2], w[4]))
+            elif k == 'op':
+                rel = int(w[4]) if w[2] == 'num' and w[3] == 'rel' else None
+                f.ops.append(Op(w[1], None if w[2] == 'num' else w[2], w[-1], rel))
             elif k == 'regs': f.ops[-1].regs = w[1:]
             elif k == 'col': f.ops[-1].cols[int(w[1])] = hx(w[2])
             elif k == 'neg': f.ops[-1].neg, f.ops[-1].sign = parse_num(w[1]), hx(w[3])
@@ -115,6 +119,24 @@ def ident(s: str) -> str:
     s = re.sub(r'[^A-Za-z0-9_]', '_', s)
     if not s or s[0].isdigit(): s = '_' + s
     return s + '_' if keyword.iskeyword(s) else s
+
+
+def takes_at(db: Db) -> set[str]:
+    """The rules whose function takes the statement's address: a usable form has a relative operand."""
+    return {f.id for f in db.forms if f.linear and not f.pc and any(o.rel is not None for o in f.ops)}
+
+
+def args_of(ops: list[Op], at: bool) -> list[str]:
+    """Parameter names: `at` first when the rule takes the address (an operand named `at` is then `at_`)."""
+    a = [ident(o.name) for o in ops]
+    return ['at'] + [x + '_' if x == 'at' else x for x in a] if at else a
+
+
+def gaps(cols: dict[int, bytes]) -> int:
+    """The bits below the highest learned bit that are not learned: a negative value keeps the base's."""
+    m = 0
+    for i in cols: m |= 1 << i
+    return ((1 << max(cols)) - 1) & ~m if cols else 0
 
 
 def names(db: Db) -> dict[str, str]:
@@ -306,19 +328,21 @@ def emit(text: str, source: str = '') -> str:
           '', '',
           '']
     done: set[str] = set()
+    rel = takes_at(db)
     for rid, head, pat, where in db.rules:
         if rid not in fn or rid in done: continue
         done.add(rid)
         forms = by[rid]
-        args = [ident(op.name) for op in forms[0].ops]
-        a = ', '.join(args)
+        params = args_of(forms[0].ops, rid in rel)
+        args = params[1:] if rid in rel else params
+        a = ', '.join(params)
         o.append(f'def _fiat_{fn[rid]}({a}):')
         o.append(f'    """{" ".join(pat)}  ({rid}, {where}). The bytes, or why not."""')
         o.append('    _fiat_no = None')
         for f in forms:
             n = len(f.bytes)
             conds, body = [], [f'        _fiat_acc = {as_int(f.bytes)}']
-            var = {}
+            var = {'$': 'at'} if rid in rel else {}
             for x, op in zip(args, f.ops):
                 if op.cls is not None:
                     base = dict(db.classes[op.cls])[op.base]
@@ -332,11 +356,14 @@ def emit(text: str, source: str = '') -> str:
                     base = parse_num(op.base)
                     mask = 0
                     for i in op.cols: mask |= 1 << i
-                    within = f'(({x} ^ {base}) & {~mask & M64:#x}) == 0'
-                    body.append(f'        _fiat_d = ({x} ^ {base}) & {mask:#x}')
+                    v = x if op.rel is None else f'_fiat_w({x} - at - {op.rel})'   # a relative operand: its offset
+                    within = f'(({v} ^ {base}) & {~mask & M64:#x}) == 0'
+                    body.append(f'        _fiat_d = ({v} ^ {base}) & {mask:#x}')
                     body.append(f'        _fiat_acc ^= {spread("_fiat_d", op.cols)}')
                     if op.neg is not None:
-                        conds.append(f'isinstance({x}, int) and ({within} or {op.neg} <= {x} < 0)')
+                        g = gaps(op.cols)
+                        other = f'{op.neg} <= {v} < 0' + (f' and (({v} ^ {base}) & {g:#x}) == 0' if g else '')
+                        conds.append(f'isinstance({x}, int) and ({within} or {other})')
                         body.append(f'        if not {within}: _fiat_acc ^= {as_int(op.sign)}')
                     else:
                         conds.append(f'isinstance({x}, int) and {within}')
@@ -370,6 +397,7 @@ def emit(text: str, source: str = '') -> str:
     o.append('BY_ID = {')
     for rid in fn: o.append(f'    {rid!r}: {fn[rid]},')
     o.append('}')
+    o += ['', 'TAKES_AT = {' + ', '.join(repr(r) for r in fn if r in rel) + '}' if rel else 'TAKES_AT = set()']
     o += ['', '_FIAT_WHY = {']
     for rid in fn: o.append(f'    {rid!r}: _fiat_{fn[rid]},')
     o += ['}', '', '',

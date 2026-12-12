@@ -1,7 +1,8 @@
 // encrun.cpp – driver for headers written by `fiat-cpp --emit-encoder` (docs/ENCODERS.md), compiled
 // with the generated header force-included (-include GEN) by ports/cpp/fiat-cpp-encrun.
 //
-// Reads requests `RULE-ID<TAB>ARG...` on stdin (a register by name, a number in decimal) and writes one
+// Reads requests `RULE-ID<TAB>@ADDR<TAB>ARG...` on stdin (the statement's address and a number in
+// decimal, a register by name) and writes one
 // answer line each: the bytes as lowercase hex, `-` TAB the reason when no form takes the operands
 // (docs/ENCODERS.md, "Reasons"; `\` written `\\`, bytes outside printable ASCII `\xHH`), `?` for a rule
 // id without a function. Uses only the generated header's by-identity entry (fiat_encoder::find_rule).
@@ -26,11 +27,14 @@ int main() {
     const fiat_encoder::rule *r = fiat_encoder::find_rule(w[0]);
     if (!r) { out += "?\n"; continue; }
     static const char *hx = "0123456789abcdef";
-    const auto a = std::span<const std::string_view>(w).subspan(1);
-    const auto b = r->encode(a);
+    std::int64_t at = 0;
+    if (w.size() > 1 && w[1].starts_with('@'))
+      for (const char c : w[1].substr(1)) at = at * 10 + (c - '0');
+    const auto a = std::span<const std::string_view>(w).subspan(std::min<std::size_t>(2, w.size()));
+    const auto b = r->encode(at, a);
     if (!b) {
       out += "-\t";
-      for (const char ch : r->why(a).value_or("")) {
+      for (const char ch : r->why(at, a).value_or("")) {
         const auto c = static_cast<unsigned char>(ch);
         if (c == '\\') out += "\\\\";
         else if (c >= 0x20 && c < 0x7f) out += ch;

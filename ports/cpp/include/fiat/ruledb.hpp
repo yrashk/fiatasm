@@ -23,11 +23,12 @@
 #include <bit>
 #include <deque>
 #include <map>
+#include <optional>
 #include <fiat/query.hpp>
 
 namespace fiat {
 
-inline constexpr std::string_view RULEDB_VERSION = "fiat-ruledb 1";
+inline constexpr std::string_view RULEDB_VERSION = "fiat-ruledb 2";
 
 // Runs body(i) for every i in [0, n), in any order and on any threads; must return when all ran.
 using Map = std::function<void(size_t n, const std::function<void(size_t)> &body)>;
@@ -36,6 +37,7 @@ inline void map_in_order(size_t n, const std::function<void(size_t)> &body) { fo
 namespace ruledb_detail {
 
 inline constexpr uint64_t AT = 0x10000, AT2 = 0x11000;   // where probes sit; the second tells pc-relative forms
+inline constexpr uint64_t AT3 = 0x12344;                 // relative forms are checked again here: not page aligned
 inline constexpr uint64_t SEEDS[] = {0, 1, 2, 4, 8};     // number operands at base: the first the library accepts
 inline constexpr size_t MAX_FORMS = 32;                  // forms learned per rule
 inline constexpr unsigned BITS = 8;                      // bits of a number operand probed per step
@@ -179,6 +181,12 @@ struct Form {
   std::string bytes;
   const std::vector<Operand> *ops = nullptr;
   bool pc = false, linear = true;
+  size_t rel = SIZE_MAX;                  // the relative operand, SIZE_MAX none
+  uint64_t bias = 0, off = 0;             // its bias K and base offset: base - (AT + K)
+  // Operand j's base in the space it is learned in: the offset for the relative operand.
+  [[nodiscard]] uint64_t b0(size_t j) const { return j == rel ? off : base[j]; }
+  // The value operand j takes for x in its learned space, in a statement at at.
+  [[nodiscard]] uint64_t at_val(size_t j, uint64_t x, uint64_t at = AT) const { return j == rel ? at + bias + x : x; }
   std::vector<std::map<unsigned, std::string>> cols;
   std::vector<std::vector<std::string>> regs;
   std::vector<std::optional<uint64_t>> neg;
@@ -190,9 +198,12 @@ struct Seed { size_t n; uint64_t seq; size_t rule; const std::vector<Operand> *o
 class Learner;
 
 // A form's probes, step by step (Learner::steps in the reference): ask() gives the current step's
-// probes, feed() takes their answers. Step 1: the base at AT2 and every other register of each
-// register operand; each step then flips the next window of BITS bits of each number operand and
-// sets it to -(1 << b) for the next window of b. Last, one statement with every operand set.
+// probes, feed() takes their answers. Step 1: the base at AT2, the moved bases (each number operand
+// plus AT2 - AT, at AT2) and every other register of each register operand; each step then flips the
+// next window of BITS bits of each number operand and sets it to -(1 << b) for the next window of b.
+// Last, one statement with every operand set. A pc form with a moved base that kept the bytes learns
+// again with that operand relative: its base offset probed (Rebase), then windows and the check
+// (also at AT3), and again with the next bias (next_bias) while the check fails.
 class Stepper {
  public:
   Stepper(Learner &l, Form &f, size_t n);
@@ -201,8 +212,8 @@ class Stepper {
   void feed(const std::vector<Res> &res, std::vector<Seed> &seeds);
 
  private:
-  enum Phase { Windows, Full, Done };
-  struct Plan { char kind; size_t j; uint64_t v; std::vector<uint64_t> vals; uint64_t at; };   // kind: p r b n
+  enum Phase { Windows, Rebase, Full, Done };
+  struct Plan { char kind; size_t j; uint64_t v; std::vector<uint64_t> vals; uint64_t at; };   // kind: p s r b n o f
   Learner &l_;
   Form &f_;
   size_t n_;
@@ -214,9 +225,14 @@ class Stepper {
   std::map<size_t, bool> seen_;
   struct Hit { char kind; size_t j; uint64_t v; std::string bytes; };
   std::vector<Hit> hits_;
-  std::vector<uint64_t> full_;
   std::string want_;
+  size_t moved_ = SIZE_MAX;                   // the first operand whose moved base kept the bytes and path
+  std::vector<uint64_t> obase_;               // the base and bytes as found
+  std::string obytes_;
   void windows();
+  void start();
+  void relearn(uint64_t k);
+  void fit();
 };
 
 class Learner {
@@ -361,39 +377,82 @@ class Learner {
   }
 };
 
-inline Stepper::Stepper(Learner &l, Form &f, size_t n) : l_(l), f_(f), n_(n) {
+inline Stepper::Stepper(Learner &l, Form &f, size_t n) : l_(l), f_(f), n_(n), obase_(f.base), obytes_(f.bytes) {
   const std::vector<Operand> &ops = *f.ops;
-  for (size_t j = 0; j < ops.size(); j++)
-    if (!ops[j].cls) { bit_lo_[j] = 0; neg_lo_[j] = 0; seen_[j] = false; }
   plan_.push_back({'p', SIZE_MAX, 0, f.base, AT2});
   for (size_t j = 0; j < ops.size(); j++)
+    if (!ops[j].cls) {
+      auto x = f.base;
+      x[j] += AT2 - AT;
+      plan_.push_back({'s', j, 0, std::move(x), AT2});
+    }
+  start();
+}
+
+// Learning from scratch: no hits, every window at bit 0, the other registers and the first windows.
+inline void Stepper::start() {
+  const std::vector<Operand> &ops = *f_.ops;
+  hits_.clear();
+  bit_lo_.clear(); neg_lo_.clear(); seen_.clear();
+  for (size_t j = 0; j < ops.size(); j++)
+    if (!ops[j].cls) { bit_lo_[j] = 0; neg_lo_[j] = 0; seen_[j] = false; }
+  for (size_t j = 0; j < ops.size(); j++)
     if (ops[j].cls)
-      for (const auto &[v, _] : l.lib.classes.at(*ops[j].cls))
-        if (static_cast<uint64_t>(v) != f.base[j]) {
-          auto x = f.base;
+      for (const auto &[v, _] : l_.lib.classes.at(*ops[j].cls))
+        if (static_cast<uint64_t>(v) != f_.base[j]) {
+          auto x = f_.base;
           x[j] = static_cast<uint64_t>(v);
           plan_.push_back({'r', j, x[j], std::move(x), AT});
         }
   windows();
+  phase_ = Windows;
+}
+
+// The bias to try after k for a form of nb bytes, or none (biases() in the reference): 0, nb, then
+// 1 .. nb-1 by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes).
+inline std::optional<uint64_t> next_bias(uint64_t k, uint64_t nb) {
+  if (k == 0) return nb ? std::optional<uint64_t>{nb} : std::nullopt;
+  bool after = k == nb;
+  uint64_t low = 1;
+  while (low * 2 < nb) low *= 2;
+  for (; low; low >>= 1)
+    for (uint64_t c = low; c < nb; c += 2 * low) {   // the values whose lowest set bit is low
+      if (after) return c;
+      if (c == k) after = true;
+    }
+  return std::nullopt;
+}
+
+// The first moved operand made relative with bias k, from the base as found: probe its base offset 0.
+inline void Stepper::relearn(uint64_t k) {
+  Form &f = f_;
+  f.base = obase_;
+  f.bytes = obytes_;
+  f.rel = moved_;
+  f.bias = k;
+  f.cols.clear(); f.regs.clear(); f.neg.clear(); f.sign.clear();
+  auto x = f.base;
+  x[f.rel] = AT + k;
+  plan_.push_back({'o', f.rel, 0, std::move(x), AT});
+  phase_ = Rebase;
 }
 
 inline void Stepper::windows() {
   for (auto [j, lo] : bit_lo_)
     for (unsigned b = lo; b < std::min(lo + BITS, 64u); b++) {
       auto x = f_.base;
-      x[j] ^= uint64_t{1} << b;
+      x[j] = f_.at_val(j, f_.b0(j) ^ uint64_t{1} << b);
       plan_.push_back({'b', j, b, std::move(x), AT});
     }
   for (auto [j, lo] : neg_lo_)
     for (unsigned b = lo; b < std::min(lo + BITS, 64u); b++) {
       auto x = f_.base;
-      x[j] = 0 - (uint64_t{1} << b);
+      x[j] = f_.at_val(j, 0 - (uint64_t{1} << b));
       plan_.push_back({'n', j, b, std::move(x), AT});
     }
 }
 
 inline std::vector<Probe> Stepper::ask() const {
-  if (phase_ == Full) return {{l_.text(f_.rule, *f_.ops, full_), AT}};
   std::vector<Probe> out;
   for (const Plan &p : plan_) out.push_back({l_.text(f_.rule, *f_.ops, p.vals), p.at});
   return out;
@@ -402,41 +461,72 @@ inline std::vector<Probe> Stepper::ask() const {
 inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds) {
   Form &f = f_;
   if (phase_ == Full) {
-    const Res &got = res[0];
-    if (!got || got->bytes != want_ || got->sig != f.sig) f.linear = false;
-    phase_ = Done;
+    f.linear = std::ranges::all_of(res, [&](const Res &got) { return got && got->bytes == want_ && got->sig == f.sig; });
+    plan_.clear();
+    auto k = f.linear || f.rel == SIZE_MAX ? std::nullopt : next_bias(f.bias, f.bytes.size());
+    if (!k) phase_ = Done;
+    else relearn(*k);
     return;
   }
-  std::map<std::pair<char, size_t>, std::vector<bool>> win;
+  if (phase_ == Rebase) {
+    const Res &got = res[0];
+    if (got && got->bytes.size() == f.bytes.size() && got->sig == f.sig) {
+      f.base[f.rel] = AT + f.bias;
+      f.bytes = got->bytes;
+    }
+    f.off = f.base[f.rel] - AT - f.bias;
+    plan_.clear();
+    start();
+    return;
+  }
+  std::map<std::pair<char, size_t>, std::vector<std::pair<uint64_t, bool>>> win;
   for (size_t i = 0; i < plan_.size(); i++) {
     const Plan &p = plan_[i];
     const Res &got = res[i];
     const uint64_t seq = seq_++;
     if (p.kind == 'p') { f.pc = !got || got->bytes != f.bytes || got->sig != f.sig; continue; }
+    if (p.kind == 's') {
+      if (moved_ == SIZE_MAX && got && got->bytes == f.bytes && got->sig == f.sig) moved_ = p.j;
+      continue;
+    }
     const bool ok = got && got->rooted_at(f.rule);
     const bool same = ok && got->bytes.size() == f.bytes.size() && got->sig == f.sig;
     if (same) hits_.push_back({p.kind, p.j, p.v, got->bytes});
     else if (ok) seeds.push_back({n_, seq, f.rule, f.ops, p.vals, *got});
-    win[{p.kind, p.j}].push_back(same);
+    win[{p.kind, p.j}].push_back({p.v, same});
   }
-  if (first_ && f.pc) { phase_ = Done; return; }
+  plan_.clear();
+  if (first_ && f.pc) {
+    first_ = false;
+    if (moved_ == SIZE_MAX) phase_ = Done;
+    else relearn(0);
+    return;
+  }
   first_ = false;
   for (auto it = bit_lo_.begin(); it != bit_lo_.end();) {
     const auto &w = win[{'b', it->first}];
-    const bool any = std::ranges::any_of(w, [](bool b) { return b; });
+    const bool any = std::ranges::any_of(w, [](const auto &b) { return b.second; });
     if (any) seen_[it->first] = true;
     if ((seen_[it->first] && !any) || it->second + BITS >= 64) it = bit_lo_.erase(it);
     else { it->second += BITS; ++it; }
   }
   for (auto it = neg_lo_.begin(); it != neg_lo_.end();) {
+    // a negative window counts from the lowest bit that kept the path (0 while none has)
+    uint64_t low = 64;
+    for (const Hit &h : hits_)
+      if (h.kind == 'b' && h.j == it->first) low = std::min(low, h.v);
+    if (low == 64) low = 0;
     const auto &w = win[{'n', it->first}];
-    if (w.empty() || !std::ranges::all_of(w, [](bool b) { return b; }) || it->second + BITS >= 64) it = neg_lo_.erase(it);
+    if (!std::ranges::all_of(w, [&](const auto &b) { return b.first < low || b.second; }) || it->second + BITS >= 64) it = neg_lo_.erase(it);
     else { it->second += BITS; ++it; }
   }
-  plan_.clear();
   if (!bit_lo_.empty() || !neg_lo_.empty()) { windows(); return; }
+  fit();
+}
 
-  // Fit: columns, registers and negative ranges from the probes that kept the path.
+// Fit: columns, registers and negative ranges from the probes that kept the path; then plan the check.
+inline void Stepper::fit() {
+  Form &f = f_;
   const std::vector<Operand> &ops = *f.ops;
   for (size_t j = 0; j < ops.size(); j++) {
     std::map<unsigned, std::string> cols;
@@ -464,16 +554,19 @@ inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds)
       if (h.kind == 'b') cols[static_cast<unsigned>(h.v)] = xr(h.bytes, f.bytes);
       else if (h.kind == 'n') negs[static_cast<unsigned>(h.v)] = h.bytes;
     }
-    const uint64_t m = Learner::mask(cols);
+    const uint64_t m = Learner::mask(cols), bj = f.b0(j);
+    // gaps: the bits below the highest learned bit not learned; lo: the lowest learned bit (0 with none)
+    const uint64_t g = cols.empty() ? 0 : ((uint64_t{1} << cols.rbegin()->first) - 1) & ~m;
+    const unsigned lo = cols.empty() ? 0 : cols.begin()->first;
     std::optional<uint64_t> low;
     std::string sign;
-    const auto p = Learner::pred(f, cols, ~f.base[j] & m);
-    if (negs.contains(0) && p) {
-      sign = xr(*p, negs[0]);
-      for (unsigned b = 0; b < 64; b++) {
-        if (!negs.contains(b)) break;
+    const auto p = Learner::pred(f, cols, ((0 - (uint64_t{1} << lo)) ^ bj) & m);
+    if (negs.contains(lo) && p) {
+      sign = xr(*p, negs[lo]);
+      for (unsigned b = lo; b < 64; b++) {
         const uint64_t nv = 0 - (uint64_t{1} << b);
-        const auto q = Learner::pred(f, cols, (nv ^ f.base[j]) & m);
+        if (!negs.contains(b) || ((nv ^ bj) & g)) break;
+        const auto q = Learner::pred(f, cols, (nv ^ bj) & m);
         if (!q || xr(*q, sign) != negs[b]) break;
         low = nv;
       }
@@ -486,7 +579,7 @@ inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds)
 
   // The check: every operand set as far as the form allows, and the bytes the form predicts for it:
   // registers the one with the most bits differing from the base (the lowest such), numbers every learned bit.
-  full_ = f.base;
+  std::vector<uint64_t> full = f.base;
   want_ = f.bytes;
   for (size_t j = 0; j < ops.size(); j++) {
     uint64_t x;
@@ -505,12 +598,17 @@ inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds)
       }
       x = static_cast<uint64_t>(best);
     } else {
-      x = f.base[j] ^ Learner::mask(f.cols[j]);
+      x = f.b0(j) ^ Learner::mask(f.cols[j]);
     }
-    const auto p = Learner::pred(f, f.cols[j], x ^ f.base[j]);
+    const auto p = Learner::pred(f, f.cols[j], x ^ f.b0(j));
     if (!p) throw Die{"rule-db: a form predicts nothing for its own check"};
     want_ = xr(want_, xr(*p, f.bytes));
-    full_[j] = x;
+    full[j] = f.at_val(j, x);
+  }
+  plan_.push_back({'f', SIZE_MAX, 0, full, AT});
+  if (f.rel != SIZE_MAX) {
+    full[f.rel] = f.at_val(f.rel, f.b0(f.rel) ^ Learner::mask(f.cols[f.rel]), AT3);
+    plan_.push_back({'f', SIZE_MAX, 0, std::move(full), AT3});
   }
   phase_ = Full;
 }
@@ -536,7 +634,7 @@ template <Reader R = decltype(&read_file)>
     line("form " + lib.rid[f->rule] + " " + std::to_string(f->k));
     line("  path " + f->sig);
     line("  bytes " + hexb(f->bytes));
-    if (f->pc) { line("  pc"); continue; }
+    if (f->pc && f->rel == SIZE_MAX) { line("  pc"); continue; }
     const std::vector<Operand> &ops = *f->ops;
     for (size_t j = 0; j < ops.size(); j++) {
       if (ops[j].cls) {
@@ -544,6 +642,8 @@ template <Reader R = decltype(&read_file)>
         std::string r = "    regs";
         for (const auto &n : f->regs[j]) r += " " + n;
         line(r);
+      } else if (j == f->rel) {
+        line("  op " + ops[j].name + " num rel " + std::to_string(f->bias) + " base " + num(f->off));
       } else {
         line("  op " + ops[j].name + " num base " + num(f->base[j]));
       }

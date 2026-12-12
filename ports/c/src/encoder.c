@@ -10,12 +10,14 @@
  *                                            a value outside int gets int64_t and macros instead)
  *   int _fiat_lookup_CLASS(name, &value)    a register's value by name: 1 found, 0 not
  *   int RULEFN(operands..., uint8_t *out)   one per rule with a usable form, operands in pattern order:
- *                                            registers as enum CLASS, numbers as int64_t. Writes the
- *                                            bytes to out (at least _fiat_max_bytes) and returns their
- *                                            count, or -1 when no form covers the operands
+ *                                            registers as enum CLASS, numbers as int64_t, after the
+ *                                            statement's address (int64_t at) when a form has a relative
+ *                                            operand. Writes the bytes to out (at least _fiat_max_bytes)
+ *                                            and returns their count, or -1 when no form covers them
  *   int _fiat_why_RULEFN(..., out, &why)    the same; on -1, *why (if why is not null) is the reason
  *                                            (docs/ENCODERS.md, "Reasons"), a static string
- *   int _fiat_encode(id, nargs, args, out)  BY_ID: by rule identity, operands as strings (a register by
+ *   int _fiat_encode(id, at, nargs, args, out)  BY_ID: by rule identity and the statement's address
+ *                                            (dropped where unused), operands as strings (a register by
  *                                            name or value, a number in decimal); -2 for an unknown id
  *   int _fiat_encode_why(..., out, &why)    the same, with the reason
  *
@@ -50,6 +52,7 @@ typedef struct { int i; Bytes b; } Col;
 typedef struct {
   const char *name, *cls, *base; VEC(Col) cols; VEC(const char *) regs;
   bool hasneg; i64 neg; Bytes sign;
+  bool rel; i64 bias;                            /* a relative operand: its offset v - at - bias is learned */
 } Op;
 typedef struct { const char *id; i64 k, arm; Bytes bytes; bool pc, linear; VEC(Op) ops; } Form;
 typedef struct { const char **t; int n; } Toks;   /* model tokens, strings kept whole */
@@ -59,6 +62,7 @@ typedef struct {
   Arena a; VEC(Class) classes; VEC(Rule) rules; VEC(Form) forms; VEC(Arms) arms;
   unsigned use;              /* condition helpers the generated code needs (USE_*) */
   bool carry; int temps;     /* the rule being written: has carried conditions; temporaries they need */
+  bool at;                   /* the rule being written takes the statement's address */
   VEC(const char *) taken;   /* function names and enum constants, for uniqueness */
   char err[256];
 } Gen;
@@ -163,7 +167,7 @@ static bool read_db(Gen *g, char *text) {
   Class *cls = NULL;
   Form *f = NULL;
   i64 arms = -1;                                  /* index into g->arms of the open top-level rule, or -1 */
-  if (strcmp(lines.v[0], "fiat-ruledb 1")) { snprintf(g->err, sizeof g->err, "not a fiat-ruledb 1 file\n"); goto out; }
+  if (strcmp(lines.v[0], "fiat-ruledb 2")) { snprintf(g->err, sizeof g->err, "not a fiat-ruledb 2 file\n"); goto out; }
   for (; i < n && strcmp(lines.v[i], "forms"); i++) {
     char *l = lines.v[i];
     if (starts(l, "class ")) {
@@ -220,13 +224,16 @@ static bool read_db(Gen *g, char *text) {
     else if (!strcmp(k, "path")) { char *b = tok(&p); good = a && b; if (good) f->arm = strtoll(b, NULL, 10); }
     else if (!strcmp(k, "linear")) f->linear = a && !strcmp(a, "1");
     else if (!strcmp(k, "op")) {
-      char *c = tok(&p); (void)tok(&p); char *b = tok(&p);
+      char *c = tok(&p), *w = tok(&p), *bias = NULL;
+      if (c && w && !strcmp(c, "num") && !strcmp(w, "rel")) { bias = tok(&p); (void)tok(&p); }
+      char *b = tok(&p);
       good = a && c && b;
       if (good) {
         op = VEC_PUSH(f->ops);
         op->name = dup(g, a, strlen(a));
         op->cls = strcmp(c, "num") ? dup(g, c, strlen(c)) : NULL;
         op->base = dup(g, b, strlen(b));
+        if (bias) { op->rel = true; op->bias = strtoll(bias, NULL, 10); }
       }
     } else if (!op) good = false;
     else if (!strcmp(k, "regs")) {
@@ -460,7 +467,7 @@ static bool spread(Gen *g, Buf *o, Op *op, int nbytes, int nw) {
  * through _fiat_b, so compilers do not take a comparison with 2 for a bug. */
 enum { USE_OK = 1, USE_I = 2, USE_B = 4, USE_DIV = 8, USE_MOD = 16, USE_SHL = 32, USE_SAR = 64, USE_FITS = 128 };
 typedef struct { Buf s; bool err, isbool; } Node;   /* C text; may err; a 0/1 truth value */
-typedef struct { const Toks *t; int p, temps; const Form *f; const char **args; bool *used; unsigned use; } Cx;
+typedef struct { const Toks *t; int p, temps; const Form *f; const char **args; bool *used; unsigned use; bool at; } Cx;
 
 static const char *cx_peek(Cx *x) { return x->p < x->t->n ? x->t->t[x->p] : NULL; }
 static bool cx_take(Cx *x, const char *want) {
@@ -540,6 +547,7 @@ static bool cx_atom(Cx *x, Node *n) {
     else { buf_puts(&n->s, x->args[k]); x->used[k] = true; }
     return true;
   }
+  if (x->at && !strcmp(t, "$")) { buf_puts(&n->s, "at"); return true; }   /* the root rule's $: the address */
   if (!strcmp(t, "(")) {
     if (!cx_expr(x, 1, n)) return false;         /* on failure, a parser has freed its node */
     if (cx_take(x, ")")) return true;
@@ -590,7 +598,7 @@ static void carry(Gen *g, Carries *out, const Form *f, const char **args, bool *
                   const Toks *t, int to, bool neg, const char *why) {
   Toks s = {t->t, to};
   bool *u = grab(&g->a, (size_t)f->ops.n + 1);
-  Cx x = {&s, 0, 0, f, args, u, 0};
+  Cx x = {&s, 0, 0, f, args, u, 0, g->at};
   Node n;
   if (!cx_expr(&x, 1, &n)) return;
   if (x.p != to) { free(n.s.d); return; }
@@ -714,7 +722,17 @@ static bool emit_form(Gen *g, Buf *o, const Form *f, const char **args, bool *us
     i64 base;
     if (!parse_num(op->base, &base)) FAIL("form %s: bad base %s\n", f->id, op->base);
     u64 mask = 0;
-    for (i64 j = 0; j < op->cols.n; j++) if (op->cols.v[j].i >= 0 && op->cols.v[j].i < 64) mask |= (u64)1 << op->cols.v[j].i;
+    int top = -1;
+    for (i64 j = 0; j < op->cols.n; j++)
+      if (op->cols.v[j].i >= 0 && op->cols.v[j].i < 64) { mask |= (u64)1 << op->cols.v[j].i; if (op->cols.v[j].i > top) top = op->cols.v[j].i; }
+    u64 gaps = top < 0 ? 0 : (((u64)1 << top) - 1) & ~mask;   /* a negative value keeps the base's bits here */
+    char ov[600];
+    if (op->rel) {                               /* a relative operand: its offset from the address */
+      g->use |= USE_I;
+      if (op->bias) snprintf(ov, sizeof ov, "_fiat_i((uint64_t)%s - (uint64_t)at - %lluu)", a, (unsigned long long)op->bias);
+      else snprintf(ov, sizeof ov, "_fiat_i((uint64_t)%s - (uint64_t)at)", a);
+      a = ov;
+    }
     x.n = within.n = 0;                          /* x: the operand's bits that differ from the base */
     if (base) { buf_printf(&x, "((uint64_t)%s ^ ", a); put_u64(&x, (u64)base); buf_puts(&x, ")"); }
     else buf_printf(&x, "(uint64_t)%s", a);
@@ -724,8 +742,10 @@ static bool emit_form(Gen *g, Buf *o, const Form *f, const char **args, bool *us
     else if (!op->hasneg) buf_printf(&cond, "%s == 0", within.d);
     else {
       buf_printf(&cond, "(%s == 0 || ", within.d);
-      if (op->neg == INT64_MIN) buf_printf(&cond, "%s < 0)", a);
-      else { buf_printf(&cond, "(%s < 0 && %s >= ", a, a); put_i64(&cond, op->neg); buf_puts(&cond, "))"); }
+      if (op->neg == INT64_MIN) buf_printf(&cond, "(%s < 0", a);
+      else { buf_printf(&cond, "(%s < 0 && %s >= ", a, a); put_i64(&cond, op->neg); }
+      if (gaps) { buf_printf(&cond, " && (%s & ", x.d); put_u64(&cond, gaps); buf_puts(&cond, ") == 0"); }
+      buf_puts(&cond, "))");
     }
     if (cols) {
       buf_printf(&body, "    _fiat_d = %s", x.d);
@@ -766,6 +786,15 @@ static bool emit_form(Gen *g, Buf *o, const Form *f, const char **args, bool *us
   return true;
 fail:
   free(cond.d); free(body.d); free(x.d); free(within.d); free(al.v);
+  return false;
+}
+
+static bool takes_at(Gen *g, const char *id) {   /* a usable form of the rule has a relative operand */
+  for (i64 f = 0; f < g->forms.n; f++) {
+    const Form *x = &g->forms.v[f];
+    if (strcmp(x->id, id) || !usable(x)) continue;
+    for (i64 k = 0; k < x->ops.n; k++) if (x->ops.v[k].rel) return true;
+  }
   return false;
 }
 
@@ -828,8 +857,11 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     " *                                     writes the bytes to out (room for _fiat_max_bytes) and\n"
     " *                                     returns their count, or -1 when no form covers the operands\n"
     " * _fiat_why_RULEFN(..., out, &why)    the same; on -1, *why (if why is not null) is the reason\n"
-    " * _fiat_encode(id, nargs, args, out)  the same by rule identity, operands as strings (a register\n"
-    " *                                     by name or value, a number in decimal); -2: no such rule\n"
+    " *                                     (after int64_t at, the statement's address, when a form of\n"
+    " *                                     the rule has a relative operand)\n"
+    " * _fiat_encode(id, at, nargs, args, out)  the same by rule identity and address (dropped where\n"
+    " *                                     unused), operands as strings (a register by name or value,\n"
+    " *                                     a number in decimal); -2: no such rule\n"
     " * _fiat_encode_why(..., out, &why)    the same, with the reason\n"
     " * Needs only <stdint.h> and <string.h>; no mutable state. */\n"
     "#include <stdint.h>\n#include <string.h>\n\n");
@@ -887,9 +919,12 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     i64 na = first->ops.n;
     const char **args = grab(&g->a, sizeof *args * (size_t)(na + 1));
     Buf params = {0}, pass = {0};
+    g->at = takes_at(g, ru->id);
+    if (g->at) { buf_puts(&params, "int64_t at, "); buf_puts(&pass, "at, "); }
     for (i64 k = 0; k < na; k++) {
       const Op *op = &first->ops.v[k];
       args[k] = ident_s(g, op->name);
+      if (g->at && !strcmp(args[k], "at")) args[k] = "at_";
       const Class *c = op->cls ? find_class(g, op->cls) : NULL;
       if (op->cls && !c) { free(params.d); free(pass.d); free(rb.d); BAD("form %s: no class %s\n", first->id, op->cls); }
       if (c && c->isenum) buf_printf(&params, "enum %s %s, ", c->tag, args[k]);
@@ -915,6 +950,7 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     if (g->carry) buf_puts(o, "  const char *_fiat_no = 0, *_fiat_e = 0;\n");
     if (g->temps) buf_printf(o, "  int64_t _fiat_t[%d];\n", g->temps);
     for (i64 k = 0; k < na; k++) if (!first->ops.v[k].cls && !used[k]) buf_printf(o, "  (void)%s;\n", args[k]);
+    if (g->at) buf_puts(o, "  (void)at;\n");
     if (forms.n) buf_put(o, forms.d, forms.n);
     free(forms.d);
     if (!anybytes) buf_puts(o, "  (void)_fiat_out;\n");
@@ -922,7 +958,8 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     buf_printf(o, "int %s(%suint8_t *_fiat_out) { return _fiat_why_%s(%s_fiat_out, 0); }\n",
                fn[r], params.d ? params.d : "", fn[r], pass.d ? pass.d : "");
     free(params.d); free(pass.d);
-    buf_printf(o, "static int _fiat_s_%s(const char *const *_fiat_a, uint8_t *_fiat_o, const char **_fiat_why) {\n", fn[r]);
+    buf_printf(o, "static int _fiat_s_%s(int64_t _fiat_at, const char *const *_fiat_a, uint8_t *_fiat_o, const char **_fiat_why) {\n", fn[r]);
+    if (!g->at) buf_puts(o, "  (void)_fiat_at;\n");
     if (na) {
       buf_puts(o, "  int64_t ");
       for (i64 k = 0; k < na; k++) buf_printf(o, "%s_fiat_v%lld", k ? ", " : "", (long long)k);
@@ -937,7 +974,7 @@ static bool emit(Gen *g, Buf *o, const char *source) {
       }
       buf_puts(o, ") return _fiat_refuse(_fiat_why, 0);\n");
     } else buf_puts(o, "  (void)_fiat_a;\n");
-    buf_printf(o, "  return _fiat_why_%s(", fn[r]);
+    buf_printf(o, "  return _fiat_why_%s(%s", fn[r], g->at ? "_fiat_at, " : "");
     for (i64 k = 0; k < na; k++) {
       const Op *op = &first->ops.v[k];
       const Class *c = op->cls ? find_class(g, op->cls) : NULL;
@@ -1047,29 +1084,29 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     by[q] = &g->rules.v[r]; byfn[q] = fn[r]; nb++;
   }
   buf_puts(o, "\n/* Rule identity to function, sorted by identity (bytewise). */\n"
-    "typedef struct { const char *id; int nargs; int (*fn)(const char *const *, uint8_t *, const char **); } _fiat_rule;\n"
+    "typedef struct { const char *id; int nargs; int (*fn)(int64_t, const char *const *, uint8_t *, const char **); } _fiat_rule;\n"
     "static const _fiat_rule _fiat_by_id[] = {\n");
   for (i64 i = 0; i < nb; i++) {
     const Form *first = first_form(g, by[i]->id);
     buf_puts(o, "  {"); put_cstr(o, by[i]->id); buf_printf(o, ", %lld, _fiat_s_%s},\n", (long long)first->ops.n, byfn[i]);
   }
   buf_puts(o, "  {0, 0, 0}\n};\n\n"
-    "/* Encode by rule identity: args[0..nargs) as strings. The byte count, -1 none (and, if why is not\n"
-    " * null, *why the reason), -2 no such rule. */\n"
-    "int _fiat_encode_why(const char *id, int nargs, const char *const *args, uint8_t *out, const char **why) {\n");
+    "/* Encode by rule identity at address at (dropped by rules without a relative form): args[0..nargs)\n"
+    " * as strings. The byte count, -1 none (and, if why is not null, *why the reason), -2 no such rule. */\n"
+    "int _fiat_encode_why(const char *id, int64_t at, int nargs, const char *const *args, uint8_t *out, const char **why) {\n");
   buf_printf(o, "  size_t lo = 0, hi = %lld;\n", (long long)nb);
   buf_puts(o,
     "  while (lo < hi) {\n"
     "    size_t m = lo + (hi - lo) / 2;\n"
     "    int c = strcmp(id, _fiat_by_id[m].id);\n"
-    "    if (!c) return nargs == _fiat_by_id[m].nargs ? _fiat_by_id[m].fn(args, out, why) : _fiat_refuse(why, 0);\n"
+    "    if (!c) return nargs == _fiat_by_id[m].nargs ? _fiat_by_id[m].fn(at, args, out, why) : _fiat_refuse(why, 0);\n"
     "    if (c < 0) hi = m; else lo = m + 1;\n"
     "  }\n"
-    "  (void)nargs; (void)args; (void)out; (void)why;\n"
+    "  (void)at; (void)nargs; (void)args; (void)out; (void)why;\n"
     "  return -2;\n"
     "}\n"
-    "int _fiat_encode(const char *id, int nargs, const char *const *args, uint8_t *out) {\n"
-    "  return _fiat_encode_why(id, nargs, args, out, 0);\n"
+    "int _fiat_encode(const char *id, int64_t at, int nargs, const char *const *args, uint8_t *out) {\n"
+    "  return _fiat_encode_why(id, at, nargs, args, out, 0);\n"
     "}\n");
   return true;
 }
@@ -1080,7 +1117,7 @@ fp_result fp_emit_encoder(const char *text, int64_t n, const char *source) {
   char *t = memcpy(xrealloc(NULL, (size_t)n + 1), text, (size_t)n);
   t[n] = 0;
   Buf o = {0};
-  if (memchr(text, 0, (size_t)n)) snprintf(g.err, sizeof g.err, "not a fiat-ruledb 1 file\n");
+  if (memchr(text, 0, (size_t)n)) snprintf(g.err, sizeof g.err, "not a fiat-ruledb 2 file\n");
   else if (read_db(&g, t) && emit(&g, &o, source)) { r.ok = 1; r.data = (uint8_t *)o.d; r.size = (int64_t)o.n; o.d = NULL; }
   if (!r.ok) r.diag = xstrdup(g.err[0] ? g.err : "cannot generate the encoder\n");
   free(o.d); free(t);

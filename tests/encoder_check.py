@@ -5,12 +5,13 @@ usage: tests/encoder_check.py [--fiat EXE] [--samples N] [--lib LIB.fi --db DB] 
 
 The database is DB, or the one the first PORT writes for LIB.fi (default tests/ruledb/mini.fi). Each PORT
 generates its encoder with `--emit-encoder DB OUT` and runs it with `PORT-encrun OUT` (requests on stdin,
-answers on stdout). Requests are N samples of every linear form (as tests/ruledb_check.py draws them),
-per number operand its edges (every learned bit flipped, its neg) and the constants of its rule's guards and
-asserts with their neighbours, and per form operands just outside it: a register it does not take, a number
-one bit too wide. Every answer must be the bytes EXE (default build/fiat0) assembles for the statement alone
-after LIB.fi; for a request outside every form `-` (none) is also right, and must be when EXE refuses the
-statement. `-` carries a reason (docs/ENCODERS.md, "Reasons") of a known shape; an assert's why must be the one
+answers on stdout). Requests are N samples of every linear form (as tests/ruledb_check.py draws them, a
+form with a relative operand at several addresses), per number operand its edges (every learned bit
+flipped, its neg; for a relative form at four addresses) and the constants of its rule's guards and asserts
+with their neighbours (for a relative operand also as offsets), and per form operands just outside it: a
+register it does not take, a number one bit too wide, one step below its neg. Every answer must be the
+bytes EXE (default build/fiat0) assembles for the statement alone after LIB.fi at its address (`org`); for
+a request outside every form `-` (none) is also right, and must be when EXE refuses the statement. `-` carries a reason (docs/ENCODERS.md, "Reasons") of a known shape; an assert's why must be the one
 EXE reports. All ports answer alike.
 """
 import hashlib, os, random, re, subprocess, sys, tempfile
@@ -73,7 +74,8 @@ def whys(arms):
 
 
 def requests(text, n):
-    """(rule id, values, statement, inside) for every linear form: samples inside it, probes outside."""
+    """(rule id, address, values, statement, inside) for every linear form: samples inside it, probes
+    outside."""
     pats, forms, regval = rc.load(text)
     rules = model_rules(text)
     out = []
@@ -82,19 +84,24 @@ def requests(text, n):
     for f in forms:
         if f['pc'] or not f['linear']: continue
         rng = random.Random(hashlib.sha256(f"{f['id']} {f['k']} enc".encode()).digest())
+        add = lambda at, vals, inside: out.append((f['id'], at, vals, rc.text(pats[f['id']], f, vals), inside))
         for _ in range(n):
-            vals = rc.sample(f, rng)
-            out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), True))
-        base = rc.sample(f, rng)
+            at = rc.address(f, rng)
+            add(at, rc.sample(f, rng, at), True)
+        for at, vals in (rc.edges(f, rng) if any(o['rel'] is not None for o in f['ops']) else []):
+            add(at, vals, True)
+        at = rc.AT
+        base = rc.sample(f, rng, at)
         # the edges each number operand claims: every learned bit flipped, and the lowest negative value
         for j, o in enumerate(f['ops']):
             if o['cls'] is not None or not o['cols']: continue
             b0 = rc.parse_num(o['base'])
+            g = rc.gaps(o)
             edges = [b0 ^ sum(1 << b for b in o['cols'] if b < 63)]
-            if o['neg'] is not None: edges.append(o['neg'])
+            if o['neg'] is not None: edges.append(o['neg'] & ~g | b0 & g)
             for e in edges:
-                vals = list(base); vals[j] = e
-                out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), True))
+                vals = list(base); vals[j] = rc.place(f, [e if i == j else 0 for i in range(len(base))], at)[j]
+                add(at, vals, True)
         # the constants of the rule's guards and asserts and their neighbours: values bit flips never reach
         consts = sorted({c + d for t in conditions(rules.get(f['id'], [])) for c in constants(t) for d in (-1, 0, 1)
                          if -(1 << 63) <= c + d < 1 << 63})
@@ -102,7 +109,10 @@ def requests(text, n):
             if o['cls'] is not None or not o['cols']: continue
             for c in consts:
                 vals = list(base); vals[j] = c
-                out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), False))
+                add(at, vals, False)
+                if o['rel'] is not None:
+                    vals = list(base); vals[j] = rc.s64(at + c)
+                    add(at, vals, False)
         for j, o in enumerate(f['ops']):
             vals = list(base)
             if o['cls'] is not None:
@@ -110,10 +120,16 @@ def requests(text, n):
                 if not other: continue
                 vals[j] = other[0]
             else:
+                b0 = rc.parse_num(o['base'])
+                if o['neg'] is not None:   # one step below the negative range
+                    e = o['neg'] - (1 << min(o['cols'], default=0))
+                    if e >= -(1 << 63):
+                        v2 = list(vals); v2[j] = rc.place(f, [e if i == j else 0 for i in range(len(vals))], at)[j]
+                        add(at, v2, False)
                 top = max(o['cols']) if o['cols'] else -1
                 if top >= 62: continue
-                vals[j] = rc.parse_num(o['base']) ^ (1 << (top + 1))
-            out.append((f['id'], vals, rc.text(pats[f['id']], f, vals), False))
+                vals[j] = rc.place(f, [b0 ^ (1 << (top + 1)) if i == j else 0 for i in range(len(vals))], at)[j]
+            add(at, vals, False)
     return out
 
 
@@ -141,14 +157,14 @@ def main():
         subprocess.run([fiat, src, out], check=True)
         pre = len(open(out, 'rb').read())
         want, said = [], []
-        for _, _, t, _ in reqs:
-            open(src, 'w').write(f'include "{lib}"\norg 0x10000\n{t}\n')
+        for _, at, _, t, _ in reqs:
+            open(src, 'w').write(f'include "{lib}"\norg {at:#x}\n{t}\n')
             r = subprocess.run([fiat, src, out], capture_output=True)
             want.append(open(out, 'rb').read()[pre:].hex() if r.returncode == 0 else None)
             said.append(''.join('\\\\' if c == 92 else chr(c) if 32 <= c < 127 or c == 10 else f'\\x{c:02x}'
                                 for c in r.stderr))
-        lines = ''.join('\t'.join([rid] + [v if isinstance(v, str) else str(v) for v in vals]) + '\n'
-                        for rid, vals, _, _ in reqs)
+        lines = ''.join('\t'.join([rid, f'@{at}'] + [v if isinstance(v, str) else str(v) for v in vals]) + '\n'
+                        for rid, at, vals, _, _ in reqs)
         rules = model_rules(text)
         bad, first = 0, None
         for port in ports:
@@ -161,7 +177,7 @@ def main():
             got = r.stdout.split('\n')[:-1]
             if len(got) != len(reqs): sys.exit(f'FAIL {port}-encrun: {len(got)} answers to {len(reqs)} requests')
             pb = 0
-            for i, ((rid, vals, t, inside), g, w) in enumerate(zip(reqs, got, want)):
+            for i, ((rid, at, vals, t, inside), g, w) in enumerate(zip(reqs, got, want)):
                 why = g[2:] if g.startswith('-\t') else None
                 ok = g == w or (why is not None and (w is None or not inside)
                                 and (why in ERRS or why.startswith('condition fails: ')
@@ -170,8 +186,8 @@ def main():
                     ok, w = False, f'{w}; {ports[0]} answers {first[i]}'
                 if not ok:
                     pb += 1
-                    if pb <= 10: print(f'FAIL {port}: {t}: encoder {g}, engine {w if w is not None else "error"}')
-            inside = sum(1 for x in reqs if x[3])
+                    if pb <= 10: print(f'FAIL {port}: org {at:#x}: {t}: encoder {g}, engine {w if w is not None else "error"}')
+            inside = sum(1 for x in reqs if x[4])
             print(f'encoders: {port}: {len(reqs) - pb}/{len(reqs)} answers right '
                   f'({inside} inside a form, {len(reqs) - inside} outside)')
             bad += pb

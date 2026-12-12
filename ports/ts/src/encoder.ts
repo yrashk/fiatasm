@@ -1,7 +1,7 @@
 // encoder.ts – encoder generator (docs/ENCODERS.md): a rule database in, one plain TypeScript module out.
 //
 // Layer: port L4 generator, mirroring ports/python/fiat/encoder.py. It reads the rule database text
-// (docs/RULEDB.md, `fiat-ruledb 1`) only: no engine, no library. `fiat-ts --emit-encoder DB OUT` writes
+// (docs/RULEDB.md, `fiat-ruledb 2`) only: no engine, no library. `fiat-ts --emit-encoder DB OUT` writes
 // a module that imports nothing, type-checks under `strict` with no `any`, and runs on Node 22 by type
 // stripping (no enums, no namespaces: erasable syntax only). It encodes each learned rule as the engine
 // does, for the operands its linear forms cover.
@@ -10,17 +10,22 @@
 //   CLASS_<cls>       per register class: a const object {register name: value (bigint)} in the
 //                     database's order, and a type of the same name (the union of its register names)
 //   CLASSES           {class: CLASS_<cls>}, by the database's class names: the lookup from name to value
-//   <rule fn>(...)    one function per rule with a linear, non-pc form: operands in pattern order,
-//                     registers as CLASS_<cls> (a name) or bigint (a value), numbers as bigint (signed
-//                     64-bit). Returns the bytes (Uint8Array) or null when no form covers the operands
-//   BY_ID             Map rule id -> (args: readonly (string | bigint)[]) => Uint8Array | null, the
-//                     uniform entry for tools (a register by name or value, a number as bigint)
-//   why(id, args)     why the rule's encoder refuses the operands (docs/ENCODERS.md, "Reasons"), or null
+//   <rule fn>(...)    one function per rule with a linear form that is not plain pc: the statement's
+//                     address `at` (bigint) first when a form has a relative operand (TAKES_AT), then
+//                     operands in pattern order, registers as CLASS_<cls> (a name) or bigint (a value),
+//                     numbers as bigint (signed 64-bit). Returns the bytes (Uint8Array) or null when no
+//                     form covers the operands
+//   BY_ID             Map rule id -> (at: bigint, args: readonly (string | bigint)[]) => Uint8Array | null,
+//                     the uniform entry for tools (a register by name or value, a number as bigint; `at`
+//                     unused by a rule not in TAKES_AT)
+//   TAKES_AT          the rule ids whose function takes `at`
+//   why(id, at, args) why the rule's encoder refuses the operands (docs/ENCODERS.md, "Reasons"), or null
 //                     when it gives bytes; byte-identical to encoder.py's why()
 // Names as encoder.py, with TypeScript's reserved words suffixed `_`; a name seen before gets `_2`, `_3`, ...
 // in rule order (skipping any already taken). The generated module's own names begin with `_fiat_`.
 // Encoding: forms in database order; a form takes the operands when every register is in its `regs` and
-// every number differs from its base only in learned bits (as 64-bit values) or is negative and >= `neg`.
+// every number differs from its base only in learned bits (as 64-bit values) or is negative, >= `neg` and the
+// base's in its gaps; a relative operand is its offset `v - at - K` (64-bit) throughout.
 // Bytes are the base XOR the columns of the differing operand bits (fields as one shift and mask, as
 // runs() finds them; other columns one test and XOR each), XOR `sign` in the negative range. The bytes
 // are a bigint accumulator, little-endian, of the form's width (forms reach ~32 bytes). After a form's
@@ -51,6 +56,7 @@ interface Op {
   readonly name: string;
   readonly cls: string | null;   // null: a number
   readonly base: string;
+  readonly rel: bigint | null;   // the bias K of a relative operand
   readonly cols: Map<number, bigint>;
   regs: string[];
   neg: bigint | null;
@@ -85,7 +91,7 @@ class Db {
 
   constructor(text: string) {
     const lines = text.split('\n');
-    if (lines[0] !== 'fiat-ruledb 1') throw new FiatDie('not a fiat-ruledb 1 file');
+    if (lines[0] !== 'fiat-ruledb 2') throw new FiatDie('not a fiat-ruledb 2 file');
     const at = (i: number): string => {
       if (i >= lines.length) throw new FiatDie('rule database ends early');
       return lines[i];
@@ -127,7 +133,11 @@ class Db {
         case 'path': form().arm = Number(w[2]); break;
         case 'bytes': form().bytes = hx(w[1]); break;
         case 'pc': form().pc = true; break;
-        case 'op': form().ops.push({ name: w[1], cls: w[2] === 'num' ? null : w[2], base: w[4], cols: new Map(), regs: [], neg: null, sign: 0n }); break;
+        case 'op': {
+          const rel = w[2] === 'num' && w[3] === 'rel' ? BigInt(w[4]) : null;
+          form().ops.push({ name: w[1], cls: w[2] === 'num' ? null : w[2], base: w[w.length - 1], rel, cols: new Map(), regs: [], neg: null, sign: 0n });
+          break;
+        }
         case 'regs': op().regs = w.slice(1); break;
         case 'col': op().cols.set(Number(w[1]), hx(w[2]).v); break;
         case 'neg': { const o = op(); o.neg = parseNum(w[1]); o.sign = hx(w[3]).v; break; }
@@ -155,7 +165,7 @@ function names(db: Db): Map<string, string> {
   const usable = new Set(db.forms.filter((f) => f.linear && !f.pc).map((f) => f.id));
   const first = new Map<string, Form>();
   for (const f of db.forms) if (!first.has(f.id)) first.set(f.id, f);
-  const seen = new Map<string, number>(), taken = new Set<string>(['CLASSES', 'BY_ID', 'why']);
+  const seen = new Map<string, number>(), taken = new Set<string>(['CLASSES', 'BY_ID', 'TAKES_AT', 'why']);
   const out = new Map<string, string>();
   for (const r of db.rules) {
     const f = first.get(r.id);
@@ -168,6 +178,19 @@ function names(db: Db): Map<string, string> {
     out.set(r.id, name);
   }
   return out;
+}
+
+/** The rules whose function takes the statement's address: a usable form has a relative operand. */
+function takesAt(db: Db): Set<string> {
+  return new Set(db.forms.filter((f) => f.linear && !f.pc && f.ops.some((o) => o.rel !== null)).map((f) => f.id));
+}
+
+/** The bits below the highest learned bit that are not learned: a negative value must keep the base's. */
+function gaps(cols: ReadonlyMap<number, bigint>): bigint {
+  if (!cols.size) return 0n;
+  let m = 0n;
+  for (const i of cols.keys()) m |= 1n << BigInt(i);
+  return ((1n << BigInt(Math.max(...cols.keys()))) - 1n) & ~m;
 }
 
 /** Columns as fields: runs [first operand bit, length, first output bit] of single-bit columns whose operand bits
@@ -329,14 +352,15 @@ const HELPERS: readonly [string, readonly string[]][] = [
 /** The TypeScript encoder module for a rule database's text. */
 export function emit(text: string, source = ''): string {
   const db = new Db(text);
-  const fn = names(db);
+  const fn = names(db), rel = takesAt(db);
   const by = new Map<string, Form[]>();
   for (const f of db.forms) if (f.linear && !f.pc) { const l = by.get(f.id); if (l) l.push(f); else by.set(f.id, [f]); }
   const o: string[] = [
     `// Encoders generated by fiat-ts --emit-encoder from a rule database (docs/ENCODERS.md).`,
     `// Source: ${note(source || '(text)')}. Do not edit: generate again.`,
-    `// Registers are given by name (CLASS_<cls>) or value; numbers are bigint (signed 64-bit). A function returns`,
-    `// the bytes, or null when no form covers the operands (assemble with the engine then).`,
+    `// Registers are given by name (CLASS_<cls>) or value; numbers are bigint (signed 64-bit); a rule in TAKES_AT`,
+    `// takes the statement's address first. A function returns the bytes, or null when no form covers the operands`,
+    `// (assemble with the engine then).`,
     '',
     '/** An operand for BY_ID: a register by name or value, a number. */',
     'export type _fiat_Arg = string | bigint;',
@@ -386,7 +410,7 @@ export function emit(text: string, source = ''): string {
     }
     return s;
   };
-  const bodies: string[] = [], byId: string[] = [];
+  const bodies: string[] = [], byId: string[] = [], takesIds: string[] = [];
   const done = new Set<string>();
   let ix = 0;
   for (const r of db.rules) {
@@ -395,20 +419,22 @@ export function emit(text: string, source = ''): string {
     done.add(r.id);
     const inner = `_fiat_e${ix++}`;
     const ops = forms[0].ops;
-    const params = ops.map((op) => ident(op.name));
+    const takes = rel.has(r.id);
+    const params = ops.map((op) => { const x = ident(op.name); return takes && x === 'at' ? 'at_' : x; });
     const types = ops.map((op) => (op.cls !== null ? `${clsName.get(op.cls) ?? '_fiat_Arg'} | bigint` : 'bigint'));
+    const decl = params.map((p, j) => `${p}: ${types[j]}`);
     const b: string[] = [];
     b.push(`/** ${note(r.pat.join(' '))}  (${note(r.id)}, ${note(r.where)}). The bytes, or null. */`);
-    b.push(`export function ${name}(${params.map((p, j) => `${p}: ${types[j]}`).join(', ')}): Uint8Array | null {`);
-    b.push(`  return _fiat_ok(${inner}([${params.join(', ')}]));`);
+    b.push(`export function ${name}(${(takes ? ['at: bigint', ...decl] : decl).join(', ')}): Uint8Array | null {`);
+    b.push(`  return _fiat_ok(${inner}(${takes ? 'at' : '0n'}, [${params.join(', ')}]));`);
     b.push('}', '');
     b.push(`/** ${note(r.id)}: the bytes, or why not. */`);
-    b.push(`function ${inner}(_fiat_a: readonly _fiat_Arg[]): Uint8Array | string {`);
+    b.push(`function ${inner}(${takes ? '_fiat_at' : '_at'}: bigint, _fiat_a: readonly _fiat_Arg[]): Uint8Array | string {`);
     b.push(`  if (_fiat_a.length !== ${ops.length}) return _FIAT_NONE;`);
     const at = b.length;
     let no = false;
     for (const f of forms) {
-      const vars = new Map<string, string>();
+      const vars = new Map<string, string>(takes ? [['$', '_fiat_at']] : []);
       const pre: string[] = [], conds: string[] = [], body: string[] = [`    let _fiat_acc = ${big(f.bytes.v)};`];
       f.ops.forEach((op, j) => {
         if (op.cls !== null) {
@@ -425,15 +451,19 @@ export function emit(text: string, source = ''): string {
           const base = parseNum(op.base);
           let mask = 0n;
           for (const i of op.cols.keys()) mask |= 1n << BigInt(i);
-          const v = `_fiat_n${j}`;
+          const x = `_fiat_n${j}`;
+          // a relative operand: its offset (x is a bigint wherever u is evaluated)
+          const v = op.rel === null ? x : `BigInt.asIntN(64, ${x} - _fiat_at${op.rel === 0n ? '' : ` - ${dec(op.rel)}`})`;
           const within = `((${v} ^ ${dec(base)}) & ${big(~mask & M64)}) === 0n`;
-          pre.push(`  const ${v} = _fiat_a[${j}];`);
-          vars.set(op.name, v);
+          pre.push(`  const ${x} = _fiat_a[${j}];`);
+          vars.set(op.name, x);
           if (op.cols.size) body.push(`    _fiat_d = (${v} ^ ${dec(base)}) & ${big(mask)};`, `    _fiat_acc ^= ${spread('_fiat_d', op.cols)};`);
           if (op.neg !== null) {
-            conds.push(`typeof ${v} === 'bigint' && (${within} || (${dec(op.neg)} <= ${v} && ${v} < 0n))`);
+            const g = gaps(op.cols);
+            const other = `${dec(op.neg)} <= ${v} && ${v} < 0n` + (g ? ` && ((${v} ^ ${dec(base)}) & ${big(g)}) === 0n` : '');
+            conds.push(`typeof ${x} === 'bigint' && (${within} || (${other}))`);
             body.push(`    if (!(${within})) _fiat_acc ^= ${big(op.sign)};`);
-          } else conds.push(`typeof ${v} === 'bigint' && ${within}`);
+          } else conds.push(`typeof ${x} === 'bigint' && ${within}`);
         }
       });
       if (f.ops.some((op) => op.cols.size)) body.splice(1, 0, '    let _fiat_d: bigint;');
@@ -465,6 +495,7 @@ export function emit(text: string, source = ''): string {
     b.push(no ? '  return _fiat_no || _FIAT_NONE;' : '  return _FIAT_NONE;', '}', '');
     bodies.push(...b);
     byId.push(`  [${lit(r.id)}, ${inner}],`);
+    if (takes) takesIds.push(r.id);
   }
   // the helpers of carried conditions the bodies use (a helper uses only those listed before it)
   const used = (h: string): boolean => bodies.some((l) => l.includes(h)) || HELPERS.some(([n, d]) => n !== h && d.some((l) => l.includes(h)) && used(n));
@@ -472,14 +503,16 @@ export function emit(text: string, source = ''): string {
   if (helpers.length) o.push("// Carried conditions (docs/ENCODERS.md) in Fiat's 64-bit arithmetic (SPEC 4); an evaluation error is a reason.", ...helpers.flatMap(([, d]) => d), '');
   o.push(...setDefs, '', ...bodies,
     '/** Rule identity -> its encoder, giving the bytes or why not. */',
-    'const _FIAT_E: ReadonlyMap<string, (args: readonly _fiat_Arg[]) => Uint8Array | string> = new Map<string, (args: readonly _fiat_Arg[]) => Uint8Array | string>([',
+    'const _FIAT_E: ReadonlyMap<string, (at: bigint, args: readonly _fiat_Arg[]) => Uint8Array | string> = new Map<string, (at: bigint, args: readonly _fiat_Arg[]) => Uint8Array | string>([',
     ...byId, ']);', '',
-    '/** Rule identity -> its encoder over operands given as names, values or numbers. */',
-    'export const BY_ID: ReadonlyMap<string, (args: readonly _fiat_Arg[]) => Uint8Array | null> = new Map<string, (args: readonly _fiat_Arg[]) => Uint8Array | null>(',
-    '  [..._FIAT_E].map(([id, f]): [string, (args: readonly _fiat_Arg[]) => Uint8Array | null] => [id, (a) => _fiat_ok(f(a))]));', '',
+    '/** Rule identity -> its encoder over the statement\'s address and operands given as names, values or numbers. */',
+    'export const BY_ID: ReadonlyMap<string, (at: bigint, args: readonly _fiat_Arg[]) => Uint8Array | null> = new Map<string, (at: bigint, args: readonly _fiat_Arg[]) => Uint8Array | null>(',
+    '  [..._FIAT_E].map(([id, f]): [string, (at: bigint, args: readonly _fiat_Arg[]) => Uint8Array | null] => [id, (at, a) => _fiat_ok(f(at, a))]));', '',
+    '/** The rules whose function takes the statement\'s address first. */',
+    `export const TAKES_AT: ReadonlySet<string> = new Set<string>([${takesIds.map(lit).join(', ')}]);`, '',
     '/** Why the rule\'s encoder refuses the operands (docs/ENCODERS.md, "Reasons"), or null when it gives bytes or the rule has no encoder. */',
-    'export function why(id: string, args: readonly _fiat_Arg[]): string | null {',
-    '  const r = _FIAT_E.get(id)?.(args);',
+    'export function why(id: string, at: bigint, args: readonly _fiat_Arg[]): string | null {',
+    '  const r = _FIAT_E.get(id)?.(at, args);',
     "  return typeof r === 'string' ? r : null;",
     '}');
   return o.map((l) => l + '\n').join('');

@@ -1,9 +1,10 @@
 /* encrun.c – driver for a generated C encoder (docs/ENCODERS.md, the check protocol); built by fiat-c-encrun.
  *
  * Compiled as one translation unit with the generated file, which fiat-c-encrun copies to enc.c beside it.
- * Reads requests `RULE-ID<TAB>ARG...` from stdin (a register by name, a number in decimal) and writes one
- * line each: the bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"; `\` as `\\`,
- * a byte outside printable ASCII as `\xHH`), `?` for an unknown rule. */
+ * Reads requests `RULE-ID<TAB>@ADDR<TAB>ARG...` from stdin (the statement's address and a number in
+ * decimal, a register by name) and writes one line each: the bytes as lowercase hex, `-` TAB the reason
+ * for none (docs/ENCODERS.md, "Reasons"; `\` as `\\`, a byte outside printable ASCII as `\xHH`), `?` for
+ * an unknown rule. */
 #include "enc.c"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +33,9 @@ int main(void) {
       *t = 0; p = t + 1;
     }
     const char *why = 0;
-    int r = _fiat_encode_why(w[0], (int)k - 1, w + 1, out, &why);
+    int64_t at = 0;
+    for (const char *c = k > 1 && w[1][0] == '@' ? w[1] + 1 : ""; *c >= '0' && *c <= '9'; c++) at = at * 10 + (*c - '0');
+    int r = k < 2 ? -2 : _fiat_encode_why(w[0], at, (int)k - 2, w + 2, out, &why);
     if (r == -2) fputs("?\n", stdout);
     else if (r < 0) {
       fputs("-\t", stdout);

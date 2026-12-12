@@ -8,6 +8,9 @@
  * statement, and per operand the columns: the bits that move when one operand bit flips. Each probe
  * is its own build of the library's text with `org AT` and the statement appended as new last lines.
  *
+ * A pc form whose operand, moved with the statement, keeps its bytes has a relative operand: it is
+ * learned again over its offset v - (address + K) (docs/RULEDB.md, "Relative operands").
+ *
  * Scheduling: a batch is a list of probes run by up to `jobs` threads (each with a 1 GiB stack: rules
  * nest 256 deep); answers land at their probe's index, so nothing depends on the job count. Generation
  * 0 runs the SEEDS one at a time per rule (a later seed only where the earlier ones failed: probes are
@@ -25,6 +28,7 @@
 
 #define AT 0x10000
 #define AT2 0x11000            /* the base again here: different bytes or path mark a pc form */
+#define AT3 0x12344            /* relative forms are checked again here: not page aligned */
 #define BITS 8                 /* bits of a number operand probed per step */
 #define MAX_FORMS 32           /* forms learned per rule */
 static const u64 SEEDS[] = {0, 1, 2, 4, 8};
@@ -297,6 +301,7 @@ typedef struct {
   u64 *base;
   const Op *ops; int nops;
   bool pc, linear;
+  int rel; u64 bias, off;                        /* the relative operand (-1 none), its bias K and base offset */
   Cols *cols;                                    /* per operand */
   int **regs; int *nregs;                        /* per register operand: indices in its class, in class order */
   bool *has_neg; u64 *neg; uint8_t **sign;       /* per number operand */
@@ -380,6 +385,17 @@ static int py_bits(i64 d) {
   return n;
 }
 
+/* Operand j's base in the space it is learned in: the offset for the relative operand. */
+static u64 b0(const Form *f, int j) { return j == f->rel ? f->off : f->base[j]; }
+/* The value operand j takes for x in its learned space, in a statement at at. */
+static u64 at_val(const Form *f, int j, u64 x, u64 at) { return j == f->rel ? at + f->bias + x : x; }
+/* The bits below the highest learned bit that are not learned: a negative value keeps the base's. */
+static u64 gaps_of(const Cols *c) {
+  int top = -1;
+  for (int i = 0; i < 64; i++) if (c->has[i]) top = i;
+  return top < 0 ? 0 : (((u64)1 << top) - 1) & ~mask_of(c);
+}
+
 /* A probe that kept the form's path: kind 'r' (b: the register's value), 'b' or 'n' (b: the bit). */
 typedef struct { char kind; int j; i64 b; uint8_t *bytes; } Hit;
 /* A probe that took the same rule by another path: a seed of the next generation. */
@@ -387,12 +403,17 @@ typedef struct { int n, seq, rule; const Op *ops; int nops; u64 *vals; Ans ans; 
 typedef VEC(Seed) Seeds;
 typedef struct { char kind; int j, b; u64 *vals; u64 at; } Plan;
 
-/* One form's probes, step by step (Learner.steps in the reference). */
+/* One form's probes, step by step (Learner.steps in the reference). Phases: windows (the first round
+ * also holds the pc probe, the moved bases and the registers), then the full check; a relative form
+ * then probes its base offset ('o') and learns again, with the next bias while the check fails. */
+enum { WINDOWS, REBASE, FULL };
 typedef struct {
   Form *f; int n, seq;
   VEC(Hit) hits;
   int *bit_lo, *neg_lo; bool *bit_on, *neg_on, *seen;   /* per operand; number operands only */
-  bool first, full, done;
+  bool first, done;
+  int phase, moved;                              /* moved: the first operand whose moved base kept the bytes */
+  u64 *obase; uint8_t *ob;                       /* the base and bytes as found */
   uint8_t *want;
   VEC(Plan) plan;
 } Step;
@@ -414,10 +435,10 @@ static void plan_windows(Step *s) {
   const Form *f = s->f;
   for (int j = 0; j < f->nops; j++)
     if (s->bit_on[j])
-      for (int b = s->bit_lo[j]; b < s->bit_lo[j] + BITS && b < 64; b++) plan_add(s, 'b', j, b, put_val(f, j, f->base[j] ^ (u64)1 << b), AT);
+      for (int b = s->bit_lo[j]; b < s->bit_lo[j] + BITS && b < 64; b++) plan_add(s, 'b', j, b, put_val(f, j, at_val(f, j, b0(f, j) ^ (u64)1 << b, AT)), AT);
   for (int j = 0; j < f->nops; j++)
     if (s->neg_on[j])
-      for (int b = s->neg_lo[j]; b < s->neg_lo[j] + BITS && b < 64; b++) plan_add(s, 'n', j, b, put_val(f, j, 0 - ((u64)1 << b)), AT);
+      for (int b = s->neg_lo[j]; b < s->neg_lo[j] + BITS && b < 64; b++) plan_add(s, 'n', j, b, put_val(f, j, at_val(f, j, 0 - ((u64)1 << b), AT)), AT);
 }
 
 static void plan_clear(Step *s) {
@@ -425,14 +446,12 @@ static void plan_clear(Step *s) {
   s->plan.n = 0;
 }
 
-static void step_init(const Lib *l, Step *s, Form *f, int n) {
-  memset(s, 0, sizeof *s);
-  s->f = f; s->n = n; s->first = true;
-  int k = f->nops + 1;
-  s->bit_lo = xrealloc(NULL, sizeof(int) * (size_t)k); s->neg_lo = xrealloc(NULL, sizeof(int) * (size_t)k);
-  s->bit_on = xrealloc(NULL, (size_t)k); s->neg_on = xrealloc(NULL, (size_t)k); s->seen = xrealloc(NULL, (size_t)k);
+/* Start learning from scratch: no hits, every window at bit 0, the registers and the first windows. */
+static void step_start(const Lib *l, Step *s) {
+  Form *f = s->f;
+  for (i64 k = 0; k < s->hits.n; k++) free(s->hits.v[k].bytes);
+  s->hits.n = 0;
   for (int j = 0; j < f->nops; j++) { s->bit_lo[j] = s->neg_lo[j] = 0; s->bit_on[j] = s->neg_on[j] = f->ops[j].cls < 0; s->seen[j] = false; }
-  plan_add(s, 'p', -1, 0, put_val(f, -1, 0), AT2);
   for (int j = 0; j < f->nops; j++)
     if (f->ops[j].cls >= 0) {
       const Class *c = &l->cls.v[f->ops[j].cls];
@@ -440,6 +459,56 @@ static void step_init(const Lib *l, Step *s, Form *f, int n) {
         if ((u64)c->r[i].v != f->base[j]) plan_add(s, 'r', j, i, put_val(f, j, (u64)c->r[i].v), AT);
     }
   plan_windows(s);
+  s->phase = WINDOWS;
+}
+
+static void step_init(const Lib *l, Step *s, Form *f, int n) {
+  memset(s, 0, sizeof *s);
+  s->f = f; s->n = n; s->first = true; s->moved = -1;
+  int k = f->nops + 1;
+  s->bit_lo = xrealloc(NULL, sizeof(int) * (size_t)k); s->neg_lo = xrealloc(NULL, sizeof(int) * (size_t)k);
+  s->bit_on = xrealloc(NULL, (size_t)k); s->neg_on = xrealloc(NULL, (size_t)k); s->seen = xrealloc(NULL, (size_t)k);
+  s->obase = put_val(f, -1, 0);
+  s->ob = dup_bytes(f->b, f->nb);
+  plan_add(s, 'p', -1, 0, put_val(f, -1, 0), AT2);
+  for (int j = 0; j < f->nops; j++)
+    if (f->ops[j].cls < 0) plan_add(s, 's', j, 0, put_val(f, j, f->base[j] + AT2 - AT), AT2);
+  step_start(l, s);
+}
+
+/* Forget what fitting found. */
+static void form_reset(Form *f) {
+  for (int j = 0; j < f->nops; j++) {
+    for (int i = 0; i < 64; i++) { free(f->cols[j].col[i]); f->cols[j].col[i] = NULL; f->cols[j].has[i] = false; }
+    free(f->regs[j]); f->regs[j] = NULL; f->nregs[j] = 0;
+    free(f->sign[j]); f->sign[j] = NULL; f->has_neg[j] = false;
+  }
+}
+
+/* The bias to try after k for a form of nb bytes, or -1 (biases() in the reference): 0, nb, then 1 .. nb-1
+ * by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes). */
+static i64 next_bias(u64 k, int nb) {
+  if (k == 0) return nb ? nb : -1;
+  bool after = k == (u64)nb;
+  u64 low = 1;
+  while (low * 2 < (u64)nb) low *= 2;
+  for (; low; low >>= 1)
+    for (u64 c = low; c < (u64)nb; c += 2 * low) {   /* the values whose lowest set bit is low */
+      if (after) return (i64)c;
+      if (c == k) after = true;
+    }
+  return -1;
+}
+
+/* Make the first moved operand relative with bias k, from the base as found: probe its base offset 0. */
+static void step_relearn(Step *s, u64 k) {
+  Form *f = s->f;
+  memcpy(f->base, s->obase, sizeof *f->base * (size_t)f->nops);
+  free(f->b); f->b = dup_bytes(s->ob, f->nb);
+  f->rel = s->moved; f->bias = k;
+  form_reset(f);
+  plan_add(s, 'o', f->rel, 0, put_val(f, f->rel, AT + k), AT);
+  s->phase = REBASE;
 }
 
 static void fit(const Lib *l, Form *f, const Step *s);
@@ -448,10 +517,27 @@ static void full(const Lib *l, Form *f, u64 *v, uint8_t *want);
 /* Feed the answers to the current plan; plan the next step, or mark the stepper done. */
 static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
   Form *f = s->f;
-  if (s->full) {
+  if (s->phase == FULL) {
+    f->linear = true;
+    for (i64 i = 0; i < s->plan.n; i++) {
+      const Ans *g = &res[i];
+      if (!g->ok || !same_bytes(g->b, g->nb, s->want, f->nb) || strcmp(g->sig, f->sig)) f->linear = false;
+    }
+    plan_clear(s);
+    i64 k = f->linear || f->rel < 0 ? -1 : next_bias(f->bias, f->nb);
+    if (k < 0) s->done = true;
+    else step_relearn(s, (u64)k);
+    return;
+  }
+  if (s->phase == REBASE) {
     const Ans *g = &res[0];
-    if (!g->ok || !same_bytes(g->b, g->nb, s->want, f->nb) || strcmp(g->sig, f->sig)) f->linear = false;
-    plan_clear(s); s->done = true;
+    if (g->ok && g->nb == f->nb && !strcmp(g->sig, f->sig)) {
+      f->base[f->rel] = AT + f->bias;
+      memcpy(f->b, g->b, (size_t)f->nb);
+    }
+    f->off = f->base[f->rel] - AT - f->bias;
+    plan_clear(s);
+    step_start(l, s);
     return;
   }
   int k = f->nops + 1;
@@ -463,6 +549,10 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
     int seq = s->seq++;
     if (p->kind == 'p') {
       f->pc = !g->ok || !same_bytes(g->b, g->nb, f->b, f->nb) || strcmp(g->sig, f->sig);
+      continue;
+    }
+    if (p->kind == 's') {
+      if (s->moved < 0 && g->ok && same_bytes(g->b, g->nb, f->b, f->nb) && !strcmp(g->sig, f->sig)) s->moved = p->j;
       continue;
     }
     bool ok = g->ok && g->root == f->rule;      /* root is -1 for an empty path */
@@ -478,10 +568,27 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
       e->ans = *g; memset(g, 0, sizeof *g);
     }
     int w = (p->kind == 'n') * k + p->j;
-    if (p->kind == 'b' || p->kind == 'n') { wn[w]++; wany[w] |= same; wall[w] &= same; }
+    if (p->kind == 'b') { wn[w]++; wany[w] |= same; wall[w] &= same; }
+  }
+  if (s->first && f->pc) {
+    plan_clear(s);
+    s->first = false;
+    if (s->moved < 0) s->done = true; else step_relearn(s, 0);
+    goto out;
+  }
+  /* a negative window counts from the lowest bit that kept the path (0 while none has) */
+  for (i64 i = 0; i < s->plan.n; i++) {
+    const Plan *p = &s->plan.v[i];
+    if (p->kind != 'n') continue;
+    int low = 64;
+    for (i64 h = 0; h < s->hits.n; h++)
+      if (s->hits.v[h].kind == 'b' && s->hits.v[h].j == p->j && s->hits.v[h].b < low) low = (int)s->hits.v[h].b;
+    if (low == 64) low = 0;
+    if (p->b < low) continue;
+    bool same = res[i].ok && res[i].root == f->rule && res[i].nb == f->nb && !strcmp(res[i].sig, f->sig);
+    wall[k + p->j] &= same;
   }
   plan_clear(s);
-  if (s->first && f->pc) { s->done = true; goto out; }
   s->first = false;
   for (int j = 0; j < f->nops; j++)
     if (s->bit_on[j]) {
@@ -492,19 +599,26 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
   for (int j = 0; j < f->nops; j++)
     if (s->neg_on[j]) {
       int w = k + j;
-      if (!wn[w] || !wall[w] || s->neg_lo[j] + BITS >= 64) s->neg_on[j] = false;
+      if (!wall[w] || s->neg_lo[j] + BITS >= 64) s->neg_on[j] = false;
       else s->neg_lo[j] += BITS;
     }
   bool more = false;
   for (int j = 0; j < f->nops; j++) more |= s->bit_on[j] || s->neg_on[j];
   if (more) { plan_windows(s); goto out; }
   fit(l, f, s);
-  if (!f->linear) { s->done = true; goto out; }
   u64 *v = xrealloc(NULL, sizeof *v * (size_t)(f->nops + 1));
+  free(s->want);
   s->want = xrealloc(NULL, (size_t)f->nb + 1);
   full(l, f, v, s->want);
   plan_add(s, 'f', -1, 0, v, AT);
-  s->full = true;
+  if (f->rel >= 0) {
+    int j = f->rel;
+    plan_add(s, 'f', -1, 0, put_val(f, -1, 0), AT3);
+    u64 *w = s->plan.v[s->plan.n - 1].vals;
+    memcpy(w, v, sizeof *w * (size_t)f->nops);
+    w[j] = at_val(f, j, b0(f, j) ^ mask_of(&f->cols[j]), AT3);
+  }
+  s->phase = FULL;
 out:
   free(wn); free(wany); free(wall);
 }
@@ -548,14 +662,17 @@ static void fit(const Lib *l, Form *f, const Step *s) {
       if (h->kind == 'b') { free(c->col[h->b]); c->has[h->b] = true; c->col[h->b] = xor_bytes(h->bytes, f->b, f->nb); }
       else if (h->kind == 'n') negs[h->b] = h->bytes;
     }
-    u64 mask = mask_of(c);
+    u64 mask = mask_of(c), g = gaps_of(c), bj = b0(f, j);
+    int lo = 0;
+    while (lo < 64 && !c->has[lo]) lo++;
+    if (lo == 64) lo = 0;
     uint8_t *sign = NULL;
     bool low = false; u64 lowv = 0;
-    if (negs[0] && pred(f, c, (~(u64)0 ^ f->base[j]) & mask, tmp)) {
-      sign = xor_bytes(tmp, negs[0], f->nb);
-      for (int b = 0; b < 64; b++) {
-        if (!negs[b]) break;
-        if (!pred(f, c, ((0 - ((u64)1 << b)) ^ f->base[j]) & mask, tmp)) break;
+    if (negs[lo] && pred(f, c, ((0 - ((u64)1 << lo)) ^ bj) & mask, tmp)) {
+      sign = xor_bytes(tmp, negs[lo], f->nb);
+      for (int b = lo; b < 64; b++) {
+        if (!negs[b] || (((0 - ((u64)1 << b)) ^ bj) & g)) break;
+        if (!pred(f, c, ((0 - ((u64)1 << b)) ^ bj) & mask, tmp)) break;
         for (i64 k = 0; k < f->nb; k++) tmp[k] ^= sign[k];
         if (memcmp(tmp, negs[b], (size_t)f->nb)) break;
         low = true; lowv = 0 - ((u64)1 << b);
@@ -583,10 +700,10 @@ static void full(const Lib *l, Form *f, u64 *v, uint8_t *want) {
         if (n > bits || (n == bits && y < best)) { bits = n; best = y; }
       }
       x = (u64)best;
-    } else x = f->base[j] ^ mask_of(&f->cols[j]);
-    if (!pred(f, &f->cols[j], x ^ f->base[j], p)) abort();   /* the reference asserts this */
+    } else x = b0(f, j) ^ mask_of(&f->cols[j]);
+    if (!pred(f, &f->cols[j], x ^ b0(f, j), p)) abort();   /* the reference asserts this */
     for (i64 k = 0; k < f->nb; k++) want[k] ^= p[k] ^ f->b[k];
-    v[j] = x;
+    v[j] = at_val(f, j, x, AT);
   }
   free(p);
 }
@@ -608,7 +725,7 @@ static void add_form(Learner *L, int rule, const Op *ops, int nops, const u64 *v
   memset(f, 0, sizeof *f);
   f->rule = rule; f->k = (int)k->n; f->sig = got->sig; f->b = got->b; f->nb = got->nb;
   got->sig = NULL; got->b = NULL;
-  f->ops = ops; f->nops = nops; f->linear = true;
+  f->ops = ops; f->nops = nops; f->linear = true; f->rel = -1;
   int m = nops + 1;
   f->base = xrealloc(NULL, sizeof *f->base * (size_t)m);
   memcpy(f->base, v, sizeof *f->base * (size_t)nops);
@@ -693,6 +810,7 @@ static void learn(Learner *L, RuleOps *ro) {
       Step *s = &st[i];
       for (i64 k = 0; k < s->hits.n; k++) free(s->hits.v[k].bytes);
       free(s->hits.v); free(s->bit_lo); free(s->neg_lo); free(s->bit_on); free(s->neg_on); free(s->seen); free(s->want);
+      free(s->obase); free(s->ob);
       plan_clear(s); free(s->plan.v);
     }
     free(st);
@@ -714,7 +832,7 @@ static void put_form(Buf *b, const Lib *l, const Form *f) {
   buf_printf(b, "form %s %d\n", l->rid[f->rule], f->k);
   buf_puts(b, "  path "); buf_puts(b, f->sig); buf_put(b, "\n", 1);
   buf_puts(b, "  bytes "); put_hex(b, f->b, f->nb); buf_put(b, "\n", 1);
-  if (f->pc) { buf_puts(b, "  pc\n"); return; }
+  if (f->pc && f->rel < 0) { buf_puts(b, "  pc\n"); return; }
   for (int j = 0; j < f->nops; j++) {
     const Op *o = &f->ops[j];
     if (o->cls >= 0) {
@@ -723,6 +841,8 @@ static void put_form(Buf *b, const Lib *l, const Form *f) {
       buf_puts(b, "    regs");
       for (int i = 0; i < f->nregs[j]; i++) { buf_put(b, " ", 1); buf_puts(b, c->r[f->regs[j][i]].name); }
       buf_put(b, "\n", 1);
+    } else if (j == f->rel) {
+      buf_printf(b, "  op %s num rel %d base ", o->name, (int)f->bias); put_num(b, f->off); buf_put(b, "\n", 1);
     } else {
       buf_printf(b, "  op %s num base ", o->name); put_num(b, f->base[j]); buf_put(b, "\n", 1);
     }
@@ -751,7 +871,7 @@ fp_result fp_rule_db(const char *path, int jobs) {
   Lib *l = lib_new(path, jobs < 1 ? 1 : jobs, &diag);
   if (!l || !l->p) { lib_free(l); r.diag = diag; return r; }
   Buf b = {0};
-  buf_puts(&b, "fiat-ruledb 1\n");
+  buf_puts(&b, "fiat-ruledb 2\n");
   fp_result m = fp_render(l->p);
   buf_put(&b, m.data, (size_t)m.size);
   if (m.size && m.data[m.size - 1] != '\n') buf_put(&b, "\n", 1);

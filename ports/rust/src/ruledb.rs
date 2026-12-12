@@ -25,10 +25,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-const VERSION: &[u8] = b"fiat-ruledb 1";
+const VERSION: &[u8] = b"fiat-ruledb 2";
 /// Where probes sit; the second tells pc-relative forms.
 const AT: i64 = 0x10000;
 const AT2: i64 = 0x11000;
+/// Where relative forms are checked again: not page aligned.
+const AT3: i64 = 0x12344;
 /// Number operands at base: the first the library accepts.
 const SEEDS: [i64; 5] = [0, 1, 2, 4, 8];
 /// Forms learned per rule.
@@ -286,11 +288,27 @@ struct Form {
     sign: Vec<Option<Vec<u8>>>,
     linear: bool,
     ops: Arc<Vec<OpSpec>>,
+    /// The relative operand (usize::MAX none), its bias K and base offset: base - (AT + K).
+    rel: usize,
+    bias: i64,
+    off: i64,
+}
+
+impl Form {
+    /// Operand j's base in the space it is learned in: the offset for the relative operand.
+    fn b0(&self, j: usize) -> i64 {
+        if j == self.rel { self.off } else { self.base[j] }
+    }
+    /// The value operand j takes for x in its learned space, in a statement at `at`.
+    fn at_val(&self, j: usize, x: i64, at: i64) -> i64 {
+        if j == self.rel { at.wrapping_add(self.bias).wrapping_add(x) } else { x }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Pc,
+    Shift,
     Reg,
     Bit,
     Neg,
@@ -314,6 +332,7 @@ type Seed = ((usize, usize), usize, Arc<Vec<OpSpec>>, Vec<i64>, Arc<Got>);
 
 enum Phase {
     Steps,
+    Rebase,
     Full(Vec<u8>),
     Done,
 }
@@ -330,6 +349,35 @@ struct Stepper {
     plan: Vec<Plan>,
     first: bool,
     phase: Phase,
+    /// The first operand whose moved base kept the bytes and path.
+    moved: Option<usize>,
+    /// The base and bytes as found.
+    obase: Vec<i64>,
+    obytes: Vec<u8>,
+}
+
+/// The bias to try after k for a form of nb bytes, or none (biases() in the reference): 0, nb, then
+/// 1 .. nb-1 by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes).
+fn next_bias(k: i64, nb: i64) -> Option<i64> {
+    if k == 0 {
+        return (nb != 0).then_some(nb);
+    }
+    let mut after = k == nb;
+    let mut low = 1;
+    while low * 2 < nb {
+        low *= 2;
+    }
+    while low != 0 {
+        // the values whose lowest set bit is low
+        for c in (low..nb).step_by(2 * low as usize) {
+            if after {
+                return Some(c);
+            }
+            after |= c == k;
+        }
+        low >>= 1;
+    }
+    None
 }
 
 fn put(base: &[i64], j: usize, v: i64) -> Vec<i64> {
@@ -419,6 +467,9 @@ impl Learner {
             sign: Vec::new(),
             linear: true,
             ops,
+            rel: usize::MAX,
+            bias: 0,
+            off: 0,
         });
         gen.push(self.forms.len() - 1);
     }
@@ -477,28 +528,73 @@ impl Learner {
         self.forms.sort_by_key(|f| (f.rule, f.k));
     }
 
-    /// Step 1's plan: the base at AT2, then every other register of each register operand.
+    /// Step 1's plan: the base at AT2, the moved bases (each number operand plus AT2 - AT, at AT2),
+    /// then learning from scratch.
     fn start(&self, fi: usize, n: usize) -> Stepper {
         let f = &self.forms[fi];
         let mut plan = vec![Plan { kind: Kind::Pc, j: usize::MAX, x: 0, vals: f.base.clone(), at: AT2 }];
-        let (mut bit_lo, mut seen) = (BTreeMap::new(), BTreeMap::new());
+        for (j, o) in f.ops.iter().enumerate() {
+            if o.cls.is_none() {
+                plan.push(Plan { kind: Kind::Shift, j, x: 0, vals: put(&f.base, j, f.base[j].wrapping_add(AT2 - AT)), at: AT2 });
+            }
+        }
+        let mut s = Stepper {
+            f: fi,
+            n,
+            seq: 0,
+            hits: Vec::new(),
+            bit_lo: BTreeMap::new(),
+            neg_lo: BTreeMap::new(),
+            seen: BTreeMap::new(),
+            plan,
+            first: true,
+            phase: Phase::Steps,
+            moved: None,
+            obase: f.base.clone(),
+            obytes: f.bytes.clone(),
+        };
+        self.restart(&mut s);
+        s
+    }
+
+    /// Learning from scratch: no hits, every window at bit 0, and every other register of each register operand.
+    fn restart(&self, s: &mut Stepper) {
+        let f = &self.forms[s.f];
+        s.hits.clear();
+        s.bit_lo.clear();
+        s.seen.clear();
         for (j, o) in f.ops.iter().enumerate() {
             match &o.cls {
                 Some(c) => {
                     for &(v, _) in &self.lib.classes[c] {
                         if v != f.base[j] {
-                            plan.push(Plan { kind: Kind::Reg, j, x: v, vals: put(&f.base, j, v), at: AT });
+                            s.plan.push(Plan { kind: Kind::Reg, j, x: v, vals: put(&f.base, j, v), at: AT });
                         }
                     }
                 }
                 None => {
-                    bit_lo.insert(j, 0);
-                    seen.insert(j, false);
+                    s.bit_lo.insert(j, 0);
+                    s.seen.insert(j, false);
                 }
             }
         }
-        let neg_lo = bit_lo.clone();
-        Stepper { f: fi, n, seq: 0, hits: Vec::new(), bit_lo, neg_lo, seen, plan, first: true, phase: Phase::Steps }
+        s.neg_lo = s.bit_lo.clone();
+        s.phase = Phase::Steps;
+    }
+
+    /// The first moved operand made relative with bias k, from the base as found: probe its base offset 0.
+    fn relearn(&mut self, s: &mut Stepper, k: i64) {
+        let f = &mut self.forms[s.f];
+        f.base = s.obase.clone();
+        f.bytes = s.obytes.clone();
+        f.rel = s.moved.expect("a moved operand");
+        f.bias = k;
+        f.cols.clear();
+        f.regs.clear();
+        f.neg.clear();
+        f.sign.clear();
+        s.plan.push(Plan { kind: Kind::Pc, j: f.rel, x: 0, vals: put(&f.base, f.rel, AT.wrapping_add(k)), at: AT });
+        s.phase = Phase::Rebase;
     }
 
     /// The probes of a stepper's current step: the next bit and negative windows join its plan.
@@ -508,21 +604,28 @@ impl Learner {
             Phase::Steps => {
                 for (&j, &lo) in &s.bit_lo {
                     for b in lo..(lo + BITS).min(64) {
-                        let v = f.base[j] ^ (1u64 << b) as i64;
+                        let v = f.at_val(j, f.b0(j) ^ (1u64 << b) as i64, AT);
                         s.plan.push(Plan { kind: Kind::Bit, j, x: b as i64, vals: put(&f.base, j, v), at: AT });
                     }
                 }
                 for (&j, &lo) in &s.neg_lo {
                     for b in lo..(lo + BITS).min(64) {
-                        let v = (1u64 << b).wrapping_neg() as i64;
+                        let v = f.at_val(j, (1u64 << b).wrapping_neg() as i64, AT);
                         s.plan.push(Plan { kind: Kind::Neg, j, x: b as i64, vals: put(&f.base, j, v), at: AT });
                     }
                 }
                 s.plan.iter().map(|p| (self.text(f.rule, &f.ops, &p.vals), p.at)).collect()
             }
+            Phase::Rebase => s.plan.iter().map(|p| (self.text(f.rule, &f.ops, &p.vals), p.at)).collect(),
             Phase::Full(_) => {
                 let (v, _) = self.full(f);
-                vec![(self.text(f.rule, &f.ops, &v), AT)]
+                let mut out = vec![(self.text(f.rule, &f.ops, &v), AT)];
+                if f.rel != usize::MAX {
+                    let j = f.rel;
+                    let x = f.at_val(j, f.b0(j) ^ mask(&f.cols[j]) as i64, AT3);
+                    out.push((self.text(f.rule, &f.ops, &put(&v, j, x)), AT3));
+                }
+                out
             }
             Phase::Done => Vec::new(),
         }
@@ -532,13 +635,29 @@ impl Learner {
     fn answer(&mut self, s: &mut Stepper, res: &[Answer], seeds_of: &mut Vec<Seed>) -> bool {
         if let Phase::Full(want) = &s.phase {
             let f = &mut self.forms[s.f];
-            if !res[0].as_ref().is_some_and(|g| g.bytes == *want && g.sig == f.sig) {
-                f.linear = false;
-            }
-            s.phase = Phase::Done;
-            return false;
+            f.linear = res.iter().all(|g| g.as_ref().is_some_and(|g| g.bytes == *want && g.sig == f.sig));
+            let k = if f.linear || f.rel == usize::MAX { None } else { next_bias(f.bias, f.bytes.len() as i64) };
+            let Some(k) = k else {
+                s.phase = Phase::Done;
+                return false;
+            };
+            self.relearn(s, k);
+            return true;
         }
-        let mut win: BTreeMap<(u8, usize), Vec<bool>> = BTreeMap::new();
+        if let Phase::Rebase = s.phase {
+            {
+                let f = &mut self.forms[s.f];
+                if let Some(g) = res[0].as_ref().filter(|g| g.bytes.len() == f.bytes.len() && g.sig == f.sig) {
+                    f.base[f.rel] = AT.wrapping_add(f.bias);
+                    f.bytes = g.bytes.clone();
+                }
+                f.off = f.base[f.rel].wrapping_sub(AT).wrapping_sub(f.bias);
+            }
+            s.plan.clear();
+            self.restart(s);
+            return true;
+        }
+        let mut win: BTreeMap<(u8, usize), Vec<(i64, bool)>> = BTreeMap::new();
         {
             let f = &mut self.forms[s.f];
             for (p, got) in s.plan.iter().zip(res) {
@@ -548,6 +667,12 @@ impl Learner {
                     f.pc = !got.as_ref().is_some_and(|g| g.bytes == f.bytes && g.sig == f.sig);
                     continue;
                 }
+                if p.kind == Kind::Shift {
+                    if s.moved.is_none() && got.as_ref().is_some_and(|g| g.bytes == f.bytes && g.sig == f.sig) {
+                        s.moved = Some(p.j);
+                    }
+                    continue;
+                }
                 let ok = got.as_ref().filter(|g| g.root == Some(f.rule));
                 let same = ok.is_some_and(|g| g.bytes.len() == f.bytes.len() && g.sig == f.sig);
                 if same {
@@ -555,18 +680,24 @@ impl Learner {
                 } else if let Some(g) = ok {
                     seeds_of.push((key, f.rule, f.ops.clone(), p.vals.clone(), g.clone()));
                 }
-                win.entry((p.kind as u8, p.j)).or_default().push(same);
+                win.entry((p.kind as u8, p.j)).or_default().push((p.x, same));
             }
         }
+        s.plan.clear();
         if s.first && self.forms[s.f].pc {
-            s.phase = Phase::Done;
-            return false;
+            s.first = false;
+            if s.moved.is_none() {
+                s.phase = Phase::Done;
+                return false;
+            }
+            self.relearn(s, 0);
+            return true;
         }
         s.first = false;
         let none = Vec::new();
         for j in s.bit_lo.keys().copied().collect::<Vec<_>>() {
             let w = win.get(&(Kind::Bit as u8, j)).unwrap_or(&none);
-            let any = w.iter().any(|&x| x);
+            let any = w.iter().any(|&(_, x)| x);
             if any {
                 s.seen.insert(j, true);
             }
@@ -577,14 +708,15 @@ impl Learner {
             }
         }
         for j in s.neg_lo.keys().copied().collect::<Vec<_>>() {
+            // a negative window counts from the lowest bit that kept the path (0 while none has)
+            let low = s.hits.iter().filter(|h| h.0 == Kind::Bit && h.1 == j).map(|h| h.2).min().unwrap_or(0);
             let w = win.get(&(Kind::Neg as u8, j)).unwrap_or(&none);
-            if w.is_empty() || !w.iter().all(|&x| x) || s.neg_lo[&j] + BITS >= 64 {
+            if !w.iter().all(|&(b, x)| b < low || x) || s.neg_lo[&j] + BITS >= 64 {
                 s.neg_lo.remove(&j);
             } else {
                 *s.neg_lo.get_mut(&j).expect("window") += BITS;
             }
         }
-        s.plan.clear();
         if !s.bit_lo.is_empty() || !s.neg_lo.is_empty() {
             return true;
         }
@@ -637,14 +769,21 @@ impl Learner {
                 }
             }
             let m = mask(&cols);
+            let bj = f.b0(j) as u64;
+            // gaps: the bits below the highest learned bit not learned; lo: the lowest learned bit (0 with none)
+            let g = cols.keys().next_back().map_or(0, |&t| ((1u64 << t) - 1) & !m);
+            let lo = cols.keys().next().copied().unwrap_or(0);
             let (mut sign, mut low) = (None, None);
-            let p = pred(&f.bytes, &cols, !(base as u64) & m);
-            if let (Some(n0), Some(p)) = (negs.get(&0), p) {
+            let p = pred(&f.bytes, &cols, ((1u64 << lo).wrapping_neg() ^ bj) & m);
+            if let (Some(n0), Some(p)) = (negs.get(&lo), p) {
                 let sg = xor(&p, n0);
-                for b in 0..64u32 {
+                for b in lo..64u32 {
                     let Some(nb) = negs.get(&b) else { break };
                     let v = (1u64 << b).wrapping_neg();
-                    match pred(&f.bytes, &cols, (v ^ base as u64) & m) {
+                    if (v ^ bj) & g != 0 {
+                        break;
+                    }
+                    match pred(&f.bytes, &cols, (v ^ bj) & m) {
                         Some(q) if xor(&q, &sg) == *nb => low = Some(v as i64),
                         _ => break,
                     }
@@ -668,7 +807,7 @@ impl Learner {
     fn full(&self, f: &Form) -> (Vec<i64>, Vec<u8>) {
         let (mut v, mut want) = (f.base.clone(), f.bytes.clone());
         for (j, o) in f.ops.iter().enumerate() {
-            let base = f.base[j];
+            let base = f.b0(j);
             let x = match &o.cls {
                 Some(c) => {
                     let cl = &self.lib.classes[c];
@@ -686,7 +825,7 @@ impl Learner {
             };
             let p = pred(&f.bytes, &f.cols[j], (x ^ base) as u64).expect("a predicted operand");
             want = xor(&want, &xor(&p, &f.bytes));
-            v[j] = x;
+            v[j] = f.at_val(j, x, AT);
         }
         (v, want)
     }
@@ -722,7 +861,7 @@ pub fn rule_db(path: &[u8]) -> Result<Vec<u8>> {
         line(&[b"form ", lib.rid(f.rule).as_bytes(), format!(" {}", f.k).as_bytes()]);
         line(&[b"  path ", f.sig.as_bytes()]);
         line(&[b"  bytes ", &hexb(&f.bytes)]);
-        if f.pc {
+        if f.pc && f.rel == usize::MAX {
             line(&[b"  pc"]);
             continue;
         }
@@ -731,6 +870,9 @@ pub fn rule_db(path: &[u8]) -> Result<Vec<u8>> {
                 Some(c) => {
                     line(&[b"  op ", &o.name, b" ", c, b" base ", lib.reg(c, f.base[j])]);
                     line(&[b"    regs ", &f.regs[j].join(&b' ')]);
+                }
+                None if j == f.rel => {
+                    line(&[b"  op ", &o.name, format!(" num rel {} base ", f.bias).as_bytes(), &num(f.off)])
                 }
                 None => line(&[b"  op ", &o.name, b" num base ", &num(f.base[j])]),
             }

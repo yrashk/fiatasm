@@ -1,7 +1,7 @@
 //! Encoder generator (docs/ENCODERS.md): a rule database in, one self-contained Rust source file out.
 //!
 //! Layer: port L4 generator, mirroring `ports/python/fiat/encoder.py` (the reference). It reads
-//! only the database text (docs/RULEDB.md, `fiat-ruledb 1`): no engine, no library. The file it
+//! only the database text (docs/RULEDB.md, `fiat-ruledb 2`): no engine, no library. The file it
 //! writes is a library crate root that needs nothing but `std`, and encodes each learned rule as
 //! the engine does, for the operands its linear forms cover.
 //!
@@ -9,12 +9,14 @@
 //!   `CLASSES`          every register class, `(class, [(register, value)])`, in database order
 //!   `enum Class`       one per register class (`#[repr(i64)]`, variants are the registers), with
 //!                      `from_name`, `from_value`, `from_arg`, `name` and `value`
-//!   `fn rule(...)`     one per rule with a linear form that is not pc: operands in pattern order,
-//!                      registers as the class's enum, numbers as `i64`; `Some(bytes)`, or `None`
+//!   `fn rule(...)`     one per rule with a linear form that is not plain pc: operands in pattern
+//!                      order, registers as the class's enum, numbers as `i64`, after the statement's
+//!                      address `at: i64` when a form has a relative operand; `Some(bytes)`, or `None`
 //!                      when no form covers the operands (the caller assembles with the engine)
-//!   `BY_ID`            `(rule id, entry)` sorted by id; an entry takes the operands as strings
-//!                      (a register by name or value, a number in decimal)
-//!   `why(id, args)`    why the rule's encoder refuses the operands (as `BY_ID` takes them), or
+//!   `BY_ID`            `(rule id, entry)` sorted by id; an entry takes the statement's address
+//!                      (dropped where unused) and the operands as strings (a register by name or
+//!                      value, a number in decimal)
+//!   `why(id, at, args)` why the rule's encoder refuses the operands (as `BY_ID` takes them), or
 //!                      `None` when it gives bytes (docs/ENCODERS.md, "Reasons")
 //! Inside, each rule is `_fiat_r_<fn>` returning `Result<Vec<u8>, &'static str>`; a form with
 //! carried conditions calls `_fiat_c_<fn>_<k>`, `Err` with the first failing one's reason.
@@ -26,7 +28,8 @@
 //!
 //! Encoding: forms in database order; a form takes the operands when every register is in its
 //! `regs` and every number differs from its base only in learned bits (as 64-bit values) or is
-//! negative and at least its `neg`. Bytes are the base bytes XOR the columns of the operand bits
+//! negative, at least its `neg` and the base's in its gaps; a relative operand is its offset
+//! `v - at - K` throughout. Bytes are the base bytes XOR the columns of the operand bits
 //! that differ from the base (XOR `sign` in the negative range), kept as little-endian `u64`
 //! words (forms run to ~32 bytes). Runs of single-bit columns (operand and output bits both
 //! counting up by one, as `runs()` in the reference finds them) are one shift and mask, split
@@ -55,6 +58,8 @@ struct Op {
     regs: Vec<String>,
     /// `neg` and `sign`, for a number with a negative range.
     neg: Option<(i64, Vec<u8>)>,
+    /// The bias K of a relative operand.
+    rel: Option<i64>,
 }
 
 /// One learned form of a rule.
@@ -127,8 +132,8 @@ fn last_op<'a>(f: &'a mut Form, k: &str) -> Result<&'a mut Op> {
 impl Db {
     fn parse(text: &str) -> Result<Db> {
         let lines: Vec<&str> = text.split('\n').collect();
-        if lines[0] != "fiat-ruledb 1" {
-            return Err(bad("not a fiat-ruledb 1 file"));
+        if lines[0] != "fiat-ruledb 2" {
+            return Err(bad("not a fiat-ruledb 2 file"));
         }
         let at = |i: usize| lines.get(i).copied().ok_or_else(|| bad("truncated"));
         let mut db = Db { rules: Vec::new(), classes: Vec::new(), forms: Vec::new(), arms: HashMap::new() };
@@ -210,13 +215,19 @@ impl Db {
                 "path" => f.arm = arg(2)?.parse().map_err(|_| bad(&format!("bad line {}", l)))?,
                 "op" => {
                     let cls = arg(2)?;
+                    let rel = if cls == "num" && arg(3)? == "rel" {
+                        Some(arg(4)?.parse().map_err(|_| bad(&format!("bad line {}", l)))?)
+                    } else {
+                        None
+                    };
                     f.ops.push(Op {
                         name: arg(1)?.to_string(),
                         cls: if cls == "num" { None } else { Some(cls.to_string()) },
-                        base: arg(4)?.to_string(),
+                        base: arg(if rel.is_some() { 6 } else { 4 })?.to_string(),
                         cols: BTreeMap::new(),
                         regs: Vec::new(),
                         neg: None,
+                        rel,
                     })
                 }
                 "regs" => last_op(f, k)?.regs = w[1..].iter().map(|s| s.to_string()).collect(),
@@ -897,9 +908,19 @@ pub fn emit(text: &str) -> Result<String> {
         let r = rules[&rid[..]];
         let forms = &by[&rid[..]];
         let mut pused: HashSet<String> = HashSet::new();
-        let args: Vec<String> = forms[0].ops.iter().map(|op| fresh(ident(&op.name), &mut pused)).collect();
+        // a rule with a relative form takes the statement's address first; an operand `at` is then `at_`
+        let at = forms.iter().any(|f| f.ops.iter().any(|o| o.rel.is_some()));
+        let args: Vec<String> = forms[0]
+            .ops
+            .iter()
+            .map(|op| {
+                let x = ident(&op.name);
+                fresh(if at && x == "at" { "at_".to_string() } else { x }, &mut pused)
+            })
+            .collect();
         // the body first: a parameter no form reads is written `_name`
         let mut used = vec![false; args.len()];
+        let mut at_used = false;
         // per form: (k, nw, pre, conds, body, carried conditions)
         type Plan<'a> = (&'a Form, usize, String, Vec<String>, String, Vec<Carry>);
         let mut plans: Vec<Plan> = Vec::new();
@@ -918,6 +939,9 @@ pub fn emit(text: &str) -> Result<String> {
             let mut conds: Vec<String> = Vec::new();
             let mut body = String::new();
             let mut var: HashMap<String, (String, usize)> = HashMap::new();
+            if at {
+                var.insert("$".to_string(), ("at".to_string(), args.len()));
+            }
             for (j, (a, op)) in args.iter().zip(&f.ops).enumerate() {
                 var.insert(op.name.clone(), (a.clone(), j));
                 let conds_before = conds.len();
@@ -942,20 +966,31 @@ pub fn emit(text: &str) -> Result<String> {
                         }
                     }
                     None => {
+                        // a relative operand: its offset from the address
+                        let v = match op.rel {
+                            Some(0) => format!("{}.wrapping_sub(at)", a),
+                            Some(k) => format!("{}.wrapping_sub(at).wrapping_sub({})", a, lit(k)),
+                            None => a.clone(),
+                        };
                         let base = parse_num(&op.base)?;
                         let mask = op.cols.keys().fold(0u64, |m, &i| m | 1 << i);
-                        let x = if base == 0 { a.clone() } else { format!("({} ^ {})", a, lit(base)) };
+                        let gaps = op.cols.keys().next_back().map_or(0, |&t| ((1u64 << t) - 1) & !mask);
+                        let x = if base == 0 { v.clone() } else { format!("({} ^ {})", v, lit(base)) };
                         let d = format!("{} as u64", x);
                         let within = if mask == 0 {
-                            format!("{} == {}", a, lit(base))
+                            format!("{} == {}", v, lit(base))
                         } else {
                             format!("({} as u64 & {:#x}) == 0", x, !mask)
                         };
+                        if op.rel.is_some() && (!mask != 0 || !op.cols.is_empty()) {
+                            at_used = true;
+                        }
                         if !mask != 0 {
                             match &op.neg {
                                 Some((neg, sign)) => {
                                     let _ = writeln!(pre, "    let _fiat_in_{} = {};", a, within);
-                                    conds.push(format!("_fiat_in_{} || ({}..0).contains(&{})", a, lit(*neg), a));
+                                    let g = if gaps == 0 { String::new() } else { format!(" && ({} as u64 & {:#x}) == 0", x, gaps) };
+                                    conds.push(format!("_fiat_in_{} || (({}..0).contains(&{}){})", a, lit(*neg), v, g));
                                     let sw = words(sign, nw);
                                     let xs: Vec<String> = (0..nw)
                                         .filter(|&j| sw[j] != 0)
@@ -1042,13 +1077,19 @@ pub fn emit(text: &str) -> Result<String> {
                 cu.dedup();
                 let k: String = f.k.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
                 let cname = format!("_fiat_c_{}_{}", fname, k);
-                let ps: Vec<String> = cu.iter().map(|&j| format!("{}: i64", args[j])).collect();
+                // index args.len() is `$`, the address
+                let pn = |j: usize| if j == args.len() { "at".to_string() } else { args[j].clone() };
+                let ps: Vec<String> = cu.iter().map(|&j| format!("{}: i64", pn(j))).collect();
                 let cs: Vec<String> = cu
                     .iter()
-                    .map(|&j| if f.ops[j].cls.is_some() { format!("{}.value()", args[j]) } else { args[j].clone() })
+                    .map(|&j| if j < args.len() && f.ops[j].cls.is_some() { format!("{}.value()", args[j]) } else { pn(j) })
                     .collect();
                 for &j in &cu {
-                    used[j] = true;
+                    if j < args.len() {
+                        used[j] = true;
+                    } else {
+                        at_used = true;
+                    }
                 }
                 let _ = writeln!(
                     checks,
@@ -1085,21 +1126,23 @@ pub fn emit(text: &str) -> Result<String> {
             o.push_str(if track { "    Err(_fiat_no.unwrap_or(_FIAT_NONE))\n" } else { "    Err(_FIAT_NONE)\n" });
         }
         o.push_str("}\n");
-        let params: Vec<String> = forms[0]
-            .ops
-            .iter()
-            .zip(&args)
-            .zip(&used)
-            .map(|((op, a), &u)| {
+        let atp = if at_used { "at" } else { "_at" };
+        let params: Vec<String> = at
+            .then(|| format!("{}: i64", atp))
+            .into_iter()
+            .chain(forms[0].ops.iter().zip(&args).zip(&used).map(|((op, a), &u)| {
                 let a = if u { a.clone() } else { format!("_{}", a) };
                 match &op.cls {
                     Some(c) => format!("{}: {}", a, cls[cix[&c[..]]].ty),
                     None => format!("{}: i64", a),
                 }
-            })
+            }))
             .collect();
-        let pass: Vec<String> =
-            args.iter().zip(&used).map(|(a, &u)| if u { a.clone() } else { format!("_{}", a) }).collect();
+        let pass: Vec<String> = at
+            .then(|| atp.to_string())
+            .into_iter()
+            .chain(args.iter().zip(&used).map(|(a, &u)| if u { a.clone() } else { format!("_{}", a) }))
+            .collect();
         let _ = writeln!(
             out,
             "\n/// `{}` ({}, {}). The bytes, or `None`.\npub fn {}({}) -> Option<Vec<u8>> {{\n    _fiat_r_{}({}).ok()\n}}",
@@ -1147,50 +1190,53 @@ pub fn emit(text: &str) -> Result<String> {
     let mut ids: Vec<(usize, &String)> = fns.iter().enumerate().map(|(i, (rid, _))| (i, rid)).collect();
     ids.sort_by(|a, b| a.1.cmp(b.1));
     for (i, (rid, fname)) in fns.iter().enumerate() {
-        let f = by[&rid[..]][0];
+        let forms = &by[&rid[..]];
+        let f = forms[0];
+        let at = forms.iter().any(|f| f.ops.iter().any(|o| o.rel.is_some()));
         let pats: Vec<String> = (0..f.ops.len()).map(|j| format!("_fiat_a{}", j)).collect();
-        let calls: Vec<String> = f
-            .ops
-            .iter()
-            .enumerate()
-            .map(|(j, op)| match &op.cls {
+        let calls: Vec<String> = at
+            .then(|| "at".to_string())
+            .into_iter()
+            .chain(f.ops.iter().enumerate().map(|(j, op)| match &op.cls {
                 Some(c) => format!("{}::from_arg(_fiat_a{}).ok_or(_FIAT_NONE)?", cls[cix[&c[..]]].ty, j),
                 None => format!("_fiat_num(_fiat_a{})?", j),
-            })
+            }))
             .collect();
         let _ = writeln!(
             o,
-            "\nfn _fiat_e{}(a: &[&str]) -> Result<Vec<u8>, &'static str> {{\n    match a {{\n        [{}] => _fiat_r_{}({}),\n        _ => Err(_FIAT_NONE),\n    }}\n}}",
+            "\nfn _fiat_e{}({}: i64, a: &[&str]) -> Result<Vec<u8>, &'static str> {{\n    match a {{\n        [{}] => _fiat_r_{}({}),\n        _ => Err(_FIAT_NONE),\n    }}\n}}",
             i,
+            if at { "at" } else { "_at" },
             pats.join(", "),
             fname,
             calls.join(", ")
         );
     }
     o.push_str(
-        "\n/// An entry of `BY_ID`: the operands as strings in, the bytes or `None` out.\npub type _fiat_Entry = fn(&[&str]) -> Option<Vec<u8>>;\n",
+        "\n/// An entry of `BY_ID`: the statement's address and the operands as strings in, the bytes or `None` out.\npub type _fiat_Entry = fn(i64, &[&str]) -> Option<Vec<u8>>;\n",
     );
     o.push_str(
-        "\n/// Rule identity to entry, sorted by identity (binary-searchable). An entry takes the operands as\n\
-         /// strings (a register by name or decimal value, a number in decimal) and returns the bytes, or\n\
-         /// `None` when the operands are malformed or no form covers them.\n",
+        "\n/// Rule identity to entry, sorted by identity (binary-searchable). An entry takes the statement's\n\
+         /// address (dropped by a rule without a relative form) and the operands as strings (a register by\n\
+         /// name or decimal value, a number in decimal) and returns the bytes, or `None` when the operands\n\
+         /// are malformed or no form covers them.\n",
     );
     let _ = writeln!(o, "pub static BY_ID: [(&str, _fiat_Entry); {}] = [", ids.len());
     for (i, rid) in &ids {
-        let _ = writeln!(o, "    ({}, |a| _fiat_e{}(a).ok()),", strlit(rid), i);
+        let _ = writeln!(o, "    ({}, |at, a| _fiat_e{}(at, a).ok()),", strlit(rid), i);
     }
     o.push_str("];\n");
     let _ = writeln!(
         o,
-        "\n/// `BY_ID`'s entries, giving the reason for none.\nstatic _FIAT_WHY: [fn(&[&str]) -> Result<Vec<u8>, &'static str>; {}] = [{}];",
+        "\n/// `BY_ID`'s entries, giving the reason for none.\nstatic _FIAT_WHY: [fn(i64, &[&str]) -> Result<Vec<u8>, &'static str>; {}] = [{}];",
         ids.len(),
         ids.iter().map(|(i, _)| format!("_fiat_e{}", i)).collect::<Vec<_>>().join(", ")
     );
     o.push_str(
         "\n/// Why the rule's encoder refuses the operands (as `BY_ID` takes them), or `None` when it gives\n\
          /// bytes or there is no such rule (docs/ENCODERS.md, \"Reasons\").\n\
-         pub fn why(rule_id: &str, args: &[&str]) -> Option<&'static str> {\n    \
-         let i = BY_ID.binary_search_by(|e| e.0.cmp(rule_id)).ok()?;\n    _FIAT_WHY[i](args).err()\n}\n",
+         pub fn why(rule_id: &str, at: i64, args: &[&str]) -> Option<&'static str> {\n    \
+         let i = BY_ID.binary_search_by(|e| e.0.cmp(rule_id)).ok()?;\n    _FIAT_WHY[i](at, args).err()\n}\n",
     );
     Ok(o)
 }
