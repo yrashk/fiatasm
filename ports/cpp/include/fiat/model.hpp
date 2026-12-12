@@ -72,7 +72,10 @@ struct Keywords {
 // One pattern element: a literal token (the head, a quoted word, an operator) or a capture.
 struct Pat { bool lit; Tok t; SymId cap; SymId cls; };
 using Pattern = std::vector<Pat>;
-struct Arm { Toks guard; std::vector<NodeId> body; };
+// Annotations (SPEC 13): each the tokens of one `@word ...` line, `@` included, in source order.
+// Inert and outside identity: a claim about a rule, arm or shape, not part of it.
+using Notes = std::vector<Toks>;
+struct Arm { Toks guard; std::vector<NodeId> body; Notes notes; };   // notes: on the arm's `|` line
 // A meaning (SPEC 15): what a statement does, for tools; the engine never runs it. has_pat: a
 // standalone meaning keyed by pat; otherwise it follows its rule. lines: its body, if/else/end included.
 struct Meaning { bool has_pat = false; Pattern pat; std::vector<Toks> lines; Where w; };
@@ -86,6 +89,7 @@ struct Rule {
   bool over = false;    // an overlay rule (SPEC 12)
   Where w;
   SharedMeaning means;
+  Notes notes;          // on the rule's header line
   [[nodiscard]] SymId head() const { return std::get<Id>(pat[0].t.v).sym; }
 };
 struct Not { SymId has; Pattern pat; };   // `! has NAME` (has set) or `! PATTERN`
@@ -99,7 +103,7 @@ struct SLine {
   [[nodiscard]] bool is_gap() const { return many && hi >= 0; }
   [[nodiscard]] bool is_block() const { return many && hi < 0; }
 };
-struct Shape { std::vector<SLine> l; Toks guard; std::vector<NodeId> body; ShapeId older; Where w; };
+struct Shape { std::vector<SLine> l; Toks guard; std::vector<NodeId> body; ShapeId older; Where w; Notes notes; };   // notes: on its `rule` line
 
 struct StmtNode { SharedToks t; };
 struct IfNode { SharedToks t; std::vector<NodeId> then, else_; };

@@ -91,6 +91,7 @@ class Builder {
     }
     return p;
   }
+  Notes notes() { Notes ns; for (size_t n = count(); n--;) ns.push_back(toks()); return ns; }
   SharedMeaning meaning() {
     auto m = std::make_shared<Meaning>();
     m->w = where();
@@ -117,6 +118,7 @@ class Builder {
         r.pat = pat();
         for (size_t n = count(); n--;) { Arm m; m.guard = toks(); m.body = body(); r.arms.push_back(std::move(m)); }
         if (next()) r.means = meaning();
+        if (next()) { r.notes = notes(); for (Arm &m : r.arms) m.notes = notes(); }
         return w.nodes.push(Node{RuleNode{w.rules.push(std::move(r))}, at_});
       }
       case 3: {
@@ -130,6 +132,7 @@ class Builder {
         }
         s.guard = toks();
         s.body = body();
+        s.notes = notes();
         return w.nodes.push(Node{ShapeNode{w.shapes.push(std::move(s))}, at_});
       }
     }

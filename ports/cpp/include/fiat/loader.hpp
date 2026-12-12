@@ -3,7 +3,8 @@
 //
 // Layer: L1. Reads through the World's Context reader only. `include` splices a file's lines in
 // place; `use "path" as NAME` asks a UnitSource to build the unit (fiat/units.hpp) and adds
-// `let NAME.EXPORT = V` lines; annotations are checked and dropped.
+// `let NAME.EXPORT = V` lines. Annotations are checked and stacked onto the next line appended
+// (Line::notes); a means, state, slice, include or use line drops them (docs/MODEL.md).
 // Meanings and state/slice declarations never run (SPEC 15) but are kept for tools: a meaning
 // with no pattern attaches to the closest preceding `rule NAME ...` header (only annotations,
 // state/slice lines and the rule's own block may come between), else it goes to World::extras.
@@ -36,6 +37,7 @@ template <UnitSource U> class Loader {
     std::optional<size_t> last;
     int64_t rd = 0;
     std::shared_ptr<Meaning> m;
+    Notes pending;   // annotations waiting for the line they describe
     const std::string_view all(*d);
     for (size_t s = 0; s <= all.size();) {   // s past the end: the last line is read
       size_t q = all.find('\n', s);
@@ -53,6 +55,7 @@ template <UnitSource U> class Loader {
         continue;
       }
       if ((h == k_.means || h == k_.state || h == k_.slice) && !(t.size() == 2 && is_op(t[1], Op::Colon))) {
+        pending.clear();   // the model keeps annotations on rules, arms and shapes only
         md = h == k_.means && (t.size() == 1 || is_op(t.back(), Op::Arrow));
         if (h != k_.means) {
           w_.extras.emplace_back(std::in_place_type<Decl>, w_.S(h).name, Toks(t.begin() + 1, t.end()), w);
@@ -78,6 +81,7 @@ template <UnitSource U> class Loader {
       }
       if (is_op(t[0], Op::At)) {
         if (t.size() < 2 || !is<Id>(t[1])) die(w, "an annotation is @word ...");
+        pending.push_back(t);
         continue;
       }
       if (rd) {
@@ -87,13 +91,14 @@ template <UnitSource U> class Loader {
         last = lines.size();   // this line, pushed below
         rd = !arrow;
       } else last.reset();
+      if (h == k_.include || h == k_.use) pending.clear();
       if (h == k_.include) {
         if (t.size() != 2 || !is<Str>(t[1])) die(w, "include \"path\"");
         load(resolve(path, *as<Str>(t[1])->s), depth + 1);
       } else if (h == k_.use && t.size() >= 2 && is<Str>(t[1])) {
         if (t.size() != 4 || !is_id(t[2], k_.as) || !is<Id>(t[3])) die(w, "use \"path\" as NAME");
         add_unit(use_(resolve(path, *as<Str>(t[1])->s), static_cast<int>(depth + 1)), as<Id>(t[3])->sym, w);
-      } else lines.push_back(Line{std::move(tp), w, nullptr});
+      } else lines.push_back(Line{std::move(tp), w, nullptr, std::exchange(pending, {})});
     }
     if (md) die({own, line}, "means without end");
   }

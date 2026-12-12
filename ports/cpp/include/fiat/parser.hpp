@@ -10,8 +10,9 @@
 
 namespace fiat {
 
-// One non-empty source line after loading; means: the meaning attached to this rule header, if any.
-struct Line { SharedToks t; Where w; SharedMeaning means; };
+// One non-empty source line after loading; means: the meaning attached to this rule header, if any;
+// notes: the annotations stacked above it (the parser keeps those on rule headers, arms and shapes).
+struct Line { SharedToks t; Where w; SharedMeaning means; Notes notes = {}; };
 
 // A rule or shape pattern from the tokens after `rule`: the head, then captures NAME or NAME:CLASS,
 // quoted words as literal words, anything else literal.
@@ -103,6 +104,7 @@ class Parser {
     Rule r;
     r.w = w;
     r.means = ln.means;
+    r.notes = ln.notes;
     if (auto a = find_op(t, Op::Arrow)) {
       const size_t ai = *a;
       r.pat = pattern(std::span(t).subspan(1, ai - 1), w);
@@ -122,6 +124,7 @@ class Parser {
       } else while (begins_op(p, Op::Bar)) {
         const Toks &x = toks(p);
         Arm m;
+        m.notes = lines_[p].notes;
         if (auto b = find_op(x, Op::Arrow)) {
           const size_t bi = *b;
           m.guard.assign(x.begin() + 1, x.begin() + static_cast<ptrdiff_t>(bi));
@@ -149,6 +152,7 @@ class Parser {
     if (q == lines_.size()) die(w, "shape has no =>");
     Shape s;
     s.w = w;
+    s.notes = lines_[p].notes;
     for (size_t i = p + 1; i < q; i++) {
       const Toks &x = toks(i);
       const Where &xw = lines_[i].w;

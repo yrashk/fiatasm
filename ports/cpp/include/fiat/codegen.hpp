@@ -3,11 +3,12 @@
 // Layer: port L4, mirroring ports/python/fiat/codegen.py. `fiat-cpp --emit-code IN.fi GEN.cpp`
 // writes a file defining fiat::generated::image (format: fiat/image.hpp); fiat::built::program
 // (fiat/built.hpp) walks it into the World, top-level and overlay nodes that loading IN gives,
-// meanings and state declarations included. Two oracles keep it honest (tests/codegen_check.py):
+// meanings, state declarations and annotations included. Two oracles keep it honest (tests/codegen_check.py):
 // the built model dumps the same as the parsed one (docs/MODEL.md), and assembles the same bytes.
 // Output is pure ASCII and deterministic: tables follow the world's order, strings are interned
 // in first-use order, no address or hash order reaches it.
 #pragma once
+#include <algorithm>
 #include <climits>
 #include <map>
 #include <set>
@@ -131,6 +132,7 @@ class Emitter {
     put(static_cast<int64_t>(p.size()));
     for (const Pat &q : p) { put(q.lit); tok(q.t); sym(q.cap); sym(q.cls); }
   }
+  void notes(const Notes &ns) { put(static_cast<int64_t>(ns.size())); for (const Toks &t : ns) toks(t); }
   void meaning(const Meaning &m) {
     where(m.w);
     put(m.has_pat);
@@ -156,6 +158,9 @@ class Emitter {
         for (const Arm &m : r.arms) { toks(m.guard); body(m.body); }
         put(r.means != nullptr);
         if (r.means) meaning(*r.means);
+        const bool noted = !r.notes.empty() || std::ranges::any_of(r.arms, [](const Arm &m) { return !m.notes.empty(); });
+        put(noted);   // notes only when there are any: most rules have none
+        if (noted) { notes(r.notes); for (const Arm &m : r.arms) notes(m.notes); }
       },
       [&](const ShapeNode &sn) {
         const Shape &s = w_.shapes[sn.s];
@@ -168,6 +173,7 @@ class Emitter {
         }
         toks(s.guard);
         body(s.body);
+        notes(s.notes);
       },
     }, n.v);
   }

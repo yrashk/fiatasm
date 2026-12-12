@@ -4,6 +4,7 @@
 // port (make portcheck compares them); it mirrors ports/python/fiat/model.py line by line.
 // Rule identity is head@hash, the first 8 hex digits of SHA-256 over the canonical text of the
 // rule's pattern, guards and bodies, without locations or annotations (SPEC 11).
+// Annotations (SPEC 13) are dumped as note lines after the identity text.
 // Meanings and state declarations (SPEC 15) are dumped too, outside identity.
 // Strings are bytes (latin-1 in the Python port); no hashing order or address reaches output.
 #pragma once
@@ -12,7 +13,7 @@
 
 namespace fiat {
 
-inline constexpr std::string_view MODEL_VERSION = "fiat-model 1";
+inline constexpr std::string_view MODEL_VERSION = "fiat-model 2";
 
 class ModelWriter {
  public:
@@ -74,6 +75,7 @@ class ModelWriter {
       [&](const RuleNode &rn) {
         const Rule &r = w_.rules[rn.r];
         headed(sp, "rule ", r.head(), rule_text(r), n.w, out);
+        note_lines(r.notes, r.arms, ind + 1, out);
         if (r.means) {   // outside identity: the meaning is not the rule
           out.push_back(sp + "  means " + where_text(r.means->w));
           meaning_lines(*r.means, ind + 2, out);
@@ -83,9 +85,18 @@ class ModelWriter {
       [&](const ShapeNode &sn) {
         const Shape &s = w_.shapes[sn.s];
         headed(sp, "shape ", shape_head(s), shape_text(s), n.w, out);
+        note_lines(s.notes, {}, ind + 1, out);
         out.push_back(sp + "end");
       },
     }, n.v);
+  }
+  // Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order.
+  void note_lines(const Notes &notes, std::span<const Arm> arms, int ind, Out &out) const {
+    const std::string sp(static_cast<size_t>(2 * ind), ' ');
+    auto note = [&](std::string_view arm, const Toks &t) { out.push_back(rstrip(sp + "note " + std::string(arm) + "@" + toks(std::span(t).subspan(1)))); };
+    for (const Toks &t : notes) note("", t);
+    for (size_t k = 0; k < arms.size(); k++)
+      for (const Toks &t : arms[k].notes) note("arm " + std::to_string(k) + " ", t);
   }
   // A meaning's body, one line per statement, nested by if/else/end.
   void meaning_lines(const Meaning &m, int ind, Out &out) const {

@@ -17,8 +17,11 @@
 // PAT    n (lit TOK cap cls)...         cap, cls: s
 // NODE   0 WHERE TOKS                   stmt
 //        1 WHERE TOKS n NODE... n NODE...                         if, then and else
-//        2 WHERE PAT n (TOKS n NODE...)... has MEANING?           rule, its arms, its meaning
-//        3 WHERE n (many lo hi n (has PAT?)... PAT)... TOKS n NODE...   shape: lines (nots: PAT when has < 0), guard, body
+//        2 WHERE PAT n (TOKS n NODE...)... has MEANING? noted (NOTES NOTES...)?
+//                                       rule, its arms, its meaning; if noted, the header's and each arm's notes
+//        3 WHERE n (many lo hi n (has PAT?)... PAT)... TOKS n NODE... NOTES
+//                                       shape: lines (nots: PAT when has < 0), guard, body, notes
+// NOTES  n TOKS...                     annotations (SPEC 13), each from its `@`
 // MEANING WHERE has_pat PAT? n TOKS...
 // EXTRA  0 x TOKS WHERE | 1 MEANING     state/slice declaration (x: its kind) or meaning
 // Children come before their parent in the code, so nodes are built in the parser's order.
