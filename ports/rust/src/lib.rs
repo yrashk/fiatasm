@@ -24,6 +24,7 @@
 //! | `query` | queries (L3): expansion trees, rule lookup |
 //! | `ruledb` | rule database (L3): forms learned by probing a library |
 //! | `encoder` | encoders generated from a rule database (L4, docs/ENCODERS.md) |
+//! | `meanings`, `ieee754`, `simulate`, `smt` | meanings read, bound, run and exported to SMT-LIB2 (L5, docs/SIMULATE.md) |
 //!
 //! Where `fiat0.c`'s functions went:
 //!
@@ -49,8 +50,10 @@ mod error;
 mod eval;
 pub mod genrun;
 mod ids;
+mod ieee754;
 mod lexer;
 mod loader;
+mod meanings;
 mod model;
 mod parser;
 mod pattern;
@@ -58,6 +61,8 @@ mod query;
 pub mod ruledb;
 mod settle;
 mod shapes;
+pub mod simulate;
+mod smt;
 mod token;
 mod unit;
 mod world;
