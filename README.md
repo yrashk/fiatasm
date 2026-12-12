@@ -1,20 +1,20 @@
 # Fiat
 
-A small generic macro assembler that assembles itself.
+Fiat is a small, self-hosted macro assembler. Its core handles bytes, names, rules and guards. Libraries define instruction sets and file formats.
 
 > A program is a set of decrees. Assembly is checking that they hold.
 
-Fiat's core knows bytes, names, rules and guards. It knows no CPU and no file format: those are libraries of rules. Fiat is written in **Lira**, a portable assembly language, which is itself only rules.
+Fiat is written in Lira, a portable assembly language defined by rules. A target library maps a Lira instruction to a native instruction, and an encoding rule emits its bytes.
 
     Lira            ld  r0, [s0 + 8]          portable: what Fiat is written in
       -> native     ldr x0, [x19 + 8]         x64.fi / a64.fi: real instructions, usable directly
         -> bytes    60 06 40 f9               emit
 
-All three layers run inside Fiat. There is no external assembler or linker. To build it: `make`, which produces `build/fiat` and needs only a C compiler.
+Run `make` with a C compiler to build `build/fiat`. Fiat runs all three layers itself, so you can emit a binary without an external assembler or linker.
 
-`build/fiat --listing IN OUT` prints every layer; `--why 0x400389` explains any byte, line or name; `--provenance FILE` follows every output byte to its source and the manual page behind it.
+`build/fiat --listing IN OUT` prints each layer. Use `--why 0x400389` to trace an address to the rules that emitted it, or pass a symbol name. `--provenance FILE` records the source and available manual citations for each output byte.
 
-Read in this order: `AGENTS.md`, `STATUS.md`, `SPEC.md`, `PLAN.md`, then `GROWTH.md` when PLAN reaches M3. Run `make check` first.
+Try an example in the [browser playground](https://fiatasm.org/try/). Before contributing, read `AGENTS.md` and run `make check`. See `STATUS.md` for current support, `SPEC.md` for the language, and `PLAN.md` and `GROWTH.md` for project plans.
 
 ## Lira verification
 
@@ -51,7 +51,7 @@ Include `lib/air.fi` and declare an `air.kernel` with ordered `air.buffer` bindi
 
 Run `python3 tools/isa_coverage.py --detail air` for coverage against the LLVM IR instruction catalog. `make aircheck` runs the portable gate. With LLVM 18 installed, add `AIR_LLVM_BIN=/usr/lib/llvm-18/bin` to compare the kernels with LLVM as CI does.
 
-The Metal toolchain is needed to package the AIR and for `make air-metal`. Run `make air-gpu` on a Mac with a Metal device to test the examples on hardware.
+Use the Metal toolchain to package AIR and run `make air-metal`. On a Mac with a Metal device, run `make air-gpu` to test the examples on hardware.
 
 ## REPL
 
@@ -95,12 +95,12 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `PLAN.md` | What exists, what is proven, milestones with gates, open decisions |
 | `GROWTH.md` | Beyond the plan: more CPUs, WebAssembly, GPUs, depth |
 | `AGENTS.md` | Working rules |
-| `docs/ISA_PROTOCOL.md` | Protocol & agentic playbook for contributing ISA coverage and new ISAs via PR |
+| `docs/ISA_PROTOCOL.md` | How to submit instruction coverage or add an ISA |
 | `docs/SPECIALIZATION.md` | Interleaving portable Lira with native assembly specialization (patterns & caveats) |
 | `docs/OPTIMIZE.md` | Per-target optimization rulesets (`lib/opt-*.fi`), Z3 SMT proofs, QEMU benchmarks & provenance |
 | `docs/isa/*.json` | Formal Schema v2 ISA manifests & official manual refs (`tools/extract_isa_spec.py`, `tools/isa_coverage.py`) |
 | `src/` | **Self-hosted Fiat core in portable Lira** (`fiat-{x64,a64,rv64,macos-arm64}`), embeddable `libfiat` + `build/fiat` CLI (`--trace`, `--why`, `--listing`, `--provenance`, `--coverage`, `--probe`, `--session`) |
-| `seed/fiat0.c` | **The C99 bootstrap** (<= 700 lines). Implements SPEC 1–6, `use`/`bytes`, and `--with` |
+| `seed/fiat0.c` | C99 bootstrap (1,000-line limit in the Makefile). Implements SPEC 1–6, `use`/`bytes`, and `--with` |
 | `lib/x64.fi` `lib/a64.fi` | Native instruction subsets |
 | `lib/lira-x64.fi` `lib/lira-a64.fi` | Lira lowered to native |
 | `lib/opt-x64.fi` `lib/opt-a64.fi` `lib/opt-rv64.fi` | Opt-in per-target optimization overlays (`with` / `--with`), proved with Z3 and measured under QEMU |

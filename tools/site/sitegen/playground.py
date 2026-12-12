@@ -159,7 +159,7 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
     body = f'''
 <p class="kicker">0x01 // INTERACTIVE PLAYGROUND</p>
 <h1>Try Fiat in Your Browser</h1>
-<p class="lead">CodeMirror 6 editor with <strong>Makefile</strong> detection, instant in-browser <code>fiat.wasm</code> assembly &amp; WebAssembly execution, plus an <strong>unkernel AArch64 Linux VM</strong> with <code>xterm.js</code> and <code>fiat-repl</code>.</p>
+<p class="lead">Open an example, edit its source in CodeMirror 6 and assemble it with <code>fiat.wasm</code>. Run Wasm output in the browser. When the Fiat AArch64 Linux image is available, use the unkernel VM to run a <code>Makefile</code> or open <code>fiat-repl</code> in the <code>xterm.js</code> terminal.</p>
 
 <div id="try-app" class="try-shell" data-config="{escape(json.dumps(client_cfg))}">
   <div class="sb-root" id="sb-root">
@@ -267,15 +267,16 @@ def build_playground_page(repo: Path, out_dir: Path, metrics: dict, do_fetch: bo
 
     md = (
         '# Try Fiat in Your Browser\n\n'
-        'Samples Explorer with CodeMirror 6 `.fi` syntax highlighting, automatic `Makefile` '
-        'and `@try-*` directive detection, instant `fiat.wasm` assembly, browser WebAssembly execution, '
-        'and an on-demand unkernel AArch64 Linux VM with `xterm.js` and `fiat-repl`.\n'
+        'Open an example, edit its source in CodeMirror 6 and assemble it with `fiat.wasm`. '
+        'Run Wasm output in the browser. When the Fiat AArch64 Linux image is available, '
+        'use the unkernel VM to run a `Makefile` or open `fiat-repl` in the `xterm.js` terminal.\n\n'
+        'The editor highlights `.fi` syntax. The playground detects `Makefile` and `@try-*` directives.\n'
     )
 
     return Page(
         path='try/',
         title='Try in Browser',
-        description='Interactive Samples Explorer with CodeMirror 6 .fi syntax highlighting, Makefile detection, xterm.js terminal, fiat-repl, and on-demand unkernel Linux VM.',
+        description='Edit and assemble Fiat examples in the browser. Run Wasm output or open a Linux VM when the image is available.',
         nav='try',
         body=body,
         markdown=md,
