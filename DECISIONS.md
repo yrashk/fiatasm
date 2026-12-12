@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Vendor [Humanizer v4.0.0](https://github.com/blader/humanizer/tree/b48c832f0f809c1b5658edbb838c2521b72f2413) with its MIT license in `.agents/skills/humanizer/` (#154). A pinned copy keeps the writing guidance available offline in each checkout. Revisit the pin when an upstream revision improves the guidance for technical prose.
 - 2026-12-11. Bind the Wave 7 displacement mutations to their native arms in the final-round trace (`#79`). A lowering change could move the selected bit to a different instruction. Update the witness and its bit together when that arm's encoding changes.
 - 2026-12-11. Plant native encoding errors in the assembly-direction meanings check (`#79`). A decoder learned from a changed rule can reverse the same encoding error and leave a proof green. Check the changed source against an emulator and use the original decoder for Wave 7 byte mutations. Revisit when the decoder has a separately validated encoding reference.
 - 2026-12-11. Require the remaining native arms reached by the portable proof corpus (`#79`). Use independent operand sets for PC-relative addresses, immediate ALU forms, division, jumps and returns so other proved cases cannot fill a missing tuple. Update the required cases when a lowering changes its native path.

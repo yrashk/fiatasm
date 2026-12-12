@@ -1,6 +1,6 @@
 # ISA Contribution Protocol & Agentic Playbook
 
-Protocol and agentic instructions for contributing missing instruction coverage to an existing ISA or adding a new ISA to Fiat. Every contribution is delivered as a Pull Request against `master`.
+To add instructions or an ISA to Fiat, choose the track that fits your change and open a pull request against `master`.
 
 Read [`AGENTS.md`](../AGENTS.md), [`STATUS.md`](../STATUS.md), [`DECISIONS.md`](../DECISIONS.md) and [`docs/LESSONS.md`](LESSONS.md) before starting.
 
@@ -142,7 +142,7 @@ Complete Track B1 first. Then:
 
 ## 6. Agentic execution playbook
 
-Follow this loop when an agent executes a Track A, B1 or B2 task end-to-end:
+Use these steps for all three tracks.
 
 ### Phase 0 – Preflight
 1. Read `AGENTS.md`, `STATUS.md`, `DECISIONS.md`, `docs/LESSONS.md`, and this file.
