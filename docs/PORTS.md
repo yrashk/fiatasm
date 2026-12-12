@@ -34,6 +34,7 @@ Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model t
     fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT  # canonical model (docs/MODEL.md)
     fiat-<lang> --emit-code [--with RULES.fi]... IN.fi GEN  # generated code (docs/CODEGEN.md)
     fiat-<lang>-gen GEN OUT [ARG...]                         # build GEN's model and assemble
+    fiat-<lang> --query 'Q' [--with RULES.fi]... IN.fi OUT   # rule chains, encode, lookup (docs/QUERY.md)
 
 On success the command writes OUT and exits 0. On failure it prints `fiat: ` followed by the diagnostics and exits nonzero.
 
@@ -136,7 +137,7 @@ A port climbs in order. A level is done when its gate passes, not when its code 
 | L3 query | `--query`: statement -> rule chain and arm; encode one statement; rules by head, class or id (`docs/QUERY.md`) | `tests/query_check.py`: goldens shared across ports; `encode` agrees with `fiat0` |
 | L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
 
-All five ports are at L4. L3 queries are in the Python reference; the other four are in progress.
+All five ports are at L4, with L3 queries (`--query`) between them.
 
 ## The contract
 
@@ -166,7 +167,7 @@ All five ports are at L4. L3 queries are in the Python reference; the other four
 ## Adding a language
 
 1. Create `ports/<lang>/` with a `fiat-<lang>` wrapper script that builds on demand (cached) and then runs.
-2. Mirror `seed/fiat0.c` up to L2. Run `python3 tests/run.py ports/<lang>/fiat-<lang>` until it passes, then compare the three cores byte for byte with `build/fiat0`.
+2. Mirror `seed/fiat0.c` up to L2. `fiat-<lang>` is a wrapper script that builds the real binary on first use; to compare speed, save that binary (or the whole port tree, for script ports) before a change. Run `python3 tests/run.py ports/<lang>/fiat-<lang>` until it passes, then compare the three cores byte for byte with `build/fiat0`.
 3. Add `--dump-model` (`docs/MODEL.md`). Implement SHA-256 yourself if the standard library lacks it. Pass `python3 tests/model_check.py ports/python/fiat-py ports/<lang>/fiat-<lang>`.
 4. Add `--emit-code` and `fiat-<lang>-gen`, and pass `python3 tests/codegen_check.py ports/python/fiat-py ports/<lang>/fiat-<lang>`.
 5. Add the port to `PORTS` in the `Makefile`, guarded on its toolchain, and add a row to the tables above.

@@ -4,6 +4,7 @@
  * Unlike seed/fiat0.c this library has no global state: every world (the program and each
  * `use` unit) is its own struct, rules, shapes and nodes live in arrays indexed by id, and
  * fatal errors unwind with longjmp, so one process can run many builds.
+ * Also L3 (docs/QUERY.md): fp_query answers what a program's rules do.
  * Also L4 (docs/CODEGEN.md): fp_emit_code writes C that rebuilds a parsed model through fp_build.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
@@ -53,6 +54,9 @@ fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char 
  * HEAD@HASH, the first 8 hex digits of SHA-256 over the canonical lines (SPEC 11). */
 fp_result fp_dump_model(const char *path, int nover, char **overs, fp_read_fn read, void *user);
 void fp_result_free(fp_result *r);
+/* The answer to L3 query q (docs/QUERY.md: encode TEXT, line FILE:LINE, rules HEAD, class NAME,
+ * show ID) about path, run with args and overlays: on success data holds the canonical text. */
+fp_result fp_query(const char *path, const char *q, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user);
 
 /* ---- programs: parse, link, run (as ports/python/fiat/engine.py) ---- */
 typedef struct fp_program fp_program;

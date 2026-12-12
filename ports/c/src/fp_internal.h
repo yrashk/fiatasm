@@ -1,7 +1,7 @@
 /* fp_internal.h – the one internal header of the C port; the public API is include/fiatport.h.
  *
- * Layer: SPEC.md 1-6, 10.2, 12 and 15 (port levels L0-L2), the canonical model (L1, docs/MODEL.md)
- * and generated code (L4, docs/CODEGEN.md). Modules, in pipeline order:
+ * Layer: SPEC.md 1-6, 10.2, 12 and 15 (port levels L0-L2), the canonical model (L1, docs/MODEL.md),
+ * queries (L3, docs/QUERY.md) and generated code (L4, docs/CODEGEN.md). Modules, in pipeline order:
  *   mem.c      arenas, growable vectors and byte buffers
  *   world.c    operators, keywords, symbols, worlds, diagnostics, token comparison
  *   lex.c      one source line to tokens (L0)
@@ -13,6 +13,7 @@
  *   exec.c     statements, rule application and settling (L2)
  *   unit.c     `use` units, each built in its own world (SPEC 10.2)
  *   sha256.c, model.c   rule identity and the canonical model dump
+ *   query.c    L3 queries (docs/QUERY.md): the expansion tree a traced run records, and the answers
  *   program.c  the public entry points: parse, link, run, render
  *   build.c, codegen.c  generated code: the stream's reader (fp_build) and writer (fp_emit_code)
  *
@@ -155,6 +156,7 @@ struct Item {                                    /* a node waiting to run, with 
 /* ---------------------------------------------------------------- the context and worlds */
 typedef enum { JUMP_FATAL = 1, JUMP_DIAGNOSTICS = 2 } JumpKind;   /* longjmp values; fatal text in Ctx.fatal */
 typedef struct World World;
+typedef struct Trace Trace;                      /* query.c: the expansion tree being recorded */
 typedef struct {
   char **args; int nargs;                        /* arg(N), borrowed from fp_run's caller */
   VEC(char *) src_overlays;                      /* `with "path"` files, owned */
@@ -186,6 +188,7 @@ struct World {
   int32_t shapes_head, overshapes, scope, under; /* shape chains; current label; rule an arm runs under */
   i64 cell, count; const char *dyn;              /* top-level cell; rule-path counter and path */
   u64 line_gen, line_gens;                       /* per-window line cache generation, 0 outside a window */
+  Trace *trace;                                  /* an L3 query's recorder (query.c), NULL in a normal build */
 };
 
 /* ---------------------------------------------------------------- world.c */
@@ -261,11 +264,33 @@ fp_span item_line(World *w, const Item *i);
 void apply_shape(World *w, const Fit *fit, int depth);
 void exec(World *w, int32_t node, const Scope *sc, int depth);
 void settle(World *w, const int32_t *top, i64 ntop, int32_t lastover);
+/* Rule chains per head, as apply walks them: overlay rules first (linked once), then this round's
+ * program rules, newest first. -1: none. */
+static inline int32_t first_rule(World *w, int32_t head) {
+  const Sym *y = sym(w, head);
+  return y->over >= 0 ? y->over : y->rules_round == w->round ? y->rules : -1;
+}
+static inline int32_t rule_below(World *w, int32_t r, int32_t head) {
+  const fp_rule *x = &w->rules.v[r];
+  return x->older >= 0 ? x->older : x->over && sym(w, head)->rules_round == w->round ? sym(w, head)->rules : -1;
+}
 void load_unit(World *w, const char *path, int32_t prefix, int depth, fp_where at);
 
 /* ---------------------------------------------------------------- sha256.c, model.c */
 void sha256_hex8(const void *d, size_t n, char out[9]);   /* the first 8 hex digits of SHA-256 */
 void dump_model(World *w, Buf *b, const Ids *top, const Ids *over);
+void model_toks(Buf *b, World *w, const fp_tok *t, i64 n);   /* tokens as the model prints them */
+void model_where(Buf *b, fp_where at);                         /* FILE:LINE */
+void model_node(Buf *b, World *w, int32_t node, int depth);   /* one node's model, depth levels in */
+void model_id(Buf *b, World *w, int kind, int32_t id);        /* HEAD@ID of rule or shape id (kind FP_RULE, FP_SHAPE) */
+
+/* ---------------------------------------------------------------- query.c: the recorder's hooks */
+/* Called only while w->trace is set: a statement as instantiated (pop after it ran), a shape
+ * window (pop after its body), and the rule and arm index (from 0) that took the open statement. */
+void trace_stmt(World *w, fp_span t);
+void trace_shape(World *w, const Fit *fit);
+void trace_pop(World *w);
+void trace_rule(World *w, int32_t rule, int arm);
 
 /* ---------------------------------------------------------------- program.c */
 struct fp_program {
@@ -274,5 +299,6 @@ struct fp_program {
   bool linked; int32_t lastover;                 /* oldest overlay shape, -1 none */
 };
 fp_program *program_new(fp_read_fn read, void *user);
+uint8_t *read_file(void *user, const char *path, int64_t *n);   /* the file device: fp_read_fn over stdio */
 char *fatal_text(Ctx *c, JumpKind how);          /* malloc'd diagnostics for a longjmp of kind how */
 #endif

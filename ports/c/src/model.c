@@ -14,7 +14,7 @@ static void end_line(Buf *b, size_t from) {
 }
 static void indent(Buf *b, int depth) { for (int i = 0; i < depth; i++) buf_put(b, "  ", 2); }
 static void put_sym(Buf *b, World *w, int32_t s) { buf_put(b, sym(w, s)->name, (size_t)sym(w, s)->len); }
-static void put_where(Buf *b, fp_where at) { buf_puts(b, at.file); buf_printf(b, ":%lld", (long long)at.line); }
+void model_where(Buf *b, fp_where at) { buf_puts(b, at.file); buf_printf(b, ":%lld", (long long)at.line); }
 
 static void quote(Buf *b, const uint8_t *s, i64 n) {
   buf_put(b, "\"", 1);
@@ -26,7 +26,6 @@ static void quote(Buf *b, const uint8_t *s, i64 n) {
   buf_put(b, "\"", 1);
 }
 
-static void put_toks(Buf *b, World *w, const fp_tok *t, i64 n);
 static void put_tok(Buf *b, World *w, const fp_tok *x) {
   switch (x->k) {
     case FP_NUM: buf_printf(b, "%lld", (long long)x->v); break;
@@ -34,10 +33,10 @@ static void put_tok(Buf *b, World *w, const fp_tok *x) {
     case FP_OP: buf_puts(b, *x->op ? x->op : "\\x00"); break;
     case FP_STR: quote(b, x->p, x->n); break;
     case FP_POS: buf_printf(b, "$%lld", (long long)x->v); break;
-    default: buf_put(b, "( ", 2); put_toks(b, w, x->p, x->n); buf_puts(b, x->n ? " )" : ")");
+    default: buf_put(b, "( ", 2); model_toks(b, w, x->p, x->n); buf_puts(b, x->n ? " )" : ")");
   }
 }
-static void put_toks(Buf *b, World *w, const fp_tok *t, i64 n) {
+void model_toks(Buf *b, World *w, const fp_tok *t, i64 n) {
   for (i64 i = 0; i < n; i++) {
     if (i) buf_put(b, " ", 1);
     put_tok(b, w, &t[i]);
@@ -64,21 +63,20 @@ static void put_meaning_lines(Buf *b, World *w, const Meaning *m, int depth) {
     const fp_span *l = &m->lines.v[i];
     if (isid(&l->t[0], KW_END)) depth--;
     indent(b, depth - isid(&l->t[0], KW_ELSE));
-    put_toks(b, w, l->t, l->n);
+    model_toks(b, w, l->t, l->n);
     buf_put(b, "\n", 1);
     if (isid(&l->t[0], KW_IF)) depth++;
   }
 }
 
-static void put_node(Buf *b, World *w, int32_t id, int depth);
-static void put_body(Buf *b, World *w, const int32_t *v, i64 n, int depth) { for (i64 i = 0; i < n; i++) put_node(b, w, v[i], depth); }
+static void put_body(Buf *b, World *w, const int32_t *v, i64 n, int depth) { for (i64 i = 0; i < n; i++) model_node(b, w, v[i], depth); }
 
 /* The lines a rule's identity hashes: the pattern, then each arm's guard and body. */
 static void rule_text(Buf *b, World *w, const fp_rule *r) {
   buf_puts(b, "  pat "); put_pattern(b, w, r->pat, r->np); buf_put(b, "\n", 1);
   for (int i = 0; i < r->na; i++) {
     size_t from = b->n;
-    buf_puts(b, "  arm "); put_toks(b, w, r->arm[i].guard.t, r->arm[i].guard.n); end_line(b, from);
+    buf_puts(b, "  arm "); model_toks(b, w, r->arm[i].guard.t, r->arm[i].guard.n); end_line(b, from);
     put_body(b, w, r->arm[i].body, r->arm[i].nbody, 2);
   }
 }
@@ -98,24 +96,36 @@ static void shape_text(Buf *b, World *w, const fp_shape *s) {
       buf_put(b, "\n", 1);
     }
   }
-  if (s->guard.n) { buf_puts(b, "  guard "); put_toks(b, w, s->guard.t, s->guard.n); buf_put(b, "\n", 1); }
+  if (s->guard.n) { buf_puts(b, "  guard "); model_toks(b, w, s->guard.t, s->guard.n); buf_put(b, "\n", 1); }
   buf_puts(b, "  body\n");
   put_body(b, w, s->body, s->nbody, 2);
+}
+
+/* The identity lines of rule or shape id (kind FP_RULE or FP_SHAPE) into text, and HEAD@ID into b. */
+static void identity(Buf *b, Buf *text, World *w, int kind, int32_t id) {
+  int32_t head;
+  if (kind == FP_RULE) { rule_text(text, w, &w->rules.v[id]); head = w->rules.v[id].pat[0].t.sym; }
+  else { shape_text(text, w, &w->shapes.v[id]); head = w->shapes.v[id].l[0].pat[0].t.sym; }
+  char hex[9];
+  sha256_hex8(text->d, text->n, hex);
+  put_sym(b, w, head);
+  buf_printf(b, "@%s", hex);
+}
+
+void model_id(Buf *b, World *w, int kind, int32_t id) {
+  Buf text = {0};
+  identity(b, &text, w, kind, id);
+  free(text.d);
 }
 
 /* rule|shape HEAD@ID FILE:LINE, the identity lines re-indented, the meaning, end. */
 static void put_definition(Buf *b, World *w, const fp_node *n, int depth) {
   Buf text = {0};
-  int32_t head;
-  if (n->k == FP_RULE) { rule_text(&text, w, &w->rules.v[n->id]); head = w->rules.v[n->id].pat[0].t.sym; }
-  else { shape_text(&text, w, &w->shapes.v[n->id]); head = w->shapes.v[n->id].l[0].pat[0].t.sym; }
-  char id[9];
-  sha256_hex8(text.d, text.n, id);
   indent(b, depth);
   buf_puts(b, n->k == FP_RULE ? "rule " : "shape ");
-  put_sym(b, w, head);
-  buf_printf(b, "@%s ", id);
-  put_where(b, n->w);
+  identity(b, &text, w, n->k, n->id);
+  buf_put(b, " ", 1);
+  model_where(b, n->w);
   buf_put(b, "\n", 1);
   for (size_t i = 0; i < text.n;) {
     const char *e = memchr(text.d + i, '\n', text.n - i);
@@ -125,22 +135,22 @@ static void put_definition(Buf *b, World *w, const fp_node *n, int depth) {
   }
   if (n->k == FP_RULE && w->rules.v[n->id].means >= 0) {   /* outside identity: the meaning is not the rule */
     const Meaning *m = &w->meanings.v[w->rules.v[n->id].means];
-    indent(b, depth + 1); buf_puts(b, "means "); put_where(b, m->at); buf_put(b, "\n", 1);
+    indent(b, depth + 1); buf_puts(b, "means "); model_where(b, m->at); buf_put(b, "\n", 1);
     put_meaning_lines(b, w, m, depth + 2);
   }
   indent(b, depth); buf_puts(b, "end\n");
   free(text.d);
 }
 
-static void put_node(Buf *b, World *w, int32_t id, int depth) {
+void model_node(Buf *b, World *w, int32_t id, int depth) {
   const fp_node *n = &w->nodes.v[id];
   size_t from = b->n;
   switch (n->k) {
     case FP_STMT:
-      indent(b, depth); buf_puts(b, "stmt "); put_toks(b, w, n->t.t, n->t.n); end_line(b, from);
+      indent(b, depth); buf_puts(b, "stmt "); model_toks(b, w, n->t.t, n->t.n); end_line(b, from);
       break;
     case FP_IF:
-      indent(b, depth); buf_puts(b, "if "); put_toks(b, w, n->t.t, n->t.n); end_line(b, from);
+      indent(b, depth); buf_puts(b, "if "); model_toks(b, w, n->t.t, n->t.n); end_line(b, from);
       put_body(b, w, n->a, n->na, depth + 1);
       if (n->nb) { indent(b, depth); buf_puts(b, "else\n"); put_body(b, w, n->b, n->nb, depth + 1); }
       indent(b, depth); buf_puts(b, "end\n");
@@ -152,8 +162,8 @@ static void put_node(Buf *b, World *w, int32_t id, int depth) {
 /* A state or slice declaration, or a meaning not attached to a rule. */
 static void put_extra(Buf *b, World *w, const Extra *x) {
   size_t from = b->n;
-  put_sym(b, w, x->kind); buf_put(b, " ", 1); put_where(b, x->at);
-  if (x->meaning < 0) { buf_put(b, " ", 1); put_toks(b, w, x->toks.t, x->toks.n); end_line(b, from); return; }
+  put_sym(b, w, x->kind); buf_put(b, " ", 1); model_where(b, x->at);
+  if (x->meaning < 0) { buf_put(b, " ", 1); model_toks(b, w, x->toks.t, x->toks.n); end_line(b, from); return; }
   const Meaning *m = &w->meanings.v[x->meaning];
   if (m->pat) { buf_put(b, " ", 1); put_pattern(b, w, m->pat, m->np); }
   buf_put(b, "\n", 1);

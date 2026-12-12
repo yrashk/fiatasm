@@ -144,3 +144,6 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Time a refactor against its own old binary, interleaved.** With five agents and a gate on one machine, the ratio-to-`fiat0` baseline flagged the refactored Rust port 1.55x slower on a64; an interleaved A/B against the saved pre-change binary showed it 0.84x. Save the binary before starting and use `tools/port_perf.py --against OLD PORT`. When even that is noisy, count instructions: `valgrind --tool=cachegrind --cache-sim=no` (or `lackey --basic-counts=yes`) is deterministic to about 2%; the C and TS agents settled their doubts that way (`#157`).
   - Learned during the idiomatic pass of the ports.
+
+- **Splitting a hot function to add a hook costs instructions.** Adding L3 trace hooks, the C port first moved `exec`'s statement body into its own function: +0.5% instructions on rv64 from lost inlining. Keeping one function with a null check before and after cost 0.15%. Measure hooks in hot paths with cachegrind `Ir`, not wall time.
+  - Learned during L3 queries.

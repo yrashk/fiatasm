@@ -7,7 +7,9 @@
  * newest rule for a statement's head whose pattern matches and the first arm whose guard holds,
  * at or above the ratchet floor recorded for this rule path (SPEC 6); `next` continues below the
  * rule an arm runs under. Rule paths (World.dyn) name each expansion: "" at top level, then
- * ".N" per rule application or shape expansion. Nesting deeper than MAX_DEPTH is fatal. */
+ * ".N" per rule application or shape expansion. Nesting deeper than MAX_DEPTH is fatal.
+ * While World.trace is set (an L3 query, query.c), exec reports each statement, apply_shape each
+ * window and apply the rule and arm it took; a normal build pays one null check at each. */
 #include "fp_internal.h"
 
 static void run_items(World *w, Item *it, i64 n, int depth);
@@ -30,6 +32,7 @@ static void run_body(World *w, const int32_t *v, i64 nv, const Scope *sc, int de
 }
 
 void apply_shape(World *w, const Fit *fit, int depth) {
+  if (w->trace) trace_shape(w, fit);
   if (depth > MAX_DEPTH) die(w, w->at, "rules nest too deep");
   const char *was = w->dyn, *me = rule_path(w, w->dyn, w->count++);
   i64 saved = w->count;
@@ -38,6 +41,7 @@ void apply_shape(World *w, const Fit *fit, int depth) {
   Scope sc = {fit->caps, true, w->pos, me};
   run_body(w, s->body, s->nbody, &sc, depth + 1);
   w->count = saved; w->dyn = was;
+  if (w->trace) trace_pop(w);
 }
 
 /* NAME... alone, captured: the captured statements in its place. */
@@ -68,16 +72,6 @@ static void run_items(World *w, Item *it, i64 n, int depth) {
 }
 
 /* ---------------------------------------------------------------- rules */
-/* Rule chains per head: overlay rules first (linked once), then this round's program rules. */
-static int32_t first_rule(World *w, int32_t head) {
-  const Sym *y = sym(w, head);
-  return y->over >= 0 ? y->over : y->rules_round == w->round ? y->rules : -1;
-}
-static int32_t rule_below(World *w, int32_t r, int32_t head) {
-  const fp_rule *x = &w->rules.v[r];
-  return x->older >= 0 ? x->older : x->over && sym(w, head)->rules_round == w->round ? sym(w, head)->rules : -1;
-}
-
 /* Apply the rules for t's head; skip >= 0: only rules below it (`next`). */
 static void apply(World *w, fp_span t, int depth, int32_t skip) {
   int32_t head = t.t[0].sym, r = first_rule(w, head);
@@ -107,6 +101,7 @@ static void apply(World *w, fp_span t, int depth, int32_t skip) {
         else diag(w, "guard: unknown value");    /* true for now; fatal if it never resolves */
       }
       if (idx != sym(w, floor_sym)->floor && idx) { sym(w, floor_sym)->floor = idx; w->changed = w->moved = true; }
+      if (w->trace) trace_rule(w, r, i);
       const char *was = w->dyn;
       i64 saved = w->count;
       int32_t held = w->under;
@@ -214,39 +209,41 @@ void exec(World *w, int32_t node, const Scope *sc, int depth) {
   }
   if (n->k != FP_STMT) die(w, n->w, "rule inside a block");
   fp_span t = inst(w, n->t, sc);
-  if (!t.n || t.t[0].k != FP_ID) { diag(w, "statement begins with a word"); return; }
-  int32_t h = t.t[0].sym;
-  fp_span rest = cut(t, 1, t.n);
-  if (t.n == 2 && isop(&t.t[1], OP_COLON)) {     /* LABEL: */
+  if (w->trace) trace_stmt(w, t);                /* an L3 query records the statement (query.c) */
+  int32_t h = t.n && t.t[0].k == FP_ID ? t.t[0].sym : -1;
+  if (h < 0) diag(w, "statement begins with a word");
+  else if (t.n == 2 && isop(&t.t[1], OP_COLON)) {   /* LABEL: */
     decree(w, h, w->pos, 1, -1);
     w->flow++;
     if (!*sc->path && !t.t[0].local) w->scope = h;
-    return;
-  }
-  switch (h) {
-    case KW_LET: stmt_let(w, t); break;
-    case KW_EMIT: stmt_emit(w, rest); break;
-    case KW_FILL: stmt_fill(w, rest); break;
-    case KW_ORG: {
-      Val v = eval(w, rest);
-      if (v.st == V_INT) { w->org = v.v; w->has_org = true; }
-      else diag(w, "org: unknown");
-      break;
+  } else {
+    fp_span rest = cut(t, 1, t.n);
+    switch (h) {
+      case KW_LET: stmt_let(w, t); break;
+      case KW_EMIT: stmt_emit(w, rest); break;
+      case KW_FILL: stmt_fill(w, rest); break;
+      case KW_ORG: {
+        Val v = eval(w, rest);
+        if (v.st == V_INT) { w->org = v.v; w->has_org = true; }
+        else diag(w, "org: unknown");
+        break;
+      }
+      case KW_ASSERT: {
+        i64 i = 0;
+        Val v = eval(w, next_item(rest, &i));
+        if (v.st != V_INT) diag(w, "assert: unknown");
+        else if (!v.v) diag(w, "assert failed");
+        break;
+      }
+      case KW_GHOST: set_ghost(w, t); break;
+      case KW_NEXT:                                /* outside an arm, `next` is an ordinary statement */
+        if (t.n > 1 && w->under >= 0 && t.t[1].k == FP_ID) apply(w, rest, depth, w->under);
+        else apply(w, t, depth, -1);
+        break;
+      default: apply(w, t, depth, -1);
     }
-    case KW_ASSERT: {
-      i64 i = 0;
-      Val v = eval(w, next_item(rest, &i));
-      if (v.st != V_INT) diag(w, "assert: unknown");
-      else if (!v.v) diag(w, "assert failed");
-      break;
-    }
-    case KW_GHOST: set_ghost(w, t); break;
-    case KW_NEXT:                                /* outside an arm, `next` is an ordinary statement */
-      if (t.n > 1 && w->under >= 0 && t.t[1].k == FP_ID) apply(w, rest, depth, w->under);
-      else apply(w, t, depth, -1);
-      break;
-    default: apply(w, t, depth, -1);
   }
+  if (w->trace) trace_pop(w);
 }
 
 /* ---------------------------------------------------------------- settling */

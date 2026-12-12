@@ -8,7 +8,7 @@
  * and freed by fp_result_free. */
 #include "fp_internal.h"
 
-static uint8_t *read_file(void *user, const char *path, int64_t *n) {
+uint8_t *read_file(void *user, const char *path, int64_t *n) {
   (void)user;
   FILE *f = fopen(path, "rb");
   if (!f) return NULL;
