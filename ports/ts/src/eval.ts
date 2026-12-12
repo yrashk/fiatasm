@@ -35,7 +35,7 @@ export function commaItem(t: Toks, i: number): [Toks, number] {
 }
 
 /** Binary operators by precedence, loosest first. */
-const PREC: ReadonlyMap<string, number> = new Map([
+export const PREC: ReadonlyMap<string, number> = new Map([
   ['==', 1], ['!=', 1], ['<', 1], ['>', 1], ['<=', 1], ['>=', 1],
   ['|', 2], ['^', 3], ['&', 4], ['<<', 5], ['>>', 5],
   ['+', 6], ['-', 6], ['*', 7], ['/', 7], ['%', 7],

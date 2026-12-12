@@ -30,7 +30,7 @@ function tok(x: Tok): string {
   }
 }
 
-function quote(s: string): string {
+export function quote(s: string): string {
   let o = '"';
   for (const c of s) {
     const b = c.charCodeAt(0);
@@ -44,7 +44,7 @@ function quote(s: string): string {
 export const toks = (t: Toks): string => t.map(tok).join(' ');
 
 /** A pattern: the head bare, captures as NAME or NAME:CLASS, literal non-head words quoted. */
-function pattern(p: Pattern): string {
+export function pattern(p: Pattern): string {
   return p.map((q, i) => {
     if (!q.lit) return q.cap.name + (q.cls !== null ? ':' + q.cls.name : '');
     if (q.tok.kind === 'id' && i) return quote(q.tok.sym.name);
@@ -95,7 +95,7 @@ export function node(n: Node, ind: number, out: string[]): void {
 }
 
 /** Annotations (SPEC 13), outside identity: the header's, then each arm's, in source order. */
-function noteLines(notes: Notes, arms: readonly Arm[], ind: number, out: string[]): void {
+export function noteLines(notes: Notes, arms: readonly Arm[], ind: number, out: string[]): void {
   const sp = '  '.repeat(ind);
   for (const t of notes) out.push(rstrip(`${sp}note @${toks(t.slice(1))}`));
   arms.forEach((m, k) => {
@@ -151,7 +151,7 @@ function shapeText(s: Shape): string[] {
   return out;
 }
 
-const digest = (lines: readonly string[]): string => sha256(lines.map((l) => l + '\n').join('')).slice(0, 8);
+export const digest = (lines: readonly string[]): string => sha256(lines.map((l) => l + '\n').join('')).slice(0, 8);
 
 /** head@hash for a parsed Rule (SPEC 11). */
 export function ruleId(r: Rule): string {
