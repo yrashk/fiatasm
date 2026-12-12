@@ -35,6 +35,11 @@ emit 1, 1<2, 2<=1, 1==1, 1!=1, -1<0, 3>=3
 emit 1, 0-7/2, (0-7)/2, (0-7)%2, 7%-2
 ---
 fdfdff01
+=== division-by-minus-one
+emit 1, 7 % -1, 0-7 % -1
+emit 8, (0-9223372036854775807-1) / -1, 5 / -1
+---
+0000 0000000000000080 fbffffffffffffff
 === division-by-zero
 emit 1, 1/0
 --- ! division by zero

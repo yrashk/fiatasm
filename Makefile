@@ -159,6 +159,10 @@ PORTS = ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp
 ifneq ($(shell command -v cargo),)
 PORTS += ports/rust/fiat-rust
 endif
+NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
+ifeq ($(shell test "$(NODE_MAJOR)" -ge 22 2>/dev/null && echo y),y)
+PORTS += ports/ts/fiat-ts
+endif
 portcheck: fiat0
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for p in $(PORTS); do \
