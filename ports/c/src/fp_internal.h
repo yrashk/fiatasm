@@ -18,6 +18,8 @@
  *   program.c  the public entry points: parse, link, run, render
  *   build.c, codegen.c  generated code: the stream's reader (fp_build) and writer (fp_emit_code)
  *   encoder.c  generated encoders (docs/ENCODERS.md): rule database text to C99 (fp_emit_encoder)
+ *   means.c, ieee.c, simulate.c, smt.c   L5 meanings (docs/SIMULATE.md): their own flat reader, the
+ *              bound IR, exact IEEE 754, the interpreter and request loop, and the SMT-LIB2 export
  *
  * Where seed/fiat0.c's functions live now:
  *   lex -> lex.c lex            load -> load.c load          parse -> parse.c parse, parse_rule, parse_shape
@@ -315,4 +317,66 @@ struct fp_program {
 fp_program *program_new(fp_read_fn read, void *user);
 uint8_t *read_file(void *user, const char *path, int64_t *n);   /* the file device: fp_read_fn over stdio */
 char *fatal_text(Ctx *c, JumpKind how);          /* malloc'd diagnostics for a longjmp of kind how */
+
+/* ---------------------------------------------------------------- L5 meanings (docs/SIMULATE.md)
+ * A mirror of ports/python/fiat/{meanings,ieee754,simulate,smt}.py, function for function. Values are
+ * u64, wrapping. Errors (Python's MeansError) longjmp to MnLib.jb with the message in MnLib.err;
+ * the concrete operations instead return a status: 0 a value, 1 undefined (Python's None), -1 an
+ * error whose message is in *err. Everything a request builds lives in MnLib.tmp, reset per request. */
+typedef struct { char k; u64 n; const char *s; } MTok;          /* 'n' number, 'w' word, 's' string, 'o' op */
+typedef struct MX MX;
+/* Expressions, k: 'k' constant n, 'v' name s, 'f' file s[a], 'u' unary s a, 'b' binary s a b, 'c' call s
+ * args, 'r' register (file s, index n, lo, bits, mode), 's' scalar s, 't' temporary s, 'p' pc,
+ * 'n' pc.next, 'x' undefined. */
+struct MX { char k; const char *s; u64 n; i64 lo, bits; const char *mode; MX *a, *b, **args; int na; };
+typedef struct MS MS;
+typedef struct { MS **v; int n; } MBody;
+/* Statements, k: 'T' trap s, 'S' store e e2 e3, 's' set s = e, 'F' setf s[e] = e2, 'I' if e th el,
+ * 'R' wreg (file s, idx, lo, bits, mode) = e, 'W' wst s = e, 'M' wtmp s = e, 'P' wpc e. */
+struct MS { char k; const char *s; u64 idx; i64 lo, bits; const char *mode; MX *e, *e2, *e3; MBody th, el; };
+typedef struct { const char **k; u64 *v; u64 cap, n; } MMap;  /* string -> u64, open addressing */
+bool mmap_get(const MMap *m, const char *k, u64 *v);
+void mmap_put(MMap *m, const char *k, u64 v);
+void mmap_free(MMap *m);
+typedef struct { const char *name; u64 n; bool has_zero; u64 zero; } MFile;
+typedef struct { const char *name; u64 bits; } MScalar;
+typedef struct { const char *cls; u64 v; } MReg;
+typedef struct { const char *file; i64 lo, bits; const char *mode; } MSlice;
+typedef struct { bool lit; MTok t; const char *name, *cls; } MPat;   /* a literal, or a capture (cls NULL: plain) */
+typedef struct { MPat *pat; int np; MBody body; const char *where; } MMeaning;
+typedef struct { const char *where, *file, *head; MPat *pat; int np; MMeaning *meaning; } MRule;
+typedef VEC(int) MInts;
+typedef struct MnLib {
+  Arena perm, tmp;                               /* the library; one request */
+  VEC(MReg) regs; MMap regi;                     /* register names, definition order; name -> index */
+  MMap lets;                                     /* constants */
+  VEC(MFile) files; MMap filei;                  /* state files, declaration order */
+  VEC(MScalar) scalars; MMap scali;
+  VEC(MSlice) slices; MMap slicei;               /* by register class */
+  VEC(MRule) rules; VEC(MMeaning *) stand;       /* rules; standalone meanings */
+  VEC(MInts) heads; MMap byhead, standhead;      /* head -> index into heads: rules, standalone meanings */
+  MMap seen;                                     /* normalized paths read */
+  jmp_buf *jb; Buf err;
+} MnLib;
+typedef struct { const char *name; int lo, hi; } MCap;
+typedef struct { MTok *t; int n; MCap *caps; int ncaps; } MFound;
+
+void mn_fail(MnLib *L, const char *f, ...) FP_NORETURN FP_PRINTF(2, 3);
+void mn_printf(Buf *b, const char *f, ...) FP_PRINTF(2, 3);   /* buf_printf without truncation */
+bool mn_load(MnLib *L, const char *paths);       /* comma-separated; false: L->err holds the message */
+void mn_free(MnLib *L);
+MMeaning *mn_find(MnLib *L, const char *stmt, bool portable, MFound *f);   /* NULL: no meaning */
+MBody mn_bind(MnLib *L, MMeaning *m, MFound *f, u64 pc);                   /* labels: $ = pc */
+void mn_ir(Buf *b, MBody body);                  /* the IR in Python notation (fm_ir_repr) */
+u64 mn_unop(const char *o, u64 a);
+int mn_binop(const char *o, u64 a, u64 b, u64 *r, Buf *err);
+int mn_call(const char *f, const u64 *a, int n, u64 *r, Buf *err);
+int mn_ieee_arity(const char *f);                /* -1: not an IEEE 754 builtin */
+int mn_ieee_call(const char *f, bool exc, const u64 *x, int n, u64 *r, Buf *err);
+u64 mn_ieee_canon(u64 w);
+bool mn_known_file(MnLib *L, const char *f, u64 i);
+int mn_file_index(MnLib *L, const char *f);      /* -1: none */
+int mn_scalar_index(MnLib *L, const char *n);
+/* smt.c: the SMT-LIB2 script of a bound meaning; longjmps to L->jb on an error. */
+void mn_smt(MnLib *L, Buf *out, MBody ir, u64 here, u64 size, const char *stmt, const char *where);
 #endif

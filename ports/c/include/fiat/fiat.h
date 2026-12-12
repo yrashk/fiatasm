@@ -8,6 +8,7 @@
  * Also L3 (docs/RULEDB.md): fp_rule_db learns a library's encoding forms from probe builds.
  * Also L4 (docs/CODEGEN.md): fp_emit_code writes C that rebuilds a parsed model through fp_build.
  * Also L4 (docs/ENCODERS.md): fp_emit_encoder writes C encoders from a rule database.
+ * Also L5 (docs/SIMULATE.md): fp_meanings binds, simulates and exports to SMT-LIB2 a library's meanings.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
 #ifndef FIAT_FIAT_H
@@ -93,4 +94,10 @@ fp_result fp_emit_code(fp_program *p, const char *src);
 typedef struct { const int64_t *code; int64_t ncode; const char *pool; int64_t npool; } fp_gen;
 /* The program g describes, unlinked, as fp_parse's before linking. NULL and *diag if g is malformed. */
 fp_program *fp_build(const fp_gen *g, fp_read_fn read, void *user, char **diag);
+
+/* ---- meanings (L5, docs/SIMULATE.md) ---- */
+/* fiat-c --meanings LIB[,LIB...] [--smt STATEMENT [PC [SIZE]] [--portable]], given the arguments after
+ * --meanings: answers IR, RUN and SMT requests from stdin on stdout, or prints one SMT-LIB2 script.
+ * Returns the exit status. */
+int fp_meanings(int argc, char **argv);
 #endif
