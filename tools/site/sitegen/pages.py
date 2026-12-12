@@ -106,14 +106,14 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
             f'<td>{render_inline(m["evidence"], "")}</td></tr>'
         )
 
-    intro = ('Fiat is a self-hosted macro assembler. Libraries define its instruction sets, '
-             'binary formats and types using the same rule language that implements Lira.')
+    intro = ('Fiat is a macro assembler that can assemble its own source. '
+             'It is written in Lira, a portable assembly language. '
+             'Fiat uses rules to define Lira, instruction sets, binary formats and types.')
     clone_cmd = 'git clone https://github.com/yrashk/fiatasm && cd fiatasm && make check'
 
     body = f'''
 <section class="hero">
   <div>
-    <p class="kicker">0x00 // ASSEMBLY BY DECREE</p>
     <h1>Fiat Assembler<span class="hero-dot">.</span></h1>
     <p class="lead">{intro}</p>
     <div class="btn-row">
@@ -177,15 +177,15 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     <span class="tel-s">Operand proofs and CPU model checks</span>
   </div>
   <div class="tel-cell">
-    <span class="tel-k">Decreed Rules</span>
+    <span class="tel-k">Rules</span>
     <span class="tel-v">{metrics["rule_count"]}</span>
     <span class="tel-s">{metrics["isas_implemented"]}+{metrics["isas_planned"]} ISAs &middot; {metrics["from_count"]} @from</span>
   </div>
 </section>
 
 <section class="xray-panel ds-panel" id="xray-panel" aria-labelledby="xray-heading">
-  <p class="kicker" style="margin-bottom:4px">0x01 // EXPLAINABLE FIRST (--WHY)</p>
-  <h2 id="xray-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Byte Provenance X-Ray</h2>
+  <p class="kicker" style="margin-bottom:4px">0x01 // --WHY</p>
+  <h2 id="xray-heading" style="margin:0 0 6px;padding:0;border:0;font-size:21px">Byte provenance</h2>
   <p class="lead" style="margin:0 0 8px;font-size:14px">Choose an instruction in the byte ribbon to see its encoding rule and manual citation. The jump example also shows the ratchet arm Fiat selected.</p>
   <div class="xray-ribbon" id="xray-ribbon"></div>
   <div class="xray-trace" id="xray-trace"></div>
@@ -193,15 +193,14 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 
 <section class="lira-panel ds-panel" aria-labelledby="lira-heading">
   <div>
-    <p class="kicker" style="margin-bottom:6px">0x02 // ETYMOLOGY &amp; ARCHITECTURE</p>
-    <h2 id="lira-heading">By decree, on Lira.</h2>
-    <p>In Latin, <strong>fiat</strong> means &ldquo;let it be done&rdquo;. Fiat uses rules to define targets such as x86-64, AArch64 and RISC-V, and output formats such as ELF and Mach-O.</p>
-    <p>Lira, named for the former Italian currency, is the portable assembly language Fiat is written in. Target libraries translate the same Lira instruction into native instructions or Lira bytecode on the Wasm host.</p>
+    <h2 id="lira-heading">Lira across targets</h2>
+    <p>Target libraries translate the same Lira instruction into native instructions or, on the Wasm host, Lira bytecode.</p>
+    <p>In Latin, <em>fiat</em> means &ldquo;let it be done&rdquo;. Lira is named for Italy&rsquo;s former currency. Together the names are a nod to fiat money.</p>
     <div class="lira-quote">Select a Lira instruction to compare its encodings.</div>
   </div>
   <div class="exchange-box">
     <div class="exchange-bar">
-      <span class="mono" style="font-size:11px;color:var(--ink-muted)">LIRA // EXCHANGE RATE</span>
+      <span class="mono" style="font-size:11px;color:var(--ink-muted)">TARGET ENCODINGS</span>
       <div class="exchange-tabs">{"".join(ex_tabs)}</div>
     </div>
     {"".join(ex_panels)}
@@ -253,7 +252,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 </div>
 '''
 
-    md = f'''# fiatasm – Assembly by decree
+    md = f'''# Fiat Assembler
 
 {intro}
 
@@ -266,15 +265,16 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
 - Conformance cases: **{metrics["conformance_cases"]}**
 - ISAs tracked: **{metrics["isas_implemented"]} implemented + {metrics["isas_planned"]} planned** ({metrics["isa_spec_covered"]} spec mnemonics, {metrics["rule_count"]} rules across {metrics["lib_count"]} libraries)
 
-## By decree, on Lira
-In Latin, *fiat* means "let it be done". Fiat uses rules to define targets such as x86-64, AArch64 and RISC-V, and output formats such as ELF and Mach-O.
+## Lira across targets
 
-Lira, named for the former Italian currency, is the portable assembly language Fiat is written in. Target libraries translate the same Lira instruction into native instructions or Lira bytecode on the Wasm host.
+Target libraries translate the same Lira instruction into native instructions or, on the Wasm host, Lira bytecode.
+
+In Latin, *fiat* means "let it be done". Lira is named for Italy’s former currency. Together the names are a nod to fiat money.
 '''
 
     return Page(
         path='',
-        title='What it is',
+        title='Fiat Assembler',
         description=intro,
         nav='home',
         body=body,
@@ -601,7 +601,7 @@ def not_found_page() -> Page:
         title='Not Found',
         description='Page not found on fiatasm.org.',
         nav='',
-        body='<p class="kicker">0x404 // NOT FOUND</p><h1>Page not found.</h1><p class="lead">No rule matched that address.</p><a class="btn btn-primary" href="/">Return home &rarr;</a>',
+        body='<p class="kicker">0x404 // NOT FOUND</p><h1>Page not found.</h1><p class="lead">Check the URL for typos.</p><a class="btn btn-primary" href="/">Return home &rarr;</a>',
         markdown='# 404 Not Found\n',
         llms_section='Optional',
     )
