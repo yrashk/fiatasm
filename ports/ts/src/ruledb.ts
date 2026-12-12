@@ -25,12 +25,16 @@ import type { Frame } from './query.ts';
 import { isMany } from './tokens.ts';
 import type { Reader } from './world.ts';
 
-export const VERSION = 'fiat-ruledb 1';
+export const VERSION = 'fiat-ruledb 2';
 const AT = 0x10000n, AT2 = 0x11000n;   // where probes sit; the second tells pc-relative forms
+const AT3 = 0x12344n;                  // where relative forms are checked again: not page aligned, so `$ & -4096` shows
 const SEEDS = [0n, 1n, 2n, 4n, 8n];     // number operands at base: the first the library accepts
 const MAX_FORMS = 32;                   // forms learned per rule
 const BITS = 8;                         // bits of a number operand probed per step
 const M64 = (1n << 64n) - 1n;
+
+/** v wrapped to a signed 64-bit value. */
+const s64 = (v: bigint): bigint => BigInt.asIntN(64, v);
 
 /** A 64-bit value as a Fiat number: hex, negative with a minus. */
 export function num(v: bigint): string {
@@ -154,16 +158,25 @@ interface Op { readonly name: string; readonly pos: number; readonly cls: string
 
 class Form {
   pc = false;
-  readonly cols: Map<number, Uint8Array>[] = [];
-  readonly regs: string[][] = [];
-  readonly neg: (bigint | null)[] = [];
-  readonly sign: (Uint8Array | null)[] = [];
+  cols: Map<number, Uint8Array>[] = [];
+  regs: string[][] = [];
+  neg: (bigint | null)[] = [];
+  sign: (Uint8Array | null)[] = [];
   linear = true;
-  readonly rule: Rule; readonly k: number; readonly sig: string; readonly base: bigint[]; readonly bytes: Uint8Array;
+  rel = -1;                       // the relative operand of a pc form, or -1
+  bias = 0n;                      // K: its offset counts from the statement's address + K
+  off = 0n;                       // its base offset: its base value - (AT + K)
+  readonly rule: Rule; readonly k: number; readonly sig: string; base: bigint[]; bytes: Uint8Array;
   readonly ops: readonly Op[];
   constructor(rule: Rule, k: number, sig: string, base: bigint[], bytes: Uint8Array, ops: readonly Op[]) {
     this.rule = rule; this.k = k; this.sig = sig; this.base = base; this.bytes = bytes; this.ops = ops;
   }
+
+  /** Operand j's base in the space it is learned in: the offset for the relative operand. */
+  b0(j: number): bigint { return j === this.rel ? this.off : this.base[j]; }
+
+  /** The value operand j takes for x in its learned space, in a statement at at. */
+  at(j: number, x: bigint, at: bigint = AT): bigint { return j === this.rel ? s64(at + this.bias + x) : x; }
 }
 
 /** A probe that kept its form's path: kind, operand, the value or bit, its bytes. */
@@ -188,6 +201,11 @@ function mask(cols: ReadonlyMap<number, Uint8Array>): bigint {
   let m = 0n;
   for (const i of cols.keys()) m |= 1n << BigInt(i);
   return m;
+}
+/** The bits below the highest learned bit that are not learned: a negative value must keep the base's. */
+function gaps(cols: ReadonlyMap<number, Uint8Array>): bigint {
+  if (!cols.size) return 0n;
+  return ((1n << BigInt(Math.max(...cols.keys()))) - 1n) & ~mask(cols);
 }
 /** Base bytes with the columns of the set bits of d; null when a bit has no column. */
 function pred(f: Form, cols: ReadonlyMap<number, Uint8Array>, d: bigint): Uint8Array | null {
@@ -305,72 +323,102 @@ class Learner {
     gen.push(f);
   }
 
-  /** A form's probes, step by step: yields probe lists and is sent the answers (ruledb.py's steps). */
+  /** A form's probes, step by step: yields probe lists and is sent the answers (ruledb.py's steps: step 1
+   * with the pc and moved-base probes; a pc form with a moved base learns again over its relative operand's
+   * offset, with K = 0 and then K = the byte count). */
   *steps(f: Form, n: number, seedsOf: Seed[]): Steps {
     const lib = this.lib, ops = f.ops;
     let seq = 0;
-    const hits: Hit[] = [];
-    const bitLo = new Map<number, number>();
-    ops.forEach((o, j) => { if (o.cls === null) bitLo.set(j, 0); });
-    const negLo = new Map(bitLo);
-    const seen = new Map<number, boolean>([...bitLo.keys()].map((j) => [j, false]));
-    let plan: Plan[] = [['pc', -1, 0n, f.base, AT2]];
-    ops.forEach((o, j) => {
-      if (o.cls !== null) for (const [v] of this.cls(o.cls)) if (v !== f.base[j]) plan.push(['reg', j, v, put(f.base, j, v), AT]);
-    });
-    let firstStep = true;
-    for (;;) {
-      for (const j of [...bitLo.keys()].sort((a, b) => a - b)) {
-        const lo = bitLo.get(j) ?? 0;
-        for (let b = lo; b < Math.min(lo + BITS, 64); b++) plan.push(['bit', j, BigInt(b), put(f.base, j, f.base[j] ^ (1n << BigInt(b))), AT]);
-      }
-      for (const j of [...negLo.keys()].sort((a, b) => a - b)) {
-        const lo = negLo.get(j) ?? 0;
-        for (let b = lo; b < Math.min(lo + BITS, 64); b++) plan.push(['neg', j, BigInt(b), put(f.base, j, -(1n << BigInt(b))), AT]);
-      }
-      const res: (Answer | null)[] = yield plan.map((p) => ({ text: this.text(f.rule, ops, p[3]), at: p[4] }));
-      const win = new Map<string, boolean[]>();
-      plan.forEach((p, m) => {
-        const got = res[m];
-        const key = seq++;
-        if (p[0] === 'pc') {
-          f.pc = got === null || !same(got.bytes, f.bytes) || lib.sig(got.path) !== f.sig;
-          return;
+    const nums: number[] = [];
+    ops.forEach((o, j) => { if (o.cls === null) nums.push(j); });
+    const orig: [bigint[], Uint8Array] = [[...f.base], f.bytes];
+    const first: Plan[] = [['pc', -1, 0n, f.base, AT2]];
+    for (const j of nums) first.push(['shift', j, 0n, put(f.base, j, s64(f.base[j] + AT2 - AT)), AT2]);
+    const moved: number[] = [];
+    for (const k of [null, 0n, BigInt(f.bytes.length)]) {
+      if (k !== null) {
+        if (f.rel >= 0 && k === f.bias) return;   // no other bias to try
+        f.base = [...orig[0]]; f.bytes = orig[1];
+        f.rel = moved[0]; f.bias = k;
+        const r0: (Answer | null)[] = yield [{ text: this.text(f.rule, ops, put(f.base, f.rel, s64(AT + k))), at: AT }];
+        const g0 = r0[0];
+        if (g0 !== null && g0.bytes.length === f.bytes.length && lib.sig(g0.path) === f.sig) {
+          f.base[f.rel] = s64(AT + k); f.bytes = g0.bytes;
         }
-        const p0 = got?.path[0];
-        const ok = got !== null && p0 !== undefined && p0.shape === null && p0.rule === f.rule;
-        const keeps = ok && got.bytes.length === f.bytes.length && lib.sig(got.path) === f.sig;
-        if (keeps) hits.push([p[0], p[1], p[2], got.bytes]);
-        else if (ok) seedsOf.push([n, key, f.rule, ops, p[3], got]);
-        const wk = `${p[0]} ${p[1]}`;
-        let w = win.get(wk);
-        if (!w) { w = []; win.set(wk, w); }
-        w.push(keeps);
+        f.off = s64(f.base[f.rel] - AT - k);
+        f.cols = []; f.regs = []; f.neg = []; f.sign = [];
+      }
+      const hits: Hit[] = [];
+      const bitLo = new Map<number, number>(nums.map((j): [number, number] => [j, 0]));
+      const negLo = new Map(bitLo);
+      const seen = new Map<number, boolean>(nums.map((j): [number, boolean] => [j, false]));
+      let plan: Plan[] = k === null ? first : [];
+      ops.forEach((o, j) => {
+        if (o.cls !== null) for (const [v] of this.cls(o.cls)) if (v !== f.base[j]) plan.push(['reg', j, v, put(f.base, j, v), AT]);
       });
-      if (firstStep && f.pc) return;
-      firstStep = false;
-      for (const j of [...bitLo.keys()]) {
-        const w = win.get(`bit ${j}`) ?? [];
-        const lo = bitLo.get(j) ?? 0;
-        if (w.some((x) => x)) seen.set(j, true);
-        if ((seen.get(j) && !w.some((x) => x)) || lo + BITS >= 64) bitLo.delete(j);
-        else bitLo.set(j, lo + BITS);
+      for (;;) {
+        for (const j of [...bitLo.keys()].sort((a, b) => a - b)) {
+          const lo = bitLo.get(j) ?? 0;
+          for (let b = lo; b < Math.min(lo + BITS, 64); b++) plan.push(['bit', j, BigInt(b), put(f.base, j, f.at(j, f.b0(j) ^ (1n << BigInt(b)))), AT]);
+        }
+        for (const j of [...negLo.keys()].sort((a, b) => a - b)) {
+          const lo = negLo.get(j) ?? 0;
+          for (let b = lo; b < Math.min(lo + BITS, 64); b++) plan.push(['neg', j, BigInt(b), put(f.base, j, f.at(j, -(1n << BigInt(b)))), AT]);
+        }
+        const res: (Answer | null)[] = yield plan.map((p) => ({ text: this.text(f.rule, ops, p[3]), at: p[4] }));
+        const win = new Map<string, [bigint, boolean][]>();
+        plan.forEach((p, m) => {
+          const got = res[m];
+          const key = seq++;
+          if (p[0] === 'pc') {
+            f.pc = got === null || !same(got.bytes, f.bytes) || lib.sig(got.path) !== f.sig;
+            return;
+          }
+          if (p[0] === 'shift') {
+            if (got !== null && same(got.bytes, f.bytes) && lib.sig(got.path) === f.sig) moved.push(p[1]);
+            return;
+          }
+          const p0 = got?.path[0];
+          const ok = got !== null && p0 !== undefined && p0.shape === null && p0.rule === f.rule;
+          const keeps = ok && got.bytes.length === f.bytes.length && lib.sig(got.path) === f.sig;
+          if (keeps) hits.push([p[0], p[1], p[2], got.bytes]);
+          else if (ok) seedsOf.push([n, key, f.rule, ops, p[3], got]);
+          const wk = `${p[0]} ${p[1]}`;
+          let w = win.get(wk);
+          if (!w) { w = []; win.set(wk, w); }
+          w.push([p[2], keeps]);
+        });
+        plan = [];
+        if (k === null && f.pc) break;
+        for (const j of [...bitLo.keys()]) {
+          const w = (win.get(`bit ${j}`) ?? []).map((x) => x[1]);
+          const lo = bitLo.get(j) ?? 0;
+          if (w.some((x) => x)) seen.set(j, true);
+          if ((seen.get(j) && !w.some((x) => x)) || lo + BITS >= 64) bitLo.delete(j);
+          else bitLo.set(j, lo + BITS);
+        }
+        for (const j of [...negLo.keys()]) {
+          let low: bigint | null = null;
+          for (const h of hits) if (h[0] === 'bit' && h[1] === j && (low === null || h[2] < low)) low = h[2];
+          const w = (win.get(`neg ${j}`) ?? []).filter((x) => x[0] >= (low ?? 0n)).map((x) => x[1]);
+          const lo = negLo.get(j) ?? 0;
+          if (!w.every((x) => x) || lo + BITS >= 64) negLo.delete(j);
+          else negLo.set(j, lo + BITS);
+        }
+        if (!bitLo.size && !negLo.size) break;
       }
-      for (const j of [...negLo.keys()]) {
-        const w = win.get(`neg ${j}`) ?? [];
-        const lo = negLo.get(j) ?? 0;
-        if (!w.length || !w.every((x) => x) || lo + BITS >= 64) negLo.delete(j);
-        else negLo.set(j, lo + BITS);
+      if (k === null && f.pc) {
+        if (!moved.length) return;
+        continue;
       }
-      plan = [];
-      if (!bitLo.size && !negLo.size) break;
+      this.fit(f, hits);
+      const [v, want] = this.full(f);
+      const asks: Probe[] = [{ text: this.text(f.rule, ops, v), at: AT }];
+      if (f.rel >= 0) asks.push({ text: this.text(f.rule, ops, put(v, f.rel, f.at(f.rel, f.b0(f.rel) ^ mask(f.cols[f.rel]), AT3))), at: AT3 });
+      const res: (Answer | null)[] = yield asks;
+      f.linear = res.every((got) => got !== null && same(got.bytes, want) && lib.sig(got.path) === f.sig);
+      if (f.linear || f.rel < 0) return;
     }
-    this.fit(f, hits);
-    if (!f.linear) return;
-    const [v, want] = this.full(f);
-    const res = yield [{ text: this.text(f.rule, ops, v), at: AT }];
-    const got = res[0];
-    if (got === null || !same(got.bytes, want) || lib.sig(got.path) !== f.sig) f.linear = false;
   }
 
   /** Columns, registers and negative ranges of a form from the probes that kept its path. */
@@ -399,14 +447,15 @@ class Learner {
       const negs = new Map<number, Uint8Array>();
       for (const h of mine) if (h[0] === 'neg') negs.set(Number(h[2]), h[3]);
       let sign: Uint8Array | null = null, low: bigint | null = null;
-      const p = pred(f, cols, (-1n ^ f.base[j]) & mask(cols));
-      const n0 = negs.get(0);
+      const m = mask(cols), g = gaps(cols), lo = cols.size ? Math.min(...cols.keys()) : 0, b0 = f.b0(j);
+      const p = pred(f, cols, (-(1n << BigInt(lo)) ^ b0) & m);
+      const n0 = negs.get(lo);
       if (n0 && p !== null) {
         sign = xor(p, n0);
-        for (let b = 0; b < 64; b++) {
+        for (let b = lo; b < 64; b++) {
           const nb = negs.get(b);
-          if (!nb) break;
-          const q = pred(f, cols, (-(1n << BigInt(b)) ^ f.base[j]) & mask(cols));
+          if (!nb || ((-(1n << BigInt(b)) ^ b0) & g)) break;
+          const q = pred(f, cols, (-(1n << BigInt(b)) ^ b0) & m);
           if (q === null || !same(xor(q, sign), nb)) break;
           low = -(1n << BigInt(b));
         }
@@ -429,11 +478,11 @@ class Learner {
           const a = ones(y ^ f.base[j]), b = ones(x ^ f.base[j]);
           if (a > b || (a === b && -y > -x)) x = y;
         }
-      } else x = f.base[j] ^ mask(f.cols[j]);
-      const p = pred(f, f.cols[j], x ^ f.base[j]);
+      } else x = f.b0(j) ^ mask(f.cols[j]);
+      const p = pred(f, f.cols[j], x ^ f.b0(j));
       if (p === null) throw new Error('full: no prediction');
       want = xor(want, xor(p, f.bytes));
-      v[j] = x;
+      v[j] = f.at(j, x);
     });
     return [v, want];
   }
@@ -462,13 +511,14 @@ export async function build(path: string, read: Reader, runner: (job: Job) => Ru
     out.push(`form ${lib.rid(f.rule)} ${f.k}`);
     out.push(`  path ${f.sig}`);
     out.push(`  bytes ${hexb(f.bytes)}`);
-    if (f.pc) { out.push('  pc'); continue; }
+    if (f.pc && f.rel < 0) { out.push('  pc'); continue; }
     f.ops.forEach((o, j) => {
       if (o.cls !== null) {
         const c = lib.classes.get(o.cls) ?? [];
         out.push(`  op ${o.name} ${o.cls} base ${c[c.findIndex((x) => x[0] === f.base[j])][1]}`);
         out.push('    regs ' + f.regs[j].join(' '));
-      } else out.push(`  op ${o.name} num base ${num(f.base[j])}`);
+      } else if (j === f.rel) out.push(`  op ${o.name} num rel ${f.bias} base ${num(f.off)}`);
+      else out.push(`  op ${o.name} num base ${num(f.base[j])}`);
       for (const i of [...f.cols[j].keys()].sort((a, b) => a - b)) out.push(`    col ${i} ${hexb(f.cols[j].get(i) ?? new Uint8Array())}`);
       const neg = f.neg[j], sign = f.sign[j];
       if (o.cls === null && neg !== null && sign !== null) out.push(`    neg ${num(neg)} sign ${hexb(sign)}`);
