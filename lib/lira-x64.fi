@@ -12,6 +12,8 @@
 ; Notes:
 ;   - `mov`, `add`, `sub`, `and`, `or`, `xor`, `push`, `pop`, `jmp`, `call`,
 ;     `shl`, `shr`, `sar`, `lea` pass straight through to `x64.fi`.
+;   - `cset.*` is `cmp` + `setcc` + `movzx` into d; `shlv`, `shrv`, `sarv` shift by `cl`, parking r3 (rcx)
+;     in t0 (r10) unless the count is already in r3.
 ;   - `dev N` aligns `rsp` to 16 bytes before calling `[ctx + N*8]` (SysV ABI),
 ;     then copies `rax` to `r0` (`rdi`) and restores `rsp`.
 
@@ -164,6 +166,49 @@ rule jae a:reg, b, t
     cmp a, b
     jae t
 end
+
+; ---- Compare to value (SPEC §7) ----
+
+@says "compare, set the low byte of d from condition cc, zero-extend it: no branch"
+@says "d is written only after a and x are read, so it may alias either; a wide x goes through t1 in cmp"
+rule l.cset cc, d:reg, a:reg, x
+    cmp a, x
+    x.setcc cc, d                           ; SETcc d8: REX keeps sil/dil/spl/bpl uniform
+    x.0frr 0xB6, d, d                       ; MOVZX d, d8
+end
+
+rule cset.eq d:reg, a:reg, x => l.cset 4, d, a, x
+rule cset.ne d:reg, a:reg, x => l.cset 5, d, a, x
+rule cset.lt d:reg, a:reg, x => l.cset 12, d, a, x
+rule cset.ge d:reg, a:reg, x => l.cset 13, d, a, x
+rule cset.le d:reg, a:reg, x => l.cset 14, d, a, x
+rule cset.gt d:reg, a:reg, x => l.cset 15, d, a, x
+rule cset.b  d:reg, a:reg, x => l.cset 2, d, a, x
+rule cset.ae d:reg, a:reg, x => l.cset 3, d, a, x
+
+; ---- Register shifts (SPEC §7) ----
+
+@says "x86-64 shifts by cl only (count mod 64) and rcx is r3: unless s is r3, park rcx in t0 and restore it"
+@says "if d is r3 too, shift the parked copy in t0 and move it back"
+@clobbers r10
+rule l.shiftv op, d:reg, s:reg
+    if s == rcx
+        op d, cl
+    else
+        mov t0, rcx
+        mov rcx, s
+        if d == rcx
+            op t0, cl
+        else
+            op d, cl
+        end
+        mov rcx, t0
+    end
+end
+
+rule shlv d:reg, s:reg => l.shiftv shl, d, s
+rule shrv d:reg, s:reg => l.shiftv shr, d, s
+rule sarv d:reg, s:reg => l.shiftv sar, d, s
 
 ; ---- Calls, prologues and stack ----
 

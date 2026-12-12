@@ -918,6 +918,9 @@ static int run_probe_mode(const char *lib_path) {
         if (j + 2 < nt && strcmp(toks[j + 1], ":") == 0) {
           snprintf(items[np++], 128, "C:%s:%s", toks[j], toks[j + 2]);
           j += 2;
+        } else if (j + 2 < nt && strcmp(toks[j], "\"") == 0 && strcmp(toks[j + 2], "\"") == 0) {
+          snprintf(items[np++], 128, "L:%s", toks[j + 1]);   /* "word" matches the word literally (SPEC 5) */
+          j += 2;
         } else if (isalpha((unsigned char)toks[j][0]) || toks[j][0] == '_') {
           snprintf(items[np++], 128, "W:%s", toks[j]);
         } else {
@@ -943,8 +946,9 @@ static int run_probe_mode(const char *lib_path) {
     /* Batch, bytes only: "*N [FLOORS]" then N lines "POS\tSTMT". One build of the whole library with every
        statement at its own org between two labels; output bytes are concatenated (SPEC 2), the labels give each
        statement's length. Reply "OK HEX..." (one field per statement, "-" for none) or "ERR" when any statement
-       fails: the caller splits the batch and asks again. Loading the library is most of a build, so N statements
-       cost about one. */
+       fails, "ERR K" when the diagnostic names a line of statement K (from 0): the caller checks that one alone and
+       asks again without it, or splits the batch. Loading the library is most of a build, so N statements cost
+       about one. */
     if (qline[0] == '*') {
       char *bend = NULL;
       long nb = strtol(qline + 1, &bend, 10);
@@ -968,6 +972,7 @@ static int run_probe_mode(const char *lib_path) {
       Buf src = {0};
       bputs(&src, "include \""); bputs(&src, lib_path); bputs(&src, "\"\n");
       int bad = 0;
+      long *first = calloc((size_t)nb + 1, sizeof *first), at_line = 2;   /* line of each statement's text */
       for (long k = 0; k < nb; k++) {
         if (!fgets(qline, sizeof qline, stdin)) { bad = 1; break; }
         size_t bl = strlen(qline);
@@ -980,8 +985,12 @@ static int run_probe_mode(const char *lib_path) {
         bputs(&src, hdr); bputs(&src, bt + 1);
         snprintf(hdr, sizeof hdr, "\nfiat_probe_b%ld:\n", k);
         bputs(&src, hdr);
+        first[k] = at_line + 2;
+        at_line += 4;
+        for (const char *c = bt + 1; *c; c++) at_line += *c == '\n';
       }
-      if (bad) { free(src.d); printf("ERR\n"); fflush(stdout); continue; }
+      first[nb] = at_line + 2;
+      if (bad) { free(src.d); free(first); printf("ERR\n"); fflush(stdout); continue; }
       if (strcmp(last_head, "*") != 0) { fiat_put(f, lib_path, sf->data, (int64_t)sf->len); strcpy(last_head, "*"); }
       fiat_put(f, "<probe.fi>", src.d, (int64_t)src.n);
       free(src.d);
@@ -989,7 +998,18 @@ static int run_probe_mode(const char *lib_path) {
       if (!g_npfloors) dev.trace = NULL;        /* bytes only: no signature, and no floors to answer */
       int64_t brc = fiat_build(f, "<probe.fi>");
       dev.trace = cli_trace_cb;
-      if (brc != 0) { printf("ERR\n"); fflush(stdout); continue; }
+      if (brc != 0) {
+        /* "<probe.fi>:LINE:" in the diagnostic: the statement whose lines hold LINE */
+        fiat_bytes diag = fiat_diag(f);
+        const char *where = diag.data ? strstr((const char *)diag.data, "<probe.fi>:") : NULL;
+        long line = where ? strtol(where + 11, NULL, 10) : 0, culprit = -1;
+        for (long k = 0; k < nb && line > 0; k++) if (first[k] <= line && line <= first[k + 1] - 4) culprit = k;
+        free(first);
+        if (culprit >= 0) printf("ERR %ld\n", culprit); else printf("ERR\n");
+        fflush(stdout);
+        continue;
+      }
+      free(first);
       int64_t *len = calloc((size_t)nb * 2, sizeof *len);
       fiat_bytes nm = fiat_names(f);
       for (const char *p = (const char *)nm.data, *e = p + nm.size; p < e;) {

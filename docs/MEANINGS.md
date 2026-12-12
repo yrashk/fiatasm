@@ -74,7 +74,7 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 
 ### 3.3 Tier 2: plants
 
-`mcheck ISA --plant` edits the libraries with known mistakes (17 on RV64, 12 on AArch64, 15 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, an encoding with a swapped field. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every `make check`.
+`mcheck ISA --plant` edits the libraries with known mistakes (18 on RV64, 13 on AArch64, 16 on x86-64): a borrow computed the wrong way round, a shift carry off by one, `sar` written as logical, `movsxd` zero-extending, a swapped register field, or a flipped PC-relative displacement bit. Each plant must be **caught**. A plant reported `MISSED` means tier 1 has a hole, and the hole gets fixed before any meaning is trusted. `make means` runs both tier 1 (a short pass) and tier 2 on every Linux `make check`.
 
 ### 3.4 Tier 3: proofs
 
@@ -83,6 +83,8 @@ Comparison is **bitwise**. Where the meaning says a value is undefined, `mcheck`
 `make optcheck` does the same for every rewrite in the optimization overlays (`lib/opt-*.fi`, see [OPTIMIZE](OPTIMIZE.md)): 202/202 proven on each ISA.
 
 Tiers 1 and 3 check different things. Tier 1 checks a meaning against hardware on chosen states. Tier 3 assumes meanings and proves lowerings for every state. A proof is only as good as the meanings it starts from, which is why tier 1 comes first.
+
+A decoder trained on a wrong displacement encoder can invert the error and recover the original operand. The source-level displacement plants use the emulators to check the emitted bytes directly. On each target, Wave 7 flips one displacement bit in an assembled Lira address case and requires a Z3 counterexample through the original decoder.
 
 ### 3.5 Tier 4: run Fiat on its meanings
 

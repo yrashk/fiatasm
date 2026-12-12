@@ -193,13 +193,16 @@ settle: build/fiat
 	python3 spikes/settle.py
 semantics reverse: build/fiat build/fiatm
 	python3 spikes/$@.py
+# The three targets are independent: one process each, run at once, output shown in a fixed order.
 means: build/fiat build/fiatm
-	python3 tools/mcheck.py rv64 --tests 300
-	python3 tools/mcheck.py a64 --tests 300
-	python3 tools/mcheck.py x64 --tests 300
-	python3 tools/mcheck.py rv64 --plant
-	python3 tools/mcheck.py a64 --plant
-	python3 tools/mcheck.py x64 --plant
+	@pids=; for a in rv64 a64 x64; do \
+	  { python3 tools/mcheck.py $$a --tests 300 && python3 tools/mcheck.py $$a --plant; } > build/means-$$a.log 2>&1 & \
+	  pids="$$pids $$!"; \
+	done; \
+	rc=0; for p in $$pids; do wait $$p || rc=1; done; \
+	for a in rv64 a64 x64; do echo "python3 tools/mcheck.py $$a --tests 300 && python3 tools/mcheck.py $$a --plant"; \
+	  cat build/means-$$a.log; done; \
+	exit $$rc
 translate: build/fiat0
 	python3 spikes/translate.py
 observe: build/fiat build/fiat-x64

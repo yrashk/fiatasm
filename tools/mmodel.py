@@ -3,8 +3,8 @@
 
 Emitted bytes are decoded by running the encoding rules backwards (`means.Dis`, tools/fm/dis.c), and each
 decoded statement is executed by its meaning (`tools/means.py`, SPEC 15) over SMT-LIB2 terms.
-There is no hand-written decoder or instruction semantics here: a wrong rule or meaning shows
-up as a failed proof, and both are checked against emulators by `tools/mcheck.py`.
+The decoder and semantics come from the native library. `tools/mcheck.py` validates that library
+against emulators in the assembly direction, including encoding errors an inverse decoder can undo.
 
 Execution forks at symbolic branches and follows each path while its pc moves forward inside the
 code. A path ends when its pc leaves the code, jumps backward or to itself, or is symbolic. Paths are merged with `ite` into one
@@ -71,6 +71,18 @@ class Model:
         s._setup()
         s._dis.prefetch(runs)
 
+    def sweep(s, code, origin):
+        """Fill the statement cache for the straight run of statements from origin in one server request
+        (means.Dis.run): a speed-up only. Statements a path reaches another way, and bytes nothing decodes, still go
+        through statement()'s own requests, so answers and errors are the same with or without it."""
+        s._setup()
+        if (bytes(code[:16]), origin) in s.cache:
+            return
+        for pc, text, size, ir in s._dis.run(code, origin):
+            key = (bytes(code[pc - origin:pc - origin + 16]), pc)
+            if ir is not None and not isinstance(ir, Exception) and key not in s.cache:
+                s.cache[key] = (text, size, ir)
+
     def statement(s, code, origin, pc):
         """The statement at pc and its bound meaning (cached by bytes and address)."""
         key = (bytes(code[pc - origin:pc - origin + 16]), pc)
@@ -101,6 +113,7 @@ class Model:
         """Every path through the code: (condition or None, Smt state, exit pc). Paths that trap are left out;
         s.traps lists them as (condition or None, statement, kind), for the caller to show unreachable."""
         s._setup()
+        s.sweep(code, origin)
         end = origin + len(code)
         work, final, steps = [(None, s.start(state), origin)], [], 0
         s.traps = []

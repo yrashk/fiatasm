@@ -8,9 +8,11 @@ each assembled case. The model assumes valid instruction and memory accesses.
 
 Usage:
   python3 tools/prove.py [--arch x64|a64|rv64|all] [--with OVERLAY.fi] [--rule HEAD]
+
+Z3 runs in PROVE_JOBS processes at once (default: one per CPU).
 """
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from itertools import islice, product
 import json
 import os
@@ -93,6 +95,9 @@ ALU = dict(zip(('add', 'sub', 'and', 'or', 'xor', 'mul'),
 COMPARE = dict(zip(('jeq', 'jne', 'jlt', 'jge', 'jle', 'jgt', 'jb', 'jae'),
                    ('=', 'distinct', 'bvslt', 'bvsge', 'bvsle', 'bvsgt', 'bvult', 'bvuge')))
 SHIFTS = dict(zip(('shl', 'shr', 'sar'), ('bvshl', 'bvlshr', 'bvashr')))
+CSET = ('cset.eq', 'cset.ne', 'cset.lt', 'cset.ge', 'cset.le', 'cset.gt', 'cset.b', 'cset.ae')
+SHIFTV = ('shlv', 'shrv', 'sarv')
+CSET_LITERALS = (-(1 << 63), -129, -1, 0, 4095, 4096, 0x123456789ABCDEF0)
 LOAD = {'ld': 8, 'ld4': 4, 'ld1': 1}
 STORE = {'st': 8, 'st4': 4, 'st1': 1}
 LINK = {'a64': 30, 'rv64': 1}
@@ -144,6 +149,11 @@ def inputs(arch):
             for lhs in regs:
                 yield op, (lhs, rhs, 32)
             yield op, ('r0', rhs, FAR_TARGET[arch])
+    for op in CSET:
+        yield from ((op, args) for args in cset_operands(arch))
+    for op in SHIFTV:
+        for dst, count in product(regs, repeat=2):
+            yield op, (dst, count)
     for op in ('push', 'pop', 'getsp', 'callr'):
         for reg in regs:
             yield op, (reg,)
@@ -162,6 +172,19 @@ def inputs(arch):
                 yield op, (delta,)
     for op in ('begin', 'return', 'c.enter', 'c.leave', 'c.ret0'):
         yield op, ()
+
+
+def cset_operands(arch):
+    """Every register pair (a, x) with d equal to a, to x and to neither, then constants with d equal
+    to a and not: every equality pattern of d, a and x."""
+    regs = list(ARCH_INFO[arch][0])
+    for lhs, rhs in product(regs, repeat=2):
+        other = next(r for r in regs[regs.index(lhs) + 1:] + regs if r not in (lhs, rhs))
+        for dst in dict.fromkeys((lhs, rhs, other)):
+            yield dst, lhs, rhs
+    for lhs, rhs in product(regs, CSET_LITERALS):
+        yield lhs, lhs, rhs
+        yield regs[(regs.index(lhs) + 1) % len(regs)], lhs, rhs
 
 
 def statement(op, args, label):
@@ -309,20 +332,46 @@ def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None, preamble
     return verdict == 'unsat', f'{verdict} ({code.hex()})'
 
 
+# Z3 runs on chunks of a batch's formulas at once, one process each: the answers are per formula, so they do not
+# depend on the chunking, and the slow cases (x86-64 div and rem, about 0.6 s each) spread over the CPUs.
+SOLVE_CHUNK = 8
+SOLVE_JOBS = int(os.environ.get('PROVE_JOBS') or 0) or (
+    len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1)
+_SOLVERS = []
+
+
 def solve(arch, formulas):
+    return solve_later(arch, formulas)()
+
+
+def solve_later(arch, formulas):
+    """Start solving; the result is a function that waits for the answers (in order)."""
     _, _, nregs, _, _ = ARCH_INFO[arch]
-    smt = ['(set-logic QF_ABV)']
-    smt.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
-    smt.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
-                '(declare-const probe_addr (_ BitVec 64))'])
-    for formula in formulas:
-        smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
-    result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
-                            capture_output=True, text=True, check=True)
-    answers = result.stdout.splitlines()
-    if len(answers) != len(formulas) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
-        raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
-    return answers
+    preamble = ['(set-logic QF_ABV)']
+    preamble.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
+    preamble.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
+                     '(declare-const probe_addr (_ BitVec 64))'])
+
+    def run(chunk):
+        smt = list(preamble)
+        for formula in chunk:
+            smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
+        result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
+                                capture_output=True, text=True, check=True)
+        answers = result.stdout.splitlines()
+        if len(answers) != len(chunk) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
+            raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
+        return answers
+
+    chunks = [formulas[i:i + SOLVE_CHUNK] for i in range(0, len(formulas), SOLVE_CHUNK)]
+    if len(chunks) <= 1 or SOLVE_JOBS <= 1:
+        answers = run(formulas)
+        return lambda: answers
+    if not _SOLVERS:
+        from concurrent.futures import ThreadPoolExecutor
+        _SOLVERS.append(ThreadPoolExecutor(SOLVE_JOBS))
+    futures = [_SOLVERS[0].submit(run, chunk) for chunk in chunks]
+    return lambda: [answer for future in futures for answer in future.result()]
 
 
 class RequiredArm(NamedTuple):
@@ -531,6 +580,54 @@ def native_address_alu_control_operands(arch):
     }
 
 
+def native_cset_shift_operands(arch):
+    """Require each compare-to-value relation and register shift through its native rules, with every
+    aliasing pattern of d, a and x and every register pair of a shift, independent of `inputs`."""
+    regs = ARCH_INFO[arch][0]
+    regs_list = list(regs)
+    register = []
+    for lhs, rhs in product(regs_list, repeat=2):
+        other = next(r for r in regs_list[regs_list.index(lhs) + 1:] + regs_list if r not in (lhs, rhs))
+        register += [(lhs, lhs, rhs), (rhs, lhs, rhs), (other, lhs, rhs)]
+    immediate = [(dst, lhs, rhs) for lhs, rhs in product(regs_list, (-(1 << 63), 0, 4096, 0x123456789ABCDEF0))
+                 for dst in (lhs, regs_list[(regs_list.index(lhs) + 1) % len(regs_list)])]
+    by_relation = {op: frozenset((op, args) for args in (*register, *immediate)) for op in CSET}
+    every = frozenset().union(*by_relation.values())
+    shifts = {op: frozenset((op, args) for args in product(regs, repeat=2)) for op in SHIFTV}
+
+    def union(*ops):
+        return frozenset().union(*(by_relation[op] for op in ops))
+
+    if arch == 'x64':
+        return {
+            ('rule x.setcc cc, d', 0): every,
+            ('rule x.0frr op2, r, b', 0): every,
+            ('rule shl d:reg, "cl"', 0): shifts['shlv'],
+            ('rule shr d:reg, "cl"', 0): shifts['shrv'],
+            ('rule sar d:reg, "cl"', 0): shifts['sarv'],
+        }
+    if arch == 'a64':
+        conditions = ('eq', 'ne', 'lt', 'ge', 'le', 'gt', 'lo', 'hs')
+        return {
+            **{(f'rule cset.{condition} d:reg', 0): by_relation[op]
+               for op, condition in zip(CSET, conditions, strict=True)},
+            ('rule a.cset cc, d', 0): every,
+            ('rule lslv d:reg, n:reg, m:reg', 0): shifts['shlv'],
+            ('rule lsrv d:reg, n:reg, m:reg', 0): shifts['shrv'],
+            ('rule asrv d:reg, n:reg, m:reg', 0): shifts['sarv'],
+        }
+    return {
+        ('rule slt d:reg, a:reg, b:reg', 0): union('cset.lt', 'cset.ge', 'cset.le', 'cset.gt'),
+        ('rule sltu d:reg, a:reg, b:reg', 0): union('cset.ne', 'cset.b', 'cset.ae'),
+        ('rule sltiu d:reg, s:reg, v', 0): by_relation['cset.eq'],
+        ('rule xori d:reg, s:reg, v', 0): union('cset.ge', 'cset.le', 'cset.ae'),
+        ('rule xor d:reg, a:reg, b:reg', 0): union('cset.eq', 'cset.ne'),
+        ('rule sll d:reg, a:reg, b:reg', 0): shifts['shlv'],
+        ('rule srl d:reg, a:reg, b:reg', 0): shifts['shrv'],
+        ('rule sra d:reg, a:reg, b:reg', 0): shifts['sarv'],
+    }
+
+
 DECODE_ONLY = {
     'x64': ('rule x.mem r, b, o | (o == 0) & ((b&7) != 5)',
             'rule mov d:reg32, v | 1', 'rule mov d:reg32, v | d < 8'),
@@ -545,7 +642,7 @@ def source_arms(arch):
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
     native_operands = {(signature, 0): operands for signature, operands in inherited_native_operands(arch).items()}
     for requirements in (native_memory_operands(arch), native_compare_operands(arch),
-                         native_address_alu_control_operands(arch)):
+                         native_address_alu_control_operands(arch), native_cset_shift_operands(arch)):
         for arm, operands in requirements.items():
             native_operands[arm] = native_operands.get(arm, frozenset()) | operands
     entries = {}
@@ -619,18 +716,30 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
         domain_arms = {key for key, arm in required.items() if arm.operands}
         checked = Counter()
         checked_operands = defaultdict(set)
-        while batch := list(islice(cases, 128)):
+        # Z3 works on the batches before this one while the next is decoded; a batch's results and messages are
+        # reported in order, as when each batch waited for its answers.
+        pending = deque()
+        while True:
+            if batch := list(islice(cases, 128)):
+                emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
+                ARCH_INFO[arch][1].prefetch([(code, origin) for code, origin, _ in emitted])
+                formulas, messages = [], []
+                for (op, args), (code, origin, arms) in zip(batch, emitted):
+                    try:
+                        formulas.append(mismatch(arch, op, args, code, origin))
+                    except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
+                        messages.append(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})')
+                        formulas.append('true')
+                pending.append((batch, emitted, messages, solve_later(arch, formulas)))
+                if len(pending) < 3:
+                    continue
+            if not pending:
+                break
+            batch, emitted, messages, answers = pending.popleft()
             total += len(batch)
-            emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
-            ARCH_INFO[arch][1].prefetch([(code, origin) for code, origin, _ in emitted])
-            formulas = []
-            for (op, args), (code, origin, arms) in zip(batch, emitted):
-                try:
-                    formulas.append(mismatch(arch, op, args, code, origin))
-                except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
-                    print(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})', file=sys.stderr)
-                    formulas.append('true')
-            for ((op, args), (code, origin, arms), result) in zip(batch, emitted, solve(arch, formulas)):
+            for message in messages:
+                print(message, file=sys.stderr)
+            for ((op, args), (code, origin, arms), result) in zip(batch, emitted, answers()):
                 if result == 'unsat':
                     proved[op] += 1
                     checked.update(arms)
@@ -657,7 +766,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 missing = operands - checked_operands.get(key, set())
                 if missing:
                     failures += 1
-                    op, args = min(missing)
+                    op, args = min(missing, key=repr)   # operands mix registers and constants
                     first = statement(op, args, 'origin')
                     suffix = '' if len(missing) == 1 else 's'
                     print(f'  FAIL {location}: {pattern} missing {len(missing)} required operand case{suffix}'

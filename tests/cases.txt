@@ -968,3 +968,20 @@ means foo a =>
         a = 1
     end
 --- ! means without end
+=== rule-head-by-operand-count
+# SPEC 7 cset.eq d, a, x shares its head with AArch64's native cset.eq d: a capture never spans a top-level comma
+rule cset.eq d => emit 1, 1, d
+rule cset.eq d, a, x => emit 1, 2, d, a, x
+cset.eq 5
+cset.eq 1, 2, 3
+---
+0105 02010203
+=== rule-calls-same-head-fewer-operands
+rule cset.eq d => emit 1, d
+rule cset.eq d, a, x
+    emit 1, a + x
+    cset.eq d
+end
+cset.eq 9, 1, 2
+---
+0309
