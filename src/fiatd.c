@@ -12,6 +12,7 @@
 #include "../include/fiat.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -236,12 +237,13 @@ static void handle_client(int cfd) {
     pay[plen] = 0;
 
     if (op == OP_HELLO) {
-      if (plen != 4) { send_frame(cfd, id, ST_BAD, NULL, 0); }
-      else {
-        uint32_t abi = rd32(pay);
-        uint8_t rep[4]; wr32(rep, FIAT_ABI);
-        send_frame(cfd, id, abi == FIAT_ABI ? ST_OK : ST_BAD, rep, 4);
-      }
+      /* Four-byte HELLO retains the original daemon-relative semantics.
+       * Never chdir in a worker: all connections share a process. */
+      char cwd[PATH_MAX];
+      int same_dir = plen == 4 || (plen > 4 && getcwd(cwd, sizeof cwd) &&
+                     strlen(cwd) == plen - 4 && !memcmp(pay + 4, cwd, plen - 4));
+      uint8_t rep[4]; wr32(rep, FIAT_ABI);
+      send_frame(cfd, id, same_dir && rd32(pay) == FIAT_ABI ? ST_OK : ST_BAD, rep, 4);
     } else if (op == OP_PUT) {
       uint8_t *nul = memchr(pay, 0, plen);
       if (!nul) { send_frame(cfd, id, ST_BAD, NULL, 0); }

@@ -126,6 +126,10 @@ Newest first. Date, what, why, what would change it.
 - 2026-12-12. Meanings tooling is C99, not Python (`#122`): the reader, binder, decoder, IEEE 754 arithmetic, block compiler and simulator live in `tools/fm` (`build/fiatm`). `tools/means.py`, `dis.py`, `ieee.py` and `sim.py` were ported, checked against the Python on every rule of every meaning library (and 6.3 million IEEE cases, and whole-image disassembly), then the Python was deleted. `tools/means.py` stays as a thin client of `fiatm serve` for the checkers that need Z3 or Unicorn, and keeps only the SMT backend. Why: the self-build check went from 18 min to under 3 at 7x the rate, and checker cycles shorten. Building Fiat still needs none of it (rule 13: Python only checks; `fiatm` is a tool, not a build step). Revisit if the protocol between `means.py` and `fiatm serve` grows past find, bind, decode, ops and runs.
 - 2026-12-12. `seed/fiat0.c` may grow to 1000 lines (was 700), the owner's call. Its size is not the point while the language core grows (SSA, meanings skip); squeezing lines to fit cost readability. Revisit when the seed's growth is the problem again.
 
+## 2026-12-12 – Client working directories (#181)
+
+`fiat-client` appends its working directory to HELLO. A mismatch or an older daemon sends the build to local libfiat. An absolute source path alone leaves relative `file()` calls dependent on the daemon’s directory. Changing the directory in one worker affects every client. Revisit if the device gets per-build directory handles.
+
 # Failed approaches
 
 - SSA values as plain global decrees (`#111`): valid on x86-64, but `x1` is an AArch64 and RISC-V register name.

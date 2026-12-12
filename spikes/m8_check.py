@@ -102,13 +102,32 @@ with tempfile.TemporaryDirectory() as tmp:
         # 1. Thin client build via daemon
         c_out = os.path.join(tmp, 'lux.cli')
         env = dict(os.environ, FIAT_SOCK=sock_path)
-        subprocess.run([FIATC, lux_src, c_out], env=env, check=True)
+        subprocess.run([FIATC, lux_src, c_out], env=env, cwd=tmp, check=True)
         assert open(c_out, 'rb').read() == ref_bytes, 'fiat-client output != ref'
+
+        # A relative root and a relative file() in an absolute root both
+        # depend on the client's working directory, even with a shared socket.
+        client_dir = os.path.join(tmp, 'client')
+        os.mkdir(client_dir)
+        for directory, value in ((tmp, 1), (client_dir, 2)):
+            with open(os.path.join(directory, 'local.fi'), 'w') as f:
+                f.write(f'emit 1, {value}\n')
+            with open(os.path.join(directory, 'blob'), 'wb') as f:
+                f.write(bytes([value]))
+        absolute = os.path.join(tmp, 'read.fi')
+        with open(absolute, 'w') as f:
+            f.write('emit 1, file("blob")\n')
+        for source in ('local.fi', absolute):
+            for abi in ('1', '999'):
+                subprocess.run([FIATC, '--abi', abi, source, c_out], cwd=client_dir, env=env, check=True)
+                assert open(c_out, 'rb').read() == bytes([2]), 'built from daemon directory'
 
         # 2. Early cutoff: editing a comment in lib/x64.fi rebuilds 0 times
         s1 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s1.connect(sock_path)
-        assert rpc(s1, 1, OP_HELLO, struct.pack('<I', 1))[0] == 0
+        hello = struct.pack('<I', 1)
+        assert rpc(s1, 1, OP_HELLO, hello + os.fsencode(client_dir))[0] == 1
+        assert rpc(s1, 2, OP_HELLO, hello + os.fsencode(os.path.realpath(tmp)))[0] == 0
         # Populate overlays for a small program including lib/x64.fi
         x64_path = os.path.join(ROOT, 'lib', 'x64.fi')
         x64_txt = open(x64_path, 'rb').read()

@@ -9,6 +9,7 @@
 #include "../include/fiat.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,9 +114,13 @@ int main(int argc, char **argv) {
     if (strlen(sock_path) < sizeof addr.sun_path) {
       strcpy(addr.sun_path, sock_path);
       if (connect(sfd, (struct sockaddr *)&addr, sizeof addr) == 0) {
-        uint8_t abi_p[4], st = 0; uint8_t *rp = NULL; size_t rn = 0;
-        wr32(abi_p, client_abi);
-        if (rpc(sfd, 1, OP_HELLO, abi_p, 4, &st, &rp, &rn) == 0 && st == ST_OK) {
+        /* Even an absolute root may read a relative file(). Old daemons
+         * reject the extended HELLO, which safely selects local execution. */
+        uint8_t hello[4 + PATH_MAX], st = 0; uint8_t *rp = NULL; size_t rn = 0;
+        wr32(hello, client_abi);
+        char *cwd = (char *)hello + 4;
+        if (getcwd(cwd, PATH_MAX) &&
+            rpc(sfd, 1, OP_HELLO, hello, 4 + strlen(cwd), &st, &rp, &rn) == 0 && st == ST_OK) {
           free(rp); rp = NULL;
           if (rpc(sfd, 2, OP_BUILD, in_path, strlen(in_path), &st, &rp, &rn) == 0) {
             if (st == ST_FAIL) {

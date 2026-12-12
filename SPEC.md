@@ -313,7 +313,7 @@ A stage in someone else's pipeline is then a host: put texts in, pull bytes out,
 
 | op | payload | reply |
 |---|---|---|
-| 1 HELLO | u32 abi | u32 abi |
+| 1 HELLO | u32 abi, optional absolute working directory (remaining bytes, no NUL) | u32 abi |
 | 2 PUT | path NUL text | |
 | 3 DROP | path | |
 | 4 BUILD | root path | u32 diagnostics |
@@ -321,7 +321,7 @@ A stage in someone else's pipeline is then a host: put texts in, pull bytes out,
 | 10 CANCEL | u32 id | |
 | 11 SHUT | | |
 
-Status 0 is success; 1 bad request; 2 build failed (payload: diagnostics); 3 cancelled. An abi mismatch makes the client run in-process. Frames over 64 MiB are refused.
+Status 0 is success; 1 bad request; 2 build failed (payload: diagnostics); 3 cancelled. The thin client sends its working directory because even an absolute root can read relative paths with `file()`. A directory or ABI mismatch makes the client run in-process. A four-byte HELLO keeps daemon-relative paths for callers that omit the directory. Frames over 64 MiB are refused.
 
 ## 11. Trace: always know why
 
