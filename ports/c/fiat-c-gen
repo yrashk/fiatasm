@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runner for C written by `fiat-c --emit-code` (docs/CODEGEN.md, tests/codegen_check.py):
+#   fiat-c-gen --ext | GEN.c --dump-model OUT | GEN.c OUT [ARG...]
+# Builds the port into build/libfiatport.a once, then compiles GEN.c at -O0 with src/genrun.c
+# in a temporary directory and runs it.
+d=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = --ext ]; then echo .c; exit 0; fi
+if [ $# -lt 2 ]; then echo "usage: fiat-c-gen --ext | GEN.c --dump-model OUT | GEN.c OUT [ARG...]" >&2; exit 2; fi
+cc=${CC:-cc}
+lib="$d/build/libfiatport.a"
+if [ ! -f "$lib" ] || [ -n "$(find "$d/src" "$d/include" -newer "$lib" 2>/dev/null | head -1)" ]; then
+  mkdir -p "$d/build" && t=$(mktemp -d "$d/build/lib.XXXXXX") || exit 70
+  $cc -std=c99 -O2 -Wall -Wextra -I"$d/include" -c -o "$t/fiatport.o" "$d/src/fiatport.c" >&2 &&
+    $cc -std=c99 -O2 -Wall -Wextra -I"$d/include" -c -o "$t/genrun.o" "$d/src/genrun.c" >&2 &&
+    ar rc "$t/lib.a" "$t/fiatport.o" "$t/genrun.o" && mv "$t/lib.a" "$lib" || { rm -rf "$t"; exit 70; }
+  rm -rf "$t"
+fi
+gen=$1; shift
+t=$(mktemp -d "${TMPDIR:-/tmp}/fiat-c-gen.XXXXXX") || exit 70
+trap 'rm -rf "$t"' EXIT
+$cc -std=c99 -O0 -I"$d/include" -o "$t/gen" "$gen" "$lib" -lpthread >&2 || exit 70
+"$t/gen" "$@"; rc=$?
+exit $rc

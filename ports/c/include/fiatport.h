@@ -4,6 +4,7 @@
  * Unlike seed/fiat0.c this library has no global state: every world (the program and each
  * `use` unit) is its own struct, rules, shapes and nodes live in arrays indexed by id, and
  * fatal errors unwind with longjmp, so one process can run many builds.
+ * Also L4 (docs/CODEGEN.md): fp_emit_code writes C that rebuilds a parsed model through fp_build.
  * Invariant: output is byte-identical to build/fiat0 (make portcheck).
  */
 #ifndef FIATPORT_H
@@ -52,4 +53,27 @@ fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char 
  * HEAD@HASH, the first 8 hex digits of SHA-256 over the canonical lines (SPEC 11). */
 fp_result fp_dump_model(const char *path, int nover, char **overs, fp_read_fn read, void *user);
 void fp_result_free(fp_result *r);
+
+/* ---- programs: parse, link, run (as ports/python/fiat/engine.py) ---- */
+typedef struct fp_program fp_program;
+/* Load and parse path and its overlays (source `with` files first) without running it, then link
+ * the overlays, as parse_program. NULL on error, with the diagnostics in *diag (free it). */
+fp_program *fp_parse(const char *path, int nover, char **overs, fp_read_fn read, void *user, char **diag);
+/* The canonical model of a parsed or built program (docs/MODEL.md). */
+fp_result fp_render(fp_program *p);
+/* Link overlays if not yet linked, settle and give the image, as fiat0 IN OUT ARG... would.
+ * Settling changes the program: run it once. */
+fp_result fp_run(fp_program *p, int nargs, char **args);
+void fp_program_free(fp_program *p);
+
+/* ---- generated code (docs/CODEGEN.md) ---- */
+/* C source that builds p's model through fp_build, with no lexing or parsing. src names the
+ * source in its header comment. The text is pure ASCII and depends only on the model. */
+fp_result fp_emit_code(fp_program *p, const char *src);
+/* A generated model: code is a stream of int64 walked by fp_build, pool the bytes of symbol
+ * names, strings and unit images, addressed by offset and length (format: fiatport.c, "builder"). */
+#define FP_GEN_VERSION 1
+typedef struct { const int64_t *code; int64_t ncode; const char *pool; int64_t npool; } fp_gen;
+/* The program g describes, unlinked, as fp_parse's before linking. NULL and *diag if g is malformed. */
+fp_program *fp_build(const fp_gen *g, fp_read_fn read, void *user, char **diag);
 #endif

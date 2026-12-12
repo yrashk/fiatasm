@@ -1,7 +1,9 @@
 /* fiatport.c – C99 engine port of Fiat; see include/fiatport.h for layer and invariants.
  * Function names follow seed/fiat0.c (lex, load, parse, match, inst, fit, apply, exec, settle,
  * load_unit) so the two can be read side by side, but all state lives in a World. Memory: P lives
- * as long as the world, S is wiped at each top-level cell (captures, items, instantiated tokens). */
+ * as long as the world, S is wiped at each top-level cell (captures, items, instantiated tokens).
+ * Programs are parsed, linked and run in separate steps (fp_parse, fp_run), as the Python port's
+ * engine; the builder (fp_build) and emitter (fp_emit_code) turn a model into C and back (L4). */
 #include "fiatport.h"
 #include <setjmp.h>
 #include <stdarg.h>
@@ -1031,51 +1033,333 @@ static uint8_t *read_fs(void *user, const char *path, int64_t *n) {
   fclose(f); *n = (int64_t)b.n; if (!b.d) b.d = xrealloc(NULL, 1); return (uint8_t *)b.d;
 }
 
-/* Builds the program at path (model 0: assembles; 1: only loads and parses it and its overlays,
- * source `with` files first, and renders the canonical model). */
-static fp_result build(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user, int model) {
+/* ---------------------------------------------------------------- programs: parse, link, run
+ * Mirrors ports/python/fiat/engine.py: fp_parse is parse_program (load, parse, then link the
+ * overlays), fp_build (below) gives the same unlinked model from generated code, fp_run links if
+ * needed and settles, fp_render dumps. Each entry point owns its setjmp. */
+struct fp_program { Ctx *c; World *w; Ids top, over; int linked; int32_t lastover; };
+static fp_program *program_new(fp_read_fn read, void *user) {
   init_ops();
-  fp_result res; memset(&res, 0, sizeof res);
-  Ctx *c = xrealloc(NULL, sizeof *c); memset(c, 0, sizeof *c);
-  c->read = read ? read : read_fs; c->user = user;
-  Ids top = {0}, over = {0};
-  int how = setjmp(c->jb);
-  if (!how) {
-    World *w = world_new(c);
-    load(w, path, 0); parse(w, &top, 0, 0); c->args = args; c->nargs = nargs;
-    c->loading_overlay = 1;
-    int nsrc = c->nsrc;
-    for (int i = 0; i < nsrc + nover; i++) { w->nL = 0; load(w, i < nsrc ? c->src_overs[i] : overs[i - nsrc], 0); parse(w, &over, 0, 0); }
-    c->loading_overlay = 0;
-    for (i64 i = 0; i < over.n; i++) {
-      fp_node *n = &w->nodes[over.d[i]];
-      if (n->k == FP_RULE) { fp_rule *r = &w->rules[n->id]; int32_t h = r->pat[0].t.sym; r->over = 1; r->older = w->syms[h].over; w->syms[h].over = n->id; }
-      else if (n->k == FP_SHAPE) { w->shapes[n->id].older = w->overshapes; w->overshapes = n->id; }
-      else die(w, n->w, "an overlay holds only rules");
-    }
-    if (model) {
-      Buf b = {0}; dump_model(w, &b, &top, &over);
-      res.ok = 1; res.size = (int64_t)b.n; res.data = (uint8_t *)(b.d ? b.d : xrealloc(NULL, 1));
-    } else {
-      int32_t lastover = w->overshapes; while (lastover >= 0 && w->shapes[lastover].older >= 0) lastover = w->shapes[lastover].older;
-      settle(w, top.d, top.n, lastover);
-      if (w->errs.n) { res.diag = strcpy(xrealloc(NULL, w->errs.n + 1), w->errs.d); }
-      else { res.ok = 1; res.size = (int64_t)w->out.n; res.data = xrealloc(NULL, w->out.n + 1); if (w->out.n) memcpy(res.data, w->out.d, w->out.n); }
-    }
-  } else {
-    Buf *b = &c->fatal; if (how == 1) put(b, "\n", 1);
-    res.diag = strcpy(xrealloc(NULL, b->n + 1), b->d ? b->d : "");
-  }
-  free(top.d); free(over.d);
+  fp_program *p = xrealloc(NULL, sizeof *p); memset(p, 0, sizeof *p);
+  Ctx *c = p->c = xrealloc(NULL, sizeof *c); memset(c, 0, sizeof *c);
+  c->read = read ? read : read_fs; c->user = user; p->lastover = -1;
+  return p;
+}
+void fp_program_free(fp_program *p) {
+  if (!p) return;
+  Ctx *c = p->c;
+  free(p->top.d); free(p->over.d);
   for (int i = 0; i < c->nworlds; i++) world_free(c->worlds[i]);
   for (int i = 0; i < c->nsrc; i++) free(c->src_overs[i]);
-  free(c->worlds); free(c->src_overs); free(c->fatal.d); free(c);
+  free(c->worlds); free(c->src_overs); free(c->fatal.d); free(c); free(p);
+}
+static char *fatal_text(Ctx *c, int how) {   /* how 1: a fatal message; 2: diagnostics */
+  Buf *b = &c->fatal; if (how == 1) put(b, "\n", 1);
+  return strcpy(xrealloc(NULL, b->n + 1), b->d ? b->d : "");
+}
+/* link_program: overlay rules and shapes above the program's (SPEC 12). */
+static void link_program(fp_program *p) {
+  World *w = p->w;
+  for (i64 i = 0; i < p->over.n; i++) {
+    fp_node *n = &w->nodes[p->over.d[i]];
+    if (n->k == FP_RULE) { fp_rule *r = &w->rules[n->id]; int32_t h = r->pat[0].t.sym; r->over = 1; r->older = w->syms[h].over; w->syms[h].over = n->id; }
+    else if (n->k == FP_SHAPE) { w->shapes[n->id].older = w->overshapes; w->overshapes = n->id; }
+    else die(w, n->w, "an overlay holds only rules");
+  }
+  int32_t lastover = w->overshapes; while (lastover >= 0 && w->shapes[lastover].older >= 0) lastover = w->shapes[lastover].older;
+  p->lastover = lastover; p->linked = 1;
+}
+fp_program *fp_parse(const char *path, int nover, char **overs, fp_read_fn read, void *user, char **diag) {
+  fp_program *p = program_new(read, user); Ctx *c = p->c;
+  int how = setjmp(c->jb);
+  if (!how) {
+    World *w = p->w = world_new(c);
+    load(w, path, 0); parse(w, &p->top, 0, 0);
+    c->loading_overlay = 1;
+    int nsrc = c->nsrc;
+    for (int i = 0; i < nsrc + nover; i++) { w->nL = 0; load(w, i < nsrc ? c->src_overs[i] : overs[i - nsrc], 0); parse(w, &p->over, 0, 0); }
+    c->loading_overlay = 0;
+    link_program(p);
+    if (diag) *diag = NULL;
+    return p;
+  }
+  if (diag) *diag = fatal_text(c, how);
+  fp_program_free(p); return NULL;
+}
+fp_result fp_run(fp_program *p, int nargs, char **args) {
+  fp_result res; memset(&res, 0, sizeof res);
+  Ctx *c = p->c; World *w = p->w;
+  int how = setjmp(c->jb);
+  if (!how) {
+    c->args = args; c->nargs = nargs;
+    if (!p->linked) link_program(p);
+    settle(w, p->top.d, p->top.n, p->lastover);
+    if (w->errs.n) { res.diag = strcpy(xrealloc(NULL, w->errs.n + 1), w->errs.d); }
+    else { res.ok = 1; res.size = (int64_t)w->out.n; res.data = xrealloc(NULL, w->out.n + 1); if (w->out.n) memcpy(res.data, w->out.d, w->out.n); }
+  } else res.diag = fatal_text(c, how);
   return res;
 }
+fp_result fp_render(fp_program *p) {
+  fp_result res; memset(&res, 0, sizeof res);
+  Buf b = {0}; dump_model(p->w, &b, &p->top, &p->over);
+  res.ok = 1; res.size = (int64_t)b.n; res.data = (uint8_t *)(b.d ? b.d : xrealloc(NULL, 1));
+  return res;
+}
+static fp_result failed(char *diag) { fp_result r; memset(&r, 0, sizeof r); r.diag = diag; return r; }
 fp_result fp_assemble(const char *path, int nargs, char **args, int nover, char **overs, fp_read_fn read, void *user) {
-  return build(path, nargs, args, nover, overs, read, user, 0);
+  char *diag; fp_program *p = fp_parse(path, nover, overs, read, user, &diag);
+  if (!p) return failed(diag);
+  fp_result r = fp_run(p, nargs, args); fp_program_free(p); return r;
 }
 fp_result fp_dump_model(const char *path, int nover, char **overs, fp_read_fn read, void *user) {
-  return build(path, 0, NULL, nover, overs, read, user, 1);
+  char *diag; fp_program *p = fp_parse(path, nover, overs, read, user, &diag);
+  if (!p) return failed(diag);
+  fp_result r = fp_render(p); fp_program_free(p); return r;
 }
 void fp_result_free(fp_result *r) { free(r->data); free(r->diag); memset(r, 0, sizeof *r); }
+
+/* ---------------------------------------------------------------- builder: a model from generated code
+ * fp_build walks the stream fp_emit_code writes and makes the same world, nodes, meanings and
+ * extras that loading the source gave, in the same creation order (children before parents), so
+ * symbol, node, rule and shape ids match the parsed program's. Grammar of fp_gen.code:
+ *   program := VERSION nsym (off len)^nsym nghost sym^nghost nunit (sym off len)^nunit body body nextra extra^nextra
+ *   body    := n node^n                       (top-level, then overlay nodes)
+ *   node    := FP_STMT where toks | FP_IF where toks body body
+ *            | FP_RULE where pat narm (toks body)^narm (0 | 1 meaning) | FP_SHAPE where nline sline^nline toks body
+ *   sline   := many lo hi nnot (has pat)^nnot pat         (many, has: -1 none; nots in model order)
+ *   pat     := n (lit tok cap cls)^n           toks := n tok^n         where := file-sym line
+ *   tok     := FP_NUM v | FP_POS v | FP_ID sym local | FP_OP op-index | FP_STR off len | FP_GRP toks
+ *   meaning := where (0 | 1 pat) n toks^n      extra := 0 kind-sym where toks | 1 meaning
+ * Pool offsets address fp_gen.pool; strings point into it, so it must outlive the program. */
+typedef struct { World *w; const fp_gen *g; i64 i; } Rd;
+static void bad(Rd *r) { fp_where none = {NULL, 0}; die(r->w, none, "generated model is malformed at %lld", (long long)r->i); }
+static i64 nx(Rd *r) { if (r->i >= r->g->ncode) bad(r); return r->g->code[r->i++]; }
+static i64 ix(Rd *r, i64 lo, i64 hi) { i64 v = nx(r); if (v < lo || v >= hi) { r->i--; bad(r); } return v; }   /* lo <= v < hi */
+static int32_t b_sym(Rd *r) { return (int32_t)ix(r, 0, r->w->nsyms); }
+static int32_t b_opt(Rd *r) { return (int32_t)ix(r, -1, r->w->nsyms); }
+static const char *b_pool(Rd *r, i64 *n) { i64 o = ix(r, 0, r->g->npool + 1); *n = ix(r, 0, r->g->npool - o + 1); return r->g->pool + o; }
+static fp_where b_where(Rd *r) { fp_where at; int32_t f = b_opt(r); at.file = f < 0 ? NULL : r->w->syms[f].name; at.line = nx(r); return at; }
+static fp_span b_toks(Rd *r);
+static void b_tok(Rd *r, fp_tok *t) {
+  memset(t, 0, sizeof *t); t->k = (int32_t)ix(r, FP_NUM, FP_GRP + 1);
+  switch (t->k) {
+    case FP_NUM: case FP_POS: t->v = nx(r); break;
+    case FP_ID: t->sym = b_sym(r); t->local = (int32_t)ix(r, 0, 2); break;
+    case FP_OP: t->op = OPS[ix(r, 0, NOPS)]; break;
+    case FP_STR: t->p = b_pool(r, &t->n); break;
+    default: { fp_span g = b_toks(r); t->p = g.t; t->n = g.n; }
+  }
+}
+static fp_span b_toks(Rd *r) {
+  i64 n = ix(r, 0, r->g->ncode); fp_tok *o = grab(&r->w->P, sizeof *o * (size_t)(n + 1));
+  for (i64 i = 0; i < n; i++) b_tok(r, &o[i]);
+  fp_span s = {o, n}; return s;
+}
+static fp_pat *b_pat(Rd *r, int *np) {
+  i64 n = ix(r, 0, r->g->ncode); *np = (int)n;
+  if (!n) return NULL;
+  fp_pat *p = grab(&r->w->P, sizeof *p * (size_t)n);
+  for (i64 i = 0; i < n; i++) { p[i].lit = (int)ix(r, 0, 2); b_tok(r, &p[i].t); p[i].cap = (int32_t)ix(r, 0, r->w->nsyms); p[i].cls = b_opt(r); }
+  return p;
+}
+static int32_t b_meaning(Rd *r) {
+  World *w = r->w; fp_where at = b_where(r);
+  GROW(w->ms, w->nms, w->capms); int32_t m = w->nms++; memset(&w->ms[m], 0, sizeof *w->ms); w->ms[m].w = at;
+  if (ix(r, 0, 2)) w->ms[m].pat = b_pat(r, &w->ms[m].np);
+  for (i64 i = 0, n = ix(r, 0, r->g->ncode); i < n; i++) { fp_span t = b_toks(r); mline(&w->ms[m], t); }
+  return m;
+}
+static void b_body(Rd *r, Ids *out);
+static const int32_t *b_ids(Rd *r, i64 *n) { Ids v = {0}; b_body(r, &v); *n = v.n; return keep_ids(r->w, &v); }
+static void b_node(Rd *r, Ids *out) {
+  World *w = r->w; int k = (int)ix(r, FP_STMT, FP_SHAPE + 1); fp_where at = b_where(r);
+  fp_node n = stmt((fp_span){0, 0}, at); n.k = k;
+  if (k == FP_STMT) n.t = b_toks(r);
+  else if (k == FP_IF) { n.t = b_toks(r); n.a = b_ids(r, &n.na); n.b = b_ids(r, &n.nb); }
+  else if (k == FP_RULE) {
+    fp_rule x; memset(&x, 0, sizeof x); x.older = -1; x.w = at; x.means = -1;
+    x.pat = b_pat(r, &x.np); if (!x.np || x.pat[0].t.k != FP_ID) bad(r);
+    x.na = (int)ix(r, 0, r->g->ncode); x.arm = grab(&w->P, sizeof *x.arm * (size_t)(x.na + 1));
+    for (int i = 0; i < x.na; i++) { x.arm[i].guard = b_toks(r); x.arm[i].body = b_ids(r, &x.arm[i].nbody); }
+    if (ix(r, 0, 2)) x.means = b_meaning(r);
+    GROW(w->rules, w->nrules, w->caprules); w->rules[w->nrules] = x; n.id = w->nrules++;
+  } else {
+    fp_shape s; memset(&s, 0, sizeof s); s.older = -1; s.w = at;
+    s.nl = (int)ix(r, 1, r->g->ncode); s.l = grab(&w->P, sizeof *s.l * (size_t)s.nl);
+    for (int i = 0; i < s.nl; i++) {
+      fp_sline *l = &s.l[i]; l->many = b_opt(r); l->lo = nx(r); l->hi = nx(r);
+      l->nn = (int)ix(r, 0, r->g->ncode); l->nots = l->nn ? grab(&w->P, sizeof *l->nots * (size_t)l->nn) : NULL;
+      for (int j = 0; j < l->nn; j++) { l->nots[j].has = b_opt(r); l->nots[j].pat = b_pat(r, &l->nots[j].np); }
+      l->pat = b_pat(r, &l->np);
+    }
+    if (s.l[0].many >= 0 || !s.l[0].np || s.l[0].pat[0].t.k != FP_ID) bad(r);
+    s.guard = b_toks(r); s.body = b_ids(r, &s.nbody);
+    GROW(w->shapes, w->nshapes, w->capshapes); w->shapes[w->nshapes] = s; n.id = w->nshapes++;
+  }
+  GROW(w->nodes, w->nnodes, w->capnodes); w->nodes[w->nnodes] = n;
+  GROW(out->d, out->n, out->cap); out->d[out->n++] = w->nnodes++;
+}
+static void b_body(Rd *r, Ids *out) { for (i64 i = 0, n = ix(r, 0, r->g->ncode); i < n; i++) b_node(r, out); }
+fp_program *fp_build(const fp_gen *g, fp_read_fn read, void *user, char **diag) {
+  fp_program *p = program_new(read, user); Ctx *c = p->c;
+  int how = setjmp(c->jb);
+  if (!how) {
+    World *w = p->w = world_new(c); Rd r = {w, g, 0};
+    if (nx(&r) != FP_GEN_VERSION) { r.i = 0; bad(&r); }
+    for (i64 i = 0, n = ix(&r, 0, INT32_MAX); i < n; i++) {   /* the symbol table, in the parsed program's order */
+      i64 len; const char *s = b_pool(&r, &len);
+      if (intern(w, s, (int)len) != i) bad(&r);
+    }
+    for (i64 i = 0, n = ix(&r, 0, w->nsyms + 1); i < n; i++) w->syms[b_sym(&r)].ghost = 1;
+    for (i64 i = 0, n = ix(&r, 0, w->nsyms + 1); i < n; i++) {
+      Sym *y = &w->syms[b_sym(&r)]; i64 len; y->ubytes = (const uint8_t *)b_pool(&r, &len); y->ulen = len; y->has_unit = 1;
+    }
+    b_body(&r, &p->top); b_body(&r, &p->over);
+    for (i64 i = 0, n = ix(&r, 0, g->ncode); i < n; i++) {
+      GROW(w->xs, w->nxs, w->capxs); Extra *x = &w->xs[w->nxs]; memset(x, 0, sizeof *x); x->m = -1;
+      if (ix(&r, 0, 2)) { x->kind = w->k_means; x->m = b_meaning(&r); x->w = w->ms[x->m].w; }
+      else { x->kind = b_sym(&r); x->w = b_where(&r); x->t = b_toks(&r); }
+      w->nxs++;
+    }
+    if (r.i != g->ncode) bad(&r);
+    if (diag) *diag = NULL;
+    return p;
+  }
+  if (diag) *diag = fatal_text(c, how);
+  fp_program_free(p); return NULL;
+}
+
+/* ---------------------------------------------------------------- emitter: C source for fp_build
+ * Writes the grammar above as one int64 table, with macros naming the token kinds, and one pool
+ * string. A table, not calls: gcc compiles a big initializer in a fraction of the time a big
+ * function takes. Strings equal to a symbol name share its pool bytes. */
+typedef struct { World *w; Buf *b; Buf pool; i64 *soff; } Em;
+static void puts_(Buf *b, const char *s) { put(b, s, strlen(s)); }
+static int32_t find(World *w, const char *s, int n) {     /* intern without inserting: -1 if absent */
+  u64 h = fnv(s, n);
+  for (u64 j = h & (w->hcap - 1); w->htab[j] >= 0; j = (j + 1) & (w->hcap - 1)) {
+    Sym *y = &w->syms[w->htab[j]];
+    if (y->hash == h && y->len == n && !memcmp(y->name, s, (size_t)n)) return w->htab[j];
+  }
+  return -1;
+}
+static void e_n(Em *e, i64 v) {
+  if (v == INT64_MIN) put(e->b, "INT64_MIN, ", 11); else putf(e->b, "%lld, ", (long long)v);
+}
+static void e_nl(Em *e, int ind) { put(e->b, "\n", 1); for (int i = 0; i < ind + 1; i++) put(e->b, "  ", 2); }
+static i64 e_pool(Em *e, const void *d, i64 n) { i64 o = (i64)e->pool.n; if (n) put(&e->pool, d, (size_t)n); return o; }
+static void e_where(Em *e, fp_where at) {
+  int32_t f = at.file ? find(e->w, at.file, (int)strlen(at.file)) : -1;
+  e_n(e, f); e_n(e, at.line);
+}
+static void e_toks(Em *e, fp_span t);
+static void e_tok(Em *e, const fp_tok *x) {
+  switch (x->k) {
+    case FP_NUM: put(e->b, "N(", 2); break;
+    case FP_POS: put(e->b, "P(", 2); break;
+    case FP_ID: putf(e->b, "I(%d, %d), ", (int)x->sym, (int)x->local); return;
+    case FP_OP: { int i = 0; while (OPS[i] != x->op) i++; putf(e->b, "O(%d), ", i); return; }
+    case FP_STR: {
+      int32_t s = find(e->w, x->p, (int)x->n);
+      i64 o = s >= 0 ? e->soff[s] : e_pool(e, x->p, x->n);
+      putf(e->b, "S(%lld, %lld), ", (long long)o, (long long)x->n); return;
+    }
+    default: {
+      const fp_tok *g = x->p; putf(e->b, "G(%lld), ", (long long)x->n);
+      for (i64 i = 0; i < x->n; i++) e_tok(e, &g[i]);
+      return;
+    }
+  }
+  if (x->v == INT64_MIN) put(e->b, "INT64_MIN), ", 12); else putf(e->b, "%lld), ", (long long)x->v);
+}
+static void e_toks(Em *e, fp_span t) { e_n(e, t.n); for (i64 i = 0; i < t.n; i++) e_tok(e, &t.t[i]); }
+static void e_pat(Em *e, const fp_pat *p, int np) {
+  e_n(e, np);
+  for (int i = 0; i < np; i++) { e_n(e, p[i].lit); e_tok(e, &p[i].t); e_n(e, p[i].cap); e_n(e, p[i].cls); }
+}
+static void e_meaning(Em *e, const Meaning *m, int ind) {
+  e_where(e, m->w);
+  if (m->pat) { e_n(e, 1); e_pat(e, m->pat, m->np); } else e_n(e, 0);
+  e_n(e, m->nl);
+  for (i64 i = 0; i < m->nl; i++) { e_nl(e, ind + 1); e_toks(e, m->l[i]); }
+}
+static void e_body(Em *e, const int32_t *v, i64 n, int ind);
+static void e_node(Em *e, int32_t id, int ind) {
+  World *w = e->w; const fp_node *n = &w->nodes[id];
+  static const char *const tag[] = {"FP_STMT, ", "FP_IF, ", "FP_RULE, ", "FP_SHAPE, "};
+  e_nl(e, ind); put(e->b, tag[n->k], strlen(tag[n->k])); e_where(e, n->w);
+  if (n->k == FP_STMT) { e_toks(e, n->t); return; }
+  if (n->k == FP_IF) { e_toks(e, n->t); e_body(e, n->a, n->na, ind + 1); e_body(e, n->b, n->nb, ind + 1); return; }
+  if (n->k == FP_RULE) {
+    const fp_rule *r = &w->rules[n->id];
+    e_pat(e, r->pat, r->np); e_n(e, r->na);
+    for (int i = 0; i < r->na; i++) { e_nl(e, ind + 1); e_toks(e, r->arm[i].guard); e_body(e, r->arm[i].body, r->arm[i].nbody, ind + 2); }
+    if (r->means >= 0) { e_nl(e, ind + 1); e_n(e, 1); e_meaning(e, &w->ms[r->means], ind + 1); } else e_n(e, 0);
+    return;
+  }
+  const fp_shape *s = &w->shapes[n->id];
+  e_n(e, s->nl);
+  for (int i = 0; i < s->nl; i++) {
+    const fp_sline *l = &s->l[i];
+    e_nl(e, ind + 1); e_n(e, l->many); e_n(e, l->lo); e_n(e, l->hi); e_n(e, l->nn);
+    for (int j = 0; j < l->nn; j++) { e_n(e, l->nots[j].has); e_pat(e, l->nots[j].pat, l->nots[j].np); }
+    e_pat(e, l->pat, l->np);
+  }
+  e_nl(e, ind + 1); e_toks(e, s->guard); e_body(e, s->body, s->nbody, ind + 1);
+}
+static void e_body(Em *e, const int32_t *v, i64 n, int ind) { e_n(e, n); for (i64 i = 0; i < n; i++) e_node(e, v[i], ind); }
+static void e_comment(Buf *b, const char *s) {   /* s in a comment, ASCII and without its end */
+  for (size_t i = 0; s[i]; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x20 || c >= 0x7f || (c == '/' && i && s[i - 1] == '*')) putf(b, "\\x%02x", c); else put(b, s + i, 1);
+  }
+}
+fp_result fp_emit_code(fp_program *p, const char *src) {
+  World *w = p->w; Buf code = {0};
+  Em e; memset(&e, 0, sizeof e); e.w = w; e.b = &code; e.soff = xrealloc(NULL, sizeof *e.soff * (size_t)(w->nsyms + 1));
+  e_n(&e, FP_GEN_VERSION); e_n(&e, w->nsyms);
+  for (int32_t s = 0; s < w->nsyms; s++) {
+    if (s % 8 == 0) e_nl(&e, 0);
+    e.soff[s] = e_pool(&e, w->syms[s].name, w->syms[s].len); e_n(&e, e.soff[s]); e_n(&e, w->syms[s].len);
+  }
+  int32_t ng = 0, nu = 0;
+  for (int32_t s = 0; s < w->nsyms; s++) { ng += w->syms[s].ghost != 0; nu += w->syms[s].has_unit != 0; }
+  e_nl(&e, 0); e_n(&e, ng);
+  for (int32_t s = 0; s < w->nsyms; s++) if (w->syms[s].ghost) e_n(&e, s);
+  e_nl(&e, 0); e_n(&e, nu);
+  for (int32_t s = 0; s < w->nsyms; s++) if (w->syms[s].has_unit) { e_n(&e, s); e_n(&e, e_pool(&e, w->syms[s].ubytes, w->syms[s].ulen)); e_n(&e, w->syms[s].ulen); }
+  e_nl(&e, 0); e_body(&e, p->top.d, p->top.n, 0);
+  e_nl(&e, 0); e_body(&e, p->over.d, p->over.n, 0);
+  e_nl(&e, 0); e_n(&e, w->nxs);
+  for (int32_t i = 0; i < w->nxs; i++) {
+    const Extra *x = &w->xs[i]; e_nl(&e, 0);
+    if (x->m >= 0) { e_n(&e, 1); e_meaning(&e, &w->ms[x->m], 0); }
+    else { e_n(&e, 0); e_n(&e, x->kind); e_where(&e, x->w); e_toks(&e, x->t); }
+  }
+  Buf b = {0};
+  puts_(&b, "/* The model of "); e_comment(&b, src); puts_(&b, ", generated by `fiat-c --emit-code`. Do not edit.\n");
+  puts_(&b,
+    " *\n"
+    " * fiat_gen_program(read, user, diag) gives the program as fp_parse would before linking:\n"
+    " * fp_render dumps it, fp_run assembles it (ports/c/include/fiatport.h). FIAT_GEN_NAME renames\n"
+    " * the function. CODE follows the grammar in ports/c/src/fiatport.c (\"builder\"); POOL holds\n"
+    " * symbol names, strings and unit images, addressed by offset and length. */\n"
+    "#include \"fiatport.h\"\n\n"
+    "#ifndef FIAT_GEN_NAME\n#define FIAT_GEN_NAME fiat_gen_program\n#endif\n"
+    "#define I(sym, local) FP_ID, sym, local\n#define O(op) FP_OP, op\n#define N(v) FP_NUM, v\n#define P(v) FP_POS, v\n"
+    "#define S(off, len) FP_STR, off, len\n#define G(n) FP_GRP, n\n\n"
+    "static const char POOL[] =");
+  for (size_t i = 0; i < e.pool.n || !i; i++) {   /* octal escapes are always three digits, so a split never joins them */
+    if (i % 96 == 0) puts_(&b, i ? "\"\n  \"" : "\n  \"");
+    if (i == e.pool.n) break;
+    unsigned char c = (unsigned char)e.pool.d[i];
+    if (c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '?') putf(&b, "\\%03o", c); else put(&b, &e.pool.d[i], 1);
+  }
+  puts_(&b, "\";\n\nstatic const int64_t CODE[] = {");
+  put(&b, code.d, code.n);
+  puts_(&b, "\n};\n\nstatic const fp_gen GEN = {CODE, sizeof CODE / sizeof *CODE, POOL, sizeof POOL - 1};\n"
+            "fp_program *FIAT_GEN_NAME(fp_read_fn read, void *user, char **diag) { return fp_build(&GEN, read, user, diag); }\n");
+  free(code.d); free(e.pool.d); free(e.soff);
+  fp_result r; memset(&r, 0, sizeof r); r.ok = 1; r.size = (int64_t)b.n; r.data = (uint8_t *)b.d;
+  return r;
+}
