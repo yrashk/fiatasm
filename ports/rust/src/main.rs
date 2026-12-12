@@ -6,6 +6,7 @@
 //! (docs/CODEGEN.md); `--rule-db` writes the rule database of the library IN.fi
 //! (docs/RULEDB.md); `--emit-encoder` reads the rule database IN and writes a Rust encoder
 //! crate (docs/ENCODERS.md); `--query Q` writes the answer to query Q (docs/QUERY.md).
+//! `--meanings LIB[,LIB...]` answers simulation and SMT requests (docs/SIMULATE.md).
 
 /// What the command does.
 enum Mode {
@@ -23,6 +24,10 @@ fn main() {
 
 fn run() -> i32 {
     let argv = fiat::genrun::args();
+    if argv.len() > 1 && argv[1] == b"--meanings" {
+        let rest: Vec<String> = argv[2..].iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+        return fiat::simulate::main(&rest);
+    }
     let (mut a, mut overs, mut mode) = (1, Vec::new(), Mode::Assemble);
     while a + 1 < argv.len() {
         match &argv[a][..] {
