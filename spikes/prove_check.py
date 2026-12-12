@@ -131,19 +131,35 @@ def check_constant_operands():
     print(f'ok  {len(CONSTANT_OPERANDS)} register-for-constant Lira forms refused on 4 targets and trapped by their meanings')
 
 
-def check_address_encodings():
-    case = ('lea', ('r6', 32))
-    # Flip a displacement bit in the traced RIP-relative LEA, ADR, or AUIPC.
+def check_displacement_encodings():
+    address = ('lea', ('r6', 32))
+    short_jump = ('jmp', (32,))
+    # Flip a displacement bit in the native arm reached by each witness.
     # mcheck plants the source-level errors and checks against an emulator.
     # This check feeds wrong bytes to the decoder trained on the original rules.
-    for arch, offset, bit in (('x64', 3, 0x01), ('a64', 3, 0x20), ('rv64', 1, 0x10)):
-        (code, origin, _), = prove.assemble(arch, [case], FIAT)
+    for arch, case, pattern, offset, bit in (
+        ('x64', address, 'rule lea d:reg, t', 3, 0x01),
+        ('a64', address, 'rule adr d:reg, t', 3, 0x20),
+        ('rv64', address, 'rule auipc d:reg, imm', 1, 0x10),
+        ('x64', short_jump, 'rule jmp.short t', 1, 0x01),
+        ('x64', ('jmp', (512,)), 'rule jmp.near t', 1, 0x01),
+        ('a64', short_jump, 'rule b t', 0, 0x01),
+        ('rv64', short_jump, 'rule rv.jal d, off', 2, 0x40),
+    ):
+        (code, origin, arms), = prove.assemble(arch, [case], FIAT, trace=True)
+        witness = f'{arch} {prove.statement(*case, "origin")}'
+        required = prove.source_arms(arch)
+        native = os.path.join(ROOT, 'lib', f'{arch}.fi')
+        assert any(key[0] == native and required[key].pattern == pattern
+                   for key in arms & required.keys()), (
+            f'{witness}: expected a final-round trace for {pattern}'
+        )
         changed = bytearray(code)
         changed[offset] ^= bit
         queries = [prove.mismatch(arch, *case, data, origin) for data in (code, bytes(changed))]
         results = prove.solve(arch, queries)
-        assert results == ['unsat', 'sat'], f'{arch} lea: {code.hex()} -> {changed.hex()}: {results}'
-        print(f'ok  {arch} Z3 found a counterexample for a PC-relative displacement bit flip')
+        assert results == ['unsat', 'sat'], f'{witness}: {code.hex()} -> {changed.hex()}: {results}'
+        print(f'ok  {witness}: Z3 found a counterexample for a displacement bit flip in {pattern}')
 
 def main():
     check_constant_operands()
@@ -157,7 +173,7 @@ def main():
     check_compare_coverage()
     check_address_coverage()
     check_cset_shift_coverage()
-    check_address_encodings()
+    check_displacement_encodings()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.
