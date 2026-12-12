@@ -2,6 +2,7 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-11. Require the remaining native arms reached by the portable proof corpus (`#79`). Use independent operand sets for PC-relative addresses, immediate ALU forms, division, jumps and returns so other proved cases cannot fill a missing tuple. Update the required cases when a lowering changes its native path.
 - 2026-12-11. Require native compare-and-branch traces for each portable relation at short and far targets (`#79`). The far backward omission now fails at the comparison and branch helpers even when the remaining cases prove. Update the representative targets if the lowering paths change. Keep the symbolic comparator and displacement proofs for the full ranges.
 - 2026-12-11. Require native memory traces for each portable width and register pair at offsets that exercise direct and materialized addressing (`#79`). A missing byte-load tuple now fails at its native encoding and helper. Use the symbolic displacement proofs for the full offset domain. Update the selected offsets if address lowering changes.
 - 2026-12-11. Extend the native arm inventory to AArch64 and RV64 (`#79`). List the portable operations that must exercise each helper so a proved case through a different caller cannot fill the gap. Add the remaining signatures as their operand and branch-path obligations are identified.

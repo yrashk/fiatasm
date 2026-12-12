@@ -73,6 +73,19 @@ def check_compare_coverage():
             assert f'rule {rule} {detail}' in diagnostics, diagnostics
         print(f'ok  {arch} coverage rejects a missing far backward comparison case')
 
+def check_address_coverage():
+    omitted = ('lea', ('r6', 32))
+    for arch, rule in (
+        ('x64', 'lea d:reg, t'),
+        ('a64', 'adr d:reg, t'),
+        ('rv64', 'auipc d:reg, imm'),
+    ):
+        cases = [case for case in prove.inputs(arch) if case[0] == 'lea' and case != omitted]
+        diagnostics = missing_coverage(arch, cases)
+        detail = 'missing 1 required operand case (first: lea r6, origin + 32)'
+        assert f'rule {rule} {detail}' in diagnostics, diagnostics
+        print(f'ok  {arch} coverage rejects a missing PC-relative address case')
+
 def main():
     r = run([sys.executable, PROVE, '--arch', 'all', '--fiat', FIAT])
     if r.returncode != 0:
@@ -82,6 +95,7 @@ def main():
     check_shift_coverage()
     check_memory_coverage()
     check_compare_coverage()
+    check_address_coverage()
 
     with tempfile.TemporaryDirectory() as td:
         # The earlier r0/r1 cases and narrow immediates missed both errors.
