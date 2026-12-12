@@ -64,7 +64,7 @@ def x64_paths(lira, native, regs):
     encoder = Encoder(registers=regs, materializers=('mov',))
     for rule in ('l.dev.call o', 'l.addr tmp:reg, b:reg, o'):
         encoder.load(lira, rule)
-    for rule in ('call [b:reg + o]', 'x.mem r, b, o', 'x.sib b', 'x.sib_rm w, op, r, b, i, s, o',
+    for rule in ('call [b:reg + o]', 'x.mem r, b, o', 'x.sib b', 'x.sib_rm w, op, r, b, i, s, o', 'x.sib_mod r, b, i, s, o',
                  'lea d:reg, [b:reg + i:reg * s + o]'):
         encoder.load(native, rule)
 
@@ -103,13 +103,14 @@ def address_and_call(arch, path, regs):
     if arch == 'x64':
         scratch = regs['t1']
         words = path.words
+        nodisp = ('x.mem', 2) in path.chosen      # the mod=00 arm of x.mem: no displacement (decode-only)
         if isinstance(words[0], Materialized):
             materialized, *words = words
             lea = x64_access(words[:5], 0x48, (0x8d,), scratch, ctx, bv64(0), index=scratch)
-            call = x64_access(words[5:], 0x40, (0xff,), bv64(2), scratch, bv64(0))
+            call = x64_access(words[5:], 0x40, (0xff,), bv64(2), scratch, bv64(0), nodisp=nodisp)
             return (f'(and (= {materialized.dest} {scratch}) (= {materialized.value} {OFFSET}) '
                     f'(distinct {OFFSET} {sign_extend(32, OFFSET)}) {lea} {call})')
-        return x64_access(words, 0x40, (0xff,), bv64(2), ctx, OFFSET)
+        return x64_access(words, 0x40, (0xff,), bv64(2), ctx, OFFSET, nodisp=nodisp)
 
     *load, (width, call) = path.words
     if width != 4:
@@ -163,7 +164,8 @@ def prove_indices(arch, liracode, nativecode):
         if answer != 'unsat':
             raise AssertionError(f'{arch} symbolic device {label}: {answer}')
     count = reach.count('sat')
-    if count != {'x64': 4, 'a64': 3, 'rv64': 2}[arch]:
+    # x64: 2 x.sib_mod arms x 3 x.mem arms through lea, and 3 x.mem arms direct (any arm may be chosen, SPEC 6)
+    if count != {'x64': 9, 'a64': 3, 'rv64': 2}[arch]:
         raise ValueError(f'{arch} symbolic device coverage changed: {count} reachable paths')
     print(f'devices: {arch}: {count} paths proved for every valid index, invalid indices rejected')
 
