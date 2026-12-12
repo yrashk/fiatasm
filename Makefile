@@ -172,6 +172,7 @@ portcheck: fiat0
 	    cmp "$$dir/c-$$t" "$$dir/p-$$t"; echo "$$p: fiat-$$t identical"; \
 	  done; \
 	done
+	python3 tests/ruledb_check.py ports/python/fiat-py
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)

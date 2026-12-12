@@ -135,6 +135,7 @@ A port climbs in order. A level is done when its gate passes, not when its code 
 | L1 model | `.fi` -> rules, arms, patterns, shapes, ghosts, meanings, declarations as host data | `tests/model_check.py`: dump identical to the Python reference |
 | L2 execute | SPEC 1–6, 10.2, 12: settling, ratchet, shapes, ghosts, units, overlays | `tests/run.py` passes every case; `src/fiat-{x64,a64,rv64}.fi` byte-identical to `build/fiat0` |
 | L3 query | `--query`: statement -> rule chain and arm; encode one statement; rules by head, class or id (`docs/QUERY.md`) | `tests/query_check.py`: goldens shared across ports; `encode` agrees with `fiat0` |
+| L3 rule database | `--rule-db LIB.fi OUT`: model, register classes, learned encoding forms (`docs/RULEDB.md`); Python only so far | `tests/ruledb_check.py`: databases agree; samples of every linear form encode as `fiat0` does |
 | L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
 
 All five ports are at L4, with L3 queries (`--query`) between them.

@@ -1,0 +1,37 @@
+; Rule-database fixture (tests/ruledb_check.py, docs/RULEDB.md): a small library with every kind of form,
+; so every port, the slow reference included, learns it in seconds.
+;   - register classes, one with a value no encoding takes (r7 below `sp`)
+;   - unsigned and signed number fields, arms chosen by range (two forms of one rule)
+;   - a pc-relative rule, a rule that is not linear, a rule with a gap (not learned)
+;   - a helper rule reached through others, and a rule whose pattern a later rule shadows
+let r0 : gpr = 0
+let r1 : gpr = 1
+let r2 : gpr = 2
+let r3 : gpr = 3
+let r4 : gpr = 4
+let r5 : gpr = 5
+let r6 : gpr = 6
+let sp : gpr = 7
+let f0 : fpr = 0
+let f1 : fpr = 1
+
+rule m.op o, d, s => emit 1, o, (d << 4) | s
+rule mov d:gpr, s:gpr => m.op 0x10, d, s
+rule fmov d:fpr, s:fpr => m.op 0x11, d, s
+@says "sp has no encoding as a source"
+rule push s:gpr => emit 1, 0x20 | s
+rule push "sp" => assert 0, "push sp is not encodable"
+rule ldi d:gpr, v
+| fits(8, v) => emit 1, 0x30 | d, v
+| fits(32, v)
+    emit 1, 0x38 | d
+    emit 4, v
+end
+rule out p => emit 1, 0x40, p
+rule jr t
+    emit 1, 0x50
+    emit 4, t - $ - 5
+end
+rule sq d:gpr, v => emit 1, 0x60 | d, v * v
+rule many x... => emit 1, 0x70
+rule nop => emit 1, 0x90
