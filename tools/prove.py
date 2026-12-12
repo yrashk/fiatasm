@@ -322,6 +322,15 @@ def solve(arch, formulas):
     answers = result.stdout.splitlines()
     if len(answers) != len(formulas) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
         raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
+    # The 5 s bound is wall-clock, so a loaded machine can turn a quick answer into
+    # `unknown` (#146). Ask those once more, alone, with time to spare; an answer
+    # that stays `unknown` still fails the caller.
+    for i, a in enumerate(answers):
+        if a == 'unknown':
+            one = smt[:3 + nregs] + ['(push)', *mmodel.undef_decls(formulas[i]), f'(assert {formulas[i]})', '(check-sat)', '(pop)']
+            again = subprocess.run(['z3', '-t:60000', '-smt2', '-in'], input='\n'.join(one) + '\n',
+                                   capture_output=True, text=True, check=True).stdout.strip()
+            if again in ('sat', 'unsat'): answers[i] = again
     return answers
 
 
