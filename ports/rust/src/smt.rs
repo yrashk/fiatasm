@@ -739,6 +739,9 @@ impl Exporter<'_> {
             let a = self.memory(&mut th);
             let b = self.memory(&mut el);
             st.mem = Some(self.o.name(MEM, format!("(ite {c} {a} {b})")));
+        } else {
+            // Both arms may store the same term: the store still happened.
+            st.mem = th.mem.clone();
         }
         Ok(())
     }

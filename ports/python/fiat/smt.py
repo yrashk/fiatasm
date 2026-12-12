@@ -396,6 +396,8 @@ class Exporter:
             elif k == 'wreg':
                 _, f, i, lo, bits, mode, e = x
                 v = s.ex(st, e)
+                if f not in s.lib.files or i >= s.lib.files[f][0]:
+                    raise MeansError('cannot compile ? (unknown register or state)')
                 mask = (1 << bits) - 1
                 if lo == 0 and bits == 64:
                     nv = v
@@ -425,6 +427,8 @@ class Exporter:
             st.T[n] = s.ite(c, th.T.get(n, 0), el.T.get(n, 0))
         if th.mem != el.mem:
             st.mem = s.o.name(MEM, f'(ite {c} {s.memory(th)} {s.memory(el)})')
+        else:
+            st.mem = th.mem  # both arms may store the same term: the store still happened
 
     def run(s, ir):
         st = State()

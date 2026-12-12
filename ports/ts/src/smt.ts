@@ -405,6 +405,8 @@ export class Exporter {
         case 'wreg': {
           const [, f, i, lo, bits, mode, e] = x;
           const v = this.ex(st, e);
+          const F = this.lib.files.get(f);
+          if (!F || i >= F[0]) throw new MeansError('cannot compile ? (unknown register or state)');
           const mask = (1n << bits) - 1n;
           let nv: V;
           if (lo === 0n && bits === 64n) nv = v;
@@ -446,6 +448,7 @@ export class Exporter {
     for (const n of [...new Set([...th.T.keys(), ...el.T.keys()])].sort(byCode))
       st.T.set(n, this.ite(c, th.T.get(n) ?? 0n, el.T.get(n) ?? 0n));
     if (th.mem !== el.mem) st.mem = this.o.name(MEM, `(ite ${c} ${this.memory(th)} ${this.memory(el)})`);
+    else st.mem = th.mem; // both arms may store the same term: the store still happened
   }
 
   run(ir: readonly St[]): string[] {

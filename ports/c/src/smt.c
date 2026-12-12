@@ -525,6 +525,8 @@ static void merge(X *x, State *st, const char *c, State *th, State *el) {
     const char *p = memory(x, th);
     const char *q = memory(x, el);
     st->mem = name(x, MEMS, S(x, "(ite %s %s %s)", c, p, q));
+  } else {
+    st->mem = th->mem;  // both arms may store the same term: the store still happened
   }
 }
 

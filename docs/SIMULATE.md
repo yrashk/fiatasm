@@ -48,7 +48,7 @@ The library loads first. On success the port prints `READY`; on a reader error, 
     IR:   OK WHERE IR  |  NONE  |  ERR MESSAGE
     RUN:  OK NPC TRAP REGS SCALARS STORES LOADS  |  NONE  |  ERR MESSAGE  |  FAULT MESSAGE
     SMT:  OK N, then N lines of SMT-LIB2  |  NONE  |  ERR MESSAGE
-    any:  BAD MESSAGE      (a malformed request)
+    any:  BAD MESSAGE      (a malformed request; MESSAGE is free text, ports need not agree on it)
 
 - `NONE`: no meaning applies. `ERR`: the reader, binder or the IR's compile step refused (message as `fiatm`'s). `FAULT`: the run stopped (§4.4).
 - `WHERE` is `FILE:LINE` of the meaning, the file as the library path spelled it, normalized like `os.path.normpath`. `IR` is the bound IR in `fiatm serve`'s notation (§3.5).
@@ -68,7 +68,7 @@ The reader is a flat line reader, not the L1 parser. It mirrors `tools/fm/means.
 
 ### 3.1 Lines
 
-Each physical line is lexed (SPEC 2; `0x`, `0b`, decimal with `_`, `'c'`, words `[A-Za-z_.][A-Za-z0-9_.]*`, strings, the operators `=> << >> == != <= >=` and `-+*/%&|^~!<>=()[],:$@#{}?`; a comment starts at `;`). A lexing error fails the whole load (`FILE:LINE: bad character 'c'`). Empty lines are dropped. Then, in order:
+Files are read as Latin-1; `\r\n` and `\r` end a line as `\n` does. Each file is lexed in full before its lines are read. Each physical line is lexed (SPEC 2; `0x`, `0b`, decimal with `_`, `'c'`, words `[A-Za-z_.][A-Za-z0-9_.]*`, strings, the operators `=> << >> == != <= >=` and `-+*/%&|^~!<>=()[],:$@#{}?`; a comment starts at `;`). A lexing error fails the whole load (`FILE:LINE: bad character 'c'`). Empty lines are dropped. Then, in order:
 
 - a line starting with `@` is skipped and does not detach a meaning from its rule;
 - `include "F"` (two tokens): read F relative to the including file's directory, once per normalized path; detaches;
@@ -190,13 +190,13 @@ A port's export must be byte-identical to the reference's; the checker compares 
     python3 tests/means_check.py --full PORT...            # every meaning
     python3 tests/means_check.py --only x64 --rule imul PORT
 
-For each library set (`rv64`, `a64`, `x64`, and `lira-{rv64,a64,x64}` with `lib/lira-means.fi`, portable), every rule with a meaning in the ISA's own files (and `lib/gen`), or every portable meaning, gives statements: operands drawn as `tools/mcheck.py` draws them (class captures from the class's registers; numbers from edge values, `$ + K`, small and random values). Each statement runs from five edge states (every register one of 0, 1, all ones, 2^63, 2^63 - 1) and random ones (`mcheck`'s integer and floating-point edge values, scratch addresses, random bits; `frm`, `fflags`, `mxcsr` chosen to be mostly valid), memory from `fill:SEED`. Everything comes from `--seed`, never the time.
+For each library set (`rv64`, `a64`, `x64`, and `lira-{rv64,a64,x64}` with `lib/lira-means.fi`, portable), every rule with a meaning in the ISA's own files (and `lib/gen`), or every portable meaning, gives statements: operands drawn as `tools/mcheck.py` draws them (class captures from the class's registers; numbers from edge values, `$ + K`, small and random values). Each statement runs from five edge states (every register one of 0, 1, all ones, 2^63, 2^63 - 1) and random ones (`mcheck`'s integer and floating-point edge values, scratch addresses, random bits; `frm`, `fflags`, `mxcsr` chosen to be mostly valid), memory from `fill:SEED`. Everything comes from `--seed`, never the time. The `fixture` set (`tests/means/fixture.fi` with `lib/lira-rv64.fi`) is always checked whole, with SMT on every state: it holds meanings a sample can miss, such as two arms storing the same byte and an arithmetic shift of all ones. Loads `fiatm` asks for are answered with bytes the same run stored first, else the fill.
 
 - **Bind:** the port's `IR` equals `fiatm serve`'s `B`, including `NONE` and error messages.
 - **Simulate:** `RUN` with undefined read as 0 and as all ones equals `fiatm`'s `MK`/`MX` exactly. `RUN ... track` agrees with both on every bit it calls defined.
 - **SMT:** with Z3, the export with its inputs fixed to the state and memory to the fill must have no model whose end state (pc, trap, every register and scalar, every byte stored and no other byte changed) differs from the port's `track` run on a defined bit, with every `undef.N` free; and none differing from its run with undefined as 0 when every `undef.N` is 0. Both must be unsat.
 
-A planted mistake must be caught before the gate is trusted: a `mulhsu` sign, `RDN` and `RUP` swapped, `bvashr` written `bvlshr`, `RTN` and `RTP` swapped in the export's rounding-mode table (swapped in the NX test they change nothing). After editing a Python file to plant a mistake, remove `__pycache__`: an edit of the same size in the same second leaves a stale `.pyc` ([LESSONS](LESSONS.md)).
+A planted mistake must be caught before the gate is trusted: a `mulhsu` sign, a merged `if` that drops a store both arms made, `RDN` and `RUP` swapped, `bvashr` written `bvlshr`, `RTN` and `RTP` swapped in the export's rounding-mode table (swapped in the NX test they change nothing). After editing a Python file to plant a mistake, remove `__pycache__`: an edit of the same size in the same second leaves a stale `.pyc` ([LESSONS](LESSONS.md)).
 
 ## 8. Adding L5 to a port
 

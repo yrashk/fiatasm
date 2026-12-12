@@ -505,9 +505,12 @@ class Lib:
                     i = _skip(lines, i); last = None
                 else:
                     a = arrow if arrow >= 0 else len(t)
-                    r = Rule(t[1:a], where, ip, _head_key(t[1]))
-                    s.rules.append(r)
-                    last = r
+                    if a > 1:
+                        r = Rule(t[1:a], where, ip, _head_key(t[1]))
+                        s.rules.append(r)
+                        last = r
+                    else:           # `rule =>` has no head: no rule, nothing to attach a meaning to
+                        last = None
                     if arrow < 0:
                         i = _skip(lines, i)
             else:

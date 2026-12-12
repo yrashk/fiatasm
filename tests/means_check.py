@@ -17,7 +17,8 @@ them), and each runs from edge and random states, seeded, never from the time:
 usage: tests/means_check.py [--full] [--seed S] [--states N] [--smt-states N] [--no-smt] [--only SET,...]
                             [--rule HEAD]... PORT...
   default: a seeded sample of each set's meanings (fast, for `make portcheck`); --full: every meaning.
-  SET: rv64 a64 x64 lira-rv64 lira-a64 lira-x64."""
+  SET: rv64 a64 x64 lira-rv64 lira-a64 lira-x64 fixture (tests/means/fixture.fi: every meaning, every
+  state, SMT on each)."""
 import argparse, os, random, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,6 +35,7 @@ SETS = {
     'lira-rv64': (['lib/lira-rv64.fi', 'lib/lira-means.fi'], True),
     'lira-a64': (['lib/lira-a64.fi', 'lib/lira-means.fi'], True),
     'lira-x64': (['lib/lira-x64.fi', 'lib/lira-means.fi'], True),
+    'fixture': (['lib/lira-rv64.fi', 'tests/means/fixture.fi'], True),   # always in full, SMT on every state
 }
 SAMPLE = {'rv64': 70, 'a64': 70, 'x64': 70, 'lira-rv64': 20, 'lira-a64': 20, 'lira-x64': 20}
 
@@ -59,10 +61,12 @@ def fill_byte(seed, a):
     return (z ^ (z >> 31)) & 0xFF
 
 
-def load_value(seed, n, a):
+def load_value(seed, n, a, written=None):
+    """N bytes at A, little-endian: a byte this run stored (WRITTEN), else the fill."""
     v = 0
     for k in range(min(n, 8)):
-        v |= fill_byte(seed, (a + k) & M) << (8 * k)
+        b = (a + k) & M
+        v |= (written[b] if written and b in written else fill_byte(seed, b)) << (8 * k)
     return v
 
 
@@ -121,16 +125,18 @@ class Fiatm(Proc):
         rs = ','.join(f'{f}:{i}={v}' for (f, i), v in regs.items())
         ss = ','.join(f'{n}={v}' for n, v in scalars.items())
         s.send(f'MX\t{c}\t{undef}\t{rs}\t{ss}')
-        stores, loads = [], []
+        stores, loads, written = [], [], {}   # fiatm asks for each load: answer what this run stored first
         while True:
             r = s.recv().split('\t')
             if r[0] == 'L':
                 n, a = int(r[1]), int(r[2])
                 loads.append((n, a))
-                s.send(str(load_value(seed, n, a)))
+                s.send(str(load_value(seed, n, a, written)))
             elif r[0] == 'S':
                 n, a, v = int(r[1]), int(r[2]), int(r[3])
                 stores.append((n, a, v & (M if n >= 8 else (1 << (8 * n)) - 1), 0))
+                for k in range(n):
+                    written[(a + k) & M] = v >> (8 * k) & 0xFF if k < 8 else 0
             else:
                 break
         if r[0] == 'FAULT':
@@ -440,7 +446,8 @@ def check_set(st, ports, a, rnd, z3, stats):
     todo = st.meanings()
     if a.rule:
         todo = [t for t in todo if t[1][0][1][1] in a.rule]
-    if not a.full and not a.rule:
+    whole = st.name == 'fixture'
+    if not a.full and not a.rule and not whole:
         k = a.sample if a.sample is not None else SAMPLE[st.name]
         todo = sorted(rnd.sample(todo, min(k, len(todo))), key=lambda t: todo.index(t))
     per = a.statements
@@ -503,7 +510,7 @@ def check_set(st, ports, a, rnd, z3, stats):
                             why = agree(t, f, regs, sc)
                             if why:
                                 stats.fails.append(f'{exe} {st.name} {where}: RUN {stmt!r} track vs undef={u} state#{j}: {why}')
-                    if z3 is None or j >= a.smt_states:
+                    if z3 is None or (j >= a.smt_states and not whole):
                         continue
                     text, err = p.smt(kind, pc, size, stmt)
                     if ref_smt is None:

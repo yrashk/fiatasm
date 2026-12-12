@@ -380,6 +380,8 @@ class Exporter {
       std::string x = memory(th);
       std::string y = memory(el);
       st.mem = o.name(MEM, "(ite " + c + " " + x + " " + y + ")");
+    } else {
+      st.mem = th.mem;  // both arms may store the same term: the store still happened
     }
   }
 
