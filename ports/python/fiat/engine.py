@@ -52,10 +52,12 @@ class Tok:
 
 class Sym:
     __slots__ = ('name', 'val', 'old', 'round', 'rules', 'over', 'rround', 'ghost', 'capd', 'gval', 'glast',
-                 'ground', 'gflow', 'floor', 'ubytes', 'has_unit')
+                 'ground', 'gflow', 'floor', 'ubytes', 'has_unit', 'many', 'local')
 
     def __init__(self, name):
         self.name = name
+        self.many = len(name) > 3 and name.endswith('...')
+        self.local = name[0:1] == '.'
         self.val = self.old = self.gval = self.glast = UNKV
         self.round = self.rround = self.ghost = self.capd = self.ground = self.gflow = self.floor = self.has_unit = 0
         self.rules = self.over = self.ubytes = None
@@ -65,7 +67,7 @@ class Sym:
 
 
 def many(s):
-    return len(s.name) > 3 and s.name.endswith('...')
+    return s.many
 
 
 def is_(t, k, s):
@@ -88,6 +90,16 @@ def sameT(a, b, exclude=None):
             if x.s != y.s: return False
         elif not sameT(x.s, y.s, exclude): return False
     return True
+
+
+def same1(x, y):
+    """sameT for one token each, without the slices."""
+    k = x.k
+    if k != y.k: return False
+    if k == ID: return x.s is y.s
+    if k == OP or k == STR: return x.s == y.s
+    if k == NUM or k == POS: return x.v == y.v
+    return sameT(x.s, y.s)
 
 
 # ------------------------------------------------------------------ model (L1)
@@ -206,6 +218,7 @@ class World:
         self.round = self.changed = self.moved = self.ndecreed = self.flow = self.last_ndecreed = 0
         self.pos = self.org = self.has_org = 0
         self.shapes = self.overshapes = None
+        self.lc = None
         self.scope = self.sy('')
         self.cell = self.count = 0
         self.dyn = ''
@@ -586,7 +599,7 @@ class World:
         if not nt: return FAIL
         q = p[pi]
         if q.lit:
-            if not sameT(t[ti:ti + 1], [q.t]): return FAIL
+            if not same1(t[ti], q.t): return FAIL
             return self.match(p, pi + 1, t, ti + 1, caps)
         if q.cls is not None:
             x = t[ti]
@@ -612,19 +625,22 @@ class World:
     def inst(self, t, caps, hasd, d, path):
         """A statement with its captures, $ and .locals put in."""
         o, extra = [], False
+        app = o.append
         for x in t:
             k = x.k
             if k == ID:
-                c = lookup(caps, x.s) if caps is not None else None
-                if c is not None and c.items is None and not many(x.s):
+                s = x.s
+                c = caps
+                while c is not None and c.name is not s: c = c.next
+                if c is not None and c.items is None and not s.many:
                     if len(c.t) == 1: x = c.t[0]
                     else: x = Tok(GRP, c.t, n=len(c.t)); extra = True
-                elif x.s.name[0:1] == '.':
+                elif s.local:
                     nm = f'~{self.cell}{path}{x.s.name}' if path else self.scope.name + x.s.name
                     x = Tok(ID, self.sy(nm), n=1)
             elif k == OP and x.s == '$' and hasd:
                 x = Tok(POS, v=d)
-            o.append(x)
+            app(x)
         if not extra: return o
         r, n = [], len(o)
         for i, x in enumerate(o):
@@ -638,7 +654,13 @@ class World:
 
     def line(self, it):
         n = it[0]
-        return self.inst(n.t, it[1], it[2], it[3], it[4]) if n.k == STMT else None
+        if n.k != STMT: return None
+        lc = self.lc
+        if lc is None: return self.inst(n.t, it[1], it[2], it[3], it[4])
+        r = lc.get(id(it))
+        if r is None:
+            r = lc[id(it)] = self.inst(n.t, it[1], it[2], it[3], it[4])
+        return r
 
     def hit(self, l, t, c):
         return self.match(l.pat, 0, t, 0, c) if t else FAIL
@@ -712,12 +734,23 @@ class World:
 
     def window(self, it):
         s = self.overshapes or self.shapes
-        if s is None or not it or not self.line(it[0]): return None
-        while s is not None:
-            r = self.fit(s, 0, it, 0, None)
-            if r: return s, r[0], r[1]
-            s = s.older
-        return None
+        if s is None or not it: return None
+        was, self.lc = self.lc, {}   # instantiated lines, by item, while nothing runs
+        try:
+            t0 = self.line(it[0])
+            if not t0: return None
+            x0 = t0[0]
+            while s is not None:
+                l0 = s.l[0]
+                # a shape whose first line starts with a word that is not there cannot fit
+                if l0.many is None and l0.pat and l0.pat[0].lit and not same1(x0, l0.pat[0].t):
+                    s = s.older; continue
+                r = self.fit(s, 0, it, 0, None)
+                if r: return s, r[0], r[1]
+                s = s.older
+            return None
+        finally:
+            self.lc = was
 
     def apply_shape(self, w, depth):
         if depth > 256: die(self.at, 'rules nest too deep')
