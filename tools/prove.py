@@ -1144,13 +1144,65 @@ def inherited_native_operands(arch):
             for signature, operations in uses.items()}
 
 
+def native_memory_operands(arch):
+    """Require register pairs at offsets that exercise the native address paths."""
+    loads = ('ld', 'ld4', 'ld1')
+    stores = ('st', 'st4', 'st1')
+    memory = (*loads, *stores)
+    regs = ARCH_INFO[arch][0]
+    offsets = (0, -1, 40000, 1 << 40) if arch == 'x64' else (0, -1, 40000)
+    mnemonics = {
+        'x64': ('mov', 'mov4', 'movzx1', 'mov', 'mov4', 'mov1'),
+        'a64': ('ldr', 'ldr4', 'ldrb', 'str', 'str4', 'strb'),
+        'rv64': ('ld', 'lwu', 'lbu', 'sd', 'sw', 'sb'),
+    }[arch]
+
+    def cases(operations, displacements=offsets):
+        return frozenset((op, args) for op in operations for args in product(regs, regs, displacements))
+
+    required = {}
+    for op, mnemonic in zip(memory, mnemonics, strict=True):
+        if op in loads:
+            operands = 'd:reg, [b:reg + o]'
+        elif arch == 'a64':
+            operands = 's:reg, [b:reg + o]'
+        else:
+            operands = '[b:reg + o], s:reg'
+        required[f'rule {mnemonic} {operands}', 0] = cases((op,))
+
+    if arch == 'x64':
+        wide = cases(memory, (1 << 40,))
+        required.update({
+            ('rule x.rm w, op, r, b, o', 0): cases(('ld', 'ld4', *stores)),
+            ('rule x.sib b', 0): cases(memory),
+            ('rule x.sib_rm w, op, r, b, i, s, o', 0): wide,
+            ('rule lea d:reg, [b:reg + i:reg * s + o]', 0): wide,
+        })
+    elif arch == 'a64':
+        # Scaled unsigned offset, unscaled signed offset, then materialized address.
+        for arm, offset in enumerate((0, -1, 40000)):
+            required['rule a.mem op, uop, sh, r, b, o', arm] = cases(memory, (offset,))
+        required['rule a.rrr op, d, n, m', 0] = cases(memory, (40000,))
+    else:
+        wide = cases(memory, (40000,))
+        required.update({
+            ('rule rv.i f3, op, d, s1, imm', 0): cases(loads),
+            ('rule rv.s f3, rs2, rs1, imm', 0): cases(stores),
+            ('rule rv.r f7, f3, op, d, s1, s2', 0): wide,
+            ('rule rv.u op, d, imm', 0): wide,
+        })
+    return required
+
+
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
     paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
     native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
-    inherited = inherited_native_operands(arch)
+    native_operands = {(signature, 0): operands for signature, operands in inherited_native_operands(arch).items()}
+    for arm, operands in native_memory_operands(arch).items():
+        native_operands[arm] = native_operands.get(arm, frozenset()) | operands
     entries = {}
     for path in paths:
         rule = None
@@ -1158,12 +1210,14 @@ def source_arms(arch):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             line = ' '.join(line.split(';', 1)[0].split())
             if line == 'rule' or line.startswith('rule '):
-                rule = (number, line.split('=>')[0].strip())
-                entries[str(path), number, 0] = rule[1]
+                signature = line.split('=>')[0].strip()
+                rule = (number, signature)
+                entries[str(path), number, 0] = (signature, signature)
                 arm = 0
                 depth = int('=>' not in line)
             elif rule is not None and depth == 1 and line.startswith('|'):
-                entries[str(path), rule[0], arm] = rule[1] + ' ' + line.split('=>')[0].strip()
+                signature = rule[1]
+                entries[str(path), rule[0], arm] = (signature, signature + ' ' + line.split('=>')[0].strip())
                 arm += 1
             elif rule is not None and line.startswith('if '):
                 depth += 1
@@ -1173,16 +1227,17 @@ def source_arms(arch):
                     rule = None
 
     required = {}
-    unmatched = set(inherited)
-    for key, pattern in entries.items():
+    unmatched = set(native_operands)
+    for key, (signature, pattern) in entries.items():
         path = Path(key[0])
         head = pattern.split()[1] if pattern != 'rule' else '<shape>'
         if path == paths[1]:
-            if pattern in inherited:
-                if pattern not in unmatched:
-                    raise ValueError(f'{path.name}: duplicate required native signature {pattern}')
-                unmatched.remove(pattern)
-                required[key] = RequiredArm(pattern, inherited[pattern])
+            arm = (signature, key[2])
+            if arm in native_operands:
+                if arm not in unmatched:
+                    raise ValueError(f'{path.name}: duplicate required native arm {pattern} (arm {key[2] + 1})')
+                unmatched.remove(arm)
+                required[key] = RequiredArm(pattern, native_operands[arm])
                 continue
             # Native libraries also contain forms outside the portable lowering.
             if head not in native or ' |' not in pattern:
@@ -1195,7 +1250,8 @@ def source_arms(arch):
             continue
         required[key] = RequiredArm(pattern)
     if unmatched:
-        raise ValueError(f'{paths[1].name}: missing required native signatures: {", ".join(sorted(unmatched))}')
+        missing = ', '.join(f'{signature} (arm {arm + 1})' for signature, arm in sorted(unmatched))
+        raise ValueError(f'{paths[1].name}: missing required native arms: {missing}')
     return required
 
 
