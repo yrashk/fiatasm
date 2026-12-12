@@ -37,8 +37,26 @@ A port climbs in order. A level is done when its gate passes.
 
 | Port | Level | Notes |
 |---|---|---|
-| Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. About 40x slower than `fiat0`. |
-| Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). About 1.5x `fiat0`. Built by `ports/rust/fiat-rust` with `cargo --offline`. |
-| C (`ports/c`) | L2 | `include/fiatport.h`: the model as public structs and `fp_assemble(path, args, overlays, read, user)`. No global state (one `World` per program and unit, `longjmp` for fatal errors), so one process can run many builds. About `fiat0`'s speed. Clean under ASan and UBSan. |
-| C++20 (`ports/cpp`) | L2 | Header-only `include/fiat/engine.hpp`: `fiat::assemble(path, args, overlays, read)` returns the image or throws `fiat::Diagnostics` / `fiat::Die`. Tokens are a `std::variant`; ids are strong types (`Ident<Tag>`); `Reader` and `TokenKind` are concepts. About 3x `fiat0`. Builds clean with g++ and clang++ at `-Wall -Wextra`. |
-| TypeScript (`ports/ts`) | L2 | `assemble(path, args, overlays, read)` in `src/engine.ts` returns a `Uint8Array` or throws `FiatErrors` / `FiatDie`. Erasable TypeScript only: Node 22.18+ runs it directly, `tsc -p ports/ts` typechecks it under `strict`. Values are `BigInt`. About 3x `fiat0`. |
+| Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. |
+| Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). Built by `ports/rust/fiat-rust` with `cargo --offline`. |
+| C (`ports/c`) | L2 | `include/fiatport.h`: the model as public structs and `fp_assemble(path, args, overlays, read, user)`. No global state (one `World` per program and unit, `longjmp` for fatal errors), so one process can run many builds. Clean under ASan and UBSan. |
+| C++20 (`ports/cpp`) | L2 | Header-only `include/fiat/engine.hpp`: `fiat::assemble(path, args, overlays, read)` returns the image or throws `fiat::Diagnostics` / `fiat::Die`. Tokens are a `std::variant`; ids are strong types (`Ident<Tag>`); `Reader` and `TokenKind` are concepts. Builds clean with g++ and clang++ at `-Wall -Wextra`. |
+| TypeScript (`ports/ts`) | L2 | `assemble(path, args, overlays, read)` in `src/engine.ts` returns a `Uint8Array` or throws `FiatErrors` / `FiatDie`. Erasable TypeScript only: Node 22.18+ runs it directly, `tsc -p ports/ts` typechecks it under `strict`. Values are `BigInt`. |
+
+## Speed
+
+Wall time to build each self-hosted core, one run on the development container (2026-12-12):
+
+| | x64 | a64 | rv64 |
+|---|---|---|---|
+| `build/fiat0` | 0.40 s | 0.17 s | 2.5 s |
+| C | 0.27 s | 0.11 s | 0.57 s |
+| Rust | 0.28 s | 0.11 s | 0.90 s |
+| C++20 | 0.37 s | 0.13 s | 1.28 s |
+| TypeScript | 0.92 s | 0.46 s | 2.4 s |
+| Python | 5.9 s | 1.7 s | 18.7 s |
+
+Two deviations from `fiat0.c` make most of the difference, both in `window`. Neither changes a result.
+
+- **Lines cached per window.** Fitting shapes instantiates the same items again and again. Nothing executes while a window fits, so an item's instantiated line cannot change during it. Each port caches it by item for the duration of one window.
+- **First-word skip.** A shape whose first line starts with a literal word cannot fit a statement that does not start with it. Such shapes are skipped before `fit`.
