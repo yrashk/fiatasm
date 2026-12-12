@@ -10,9 +10,18 @@ import type { Sym } from './world.ts';
 
 const TWO: ReadonlySet<string> = new Set(['=>', '<<', '>>', '==', '!=', '<=', '>=']);
 const ONE: ReadonlySet<string> = new Set('-+*/%&|^~!<>=()[],:$@#{}?\0');
-const isIdChar = (c: string): boolean => /[A-Za-z0-9_.]/.test(c);
+// Character classes by code, not by regex: lexing is most of loading a library (ruledb.ts loads it per probe).
+const ID_CHAR = new Uint8Array(256), DIGIT = new Uint8Array(256).fill(99);
+for (let c = 0; c < 256; c++) {
+  const x = String.fromCharCode(c);
+  ID_CHAR[c] = Number((x >= 'A' && x <= 'Z') || (x >= 'a' && x <= 'z') || (x >= '0' && x <= '9') || x === '_' || x === '.');
+  if (x >= '0' && x <= '9') DIGIT[c] = c - 48;
+  else if (x >= 'a' && x <= 'f') DIGIT[c] = c - 87;
+  else if (x >= 'A' && x <= 'F') DIGIT[c] = c - 55;
+}
+const isIdChar = (c: string): boolean => ID_CHAR[c.charCodeAt(0) & 0xff] === 1 && c.charCodeAt(0) < 256;
 /** A digit's value in any base up to 16, or 99. */
-const digit = (c: string): number => (/[0-9a-fA-F]/.test(c) ? parseInt(c, 16) : 99);
+const digit = (c: string): number => { const k = c.charCodeAt(0); return k < 256 ? DIGIT[k] : 99; };
 
 export function lex(s: string, at: Where, intern: (name: string) => Sym): Tok[] {
   const out: Tok[] = [];

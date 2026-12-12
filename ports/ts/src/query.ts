@@ -25,7 +25,7 @@ import type { Reader, Tracer, World } from './world.ts';
 export const VERSION = 'fiat-query 1';
 
 /** One statement or shape application in the expansion tree. */
-class Frame {
+export class Frame {
   shape: Shape | null = null;
   covers = 0;
   toks: Toks = [];
@@ -40,7 +40,7 @@ class Frame {
 }
 
 /** Records the expansion tree of the round that runs, keeping the last round's roots. */
-class Trace implements Tracer {
+export class Trace implements Tracer {
   private readonly stack: Frame[] = [];
   roots: Frame[] = [];
   private round = -1;
@@ -103,7 +103,7 @@ function trees(roots: readonly Frame[], image: Uint8Array, out: string[]): void 
 }
 
 /** Every rule and shape node, nested ones included, in model order. */
-function* walk(nodes: readonly Node[]): Generator<Rule | Shape> {
+export function* walk(nodes: readonly Node[]): Generator<Rule | Shape> {
   for (const n of nodes) {
     if (n.kind === 'rule' || n.kind === 'shape') yield n;
     else if (n.kind === 'if') { yield* walk(n.then); yield* walk(n.else); }

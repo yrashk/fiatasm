@@ -22,6 +22,7 @@
 //   settle.ts   settle                               fiat0 settle
 //   units.ts    loadUnit                             fiat0 load_unit
 //   query.ts    query, Trace (L3, docs/QUERY.md)     (no fiat0 counterpart)
+//   ruledb.ts   build, probe (L3, docs/RULEDB.md)    (no fiat0 counterpart)
 import { die, FiatErrors } from './diag.ts';
 import { load } from './loader.ts';
 import { parse } from './parser.ts';
