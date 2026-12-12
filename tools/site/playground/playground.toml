@@ -23,7 +23,7 @@ shows = "One portable Lira source assembled to Linux x64/a64/rv64, macOS arm64, 
 [[example]]
 id = "types"
 entry = "types/demo-a64.fi"
-shows = "Zero-cost high-level assembly (lib/types.fi): struct, enum, bitfield, TAL, trait/impl vtables, and :op combinators."
+shows = "Define structs, enums and bitfields with lib/types.fi. The example checks register types, calls through trait/impl vtables and uses :op combinators. Type bookkeeping stays at assembly time."
 
 [[example]]
 id = "custom-isa"
@@ -44,7 +44,7 @@ shows = "RFC 9669 Linux eBPF packet-length filter as EM_BPF ELF64 .o and raw byt
 [[example]]
 id = "overlays"
 entry = "overlays/main-a64.fi"
-shows = "Non-invasive --with optimization overlays and multi-statement peephole shapes."
+shows = "Apply an optimization overlay with --with. Its shapes match and rewrite sequences of statements without editing the source."
 
 [[example]]
 id = "translate"
@@ -96,7 +96,7 @@ commands = [
 
 [[group.step]]
 title = "Cross-assemble to x86-64 and RISC-V 64 (and run via QEMU)"
-text = "Same portable Lira source, different Lira exchange rate: assemble x86-64 and RV64 binaries and execute them under qemu-user-static."
+text = "Use the same Lira program to build x86-64 and RV64 binaries, then run them with qemu-user-static."
 commands = [
   { cmd = "cd ~/examples/hello && fiat-a64 hello-x64.fi /tmp/hello-x64 && qemu-x86_64-static /tmp/hello-x64", needs = "image" },
   { cmd = "cd ~/examples/hello && fiat-a64 hello-rv64.fi /tmp/hello-rv64 && qemu-riscv64-static /tmp/hello-rv64", needs = "image" },
@@ -105,7 +105,7 @@ commands = [
 [[group]]
 id = "repl"
 title = "Interactive fiat-repl (ARM64, x86-64, RV64)"
-text = "Launch the self-hosted Fiat REPL TUI to assemble and execute instructions live with register, flag, and memory panes."
+text = "Enter an instruction in the self-hosted REPL to assemble and run it. Watch registers, flags and memory change in the terminal."
 
 [[group.step]]
 title = "Launch native AArch64 fiat-repl"
@@ -117,7 +117,7 @@ commands = [
 [[group]]
 id = "wasm"
 title = "WebAssembly in VM and Browser"
-text = "Assemble WebAssembly 2.0 modules with `lib/wasm.fi` and run them either in Node.js inside the VM or directly in your browser's WebAssembly engine."
+text = "Assemble WebAssembly 2.0 modules with `lib/wasm.fi`. Run them in Node.js inside the VM or in the browser."
 
 [[group.step]]
 title = "Assemble and execute examples/wasm/fib.fi"

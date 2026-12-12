@@ -1,8 +1,8 @@
 # High-Level Assembly (`lib/types.fi`)
 
-`lib/types.fi` is a pure-library higher-level programming layer over portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`). It adds zero core statements and zero runtime bytes: all type metadata, layout offsets, signatures, and vtable slots live in compile-time ghosts (`SPEC.md` §5.2) and disappear in the emitted machine code.
+`lib/types.fi` defines types and layouts for portable Lira (`r0`–`r6`, `s0`–`s4`, `ctx`) using library rules. Type metadata, field offsets, signatures and vtable slots live in compile-time ghosts (`SPEC.md` §5.2). This bookkeeping requires no new core statements and adds no runtime bytes.
 
-`lib/types.fi` is **idempotent and self-contained**: any library or program can `include "types.fi"` without colliding with other libraries that already included it, and without needing `lib/std.fi`.
+Use `include "types.fi"` even if another library already includes it. The file works on its own without `lib/std.fi`.
 
 ## 1. Scalar & Compound Types
 
