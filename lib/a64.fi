@@ -6,7 +6,8 @@
 ;     64-bit scalar FP (`freg`: d0..d31), 32-bit scalar FP (`sreg`: s0..s31)
 ;   - Full load/store forms: scaled/unscaled/wide, `ldp`/`stp`, pre/post-index,
 ;     sign-extending (`ldrsb`/`ldrsh`/`ldrsw`), halfword (`ldrh`/`strh`), register-offset
-;   - ALU, logical bitmask immediates, variable shifts, bit ops (`clz`/`rbit`/`rev`)
+;   - ALU, logical bitmask immediates, variable shifts, bit ops (`clz`/`rbit`/`rev`); shifted-register
+;     operands (`add x0, x1, x2, lsr 3`), 32-bit immediates and `movk` (the forms `gcc -O2` emits)
 ;   - Conditional select (`csel.*`, `cset.*`), bitfield (`ubfx`/`sbfx`/`bfi`), `adrp`/`add.lo12`
 ;   - LSE atomics (`ldaddal`, `swpal`, `casal`) and `dmb.ish`
 ;   - Scalar floating-point (`fmov`, `fldr`/`fstr`, `fadd`/`fsub`/`fmul`/`fdiv`/`fsqrt`/`fcmp`, converts)
@@ -620,9 +621,9 @@ means
         b = w
     end
 end
-@says "ADD (shifted register), LSL only: the scaled index the overlays emit"
+@says "ADD (shifted register), LSL: the scaled index the overlays emit. The shift is a literal word: a bare one is a capture and matched any shift"
 @from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
-rule add d:reg, n:reg, m:reg, lsl k
+rule add d:reg, n:reg, m:reg, "lsl" k
     assert (k >> 6) == 0, "add shift must be 0..63"
     emit 4, 0x8B000000|(m<<16)|((k&63)<<10)|(n<<5)|d
 end
@@ -700,6 +701,145 @@ means
         d = n - x17
     end
 end
+; 32-bit immediate forms (sf = 0). Written before the register forms below: an untyped `v` also matches a register.
+@says "SUB (immediate), 32-bit: imm12 only; Rn 31 is wsp"
+@from "Arm ARM A-profile, C6.2 SUB (immediate)"
+rule sub d:wreg, n:wreg, v
+    assert (v >> 12) == 0, "sub (32-bit immediate): imm12 only"
+    emit 4, 0x51000000|((v&0xFFF)<<10)|(n<<5)|d
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp & 0xFFFFFFFF
+    end
+    r = (a - v) & 0xFFFFFFFF
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@says "SUBS (immediate), 32-bit: flags from the 32-bit difference; Rn 31 is wsp, Rd 31 is wzr"
+@from "Arm ARM A-profile, C6.2 SUBS (immediate)"
+rule subs d:wreg, n:wreg, v
+    assert (v >> 12) == 0, "subs (32-bit immediate): imm12 only"
+    emit 4, 0x71000000|((v&0xFFF)<<10)|(n<<5)|d
+end
+means
+    x = n
+    if idx(n) == 31
+        x = sp & 0xFFFFFFFF
+    end
+    r = (x - v) & 0xFFFFFFFF
+    nf = lshr(r, 31)
+    zf = r == 0
+    cf = ule(v, x)
+    vf = lshr((x ^ v) & (x ^ r), 31) & 1
+    d = r
+end
+@says "CMP (immediate), 32-bit: SUBS with Rd = wzr"
+@from "Arm ARM A-profile, C6.2 CMP (immediate)"
+rule cmp n:wreg, v
+    assert (v >> 12) == 0, "cmp (32-bit immediate): imm12 only"
+    emit 4, 0x7100001F|((v&0xFFF)<<10)|(n<<5)
+end
+means
+    x = n
+    if idx(n) == 31
+        x = sp & 0xFFFFFFFF
+    end
+    r = (x - v) & 0xFFFFFFFF
+    nf = lshr(r, 31)
+    zf = r == 0
+    cf = ule(v, x)
+    vf = lshr((x ^ v) & (x ^ r), 31) & 1
+end
+@says "MOV (wide immediate), 32-bit: MOVZ for one 16-bit half, MOVN for an inverted one, else MOVZ + MOVK. A v whose upper 32 bits are all ones is its low 32 bits (mov w2, -1). Fields are masked so the decoder solves each alone"
+@from "Arm ARM A-profile, C6.2 MOVZ / MOVN / MOVK"
+rule mov d:wreg, v
+| ((v >> 32) != 0) & ((v >> 32) != -1) => assert 0, "mov (32-bit immediate): the upper 32 bits must be all 0 or all 1"
+| ((v & 0xFFFFFFFF) >> 16) == 0 => emit 4, 0x52800000|((v&0xFFFF)<<5)|d
+| (v & 0xFFFF) == 0 => emit 4, 0x52A00000|(((v>>16)&0xFFFF)<<5)|d
+| (((~v) & 0xFFFFFFFF) >> 16) == 0 => emit 4, 0x12800000|(((~v)&0xFFFF)<<5)|d
+| ((~v) & 0xFFFF) == 0 => emit 4, 0x12A00000|((((~v)>>16)&0xFFFF)<<5)|d
+|
+    emit 4, 0x52800000|((v&0xFFFF)<<5)|d
+    emit 4, 0x72A00000|(((v>>16)&0xFFFF)<<5)|d
+end
+means d = v
+@says "MOVK, 32-bit: replace one 16-bit half (lsl 0 or 16), keep the other"
+@from "Arm ARM A-profile, C6.2 MOVK"
+rule movk d:wreg, v, "lsl" k
+    assert ((v >> 16) == 0) & ((k == 0) | (k == 16)), "movk (32-bit): 16-bit value, lsl 0 or 16"
+    emit 4, 0x72800000|(((k>>4)&1)<<21)|((v&0xFFFF)<<5)|d
+end
+means d = (d & ~(0xFFFF << k)) | (v << k)
+@says "MOVK, 64-bit: replace one 16-bit quarter (lsl 0, 16, 32 or 48), keep the rest"
+@from "Arm ARM A-profile, C6.2 MOVK"
+rule movk d:reg, v, "lsl" k
+    assert ((v >> 16) == 0) & ((k & 15) == 0) & ((k >> 6) == 0), "movk: 16-bit value, lsl 0, 16, 32 or 48"
+    emit 4, 0xF2800000|(((k>>4)&3)<<21)|((v&0xFFFF)<<5)|d
+end
+means d = (d & ~(0xFFFF << k)) | (v << k)
+@says "a register where MOVK takes a 16-bit value"
+@from "Arm ARM A-profile, C6.2 MOVK (imm16 is an immediate)"
+rule movk d:wreg, s:wreg, "lsl" k => assert 0, "movk takes a 16-bit value"
+@from "Arm ARM A-profile, C6.2 MOVK (imm16 is an immediate)"
+rule movk d:reg, s:reg, "lsl" k => assert 0, "movk takes a 16-bit value"
+@says "SUBS (immediate), 64-bit: imm12 only; Rn 31 is sp, Rd 31 is xzr"
+@from "Arm ARM A-profile, C6.2 SUBS (immediate)"
+rule subs d:reg, n:reg, v
+    assert (v >> 12) == 0, "subs (immediate): imm12 only"
+    emit 4, 0xF1000000|((v&0xFFF)<<10)|(n<<5)|d
+end
+means
+    x = n
+    if idx(n) == 31
+        x = sp
+    end
+    r = x - v
+    nf = lshr(r, 63)
+    zf = r == 0
+    cf = ule(v, x)
+    vf = lshr((x ^ v) & (x ^ r), 63)
+    d = r
+end
+@says "CMN (immediate): ADDS with Rd = xzr; imm12 only"
+@from "Arm ARM A-profile, C6.2 CMN (immediate)"
+rule cmn n:reg, v
+    assert (v >> 12) == 0, "cmn (immediate): imm12 only"
+    emit 4, 0xB100001F|((v&0xFFF)<<10)|(n<<5)
+end
+means
+    x = n
+    if idx(n) == 31
+        x = sp
+    end
+    r = x + v
+    nf = lshr(r, 63)
+    zf = r == 0
+    cf = ult(r, x)
+    vf = lshr(~(x ^ v) & (x ^ r), 63)
+end
+@says "CMN with a register is not encoded here: refuse it rather than read its number as the immediate"
+@from "Arm ARM A-profile, C6.2 CMN (immediate)"
+rule cmn n:reg, m:reg => assert 0, "cmn takes an immediate"
+@says "32-bit logical bitmask immediate (N = 0): AND Wd, Wn, #mask"
+@from "Arm ARM A-profile, C6.2 AND (immediate, bitmask)"
+rule and.imm d:wreg, n:wreg, immr, imms
+    assert (((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)) & ((immr >> 5) == 0)), "and.imm (32-bit): not a bitmask immediate (immr, imms)"
+    emit 4, 0x12000000|((immr&31)<<16)|((imms&63)<<10)|(n<<5)|d
+end
+means
+    r = n & decodebitmasks(0, immr, imms) & 0xFFFFFFFF
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+
 @from "Arm ARM A-profile, C6.2 ADD (shifted register)"
 rule add d:reg, n:reg, m:reg => a.rrr 0x8B000000, d, n, m
 means d = n + m
@@ -732,6 +872,214 @@ means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
 rule eor d:wreg, n:wreg, m:wreg => a.rrr 0x4A000000, d, n, m
 means d = n ^ m
+
+; Shifted-register forms: Rd = Rn op (Rm shift #k), 64-bit (k 0..63) and 32-bit (k 0..31). The shift is a literal
+; word: a bare one would be a capture and match anything.
+@says "op | shift<<22 | Rm<<16 | imm6<<10 | Rn<<5 | Rd"
+@from "Arm ARM A-profile, C6.2 ADD/SUB/AND/ORR/EOR (shifted register)"
+rule a.sh op, t, d, n, m, k
+    assert (k >> 6) == 0, "shift amount must be 0..63"
+    emit 4, op|(t<<22)|(m<<16)|((k&63)<<10)|(n<<5)|d
+end
+@from "Arm ARM A-profile, C6.2 ADD/SUB/AND/ORR/EOR (shifted register), 32-bit"
+rule a.sh32 op, t, d, n, m, k
+    assert (k >> 5) == 0, "shift amount must be 0..31 for 32-bit registers"
+    emit 4, op|(t<<22)|(m<<16)|((k&31)<<10)|(n<<5)|d
+end
+@from "Arm ARM A-profile, C6.2 ADD (shifted register), 32-bit"
+rule add d:wreg, n:wreg, m:wreg, "lsl" k => a.sh32 0x0B000000, 0, d, n, m, k
+means d = n + (m << k)
+@from "Arm ARM A-profile, C6.2 ADD (shifted register)"
+rule add d:reg, n:reg, m:reg, "lsr" k => a.sh 0x8B000000, 1, d, n, m, k
+means d = n + (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 ADD (shifted register), 32-bit"
+rule add d:wreg, n:wreg, m:wreg, "lsr" k => a.sh32 0x0B000000, 1, d, n, m, k
+means d = n + (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 ADD (shifted register)"
+rule add d:reg, n:reg, m:reg, "asr" k => a.sh 0x8B000000, 2, d, n, m, k
+means d = n + (m >> k)
+@from "Arm ARM A-profile, C6.2 ADD (shifted register), 32-bit"
+rule add d:wreg, n:wreg, m:wreg, "asr" k => a.sh32 0x0B000000, 2, d, n, m, k
+means d = n + (sext(32, m) >> k)
+@from "Arm ARM A-profile, C6.2 SUB (shifted register)"
+rule sub d:reg, n:reg, m:reg, "lsl" k => a.sh 0xCB000000, 0, d, n, m, k
+means d = n - (m << k)
+@from "Arm ARM A-profile, C6.2 SUB (shifted register), 32-bit"
+rule sub d:wreg, n:wreg, m:wreg, "lsl" k => a.sh32 0x4B000000, 0, d, n, m, k
+means d = n - (m << k)
+@from "Arm ARM A-profile, C6.2 SUB (shifted register)"
+rule sub d:reg, n:reg, m:reg, "lsr" k => a.sh 0xCB000000, 1, d, n, m, k
+means d = n - (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 SUB (shifted register), 32-bit"
+rule sub d:wreg, n:wreg, m:wreg, "lsr" k => a.sh32 0x4B000000, 1, d, n, m, k
+means d = n - (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 SUB (shifted register)"
+rule sub d:reg, n:reg, m:reg, "asr" k => a.sh 0xCB000000, 2, d, n, m, k
+means d = n - (m >> k)
+@from "Arm ARM A-profile, C6.2 SUB (shifted register), 32-bit"
+rule sub d:wreg, n:wreg, m:wreg, "asr" k => a.sh32 0x4B000000, 2, d, n, m, k
+means d = n - (sext(32, m) >> k)
+@from "Arm ARM A-profile, C6.2 AND (shifted register)"
+rule and d:reg, n:reg, m:reg, "lsl" k => a.sh 0x8A000000, 0, d, n, m, k
+means d = n & (m << k)
+@from "Arm ARM A-profile, C6.2 AND (shifted register), 32-bit"
+rule and d:wreg, n:wreg, m:wreg, "lsl" k => a.sh32 0x0A000000, 0, d, n, m, k
+means d = n & (m << k)
+@from "Arm ARM A-profile, C6.2 AND (shifted register)"
+rule and d:reg, n:reg, m:reg, "lsr" k => a.sh 0x8A000000, 1, d, n, m, k
+means d = n & (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 AND (shifted register), 32-bit"
+rule and d:wreg, n:wreg, m:wreg, "lsr" k => a.sh32 0x0A000000, 1, d, n, m, k
+means d = n & (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 AND (shifted register)"
+rule and d:reg, n:reg, m:reg, "asr" k => a.sh 0x8A000000, 2, d, n, m, k
+means d = n & (m >> k)
+@from "Arm ARM A-profile, C6.2 AND (shifted register), 32-bit"
+rule and d:wreg, n:wreg, m:wreg, "asr" k => a.sh32 0x0A000000, 2, d, n, m, k
+means d = n & (sext(32, m) >> k)
+@from "Arm ARM A-profile, C6.2 ORR (shifted register)"
+rule orr d:reg, n:reg, m:reg, "lsl" k => a.sh 0xAA000000, 0, d, n, m, k
+means d = n | (m << k)
+@from "Arm ARM A-profile, C6.2 ORR (shifted register), 32-bit"
+rule orr d:wreg, n:wreg, m:wreg, "lsl" k => a.sh32 0x2A000000, 0, d, n, m, k
+means d = n | (m << k)
+@from "Arm ARM A-profile, C6.2 ORR (shifted register)"
+rule orr d:reg, n:reg, m:reg, "lsr" k => a.sh 0xAA000000, 1, d, n, m, k
+means d = n | (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 ORR (shifted register), 32-bit"
+rule orr d:wreg, n:wreg, m:wreg, "lsr" k => a.sh32 0x2A000000, 1, d, n, m, k
+means d = n | (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 ORR (shifted register)"
+rule orr d:reg, n:reg, m:reg, "asr" k => a.sh 0xAA000000, 2, d, n, m, k
+means d = n | (m >> k)
+@from "Arm ARM A-profile, C6.2 ORR (shifted register), 32-bit"
+rule orr d:wreg, n:wreg, m:wreg, "asr" k => a.sh32 0x2A000000, 2, d, n, m, k
+means d = n | (sext(32, m) >> k)
+@from "Arm ARM A-profile, C6.2 EOR (shifted register)"
+rule eor d:reg, n:reg, m:reg, "lsl" k => a.sh 0xCA000000, 0, d, n, m, k
+means d = n ^ (m << k)
+@from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
+rule eor d:wreg, n:wreg, m:wreg, "lsl" k => a.sh32 0x4A000000, 0, d, n, m, k
+means d = n ^ (m << k)
+@from "Arm ARM A-profile, C6.2 EOR (shifted register)"
+rule eor d:reg, n:reg, m:reg, "lsr" k => a.sh 0xCA000000, 1, d, n, m, k
+means d = n ^ (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
+rule eor d:wreg, n:wreg, m:wreg, "lsr" k => a.sh32 0x4A000000, 1, d, n, m, k
+means d = n ^ (lshr(m, k))
+@from "Arm ARM A-profile, C6.2 EOR (shifted register)"
+rule eor d:reg, n:reg, m:reg, "asr" k => a.sh 0xCA000000, 2, d, n, m, k
+means d = n ^ (m >> k)
+@from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
+rule eor d:wreg, n:wreg, m:wreg, "asr" k => a.sh32 0x4A000000, 2, d, n, m, k
+means d = n ^ (sext(32, m) >> k)
+
+@says "SUB (extended register), UXTB: Rd = Rn - (Wm & 0xFF); option 000, imm3 0"
+@from "Arm ARM A-profile, C6.2 SUB (extended register)"
+rule sub d:reg, n:reg, m:wreg, "uxtb" => emit 4, 0xCB200000|(m<<16)|(n<<5)|d
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    r = a - (m & 0xFF)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+
+@from "Arm ARM A-profile, C6.2 CBZ, 32-bit"
+rule cbz n:wreg, t
+    assert fits(21, t - $), "compare-and-branch target out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
+    emit 4, 0x34000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
+means
+    if n == 0
+        pc = t
+    end
+end
+@from "Arm ARM A-profile, C6.2 CBNZ, 32-bit"
+rule cbnz n:wreg, t
+    assert fits(21, t - $), "compare-and-branch target out of range"
+    assert ((t - $) & 3) == 0, "branch target must be aligned"
+    emit 4, 0x35000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
+means
+    if n != 0
+        pc = t
+    end
+end
+
+@says "byte load and store, register offset: [Xn + Xm]"
+@from "Arm ARM A-profile, C6.2 LDRB (register)"
+rule ldrb d:reg, [b:reg + i:reg] => emit 4, 0x38606800|(i<<16)|(b<<5)|d
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    d = load(1, a + i)
+end
+@from "Arm ARM A-profile, C6.2 STRB (register)"
+rule strb s:reg, [b:reg + i:reg] => emit 4, 0x38206800|(i<<16)|(b<<5)|s
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    store(1, a + i, s)
+end
+@says "a scaled register index other than * 8: the offset rules would read the register's number as the offset"
+@from "Arm ARM A-profile, C6.2 LDR (register): LSL #3 or none"
+rule ldr d:reg, [b:reg + i:reg * k] => assert 0, "ldr: a register index scales by 8 only"
+@from "Arm ARM A-profile, C6.2 STR (register): LSL #3 or none"
+rule str s:reg, [b:reg + i:reg * k] => assert 0, "str: a register index scales by 8 only"
+@says "64-bit load and store, register offset scaled by 8: [Xn + Xm * 8] (LSL #3)"
+@from "Arm ARM A-profile, C6.2 LDR (register)"
+rule ldr d:reg, [b:reg + i:reg * 8] => emit 4, 0xF8607800|(i<<16)|(b<<5)|d
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    d = load(8, a + (i << 3))
+end
+@from "Arm ARM A-profile, C6.2 STR (register)"
+rule str s:reg, [b:reg + i:reg * 8] => emit 4, 0xF8207800|(i<<16)|(b<<5)|s
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    store(8, a + (i << 3), s)
+end
+@says "pre-indexed byte load: LDRB Wt, [Xn, #simm9]!: the base is updated before the load"
+@from "Arm ARM A-profile, C6.2 LDRB (immediate, pre-index)"
+rule ldrb.pre d:wreg, [b:reg + o]
+    assert fits(9, o), "ldrb.pre offset must fit signed 9 bits"
+    emit 4, 0x38400C00|((o&0x1FF)<<12)|(b<<5)|d
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    w = a + o
+    v = load(1, w)
+    if idx(b) == 31
+        sp = w
+    else
+        b = w
+    end
+    d = v
+    if (idx(d) == idx(b)) & (idx(b) != 31)
+        d = undefined
+    end
+end
+
 
 @says "64-bit logical bitmask immediate; an all-ones element (imms low bits all set, or imms 62/63 with N 0) is reserved: op | (N<<22) | (immr<<16) | (imms<<10) | (Rn<<5) | Rd"
 @from "Arm ARM A-profile, C6.2 AND/ORR/EOR (immediate, bitmask)"
