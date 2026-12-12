@@ -27,6 +27,7 @@ Coverage: every rule (and every guarded arm) in lib/ssa.fi must fire, in the fin
 settling round, while assembling some proved case.
 
 Usage: python3 spikes/prove_ssa.py [FIAT] [-v] [-k SUBSTRING]
+Cases are proved in PROVE_JOBS processes at once (default: one per CPU).
 """
 import z3                                   # before tools/ is on the path: see docs/LESSONS.md
 import inspect
@@ -760,6 +761,25 @@ def prove(case, code, labels, entry):
     return npaths, problems
 
 
+_WORK = {}
+
+
+def _start(pick, code, labels):
+    """A worker's cases, built again from FAMILIES (they hold functions, so they are not sent)."""
+    _WORK.update(cases=[c for fam in FAMILIES for c in fam() if pick is None or pick in c.name],
+                 code=code, labels=labels)
+
+
+def _prove(i):
+    """Prove case i: (paths, problems, seconds). Cases are independent: each has its own solver and symbols."""
+    c, labels, t1 = _WORK['cases'][i], _WORK['labels'], time.time()
+    try:
+        n, problems = prove(c, _WORK['code'], labels, labels[f'case{i}'])
+    except (RuntimeError, AssertionError, z3.Z3Exception) as e:
+        n, problems = 0, [str(e)]
+    return n, problems, time.time() - t1
+
+
 def main():
     args = sys.argv[1:]
     verbose = '-v' in args
@@ -770,18 +790,27 @@ def main():
     check_abstraction()
     code, labels, fired = assemble(fiat, cases)
     bad, paths = 0, 0
-    for i, c in enumerate(cases):
-        t1 = time.time()
-        try:
-            n, problems = prove(c, code, labels, labels[f'case{i}'])
-        except (RuntimeError, AssertionError, z3.Z3Exception) as e:
-            n, problems = 0, [str(e)]
+    # One process per CPU (PROVE_JOBS overrides); results are reported in case order, as one process would.
+    jobs = int(os.environ.get('PROVE_JOBS') or 0) or (
+        len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1)
+    if jobs > 1 and len(cases) > 1:
+        import multiprocessing
+        pool = multiprocessing.Pool(min(jobs, len(cases)), _start, (pick, code, labels))
+        results = pool.imap(_prove, range(len(cases)))
+    else:
+        pool = None
+        _start(pick, code, labels)
+        results = map(_prove, range(len(cases)))
+    for c, (n, problems, seconds) in zip(cases, results):
         paths += n
         if problems:
             bad += 1
             print(f'FAIL {c.name}: {"; ".join(problems)[:600]}', flush=True)
         elif verbose:
-            print(f'ok   {c.name} ({n} paths, {time.time() - t1:.1f}s)', flush=True)
+            print(f'ok   {c.name} ({n} paths, {seconds:.1f}s)', flush=True)
+    if pool:
+        pool.close()
+        pool.join()
     missing = 0
     if pick is None:
         for key, pattern in sorted(rule_arms().items()):

@@ -8,9 +8,11 @@ each assembled case. The model assumes valid instruction and memory accesses.
 
 Usage:
   python3 tools/prove.py [--arch x64|a64|rv64|all] [--with OVERLAY.fi] [--rule HEAD]
+
+Z3 runs in PROVE_JOBS processes at once (default: one per CPU).
 """
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from itertools import islice, product
 import json
 import os
@@ -330,20 +332,46 @@ def prove_case(arch, asm_str, spec_fn, fiat=DEFAULT_FIAT, overlay=None, preamble
     return verdict == 'unsat', f'{verdict} ({code.hex()})'
 
 
+# Z3 runs on chunks of a batch's formulas at once, one process each: the answers are per formula, so they do not
+# depend on the chunking, and the slow cases (x86-64 div and rem, about 0.6 s each) spread over the CPUs.
+SOLVE_CHUNK = 8
+SOLVE_JOBS = int(os.environ.get('PROVE_JOBS') or 0) or (
+    len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1)
+_SOLVERS = []
+
+
 def solve(arch, formulas):
+    return solve_later(arch, formulas)()
+
+
+def solve_later(arch, formulas):
+    """Start solving; the result is a function that waits for the answers (in order)."""
     _, _, nregs, _, _ = ARCH_INFO[arch]
-    smt = ['(set-logic QF_ABV)']
-    smt.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
-    smt.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
-                '(declare-const probe_addr (_ BitVec 64))'])
-    for formula in formulas:
-        smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
-    result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
-                            capture_output=True, text=True, check=True)
-    answers = result.stdout.splitlines()
-    if len(answers) != len(formulas) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
-        raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
-    return answers
+    preamble = ['(set-logic QF_ABV)']
+    preamble.extend(f'(declare-const init_r{i} (_ BitVec 64))' for i in range(nregs))
+    preamble.extend(['(declare-const init_mem (Array (_ BitVec 64) (_ BitVec 8)))',
+                     '(declare-const probe_addr (_ BitVec 64))'])
+
+    def run(chunk):
+        smt = list(preamble)
+        for formula in chunk:
+            smt.extend(['(push)', *mmodel.undef_decls(formula), f'(assert {formula})', '(check-sat)', '(pop)'])
+        result = subprocess.run(['z3', '-t:5000', '-smt2', '-in'], input='\n'.join(smt) + '\n',
+                                capture_output=True, text=True, check=True)
+        answers = result.stdout.splitlines()
+        if len(answers) != len(chunk) or any(a not in ('sat', 'unsat', 'unknown') for a in answers):
+            raise ValueError(f'unexpected Z3 output: {result.stdout}{result.stderr}')
+        return answers
+
+    chunks = [formulas[i:i + SOLVE_CHUNK] for i in range(0, len(formulas), SOLVE_CHUNK)]
+    if len(chunks) <= 1 or SOLVE_JOBS <= 1:
+        answers = run(formulas)
+        return lambda: answers
+    if not _SOLVERS:
+        from concurrent.futures import ThreadPoolExecutor
+        _SOLVERS.append(ThreadPoolExecutor(SOLVE_JOBS))
+    futures = [_SOLVERS[0].submit(run, chunk) for chunk in chunks]
+    return lambda: [answer for future in futures for answer in future.result()]
 
 
 class RequiredArm(NamedTuple):
@@ -688,18 +716,30 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
         domain_arms = {key for key, arm in required.items() if arm.operands}
         checked = Counter()
         checked_operands = defaultdict(set)
-        while batch := list(islice(cases, 128)):
+        # Z3 works on the batches before this one while the next is decoded; a batch's results and messages are
+        # reported in order, as when each batch waited for its answers.
+        pending = deque()
+        while True:
+            if batch := list(islice(cases, 128)):
+                emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
+                ARCH_INFO[arch][1].prefetch([(code, origin) for code, origin, _ in emitted])
+                formulas, messages = [], []
+                for (op, args), (code, origin, arms) in zip(batch, emitted):
+                    try:
+                        formulas.append(mismatch(arch, op, args, code, origin))
+                    except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
+                        messages.append(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})')
+                        formulas.append('true')
+                pending.append((batch, emitted, messages, solve_later(arch, formulas)))
+                if len(pending) < 3:
+                    continue
+            if not pending:
+                break
+            batch, emitted, messages, answers = pending.popleft()
             total += len(batch)
-            emitted = assemble(arch, batch, fiat, overlay, trace=not overlay and not rule_filter)
-            ARCH_INFO[arch][1].prefetch([(code, origin) for code, origin, _ in emitted])
-            formulas = []
-            for (op, args), (code, origin, arms) in zip(batch, emitted):
-                try:
-                    formulas.append(mismatch(arch, op, args, code, origin))
-                except (ValueError, NotImplementedError, KeyError, IndexError, struct.error) as err:
-                    print(f'  FAIL {arch} {statement(op, args, str(origin))}: {code.hex()} ({err})', file=sys.stderr)
-                    formulas.append('true')
-            for ((op, args), (code, origin, arms), result) in zip(batch, emitted, solve(arch, formulas)):
+            for message in messages:
+                print(message, file=sys.stderr)
+            for ((op, args), (code, origin, arms), result) in zip(batch, emitted, answers()):
                 if result == 'unsat':
                     proved[op] += 1
                     checked.update(arms)

@@ -12,6 +12,11 @@
  *   B portable STATEMENT LABELS           -> OK where IR | NONE | ERR message
  *                                            LABELS: name=value pairs separated by spaces ($ is the address)
  *   D pc hexbytes plain                   -> OK text size pref | NONE   decode one statement (--dis library)
+ *   X pc hexbytes                         -> OK {text size B IR | text size N - | text size E message}...
+ *                                            decode, find and bind each statement of the run in turn, as D (plain
+ *                                            0, at most 64 bytes), F 0 and B 0 with $=its address would: B bound,
+ *                                            N no meaning, E bind error. Stops at the end or at bytes no rule
+ *                                            decodes, which the client then asks about with D.
  *   C op args...                          -> OK value | UNDEF | ERR message
  *                                            op: a function (sext, fadd, fexc.fadd, ...), bin:OP or un:OP
  *   M ...                                 machines: see mach.c */
@@ -123,6 +128,30 @@ int fm_serve_main(int argc, char **argv) {
       free(bytes);
       if (!ok) fputs("NONE\n", o);
       else fprintf(o, "OK\t%s\t%d\t%d\n", text, size, pref);
+    } else if (!strcmp(f[0], "X") && nf >= 3) {
+      if (!dis) dis = fm_dis_new(dislib ? dislib : paths[0], NULL);
+      if (!dis) { fputs("ERR\tcannot learn the decoder\n", o); fflush(o); continue; }
+      size_t hl = strlen(f[2]) / 2, at = 0; uint8_t *bytes = malloc(hl + 1);
+      for (size_t k = 0; k < hl; k++) { unsigned v; sscanf(f[2] + 2 * k, "%2x", &v); bytes[k] = (uint8_t)v; }
+      u64 pc = (u64)strtoull(f[1], NULL, 10);
+      fputs("OK", o);
+      while (at < hl) {
+        char text[1024]; int size = 0, pref = 0;
+        size_t len = hl - at < 64 ? hl - at : 64;      /* means.Dis.one passes at most 64 bytes */
+        if (!fm_dis_one(dis, bytes + at, len, pc, 0, text, sizeof text, &size, &pref) || size <= 0) break;
+        fprintf(o, "\t%s\t%d", text, size);
+        fm_found fd; fm_meaning *m = fm_find(L, text, 0, &fd);
+        if (!m) fputs("\tN\t-", o);
+        else {
+          fm_label lab[1] = {{"$", pc}};
+          fm_body *b = fm_bind(L, m, &fd, lab, 1);
+          if (!b) fprintf(o, "\tE\t%s", fm_error());
+          else { char *r = fm_ir_repr(b); fprintf(o, "\tB\t%s", r); free(r); }
+        }
+        at += (size_t)size; pc += (u64)size;
+      }
+      free(bytes);
+      fputc('\n', o);
     } else if (!strcmp(f[0], "P") && nf >= 2) {
       /* P PC:HEX,PC:HEX,...: prefetch the decoder's checks for these instructions (fm_dis_prefetch) */
       if (!dis) dis = fm_dis_new(dislib ? dislib : paths[0], NULL);
