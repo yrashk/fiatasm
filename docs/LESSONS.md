@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **A capture without `:reg` takes a register as its number.** `rule set d:reg, v` accepted `set r6, r0` and RV64 emitted `li a6, 10`; the meaning read the register's value. A lifted program agreed on two ISAs and not on the third. `build/fiat --why LABEL` on each lifted statement named the rule in one command; read code only after that. Where a constant is meant, add a later `x:reg` rule that refuses, and a meaning that traps (`#128`).
+
 - **Profile a slow client of `fiatm serve` from both ends.** `prove_models` looked like slow Python; timing each request type showed 80% in `D`, and timers in `dis.c` then showed each `fiat --probe` build costs a fixed library load (and that the filtered library always fails over to the full one, so it builds twice). Time requests by type first, then the C side (`gprof` works); batch work that pays a fixed cost per call.
 
 - **State the required proof coverage independently of the cases that run.** Dropping x86 shift cases left the old arm gate green. Derive finite operand sets from the portable contract and test omissions at both the arm and operand level (`#79`).
