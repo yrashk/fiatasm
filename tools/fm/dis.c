@@ -26,6 +26,9 @@
  * Probe protocol (src/fiat_cli.c run_probe_mode): query `POS FLOORS\tTEXT`, FLOORS `path=arm,...`; answer
  * `OK HEX [path:arm:narms;...]` or `ERR`. */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "fm.h"
 #include <errno.h>
 #include <fcntl.h>
