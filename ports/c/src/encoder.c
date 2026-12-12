@@ -13,8 +13,16 @@
  *                                            registers as enum CLASS, numbers as int64_t. Writes the
  *                                            bytes to out (at least _fiat_max_bytes) and returns their
  *                                            count, or -1 when no form covers the operands
+ *   int _fiat_why_RULEFN(..., out, &why)    the same; on -1, *why (if why is not null) is the reason
+ *                                            (docs/ENCODERS.md, "Reasons"), a static string
  *   int _fiat_encode(id, nargs, args, out)  BY_ID: by rule identity, operands as strings (a register by
  *                                            name or value, a number in decimal); -2 for an unknown id
+ *   int _fiat_encode_why(..., out, &why)    the same, with the reason
+ *
+ * Each form checks its register and number conditions, then the conditions carried from the model (an
+ * earlier arm's guard negated, its arm's guard, the arm's leading asserts) as `&& _fiat_ok(...)`; a form
+ * with none carries no reason scaffolding. The first refusal reason of a form whose register and number
+ * conditions held is kept in _fiat_no.
  *
  * Names follow the spec: head, then one word per operand (its class, or `n`), every character outside
  * [A-Za-z0-9_] as `_`, a leading digit prefixed `_`, a C99 keyword suffixed `_`, a repeat `_2`, `_3`, ...
@@ -43,9 +51,14 @@ typedef struct {
   const char *name, *cls, *base; VEC(Col) cols; VEC(const char *) regs;
   bool hasneg; i64 neg; Bytes sign;
 } Op;
-typedef struct { const char *id; i64 k; Bytes bytes; bool pc, linear; VEC(Op) ops; } Form;
+typedef struct { const char *id; i64 k, arm; Bytes bytes; bool pc, linear; VEC(Op) ops; } Form;
+typedef struct { const char **t; int n; } Toks;   /* model tokens, strings kept whole */
+typedef struct { Toks guard; VEC(Toks) body; } Arm;   /* body: top-level nodes; an `if` node is {"if"} */
+typedef struct { const char *id; VEC(Arm) arms; } Arms;
 typedef struct {
-  Arena a; VEC(Class) classes; VEC(Rule) rules; VEC(Form) forms;
+  Arena a; VEC(Class) classes; VEC(Rule) rules; VEC(Form) forms; VEC(Arms) arms;
+  unsigned use;              /* condition helpers the generated code needs (USE_*) */
+  bool carry; int temps;     /* the rule being written: has carried conditions; temporaries they need */
   VEC(const char *) taken;   /* function names and enum constants, for uniqueness */
   char err[256];
 } Gen;
@@ -113,6 +126,28 @@ static bool reg_value(const Class *c, const char *name, i64 *v) {   /* the last 
   return false;
 }
 
+/* A model line's tokens, as the reference's TOK: `"(?:\\.|[^"\\])*"|\S+`. */
+static Toks toks(Gen *g, const char *s) {
+  VEC(const char *) v = {0};
+  for (;;) {
+    while (is_ws(*s) || *s == '\n') s++;
+    if (!*s) break;
+    const char *e = s;
+    if (*s == '"') {                             /* a whole string, if it closes */
+      const char *q = s + 1;
+      while (*q && *q != '"' && !(*q == '\\' && !q[1])) q += *q == '\\' ? 2 : 1;
+      if (*q == '"') e = q + 1;
+    }
+    if (e == s) while (*e && !is_ws(*e) && *e != '\n') e++;
+    *VEC_PUSH(v) = dup(g, s, (size_t)(e - s));
+    s = e;
+  }
+  Toks t = {grab(&g->a, sizeof *t.t * (size_t)(v.n + 1)), (int)v.n};
+  if (v.n) memcpy(t.t, v.v, sizeof *t.t * (size_t)v.n);
+  free(v.v);
+  return t;
+}
+
 #define BAD(...) do { snprintf(g->err, sizeof g->err, __VA_ARGS__); return false; } while (0)
 
 static bool read_db(Gen *g, char *text) {
@@ -127,6 +162,7 @@ static bool read_db(Gen *g, char *text) {
   i64 i = 1, n = lines.n;
   Class *cls = NULL;
   Form *f = NULL;
+  i64 arms = -1;                                  /* index into g->arms of the open top-level rule, or -1 */
   if (strcmp(lines.v[0], "fiat-ruledb 1")) { snprintf(g->err, sizeof g->err, "not a fiat-ruledb 1 file\n"); goto out; }
   for (; i < n && strcmp(lines.v[i], "forms"); i++) {
     char *l = lines.v[i];
@@ -151,7 +187,19 @@ static bool read_db(Gen *g, char *text) {
         r->pat = dup(g, pat, strlen(pat));
         const char *sp = strchr(pat, ' ');
         r->head = dup(g, pat, sp ? (size_t)(sp - pat) : strlen(pat));
-      }
+        arms = -1;
+        if (*l != ' ') {                         /* a top-level rule: its arms (one list per identity) */
+          for (arms = 0; arms < g->arms.n && strcmp(g->arms.v[arms].id, r->id); arms++) ;
+          if (arms == g->arms.n) VEC_PUSH(g->arms)->id = r->id;
+        }
+      } else if (arms >= 0 && starts(l, "  arm") && (!l[5] || l[5] == ' ')) {
+        VEC_PUSH(g->arms.v[arms].arms)->guard = toks(g, l + 5);
+      } else if (arms >= 0 && g->arms.v[arms].arms.n && starts(l, "    ") && l[4] && l[4] != ' ') {
+        Arm *m = &g->arms.v[arms].arms.v[g->arms.v[arms].arms.n - 1];
+        static const char *const IF[] = {"if"};
+        if (starts(l, "    stmt ")) *VEC_PUSH(m->body) = toks(g, l + 9);
+        else { Toks *t = VEC_PUSH(m->body); t->t = (const char **)IF; t->n = 1; }
+      } else if (*l != ' ') arms = -1;
     }
   }
   if (i >= n) { snprintf(g->err, sizeof g->err, "no forms section\n"); goto out; }
@@ -169,7 +217,7 @@ static bool read_db(Gen *g, char *text) {
     } else if (!f) good = false;
     else if (!strcmp(k, "bytes")) good = parse_hex(g, a, &f->bytes);
     else if (!strcmp(k, "pc")) f->pc = true;
-    else if (!strcmp(k, "path")) ;
+    else if (!strcmp(k, "path")) { char *b = tok(&p); good = a && b; if (good) f->arm = strtoll(b, NULL, 10); }
     else if (!strcmp(k, "linear")) f->linear = a && !strcmp(a, "1");
     else if (!strcmp(k, "op")) {
       char *c = tok(&p); (void)tok(&p); char *b = tok(&p);
@@ -401,6 +449,200 @@ static bool spread(Gen *g, Buf *o, Op *op, int nbytes, int nw) {
   return true;
 }
 
+/* ---------------------------------------------------------------- carried conditions
+ * Guards and asserts of the model (docs/ENCODERS.md, "Carried conditions"), compiled to C with SPEC 4's
+ * 64-bit semantics through small helpers (only those used are written; USE_*). Parsing is the reference's
+ * Expr: binary left-associative by level, unary `- ~ !` on an atom. An expression over anything but the
+ * form's operands, decimal numbers in 64 bits, the operators, parentheses and fits is not carried.
+ * Errors (a zero divisor, a shift count outside 0..63) go to `_fiat_e`, the first one kept; C leaves the
+ * order of an operator's operands open, so when both can err the left is sequenced first through a
+ * temporary `_fiat_t[i]` (Python raises the left one's error). A truth value used as a number goes
+ * through _fiat_b, so compilers do not take a comparison with 2 for a bug. */
+enum { USE_OK = 1, USE_I = 2, USE_B = 4, USE_DIV = 8, USE_MOD = 16, USE_SHL = 32, USE_SAR = 64, USE_FITS = 128 };
+typedef struct { Buf s; bool err, isbool; } Node;   /* C text; may err; a 0/1 truth value */
+typedef struct { const Toks *t; int p, temps; const Form *f; const char **args; bool *used; unsigned use; } Cx;
+
+static const char *cx_peek(Cx *x) { return x->p < x->t->n ? x->t->t[x->p] : NULL; }
+static bool cx_take(Cx *x, const char *want) {
+  const char *t = cx_peek(x);
+  if (!t || strcmp(t, want)) return false;
+  x->p++;
+  return true;
+}
+static int level(const char *t) {                 /* SPEC 4's binary levels; 0 for none */
+  static const char *const L[] = {" == != < <= > >= ", " | ", " ^ ", " & ", " << >> ", " + - ", " * / % "};
+  if (!t) return 0;
+  for (int i = 0; i < 7; i++) if (in_list(L[i], t, strlen(t))) return i + 1;
+  return 0;
+}
+static bool decimal(const char *s, i64 *v) {     /* -?\d+ within 64 bits */
+  bool neg = *s == '-';
+  u64 x = 0, lim = neg ? (u64)1 << 63 : ((u64)1 << 63) - 1;
+  if (neg) s++;
+  if (!*s) return false;
+  for (; *s; s++) {
+    if (*s < '0' || *s > '9' || x > (lim - (u64)(*s - '0')) / 10) return false;
+    x = x * 10 + (u64)(*s - '0');
+  }
+  *v = x == (u64)1 << 63 ? INT64_MIN : neg ? -(i64)x : (i64)x;
+  return true;
+}
+static void operand(Cx *x, Buf *b, const Node *n) {   /* n as an operand: a truth value as a number */
+  if (n->isbool) { x->use |= USE_B; buf_printf(b, "_fiat_b(%s)", n->s.d); }
+  else buf_puts(b, n->s.d);
+}
+/* a OP b into r (a, b consumed); OP is a binary operator, or "fits" for fits(a, b). */
+static void combine(Cx *x, const char *op, Node *a, Node *b, Node *r) {
+  Buf la = {0}, lb = {0}, *o = &r->s;
+  memset(r, 0, sizeof *r);
+  operand(x, &la, a); operand(x, &lb, b);
+  r->err = a->err || b->err;
+  if (a->err && b->err) {                         /* the left first: as Python, its error wins */
+    int i = x->temps++;
+    buf_printf(o, "(_fiat_t[%d] = %s, ", i, la.d);
+    la.n = 0; buf_printf(&la, "_fiat_t[%d]", i);
+  }
+  const char *fnm = !strcmp(op, "/") ? "div" : !strcmp(op, "%") ? "mod" : !strcmp(op, "<<") ? "shl" : !strcmp(op, ">>") ? "sar" : NULL;
+  if (fnm) {
+    x->use |= *fnm == 'd' ? USE_DIV | USE_I : *fnm == 'm' ? USE_MOD | USE_I : fnm[1] == 'h' ? USE_SHL | USE_I : USE_SAR;
+    buf_printf(o, "_fiat_%s(%s, %s, &_fiat_e)", fnm, la.d, lb.d);
+    r->err = true;
+  } else if (!strcmp(op, "fits")) {
+    x->use |= USE_FITS;
+    buf_printf(o, "_fiat_fits(%s, %s)", la.d, lb.d);
+  } else if (strchr("+-*", *op)) {
+    x->use |= USE_I;
+    buf_printf(o, "_fiat_i((uint64_t)%s %s (uint64_t)%s)", la.d, op, lb.d);
+  } else {
+    buf_printf(o, "(%s %s %s)", la.d, op, lb.d);
+    r->isbool = !strchr("&|^", *op);
+  }
+  if (a->err && b->err) buf_puts(o, ")");
+  free(la.d); free(lb.d); free(a->s.d); free(b->s.d);
+}
+static bool cx_expr(Cx *x, int lv, Node *n);
+static bool cx_atom(Cx *x, Node *n) {
+  const char *t = cx_peek(x);
+  i64 v;
+  memset(n, 0, sizeof *n);
+  if (!t) return false;
+  x->p++;
+  if (decimal(t, &v)) {
+    Buf b = {0};
+    put_i64(&b, v);
+    buf_printf(&n->s, v < 0 ? "(%s)" : "%s", b.d);
+    free(b.d);
+    return true;
+  }
+  for (i64 k = x->f->ops.n - 1; k >= 0; k--) {     /* a dict of names: the last wins */
+    if (strcmp(x->f->ops.v[k].name, t)) continue;
+    if (x->f->ops.v[k].cls) buf_printf(&n->s, "_fiat_r_%s", x->args[k]);
+    else { buf_puts(&n->s, x->args[k]); x->used[k] = true; }
+    return true;
+  }
+  if (!strcmp(t, "(")) {
+    if (!cx_expr(x, 1, n)) return false;         /* on failure, a parser has freed its node */
+    if (cx_take(x, ")")) return true;
+    free(n->s.d);
+    return false;
+  }
+  if (!strcmp(t, "-") || !strcmp(t, "~") || !strcmp(t, "!")) {
+    Node a;
+    if (!cx_atom(x, &a)) return false;
+    n->err = a.err;
+    if (*t == '!') { buf_printf(&n->s, "(!%s)", a.s.d); n->isbool = true; }
+    else {
+      Buf b = {0};
+      operand(x, &b, &a);
+      if (*t == '~') buf_printf(&n->s, "(~%s)", b.d);
+      else { x->use |= USE_I; buf_printf(&n->s, "_fiat_i(0 - (uint64_t)%s)", b.d); }
+      free(b.d);
+    }
+    free(a.s.d);
+    return true;
+  }
+  if (!strcmp(t, "fits")) {
+    Node a, b;
+    if (!cx_take(x, "(") || !cx_expr(x, 1, &a)) return false;
+    if (!cx_take(x, ",") || !cx_expr(x, 1, &b)) { free(a.s.d); return false; }
+    if (!cx_take(x, ")")) { free(a.s.d); free(b.s.d); return false; }
+    combine(x, "fits", &a, &b, n);
+    return true;
+  }
+  return false;
+}
+static bool cx_expr(Cx *x, int lv, Node *n) {
+  if (!cx_atom(x, n)) return false;
+  for (int l; (l = level(cx_peek(x))) && l >= lv;) {
+    const char *op = x->t->t[x->p++];
+    Node b, r;
+    if (!cx_expr(x, l + 1, &b)) { free(n->s.d); return false; }
+    combine(x, op, n, &b, &r);
+    *n = r;
+  }
+  return true;
+}
+
+typedef struct { Buf c; const char *why; } Carry;   /* a condition's C, and its reason (NULL: none) */
+typedef VEC(Carry) Carries;
+/* Compile toks[from, to) for form f; on success append it (negated if neg) with its reason. */
+static void carry(Gen *g, Carries *out, const Form *f, const char **args, bool *used, int *temps,
+                  const Toks *t, int to, bool neg, const char *why) {
+  Toks s = {t->t, to};
+  bool *u = grab(&g->a, (size_t)f->ops.n + 1);
+  Cx x = {&s, 0, 0, f, args, u, 0};
+  Node n;
+  if (!cx_expr(&x, 1, &n)) return;
+  if (x.p != to) { free(n.s.d); return; }
+  for (i64 k = 0; k < f->ops.n; k++) used[k] |= u[k];
+  g->use |= x.use | USE_OK;
+  if (x.temps > *temps) *temps = x.temps;
+  Carry *c = VEC_PUSH(*out);
+  if (neg) buf_printf(&c->c, "!%s", n.s.d); else buf_puts(&c->c, n.s.d);
+  free(n.s.d);
+  if (why) { c->why = why[0] ? why : NULL; return; }
+  Buf b = {0};
+  buf_puts(&b, neg ? "condition fails: ! ( " : "condition fails: ");
+  for (int i = 0; i < to; i++) { if (i) buf_puts(&b, " "); buf_puts(&b, t->t[i]); }
+  if (neg) buf_puts(&b, " )");
+  c->why = dup(g, b.d, b.n);
+  free(b.d);
+}
+static int hexd(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static const char *unquote(Gen *g, const char *t) {   /* a model string's text: \xHH a byte, \c c */
+  size_t n = strlen(t) - 2;
+  const char *s = t + 1;
+  char *r = grab(&g->a, n + 1), *o = r;
+  for (size_t i = 0; i < n; i++) {
+    if (s[i] != '\\' || i + 1 >= n) *o++ = s[i];
+    else if (s[i + 1] == 'x' && i + 3 < n && hexd(s[i + 2]) >= 0 && hexd(s[i + 3]) >= 0) { *o++ = (char)(hexd(s[i + 2]) << 4 | hexd(s[i + 3])); i += 3; }
+    else *o++ = s[++i];
+  }
+  *o = 0;
+  return r;
+}
+/* The conditions carried into form f, in checking order (docs/ENCODERS.md). */
+static void carried(Gen *g, Carries *out, const Form *f, const char **args, bool *used, int *temps) {
+  i64 r = 0;
+  while (r < g->arms.n && strcmp(g->arms.v[r].id, f->id)) r++;
+  if (r == g->arms.n) return;
+  const Arms *a = &g->arms.v[r];
+  for (i64 m = 0; m < a->arms.n && m < f->arm; m++)
+    if (a->arms.v[m].guard.n) carry(g, out, f, args, used, temps, &a->arms.v[m].guard, a->arms.v[m].guard.n, true, NULL);
+  if (f->arm < 0 || f->arm >= a->arms.n) return;
+  const Arm *m = &a->arms.v[f->arm];
+  if (m->guard.n) carry(g, out, f, args, used, temps, &m->guard, m->guard.n, false, NULL);
+  for (i64 i = 0; i < m->body.n; i++) {
+    const Toks *st = &m->body.v[i];
+    if (st->n && (!strcmp(st->t[0], "if") || !strcmp(st->t[0], "let"))) break;
+    if (!st->n || strcmp(st->t[0], "assert")) continue;
+    Toks x = {st->t + 1, st->n - 1};
+    const char *why = NULL;
+    if (x.n > 2 && !strcmp(x.t[x.n - 2], ",") && x.t[x.n - 1][0] == '"') { why = unquote(g, x.t[x.n - 1]); x.n -= 2; }
+    carry(g, out, f, args, used, temps, &x, x.n, false, why);
+  }
+}
+
 /* One form: its condition and, inside it, its bytes. args are the parameter names; used[k] is set
  * when the code reads number operand k. */
 #define FAIL(...) do { snprintf(g->err, sizeof g->err, __VA_ARGS__); goto fail; } while (0)
@@ -504,7 +746,18 @@ static bool emit_form(Gen *g, Buf *o, const Form *f, const char **args, bool *us
       }
     }
   }
-  buf_printf(o, "  /* form %lld */\n  if (%s) {\n", (long long)f->k, cond.n ? cond.d : "1");
+  Carries cs = {0};
+  carried(g, &cs, f, args, used, &g->temps);
+  g->carry |= cs.n > 0;
+  buf_printf(o, "  /* form %lld */\n  if (%s", (long long)f->k, cond.n ? cond.d : cs.n ? "" : "1");
+  for (i64 i = 0; i < cs.n; i++) {
+    buf_printf(o, "%s_fiat_ok(%s, &_fiat_e, &_fiat_no, ", i || cond.n ? "\n      && " : "", cs.v[i].c.d);
+    if (cs.v[i].why) put_cstr(o, cs.v[i].why); else buf_puts(o, "0");
+    buf_puts(o, ")");
+    free(cs.v[i].c.d);
+  }
+  free(cs.v);
+  buf_puts(o, ") {\n");
   if (needd) buf_puts(o, "    uint64_t _fiat_d;\n");
   if (body.n) buf_put(o, body.d, body.n);
   if (nw) buf_printf(o, "    return _fiat_put(_fiat_out, _fiat_w, %d);\n  }\n", nbytes);
@@ -574,8 +827,10 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     " * RULEFN(operands..., out)            one per rule: registers as enum CLASS, numbers as int64_t;\n"
     " *                                     writes the bytes to out (room for _fiat_max_bytes) and\n"
     " *                                     returns their count, or -1 when no form covers the operands\n"
+    " * _fiat_why_RULEFN(..., out, &why)    the same; on -1, *why (if why is not null) is the reason\n"
     " * _fiat_encode(id, nargs, args, out)  the same by rule identity, operands as strings (a register\n"
     " *                                     by name or value, a number in decimal); -2: no such rule\n"
+    " * _fiat_encode_why(..., out, &why)    the same, with the reason\n"
     " * Needs only <stdint.h> and <string.h>; no mutable state. */\n"
     "#include <stdint.h>\n#include <string.h>\n\n");
   buf_printf(o, "enum { _fiat_max_bytes = %d };\n\n", maxb ? maxb : 1);
@@ -620,6 +875,78 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     buf_printf(o, "int _fiat_lookup_%s(const char *name, int64_t *value) {\n"
                   "  return _fiat_find(_fiat_names_%s, %lld, name, value);\n}\n", k->tag, k->tag, (long long)k->uniq.n);
   }
+  /* rules, written first so that only the helpers they use are written before them */
+  Buf rb = {0}, *o0 = o;
+  o = &rb;
+  i64 nfn = 0;
+  for (i64 r = 0; r < g->rules.n; r++) {
+    if (!fn[r]) continue;
+    nfn++;
+    const Rule *ru = &g->rules.v[r];
+    const Form *first = first_form(g, ru->id);
+    i64 na = first->ops.n;
+    const char **args = grab(&g->a, sizeof *args * (size_t)(na + 1));
+    Buf params = {0}, pass = {0};
+    for (i64 k = 0; k < na; k++) {
+      const Op *op = &first->ops.v[k];
+      args[k] = ident_s(g, op->name);
+      const Class *c = op->cls ? find_class(g, op->cls) : NULL;
+      if (op->cls && !c) { free(params.d); free(pass.d); free(rb.d); BAD("form %s: no class %s\n", first->id, op->cls); }
+      if (c && c->isenum) buf_printf(&params, "enum %s %s, ", c->tag, args[k]);
+      else buf_printf(&params, "int64_t %s, ", args[k]);
+      buf_printf(&pass, "%s, ", args[k]);
+    }
+    buf_puts(o, "\n/* "); put_comment_text(o, ru->pat); buf_puts(o, "  ("); put_comment_text(o, ru->id);
+    buf_puts(o, ", "); put_comment_text(o, ru->where);
+    buf_puts(o, "). Bytes into out: their count, or -1 and, if why is not null, *why the reason. */\n");
+    buf_printf(o, "int _fiat_why_%s(%suint8_t *_fiat_out, const char **_fiat_why) {\n", fn[r], params.d ? params.d : "");
+    for (i64 k = 0; k < na; k++)
+      if (first->ops.v[k].cls) buf_printf(o, "  const int64_t _fiat_r_%s = (int64_t)%s;\n", args[k], args[k]);
+    bool anybytes = false, *used = grab(&g->a, (size_t)na + 1);
+    Buf forms = {0};
+    g->carry = false; g->temps = 0;
+    for (i64 f = 0; f < g->forms.n; f++) {
+      const Form *x = &g->forms.v[f];
+      if (strcmp(x->id, ru->id) || !usable(x)) continue;
+      if (x->ops.n != na) { free(forms.d); free(params.d); free(pass.d); free(rb.d); BAD("rule %s: forms with different operands\n", ru->id); }
+      anybytes |= x->bytes.n > 0;
+      if (!emit_form(g, &forms, x, args, used)) { free(forms.d); free(params.d); free(pass.d); free(rb.d); return false; }
+    }
+    if (g->carry) buf_puts(o, "  const char *_fiat_no = 0, *_fiat_e = 0;\n");
+    if (g->temps) buf_printf(o, "  int64_t _fiat_t[%d];\n", g->temps);
+    for (i64 k = 0; k < na; k++) if (!first->ops.v[k].cls && !used[k]) buf_printf(o, "  (void)%s;\n", args[k]);
+    if (forms.n) buf_put(o, forms.d, forms.n);
+    free(forms.d);
+    if (!anybytes) buf_puts(o, "  (void)_fiat_out;\n");
+    buf_printf(o, "  return _fiat_refuse(_fiat_why, %s);\n}\n", g->carry ? "_fiat_no" : "0");
+    buf_printf(o, "int %s(%suint8_t *_fiat_out) { return _fiat_why_%s(%s_fiat_out, 0); }\n",
+               fn[r], params.d ? params.d : "", fn[r], pass.d ? pass.d : "");
+    free(params.d); free(pass.d);
+    buf_printf(o, "static int _fiat_s_%s(const char *const *_fiat_a, uint8_t *_fiat_o, const char **_fiat_why) {\n", fn[r]);
+    if (na) {
+      buf_puts(o, "  int64_t ");
+      for (i64 k = 0; k < na; k++) buf_printf(o, "%s_fiat_v%lld", k ? ", " : "", (long long)k);
+      buf_puts(o, ";\n  if (");
+      for (i64 k = 0; k < na; k++) {
+        const Op *op = &first->ops.v[k];
+        if (k) buf_puts(o, " || ");
+        if (op->cls) {
+          const Class *c = find_class(g, op->cls);
+          buf_printf(o, "!_fiat_reg(_fiat_names_%s, %lld, _fiat_a[%lld], &_fiat_v%lld)", c->tag, (long long)c->uniq.n, (long long)k, (long long)k);
+        } else buf_printf(o, "!_fiat_num(_fiat_a[%lld], &_fiat_v%lld)", (long long)k, (long long)k);
+      }
+      buf_puts(o, ") return _fiat_refuse(_fiat_why, 0);\n");
+    } else buf_puts(o, "  (void)_fiat_a;\n");
+    buf_printf(o, "  return _fiat_why_%s(", fn[r]);
+    for (i64 k = 0; k < na; k++) {
+      const Op *op = &first->ops.v[k];
+      const Class *c = op->cls ? find_class(g, op->cls) : NULL;
+      if (c && c->isenum) buf_printf(o, "(enum %s)_fiat_v%lld, ", c->tag, (long long)k);
+      else buf_printf(o, "_fiat_v%lld, ", (long long)k);
+    }
+    buf_puts(o, "_fiat_o, _fiat_why);\n}\n");
+  }
+  o = o0;
   if (anyop) buf_puts(o,
     "\n/* A decimal number, wrapping to 64 bits: 1, or 0 if s is not one. */\n"
     "static int _fiat_num(const char *s, int64_t *v) {\n"
@@ -653,67 +980,62 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     "  for (i = 0; i < n; i++) out[i] = (uint8_t)(w[i / 8] >> (i % 8 * 8));\n"
     "  return n;\n"
     "}\n");
-  /* rules */
-  i64 nfn = 0;
-  for (i64 r = 0; r < g->rules.n; r++) {
-    if (!fn[r]) continue;
-    nfn++;
-    const Rule *ru = &g->rules.v[r];
-    const Form *first = first_form(g, ru->id);
-    i64 na = first->ops.n;
-    const char **args = grab(&g->a, sizeof *args * (size_t)(na + 1));
-    buf_puts(o, "\n/* "); put_comment_text(o, ru->pat); buf_puts(o, "  ("); put_comment_text(o, ru->id);
-    buf_puts(o, ", "); put_comment_text(o, ru->where); buf_puts(o, "). Bytes into out: their count, or -1. */\n");
-    buf_printf(o, "int %s(", fn[r]);
-    for (i64 k = 0; k < na; k++) {
-      const Op *op = &first->ops.v[k];
-      args[k] = ident_s(g, op->name);
-      const Class *c = op->cls ? find_class(g, op->cls) : NULL;
-      if (op->cls && !c) BAD("form %s: no class %s\n", first->id, op->cls);
-      if (c && c->isenum) buf_printf(o, "enum %s %s, ", c->tag, args[k]);
-      else buf_printf(o, "int64_t %s, ", args[k]);
-    }
-    buf_puts(o, "uint8_t *_fiat_out) {\n");
-    for (i64 k = 0; k < na; k++)
-      if (first->ops.v[k].cls) buf_printf(o, "  const int64_t _fiat_r_%s = (int64_t)%s;\n", args[k], args[k]);
-    bool anybytes = false, *used = grab(&g->a, (size_t)na + 1);
-    Buf forms = {0};
-    for (i64 f = 0; f < g->forms.n; f++) {
-      const Form *x = &g->forms.v[f];
-      if (strcmp(x->id, ru->id) || !usable(x)) continue;
-      if (x->ops.n != na) BAD("rule %s: forms with different operands\n", ru->id);
-      anybytes |= x->bytes.n > 0;
-      if (!emit_form(g, &forms, x, args, used)) { free(forms.d); return false; }
-    }
-    for (i64 k = 0; k < na; k++) if (!first->ops.v[k].cls && !used[k]) buf_printf(o, "  (void)%s;\n", args[k]);
-    if (forms.n) buf_put(o, forms.d, forms.n);
-    free(forms.d);
-    if (!anybytes) buf_puts(o, "  (void)_fiat_out;\n");
-    buf_puts(o, "  return -1;\n}\n");
-    buf_printf(o, "static int _fiat_s_%s(const char *const *_fiat_a, uint8_t *_fiat_o) {\n", fn[r]);
-    if (na) {
-      buf_puts(o, "  int64_t ");
-      for (i64 k = 0; k < na; k++) buf_printf(o, "%s_fiat_v%lld", k ? ", " : "", (long long)k);
-      buf_puts(o, ";\n  if (");
-      for (i64 k = 0; k < na; k++) {
-        const Op *op = &first->ops.v[k];
-        if (k) buf_puts(o, " || ");
-        if (op->cls) {
-          const Class *c = find_class(g, op->cls);
-          buf_printf(o, "!_fiat_reg(_fiat_names_%s, %lld, _fiat_a[%lld], &_fiat_v%lld)", c->tag, (long long)c->uniq.n, (long long)k, (long long)k);
-        } else buf_printf(o, "!_fiat_num(_fiat_a[%lld], &_fiat_v%lld)", (long long)k, (long long)k);
-      }
-      buf_puts(o, ") return -1;\n");
-    } else buf_puts(o, "  (void)_fiat_a;\n");
-    buf_printf(o, "  return %s(", fn[r]);
-    for (i64 k = 0; k < na; k++) {
-      const Op *op = &first->ops.v[k];
-      const Class *c = op->cls ? find_class(g, op->cls) : NULL;
-      if (c && c->isenum) buf_printf(o, "(enum %s)_fiat_v%lld, ", c->tag, (long long)k);
-      else buf_printf(o, "_fiat_v%lld, ", (long long)k);
-    }
-    buf_puts(o, "_fiat_o);\n}\n");
-  }
+  buf_puts(o, "\n"
+    "static const char _fiat_none[] = \"no form takes the operands\";\n\n"
+    "/* -1, with *why (if why is not null) the reason: no, or with none _fiat_none. */\n"
+    "static int _fiat_refuse(const char **why, const char *no) {\n"
+    "  if (why) *why = no ? no : _fiat_none;\n"
+    "  return -1;\n"
+    "}\n");
+  if (g->use & USE_OK) buf_puts(o, "\n"
+    "/* Carried conditions (SPEC 4 semantics). _fiat_ok: 1 if the condition's value v holds and its\n"
+    " * evaluation did not err (*e); else *no, the rule's first reason, becomes the error or why if unset,\n"
+    " * and the error is cleared. Errors keep the first; an erring helper returns 0. */\n"
+    "static int _fiat_ok(int64_t v, const char **e, const char **no, const char *why) {\n"
+    "  if (*e) { why = *e; *e = 0; v = 0; }\n"
+    "  if (!v && !*no) *no = why;\n"
+    "  return v != 0;\n"
+    "}\n");
+  if (g->use & USE_I) buf_puts(o,
+    "/* A 64-bit pattern as a signed value: the wrap of +, -, *. */\n"
+    "static int64_t _fiat_i(uint64_t x) { return x >> 63 ? -(int64_t)~x - 1 : (int64_t)x; }\n");
+  if (g->use & USE_B) buf_puts(o,
+    "/* A truth value (0 or 1) as a number. */\n"
+    "static int64_t _fiat_b(int c) { return c; }\n");
+  if (g->use & USE_DIV) buf_puts(o,
+    "/* a / b, truncating toward zero; INT64_MIN / -1 wraps. */\n"
+    "static int64_t _fiat_div(int64_t a, int64_t b, const char **e) {\n"
+    "  uint64_t q;\n"
+    "  if (!b) { if (!*e) *e = \"division by zero\"; return 0; }\n"
+    "  q = (a < 0 ? 0 - (uint64_t)a : (uint64_t)a) / (b < 0 ? 0 - (uint64_t)b : (uint64_t)b);\n"
+    "  return _fiat_i((a < 0) != (b < 0) ? 0 - q : q);\n"
+    "}\n");
+  if (g->use & USE_MOD) buf_puts(o,
+    "/* a % b, with the sign of a; x % -1 is 0. */\n"
+    "static int64_t _fiat_mod(int64_t a, int64_t b, const char **e) {\n"
+    "  uint64_t r;\n"
+    "  if (!b) { if (!*e) *e = \"division by zero\"; return 0; }\n"
+    "  r = (a < 0 ? 0 - (uint64_t)a : (uint64_t)a) % (b < 0 ? 0 - (uint64_t)b : (uint64_t)b);\n"
+    "  return _fiat_i(a < 0 ? 0 - r : r);\n"
+    "}\n");
+  if (g->use & USE_SHL) buf_puts(o,
+    "static int64_t _fiat_shl(int64_t a, int64_t b, const char **e) {\n"
+    "  if (b < 0 || b > 63) { if (!*e) *e = \"shift out of range\"; return 0; }\n"
+    "  return _fiat_i((uint64_t)a << b);\n"
+    "}\n");
+  if (g->use & USE_SAR) buf_puts(o,
+    "/* a >> b, arithmetic. */\n"
+    "static int64_t _fiat_sar(int64_t a, int64_t b, const char **e) {\n"
+    "  if (b < 0 || b > 63) { if (!*e) *e = \"shift out of range\"; return 0; }\n"
+    "  return a < 0 ? ~(~a >> b) : a >> b;\n"
+    "}\n");
+  if (g->use & USE_FITS) buf_puts(o,
+    "/* fits(n, v): v is an n-bit signed value (n >= 64: always; n <= 0: never). */\n"
+    "static int64_t _fiat_fits(int64_t n, int64_t v) {\n"
+    "  return n >= 64 || (n > 0 && v >= -((int64_t)1 << (n - 1)) && v < (int64_t)1 << (n - 1));\n"
+    "}\n");
+  buf_put(o, rb.d, rb.n);
+  free(rb.d);
   /* by identity, sorted bytewise for a binary search */
   const Rule **by = grab(&g->a, sizeof *by * (size_t)(nfn + 1));
   const char **byfn = grab(&g->a, sizeof *byfn * (size_t)(nfn + 1));
@@ -725,25 +1047,29 @@ static bool emit(Gen *g, Buf *o, const char *source) {
     by[q] = &g->rules.v[r]; byfn[q] = fn[r]; nb++;
   }
   buf_puts(o, "\n/* Rule identity to function, sorted by identity (bytewise). */\n"
-    "typedef struct { const char *id; int nargs; int (*fn)(const char *const *, uint8_t *); } _fiat_rule;\n"
+    "typedef struct { const char *id; int nargs; int (*fn)(const char *const *, uint8_t *, const char **); } _fiat_rule;\n"
     "static const _fiat_rule _fiat_by_id[] = {\n");
   for (i64 i = 0; i < nb; i++) {
     const Form *first = first_form(g, by[i]->id);
     buf_puts(o, "  {"); put_cstr(o, by[i]->id); buf_printf(o, ", %lld, _fiat_s_%s},\n", (long long)first->ops.n, byfn[i]);
   }
   buf_puts(o, "  {0, 0, 0}\n};\n\n"
-    "/* Encode by rule identity: args[0..nargs) as strings. The byte count, -1 none, -2 no such rule. */\n"
-    "int _fiat_encode(const char *id, int nargs, const char *const *args, uint8_t *out) {\n");
+    "/* Encode by rule identity: args[0..nargs) as strings. The byte count, -1 none (and, if why is not\n"
+    " * null, *why the reason), -2 no such rule. */\n"
+    "int _fiat_encode_why(const char *id, int nargs, const char *const *args, uint8_t *out, const char **why) {\n");
   buf_printf(o, "  size_t lo = 0, hi = %lld;\n", (long long)nb);
   buf_puts(o,
     "  while (lo < hi) {\n"
     "    size_t m = lo + (hi - lo) / 2;\n"
     "    int c = strcmp(id, _fiat_by_id[m].id);\n"
-    "    if (!c) return nargs == _fiat_by_id[m].nargs ? _fiat_by_id[m].fn(args, out) : -1;\n"
+    "    if (!c) return nargs == _fiat_by_id[m].nargs ? _fiat_by_id[m].fn(args, out, why) : _fiat_refuse(why, 0);\n"
     "    if (c < 0) hi = m; else lo = m + 1;\n"
     "  }\n"
-    "  (void)nargs; (void)args; (void)out;\n"
+    "  (void)nargs; (void)args; (void)out; (void)why;\n"
     "  return -2;\n"
+    "}\n"
+    "int _fiat_encode(const char *id, int nargs, const char *const *args, uint8_t *out) {\n"
+    "  return _fiat_encode_why(id, nargs, args, out, 0);\n"
     "}\n");
   return true;
 }
@@ -763,7 +1089,11 @@ fp_result fp_emit_encoder(const char *text, int64_t n, const char *source) {
     for (i64 k = 0; k < g.forms.v[f].ops.n; k++) { free(g.forms.v[f].ops.v[k].cols.v); free(g.forms.v[f].ops.v[k].regs.v); }
     free(g.forms.v[f].ops.v);
   }
-  free(g.classes.v); free(g.rules.v); free(g.forms.v); free(g.taken.v);
+  for (i64 r = 0; r < g.arms.n; r++) {
+    for (i64 m = 0; m < g.arms.v[r].arms.n; m++) free(g.arms.v[r].arms.v[m].body.v);
+    free(g.arms.v[r].arms.v);
+  }
+  free(g.arms.v); free(g.classes.v); free(g.rules.v); free(g.forms.v); free(g.taken.v);
   arena_free(&g.a);
   return r;
 }

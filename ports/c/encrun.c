@@ -2,7 +2,8 @@
  *
  * Compiled as one translation unit with the generated file, which fiat-c-encrun copies to enc.c beside it.
  * Reads requests `RULE-ID<TAB>ARG...` from stdin (a register by name, a number in decimal) and writes one
- * line each: the bytes as lowercase hex, `-` for none (no form covers the operands), `?` for an unknown rule. */
+ * line each: the bytes as lowercase hex, `-` TAB the reason for none (docs/ENCODERS.md, "Reasons"; `\` as `\\`,
+ * a byte outside printable ASCII as `\xHH`), `?` for an unknown rule. */
 #include "enc.c"
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,9 +31,17 @@ int main(void) {
       if (!t) break;
       *t = 0; p = t + 1;
     }
-    int r = _fiat_encode(w[0], (int)k - 1, w + 1, out);
+    const char *why = 0;
+    int r = _fiat_encode_why(w[0], (int)k - 1, w + 1, out, &why);
     if (r == -2) fputs("?\n", stdout);
-    else if (r < 0) fputs("-\n", stdout);
+    else if (r < 0) {
+      fputs("-\t", stdout);
+      for (const unsigned char *c = (const unsigned char *)why; *c; c++)
+        if (*c == '\\') fputs("\\\\", stdout);
+        else if (*c >= ' ' && *c <= '~') putchar(*c);
+        else printf("\\x%02x", *c);
+      putchar('\n');
+    }
     else { for (int i = 0; i < r; i++) printf("%02x", out[i]); putchar('\n'); }
   }
   free(line); free(w);

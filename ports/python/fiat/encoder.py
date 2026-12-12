@@ -164,7 +164,9 @@ class Expr:
 
     def atom(self) -> str:
         t = self.take()
-        if NUM.fullmatch(t): return str(int(t))
+        if NUM.fullmatch(t):
+            if not -(1 << 63) <= int(t) < 1 << 63: raise ValueError(t)   # the model writes only 64-bit numbers
+            return str(int(t))
         if t in self.var: return self.var[t]
         if t == '(':
             e = self.expr(1); self.take(')'); return e

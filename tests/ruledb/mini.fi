@@ -7,7 +7,8 @@
 ;   - a field with a gap of 8 bits (catches the bit-window size) and a rule with three forms found from one
 ;     parent (catches the seed order)
 ;   - conditions learning cannot see, which encoders carry (docs/ENCODERS.md): a guard, an assert with a why
-;     over a folded constant, and an earlier arm that takes one value of a later arm's range
+;     over a folded constant, an earlier arm that takes one value of a later arm's range, and an assert whose
+;     evaluation errs for one value (division by zero at v = 3)
 let r0 : gpr = 0
 let r1 : gpr = 1
 let r2 : gpr = 2
@@ -59,4 +60,8 @@ end
 rule pick v
 | v == 7 => emit 1, 0xD0
 | => emit 1, 0xD1, v
+end
+rule dz v
+    assert 1000 / (v - 3) != 999999
+    emit 1, 0xE0, v
 end

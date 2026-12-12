@@ -181,7 +181,7 @@ portcheck: fiat0
 	  done; \
 	done
 	python3 tests/ruledb_check.py $(PORTS)
-	python3 tests/encoder_check.py ports/python/fiat-py ports/ts/fiat-ts ports/cpp/fiat-cpp ports/rust/fiat-rust   # other ports rejoin once they carry conditions (docs/ENCODERS.md)
+	python3 tests/encoder_check.py ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)
