@@ -22,6 +22,7 @@
 //! | `settle` | statements, rules, rounds |
 //! | `model`, `codegen`, `built`, `genrun` | model dump (L1), generated code (L4) |
 //! | `query` | queries (L3): expansion trees, rule lookup |
+//! | `ruledb` | rule database (L3): forms learned by probing a library |
 //!
 //! Where `fiat0.c`'s functions went:
 //!
@@ -52,6 +53,7 @@ mod model;
 mod parser;
 mod pattern;
 mod query;
+pub mod ruledb;
 mod settle;
 mod shapes;
 mod token;

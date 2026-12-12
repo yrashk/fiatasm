@@ -36,27 +36,27 @@ pub(crate) enum Step {
 }
 
 /// One statement or shape application in the expansion tree.
-struct Frame {
-    step: Step,
+pub(crate) struct Frame {
+    pub(crate) step: Step,
     /// `$` when it began.
     at: i64,
     /// Its bytes: `out[out0..out1]`.
-    out0: usize,
-    out1: usize,
+    pub(crate) out0: usize,
+    pub(crate) out1: usize,
     /// The rule that took a statement and the arm's index in it.
-    rule: Option<(RuleId, usize)>,
+    pub(crate) rule: Option<(RuleId, usize)>,
     /// Indexes of the frames it ran, in order.
-    kids: Vec<usize>,
+    pub(crate) kids: Vec<usize>,
     /// A root's top-level statement location.
-    place: Option<Where>,
+    pub(crate) place: Option<Where>,
 }
 
 /// The expansion tree of the round that runs; a new round's first root drops the last.
 #[derive(Default)]
 pub(crate) struct Trace {
-    frames: Vec<Frame>,
+    pub(crate) frames: Vec<Frame>,
     stack: Vec<usize>,
-    roots: Vec<usize>,
+    pub(crate) roots: Vec<usize>,
     round: i64,
 }
 
@@ -167,7 +167,7 @@ fn trees(w: &World, tr: &Trace, image: &[u8], file: &[u8], line: i64, out: &mut 
 }
 
 /// Every rule and shape node, nested ones included, in model order.
-fn walk(w: &World, nodes: &[NodeId], out: &mut Vec<NodeId>) {
+pub(crate) fn walk(w: &World, nodes: &[NodeId], out: &mut Vec<NodeId>) {
     for &n in nodes {
         match &w.nodes[n].kind {
             NodeKind::Rule(_) | NodeKind::Shape(_) => out.push(n),
