@@ -405,7 +405,7 @@ typedef struct { char kind; int j, b; u64 *vals; u64 at; } Plan;
 
 /* One form's probes, step by step (Learner.steps in the reference). Phases: windows (the first round
  * also holds the pc probe, the moved bases and the registers), then the full check; a relative form
- * then probes its base offset ('o') and learns again, and once more with the bias the byte count. */
+ * then probes its base offset ('o') and learns again, with the next bias while the check fails. */
 enum { WINDOWS, REBASE, FULL };
 typedef struct {
   Form *f; int n, seq;
@@ -485,6 +485,21 @@ static void form_reset(Form *f) {
   }
 }
 
+/* The bias to try after k for a form of nb bytes, or -1 (biases() in the reference): 0, nb, then 1 .. nb-1
+ * by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes). */
+static i64 next_bias(u64 k, int nb) {
+  if (k == 0) return nb ? nb : -1;
+  bool after = k == (u64)nb;
+  u64 low = 1;
+  while (low * 2 < (u64)nb) low *= 2;
+  for (; low; low >>= 1)
+    for (u64 c = low; c < (u64)nb; c += 2 * low) {   /* the values whose lowest set bit is low */
+      if (after) return (i64)c;
+      if (c == k) after = true;
+    }
+  return -1;
+}
+
 /* Make the first moved operand relative with bias k, from the base as found: probe its base offset 0. */
 static void step_relearn(Step *s, u64 k) {
   Form *f = s->f;
@@ -509,8 +524,9 @@ static void step_feed(const Lib *l, Step *s, Ans *res, Seeds *seeds) {
       if (!g->ok || !same_bytes(g->b, g->nb, s->want, f->nb) || strcmp(g->sig, f->sig)) f->linear = false;
     }
     plan_clear(s);
-    if (f->linear || f->rel < 0 || f->bias || !f->nb) s->done = true;
-    else step_relearn(s, (u64)f->nb);                     /* count from the statement's end */
+    i64 k = f->linear || f->rel < 0 ? -1 : next_bias(f->bias, f->nb);
+    if (k < 0) s->done = true;
+    else step_relearn(s, (u64)k);
     return;
   }
   if (s->phase == REBASE) {

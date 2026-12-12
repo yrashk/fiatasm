@@ -23,6 +23,7 @@
 #include <bit>
 #include <deque>
 #include <map>
+#include <optional>
 #include <fiat/query.hpp>
 
 namespace fiat {
@@ -202,7 +203,7 @@ class Learner;
 // next window of BITS bits of each number operand and sets it to -(1 << b) for the next window of b.
 // Last, one statement with every operand set. A pc form with a moved base that kept the bytes learns
 // again with that operand relative: its base offset probed (Rebase), then windows and the check
-// (also at AT3), and once more with the bias the byte count if the check fails.
+// (also at AT3), and again with the next bias (next_bias) while the check fails.
 class Stepper {
  public:
   Stepper(Learner &l, Form &f, size_t n);
@@ -407,6 +408,21 @@ inline void Stepper::start() {
   phase_ = Windows;
 }
 
+// The bias to try after k for a form of nb bytes, or none (biases() in the reference): 0, nb, then
+// 1 .. nb-1 by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes).
+inline std::optional<uint64_t> next_bias(uint64_t k, uint64_t nb) {
+  if (k == 0) return nb ? std::optional<uint64_t>{nb} : std::nullopt;
+  bool after = k == nb;
+  uint64_t low = 1;
+  while (low * 2 < nb) low *= 2;
+  for (; low; low >>= 1)
+    for (uint64_t c = low; c < nb; c += 2 * low) {   // the values whose lowest set bit is low
+      if (after) return c;
+      if (c == k) after = true;
+    }
+  return std::nullopt;
+}
+
 // The first moved operand made relative with bias k, from the base as found: probe its base offset 0.
 inline void Stepper::relearn(uint64_t k) {
   Form &f = f_;
@@ -447,8 +463,9 @@ inline void Stepper::feed(const std::vector<Res> &res, std::vector<Seed> &seeds)
   if (phase_ == Full) {
     f.linear = std::ranges::all_of(res, [&](const Res &got) { return got && got->bytes == want_ && got->sig == f.sig; });
     plan_.clear();
-    if (f.linear || f.rel == SIZE_MAX || f.bias || f.bytes.empty()) phase_ = Done;
-    else relearn(f.bytes.size());               // count from the statement's end
+    auto k = f.linear || f.rel == SIZE_MAX ? std::nullopt : next_bias(f.bias, f.bytes.size());
+    if (!k) phase_ = Done;
+    else relearn(*k);
     return;
   }
   if (phase_ == Rebase) {

@@ -356,6 +356,30 @@ struct Stepper {
     obytes: Vec<u8>,
 }
 
+/// The bias to try after k for a form of nb bytes, or none (biases() in the reference): 0, nb, then
+/// 1 .. nb-1 by their lowest set bit, highest first (4, 2, 6, 1, 3, 5, 7 for 8 bytes).
+fn next_bias(k: i64, nb: i64) -> Option<i64> {
+    if k == 0 {
+        return (nb != 0).then_some(nb);
+    }
+    let mut after = k == nb;
+    let mut low = 1;
+    while low * 2 < nb {
+        low *= 2;
+    }
+    while low != 0 {
+        // the values whose lowest set bit is low
+        for c in (low..nb).step_by(2 * low as usize) {
+            if after {
+                return Some(c);
+            }
+            after |= c == k;
+        }
+        low >>= 1;
+    }
+    None
+}
+
 fn put(base: &[i64], j: usize, v: i64) -> Vec<i64> {
     let mut x = base.to_vec();
     x[j] = v;
@@ -612,11 +636,11 @@ impl Learner {
         if let Phase::Full(want) = &s.phase {
             let f = &mut self.forms[s.f];
             f.linear = res.iter().all(|g| g.as_ref().is_some_and(|g| g.bytes == *want && g.sig == f.sig));
-            if f.linear || f.rel == usize::MAX || f.bias != 0 || f.bytes.is_empty() {
+            let k = if f.linear || f.rel == usize::MAX { None } else { next_bias(f.bias, f.bytes.len() as i64) };
+            let Some(k) = k else {
                 s.phase = Phase::Done;
                 return false;
-            }
-            let k = f.bytes.len() as i64; // count from the statement's end
+            };
             self.relearn(s, k);
             return true;
         }

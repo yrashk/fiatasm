@@ -33,6 +33,17 @@ const MAX_FORMS = 32;                   // forms learned per rule
 const BITS = 8;                         // bits of a number operand probed per step
 const M64 = (1n << 64n) - 1n;
 
+/** The biases K a relative operand of a form of nb bytes is tried with, in order: 0, nb (counting from the
+ * statement's end), then 1 .. nb-1 by their lowest set bit, highest first (4 2 6 1 3 5 7 for 8 bytes). */
+function biases(nb: number): bigint[] {
+  const out = [0n];
+  if (nb) out.push(BigInt(nb));
+  let low = 1;
+  while (low * 2 < nb) low *= 2;
+  for (; low; low >>= 1) for (let c = low; c < nb; c += 2 * low) out.push(BigInt(c));
+  return out;
+}
+
 /** v wrapped to a signed 64-bit value. */
 const s64 = (v: bigint): bigint => BigInt.asIntN(64, v);
 
@@ -325,7 +336,7 @@ class Learner {
 
   /** A form's probes, step by step: yields probe lists and is sent the answers (ruledb.py's steps: step 1
    * with the pc and moved-base probes; a pc form with a moved base learns again over its relative operand's
-   * offset, with K = 0 and then K = the byte count). */
+   * offset, with K = 0 and then the next of biases() while it is not linear). */
   *steps(f: Form, n: number, seedsOf: Seed[]): Steps {
     const lib = this.lib, ops = f.ops;
     let seq = 0;
@@ -335,9 +346,8 @@ class Learner {
     const first: Plan[] = [['pc', -1, 0n, f.base, AT2]];
     for (const j of nums) first.push(['shift', j, 0n, put(f.base, j, s64(f.base[j] + AT2 - AT)), AT2]);
     const moved: number[] = [];
-    for (const k of [null, 0n, BigInt(f.bytes.length)]) {
+    for (const k of [null, ...biases(f.bytes.length)]) {
       if (k !== null) {
-        if (f.rel >= 0 && k === f.bias) return;   // no other bias to try
         f.base = [...orig[0]]; f.bytes = orig[1];
         f.rel = moved[0]; f.bias = k;
         const r0: (Answer | null)[] = yield [{ text: this.text(f.rule, ops, put(f.base, f.rel, s64(AT + k))), at: AT }];

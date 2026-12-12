@@ -168,6 +168,18 @@ class Form:
         return s64(at + self.bias + x) if j == self.rel else x
 
 
+def biases(nb: int) -> list[int]:
+    """The biases K a relative operand of a form of nb bytes is tried with, in order: 0, nb (counting from
+    the statement's end), then 1 .. nb-1 by their lowest set bit, highest first (4 2 6 1 3 5 7 for 8 bytes:
+    a jump after a 4-byte skip counts from $ + 4)."""
+    out = [0] + ([nb] if nb else [])
+    low = 1
+    while low * 2 < nb: low *= 2
+    while low:
+        out += range(low, nb, 2 * low); low >>= 1
+    return out
+
+
 def s64(v: int) -> int:
     """v wrapped to a signed 64-bit value."""
     v &= M64
@@ -291,8 +303,8 @@ class Learner:
 
         A pc form ends after step 1 unless a moved base gave the base's bytes and path. Then the first such
         operand is relative: learning starts again, with that operand over its offset v - (address + K),
-        K = 0, from the base offset 0 if it keeps the path, and the last statement is also built at AT3. If
-        that is not linear, learning starts once more with K the form's byte count (counting from the end)."""
+        K = 0, from the base offset 0 if it keeps the path, and the last statement is also built at AT3. While
+        that is not linear, learning starts once more with the next K of biases(); the last learning stays."""
         lib, ops = self.lib, f.ops
         seq = [0]
         nums = [j for j, o in enumerate(ops) if o.cls is None]
@@ -300,9 +312,8 @@ class Learner:
         first = [('pc', -1, 0, f.base, AT2)]
         first += [('shift', j, 0, self.put(f.base, j, s64(f.base[j] + AT2 - AT)), AT2) for j in nums]
         moved: list[int] = []
-        for k in (None, 0, len(f.bytes)):
+        for k in [None] + biases(len(f.bytes)):
             if k is not None:
-                if f.rel >= 0 and k == f.bias: return    # no other bias to try
                 f.base, f.bytes = list(orig[0]), orig[1]
                 f.rel, f.bias = moved[0], k
                 res = yield [(self.text(f.rule, ops, self.put(f.base, f.rel, s64(AT + k))), AT)]

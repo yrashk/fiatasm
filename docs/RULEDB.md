@@ -28,10 +28,10 @@ Everything is decided by assembling statements, so the database knows only what 
 
 A branch, a call, an x86-64 `[rip + t]`, an AArch64 `adr` or a RISC-V `jal` encodes its target's distance from the statement, so its bytes depend on where it sits. A pc form's operand is **relative** when its moved base (step 1) gave the base's bytes and path: shifting the statement and the operand together changes nothing. The first such operand, in pattern order, is the form's relative operand; a form with none, which reads `$` some other way, stays plain **pc** and encodes nothing.
 
-A relative operand with value v, in a statement at address A, is learned over its **offset** o = v − (A + K), where K, the **bias**, is 0 (counting from the statement's start) or the form's byte count (from its end, as x86-64 counts). Learning starts again, all operands from scratch:
+A relative operand with value v, in a statement at address A, is learned over its **offset** o = v − (A + K), where K, the **bias**, is the first that gives a linear form of: 0 (counting from the statement's start), the form's byte count nb (from its end, as x86-64 counts), then 1 … nb − 1 by their lowest set bit, highest first (4 2 6 1 3 5 7 for nb = 8: a jump after a 4-byte skip counts from $ + 4). Learning starts again, all operands from scratch:
 1. **Base.** With K = 0, one probe: the base with the operand at AT + K (offset 0). If it keeps the form's path and byte count, it becomes the base and its bytes the form's bytes; else the base stays as found and its offset is base − (AT + K).
 2. **Steps and fitting** as above (steps 2–3 at AT, the relative operand's flips and negatives taken over its offset: value AT + K + o), then the check at AT and AT3.
-3. **Bias.** If the check fails and the form has bytes, learning starts once more with K = the byte count. The form records the last learning.
+3. **Bias.** While the check fails, learning starts again with the next bias. The form records the last learning.
 
 AT3 is not page aligned, so a rule that reads pages of `$` and of the target (AArch64 `adrp`) is relative at AT and AT2 but fails the check: it is recorded relative, not linear. Probes at AT2 (the pc probe and moved bases) and the AT3 check never seed forms; all others do.
 
@@ -65,6 +65,6 @@ Format 2 (#142) adds `rel K` and the negative range from the lowest learned bit;
 ## Open
 
 - A form whose path excludes offsets near 0 (a long arm after a short one: x86-64 `jmp` near, a far branch) keeps the base it was found with, usually a negative offset, and so encodes offsets of that sign only. Encoding the other sign needs a range like `neg` for positive values.
-- The bias is 0 or the byte count; a rule counting from elsewhere (AArch32's PC + 8) learns nothing.
+- The bias lies in 0 … nb; a rule counting from beyond its end (AArch32's PC + 8 for a 4-byte form) learns nothing. A form that is not linear under any bias costs nb + 1 learnings.
 - A faster learner: about 95% of a probe is loading the library again. Parse it once and copy the parsed state per probe.
 - Gate: generated encoders re-encode samples of every linear form identically to the engine, and every port writes the same database.
