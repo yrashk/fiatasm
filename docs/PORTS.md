@@ -56,7 +56,7 @@ Wall time to build each self-hosted core, one run on the development container (
 | TypeScript | 0.92 s | 0.46 s | 2.4 s |
 | Python (CPython 3.13) | 3.3 s | 0.94 s | 9.3 s |
 | Python (PyPy 7.3) | 2.6 s | 1.7 s | 4.2 s |
-| Python, `backend="build/fiat"` | 0.5 s | – | 1.7 s |
+| Python, `backend="build/fiat"` | 0.50 s | 0.17 s | 1.6 s |
 
 Two deviations from `fiat0.c` make most of the difference, both in `window`. Neither changes a result.
 
