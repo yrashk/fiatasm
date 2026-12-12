@@ -1,47 +1,106 @@
 # Ports
 
-Fiat's rule database (encodings with `@from`, checked meanings, proved lowerings, overlays) is meant to be used from compilers, optimizers, verifiers and simulators written in other languages. Two things serve that, tracked in `#135`:
+Fiat's rule database is meant to be used from compilers, optimizers, verifiers and simulators written in other languages. The database holds encodings with `@from`, checked meanings, proved lowerings and overlays. Each language gets its own engine under `ports/<lang>/` (epic `#135`). Every port is an independent implementation of `SPEC.md`, so each is an oracle for the others and for `fiat0` (AGENTS rule 2).
 
-1. **Engine ports.** Each language has its own reimplementation of `seed/fiat0.c` under `ports/<lang>/`. They are independent implementations of `SPEC.md`, so each is an oracle for the others (AGENTS rule 2).
-2. **Rule database and generators** (planned). The engine materialises a frozen, versioned rule database; one generator per language turns it into plain host code (register enums, encoders, meaning interpreters) with no engine at run time.
+This guide has two parts: **using a port** and **building or changing a port**.
 
-## Levels
+- `docs/MODEL.md` – the canonical model dump and rule identity.
+- `docs/CODEGEN.md` – generating host code from `.fi`.
 
-A port climbs in order. A level is done when its gate passes.
+---
 
-| Level | What | Gate |
-|---|---|---|
-| L0 tokens | SPEC 2 lexer | through L2 |
-| L1 model | `.fi` -> rules, arms, patterns, shapes, ghosts, as host data structures | through L2; canonical model dump identical across ports (planned) |
-| L2 execute | SPEC 1–6, 10.2, 12: settling, ratchet, shapes, ghosts, units, overlays | `tests/run.py` passes all cases; `src/fiat-{x64,a64,rv64}.fi` byte-identical to `build/fiat0` |
-| L3 query | statement -> rule chain and arm; encode one statement; rules by head or class; meanings; annotations | goldens shared across ports (planned) |
-| L4 codegen | frozen rule database -> host source | generated code re-encodes the ISA corpus identically (planned) |
+# Part 1 – Using a port
 
-## Contract for every engine port
+## Pick a port
 
-- **CLI:** `ports/<lang>/fiat-<lang> [--with RULES.fi]... IN.fi OUT [ARG...]`, the same as `fiat0`: write OUT and exit 0, or print `fiat: ` and the diagnostics and exit nonzero.
-- **Two steps.** First a faithful mirror of `fiat0.c`, byte-identical. Then an idiomatic refactor in the language's own style, kept byte-identical by the same gate.
-- **Structure follows `seed/fiat0.c`** in step one. Same names for the same functions (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. A deviation needs a comment.
-- **64-bit.** Every value is a wrapped two's-complement 64-bit integer. Python masks; JavaScript uses `BigInt`; C and Rust use wrapping arithmetic. Division truncates toward zero; `>>` is arithmetic.
-- **No order leaks.** Hash-map iteration never reaches output or diagnostics order (rule 5). Where `fiat0.c` walks a hash table, the result must not depend on the walk order; sort when it might.
-- **Files through a device.** `include`, `use`, `with` and `file()` read through one injectable function, so embedders can serve virtual files.
-- **No dependencies** beyond the language's standard library.
-- **Disagreement** with `fiat0` or another port: decide which is wrong against `SPEC.md`, fix every implementation, add a case to `tests/cases.txt`.
+| Port | Where | Entry point | Errors |
+|---|---|---|---|
+| Python | `ports/python` | `fiat.assemble(path, args, overlays, read=None, backend=None)` | `FiatErrors` (diagnostics), `FiatDie` (fatal) |
+| C | `ports/c` | `fp_assemble(path, nargs, args, nover, overs, read, user)` in `include/fiatport.h` | `fp_result` with `ok`, diagnostics |
+| C++20 | `ports/cpp` | `fiat::assemble(path, args, overlays, read)` in `include/fiat/engine.hpp` (header-only) | throws `fiat::Diagnostics` / `fiat::Die` |
+| Rust | `ports/rust` | `fiat::assemble(path, args, overlays, read)` | `Error::{Diagnostics, Fatal}` |
+| TypeScript | `ports/ts` | `assemble(path, args, overlays, read)` in `src/engine.ts` (Node 22.18+, no build step) | throws `FiatErrors` / `FiatDie` |
 
-## Running
+Each port depends only on its language's standard library.
 
-    make portcheck            # every port whose toolchain is present
-    python3 tests/run.py ports/python/fiat-py
+- Nothing is published to a package registry. Use the ports from the repository.
+- All five produce output byte-identical to `build/fiat0`. Choose by host language, then by speed (see Speed below).
 
-## Ports
+## Command line
 
-| Port | Level | Notes |
-|---|---|---|
-| Python (`ports/python`) | L2 | `import fiat; fiat.assemble(path, args, overlays, read=...)`. Model classes in `fiat.engine`. Opt-in fast backend: `backend="build/fiat0"` (or `--backend EXE`) runs any fiat0-compatible executable as a subprocess instead; no native code enters the Python process. |
-| Rust (`ports/rust`) | L2 | `fiat::assemble(path, args, overlays, read)` returns the image or `Error::{Diagnostics, Fatal}`. Model in arenas (`World::{nodes, rules, shapes, syms}`). Built by `ports/rust/fiat-rust` with `cargo --offline`. |
-| C (`ports/c`) | L2 | `include/fiatport.h`: the model as public structs and `fp_assemble(path, args, overlays, read, user)`. No global state (one `World` per program and unit, `longjmp` for fatal errors), so one process can run many builds. Clean under ASan and UBSan. |
-| C++20 (`ports/cpp`) | L2 | Header-only `include/fiat/engine.hpp`: `fiat::assemble(path, args, overlays, read)` returns the image or throws `fiat::Diagnostics` / `fiat::Die`. Tokens are a `std::variant`; ids are strong types (`Ident<Tag>`); `Reader` and `TokenKind` are concepts. Builds clean with g++ and clang++ at `-Wall -Wextra`. |
-| TypeScript (`ports/ts`) | L2 | `assemble(path, args, overlays, read)` in `src/engine.ts` returns a `Uint8Array` or throws `FiatErrors` / `FiatDie`. Erasable TypeScript only: Node 22.18+ runs it directly, `tsc -p ports/ts` typechecks it under `strict`. Values are `BigInt`. |
+Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model tools:
+
+    fiat-<lang> [--with RULES.fi]... IN.fi OUT [ARG...]      # assemble, like fiat0
+    fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT  # canonical model (docs/MODEL.md)
+    fiat-py --emit-code [--with RULES.fi]... IN.fi OUT.py    # generated code (docs/CODEGEN.md)
+
+On success the command writes OUT and exits 0. On failure it prints `fiat: ` followed by the diagnostics and exits nonzero.
+
+## Assemble from a program
+
+```python
+import fiat
+image = fiat.assemble("prog.fi", args=[], overlays=["lib/opt-x64.fi"])
+```
+
+The `read` argument, in every port, is the one function that `include`, `use`, `with` and `file()` read files through. Pass your own to serve virtual files, for example from memory, a database or an editor buffer.
+
+## Look at the model
+
+The parsed model is plain host data. Use these entry points:
+
+- Python: `fiat.engine.parse_program`.
+- C: `include/fiatport.h` structs.
+- C++: `fiat::parse_program`.
+- Rust: `parse_program` and `World::{nodes, rules, shapes, syms}`.
+- TypeScript: `parseProgram`.
+
+The model holds rules with patterns, arms and guards; shapes with lines, gaps, blocks and exclusions; meanings; `state` and `slice` declarations; ghosts; and `use` units.
+
+The text form is the same in every port:
+
+    ports/c/fiat-c --dump-model lib/a64.fi a64.model
+
+Every rule and shape has a location-free identity such as `add@22bfe92c`. It is the head plus a hash of the canonical text. Moving, re-annotating or re-spacing a rule keeps its identity. Changing its body, guard or pattern changes it.
+
+`build/fiat` reports the same identities in `--trace`, `--why`, `--coverage` and `--provenance`. Provenance records also say `"kind": "rule"` or `"kind": "shape"`. Use identities to pin overlays (`@for`), to cache, and to diff rule databases.
+
+Meanings travel with the model. A meaning attached to a rule is dumped inside that rule. A standalone meaning is dumped with its pattern, so a simulator or verifier can be built on the dump alone.
+
+## Generate code from `.fi`
+
+Generated code builds the model directly, with no lexer or parser at run time:
+
+    ports/python/fiat-py --emit-code src/fiat-a64.fi a64_model.py
+
+```python
+import a64_model                             # needs ports/python on sys.path
+world, top, overlays = a64_model.program()   # the model, as parsing would give it
+image = a64_model.run(args=[])               # the same bytes fiat0 writes
+```
+
+The model is ordinary data, so walk it to drive your own tools:
+
+- find rules by head;
+- instantiate shapes;
+- read meanings;
+- emit an encoder table.
+
+The C, C++, Rust and TypeScript generators follow the same contract (`docs/CODEGEN.md`, `#142`).
+
+## Fast execution from Python and TypeScript
+
+Pure CPython is about 10x slower than C (see Speed below), and PyPy narrows that gap.
+
+When speed matters, Python can run any fiat0-compatible executable as a subprocess:
+
+```python
+image = fiat.assemble("prog.fi", backend="build/fiat")   # or build/fiat0
+```
+
+The command-line equivalent is `fiat-py --backend EXE`. The wrapper `ports/python/fiat-py-backend` uses `FIAT_BACKEND`, and defaults to `build/fiat0`. Native code never enters the Python process; the backend is opt-in.
+
+TypeScript runs at about 2x C, so it needs no backend.
 
 ## Speed
 
@@ -55,12 +114,82 @@ Wall time to build each self-hosted core, one run on the development container (
 | C++20 | 0.37 s | 0.13 s | 1.28 s |
 | TypeScript | 0.92 s | 0.46 s | 2.4 s |
 | Python (CPython 3.13) | 3.3 s | 0.94 s | 9.3 s |
-| Python (PyPy 7.3) | 2.6 s | 1.7 s | 4.2 s |
+| Python (PyPy 7.3, `PYTHON=pypy3 fiat-py`) | 2.6 s | 1.7 s | 4.2 s |
 | Python, `backend="build/fiat"` | 0.50 s | 0.17 s | 1.6 s |
 
-Two deviations from `fiat0.c` make most of the difference, both in `window`. Neither changes a result.
+For the Python generator, `src/fiat-a64.fi` gives a 1.5 MB module that imports in 0.7 s and builds its model in 0.06 s.
 
-- **Lines cached per window.** Fitting shapes instantiates the same items again and again. Nothing executes while a window fits, so an item's instantiated line cannot change during it. Each port caches it by item for the duration of one window.
-- **First-word skip.** A shape whose first line starts with a literal word cannot fit a statement that does not start with it. Such shapes are skipped before `fit`.
+---
 
-Python adds three more: shape candidates indexed per round by first token, `exec` reusing the line its window already instantiated, and expressions compiled once per token shape into postfix programs (shapes that would report a parse error or call a builtin still go through the parser, so diagnostics are unchanged). CPython is now interpreter-bound with a flat profile; the next step would be compiling rule bodies to Python closures, which belongs with the generators (#142).
+# Part 2 – Building or changing a port
+
+## Levels
+
+A port climbs in order. A level is done when its gate passes, not when its code exists.
+
+| Level | What | Gate |
+|---|---|---|
+| L0 tokens | SPEC 2 lexer | through L2 |
+| L1 model | `.fi` -> rules, arms, patterns, shapes, ghosts, meanings, declarations as host data | `tests/model_check.py`: dump identical to the Python reference |
+| L2 execute | SPEC 1–6, 10.2, 12: settling, ratchet, shapes, ghosts, units, overlays | `tests/run.py` passes every case; `src/fiat-{x64,a64,rv64}.fi` byte-identical to `build/fiat0` |
+| L3 query | statement -> rule chain and arm; encode one statement; rules by head or class | goldens shared across ports (planned) |
+| L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
+
+All five ports are at L2 and L1. Python is at L4; C, C++, Rust and TypeScript are in progress.
+
+## The contract
+
+- **CLI.** `fiat-<lang>` as in Part 1, with `--dump-model` at L1. At L4 the port also provides `--emit-code` and a runner `fiat-<lang>-gen` (`docs/CODEGEN.md`).
+- **Two steps.**
+  - First, a faithful mirror of `seed/fiat0.c`. Use the same function names (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side.
+  - Then, an idiomatic refactor in the language's own style.
+  - The same gates keep both steps honest: bytes for execution, the model dump for structure. A deviation from `fiat0.c` in step one needs a comment.
+- **Load, link and run are separate.** Each port provides three steps:
+  - `parse_program` loads and parses: the world, the top-level nodes and the overlay nodes;
+  - `link_program` puts overlays above the program's rules (SPEC 12);
+  - `run_program` settles.
+
+  The dump renders an already-built world. Generated code feeds the same link and run steps.
+- **64-bit.** Every value is a wrapped two's-complement 64-bit integer.
+  - Python masks, JavaScript uses `BigInt`, and C and Rust use wrapping arithmetic.
+  - Division truncates toward zero, and `>>` is arithmetic.
+  - The lexer wraps literals: `-9223372036854775808` is `-` applied to a wrapped literal.
+- **No order leaks.** Hash-map iteration order never reaches output, diagnostics or the dump (rule 5).
+- **Files through a device.** All file reads go through one injectable function.
+- **Meanings are skipped as fiat0 skips them, but recorded.**
+  - A meaning attaches to the closest preceding `rule NAME` header.
+  - A malformed standalone `means` pattern is dropped without error (case `means-malformed-pattern-is-skipped`).
+- **No dependencies** beyond the standard library. No network at build time.
+- **Disagreement** with `fiat0` or another port: decide which is wrong against `SPEC.md`, fix every implementation, and add a case to `tests/cases.txt`.
+
+## Adding a language
+
+1. Create `ports/<lang>/` with a `fiat-<lang>` wrapper script that builds on demand (cached) and then runs.
+2. Mirror `seed/fiat0.c` up to L2. Run `python3 tests/run.py ports/<lang>/fiat-<lang>` until it passes, then compare the three cores byte for byte with `build/fiat0`.
+3. Add `--dump-model` (`docs/MODEL.md`). Implement SHA-256 yourself if the standard library lacks it. Pass `python3 tests/model_check.py ports/python/fiat-py ports/<lang>/fiat-<lang>`.
+4. Add `--emit-code` and `fiat-<lang>-gen`, and pass `python3 tests/codegen_check.py ports/python/fiat-py ports/<lang>/fiat-<lang>`.
+5. Add the port to `PORTS` in the `Makefile`, guarded on its toolchain, and add a row to the tables above.
+6. Make the two speed deviations below, then measure them.
+7. Break each new gate once before trusting it (rule 4). For example, plant a stale cache entry, a wrong hash byte or a perturbed emitted number.
+
+## Changing a port
+
+- The inner loop is `python3 tests/run.py ports/<lang>/fiat-<lang>` plus the model check.
+- The gate is `make portcheck`. It runs every port whose toolchain is present, the Python backend wrapper, the model check and the codegen check. Run `make check` before pushing.
+- A change to shared behaviour lands in all five ports and `fiat0` at once, with a case.
+- When several agents work on ports in parallel, first commit the reference, the fixture and the checker. Then brief each agent once (`docs/LESSONS.md`).
+
+## Speed: allowed deviations
+
+Two deviations from `fiat0.c` give most of the speed difference. Both are in `window`, and neither changes a result.
+
+- **Lines are cached per window.** Fitting shapes instantiates the same items again and again. Nothing executes while a window fits, so an item's instantiated line cannot change during it. Cache it by item for that window only.
+- **First-word skip.** A shape whose first line starts with a literal word cannot fit a statement that starts with another word, so skip it before `fit`.
+
+Python adds three more:
+
+- shape candidates indexed per round by first token;
+- `exec` reusing the line its window already instantiated;
+- expressions compiled once per token shape into postfix programs. Shapes that would report a parse error or call a builtin still go through the parser, so diagnostics are unchanged.
+
+CPython is now interpreter-bound with a flat profile. Further speed comes from generated code (L4), not from the interpreter.
