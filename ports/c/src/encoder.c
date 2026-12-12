@@ -166,6 +166,7 @@ static bool read_db(Gen *g, char *text) {
   i64 i = 1, n = lines.n;
   Class *cls = NULL;
   Form *f = NULL;
+  bool safe = false;
   i64 arms = -1;                                  /* index into g->arms of the open top-level rule, or -1 */
   if (strcmp(lines.v[0], "fiat-ruledb 2")) { snprintf(g->err, sizeof g->err, "not a fiat-ruledb 2 file\n"); goto out; }
   for (; i < n && strcmp(lines.v[i], "forms"); i++) {
@@ -221,8 +222,27 @@ static bool read_db(Gen *g, char *text) {
     } else if (!f) good = false;
     else if (!strcmp(k, "bytes")) good = parse_hex(g, a, &f->bytes);
     else if (!strcmp(k, "pc")) f->pc = true;
-    else if (!strcmp(k, "path")) { char *b = tok(&p); good = a && b; if (good) f->arm = strtoll(b, NULL, 10); }
-    else if (!strcmp(k, "linear")) f->linear = a && !strcmp(a, "1");
+    else if (!strcmp(k, "path")) {
+      char *b = tok(&p);
+      good = a && b;
+      if (good) f->arm = strtoll(b, NULL, 10);
+      safe = true;
+      /* The path omits the arguments needed to check a helper's conditions. */
+      while (tok(&p)) {
+        char *id = tok(&p);
+        if (!id || !tok(&p)) { good = false; break; }
+        i64 r = 0;
+        while (r < g->arms.n && strcmp(g->arms.v[r].id, id)) r++;
+        if (r == g->arms.n || g->arms.v[r].arms.n != 1) { safe = false; break; }
+        const Arm *m = &g->arms.v[r].arms.v[0];
+        if (m->guard.n) safe = false;
+        for (i64 j = 0; j < m->body.n; j++) {
+          Toks st = m->body.v[j];
+          if (st.n && (!strcmp(st.t[0], "assert") || !strcmp(st.t[0], "if"))) safe = false;
+        }
+      }
+    }
+    else if (!strcmp(k, "linear")) f->linear = safe && a && !strcmp(a, "1");
     else if (!strcmp(k, "op")) {
       char *c = tok(&p), *w = tok(&p), *bias = NULL;
       if (c && w && !strcmp(c, "num") && !strcmp(w, "rel")) { bias = tok(&p); (void)tok(&p); }
@@ -925,6 +945,16 @@ static bool emit(Gen *g, Buf *o, const char *source) {
       const Op *op = &first->ops.v[k];
       args[k] = ident_s(g, op->name);
       if (g->at && !strcmp(args[k], "at")) args[k] = "at_";
+      const char *base = args[k];
+      for (int suffix = 2;; suffix++) {
+        i64 j = 0;
+        while (j < k && strcmp(args[j], args[k])) j++;
+        if (j == k) break;
+        Buf name = {0};
+        buf_printf(&name, "%s_%d", base, suffix);
+        args[k] = dup(g, name.d, name.n);
+        free(name.d);
+      }
       const Class *c = op->cls ? find_class(g, op->cls) : NULL;
       if (op->cls && !c) { free(params.d); free(pass.d); free(rb.d); BAD("form %s: no class %s\n", first->id, op->cls); }
       if (c && c->isenum) buf_printf(&params, "enum %s %s, ", c->tag, args[k]);

@@ -6,6 +6,7 @@
 // answer line each: the bytes as lowercase hex, `-` TAB the reason when no form takes the operands
 // (docs/ENCODERS.md, "Reasons"; `\` written `\\`, bytes outside printable ASCII `\xHH`), `?` for a rule
 // id without a function. Uses only the generated header's by-identity entry (fiat_encoder::find_rule).
+#include <charconv>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -29,7 +30,7 @@ int main() {
     static const char *hx = "0123456789abcdef";
     std::int64_t at = 0;
     if (w.size() > 1 && w[1].starts_with('@'))
-      for (const char c : w[1].substr(1)) at = at * 10 + (c - '0');
+      std::from_chars(w[1].data() + 1, w[1].data() + w[1].size(), at);
     const auto a = std::span<const std::string_view>(w).subspan(std::min<std::size_t>(2, w.size()));
     const auto b = r->encode(at, a);
     if (!b) {

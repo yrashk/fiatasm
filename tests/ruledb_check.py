@@ -59,6 +59,7 @@ def load(text):
         if w[0] == 'form':
             f = {'id': w[1], 'k': int(w[2]), 'ops': [], 'pc': False, 'linear': False}
             forms.append(f)
+        elif w[0] == 'path': f['helpers'] = w[4::3]
         elif w[0] == 'bytes': f['bytes'] = hx(w[1])
         elif w[0] == 'pc': f['pc'] = True
         elif w[0] == 'op':
@@ -124,10 +125,10 @@ def place(f, vals, at):
 
 
 def edges(f, rng):
-    """(address, values) for a relative form: at AT, AT2, AT3 and a random address, the relative operands
+    """(address, values) for a relative form: at fixed, random and signed boundary addresses, the relative operands
     with every learned bit flipped and at their neg, the other operands sampled."""
     out = []
-    for at in (AT, AT2, AT3, rng.randrange(0x1000, 1 << 28, 4)):
+    for at in (AT, AT2, AT3, rng.randrange(0x1000, 1 << 28, 4), -1, -(1 << 63), (1 << 63) - 1):
         for edge in ('all', 'neg'):
             vals = sample(f, rng, at)
             for j, o in enumerate(f['ops']):
@@ -208,6 +209,7 @@ def main():
             rng = random.Random(hashlib.sha256(f"{f['id']} {f['k']}".encode()).digest())
             todo = [(at, sample(f, rng, at)) for at in (address(f, rng) for _ in range(n))]
             if any(o['rel'] is not None for o in f['ops']): todo += edges(f, rng)
+            else: todo.append((0x12345, sample(f, rng, AT)))
             for at, vals in todo:
                 t = text(pats[f['id']], f, vals)
                 want = encode(f, vals, regval, at)
