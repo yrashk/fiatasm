@@ -128,6 +128,8 @@ python3 tools/prove.py
 
 Meanings are read, bound and run in C (`tools/fm`, built as `build/fiatm`): the reader, the decoder, exact IEEE 754 arithmetic and the block compiler. The Python checkers keep only what needs Z3 and the emulators; `tools/means.py` asks `fiatm serve` for the rest, one request per line. The C reader was checked against the Python one it replaced on every rule of `rv64`, `a64`, `x64` and the portable libraries (find, bind and runs from random states: 0 differences, except `decodebitmasks` with N above 1, which C refuses), and its IEEE 754 code on 6.3 million cases.
 
+`fiatm lift x64|a64|rv64 IMAGE [BASE_HEX]` lifts machine code to portable Lira: each native statement, or a flag producer and its consumer, becomes the first Lira statement whose portable meaning agrees with it on sampled states. It does not prove; `python3 tools/lift_check.py ARCH IMAGE` lifts and proves every statement with Z3.
+
 `mcheck` needs `pip install unicorn z3-solver` and `qemu-user-static` for the QEMU tier. It prints one `DIFFER` line per disagreement, naming the slot and both values.
 
 ## 6. Adding a meaning

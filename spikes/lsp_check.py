@@ -3,8 +3,9 @@
 1. tools/fiat_lsp.py: initialize, didOpen on src/fiat-x64.fi, measure didChange
    edit-to-diagnostics latency (< 20 ms), live unknown-name diagnostic & clear,
    hover (@says/@from), and go-to-definition.
-2. tools/lift.py: lift raw x86-64 machine code -> portable Lira -> re-emit for
-   AArch64 and RISC-V 64, and verify all 3 CPUs agree across 100 random inputs on Unicorn.
+2. `build/fiatm lift` (tools/fm/lift.c): lift raw x86-64, AArch64 and RISC-V 64 machine code to portable Lira
+   through meanings, prove every lifted statement with Z3 (tools/lift_check.py), re-emit the Lira for all three,
+   and verify every CPU agrees with the native code across 100 random inputs on Unicorn.
 """
 import json, os, random, subprocess, sys, tempfile, time
 from unicorn import *
@@ -16,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIAT0 = os.path.join(ROOT, 'build', 'fiat0')
 LSP = os.path.join(ROOT, 'tools', 'fiat_lsp.py')
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-import lift
+import lift_check
 
 def send_lsp(p, obj):
     body = json.dumps(obj, separators=(',', ':')).encode('utf-8')
@@ -141,9 +142,10 @@ def asm_raw(lib_path, body):
             raise RuntimeError(p.stderr)
         return open(out, 'rb').read()
 
-def check_lift():
-    # Native x86-64 function (using Lira-mapped regs rdi=r0, rsi=r1, rdx=r2, rax=r6)
-    x64_src = '''
+# One program per source ISA, in the registers Lira names r0, r1, r2 (inputs) and r6 (result):
+# a compare-and-branch, arithmetic on both arms and a constant shift.
+LIFT_SOURCES = {
+    'x64': ('''
     mov rax, rdi
     add rax, rsi
     cmp rdi, rsi
@@ -154,35 +156,65 @@ less_br:
     xor rax, rdx
 done:
     shl rax, 2
-'''
-    x64_bin = asm_raw(os.path.join(ROOT, 'lib', 'x64.fi'), x64_src)
-    lifted_lira = lift.lift_bytes('x64', x64_bin, 0x400000)
+''', 'x64.fi'),
+    'a64': ('''
+    mov x6, x0
+    add x6, x6, x1
+    cmp x0, x1
+    b.lt less_br
+    sub x6, x6, x2
+    b done
+less_br:
+    eor x6, x6, x2
+done:
+    lsl x6, x6, 2
+''', 'a64.fi'),
+    'rv64': ('''
+    addi x16, x10, 0
+    add x16, x16, x11
+    blt x10, x11, less_br
+    sub x16, x16, x12
+    jal x0, done
+less_br:
+    xor x16, x16, x12
+done:
+    slli x16, x16, 2
+''', 'rv64.fi'),
+}
+CPUS = {
+    'x64': (UC_ARCH_X86, UC_MODE_64, (UC_X86_REG_RDI, UC_X86_REG_RSI, UC_X86_REG_RDX), UC_X86_REG_RAX),
+    'a64': (UC_ARCH_ARM64, UC_MODE_ARM, (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2), UC_ARM64_REG_X6),
+    'rv64': (UC_ARCH_RISCV, UC_MODE_RISCV64, (UC_RISCV_REG_X10, UC_RISCV_REG_X11, UC_RISCV_REG_X12),
+             UC_RISCV_REG_X16),
+}
 
-    # Re-emit the lifted portable Lira for AArch64 AND RISC-V 64!
-    a64_bin = asm_raw(os.path.join(ROOT, 'lib', 'lira-a64.fi'), lifted_lira)
-    rv64_bin = asm_raw(os.path.join(ROOT, 'lib', 'lira-rv64.fi'), lifted_lira)
+def run_cpu(arch, code, args):
+    uarch, mode, inputs, result = CPUS[arch]
+    u = Uc(uarch, mode); u.mem_map(0x400000, 0x10000); u.mem_write(0x400000, code)
+    for reg, value in zip(inputs, args):
+        u.reg_write(reg, value)
+    u.emu_start(0x400000, 0x400000 + len(code), count=200)
+    return u.reg_read(result)
 
-    ux = Uc(UC_ARCH_X86, UC_MODE_64); ux.mem_map(0x400000, 0x10000); ux.mem_write(0x400000, x64_bin)
-    ua = Uc(UC_ARCH_ARM64, UC_MODE_ARM); ua.mem_map(0x400000, 0x10000); ua.mem_write(0x400000, a64_bin)
-    ur = Uc(UC_ARCH_RISCV, UC_MODE_RISCV64); ur.mem_map(0x400000, 0x10000); ur.mem_write(0x400000, rv64_bin)
-
-    rng = random.Random(42)
-    for i in range(100):
-        a, b, c = rng.getrandbits(64), rng.getrandbits(64), rng.getrandbits(64)
-        ux.reg_write(UC_X86_REG_RDI, a); ux.reg_write(UC_X86_REG_RSI, b); ux.reg_write(UC_X86_REG_RDX, c)
-        ux.emu_start(0x400000, 0x400000 + len(x64_bin), count=200)
-        rx = ux.reg_read(UC_X86_REG_RAX)
-
-        ua.reg_write(UC_ARM64_REG_X0, a); ua.reg_write(UC_ARM64_REG_X1, b); ua.reg_write(UC_ARM64_REG_X2, c)
-        ua.emu_start(0x400000, 0x400000 + len(a64_bin), count=200)
-        ra = ua.reg_read(UC_ARM64_REG_X6)
-
-        ur.reg_write(UC_RISCV_REG_X10, a); ur.reg_write(UC_RISCV_REG_X11, b); ur.reg_write(UC_RISCV_REG_X12, c)
-        ur.emu_start(0x400000, 0x400000 + len(rv64_bin), count=200)
-        rr = ur.reg_read(UC_RISCV_REG_X16)
-
-        assert rx == ra == rr, f'lift mismatch #{i}: x64={rx:#x} a64={ra:#x} rv64={rr:#x}'
-    print(f'ok  wave6 lift: x64 ({len(x64_bin)}B) -> Lira -> a64 ({len(a64_bin)}B) & rv64 ({len(rv64_bin)}B), 100/100 inputs agree')
+def check_lift():
+    """Lift native code of each ISA to portable Lira, prove each statement, re-emit it for all three, run 100 inputs."""
+    for src, (body, lib) in LIFT_SOURCES.items():
+        native = asm_raw(os.path.join(ROOT, 'lib', lib), body)
+        lira = lift_check.lift(src, native, 0x400000)
+        unproved = lift_check.check(src, native, 0x400000, lira)
+        assert not unproved, f'{src} lift not proved: {unproved}\n{lira}'
+        planted = lira.replace('jlt r0, r1,', 'jle r0, r1,')         # off by one at r0 == r1: Z3 must object
+        assert planted != lira and lift_check.check(src, native, 0x400000, planted), f'{src}: a planted lift proved'
+        out = {arch: asm_raw(os.path.join(ROOT, 'lib', f'lira-{arch}.fi'), lira) for arch in CPUS}
+        rng = random.Random(42)
+        for i in range(100):
+            args = [rng.getrandbits(64) for _ in range(3)]
+            want = run_cpu(src, native, args)
+            got = {arch: run_cpu(arch, code, args) for arch, code in out.items()}
+            assert all(v == want for v in got.values()), \
+                f'lift mismatch {src} #{i}: native={want:#x} ' + ' '.join(f'{a}={v:#x}' for a, v in got.items()) + '\n' + lira
+        sizes = ', '.join(f'{arch} {len(code)}B' for arch, code in out.items())
+        print(f'ok  wave6 lift: {src} ({len(native)}B) -> Lira (every statement proved) -> {sizes}, 100/100 inputs agree')
 
 check_lsp()
 check_lift()
