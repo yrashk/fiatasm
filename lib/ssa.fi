@@ -931,7 +931,7 @@ rule ssa.shifti x, a, c, f, zx
     ssa.done x
 end
 
-@says "shift by a value, mod the width; Lira shifts take constants, so loop one bit at a time"
+@says "shift by a value, mod the width: a register shift (SPEC 7) takes it mod 64, so mask only narrow counts"
 rule ssa.shift x, a, b, f, zx
     ssa.use a
     ssa.use b
@@ -945,26 +945,21 @@ rule ssa.shift x, a, b, f, zx
         ssa.zx ssa.gd, ssa.ty[a]
     end
     ssa.mov r6, ssa.gb
-    and r6, ssa.ty[a] - 1
-.loop:
-    jeq r6, 0, .out
-    ssa.dest ssa.gd, x
-    f ssa.gd, 1
-    sub r6, 1
-    jmp .loop
-.out:
-    ssa.dest ssa.gd, x
+    if ssa.ty[a] < 64
+        and r6, ssa.ty[a] - 1
+    end
+    f ssa.gd, r6
     ssa.fix ssa.gd, x
     ssa.store x, ssa.gd
     ssa.done b
     ssa.done x
 end
 rule def x = "shl" a:ssa.val, c => ssa.shifti x, a, c, shl, 0
-rule def x = "shl" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shl, 0
+rule def x = "shl" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shlv, 0
 rule def x = "shr" a:ssa.val, c => ssa.shifti x, a, c, shr, 1
-rule def x = "shr" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shr, 1
+rule def x = "shr" a:ssa.val, b:ssa.val => ssa.shift x, a, b, shrv, 1
 rule def x = "sar" a:ssa.val, c => ssa.shifti x, a, c, sar, 0
-rule def x = "sar" a:ssa.val, b:ssa.val => ssa.shift x, a, b, sar, 0
+rule def x = "sar" a:ssa.val, b:ssa.val => ssa.shift x, a, b, sarv, 0
 
 @says "unsigned division and remainder on zero-extended operands; x / 0 = -1 (all ones), x % 0 = x"
 @says "a narrow divisor is zero-extended into r6, so b's own register is never changed"
@@ -1105,8 +1100,9 @@ rule def x = "srem" a:ssa.val, b:ssa.val => ssa.sdiv x, a, b, rem, ssa.rem0, 1
 ; Narrow values are kept sign-extended, which preserves both signed and unsigned order
 ; among values of one width, so every comparison works on the 64-bit registers as they are.
 
-@says "x = (a j b) as 0 or 1; x is written after both operands are read, so it may reuse theirs"
-rule ssa.cmp x, a, b, j, sw
+@says "x = (a c b) as 0 or 1 by a compare-to-value c (SPEC 7); x is written after both operands are read,"
+@says "so it may reuse their registers"
+rule ssa.cmp x, a, b, c, sw
     ssa.same a, b
     ssa.use a
     ssa.use b
@@ -1116,19 +1112,12 @@ rule ssa.cmp x, a, b, j, sw
     ssa.alloc x, -1, -1
     ssa.fetch ssa.ga, a, 0
     ssa.fetch ssa.gb, b, 6
+    ssa.dest ssa.gd, x
     if sw
-        j ssa.gb, ssa.ga, .yes
+        c ssa.gd, ssa.gb, ssa.ga
     else
-        j ssa.ga, ssa.gb, .yes
+        c ssa.gd, ssa.ga, ssa.gb
     end
-    ssa.dest ssa.gd, x
-    set ssa.gd, 0
-    jmp .out
-.yes:
-    ssa.dest ssa.gd, x
-    set ssa.gd, 1
-.out:
-    ssa.dest ssa.gd, x
     ssa.store x, ssa.gd
     ssa.done x
 end
@@ -1141,43 +1130,36 @@ rule ssa.cmpi x, a, c, j, sw
     ssa.newt x, 64, 1
     ssa.alloc x, -1, -1
     ssa.fetch ssa.ga, a, 0
+    ssa.dest ssa.gd, x
     if sw
         set r6, (c) << (64 - .n) >> (64 - .n)
-        j r6, ssa.ga, .yes
+        j ssa.gd, r6, ssa.ga
     else
-        j ssa.ga, (c) << (64 - .n) >> (64 - .n), .yes
+        j ssa.gd, ssa.ga, (c) << (64 - .n) >> (64 - .n)
     end
-    ssa.dest ssa.gd, x
-    set ssa.gd, 0
-    jmp .out
-.yes:
-    ssa.dest ssa.gd, x
-    set ssa.gd, 1
-.out:
-    ssa.dest ssa.gd, x
     ssa.store x, ssa.gd
     ssa.done x
 end
-rule def x = "eq" a:ssa.val, c => ssa.cmpi x, a, c, jeq, 0
-rule def x = "eq" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jeq, 0
-rule def x = "ne" a:ssa.val, c => ssa.cmpi x, a, c, jne, 0
-rule def x = "ne" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jne, 0
-rule def x = "slt" a:ssa.val, c => ssa.cmpi x, a, c, jlt, 0
-rule def x = "slt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jlt, 0
-rule def x = "sle" a:ssa.val, c => ssa.cmpi x, a, c, jle, 0
-rule def x = "sle" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jle, 0
-rule def x = "sgt" a:ssa.val, c => ssa.cmpi x, a, c, jgt, 0
-rule def x = "sgt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jgt, 0
-rule def x = "sge" a:ssa.val, c => ssa.cmpi x, a, c, jge, 0
-rule def x = "sge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jge, 0
-rule def x = "ult" a:ssa.val, c => ssa.cmpi x, a, c, jb, 0
-rule def x = "ult" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jb, 0
-rule def x = "uge" a:ssa.val, c => ssa.cmpi x, a, c, jae, 0
-rule def x = "uge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jae, 0
-rule def x = "ugt" a:ssa.val, c => ssa.cmpi x, a, c, jb, 1
-rule def x = "ugt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jb, 1
-rule def x = "ule" a:ssa.val, c => ssa.cmpi x, a, c, jae, 1
-rule def x = "ule" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, jae, 1
+rule def x = "eq" a:ssa.val, c => ssa.cmpi x, a, c, cset.eq, 0
+rule def x = "eq" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.eq, 0
+rule def x = "ne" a:ssa.val, c => ssa.cmpi x, a, c, cset.ne, 0
+rule def x = "ne" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.ne, 0
+rule def x = "slt" a:ssa.val, c => ssa.cmpi x, a, c, cset.lt, 0
+rule def x = "slt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.lt, 0
+rule def x = "sle" a:ssa.val, c => ssa.cmpi x, a, c, cset.le, 0
+rule def x = "sle" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.le, 0
+rule def x = "sgt" a:ssa.val, c => ssa.cmpi x, a, c, cset.gt, 0
+rule def x = "sgt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.gt, 0
+rule def x = "sge" a:ssa.val, c => ssa.cmpi x, a, c, cset.ge, 0
+rule def x = "sge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.ge, 0
+rule def x = "ult" a:ssa.val, c => ssa.cmpi x, a, c, cset.b, 0
+rule def x = "ult" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.b, 0
+rule def x = "uge" a:ssa.val, c => ssa.cmpi x, a, c, cset.ae, 0
+rule def x = "uge" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.ae, 0
+rule def x = "ugt" a:ssa.val, c => ssa.cmpi x, a, c, cset.b, 1
+rule def x = "ugt" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.b, 1
+rule def x = "ule" a:ssa.val, c => ssa.cmpi x, a, c, cset.ae, 1
+rule def x = "ule" a:ssa.val, b:ssa.val => ssa.cmp x, a, b, cset.ae, 1
 
 @says "x = c ? a : b; each path reads one of a and b, then writes x"
 rule def x = "select" c:ssa.val, a:ssa.val, b:ssa.val

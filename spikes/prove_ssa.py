@@ -55,10 +55,14 @@ OP = {0: 'set', 1: 'mov', 2: 'ld', 3: 'ld4', 4: 'ld1', 5: 'st', 6: 'st4', 7: 'st
       8: 'add', 9: 'sub', 10: 'and', 11: 'or', 12: 'xor', 13: 'mul', 14: 'div', 15: 'rem',
       16: 'shl', 17: 'shr', 18: 'sar', 19: 'jmp', 20: 'jeq', 21: 'jne', 22: 'jlt', 23: 'jge',
       24: 'jle', 25: 'jgt', 26: 'jb', 27: 'jae', 28: 'push', 29: 'pop', 30: 'call',
-      31: 'callr', 32: 'ret', 33: 'dev', 34: 'getsp'}
+      31: 'callr', 32: 'ret', 33: 'dev', 34: 'getsp', 35: 'cset.eq', 36: 'cset.ne', 37: 'cset.lt',
+      38: 'cset.ge', 39: 'cset.le', 40: 'cset.gt', 41: 'cset.b', 42: 'cset.ae', 43: 'shlv', 44: 'shrv',
+      45: 'sarv'}
 JCC = {'jeq': lambda a, b: a == b, 'jne': lambda a, b: a != b, 'jlt': lambda a, b: a < b,
        'jge': lambda a, b: a >= b, 'jle': lambda a, b: a <= b, 'jgt': lambda a, b: a > b,
        'jb': z3.ULT, 'jae': z3.UGE}
+CSET = {'cset.' + k[1:]: f for k, f in JCC.items()}
+SHIFTV = {'shlv': lambda a, k: a << k, 'shrv': z3.LShR, 'sarv': lambda a, k: a >> k}
 ALU = {'add': lambda a, b: a + b, 'sub': lambda a, b: a - b, 'and': lambda a, b: a & b,
        'or': lambda a, b: a | b, 'xor': lambda a, b: a ^ b, 'mul': lambda a, b: a * b,
        'div': z3.UDiv, 'rem': z3.URem}
@@ -175,6 +179,10 @@ def execute(code, entry, init, mem0, labels_at, below=False, limit=20000):
                 k = BV(b[1])
                 r[b[0]] = z3.simplify({'shl': r[b[0]] << k, 'shr': z3.LShR(r[b[0]], k),
                                        'sar': r[b[0]] >> k}[op]); p.pc += 3
+            elif op in CSET:
+                r[b[0]] = z3.simplify(z3.If(CSET[op](r[b[1]], r[b[2]]), BV(1), BV(0))); p.pc += 4
+            elif op in SHIFTV:
+                r[b[0]] = z3.simplify(SHIFTV[op](r[b[0]], r[b[1]] & 63)); p.pc += 3
             elif op == 'jmp':
                 p.pc = i32(0) & 0xFFFFFFFF
             elif op in JCC:
@@ -579,7 +587,27 @@ def typed_cases():
                stores=lambda A, ret: [(A[0], A[0], 8)], assume=lo)
 
 
-FAMILIES = [binary_cases, unary_cases, value_cases, memory_cases, flow_cases, call_cases, typed_cases]
+def lira_cases():
+    """The compare-to-value and register-shift statements on their own (SPEC 7), as Lira: every
+    equality pattern of d, a and x, constants, and shift counts taken mod 64."""
+    rel = {'eq': lambda a, b: a == b, 'ne': lambda a, b: a != b, 'lt': lambda a, b: a < b,
+           'ge': lambda a, b: a >= b, 'le': lambda a, b: a <= b, 'gt': lambda a, b: a > b,
+           'b': z3.ULT, 'ae': z3.UGE}
+    val = lambda A, x: A[int(x[1])] if isinstance(x, str) else BV(x)
+    for k, f in rel.items():
+        for d, a, x in (('r0', 'r0', 'r1'), ('r0', 'r1', 'r0'), ('r0', 'r1', 'r2'), ('r0', 'r1', 'r1'),
+                        ('r0', 'r0', 'r0'), ('r0', 'r1', -1), ('r0', 'r1', 0), ('r0', 'r0', 5),
+                        ('r0', 'r1', -(1 << 63)), ('r0', 'r1', 0x123456789ABCDEF0)):
+            yield Case(f'lira cset.{k} {d}, {a}, {x}', body(f'cset.{k} {d}, {a}, {x}', 'return'),
+                       lambda A, f=f, a=a, x=x: z3.If(f(val(A, a), val(A, x)), BV(1), BV(0)))
+    for op, f in (('shlv', lambda v, k: v << k), ('shrv', z3.LShR), ('sarv', lambda v, k: v >> k)):
+        yield Case(f'lira {op} r0, r1', body(f'{op} r0, r1', 'return'), lambda A, f=f: f(A[0], A[1] & 63))
+        yield Case(f'lira {op} r0, r0', body(f'{op} r0, r0', 'return'), lambda A, f=f: f(A[0], A[0] & 63))
+        yield Case(f'lira {op} r1, r0', body(f'{op} r1, r0', 'mov r0, r1', 'return'),
+                   lambda A, f=f: f(A[1], A[0] & 63))
+
+
+FAMILIES = [lira_cases, binary_cases, unary_cases, value_cases, memory_cases, flow_cases, call_cases, typed_cases]
 
 
 # ---- Assembly, coverage and proof ----

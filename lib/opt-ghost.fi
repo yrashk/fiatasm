@@ -13,6 +13,7 @@
 ;        `opt_k_val[r]`), copy sources (`opt_cp_gen[r]`, `opt_cp_src[r]`,
 ;        `opt_cp_sver[r]`), and monotonic write versions (`opt_rv[r]`) so writing
 ;        any register `s` immediately invalidates every copy of `s` in O(1).
+;      Compare to value and register shifts only invalidate (see below).
 ;   2. Whole-function leaf detection (`opt.fn.*`):
 ;      - `opt_fn_cur[0]` increments on every `begin`; any `call`/`callr`/`dev`/
 ;        native link-branch sets `opt_fn_calls[fid] = 1`.
@@ -139,6 +140,74 @@ rule opt.gk.qsame d, s
             end
         end
     end
+end
+
+; ---- Statements that only invalidate: compare to value and register shifts (SPEC 7) ----
+; Their lowerings write d through native rules the overlays do not track (`setcc`, `cset`, `slt`, `sll`, ...),
+; so the facts about d go. x86-64 parks r3 in t0 for a shift: t0's facts go before, so that park is never
+; elided on a stale fact, and after.
+
+@says "a compare to value writes d: forget its facts"
+rule cset.eq d:reg, a:reg, x
+    next cset.eq d, a, x
+    opt.gk.kill d
+end
+
+rule cset.ne d:reg, a:reg, x
+    next cset.ne d, a, x
+    opt.gk.kill d
+end
+
+rule cset.lt d:reg, a:reg, x
+    next cset.lt d, a, x
+    opt.gk.kill d
+end
+
+rule cset.ge d:reg, a:reg, x
+    next cset.ge d, a, x
+    opt.gk.kill d
+end
+
+rule cset.le d:reg, a:reg, x
+    next cset.le d, a, x
+    opt.gk.kill d
+end
+
+rule cset.gt d:reg, a:reg, x
+    next cset.gt d, a, x
+    opt.gk.kill d
+end
+
+rule cset.b d:reg, a:reg, x
+    next cset.b d, a, x
+    opt.gk.kill d
+end
+
+rule cset.ae d:reg, a:reg, x
+    next cset.ae d, a, x
+    opt.gk.kill d
+end
+
+@says "a register shift writes d and may use t0: forget both"
+rule shlv d:reg, s:reg
+    opt.gk.kill t0
+    next shlv d, s
+    opt.gk.kill d
+    opt.gk.kill t0
+end
+
+rule shrv d:reg, s:reg
+    opt.gk.kill t0
+    next shrv d, s
+    opt.gk.kill d
+    opt.gk.kill t0
+end
+
+rule sarv d:reg, s:reg
+    opt.gk.kill t0
+    next sarv d, s
+    opt.gk.kill d
+    opt.gk.kill t0
 end
 
 ; ---- 2. Whole-function leaf detection (indexed ghost memory + last()) ----

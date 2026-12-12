@@ -6,7 +6,7 @@
  *   fiatm serve [--dis LIB] LIB[,LIB...]                               requests for the Python checkers (serve.c)
  *
  * The binary lives in build/; libraries are found under the repository root, its parent. */
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 #include "sim.h"
 #include "serve.h"
 #include <limits.h>

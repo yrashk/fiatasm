@@ -95,6 +95,9 @@ ALU = dict(zip(('add', 'sub', 'and', 'or', 'xor', 'mul'),
 COMPARE = dict(zip(('jeq', 'jne', 'jlt', 'jge', 'jle', 'jgt', 'jb', 'jae'),
                    ('=', 'distinct', 'bvslt', 'bvsge', 'bvsle', 'bvsgt', 'bvult', 'bvuge')))
 SHIFTS = dict(zip(('shl', 'shr', 'sar'), ('bvshl', 'bvlshr', 'bvashr')))
+CSET = ('cset.eq', 'cset.ne', 'cset.lt', 'cset.ge', 'cset.le', 'cset.gt', 'cset.b', 'cset.ae')
+SHIFTV = ('shlv', 'shrv', 'sarv')
+CSET_LITERALS = (-(1 << 63), -129, -1, 0, 4095, 4096, 0x123456789ABCDEF0)
 LOAD = {'ld': 8, 'ld4': 4, 'ld1': 1}
 STORE = {'st': 8, 'st4': 4, 'st1': 1}
 LINK = {'a64': 30, 'rv64': 1}
@@ -146,6 +149,11 @@ def inputs(arch):
             for lhs in regs:
                 yield op, (lhs, rhs, 32)
             yield op, ('r0', rhs, FAR_TARGET[arch])
+    for op in CSET:
+        yield from ((op, args) for args in cset_operands(arch))
+    for op in SHIFTV:
+        for dst, count in product(regs, repeat=2):
+            yield op, (dst, count)
     for op in ('push', 'pop', 'getsp', 'callr'):
         for reg in regs:
             yield op, (reg,)
@@ -164,6 +172,19 @@ def inputs(arch):
                 yield op, (delta,)
     for op in ('begin', 'return', 'c.enter', 'c.leave', 'c.ret0'):
         yield op, ()
+
+
+def cset_operands(arch):
+    """Every register pair (a, x) with d equal to a, to x and to neither, then constants with d equal
+    to a and not: every equality pattern of d, a and x."""
+    regs = list(ARCH_INFO[arch][0])
+    for lhs, rhs in product(regs, repeat=2):
+        other = next(r for r in regs[regs.index(lhs) + 1:] + regs if r not in (lhs, rhs))
+        for dst in dict.fromkeys((lhs, rhs, other)):
+            yield dst, lhs, rhs
+    for lhs, rhs in product(regs, CSET_LITERALS):
+        yield lhs, lhs, rhs
+        yield regs[(regs.index(lhs) + 1) % len(regs)], lhs, rhs
 
 
 def statement(op, args, label):
@@ -559,6 +580,54 @@ def native_address_alu_control_operands(arch):
     }
 
 
+def native_cset_shift_operands(arch):
+    """Require each compare-to-value relation and register shift through its native rules, with every
+    aliasing pattern of d, a and x and every register pair of a shift, independent of `inputs`."""
+    regs = ARCH_INFO[arch][0]
+    regs_list = list(regs)
+    register = []
+    for lhs, rhs in product(regs_list, repeat=2):
+        other = next(r for r in regs_list[regs_list.index(lhs) + 1:] + regs_list if r not in (lhs, rhs))
+        register += [(lhs, lhs, rhs), (rhs, lhs, rhs), (other, lhs, rhs)]
+    immediate = [(dst, lhs, rhs) for lhs, rhs in product(regs_list, (-(1 << 63), 0, 4096, 0x123456789ABCDEF0))
+                 for dst in (lhs, regs_list[(regs_list.index(lhs) + 1) % len(regs_list)])]
+    by_relation = {op: frozenset((op, args) for args in (*register, *immediate)) for op in CSET}
+    every = frozenset().union(*by_relation.values())
+    shifts = {op: frozenset((op, args) for args in product(regs, repeat=2)) for op in SHIFTV}
+
+    def union(*ops):
+        return frozenset().union(*(by_relation[op] for op in ops))
+
+    if arch == 'x64':
+        return {
+            ('rule x.setcc cc, d', 0): every,
+            ('rule x.0frr op2, r, b', 0): every,
+            ('rule shl d:reg, "cl"', 0): shifts['shlv'],
+            ('rule shr d:reg, "cl"', 0): shifts['shrv'],
+            ('rule sar d:reg, "cl"', 0): shifts['sarv'],
+        }
+    if arch == 'a64':
+        conditions = ('eq', 'ne', 'lt', 'ge', 'le', 'gt', 'lo', 'hs')
+        return {
+            **{(f'rule cset.{condition} d:reg', 0): by_relation[op]
+               for op, condition in zip(CSET, conditions, strict=True)},
+            ('rule a.cset cc, d', 0): every,
+            ('rule lslv d:reg, n:reg, m:reg', 0): shifts['shlv'],
+            ('rule lsrv d:reg, n:reg, m:reg', 0): shifts['shrv'],
+            ('rule asrv d:reg, n:reg, m:reg', 0): shifts['sarv'],
+        }
+    return {
+        ('rule slt d:reg, a:reg, b:reg', 0): union('cset.lt', 'cset.ge', 'cset.le', 'cset.gt'),
+        ('rule sltu d:reg, a:reg, b:reg', 0): union('cset.ne', 'cset.b', 'cset.ae'),
+        ('rule sltiu d:reg, s:reg, v', 0): by_relation['cset.eq'],
+        ('rule xori d:reg, s:reg, v', 0): union('cset.ge', 'cset.le', 'cset.ae'),
+        ('rule xor d:reg, a:reg, b:reg', 0): union('cset.eq', 'cset.ne'),
+        ('rule sll d:reg, a:reg, b:reg', 0): shifts['shlv'],
+        ('rule srl d:reg, a:reg, b:reg', 0): shifts['shrv'],
+        ('rule sra d:reg, a:reg, b:reg', 0): shifts['sarv'],
+    }
+
+
 DECODE_ONLY = {
     'x64': ('rule x.mem r, b, o | (o == 0) & ((b&7) != 5)',
             'rule mov d:reg32, v | 1', 'rule mov d:reg32, v | d < 8'),
@@ -573,7 +642,7 @@ def source_arms(arch):
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
     native_operands = {(signature, 0): operands for signature, operands in inherited_native_operands(arch).items()}
     for requirements in (native_memory_operands(arch), native_compare_operands(arch),
-                         native_address_alu_control_operands(arch)):
+                         native_address_alu_control_operands(arch), native_cset_shift_operands(arch)):
         for arm, operands in requirements.items():
             native_operands[arm] = native_operands.get(arm, frozenset()) | operands
     entries = {}
@@ -584,6 +653,10 @@ def source_arms(arch):
             line = ' '.join(line.split(';', 1)[0].split())
             if line == 'rule' or line.startswith('rule '):
                 signature = line.split('=>')[0].strip()
+                if line.partition('=>')[2].strip().startswith('assert 0,'):
+                    # A rejection, not a lowering (spikes/prove_check.py checks that it refuses).
+                    rule = None
+                    continue
                 rule = (number, signature)
                 entries[str(path), number, 0] = (signature, signature)
                 arm = 0
@@ -693,7 +766,7 @@ def prove_all(archs, overlay=None, rule_filter=None, fiat=DEFAULT_FIAT, verbose=
                 missing = operands - checked_operands.get(key, set())
                 if missing:
                     failures += 1
-                    op, args = min(missing)
+                    op, args = min(missing, key=repr)   # operands mix registers and constants
                     first = statement(op, args, 'origin')
                     suffix = '' if len(missing) == 1 else 's'
                     print(f'  FAIL {location}: {pattern} missing {len(missing)} required operand case{suffix}'

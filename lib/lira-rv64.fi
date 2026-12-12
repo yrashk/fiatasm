@@ -8,6 +8,9 @@
 ;   ctx     -> x23      (s7: callee-saved device table and engine state)
 ;   t0, t1  -> x5, x6   (lowering temporaries; never named by portable Lira)
 ;   lr, sp  -> x1, x2   (ra, sp; stack kept 16-byte aligned)
+;
+; Compare to value is `slt`/`sltu` (inverted with `xori 1`) or `xor` + `sltiu`/`sltu` (seqz/snez); a constant
+; goes through t0. `shlv`, `shrv`, `sarv` are `sll`, `srl`, `sra`.
 
 include "rv64.fi"
 
@@ -236,6 +239,83 @@ rule jae a:reg, v, t
 end
 rule jae a:reg, b:reg, t => bgeu a, b, t
 
+; ---- Compare to value (SPEC §7) ----
+; A constant x is loaded into t0, then the register form runs. d is written only after a and x are read,
+; so it may alias either. lt/gt/b are one SLT/SLTU; ge/le/ae invert it with XORI 1; eq/ne test a ^ x.
+
+rule cset.eq d:reg, a:reg, v
+    li t0, v
+    cset.eq d, a, t0
+end
+@says "a == x: (a ^ x) <u 1 (SEQZ)"
+rule cset.eq d:reg, a:reg, b:reg
+    xor d, a, b
+    sltiu d, d, 1
+end
+
+rule cset.ne d:reg, a:reg, v
+    li t0, v
+    cset.ne d, a, t0
+end
+@says "a != x: 0 <u (a ^ x) (SNEZ)"
+rule cset.ne d:reg, a:reg, b:reg
+    xor d, a, b
+    sltu d, x0, d
+end
+
+rule cset.lt d:reg, a:reg, v
+    li t0, v
+    cset.lt d, a, t0
+end
+rule cset.lt d:reg, a:reg, b:reg => slt d, a, b
+
+rule cset.ge d:reg, a:reg, v
+    li t0, v
+    cset.ge d, a, t0
+end
+rule cset.ge d:reg, a:reg, b:reg
+    slt d, a, b
+    xori d, d, 1
+end
+
+rule cset.le d:reg, a:reg, v
+    li t0, v
+    cset.le d, a, t0
+end
+@says "a <= x: !(x < a)"
+rule cset.le d:reg, a:reg, b:reg
+    slt d, b, a
+    xori d, d, 1
+end
+
+rule cset.gt d:reg, a:reg, v
+    li t0, v
+    cset.gt d, a, t0
+end
+rule cset.gt d:reg, a:reg, b:reg => slt d, b, a
+
+rule cset.b d:reg, a:reg, v
+    li t0, v
+    cset.b d, a, t0
+end
+rule cset.b d:reg, a:reg, b:reg => sltu d, a, b
+
+rule cset.ae d:reg, a:reg, v
+    li t0, v
+    cset.ae d, a, t0
+end
+rule cset.ae d:reg, a:reg, b:reg
+    sltu d, a, b
+    xori d, d, 1
+end
+
+; ---- Register shifts (SPEC §7) ----
+
+@says "SLL, SRL and SRA take the count mod 64 (RV64), as Lira does"
+rule shlv d:reg, s:reg => sll d, d, s
+rule shrv d:reg, s:reg => srl d, d, s
+rule sarv d:reg, s:reg => sra d, d, s
+
 ; ---- Stack, calls, devices, C ABI ----
 
 rule push s:reg
@@ -394,3 +474,22 @@ rule sys.mmap
     ecall
     jalr x0, x1, 0
 end
+
+; ---- Constant operands (SPEC 7) ----
+; A register name's value is its number, so the rules above would read `set d, s`, a register shift count or a
+; register memory offset as that number: each target did something different (#128). Lira has no such forms;
+; refuse them. Last in the file, so they outrank every rule above.
+
+@says "set takes a constant; a register copy is mov"
+rule set d:reg, s:reg => assert 0, "set takes a constant; copy a register with mov"
+@says "shift counts are constants 1..63; variable shifts are loops"
+rule shl d:reg, s:reg => assert 0, "shl takes a constant count"
+rule shr d:reg, s:reg => assert 0, "shr takes a constant count"
+rule sar d:reg, s:reg => assert 0, "sar takes a constant count"
+@says "memory offsets are constants: add the register to the base first"
+rule ld  d:reg, [b:reg + o:reg] => assert 0, "the offset of ld is a constant"
+rule ld4 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld4 is a constant"
+rule ld1 d:reg, [b:reg + o:reg] => assert 0, "the offset of ld1 is a constant"
+rule st  [b:reg + o:reg], s:reg => assert 0, "the offset of st is a constant"
+rule st4 [b:reg + o:reg], s:reg => assert 0, "the offset of st4 is a constant"
+rule st1 [b:reg + o:reg], s:reg => assert 0, "the offset of st1 is a constant"
