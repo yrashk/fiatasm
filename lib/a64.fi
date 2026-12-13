@@ -1066,7 +1066,7 @@ rule cmp n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
 @when add x0, x0, x1, lsl 63
 @ensure x0 == old(x0) + (old(x1) << 63)
 @ensure x1 == old(x1)
-rule add d:reg, n:reg, m:reg, lsl k
+rule add d:reg, n:reg, m:reg, "lsl" k
     assert (k >> 6) == 0, "add shift must be 0..63"
     emit 4, 0x8B000000|(m<<16)|((k&63)<<10)|(n<<5)|d
 end
