@@ -197,6 +197,31 @@ For example, the eBPF double-word load splits one constant across two instructio
 @ensure word(4) | (word(12) << 32) == old(n)
 ```
 
+## Check invalid operands
+
+A register has two roles in Fiat. In `shl rax, rsi`, the programmer expects the value in RSI. A bare numeric capture can instead read the register number, 6. Before [#144](https://github.com/yrashk/fiatasm/issues/144), Fiat emitted `48 c1 e0 06`. A test that supplied only numbers could never expose that mistake.
+
+`make propertycheck` now assembles a valid control and a one-operand mutation in separate processes. The control must emit bytes. The mutation must exit with a matching diagnostic. A crash, missing include or unrelated error fails the check. These are assembly checks. QEMU and Z3 still check the behaviour of legal instructions.
+
+| Targets | What changes |
+| --- | --- |
+| x64, AArch64, RV64, eBPF | Substitute a register for a number in a public rule, including generated extensions. Try each register class separately on a representative instruction. |
+| AArch64 | Change the shift selector, alias a writeback base or repeat a load-pair destination. |
+| WebAssembly | Cross both bounds of a lane, shuffle index, memory alignment or offset. |
+| AIR and SPIR-V | Swap an integer and floating-point value on either side of an operation inside a kernel. |
+| Tile IR | Change a version field, section ID, size or alignment. |
+
+Replay the original shift failure or run the whole suite with another register draw.
+
+```sh
+python3 tools/property_invalid.py --seed 144 --case 1
+python3 tools/property_invalid.py --seed 73
+```
+
+The native sweep reads rule heads independently of their bodies. It skips legal register overloads and uses the C choice stream to pick a register. If the assembler accepts it, the runner tries lower-numbered registers in the same class and prints a reproducer with the bytes. The fixed boundary cases use explicit values. The sweep samples operand combinations and does not enumerate every invalid program.
+
+When adding a numeric capture, call the target's `require_imm` helper before encoding it in each arm. Register and literal overloads still win according to rule order. A bare register fails the check. An explicit arithmetic expression still evaluates as a number. For new operand constraints, add a pair in `tools/property_invalid.py` and run `make propertycheck-negative` to exercise the planted faults.
+
 ## Require a property on each encoding
 
 The full run checks the [ISA manifests](isa/) before distributing work. It counts each public rule definition once, even if several definitions share a mnemonic. An operand matrix may give one definition many variants. Internal helpers, listed pseudo-instructions and rules that immediately reject an operand combination are exempt. A missing property fails the run with the definition's file and line. Use a focused replay while editing, then run the full suite to check coverage.

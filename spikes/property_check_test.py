@@ -146,6 +146,30 @@ def check_audit():
     print('ok  implied bound, invalid replay and missing result assertion')
 
 
+def check_operand_mutations(directory):
+    from property_invalid import Accepted, cases, check
+
+    tests = list(cases(LIB, 144))
+    assert {t.isa for t in tests} == {'x64', 'a64', 'rv64', 'ebpf', 'wasm', 'air', 'spirv', 'tileir'}
+    for filename, prefix, old, new in [
+        ('x64.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
+        ('gen/wasm-ext.fi', 'v128.load8_lane 0, 0, ', '    assert lane < 16', '    assert lane <= 16'),
+    ]:
+        test = next(t for t in tests if t.good.startswith(prefix) and '-1' not in t.bad)
+        path = directory / filename
+        original = path.read_text()
+        check(test, directory, directory, ROOT / 'build/fiat')
+        path.write_text(original.replace(old, new, 1))
+        try:
+            check(test, directory, directory, ROOT / 'build/fiat')
+        except Accepted as exc:
+            assert 'mutation' in str(exc) and 'emitted' in str(exc), exc
+        else:
+            raise AssertionError(f'accepted mutation escaped: {test.bad}')
+        finally:
+            path.write_text(original)
+
+
 def main():
     check_streams()
     check_domains()
@@ -165,6 +189,7 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
             shutil.copy(LIB / name, directory)
+        check_operand_mutations(directory)
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
