@@ -126,6 +126,28 @@ let xmm15 : xmm = 15
 
 ; ---- Internal encoding helpers ----
 
+; Check the original operand after register and literal overloads have had
+; a chance to match. Expressions and forward references remain legal.
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value
+end
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:reg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:reg32 => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:reg16 => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:reg8 => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:xmm => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:ymm => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:zmm => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule x.require_imm value:kreg => assert 0, "expected an immediate or target, got a register"
+
 @says "REX.W + opcode + ModRM(mod=11, reg=r, rm=b)"
 @from "Intel SDM vol 2A, §2.1 Instruction Format (REX, ModRM)"
 @property add_helper cpu-x64
@@ -239,9 +261,11 @@ rule x.sse pfx, op2, d, s => emit 1, pfx, 0x40|((d>>3)<<2)|(s>>3), 0x0F, op2, 0x
 @ensure rax == 9223372036854775801
 rule mov d:reg, v
 | fits(32, v)
+    x.require_imm v
     emit 1, 0x48|(d>>3), 0xC7, 0xC0|(d&7)
     emit 4, v
 |
+    x.require_imm v
     emit 1, 0x48|(d>>3), 0xB8|(d&7)
     emit 8, v
 end
@@ -277,7 +301,10 @@ means d = s
 @assume rcx == 0
 @when mov rax, [rcx + 0]
 @trap segv
-rule mov d:reg, [b:reg + o] => x.rm 0x48, 0x8B, d, b, o
+rule mov d:reg, [b:reg + o]
+    x.require_imm o
+    x.rm 0x48, 0x8B, d, b, o
+end
 means d = load(8, b + o)
 
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r"
@@ -301,7 +328,10 @@ means d = load(8, b + o)
 @assume rcx == 0
 @when mov [rcx + 0], rax
 @trap segv
-rule mov [b:reg + o], s:reg => x.rm 0x48, 0x89, s, b, o
+rule mov [b:reg + o], s:reg
+    x.require_imm o
+    x.rm 0x48, 0x89, s, b, o
+end
 means store(8, b + o, s)
 
 @says "64-bit load with SIB [base + index*scale + disp]"
@@ -315,7 +345,11 @@ means store(8, b + o, s)
 @ensure rdx == old(rdx)
 @ensure rax == old(mem1)
 @ensure mem1 == old(mem1)
-rule mov d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8B, d, b, i, s, o
+rule mov d:reg, [b:reg + i:reg * s + o]
+    x.require_imm s
+    x.require_imm o
+    x.sib_rm 0x48, 0x8B, d, b, i, s, o
+end
 means d = load(8, b + i * s + o)
 
 @says "64-bit store with SIB [base + index*scale + disp]"
@@ -328,7 +362,11 @@ means d = load(8, b + i * s + o)
 @ensure r8 == old(r8)
 @ensure rdx == old(rdx)
 @ensure mem1 == old(rax)
-rule mov [b:reg + i:reg * s + o], sreg:reg => x.sib_rm 0x48, 0x89, sreg, b, i, s, o
+rule mov [b:reg + i:reg * s + o], sreg:reg
+    x.require_imm s
+    x.require_imm o
+    x.sib_rm 0x48, 0x89, sreg, b, i, s, o
+end
 means store(8, b + i * s + o, sreg)
 
 @says "64-bit RIP-relative load [rip + target]"
@@ -340,6 +378,7 @@ means store(8, b + i * s + o, sreg)
 @ensure rax == old(mem1)
 @ensure mem1 == old(mem1)
 rule mov d:reg, ["rip" + t]
+    x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative load displacement must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2), 0x8B, 5|((d&7)<<3)
     emit 4, t - $ - 7
@@ -354,6 +393,7 @@ means d = load(8, t)
 @when mov [rip + mem1], rax
 @ensure mem1 == old(rax)
 rule mov ["rip" + t], s:reg
+    x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative store displacement must fit signed 32 bits"
     emit 1, 0x48|((s>>3)<<2), 0x89, 5|((s&7)<<3)
     emit 4, t - $ - 7
@@ -368,9 +408,11 @@ means store(8, t, s)
 @ensure rax == 2147483641
 rule mov d:reg32, v
 | 1
+    x.require_imm v
     emit 1, 0x40|(d>>3), 0xB8|(d&7)
     emit 4, v
 | d < 8
+    x.require_imm v
     ; without REX: never chosen here (uniform REX), emitted by `opt-x64.fi`
     emit 1, 0xB8|d
     emit 4, v
@@ -400,7 +442,10 @@ means d = s
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
-rule mov d:reg32, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
+rule mov d:reg32, [b:reg + o]
+    x.require_imm o
+    x.rm 0x40, 0x8B, d, b, o
+end
 means d = load(4, b + o)
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
 @property memory_mov_32_store
@@ -418,7 +463,10 @@ means d = load(4, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
-rule mov [b:reg + o], s:reg32 => x.rm 0x40, 0x89, s, b, o
+rule mov [b:reg + o], s:reg32
+    x.require_imm o
+    x.rm 0x40, 0x89, s, b, o
+end
 means store(4, b + o, s)
 
 ; 16-bit moves (operand-size prefix 0x66)
@@ -428,6 +476,7 @@ means store(4, b + o, s)
 @when mov ax, 32761
 @ensure rax == 32761 | (old(rax) & -65536)
 rule mov d:reg16, v
+    x.require_imm v
     emit 1, 0x66, 0x40|(d>>3), 0xB8|(d&7)
     emit 2, v
 end
@@ -457,6 +506,7 @@ means d = s
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
 rule mov d:reg16, [b:reg + o]
+    x.require_imm o
     emit 1, 0x66
     x.rm 0x40, 0x8B, d, b, o
 end
@@ -478,6 +528,7 @@ means d = load(2, b + o)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
 rule mov [b:reg + o], s:reg16
+    x.require_imm o
     emit 1, 0x66
     x.rm 0x40, 0x89, s, b, o
 end
@@ -489,7 +540,10 @@ means store(2, b + o, s)
 @given rax
 @when mov al, 121
 @ensure rax == 121 | (old(rax) & -256)
-rule mov d:reg8, v => emit 1, 0x40|(d>>3), 0xB0|(d&7), v
+rule mov d:reg8, v
+    x.require_imm v
+    emit 1, 0x40|(d>>3), 0xB0|(d&7), v
+end
 means d = v
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 @property copy8
@@ -515,7 +569,10 @@ means d = s
 @ensure rax == (old(rax) & 0xffffffffffffff00) | (old(mem1) & 0xff)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
-rule mov d:reg8, [b:reg + o] => x.rm 0x40, 0x8A, d, b, o
+rule mov d:reg8, [b:reg + o]
+    x.require_imm o
+    x.rm 0x40, 0x8A, d, b, o
+end
 means d = load(1, b + o)
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 @property memory_mov_8_store
@@ -533,7 +590,10 @@ means d = load(1, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
-rule mov [b:reg + o], s:reg8 => x.rm 0x40, 0x88, s, b, o
+rule mov [b:reg + o], s:reg8
+    x.require_imm o
+    x.rm 0x40, 0x88, s, b, o
+end
 means store(1, b + o, s)
 
 ; Guard against mismatched register widths silently falling through to immediate forms
@@ -567,7 +627,10 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
-rule mov4 d:reg, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
+rule mov4 d:reg, [b:reg + o]
+    x.require_imm o
+    x.rm 0x40, 0x8B, d, b, o
+end
 means d = load(4, b + o)
 @says "32-bit store of low dword of s"
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
@@ -586,7 +649,10 @@ means d = load(4, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
-rule mov4 [b:reg + o], s:reg => x.rm 0x40, 0x89, s, b, o
+rule mov4 [b:reg + o], s:reg
+    x.require_imm o
+    x.rm 0x40, 0x89, s, b, o
+end
 means store(4, b + o, s)
 @says "8-bit store of low byte of s (REX prefix 0x40 ensures uniform SIL/DIL/SPL/BPL)"
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
@@ -605,7 +671,10 @@ means store(4, b + o, s)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
-rule mov1 [b:reg + o], s:reg => x.rm 0x40, 0x88, s, b, o
+rule mov1 [b:reg + o], s:reg
+    x.require_imm o
+    x.rm 0x40, 0x88, s, b, o
+end
 means store(1, b + o, s)
 @says "8-bit load zero-extended to 64 bits"
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
@@ -625,6 +694,7 @@ means store(1, b + o, s)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
 rule movzx1 d:reg, [b:reg + o]
+    x.require_imm o
     emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xB6
     x.mem d, b, o
 end
@@ -680,6 +750,7 @@ means d = sext(32, s)
 @when lea rax, origin - 259
 @ensure rax == -259
 rule lea d:reg, t
+    x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative address displacement must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2), 0x8D, 5|((d&7)<<3)
     emit 4, t - $ - 7
@@ -692,7 +763,10 @@ means d = t
 @given rax, r8
 @when lea rax, [r8 + 128]
 @ensure rax == old(r8) + 128
-rule lea d:reg, [b:reg + o] => x.rm 0x48, 0x8D, d, b, o
+rule lea d:reg, [b:reg + o]
+    x.require_imm o
+    x.rm 0x48, 0x8D, d, b, o
+end
 means d = b + o
 
 @says "effective address of SIB [base + index*scale + disp]"
@@ -702,7 +776,11 @@ means d = b + o
 @given rax, r8, r9
 @when lea rax, [r8 + r9 * scale + 128]
 @ensure rax == old(r8) + old(r9) * scale + 128
-rule lea d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8D, d, b, i, s, o
+rule lea d:reg, [b:reg + i:reg * s + o]
+    x.require_imm s
+    x.require_imm o
+    x.sib_rm 0x48, 0x8D, d, b, i, s, o
+end
 means d = b + i * s + o
 
 ; ---- Arithmetic, logic, shifts, rotates and bit operations ----
@@ -712,7 +790,10 @@ means d = b + i * s + o
 @given rdi
 @when add rdi, (-129)
 @ensure rdi == old(rdi) + -129
-rule add d:reg, v => x.imm 0, 0x01, d, v
+rule add d:reg, v
+    x.require_imm v
+    x.imm 0, 0x01, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -733,7 +814,10 @@ end
 @given rdi
 @when or rdi, (-129)
 @ensure rdi == old(rdi) | -129
-rule or  d:reg, v => x.imm 1, 0x09, d, v
+rule or  d:reg, v
+    x.require_imm v
+    x.imm 1, 0x09, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -754,7 +838,10 @@ end
 @given rdi
 @when and rdi, (-129)
 @ensure rdi == old(rdi) & -129
-rule and d:reg, v => x.imm 4, 0x21, d, v
+rule and d:reg, v
+    x.require_imm v
+    x.imm 4, 0x21, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -775,7 +862,10 @@ end
 @given rdi
 @when sub rdi, (-129)
 @ensure rdi == old(rdi) - -129
-rule sub d:reg, v => x.imm 5, 0x29, d, v
+rule sub d:reg, v
+    x.require_imm v
+    x.imm 5, 0x29, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -796,7 +886,10 @@ end
 @given rdi
 @when xor rdi, (-129)
 @ensure rdi == old(rdi) ^ -129
-rule xor d:reg, v => x.imm 6, 0x31, d, v
+rule xor d:reg, v
+    x.require_imm v
+    x.imm 6, 0x31, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -818,7 +911,10 @@ end
 @when cmp rax, 127
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ 127) & 0xffffffffffffffff, 0, 1))
-rule cmp d:reg, v => x.imm 7, 0x39, d, v
+rule cmp d:reg, v
+    x.require_imm v
+    x.imm 7, 0x39, d, v
+end
 means
     if !fits(32, v)
         r11 = v
@@ -1109,8 +1205,10 @@ end
 @ensure rsi == old(rsi)
 rule imul d:reg, s:reg, v
 | fits(8, v)
+    x.require_imm v
     emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x6B, 0xC0|((d&7)<<3)|(s&7), v
 |
+    x.require_imm v
     assert fits(32, v), "imul immediate must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x69, 0xC0|((d&7)<<3)|(s&7)
     emit 4, v
@@ -1191,6 +1289,7 @@ means d = ~d
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) & 127) & 0xffffffffffffffff, 0, 1))
 rule test d:reg, v
+    x.require_imm v
     assert fits(32, v), "test immediate must fit 32 signed bits"
     emit 1, 0x48|(d>>3), 0xF7, 0xC0|(d&7)
     emit 4, v
@@ -1226,7 +1325,10 @@ end
 @given rdi
 @when shl rdi, 63
 @ensure rdi == old(rdi) << 63
-rule shl d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE0|(d&7), n
+rule shl d:reg, n
+    x.require_imm n
+    emit 1, 0x48|(d>>3), 0xC1, 0xE0|(d&7), n
+end
 means
     c = n & 63
     if c != 0
@@ -1249,7 +1351,10 @@ end
 @given rdi
 @when shr rdi, 63
 @ensure rdi == old(rdi) >> 63
-rule shr d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE8|(d&7), n
+rule shr d:reg, n
+    x.require_imm n
+    emit 1, 0x48|(d>>3), 0xC1, 0xE8|(d&7), n
+end
 means
     c = n & 63
     if c != 0
@@ -1272,7 +1377,10 @@ end
 @given rdi
 @when sar rdi, 63
 @ensure rdi == asr(old(rdi), 63)
-rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n
+rule sar d:reg, n
+    x.require_imm n
+    emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n
+end
 means
     c = n & 63
     if c != 0
@@ -1295,7 +1403,10 @@ end
 @given rdi
 @when rol rdi, 63
 @ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
-rule rol d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC0|(d&7), n
+rule rol d:reg, n
+    x.require_imm n
+    emit 1, 0x48|(d>>3), 0xC1, 0xC0|(d&7), n
+end
 means
     c = n & 63
     if c != 0
@@ -1314,7 +1425,10 @@ end
 @given rdi
 @when ror rdi, 1
 @ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
-rule ror d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC8|(d&7), n
+rule ror d:reg, n
+    x.require_imm n
+    emit 1, 0x48|(d>>3), 0xC1, 0xC8|(d&7), n
+end
 means
     c = n & 63
     if c != 0
@@ -1842,7 +1956,10 @@ end
 @ensure mem1 == old(rax)
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
-rule xchg [b:reg + o], s:reg => x.rm 0x48, 0x87, s, b, o
+rule xchg [b:reg + o], s:reg
+    x.require_imm o
+    x.rm 0x48, 0x87, s, b, o
+end
 means
     a = b + o
     t = load(8, a)
@@ -1859,6 +1976,7 @@ end
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
 rule lock.cmpxchg [b:reg + o], s:reg
+    x.require_imm o
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xB1
     x.mem s, b, o
 end
@@ -1889,6 +2007,7 @@ end
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
 rule lock.xadd [b:reg + o], s:reg
+    x.require_imm o
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xC1
     x.mem s, b, o
 end
@@ -1954,6 +2073,7 @@ means d = s
 @ensure rax == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 rule movsd d:xmm, [b:reg + o]
+    x.require_imm o
     emit 1, 0xF2, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
 end
@@ -1969,6 +2089,7 @@ end
 @when movsd [rdx + 8], xmm15
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(rax) & 0xffffffffffffffff)
 rule movsd [b:reg + o], s:xmm
+    x.require_imm o
     emit 1, 0xF2, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
 end
@@ -1994,6 +2115,7 @@ means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 rule movss d:xmm, [b:reg + o]
+    x.require_imm o
     emit 1, 0xF3, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
 end
@@ -2009,6 +2131,7 @@ end
 @when movss [rdx + 8], xmm15
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(rax) & 0xffffffff)
 rule movss [b:reg + o], s:xmm
+    x.require_imm o
     emit 1, 0xF3, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
 end
@@ -2743,6 +2866,7 @@ end
 @when jmp.short taken
 @ensure taken == 1
 rule jmp.short t
+    x.require_imm t
     assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"
     emit 1, 0xEB, t - $ - 2
 end
@@ -2754,6 +2878,7 @@ means pc = t
 @when jmp.near taken
 @ensure taken == 1
 rule jmp.near t
+    x.require_imm t
     assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"
     emit 1, 0xE9
     emit 4, t - $ - 5
@@ -2767,8 +2892,12 @@ means pc = t
 @when jmp taken
 @ensure taken == 1
 rule jmp t
-| fits(8, t - $ - 2) => jmp.short t
-| => jmp.near t
+| fits(8, t - $ - 2)
+    x.require_imm t
+    jmp.short t
+|
+    x.require_imm t
+    jmp.near t
 end
 means pc = t
 
@@ -2780,6 +2909,7 @@ means pc = t
 @ensure byte(0) == 0xe8
 @ensure word(1) == old(n) ^ 0x80000000
 rule call t
+    x.require_imm t
     assert fits(32, t - $ - 5), "call displacement must fit signed 32 bits"
     emit 1, 0xE8
     emit 4, t - $ - 5
@@ -2820,6 +2950,7 @@ end
 @ensure byte(2) == 0x91
 @ensure word(3) == old(n) + 128
 rule call [b:reg + o]
+    x.require_imm o
     emit 1, 0x40|(b>>3), 0xFF
     x.mem 2, b, o
 end
@@ -2858,7 +2989,10 @@ means trap "syscall"
 @when cmp rax, rcx
 @when jo taken
 @ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)
-rule jo  t => x.jcc 0, t
+rule jo  t
+    x.require_imm t
+    x.jcc 0, t
+end
 means
     if of
         pc = t
@@ -2871,7 +3005,10 @@ end
 @when cmp rax, rcx
 @when jno taken
 @ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1
-rule jno t => x.jcc 1, t
+rule jno t
+    x.require_imm t
+    x.jcc 1, t
+end
 means
     if of == 0
         pc = t
@@ -2884,7 +3021,10 @@ end
 @when cmp rax, rcx
 @when jb taken
 @ensure taken == sltu(old(rax), old(rcx))
-rule jb  t => x.jcc 2, t
+rule jb  t
+    x.require_imm t
+    x.jcc 2, t
+end
 means
     if cf
         pc = t
@@ -2897,7 +3037,10 @@ end
 @when cmp rax, rcx
 @when jae taken
 @ensure taken == sltu(old(rax), old(rcx)) ^ 1
-rule jae t => x.jcc 3, t
+rule jae t
+    x.require_imm t
+    x.jcc 3, t
+end
 means
     if cf == 0
         pc = t
@@ -2910,7 +3053,10 @@ end
 @when cmp rax, rcx
 @when je taken
 @ensure taken == select((old(rax) - old(rcx)), 0, 1)
-rule je  t => x.jcc 4, t
+rule je  t
+    x.require_imm t
+    x.jcc 4, t
+end
 means
     if zf
         pc = t
@@ -2923,7 +3069,10 @@ end
 @when cmp rax, rcx
 @when jne taken
 @ensure taken == select((old(rax) - old(rcx)), 0, 1) ^ 1
-rule jne t => x.jcc 5, t
+rule jne t
+    x.require_imm t
+    x.jcc 5, t
+end
 means
     if zf == 0
         pc = t
@@ -2936,7 +3085,10 @@ end
 @when cmp rax, rcx
 @when jbe taken
 @ensure taken == (1 ^ sltu(old(rcx), old(rax)))
-rule jbe t => x.jcc 6, t
+rule jbe t
+    x.require_imm t
+    x.jcc 6, t
+end
 means
     if (cf | zf) != 0
         pc = t
@@ -2949,7 +3101,10 @@ end
 @when cmp rax, rcx
 @when ja taken
 @ensure taken == (1 ^ sltu(old(rcx), old(rax))) ^ 1
-rule ja  t => x.jcc 7, t
+rule ja  t
+    x.require_imm t
+    x.jcc 7, t
+end
 means
     if (cf | zf) == 0
         pc = t
@@ -2962,7 +3117,10 @@ end
 @when cmp rax, rcx
 @when js taken
 @ensure taken == ((old(rax) - old(rcx)) >> 63)
-rule js  t => x.jcc 8, t
+rule js  t
+    x.require_imm t
+    x.jcc 8, t
+end
 means
     if sf
         pc = t
@@ -2975,7 +3133,10 @@ end
 @when cmp rax, rcx
 @when jns taken
 @ensure taken == ((old(rax) - old(rcx)) >> 63) ^ 1
-rule jns t => x.jcc 9, t
+rule jns t
+    x.require_imm t
+    x.jcc 9, t
+end
 means
     if sf == 0
         pc = t
@@ -2988,7 +3149,10 @@ end
 @when cmp rax, rcx
 @when jp taken
 @ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1))
-rule jp  t => x.jcc 10, t
+rule jp  t
+    x.require_imm t
+    x.jcc 10, t
+end
 means
     if pf
         pc = t
@@ -3001,7 +3165,10 @@ end
 @when cmp rax, rcx
 @when jnp taken
 @ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1
-rule jnp t => x.jcc 11, t
+rule jnp t
+    x.require_imm t
+    x.jcc 11, t
+end
 means
     if pf == 0
         pc = t
@@ -3014,7 +3181,10 @@ end
 @when cmp rax, rcx
 @when jl taken
 @ensure taken == slt(old(rax), old(rcx))
-rule jl  t => x.jcc 12, t
+rule jl  t
+    x.require_imm t
+    x.jcc 12, t
+end
 means
     if sf != of
         pc = t
@@ -3027,7 +3197,10 @@ end
 @when cmp rax, rcx
 @when jge taken
 @ensure taken == slt(old(rax), old(rcx)) ^ 1
-rule jge t => x.jcc 13, t
+rule jge t
+    x.require_imm t
+    x.jcc 13, t
+end
 means
     if sf == of
         pc = t
@@ -3040,7 +3213,10 @@ end
 @when cmp rax, rcx
 @when jle taken
 @ensure taken == (1 ^ slt(old(rcx), old(rax)))
-rule jle t => x.jcc 14, t
+rule jle t
+    x.require_imm t
+    x.jcc 14, t
+end
 means
     if (zf != 0) | (sf != of)
         pc = t
@@ -3053,7 +3229,10 @@ end
 @when cmp rax, rcx
 @when jg taken
 @ensure taken == (1 ^ slt(old(rcx), old(rax))) ^ 1
-rule jg  t => x.jcc 15, t
+rule jg  t
+    x.require_imm t
+    x.jcc 15, t
+end
 means
     if (zf == 0) & (sf == of)
         pc = t

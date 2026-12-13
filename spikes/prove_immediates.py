@@ -177,7 +177,16 @@ class Encoder:
     def load(self, source, signature, prefix=''):
         head, _, captures = signature.partition(' ')
         params = [param.split(':')[0] for param in operands(captures)]
-        self.rules[prefix + head, len(params)] = (params, arms(rule_body(source, signature)))
+        # Numeric proofs bind these captures to bit-vectors. Only inline the
+        # empty numeric overload after checking its body and the binding.
+        # Register-class refusals are exercised by property_invalid.py.
+        body = []
+        for line in rule_body(source, signature):
+            guard = re.fullmatch(r'((?:x|a|rv)\.require_imm) (\w+)', line)
+            if guard and guard[2] in operands(captures) and not rule_body(source, guard[1] + ' value'):
+                continue
+            body.append(line)
+        self.rules[prefix + head, len(params)] = (params, arms(body))
 
     def expand(self, head, operands, stack=(), pc=None):
         key = (head, len(operands))

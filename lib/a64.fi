@@ -183,6 +183,68 @@ let f31 : sreg = 31
 
 ; ---- Internal encoding helpers ----
 
+; Check the original operand after register and literal overloads have had
+; a chance to match. Expressions and forward references remain legal.
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value
+end
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:reg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:wreg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:sreg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:freg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:breg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:hreg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:qreg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:preg => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:pb => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:pd => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:ph => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:pm => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:ps => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:pz => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v16b => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v1d => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v1q => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v2d => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v2s => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v4h => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v4s => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v8b => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:v8h => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:zb => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:zd => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:zh => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:zq => assert 0, "expected an immediate or target, got a register"
+@from "Fiat SPEC section 5, classed captures and rule precedence"
+rule a.require_imm value:zs => assert 0, "expected an immediate or target, got a register"
+
 @says "3-register A64 word: op | (Rm << 16) | (Rn << 5) | Rd"
 @from "Arm ARM A-profile, C4.1 Data Processing – Register"
 rule a.rrr op, d, n, m => emit 4, op|(m<<16)|(n<<5)|d
@@ -195,12 +257,18 @@ rule a.rrr op, d, n, m => emit 4, op|(m<<16)|(n<<5)|d
 @when mov x0, k
 @ensure x0 == k
 rule mov d:reg, v
-| (v >> 16) == 0  => emit 4, 0xD2800000|(v<<5)|d
-| (~v >> 16) == 0 => emit 4, 0x92800000|((~v)<<5)|d
+| (v >> 16) == 0
+    a.require_imm v
+    emit 4, 0xD2800000|(v<<5)|d
+| (~v >> 16) == 0
+    a.require_imm v
+    emit 4, 0x92800000|((~v)<<5)|d
 | (v >> 32) == 0
+    a.require_imm v
     emit 4, 0xD2800000|((v&0xFFFF)<<5)|d
     emit 4, 0xF2A00000|(((v>>16)&0xFFFF)<<5)|d
 |
+    a.require_imm v
     emit 4, 0xD2800000|((v&0xFFFF)<<5)|d
     emit 4, 0xF2A00000|(((v>>16)&0xFFFF)<<5)|d
     emit 4, 0xF2C00000|(((v>>32)&0xFFFF)<<5)|d
@@ -272,7 +340,10 @@ means d = s
 @assume x1 == 0
 @when ldr x0, [x1 + 0]
 @trap segv
-rule ldr   d:reg, [b:reg + o] => a.mem 0xF9400000, 0xF8400000, 3, d, b, o
+rule ldr   d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xF9400000, 0xF8400000, 3, d, b, o
+end
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
         a = b
@@ -302,7 +373,10 @@ end
 @ensure x0 == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldr4  d:reg, [b:reg + o] => a.mem 0xB9400000, 0xB8400000, 2, d, b, o
+rule ldr4  d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xB9400000, 0xB8400000, 2, d, b, o
+end
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
         a = b
@@ -332,7 +406,10 @@ end
 @ensure x0 == old(mem1) & 0xffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldrh  d:reg, [b:reg + o] => a.mem 0x79400000, 0x78400000, 1, d, b, o
+rule ldrh  d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x79400000, 0x78400000, 1, d, b, o
+end
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
         a = b
@@ -362,7 +439,10 @@ end
 @ensure x0 == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldrb  d:reg, [b:reg + o] => a.mem 0x39400000, 0x38400000, 0, d, b, o
+rule ldrb  d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x39400000, 0x38400000, 0, d, b, o
+end
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
         a = b
@@ -392,7 +472,10 @@ end
 @ensure x0 == asr(old(mem1) << 32, 32)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldrsw d:reg, [b:reg + o] => a.mem 0xB9800000, 0xB8800000, 2, d, b, o
+rule ldrsw d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xB9800000, 0xB8800000, 2, d, b, o
+end
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
         a = b
@@ -422,7 +505,10 @@ end
 @ensure x0 == asr(old(mem1) << 48, 48)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldrsh d:reg, [b:reg + o] => a.mem 0x79800000, 0x78800000, 1, d, b, o
+rule ldrsh d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x79800000, 0x78800000, 1, d, b, o
+end
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
         a = b
@@ -452,7 +538,10 @@ end
 @ensure x0 == asr(old(mem1) << 56, 56)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
-rule ldrsb d:reg, [b:reg + o] => a.mem 0x39800000, 0x38800000, 0, d, b, o
+rule ldrsb d:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x39800000, 0x38800000, 0, d, b, o
+end
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
         a = b
@@ -487,7 +576,10 @@ end
 @assume x1 == 0
 @when str x0, [x1 + 0]
 @trap segv
-rule str   s:reg, [b:reg + o] => a.mem 0xF9000000, 0xF8000000, 3, s, b, o
+rule str   s:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xF9000000, 0xF8000000, 3, s, b, o
+end
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
         a = b
@@ -517,7 +609,10 @@ end
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x0) & 0xffffffff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
-rule str4  s:reg, [b:reg + o] => a.mem 0xB9000000, 0xB8000000, 2, s, b, o
+rule str4  s:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xB9000000, 0xB8000000, 2, s, b, o
+end
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
         a = b
@@ -547,7 +642,10 @@ end
 @ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x0) & 0xffff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
-rule strh  s:reg, [b:reg + o] => a.mem 0x79000000, 0x78000000, 1, s, b, o
+rule strh  s:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x79000000, 0x78000000, 1, s, b, o
+end
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
         a = b
@@ -577,7 +675,10 @@ end
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x0) & 0xff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
-rule strb  s:reg, [b:reg + o] => a.mem 0x39000000, 0x38000000, 0, s, b, o
+rule strb  s:reg, [b:reg + o]
+    a.require_imm o
+    a.mem 0x39000000, 0x38000000, 0, s, b, o
+end
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
         a = b
@@ -652,6 +753,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure mem2 == old(mem2)
 rule ldp d1:reg, d2:reg, [b:reg + o]
+    a.require_imm o
     assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9400000|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1
 end
@@ -678,6 +780,7 @@ end
 @ensure mem1 == old(x0)
 @ensure mem2 == old(x1)
 rule stp s1:reg, s2:reg, [b:reg + o]
+    a.require_imm o
     assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9000000|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1
 end
@@ -708,6 +811,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + disp
 rule ldr.pre d:reg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "ldr.pre offset must fit signed 9 bits"
     emit 4, 0xF8400C00|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -746,6 +850,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + disp
 rule ldr.post d:reg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xF8400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -784,6 +889,7 @@ end
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x1 == old(x1) + disp
 rule str.pre s:reg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "str.pre offset must fit signed 9 bits"
     emit 4, 0xF8000C00|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -818,6 +924,7 @@ end
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x1 == old(x1) + disp
 rule str.post s:reg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xF8000400|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -853,6 +960,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + disp
 rule ldr.post d:wreg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xB8400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -891,6 +999,7 @@ end
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x1 == old(x1) + disp
 rule str.post s:wreg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xB8000400|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -925,6 +1034,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + disp
 rule ldrb.post d:wreg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "ldrb.post offset must fit signed 9 bits"
     emit 4, 0x38400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -963,6 +1073,7 @@ end
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x1 == old(x1) + disp
 rule strb.post s:wreg, [b:reg + o]
+    a.require_imm o
     assert fits(9, o), "strb.post offset must fit signed 9 bits"
     emit 4, 0x38000400|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -986,6 +1097,7 @@ end
 @when add x0, x0, 4095, lsl 12
 @ensure x0 == old(x0) + 16773120
 rule add d:reg, n:reg, imm, "lsl" 12
+    a.require_imm imm
     assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
     emit 4, 0x91400000|(imm<<10)|(n<<5)|d
 end
@@ -1011,6 +1123,7 @@ rule add d:reg, n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
 @when sub x0, x0, 4095, lsl 12
 @ensure x0 == old(x0) - 16773120
 rule sub d:reg, n:reg, imm, "lsl" 12
+    a.require_imm imm
     assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
     emit 4, 0xD1400000|(imm<<10)|(n<<5)|d
 end
@@ -1039,6 +1152,7 @@ rule sub d:reg, n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
 @when cset.lo x0
 @ensure x0 == sltu(old(x0), 16773120)
 rule cmp n:reg, imm, "lsl" 12
+    a.require_imm imm
     assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
     emit 4, 0xF1400000|(imm<<10)|(n<<5)|31
 end
@@ -1067,6 +1181,7 @@ rule cmp n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
 @ensure x0 == old(x0) + (old(x1) << 63)
 @ensure x1 == old(x1)
 rule add d:reg, n:reg, m:reg, "lsl" k
+    a.require_imm k
     assert (k >> 6) == 0, "add shift must be 0..63"
     emit 4, 0x8B000000|(m<<16)|((k&63)<<10)|(n<<5)|d
 end
@@ -1080,6 +1195,7 @@ means d = n + (m << k)
 @when adr x0, origin + 259
 @ensure x0 == 259
 rule adr d:reg, t
+    a.require_imm t
     assert fits(21, t - $), "adr out of range"
     emit 4, 0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d
 end
@@ -1093,6 +1209,7 @@ means d = t
 @when adrp x0, origin - 8192
 @ensure x0 == -8192
 rule adrp d:reg, t
+    a.require_imm t
     assert fits(21, ((t & -4096) - ($ & -4096)) >> 12), "adrp out of range"
     emit 4, 0x90000000|(((((t & -4096) - ($ & -4096)) >> 12) & 3)<<29)|((((((t & -4096) - ($ & -4096)) >> 12) >> 2) & 0x7FFFF)<<5)|d
 end
@@ -1104,7 +1221,10 @@ means d = t & -4096
 @given x0
 @when add.lo12 x0, x0, 0x123abc
 @ensure x0 == old(x0) + 0xabc
-rule add.lo12 d:reg, n:reg, t => emit 4, 0x91000000|((t&0xFFF)<<10)|(n<<5)|d
+rule add.lo12 d:reg, n:reg, t
+    a.require_imm t
+    emit 4, 0x91000000|((t&0xFFF)<<10)|(n<<5)|d
+end
 means
     a = n
     if idx(n) == 31
@@ -1137,7 +1257,10 @@ end
 @given dst, src
 @when add dst, src, k
 @ensure dst == old(src) + k
-rule add d:reg, n:reg, v => a.imm 0x91000000, 0x8B000000, d, n, v
+rule add d:reg, n:reg, v
+    a.require_imm v
+    a.imm 0x91000000, 0x8B000000, d, n, v
+end
 means
     if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
@@ -1165,7 +1288,10 @@ end
 @when mov x17, x0
 @when sub x0, x17, 4096
 @ensure x0 == old(x0) - 4096
-rule sub d:reg, n:reg, v => a.imm 0xD1000000, 0xCB000000, d, n, v
+rule sub d:reg, n:reg, v
+    a.require_imm v
+    a.imm 0xD1000000, 0xCB000000, d, n, v
+end
 means
     if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
@@ -1273,6 +1399,9 @@ means d = n ^ m
 @when and.imm x0, x0, 1, 5, 7
 @ensure x0 == old(x0) & 0xf800000000000007
 rule and.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
     assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "and.imm: not a bitmask immediate (N, immr, imms)"
     emit 4, 0x92000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
 end
@@ -1290,6 +1419,9 @@ end
 @when orr.imm x0, x0, 1, 5, 7
 @ensure x0 == old(x0) | 0xf800000000000007
 rule orr.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
     assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "orr.imm: not a bitmask immediate (N, immr, imms)"
     emit 4, 0xB2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
 end
@@ -1307,6 +1439,9 @@ end
 @when eor.imm x0, x0, 1, 5, 7
 @ensure x0 == old(x0) ^ 0xf800000000000007
 rule eor.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
     assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "eor.imm: not a bitmask immediate (N, immr, imms)"
     emit 4, 0xD2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
 end
@@ -1418,7 +1553,10 @@ means d = a - n * m
 @when cmp x17, 4096
 @when cset.eq x0
 @ensure x0 == 1 - sltu(old(x0), 4096) - sltu(4096, old(x0))
-rule cmp  n:reg, v => a.imm 0xF1000000, 0xEB000000, 31, n, v
+rule cmp  n:reg, v
+    a.require_imm v
+    a.imm 0xF1000000, 0xEB000000, 31, n, v
+end
 means
     if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
@@ -1461,6 +1599,7 @@ end
 @when lsl x0, x0, 63
 @ensure x0 == old(x0) << 63
 rule lsl  d:reg, s:reg, n
+    a.require_imm n
     assert (n >> 6) == 0, "lsl: shift out of range"
     emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
 end
@@ -1471,6 +1610,7 @@ means d = s << n
 @when lsr x0, x0, 63
 @ensure x0 == old(x0) >> 63
 rule lsr  d:reg, s:reg, n
+    a.require_imm n
     assert (n >> 6) == 0, "lsr: shift out of range"
     emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
 end
@@ -1481,6 +1621,7 @@ means d = lshr(s, n)
 @when asr x0, x0, 63
 @ensure x0 == asr(old(x0), 63)
 rule asr  d:reg, s:reg, n
+    a.require_imm n
     assert (n >> 6) == 0, "asr: shift out of range"
     emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
 end
@@ -1570,6 +1711,8 @@ end
 @ensure x0 == (old(x1) >> 48) & 65535
 @ensure x1 == old(x1)
 rule ubfx d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "ubfx bitfield out of range"
     emit 4, 0xD3400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
@@ -1582,6 +1725,8 @@ means d = lshr(n, lsb) & ((1 << width) - 1)
 @ensure x0 == asr(old(x1), 48)
 @ensure x1 == old(x1)
 rule sbfx d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "sbfx bitfield out of range"
     emit 4, 0x93400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
@@ -1594,6 +1739,8 @@ means d = sext(width, lshr(n, lsb))
 @ensure x0 == (old(x0) & 0xffffffffffff) | (old(x1) << 48)
 @ensure x1 == old(x1)
 rule bfi d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "bfi bitfield out of range"
     emit 4, 0xB3400000|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d
 end
@@ -1926,7 +2073,10 @@ means d = n
 @when fmov x0, d31
 @ensure x0 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
-rule fldr d:freg, [b:reg + o] => a.mem 0xFD400000, 0xFC400000, 3, d, b, o
+rule fldr d:freg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xFD400000, 0xFC400000, 3, d, b, o
+end
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
         a = b
@@ -1948,7 +2098,10 @@ end
 @when fmov d31, x0
 @when fstr d31, [x1 + 8]
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
-rule fstr s:freg, [b:reg + o] => a.mem 0xFD000000, 0xFC000000, 3, s, b, o
+rule fstr s:freg, [b:reg + o]
+    a.require_imm o
+    a.mem 0xFD000000, 0xFC000000, 3, s, b, o
+end
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
         a = b
@@ -2265,6 +2418,7 @@ means pc = pc.next
 @when b taken
 @ensure taken == 1
 rule b t
+    a.require_imm t
     assert fits(28, t - $), "branch out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)
@@ -2280,6 +2434,7 @@ means pc = t
 @ensure taken == 1
 @ensure x30 == 4
 rule bl t
+    a.require_imm t
     assert fits(28, t - $), "branch out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0x94000000|(((t-$)>>2)&0x3FFFFFF)
@@ -2307,7 +2462,10 @@ end
 @when cmp x0, x1
 @when b.eq taken
 @ensure taken == select((old(x0) - old(x1)), 0, 1)
-rule b.eq t => a.bcc 0, t
+rule b.eq t
+    a.require_imm t
+    a.bcc 0, t
+end
 means
     if zf
         pc = t
@@ -2320,7 +2478,10 @@ end
 @when cmp x0, x1
 @when b.ne taken
 @ensure taken == select((old(x0) - old(x1)), 0, 1) ^ 1
-rule b.ne t => a.bcc 1, t
+rule b.ne t
+    a.require_imm t
+    a.bcc 1, t
+end
 means
     if !zf
         pc = t
@@ -2333,7 +2494,10 @@ end
 @when cmp x0, x1
 @when b.hs taken
 @ensure taken == sltu(old(x0), old(x1)) ^ 1
-rule b.hs t => a.bcc 2, t
+rule b.hs t
+    a.require_imm t
+    a.bcc 2, t
+end
 means
     if cf
         pc = t
@@ -2346,7 +2510,10 @@ end
 @when cmp x0, x1
 @when b.lo taken
 @ensure taken == sltu(old(x0), old(x1))
-rule b.lo t => a.bcc 3, t
+rule b.lo t
+    a.require_imm t
+    a.bcc 3, t
+end
 means
     if !cf
         pc = t
@@ -2359,7 +2526,10 @@ end
 @when cmp x0, x1
 @when b.mi taken
 @ensure taken == ((old(x0) - old(x1)) >> 63)
-rule b.mi t => a.bcc 4, t
+rule b.mi t
+    a.require_imm t
+    a.bcc 4, t
+end
 means
     if nf
         pc = t
@@ -2372,7 +2542,10 @@ end
 @when cmp x0, x1
 @when b.pl taken
 @ensure taken == ((old(x0) - old(x1)) >> 63) ^ 1
-rule b.pl t => a.bcc 5, t
+rule b.pl t
+    a.require_imm t
+    a.bcc 5, t
+end
 means
     if !nf
         pc = t
@@ -2385,7 +2558,10 @@ end
 @when cmp x0, x1
 @when b.vs taken
 @ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63)
-rule b.vs t => a.bcc 6, t
+rule b.vs t
+    a.require_imm t
+    a.bcc 6, t
+end
 means
     if vf
         pc = t
@@ -2398,7 +2574,10 @@ end
 @when cmp x0, x1
 @when b.vc taken
 @ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63) ^ 1
-rule b.vc t => a.bcc 7, t
+rule b.vc t
+    a.require_imm t
+    a.bcc 7, t
+end
 means
     if !vf
         pc = t
@@ -2411,7 +2590,10 @@ end
 @when cmp x0, x1
 @when b.hi taken
 @ensure taken == (1 ^ sltu(old(x1), old(x0))) ^ 1
-rule b.hi t => a.bcc 8, t
+rule b.hi t
+    a.require_imm t
+    a.bcc 8, t
+end
 means
     if cf & !zf
         pc = t
@@ -2424,7 +2606,10 @@ end
 @when cmp x0, x1
 @when b.ls taken
 @ensure taken == (1 ^ sltu(old(x1), old(x0)))
-rule b.ls t => a.bcc 9, t
+rule b.ls t
+    a.require_imm t
+    a.bcc 9, t
+end
 means
     if !(cf & !zf)
         pc = t
@@ -2437,7 +2622,10 @@ end
 @when cmp x0, x1
 @when b.ge taken
 @ensure taken == slt(old(x0), old(x1)) ^ 1
-rule b.ge t => a.bcc 10, t
+rule b.ge t
+    a.require_imm t
+    a.bcc 10, t
+end
 means
     if nf == vf
         pc = t
@@ -2450,7 +2638,10 @@ end
 @when cmp x0, x1
 @when b.lt taken
 @ensure taken == slt(old(x0), old(x1))
-rule b.lt t => a.bcc 11, t
+rule b.lt t
+    a.require_imm t
+    a.bcc 11, t
+end
 means
     if nf != vf
         pc = t
@@ -2463,7 +2654,10 @@ end
 @when cmp x0, x1
 @when b.gt taken
 @ensure taken == (1 ^ slt(old(x1), old(x0))) ^ 1
-rule b.gt t => a.bcc 12, t
+rule b.gt t
+    a.require_imm t
+    a.bcc 12, t
+end
 means
     if !zf & (nf == vf)
         pc = t
@@ -2476,7 +2670,10 @@ end
 @when cmp x0, x1
 @when b.le taken
 @ensure taken == (1 ^ slt(old(x1), old(x0)))
-rule b.le t => a.bcc 13, t
+rule b.le t
+    a.require_imm t
+    a.bcc 13, t
+end
 means
     if !(!zf & (nf == vf))
         pc = t
@@ -2490,6 +2687,7 @@ end
 @when cbz x0, taken
 @ensure taken == select(old(x0), 0, 1)
 rule cbz n:reg, t
+    a.require_imm t
     assert fits(21, t - $), "compare-and-branch target out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0xB4000000|((((t-$)>>2)&0x7FFFF)<<5)|n
@@ -2506,6 +2704,7 @@ end
 @when cbnz x0, taken
 @ensure taken == select(old(x0), 1, 0)
 rule cbnz n:reg, t
+    a.require_imm t
     assert fits(21, t - $), "compare-and-branch target out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
     emit 4, 0xB5000000|((((t-$)>>2)&0x7FFFF)<<5)|n
@@ -2552,6 +2751,7 @@ means pc = x30
 @ensure size == 4
 @ensure word(0) == 0xd4000001 | (old(n) << 5)
 rule svc n
+    a.require_imm n
     assert (n >> 16) == 0, "svc: immediate out of range"
     emit 4, 0xD4000001|(n<<5)
 end

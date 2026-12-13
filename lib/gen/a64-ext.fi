@@ -371,6 +371,8 @@ end
 @when bfm w1, w0, 5, 20
 @ensure x1 == (old(x1) & 0xffff0000) | ((old(x0) >> 5) & 65535)
 rule bfm d:wreg, n:wreg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 32
     assert imms >= 0
@@ -390,6 +392,8 @@ end
 @when bfm x1, x0, 5, 20
 @ensure x1 == (old(x1) & 0xffffffffffff0000) | ((old(x0) >> 5) & 65535)
 rule bfm d:reg, n:reg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 64
     assert imms >= 0
@@ -1143,6 +1147,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) + old(x1)) & 0xffffffff, 0, 1))
 rule ccmn n:wreg, m:wreg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -1177,6 +1183,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) + old(x1)) & 0xffffffffffffffff, 0, 1))
 rule ccmn n:reg, m:reg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -1211,6 +1219,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) - old(x1)) & 0xffffffff, 0, 1))
 rule ccmp n:wreg, m:wreg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -1245,6 +1255,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) - old(x1)) & 0xffffffffffffffff, 0, 1))
 rule ccmp n:reg, m:reg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -1374,6 +1386,7 @@ means d = crc32(0x82F63B78, n, m, 8)
 @when csel w2, w0, w1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffff
 rule csel d:wreg, n:wreg, m:wreg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1A800000 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1395,6 +1408,7 @@ end
 @when csel x2, x0, x1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffffffffffff
 rule csel d:reg, n:reg, m:reg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x9A800000 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1416,6 +1430,7 @@ end
 @when csinc w2, w0, w1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1) + 1) & 0xffffffff
 rule csinc d:wreg, n:wreg, m:wreg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1A800400 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1437,6 +1452,7 @@ end
 @when csinc x2, x0, x1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1) + 1) & 0xffffffffffffffff
 rule csinc d:reg, n:reg, m:reg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x9A800400 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1458,6 +1474,7 @@ end
 @when csinv w2, w0, w1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -1 ^ old(x1)) & 0xffffffff
 rule csinv d:wreg, n:wreg, m:wreg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x5A800000 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1479,6 +1496,7 @@ end
 @when csinv x2, x0, x1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -1 ^ old(x1)) & 0xffffffffffffffff
 rule csinv d:reg, n:reg, m:reg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0xDA800000 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1500,6 +1518,7 @@ end
 @when csneg w2, w0, w1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -old(x1)) & 0xffffffff
 rule csneg d:wreg, n:wreg, m:wreg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x5A800400 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -1521,6 +1540,7 @@ end
 @when csneg x2, x0, x1, 3
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -old(x1)) & 0xffffffffffffffff
 rule csneg d:reg, n:reg, m:reg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0xDA800400 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -5652,6 +5672,8 @@ end
 @ensure x1 == (old(x0) >> 9) & 1
 @ensure x2 == (old(x0) >> 8) & 1
 rule rmif n:reg, sh, mask
+    a.require_imm sh
+    a.require_imm mask
     assert sh >= 0
     assert sh < 64
     assert mask >= 0
@@ -5747,6 +5769,8 @@ end
 @when sbfm w0, w0, 5, 20
 @ensure x0 == asr(old(x0) << 43, 48) & 0xffffffff
 rule sbfm d:wreg, n:wreg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 32
     assert imms >= 0
@@ -5766,6 +5790,8 @@ end
 @when sbfm x0, x0, 5, 20
 @ensure x0 == asr(old(x0) << 43, 48) & 0xffffffffffffffff
 rule sbfm d:reg, n:reg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 64
     assert imms >= 0
@@ -6821,6 +6847,8 @@ end
 @when ubfm w1, w0, 5, 20
 @ensure x1 == ((old(x0) >> 5) & 65535)
 rule ubfm d:wreg, n:wreg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 32
     assert imms >= 0
@@ -6840,6 +6868,8 @@ end
 @when ubfm x1, x0, 5, 20
 @ensure x1 == ((old(x0) >> 5) & 65535)
 rule ubfm d:reg, n:reg, immr, imms
+    a.require_imm immr
+    a.require_imm imms
     assert immr >= 0
     assert immr < 64
     assert imms >= 0
@@ -6860,6 +6890,7 @@ end
 @when udf 37
 @trap illegal
 rule udf imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0x00000000 | (imm & 0xFFFF)
@@ -6992,6 +7023,8 @@ means x30 = undefined
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(32, 0, old(x0), old(x1)))
 rule fccmp n:sreg, m:sreg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -7045,6 +7078,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(64, 0, old(x0), old(x1)))
 rule fccmp n:freg, m:freg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -7098,6 +7133,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(32, 0, old(x0), old(x1)))
 rule fccmpe n:sreg, m:sreg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -7151,6 +7188,8 @@ end
 @when cset.eq x2
 @ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(64, 0, old(x0), old(x1)))
 rule fccmpe n:freg, m:freg, nzcv, cond
+    a.require_imm nzcv
+    a.require_imm cond
     assert nzcv >= 0
     assert nzcv < 16
     assert cond >= 0
@@ -7204,6 +7243,7 @@ end
 @when fmov x2, d19
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffff
 rule fcsel d:sreg, n:sreg, m:sreg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1E200C00 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -7229,6 +7269,7 @@ end
 @when fmov x2, d19
 @ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffffffffffff
 rule fcsel d:freg, n:freg, m:freg, cond
+    a.require_imm cond
     assert cond >= 0
     assert cond < 16
     emit 4, 0x1E600C00 | d | (n << 5) | (m << 16) | (cond << 12)
@@ -8665,6 +8706,7 @@ end
 @when brk 37
 @trap brk
 rule brk imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4200000 | ((imm & 0xFFFF) << 5)
@@ -8686,6 +8728,7 @@ means cf = !cf
 @when clrex 5
 @ensure x0 == old(x0)
 rule clrex imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 16
     emit 4, 0xD503305F | ((imm & 0xF) << 8)
@@ -8707,6 +8750,7 @@ end
 @when dcps1 37
 @trap illegal
 rule dcps1 imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00001 | ((imm & 0xFFFF) << 5)
@@ -8719,6 +8763,7 @@ means trap "illegal"
 @when dcps2 37
 @trap illegal
 rule dcps2 imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00002 | ((imm & 0xFFFF) << 5)
@@ -8731,6 +8776,7 @@ means trap "illegal"
 @when dcps3 37
 @trap illegal
 rule dcps3 imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4A00003 | ((imm & 0xFFFF) << 5)
@@ -8752,6 +8798,7 @@ end
 @when dmb 11
 @ensure x0 == old(x0)
 rule dmb opt
+    a.require_imm opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD50330BF | (opt << 8)
@@ -8773,6 +8820,7 @@ means trap "illegal"
 @when dsb 15
 @ensure x0 == old(x0)
 rule dsb opt
+    a.require_imm opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD503309F | (opt << 8)
@@ -8803,6 +8851,7 @@ end
 @when hint 1
 @ensure x0 == old(x0)
 rule hint imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 128
     emit 4, 0xD503201F | ((imm & 0x7F) << 5)
@@ -8827,6 +8876,7 @@ end
 @when hlt 37
 @trap illegal
 rule hlt imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4400000 | ((imm & 0xFFFF) << 5)
@@ -8839,6 +8889,7 @@ means trap "illegal"
 @when hvc 37
 @trap illegal
 rule hvc imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4000002 | ((imm & 0xFFFF) << 5)
@@ -8851,6 +8902,7 @@ means trap "illegal"
 @when isb 15
 @ensure x0 == old(x0)
 rule isb opt
+    a.require_imm opt
     assert opt >= 0
     assert opt < 16
     emit 4, 0xD50330DF | (opt << 8)
@@ -8872,6 +8924,11 @@ end
 @ensure size == 4
 @ensure little == reference
 rule mrs t:reg, op0, op1, crn, crm, op2
+    a.require_imm op0
+    a.require_imm op1
+    a.require_imm crn
+    a.require_imm crm
+    a.require_imm op2
     assert op0 >= 2
     assert op0 < 4
     assert op1 >= 0
@@ -8899,6 +8956,11 @@ end
 @ensure size == 4
 @ensure little == reference
 rule msr op0, op1, crn, crm, op2, t:reg
+    a.require_imm op0
+    a.require_imm op1
+    a.require_imm crn
+    a.require_imm crm
+    a.require_imm op2
     assert op0 >= 2
     assert op0 < 4
     assert op1 >= 0
@@ -8945,6 +9007,7 @@ end
 @when smc 37
 @trap illegal
 rule smc imm
+    a.require_imm imm
     assert imm >= 0
     assert imm < 65536
     emit 4, 0xD4000003 | ((imm & 0xFFFF) << 5)
@@ -8963,6 +9026,10 @@ means trap "illegal"
 @ensure size == 4
 @ensure little == reference
 rule sys op1, crn, crm, op2, t:reg
+    a.require_imm op1
+    a.require_imm crn
+    a.require_imm crm
+    a.require_imm op2
     assert op1 >= 0
     assert op1 < 8
     assert crn >= 0
@@ -8986,6 +9053,10 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sysl t:reg, op1, crn, crm, op2
+    a.require_imm op1
+    a.require_imm crn
+    a.require_imm crm
+    a.require_imm op2
     assert op1 >= 0
     assert op1 < 8
     assert crn >= 0

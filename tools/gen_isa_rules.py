@@ -22,6 +22,7 @@ Invariants enforced by generated files:
   - Explicit `assert` range/alignment checks so invalid operands fail cleanly.
 """
 import argparse
+import functools
 import gen_runtime_properties
 import csv
 import io
@@ -1741,6 +1742,39 @@ def rv_fp_properties(mnem):
         yield '@ensure x11 == old(x11)'
 
 
+def checked_immediates(prefix):
+    """Generated public rules use classed registers and bare numeric fields.
+
+    Insert checks after property/meaning attachment, before any field arithmetic.
+    Private encoding helpers also take register numbers, so leave them alone.
+    """
+    def decorate(generate):
+        @functools.wraps(generate)
+        def checked(*args, **kwargs):
+            text, mnemonics, rules, tests = generate(*args, **kwargs)
+            out = []
+            for line in text.split('\n'):
+                header, arrow, body = line.partition('=>')
+                parts = header.split(None, 2)
+                if (len(parts) != 3 or parts[0] != 'rule'
+                        or parts[1].startswith(prefix + '.')):
+                    out.append(line)
+                    continue
+                pattern = re.sub(r'"[^"]*"|\w+:\w+', '', parts[2])
+                fields = re.findall(r'\b[A-Za-z_]\w*', pattern)
+                if not fields:
+                    out.append(line)
+                    continue
+                out.append(header.rstrip())
+                out.extend(f'    {prefix}.require_imm {field}' for field in fields)
+                if arrow:
+                    out.extend(['    ' + body.strip(), 'end'])
+            return '\n'.join(out), mnemonics, rules, tests
+        return checked
+    return decorate
+
+
+@checked_immediates('rv')
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -2262,6 +2296,7 @@ def rv_vector_property(op, fiat, llvm):
             '@ensure size == 4', '@ensure little == reference']
 
 
+@checked_immediates('rv')
 def generate_rv64_vec(cache_dir, online=False):
     """Generate RVV 1.0 vector extension rules (`lib/gen/rv64-vec.fi`) from `rv_v`."""
     lut = _parse_rv_arg_lut(cache_dir, online=online)
@@ -2792,6 +2827,7 @@ def _parse_a64_bits(regdiagram, enc):
     return fixed, var_fields
 
 
+@checked_immediates('a')
 def generate_a64(cache_dir, online=False):
     raw = read_spec(
         'a64/a64-xml.tar.xz',
@@ -3444,6 +3480,7 @@ def extra_simd_property(line):
             '@ensure size == 4', '@ensure little == reference']
 
 
+@checked_immediates('a')
 def generate_a64_simd(cache_dir, online=False):
     """Generate AArch64 NEON AdvSIMD and SVE/SVE2 register rules (`lib/gen/a64-simd.fi`) from Arm XML."""
     raw = read_spec(
@@ -4319,6 +4356,7 @@ def x64_oracles(text):
     return '\n'.join(out)
 
 
+@checked_immediates('x')
 def generate_x64(cache_dir, online=False):
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'x64.fi'))
     # Map (mnem, fiat_pat) -> entry dict; prefer shorter 2-byte VEX (m==1, w==0) when XED has multiple encodings
@@ -4955,6 +4993,7 @@ def generate_x64(cache_dir, online=False):
     return gen_runtime_properties.attach(x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
+@checked_immediates('x')
 def generate_x64_sse(cache_dir, online=False):
     """Generate SSE/SSE2/SSE3/SSSE3/SSE4 reg-reg rules (`lib/gen/x64-sse.fi`) from Intel XED."""
     existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])
@@ -5165,6 +5204,7 @@ def generate_x64_sse(cache_dir, online=False):
     return gen_runtime_properties.attach(x64_oracles('\n'.join(out) + '\n'), 'x64'), len(mnem_set), len(entries), tests
 
 
+@checked_immediates('x')
 def generate_x64_avx512(cache_dir, online=False):
     """Generate AVX-512 Foundation EVEX reg-reg rules (`lib/gen/x64-avx512.fi`) from Intel XED."""
     existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])

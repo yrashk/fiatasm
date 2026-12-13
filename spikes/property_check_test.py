@@ -220,7 +220,7 @@ def main():
         # Change only the tested displacement. Report stores use this helper too.
         plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
               '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')
-        branch = 'rule je  t => x.jcc 4, t'
+        branch = 'x.jcc 4, t'
         plant(directory, 'x64.branch_je', branch, branch.replace('4, t', '5, t'),
               'plain: taken ==', 'means differs from plain')
         plant(directory, 'x64-ext.carry_adc_64_1', 'rule stc => emit 1, 0xF9',
@@ -234,7 +234,7 @@ def main():
         scalar = 'rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s'
         plant(directory, 'x64.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
               'plain: r8 ==', 'means differs from plain')
-        shift = 'rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
+        shift = 'emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
         plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
               'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
