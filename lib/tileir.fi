@@ -80,8 +80,9 @@ let tileir.section.producer = 0x07  ; 13.3+
 @from "NVIDIA CUDA Tile IR Spec, §5.3"
 @property tileir_section bytes
 @given n:u32
-@when tileir.section 7, n
-@ensure byte(0) == 7
+@operand section_id in 1, 2, 3, 4, 5, 6, 7
+@when tileir.section section_id, n
+@ensure byte(0) == section_id
 @ensure uleb_at(1) == old(n)
 rule tileir.section id, size
     assert (id >= 1) & (id <= 7), "Tile IR section ID must be 1..7"
@@ -170,6 +171,15 @@ end
 
 @says "a module is a versioned header, sections supplied by the caller, and an end marker"
 @from "NVIDIA CUDA Tile IR Spec, §§5.2–5.3 (ModuleOp)"
+@property tile_module bytes
+@given tag:u16
+@when tileir.module 13, 5, tag
+@when tileir.module.end
+@ensure size == 13
+@ensure word(0) == 0x6c69547f
+@ensure word(4) == 0x00524965
+@ensure word(8) == (0x050d | (old(tag) << 16))
+@ensure byte(12) == 0
 rule
     tileir.module major, minor, version_tag
     sections...
@@ -183,6 +193,12 @@ end
 
 @says "kernel entry header in the Function section; size counts bytecode after this header"
 @from "NVIDIA CUDA Tile IR Spec, §5.3.2 (EntryOp)"
+@property tile_entry bytes
+@given a:u32, b:u32
+@when ghost tileir_version[0] = 3333
+@when ghost tileir_version[1] = 0
+@when tileir.entry a, b, 1, 3, 4
+@ensure uleb_fields(old(a), old(b), 3, 3, 11, 0, 6, 0, 4) == 1
 rule tileir.entry name, signature, visibility, debug_ref, size
     tileir.field.version 1, 5
     assert (visibility == 0) | (visibility == 1), "invalid Tile IR entry visibility"
@@ -206,6 +222,12 @@ end
 
 @says "encode a legacy global entry with a constant-pool reference"
 @from "NVIDIA CUDA Tile IR Spec, §5.3.3 (GlobalOp before 13.3)"
+@property tile_global_v1 bytes
+@given a:u32, b:u32
+@when ghost tileir_version[0] = 3329
+@when ghost tileir_version[1] = 0
+@when tileir.global a, 3, b, 16
+@ensure uleb_fields(old(a), 3, old(b), 16) == 1
 rule tileir.global name, value_type, value, alignment
     tileir.field.version 1, 2
     tileir.field.global name, value_type, value, alignment
@@ -213,6 +235,12 @@ end
 
 @says "13.3 added visibility and constness fields after the alignment"
 @from "NVIDIA CUDA Tile IR Spec, §5.3.3 (GlobalOp in 13.3+)"
+@property tile_global bytes
+@given a:u32, b:u32
+@when ghost tileir_version[0] = 3333
+@when ghost tileir_version[1] = 0
+@when tileir.global a, 3, b, 16, 1, 0
+@ensure uleb_fields(old(a), 3, old(b), 16, 1, 0) == 1
 rule tileir.global name, value_type, value, alignment, visibility, constant
     tileir.field.version 3, 5
     assert (visibility == 0) | (visibility == 1), "invalid Tile IR global visibility"
@@ -393,6 +421,12 @@ end
 
 @says "a bodiless extern declaration uses the function table header and three tagged attributes"
 @from "NVIDIA CUDA Tile IR Spec, §§5.3.2, 9.13 (FuncOp; test/Bytecode/preview_ops.mlir)"
+@property tile_func bytes
+@given a:u32, b:u32
+@when ghost tileir_version[0] = 3333
+@when ghost tileir_version[1] = 1
+@when tileir.preview.func a, b, 1, 3, [], [], []
+@ensure uleb_fields(old(a), old(b), 1, 3, 0, 0, 6, 0) == 1
 rule tileir.preview.func name, signature, visibility, debug_ref, arguments, results, parameters
     tileir.field.preview_simt
     assert (visibility == 0) | (visibility == 1), "invalid Tile IR extern visibility"
@@ -409,6 +443,12 @@ end
 
 @says "write a bodiless SIMT implementation and its inline optional metadata in declaration order"
 @from "NVIDIA CUDA Tile IR Spec, §§5.3.2, 9.13 (ExternImplOp; test/Bytecode/preview_ops.mlir)"
+@property tile_extern bytes
+@given a:u32, b:u32
+@when ghost tileir_version[0] = 3333
+@when ghost tileir_version[1] = 1
+@when tileir.preview.extern_impl a, b, 1, 3, 4, [], [], [], [], [], [], [], [], []
+@ensure uleb_fields(old(a), old(b), 5, 3, 0, old(a), 4, old(b), 1, 0, 0) == 1
 rule tileir.preview.extern_impl name, signature, visibility, debug_ref, implements, const_params, const_args, arguments, results, scratch, arch, abi, synchronization, score
     tileir.field.preview_simt
     assert (visibility == 0) | (visibility == 1), "invalid Tile IR extern visibility"

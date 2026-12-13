@@ -22,6 +22,7 @@ Invariants enforced by generated files:
   - Explicit `assert` range/alignment checks so invalid operands fail cleanly.
 """
 import argparse
+import gen_runtime_properties
 import csv
 import io
 import json
@@ -465,12 +466,810 @@ def _fp_means():
     return t
 
 
-def attach_means(text, table):
+def rv_integer(op):
+    a, b = 'old(x10)', 'old(x11)'
+    lo = f'({a} & 0xffffffff)'
+    n = f'({b} & 31)'
+    word = {
+        'addw': f'{a} + {b}', 'subw': f'{a} - {b}', 'mulw': f'{a} * {b}',
+        'sllw': f'{a} << {n}', 'srlw': f'{lo} >> {n}',
+        'sraw': f'asr(asr({a} << 32, 32), {n})',
+        'rolw': f'({lo} << {n}) | ({lo} >> (32 - {n}))',
+        'rorw': f'({lo} >> {n}) | ({lo} << (32 - {n}))',
+    }
+    unary = {
+        'clz': f'clz({a})', 'ctz': f'ctz({a})', 'cpop': f'popcount({a})',
+        'sext.b': f'asr({a} << 56, 56)', 'sext.h': f'asr({a} << 48, 48)',
+        'clzw': f'clz({lo}) - 32', 'ctzw': f'ctz({a} | 0x100000000)',
+        'cpopw': f'popcount({lo})', 'rev8': f'bswap({a})',
+    }
+    binary = {
+        'andn': f'{a} & (-1 ^ {b})', 'orn': f'{a} | (-1 ^ {b})',
+        'xnor': f'-1 ^ {a} ^ {b}', 'add.uw': f'{lo} + {b}',
+        'rol': f'({a} << {b}) | ({a} >> (-{b}))',
+        'ror': f'({a} >> {b}) | ({a} << (-{b}))',
+        'bclr': f'{a} & (-1 ^ (1 << {b}))', 'bext': f'({a} >> {b}) & 1',
+        'bset': f'{a} | (1 << {b})', 'binv': f'{a} ^ (1 << {b})',
+    }
+    for k in range(1, 4):
+        binary[f'sh{k}add'] = f'({a} << {k}) + {b}'
+        binary[f'sh{k}add.uw'] = f'({lo} << {k}) + {b}'
+    for suffix in ('', 'u'):
+        cmp = f'slt{suffix}({a}, {b})'
+        binary['min'+suffix] = f'select({cmp}, {a}, {b})'
+        binary['max'+suffix] = f'select({cmp}, {b}, {a})'
+    if op in ('c.beqz', 'c.bnez'):
+        exits = '0, 1' if op == 'c.beqz' else '1, 0'
+        return ['@given x10', '@exit taken', f'@when {op} x10, taken - $',
+                f'@ensure taken == select(old(x10), {exits})']
+    if op in ('csrrw', 'csrrs', 'csrrc', 'csrrwi', 'csrrsi', 'csrrci'):
+        # Seed fflags, capture its old value and read the updated flags back.
+        src, val = ('21', '21') if op.endswith('i') else ('x11', b)
+        result = {'w': val, 's': f'{a} | {val}', 'c': f'{a} & (-1 ^ {val})'}[op[4]]
+        return ['@given x10, x11, x12', '@when csrrw x12, 1, x10',
+                f'@when {op} x12, 1, {src}', '@when csrrsi x10, 1, 0',
+                f'@ensure x12 == {a} & 31', f'@ensure x10 == ({result}) & 31']
+    immediate = {
+        'addiw': (-2048, f'{a} - 2048'), 'slliw': (13, f'{a} << 13'),
+        'srliw': (13, f'{lo} >> 13'), 'sraiw': (13, f'asr({a} << 32, 45)'),
+        'roriw': (13, f'({lo} >> 13) | ({lo} << 19)'),
+        'slli.uw': (37, f'{lo} << 37'), 'rori': (37, f'({a} >> 37) | ({a} << 27)'),
+        'c.addi': (-17, f'{a} - 17'), 'c.addiw': (-17, f'{a} - 17'),
+        'c.li': (-17, '-17'), 'c.lui': (-17, '-69632'), 'c.andi': (-17, f'{a} & -17'),
+        'c.slli': (37, f'{a} << 37'), 'c.srai': (37, f'asr({a}, 37)'),
+        'c.srli': (37, f'{a} >> 37'),
+    }
+    for name in ('bclr', 'bext', 'binv', 'bset'):
+        immediate[name+'i'] = (63, binary[name].replace(b, '63'))
+    if op in immediate:
+        imm, expr = immediate[op]
+        if op.endswith('w') and op != 'slli.uw':
+            expr = f'asr(({expr}) << 32, 32)'
+        operands = 'x10' if op.startswith('c.') else 'x10, x10'
+        return ['@given x10', f'@when {op} {operands}, {imm}', f'@ensure x10 == {expr}']
+    if op == 'orc.b':
+        unary[op] = ' | '.join(f'select({a} & {m:#x}, {m:#x}, 0)'
+                               for m in (255 << i for i in range(0, 64, 8)))
+    if op.startswith('c.'):
+        expr = {'c.mv': b, 'c.add': f'{a} + {b}', 'c.sub': f'{a} - {b}',
+                'c.xor': f'{a} ^ {b}', 'c.or': f'{a} | {b}', 'c.and': f'{a} & {b}'}.get(op)
+        if op[2:] in word:
+            expr = f'asr(({word[op[2:]]}) << 32, 32)'
+        if expr:
+            return ['@given x10, x11', f'@when {op} x10, x11', f'@ensure x10 == {expr}']
+    if op in word:
+        binary[op] = f'asr(({word[op]}) << 32, 32)'
+    if op in unary:
+        return ['@given x10', f'@when {op} x10, x10', f'@ensure x10 == {unary[op]}']
+    if op in binary:
+        return ['@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == {binary[op]}', '@ensure x11 == old(x11)']
+
+
+def arm_integer(op, width):
+    r = 'w' if width == 32 else 'x'
+    a = 'old(x0)'
+    b = 'old(x1)'
+    mask = (1 << width) - 1
+    unary = {
+        'cls': f'clz((({a} ^ ({a} << 1)) & {mask:#x}) >> 1) - {65-width}',
+        'rev16': f'(({a} & 0xff00ff00ff00ff) << 8) | (({a} >> 8) & 0xff00ff00ff00ff)',
+        'rev32': f'(bswap({a}) >> 32) | (bswap({a}) << 32)',
+    }
+    binary = {
+        'adds': f'{a} + {b}', 'subs': f'{a} - {b}', 'ands': f'{a} & {b}',
+        'bic': f'{a} & (-1 ^ {b})', 'bics': f'{a} & (-1 ^ {b})',
+        'orn': f'{a} | (-1 ^ {b})', 'eon': f'-1 ^ {a} ^ {b}',
+    }
+    setup = []
+    if op in ('adc', 'adcs', 'sbc', 'sbcs'):
+        setup = ['@when cmp x0, x1']
+        binary[op] = (f'{a} + {b} + 1 - sltu({a}, {b})' if op.startswith('a')
+                      else f'{a} - {b} - sltu({a}, {b})')
+    if op in ('smaddl', 'smsubl', 'umaddl', 'umsubl'):
+        lines = ['@given x0, x1, x2', f'@when {op} x2, w0, w1, x2']
+        sign = '+' if 'add' in op else '-'
+        if op.startswith('s'):
+            # Prove sign extension separately so Z3 can share the multiplier.
+            for i in (0, 1):
+                lines += [f'@when sbfm x{i}, x{i}, 0, 31',
+                          f'@ensure x{i} == asr(old(x{i}) << 32, 32)']
+            return lines + [f'@ensure x2 == old(x2) {sign} x0 * x1']
+        return lines + [f'@ensure x2 == old(x2) {sign} ({a} & 0xffffffff) * ({b} & 0xffffffff)']
+    if op in ('setf8', 'setf16'):
+        bits = int(op[4:])
+        return ['@given x0, x1, x2', f'@when {op} w0', '@when cset.eq x1', '@when cset.lt x2',
+                f'@ensure x1 == select({a} & {(1<<bits)-1}, 0, 1)',
+                f'@ensure x2 == ({a} >> {bits}) & 1']
+    if op == 'rmif':
+        return ['@given x0, x1, x2', '@when rmif x0, 7, 15', '@when cset.eq x1',
+                '@when cset.hs x2', '@ensure x1 == (old(x0) >> 9) & 1',
+                '@ensure x2 == (old(x0) >> 8) & 1']
+    if op == 'cfinv':
+        return ['@given x0, x1', '@when cmp x0, x1', '@when cfinv', '@when cset.hs x1',
+                '@ensure x1 == sltu(old(x0), old(x1))']
+    if op in ('bfm', 'ubfm'):
+        keep = f'({b} & {mask ^ 65535:#x}) | ' if op == 'bfm' else ''
+        return ['@given x0, x1', f'@when {op} {r}1, {r}0, 5, 20',
+                f'@ensure x1 == {keep}(({a} >> 5) & 65535)']
+    if op in ('csel', 'csinc', 'csinv', 'csneg'):
+        other = {'csel': b, 'csinc': b+' + 1', 'csinv': '-1 ^ '+b, 'csneg': '-'+b}[op]
+        return ['@given x0, x1, x2', '@when cmp x0, x1', f'@when {op} {r}2, {r}0, {r}1, 3',
+                f'@ensure x2 == select(sltu({a}, {b}), {a}, {other}) & {mask:#x}']
+    if op in ('ccmp', 'ccmn'):
+        sign = '-' if op == 'ccmp' else '+'
+        return ['@given x0, x1, x2', '@when cmp x0, x1', f'@when {op} {r}0, {r}1, 0, 2',
+                '@when cset.eq x2',
+                f'@ensure x2 == select(sltu({a}, {b}), 0, select(({a} {sign} {b}) & {mask:#x}, 0, 1))']
+    if op == 'sbfm':
+        return ['@given x0', f'@when sbfm {r}0, {r}0, 5, 20',
+                f'@ensure x0 == asr({a} << 43, 48) & {mask:#x}']
+    if op in unary:
+        return ['@given x0', f'@when {op} {r}0, {r}0',
+                f'@ensure x0 == ({unary[op]}) & {mask:#x}']
+    if op in binary:
+        return ['@given x0, x1', *setup, f'@when {op} {r}0, {r}0, {r}1',
+                f'@ensure x0 == ({binary[op]}) & {mask:#x}', '@ensure x1 == old(x1)']
+
+
+def intel_integer(op, width, imm):
+    a, b = 'old(rax)', 'old(rcx)'
+    mask = (1 << width) - 1
+    x, y = ('eax', 'ecx') if width == 32 else ('rax', 'rcx')
+    if op == 'bextr':
+        start, length = f'({b} & 255)', f'(({b} >> 8) & 255)'
+        field = f'select(sltu({length}, {width}), (1 << {length}) - 1, {mask:#x})'
+        shifted = f'select(sltu({start}, {width}), ({a} & {mask:#x}) >> {start}, 0)'
+        return ['@given rax, rcx', f'@when bextr {x}, {x}, {y}', f'@ensure rax == {shifted} & {field}']
+    lo = f'({a} & {mask:#x})'
+    sign = f'asr({a} << 32, 32)' if width == 32 else a
+    count = f'({b} & {width-1})'
+    unary = {
+        'blsi': f'{a} & -{a}', 'blsr': f'{a} & ({a} - 1)',
+        'blsmsk': f'{a} ^ ({a} - 1)', 'inc': f'{a} + 1', 'dec': f'{a} - 1',
+        'bswap': f'bswap({a}) >> {64-width}', 'lzcnt': f'clz({lo}) - {64-width}',
+        'tzcnt': f'ctz({a} | 0x100000000)' if width == 32 else f'ctz({a})',
+        'rorx': f'({lo} >> 13) | ({a} << {width-13})',
+    }
+    binary = {
+        'andn': f'(-1 ^ {a}) & {b}', 'shlx': f'{a} << {count}',
+        'sarx': f'asr({sign}, {count})', 'shrx': f'{lo} >> {count}',
+        'bzhi': f'select(sltu(({b} & 255), {width}), {a} & ((1 << {b}) - 1), {a})',
+    }
+    if op in unary:
+        operands = x if op in ('inc', 'dec', 'bswap') else f'{x}, {x}'
+        return ['@given rax', f'@when {op} {operands}' + (', 13' if imm else ''),
+                f'@ensure rax == ({unary[op]}) & {mask:#x}']
+    if op in binary:
+        return ['@given rax, rcx', f'@when {op} {x}, {x}, {y}',
+                f'@ensure rax == ({binary[op]}) & {mask:#x}', '@ensure rcx == old(rcx)']
+    if op in ('adc', 'sbb', 'xadd'):
+        expr = {'adc': f'{a} + {b} + sltu({a}, {b})',
+                'sbb': f'{a} - {b} - sltu({a}, {b})', 'xadd': f'{a} + {b}'}[op]
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op} {x}, {y}',
+                f'@ensure rax == ({expr}) & {mask:#x}',
+                f'@ensure rcx == {a} & {mask:#x}' if op == 'xadd' else '@ensure rcx == old(rcx)']
+    if op in ('cbw', 'cwde', 'cdqe', 'movsxd'):
+        result = {'cbw': f'({a} & -65536) | (asr({a} << 56, 56) & 65535)',
+                  'cwde': f'asr({a} << 48, 48) & 0xffffffff',
+                  'cdqe': f'asr({a} << 32, 32)', 'movsxd': f'asr({a} << 32, 32)'}[op]
+        return ['@given rax', '@when ' + ('movsxd rax, eax' if op == 'movsxd' else op),
+                f'@ensure rax == {result}']
+    if op == 'cwd':
+        return ['@given rax, rdx', '@when cwd',
+                '@ensure rdx == (old(rdx) & -65536) | (asr(old(rax) << 48, 63) & 65535)']
+    if op in ('clc', 'stc', 'cmc'):
+        carry = {'clc': '0', 'stc': '1', 'cmc': f'(1 ^ sltu({a}, {b}))'}[op]
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op}', '@when adc rax, rcx',
+                f'@ensure rax == {a} + {b} + {carry}']
+    if op == 'sahf':
+        return ['@given rax, rcx', '@when sahf', '@when adc rax, rcx',
+                f'@ensure rax == {a} + {b} + (({a} >> 8) & 1)']
+    if op == 'lahf':
+        return ['@given rax', '@when sahf', '@when lahf', '@ensure rax == (old(rax) & 0xffffffffffffd5ff) | 0x200']
+    if op in ('rcl', 'rcr'):
+        n = 7 if imm else 1
+        carry = f'sltu({a}, {b})'
+        if op == 'rcl':
+            result = f'({a} << {n}) | ({carry} << {n-1})'
+            if imm:
+                result += f' | ({lo} >> {width+1-n})'
+        else:
+            result = f'({lo} >> {n}) | ({carry} << {width-n})'
+            if imm:
+                result += f' | ({a} << {width+1-n})'
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op} {x}' + (', 7' if imm else ''),
+                f'@ensure rax == ({result}) & {mask:#x}']
+    if op in ('shld', 'shrd'):
+        src = 'edx' if width == 32 else 'rdx'
+        n = '11' if imm else count
+        rhs = f'(old(rdx) & {mask:#x})'
+        result = (f'({a} << {n}) | ({rhs} >> ({width} - {n}))' if op == 'shld'
+                  else f'({lo} >> {n}) | ({rhs} << ({width} - {n}))')
+        return ['@given rax, rcx, rdx', f'@when {op} {x}, {src}' + (', 11' if imm else ''),
+                f'@ensure rax == select({n}, ({result}), {a}) & {mask:#x}']
+    if op == 'cmpxchg':
+        src = 'edx' if width == 32 else 'rdx'
+        diff = f'(({a} ^ {b}) & {mask:#x})'
+        return ['@given rax, rcx, rdx', f'@when cmpxchg {y}, {src}',
+                f'@ensure rax == select({diff}, {b} & {mask:#x}, {a})',
+                f'@ensure rcx == select({diff}, {b}, old(rdx) & {mask:#x})']
+    if op.startswith(('cmov', 'set')):
+        diff = f'({a} - {b})'
+        cond = {
+            'o': f'((({a} ^ {b}) & ({a} ^ {diff})) >> 63)',
+            'b': f'sltu({a}, {b})', 'z': f'select({diff}, 0, 1)',
+            'be': f'(1 ^ sltu({b}, {a}))', 's': f'({diff} >> 63)',
+            'p': f'(1 ^ (popcount({diff} & 255) & 1))',
+            'l': f'slt({a}, {b})', 'le': f'(1 ^ slt({b}, {a}))',
+        }
+        cc = op[4:] if op.startswith('cmov') else op[3:]
+        test = cond[cc[1:]] + ' ^ 1' if cc.startswith('n') else cond[cc]
+        if op.startswith('set'):
+            stmt = f'{op} al'
+            result = f'({a} & -256) | ({test})'
+        else:
+            stmt = f'{op} {x}, {y}'
+            result = f'select({test}, {b}, {a}) & {mask:#x}'
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {stmt}',
+                f'@ensure rax == {result}']
+
+
+def rv_transfers(op, tag):
+    """Exercise reservations in one uninterrupted LR/SC pair."""
+    if op in ('lr.w', 'lr.d', 'sc.w', 'sc.d'):
+        suffix = op[-1]
+        old = 'asr(old(mem1) << 32, 32)' if suffix == 'w' else 'old(mem1)'
+        lines = [tag, '@memory x12', '@given x10, x11, x13', f'@when lr.{suffix} x11, [x12]']
+        mem = 'old(mem1)'
+        if op.startswith('sc'):
+            lines += [f'@when sc.{suffix} x13, x10, [x12]', '@ensure x13 == 0']
+            mem = 'old(x10)' if suffix == 'd' else '(old(mem1) & -4294967296) | (old(x10) & 0xffffffff)'
+        return lines + [f'@ensure x11 == {old}', f'@ensure mem1 == {mem}', '@ensure x12 == old(x12)']
+    if op not in ('flw', 'fld', 'fsw', 'fsd', 'c.lw', 'c.sw', 'c.ld', 'c.sd'):
+        return []
+    fp = op.startswith('f')
+    reg = 'f1' if fp else 'x10'
+    load = op[-2] == 'l'
+    stmt = f'{reg}, [x11 + 8]' if load else f'[x11 + 8], {reg}'
+    lines = [tag, '@memory x11 8', '@given x10']
+    if fp and not load:
+        lines.append('@when fmv.d.x f1, x10')
+    lines.append(f'@when {op} {stmt}')
+    if fp and load:
+        lines.append('@when fmv.x.d x10, f1')
+    data, mem = 'old(mem1)', 'old(x10)'
+    if op.endswith('w'):
+        data = 'old(mem1) | 0xffffffff00000000' if fp else 'asr(old(mem1) << 32, 32)'
+        mem = '(old(mem1) & -4294967296) | (old(x10) & 0xffffffff)'
+    return lines + ['@ensure x10 == ' + (data if load else 'old(x10)'),
+                    '@ensure mem1 == ' + ('old(mem1)' if load else mem), '@ensure x11 == old(x11)']
+
+
+def arm_pair(op, tag, width):
+    paired = width == 64 and op != 'ldpsw'
+    reg = 'x' if width == 64 else 'w'
+    lines = [tag, '@memory x4' + (' pair' if paired else ''), '@given x0, x1, x2, x3']
+    old = ['old(mem1)', 'old(mem2)'] if paired else ['(old(mem1) & 0xffffffff)', '(old(mem1) >> 32)']
+    new = ['old(x2)', 'old(x3)'] if paired else ['(old(x2) & 0xffffffff) | (old(x3) << 32)']
+    mem = ['old(mem1)', 'old(mem2)'] if paired else ['old(mem1)']
+    if op.startswith('casp'):
+        lines.append(f'@when {op} {reg}0, {reg}1, {reg}2, {reg}3, [x4]')
+        mask = (1 << width) - 1
+        diff = f'((old(x0) ^ {old[0]}) | (old(x1) ^ {old[1]})) & {mask:#x}'
+        mem = [f'select({diff}, {m}, {v})' for m, v in zip(mem, new)]
+    elif op.startswith('ld'):
+        lines.append(f'@when {op} {reg}0, {reg}1, [x4]')
+        if op == 'ldpsw':
+            old = ['asr(old(mem1) << 32, 32)', 'asr(old(mem1), 32)']
+    elif op == 'stnp':
+        lines.append(f'@when stnp {reg}2, {reg}3, [x4]')
+        old, mem = ['old(x0)', 'old(x1)'], new
+    else:
+        lines += [f'@when ldxp {reg}0, {reg}1, [x4]', f'@when {op} w5, {reg}2, {reg}3, [x4]']
+        lines[2] += ', x5'
+        lines.append('@ensure x5 == 0')
+        mem = new
+    return lines + [f'@ensure x{i} == {v}' for i, v in enumerate(old)] + [
+        f'@ensure mem{i+1} == {v}' for i, v in enumerate(mem)] + ['@ensure x4 == old(x4)']
+
+
+def memory_properties(arch, head):
+    """Observe target data, adjacent guards, address and returned old value."""
+    op = head.split()[0]
+    width = 32 if ':wreg' in head else 64
+    tag = f"@property memory_{op.replace('.', '_')}_{width} {arch}"
+    if arch == 'x64':
+        if op in ('ldmxcsr', 'stmxcsr'):
+            # Copy the floating-point environment to a separate, poisoned slot.
+            return [tag, '@memory rdx pair', '@given rax', '@assume mem1 <= 65535',
+                    '@when lea r10, [rdx + 8]', '@when ldmxcsr [rdx]', '@when stmxcsr [r10]',
+                    '@ensure mem1 == old(mem1)', '@ensure mem2 == (old(mem2) & -4294967296) | old(mem1)']
+        if op in ('movlps', 'movhps', 'movlpd', 'movhpd'):
+            store = head.split()[1].startswith('[')
+            high = op.startswith('movh')
+            lines = [tag.replace('_64 ', '_store ' if store else '_load '),
+                     '@memory rdx pair', '@given rax', '@when lea r10, [rdx + 8]',
+                     '@when movq xmm1, rax', '@when movhps xmm1, [r10]']
+            if store:
+                return lines + [f'@when {op} [rdx], xmm1',
+                                '@ensure mem1 == ' + ('old(mem2)' if high else 'old(rax)'),
+                                '@ensure mem2 == old(mem2)']
+            return lines + [f'@when {op} xmm1, [rdx]', '@when movq rax, xmm1',
+                            '@when movhps [r10], xmm1', '@ensure mem1 == old(mem1)',
+                            '@ensure rax == ' + ('old(rax)' if high else 'old(mem1)'),
+                            '@ensure mem2 == ' + ('old(mem1)' if high else 'old(mem2)')]
+        if op in ('movntdq', 'movntps', 'movntpd'):
+            return [tag, '@memory rdx pair', '@given rax', '@when movq xmm1, rax',
+                    '@when movhps xmm1, [rdx]', f'@when {op} [rdx], xmm1',
+                    '@ensure mem1 == old(rax)', '@ensure mem2 == old(mem1)']
+        if op in ('lddqu', 'movntdqa'):
+            return [tag, '@memory rdx pair', '@given rax', f'@when {op} xmm1, [rdx]',
+                    '@when movq rax, xmm1', '@when movhps [rdx], xmm1',
+                    '@ensure rax == old(mem1)', '@ensure mem1 == old(mem2)', '@ensure mem2 == old(mem2)']
+        if op == 'movnti':
+            r = 'eax' if ':reg32' in head else 'rax'
+            value = 'old(rax)' if r == 'rax' else '(old(mem1) & -4294967296) | (old(rax) & 0xffffffff)'
+            return [f'@property memory_movnti_{r} x64', '@memory rdx', '@given rax',
+                    f'@when movnti [rdx], {r}', f'@ensure mem1 == {value}']
+        if op in ('shld', 'shrd'):
+            value = ('(old(mem1) << old(rcx)) | (old(rax) >> (-old(rcx)))' if op == 'shld'
+                     else '(old(mem1) >> old(rcx)) | (old(rax) << (-old(rcx)))')
+            return [tag, '@memory rdx', '@given rax, rcx', f'@when {op} [rdx], rax',
+                    f'@ensure mem1 == select(old(rcx) & 63, {value}, old(mem1))']
+        if op.startswith('cmov'):
+            lines = intel_integer(op, 64, False)
+            lines[-2] = f'@when {op} rax, [rdx]'
+            lines[-1] = lines[-1].replace(', old(rcx), old(rax)', ', old(mem1), old(rax)')
+        elif op in ('tzcnt', 'lzcnt'):
+            fn = 'ctz' if op == 'tzcnt' else 'clz'
+            lines = ['@given rax', f'@when {op} rax, [rdx]', f'@ensure rax == {fn}(old(mem1))']
+        elif op == 'xadd':
+            return [tag, '@memory rdx', '@given rax', '@when xadd [rdx], rax',
+                    '@ensure mem1 == old(mem1) + old(rax)', '@ensure rax == old(mem1)']
+        elif op == 'cmpxchg':
+            return [tag, '@memory rdx', '@given rax, rcx', '@when cmpxchg [rdx], rcx',
+                    '@ensure mem1 == select(old(rax) ^ old(mem1), old(mem1), old(rcx))',
+                    '@ensure rax == old(mem1)']
+        else:
+            return []
+        return [tag, '@memory rdx', *lines, '@ensure mem1 == old(mem1)', '@ensure rdx == old(rdx)']
+
+    if arch == 'rv64':
+        if not op.startswith('amo'):
+            return rv_transfers(op, tag)
+        bits = 32 if op.endswith('.w') else 64
+        kind = op[3:-2]
+        source, dest, base = 'x10', 'x11', 'x12'
+        stmt = f'{op} x11, x10, [x12]'
+    else:
+        reg = 'w' if width == 32 else 'x'
+        source, dest, base = 'x0', 'x1', 'x2'
+        bits = 8 if op.endswith('b') else 16 if op.endswith('h') else 32 if op.endswith('sw') else width
+        if op.startswith('casp') or op in ('ldaxp', 'ldxp', 'ldnp', 'ldpsw', 'stlxp', 'stxp', 'stnp'):
+            if op in ('stxp', 'stlxp'):
+                width = 32 if 't1:wreg' in head else 64
+                tag = f'@property memory_{op}_{width} a64'
+            return arm_pair(op, tag, width)
+        if op.startswith(('stxr', 'stlxr')):
+            load = 'ldxr' + op.split('xr')[1]
+            mask = (1 << bits) - 1
+            return [tag, '@memory x2', '@given x0, x1, x3',
+                    f'@when {load} {reg}3, [x2]', f'@when {op} w1, {reg}0, [x2]',
+                    '@ensure x1 == 0', f'@ensure x3 == old(mem1) & {mask:#x}',
+                    f'@ensure mem1 == (old(mem1) & (-1 ^ {mask:#x})) | (old(x0) & {mask:#x})']
+        if head.endswith('t:wreg, [n:reg]') or head.endswith('t:reg, [n:reg]'):
+            if head.count(':') == 2 and op.startswith(('ldxr', 'ldaxr', 'ldar', 'ldap', 'ldur', 'ldtr', 'stlr', 'stlur', 'stur', 'sttr')):
+                load = op.startswith('ld')
+                stmt = f'{op} {reg}0, [x2]'
+                mask = (1 << bits) - 1
+                value = f'old(mem1) & {mask:#x}'
+                if op.endswith(('sb', 'sh', 'sw')):
+                    value = f'asr(old(mem1) << {64-bits}, {64-bits}) & {(1<<width)-1:#x}'
+                data = value if load else 'old(x0)'
+                mem = 'old(mem1)' if load else f'(old(mem1) & (-1 ^ {mask:#x})) | (old(x0) & {mask:#x})'
+                return [tag, '@memory x2', '@given x0', f'@when {stmt}', f'@ensure x0 == {data}',
+                        f'@ensure mem1 == {mem}', '@ensure x2 == old(x2)']
+        match = re.fullmatch(r'(ldadd|ldclr|ldeor|ldset|ldsmax|ldsmin|ldumax|ldumin|swp|cas)(a?l?)([bh]?)', op)
+        if not match:
+            return []
+        kind = match[1].removeprefix('ld')
+        stmt = f'{op} {reg}0, {reg}1, [x2]'
+
+    mask = (1 << bits) - 1
+    left, right = f'(old(mem1) & {mask:#x})', f'(old({source}) & {mask:#x})'
+    binary = {'add': '+', 'eor': '^', 'xor': '^', 'or': '|', 'set': '|', 'and': '&'}
+    if kind in binary:
+        value = f'{left} {binary[kind]} {right}'
+    elif kind == 'clr':
+        value = f'{left} & (-1 ^ {right})'
+    elif kind in ('swp', 'swap'):
+        value = right
+    elif kind == 'cas':
+        source, dest = dest, source
+        value = f'select({left} ^ {right}, {left}, old({source}))'
+    else:
+        assert 'min' in kind or 'max' in kind
+        # Flip the sign bit to order signed bit patterns as unsigned integers.
+        sign = 0 if 'u' in kind else 1 << (bits-1)
+        test = f'sltu({left} ^ {sign:#x}, {right} ^ {sign:#x})'
+        x, y = (left, right) if 'min' in kind else (right, left)
+        value = f'select({test}, {x}, {y})'
+    result = 'asr(old(mem1) << 32, 32)' if arch == 'rv64' and bits == 32 else left
+    return [tag, f'@memory {base}', f'@given {source}, {dest}', f'@when {stmt}',
+            f'@ensure {dest} == {result}', f'@ensure {source} == old({source})',
+            f'@ensure {base} == old({base})',
+            f'@ensure mem1 == (old(mem1) & (-1 ^ {mask:#x})) | (({value}) & {mask:#x})']
+
+
+def numeric_properties(arch, head):
+    """Build concrete IEEE checks from the operand types, independent of the meanings."""
+    op = head.split()[0]
+    if arch == 'rv64':
+        parts = op.split('.')
+        if len(parts) < 2 or parts[0] not in {
+                'fadd', 'fsub', 'fmul', 'fdiv', 'fsqrt', 'fmin', 'fmax', 'fcvt',
+                'fmadd', 'fmsub', 'fnmadd', 'fnmsub', 'feq', 'flt', 'fle', 'fclass'}:
+            return []
+        explicit = head.endswith(', rm')
+        mode = 1 if explicit else 0
+        suffix = ', 1' if explicit else ''
+        name = op.replace('.', '_') + ('_rtz' if explicit else '')
+        lines = [f'@property numeric_{name} concrete-rv64']
+        src, dst = parts[-1], parts[1]
+        w = 32 if src == 's' else 64
+        out = 32 if dst == 's' else 64
+        kind = parts[0][1:]
+        n = 3 if kind in ('madd', 'msub', 'nmadd', 'nmsub') else 1 if kind in ('sqrt', 'cvt', 'class') else 2
+        integer = kind in ('eq', 'lt', 'le', 'class') or dst not in ('s', 'd')
+        lines.append('@given ' + ', '.join(f'x{i+10}' for i in range(n)))
+        regs = []
+        args = []
+        for i in range(n):
+            reg = f'x{i+10}'
+            if src in ('s', 'd'):
+                lines.append(f'@when fmv.{"w" if w == 32 else "d"}.x f{i+1}, {reg}')
+                reg = f'f{i+1}'
+            regs.append(reg)
+            args.append(f'old(x{i+10})')
+        lines.append(f'@when {op} {"x10" if integer else "f4"}, ' + ', '.join(regs) + suffix)
+        if kind == 'cvt':
+            if integer:
+                expected = f'fp_to_rv({w}, {mode}, {32 if dst[0]=="w" else 64}, {int(len(dst)==1)}, old(x10))'
+            elif src in ('s', 'd'):
+                expected = f'fp_convert({out}, {mode}, {w}, old(x10))'
+            else:
+                expected = f'fp_from_int({out}, {mode}, {32 if src[0]=="w" else 64}, {int(len(src)==1)}, old(x10))'
+        elif kind == 'class':
+            expected = f'fp_class({w}, old(x10))'
+        else:
+            if n == 3:
+                if kind.startswith('n'):
+                    args[0] += f' ^ {1<<(w-1):#x}'
+                if kind in ('msub', 'nmadd'):
+                    args[2] += f' ^ {1<<(w-1):#x}'
+                kind = 'fma'
+            if kind in ('min', 'max'):
+                kind = 'num_' + kind
+            expected = f'fp_{kind}({w}, {mode}, ' + ', '.join(args) + ')'
+        if not integer:
+            lines.append('@when fmv.x.d x10, f4')
+            if out == 32:
+                expected += ' | 0xffffffff00000000'
+        return lines + [f'@ensure x10 == {expected}']
+
+    if arch != 'a64':
+        return []
+    w = 32 if ':sreg' in head else 64
+    iw = 32 if ':wreg' in head else 64
+    f, r = ('f' if w == 32 else 'd'), ('w' if iw == 32 else 'x')
+    tag = f'@property numeric_{op}_{w}_{iw} concrete-a64'
+    modes = {'n': 0, 'z': 1, 'm': 2, 'p': 3, 'a': 4, 'i': 0, 'x': 0}
+    if op in ('fcsel', 'fccmp', 'fccmpe'):
+        lines = [tag, '@given x0, x1, x2', '@when fmov d17, x0', '@when fmov d18, x1', '@when cmp x0, x1']
+        if op == 'fcsel':
+            return lines + [f'@when fcsel {f}19, {f}17, {f}18, 3', '@when fmov x2, d19',
+                            f'@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & {(1<<w)-1:#x}']
+        return lines + [f'@when {op} {f}17, {f}18, 0, 2', '@when cset.eq x2',
+                        f'@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq({w}, 0, old(x0), old(x1)))']
+    if op in ('scvtf', 'ucvtf'):
+        return [tag, '@given x0', f'@when {op} {f}17, {r}0', '@when fmov x0, d17',
+                f'@ensure x0 == fp_from_int({w}, 0, {iw}, {int(op=="scvtf")}, old(x0))']
+    if op.startswith('fcvt') or op == 'fjcvtzs':
+        kind = 'js' if op == 'fjcvtzs' else 'arm'
+        return [tag, '@given x0', '@when fmov d17, x0', f'@when {op} {r}0, {f}17',
+                f'@ensure x0 == fp_to_{kind}({w}, {modes[op[-2]]}, {iw}, {int(op[-1]=="s")}, old(x0))']
+    if op.startswith('frint'):
+        limit = int(op[5:-1] or 0)
+        return [tag, '@given x0', '@when fmov d17, x0', f'@when {op} {f}18, {f}17', '@when fmov x0, d18',
+                f'@ensure fp_canon({w}, x0) == fp_round({w}, {modes[op[-1]]}, old(x0), {limit})']
+    if op not in ('fadd', 'fsub', 'fmul', 'fdiv', 'fsqrt', 'fnmul', 'fmadd', 'fnmadd', 'fmsub',
+                  'fnmsub', 'fmin', 'fmax', 'fminnm', 'fmaxnm'):
+        return []
+    kind = op[1:]
+    n = 3 if kind in ('madd', 'msub', 'nmadd', 'nmsub') else 1 if op == 'fsqrt' else 2
+    args = [f'old(x{i})' for i in range(n)]
+    lines = [tag, '@given ' + ', '.join(f'x{i}' for i in range(n))]
+    lines += [f'@when fmov d{i+17}, x{i}' for i in range(n)]
+    lines += [f'@when {op} {f}20, ' + ', '.join(f'{f}{i+17}' for i in range(n)), '@when fmov x0, d20']
+    if n == 3:
+        if kind in ('msub', 'nmadd'):
+            args[0] += f' ^ {1<<(w-1):#x}'
+        if kind.startswith('n'):
+            args[2] += f' ^ {1<<(w-1):#x}'
+        kind = 'fma'
+    if kind == 'nmul':
+        args[0] += f' ^ {1<<(w-1):#x}'
+        kind = 'mul'
+    if kind.endswith('nm'):
+        kind = 'arm_' + kind[:-2]
+    return lines + [f'@ensure fp_canon({w}, x0) == fp_{kind}({w}, 0, ' + ', '.join(args) + ')']
+
+
+def sampled_integer(arch, head):
+    op = head.split()[0]
+    w = 32 if ':reg32' in head else 64
+    tag = f'@property sampled_{op}_{w} concrete-{arch}'
+    if op.startswith('crc32'):
+        if arch == 'a64':
+            bits = dict(b=8, h=16, w=32, x=64)[op[-1]]
+            poly = 0x82f63b78 if op.startswith('crc32c') else 0xedb88320
+            src = 'x1' if bits == 64 else 'w1'
+            return [tag, '@given x0, x1', f'@when {op} w0, w0, {src}',
+                    f'@ensure x0 == crc(old(x0), old(x1), {bits}, {poly:#x})']
+        if arch == 'x64':
+            bits = 8 if ':reg8' in head else w
+            src = {8:'cl', 32:'ecx', 64:'rcx'}[bits]
+            dst = 'eax' if w == 32 else 'rax'
+            return [tag.replace(' concrete', f'_{bits} concrete'),
+                    '@given rax, rcx', f'@when crc32 {dst}, {src}',
+                    f'@ensure rax == crc(old(rax), old(rcx), {bits}, 0x82f63b78)']
+    if arch == 'rv64' and op in ('divw', 'divuw', 'remw', 'remuw'):
+        cast = '(old({}) & 0xffffffff)' if 'u' in op else 'asr(old({}) << 32, 32)'
+        fn = ('u' if 'u' in op else 's') + op[:3]
+        a, b = cast.format('x10'), cast.format('x11')
+        zero = '-1' if op.startswith('div') else a
+        expr = f'select({b}, {fn}({a}, select({b}, {b}, 1)), {zero})'
+        return [tag, '@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == asr(({expr}) << 32, 32)']
+    if arch == 'rv64' and op in ('clmul', 'clmulr', 'clmulh'):
+        shift = {'clmul': 0, 'clmulr': 63, 'clmulh': 64}[op]
+        return [tag, '@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == polynomial(old(x10), old(x11), {shift})']
+    if op in ('mulh', 'mulhsu', 'mulhu', 'smulh', 'umulh'):
+        a, b = ('x0', 'x1') if arch == 'a64' else ('x10', 'x11')
+        sa, sb = int(op not in ('umulh', 'mulhu')), int(op in ('smulh', 'mulh'))
+        return [tag, f'@given {a}, {b}', f'@when {op} {a}, {a}, {b}',
+                f'@ensure {a} == high_product(old({a}), old({b}), {sa}, {sb})']
+    if arch == 'x64' and op == 'idiv':
+        extend, divisor = ('cdq', 'ecx') if w == 32 else ('cqo', 'rcx')
+        cast = 'asr(old({}) << 32, 32)' if w == 32 else 'old({})'
+        a, b = cast.format('rax'), cast.format('rcx')
+        mask = (1 << w)-1
+        # Exclude a zero divisor and the unrepresentable INT_MIN / -1.
+        return [tag, '@given rax, rcx, rdx', f'@assume (rcx & {mask:#x}) != 0',
+                f'@assume (((rax & {mask:#x}) ^ {1<<(w-1)}) | ((rcx & {mask:#x}) ^ {mask:#x})) != 0',
+                f'@when {extend}', f'@when idiv {divisor}',
+                f'@ensure rax == sdiv({a}, {b}) & {mask:#x}', f'@ensure rdx == srem({a}, {b}) & {mask:#x}']
+    if arch == 'x64' and op in ('mul', 'mulx'):
+        ax, cx, dx = ('eax', 'ecx', 'edx') if w == 32 else ('rax', 'rcx', 'rdx')
+        insn = f'mul {cx}' if op == 'mul' else f'mulx {dx}, {ax}, {cx}'
+        a = 'old(rax)' if op == 'mul' else 'old(rdx)'
+        prod = f'({a} & 0xffffffff) * (old(rcx) & 0xffffffff)'
+        hi = f'({prod}) >> 32' if w == 32 else f'high_product({a}, old(rcx), 0, 0)'
+        return [tag, '@given rax, rcx, rdx', f'@when {insn}',
+                f'@ensure rax == ({a} * old(rcx)) & {(1<<w)-1:#x}', f'@ensure rdx == {hi}']
+    return []
+
+
+# llvm-mc -triple aarch64 -mattr=+v8.7a,+cssc -show-encoding.
+# Assemble once with all registers zero, then set each to one to locate its
+# field. Keep the fixtures independent of the Arm XML used by the encoder.
+ARM_REGISTER_WORDS = {
+    'abs_w': (0x5ac02000, (0, 5)),
+    'abs': (0xdac02000, (0, 5)),
+    'autda': (0xdac11800, (0, 5)),
+    'autdza': (0xdac13be0, (0,)),
+    'autdb': (0xdac11c00, (0, 5)),
+    'autdzb': (0xdac13fe0, (0,)),
+    'autia': (0xdac11000, (0, 5)),
+    'autiza': (0xdac133e0, (0,)),
+    'autia1716': (0xd503219f, ()),
+    'autiasp': (0xd50323bf, ()),
+    'autiaz': (0xd503239f, ()),
+    'autib': (0xdac11400, (0, 5)),
+    'autizb': (0xdac137e0, (0,)),
+    'autib1716': (0xd50321df, ()),
+    'autibsp': (0xd50323ff, ()),
+    'autibz': (0xd50323df, ()),
+    'blraaz': (0xd63f081f, (5,)),
+    'blraa': (0xd73f0800, (5, 0)),
+    'blrabz': (0xd63f0c1f, (5,)),
+    'blrab': (0xd73f0c00, (5, 0)),
+    'braaz': (0xd61f081f, (5,)),
+    'braa': (0xd71f0800, (5, 0)),
+    'brabz': (0xd61f0c1f, (5,)),
+    'brab': (0xd71f0c00, (5, 0)),
+    'cnt_w': (0x5ac01c00, (0, 5)),
+    'cnt': (0xdac01c00, (0, 5)),
+    'ctz_w': (0x5ac01800, (0, 5)),
+    'ctz': (0xdac01800, (0, 5)),
+    'eretaa': (0xd69f0bff, ()),
+    'eretab': (0xd69f0fff, ()),
+    'pacda': (0xdac10800, (0, 5)),
+    'pacdza': (0xdac12be0, (0,)),
+    'pacdb': (0xdac10c00, (0, 5)),
+    'pacdzb': (0xdac12fe0, (0,)),
+    'pacia': (0xdac10000, (0, 5)),
+    'paciza': (0xdac123e0, (0,)),
+    'pacia1716': (0xd503211f, ()),
+    'paciasp': (0xd503233f, ()),
+    'paciaz': (0xd503231f, ()),
+    'pacib': (0xdac10400, (0, 5)),
+    'pacizb': (0xdac127e0, (0,)),
+    'pacib1716': (0xd503215f, ()),
+    'pacibsp': (0xd503237f, ()),
+    'pacibz': (0xd503235f, ()),
+    'retaa': (0xd65f0bff, ()),
+    'retab': (0xd65f0fff, ()),
+    'smax_w': (0x1ac06000, (0, 5, 16)),
+    'smax': (0x9ac06000, (0, 5, 16)),
+    'smin_w': (0x1ac06800, (0, 5, 16)),
+    'smin': (0x9ac06800, (0, 5, 16)),
+    'umax_w': (0x1ac06400, (0, 5, 16)),
+    'umax': (0x9ac06400, (0, 5, 16)),
+    'umin_w': (0x1ac06c00, (0, 5, 16)),
+    'umin': (0x9ac06c00, (0, 5, 16)),
+    'xpacd': (0xdac147e0, (0,)),
+    'xpaci': (0xdac143e0, (0,)),
+    'xpaclri': (0xd50320ff, ()),
+    'wfet': (0xd5031000, (0,)),
+    'wfit': (0xd5031020, (0,)),
+}
+
+
+def arm_word_property(head):
+    op = head.split()[0]
+    cls = 'wreg' if ':wreg' in head else 'reg'
+    key = op + ('_w' if cls == 'wreg' else '')
+    if key not in ARM_REGISTER_WORDS:
+        return []
+    base, shifts = ARM_REGISTER_WORDS[key]
+    names = 'abc'[:len(shifts)]
+    lines = [f'@property encoding_{key} bytes']
+    if names:
+        lines.append('@given ' + ', '.join(f'{n}:u8' for n in names))
+    lines.extend(f'@when let .{n} : {cls} = {n} & 31' for n in names)
+    stmt = op + (' ' + ', '.join('.'+n for n in names) if names else '')
+    expected = [f'{base:#x}', *(f'((old({n}) & 31) << {shift})' for n, shift in zip(names, shifts))]
+    return lines + [f'@when {stmt}', '@ensure size == 4', '@ensure word(0) == ' + ' | '.join(expected)]
+
+
+def control_properties(arch, head):
+    op = head.split()[0]
+    if arch == 'a64' and op in ('sys', 'sysl', 'mrs', 'msr'):
+        system = op in ('sys', 'sysl')
+        names = ['rt', 'op1', 'cn', 'cm', 'op2']
+        guards = ['rt < 31', 'op1 < 8', 'cn < 16', 'cm < 16', 'op2 < 8']
+        fiat = '{op1}, {cn}, {cm}, {op2}'
+        llvm = '#{op1}, c{cn}, c{cm}, #{op2}'
+        if not system:
+            names.append('op0')
+            guards += ['op0 >= 2', 'op0 < 4']
+            fiat = '{op0}, ' + fiat
+            llvm = 's{op0}_{op1}_c{cn}_c{cm}_{op2}'
+        def statement(args):
+            return op + ' ' + ('x{rt}, ' + args if op in ('mrs', 'sysl') else args + ', x{rt}')
+        return [f'@property llvm_{op} bytes', '@given ' + ', '.join(n+':u8' for n in names),
+                *['@assume ' + g for g in guards], '@when ' + statement(fiat),
+                '@oracle llvm-a64 ' + statement(llvm), '@ensure size == 4', '@ensure little == reference']
+    if arch == 'a64' and (encoding := arm_word_property(head)):
+        return encoding
+    # Independent little-endian fixtures from llvm-mc -show-encoding.
+    fixed = {
+        'a64': {
+            'clrex imm': ('clrex 5', '5f3503d5'), 'csdb': ('csdb', '9f2203d5'),
+            'dgh': ('dgh', 'df2003d5'), 'dmb opt': ('dmb 11', 'bf3b03d5'),
+            'dsb opt': ('dsb 15', '9f3f03d5'), 'esb': ('esb', '1f2203d5'),
+            'hint imm': ('hint 1', '3f2003d5'), 'isb opt': ('isb 15', 'df3f03d5'),
+            'sb': ('sb', 'ff3003d5'), 'sev': ('sev', '9f2003d5'),
+            'sevl': ('sevl', 'bf2003d5'), 'yield': ('yield', '3f2003d5'),
+            'wfe': ('wfe', '5f2003d5'), 'wfi': ('wfi', '7f2003d5'),
+            'brk imm': ('brk 37', 'a00420d4', 'brk'), 'udf imm': ('udf 37', '25000000', 'illegal'),
+            'dcps1 imm': ('dcps1 37', 'a104a0d4', 'illegal'), 'dcps2 imm': ('dcps2 37', 'a204a0d4', 'illegal'),
+            'dcps3 imm': ('dcps3 37', 'a304a0d4', 'illegal'), 'hlt imm': ('hlt 37', 'a00440d4', 'illegal'),
+            'hvc imm': ('hvc 37', 'a20400d4', 'illegal'), 'smc imm': ('smc 37', 'a30400d4', 'illegal'),
+            'drps': ('drps', 'e003bfd6', 'illegal'), 'eret': ('eret', 'e0039fd6', 'illegal'),
+        },
+        'rv64': {
+            'fence': ('fence', '0f00f00f'), 'fence pred, succ': ('fence 3, 1', '0f001003'),
+            'fence.i': ('fence.i', '0f100000'), 'c.nop': ('c.nop', '0100'),
+            'ebreak': ('ebreak', '73001000', 'ebreak'), 'c.ebreak': ('c.ebreak', '0290', 'ebreak'),
+        },
+    }
+    if head in fixed.get(arch, {}):
+        stmt, code, *trap = fixed[arch][head]
+        reg = 'x0' if arch == 'a64' else 'x10'
+        name = op.replace('.', '_') + ('_fields' if 'pred' in head else '')
+        return [f'@property control_{name} {arch}', f'@given {reg}', f'@encoding {code}',
+                f'@when {stmt}', f'@trap {trap[0]}' if trap else f'@ensure {reg} == old({reg})']
+    if arch == 'rv64' and op in ('c.lwsp', 'c.ldsp', 'c.swsp', 'c.sdsp'):
+        tag = f'@property control_{op.replace(".", "_")} rv64'
+        lines = [tag, '@given x10', '@memory x2 16', f'@when {op} x10, 16']
+        if op[2] == 'l':
+            expr = 'asr(old(mem1) << 32, 32)' if op == 'c.lwsp' else 'old(mem1)'
+            return lines + [f'@ensure x10 == {expr}']
+        expr = '(old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)' if op == 'c.swsp' else 'old(x10)'
+        return lines + [f'@ensure mem1 == {expr}']
+    if arch == 'rv64' and op == 'c.addi16sp':
+        return ['@property control_c_addi16sp rv64', '@given x10', '@memory x2',
+                '@when c.addi16sp -32', '@ensure x2 == old(x2) - 32']
+    if arch == 'rv64' and op == 'c.addi4spn':
+        return ['@property control_c_addi4spn rv64', '@given x10', '@memory x2',
+                '@when c.addi4spn x10, 508', '@when sub x10, x10, x2', '@ensure x10 == 508']
+    if arch == 'x64' and op == 'leave':
+        return ['@property control_leave x64', '@given rax', '@memory rsp 8',
+                '@when mov rbp, rsp', '@when add rbp, 8', '@when leave', '@when mov rax, rbp',
+                '@ensure rax == old(mem1)', '@ensure rsp == old(rsp) + 16']
+    if arch == 'rv64' and op == 'c.jr':
+        return ['@property control_c_jr rv64', '@given x10', '@exit always via x5',
+                '@when c.jr x5', '@ensure taken == 1']
+    if arch == 'rv64' and op == 'c.jalr':
+        return ['@property control_c_jalr rv64', '@given x1', '@relative x1', '@exit always via x5',
+                '@when c.jalr x5', '@ensure taken == 1', '@ensure x1 == 2']
+    if arch == 'rv64' and op == 'c.j':
+        return ['@property control_c_j rv64', '@given x10', '@exit always',
+                '@when c.j taken - $', '@ensure taken == 1']
+    if arch == 'a64' and op in ('axflag', 'xaflag'):
+        # RMIF seeds NZCV from the low nibble. Read N and V independently via CSINC.
+        z, c, v = '(old(x0) >> 2 & 1)', '(old(x0) >> 1 & 1)', '(old(x0) & 1)'
+        bits = ('0', f'{z} | {v}', f'{c} & (1 - {v})', '0') if op == 'axflag' else (
+            f'1 - ({z} | {c})', f'{z} & {c}', f'{z} | {c}', f'{z} & (1 - {c})')
+        return [f'@property control_{op} a64', '@given x0, x1, x2, x3, x4',
+                '@when rmif x0, 0, 15', f'@when {op}', '@when csinc x1, xzr, xzr, 5',
+                '@when cset.eq x2', '@when cset.hs x3', '@when csinc x4, xzr, xzr, 7',
+                *[f'@ensure x{i} == {bit}' for i, bit in enumerate(bits, 1)]]
+    return []
+
+
+def integer_properties(arch, head):
+    """Keep the oracle independent of the meaning and encoding tables."""
+    if '[' in head:
+        return memory_properties(arch, head)
+    numeric = control_properties(arch, head) or sampled_integer(arch, head) or numeric_properties(arch, head)
+    if numeric:
+        return numeric
+    op = head.split()[0]
+    width = 32 if ':wreg' in head or ':reg32' in head else 64
+    if arch == 'rv64':
+        lines = rv_integer(op)
+    elif arch == 'a64':
+        lines = arm_integer(op, width)
+    else:
+        lines = intel_integer(op, width, 'imm' in head)
+    if not lines:
+        return []
+    if op in ('rcl', 'rcr', 'shld', 'shrd') and 'imm' in head:
+        op += '_imm'
+    extra = []
+    if arch == 'x64' and op in ('adc', 'sbb'):
+        x, y = ('eax', 'ecx') if width == 32 else ('rax', 'rcx')
+        sign = '+' if op == 'adc' else '-'
+        for carry in (0, 1):
+            extra += [f'@property carry_{op}_{width}_{carry} x64', '@given rax, rcx',
+                      f'@setup cf = {carry}', f'@when {op} {x}, {y}',
+                      f'@ensure rax == (old(rax) {sign} old(rcx) {sign} {carry}) & {(1<<width)-1:#x}']
+    return [*extra, f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
+
+
+def attach_means(text, table, arch):
     """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
     lines = text.split('\n')
     out, i = [], 0
     while i < len(lines):
         line = lines[i]
+        if line.startswith('rule '):
+            out.extend(integer_properties(arch, line[5:].split('=>')[0].strip()))
         out.append(line)
         code = line.split(';')[0].strip()
         start = i
@@ -899,6 +1698,47 @@ end'''
     return T
 
 
+def rv_fp_properties(mnem):
+    """Bit-level contracts independent of the generated floating-point meanings."""
+    if mnem == 'fsgnj.s':
+        yield '@property unboxed_single rv64'
+        yield '@given x10'
+        yield '@assume (x10 >> 32) != 0xffffffff'
+        yield '@when fmv.d.x f31, x10'
+        yield '@when fsgnj.s f31, f31, f31'
+        yield '@when fmv.x.d x10, f31'
+        yield '@ensure x10 == 0xffffffff7fc00000'
+    for suffix, move_in, move_out, sign in [('s', 'fmv.w.x', 'fmv.x.w', 1 << 31),
+                                            ('d', 'fmv.d.x', 'fmv.x.d', 1 << 63)]:
+        single = suffix == 's'
+        setup = [f'{move_in} f31, x10']
+        if mnem == move_in:
+            steps = setup + ['fmv.x.d x10, f31']
+            expected = 'old(x10) | 0xffffffff00000000' if single else 'old(x10)'
+        elif mnem == move_out:
+            steps = setup + [f'{move_out} x10, f31']
+            expected = 'asr(old(x10) << 32, 32)' if single else 'old(x10)'
+        elif mnem in (f'fsgnj.{suffix}', f'fsgnjn.{suffix}', f'fsgnjx.{suffix}'):
+            steps = setup + [f'{move_in} f1, x11', f'{mnem} f31, f31, f1', 'fmv.x.d x10, f31']
+            rhs = f'(old(x11) & {sign:#x})'
+            if mnem.startswith('fsgnjx'):
+                expected = f'old(x10) ^ {rhs}'
+            else:
+                if mnem.startswith('fsgnjn'):
+                    rhs = f'({rhs} ^ {sign:#x})'
+                expected = f'(old(x10) & {sign-1:#x}) | {rhs}'
+            if single:
+                expected = f'({expected}) | 0xffffffff00000000'
+        else:
+            continue
+        yield f'@property {mnem.replace(".", "_")} rv64'
+        yield '@given x10, x11'
+        for step in steps:
+            yield f'@when {step}'
+        yield f'@ensure x10 == {expected}'
+        yield '@ensure x11 == old(x11)'
+
+
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -952,6 +1792,7 @@ def generate_rv64(cache_dir, online=False):
             def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None):
                 nonlocal total_rules
                 section_lines.append(f'@from "{from_str}"')
+                section_lines.extend(rv_fp_properties(mnem))
                 expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
                 if not asserts:
                     if pat:
@@ -1385,7 +2226,38 @@ def generate_rv64(cache_dir, online=False):
         out.extend(c_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}), total_mnems, total_rules, test_cases
+    return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}, 'rv64'), total_mnems, total_rules, test_cases
+
+
+def rv_vector_property(op, fiat, llvm):
+    # Give the three operands disjoint banks. Whole-register transfers must
+    # also start at a multiple of their register group size.
+    regs = re.findall(r'\b[vfx]\d+\b', fiat)
+    slots, guards = {}, []
+    group = re.match(r'v(?:mv|l|s)([1248])(?:r|re)', op)
+    for i, reg in enumerate(regs):
+        name = f'n{i}'
+        if reg.startswith('v'):
+            slots[reg] = f'v{{{name}+{8*(i+1)}}}'
+            guards.append(f'@assume {name} < 8')
+            if group and int(group[1]) > 1:
+                guards.append(f'@assume ({name} & {int(group[1])-1}) == 0')
+        else:
+            slots[reg] = reg[0] + '{' + name + '}'
+            guards.append(f'@assume {name} < 32')
+    def expand(stmt):
+        return re.sub(r'\b[vfx]\d+\b', lambda m: slots.get(m[0], m[0]), stmt)
+    names = [f'n{i}:u8' for i in range(len(regs))]
+    fiat, llvm = expand(fiat), expand(llvm)
+    if fiat.endswith((', -3', ', 5')) or op == 'vsetivli':
+        old = '4' if op == 'vsetivli' else fiat.split()[-1]
+        names.append('k:u8')
+        guards.append('@assume k < 32')
+        imm = '({k} - 16)' if old == '-3' else '{k}'
+        fiat, llvm = (stmt.replace(', ' + old, ', ' + imm) for stmt in (fiat, llvm))
+    return [f"@property llvm_{op.replace('.', '_')} bytes", '@given ' + ', '.join(names),
+            *guards, '@when ' + fiat, '@oracle llvm-rv64 ' + llvm,
+            '@ensure size == 4', '@ensure little == reference']
 
 
 def generate_rv64_vec(cache_dir, online=False):
@@ -1450,6 +2322,7 @@ def generate_rv64_vec(cache_dir, online=False):
         def emit_v(pat, asserts, parts, fiat_s, gas_s):
             nonlocal total_rules
             out.append(f'@from "{from_str}"')
+            out.extend(rv_vector_property(mnem, fiat_s, gas_s))
             expr = ' | '.join([f'0x{base_word:08X}'] + parts) if parts else f'0x{base_word:08X}'
             if not asserts:
                 out.append(f'rule {mnem} {pat} => emit 4, {expr}')
@@ -1639,7 +2512,7 @@ def generate_rv64_vec(cache_dir, online=False):
                 'vsetivli x5, 4, 0x0D0', 'vsetivli x5, 4, e32, m1, ta, ma',
             )
 
-    return '\n'.join(out) + '\n', len(seen), total_rules, test_cases
+    return gen_runtime_properties.attach('\n'.join(out) + '\n', 'rv64'), len(seen), total_rules, test_cases
 
 
 # ============================================================================
@@ -2201,7 +3074,7 @@ def generate_a64(cache_dir, online=False):
             out.extend(buckets[key])
             out.append('')
 
-    return attach_means('\n'.join(out), _a64_means()), len(mnem_set), len(seen_rules), test_cases
+    return attach_means('\n'.join(out), _a64_means(), 'a64'), len(mnem_set), len(seen_rules), test_cases
 
 
 A64_SIMD_FEATURES = {
@@ -2363,6 +3236,209 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
                 return (fcls, cand, fs, gs)
         return None
     return None
+
+
+def neon_lanes(op, width):
+    """Return packed meaning statements and independent per-lane assertions."""
+    count = 64 // width
+    mask = (1 << width) - 1
+    # The reference rearranges lists of lanes. The meaning indexes the original
+    # registers directly, so a wrong half or stride is visible to the proof.
+    sources = [[f'((old(x{r}) >> {i*width}) & {mask:#x})' for i in range(count)]
+               for r in (0, 1)]
+    a, b = sources
+    pair = op in ('addp', 'sminp', 'smaxp', 'uminp', 'umaxp')
+    if pair:
+        a, b = (a+b)[::2], (a+b)[1::2]
+    shuffle = op[:3] in ('zip', 'uzp', 'trn')
+    if shuffle:
+        part = int(op[-1])-1
+        interleaved = [x for ab in zip(a, b) for x in ab]
+        expected = {'zip': interleaved[part*count:(part+1)*count],
+                    'uzp': (a+b)[part::2],
+                    'trn': [x for ab in zip(a[part::2], b[part::2]) for x in ab]}[op[:3]]
+    signed = op.startswith('s') or op in ('cmge', 'cmgt')
+    body, checks = ['    packed = 0'], []
+    for i in range(count):
+        shift = i * width
+        if shuffle:
+            if op.startswith('zip'):
+                reg, index = i % 2, (part*count+i)//2
+            elif op.startswith('uzp'):
+                reg, index = i//(count//2), (2*i+part) % count
+            else:
+                reg, index = i % 2, (i & ~1) + part
+            value = f'lshr(o{reg+1}, {index*width})'
+            oracle = expected[i]
+        else:
+            for j, var in enumerate(('a', 'b')):
+                reg, index = (i//(count//2), (2*i+j) % count) if pair else (j, i)
+                bits = f'lshr(o{reg+1}, {index*width})'
+                extract = f'sext({width}, {bits})' if signed else f'{bits} & {mask:#x}'
+                body.append(f'    {var} = {extract}')
+            x, y = a[i], b[i]
+            # Bias signed values into unsigned order for comparisons. In the
+            # meaning the operands are already sign extended.
+            bias = 1 << (width-1) if signed else 0
+            lt = f'sltu({x} ^ {bias}, {y} ^ {bias})'
+            gt = f'sltu({y} ^ {bias}, {x} ^ {bias})'
+            if op in ('mul', 'addp'):
+                sign = '*' if op == 'mul' else '+'
+                value, oracle = f'a {sign} b', f'{x} {sign} {y}'
+            elif op in ('cmeq', 'cmtst', 'cmge', 'cmgt', 'cmhi', 'cmhs'):
+                cond = {'cmeq': 'a == b', 'cmtst': '(a & b) != 0', 'cmge': 'a >= b',
+                        'cmgt': 'a > b', 'cmhi': 'a > b', 'cmhs': 'a >= b'}[op]
+                value = f'0 - ({cond})'
+                oracle = {'cmeq': f'select({x} ^ {y}, 0, -1)',
+                          'cmtst': f'select({x} & {y}, -1, 0)',
+                          'cmgt': f'-{gt}', 'cmhi': f'-{gt}',
+                          'cmge': f'{lt} - 1', 'cmhs': f'{lt} - 1'}[op]
+            elif op in ('smin', 'smax', 'umin', 'umax', 'sminp', 'smaxp', 'uminp', 'umaxp'):
+                cmp = '<' if 'min' in op else '>'
+                body.append(f'    choose = 0 - (a {cmp} b)')
+                value = 'b ^ ((a ^ b) & choose)'
+                oracle = f'select({lt if cmp == "<" else gt}, {x}, {y})'
+            elif op in ('sabd', 'uabd'):
+                value = '((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)'
+                oracle = f'select({lt}, {y} - {x}, {x} - {y})'
+            elif op in ('shadd', 'uhadd', 'shsub', 'uhsub', 'srhadd', 'urhadd'):
+                sign = '-' if op.endswith('sub') else '+'
+                rounding = int(op[1] == 'r')
+                value = f'(a {sign} b + {rounding}) >> 1'
+                # For signed halving, bias both inputs. The offsets cancel
+                # for subtraction and contribute one sign bit for addition.
+                correction = bias if sign == '+' else 0
+                oracle = f'((({x} ^ {bias}) {sign} ({y} ^ {bias}) + {rounding}) >> 1) ^ {correction}'
+            else:
+                return None
+        body.append(f'    packed = packed | ((({value}) & {mask:#x}) << {shift})')
+        checks.append(f'@ensure (x2 >> {shift}) & {mask:#x} == ({oracle}) & {mask:#x}')
+    return [*body, '    o0 = packed'], checks
+
+
+def neon_arithmetic(line):
+    """Pack whole-register arithmetic in the meaning and check lanes separately."""
+    match = re.fullmatch(r'rule ([a-z0-9]+) o0:v(8b|4h|2s), o1:v\2, o2:v\2 => .*', line)
+    if not match:
+        return [line]
+    op, arr = match.groups()
+    width = {'8b': 8, '4h': 16, '2s': 32}[arr]
+    name = f'{op}_{arr}'
+    if op in ('add', 'sub'):
+        sign = '+' if op == 'add' else '-'
+        lanes = range(0, 64, width)
+        high = sum(1 << (i + width - 1) for i in lanes)
+        low = (1 << 64) - 1 - high
+        # Prevent inter-lane carry or borrow. Reconstruct the top bit of each
+        # lane from the input signs and the carry/borrow out of the low part.
+        left = f'(o1 & {low:#x})' if op == 'add' else f'(o1 | {high:#x})'
+        correction = 'o1 ^ o2' if op == 'add' else f'o1 ^ o2 ^ {high:#x}'
+        body = ['means', f'    partial = {left} {sign} (o2 & {low:#x})',
+                f'    o0 = partial ^ (({correction}) & {high:#x})', 'end']
+        checks = []
+        for shift in lanes:
+            mask = (1 << width) - 1
+            checks.append(f'@ensure (x2 >> {shift}) & {mask:#x} == '
+                         f'((old(x0) >> {shift}) {sign} (old(x1) >> {shift})) & {mask:#x}')
+        destinations = (17, 18, 19)
+    else:
+        result = neon_lanes(op, width)
+        if not result:
+            return [line]
+        statements, checks = result
+        body = ['means', *statements, 'end']
+        destinations = (17,)
+    lines = []
+    for dst in destinations:
+        lines += [f'@property lanes_{name}_{dst} a64', '@given x0, x1, x2',
+                  '@when fmov d17, x0', '@when fmov d18, x1',
+                  f'@when {op} v{dst}.{arr}, v17.{arr}, v18.{arr}', f'@when fmov x2, d{dst}']
+        lines.extend(checks)
+    # The D-register model has no upper half. Independently seed and read
+    # V19.D[1] with llvm-mc fixtures for INS V19.D[1], X0 and UMOV X0, V19.D[1].
+    lines += [f'@property upper_{name} cpu-a64', '@given x0, x1',
+              '@when fmov d17, x0', '@when fmov d18, x1',
+              '@when emit 4, 0x4e181c13', f'@when {op} v19.{arr}, v17.{arr}, v18.{arr}',
+              '@when emit 4, 0x4e183e60', '@ensure x0 == 0']
+    return [*lines, line, *body]
+
+
+def simd_encoding_property(mnem, resolved, fields, zero_cmp):
+    """Independent assembler templates share only the declared operand choices."""
+    args, fiat, llvm, classes = {}, [], [], []
+    for cls, field, fiat_fmt, llvm_fmt in resolved:
+        classes.append(cls)
+        if field not in args:
+            limit = 1 << fields[field][2]
+            if cls in ('reg', 'wreg'):
+                limit = min(limit, 31)  # X31 and W31 need instruction-specific spellings.
+            args[field] = (f'n{len(args)}', limit)
+        slot = '{' + args[field][0] + '}'
+        fiat.append(fiat_fmt.format(i=slot))
+        llvm.append(llvm_fmt.format(i=slot))
+    if zero_cmp is not None:
+        fiat.append('0')
+        llvm.append(zero_cmp)
+        classes.append('zero')
+    key = '_'.join([mnem.replace('.', '_'), *classes])
+    return [f'@property llvm_{key} bytes',
+            '@given ' + ', '.join(f'{name}:u8' for name, _ in args.values()),
+            *[f'@assume {name} < {limit}' for name, limit in args.values()],
+            f'@when {mnem} ' + ', '.join(fiat),
+            f'@oracle llvm-a64 {mnem} ' + ', '.join(llvm),
+            '@ensure size == 4', '@ensure little == reference']
+
+
+def extra_simd_property(line):
+    """Immediate shifts, consecutive lists and predicated memory operands."""
+    head = line.split('=>')[0].strip()
+    _, op, args = head.split(' ', 2)
+    pattern = args.split(', ')
+    cls = pattern[0].split(':')[1]
+    arr = cls[1:]
+    limits = [32]
+    guards = []
+    if op == 'ext':
+        limits += [32, 32, int(arr[:-1])]
+        fiat = ', '.join(f'v{{n{i}}}.{arr}' for i in range(3)) + ', {n3}'
+        llvm = fiat.replace('{n3}', '#{n3}')
+    elif args.endswith(', sh'):
+        bits = {'b': 8, 'h': 16, 's': 32, 'd': 64}[arr[-1]]
+        right = op in ('sshr', 'ushr', 'srshr', 'urshr', 'sri', 'ssra', 'usra', 'srsra', 'ursra')
+        limits += [32, bits + int(right)]
+        if right:
+            guards = ['@assume n2 > 0']
+        fiat = f'v{{n0}}.{arr}, v{{n1}}.{arr}, {{n2}}'
+        llvm = fiat.replace('{n2}', '#{n2}')
+    elif cls.startswith('v') and args.endswith('[b:reg]'):
+        # Exercise wraparound from V31 to V0.
+        regs = ', '.join(f'v{{n0+{i}}}.{arr}' for i in range(len(pattern)-1))
+        limits += [31]
+        fiat = regs + ', [x{n1}]'
+        llvm = '{ ' + regs + ' }, [x{n1}]'
+    elif cls.startswith('z') and args.endswith('[o2:reg]'):
+        limits += [8, 31]
+        pred = 'p{n1}.z' if ':pz' in args else 'p{n1}'
+        fiat = f'z{{n0}}.{arr}, {pred}, [x{{n2}}]'
+        llvm = f'{{ z{{n0}}.{arr} }}, {pred.replace(".z", "/z")}, [x{{n2}}]'
+    elif op in ('ptrue', 'ptrues'):
+        limits = [16]
+        fiat = llvm = f'p{{n0}}.{arr}'
+    elif op in ('addvl', 'addpl'):
+        limits = [31, 31, 64]
+        fiat = 'x{n0}, x{n1}, {n2} - 32'
+        llvm = 'x{n0}, x{n1}, #({n2} - 32)'
+    elif args == 'o0:reg':
+        limits = [31]
+        fiat = llvm = 'x{n0}'
+    else:
+        raise ValueError(f'unrecognized SIMD form: {head}')
+    key = f'{op}_{cls}_{len(pattern)}'
+    return [f'@property llvm_{key} bytes',
+            '@given ' + ', '.join(f'n{i}:u8' for i in range(len(limits))),
+            *[f'@assume n{i} < {bound}' for i, bound in enumerate(limits)], *guards,
+            f'@when {op} {fiat}', f'@oracle llvm-a64 {op} {llvm}',
+            '@ensure size == 4', '@ensure little == reference']
 
 
 def generate_a64_simd(cache_dir, online=False):
@@ -2587,6 +3663,8 @@ def generate_a64_simd(cache_dir, online=False):
                         rlines.append('end')
                     else:
                         rlines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}')
+                    if len(neon_arithmetic(rlines[1])) == 1:
+                        rlines[1:1] = simd_encoding_property(mnem, resolved, rem_fields, zero_cmp)
                     # Later rules win (SPEC §3.2): untyped zero-compare rules go before register-typed rules
                     if zero_cmp is not None:
                         buckets[bkey][:0] = rlines
@@ -2789,6 +3867,8 @@ def generate_a64_simd(cache_dir, online=False):
         for i in range(32):
             out.append(f'let {pfx}{i:<2d} : {cls} = {i}')
     out.extend(['', '; ---- NEON vector registers (arrangement-typed) ----', ''])
+    for arr in ('8b', '4h', '2s'):
+        out.append(f'slice v{arr} = freg[0:64] write zext')
     for arr in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
         for i in range(32):
             out.append(f'let v{i}.{arr} : v{arr} = {i}')
@@ -2814,10 +3894,14 @@ def generate_a64_simd(cache_dir, online=False):
         if buckets[key]:
             out.append(f'; ---- {title} ----')
             out.append('')
-            out.extend(buckets[key])
+            for line in buckets[key]:
+                expanded = neon_arithmetic(line)
+                if line.startswith('rule ') and len(expanded) == 1 and out[-1].startswith('@from'):
+                    out.extend(extra_simd_property(line))
+                out.extend(expanded)
             out.append('')
 
-    return '\n'.join(out) + '\n', len(mnem_set), len(seen_rules), test_cases
+    return gen_runtime_properties.attach('\n'.join(out) + '\n', 'a64'), len(mnem_set), len(seen_rules), test_cases
 
 
 # ============================================================================
@@ -3192,6 +4276,44 @@ def _x64_means():
         T[h] = full(True)
     T['lddqu'] = full(False)
     return T
+
+
+def x64_oracles(text):
+    """Keep existing execution properties, check the other public encoders against LLVM."""
+    out = []
+    attached = False
+    for line in text.split('\n'):
+        if line.startswith('@property '):
+            attached = True
+        if line.startswith('rule '):
+            head = line[5:].split('=>')[0].strip()
+            op, _, args = head.partition(' ')
+            if not attached and not op.startswith('x.'):
+                names, types, guards, operands = [], [], [], []
+                for i, arg in enumerate(args.split(', ') if args else []):
+                    name = f'n{i}'
+                    names.append(name + ':u8')
+                    cls = arg.strip('[]').split(':')[-1]
+                    types.append(('mem_' if arg.startswith('[') else '') + cls)
+                    slot = '{' + name + '}'
+                    if cls != 'imm':
+                        limit = {'xmm': 16, 'ymm': 16, 'zmm': 32, 'kreg': 8, 'reg': 16, 'reg32': 16}[cls]
+                        guards.append(f'@assume {name} < {limit}')
+                        if cls in ('reg', 'reg32'):
+                            slot = '{' + name + ':' + cls + '}'
+                        else:
+                            slot = ('k' if cls == 'kreg' else cls) + slot
+                    operands.append('[' + slot + ']' if arg.startswith('[') else slot)
+                key = '_'.join([op.replace('.', '_'), *types])
+                stmt = (op + ' ' + ', '.join(operands)).rstrip()
+                out.append(f'@property llvm_{key} bytes')
+                if names:
+                    out.append('@given ' + ', '.join(names))
+                out.extend([*guards, '@when ' + stmt, '@oracle llvm-x64 ' + stmt,
+                            '@ensure size == reference_size', '@ensure little == reference'])
+            attached = False
+        out.append(line)
+    return '\n'.join(out)
 
 
 def generate_x64(cache_dir, online=False):
@@ -3827,7 +4949,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(base_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), _x64_means()), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
+    return gen_runtime_properties.attach(x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):
@@ -4037,7 +5159,7 @@ def generate_x64_sse(cache_dir, online=False):
             out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.sse {e["m"]}, {e["w"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["b_expr"]}')
         mnem_set.add(e['mnem'])
         tests.append((e['stmt'], e['stmt'], e['ext']))
-    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+    return gen_runtime_properties.attach(x64_oracles('\n'.join(out) + '\n'), 'x64'), len(mnem_set), len(entries), tests
 
 
 def generate_x64_avx512(cache_dir, online=False):
@@ -4255,7 +5377,7 @@ def generate_x64_avx512(cache_dir, online=False):
             out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.evex {e["m"]}, {e["w"]}, {e["l2"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}')
         mnem_set.add(e['mnem'])
         tests.append((e['stmt'], e['stmt'], e['ext']))
-    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+    return x64_oracles('\n'.join(out) + '\n'), len(mnem_set), len(entries), tests
 
 
 # ============================================================================
@@ -4290,6 +5412,31 @@ def _find_encode_hex(enc, pat_regex):
     m = re.search(pat_regex, enc, re.M)
     assert m, f'pattern not found in wasm/encode.ml: {pat_regex}'
     return int(m.group(1), 16)
+
+
+def wasm_property(rule):
+    head = rule[5:].split('=>')[0].strip()
+    op, _, args = head.partition(' ')
+    names = args.split(', ') if args else []
+    prop = [f"@property record_{op.replace('.', '_')} bytes"]
+    if op == 'name':
+        return prop + ['@when name "Fiat"', '@ensure size == 5', '@ensure little == 0x7461694604']
+    if args == 't':
+        types = '112, 111' if op.startswith('ref.') else '64, 127, 126, 125, 124'
+        prop += [f'@operand ty in {types}']
+        return prop + [f'@when {op} ty', f'@ensure wasm_bytes("{op}", ty) == 1']
+    widths = {'f32.const': 32, 'f64.const': 64, 'v128.const': 64, 'i8x16.shuffle': 8}
+    if names:
+        prop.append('@given ' + ', '.join(f'{n}:u{widths.get(op, 32)}' for n in names))
+    if 'lane' in names:
+        bits = int(re.search(r'(?:load|store|^i|^f)(\d+)', op)[1])
+        prop.append(f'@assume lane < {128 // bits}')
+    if names and names[0] == 'a':
+        prop.append('@assume a < 4')
+    if op == 'i8x16.shuffle':
+        prop.extend(f'@assume {n} < 32' for n in names)
+    values = ''.join(f', old({n})' for n in names)
+    return prop + ['@when ' + head, f'@ensure wasm_bytes("{op}"{values}) == 1']
 
 
 def generate_wasm(cache_dir, online=False):
@@ -4343,6 +5490,7 @@ def generate_wasm(cache_dir, online=False):
         if mnem in existing or mnem in mnem_set:
             return
         buckets[bkey].append(f'@from "{from_str}"')
+        buckets[bkey].extend(wasm_property(rule_lines[0]))
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
@@ -4572,12 +5720,82 @@ def generate_wasm(cache_dir, online=False):
             out.extend(buckets[key])
             out.append('')
 
-    return '\n'.join(out), len(mnem_set), len(mnem_set), test_cases
+    return gen_runtime_properties.vm_properties('\n'.join(out), 'wasm'), len(mnem_set), len(mnem_set), test_cases
 
 
 # ============================================================================
 # 5. Linux eBPF generator (RFC 9669 BPF ISA)
 # ============================================================================
+
+def ebpf_property(rule):
+    """Pack the independent RFC 9669 class, operation, source and offset fields."""
+    op, *args = rule[5:].split('=>')[0].strip().split()
+    stem = op.removesuffix('32')
+    form = ' '.join(args)
+    source = 's:reg' in form
+    inputs, guards, setup = [], [], []
+    dst = src = off = imm = '0'
+    if ':reg' in form:
+        inputs.append('rd:u8')
+        guards.append('@assume rd < 10')
+        setup.append('@when let .d : reg = rd')
+        dst = 'old(rd)'
+    if source or op.startswith('ldx'):
+        inputs.append('rs:u8')
+        guards.append('@assume rs < 11')
+        setup.append('@when let .s : reg = rs')
+        src = 'old(rs)'
+    if ' v' in form or op == 'call':
+        inputs.append('k:u32')
+        imm = '(old(k) ^ 0x80000000)'
+    if '[' in form or op.startswith('j'):
+        if op == 'ja32':
+            inputs.append('dist:u32')
+            imm = '(old(dist) ^ 0x80000000)'
+            target = '$ + 8 + (dist - 2147483648) * 8'
+        else:
+            inputs.append('dist:u16')
+            off = '(old(dist) ^ 32768)'
+            target = '$ + 8 + (dist - 32768) * 8'
+    alu = 'add sub mul div or and lsh rsh neg mod xor mov arsh'.split()
+    jumps = 'ja jeq jgt jge jset jne jsgt jsge call exit jlt jle jslt jsle'.split()
+    value = '.s' if source else 'k - 2147483648'
+    if stem in jumps:
+        opcode = 16*jumps.index(stem) + (6 if op.endswith('32') else 5) + 8*source
+        if stem in ('call', 'exit'):
+            operands = '' if stem == 'exit' else value
+        else:
+            operands = target if stem == 'ja' else f'.d, {value}, {target}'
+    elif '[' in form:
+        size = {'w': 0, 'h': 8, 'b': 16, 'dw': 24}
+        if op.startswith('atomic.'):
+            opcode = 0xdb
+            imm = str({'add': 0, 'or': 64, 'and': 80, 'xor': 160, 'xchg': 225, 'cmpxchg': 241}[op[7:]])
+        elif op.startswith('ldxs'):
+            opcode = 0x81 + size[op[4:]]
+        else:
+            prefix = 'ldx' if op.startswith('ldx') else 'stx' if source else 'st'
+            opcode = {'ldx': 0x61, 'st': 0x62, 'stx': 0x63}[prefix] + size[op[len(prefix):]]
+        operands = '.d, [.s + (dist - 32768)]' if op.startswith('ldx') else f'[.d + (dist - 32768)], {value}'
+    elif op.startswith(('le', 'be', 'bswap')):
+        opcode = {'le': 0xd4, 'be': 0xdc, 'bswap': 0xd7}[op[:-2]]
+        operands, imm = '.d', op[-2:]
+    else:
+        code = {'sdiv': 'div', 'smod': 'mod', 'movsx': 'mov'}.get(stem, stem)
+        opcode = 16*alu.index(code) + (4 if op.endswith('32') else 7) + 8*source
+        operands = '.d' if code == 'neg' else f'.d, {value}'
+        if stem in ('sdiv', 'smod'):
+            off = '1'
+        if stem == 'movsx':
+            guards.append('@operand width in 8, 16' + (', 32' if op == 'movsx' else ''))
+            operands += ', width'
+            off = 'width'
+    name = op.replace('.', '_') + ('_reg' if source else '')
+    return [f'@property fields_{name} bytes', *(['@given ' + ', '.join(inputs)] if inputs else []),
+            *guards, *setup, f'@when {op} {operands}'.rstrip(), '@ensure size == 8',
+            f'@ensure byte(0) == {opcode:#x}', f'@ensure byte(1) == {dst} | ({src} << 4)',
+            f'@ensure word(0) >> 16 == {off}', f'@ensure word(4) == {imm}']
+
 
 def generate_ebpf(cache_dir=None, online=False):
     """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
@@ -4744,7 +5962,12 @@ def generate_ebpf(cache_dir=None, online=False):
                   [(f'{mnem} [r1 + 8], r2', gas_s, 'atomic')])
     out.append('')
 
-    return '\n'.join(out), len(mnem_set), rules, tests
+    annotated = []
+    for line in out:
+        if line.startswith('rule '):
+            annotated.extend(ebpf_property(line))
+        annotated.append(line)
+    return gen_runtime_properties.vm_properties('\n'.join(annotated), 'ebpf'), len(mnem_set), rules, tests
 
 
 # ============================================================================
@@ -4806,6 +6029,14 @@ def generate_spirv(cache_dir=None, online=False):
         head_word = f'({wc} << 16) | {opcode}'
         sec = buckets.setdefault(cls or 'Core', [])
         sec.append(f'@from "Khronos SPIR-V Unified Spec, §3.42 {cls or "Core"} ({opname}: opcode {opcode})"')
+        sec.append(f'@property record_{opname} bytes')
+        args = [f'n{i}' for i in range(len(pnames))]
+        if args:
+            sec.append('@given ' + ', '.join(f'{n}:u32' for n in args))
+        sec += [('@when ' + opname + ' ' + ', '.join(args)).rstrip(),
+                f'@ensure size == {wc * 4}',
+                f'@ensure word(0) == ({wc} << 16) | spirv_opcode("{opname}")']
+        sec.extend(f'@ensure word({4*(i+1)}) == old({n})' for i, n in enumerate(args))
         if pnames:
             pat = ', '.join(pnames)
             sec.append(f'rule {opname} {pat} => emit 4, {head_word}, {pat}')
@@ -4841,6 +6072,67 @@ def generate_spirv(cache_dir=None, online=False):
 
 AIR_INST_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/IR/Instruction.def'
 AIR_BC_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/Bitcode/LLVMBitCodes.h'
+
+
+def air_property(op):
+    # LLVM 13 bitcode records use backwards SSA distances, except for the
+    # signed PHI operands. Vary the next value across VBR group boundaries.
+    casts = 'trunc zext sext fptoui fptosi uitofp sitofp fptrunc fpext ptrtoint inttoptr bitcast addrspacecast'.split()
+    alu = 'add sub mul udiv sdiv urem srem shl lshr ashr and or xor'.split()
+    if op in casts:
+        ty = {'trunc': 8, 'uitofp': 3, 'sitofp': 3, 'inttoptr': 4, 'bitcast': 3}.get(op, 1)
+        args, record = f'.out, 35, {ty}', f'3, 3, A, {ty}, {casts.index(op)}'
+    elif op in alu or op in ('fadd', 'fsub', 'fmul', 'fdiv', 'frem'):
+        code = {'fdiv': 4, 'frem': 6}.get(op)
+        if code is None:
+            code = alu.index(op.removeprefix('f'))
+        args, record = '.out, 35, 36', f'2, 3, A, B, {code}'
+    else:
+        args, record = {
+            'icmp': ('.out, 32, 35, 36', '28, 3, A, B, 32'),
+            'fcmp': ('.out, 4, 35, 36', '28, 3, A, B, 4'),
+            'fneg': ('.out, 35', '56, 2, A, 0'),
+            'select': ('.out, 37, 35, 36', '29, 3, A, B, C'),
+            'guard': ('37', '11, 3, 1, 299, C'),
+            'br': ('n', '11, 1, old(n)'),
+            'cbr': ('37, n, n + 1', '11, 3, old(n), old(n)+1, C'),
+            'phi': ('.out, air.i32, 35, 1, 36, 2', '16, 5, 1, 2 * A, 1, 2 * B, 2'),
+            'load': ('.out, 34, 35', '3, 3, A, 2, 1, 43, 4, 0, 1, A+2, 1, 20, 4, 1, 1, 3, 0'),
+            'store': ('34, 35, 36', '3, 3, A, 2, 1, 43, 4, 0, 1, A+2, 1, 44, 4, 1, B+2, 3, 0'),
+            'ret': ('', '10, 0'), 'unreachable': ('', '15, 0'),
+            'fence': ('5, 1', '36, 2, 5, 1'),
+            'freeze': ('.out, 35, 1', '58, 1, A'),
+            'extractelement': ('.out, 35, 36, 1', '6, 2, A, B'),
+            'insertelement': ('.out, 35, 36, 37, 1', '7, 3, A, B, C'),
+            'shufflevector': ('.out, 35, 36, 37, 1', '8, 3, A, B, C'),
+            'extractvalue': ('.out, 35, n, 1', '26, 2, A, old(n)'),
+            'insertvalue': ('.out, 35, 36, n, 1', '27, 3, A, B, old(n)'),
+            'alloca': ('.out, 1, 1, n, 4', '19, 4, 1, 1, old(n), 4'),
+            'getelementptr': ('.out, 1, 1, 34, 35', '43, 4, 1, 1, A+1, A'),
+            'atomicrmw': ('.out, 34, 35, 1, 0, 5, 1, 1', '59, 6, A+1, A, 1, 0, 5, 1'),
+            'cmpxchg': ('.out, 34, 35, 36, 0, 5, 1, 1', '46, 6, A+1, A, B, 0, 5, 1'),
+        }[op]
+    lines = [f'@property bitcode_{op} bytes']
+    if op not in ('ret', 'unreachable', 'fence'):
+        lines += ['@given n:u8', '@when ghost air_state[1] = 64 + n']
+    lines += ['@when ghost air_bc[0] = 0', '@when ghost air_bc[1] = 0', '@when ghost air_bc[3] = $',
+              '@when ghost air_state[2] = 2', '@when ghost air_state[4] = 0']
+    if 'A' in record or 'B' in record:
+        ty = 'air.f32' if op in ('fadd', 'fsub', 'fmul', 'fdiv', 'frem', 'fcmp', 'fneg', 'fptosi', 'fptoui', 'fptrunc', 'fpext') else 'air.i32'
+        lines += [f'@when ghost air_value_type[35] = {ty}', f'@when ghost air_value_type[36] = {ty}']
+    if 'C' in record:
+        lines.append('@when ghost air_value_type[37] = air.i1')
+    if op in ('br', 'cbr', 'guard', 'phi'):
+        lines += ['@when ghost air_summary[1] = 300', '@when ghost air_state[5] = 1']
+    if op == 'phi':
+        lines += ['@when ghost air_summary[2] = 320', '@when ghost air_state[8] = 1']
+    if op in ('load', 'store', 'getelementptr', 'atomicrmw', 'cmpxchg'):
+        lines += ['@when ghost air_state[0] = 1', '@when ghost air_value_type[34] = 4',
+                  '@when ghost air_arg_access[0] = air.read_write']
+    for i, name in enumerate('ABC'):
+        record = record.replace(name, f'(old(n)+{29-i})')
+    return lines + [f'@when air.{op} {args}'.rstrip(), '@when air.bc.align',
+                    f'@ensure air_records({record}) == 1']
 
 
 def generate_air(cache_dir=None, online=False):
@@ -5052,7 +6344,98 @@ def generate_air(cache_dir=None, online=False):
         rules += 1
         tests.append(f'air.{extra}')
 
-    return '\n'.join(out), len(mnems), rules, tests
+    annotated = []
+    for line in out:
+        if line.startswith('rule air.') and not line.startswith('rule air.cast.raw'):
+            annotated.extend(air_property(line.split()[1][4:]))
+        annotated.append(line)
+    return '\n'.join(annotated), len(mnems), rules, tests
+
+
+# Small wire-format examples for variable-length records (§5.7). Keep the
+# expected fields independent of record_encodings' Fiat implementation.
+# a and b vary over SSA/type indices, including multi-byte ULEBs.
+TILE_RECORDS = {
+    'assume_div_by': ('a, b, div_by, 8', 'a 8 8 0 b'),
+    'assume_same_elements': ('a, b, same_elements, [(2)]', 'a 9 1 2 0 0 0 0 0 0 0 b'),
+    'assume_bounded': ('a, b, bounded, 3, -2, 5', 'a 12 3 3 10 b'),
+    'atomic_castko': ('a, 4, 1, 2, b, 6, 7, 8, -1', 'a 4 1 1 2 b 6 7 8'),
+    'atomic_rmwtko': ('a, 4, 1, 2, 3, b, 6, -1, 7', 'a 4 2 1 2 3 b 6 7'),
+    'break': ('[(a) (b)]', '0 2 a b'),
+    'constant': ('a, b', 'a b'),
+    'continue': ('[(a) (b)]', '0 2 a b'),
+    'extract': ('a, b, [(3) (4)]', '1 a 3 b 3 4'),
+    'for': ('[(a)], 1, 8, 2, [(b)], 1', '1 a 1 4 1 8 2 b 1'),
+    'get_global': ('a, b', 'a b'),
+    'get_index_space_shape': ('[(a) (3)], b', '2 a 3 b'),
+    'get_tensor_shape': ('[(a) (3)], b', '2 a 3 b'),
+    'if': ('[(a)], b', '1 a b 2'),
+    'join_tokens': ('a, [(b) (3)]', '1 a 2 b 3'),
+    'load_ptr_tko': ('a, 4, 1, 2, [], b, 6, 7, -1', 'a 4 13 1 2 b 6 7'),
+    'load_view_tko': ('a, 4, 0, -1, [], [(1)], b, [(6)], 7', '2 a 4 4 0 1 1 b 1 6 7'),
+    'loop': ('[(a)], [(b)]', '1 a 1 b 1'),
+    'make_tensor_view': ('a, b, [(2) (3)], [(4) (5)]', '1 a b 2 2 3 2 4 5'),
+    'permute': ('a, b, [(1) (0)]', 'a 2 1 0 0 0 0 0 0 0 b'),
+    'print_tko_legacy': ('a, [(b)]', '0 a 1 b'),
+    'print_tko': ('a, 3, [(b)], 4', '1 a 1 3 1 b 4'),
+    'reduce': ('[(a)], 2, [(0)], [(b)]', '1 a 2 1 0 1 b 1'),
+    'return': ('[(a) (b)]', '0 2 a b'),
+    'scan': ('[(a)], 2, 1, [(0)], [(b)]', '1 a 2 1 1 0 1 b 1'),
+    'store_ptr_tko': ('a, 3, 1, [], b, 4, 5, -1', 'a 5 3 1 b 4 5'),
+    'store_view_tko': ('a, 0, -1, [], [(0)], b, 3, [(4)], 5', '1 a 4 0 1 0 b 3 1 4 5'),
+    'yield': ('[(a) (b)]', '0 2 a b'),
+    'alloca': ('a, b, 16, 1', 'a 1 b 16'),
+    'atomic_red_view_tko': ('a, 1, 0, 2, [(1)], b, [(3)], 4, 5', '1 a 1 1 0 2 1 1 b 1 3 4 5'),
+    'insert': ('a, b, 3, [(4)]', '1 a 3 b 3 4'),
+    'gdc_launch_dependents_tko': ('a, b', 'a 1 b'),
+    'gdc_wait_tko': ('a, b', 'a 1 b'),
+    'multimem_load_reduce_view_tko': ('a, 4, 1, 2, 3, [(1)], b, [(6)], 7', '2 a 4 3 1 2 3 1 1 b 1 6 7'),
+    'multimem_reduce_view_tko': ('a, 1, 2, 3, [(1)], b, 4, [(6)], 7', '1 a 1 1 2 3 1 1 b 4 1 6 7'),
+    'multimem_store_view_tko': ('a, 0, -1, [(0)], b, 4, [(6)], 7', '1 a 2 0 1 0 b 4 1 6 7'),
+    'preview.call': ('[(a)], 3, [(b)], 0, [], [], []', '1 a 0 3 0 1 b'),
+}
+
+
+def tile_record_property(opcode, pattern):
+    name = opcode.head.removeprefix('tileir.')
+    if name == 'assume':
+        name += '_' + pattern.split('"')[1]
+    if pattern == 'message, values':
+        name += '_legacy'
+    args, fields = TILE_RECORDS[name]
+    expected = ', '.join(f'old({v})' if v in ('a', 'b') else v for v in fields.split())
+    return [f"@property tile_{name.replace('.', '_')} bytes", '@given a:u32, b:u32',
+            f'@when ghost tileir_version[0] = {3329 if name.endswith("_legacy") else 3333}',
+            f'@when ghost tileir_version[1] = {int(opcode.family == "Preview")}',
+            f'@when {opcode.head} {args}',
+            f'@ensure uleb_fields({opcode.value}, {expected}) == 1']
+
+
+def tile_fixed_property(encoding, minor):
+    args, inputs, assumptions, expected, flags = [], [], [], [], []
+    for i, (_, kind, values) in enumerate(encoding.fields):
+        var = f'n{i}'
+        if values and (len(values) == 1 or values[0] != 0):
+            args.append(str(values[-1]))
+            expected.append(args[-1])
+            continue
+        args.append(var)
+        inputs.append(var + (':u8' if values else ':u32'))
+        if values:
+            limit = next(n for n in range(max(values) + 2) if n not in values)
+            assumptions.append(f'@assume {var} < {limit}')
+        if kind == 'unit':
+            flags.append(f'(old({var}) << {len(flags)})')
+        else:
+            expected.append(f'old({var})')
+    if flags:
+        expected.insert(len(encoding.results), ' | '.join(flags))
+    op = encoding.opcode
+    given = ['@given ' + ', '.join(inputs)] if inputs else []
+    return [f'@property tile_{op.mnemonic}_{minor} bytes', *given, *assumptions,
+            f'@when ghost tileir_version[0] = {3328 + minor}',
+            (f'@when tileir.{op.mnemonic} ' + ', '.join(args)).rstrip(),
+            '@ensure uleb_fields(' + ', '.join([str(op.value), *expected]) + ') == 1']
 
 
 def generate_tileir(cache_dir=None, online=False):
@@ -5083,6 +6466,7 @@ def generate_tileir(cache_dir=None, online=False):
             out.append('@says "explicit attributes in TableGen order, before SSA operand indices"')
         out += [
             f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            *tile_fixed_property(encoding, high),
             f'rule {head}' + (' ' + ', '.join(names) if names else ''),
         ]
         out.append(f'    tileir.field.version {low}, {high}')
@@ -5126,6 +6510,7 @@ def generate_tileir(cache_dir=None, online=False):
         out.extend([
             '@says "encode the operation header and its opcode-specific fields"',
             f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            *tile_record_property(opcode, pattern),
             f'rule {head} {pattern}',
             *guards,
             f'    tileir.uleb 0x{opcode.value:x}',

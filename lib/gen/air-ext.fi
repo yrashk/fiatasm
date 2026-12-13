@@ -25,6 +25,19 @@ let air.fcmp.une = 14
 ; ---- Unary & Floating-Point Compare (LLVMBitCodes.h) ----
 
 @from "LLVM Language Reference, fneg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNOP=56, UNOP_FNEG=0)"
+@property bitcode_fneg bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fneg .out, 35
+@when air.bc.align
+@ensure air_records(56, 2, (old(n)+29), 0) == 1
 rule air.fneg out, a
     air.in.body
     air.require a, air.f32
@@ -34,6 +47,19 @@ rule air.fneg out, a
 end
 
 @from "LLVM Language Reference, fcmp Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMP2=28)"
+@property bitcode_fcmp bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fcmp .out, 4, 35, 36
+@when air.bc.align
+@ensure air_records(28, 3, (old(n)+29), (old(n)+28), 4) == 1
 rule air.fcmp out, predicate, a, b
     air.in.body
     assert (predicate >= air.fcmp.oeq) & (predicate <= air.fcmp.une), "invalid AIR float predicate"
@@ -57,46 +83,246 @@ rule air.cast.raw out, val, dest_ty, opc
 end
 
 @from "LLVM Language Reference, trunc Instruction; LLVMBitCodes.h (CAST_TRUNC=0)"
+@property bitcode_trunc bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.trunc .out, 35, 8
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 8, 0) == 1
 rule air.trunc out, val, dest_ty => air.cast.raw out, val, dest_ty, 0
 @from "LLVM Language Reference, zext Instruction; LLVMBitCodes.h (CAST_ZEXT=1)"
+@property bitcode_zext bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.zext .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 1) == 1
 rule air.zext out, val, dest_ty => air.cast.raw out, val, dest_ty, 1
 @from "LLVM Language Reference, sext Instruction; LLVMBitCodes.h (CAST_SEXT=2)"
+@property bitcode_sext bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.sext .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 2) == 1
 rule air.sext out, val, dest_ty => air.cast.raw out, val, dest_ty, 2
 @from "LLVM Language Reference, fptoui Instruction; LLVMBitCodes.h (CAST_FPTOUI=3)"
+@property bitcode_fptoui bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fptoui .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 3) == 1
 rule air.fptoui out, val, dest_ty => air.cast.raw out, val, dest_ty, 3
 @from "LLVM Language Reference, fptosi Instruction; LLVMBitCodes.h (CAST_FPTOSI=4)"
+@property bitcode_fptosi bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fptosi .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 4) == 1
 rule air.fptosi out, val, dest_ty => air.cast.raw out, val, dest_ty, 4
 @from "LLVM Language Reference, uitofp Instruction; LLVMBitCodes.h (CAST_UITOFP=5)"
+@property bitcode_uitofp bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.uitofp .out, 35, 3
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 3, 5) == 1
 rule air.uitofp out, val, dest_ty => air.cast.raw out, val, dest_ty, 5
 @from "LLVM Language Reference, sitofp Instruction; LLVMBitCodes.h (CAST_SITOFP=6)"
+@property bitcode_sitofp bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.sitofp .out, 35, 3
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 3, 6) == 1
 rule air.sitofp out, val, dest_ty => air.cast.raw out, val, dest_ty, 6
 @from "LLVM Language Reference, fptrunc Instruction; LLVMBitCodes.h (CAST_FPTRUNC=7)"
+@property bitcode_fptrunc bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fptrunc .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 7) == 1
 rule air.fptrunc out, val, dest_ty => air.cast.raw out, val, dest_ty, 7
 @from "LLVM Language Reference, fpext Instruction; LLVMBitCodes.h (CAST_FPEXT=8)"
+@property bitcode_fpext bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fpext .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 8) == 1
 rule air.fpext out, val, dest_ty => air.cast.raw out, val, dest_ty, 8
 @from "LLVM Language Reference, ptrtoint Instruction; LLVMBitCodes.h (CAST_PTRTOINT=9)"
+@property bitcode_ptrtoint bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.ptrtoint .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 9) == 1
 rule air.ptrtoint out, val, dest_ty => air.cast.raw out, val, dest_ty, 9
 @from "LLVM Language Reference, inttoptr Instruction; LLVMBitCodes.h (CAST_INTTOPTR=10)"
+@property bitcode_inttoptr bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.inttoptr .out, 35, 4
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 4, 10) == 1
 rule air.inttoptr out, val, dest_ty => air.cast.raw out, val, dest_ty, 10
 @from "LLVM Language Reference, bitcast Instruction; LLVMBitCodes.h (CAST_BITCAST=11)"
+@property bitcode_bitcast bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.bitcast .out, 35, 3
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 3, 11) == 1
 rule air.bitcast out, val, dest_ty => air.cast.raw out, val, dest_ty, 11
 @from "LLVM Language Reference, addrspacecast Instruction; LLVMBitCodes.h (CAST_ADDRSPACECAST=12)"
+@property bitcode_addrspacecast bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.addrspacecast .out, 35, 1
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 1, 12) == 1
 rule air.addrspacecast out, val, dest_ty => air.cast.raw out, val, dest_ty, 12
 
 ; ---- Vector, Aggregate, Memory, Atomic & Terminator Operations ----
 
 @from "LLVM Language Reference, unreachable Instruction; LLVMBitCodes.h (FUNC_CODE_INST_UNREACHABLE=15)"
+@property bitcode_unreachable bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when air.unreachable
+@when air.bc.align
+@ensure air_records(15, 0) == 1
 rule air.unreachable
     air.in.body
     air.bc.head 15, 0
     ghost air_state[4] = 1
 end
 @from "LLVM Language Reference, fence Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FENCE=36)"
+@property bitcode_fence bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when air.fence 5, 1
+@when air.bc.align
+@ensure air_records(36, 2, 5, 1) == 1
 rule air.fence ordering, syncscope
     air.in.body
     air.bc.rec 36, ordering, syncscope
 end
 @from "LLVM Language Reference, freeze Instruction; LLVMBitCodes.h (FUNC_CODE_INST_FREEZE=58)"
+@property bitcode_freeze bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.freeze .out, 35, 1
+@when air.bc.align
+@ensure air_records(58, 1, (old(n)+29)) == 1
 rule air.freeze out, val, ty
     air.in.body
     let .next = air_state[1]
@@ -104,6 +330,19 @@ rule air.freeze out, val, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, extractelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTELT=6)"
+@property bitcode_extractelement bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.extractelement .out, 35, 36, 1
+@when air.bc.align
+@ensure air_records(6, 2, (old(n)+29), (old(n)+28)) == 1
 rule air.extractelement out, vec, idx, ty
     air.in.body
     let .next = air_state[1]
@@ -111,6 +350,20 @@ rule air.extractelement out, vec, idx, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, insertelement Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTELT=7)"
+@property bitcode_insertelement bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_value_type[37] = air.i1
+@when air.insertelement .out, 35, 36, 37, 1
+@when air.bc.align
+@ensure air_records(7, 3, (old(n)+29), (old(n)+28), (old(n)+27)) == 1
 rule air.insertelement out, vec, val, idx, ty
     air.in.body
     let .next = air_state[1]
@@ -118,6 +371,20 @@ rule air.insertelement out, vec, val, idx, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, shufflevector Instruction; LLVMBitCodes.h (FUNC_CODE_INST_SHUFFLEVEC=8)"
+@property bitcode_shufflevector bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_value_type[37] = air.i1
+@when air.shufflevector .out, 35, 36, 37, 1
+@when air.bc.align
+@ensure air_records(8, 3, (old(n)+29), (old(n)+28), (old(n)+27)) == 1
 rule air.shufflevector out, v1, v2, mask, ty
     air.in.body
     let .next = air_state[1]
@@ -125,6 +392,19 @@ rule air.shufflevector out, v1, v2, mask, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, extractvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_EXTRACTVAL=26)"
+@property bitcode_extractvalue bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.extractvalue .out, 35, n, 1
+@when air.bc.align
+@ensure air_records(26, 2, (old(n)+29), old(n)) == 1
 rule air.extractvalue out, agg, idx, ty
     air.in.body
     let .next = air_state[1]
@@ -132,6 +412,19 @@ rule air.extractvalue out, agg, idx, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, insertvalue Instruction; LLVMBitCodes.h (FUNC_CODE_INST_INSERTVAL=27)"
+@property bitcode_insertvalue bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.insertvalue .out, 35, 36, n, 1
+@when air.bc.align
+@ensure air_records(27, 3, (old(n)+29), (old(n)+28), old(n)) == 1
 rule air.insertvalue out, agg, val, idx, ty
     air.in.body
     let .next = air_state[1]
@@ -139,12 +432,39 @@ rule air.insertvalue out, agg, val, idx, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, alloca Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ALLOCA=19)"
+@property bitcode_alloca bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when air.alloca .out, 1, 1, n, 4
+@when air.bc.align
+@ensure air_records(19, 4, 1, 1, old(n), 4) == 1
 rule air.alloca out, ty, count_ty, count, align
     air.in.body
     air.bc.rec 19, ty, count_ty, count, align
     air.ssa out, ty
 end
 @from "LLVM Language Reference, getelementptr Instruction; LLVMBitCodes.h (FUNC_CODE_INST_GEP=43)"
+@property bitcode_getelementptr bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_state[0] = 1
+@when ghost air_value_type[34] = 4
+@when ghost air_arg_access[0] = air.read_write
+@when air.getelementptr .out, 1, 1, 34, 35
+@when air.bc.align
+@ensure air_records(43, 4, 1, 1, (old(n)+29)+1, (old(n)+29)) == 1
 rule air.getelementptr out, inbounds, ty, ptr, idx
     air.in.body
     let .next = air_state[1]
@@ -152,6 +472,22 @@ rule air.getelementptr out, inbounds, ty, ptr, idx
     air.ssa out, ty
 end
 @from "LLVM Language Reference, atomicrmw Instruction; LLVMBitCodes.h (FUNC_CODE_INST_ATOMICRMW=59)"
+@property bitcode_atomicrmw bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_state[0] = 1
+@when ghost air_value_type[34] = 4
+@when ghost air_arg_access[0] = air.read_write
+@when air.atomicrmw .out, 34, 35, 1, 0, 5, 1, 1
+@when air.bc.align
+@ensure air_records(59, 6, (old(n)+29)+1, (old(n)+29), 1, 0, 5, 1) == 1
 rule air.atomicrmw out, ptr, val, op, vol, ord, scope, ty
     air.in.body
     let .next = air_state[1]
@@ -161,6 +497,22 @@ rule air.atomicrmw out, ptr, val, op, vol, ord, scope, ty
     air.ssa out, ty
 end
 @from "LLVM Language Reference, cmpxchg Instruction; LLVMBitCodes.h (FUNC_CODE_INST_CMPXCHG=46)"
+@property bitcode_cmpxchg bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_state[0] = 1
+@when ghost air_value_type[34] = 4
+@when ghost air_arg_access[0] = air.read_write
+@when air.cmpxchg .out, 34, 35, 36, 0, 5, 1, 1
+@when air.bc.align
+@ensure air_records(46, 6, (old(n)+29)+1, (old(n)+29), (old(n)+28), 0, 5, 1) == 1
 rule air.cmpxchg out, ptr, cmp, val, vol, succ_ord, scope, ty
     air.in.body
     let .next = air_state[1]

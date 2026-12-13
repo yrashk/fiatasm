@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, proofs, models, ssa, means, ports]
+        suite: [core, proofs, models, ssa, means, ports, properties-1, properties-2, properties-3]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -56,14 +56,14 @@ jobs:
           sudo apt-get update -qq
           packages=(z3)
           case "${{ matrix.suite }}" in
-            means|ssa|proofs) packages+=(qemu-user-static) ;;
+            means|ssa|proofs|properties-*) packages+=(qemu-user-static) ;;
           esac
           sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           python3 -m pip install --break-system-packages -q unicorn z3-solver
       # A piped crash handler ignores RLIMIT_CORE. Hundreds of expected guest
       # traps would each start it on this disposable GitHub-hosted runner.
       - name: Let QEMU's zero core limit take effect
-        if: matrix.suite == 'means'
+        if: matrix.suite == 'means' || startsWith(matrix.suite, 'properties-')
         run: sudo sysctl -w kernel.core_pattern=core
       # Learned decoder tables (docs/SIMULATOR.md 2.1). Each file is keyed inside by the library text and the fiat
       # binary, so an older cache only saves what still matches; the rest is learned again.
@@ -77,9 +77,14 @@ jobs:
       - name: Run Linux checks
         env:
           AIR_LLVM_BIN: /usr/lib/llvm-18/bin
+          SUITE: ${{ matrix.suite }}
         run: |
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
-          make -j3 --output-sync=target check-${{ matrix.suite }}
+          case "$SUITE" in
+            proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
+            properties-*) make -j3 propertycheck-positive PROPERTY_SHARD="${SUITE#properties-}/3" ;;
+            *) make -j3 --output-sync=target "check-$SUITE" ;;
+          esac
           # keep only the tables this run loaded or learned (fiatm touches a file it loads)
           find build/fiatm-cache -type f ! -newer build/fiatm-cache.start -delete
       # One writer for the shared cache. Core exercises all three decoders.

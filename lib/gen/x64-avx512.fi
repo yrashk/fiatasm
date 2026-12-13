@@ -68,272 +68,1424 @@ rule x.evex.i8 m, w, l2, pp, op, r, v, b, imm
 end
 
 @from "Intel SDM Vol 2A–2C (VALIGND, Intel XED AVX512EVEX)"
+@property llvm_valignd_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when valignd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 valignd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule valignd o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x03, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VALIGNQ, Intel XED AVX512EVEX)"
+@property llvm_valignq_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when valignq zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 valignq zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule valignq o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x03, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VCVTPS2PH, Intel XED AVX512EVEX)"
+@property llvm_vcvtps2ph_ymm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vcvtps2ph ymm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vcvtps2ph ymm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtps2ph o0:ymm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x1D, o2, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (VEXTRACTF32X4, Intel XED AVX512EVEX)"
+@property llvm_vextractf32x4_xmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vextractf32x4 xmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vextractf32x4 xmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vextractf32x4 o0:xmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x19, o2, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (VEXTRACTF64X4, Intel XED AVX512EVEX)"
+@property llvm_vextractf64x4_ymm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vextractf64x4 ymm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vextractf64x4 ymm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vextractf64x4 o0:ymm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x1B, o2, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (VEXTRACTI32X4, Intel XED AVX512EVEX)"
+@property llvm_vextracti32x4_xmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vextracti32x4 xmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vextracti32x4 xmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vextracti32x4 o0:xmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x39, o2, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (VEXTRACTI64X4, Intel XED AVX512EVEX)"
+@property llvm_vextracti64x4_ymm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vextracti64x4 ymm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vextracti64x4 ymm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vextracti64x4 o0:ymm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x3B, o2, 0, o0, imm
 @from "Intel SDM Vol 2A–2C (VFIXUPIMMPD, Intel XED AVX512EVEX)"
+@property llvm_vfixupimmpd_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vfixupimmpd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vfixupimmpd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vfixupimmpd o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x54, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VFIXUPIMMPS, Intel XED AVX512EVEX)"
+@property llvm_vfixupimmps_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vfixupimmps zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vfixupimmps zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vfixupimmps o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x54, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VFIXUPIMMSD, Intel XED AVX512EVEX)"
+@property llvm_vfixupimmsd_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vfixupimmsd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vfixupimmsd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vfixupimmsd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x55, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VFIXUPIMMSS, Intel XED AVX512EVEX)"
+@property llvm_vfixupimmss_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vfixupimmss xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vfixupimmss xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vfixupimmss o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x55, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTPD, Intel XED AVX512EVEX)"
+@property llvm_vgetmantpd_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vgetmantpd zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vgetmantpd zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetmantpd o0:zmm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x26, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTPS, Intel XED AVX512EVEX)"
+@property llvm_vgetmantps_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vgetmantps zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vgetmantps zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetmantps o0:zmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x26, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTSD, Intel XED AVX512EVEX)"
+@property llvm_vgetmantsd_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vgetmantsd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vgetmantsd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetmantsd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x27, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VGETMANTSS, Intel XED AVX512EVEX)"
+@property llvm_vgetmantss_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vgetmantss xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vgetmantss xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetmantss o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x27, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTF32X4, Intel XED AVX512EVEX)"
+@property llvm_vinsertf32x4_zmm_zmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 16
+@when vinsertf32x4 zmm{n0}, zmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vinsertf32x4 zmm{n0}, zmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vinsertf32x4 o0:zmm, o2:zmm, o3:xmm, imm => x.evex.i8 3, 0, 2, 1, 0x18, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTF64X4, Intel XED AVX512EVEX)"
+@property llvm_vinsertf64x4_zmm_zmm_ymm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 16
+@when vinsertf64x4 zmm{n0}, zmm{n1}, ymm{n2}, {n3}
+@oracle llvm-x64 vinsertf64x4 zmm{n0}, zmm{n1}, ymm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vinsertf64x4 o0:zmm, o2:zmm, o3:ymm, imm => x.evex.i8 3, 1, 2, 1, 0x1A, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTI32X4, Intel XED AVX512EVEX)"
+@property llvm_vinserti32x4_zmm_zmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 16
+@when vinserti32x4 zmm{n0}, zmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vinserti32x4 zmm{n0}, zmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vinserti32x4 o0:zmm, o2:zmm, o3:xmm, imm => x.evex.i8 3, 0, 2, 1, 0x38, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VINSERTI64X4, Intel XED AVX512EVEX)"
+@property llvm_vinserti64x4_zmm_zmm_ymm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 16
+@when vinserti64x4 zmm{n0}, zmm{n1}, ymm{n2}, {n3}
+@oracle llvm-x64 vinserti64x4 zmm{n0}, zmm{n1}, ymm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vinserti64x4 o0:zmm, o2:zmm, o3:ymm, imm => x.evex.i8 3, 1, 2, 1, 0x3A, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPCMPD, Intel XED AVX512EVEX)"
+@property llvm_vpcmpd_kreg_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vpcmpd k{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpcmpd k{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcmpd o0:kreg, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x1F, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPCMPQ, Intel XED AVX512EVEX)"
+@property llvm_vpcmpq_kreg_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vpcmpq k{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpcmpq k{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcmpq o0:kreg, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x1F, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPCMPUD, Intel XED AVX512EVEX)"
+@property llvm_vpcmpud_kreg_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vpcmpud k{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpcmpud k{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcmpud o0:kreg, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x1E, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPCMPUQ, Intel XED AVX512EVEX)"
+@property llvm_vpcmpuq_kreg_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vpcmpuq k{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpcmpuq k{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcmpuq o0:kreg, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x1E, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPROLD, Intel XED AVX512EVEX)"
+@property llvm_vprold_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vprold zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vprold zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprold o0:zmm, o2:zmm, imm => x.evex.i8 1, 0, 2, 1, 0x72, 1, o0, o2, imm
 @from "Intel SDM Vol 2A–2C (VPROLQ, Intel XED AVX512EVEX)"
+@property llvm_vprolq_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vprolq zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vprolq zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprolq o0:zmm, o2:zmm, imm => x.evex.i8 1, 1, 2, 1, 0x72, 1, o0, o2, imm
 @from "Intel SDM Vol 2A–2C (VPRORD, Intel XED AVX512EVEX)"
+@property llvm_vprord_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vprord zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vprord zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprord o0:zmm, o2:zmm, imm => x.evex.i8 1, 0, 2, 1, 0x72, 0, o0, o2, imm
 @from "Intel SDM Vol 2A–2C (VPRORQ, Intel XED AVX512EVEX)"
+@property llvm_vprorq_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vprorq zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vprorq zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprorq o0:zmm, o2:zmm, imm => x.evex.i8 1, 1, 2, 1, 0x72, 0, o0, o2, imm
 @from "Intel SDM Vol 2A–2C (VPSRAQ, Intel XED AVX512EVEX)"
+@property llvm_vpsraq_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpsraq zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vpsraq zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpsraq o0:zmm, o2:zmm, imm => x.evex.i8 1, 1, 2, 1, 0x72, 4, o0, o2, imm
 @from "Intel SDM Vol 2A–2C (VPTERNLOGD, Intel XED AVX512EVEX)"
+@property llvm_vpternlogd_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpternlogd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpternlogd zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpternlogd o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x25, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VPTERNLOGQ, Intel XED AVX512EVEX)"
+@property llvm_vpternlogq_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpternlogq zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vpternlogq zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vpternlogq o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x25, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VRNDSCALEPD, Intel XED AVX512EVEX)"
+@property llvm_vrndscalepd_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrndscalepd zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vrndscalepd zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrndscalepd o0:zmm, o2:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x09, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VRNDSCALEPS, Intel XED AVX512EVEX)"
+@property llvm_vrndscaleps_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrndscaleps zmm{n0}, zmm{n1}, {n2}
+@oracle llvm-x64 vrndscaleps zmm{n0}, zmm{n1}, {n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrndscaleps o0:zmm, o2:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x08, o0, 0, o2, imm
 @from "Intel SDM Vol 2A–2C (VRNDSCALESD, Intel XED AVX512EVEX)"
+@property llvm_vrndscalesd_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrndscalesd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vrndscalesd xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vrndscalesd o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 1, 0, 1, 0x0B, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VRNDSCALESS, Intel XED AVX512EVEX)"
+@property llvm_vrndscaless_xmm_xmm_xmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrndscaless xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@oracle llvm-x64 vrndscaless xmm{n0}, xmm{n1}, xmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vrndscaless o0:xmm, o2:xmm, o3:xmm, imm => x.evex.i8 3, 0, 0, 1, 0x0A, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFF32X4, Intel XED AVX512EVEX)"
+@property llvm_vshuff32x4_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vshuff32x4 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vshuff32x4 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vshuff32x4 o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x23, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFF64X2, Intel XED AVX512EVEX)"
+@property llvm_vshuff64x2_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vshuff64x2 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vshuff64x2 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vshuff64x2 o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x23, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFI32X4, Intel XED AVX512EVEX)"
+@property llvm_vshufi32x4_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vshufi32x4 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vshufi32x4 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vshufi32x4 o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 0, 2, 1, 0x43, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VSHUFI64X2, Intel XED AVX512EVEX)"
+@property llvm_vshufi64x2_zmm_zmm_zmm_imm bytes
+@given n0:u8, n1:u8, n2:u8, n3:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vshufi64x2 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@oracle llvm-x64 vshufi64x2 zmm{n0}, zmm{n1}, zmm{n2}, {n3}
+@ensure size == reference_size
+@ensure little == reference
 rule vshufi64x2 o0:zmm, o2:zmm, o3:zmm, imm => x.evex.i8 3, 1, 2, 1, 0x43, o0, o2, o3, imm
 @from "Intel SDM Vol 2A–2C (VBLENDMPD, Intel XED AVX512EVEX)"
+@property llvm_vblendmpd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vblendmpd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vblendmpd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vblendmpd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x65, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VBLENDMPS, Intel XED AVX512EVEX)"
+@property llvm_vblendmps_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vblendmps zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vblendmps zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vblendmps o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x65, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VCOMPRESSPD, Intel XED AVX512EVEX)"
+@property llvm_vcompresspd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vcompresspd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vcompresspd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcompresspd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x8A, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VCOMPRESSPS, Intel XED AVX512EVEX)"
+@property llvm_vcompressps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vcompressps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vcompressps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcompressps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x8A, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VCVTPD2UDQ, Intel XED AVX512EVEX)"
+@property llvm_vcvtpd2udq_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vcvtpd2udq ymm{n0}, zmm{n1}
+@oracle llvm-x64 vcvtpd2udq ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtpd2udq o0:ymm, o2:zmm => x.evex 1, 1, 2, 0, 0x79, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTPH2PS, Intel XED AVX512EVEX)"
+@property llvm_vcvtph2ps_zmm_ymm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 16
+@when vcvtph2ps zmm{n0}, ymm{n1}
+@oracle llvm-x64 vcvtph2ps zmm{n0}, ymm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtph2ps o0:zmm, o2:ymm => x.evex 2, 0, 2, 1, 0x13, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTPS2UDQ, Intel XED AVX512EVEX)"
+@property llvm_vcvtps2udq_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vcvtps2udq zmm{n0}, zmm{n1}
+@oracle llvm-x64 vcvtps2udq zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtps2udq o0:zmm, o2:zmm => x.evex 1, 0, 2, 0, 0x79, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTSD2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvtsd2usi_reg32_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvtsd2usi {n0:reg32}, xmm{n1}
+@oracle llvm-x64 vcvtsd2usi {n0:reg32}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtsd2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 3, 0x79, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTSD2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvtsd2usi_reg_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvtsd2usi {n0:reg}, xmm{n1}
+@oracle llvm-x64 vcvtsd2usi {n0:reg}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtsd2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 3, 0x79, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTSS2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvtss2usi_reg32_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvtss2usi {n0:reg32}, xmm{n1}
+@oracle llvm-x64 vcvtss2usi {n0:reg32}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtss2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 2, 0x79, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTSS2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvtss2usi_reg_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvtss2usi {n0:reg}, xmm{n1}
+@oracle llvm-x64 vcvtss2usi {n0:reg}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtss2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 2, 0x79, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTTPD2UDQ, Intel XED AVX512EVEX)"
+@property llvm_vcvttpd2udq_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vcvttpd2udq ymm{n0}, zmm{n1}
+@oracle llvm-x64 vcvttpd2udq ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttpd2udq o0:ymm, o2:zmm => x.evex 1, 1, 2, 0, 0x78, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTTPS2UDQ, Intel XED AVX512EVEX)"
+@property llvm_vcvttps2udq_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vcvttps2udq zmm{n0}, zmm{n1}
+@oracle llvm-x64 vcvttps2udq zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttps2udq o0:zmm, o2:zmm => x.evex 1, 0, 2, 0, 0x78, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTTSD2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvttsd2usi_reg32_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvttsd2usi {n0:reg32}, xmm{n1}
+@oracle llvm-x64 vcvttsd2usi {n0:reg32}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttsd2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 3, 0x78, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTTSD2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvttsd2usi_reg_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvttsd2usi {n0:reg}, xmm{n1}
+@oracle llvm-x64 vcvttsd2usi {n0:reg}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttsd2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 3, 0x78, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTTSS2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvttss2usi_reg32_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvttss2usi {n0:reg32}, xmm{n1}
+@oracle llvm-x64 vcvttss2usi {n0:reg32}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttss2usi o0:reg32, o1:xmm => x.evex 1, 0, 0, 2, 0x78, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTTSS2USI, Intel XED AVX512EVEX)"
+@property llvm_vcvttss2usi_reg_xmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 16
+@when vcvttss2usi {n0:reg}, xmm{n1}
+@oracle llvm-x64 vcvttss2usi {n0:reg}, xmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvttss2usi o0:reg, o1:xmm => x.evex 1, 1, 0, 2, 0x78, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (VCVTUDQ2PD, Intel XED AVX512EVEX)"
+@property llvm_vcvtudq2pd_zmm_ymm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 16
+@when vcvtudq2pd zmm{n0}, ymm{n1}
+@oracle llvm-x64 vcvtudq2pd zmm{n0}, ymm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtudq2pd o0:zmm, o2:ymm => x.evex 1, 0, 2, 2, 0x7A, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTUDQ2PS, Intel XED AVX512EVEX)"
+@property llvm_vcvtudq2ps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vcvtudq2ps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vcvtudq2ps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtudq2ps o0:zmm, o2:zmm => x.evex 1, 0, 2, 3, 0x7A, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VCVTUSI2SD, Intel XED AVX512EVEX)"
+@property llvm_vcvtusi2sd_xmm_xmm_reg32 bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vcvtusi2sd xmm{n0}, xmm{n1}, {n2:reg32}
+@oracle llvm-x64 vcvtusi2sd xmm{n0}, xmm{n1}, {n2:reg32}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtusi2sd o0:xmm, o1:xmm, o2:reg32 => x.evex 1, 0, 0, 3, 0x7B, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (VCVTUSI2SD, Intel XED AVX512EVEX)"
+@property llvm_vcvtusi2sd_xmm_xmm_reg bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vcvtusi2sd xmm{n0}, xmm{n1}, {n2:reg}
+@oracle llvm-x64 vcvtusi2sd xmm{n0}, xmm{n1}, {n2:reg}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtusi2sd o0:xmm, o1:xmm, o2:reg => x.evex 1, 1, 0, 3, 0x7B, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (VCVTUSI2SS, Intel XED AVX512EVEX)"
+@property llvm_vcvtusi2ss_xmm_xmm_reg32 bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vcvtusi2ss xmm{n0}, xmm{n1}, {n2:reg32}
+@oracle llvm-x64 vcvtusi2ss xmm{n0}, xmm{n1}, {n2:reg32}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtusi2ss o0:xmm, o1:xmm, o2:reg32 => x.evex 1, 0, 0, 2, 0x7B, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (VCVTUSI2SS, Intel XED AVX512EVEX)"
+@property llvm_vcvtusi2ss_xmm_xmm_reg bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vcvtusi2ss xmm{n0}, xmm{n1}, {n2:reg}
+@oracle llvm-x64 vcvtusi2ss xmm{n0}, xmm{n1}, {n2:reg}
+@ensure size == reference_size
+@ensure little == reference
 rule vcvtusi2ss o0:xmm, o1:xmm, o2:reg => x.evex 1, 1, 0, 2, 0x7B, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (VEXPANDPD, Intel XED AVX512EVEX)"
+@property llvm_vexpandpd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vexpandpd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vexpandpd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vexpandpd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x88, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VEXPANDPS, Intel XED AVX512EVEX)"
+@property llvm_vexpandps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vexpandps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vexpandps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vexpandps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x88, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VGETEXPPD, Intel XED AVX512EVEX)"
+@property llvm_vgetexppd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vgetexppd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vgetexppd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetexppd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x42, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VGETEXPPS, Intel XED AVX512EVEX)"
+@property llvm_vgetexpps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vgetexpps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vgetexpps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetexpps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x42, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VGETEXPSD, Intel XED AVX512EVEX)"
+@property llvm_vgetexpsd_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vgetexpsd xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vgetexpsd xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetexpsd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x43, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VGETEXPSS, Intel XED AVX512EVEX)"
+@property llvm_vgetexpss_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vgetexpss xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vgetexpss xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vgetexpss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x43, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VMOVDQA32, Intel XED AVX512EVEX)"
+@property llvm_vmovdqa32_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vmovdqa32 zmm{n0}, zmm{n1}
+@oracle llvm-x64 vmovdqa32 zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vmovdqa32 o0:zmm, o2:zmm => x.evex 1, 0, 2, 1, 0x6F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VMOVDQA64, Intel XED AVX512EVEX)"
+@property llvm_vmovdqa64_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vmovdqa64 zmm{n0}, zmm{n1}
+@oracle llvm-x64 vmovdqa64 zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vmovdqa64 o0:zmm, o2:zmm => x.evex 1, 1, 2, 1, 0x6F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VMOVDQU32, Intel XED AVX512EVEX)"
+@property llvm_vmovdqu32_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vmovdqu32 zmm{n0}, zmm{n1}
+@oracle llvm-x64 vmovdqu32 zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vmovdqu32 o0:zmm, o2:zmm => x.evex 1, 0, 2, 2, 0x6F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VMOVDQU64, Intel XED AVX512EVEX)"
+@property llvm_vmovdqu64_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vmovdqu64 zmm{n0}, zmm{n1}
+@oracle llvm-x64 vmovdqu64 zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vmovdqu64 o0:zmm, o2:zmm => x.evex 1, 1, 2, 2, 0x6F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VPABSQ, Intel XED AVX512EVEX)"
+@property llvm_vpabsq_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpabsq zmm{n0}, zmm{n1}
+@oracle llvm-x64 vpabsq zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpabsq o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x1F, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VPANDD, Intel XED AVX512EVEX)"
+@property llvm_vpandd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpandd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpandd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpandd o0:zmm, o2:zmm, o3:zmm => x.evex 1, 0, 2, 1, 0xDB, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPANDND, Intel XED AVX512EVEX)"
+@property llvm_vpandnd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpandnd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpandnd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpandnd o0:zmm, o2:zmm, o3:zmm => x.evex 1, 0, 2, 1, 0xDF, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPANDNQ, Intel XED AVX512EVEX)"
+@property llvm_vpandnq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpandnq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpandnq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpandnq o0:zmm, o2:zmm, o3:zmm => x.evex 1, 1, 2, 1, 0xDF, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPANDQ, Intel XED AVX512EVEX)"
+@property llvm_vpandq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpandq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpandq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpandq o0:zmm, o2:zmm, o3:zmm => x.evex 1, 1, 2, 1, 0xDB, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPBLENDMD, Intel XED AVX512EVEX)"
+@property llvm_vpblendmd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpblendmd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpblendmd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpblendmd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x64, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPBLENDMQ, Intel XED AVX512EVEX)"
+@property llvm_vpblendmq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpblendmq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpblendmq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpblendmq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x64, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPCOMPRESSD, Intel XED AVX512EVEX)"
+@property llvm_vpcompressd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpcompressd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vpcompressd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcompressd o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x8B, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPCOMPRESSQ, Intel XED AVX512EVEX)"
+@property llvm_vpcompressq_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpcompressq zmm{n0}, zmm{n1}
+@oracle llvm-x64 vpcompressq zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpcompressq o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x8B, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPERMI2D, Intel XED AVX512EVEX)"
+@property llvm_vpermi2d_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermi2d zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermi2d zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermi2d o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x76, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMI2PD, Intel XED AVX512EVEX)"
+@property llvm_vpermi2pd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermi2pd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermi2pd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermi2pd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x77, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMI2PS, Intel XED AVX512EVEX)"
+@property llvm_vpermi2ps_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermi2ps zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermi2ps zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermi2ps o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x77, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMI2Q, Intel XED AVX512EVEX)"
+@property llvm_vpermi2q_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermi2q zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermi2q zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermi2q o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x76, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMT2D, Intel XED AVX512EVEX)"
+@property llvm_vpermt2d_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermt2d zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermt2d zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermt2d o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x7E, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMT2PD, Intel XED AVX512EVEX)"
+@property llvm_vpermt2pd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermt2pd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermt2pd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermt2pd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x7F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMT2PS, Intel XED AVX512EVEX)"
+@property llvm_vpermt2ps_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermt2ps zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermt2ps zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermt2ps o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x7F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPERMT2Q, Intel XED AVX512EVEX)"
+@property llvm_vpermt2q_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpermt2q zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpermt2q zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpermt2q o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x7E, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPEXPANDD, Intel XED AVX512EVEX)"
+@property llvm_vpexpandd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpexpandd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vpexpandd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpexpandd o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x89, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VPEXPANDQ, Intel XED AVX512EVEX)"
+@property llvm_vpexpandq_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vpexpandq zmm{n0}, zmm{n1}
+@oracle llvm-x64 vpexpandq zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpexpandq o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x89, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VPMAXSQ, Intel XED AVX512EVEX)"
+@property llvm_vpmaxsq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpmaxsq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpmaxsq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmaxsq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x3D, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPMAXUQ, Intel XED AVX512EVEX)"
+@property llvm_vpmaxuq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpmaxuq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpmaxuq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmaxuq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x3F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPMINSQ, Intel XED AVX512EVEX)"
+@property llvm_vpminsq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpminsq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpminsq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpminsq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x39, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPMINUQ, Intel XED AVX512EVEX)"
+@property llvm_vpminuq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpminuq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpminuq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpminuq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x3B, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPMOVDB, Intel XED AVX512EVEX)"
+@property llvm_vpmovdb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovdb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovdb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovdb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x31, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVDW, Intel XED AVX512EVEX)"
+@property llvm_vpmovdw_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovdw ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovdw ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovdw o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x33, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVQB, Intel XED AVX512EVEX)"
+@property llvm_vpmovqb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovqb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovqb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovqb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x32, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVQD, Intel XED AVX512EVEX)"
+@property llvm_vpmovqd_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovqd ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovqd ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovqd o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x35, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVQW, Intel XED AVX512EVEX)"
+@property llvm_vpmovqw_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovqw xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovqw xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovqw o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x34, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVSDB, Intel XED AVX512EVEX)"
+@property llvm_vpmovsdb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovsdb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovsdb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovsdb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x21, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVSDW, Intel XED AVX512EVEX)"
+@property llvm_vpmovsdw_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovsdw ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovsdw ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovsdw o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x23, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVSQB, Intel XED AVX512EVEX)"
+@property llvm_vpmovsqb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovsqb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovsqb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovsqb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x22, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVSQD, Intel XED AVX512EVEX)"
+@property llvm_vpmovsqd_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovsqd ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovsqd ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovsqd o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x25, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVSQW, Intel XED AVX512EVEX)"
+@property llvm_vpmovsqw_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovsqw xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovsqw xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovsqw o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x24, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVUSDB, Intel XED AVX512EVEX)"
+@property llvm_vpmovusdb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovusdb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovusdb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovusdb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x11, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVUSDW, Intel XED AVX512EVEX)"
+@property llvm_vpmovusdw_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovusdw ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovusdw ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovusdw o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x13, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVUSQB, Intel XED AVX512EVEX)"
+@property llvm_vpmovusqb_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovusqb xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovusqb xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovusqb o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x12, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVUSQD, Intel XED AVX512EVEX)"
+@property llvm_vpmovusqd_ymm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovusqd ymm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovusqd ymm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovusqd o0:ymm, o2:zmm => x.evex 2, 0, 2, 2, 0x15, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPMOVUSQW, Intel XED AVX512EVEX)"
+@property llvm_vpmovusqw_xmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@assume n1 < 32
+@when vpmovusqw xmm{n0}, zmm{n1}
+@oracle llvm-x64 vpmovusqw xmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vpmovusqw o0:xmm, o2:zmm => x.evex 2, 0, 2, 2, 0x14, o2, 0, o0
 @from "Intel SDM Vol 2A–2C (VPORD, Intel XED AVX512EVEX)"
+@property llvm_vpord_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpord zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpord zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpord o0:zmm, o2:zmm, o3:zmm => x.evex 1, 0, 2, 1, 0xEB, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPORQ, Intel XED AVX512EVEX)"
+@property llvm_vporq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vporq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vporq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vporq o0:zmm, o2:zmm, o3:zmm => x.evex 1, 1, 2, 1, 0xEB, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPROLVD, Intel XED AVX512EVEX)"
+@property llvm_vprolvd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vprolvd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vprolvd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprolvd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x15, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPROLVQ, Intel XED AVX512EVEX)"
+@property llvm_vprolvq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vprolvq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vprolvq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprolvq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x15, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPRORVD, Intel XED AVX512EVEX)"
+@property llvm_vprorvd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vprorvd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vprorvd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprorvd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x14, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPRORVQ, Intel XED AVX512EVEX)"
+@property llvm_vprorvq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vprorvq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vprorvq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vprorvq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x14, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPSRAQ, Intel XED AVX512EVEX)"
+@property llvm_vpsraq_zmm_zmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 16
+@when vpsraq zmm{n0}, zmm{n1}, xmm{n2}
+@oracle llvm-x64 vpsraq zmm{n0}, zmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpsraq o0:zmm, o2:zmm, o3:xmm => x.evex 1, 1, 2, 1, 0xE2, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPSRAVQ, Intel XED AVX512EVEX)"
+@property llvm_vpsravq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpsravq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpsravq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpsravq o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x46, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPTESTMD, Intel XED AVX512EVEX)"
+@property llvm_vptestmd_kreg_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vptestmd k{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vptestmd k{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vptestmd o0:kreg, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x27, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPTESTMQ, Intel XED AVX512EVEX)"
+@property llvm_vptestmq_kreg_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vptestmq k{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vptestmq k{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vptestmq o0:kreg, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x27, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPTESTNMD, Intel XED AVX512EVEX)"
+@property llvm_vptestnmd_kreg_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vptestnmd k{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vptestnmd k{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vptestnmd o0:kreg, o2:zmm, o3:zmm => x.evex 2, 0, 2, 2, 0x27, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPTESTNMQ, Intel XED AVX512EVEX)"
+@property llvm_vptestnmq_kreg_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 8
+@assume n1 < 32
+@assume n2 < 32
+@when vptestnmq k{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vptestnmq k{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vptestnmq o0:kreg, o2:zmm, o3:zmm => x.evex 2, 1, 2, 2, 0x27, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPXORD, Intel XED AVX512EVEX)"
+@property llvm_vpxord_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpxord zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpxord zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpxord o0:zmm, o2:zmm, o3:zmm => x.evex 1, 0, 2, 1, 0xEF, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VPXORQ, Intel XED AVX512EVEX)"
+@property llvm_vpxorq_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vpxorq zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vpxorq zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vpxorq o0:zmm, o2:zmm, o3:zmm => x.evex 1, 1, 2, 1, 0xEF, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VRCP14PD, Intel XED AVX512EVEX)"
+@property llvm_vrcp14pd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrcp14pd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vrcp14pd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vrcp14pd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x4C, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRCP14PS, Intel XED AVX512EVEX)"
+@property llvm_vrcp14ps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrcp14ps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vrcp14ps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vrcp14ps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x4C, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRCP14SD, Intel XED AVX512EVEX)"
+@property llvm_vrcp14sd_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrcp14sd xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vrcp14sd xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrcp14sd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x4D, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VRCP14SS, Intel XED AVX512EVEX)"
+@property llvm_vrcp14ss_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrcp14ss xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vrcp14ss xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrcp14ss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x4D, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VRSQRT14PD, Intel XED AVX512EVEX)"
+@property llvm_vrsqrt14pd_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrsqrt14pd zmm{n0}, zmm{n1}
+@oracle llvm-x64 vrsqrt14pd zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vrsqrt14pd o0:zmm, o2:zmm => x.evex 2, 1, 2, 1, 0x4E, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRSQRT14PS, Intel XED AVX512EVEX)"
+@property llvm_vrsqrt14ps_zmm_zmm bytes
+@given n0:u8, n1:u8
+@assume n0 < 32
+@assume n1 < 32
+@when vrsqrt14ps zmm{n0}, zmm{n1}
+@oracle llvm-x64 vrsqrt14ps zmm{n0}, zmm{n1}
+@ensure size == reference_size
+@ensure little == reference
 rule vrsqrt14ps o0:zmm, o2:zmm => x.evex 2, 0, 2, 1, 0x4E, o0, 0, o2
 @from "Intel SDM Vol 2A–2C (VRSQRT14SD, Intel XED AVX512EVEX)"
+@property llvm_vrsqrt14sd_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrsqrt14sd xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vrsqrt14sd xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrsqrt14sd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x4F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VRSQRT14SS, Intel XED AVX512EVEX)"
+@property llvm_vrsqrt14ss_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vrsqrt14ss xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vrsqrt14ss xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vrsqrt14ss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x4F, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFPD, Intel XED AVX512EVEX)"
+@property llvm_vscalefpd_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vscalefpd zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vscalefpd zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vscalefpd o0:zmm, o2:zmm, o3:zmm => x.evex 2, 1, 2, 1, 0x2C, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFPS, Intel XED AVX512EVEX)"
+@property llvm_vscalefps_zmm_zmm_zmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 32
+@assume n1 < 32
+@assume n2 < 32
+@when vscalefps zmm{n0}, zmm{n1}, zmm{n2}
+@oracle llvm-x64 vscalefps zmm{n0}, zmm{n1}, zmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vscalefps o0:zmm, o2:zmm, o3:zmm => x.evex 2, 0, 2, 1, 0x2C, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFSD, Intel XED AVX512EVEX)"
+@property llvm_vscalefsd_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vscalefsd xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vscalefsd xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vscalefsd o0:xmm, o2:xmm, o3:xmm => x.evex 2, 1, 0, 1, 0x2D, o0, o2, o3
 @from "Intel SDM Vol 2A–2C (VSCALEFSS, Intel XED AVX512EVEX)"
+@property llvm_vscalefss_xmm_xmm_xmm bytes
+@given n0:u8, n1:u8, n2:u8
+@assume n0 < 16
+@assume n1 < 16
+@assume n2 < 16
+@when vscalefss xmm{n0}, xmm{n1}, xmm{n2}
+@oracle llvm-x64 vscalefss xmm{n0}, xmm{n1}, xmm{n2}
+@ensure size == reference_size
+@ensure little == reference
 rule vscalefss o0:xmm, o2:xmm, o3:xmm => x.evex 2, 0, 0, 1, 0x2D, o0, o2, o3

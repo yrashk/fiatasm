@@ -45,10 +45,11 @@ end
 @given a:u8, b:u8
 @when ghost air_bc[0] = 0
 @when ghost air_bc[1] = 0
-@when air.bc.bits 3, a & 7
-@when air.bc.bits 5, b & 31
+@operand split in 1, 3, 4, 7
+@when air.bc.bits split, a & ((1 << split) - 1)
+@when air.bc.bits 8 - split, b & ((1 << (8 - split)) - 1)
 @ensure size == 1
-@ensure little == (old(a) & 7) | ((old(b) & 31) << 3)
+@ensure little == ((old(a) & ((1 << split) - 1)) | (old(b) << split)) & 255
 rule air.bc.bits w, v
     let .width = air_bc[0] + w
     let .word = air_bc[1] | (v << air_bc[0])
@@ -596,42 +597,276 @@ rule air.binary out, a, b, op, type
 end
 
 @from "LLVM Language Reference, add Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_add bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.add .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 0) == 1
 rule air.add out, a, b => air.binary out, a, b, 0, air.i32
 @from "LLVM Language Reference, sub Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_sub bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.sub .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 1) == 1
 rule air.sub out, a, b => air.binary out, a, b, 1, air.i32
 @from "LLVM Language Reference, mul Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_mul bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.mul .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 2) == 1
 rule air.mul out, a, b => air.binary out, a, b, 2, air.i32
 @from "LLVM Language Reference, udiv Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_udiv bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.udiv .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 3) == 1
 rule air.udiv out, a, b => air.binary out, a, b, 3, air.i32
 @from "LLVM Language Reference, sdiv Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_sdiv bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.sdiv .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 4) == 1
 rule air.sdiv out, a, b => air.binary out, a, b, 4, air.i32
 @from "LLVM Language Reference, urem Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_urem bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.urem .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 5) == 1
 rule air.urem out, a, b => air.binary out, a, b, 5, air.i32
 @from "LLVM Language Reference, srem Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_srem bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.srem .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 6) == 1
 rule air.srem out, a, b => air.binary out, a, b, 6, air.i32
 @from "LLVM Language Reference, shl Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_shl bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.shl .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 7) == 1
 rule air.shl out, a, b => air.binary out, a, b, 7, air.i32
 @from "LLVM Language Reference, lshr Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_lshr bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.lshr .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 8) == 1
 rule air.lshr out, a, b => air.binary out, a, b, 8, air.i32
 @from "LLVM Language Reference, ashr Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_ashr bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.ashr .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 9) == 1
 rule air.ashr out, a, b => air.binary out, a, b, 9, air.i32
 @from "LLVM Language Reference, and Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_and bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.and .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 10) == 1
 rule air.and out, a, b => air.binary out, a, b, 10, air.i32
 @from "LLVM Language Reference, or Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_or bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.or .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 11) == 1
 rule air.or out, a, b => air.binary out, a, b, 11, air.i32
 @from "LLVM Language Reference, xor Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_xor bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.xor .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 12) == 1
 rule air.xor out, a, b => air.binary out, a, b, 12, air.i32
 @from "LLVM Language Reference, fadd Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_fadd bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fadd .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 0) == 1
 rule air.fadd out, a, b => air.binary out, a, b, 0, air.f32
 @from "LLVM Language Reference, fsub Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_fsub bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fsub .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 1) == 1
 rule air.fsub out, a, b => air.binary out, a, b, 1, air.f32
 @from "LLVM Language Reference, fmul Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_fmul bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fmul .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 2) == 1
 rule air.fmul out, a, b => air.binary out, a, b, 2, air.f32
 @says "floating-point division shares LLVM bitcode binop 4 with signed integer division"
 @from "LLVM Language Reference, fdiv Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_fdiv bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.fdiv .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 4) == 1
 rule air.fdiv out, a, b => air.binary out, a, b, 4, air.f32
 @says "floating-point remainder shares LLVM bitcode binop 6 with signed integer remainder"
 @from "LLVM Language Reference, frem Instruction; LLVM bitcode FUNCTION_BLOCK BINOP"
+@property bitcode_frem bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.f32
+@when ghost air_value_type[36] = air.f32
+@when air.frem .out, 35, 36
+@when air.bc.align
+@ensure air_records(2, 3, (old(n)+29), (old(n)+28), 6) == 1
 rule air.frem out, a, b => air.binary out, a, b, 6, air.f32
 
 ; LLVM bitcode ICmp predicate IDs.
@@ -648,6 +883,19 @@ let air.sle = 41
 
 @says "CMP2 encodes two relative i32 IDs and the predicate, yielding i1"
 @from "LLVM Language Reference, icmp Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (CMP2)"
+@property bitcode_icmp bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when air.icmp .out, 32, 35, 36
+@when air.bc.align
+@ensure air_records(28, 3, (old(n)+29), (old(n)+28), 32) == 1
 rule air.icmp out, predicate, a, b
     air.in.body
     assert (predicate >= air.eq) & (predicate <= air.sle), "invalid AIR integer predicate"
@@ -661,6 +909,20 @@ end
 
 @says "VSELECT lists the two same-typed values before the i1 condition"
 @from "LLVM Language Reference, select Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (VSELECT)"
+@property bitcode_select bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_value_type[37] = air.i1
+@when air.select .out, 37, 35, 36
+@when air.bc.align
+@ensure air_records(29, 3, (old(n)+29), (old(n)+28), (old(n)+27)) == 1
 rule air.select out, condition, yes, no
     air.in.body
     air.require condition, air.i1
@@ -675,6 +937,20 @@ end
 
 @says "a true guard falls through to the next block; false branches to the final void return"
 @from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+@property bitcode_guard bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[37] = air.i1
+@when ghost air_summary[1] = 300
+@when ghost air_state[5] = 1
+@when air.guard 37
+@when air.bc.align
+@ensure air_records(11, 3, 1, 299, (old(n)+27)) == 1
 rule air.guard condition
     air.in.body
     air.require condition, air.i1
@@ -697,6 +973,19 @@ end
 
 @says "unconditional branch to target basic block"
 @from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+@property bitcode_br bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_summary[1] = 300
+@when ghost air_state[5] = 1
+@when air.br n
+@when air.bc.align
+@ensure air_records(11, 1, old(n)) == 1
 rule air.br target
     air.in.body
     air.require.block target
@@ -707,6 +996,20 @@ end
 
 @says "conditional branch on i1 condition to yes/no basic blocks"
 @from "LLVM Language Reference, br Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (BR)"
+@property bitcode_cbr bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[37] = air.i1
+@when ghost air_summary[1] = 300
+@when ghost air_state[5] = 1
+@when air.cbr 37, n, n + 1
+@when air.bc.align
+@ensure air_records(11, 3, old(n), old(n)+1, (old(n)+27)) == 1
 rule air.cbr condition, yes, no
     air.in.body
     air.require condition, air.i1
@@ -721,6 +1024,23 @@ end
 
 @says "two-incoming SSA phi node at the start of a basic block; uses signed VBR relative value IDs"
 @from "LLVM Language Reference, phi Instruction; LLVM Bitcode File Format, FUNCTION_BLOCK Contents (PHI)"
+@property bitcode_phi bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_summary[1] = 300
+@when ghost air_state[5] = 1
+@when ghost air_summary[2] = 320
+@when ghost air_state[8] = 1
+@when air.phi .out, air.i32, 35, 1, 36, 2
+@when air.bc.align
+@ensure air_records(16, 5, 1, 2 * (old(n)+29), 1, 2 * (old(n)+28), 2) == 1
 rule air.phi out, type, v0, bb0, v1, bb1
     assert air_state[2] == 2, "AIR instructions belong after air.body"
     assert !air_state[4], "AIR instruction after terminator"
@@ -756,6 +1076,22 @@ rule air.address out, buffer, index
 end
 
 @from "LLVM Language Reference, load Instruction; LLVM bitcode FUNCTION_BLOCK LOAD"
+@property bitcode_load bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_state[0] = 1
+@when ghost air_value_type[34] = 4
+@when ghost air_arg_access[0] = air.read_write
+@when air.load .out, 34, 35
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 2, 1, 43, 4, 0, 1, (old(n)+29)+2, 1, 20, 4, 1, 1, 3, 0) == 1
 rule air.load out, buffer, index
     air.in.body
     let .binding = buffer - air_module_values
@@ -769,6 +1105,22 @@ rule air.load out, buffer, index
 end
 
 @from "LLVM Language Reference, store Instruction; LLVM bitcode FUNCTION_BLOCK STORE"
+@property bitcode_store bytes
+@given n:u8
+@when ghost air_state[1] = 64 + n
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when ghost air_value_type[35] = air.i32
+@when ghost air_value_type[36] = air.i32
+@when ghost air_state[0] = 1
+@when ghost air_value_type[34] = 4
+@when ghost air_arg_access[0] = air.read_write
+@when air.store 34, 35, 36
+@when air.bc.align
+@ensure air_records(3, 3, (old(n)+29), 2, 1, 43, 4, 0, 1, (old(n)+29)+2, 1, 44, 4, 1, (old(n)+28)+2, 3, 0) == 1
 rule air.store buffer, index, value
     air.in.body
     let .binding = buffer - air_module_values
@@ -782,6 +1134,15 @@ rule air.store buffer, index, value
 end
 
 @from "LLVM Language Reference, ret Instruction; LLVM bitcode FUNCTION_BLOCK RET"
+@property bitcode_ret bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost air_state[2] = 2
+@when ghost air_state[4] = 0
+@when air.ret
+@when air.bc.align
+@ensure air_records(10, 0) == 1
 rule air.ret
     air.in.body
     air.bc.rec 10

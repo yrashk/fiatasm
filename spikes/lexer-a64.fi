@@ -3,4 +3,4 @@ include "../lib/elf.fi"
 include "../lib/linux.fi"
 include "lexer.fi"
 image_end:
-let bss_end = image_end + 0x100000
+let bss_end = image_end + 4096 + BUF + INPUT_LIMIT + 4096

@@ -261,6 +261,7 @@ lux: build/lux-x64 build/lux-a64
 blocks: build/blocks-x64 build/blocks-a64
 	test "`build/blocks-x64 | tr -d '\n'`" = "************"
 	test "`$(QA) build/blocks-a64 | tr -d '\n'`" = "************"
+build/lexer-x64 build/lexer-a64 build/embed-x64.bin build/embed-a64.bin: spikes/lexer.fi
 lexer: build/lexer-x64 build/lexer-a64
 	python3 spikes/lexcheck.py
 memcheck: build/memcheck-x64 build/memcheck-a64
@@ -349,12 +350,15 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 	python3 spikes/search_check.py
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
-.PHONY: propertycheck
+.PHONY: propertycheck propertycheck-positive propertycheck-negative
 build/prop_choices.so: tools/prop_choices.c
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -O2 -fPIC -shared $< -o $@
-propertycheck: build/fiat build/fiatm build/prop_choices.so
-	python3 tools/property_check.py
+propertycheck: propertycheck-positive propertycheck-negative
+propertycheck-positive propertycheck-negative: build/fiat build/fiatm build/prop_choices.so
+propertycheck-positive:
+	python3 tools/property_check.py --audit $(if $(PROPERTY_SHARD),--shard $(PROPERTY_SHARD))
+propertycheck-negative:
 	python3 spikes/property_check_test.py
 
 optcheck: build/fiat build/fiat0 build/fiatm

@@ -34,10 +34,12 @@ bitfield.end
 @from "RFC 9669, §3 Instruction Encoding"
 @property bpf_insn bytes
 @given op:u8, off:u16, n:u32
-@when bpf.insn op, 9, 10, off - 32768, n - 2147483648
+@operand dest in 0, 9, 10
+@operand source in 0, 1, 10
+@when bpf.insn op, dest, source, off - 32768, n - 2147483648
 @ensure size == 8
 @ensure byte(0) == old(op)
-@ensure byte(1) == 0xa9
+@ensure byte(1) == (source << 4) | dest
 @ensure word(0) >> 16 == old(off) ^ 32768
 @ensure word(4) == old(n) ^ 2147483648
 rule bpf.insn op, dst, src, off, imm
@@ -60,8 +62,28 @@ end
 @ensure size == 8
 @ensure word(0) == 0x907
 @ensure word(4) == old(n) ^ 2147483648
+@property run_add_imm ebpf-vm
+@given a0, b0, mem
+@when add r0, -7
+@ensure result("add_imm", 64)
 rule add d:reg, v => bpf.insn 0x07, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD64 reg: 0x0F)"
+@property fields_add_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when add .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xf
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_add_reg ebpf-vm
+@given a0, b0, mem
+@when add r0, r1
+@ensure result("add_reg", 64)
 rule add d:reg, s:reg => bpf.insn 0x0F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 imm: 0x17)"
@@ -71,8 +93,28 @@ rule add d:reg, s:reg => bpf.insn 0x0F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x917
 @ensure word(4) == old(n) ^ 2147483648
+@property run_sub_imm ebpf-vm
+@given a0, b0, mem
+@when sub r0, -7
+@ensure result("sub_imm", 64)
 rule sub d:reg, v => bpf.insn 0x17, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 reg: 0x1F)"
+@property fields_sub_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when sub .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x1f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_sub_reg ebpf-vm
+@given a0, b0, mem
+@when sub r0, r1
+@ensure result("sub_reg", 64)
 rule sub d:reg, s:reg => bpf.insn 0x1F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 imm: 0x27)"
@@ -82,8 +124,28 @@ rule sub d:reg, s:reg => bpf.insn 0x1F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x927
 @ensure word(4) == old(n) ^ 2147483648
+@property run_mul_imm ebpf-vm
+@given a0, b0, mem
+@when mul r0, -7
+@ensure result("mul_imm", 64)
 rule mul d:reg, v => bpf.insn 0x27, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 reg: 0x2F)"
+@property fields_mul_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when mul .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x2f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_mul_reg ebpf-vm
+@given a0, b0, mem
+@when mul r0, r1
+@ensure result("mul_reg", 64)
 rule mul d:reg, s:reg => bpf.insn 0x2F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV64 imm: 0x37)"
@@ -93,8 +155,28 @@ rule mul d:reg, s:reg => bpf.insn 0x2F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x937
 @ensure word(4) == old(n) ^ 2147483648
+@property run_div_imm ebpf-vm
+@given a0, b0, mem
+@when div r0, -7
+@ensure result("div_imm", 64)
 rule div d:reg, v => bpf.insn 0x37, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV64 reg: 0x3F)"
+@property fields_div_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when div .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x3f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_div_reg ebpf-vm
+@given a0, b0, mem
+@when div r0, r1
+@ensure result("div_reg", 64)
 rule div d:reg, s:reg => bpf.insn 0x3F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR64 imm: 0x47)"
@@ -104,8 +186,28 @@ rule div d:reg, s:reg => bpf.insn 0x3F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x947
 @ensure word(4) == old(n) ^ 2147483648
+@property run_or_imm ebpf-vm
+@given a0, b0, mem
+@when or r0, -7
+@ensure result("or_imm", 64)
 rule or d:reg, v => bpf.insn 0x47, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR64 reg: 0x4F)"
+@property fields_or_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when or .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x4f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_or_reg ebpf-vm
+@given a0, b0, mem
+@when or r0, r1
+@ensure result("or_reg", 64)
 rule or d:reg, s:reg => bpf.insn 0x4F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 imm: 0x57)"
@@ -115,8 +217,28 @@ rule or d:reg, s:reg => bpf.insn 0x4F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x957
 @ensure word(4) == old(n) ^ 2147483648
+@property run_and_imm ebpf-vm
+@given a0, b0, mem
+@when and r0, -7
+@ensure result("and_imm", 64)
 rule and d:reg, v => bpf.insn 0x57, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 reg: 0x5F)"
+@property fields_and_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when and .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x5f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_and_reg ebpf-vm
+@given a0, b0, mem
+@when and r0, r1
+@ensure result("and_reg", 64)
 rule and d:reg, s:reg => bpf.insn 0x5F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 imm: 0x67)"
@@ -126,8 +248,28 @@ rule and d:reg, s:reg => bpf.insn 0x5F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x967
 @ensure word(4) == old(n) & 63
+@property run_lsh_imm ebpf-vm
+@given a0, b0, mem
+@when lsh r0, 7
+@ensure result("lsh_imm", 64)
 rule lsh d:reg, v => bpf.insn 0x67, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 reg: 0x6F)"
+@property fields_lsh_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when lsh .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x6f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_lsh_reg ebpf-vm
+@given a0, b0, mem
+@when lsh r0, r1
+@ensure result("lsh_reg", 64)
 rule lsh d:reg, s:reg => bpf.insn 0x6F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH64 imm: 0x77)"
@@ -137,11 +279,45 @@ rule lsh d:reg, s:reg => bpf.insn 0x6F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x977
 @ensure word(4) == old(n) & 63
+@property run_rsh_imm ebpf-vm
+@given a0, b0, mem
+@when rsh r0, 7
+@ensure result("rsh_imm", 64)
 rule rsh d:reg, v => bpf.insn 0x77, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH64 reg: 0x7F)"
+@property fields_rsh_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when rsh .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x7f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_rsh_reg ebpf-vm
+@given a0, b0, mem
+@when rsh r0, r1
+@ensure result("rsh_reg", 64)
 rule rsh d:reg, s:reg => bpf.insn 0x7F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (NEG64: 0x87)"
+@property fields_neg bytes
+@given rd:u8
+@assume rd < 10
+@when let .d : reg = rd
+@when neg .d
+@ensure size == 8
+@ensure byte(0) == 0x87
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_neg ebpf-vm
+@given a0, b0, mem
+@when neg r0
+@ensure result("neg", 64)
 rule neg d:reg => bpf.insn 0x87, d, 0, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOD64 imm: 0x97)"
@@ -151,8 +327,28 @@ rule neg d:reg => bpf.insn 0x87, d, 0, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x997
 @ensure word(4) == old(n) ^ 2147483648
+@property run_mod_imm ebpf-vm
+@given a0, b0, mem
+@when mod r0, -7
+@ensure result("mod_imm", 64)
 rule mod d:reg, v => bpf.insn 0x97, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOD64 reg: 0x9F)"
+@property fields_mod_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when mod .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x9f
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_mod_reg ebpf-vm
+@given a0, b0, mem
+@when mod r0, r1
+@ensure result("mod_reg", 64)
 rule mod d:reg, s:reg => bpf.insn 0x9F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR64 imm: 0xA7)"
@@ -162,8 +358,28 @@ rule mod d:reg, s:reg => bpf.insn 0x9F, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x9a7
 @ensure word(4) == old(n) ^ 2147483648
+@property run_xor_imm ebpf-vm
+@given a0, b0, mem
+@when xor r0, -7
+@ensure result("xor_imm", 64)
 rule xor d:reg, v => bpf.insn 0xA7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR64 reg: 0xAF)"
+@property fields_xor_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when xor .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xaf
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_xor_reg ebpf-vm
+@given a0, b0, mem
+@when xor r0, r1
+@ensure result("xor_reg", 64)
 rule xor d:reg, s:reg => bpf.insn 0xAF, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 imm: 0xB7)"
@@ -173,8 +389,28 @@ rule xor d:reg, s:reg => bpf.insn 0xAF, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x9b7
 @ensure word(4) == old(n) ^ 2147483648
+@property run_mov_imm ebpf-vm
+@given a0, b0, mem
+@when mov r0, -7
+@ensure result("mov_imm", 64)
 rule mov d:reg, v => bpf.insn 0xB7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 reg: 0xBF)"
+@property fields_mov_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when mov .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xbf
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_mov_reg ebpf-vm
+@given a0, b0, mem
+@when mov r0, r1
+@ensure result("mov_reg", 64)
 rule mov d:reg, s:reg => bpf.insn 0xBF, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH64 imm: 0xC7)"
@@ -184,23 +420,133 @@ rule mov d:reg, s:reg => bpf.insn 0xBF, d, s, 0, 0
 @ensure size == 8
 @ensure word(0) == 0x9c7
 @ensure word(4) == old(n) & 63
+@property run_arsh_imm ebpf-vm
+@given a0, b0, mem
+@when arsh r0, 7
+@ensure result("arsh_imm", 64)
 rule arsh d:reg, v => bpf.insn 0xC7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH64 reg: 0xCF)"
+@property fields_arsh_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when arsh .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xcf
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_arsh_reg ebpf-vm
+@given a0, b0, mem
+@when arsh r0, r1
+@ensure result("arsh_reg", 64)
 rule arsh d:reg, s:reg => bpf.insn 0xCF, d, s, 0, 0
 
 ; ---- 32-bit ALU (BPF_ALU = 0x04) ----
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD32 imm: 0x04)"
+@property fields_add32 bytes
+@given rd:u8, k:u32
+@assume rd < 10
+@when let .d : reg = rd
+@when add32 .d, k - 2147483648
+@ensure size == 8
+@ensure byte(0) == 0x4
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_add32_imm ebpf-vm
+@given a0, b0, mem
+@when add32 r0, -7
+@ensure result("add_imm", 32)
 rule add32 d:reg, v => bpf.insn 0x04, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD32 reg: 0x0C)"
+@property fields_add32_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when add32 .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xc
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_add32_reg ebpf-vm
+@given a0, b0, mem
+@when add32 r0, r1
+@ensure result("add_reg", 32)
 rule add32 d:reg, s:reg => bpf.insn 0x0C, d, s, 0, 0
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB32 imm: 0x14)"
+@property fields_sub32 bytes
+@given rd:u8, k:u32
+@assume rd < 10
+@when let .d : reg = rd
+@when sub32 .d, k - 2147483648
+@ensure size == 8
+@ensure byte(0) == 0x14
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_sub32_imm ebpf-vm
+@given a0, b0, mem
+@when sub32 r0, -7
+@ensure result("sub_imm", 32)
 rule sub32 d:reg, v => bpf.insn 0x14, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB32 reg: 0x1C)"
+@property fields_sub32_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when sub32 .d, .s
+@ensure size == 8
+@ensure byte(0) == 0x1c
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_sub32_reg ebpf-vm
+@given a0, b0, mem
+@when sub32 r0, r1
+@ensure result("sub_reg", 32)
 rule sub32 d:reg, s:reg => bpf.insn 0x1C, d, s, 0, 0
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV32 imm: 0xB4)"
+@property fields_mov32 bytes
+@given rd:u8, k:u32
+@assume rd < 10
+@when let .d : reg = rd
+@when mov32 .d, k - 2147483648
+@ensure size == 8
+@ensure byte(0) == 0xb4
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_mov32_imm ebpf-vm
+@given a0, b0, mem
+@when mov32 r0, -7
+@ensure result("mov_imm", 32)
 rule mov32 d:reg, v => bpf.insn 0xB4, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV32 reg: 0xBC)"
+@property fields_mov32_reg bytes
+@given rd:u8, rs:u8
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when mov32 .d, .s
+@ensure size == 8
+@ensure byte(0) == 0xbc
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_mov32_reg ebpf-vm
+@given a0, b0, mem
+@when mov32 r0, r1
+@ensure result("mov_reg", 32)
 rule mov32 d:reg, s:reg => bpf.insn 0xBC, d, s, 0, 0
 
 ; ---- 64-bit wide immediate & memory loads/stores ----
@@ -214,6 +560,10 @@ rule mov32 d:reg, s:reg => bpf.insn 0xBC, d, s, 0, 0
 @ensure word(0) == 0x918
 @ensure word(8) == 0
 @ensure word(4) | (word(12) << 32) == old(n)
+@property run_lddw ebpf-vm
+@given a0, b0, mem
+@when lddw r0, 0x76543210fedcba98
+@ensure result("lddw", 64)
 rule lddw d:reg, v
     emit 1, 0x18, d
     emit 2, 0
@@ -224,26 +574,166 @@ rule lddw d:reg, v
 end
 
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXB: 0x71)"
+@property fields_ldxb bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when ldxb .d, [.s + (dist - 32768)]
+@ensure size == 8
+@ensure byte(0) == 0x71
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_ldxb ebpf-vm
+@given a0, b0, mem
+@when ldxb r0, [r10 + -8]
+@ensure result("ldxb", 64)
 rule ldxb  d:reg, [b:reg + o] => bpf.insn 0x71, d, b, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXH: 0x69)"
+@property fields_ldxh bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when ldxh .d, [.s + (dist - 32768)]
+@ensure size == 8
+@ensure byte(0) == 0x69
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_ldxh ebpf-vm
+@given a0, b0, mem
+@when ldxh r0, [r10 + -8]
+@ensure result("ldxh", 64)
 rule ldxh  d:reg, [b:reg + o] => bpf.insn 0x69, d, b, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXW: 0x61)"
+@property fields_ldxw bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when ldxw .d, [.s + (dist - 32768)]
+@ensure size == 8
+@ensure byte(0) == 0x61
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_ldxw ebpf-vm
+@given a0, b0, mem
+@when ldxw r0, [r10 + -8]
+@ensure result("ldxw", 64)
 rule ldxw  d:reg, [b:reg + o] => bpf.insn 0x61, d, b, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXDW: 0x79)"
+@property fields_ldxdw bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when ldxdw .d, [.s + (dist - 32768)]
+@ensure size == 8
+@ensure byte(0) == 0x79
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_ldxdw ebpf-vm
+@given a0, b0, mem
+@when ldxdw r0, [r10 + -8]
+@ensure result("ldxdw", 64)
 rule ldxdw d:reg, [b:reg + o] => bpf.insn 0x79, d, b, o, 0
 
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STXB: 0x73)"
+@property fields_stxb_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when stxb [.d + (dist - 32768)], .s
+@ensure size == 8
+@ensure byte(0) == 0x73
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_stxb ebpf-vm
+@given a0, b0, mem
+@when stxb [r10 + -8], r1
+@ensure result("stxb", 64)
 rule stxb  [b:reg + o], s:reg => bpf.insn 0x73, b, s, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STXH: 0x6B)"
+@property fields_stxh_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when stxh [.d + (dist - 32768)], .s
+@ensure size == 8
+@ensure byte(0) == 0x6b
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_stxh ebpf-vm
+@given a0, b0, mem
+@when stxh [r10 + -8], r1
+@ensure result("stxh", 64)
 rule stxh  [b:reg + o], s:reg => bpf.insn 0x6B, b, s, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STXW: 0x63)"
+@property fields_stxw_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when stxw [.d + (dist - 32768)], .s
+@ensure size == 8
+@ensure byte(0) == 0x63
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_stxw ebpf-vm
+@given a0, b0, mem
+@when stxw [r10 + -8], r1
+@ensure result("stxw", 64)
 rule stxw  [b:reg + o], s:reg => bpf.insn 0x63, b, s, o, 0
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STXDW: 0x7B)"
+@property fields_stxdw_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when stxdw [.d + (dist - 32768)], .s
+@ensure size == 8
+@ensure byte(0) == 0x7b
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_stxdw ebpf-vm
+@given a0, b0, mem
+@when stxdw [r10 + -8], r1
+@ensure result("stxdw", 64)
 rule stxdw [b:reg + o], s:reg => bpf.insn 0x7B, b, s, o, 0
 
 ; ---- Jumps, calls, and exit (offsets in 8-byte instruction units from next insn) ----
 
 @from "RFC 9669, §4.3 Jump Instructions (JA: 0x05)"
+@property fields_ja bytes
+@given dist:u16
+@when ja $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x5
+@ensure byte(1) == 0 | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_ja ebpf-vm
+@given a0, b0, mem
+@when ja $ + 16
+@ensure result("ja", 64)
 rule ja t
     let .d = t - ($ + 8)
     assert (.d & 7) == 0
@@ -259,37 +749,266 @@ rule bpf.jcc op, d, s, imm, t
 end
 
 @from "RFC 9669, §4.3 Jump Instructions (JEQ imm: 0x15)"
+@property fields_jeq bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jeq .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x15
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jeq_imm ebpf-vm
+@given a0, b0, mem
+@when jeq r0, -7, $ + 16
+@ensure result("jeq_imm", 64)
 rule jeq  d:reg, v, t     => bpf.jcc 0x15, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JEQ reg: 0x1D)"
+@property fields_jeq_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jeq .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x1d
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jeq_reg ebpf-vm
+@given a0, b0, mem
+@when jeq r0, r1, $ + 16
+@ensure result("jeq_reg", 64)
 rule jeq  d:reg, s:reg, t => bpf.jcc 0x1D, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JGT imm: 0x25)"
+@property fields_jgt bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jgt .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x25
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jgt_imm ebpf-vm
+@given a0, b0, mem
+@when jgt r0, -7, $ + 16
+@ensure result("jgt_imm", 64)
 rule jgt  d:reg, v, t     => bpf.jcc 0x25, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JGT reg: 0x2D)"
+@property fields_jgt_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jgt .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x2d
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jgt_reg ebpf-vm
+@given a0, b0, mem
+@when jgt r0, r1, $ + 16
+@ensure result("jgt_reg", 64)
 rule jgt  d:reg, s:reg, t => bpf.jcc 0x2D, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JGE imm: 0x35)"
+@property fields_jge bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jge .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x35
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jge_imm ebpf-vm
+@given a0, b0, mem
+@when jge r0, -7, $ + 16
+@ensure result("jge_imm", 64)
 rule jge  d:reg, v, t     => bpf.jcc 0x35, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JGE reg: 0x3D)"
+@property fields_jge_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jge .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x3d
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jge_reg ebpf-vm
+@given a0, b0, mem
+@when jge r0, r1, $ + 16
+@ensure result("jge_reg", 64)
 rule jge  d:reg, s:reg, t => bpf.jcc 0x3D, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JNE imm: 0x55)"
+@property fields_jne bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jne .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x55
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jne_imm ebpf-vm
+@given a0, b0, mem
+@when jne r0, -7, $ + 16
+@ensure result("jne_imm", 64)
 rule jne  d:reg, v, t     => bpf.jcc 0x55, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JNE reg: 0x5D)"
+@property fields_jne_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jne .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x5d
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jne_reg ebpf-vm
+@given a0, b0, mem
+@when jne r0, r1, $ + 16
+@ensure result("jne_reg", 64)
 rule jne  d:reg, s:reg, t => bpf.jcc 0x5D, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JSGT imm: 0x65)"
+@property fields_jsgt bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jsgt .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x65
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jsgt_imm ebpf-vm
+@given a0, b0, mem
+@when jsgt r0, -7, $ + 16
+@ensure result("jsgt_imm", 64)
 rule jsgt d:reg, v, t     => bpf.jcc 0x65, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JSGT reg: 0x6D)"
+@property fields_jsgt_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jsgt .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0x6d
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jsgt_reg ebpf-vm
+@given a0, b0, mem
+@when jsgt r0, r1, $ + 16
+@ensure result("jsgt_reg", 64)
 rule jsgt d:reg, s:reg, t => bpf.jcc 0x6D, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JLT imm: 0xA5)"
+@property fields_jlt bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jlt .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0xa5
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jlt_imm ebpf-vm
+@given a0, b0, mem
+@when jlt r0, -7, $ + 16
+@ensure result("jlt_imm", 64)
 rule jlt  d:reg, v, t     => bpf.jcc 0xA5, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JLT reg: 0xAD)"
+@property fields_jlt_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jlt .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0xad
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jlt_reg ebpf-vm
+@given a0, b0, mem
+@when jlt r0, r1, $ + 16
+@ensure result("jlt_reg", 64)
 rule jlt  d:reg, s:reg, t => bpf.jcc 0xAD, d, s, 0, t
 @from "RFC 9669, §4.3 Jump Instructions (JLE imm: 0xB5)"
+@property fields_jle bytes
+@given rd:u8, k:u32, dist:u16
+@assume rd < 10
+@when let .d : reg = rd
+@when jle .d, k - 2147483648, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0xb5
+@ensure byte(1) == old(rd) | (0 << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == (old(k) ^ 0x80000000)
+@property run_jle_imm ebpf-vm
+@given a0, b0, mem
+@when jle r0, -7, $ + 16
+@ensure result("jle_imm", 64)
 rule jle  d:reg, v, t     => bpf.jcc 0xB5, d, 0, v, t
 @from "RFC 9669, §4.3 Jump Instructions (JLE reg: 0xBD)"
+@property fields_jle_reg bytes
+@given rd:u8, rs:u8, dist:u16
+@assume rd < 10
+@assume rs < 11
+@when let .d : reg = rd
+@when let .s : reg = rs
+@when jle .d, .s, $ + 8 + (dist - 32768) * 8
+@ensure size == 8
+@ensure byte(0) == 0xbd
+@ensure byte(1) == old(rd) | (old(rs) << 4)
+@ensure word(0) >> 16 == (old(dist) ^ 32768)
+@ensure word(4) == 0
+@property run_jle_reg ebpf-vm
+@given a0, b0, mem
+@when jle r0, r1, $ + 16
+@ensure result("jle_reg", 64)
 rule jle  d:reg, s:reg, t => bpf.jcc 0xBD, d, s, 0, t
 
 @from "RFC 9669, §4.3 Jump Instructions (CALL helper: 0x85)"
+@property fields_call bytes
+@given k:u32
+@when call k - 2147483648
+@ensure size == 8
+@ensure byte(0) == 0x85
+@ensure byte(1) == 0 | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == (old(k) ^ 0x80000000)
 rule call id => bpf.insn 0x85, 0, 0, 0, id
 @from "RFC 9669, §4.3 Jump Instructions (EXIT: 0x95)"
+@property fields_exit bytes
+@when exit
+@ensure size == 8
+@ensure byte(0) == 0x95
+@ensure byte(1) == 0 | (0 << 4)
+@ensure word(0) >> 16 == 0
+@ensure word(4) == 0
+@property run_exit ebpf-vm
+@given a0, b0, mem
+@when exit
+@ensure result("exit", 64)
 rule exit    => bpf.insn 0x95, 0, 0, 0, 0
 
 ; ---- Auto-generated RFC 9669 v4 extensions (ALU32, signed div/mod, movsx, byteswap, JMP32, atomics) ----
