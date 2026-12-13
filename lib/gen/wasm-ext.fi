@@ -3151,5 +3151,21 @@ end
 @when i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15
 @ensure wasm_bytes("i8x16.shuffle", old(l0), old(l1), old(l2), old(l3), old(l4), old(l5), old(l6), old(l7), old(l8), old(l9), old(l10), old(l11), old(l12), old(l13), old(l14), old(l15)) == 1
 rule i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15
+    assert (l0 >= 0) & (l0 < 32), "shuffle lane must be 0..31"
+    assert (l1 >= 0) & (l1 < 32), "shuffle lane must be 0..31"
+    assert (l2 >= 0) & (l2 < 32), "shuffle lane must be 0..31"
+    assert (l3 >= 0) & (l3 < 32), "shuffle lane must be 0..31"
+    assert (l4 >= 0) & (l4 < 32), "shuffle lane must be 0..31"
+    assert (l5 >= 0) & (l5 < 32), "shuffle lane must be 0..31"
+    assert (l6 >= 0) & (l6 < 32), "shuffle lane must be 0..31"
+    assert (l7 >= 0) & (l7 < 32), "shuffle lane must be 0..31"
+    assert (l8 >= 0) & (l8 < 32), "shuffle lane must be 0..31"
+    assert (l9 >= 0) & (l9 < 32), "shuffle lane must be 0..31"
+    assert (l10 >= 0) & (l10 < 32), "shuffle lane must be 0..31"
+    assert (l11 >= 0) & (l11 < 32), "shuffle lane must be 0..31"
+    assert (l12 >= 0) & (l12 < 32), "shuffle lane must be 0..31"
+    assert (l13 >= 0) & (l13 < 32), "shuffle lane must be 0..31"
+    assert (l14 >= 0) & (l14 < 32), "shuffle lane must be 0..31"
+    assert (l15 >= 0) & (l15 < 32), "shuffle lane must be 0..31"
     emit 1, 0xFD, 0x0D, l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15
 end

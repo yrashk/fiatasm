@@ -5748,6 +5748,7 @@ def generate_wasm(cache_dir, online=False):
     op_shuf = _find_encode_hex(enc, r'VecBinary \(V128 \(I8x16 \(V128Op\.Shuffle is\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l')
     add_rule('simd', 'i8x16.shuffle', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Shuffle (i8x16.shuffle: 0xFD 0x{op_shuf:02X})',
              ['rule i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15',
+              *[f'    assert (l{i} >= 0) & (l{i} < 32), "shuffle lane must be 0..31"' for i in range(16)],
               f'    emit 1, 0xFD, 0x{op_shuf:02X}, l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15', 'end'])
 
     out = [
