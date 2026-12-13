@@ -90,7 +90,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197).
+AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197). Wide memory accesses reject x16 bases and integer stores from x16 before materializing the address (#198).
 
 The mutation checks stage deliberately broken libraries under `build/` so parallel site builds cannot publish them in the rule catalog or playground (#192).
 

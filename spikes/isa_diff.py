@@ -281,6 +281,12 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    *[f'{op} x0, [x16 + 32768]' for op in
+      ('ldr', 'ldr4', 'ldrh', 'ldrb', 'ldrsw', 'ldrsh', 'ldrsb', 'str', 'str4', 'strh', 'strb')],
+    *[f'{op} x16, [x1 + -257]' for op in ('str', 'str4', 'strh', 'strb')],
+    'fldr d0, [x16 + 32768]',
+    'fstr d16, [x16 + 32768]',
+    'let alias : reg = x16\nstr alias, [x0 + 32768]',
     'add x0, x17, 4097',
     'sub x1, x17, 16777216',
     'let alias : reg = x17\ncmp alias, -1',
@@ -335,6 +341,17 @@ def check_a64_shifted_source():
     print(f'a64: {3*len(values)} x17 immediates agree with GNU as')
 
 
+def check_a64_memory_scratch():
+    # A load may overwrite its temporary address. D16 is independent of X16.
+    actual = asm_fiat('a64', ['ldr x16, [x0 + 32768]', 'fstr d16, [x0 + 32768]',
+                              'str x16, [x16 + 32760]', 'str x16, [x16 + -256]'])
+    expected = asm_gas('a64', ['mov x16, 32768', 'add x16, x16, x0', 'ldr x16, [x16]',
+                               'mov x16, 32768', 'add x16, x16, x0', 'str d16, [x16]',
+                               'str x16, [x16, 32760]', 'stur x16, [x16, -256]'])
+    assert actual == expected, 'safe x16 memory aliases differ from GNU as'
+
+
+check_a64_memory_scratch()
 check_a64_shifted_source()
 bad = check_x64_relative_offsets()
 for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BAD)):

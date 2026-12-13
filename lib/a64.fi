@@ -224,6 +224,9 @@ rule a.mem op, uop, sh, r, b, o
 | ((o >> (12+sh)) == 0) & ((o & ((1<<sh)-1)) == 0) => emit 4, op|((o>>sh)<<10)|(b<<5)|r
 | fits(9, o) => emit 4, uop|((o&0x1FF)<<12)|(b<<5)|r
 |
+    ; V (bit 26) and opc (bits 23:22) are both zero for integer stores.
+    assert b != x16, "wide offset requires x16 as scratch, cannot use x16 as base"
+    assert (r != x16) | ((op & 0x04C00000) != 0), "wide store would overwrite x16 data"
     mov x16, o
     add x16, x16, b
     emit 4, op|(x16<<5)|r
