@@ -91,3 +91,16 @@ For a byte encoder, give the input widths and check the output directly. This ex
 ```
 
 Byte inputs support `u8`, `u16`, `u32` and `u64`. The available observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
+
+## How replay and shrinking work
+
+Each case has a packed stream of choices. The C decoder reads the low bits first. Two bits select zero, a six-bit integer, a signed boundary choice or a literal at the input width. A different choice can change how many bits the next input consumes. The generator mixes seeded streams with scheduled boundary rows.
+
+For example, the quotient inputs 1 and 2 each take one byte. Replay them with either command.
+
+```sh
+python3 tools/property_check.py --property opt-x64.quotient --stream 0509
+python3 tools/property_check.py --property opt-x64.quotient --replay 1,2
+```
+
+The reducer deletes spans of bytes, decodes the remaining stream again and tries smaller individual choices. It accepts only simpler inputs satisfying the assumptions and reproducing the same failed checks. The report includes the reduced stream and the decoded values. Save the values for long-lived regressions because the stream format may evolve.
