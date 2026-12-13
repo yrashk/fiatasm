@@ -19,6 +19,7 @@ class Case:
     reason: str
     extension: str = ''
     simpler: tuple = ()
+    expected: bytes = b""
 
 
 # Unquoted, unclassed names are numeric fields in these public patterns.
@@ -229,6 +230,36 @@ def upper_immediates():
             yield Case('rv64', stem + str(good), stem + str(bad), 'upper immediate')
 
 
+def boundaries():
+    # Legal endpoints are also checked against the architectural fields.
+    def edges(isa, stem, low, high, encode, reason='assert failed'):
+        for good, bad in ((low, low - 1), (high, high + 1)):
+            yield Case(isa, stem + str(good), stem + str(bad), reason, expected=encode(good))
+
+    def word(v):
+        return v.to_bytes(4, 'little')
+
+    for op, function in [('addi', 0), ('slti', 2), ('sltiu', 3), ('xori', 4), ('ori', 6), ('andi', 7)]:
+        base = 0x13 | (10 << 7) | (function << 12) | (11 << 15)
+        yield from edges('rv64', f'{op} x10, x11, ', -2048, 2047,
+                         lambda v: word(base | ((v & 4095) << 20)))
+    for op, base in [('slli', 0x1013), ('srli', 0x5013), ('srai', 0x40005013)]:
+        for suffix, limit in [('', 63), ('w', 31)]:
+            yield from edges('rv64', f'{op}{suffix} x10, x11, ', 0, limit,
+                             lambda v: word(base | (8 if suffix else 0) | (10 << 7) | (11 << 15) | (v << 20)))
+    for op, base in [('lsl', 0xd3400000), ('lsr', 0xd3400000), ('asr', 0x93400000)]:
+        yield from edges('a64', f'{op} x0, x1, ', 0, 63,
+                         lambda v: word(base | 32 | (((-v if op == 'lsl' else v) & 63) << 16)
+                                        | ((63 - v if op == 'lsl' else 63) << 10)))
+    yield from edges('a64', 'svc ', 0, 65535, lambda v: word(0xd4000001 | (v << 5)))
+    for op, prefix in [('imul rax, rcx, ', '4869c1'), ('test rax, ', '48f7c0')]:
+        yield from edges('x64', op, -(1 << 31), (1 << 31) - 1,
+                         lambda v: bytes.fromhex(prefix) + word(v & 0xffffffff))
+    for op, opcode in [('add', 7), ('sub', 0x17), ('mul', 0x27), ('mov', 0xb7)]:
+        yield from edges('ebpf', f'{op} r1, ', -(1 << 31), (1 << 31) - 1,
+                         lambda v: bytes([opcode, 1, 0, 0]) + word(v & 0xffffffff))
+
+
 def cases(lib, seed):
     yield from regressions()
     yield from bitfields()
@@ -240,6 +271,7 @@ def cases(lib, seed):
     yield from overlaps()
     yield from wasm(lib)
     yield from other()
+    yield from boundaries()
 
 
 class Accepted(ValueError):
@@ -257,6 +289,8 @@ def check(case, directory, lib, assembler):
         result = subprocess.run([assembler, source, output], capture_output=True, timeout=15)
         error = result.stderr.decode(errors='replace').strip()
         if valid and result.returncode == 0 and output.stat().st_size:
+            if case.expected and output.read_bytes() != case.expected:
+                raise ValueError(f"{statement} expected {case.expected.hex()}, got {output.read_bytes().hex()}")
             continue
         if not valid and result.returncode == 1 and case.reason in error:
             continue
