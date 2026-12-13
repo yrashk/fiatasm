@@ -35,6 +35,22 @@
 #pdetail h4 {margin:12px 0 2px; font-size:14px; color:var(--ink-dim)}
 #pdetail .contract-summary {border-left:3px solid var(--accent); padding-left:16px; margin:20px 0 14px}
 #pdetail .contract-summary p {margin:6px 0; color:var(--ink-muted); line-height:1.55; font-size:15px}
+#pdetail .instruction-sequence {
+  margin:14px 0; padding:10px 14px; background:var(--code-bg);
+  border:1px solid var(--border); border-radius:var(--radius-sm);
+}
+#pdetail .instruction-sequence p {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px;
+  align-items:baseline; margin:3px 0; color:var(--ink);
+}
+#pdetail .instruction-sequence strong {
+  font:700 12px/1.5 var(--font-mono); text-transform:uppercase;
+  letter-spacing:.08em; color:var(--accent);
+}
+#pdetail .instruction-sequence code {
+  font:600 16px/1.55 var(--font-mono); color:inherit; background:none;
+  padding:0; border:0; white-space:normal; overflow-wrap:anywhere;
+}
 #pdetail summary {cursor:pointer; font:600 14px var(--font-mono); color:var(--accent)}
 #pdetail .property-links {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px}
 #pdetail .property-links span {font-size:14px; color:var(--ink-dim)}

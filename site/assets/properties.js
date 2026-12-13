@@ -76,7 +76,22 @@
         header.append(copy);
       }
       explanation.append(header);
-      for (const sentence of test.explanation) explanation.append(node('p', sentence));
+      let sequence;
+      for (const sentence of test.explanation) {
+        if (!sentence.startsWith('Run ')) {
+          sequence = null;
+          explanation.append(node('p', sentence));
+          continue;
+        }
+        if (!sequence) {
+          sequence = node('div', '');
+          sequence.className = 'instruction-sequence';
+          explanation.append(sequence);
+        }
+        const line = node('p', '');
+        line.append(node('strong', 'Run'), ' ', node('code', sentence.slice(4)));
+        sequence.append(line);
+      }
       panel.append(explanation);
     }
     if (test.text) {
