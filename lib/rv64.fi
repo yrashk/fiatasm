@@ -417,6 +417,14 @@ means d = a < b
 @when sltu x10, x10, x11
 @ensure x10 == sltu(old(x10), old(x11))
 @ensure x11 == old(x11)
+@property chain_carry
+@given x10, x11, x12
+@when add x12, x10, x11
+@when sltu x10, x12, x10
+@when add x11, x11, x10
+@ensure x12 == old(x10) + old(x11)
+@ensure x10 == sltu(old(x10) + old(x11), old(x10))
+@ensure x11 == old(x11) + sltu(old(x10) + old(x11), old(x10))
 rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b
 means d = ult(a, b)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 XOR"

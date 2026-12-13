@@ -1568,6 +1568,18 @@ end
 @when add r0, r0
 @ensure r0 == old(r1) + old(r1)
 @ensure r1 == old(r1)
+@property chain_add
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when add r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) + old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) + old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     add d, r:reg
@@ -1610,6 +1622,18 @@ end
 @when mov r0, r1
 @when sub r0, r2
 @ensure r0 == old(r1) - old(r2)
+@property chain_sub
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when sub r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) - old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) - old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     sub d, r:reg
@@ -1630,6 +1654,18 @@ end
 @when mov r0, r1
 @when and r0, r2
 @ensure r0 == old(r1) & old(r2)
+@property chain_and
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when and r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) & old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) & old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     and d, r:reg
@@ -1650,6 +1686,18 @@ end
 @when mov r0, r1
 @when or r0, r2
 @ensure r0 == old(r1) | old(r2)
+@property chain_or
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when or r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) | old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) | old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     or d, r:reg
@@ -1670,6 +1718,18 @@ end
 @when mov r0, r1
 @when xor r0, r2
 @ensure r0 == old(r1) ^ old(r2)
+@property chain_xor
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when xor r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) ^ old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) ^ old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     xor d, r:reg
@@ -1690,6 +1750,18 @@ end
 @when mov r0, r1
 @when mul r0, r2
 @ensure r0 == old(r1) * old(r2)
+@property chain_mul
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2, r3
+@when set r0, 17
+@when mov r0, r1
+@when mul r0, rhs
+@when mov r3, r0
+@when add r3, r2
+@ensure r0 == (old(r1) * old(before))
+@ensure r1 == old(r1)
+@ensure r2 == old(r2)
+@ensure r3 == (old(r1) * old(before)) + old(r2)
 rule
     mov d:reg, s:reg
     mul d, r:reg

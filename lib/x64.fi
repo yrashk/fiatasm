@@ -1073,6 +1073,15 @@ end
 @when cmp rax, rcx
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ old(rcx)) & 0xffffffffffffffff, 0, 1))
+@property chain_flags
+@given rax, rcx, rdx, r8
+@when cmp rax, rcx
+@when mov r8, rax
+@when setb dl
+@when setl al
+@ensure rax == (old(rax) & -256) | slt(old(rax), old(rcx))
+@ensure rdx == (old(rdx) & -256) | sltu(old(rax), old(rcx))
+@ensure r8 == old(rax)
 rule cmp d:reg, s:reg => x.rr 0x39, s, d
 means
     a = d

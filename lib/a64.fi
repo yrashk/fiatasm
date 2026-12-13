@@ -1633,6 +1633,15 @@ end
 @when cmp x0, x1
 @when cset.eq x2
 @ensure x2 == select(old(x0) ^ old(x1), 0, 1)
+@property chain_flags
+@given x0, x1, x2, x3
+@when cmp x0, x1
+@when add x2, x0, x1
+@when csel.lo x3, x2, x0
+@when csel.lt x0, x1, x2
+@ensure x2 == old(x0) + old(x1)
+@ensure x3 == select(sltu(old(x0), old(x1)), old(x0) + old(x1), old(x0))
+@ensure x0 == select(slt(old(x0), old(x1)), old(x1), old(x0) + old(x1))
 rule cmp  n:reg, m:reg => a.rrr 0xEB000000, 31, n, m
 means
     x = n
