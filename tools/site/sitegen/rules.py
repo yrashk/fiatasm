@@ -277,7 +277,8 @@ def build_rules_page(repo: Path, out_dir: Path, all_rules: list[dict], all_regs:
     body = f'''
 <p class="kicker">0x05 // RULE BROWSER</p>
 <h1>Rule Browser</h1>
-<p class="lead">Search <code>lib/*.fi</code> for instruction encodings, Lira lowerings, optimization overlays, formats and types. Within each mnemonic, later rules take precedence (SPEC §3.2). <a href="../properties/">Browse properties →</a></p>
+<p class="lead">Search <code>lib/*.fi</code> for instruction encodings, Lira lowerings, optimization overlays, formats and types. Within each mnemonic, later rules take precedence (SPEC §3.2).</p>
+<p class="btn-row"><a class="btn btn-primary" href="../properties/">Browse properties →</a></p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{stats["rule_count"]}</div><div class="metric-label">Total rules &amp; shapes</div><div class="metric-sub">across {stats["lib_count"]} lib/*.fi files</div></div>
