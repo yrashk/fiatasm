@@ -36,3 +36,5 @@
 #pdetail .contract-summary {border-left:3px solid var(--accent); padding-left:16px; margin:20px 0 14px}
 #pdetail .contract-summary p {margin:6px 0; color:var(--ink-muted); line-height:1.55; font-size:15px}
 #pdetail summary {cursor:pointer; font:600 14px var(--font-mono); color:var(--accent)}
+#pdetail .property-links {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px}
+#pdetail .property-links span {font-size:14px; color:var(--ink-dim)}

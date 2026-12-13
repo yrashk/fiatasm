@@ -1,5 +1,6 @@
 """Build an offline property index and fetchable batches of real generator rows."""
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -111,6 +112,26 @@ def load_snapshot(root, entries, fetch):
         return None
 
 
+def write_catalog(folder, entries):
+    """Version both levels, including when only CI outcomes change."""
+    def write(prefix, data):
+        payload = json.dumps(data, separators=(',', ':')).encode()
+        stem = prefix + hashlib.sha256(payload).hexdigest()[:20]
+        (folder / f'{stem}.json').write_bytes(payload)
+        return stem
+
+    groups = list(entries.values())
+    index = []
+    for i in range(0, len(groups), 48):
+        batch = groups[i:i+48]
+        stem = write('cases-', {g['key']: g['variants'] for g in batch})
+        index.extend([g['key'], g['isa'], g['head'], g['target'], stem] for g in batch)
+    name = write('index-', index) + '.json'
+    # Keep a stable discovery URL for machine readers.
+    (folder / 'index.json').write_bytes((folder / name).read_bytes())
+    return name
+
+
 def build_properties_page(root, out, rules, fetch):
     subprocess.run(['make', '-s', 'build/prop_choices.so'], cwd=root, check=True)
     entries = catalog(root, rules)
@@ -123,22 +144,13 @@ def build_properties_page(root, out, rules, fetch):
     folder = out / 'properties'
     folder.mkdir(exist_ok=True)
 
-    def write(name, data):
-        (folder / name).write_text(json.dumps(data, separators=(',', ':')))
-
-    groups = list(entries.values())
-    index = []
-    for i in range(0, len(groups), 48):
-        batch = groups[i:i+48]
-        write(f'{i//48}.json', {g['key']: g['variants'] for g in batch})
-        index.extend([g['key'], g['isa'], g['head'], g['target'], i//48] for g in batch)
-    write('index.json', index)
-    body = """
+    index_name = write_catalog(folder, entries)
+    body = f"""
 <p class="kicker"><a href="../verification/">Verification</a> / Test explorer</p>
 <h1>Property Browser</h1>
 <p class="lead">Inspect a contract and replay its generated tests.
 <a href="../guides/properties/">Read the guide →</a></p>
-<div id="explorer">
+<div id="explorer" data-index="{index_name}">
   <div class="queries">
     <input id="pq" type="search" placeholder="Search instruction or property" aria-label="Search properties">
     <select id="pisa" aria-label="Architecture"><option value="">All architectures</option></select>
