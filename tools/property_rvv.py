@@ -6,6 +6,7 @@ never decodes the instruction bytes. QEMU alone executes the emitted word.
 from dataclasses import dataclass
 import math
 import property_fp as fp
+from property_rvv_memory import Transfer, transfers
 
 
 @dataclass(frozen=True)
@@ -179,11 +180,17 @@ for prefix, form, op, size in [('vfwcvt','v','w','widening'),('vfncvt','w','n','
 add('vfncvt.rod.f.f','w','nodd','narrowing floating point with round-to-odd',floating=True,fractional=True)
 
 
+for rule, transfer in transfers():
+    RULES[rule] = MODELS[transfer.key] = transfer
+
+
 def inputs(size):
     return ['mask'] + [f'{r}{i}' for r in 'abc' for i in range(size//8)] + ['vl']
 
 
 def statement(op, model):
+    if isinstance(model, Transfer):
+        return model.statement(op)
     if model.config:
         args = dict(setivli='3, 0xD0', setvli='x28, 0xD0', setvl='x28, x29')
         return f'{op} x14, {args[model.operation]}'
@@ -216,6 +223,9 @@ def guest(model, size, w):
             'vl1re8.v v0,(t0)', 'addi t1,t0,8', 'vl1re8.v v1,(t1)',
             f'addi t1,t1,{size}', 'vl1re8.v v2,(t1)', f'addi t1,t1,{size}',
             'vl1re8.v v3,(t1)', 'ld a3,0(t1)', 'csrwi vxrm,0']
+    if isinstance(model, Transfer):
+        init, save = model.guest(size,setup)
+        return load + init, save
     if model.floating:
         load.append(('flw' if w == 32 else 'fld')+' f13,0(t1)')
     if model.operation.endswith('usum'):
@@ -362,7 +372,6 @@ def narrow_lane(op, w, b, c):
 
 
 def matches(model, w, before, after):
-    op, form = model.operation, model.form
     words = (len(before)-2)//3
     bits = 64*words
     n = bits//w//(2 if model.fractional else 1)
@@ -370,6 +379,10 @@ def matches(model, w, before, after):
     def word(prefix, values=before):
         return sum(values[f'{prefix}{i}'] << (64*i) for i in range(words))
     a,b,c = (word(k) for k in 'abc')
+    if isinstance(model, Transfer):
+        observed = b''.join(after[f'd{i}'].to_bytes(8,'little') for i in range(len(after)))
+        return model.matches(bits//8,vl,before['mask'],a,b,c,observed)
+    op, form = model.operation, model.form
     if model.config:
         length = 3 if op == 'setivli' else vl
         return after == dict(d0=length,d1=length,d2=0xd0)

@@ -119,6 +119,14 @@ rule vsetvl d:reg, s1:reg, s2:reg => emit 4, 0x80007057 | (s2 << 20) | (s1 << 15
 @oracle llvm-rv64 vlm.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vlm_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vlm.v v16, [x31]
+@ensure lanes("rv_load_mask_1r_8", 8)
+@property run_vlm_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vlm.v v16, [x31]
+@ensure lanes("rv_load_mask_1r_8", 8)
 rule vlm.v d:vreg, [s1:reg] => emit 4, 0x02B00007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSM.V, riscv-opcodes:rv_v)"
 @property llvm_vsm_v bytes
@@ -129,6 +137,14 @@ rule vlm.v d:vreg, [s1:reg] => emit 4, 0x02B00007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vsm.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vsm_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsm.v v8, [x31]
+@ensure lanes("rv_store_mask_1r_8", 8)
+@property run_vsm_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsm.v v8, [x31]
+@ensure lanes("rv_store_mask_1r_8", 8)
 rule vsm.v s3:vreg, [s1:reg] => emit 4, 0x02B00027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VLE8.V, riscv-opcodes:rv_v)"
 @property llvm_vle8_v bytes
@@ -139,6 +155,14 @@ rule vsm.v s3:vreg, [s1:reg] => emit 4, 0x02B00027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vle8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle8.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_8", 8)
+@property run_vle8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle8.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_8", 8)
 rule vle8.v d:vreg, [s1:reg] => emit 4, 0x02000007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE16.V, riscv-opcodes:rv_v)"
 @property llvm_vle16_v bytes
@@ -149,6 +173,14 @@ rule vle8.v d:vreg, [s1:reg] => emit 4, 0x02000007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle16.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_16", 16)
+@property run_vle16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle16.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_16", 16)
 rule vle16.v d:vreg, [s1:reg] => emit 4, 0x02005007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE32.V, riscv-opcodes:rv_v)"
 @property llvm_vle32_v bytes
@@ -159,6 +191,14 @@ rule vle16.v d:vreg, [s1:reg] => emit 4, 0x02005007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle32.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_32", 32)
+@property run_vle32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle32.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_32", 32)
 rule vle32.v d:vreg, [s1:reg] => emit 4, 0x02006007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE64.V, riscv-opcodes:rv_v)"
 @property llvm_vle64_v bytes
@@ -169,6 +209,14 @@ rule vle32.v d:vreg, [s1:reg] => emit 4, 0x02006007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle64.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_64", 64)
+@property run_vle64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle64.v v16, [x31]
+@ensure lanes("rv_load_unit_1r_64", 64)
 rule vle64.v d:vreg, [s1:reg] => emit 4, 0x02007007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSE8.V, riscv-opcodes:rv_v)"
 @property llvm_vse8_v bytes
@@ -179,6 +227,14 @@ rule vle64.v d:vreg, [s1:reg] => emit 4, 0x02007007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vse8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vse8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vse8.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_8", 8)
+@property run_vse8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vse8.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_8", 8)
 rule vse8.v s3:vreg, [s1:reg] => emit 4, 0x02000027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSE16.V, riscv-opcodes:rv_v)"
 @property llvm_vse16_v bytes
@@ -189,6 +245,14 @@ rule vse8.v s3:vreg, [s1:reg] => emit 4, 0x02000027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vse16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vse16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vse16.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_16", 16)
+@property run_vse16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vse16.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_16", 16)
 rule vse16.v s3:vreg, [s1:reg] => emit 4, 0x02005027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSE32.V, riscv-opcodes:rv_v)"
 @property llvm_vse32_v bytes
@@ -199,6 +263,14 @@ rule vse16.v s3:vreg, [s1:reg] => emit 4, 0x02005027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vse32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vse32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vse32.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_32", 32)
+@property run_vse32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vse32.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_32", 32)
 rule vse32.v s3:vreg, [s1:reg] => emit 4, 0x02006027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSE64.V, riscv-opcodes:rv_v)"
 @property llvm_vse64_v bytes
@@ -209,6 +281,14 @@ rule vse32.v s3:vreg, [s1:reg] => emit 4, 0x02006027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vse64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vse64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vse64.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_64", 64)
+@property run_vse64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vse64.v v8, [x31]
+@ensure lanes("rv_store_unit_1r_64", 64)
 rule vse64.v s3:vreg, [s1:reg] => emit 4, 0x02007027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VLUXEI8.V, riscv-opcodes:rv_v)"
 @property llvm_vluxei8_v bytes
@@ -220,6 +300,14 @@ rule vse64.v s3:vreg, [s1:reg] => emit 4, 0x02007027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vluxei8.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vluxei8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vluxei8.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_8", 8)
+@property run_vluxei8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vluxei8.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_8", 8)
 rule vluxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06000007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLUXEI16.V, riscv-opcodes:rv_v)"
 @property llvm_vluxei16_v bytes
@@ -231,6 +319,14 @@ rule vluxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06000007 | (s2 << 20) | (s
 @oracle llvm-rv64 vluxei16.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vluxei16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vluxei16.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_16", 16)
+@property run_vluxei16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vluxei16.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_16", 16)
 rule vluxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06005007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLUXEI32.V, riscv-opcodes:rv_v)"
 @property llvm_vluxei32_v bytes
@@ -242,6 +338,14 @@ rule vluxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06005007 | (s2 << 20) | (
 @oracle llvm-rv64 vluxei32.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vluxei32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vluxei32.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_32", 32)
+@property run_vluxei32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vluxei32.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_32", 32)
 rule vluxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06006007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLUXEI64.V, riscv-opcodes:rv_v)"
 @property llvm_vluxei64_v bytes
@@ -253,6 +357,14 @@ rule vluxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06006007 | (s2 << 20) | (
 @oracle llvm-rv64 vluxei64.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vluxei64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vluxei64.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_64", 64)
+@property run_vluxei64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vluxei64.v v16, [x31], v5
+@ensure lanes("rv_load_unordered_1r_64", 64)
 rule vluxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06007007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSUXEI8.V, riscv-opcodes:rv_v)"
 @property llvm_vsuxei8_v bytes
@@ -264,6 +376,14 @@ rule vluxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x06007007 | (s2 << 20) | (
 @oracle llvm-rv64 vsuxei8.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsuxei8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsuxei8.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_8", 8)
+@property run_vsuxei8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsuxei8.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_8", 8)
 rule vsuxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSUXEI16.V, riscv-opcodes:rv_v)"
 @property llvm_vsuxei16_v bytes
@@ -275,6 +395,14 @@ rule vsuxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06000027 | (s2 << 20) | (
 @oracle llvm-rv64 vsuxei16.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsuxei16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsuxei16.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_16", 16)
+@property run_vsuxei16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsuxei16.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_16", 16)
 rule vsuxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSUXEI32.V, riscv-opcodes:rv_v)"
 @property llvm_vsuxei32_v bytes
@@ -286,6 +414,14 @@ rule vsuxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06005027 | (s2 << 20) | 
 @oracle llvm-rv64 vsuxei32.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsuxei32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsuxei32.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_32", 32)
+@property run_vsuxei32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsuxei32.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_32", 32)
 rule vsuxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSUXEI64.V, riscv-opcodes:rv_v)"
 @property llvm_vsuxei64_v bytes
@@ -297,6 +433,14 @@ rule vsuxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06006027 | (s2 << 20) | 
 @oracle llvm-rv64 vsuxei64.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsuxei64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsuxei64.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_64", 64)
+@property run_vsuxei64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsuxei64.v v8, [x31], v5
+@ensure lanes("rv_store_unordered_1r_64", 64)
 rule vsuxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VLSE8.V, riscv-opcodes:rv_v)"
 @property llvm_vlse8_v bytes
@@ -308,6 +452,14 @@ rule vsuxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x06007027 | (s2 << 20) | 
 @oracle llvm-rv64 vlse8.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vlse8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vlse8.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_8", 8)
+@property run_vlse8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vlse8.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_8", 8)
 rule vlse8.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A000007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLSE16.V, riscv-opcodes:rv_v)"
 @property llvm_vlse16_v bytes
@@ -319,6 +471,14 @@ rule vlse8.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A000007 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vlse16.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vlse16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vlse16.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_16", 16)
+@property run_vlse16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vlse16.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_16", 16)
 rule vlse16.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A005007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLSE32.V, riscv-opcodes:rv_v)"
 @property llvm_vlse32_v bytes
@@ -330,6 +490,14 @@ rule vlse16.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A005007 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vlse32.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vlse32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vlse32.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_32", 32)
+@property run_vlse32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vlse32.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_32", 32)
 rule vlse32.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A006007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLSE64.V, riscv-opcodes:rv_v)"
 @property llvm_vlse64_v bytes
@@ -341,6 +509,14 @@ rule vlse32.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A006007 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vlse64.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vlse64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vlse64.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_64", 64)
+@property run_vlse64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vlse64.v v16, [x31], x30
+@ensure lanes("rv_load_stride_1r_64", 64)
 rule vlse64.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A007007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSE8.V, riscv-opcodes:rv_v)"
 @property llvm_vsse8_v bytes
@@ -352,6 +528,14 @@ rule vlse64.v d:vreg, [s1:reg], s2:reg => emit 4, 0x0A007007 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsse8.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsse8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsse8.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_8", 8)
+@property run_vsse8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsse8.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_8", 8)
 rule vsse8.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSSE16.V, riscv-opcodes:rv_v)"
 @property llvm_vsse16_v bytes
@@ -363,6 +547,14 @@ rule vsse8.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A000027 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsse16.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsse16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsse16.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_16", 16)
+@property run_vsse16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsse16.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_16", 16)
 rule vsse16.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSSE32.V, riscv-opcodes:rv_v)"
 @property llvm_vsse32_v bytes
@@ -374,6 +566,14 @@ rule vsse16.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A005027 | (s2 << 20) | (s1
 @oracle llvm-rv64 vsse32.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsse32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsse32.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_32", 32)
+@property run_vsse32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsse32.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_32", 32)
 rule vsse32.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSSE64.V, riscv-opcodes:rv_v)"
 @property llvm_vsse64_v bytes
@@ -385,6 +585,14 @@ rule vsse32.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A006027 | (s2 << 20) | (s1
 @oracle llvm-rv64 vsse64.v v{n0+8}, (x{n1}), x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsse64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsse64.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_64", 64)
+@property run_vsse64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsse64.v v8, [x31], x30
+@ensure lanes("rv_store_stride_1r_64", 64)
 rule vsse64.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VLOXEI8.V, riscv-opcodes:rv_v)"
 @property llvm_vloxei8_v bytes
@@ -396,6 +604,14 @@ rule vsse64.v s3:vreg, [s1:reg], s2:reg => emit 4, 0x0A007027 | (s2 << 20) | (s1
 @oracle llvm-rv64 vloxei8.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vloxei8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vloxei8.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_8", 8)
+@property run_vloxei8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vloxei8.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_8", 8)
 rule vloxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLOXEI16.V, riscv-opcodes:rv_v)"
 @property llvm_vloxei16_v bytes
@@ -407,6 +623,14 @@ rule vloxei8.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000007 | (s2 << 20) | (s
 @oracle llvm-rv64 vloxei16.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vloxei16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vloxei16.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_16", 16)
+@property run_vloxei16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vloxei16.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_16", 16)
 rule vloxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLOXEI32.V, riscv-opcodes:rv_v)"
 @property llvm_vloxei32_v bytes
@@ -418,6 +642,14 @@ rule vloxei16.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005007 | (s2 << 20) | (
 @oracle llvm-rv64 vloxei32.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vloxei32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vloxei32.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_32", 32)
+@property run_vloxei32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vloxei32.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_32", 32)
 rule vloxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLOXEI64.V, riscv-opcodes:rv_v)"
 @property llvm_vloxei64_v bytes
@@ -429,6 +661,14 @@ rule vloxei32.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006007 | (s2 << 20) | (
 @oracle llvm-rv64 vloxei64.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vloxei64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vloxei64.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_64", 64)
+@property run_vloxei64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vloxei64.v v16, [x31], v5
+@ensure lanes("rv_load_ordered_1r_64", 64)
 rule vloxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007007 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSOXEI8.V, riscv-opcodes:rv_v)"
 @property llvm_vsoxei8_v bytes
@@ -440,6 +680,14 @@ rule vloxei64.v d:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007007 | (s2 << 20) | (
 @oracle llvm-rv64 vsoxei8.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsoxei8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsoxei8.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_8", 8)
+@property run_vsoxei8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsoxei8.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_8", 8)
 rule vsoxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSOXEI16.V, riscv-opcodes:rv_v)"
 @property llvm_vsoxei16_v bytes
@@ -451,6 +699,14 @@ rule vsoxei8.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E000027 | (s2 << 20) | (
 @oracle llvm-rv64 vsoxei16.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsoxei16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsoxei16.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_16", 16)
+@property run_vsoxei16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsoxei16.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_16", 16)
 rule vsoxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSOXEI32.V, riscv-opcodes:rv_v)"
 @property llvm_vsoxei32_v bytes
@@ -462,6 +718,14 @@ rule vsoxei16.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E005027 | (s2 << 20) | 
 @oracle llvm-rv64 vsoxei32.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsoxei32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsoxei32.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_32", 32)
+@property run_vsoxei32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsoxei32.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_32", 32)
 rule vsoxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VSOXEI64.V, riscv-opcodes:rv_v)"
 @property llvm_vsoxei64_v bytes
@@ -473,6 +737,14 @@ rule vsoxei32.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E006027 | (s2 << 20) | 
 @oracle llvm-rv64 vsoxei64.v v{n0+8}, (x{n1}), v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsoxei64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vsoxei64.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_64", 64)
+@property run_vsoxei64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vsoxei64.v v8, [x31], v5
+@ensure lanes("rv_store_ordered_1r_64", 64)
 rule vsoxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007027 | (s2 << 20) | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VLE8FF.V, riscv-opcodes:rv_v)"
 @property llvm_vle8ff_v bytes
@@ -483,6 +755,14 @@ rule vsoxei64.v s3:vreg, [s1:reg], s2:vreg => emit 4, 0x0E007027 | (s2 << 20) | 
 @oracle llvm-rv64 vle8ff.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle8ff_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle8ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_8", 8)
+@property run_vle8ff_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle8ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_8", 8)
 rule vle8ff.v d:vreg, [s1:reg] => emit 4, 0x03000007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE16FF.V, riscv-opcodes:rv_v)"
 @property llvm_vle16ff_v bytes
@@ -493,6 +773,14 @@ rule vle8ff.v d:vreg, [s1:reg] => emit 4, 0x03000007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle16ff.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle16ff_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle16ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_16", 16)
+@property run_vle16ff_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle16ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_16", 16)
 rule vle16ff.v d:vreg, [s1:reg] => emit 4, 0x03005007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE32FF.V, riscv-opcodes:rv_v)"
 @property llvm_vle32ff_v bytes
@@ -503,6 +791,14 @@ rule vle16ff.v d:vreg, [s1:reg] => emit 4, 0x03005007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle32ff.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle32ff_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle32ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_32", 32)
+@property run_vle32ff_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle32ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_32", 32)
 rule vle32ff.v d:vreg, [s1:reg] => emit 4, 0x03006007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VLE64FF.V, riscv-opcodes:rv_v)"
 @property llvm_vle64ff_v bytes
@@ -513,6 +809,14 @@ rule vle32ff.v d:vreg, [s1:reg] => emit 4, 0x03006007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vle64ff.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vle64ff_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vle64ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_64", 64)
+@property run_vle64ff_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vle64ff.v v16, [x31]
+@ensure lanes("rv_load_first_1r_64", 64)
 rule vle64ff.v d:vreg, [s1:reg] => emit 4, 0x03007007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL1RE8.V, riscv-opcodes:rv_v)"
 @property llvm_vl1re8_v bytes
@@ -523,6 +827,14 @@ rule vle64ff.v d:vreg, [s1:reg] => emit 4, 0x03007007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl1re8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl1re8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl1re8.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_8", 8)
+@property run_vl1re8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl1re8.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_8", 8)
 rule vl1re8.v d:vreg, [s1:reg] => emit 4, 0x02800007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL1RE16.V, riscv-opcodes:rv_v)"
 @property llvm_vl1re16_v bytes
@@ -533,6 +845,14 @@ rule vl1re8.v d:vreg, [s1:reg] => emit 4, 0x02800007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl1re16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl1re16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl1re16.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_16", 16)
+@property run_vl1re16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl1re16.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_16", 16)
 rule vl1re16.v d:vreg, [s1:reg] => emit 4, 0x02805007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL1RE32.V, riscv-opcodes:rv_v)"
 @property llvm_vl1re32_v bytes
@@ -543,6 +863,14 @@ rule vl1re16.v d:vreg, [s1:reg] => emit 4, 0x02805007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl1re32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl1re32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl1re32.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_32", 32)
+@property run_vl1re32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl1re32.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_32", 32)
 rule vl1re32.v d:vreg, [s1:reg] => emit 4, 0x02806007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL1RE64.V, riscv-opcodes:rv_v)"
 @property llvm_vl1re64_v bytes
@@ -553,6 +881,14 @@ rule vl1re32.v d:vreg, [s1:reg] => emit 4, 0x02806007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl1re64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl1re64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl1re64.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_64", 64)
+@property run_vl1re64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl1re64.v v16, [x31]
+@ensure lanes("rv_load_whole_1r_64", 64)
 rule vl1re64.v d:vreg, [s1:reg] => emit 4, 0x02807007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL2RE8.V, riscv-opcodes:rv_v)"
 @property llvm_vl2re8_v bytes
@@ -564,6 +900,14 @@ rule vl1re64.v d:vreg, [s1:reg] => emit 4, 0x02807007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl2re8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl2re8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl2re8.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_8", 8)
+@property run_vl2re8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl2re8.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_8", 8)
 rule vl2re8.v d:vreg, [s1:reg] => emit 4, 0x22800007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL2RE16.V, riscv-opcodes:rv_v)"
 @property llvm_vl2re16_v bytes
@@ -575,6 +919,14 @@ rule vl2re8.v d:vreg, [s1:reg] => emit 4, 0x22800007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl2re16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl2re16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl2re16.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_16", 16)
+@property run_vl2re16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl2re16.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_16", 16)
 rule vl2re16.v d:vreg, [s1:reg] => emit 4, 0x22805007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL2RE32.V, riscv-opcodes:rv_v)"
 @property llvm_vl2re32_v bytes
@@ -586,6 +938,14 @@ rule vl2re16.v d:vreg, [s1:reg] => emit 4, 0x22805007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl2re32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl2re32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl2re32.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_32", 32)
+@property run_vl2re32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl2re32.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_32", 32)
 rule vl2re32.v d:vreg, [s1:reg] => emit 4, 0x22806007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL2RE64.V, riscv-opcodes:rv_v)"
 @property llvm_vl2re64_v bytes
@@ -597,6 +957,14 @@ rule vl2re32.v d:vreg, [s1:reg] => emit 4, 0x22806007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl2re64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl2re64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl2re64.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_64", 64)
+@property run_vl2re64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl2re64.v v16, [x31]
+@ensure lanes("rv_load_whole_2r_64", 64)
 rule vl2re64.v d:vreg, [s1:reg] => emit 4, 0x22807007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL4RE8.V, riscv-opcodes:rv_v)"
 @property llvm_vl4re8_v bytes
@@ -608,6 +976,14 @@ rule vl2re64.v d:vreg, [s1:reg] => emit 4, 0x22807007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl4re8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl4re8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl4re8.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_8", 8)
+@property run_vl4re8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl4re8.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_8", 8)
 rule vl4re8.v d:vreg, [s1:reg] => emit 4, 0x62800007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL4RE16.V, riscv-opcodes:rv_v)"
 @property llvm_vl4re16_v bytes
@@ -619,6 +995,14 @@ rule vl4re8.v d:vreg, [s1:reg] => emit 4, 0x62800007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl4re16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl4re16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl4re16.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_16", 16)
+@property run_vl4re16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl4re16.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_16", 16)
 rule vl4re16.v d:vreg, [s1:reg] => emit 4, 0x62805007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL4RE32.V, riscv-opcodes:rv_v)"
 @property llvm_vl4re32_v bytes
@@ -630,6 +1014,14 @@ rule vl4re16.v d:vreg, [s1:reg] => emit 4, 0x62805007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl4re32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl4re32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl4re32.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_32", 32)
+@property run_vl4re32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl4re32.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_32", 32)
 rule vl4re32.v d:vreg, [s1:reg] => emit 4, 0x62806007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL4RE64.V, riscv-opcodes:rv_v)"
 @property llvm_vl4re64_v bytes
@@ -641,6 +1033,14 @@ rule vl4re32.v d:vreg, [s1:reg] => emit 4, 0x62806007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl4re64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl4re64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl4re64.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_64", 64)
+@property run_vl4re64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl4re64.v v16, [x31]
+@ensure lanes("rv_load_whole_4r_64", 64)
 rule vl4re64.v d:vreg, [s1:reg] => emit 4, 0x62807007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL8RE8.V, riscv-opcodes:rv_v)"
 @property llvm_vl8re8_v bytes
@@ -652,6 +1052,14 @@ rule vl4re64.v d:vreg, [s1:reg] => emit 4, 0x62807007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl8re8.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl8re8_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl8re8.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_8", 8)
+@property run_vl8re8_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl8re8.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_8", 8)
 rule vl8re8.v d:vreg, [s1:reg] => emit 4, 0xE2800007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL8RE16.V, riscv-opcodes:rv_v)"
 @property llvm_vl8re16_v bytes
@@ -663,6 +1071,14 @@ rule vl8re8.v d:vreg, [s1:reg] => emit 4, 0xE2800007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl8re16.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl8re16_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl8re16.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_16", 16)
+@property run_vl8re16_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl8re16.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_16", 16)
 rule vl8re16.v d:vreg, [s1:reg] => emit 4, 0xE2805007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL8RE32.V, riscv-opcodes:rv_v)"
 @property llvm_vl8re32_v bytes
@@ -674,6 +1090,14 @@ rule vl8re16.v d:vreg, [s1:reg] => emit 4, 0xE2805007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl8re32.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl8re32_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl8re32.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_32", 32)
+@property run_vl8re32_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl8re32.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_32", 32)
 rule vl8re32.v d:vreg, [s1:reg] => emit 4, 0xE2806007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VL8RE64.V, riscv-opcodes:rv_v)"
 @property llvm_vl8re64_v bytes
@@ -685,6 +1109,14 @@ rule vl8re32.v d:vreg, [s1:reg] => emit 4, 0xE2806007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vl8re64.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vl8re64_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vl8re64.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_64", 64)
+@property run_vl8re64_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vl8re64.v v16, [x31]
+@ensure lanes("rv_load_whole_8r_64", 64)
 rule vl8re64.v d:vreg, [s1:reg] => emit 4, 0xE2807007 | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VS1R.V, riscv-opcodes:rv_v)"
 @property llvm_vs1r_v bytes
@@ -695,6 +1127,14 @@ rule vl8re64.v d:vreg, [s1:reg] => emit 4, 0xE2807007 | (s1 << 15) | (d << 7)
 @oracle llvm-rv64 vs1r.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vs1r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vs1r.v v8, [x31]
+@ensure lanes("rv_store_whole_1r_8", 8)
+@property run_vs1r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vs1r.v v8, [x31]
+@ensure lanes("rv_store_whole_1r_8", 8)
 rule vs1r.v s3:vreg, [s1:reg] => emit 4, 0x02800027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VS2R.V, riscv-opcodes:rv_v)"
 @property llvm_vs2r_v bytes
@@ -706,6 +1146,14 @@ rule vs1r.v s3:vreg, [s1:reg] => emit 4, 0x02800027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vs2r.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vs2r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vs2r.v v8, [x31]
+@ensure lanes("rv_store_whole_2r_8", 8)
+@property run_vs2r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vs2r.v v8, [x31]
+@ensure lanes("rv_store_whole_2r_8", 8)
 rule vs2r.v s3:vreg, [s1:reg] => emit 4, 0x22800027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VS4R.V, riscv-opcodes:rv_v)"
 @property llvm_vs4r_v bytes
@@ -717,6 +1165,14 @@ rule vs2r.v s3:vreg, [s1:reg] => emit 4, 0x22800027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vs4r.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vs4r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vs4r.v v8, [x31]
+@ensure lanes("rv_store_whole_4r_8", 8)
+@property run_vs4r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vs4r.v v8, [x31]
+@ensure lanes("rv_store_whole_4r_8", 8)
 rule vs4r.v s3:vreg, [s1:reg] => emit 4, 0x62800027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VS8R.V, riscv-opcodes:rv_v)"
 @property llvm_vs8r_v bytes
@@ -728,6 +1184,14 @@ rule vs4r.v s3:vreg, [s1:reg] => emit 4, 0x62800027 | (s1 << 15) | (s3 << 7)
 @oracle llvm-rv64 vs8r.v v{n0+8}, (x{n1})
 @ensure size == 4
 @ensure little == reference
+@property run_vs8r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vs8r.v v8, [x31]
+@ensure lanes("rv_store_whole_8r_8", 8)
+@property run_vs8r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vs8r.v v8, [x31]
+@ensure lanes("rv_store_whole_8r_8", 8)
 rule vs8r.v s3:vreg, [s1:reg] => emit 4, 0xE2800027 | (s1 << 15) | (s3 << 7)
 @from "RISC-V Vector 1.0 ISA (VFADD.VF, riscv-opcodes:rv_v)"
 @property llvm_vfadd_vf bytes
@@ -4800,6 +5264,14 @@ rule vmv1r.v d:vreg, s2:vreg => emit 4, 0x9E003057 | (s2 << 20) | (d << 7)
 @oracle llvm-rv64 vmv2r.v v{n0+8}, v{n1+16}
 @ensure size == 4
 @ensure little == reference
+@property run_vmv2r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vmv2r.v v16, v8
+@ensure lanes("rv_move_whole_2r_8", 8)
+@property run_vmv2r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vmv2r.v v16, v8
+@ensure lanes("rv_move_whole_2r_8", 8)
 rule vmv2r.v d:vreg, s2:vreg => emit 4, 0x9E00B057 | (s2 << 20) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMV4R.V, riscv-opcodes:rv_v)"
 @property llvm_vmv4r_v bytes
@@ -4812,6 +5284,14 @@ rule vmv2r.v d:vreg, s2:vreg => emit 4, 0x9E00B057 | (s2 << 20) | (d << 7)
 @oracle llvm-rv64 vmv4r.v v{n0+8}, v{n1+16}
 @ensure size == 4
 @ensure little == reference
+@property run_vmv4r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vmv4r.v v16, v8
+@ensure lanes("rv_move_whole_4r_8", 8)
+@property run_vmv4r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vmv4r.v v16, v8
+@ensure lanes("rv_move_whole_4r_8", 8)
 rule vmv4r.v d:vreg, s2:vreg => emit 4, 0x9E01B057 | (s2 << 20) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMV8R.V, riscv-opcodes:rv_v)"
 @property llvm_vmv8r_v bytes
@@ -4824,6 +5304,14 @@ rule vmv4r.v d:vreg, s2:vreg => emit 4, 0x9E01B057 | (s2 << 20) | (d << 7)
 @oracle llvm-rv64 vmv8r.v v{n0+8}, v{n1+16}
 @ensure size == 4
 @ensure little == reference
+@property run_vmv8r_v_128 rvpack
+@given mask, a0, a1, b0, b1, c0, c1, vl
+@when vmv8r.v v16, v8
+@ensure lanes("rv_move_whole_8r_8", 8)
+@property run_vmv8r_v_256 rvpack
+@given mask, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, vl
+@when vmv8r.v v16, v8
+@ensure lanes("rv_move_whole_8r_8", 8)
 rule vmv8r.v d:vreg, s2:vreg => emit 4, 0x9E03B057 | (s2 << 20) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSRL.VI, riscv-opcodes:rv_v)"
 @property llvm_vsrl_vi bytes

@@ -249,13 +249,13 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 | --- | ---: | ---: |
 | AArch64 | 3,453 | 1,612 |
 | x64 | 1,280 | 541 |
-| RV64 | 643 | 332 |
+| RV64 | 643 | 642 |
 | SPIR-V | 495 | 46 |
 | Wasm | 461 | 283 |
 | eBPF | 139 | 138 |
 | Tile IR | 120 | 0 |
 | AIR | 54 | 0 |
-| Total | 6,645 | 2,952 |
+| Total | 6,645 | 3,262 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -265,12 +265,12 @@ This Linux run used the default case count. A variant fixes an operand assignmen
 
 | Check | Count |
 | --- | ---: |
-| Property variants | 10,118 |
-| Generated and fixed cases | 309,578 |
+| Property variants | 10,738 |
+| Generated and fixed cases | 329,418 |
 | Z3 checks of rule meanings | 1,971 |
 | Z3 checks of vector models | 786 |
 | Optimizer variants | 188 |
-| Detected output mutations | 63,261 |
+| Detected output mutations | 68,735 |
 | Lira lowering cases proved | 71,215 |
 
 The audit caught every output mutation it tried in this run. A mutation counts once per variant, field and tactic. See [the proof inventory](../STATUS.md#lira-lowering-verification) for assumptions and operand coverage.
@@ -369,6 +369,15 @@ python3 tools/property_check.py --property a64-simd.run_add_zs_merge_128 --repla
 The RV64 `rvpack` fixture sets up independent vectors. The `a` words initialize the destination v1. The `b` words supply v2 and the `c` words supply v3 or its low scalar in x13 or f13. The low bits of `mask` initialize v0. The runner clamps `vl` to the selected capacity and requests undisturbed tails. Each model runs at 128 and 256 bits. Widening and narrowing use fractional LMUL so the wider side fits in one register.
 
 The checker compares all destination bits for normal writes. For mask results it expands the active bits of v4 to whole lanes and ignores architecturally unspecified mask tails. Fixed-point tests set vxrm to round to nearest with ties up. Floating-point arithmetic uses the default nearest-even mode. Unordered sums use exact small integers and a seed of one so every allowed reduction order agrees. Z3 evaluates concrete IEEE results here. These cases do not count as symbolic proofs.
+
+The RVV memory fixture initializes a separate scratch area for each case. The `a` words initialize load destinations, `b` supplies store and move sources, and `c` initializes memory. Each register in a group has a distinct byte pattern. Strided tests skip every other element. Indexed tests use a permutation derived from the mask, keeping each address distinct and in bounds. Store checks compare the entire region, including skipped bytes and an eight-byte guard on each side. Fault-only-first loads check data and the resulting vector length on valid addresses. They do not exercise page faults.
+
+Run a grouped store or a signed mask comparison directly with
+
+```sh
+python3 tools/property_check.py --property rv64-vec.run_vs8r_v_256 --audit
+python3 tools/property_check.py --property rv64-vec.run_vmslt_vv_128 --audit
+```
 
 A short NEON instruction still writes a 128-bit destination. For example, `lanes("low64_var_ushl", 8)` shifts eight unsigned bytes in the low half and requires the high half to become zero. The signed low byte of each count selects the shift distance and direction. Positive counts shift left and negative counts shift right. The runner supplies nonzero upper inputs so an accidental 16-byte instruction can fail even when the first eight results agree.
 

@@ -268,7 +268,7 @@ def fixture(target, size, w, count, instruction, dest=1, model=None):
         exit_code = ['mov x0,0', 'mov x8,93', 'svc 0']
     else:
         arch, machine, flags = 'riscv64', 243, ['-march=rv64gv']
-        init = ['addi sp,sp,-64', f'li t0,{TABLE}']
+        init = ['addi sp,sp,-512', f'li t0,{TABLE}']
         load = [f'ld t3,{2*size}(t0)', f'vsetvli t2,t3,e{w},m1,tu,mu', 'vl1re8.v v1,(t0)', f'addi t1,t0,{size}', 'vl1re8.v v2,(t1)', 'ld a3,0(t1)']
         store = ['vs1r.v v1,(sp)', 'li a0,1', 'mv a1,sp', f'li a2,{size}', 'li a7,64',
                  'ecall', f'addi t0,t0,{2*size+8}']

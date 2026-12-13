@@ -188,8 +188,20 @@ def check_operand_mutations(directory):
             path.write_text(original)
 
 
+def check_rvv_coverage():
+    """Every generated RVV definition needs an execution check at both VLENs."""
+    from property_check import declarations
+    path = LIB / 'gen/rv64-vec.fi'
+    rules = {n for n,line in enumerate(path.read_text().splitlines(),1) if line.startswith('rule ')}
+    for bits in (128,256):
+        covered = {p.line for p in declarations(path) if p.target in ('rvv','rvx','rvi','rvpack')
+                   and p.name.endswith('_'+str(bits))}
+        assert covered == rules, (bits, sorted(rules - covered))
+
+
 def main():
     check_streams()
+    check_rvv_coverage()
     check_operand_rows()
     check_domains()
     check_audit()
@@ -220,6 +232,9 @@ def main():
                    ' | (s2 << 20) | (s1 << 15)')
         plant(directory, 'rv64-vec.run_vmadd_vv_256', rv_madd,
               rv_madd.replace('s2 << 20', 's1 << 20').replace('s1 << 15', 's2 << 15'), 'plain: lanes')
+        rv_store = 'rule vs8r.v s3:vreg, [s1:reg] => emit 4, 0xE2800027'
+        plant(directory, 'rv64-vec.run_vs8r_v_256', rv_store,
+              rv_store.replace('E280', '6280'), 'plain: lanes')
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
