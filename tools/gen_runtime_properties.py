@@ -99,10 +99,168 @@ def riscv(op):
             for line in contract(name+'_'+suffix,'r'+suffix,size,stmt,models[name],width)]
 
 
+def packed_body(target, op, width):
+    """Build both words before either write, including destructive aliases."""
+    high = 'fregh' if target == 'neon' else 'xmmh'
+    left, right = ('o1','o2') if target == 'neon' else ('o0','o1')
+    words = lambda r: (r, f'{high}[idx({r})]')
+    a, b = words(left), words(right)
+    dest = words('o0')
+    result = ['lo', 'hi']
+    body = []
+    logic = {'and': 'a & b', 'andn': '~a & b', 'orr': 'a | b',
+             'orn': 'a | ~b', 'eor': 'a ^ b', 'bic': 'a & ~b'}
+    if op in logic:
+        for name,x,y in zip(result,a,b):
+            body += [f'a = {x}', f'b = {y}', f'{name} = {logic[op]}']
+    elif op in ('add','sub'):
+        # Do the arithmetic in parallel with one guard bit per element.
+        top = sum(1 << i for i in range(width-1,64,width))
+        low = (1 << 64)-1-top
+        for name,x,y in zip(result,a,b):
+            if op == 'add':
+                body += [f't = ({x} & {low:#x}) + ({y} & {low:#x})',
+                         f'{name} = t ^ (({x} ^ {y}) & {top:#x})']
+            else:
+                body += [f't = ({x} | {top:#x}) - ({y} & {low:#x})',
+                         f'{name} = t ^ (({x} ^ {y} ^ {top:#x}) & {top:#x})']
+    else:
+        body = lane_body(op,width,a,b)
+        if not body:
+            return []
+    body += [f'{d} = {v}' for d,v in zip(dest,result)]
+    return ['means', *('    '+s for s in body), 'end']
+
+
+def lane_body(op, w, xs, ys):
+    n = 128//w
+    mask = (1 << w)-1
+    pair = op in ('addp','sminp','smaxp','uminp','umaxp')
+    name = op[:-1] if pair else op
+    signed = name in ('smin','smax','cmgt','cmge','sabd','shsub','shadd','srhadd','smulh')
+    shuffle = op.startswith(('zip','uzp','trn'))
+    def read(source, lane):
+        word, shift = divmod(lane*w,64)
+        bits = f'lshr({source[word]}, {shift})'
+        return f'sext({w}, {bits})' if signed else f'{bits} & {mask:#x}'
+    body = ['lo = 0','hi = 0']
+    for i in range(n):
+        if shuffle:
+            part = int(op[-1])-1
+            if op.startswith('zip'):
+                src, j = i%2, (i+part*n)//2
+            elif op.startswith('uzp'):
+                src, j = divmod(2*i+part,n)
+            else:
+                src, j = i%2, (i & ~1)+part
+            val = read((xs,ys)[src],j)
+        else:
+            if pair:
+                src,j = divmod(2*i,n)
+                a,b = (read((xs,ys)[src],j+k) for k in (0,1))
+            else:
+                a,b = read(xs,i),read(ys,i)
+            body += [f'a = {a}', f'b = {b}']
+            if name in ('smin','smax','umin','umax'):
+                cmp = '<' if name.endswith('min') else '>'
+                body.append(f'choose = 0 - (a {cmp} b)')
+                val = 'b ^ ((a ^ b) & choose)'
+            elif name in ('sabd','uabd'):
+                val = '((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)'
+            elif name in ('shadd','uhadd','shsub','uhsub','srhadd','urhadd'):
+                sign = '-' if name.endswith('sub') else '+'
+                val = f'(a {sign} b + {int(name[1]=="r")}) >> 1'
+            elif name in ('cmhs','cmhi'):
+                bias = 1 << (w-1)
+                cmp = '>=' if name == 'cmhs' else '>'
+                if w == 64:
+                    val = f'0 - ((a ^ {bias:#x}) {cmp} (b ^ {bias:#x}))'
+                else:
+                    val = f'0 - (a {cmp} b)'
+            else:
+                val = {'add':'a+b', 'mul':'a*b', 'cmeq':'0 - (a == b)',
+                       'cmgt':'0 - (a > b)', 'cmge':'0 - (a >= b)',
+                       'cmtst':'0 - ((a & b) != 0)', 'smulh':f'(a*b) >> {w}',
+                       'umulh':f'lshr(a*b, {w})'}.get(name)
+                if val is None:
+                    return []
+        word, shift = divmod(i*w,64)
+        d = ('lo','hi')[word]
+        body.append(f'{d} = {d} | ((({val}) & {mask:#x}) << {shift})')
+    return body
+
+
+def floating(arch, op, types):
+    t = types[0]
+    if arch == 'rv64':
+        if op not in ('vfadd.vv','vfsub.vv','vfmul.vv','vfdiv.vv','vfmin.vv','vfmax.vv'):
+            return []
+        model = op[2:-3]
+        if model in ('min','max'):
+            model = 'num'+model
+        return [s for bits,w in ((128,32),(256,64)) for s in
+                contract(op.replace('.','_'),'rvv',bits,op+' v1, v1, v2','fp_'+model,w)]
+    if arch == 'x64':
+        m = re.fullmatch(r'(v?)(add|sub|div|mul|min|max|sqrt)p([sd])',op)
+        if not m or t not in ('xmm','ymm'):
+            return []
+        vex,model,fmt = m.groups()
+        three = vex and model!='sqrt'
+        if types != [t]*(3 if three else 2):
+            return []
+        if model in ('min','max'):
+            model = 'x86'+model
+        if model == 'sqrt':
+            model = 'src_sqrt'
+        stmt = f'{op} {t}1, ' + (f'{t}1, ' if three else '') + f'{t}2'
+        return contract(op,'avx' if vex else 'sse',128 if t=='xmm' else 256,
+                        stmt,'fp_'+model,32 if fmt=='s' else 64)
+    if t not in ('v4s','v2d','zs','zd'):
+        return []
+    pred = types[1:2] == ['pm']
+    regs = types[2:] if pred else types[1:]
+    if regs not in ([t],[t,t]):
+        return []
+    if len(regs)==2:
+        models = {f'f{k}':k for k in ('add','sub','mul','div','min','max','divr','subr')}
+        models.update(fminnm='armmin', fmaxnm='armmax')
+    else:
+        models = dict(fabs='abs', fneg='neg', fsqrt='sqrt', scvtf='from_s', ucvtf='from_u')
+        for mode, suffix in enumerate('nzmpa'):
+            models['frint'+suffix] = f'round{mode}'
+            for sign in 'su':
+                models['fcvt'+suffix+sign] = f'to_{sign}{mode}'
+    if op not in models:
+        return []
+    target = 'merge' if pred else 'neon' if t.startswith('v') else 'sve'
+    a,b = (f'{t[0]}{i}.{t[1:]}' for i in (1,2))
+    stmt = f'{op} {a}, ' + ('p0.m, ' if pred else '') + (a+', ' if len(regs)==2 else '') + b
+    model = ('src_' if len(regs)==1 else '') + models[op]
+    return [line for size in ([128] if target=='neon' else [128,256])
+            for line in contract(f'{op}_{t}_{target}',target,size,stmt,'fp_'+model,32 if t[-1]=='s' else 64)]
+
+
+def wasm_float(op):
+    ty,_,name = op.partition('.')
+    if ty not in ('f32','f64','f32x4','f64x2'):
+        return []
+    names = {k:k for k in ('add','sub','mul','div','min','max','neg','abs','sqrt','copysign',
+                             'eq','ne','lt','le','gt','ge')}
+    names.update(nearest='round0',trunc='round1',floor='round2',ceil='round3')
+    if name not in names:
+        return []
+    simd = 'x' in ty
+    args = 'a0, a1, b0, b1' if simd else 'a0, b0'
+    model = ('simd_' if simd else '')+'fp_'+names[name]
+    return [f'@property run_{ty}_{name} wasm-vm','@given '+args,'@when '+op,
+            f'@ensure result("{model}", {ty[1:3]})']
+
+
 def attach(text, arch):
     out = []
     for line in text.splitlines(keepends=True):
         m = re.match(r'^rule ([\w.]+) (.+)', line)
+        meaning = []
         if m:
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
@@ -112,13 +270,24 @@ def attach(text, arch):
                 props = riscv(op)
             else:
                 props = intel(op, types)
+            if not props:
+                props = floating(arch, op, types)
+            if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
+                target = props[0].split()[-1]
+                model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
+                if not model.startswith('fp_'):
+                    meaning = packed_body(target, model, int(width))
+                if meaning:
+                    props.insert(1, '@prove lanes')
             out.extend(s+'\n' for s in props)
         out.append(line)
+        out.extend(s+'\n' for s in meaning)
     return ''.join(out)
 
 
 def wasm(op):
-    import re
+    if op.startswith(('f32','f64')):
+        return wasm_float(op)
     m = re.fullmatch(r'(i32|i64|v128|i8x16|i16x8|i32x4|i64x2)\.(\w+)',op)
     if not m:
         return []
@@ -144,7 +313,10 @@ def vm_properties(text, target):
     out = []
     for line in text.splitlines(keepends=True):
         if line.startswith('rule '):
-            props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
+            if target == 'spirv':
+                props = spirv(line.split()[1])
+            else:
+                props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
             out.extend(p+'\n' for p in props)
         out.append(line)
     return ''.join(out)
@@ -185,3 +357,35 @@ def ebpf(line):
             args += ', $ + 16'
     return [f'@property run_{key} ebpf-vm', '@given a0, b0, mem',
             f'@when {name} {args}'.rstrip(), f'@ensure result("{model}", {w})']
+
+
+def spirv(name):
+    ops = dict(IAdd='add',ISub='sub',IMul='mul',UDiv='div_u',UMod='rem_u',SDiv='div_s',
+               ShiftLeftLogical='shl',ShiftRightLogical='shr_u',ShiftRightArithmetic='shr_s',
+               BitwiseAnd='and',BitwiseOr='or',BitwiseXor='xor',Not='not',SNegate='neg',
+               BitCount='popcnt',BitReverse='reverse',Select='select')
+    compares = dict(IEqual='eq',INotEqual='ne',LogicalEqual='bool_eq',LogicalNotEqual='bool_ne',
+                    LogicalAnd='bool_and',LogicalOr='bool_or',LogicalNot='bool_not')
+    for prefix,sign in [('U','u'),('S','s')]:
+        for cmp,key in [('GreaterThan','gt'),('LessThan','lt')]:
+            compares[prefix+cmp] = key+'_'+sign
+            compares[prefix+cmp+'Equal'] = key[0]+'e_'+sign
+    op = name.removeprefix('Op')
+    if op not in ops and op not in compares:
+        return []
+    args = '23, 24' if op.startswith('Logical') else '20, 21'
+    if op in ('Not','SNegate','BitCount','BitReverse','LogicalNot'):
+        args = args.split(',')[0]
+    if op == 'Select':
+        args = '23, 20, 21'
+    guards = []
+    if op in ('UDiv','UMod','SDiv'):
+        guards.append('@assume b0 != 0')
+    if op == 'SDiv':
+        guards.append('@assume ((a0 ^ 2147483648) | (b0 ^ 4294967295)) != 0')
+    if op.startswith('Shift'):
+        guards.append('@assume b0 < 32')
+    model = ops.get(op) or compares[op]
+    return [f'@property run_{name} vulkan', '@given a0, b0', *guards,
+            f'@when {name} {2 if op in compares else 1}, 22, {args}',
+            f'@ensure result("{model}", 32)']

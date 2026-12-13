@@ -2,13 +2,14 @@
 
 import functools
 import property_vm
+import property_fp
 import shutil
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
-VM = {'wasm-vm', 'ebpf-vm'}
+VM = {'wasm-vm', 'ebpf-vm', 'vulkan'}
 TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
 MASK = (1 << 64) - 1
 
@@ -90,6 +91,11 @@ def unpack(words):
     return sum(v << (64*i) for i, v in enumerate(words))
 
 
+def split_result(after,w):
+    value = unpack([after[f'd{i}'] for i in range(len(after))])
+    return [(value >> i) & ((1<<w)-1) for i in range(0,len(after)*64,w)]
+
+
 def lanes(target, op, w, before, after):
     """Lane zero starts at the least significant byte of the first word."""
     bits = 64 * len(after)
@@ -102,6 +108,19 @@ def lanes(target, op, w, before, after):
         y = [y[0]] * len(x)
     if target == 'rvi':
         y = [7] * len(x)
+    if op.startswith('fp_'):
+        model = op[3:]
+        source_only = model.startswith('src_')
+        model = model.removeprefix('src_')
+        for i,(a,b,actual) in enumerate(zip(x,y,split_result(after,w))):
+            if 'pred' in before and not before['pred'] & (1 << (i*w//8)) or i >= before.get('vl',len(x)):
+                if actual != a:
+                    return False
+                continue
+            expected = property_fp.packed(model,w,b if source_only else a,b)
+            if not property_fp.matches(model,w,expected,actual):
+                return False
+        return True
     if op in ('unary_rev','unary_rev16','unary_rev32','unary_rev64'):
         group = len(y) if op == 'unary_rev' else int(op[9:])//w
         result = [v for i in range(0,len(y),group) for v in reversed(y[i:i+group])]
@@ -196,6 +215,9 @@ def fixture(target, size, w, count, instruction):
 def execute(p, code, rows):
     target = p.target
     w = p.ensure[0].args[1].value
+    if target == 'vulkan':
+        import property_spirv
+        return property_spirv.execute(code,rows)
     if target == 'wasm-vm':
         return property_vm.wasm(code, p.ensure[0].args[0].value, w, rows)
     if target == 'ebpf-vm':
@@ -235,7 +257,11 @@ def validate(p):
     if p.target.startswith('rv'):
         names.append('vl')
     if p.target in VM:
-        if p.target == 'wasm-vm':
+        if p.target == 'vulkan':
+            if e.args[1].value != 32:
+                raise ValueError('Vulkan fixture requires 32-bit words')
+            expected = ['a0','b0']
+        elif p.target == 'wasm-vm':
             expected = ['a0','a1','b0','b1'] if e.args[0].value.startswith('simd_') else ['a0','b0']
         else:
             expected = ['a0','b0','mem']
@@ -248,6 +274,11 @@ def validate(p):
 
 def boundaries(p):
     """Force an inter-word carry, unequal halves and mixed active lanes."""
+    if p.target == 'vulkan':
+        yield (0x80000000, 1)
+        yield (0, 31)
+        yield (0xffffffff, 3)
+        return
     if p.target == 'ebpf-vm':
         yield (7,7,7)
         yield (0, MASK, 0)

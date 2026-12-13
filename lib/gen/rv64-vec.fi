@@ -1139,6 +1139,14 @@ rule vfwnmsac.vf d:vreg, s1:freg, s2:vreg => emit 4, 0xFE005057 | (s2 << 20) | (
 @oracle llvm-rv64 vfadd.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfadd_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfadd.vv v1, v1, v2
+@ensure lanes("fp_add", 32)
+@property run_vfadd_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfadd.vv v1, v1, v2
+@ensure lanes("fp_add", 64)
 rule vfadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFREDUSUM.VS, riscv-opcodes:rv_v)"
 @property llvm_vfredusum_vs bytes
@@ -1161,6 +1169,14 @@ rule vfredusum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x06001057 | (s2 << 20) | 
 @oracle llvm-rv64 vfsub.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfsub_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfsub.vv v1, v1, v2
+@ensure lanes("fp_sub", 32)
+@property run_vfsub_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfsub.vv v1, v1, v2
+@ensure lanes("fp_sub", 64)
 rule vfsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFREDOSUM.VS, riscv-opcodes:rv_v)"
 @property llvm_vfredosum_vs bytes
@@ -1183,6 +1199,14 @@ rule vfredosum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x0E001057 | (s2 << 20) | 
 @oracle llvm-rv64 vfmin.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfmin_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfmin.vv v1, v1, v2
+@ensure lanes("fp_nummin", 32)
+@property run_vfmin_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfmin.vv v1, v1, v2
+@ensure lanes("fp_nummin", 64)
 rule vfmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFREDMIN.VS, riscv-opcodes:rv_v)"
 @property llvm_vfredmin_vs bytes
@@ -1205,6 +1229,14 @@ rule vfredmin.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0x16001057 | (s2 << 20) | (
 @oracle llvm-rv64 vfmax.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfmax_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfmax.vv v1, v1, v2
+@ensure lanes("fp_nummax", 32)
+@property run_vfmax_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfmax.vv v1, v1, v2
+@ensure lanes("fp_nummax", 64)
 rule vfmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFREDMAX.VS, riscv-opcodes:rv_v)"
 @property llvm_vfredmax_vs bytes
@@ -1314,6 +1346,14 @@ rule vmfne.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x72001057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vfdiv.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfdiv_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfdiv.vv v1, v1, v2
+@ensure lanes("fp_div", 32)
+@property run_vfdiv_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfdiv.vv v1, v1, v2
+@ensure lanes("fp_div", 64)
 rule vfdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFMUL.VV, riscv-opcodes:rv_v)"
 @property llvm_vfmul_vv bytes
@@ -1325,6 +1365,14 @@ rule vfdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82001057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vfmul.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vfmul_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vfmul.vv v1, v1, v2
+@ensure lanes("fp_mul", 32)
+@property run_vfmul_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vfmul.vv v1, v1, v2
+@ensure lanes("fp_mul", 64)
 rule vfmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x92001057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VFMADD.VV, riscv-opcodes:rv_v)"
 @property llvm_vfmadd_vv bytes

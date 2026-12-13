@@ -115,3 +115,37 @@ def evaluate(op, w, *args):
         return as_bits(w, z3.fpFMA(rm, a, b, c))
     fn = {'add': z3.fpAdd, 'sub': z3.fpSub, 'mul': z3.fpMul, 'div': z3.fpDiv}[op]
     return as_bits(w, fn(rm, a, b))
+
+
+def packed(op, w, x, y):
+    """One IEEE lane at the architectural default rounding mode or a fixed override."""
+    sign = 1 << (w-1)
+    if op == 'abs':
+        return x & ~sign
+    if op == 'neg':
+        return x ^ sign
+    if op == 'copysign':
+        return (x & ~sign) | (y & sign)
+    if op in ('eq','ne','lt','gt','le','ge'):
+        a,b = number(w,x),number(w,y)
+        return int(dict(eq=a==b,ne=a!=b,lt=a<b,gt=a>b,le=a<=b,ge=a>=b)[op])
+    if op.startswith('round'):
+        return evaluate('round',w,int(op[-1]),x,0)
+    if op.startswith('from_'):
+        return evaluate('from_int',w,0,w,int(op[-1]=='s'),x)
+    if op.startswith('to_'):
+        return evaluate('to_arm',w,int(op[-1]),w,int(op[-2]=='s'),x) & ((1<<w)-1)
+    if op in ('subr','divr'):
+        op,x,y = op[:-1],y,x
+    return evaluate(op,w,0,x,y)
+
+
+def matches(op, w, expected, actual):
+    # Preserve signs of zero and exact payloads for bitwise instructions. IEEE
+    # arithmetic may choose a different quiet NaN payload on different engines.
+    if op.startswith('to_') or op in ('abs','neg','copysign','x86min','x86max'):
+        return actual == expected
+    if math.isnan(number(w,expected)):
+        quiet = 1 << (22 if w==32 else 51)
+        return math.isnan(number(w,actual)) and bool(actual & quiet)
+    return actual == expected

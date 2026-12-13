@@ -269,7 +269,7 @@ class Rv64(Isa):
 
 class A64(Isa):
     code = 0x10000
-    files = {'reg': 32, 'freg': 32}
+    files = {'reg': 32, 'freg': 32, 'fregh': 32}
     reserved_qemu = {28}
     _flags = {'nf': 31, 'zf': 30, 'cf': 29, 'vf': 28}
 
@@ -286,6 +286,18 @@ class A64(Isa):
         if f == 'freg':
             return A.UC_ARM64_REG_D0 + i
         return A.UC_ARM64_REG_XZR if i == 31 else A.UC_ARM64_REG_X29 + i - 29 if i >= 29 else A.UC_ARM64_REG_X0 + i
+
+    def uc_rd(s, u, f, i):
+        if f == 'fregh':
+            return u.reg_read(s.A.UC_ARM64_REG_Q0 + i) >> 64
+        return super().uc_rd(u, f, i)
+
+    def uc_wr(s, u, f, i, v):
+        if f == 'reg':
+            return super().uc_wr(u, f, i, v)
+        q = s.A.UC_ARM64_REG_Q0 + i
+        old = u.reg_read(q)
+        u.reg_write(q, ((old & M) | (v << 64)) if f == 'fregh' else ((old & ~M) | v))
 
     def uc_setup(s, u):
         u.reg_write(s.A.UC_ARM64_REG_CPACR_EL1, 3 << 20)    # FPEN: the FPU is on

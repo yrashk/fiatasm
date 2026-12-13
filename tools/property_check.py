@@ -56,6 +56,7 @@ class Property:
     trap: str = ''
     operands: dict = field(default_factory=dict)
     pair: bool = False
+    prove_lanes: bool = False
 
     @property
     def stack(self):
@@ -143,12 +144,16 @@ def declarations(path):
             if len(words) not in (1, 2) or not re.fullmatch(r'[A-Za-z_]\w*', words[0]):
                 raise ValueError(f'{path}:{n}: expected @property NAME [TARGET]')
             pending.append(Property(path, words[0], words[1] if len(words) == 2 else path.stem))
-        elif tag in ('@given', '@assume', '@when', '@ensure', '@memory', '@relative', '@encoding', '@oracle', '@exit', '@trap', '@operand', '@setup'):
+        elif tag in ('@prove', '@given', '@assume', '@when', '@ensure', '@memory', '@relative', '@encoding', '@oracle', '@exit', '@trap', '@operand', '@setup'):
             if not pending or not words:
                 raise ValueError(f'{path}:{n}: misplaced or empty {tag}')
             prop = pending[-1]
             value = ' '.join(words)
-            if tag == '@memory':
+            if tag == '@prove':
+                if prop.prove_lanes or value != 'lanes' or prop.target not in ('neon','sse'):
+                    raise ValueError('expected @prove lanes on NEON or SSE')
+                prop.prove_lanes = True
+            elif tag == '@memory':
                 if words[-1] == 'pair':
                     prop.pair = True
                     words.pop()
@@ -202,7 +207,8 @@ def declarations(path):
                 if tag != 'rule' or not ((prop.inputs or prop.target == 'bytes') and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                if (prop.memory or prop.branch or prop.trap) and prop.target.removeprefix('concrete-') != prop.arch:
+                if (prop.memory or prop.branch or prop.trap) and prop.target not in (
+                        prop.arch, 'concrete-' + prop.arch, 'opt-' + prop.arch):
                     raise ValueError('memory, branch and trap checks require native meanings')
                 if prop.oracle and (prop.target != 'bytes' or len(prop.when) != 1):
                     raise ValueError('LLVM oracle requires a single native byte property')
@@ -577,6 +583,89 @@ def parse_term(text, decls, boolean=False):
 
 # Match the lifetime of the immutable library snapshots in means._server.
 library = functools.lru_cache(maxsize=8)(mn.Lib)
+
+
+def lane_reference(op, width, lhs, rhs):
+    """Use lane-width bit vectors. Arithmetic wraps without software masks."""
+    w = width
+    def split(v):
+        return [z3.Extract(i+w-1, i, v) for i in range(0,128,w)]
+    xs, ys = split(lhs), split(rhs)
+    if op.startswith(('zip','uzp','trn')):
+        half = int(op[-1])-1
+        def weave(a,b):
+            return [v for pair in zip(a,b) for v in pair]
+        n = len(xs)
+        result = {'zip': weave(xs,ys)[half*n:(half+1)*n],
+                  'uzp': (xs+ys)[half::2],
+                  'trn': weave(xs[half::2],ys[half::2])}[op[:3]]
+        return z3.Concat(*reversed(result))
+    if op in ('addp','sminp','smaxp','uminp','umaxp'):
+        xs,ys = (xs+ys)[::2], (xs+ys)[1::2]
+        op = op[:-1]
+
+    def lane(a,b):
+        if op in ('shadd','uhadd','shsub','uhsub','urhadd','srhadd'):
+            extend = z3.SignExt if op.startswith('s') else z3.ZeroExt
+            x,y = extend(1,a),extend(1,b)
+            v = x-y if op.endswith('sub') else x+y+int(op[1]=='r')
+            return z3.Extract(w,1,v)
+        if op in ('smin','smax','umin','umax','sabd','uabd'):
+            lt = a < b if op.startswith('s') else z3.ULT(a,b)
+            lo,hi = z3.If(lt,a,b),z3.If(lt,b,a)
+            return hi-lo if op.endswith('abd') else lo if op.endswith('min') else hi
+        if op in ('smulh','umulh'):
+            extend = z3.SignExt if op == 'smulh' else z3.ZeroExt
+            return z3.Extract(2*w-1,w,extend(w,a)*extend(w,b))
+        if op.startswith('cm'):
+            cond = {'cmeq':a==b, 'cmge':a>=b, 'cmgt':a>b, 'cmhs':z3.UGE(a,b),
+                    'cmhi':z3.UGT(a,b), 'cmtst':(a&b)!=0}[op]
+            return z3.If(cond,z3.BitVecVal(-1,w),z3.BitVecVal(0,w))
+        return {'add':a+b, 'sub':a-b, 'mul':a*b, 'and':a&b, 'eor':a^b,
+                'orr':a|b, 'orn':a|~b, 'bic':a&~b, 'andn':~a&b}[op]
+    return z3.Concat(*(lane(a,b) for a,b in reversed(list(zip(xs,ys)))))
+
+
+class PackedMeanings:
+    """The guest writes register 1 in place, with register 2 as the other source."""
+    def __init__(self, p):
+        self.prop = p
+        arch, self.files = {'neon': ('a64', ('freg','fregh')),
+                            'sse': ('x64', ('xmm','xmmh'))}[p.target]
+        self.lib = library(str(p.libdir / (arch+'.fi')), str(p.path))
+        bound = self.lib.find(p.when[0])
+        if not bound:
+            raise ValueError(f'no packed meaning for {p.when[0]}')
+        self.ir = self.lib.bind(*bound)
+        self.slots = [(f,i) for i in (1,2) for f in self.files]
+
+    def concrete(self, before):
+        m = mn.Machine(self.lib)
+        for (f,i), name in zip(self.slots, self.prop.inputs):
+            m.R[f][i] = before[name]
+        _, trap = m.run(self.ir, 0, 4)
+        if trap:
+            raise ValueError(f'packed meaning trapped: {trap}')
+        return {f'd{i}':m.R[f][1] for i,f in enumerate(self.files)}
+
+    def counterexample(self):
+        initial = mn.Smt(self.lib)
+        words = [z3.BitVec(initial.get(f,i),64) for f,i in self.slots]
+        decls = {str(v):v for v in words}
+        op,width = (a.value for a in self.prop.ensure[0].args)
+        expected = lane_reference(op,width,z3.Concat(words[1],words[0]),z3.Concat(words[3],words[2]))
+        paths = initial.run(self.ir,0,4)
+        if len(paths)!=1 or paths[0][0] or paths[0][3] or paths[0][1].undef_when:
+            raise ValueError('packed proof requires a total straight-line meaning')
+        final = paths[0][1]
+        actual = z3.Concat(*(parse_term(final.term(final.get(f,1)),decls) for f in reversed(self.files)))
+        solver = z3.Solver()
+        solver.set(timeout=5000)
+        solver.add(actual != expected)
+        if solve(solver) == z3.sat:
+            model = solver.model()
+            return tuple(model.eval(word,model_completion=True).as_long() for word in words)
+        return None
 
 
 class Meanings:
@@ -967,7 +1056,7 @@ def runtime_codes(props):
         if path.stem in LLVM_TARGET:
             base = p.libdir / (LLVM_TARGET[path.stem]+'.fi')
             sources = [base] if path.stem.endswith('-ext') else [base, path]
-        elif path.stem.endswith('-ext'):
+        elif path.stem in ('wasm-ext','ebpf-ext'):
             sources = [p.libdir / (path.stem.removesuffix('-ext')+'.fi')]
         lines = [f'include "{s}"' for s in sources]
         first = len(lines)+1
@@ -1119,10 +1208,14 @@ class Check:
         if len(set(self.names)) != len(self.names) or prop.memory in self.names:
             raise ValueError('duplicate input')
         if prop.target in runtime.TARGETS:
-            self.widths = [64] * len(self.names)
+            self.widths = [32 if prop.target == 'vulkan' else 64] * len(self.names)
             self.meanings = None
             self.instruction = None
             runtime.validate(prop)
+            if prop.prove_lanes:
+                if prop.assume:
+                    raise ValueError('packed proofs require unrestricted inputs')
+                self.meanings = PackedMeanings(prop)
         elif prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
                 raise ValueError('byte properties need unsigned inputs such as n:u32')
@@ -1146,6 +1239,8 @@ class Check:
 
         self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
+        if prop.target in runtime.TARGETS and 'fp_' in prop.ensure[0].args[0].value:
+            floating = True
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
         self.cache = {}
         self.generated = None

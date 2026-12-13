@@ -1289,6 +1289,8 @@ def attach_means(text, table, arch):
                 body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
             if body is not None:
                 body = body.strip('\n')
+                if arch == 'a64' and re.match(r'rule \w+\s+d:[fs]reg', code):
+                    body += '\nfregh[idx(d)] = 0'
                 if body and '\n' not in body:
                     out.append(f'means {body}')
                 else:
@@ -3354,7 +3356,8 @@ def neon_arithmetic(line):
                   '@when fmov d17, x0', '@when fmov d18, x1',
                   f'@when {op} v{dst}.{arr}, v17.{arr}, v18.{arr}', f'@when fmov x2, d{dst}']
         lines.extend(checks)
-    # The D-register model has no upper half. Independently seed and read
+    body.insert(-1, '    fregh[idx(o0)] = 0')
+    # Independently seed and read
     # V19.D[1] with llvm-mc fixtures for INS V19.D[1], X0 and UMOV X0, V19.D[1].
     lines += [f'@property upper_{name} cpu-a64', '@given x0, x1',
               '@when fmov d17, x0', '@when fmov d18, x1',
@@ -3867,7 +3870,7 @@ def generate_a64_simd(cache_dir, online=False):
         for i in range(32):
             out.append(f'let {pfx}{i:<2d} : {cls} = {i}')
     out.extend(['', '; ---- NEON vector registers (arrangement-typed) ----', ''])
-    for arr in ('8b', '4h', '2s'):
+    for arr in ('8b', '4h', '2s', '16b', '8h', '4s', '2d'):
         out.append(f'slice v{arr} = freg[0:64] write zext')
     for arr in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
         for i in range(32):
@@ -6063,7 +6066,7 @@ def generate_spirv(cache_dir=None, online=False):
         out.extend(buckets[cls])
         out.append('')
 
-    return '\n'.join(out), len(seen), rules, tests
+    return gen_runtime_properties.vm_properties('\n'.join(out), 'spirv'), len(seen), rules, tests
 
 
 # ============================================================================

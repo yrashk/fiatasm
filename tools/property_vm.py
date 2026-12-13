@@ -1,5 +1,6 @@
 """Execution and result contracts for WebAssembly and eBPF."""
 import struct
+import property_fp
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,12 @@ MASK = (1 << 64)-1
 
 def wasm_signature(op, width):
     # Result type followed by input types.
+    fp = op.removeprefix('simd_')
+    if fp.startswith('fp_'):
+        name = fp[3:]
+        bits = 128 if op.startswith('simd_') else f'f{width}'
+        out = 32 if bits!=128 and name in ('eq','ne','lt','le','gt','ge') else bits
+        return [out,bits] if name in ('abs','neg','sqrt') or name.startswith('round') else [out,bits,bits]
     if op.startswith('simd_'):
         name = op[5:]
         if name in ('shl','shr_s','shr_u'):
@@ -105,7 +112,37 @@ def wasm_expected(op,w,values):
 
 
 def check(target, op, w, before, after):
+    if target == 'vulkan':
+        x,y = before['a0'],before['b0']
+        if op == 'reverse':
+            value = int(f'{x:032b}'[::-1],2)
+        elif op == 'select':
+            value = x if x else y
+        elif op.startswith('bool_'):
+            a,b = bool(x),bool(y)
+            value = dict(bool_eq=a==b,bool_ne=a!=b,bool_and=a and b,
+                         bool_or=a or b,bool_not=not a)[op]
+        else:
+            value = math_op(op,x,y,32)
+        return after == dict(a0=x,b0=y,d0=value&0xffffffff)
     if target == 'wasm-vm':
+        if op.startswith(('simd_fp_', 'fp_')):
+            if after['trap']:
+                return False
+            name = op.split('fp_')[1]
+            vector = op.startswith('simd_')
+            x = before['a0'] | before.get('a1',0)<<64
+            y = before['b0'] | before.get('b1',0)<<64
+            result = after['d0'] | after['d1']<<64
+            mask = (1<<w)-1
+            for i in range(0,128 if vector else w,w):
+                expected = property_fp.packed(name,w,(x>>i)&mask,(y>>i)&mask)
+                if vector and name in ('eq','ne','lt','le','gt','ge'):
+                    if (result>>i)&mask != expected*mask:
+                        return False
+                elif not property_fp.matches(name,w,expected,(result>>i)&mask):
+                    return False
+            return vector or result <= mask
         result = wasm_expected(op,w,tuple(before.values()))
         return after == dict(d0=(result or 0)&MASK,d1=(result or 0)>>64,trap=int(result is None))
     return after == bpf_expected(op,w,*before.values())

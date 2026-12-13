@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Keep capture names distinct from emitted mnemonics** (#217). The AArch64 branch fold substituted the register bound to `b` into `b t`. Use `rhs` for the operand and exercise a known-taken branch so that the test reaches the replacement.
+
 - **Keep scratch files out of lexer scans** (`#113`). The lexer could list a fuzz case just before the fuzzer deleted it. It skips `build/` now. Use hidden temporary directories for tests that must write under the source tree.
 - **Port `fiat0` function by function, not from the SPEC.** The Python port (`#136`) mirrored `seed/fiat0.c` name for name, Val as a tuple, captures as a linked list, and passed every case and all three self-hosted cores on its first run. `tests/run.py` takes any `CMD IN OUT`, so a port is testable before it has any other harness.
 - **A sampled oracle check can pass a wrong port: run the reference beside it.** `bvashr` written `bvlshr` passed `tests/means_check.py` for one port alone, because no sampled state told the shifts apart; comparing the export byte for byte with the Python port caught it. Comparing four ports also exposed a reference bug (both `if` arms storing the same byte lost the store) that no library reached. Keep a fixture checked whole for mistakes a sample misses (`tests/means/fixture.fi`).

@@ -150,16 +150,28 @@ rule i64.trunc_sat_f64_u => emit 1, 0xFC, 0x07
 @property record_f32_abs bytes
 @when f32.abs
 @ensure wasm_bytes("f32.abs") == 1
+@property run_f32_abs wasm-vm
+@given a0, b0
+@when f32.abs
+@ensure result("fp_abs", 32)
 rule f32.abs => emit 1, 0x8B
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.add: 0x92)"
 @property record_f32_add bytes
 @when f32.add
 @ensure wasm_bytes("f32.add") == 1
+@property run_f32_add wasm-vm
+@given a0, b0
+@when f32.add
+@ensure result("fp_add", 32)
 rule f32.add => emit 1, 0x92
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ceil: 0x8D)"
 @property record_f32_ceil bytes
 @when f32.ceil
 @ensure wasm_bytes("f32.ceil") == 1
+@property run_f32_ceil wasm-vm
+@given a0, b0
+@when f32.ceil
+@ensure result("fp_round3", 32)
 rule f32.ceil => emit 1, 0x8D
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i32_s: 0xB2)"
 @property record_f32_convert_i32_s bytes
@@ -185,6 +197,10 @@ rule f32.convert_i64_u => emit 1, 0xB5
 @property record_f32_copysign bytes
 @when f32.copysign
 @ensure wasm_bytes("f32.copysign") == 1
+@property run_f32_copysign wasm-vm
+@given a0, b0
+@when f32.copysign
+@ensure result("fp_copysign", 32)
 rule f32.copysign => emit 1, 0x98
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.demote_f64: 0xB6)"
 @property record_f32_demote_f64 bytes
@@ -195,66 +211,118 @@ rule f32.demote_f64 => emit 1, 0xB6
 @property record_f32_div bytes
 @when f32.div
 @ensure wasm_bytes("f32.div") == 1
+@property run_f32_div wasm-vm
+@given a0, b0
+@when f32.div
+@ensure result("fp_div", 32)
 rule f32.div => emit 1, 0x95
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.eq: 0x5B)"
 @property record_f32_eq bytes
 @when f32.eq
 @ensure wasm_bytes("f32.eq") == 1
+@property run_f32_eq wasm-vm
+@given a0, b0
+@when f32.eq
+@ensure result("fp_eq", 32)
 rule f32.eq => emit 1, 0x5B
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.floor: 0x8E)"
 @property record_f32_floor bytes
 @when f32.floor
 @ensure wasm_bytes("f32.floor") == 1
+@property run_f32_floor wasm-vm
+@given a0, b0
+@when f32.floor
+@ensure result("fp_round2", 32)
 rule f32.floor => emit 1, 0x8E
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ge: 0x60)"
 @property record_f32_ge bytes
 @when f32.ge
 @ensure wasm_bytes("f32.ge") == 1
+@property run_f32_ge wasm-vm
+@given a0, b0
+@when f32.ge
+@ensure result("fp_ge", 32)
 rule f32.ge => emit 1, 0x60
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.gt: 0x5E)"
 @property record_f32_gt bytes
 @when f32.gt
 @ensure wasm_bytes("f32.gt") == 1
+@property run_f32_gt wasm-vm
+@given a0, b0
+@when f32.gt
+@ensure result("fp_gt", 32)
 rule f32.gt => emit 1, 0x5E
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.le: 0x5F)"
 @property record_f32_le bytes
 @when f32.le
 @ensure wasm_bytes("f32.le") == 1
+@property run_f32_le wasm-vm
+@given a0, b0
+@when f32.le
+@ensure result("fp_le", 32)
 rule f32.le => emit 1, 0x5F
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.lt: 0x5D)"
 @property record_f32_lt bytes
 @when f32.lt
 @ensure wasm_bytes("f32.lt") == 1
+@property run_f32_lt wasm-vm
+@given a0, b0
+@when f32.lt
+@ensure result("fp_lt", 32)
 rule f32.lt => emit 1, 0x5D
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.max: 0x97)"
 @property record_f32_max bytes
 @when f32.max
 @ensure wasm_bytes("f32.max") == 1
+@property run_f32_max wasm-vm
+@given a0, b0
+@when f32.max
+@ensure result("fp_max", 32)
 rule f32.max => emit 1, 0x97
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.min: 0x96)"
 @property record_f32_min bytes
 @when f32.min
 @ensure wasm_bytes("f32.min") == 1
+@property run_f32_min wasm-vm
+@given a0, b0
+@when f32.min
+@ensure result("fp_min", 32)
 rule f32.min => emit 1, 0x96
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.mul: 0x94)"
 @property record_f32_mul bytes
 @when f32.mul
 @ensure wasm_bytes("f32.mul") == 1
+@property run_f32_mul wasm-vm
+@given a0, b0
+@when f32.mul
+@ensure result("fp_mul", 32)
 rule f32.mul => emit 1, 0x94
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ne: 0x5C)"
 @property record_f32_ne bytes
 @when f32.ne
 @ensure wasm_bytes("f32.ne") == 1
+@property run_f32_ne wasm-vm
+@given a0, b0
+@when f32.ne
+@ensure result("fp_ne", 32)
 rule f32.ne => emit 1, 0x5C
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.nearest: 0x90)"
 @property record_f32_nearest bytes
 @when f32.nearest
 @ensure wasm_bytes("f32.nearest") == 1
+@property run_f32_nearest wasm-vm
+@given a0, b0
+@when f32.nearest
+@ensure result("fp_round0", 32)
 rule f32.nearest => emit 1, 0x90
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.neg: 0x8C)"
 @property record_f32_neg bytes
 @when f32.neg
 @ensure wasm_bytes("f32.neg") == 1
+@property run_f32_neg wasm-vm
+@given a0, b0
+@when f32.neg
+@ensure result("fp_neg", 32)
 rule f32.neg => emit 1, 0x8C
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.reinterpret_i32: 0xBE)"
 @property record_f32_reinterpret_i32 bytes
@@ -265,31 +333,55 @@ rule f32.reinterpret_i32 => emit 1, 0xBE
 @property record_f32_sqrt bytes
 @when f32.sqrt
 @ensure wasm_bytes("f32.sqrt") == 1
+@property run_f32_sqrt wasm-vm
+@given a0, b0
+@when f32.sqrt
+@ensure result("fp_sqrt", 32)
 rule f32.sqrt => emit 1, 0x91
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.sub: 0x93)"
 @property record_f32_sub bytes
 @when f32.sub
 @ensure wasm_bytes("f32.sub") == 1
+@property run_f32_sub wasm-vm
+@given a0, b0
+@when f32.sub
+@ensure result("fp_sub", 32)
 rule f32.sub => emit 1, 0x93
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.trunc: 0x8F)"
 @property record_f32_trunc bytes
 @when f32.trunc
 @ensure wasm_bytes("f32.trunc") == 1
+@property run_f32_trunc wasm-vm
+@given a0, b0
+@when f32.trunc
+@ensure result("fp_round1", 32)
 rule f32.trunc => emit 1, 0x8F
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.abs: 0x99)"
 @property record_f64_abs bytes
 @when f64.abs
 @ensure wasm_bytes("f64.abs") == 1
+@property run_f64_abs wasm-vm
+@given a0, b0
+@when f64.abs
+@ensure result("fp_abs", 64)
 rule f64.abs => emit 1, 0x99
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.add: 0xA0)"
 @property record_f64_add bytes
 @when f64.add
 @ensure wasm_bytes("f64.add") == 1
+@property run_f64_add wasm-vm
+@given a0, b0
+@when f64.add
+@ensure result("fp_add", 64)
 rule f64.add => emit 1, 0xA0
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ceil: 0x9B)"
 @property record_f64_ceil bytes
 @when f64.ceil
 @ensure wasm_bytes("f64.ceil") == 1
+@property run_f64_ceil wasm-vm
+@given a0, b0
+@when f64.ceil
+@ensure result("fp_round3", 64)
 rule f64.ceil => emit 1, 0x9B
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i32_s: 0xB7)"
 @property record_f64_convert_i32_s bytes
@@ -315,71 +407,127 @@ rule f64.convert_i64_u => emit 1, 0xBA
 @property record_f64_copysign bytes
 @when f64.copysign
 @ensure wasm_bytes("f64.copysign") == 1
+@property run_f64_copysign wasm-vm
+@given a0, b0
+@when f64.copysign
+@ensure result("fp_copysign", 64)
 rule f64.copysign => emit 1, 0xA6
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.div: 0xA3)"
 @property record_f64_div bytes
 @when f64.div
 @ensure wasm_bytes("f64.div") == 1
+@property run_f64_div wasm-vm
+@given a0, b0
+@when f64.div
+@ensure result("fp_div", 64)
 rule f64.div => emit 1, 0xA3
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.eq: 0x61)"
 @property record_f64_eq bytes
 @when f64.eq
 @ensure wasm_bytes("f64.eq") == 1
+@property run_f64_eq wasm-vm
+@given a0, b0
+@when f64.eq
+@ensure result("fp_eq", 64)
 rule f64.eq => emit 1, 0x61
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.floor: 0x9C)"
 @property record_f64_floor bytes
 @when f64.floor
 @ensure wasm_bytes("f64.floor") == 1
+@property run_f64_floor wasm-vm
+@given a0, b0
+@when f64.floor
+@ensure result("fp_round2", 64)
 rule f64.floor => emit 1, 0x9C
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ge: 0x66)"
 @property record_f64_ge bytes
 @when f64.ge
 @ensure wasm_bytes("f64.ge") == 1
+@property run_f64_ge wasm-vm
+@given a0, b0
+@when f64.ge
+@ensure result("fp_ge", 64)
 rule f64.ge => emit 1, 0x66
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.gt: 0x64)"
 @property record_f64_gt bytes
 @when f64.gt
 @ensure wasm_bytes("f64.gt") == 1
+@property run_f64_gt wasm-vm
+@given a0, b0
+@when f64.gt
+@ensure result("fp_gt", 64)
 rule f64.gt => emit 1, 0x64
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.le: 0x65)"
 @property record_f64_le bytes
 @when f64.le
 @ensure wasm_bytes("f64.le") == 1
+@property run_f64_le wasm-vm
+@given a0, b0
+@when f64.le
+@ensure result("fp_le", 64)
 rule f64.le => emit 1, 0x65
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.lt: 0x63)"
 @property record_f64_lt bytes
 @when f64.lt
 @ensure wasm_bytes("f64.lt") == 1
+@property run_f64_lt wasm-vm
+@given a0, b0
+@when f64.lt
+@ensure result("fp_lt", 64)
 rule f64.lt => emit 1, 0x63
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.max: 0xA5)"
 @property record_f64_max bytes
 @when f64.max
 @ensure wasm_bytes("f64.max") == 1
+@property run_f64_max wasm-vm
+@given a0, b0
+@when f64.max
+@ensure result("fp_max", 64)
 rule f64.max => emit 1, 0xA5
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.min: 0xA4)"
 @property record_f64_min bytes
 @when f64.min
 @ensure wasm_bytes("f64.min") == 1
+@property run_f64_min wasm-vm
+@given a0, b0
+@when f64.min
+@ensure result("fp_min", 64)
 rule f64.min => emit 1, 0xA4
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.mul: 0xA2)"
 @property record_f64_mul bytes
 @when f64.mul
 @ensure wasm_bytes("f64.mul") == 1
+@property run_f64_mul wasm-vm
+@given a0, b0
+@when f64.mul
+@ensure result("fp_mul", 64)
 rule f64.mul => emit 1, 0xA2
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ne: 0x62)"
 @property record_f64_ne bytes
 @when f64.ne
 @ensure wasm_bytes("f64.ne") == 1
+@property run_f64_ne wasm-vm
+@given a0, b0
+@when f64.ne
+@ensure result("fp_ne", 64)
 rule f64.ne => emit 1, 0x62
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.nearest: 0x9E)"
 @property record_f64_nearest bytes
 @when f64.nearest
 @ensure wasm_bytes("f64.nearest") == 1
+@property run_f64_nearest wasm-vm
+@given a0, b0
+@when f64.nearest
+@ensure result("fp_round0", 64)
 rule f64.nearest => emit 1, 0x9E
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.neg: 0x9A)"
 @property record_f64_neg bytes
 @when f64.neg
 @ensure wasm_bytes("f64.neg") == 1
+@property run_f64_neg wasm-vm
+@given a0, b0
+@when f64.neg
+@ensure result("fp_neg", 64)
 rule f64.neg => emit 1, 0x9A
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.promote_f32: 0xBB)"
 @property record_f64_promote_f32 bytes
@@ -395,16 +543,28 @@ rule f64.reinterpret_i64 => emit 1, 0xBF
 @property record_f64_sqrt bytes
 @when f64.sqrt
 @ensure wasm_bytes("f64.sqrt") == 1
+@property run_f64_sqrt wasm-vm
+@given a0, b0
+@when f64.sqrt
+@ensure result("fp_sqrt", 64)
 rule f64.sqrt => emit 1, 0x9F
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.sub: 0xA1)"
 @property record_f64_sub bytes
 @when f64.sub
 @ensure wasm_bytes("f64.sub") == 1
+@property run_f64_sub wasm-vm
+@given a0, b0
+@when f64.sub
+@ensure result("fp_sub", 64)
 rule f64.sub => emit 1, 0xA1
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.trunc: 0x9D)"
 @property record_f64_trunc bytes
 @when f64.trunc
 @ensure wasm_bytes("f64.trunc") == 1
+@property run_f64_trunc wasm-vm
+@given a0, b0
+@when f64.trunc
+@ensure result("fp_round1", 64)
 rule f64.trunc => emit 1, 0x9D
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x43)"
 @property record_f32_const bytes
@@ -980,16 +1140,28 @@ end
 @property record_f32x4_abs bytes
 @when f32x4.abs
 @ensure wasm_bytes("f32x4.abs") == 1
+@property run_f32x4_abs wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.abs
+@ensure result("simd_fp_abs", 32)
 rule f32x4.abs => emit 1, 0xFD, 0xE0, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.add: 0xFD 0xE4)"
 @property record_f32x4_add bytes
 @when f32x4.add
 @ensure wasm_bytes("f32x4.add") == 1
+@property run_f32x4_add wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.add
+@ensure result("simd_fp_add", 32)
 rule f32x4.add => emit 1, 0xFD, 0xE4, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ceil: 0xFD 0x67)"
 @property record_f32x4_ceil bytes
 @when f32x4.ceil
 @ensure wasm_bytes("f32x4.ceil") == 1
+@property run_f32x4_ceil wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.ceil
+@ensure result("simd_fp_round3", 32)
 rule f32x4.ceil => emit 1, 0xFD, 0x67
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.convert_i32x4_s: 0xFD 0xFA)"
 @property record_f32x4_convert_i32x4_s bytes
@@ -1010,66 +1182,118 @@ rule f32x4.demote_f64x2_zero => emit 1, 0xFD, 0x5E
 @property record_f32x4_div bytes
 @when f32x4.div
 @ensure wasm_bytes("f32x4.div") == 1
+@property run_f32x4_div wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.div
+@ensure result("simd_fp_div", 32)
 rule f32x4.div => emit 1, 0xFD, 0xE7, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.eq: 0xFD 0x41)"
 @property record_f32x4_eq bytes
 @when f32x4.eq
 @ensure wasm_bytes("f32x4.eq") == 1
+@property run_f32x4_eq wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.eq
+@ensure result("simd_fp_eq", 32)
 rule f32x4.eq => emit 1, 0xFD, 0x41
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.floor: 0xFD 0x68)"
 @property record_f32x4_floor bytes
 @when f32x4.floor
 @ensure wasm_bytes("f32x4.floor") == 1
+@property run_f32x4_floor wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.floor
+@ensure result("simd_fp_round2", 32)
 rule f32x4.floor => emit 1, 0xFD, 0x68
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ge: 0xFD 0x46)"
 @property record_f32x4_ge bytes
 @when f32x4.ge
 @ensure wasm_bytes("f32x4.ge") == 1
+@property run_f32x4_ge wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.ge
+@ensure result("simd_fp_ge", 32)
 rule f32x4.ge => emit 1, 0xFD, 0x46
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.gt: 0xFD 0x44)"
 @property record_f32x4_gt bytes
 @when f32x4.gt
 @ensure wasm_bytes("f32x4.gt") == 1
+@property run_f32x4_gt wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.gt
+@ensure result("simd_fp_gt", 32)
 rule f32x4.gt => emit 1, 0xFD, 0x44
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.le: 0xFD 0x45)"
 @property record_f32x4_le bytes
 @when f32x4.le
 @ensure wasm_bytes("f32x4.le") == 1
+@property run_f32x4_le wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.le
+@ensure result("simd_fp_le", 32)
 rule f32x4.le => emit 1, 0xFD, 0x45
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.lt: 0xFD 0x43)"
 @property record_f32x4_lt bytes
 @when f32x4.lt
 @ensure wasm_bytes("f32x4.lt") == 1
+@property run_f32x4_lt wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.lt
+@ensure result("simd_fp_lt", 32)
 rule f32x4.lt => emit 1, 0xFD, 0x43
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.max: 0xFD 0xE9)"
 @property record_f32x4_max bytes
 @when f32x4.max
 @ensure wasm_bytes("f32x4.max") == 1
+@property run_f32x4_max wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.max
+@ensure result("simd_fp_max", 32)
 rule f32x4.max => emit 1, 0xFD, 0xE9, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.min: 0xFD 0xE8)"
 @property record_f32x4_min bytes
 @when f32x4.min
 @ensure wasm_bytes("f32x4.min") == 1
+@property run_f32x4_min wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.min
+@ensure result("simd_fp_min", 32)
 rule f32x4.min => emit 1, 0xFD, 0xE8, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.mul: 0xFD 0xE6)"
 @property record_f32x4_mul bytes
 @when f32x4.mul
 @ensure wasm_bytes("f32x4.mul") == 1
+@property run_f32x4_mul wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.mul
+@ensure result("simd_fp_mul", 32)
 rule f32x4.mul => emit 1, 0xFD, 0xE6, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.ne: 0xFD 0x42)"
 @property record_f32x4_ne bytes
 @when f32x4.ne
 @ensure wasm_bytes("f32x4.ne") == 1
+@property run_f32x4_ne wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.ne
+@ensure result("simd_fp_ne", 32)
 rule f32x4.ne => emit 1, 0xFD, 0x42
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.nearest: 0xFD 0x6A)"
 @property record_f32x4_nearest bytes
 @when f32x4.nearest
 @ensure wasm_bytes("f32x4.nearest") == 1
+@property run_f32x4_nearest wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.nearest
+@ensure result("simd_fp_round0", 32)
 rule f32x4.nearest => emit 1, 0xFD, 0x6A
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.neg: 0xFD 0xE1)"
 @property record_f32x4_neg bytes
 @when f32x4.neg
 @ensure wasm_bytes("f32x4.neg") == 1
+@property run_f32x4_neg wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.neg
+@ensure result("simd_fp_neg", 32)
 rule f32x4.neg => emit 1, 0xFD, 0xE1, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.pmax: 0xFD 0xEB)"
 @property record_f32x4_pmax bytes
@@ -1110,31 +1334,55 @@ rule f32x4.splat => emit 1, 0xFD, 0x13
 @property record_f32x4_sqrt bytes
 @when f32x4.sqrt
 @ensure wasm_bytes("f32x4.sqrt") == 1
+@property run_f32x4_sqrt wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.sqrt
+@ensure result("simd_fp_sqrt", 32)
 rule f32x4.sqrt => emit 1, 0xFD, 0xE3, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.sub: 0xFD 0xE5)"
 @property record_f32x4_sub bytes
 @when f32x4.sub
 @ensure wasm_bytes("f32x4.sub") == 1
+@property run_f32x4_sub wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.sub
+@ensure result("simd_fp_sub", 32)
 rule f32x4.sub => emit 1, 0xFD, 0xE5, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f32x4.trunc: 0xFD 0x69)"
 @property record_f32x4_trunc bytes
 @when f32x4.trunc
 @ensure wasm_bytes("f32x4.trunc") == 1
+@property run_f32x4_trunc wasm-vm
+@given a0, a1, b0, b1
+@when f32x4.trunc
+@ensure result("simd_fp_round1", 32)
 rule f32x4.trunc => emit 1, 0xFD, 0x69
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.abs: 0xFD 0xEC)"
 @property record_f64x2_abs bytes
 @when f64x2.abs
 @ensure wasm_bytes("f64x2.abs") == 1
+@property run_f64x2_abs wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.abs
+@ensure result("simd_fp_abs", 64)
 rule f64x2.abs => emit 1, 0xFD, 0xEC, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.add: 0xFD 0xF0)"
 @property record_f64x2_add bytes
 @when f64x2.add
 @ensure wasm_bytes("f64x2.add") == 1
+@property run_f64x2_add wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.add
+@ensure result("simd_fp_add", 64)
 rule f64x2.add => emit 1, 0xFD, 0xF0, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ceil: 0xFD 0x74)"
 @property record_f64x2_ceil bytes
 @when f64x2.ceil
 @ensure wasm_bytes("f64x2.ceil") == 1
+@property run_f64x2_ceil wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.ceil
+@ensure result("simd_fp_round3", 64)
 rule f64x2.ceil => emit 1, 0xFD, 0x74
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.convert_low_i32x4_s: 0xFD 0xFE)"
 @property record_f64x2_convert_low_i32x4_s bytes
@@ -1150,66 +1398,118 @@ rule f64x2.convert_low_i32x4_u => emit 1, 0xFD, 0xFF, 0x01
 @property record_f64x2_div bytes
 @when f64x2.div
 @ensure wasm_bytes("f64x2.div") == 1
+@property run_f64x2_div wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.div
+@ensure result("simd_fp_div", 64)
 rule f64x2.div => emit 1, 0xFD, 0xF3, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.eq: 0xFD 0x47)"
 @property record_f64x2_eq bytes
 @when f64x2.eq
 @ensure wasm_bytes("f64x2.eq") == 1
+@property run_f64x2_eq wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.eq
+@ensure result("simd_fp_eq", 64)
 rule f64x2.eq => emit 1, 0xFD, 0x47
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.floor: 0xFD 0x75)"
 @property record_f64x2_floor bytes
 @when f64x2.floor
 @ensure wasm_bytes("f64x2.floor") == 1
+@property run_f64x2_floor wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.floor
+@ensure result("simd_fp_round2", 64)
 rule f64x2.floor => emit 1, 0xFD, 0x75
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ge: 0xFD 0x4C)"
 @property record_f64x2_ge bytes
 @when f64x2.ge
 @ensure wasm_bytes("f64x2.ge") == 1
+@property run_f64x2_ge wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.ge
+@ensure result("simd_fp_ge", 64)
 rule f64x2.ge => emit 1, 0xFD, 0x4C
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.gt: 0xFD 0x4A)"
 @property record_f64x2_gt bytes
 @when f64x2.gt
 @ensure wasm_bytes("f64x2.gt") == 1
+@property run_f64x2_gt wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.gt
+@ensure result("simd_fp_gt", 64)
 rule f64x2.gt => emit 1, 0xFD, 0x4A
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.le: 0xFD 0x4B)"
 @property record_f64x2_le bytes
 @when f64x2.le
 @ensure wasm_bytes("f64x2.le") == 1
+@property run_f64x2_le wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.le
+@ensure result("simd_fp_le", 64)
 rule f64x2.le => emit 1, 0xFD, 0x4B
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.lt: 0xFD 0x49)"
 @property record_f64x2_lt bytes
 @when f64x2.lt
 @ensure wasm_bytes("f64x2.lt") == 1
+@property run_f64x2_lt wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.lt
+@ensure result("simd_fp_lt", 64)
 rule f64x2.lt => emit 1, 0xFD, 0x49
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.max: 0xFD 0xF5)"
 @property record_f64x2_max bytes
 @when f64x2.max
 @ensure wasm_bytes("f64x2.max") == 1
+@property run_f64x2_max wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.max
+@ensure result("simd_fp_max", 64)
 rule f64x2.max => emit 1, 0xFD, 0xF5, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.min: 0xFD 0xF4)"
 @property record_f64x2_min bytes
 @when f64x2.min
 @ensure wasm_bytes("f64x2.min") == 1
+@property run_f64x2_min wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.min
+@ensure result("simd_fp_min", 64)
 rule f64x2.min => emit 1, 0xFD, 0xF4, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.mul: 0xFD 0xF2)"
 @property record_f64x2_mul bytes
 @when f64x2.mul
 @ensure wasm_bytes("f64x2.mul") == 1
+@property run_f64x2_mul wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.mul
+@ensure result("simd_fp_mul", 64)
 rule f64x2.mul => emit 1, 0xFD, 0xF2, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.ne: 0xFD 0x48)"
 @property record_f64x2_ne bytes
 @when f64x2.ne
 @ensure wasm_bytes("f64x2.ne") == 1
+@property run_f64x2_ne wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.ne
+@ensure result("simd_fp_ne", 64)
 rule f64x2.ne => emit 1, 0xFD, 0x48
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.nearest: 0xFD 0x94)"
 @property record_f64x2_nearest bytes
 @when f64x2.nearest
 @ensure wasm_bytes("f64x2.nearest") == 1
+@property run_f64x2_nearest wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.nearest
+@ensure result("simd_fp_round0", 64)
 rule f64x2.nearest => emit 1, 0xFD, 0x94, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.neg: 0xFD 0xED)"
 @property record_f64x2_neg bytes
 @when f64x2.neg
 @ensure wasm_bytes("f64x2.neg") == 1
+@property run_f64x2_neg wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.neg
+@ensure result("simd_fp_neg", 64)
 rule f64x2.neg => emit 1, 0xFD, 0xED, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.pmax: 0xFD 0xF7)"
 @property record_f64x2_pmax bytes
@@ -1255,16 +1555,28 @@ rule f64x2.splat => emit 1, 0xFD, 0x14
 @property record_f64x2_sqrt bytes
 @when f64x2.sqrt
 @ensure wasm_bytes("f64x2.sqrt") == 1
+@property run_f64x2_sqrt wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.sqrt
+@ensure result("simd_fp_sqrt", 64)
 rule f64x2.sqrt => emit 1, 0xFD, 0xEF, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.sub: 0xFD 0xF1)"
 @property record_f64x2_sub bytes
 @when f64x2.sub
 @ensure wasm_bytes("f64x2.sub") == 1
+@property run_f64x2_sub wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.sub
+@ensure result("simd_fp_sub", 64)
 rule f64x2.sub => emit 1, 0xFD, 0xF1, 0x01
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (f64x2.trunc: 0xFD 0x7A)"
 @property record_f64x2_trunc bytes
 @when f64x2.trunc
 @ensure wasm_bytes("f64x2.trunc") == 1
+@property run_f64x2_trunc wasm-vm
+@given a0, a1, b0, b1
+@when f64x2.trunc
+@ensure result("simd_fp_round1", 64)
 rule f64x2.trunc => emit 1, 0xFD, 0x7A
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (SIMD v128) (i16x8.abs: 0xFD 0x80)"
 @property record_i16x8_abs bytes

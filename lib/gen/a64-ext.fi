@@ -7217,6 +7217,7 @@ means
     else
         d = m
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_D_floatsel)"
 @property numeric_fcsel_64_64 concrete-a64
@@ -7241,6 +7242,7 @@ means
     else
         d = m
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32S_float2int)"
 @property numeric_fcvtas_32_32 concrete-a64
@@ -7803,6 +7805,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMADD_float (FMADD_D_floatdp3)"
 @property numeric_fmadd_64_64 concrete-a64
@@ -7846,6 +7849,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_S_floatdp2)"
 @property numeric_fmax_32_64 concrete-a64
@@ -7862,6 +7866,7 @@ means
     else
         d = fmax(32, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_D_floatdp2)"
 @property numeric_fmax_64_64 concrete-a64
@@ -7878,6 +7883,7 @@ means
     else
         d = fmax(64, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_S_floatdp2)"
 @property numeric_fmaxnm_32_64 concrete-a64
@@ -7894,6 +7900,7 @@ means
     else
         d = fmax(32, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_D_floatdp2)"
 @property numeric_fmaxnm_64_64 concrete-a64
@@ -7910,6 +7917,7 @@ means
     else
         d = fmax(64, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_S_floatdp2)"
 @property numeric_fmin_32_64 concrete-a64
@@ -7926,6 +7934,7 @@ means
     else
         d = fmin(32, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_D_floatdp2)"
 @property numeric_fmin_64_64 concrete-a64
@@ -7942,6 +7951,7 @@ means
     else
         d = fmin(64, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_S_floatdp2)"
 @property numeric_fminnm_32_64 concrete-a64
@@ -7958,6 +7968,7 @@ means
     else
         d = fmin(32, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_D_floatdp2)"
 @property numeric_fminnm_64_64 concrete-a64
@@ -7974,6 +7985,7 @@ means
     else
         d = fmin(64, n, m)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_S_floatdp3)"
 @property numeric_fmsub_32_64 concrete-a64
@@ -8017,6 +8029,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_D_floatdp3)"
 @property numeric_fmsub_64_64 concrete-a64
@@ -8060,6 +8073,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_S_floatdp3)"
 @property numeric_fnmadd_32_64 concrete-a64
@@ -8103,6 +8117,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_D_floatdp3)"
 @property numeric_fnmadd_64_64 concrete-a64
@@ -8146,6 +8161,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_S_floatdp3)"
 @property numeric_fnmsub_32_64 concrete-a64
@@ -8189,6 +8205,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_D_floatdp3)"
 @property numeric_fnmsub_64_64 concrete-a64
@@ -8232,6 +8249,7 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_S_floatdp2)"
 @property numeric_fnmul_32_64 concrete-a64
@@ -8248,6 +8266,7 @@ means
     else
         d = fmul(32, n, m, 0) ^ 0x80000000
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_D_floatdp2)"
 @property numeric_fnmul_64_64 concrete-a64
@@ -8264,6 +8283,7 @@ means
     else
         d = fmul(64, n, m, 0) ^ 0x8000000000000000
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_S_floatdp1)"
 @property numeric_frint32x_32_64 concrete-a64
@@ -8280,6 +8300,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_D_floatdp1)"
 @property numeric_frint32x_64_64 concrete-a64
@@ -8296,6 +8317,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_S_floatdp1)"
 @property numeric_frint32z_32_64 concrete-a64
@@ -8312,6 +8334,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_D_floatdp1)"
 @property numeric_frint32z_64_64 concrete-a64
@@ -8328,6 +8351,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_S_floatdp1)"
 @property numeric_frint64x_32_64 concrete-a64
@@ -8344,6 +8368,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_D_floatdp1)"
 @property numeric_frint64x_64_64 concrete-a64
@@ -8360,6 +8385,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_S_floatdp1)"
 @property numeric_frint64z_32_64 concrete-a64
@@ -8376,6 +8402,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_D_floatdp1)"
 @property numeric_frint64z_64_64 concrete-a64
@@ -8392,6 +8419,7 @@ means
     else
         d = r
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_S_floatdp1)"
 @property numeric_frinta_32_64 concrete-a64
@@ -8401,7 +8429,10 @@ end
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 4, old(x0), 0)
 rule frinta d:sreg, n:sreg => emit 4, 0x1E264000 | d | (n << 5)
-means d = frint(32, n, 4)
+means
+    d = frint(32, n, 4)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_D_floatdp1)"
 @property numeric_frinta_64_64 concrete-a64
 @given x0
@@ -8410,7 +8441,10 @@ means d = frint(32, n, 4)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 4, old(x0), 0)
 rule frinta d:freg, n:freg => emit 4, 0x1E664000 | d | (n << 5)
-means d = frint(64, n, 4)
+means
+    d = frint(64, n, 4)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_S_floatdp1)"
 @property numeric_frinti_32_64 concrete-a64
 @given x0
@@ -8419,7 +8453,10 @@ means d = frint(64, n, 4)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frinti d:sreg, n:sreg => emit 4, 0x1E27C000 | d | (n << 5)
-means d = frint(32, n, 0)
+means
+    d = frint(32, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_D_floatdp1)"
 @property numeric_frinti_64_64 concrete-a64
 @given x0
@@ -8428,7 +8465,10 @@ means d = frint(32, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frinti d:freg, n:freg => emit 4, 0x1E67C000 | d | (n << 5)
-means d = frint(64, n, 0)
+means
+    d = frint(64, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_S_floatdp1)"
 @property numeric_frintm_32_64 concrete-a64
 @given x0
@@ -8437,7 +8477,10 @@ means d = frint(64, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 2, old(x0), 0)
 rule frintm d:sreg, n:sreg => emit 4, 0x1E254000 | d | (n << 5)
-means d = frint(32, n, 2)
+means
+    d = frint(32, n, 2)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_D_floatdp1)"
 @property numeric_frintm_64_64 concrete-a64
 @given x0
@@ -8446,7 +8489,10 @@ means d = frint(32, n, 2)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 2, old(x0), 0)
 rule frintm d:freg, n:freg => emit 4, 0x1E654000 | d | (n << 5)
-means d = frint(64, n, 2)
+means
+    d = frint(64, n, 2)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_S_floatdp1)"
 @property numeric_frintn_32_64 concrete-a64
 @given x0
@@ -8455,7 +8501,10 @@ means d = frint(64, n, 2)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frintn d:sreg, n:sreg => emit 4, 0x1E244000 | d | (n << 5)
-means d = frint(32, n, 0)
+means
+    d = frint(32, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_D_floatdp1)"
 @property numeric_frintn_64_64 concrete-a64
 @given x0
@@ -8464,7 +8513,10 @@ means d = frint(32, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frintn d:freg, n:freg => emit 4, 0x1E644000 | d | (n << 5)
-means d = frint(64, n, 0)
+means
+    d = frint(64, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_S_floatdp1)"
 @property numeric_frintp_32_64 concrete-a64
 @given x0
@@ -8473,7 +8525,10 @@ means d = frint(64, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 3, old(x0), 0)
 rule frintp d:sreg, n:sreg => emit 4, 0x1E24C000 | d | (n << 5)
-means d = frint(32, n, 3)
+means
+    d = frint(32, n, 3)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_D_floatdp1)"
 @property numeric_frintp_64_64 concrete-a64
 @given x0
@@ -8482,7 +8537,10 @@ means d = frint(32, n, 3)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 3, old(x0), 0)
 rule frintp d:freg, n:freg => emit 4, 0x1E64C000 | d | (n << 5)
-means d = frint(64, n, 3)
+means
+    d = frint(64, n, 3)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_S_floatdp1)"
 @property numeric_frintx_32_64 concrete-a64
 @given x0
@@ -8491,7 +8549,10 @@ means d = frint(64, n, 3)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frintx d:sreg, n:sreg => emit 4, 0x1E274000 | d | (n << 5)
-means d = frint(32, n, 0)
+means
+    d = frint(32, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_D_floatdp1)"
 @property numeric_frintx_64_64 concrete-a64
 @given x0
@@ -8500,7 +8561,10 @@ means d = frint(32, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frintx d:freg, n:freg => emit 4, 0x1E674000 | d | (n << 5)
-means d = frint(64, n, 0)
+means
+    d = frint(64, n, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_S_floatdp1)"
 @property numeric_frintz_32_64 concrete-a64
 @given x0
@@ -8509,7 +8573,10 @@ means d = frint(64, n, 0)
 @when fmov x0, d18
 @ensure fp_canon(32, x0) == fp_round(32, 1, old(x0), 0)
 rule frintz d:sreg, n:sreg => emit 4, 0x1E25C000 | d | (n << 5)
-means d = frint(32, n, 1)
+means
+    d = frint(32, n, 1)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_D_floatdp1)"
 @property numeric_frintz_64_64 concrete-a64
 @given x0
@@ -8518,7 +8585,10 @@ means d = frint(32, n, 1)
 @when fmov x0, d18
 @ensure fp_canon(64, x0) == fp_round(64, 1, old(x0), 0)
 rule frintz d:freg, n:freg => emit 4, 0x1E65C000 | d | (n << 5)
-means d = frint(64, n, 1)
+means
+    d = frint(64, n, 1)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S32_float2int)"
 @property numeric_ucvtf_32_32 concrete-a64
 @given x0
@@ -8526,7 +8596,10 @@ means d = frint(64, n, 1)
 @when fmov x0, d17
 @ensure x0 == fp_from_int(32, 0, 32, 0, old(x0))
 rule ucvtf d:sreg, n:wreg => emit 4, 0x1E230000 | d | (n << 5)
-means d = i2f(32, n, 32, 0, 0)
+means
+    d = i2f(32, n, 32, 0, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D32_float2int)"
 @property numeric_ucvtf_64_32 concrete-a64
 @given x0
@@ -8534,7 +8607,10 @@ means d = i2f(32, n, 32, 0, 0)
 @when fmov x0, d17
 @ensure x0 == fp_from_int(64, 0, 32, 0, old(x0))
 rule ucvtf d:freg, n:wreg => emit 4, 0x1E630000 | d | (n << 5)
-means d = i2f(64, n, 32, 0, 0)
+means
+    d = i2f(64, n, 32, 0, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S64_float2int)"
 @property numeric_ucvtf_32_64 concrete-a64
 @given x0
@@ -8542,7 +8618,10 @@ means d = i2f(64, n, 32, 0, 0)
 @when fmov x0, d17
 @ensure x0 == fp_from_int(32, 0, 64, 0, old(x0))
 rule ucvtf d:sreg, n:reg => emit 4, 0x9E230000 | d | (n << 5)
-means d = i2f(32, n, 64, 0, 0)
+means
+    d = i2f(32, n, 64, 0, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D64_float2int)"
 @property numeric_ucvtf_64_64 concrete-a64
 @given x0
@@ -8550,7 +8629,10 @@ means d = i2f(32, n, 64, 0, 0)
 @when fmov x0, d17
 @ensure x0 == fp_from_int(64, 0, 64, 0, old(x0))
 rule ucvtf d:freg, n:reg => emit 4, 0x9E630000 | d | (n << 5)
-means d = i2f(64, n, 64, 0, 0)
+means
+    d = i2f(64, n, 64, 0, 0)
+    fregh[idx(d)] = 0
+end
 
 ; ---- A64 System, Hint & Exception Instructions ----
 

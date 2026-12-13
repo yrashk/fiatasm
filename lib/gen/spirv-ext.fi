@@ -102,6 +102,10 @@ rule OpAliasScopeDeclINTEL id, o1 => emit 4, (3 << 16) | 5912, id, o1
 @ensure word(4) == old(n0)
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
+@property run_OpSNegate vulkan
+@given a0, b0
+@when OpSNegate 1, 22, 20
+@ensure result("neg", 32)
 rule OpSNegate ty, id, o2 => emit 4, (4 << 16) | 126, ty, id, o2
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFNegate: opcode 127)"
 @property record_OpFNegate bytes
@@ -123,6 +127,10 @@ rule OpFNegate ty, id, o2 => emit 4, (4 << 16) | 127, ty, id, o2
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpIAdd vulkan
+@given a0, b0
+@when OpIAdd 1, 22, 20, 21
+@ensure result("add", 32)
 rule OpIAdd ty, id, o2, o3 => emit 4, (5 << 16) | 128, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFAdd: opcode 129)"
 @property record_OpFAdd bytes
@@ -145,6 +153,10 @@ rule OpFAdd ty, id, o2, o3 => emit 4, (5 << 16) | 129, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpISub vulkan
+@given a0, b0
+@when OpISub 1, 22, 20, 21
+@ensure result("sub", 32)
 rule OpISub ty, id, o2, o3 => emit 4, (5 << 16) | 130, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFSub: opcode 131)"
 @property record_OpFSub bytes
@@ -167,6 +179,10 @@ rule OpFSub ty, id, o2, o3 => emit 4, (5 << 16) | 131, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpIMul vulkan
+@given a0, b0
+@when OpIMul 1, 22, 20, 21
+@ensure result("mul", 32)
 rule OpIMul ty, id, o2, o3 => emit 4, (5 << 16) | 132, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFMul: opcode 133)"
 @property record_OpFMul bytes
@@ -189,6 +205,11 @@ rule OpFMul ty, id, o2, o3 => emit 4, (5 << 16) | 133, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpUDiv vulkan
+@given a0, b0
+@assume b0 != 0
+@when OpUDiv 1, 22, 20, 21
+@ensure result("div_u", 32)
 rule OpUDiv ty, id, o2, o3 => emit 4, (5 << 16) | 134, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSDiv: opcode 135)"
 @property record_OpSDiv bytes
@@ -200,6 +221,12 @@ rule OpUDiv ty, id, o2, o3 => emit 4, (5 << 16) | 134, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpSDiv vulkan
+@given a0, b0
+@assume b0 != 0
+@assume ((a0 ^ 2147483648) | (b0 ^ 4294967295)) != 0
+@when OpSDiv 1, 22, 20, 21
+@ensure result("div_s", 32)
 rule OpSDiv ty, id, o2, o3 => emit 4, (5 << 16) | 135, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpFDiv: opcode 136)"
 @property record_OpFDiv bytes
@@ -222,6 +249,11 @@ rule OpFDiv ty, id, o2, o3 => emit 4, (5 << 16) | 136, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpUMod vulkan
+@given a0, b0
+@assume b0 != 0
+@when OpUMod 1, 22, 20, 21
+@ensure result("rem_u", 32)
 rule OpUMod ty, id, o2, o3 => emit 4, (5 << 16) | 137, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Arithmetic (OpSRem: opcode 138)"
 @property record_OpSRem bytes
@@ -839,6 +871,11 @@ rule OpControlBarrierWaitEXT o0, o1, o2 => emit 4, (4 << 16) | 6143, o0, o1, o2
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpShiftRightLogical vulkan
+@given a0, b0
+@assume b0 < 32
+@when OpShiftRightLogical 1, 22, 20, 21
+@ensure result("shr_u", 32)
 rule OpShiftRightLogical ty, id, o2, o3 => emit 4, (5 << 16) | 194, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpShiftRightArithmetic: opcode 195)"
 @property record_OpShiftRightArithmetic bytes
@@ -850,6 +887,11 @@ rule OpShiftRightLogical ty, id, o2, o3 => emit 4, (5 << 16) | 194, ty, id, o2, 
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpShiftRightArithmetic vulkan
+@given a0, b0
+@assume b0 < 32
+@when OpShiftRightArithmetic 1, 22, 20, 21
+@ensure result("shr_s", 32)
 rule OpShiftRightArithmetic ty, id, o2, o3 => emit 4, (5 << 16) | 195, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpShiftLeftLogical: opcode 196)"
 @property record_OpShiftLeftLogical bytes
@@ -861,6 +903,11 @@ rule OpShiftRightArithmetic ty, id, o2, o3 => emit 4, (5 << 16) | 195, ty, id, o
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpShiftLeftLogical vulkan
+@given a0, b0
+@assume b0 < 32
+@when OpShiftLeftLogical 1, 22, 20, 21
+@ensure result("shl", 32)
 rule OpShiftLeftLogical ty, id, o2, o3 => emit 4, (5 << 16) | 196, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseOr: opcode 197)"
 @property record_OpBitwiseOr bytes
@@ -872,6 +919,10 @@ rule OpShiftLeftLogical ty, id, o2, o3 => emit 4, (5 << 16) | 196, ty, id, o2, o
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpBitwiseOr vulkan
+@given a0, b0
+@when OpBitwiseOr 1, 22, 20, 21
+@ensure result("or", 32)
 rule OpBitwiseOr ty, id, o2, o3 => emit 4, (5 << 16) | 197, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseXor: opcode 198)"
 @property record_OpBitwiseXor bytes
@@ -883,6 +934,10 @@ rule OpBitwiseOr ty, id, o2, o3 => emit 4, (5 << 16) | 197, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpBitwiseXor vulkan
+@given a0, b0
+@when OpBitwiseXor 1, 22, 20, 21
+@ensure result("xor", 32)
 rule OpBitwiseXor ty, id, o2, o3 => emit 4, (5 << 16) | 198, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseAnd: opcode 199)"
 @property record_OpBitwiseAnd bytes
@@ -894,6 +949,10 @@ rule OpBitwiseXor ty, id, o2, o3 => emit 4, (5 << 16) | 198, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpBitwiseAnd vulkan
+@given a0, b0
+@when OpBitwiseAnd 1, 22, 20, 21
+@ensure result("and", 32)
 rule OpBitwiseAnd ty, id, o2, o3 => emit 4, (5 << 16) | 199, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpNot: opcode 200)"
 @property record_OpNot bytes
@@ -904,6 +963,10 @@ rule OpBitwiseAnd ty, id, o2, o3 => emit 4, (5 << 16) | 199, ty, id, o2, o3
 @ensure word(4) == old(n0)
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
+@property run_OpNot vulkan
+@given a0, b0
+@when OpNot 1, 22, 20
+@ensure result("not", 32)
 rule OpNot ty, id, o2 => emit 4, (4 << 16) | 200, ty, id, o2
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitFieldInsert: opcode 201)"
 @property record_OpBitFieldInsert bytes
@@ -951,6 +1014,10 @@ rule OpBitFieldUExtract ty, id, o2, o3, o4 => emit 4, (6 << 16) | 203, ty, id, o
 @ensure word(4) == old(n0)
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
+@property run_OpBitReverse vulkan
+@given a0, b0
+@when OpBitReverse 1, 22, 20
+@ensure result("reverse", 32)
 rule OpBitReverse ty, id, o2 => emit 4, (4 << 16) | 204, ty, id, o2
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitCount: opcode 205)"
 @property record_OpBitCount bytes
@@ -961,6 +1028,10 @@ rule OpBitReverse ty, id, o2 => emit 4, (4 << 16) | 204, ty, id, o2
 @ensure word(4) == old(n0)
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
+@property run_OpBitCount vulkan
+@given a0, b0
+@when OpBitCount 1, 22, 20
+@ensure result("popcnt", 32)
 rule OpBitCount ty, id, o2 => emit 4, (4 << 16) | 205, ty, id, o2
 @from "Khronos SPIR-V Unified Spec, §3.42 Bit (OpBitwiseFunctionINTEL: opcode 6242)"
 @property record_OpBitwiseFunctionINTEL bytes
@@ -4544,6 +4615,10 @@ rule OpUnordered ty, id, o2, o3 => emit 4, (5 << 16) | 163, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpLogicalEqual vulkan
+@given a0, b0
+@when OpLogicalEqual 2, 22, 23, 24
+@ensure result("bool_eq", 32)
 rule OpLogicalEqual ty, id, o2, o3 => emit 4, (5 << 16) | 164, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalNotEqual: opcode 165)"
 @property record_OpLogicalNotEqual bytes
@@ -4555,6 +4630,10 @@ rule OpLogicalEqual ty, id, o2, o3 => emit 4, (5 << 16) | 164, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpLogicalNotEqual vulkan
+@given a0, b0
+@when OpLogicalNotEqual 2, 22, 23, 24
+@ensure result("bool_ne", 32)
 rule OpLogicalNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 165, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalOr: opcode 166)"
 @property record_OpLogicalOr bytes
@@ -4566,6 +4645,10 @@ rule OpLogicalNotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 165, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpLogicalOr vulkan
+@given a0, b0
+@when OpLogicalOr 2, 22, 23, 24
+@ensure result("bool_or", 32)
 rule OpLogicalOr ty, id, o2, o3 => emit 4, (5 << 16) | 166, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalAnd: opcode 167)"
 @property record_OpLogicalAnd bytes
@@ -4577,6 +4660,10 @@ rule OpLogicalOr ty, id, o2, o3 => emit 4, (5 << 16) | 166, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpLogicalAnd vulkan
+@given a0, b0
+@when OpLogicalAnd 2, 22, 23, 24
+@ensure result("bool_and", 32)
 rule OpLogicalAnd ty, id, o2, o3 => emit 4, (5 << 16) | 167, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpLogicalNot: opcode 168)"
 @property record_OpLogicalNot bytes
@@ -4587,6 +4674,10 @@ rule OpLogicalAnd ty, id, o2, o3 => emit 4, (5 << 16) | 167, ty, id, o2, o3
 @ensure word(4) == old(n0)
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
+@property run_OpLogicalNot vulkan
+@given a0, b0
+@when OpLogicalNot 2, 22, 23
+@ensure result("bool_not", 32)
 rule OpLogicalNot ty, id, o2 => emit 4, (4 << 16) | 168, ty, id, o2
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSelect: opcode 169)"
 @property record_OpSelect bytes
@@ -4599,6 +4690,10 @@ rule OpLogicalNot ty, id, o2 => emit 4, (4 << 16) | 168, ty, id, o2
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
 @ensure word(20) == old(n4)
+@property run_OpSelect vulkan
+@given a0, b0
+@when OpSelect 1, 22, 23, 20, 21
+@ensure result("select", 32)
 rule OpSelect ty, id, o2, o3, o4 => emit 4, (6 << 16) | 169, ty, id, o2, o3, o4
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpIEqual: opcode 170)"
 @property record_OpIEqual bytes
@@ -4610,6 +4705,10 @@ rule OpSelect ty, id, o2, o3, o4 => emit 4, (6 << 16) | 169, ty, id, o2, o3, o4
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpIEqual vulkan
+@given a0, b0
+@when OpIEqual 2, 22, 20, 21
+@ensure result("eq", 32)
 rule OpIEqual ty, id, o2, o3 => emit 4, (5 << 16) | 170, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpINotEqual: opcode 171)"
 @property record_OpINotEqual bytes
@@ -4621,6 +4720,10 @@ rule OpIEqual ty, id, o2, o3 => emit 4, (5 << 16) | 170, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpINotEqual vulkan
+@given a0, b0
+@when OpINotEqual 2, 22, 20, 21
+@ensure result("ne", 32)
 rule OpINotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 171, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpUGreaterThan: opcode 172)"
 @property record_OpUGreaterThan bytes
@@ -4632,6 +4735,10 @@ rule OpINotEqual ty, id, o2, o3 => emit 4, (5 << 16) | 171, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpUGreaterThan vulkan
+@given a0, b0
+@when OpUGreaterThan 2, 22, 20, 21
+@ensure result("gt_u", 32)
 rule OpUGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 172, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSGreaterThan: opcode 173)"
 @property record_OpSGreaterThan bytes
@@ -4643,6 +4750,10 @@ rule OpUGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 172, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpSGreaterThan vulkan
+@given a0, b0
+@when OpSGreaterThan 2, 22, 20, 21
+@ensure result("gt_s", 32)
 rule OpSGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 173, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpUGreaterThanEqual: opcode 174)"
 @property record_OpUGreaterThanEqual bytes
@@ -4654,6 +4765,10 @@ rule OpSGreaterThan ty, id, o2, o3 => emit 4, (5 << 16) | 173, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpUGreaterThanEqual vulkan
+@given a0, b0
+@when OpUGreaterThanEqual 2, 22, 20, 21
+@ensure result("ge_u", 32)
 rule OpUGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 174, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSGreaterThanEqual: opcode 175)"
 @property record_OpSGreaterThanEqual bytes
@@ -4665,6 +4780,10 @@ rule OpUGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 174, ty, id, o2, 
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpSGreaterThanEqual vulkan
+@given a0, b0
+@when OpSGreaterThanEqual 2, 22, 20, 21
+@ensure result("ge_s", 32)
 rule OpSGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 175, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpULessThan: opcode 176)"
 @property record_OpULessThan bytes
@@ -4676,6 +4795,10 @@ rule OpSGreaterThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 175, ty, id, o2, 
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpULessThan vulkan
+@given a0, b0
+@when OpULessThan 2, 22, 20, 21
+@ensure result("lt_u", 32)
 rule OpULessThan ty, id, o2, o3 => emit 4, (5 << 16) | 176, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSLessThan: opcode 177)"
 @property record_OpSLessThan bytes
@@ -4687,6 +4810,10 @@ rule OpULessThan ty, id, o2, o3 => emit 4, (5 << 16) | 176, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpSLessThan vulkan
+@given a0, b0
+@when OpSLessThan 2, 22, 20, 21
+@ensure result("lt_s", 32)
 rule OpSLessThan ty, id, o2, o3 => emit 4, (5 << 16) | 177, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpULessThanEqual: opcode 178)"
 @property record_OpULessThanEqual bytes
@@ -4698,6 +4825,10 @@ rule OpSLessThan ty, id, o2, o3 => emit 4, (5 << 16) | 177, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpULessThanEqual vulkan
+@given a0, b0
+@when OpULessThanEqual 2, 22, 20, 21
+@ensure result("le_u", 32)
 rule OpULessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 178, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpSLessThanEqual: opcode 179)"
 @property record_OpSLessThanEqual bytes
@@ -4709,6 +4840,10 @@ rule OpULessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 178, ty, id, o2, o3
 @ensure word(8) == old(n1)
 @ensure word(12) == old(n2)
 @ensure word(16) == old(n3)
+@property run_OpSLessThanEqual vulkan
+@given a0, b0
+@when OpSLessThanEqual 2, 22, 20, 21
+@ensure result("le_s", 32)
 rule OpSLessThanEqual ty, id, o2, o3 => emit 4, (5 << 16) | 179, ty, id, o2, o3
 @from "Khronos SPIR-V Unified Spec, §3.42 Relational_and_Logical (OpFOrdEqual: opcode 180)"
 @property record_OpFOrdEqual bytes
