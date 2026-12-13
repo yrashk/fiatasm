@@ -38,3 +38,7 @@
 #pdetail summary {cursor:pointer; font:600 14px var(--font-mono); color:var(--accent)}
 #pdetail .property-links {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:10px}
 #pdetail .property-links span {font-size:14px; color:var(--ink-dim)}
+#pdetail .explanation-header {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px}
+#pdetail .explanation-header h3 {margin:0}
+#pdetail .explanation-header button {font-size:12px; padding:5px 9px; color:var(--ink-dim)}
+#pdetail .explanation-header button:hover {color:var(--ink); border-color:var(--accent)}

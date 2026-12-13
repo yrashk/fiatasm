@@ -60,7 +60,22 @@
     if (test.explanation?.length) {
       const explanation = node('div', '');
       explanation.className = 'contract-summary';
-      explanation.append(node('h3', 'What this checks'));
+      const header = node('div', '');
+      header.className = 'explanation-header';
+      header.append(node('h3', 'What this checks'));
+      if (!invalid && navigator.clipboard) {
+        const copy = node('button', 'Copy explanation');
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(test.explanation.join('\n'));
+            copy.textContent = 'Copied';
+          } catch {
+            copy.textContent = 'Select text to copy';
+          }
+        };
+        header.append(copy);
+      }
+      explanation.append(header);
       for (const sentence of test.explanation) explanation.append(node('p', sentence));
       panel.append(explanation);
     }
