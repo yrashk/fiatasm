@@ -373,3 +373,17 @@ Declare a signed displacement matrix before the memory fixture. The runner adjus
 ```
 
 To check an unmapped page, use a separate CPU-only property with `@assume x1 == 0`, a load or store through X1 and `@trap segv`. Each case runs in its own QEMU process. A mapped access must fail this property. The meaning engine has no page map, so these fault checks make no symbolic claim.
+
+## Prove the wide transfer model
+
+```fi
+@property run_vpaddb_256 avx
+@prove words add
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vpaddb ymm1, ymm1, ymm2
+@ensure lanes("add", 8)
+```
+
+The [whole-vector model](../tools/property_words.py) uses a guard bit per element to keep carries inside each byte. Z3 checks this against 32 independent byte additions for all input bits. The runner also compares the model and lane assertion with sampled QEMU results. A planted subtraction model must yield a reproducible witness.
+
+For SVE merging operations the model expands the predicate into a write mask. RVV uses a prefix mask of the selected length with tail preservation. The fixture clamps VL to the element count. Proofs cover the declared widths and fixture settings. The report distinguishes these transfer models from the rule's own `means` and from tests of the emitted machine code.

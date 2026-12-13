@@ -8,7 +8,11 @@ def contract(key, target, size, stmt, op, width):
         names.append('pred')
     if target.startswith('rv'):
         names.append('vl')
-    return [f'@property run_{key}_{size} {target}', '@given '+', '.join(names),
+    proof = []
+    if (target in ('avx','merge','sve','rvv','rvx','rvi') and op in
+            'add sub subr and orr eor andn bic orn smin smax umin umax cmgt cmge cmhi cmhs cmeq'.split()):
+        proof = [f'@prove words {op}']
+    return [f'@property run_{key}_{size} {target}', *proof, '@given '+', '.join(names),
             f'@when {stmt}', f'@ensure lanes("{op}", {width})']
 
 

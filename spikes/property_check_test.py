@@ -173,6 +173,9 @@ def main():
               iadd.replace('128', '130'), 'plain: result')
         plant(directory, 'a64.unmapped_memory_ldr_64_load', '@when ldr x0, [x1 + 0]',
               '@when ldr x0, [s4 + 0]', 'plain: expected segv trap')
+        wide = '@property run_vpaddb_256 avx\n@prove words add'
+        plant(directory, 'x64-ext.run_vpaddb_256', wide, wide.replace('words add','words sub'),
+              'Z3 counterexample', 'means differs from plain')
         xtn = 'rule xtn2 o0:v16b, o1:v8h => emit 4, 0x4E212800'
         plant(directory, 'a64-simd.run_xtn2_v16b_d2_128', xtn,
               xtn.replace('4E21', '0E21'), 'plain: lanes')

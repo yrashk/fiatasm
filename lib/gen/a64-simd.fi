@@ -28360,10 +28360,12 @@ rule adclt o0:zd, o1:zd, o2:zd => emit 4, 0x4540D400 | (o0 & 0x1F) | ((o1 & 0x1F
 @ensure size == 4
 @ensure little == reference
 @property run_add_zb_merge_128 merge
+@prove words add
 @given a0, a1, b0, b1, pred
 @when add z1.b, p0.m, z1.b, z2.b
 @ensure lanes("add", 8)
 @property run_add_zb_merge_256 merge
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when add z1.b, p0.m, z1.b, z2.b
 @ensure lanes("add", 8)
@@ -28383,10 +28385,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_zh_merge_128 merge
+@prove words add
 @given a0, a1, b0, b1, pred
 @when add z1.h, p0.m, z1.h, z2.h
 @ensure lanes("add", 16)
 @property run_add_zh_merge_256 merge
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when add z1.h, p0.m, z1.h, z2.h
 @ensure lanes("add", 16)
@@ -28406,10 +28410,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_zs_merge_128 merge
+@prove words add
 @given a0, a1, b0, b1, pred
 @when add z1.s, p0.m, z1.s, z2.s
 @ensure lanes("add", 32)
 @property run_add_zs_merge_256 merge
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when add z1.s, p0.m, z1.s, z2.s
 @ensure lanes("add", 32)
@@ -28429,10 +28435,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_zd_merge_128 merge
+@prove words add
 @given a0, a1, b0, b1, pred
 @when add z1.d, p0.m, z1.d, z2.d
 @ensure lanes("add", 64)
 @property run_add_zd_merge_256 merge
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when add z1.d, p0.m, z1.d, z2.d
 @ensure lanes("add", 64)
@@ -28452,10 +28460,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_zb_sve_128 sve
+@prove words add
 @given a0, a1, b0, b1
 @when add z1.b, z1.b, z2.b
 @ensure lanes("add", 8)
 @property run_add_zb_sve_256 sve
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when add z1.b, z1.b, z2.b
 @ensure lanes("add", 8)
@@ -28471,10 +28481,12 @@ rule add o0:zb, o1:zb, o2:zb => emit 4, 0x04200000 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_add_zh_sve_128 sve
+@prove words add
 @given a0, a1, b0, b1
 @when add z1.h, z1.h, z2.h
 @ensure lanes("add", 16)
 @property run_add_zh_sve_256 sve
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when add z1.h, z1.h, z2.h
 @ensure lanes("add", 16)
@@ -28490,10 +28502,12 @@ rule add o0:zh, o1:zh, o2:zh => emit 4, 0x04600000 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_add_zs_sve_128 sve
+@prove words add
 @given a0, a1, b0, b1
 @when add z1.s, z1.s, z2.s
 @ensure lanes("add", 32)
 @property run_add_zs_sve_256 sve
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when add z1.s, z1.s, z2.s
 @ensure lanes("add", 32)
@@ -28509,10 +28523,12 @@ rule add o0:zs, o1:zs, o2:zs => emit 4, 0x04A00000 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_add_zd_sve_128 sve
+@prove words add
 @given a0, a1, b0, b1
 @when add z1.d, z1.d, z2.d
 @ensure lanes("add", 64)
 @property run_add_zd_sve_256 sve
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when add z1.d, z1.d, z2.d
 @ensure lanes("add", 64)
@@ -28716,10 +28732,12 @@ rule and o0:pb, o1:pz, o2:pb, o3:pb => emit 4, 0x25004000 | (o0 & 0xF) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_and_zb_merge_128 merge
+@prove words and
 @given a0, a1, b0, b1, pred
 @when and z1.b, p0.m, z1.b, z2.b
 @ensure lanes("and", 8)
 @property run_and_zb_merge_256 merge
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when and z1.b, p0.m, z1.b, z2.b
 @ensure lanes("and", 8)
@@ -28739,10 +28757,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_and_zh_merge_128 merge
+@prove words and
 @given a0, a1, b0, b1, pred
 @when and z1.h, p0.m, z1.h, z2.h
 @ensure lanes("and", 16)
 @property run_and_zh_merge_256 merge
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when and z1.h, p0.m, z1.h, z2.h
 @ensure lanes("and", 16)
@@ -28762,10 +28782,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_and_zs_merge_128 merge
+@prove words and
 @given a0, a1, b0, b1, pred
 @when and z1.s, p0.m, z1.s, z2.s
 @ensure lanes("and", 32)
 @property run_and_zs_merge_256 merge
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when and z1.s, p0.m, z1.s, z2.s
 @ensure lanes("and", 32)
@@ -28785,10 +28807,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_and_zd_merge_128 merge
+@prove words and
 @given a0, a1, b0, b1, pred
 @when and z1.d, p0.m, z1.d, z2.d
 @ensure lanes("and", 64)
 @property run_and_zd_merge_256 merge
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when and z1.d, p0.m, z1.d, z2.d
 @ensure lanes("and", 64)
@@ -28808,10 +28832,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_and_zd_sve_128 sve
+@prove words and
 @given a0, a1, b0, b1
 @when and z1.d, z1.d, z2.d
 @ensure lanes("and", 64)
 @property run_and_zd_sve_256 sve
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when and z1.d, z1.d, z2.d
 @ensure lanes("and", 64)
@@ -29355,10 +29381,12 @@ rule bic o0:pb, o1:pz, o2:pb, o3:pb => emit 4, 0x25004010 | (o0 & 0xF) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_bic_zb_merge_128 merge
+@prove words bic
 @given a0, a1, b0, b1, pred
 @when bic z1.b, p0.m, z1.b, z2.b
 @ensure lanes("bic", 8)
 @property run_bic_zb_merge_256 merge
+@prove words bic
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when bic z1.b, p0.m, z1.b, z2.b
 @ensure lanes("bic", 8)
@@ -29378,10 +29406,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_bic_zh_merge_128 merge
+@prove words bic
 @given a0, a1, b0, b1, pred
 @when bic z1.h, p0.m, z1.h, z2.h
 @ensure lanes("bic", 16)
 @property run_bic_zh_merge_256 merge
+@prove words bic
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when bic z1.h, p0.m, z1.h, z2.h
 @ensure lanes("bic", 16)
@@ -29401,10 +29431,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_bic_zs_merge_128 merge
+@prove words bic
 @given a0, a1, b0, b1, pred
 @when bic z1.s, p0.m, z1.s, z2.s
 @ensure lanes("bic", 32)
 @property run_bic_zs_merge_256 merge
+@prove words bic
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when bic z1.s, p0.m, z1.s, z2.s
 @ensure lanes("bic", 32)
@@ -29424,10 +29456,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_bic_zd_merge_128 merge
+@prove words bic
 @given a0, a1, b0, b1, pred
 @when bic z1.d, p0.m, z1.d, z2.d
 @ensure lanes("bic", 64)
 @property run_bic_zd_merge_256 merge
+@prove words bic
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when bic z1.d, p0.m, z1.d, z2.d
 @ensure lanes("bic", 64)
@@ -29447,10 +29481,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_bic_zd_sve_128 sve
+@prove words bic
 @given a0, a1, b0, b1
 @when bic z1.d, z1.d, z2.d
 @ensure lanes("bic", 64)
 @property run_bic_zd_sve_256 sve
+@prove words bic
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when bic z1.d, z1.d, z2.d
 @ensure lanes("bic", 64)
@@ -31320,10 +31356,12 @@ rule eor o0:pb, o1:pz, o2:pb, o3:pb => emit 4, 0x25004200 | (o0 & 0xF) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_eor_zb_merge_128 merge
+@prove words eor
 @given a0, a1, b0, b1, pred
 @when eor z1.b, p0.m, z1.b, z2.b
 @ensure lanes("eor", 8)
 @property run_eor_zb_merge_256 merge
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when eor z1.b, p0.m, z1.b, z2.b
 @ensure lanes("eor", 8)
@@ -31343,10 +31381,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_eor_zh_merge_128 merge
+@prove words eor
 @given a0, a1, b0, b1, pred
 @when eor z1.h, p0.m, z1.h, z2.h
 @ensure lanes("eor", 16)
 @property run_eor_zh_merge_256 merge
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when eor z1.h, p0.m, z1.h, z2.h
 @ensure lanes("eor", 16)
@@ -31366,10 +31406,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_eor_zs_merge_128 merge
+@prove words eor
 @given a0, a1, b0, b1, pred
 @when eor z1.s, p0.m, z1.s, z2.s
 @ensure lanes("eor", 32)
 @property run_eor_zs_merge_256 merge
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when eor z1.s, p0.m, z1.s, z2.s
 @ensure lanes("eor", 32)
@@ -31389,10 +31431,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_eor_zd_merge_128 merge
+@prove words eor
 @given a0, a1, b0, b1, pred
 @when eor z1.d, p0.m, z1.d, z2.d
 @ensure lanes("eor", 64)
 @property run_eor_zd_merge_256 merge
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when eor z1.d, p0.m, z1.d, z2.d
 @ensure lanes("eor", 64)
@@ -31412,10 +31456,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_eor_zd_sve_128 sve
+@prove words eor
 @given a0, a1, b0, b1
 @when eor z1.d, z1.d, z2.d
 @ensure lanes("eor", 64)
 @property run_eor_zd_sve_256 sve
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when eor z1.d, z1.d, z2.d
 @ensure lanes("eor", 64)
@@ -36524,10 +36570,12 @@ rule orr o0:pb, o1:pz, o2:pb, o3:pb => emit 4, 0x25804000 | (o0 & 0xF) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_orr_zb_merge_128 merge
+@prove words orr
 @given a0, a1, b0, b1, pred
 @when orr z1.b, p0.m, z1.b, z2.b
 @ensure lanes("orr", 8)
 @property run_orr_zb_merge_256 merge
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when orr z1.b, p0.m, z1.b, z2.b
 @ensure lanes("orr", 8)
@@ -36547,10 +36595,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_orr_zh_merge_128 merge
+@prove words orr
 @given a0, a1, b0, b1, pred
 @when orr z1.h, p0.m, z1.h, z2.h
 @ensure lanes("orr", 16)
 @property run_orr_zh_merge_256 merge
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when orr z1.h, p0.m, z1.h, z2.h
 @ensure lanes("orr", 16)
@@ -36570,10 +36620,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_orr_zs_merge_128 merge
+@prove words orr
 @given a0, a1, b0, b1, pred
 @when orr z1.s, p0.m, z1.s, z2.s
 @ensure lanes("orr", 32)
 @property run_orr_zs_merge_256 merge
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when orr z1.s, p0.m, z1.s, z2.s
 @ensure lanes("orr", 32)
@@ -36593,10 +36645,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_orr_zd_merge_128 merge
+@prove words orr
 @given a0, a1, b0, b1, pred
 @when orr z1.d, p0.m, z1.d, z2.d
 @ensure lanes("orr", 64)
 @property run_orr_zd_merge_256 merge
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when orr z1.d, p0.m, z1.d, z2.d
 @ensure lanes("orr", 64)
@@ -36616,10 +36670,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_orr_zd_sve_128 sve
+@prove words orr
 @given a0, a1, b0, b1
 @when orr z1.d, z1.d, z2.d
 @ensure lanes("orr", 64)
 @property run_orr_zd_sve_256 sve
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when orr z1.d, z1.d, z2.d
 @ensure lanes("orr", 64)
@@ -38313,10 +38369,12 @@ rule sm4ekey o0:zs, o1:zs, o2:zs => emit 4, 0x4520F000 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_smax_zb_merge_128 merge
+@prove words smax
 @given a0, a1, b0, b1, pred
 @when smax z1.b, p0.m, z1.b, z2.b
 @ensure lanes("smax", 8)
 @property run_smax_zb_merge_256 merge
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smax z1.b, p0.m, z1.b, z2.b
 @ensure lanes("smax", 8)
@@ -38336,10 +38394,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_zh_merge_128 merge
+@prove words smax
 @given a0, a1, b0, b1, pred
 @when smax z1.h, p0.m, z1.h, z2.h
 @ensure lanes("smax", 16)
 @property run_smax_zh_merge_256 merge
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smax z1.h, p0.m, z1.h, z2.h
 @ensure lanes("smax", 16)
@@ -38359,10 +38419,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_zs_merge_128 merge
+@prove words smax
 @given a0, a1, b0, b1, pred
 @when smax z1.s, p0.m, z1.s, z2.s
 @ensure lanes("smax", 32)
 @property run_smax_zs_merge_256 merge
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smax z1.s, p0.m, z1.s, z2.s
 @ensure lanes("smax", 32)
@@ -38382,10 +38444,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_zd_merge_128 merge
+@prove words smax
 @given a0, a1, b0, b1, pred
 @when smax z1.d, p0.m, z1.d, z2.d
 @ensure lanes("smax", 64)
 @property run_smax_zd_merge_256 merge
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smax z1.d, p0.m, z1.d, z2.d
 @ensure lanes("smax", 64)
@@ -38521,10 +38585,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_zb_merge_128 merge
+@prove words smin
 @given a0, a1, b0, b1, pred
 @when smin z1.b, p0.m, z1.b, z2.b
 @ensure lanes("smin", 8)
 @property run_smin_zb_merge_256 merge
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smin z1.b, p0.m, z1.b, z2.b
 @ensure lanes("smin", 8)
@@ -38544,10 +38610,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_zh_merge_128 merge
+@prove words smin
 @given a0, a1, b0, b1, pred
 @when smin z1.h, p0.m, z1.h, z2.h
 @ensure lanes("smin", 16)
 @property run_smin_zh_merge_256 merge
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smin z1.h, p0.m, z1.h, z2.h
 @ensure lanes("smin", 16)
@@ -38567,10 +38635,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_zs_merge_128 merge
+@prove words smin
 @given a0, a1, b0, b1, pred
 @when smin z1.s, p0.m, z1.s, z2.s
 @ensure lanes("smin", 32)
 @property run_smin_zs_merge_256 merge
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smin z1.s, p0.m, z1.s, z2.s
 @ensure lanes("smin", 32)
@@ -38590,10 +38660,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_zd_merge_128 merge
+@prove words smin
 @given a0, a1, b0, b1, pred
 @when smin z1.d, p0.m, z1.d, z2.d
 @ensure lanes("smin", 64)
 @property run_smin_zd_merge_256 merge
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when smin z1.d, p0.m, z1.d, z2.d
 @ensure lanes("smin", 64)
@@ -41256,10 +41328,12 @@ rule ssubwt o0:zd, o1:zd, o2:zs => emit 4, 0x45C05400 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zb_merge_128 merge
+@prove words sub
 @given a0, a1, b0, b1, pred
 @when sub z1.b, p0.m, z1.b, z2.b
 @ensure lanes("sub", 8)
 @property run_sub_zb_merge_256 merge
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when sub z1.b, p0.m, z1.b, z2.b
 @ensure lanes("sub", 8)
@@ -41279,10 +41353,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zh_merge_128 merge
+@prove words sub
 @given a0, a1, b0, b1, pred
 @when sub z1.h, p0.m, z1.h, z2.h
 @ensure lanes("sub", 16)
 @property run_sub_zh_merge_256 merge
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when sub z1.h, p0.m, z1.h, z2.h
 @ensure lanes("sub", 16)
@@ -41302,10 +41378,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zs_merge_128 merge
+@prove words sub
 @given a0, a1, b0, b1, pred
 @when sub z1.s, p0.m, z1.s, z2.s
 @ensure lanes("sub", 32)
 @property run_sub_zs_merge_256 merge
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when sub z1.s, p0.m, z1.s, z2.s
 @ensure lanes("sub", 32)
@@ -41325,10 +41403,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zd_merge_128 merge
+@prove words sub
 @given a0, a1, b0, b1, pred
 @when sub z1.d, p0.m, z1.d, z2.d
 @ensure lanes("sub", 64)
 @property run_sub_zd_merge_256 merge
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when sub z1.d, p0.m, z1.d, z2.d
 @ensure lanes("sub", 64)
@@ -41348,10 +41428,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zb_sve_128 sve
+@prove words sub
 @given a0, a1, b0, b1
 @when sub z1.b, z1.b, z2.b
 @ensure lanes("sub", 8)
 @property run_sub_zb_sve_256 sve
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when sub z1.b, z1.b, z2.b
 @ensure lanes("sub", 8)
@@ -41367,10 +41449,12 @@ rule sub o0:zb, o1:zb, o2:zb => emit 4, 0x04200400 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zh_sve_128 sve
+@prove words sub
 @given a0, a1, b0, b1
 @when sub z1.h, z1.h, z2.h
 @ensure lanes("sub", 16)
 @property run_sub_zh_sve_256 sve
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when sub z1.h, z1.h, z2.h
 @ensure lanes("sub", 16)
@@ -41386,10 +41470,12 @@ rule sub o0:zh, o1:zh, o2:zh => emit 4, 0x04600400 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zs_sve_128 sve
+@prove words sub
 @given a0, a1, b0, b1
 @when sub z1.s, z1.s, z2.s
 @ensure lanes("sub", 32)
 @property run_sub_zs_sve_256 sve
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when sub z1.s, z1.s, z2.s
 @ensure lanes("sub", 32)
@@ -41405,10 +41491,12 @@ rule sub o0:zs, o1:zs, o2:zs => emit 4, 0x04A00400 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_sub_zd_sve_128 sve
+@prove words sub
 @given a0, a1, b0, b1
 @when sub z1.d, z1.d, z2.d
 @ensure lanes("sub", 64)
 @property run_sub_zd_sve_256 sve
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when sub z1.d, z1.d, z2.d
 @ensure lanes("sub", 64)
@@ -41490,10 +41578,12 @@ rule subhnt o0:zs, o1:zd, o2:zd => emit 4, 0x45E07400 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_subr_zb_merge_128 merge
+@prove words subr
 @given a0, a1, b0, b1, pred
 @when subr z1.b, p0.m, z1.b, z2.b
 @ensure lanes("subr", 8)
 @property run_subr_zb_merge_256 merge
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when subr z1.b, p0.m, z1.b, z2.b
 @ensure lanes("subr", 8)
@@ -41513,10 +41603,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_subr_zh_merge_128 merge
+@prove words subr
 @given a0, a1, b0, b1, pred
 @when subr z1.h, p0.m, z1.h, z2.h
 @ensure lanes("subr", 16)
 @property run_subr_zh_merge_256 merge
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when subr z1.h, p0.m, z1.h, z2.h
 @ensure lanes("subr", 16)
@@ -41536,10 +41628,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_subr_zs_merge_128 merge
+@prove words subr
 @given a0, a1, b0, b1, pred
 @when subr z1.s, p0.m, z1.s, z2.s
 @ensure lanes("subr", 32)
 @property run_subr_zs_merge_256 merge
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when subr z1.s, p0.m, z1.s, z2.s
 @ensure lanes("subr", 32)
@@ -41559,10 +41653,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_subr_zd_merge_128 merge
+@prove words subr
 @given a0, a1, b0, b1, pred
 @when subr z1.d, p0.m, z1.d, z2.d
 @ensure lanes("subr", 64)
 @property run_subr_zd_merge_256 merge
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when subr z1.d, p0.m, z1.d, z2.d
 @ensure lanes("subr", 64)
@@ -42962,10 +43058,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_zb_merge_128 merge
+@prove words umax
 @given a0, a1, b0, b1, pred
 @when umax z1.b, p0.m, z1.b, z2.b
 @ensure lanes("umax", 8)
 @property run_umax_zb_merge_256 merge
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umax z1.b, p0.m, z1.b, z2.b
 @ensure lanes("umax", 8)
@@ -42985,10 +43083,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_zh_merge_128 merge
+@prove words umax
 @given a0, a1, b0, b1, pred
 @when umax z1.h, p0.m, z1.h, z2.h
 @ensure lanes("umax", 16)
 @property run_umax_zh_merge_256 merge
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umax z1.h, p0.m, z1.h, z2.h
 @ensure lanes("umax", 16)
@@ -43008,10 +43108,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_zs_merge_128 merge
+@prove words umax
 @given a0, a1, b0, b1, pred
 @when umax z1.s, p0.m, z1.s, z2.s
 @ensure lanes("umax", 32)
 @property run_umax_zs_merge_256 merge
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umax z1.s, p0.m, z1.s, z2.s
 @ensure lanes("umax", 32)
@@ -43031,10 +43133,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_zd_merge_128 merge
+@prove words umax
 @given a0, a1, b0, b1, pred
 @when umax z1.d, p0.m, z1.d, z2.d
 @ensure lanes("umax", 64)
 @property run_umax_zd_merge_256 merge
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umax z1.d, p0.m, z1.d, z2.d
 @ensure lanes("umax", 64)
@@ -43170,10 +43274,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_zb_merge_128 merge
+@prove words umin
 @given a0, a1, b0, b1, pred
 @when umin z1.b, p0.m, z1.b, z2.b
 @ensure lanes("umin", 8)
 @property run_umin_zb_merge_256 merge
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umin z1.b, p0.m, z1.b, z2.b
 @ensure lanes("umin", 8)
@@ -43193,10 +43299,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_zh_merge_128 merge
+@prove words umin
 @given a0, a1, b0, b1, pred
 @when umin z1.h, p0.m, z1.h, z2.h
 @ensure lanes("umin", 16)
 @property run_umin_zh_merge_256 merge
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umin z1.h, p0.m, z1.h, z2.h
 @ensure lanes("umin", 16)
@@ -43216,10 +43324,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_zs_merge_128 merge
+@prove words umin
 @given a0, a1, b0, b1, pred
 @when umin z1.s, p0.m, z1.s, z2.s
 @ensure lanes("umin", 32)
 @property run_umin_zs_merge_256 merge
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umin z1.s, p0.m, z1.s, z2.s
 @ensure lanes("umin", 32)
@@ -43239,10 +43349,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_zd_merge_128 merge
+@prove words umin
 @given a0, a1, b0, b1, pred
 @when umin z1.d, p0.m, z1.d, z2.d
 @ensure lanes("umin", 64)
 @property run_umin_zd_merge_256 merge
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, pred
 @when umin z1.d, p0.m, z1.d, z2.d
 @ensure lanes("umin", 64)

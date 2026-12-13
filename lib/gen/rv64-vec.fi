@@ -1844,10 +1844,12 @@ rule vfwnmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xFE001057 | (s2 << 20) | (
 @ensure size == 4
 @ensure little == reference
 @property run_vadd_vx_128 rvx
+@prove words add
 @given a0, a1, b0, b1, vl
 @when vadd.vx v1, v1, x13
 @ensure lanes("add", 8)
 @property run_vadd_vx_256 rvx
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vadd.vx v1, v1, x13
 @ensure lanes("add", 32)
@@ -1863,10 +1865,12 @@ rule vadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x02004057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vsub_vx_128 rvx
+@prove words sub
 @given a0, a1, b0, b1, vl
 @when vsub.vx v1, v1, x13
 @ensure lanes("sub", 8)
 @property run_vsub_vx_256 rvx
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vsub.vx v1, v1, x13
 @ensure lanes("sub", 32)
@@ -1882,10 +1886,12 @@ rule vsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0A004057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vrsub_vx_128 rvx
+@prove words subr
 @given a0, a1, b0, b1, vl
 @when vrsub.vx v1, v1, x13
 @ensure lanes("subr", 8)
 @property run_vrsub_vx_256 rvx
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vrsub.vx v1, v1, x13
 @ensure lanes("subr", 32)
@@ -1901,10 +1907,12 @@ rule vrsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0E004057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vminu_vx_128 rvx
+@prove words umin
 @given a0, a1, b0, b1, vl
 @when vminu.vx v1, v1, x13
 @ensure lanes("umin", 8)
 @property run_vminu_vx_256 rvx
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vminu.vx v1, v1, x13
 @ensure lanes("umin", 32)
@@ -1920,10 +1928,12 @@ rule vminu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x12004057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vmin_vx_128 rvx
+@prove words smin
 @given a0, a1, b0, b1, vl
 @when vmin.vx v1, v1, x13
 @ensure lanes("smin", 8)
 @property run_vmin_vx_256 rvx
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmin.vx v1, v1, x13
 @ensure lanes("smin", 32)
@@ -1939,10 +1949,12 @@ rule vmin.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x16004057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vmaxu_vx_128 rvx
+@prove words umax
 @given a0, a1, b0, b1, vl
 @when vmaxu.vx v1, v1, x13
 @ensure lanes("umax", 8)
 @property run_vmaxu_vx_256 rvx
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmaxu.vx v1, v1, x13
 @ensure lanes("umax", 32)
@@ -1958,10 +1970,12 @@ rule vmaxu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1A004057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vmax_vx_128 rvx
+@prove words smax
 @given a0, a1, b0, b1, vl
 @when vmax.vx v1, v1, x13
 @ensure lanes("smax", 8)
 @property run_vmax_vx_256 rvx
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmax.vx v1, v1, x13
 @ensure lanes("smax", 32)
@@ -1977,10 +1991,12 @@ rule vmax.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1E004057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vand_vx_128 rvx
+@prove words and
 @given a0, a1, b0, b1, vl
 @when vand.vx v1, v1, x13
 @ensure lanes("and", 8)
 @property run_vand_vx_256 rvx
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vand.vx v1, v1, x13
 @ensure lanes("and", 32)
@@ -1996,10 +2012,12 @@ rule vand.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x26004057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vor_vx_128 rvx
+@prove words orr
 @given a0, a1, b0, b1, vl
 @when vor.vx v1, v1, x13
 @ensure lanes("orr", 8)
 @property run_vor_vx_256 rvx
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vor.vx v1, v1, x13
 @ensure lanes("orr", 32)
@@ -2015,10 +2033,12 @@ rule vor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2A004057 | (s2 << 20) | (s1 << 
 @ensure size == 4
 @ensure little == reference
 @property run_vxor_vx_128 rvx
+@prove words eor
 @given a0, a1, b0, b1, vl
 @when vxor.vx v1, v1, x13
 @ensure lanes("eor", 8)
 @property run_vxor_vx_256 rvx
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vxor.vx v1, v1, x13
 @ensure lanes("eor", 32)
@@ -2452,10 +2472,12 @@ rule vnclip.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xBE004057 | (s2 << 20) | (s1 
 @ensure size == 4
 @ensure little == reference
 @property run_vadd_vv_128 rvv
+@prove words add
 @given a0, a1, b0, b1, vl
 @when vadd.vv v1, v1, v2
 @ensure lanes("add", 8)
 @property run_vadd_vv_256 rvv
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vadd.vv v1, v1, v2
 @ensure lanes("add", 32)
@@ -2471,10 +2493,12 @@ rule vadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02000057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vsub_vv_128 rvv
+@prove words sub
 @given a0, a1, b0, b1, vl
 @when vsub.vv v1, v1, v2
 @ensure lanes("sub", 8)
 @property run_vsub_vv_256 rvv
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vsub.vv v1, v1, v2
 @ensure lanes("sub", 32)
@@ -2490,10 +2514,12 @@ rule vsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A000057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vminu_vv_128 rvv
+@prove words umin
 @given a0, a1, b0, b1, vl
 @when vminu.vv v1, v1, v2
 @ensure lanes("umin", 8)
 @property run_vminu_vv_256 rvv
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vminu.vv v1, v1, v2
 @ensure lanes("umin", 32)
@@ -2509,10 +2535,12 @@ rule vminu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12000057 | (s2 << 20) | (s1 
 @ensure size == 4
 @ensure little == reference
 @property run_vmin_vv_128 rvv
+@prove words smin
 @given a0, a1, b0, b1, vl
 @when vmin.vv v1, v1, v2
 @ensure lanes("smin", 8)
 @property run_vmin_vv_256 rvv
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmin.vv v1, v1, v2
 @ensure lanes("smin", 32)
@@ -2528,10 +2556,12 @@ rule vmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x16000057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vmaxu_vv_128 rvv
+@prove words umax
 @given a0, a1, b0, b1, vl
 @when vmaxu.vv v1, v1, v2
 @ensure lanes("umax", 8)
 @property run_vmaxu_vv_256 rvv
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmaxu.vv v1, v1, v2
 @ensure lanes("umax", 32)
@@ -2547,10 +2577,12 @@ rule vmaxu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A000057 | (s2 << 20) | (s1 
 @ensure size == 4
 @ensure little == reference
 @property run_vmax_vv_128 rvv
+@prove words smax
 @given a0, a1, b0, b1, vl
 @when vmax.vv v1, v1, v2
 @ensure lanes("smax", 8)
 @property run_vmax_vv_256 rvv
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vmax.vv v1, v1, v2
 @ensure lanes("smax", 32)
@@ -2566,10 +2598,12 @@ rule vmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E000057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vand_vv_128 rvv
+@prove words and
 @given a0, a1, b0, b1, vl
 @when vand.vv v1, v1, v2
 @ensure lanes("and", 8)
 @property run_vand_vv_256 rvv
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vand.vv v1, v1, v2
 @ensure lanes("and", 32)
@@ -2585,10 +2619,12 @@ rule vand.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26000057 | (s2 << 20) | (s1 <
 @ensure size == 4
 @ensure little == reference
 @property run_vor_vv_128 rvv
+@prove words orr
 @given a0, a1, b0, b1, vl
 @when vor.vv v1, v1, v2
 @ensure lanes("orr", 8)
 @property run_vor_vv_256 rvv
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vor.vv v1, v1, v2
 @ensure lanes("orr", 32)
@@ -2604,10 +2640,12 @@ rule vor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A000057 | (s2 << 20) | (s1 <<
 @ensure size == 4
 @ensure little == reference
 @property run_vxor_vv_128 rvv
+@prove words eor
 @given a0, a1, b0, b1, vl
 @when vxor.vv v1, v1, v2
 @ensure lanes("eor", 8)
 @property run_vxor_vv_256 rvv
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vxor.vv v1, v1, v2
 @ensure lanes("eor", 32)
@@ -3030,10 +3068,12 @@ rule vwredsum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6000057 | (s2 << 20) | (
 @ensure size == 4
 @ensure little == reference
 @property run_vadd_vi_128 rvi
+@prove words add
 @given a0, a1, b0, b1, vl
 @when vadd.vi v1, v1, 7
 @ensure lanes("add", 8)
 @property run_vadd_vi_256 rvi
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vadd.vi v1, v1, 7
 @ensure lanes("add", 32)
@@ -3052,10 +3092,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_vrsub_vi_128 rvi
+@prove words subr
 @given a0, a1, b0, b1, vl
 @when vrsub.vi v1, v1, 7
 @ensure lanes("subr", 8)
 @property run_vrsub_vi_256 rvi
+@prove words subr
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vrsub.vi v1, v1, 7
 @ensure lanes("subr", 32)
@@ -3074,10 +3116,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_vand_vi_128 rvi
+@prove words and
 @given a0, a1, b0, b1, vl
 @when vand.vi v1, v1, 7
 @ensure lanes("and", 8)
 @property run_vand_vi_256 rvi
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vand.vi v1, v1, 7
 @ensure lanes("and", 32)
@@ -3096,10 +3140,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_vor_vi_128 rvi
+@prove words orr
 @given a0, a1, b0, b1, vl
 @when vor.vi v1, v1, 7
 @ensure lanes("orr", 8)
 @property run_vor_vi_256 rvi
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vor.vi v1, v1, 7
 @ensure lanes("orr", 32)
@@ -3118,10 +3164,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_vxor_vi_128 rvi
+@prove words eor
 @given a0, a1, b0, b1, vl
 @when vxor.vi v1, v1, 7
 @ensure lanes("eor", 8)
 @property run_vxor_vi_256 rvi
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3, vl
 @when vxor.vi v1, v1, 7
 @ensure lanes("eor", 32)

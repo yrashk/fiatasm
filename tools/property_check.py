@@ -20,6 +20,7 @@ import tempfile
 import z3
 import means as mn
 import property_fp
+import property_words
 import property_runtime as runtime
 
 ROOT = Path(mn.ROOT)
@@ -59,6 +60,7 @@ class Property:
     operands: dict = field(default_factory=dict)
     pair: bool = False
     prove_lanes: bool = False
+    word_model: str = ""
 
     @property
     def stack(self):
@@ -153,6 +155,10 @@ def declarations(path):
             prop = pending[-1]
             value = ' '.join(words)
             if tag == '@prove':
+                if len(words)==2 and words[0]=='words' and not prop.word_model and prop.target in (
+                        'avx','merge','sve','rvv','rvx','rvi'):
+                    prop.word_model = words[1]
+                    continue
                 if prop.prove_lanes or value != 'lanes' or prop.target not in ('neon','sse'):
                     raise ValueError('expected @prove lanes on NEON or SSE')
                 prop.prove_lanes = True
@@ -596,7 +602,7 @@ def lane_reference(op, width, lhs, rhs):
     """Use lane-width bit vectors. Arithmetic wraps without software masks."""
     w = width
     def split(v):
-        return [z3.Extract(i+w-1, i, v) for i in range(0,128,w)]
+        return [z3.Extract(i+w-1, i, v) for i in range(0,v.size(),w)]
     xs, ys = split(lhs), split(rhs)
     if op.startswith(('zip','uzp','trn')):
         half = int(op[-1])-1
@@ -628,9 +634,57 @@ def lane_reference(op, width, lhs, rhs):
             cond = {'cmeq':a==b, 'cmge':a>=b, 'cmgt':a>b, 'cmhs':z3.UGE(a,b),
                     'cmhi':z3.UGT(a,b), 'cmtst':(a&b)!=0}[op]
             return z3.If(cond,z3.BitVecVal(-1,w),z3.BitVecVal(0,w))
-        return {'add':a+b, 'sub':a-b, 'mul':a*b, 'and':a&b, 'eor':a^b,
+        return {'add':a+b, 'sub':a-b, 'subr':b-a, 'mul':a*b, 'and':a&b, 'eor':a^b,
                 'orr':a|b, 'orn':a|~b, 'bic':a&~b, 'andn':~a&b}[op]
     return z3.Concat(*(lane(a,b) for a,b in reversed(list(zip(xs,ys)))))
+
+
+class WordModel:
+    """Prove a packed model at the fixture width, then check it against QEMU."""
+    def __init__(self, p):
+        self.p = p
+        self.n = len(p.inputs)//2
+        self.bits = self.n*64
+        self.op,self.w = (node.value for node in p.ensure[0].args)
+
+    def concrete(self, before):
+        a,b = (runtime.unpack([before[f'{k}{i}'] for i in range(self.n)]) for k in 'ab')
+        control = before.get('pred',before.get('vl',0))
+        result = property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
+        return {f'd{i}': (result >> (64*i)) & MASK for i in range(self.n)}
+
+    def counterexample(self):
+        n,w,bits,target = self.n,self.w,self.bits,self.p.target
+        inputs = [z3.BitVec(name,64) for name in self.p.inputs]
+        a = z3.Concat(*reversed(inputs[:n]))
+        b = z3.Concat(*reversed(inputs[n:2*n]))
+        control = z3.ZeroExt(bits-64,inputs[-1]) if len(inputs)>2*n else 0
+        actual = property_words.transfer(self.p.word_model,target,bits,w,a,b,control)
+        if target in ('rvi','rvx'):
+            scalar = z3.BitVecVal(7,w) if target=='rvi' else z3.Extract(w-1,0,b)
+            b = z3.RepeatBitVec(bits//w,scalar)
+        reference = lane_reference(self.op,w,a,b)
+        if target == 'merge' or target.startswith('rv'):
+            lanes = []
+            for i in range(0,bits,w):
+                enabled = (z3.Extract(i//8,i//8,control)==1 if target=='merge'
+                           else z3.UGT(control,i//w))
+                lanes.append(z3.If(enabled,z3.Extract(i+w-1,i,reference),z3.Extract(i+w-1,i,a)))
+            reference = z3.Concat(*reversed(lanes))
+        # Prove each RVV element separately. Replicated scalar operands combined
+        # with symbolic tail masks make even 64-bit comparisons costly under load.
+        rv = target.startswith('rv')
+        step = w if rv else 64
+        solver = z3.SolverFor('QF_BV') if rv else z3.Solver()
+        solver.set(timeout=10000 if rv else 5000)
+        for i in range(0,bits,step):
+            solver.push()
+            hi = i+step-1
+            solver.add(z3.Extract(hi,i,actual) != z3.Extract(hi,i,reference))
+            if solve(solver) == z3.sat:
+                return tuple(solver.model().eval(v,model_completion=True).as_long() for v in inputs)
+            solver.pop()
+        return None
 
 
 class PackedMeanings:
@@ -1220,10 +1274,10 @@ class Check:
             self.meanings = None
             self.instruction = None
             runtime.validate(prop)
-            if prop.prove_lanes:
+            if prop.prove_lanes or prop.word_model:
                 if prop.assume:
                     raise ValueError('packed proofs require unrestricted inputs')
-                self.meanings = PackedMeanings(prop)
+                self.meanings = WordModel(prop) if prop.word_model else PackedMeanings(prop)
         elif prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
                 raise ValueError('byte properties need unsigned inputs such as n:u32')
@@ -1410,6 +1464,8 @@ class Check:
             mode = self.p.target
         proof = 'means and Z3 unsat' if self.prove else (
             'concrete means only' if self.meanings else 'no meaning requested')
+        if self.p.word_model:
+            proof = 'packed model and Z3 unsat'
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 
