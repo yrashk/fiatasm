@@ -7,7 +7,6 @@ from functools import lru_cache
 import math
 import struct
 
-import z3
 
 MASK = (1 << 64) - 1
 
@@ -23,6 +22,7 @@ def canonical(w, bits):
 
 
 def as_bits(w, term):
+    import z3
     if z3.is_true(z3.simplify(z3.fpIsNaN(term))):
         return canonical(w, MASK) & ((1 << w)-1)
     return z3.simplify(z3.fpToIEEEBV(term)).as_long()
@@ -30,6 +30,7 @@ def as_bits(w, term):
 
 @lru_cache(maxsize=4096)
 def evaluate(op, w, *args):
+    import z3
     if w not in (32, 64):
         raise ValueError('expected binary32 or binary64')
     if op == 'canon':
