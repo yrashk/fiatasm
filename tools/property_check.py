@@ -169,7 +169,7 @@ def declarations(path):
             value = ' '.join(words)
             if tag == '@prove':
                 if len(words)==2 and words[0]=='words' and not prop.word_model and prop.target in (
-                        'avx','merge','sve','rvv','rvx','rvi'):
+                        'neon','avx','merge','sve','rvv','rvx','rvi'):
                     prop.word_model = words[1]
                     continue
                 if prop.prove_lanes or value != 'lanes' or prop.target not in ('neon','sse'):
@@ -649,6 +649,73 @@ def lane_reference(op, width, lhs, rhs):
     return z3.Concat(*(lane(a,b) for a,b in reversed(list(zip(xs,ys)))))
 
 
+def resize_reference(op, w, a, b, dest):
+    """Element-wise ISA semantics, independent of the mask-based transfer."""
+    length, op = op.split('_')
+    n = (64 if length == 'short' else 128) // w
+    old = {1:a, 2:b, 3:~a}[dest]
+
+    def lane(x, i, size=w):
+        return z3.Extract((i+1)*size-1, i*size, x)
+
+    def join(xs):
+        return xs[0] if len(xs) == 1 else z3.Concat(*reversed(xs))
+
+    if op.startswith(('trn','zip','uzp')):
+        first = int(op[-1])-1
+        if op.startswith('uzp'):
+            xs = [lane(v,i) for v in (a,b) for i in range(first,n,2)]
+        else:
+            indices = range(first,n,2) if op.startswith('trn') else range(first*n//2,(first+1)*n//2)
+            xs = [lane(v,i) for i in indices for v in (a,b)]
+        return z3.ZeroExt(64, join(xs))
+
+    upper = op.endswith('2')
+    name = op.removesuffix('2')
+    if name.endswith(('xtn','xtun','hn')):
+        xs = []
+        for i in range(64//w):
+            x, y = lane(a,i,2*w), lane(b,i,2*w)
+            if name.endswith('hn'):
+                value = x-y if 'sub' in name else x+y
+                if name.startswith('r'):
+                    value += 1 << (w-1)
+                xs.append(z3.Extract(2*w-1,w,value))
+                continue
+            if name == 'uqxtn':
+                y = z3.If(z3.UGT(y, (1<<w)-1), (1<<w)-1, y)
+            elif name != 'xtn':
+                lo,hi = (-(1<<(w-1)), (1<<(w-1))-1) if name == 'sqxtn' else (0, (1<<w)-1)
+                y = z3.If(y < lo, lo, z3.If(y > hi, hi, y))
+            xs.append(lane(y,0))
+        return z3.Concat(join(xs), lane(old,0,64)) if upper else z3.ZeroExt(64,join(xs))
+
+    def wide(v,i):
+        extend = z3.SignExt if name.startswith('s') else z3.ZeroExt
+        return extend(w//2, lane(v,i,w//2))
+
+    xs = []
+    for i in range(n):
+        idx = i+n if upper else i
+        x, y = wide(a,idx), wide(b,idx)
+        if name.endswith('lp'):
+            value = wide(b,2*i) + wide(b,2*i+1)
+        elif name[1:] in ('abdl','abal'):
+            value = z3.If(x-y < 0, y-x, x-y)
+        elif name[1:] in ('mull','mlal','mlsl'):
+            value = x*y
+        else:
+            if name.endswith('w'):
+                x = lane(a,i)
+            value = x-y if 'sub' in name else x+y
+        if name[1:] in ('adalp','abal','mlal'):
+            value = lane(old,i) + value
+        if name.endswith('mlsl'):
+            value = lane(old,i) - value
+        xs.append(value)
+    return z3.ZeroExt(128-n*w,join(xs))
+
+
 class WordModel:
     """Prove a packed model at the fixture width, then check it against QEMU."""
     def __init__(self, p):
@@ -656,11 +723,25 @@ class WordModel:
         self.n = len(p.inputs)//2
         self.bits = self.n*64
         self.op,self.w = (node.value for node in p.ensure[0].args)
+        if p.target == 'neon':
+            # Never interpret a misspelled model as signed addition.
+            valid = (r'(?:short_(?:zip[12]|uzp[12]|trn[12])'
+                     r'|(?:full|short)_[su]a(?:dd|da)lp'
+                     r'|full_[su](?:add[wl]|sub[wl]|mull|ml[as]l|ab[ad]l)2?'
+                     r'|short_(?:(?:[su]q)?xtn|sqxtun|r?(?:add|sub)hn)'
+                     r'|full_(?:(?:[su]q)?xtn|sqxtun|r?(?:add|sub)hn)2)')
+            if self.bits != 128 or not all(re.fullmatch(valid, op) for op in (self.op, p.word_model)):
+                raise ValueError('expected a NEON width-changing or shuffle model')
+
+    def transfer(self, a, b, control):
+        if self.p.target == 'neon':
+            return property_words.resize(self.p.word_model,self.w,a,b,runtime.destination(self.p))
+        return property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
 
     def concrete(self, before):
         a,b = (runtime.unpack([before[f'{k}{i}'] for i in range(self.n)]) for k in 'ab')
         control = before.get('pred',before.get('vl',0))
-        result = property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
+        result = self.transfer(a,b,control)
         return {f'd{i}': (result >> (64*i)) & MASK for i in range(self.n)}
 
     def counterexample(self):
@@ -669,11 +750,12 @@ class WordModel:
         a = z3.Concat(*reversed(inputs[:n]))
         b = z3.Concat(*reversed(inputs[n:2*n]))
         control = z3.ZeroExt(bits-64,inputs[-1]) if len(inputs)>2*n else 0
-        actual = property_words.transfer(self.p.word_model,target,bits,w,a,b,control)
+        actual = self.transfer(a,b,control)
         if target in ('rvi','rvx'):
             scalar = z3.BitVecVal(7,w) if target=='rvi' else z3.Extract(w-1,0,b)
             b = z3.RepeatBitVec(bits//w,scalar)
-        reference = lane_reference(self.op,w,a,b)
+        reference = (resize_reference(self.op,w,a,b,runtime.destination(self.p))
+                     if target == 'neon' else lane_reference(self.op,w,a,b))
         if target == 'merge' or target.startswith('rv'):
             lanes = []
             for i in range(0,bits,w):
@@ -683,10 +765,11 @@ class WordModel:
             reference = z3.Concat(*reversed(lanes))
         # Prove each RVV element separately. Replicated scalar operands combined
         # with symbolic tail masks make even 64-bit comparisons costly under load.
-        rv = target.startswith('rv')
-        step = w if rv else 64
-        solver = z3.SolverFor('QF_BV') if rv else z3.Solver()
-        solver.set(timeout=10000 if rv else 5000)
+        # Narrowing and widening also need only one lane per query.
+        per_lane = target.startswith('rv') or target == 'neon'
+        step = w if per_lane else 64
+        solver = z3.SolverFor('QF_BV') if per_lane else z3.Solver()
+        solver.set(timeout=10000 if per_lane else 5000)
         for i in range(0,bits,step):
             solver.push()
             hi = i+step-1

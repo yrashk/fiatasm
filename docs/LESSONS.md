@@ -175,3 +175,5 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
   - Learned during `#142`.
 
 - **Run `make lexer` when a generated library grows substantially.** Inline properties pushed the SIMD source past 1 MiB. The two lexer fixtures reported different hashes because they stopped on short input buffers (#212). Check the read limit and token counts before debugging token classification. Both fixtures now fail above 4 MiB.
+
+- **Split packed arithmetic proofs at output lanes.** Wide NEON multiply-subtract and absolute differences timed out when Z3 had to rediscover the same lane boundaries inside a packed subtraction. Extract each operand lane before multiplying or taking the absolute value, simplify the extracts and check each output lane independently. Include the preserved half of narrowing writes. Learned during #242.

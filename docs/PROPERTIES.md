@@ -268,7 +268,7 @@ This Linux run used the default case count. A variant fixes an operand assignmen
 | Property variants | 9,887 |
 | Generated and fixed cases | 302,186 |
 | Z3 checks of rule meanings | 1,956 |
-| Z3 checks of vector models | 240 |
+| Z3 checks of vector models | 786 |
 | Optimizer variants | 188 |
 | Detected output mutations | 62,106 |
 | Lira lowering cases proved | 71,215 |
@@ -411,12 +411,20 @@ The NEON fixture loads V1 and V2 from the two inputs and sets V3 to the bitwise 
 
 ```fi
 @property run_xtn2_v16b_d2_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v2.16b, v2.8h
 @ensure lanes("full_xtn2", 8)
 ```
 
 Here V2 supplies eight 16-bit elements. The old low 64 bits must survive. Each old element supplies its low byte to the high half, in order. The negative control replaces XTN2 with XTN, which writes the low half and clears the high half. The checker also covers signed and unsigned widening, saturation, pairwise results and 64-bit permutations.
+
+For 546 NEON variants, `@prove words` compares a packed transfer with a
+lane-by-lane specification. Z3 checks each output lane for every pair of input
+vectors under the execution fixture. Aliased destinations start with the
+corresponding source. V3 starts with the complement of V1, so this proof
+does not quantify over an independent third vector. QEMU separately runs the
+emitted instructions on generated examples, including writes to the upper half.
 
 ## Exercise displacement limits and memory faults
 

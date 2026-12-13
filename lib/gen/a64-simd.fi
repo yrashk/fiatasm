@@ -3983,14 +3983,17 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_addhn_v8b_d1_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v1.8b, v1.8h, v2.8h
 @ensure lanes("short_addhn", 8)
 @property run_addhn_v8b_d2_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v2.8b, v1.8h, v2.8h
 @ensure lanes("short_addhn", 8)
 @property run_addhn_v8b_d3_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v3.8b, v1.8h, v2.8h
 @ensure lanes("short_addhn", 8)
@@ -4006,14 +4009,17 @@ rule addhn o0:v8b, o1:v8h, o2:v8h => emit 4, 0x0E204000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_addhn2_v16b_d1_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v1.16b, v1.8h, v2.8h
 @ensure lanes("full_addhn2", 8)
 @property run_addhn2_v16b_d2_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v2.16b, v1.8h, v2.8h
 @ensure lanes("full_addhn2", 8)
 @property run_addhn2_v16b_d3_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v3.16b, v1.8h, v2.8h
 @ensure lanes("full_addhn2", 8)
@@ -4029,14 +4035,17 @@ rule addhn2 o0:v16b, o1:v8h, o2:v8h => emit 4, 0x4E204000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_addhn_v4h_d1_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v1.4h, v1.4s, v2.4s
 @ensure lanes("short_addhn", 16)
 @property run_addhn_v4h_d2_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v2.4h, v1.4s, v2.4s
 @ensure lanes("short_addhn", 16)
 @property run_addhn_v4h_d3_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v3.4h, v1.4s, v2.4s
 @ensure lanes("short_addhn", 16)
@@ -4052,14 +4061,17 @@ rule addhn o0:v4h, o1:v4s, o2:v4s => emit 4, 0x0E604000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_addhn2_v8h_d1_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v1.8h, v1.4s, v2.4s
 @ensure lanes("full_addhn2", 16)
 @property run_addhn2_v8h_d2_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v2.8h, v1.4s, v2.4s
 @ensure lanes("full_addhn2", 16)
 @property run_addhn2_v8h_d3_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v3.8h, v1.4s, v2.4s
 @ensure lanes("full_addhn2", 16)
@@ -4075,14 +4087,17 @@ rule addhn2 o0:v8h, o1:v4s, o2:v4s => emit 4, 0x4E604000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_addhn_v2s_d1_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v1.2s, v1.2d, v2.2d
 @ensure lanes("short_addhn", 32)
 @property run_addhn_v2s_d2_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v2.2s, v1.2d, v2.2d
 @ensure lanes("short_addhn", 32)
 @property run_addhn_v2s_d3_128 neon
+@prove words short_addhn
 @given a0, a1, b0, b1
 @when addhn v3.2s, v1.2d, v2.2d
 @ensure lanes("short_addhn", 32)
@@ -4098,14 +4113,17 @@ rule addhn o0:v2s, o1:v2d, o2:v2d => emit 4, 0x0EA04000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_addhn2_v4s_d1_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v1.4s, v1.2d, v2.2d
 @ensure lanes("full_addhn2", 32)
 @property run_addhn2_v4s_d2_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v2.4s, v1.2d, v2.2d
 @ensure lanes("full_addhn2", 32)
 @property run_addhn2_v4s_d3_128 neon
+@prove words full_addhn2
 @given a0, a1, b0, b1
 @when addhn2 v3.4s, v1.2d, v2.2d
 @ensure lanes("full_addhn2", 32)
@@ -11895,14 +11913,17 @@ rule pmull2 o0:v1q, o1:v2d, o2:v2d => emit 4, 0x4EE0E000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn_v8b_d1_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v1.8b, v1.8h, v2.8h
 @ensure lanes("short_raddhn", 8)
 @property run_raddhn_v8b_d2_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v2.8b, v1.8h, v2.8h
 @ensure lanes("short_raddhn", 8)
 @property run_raddhn_v8b_d3_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v3.8b, v1.8h, v2.8h
 @ensure lanes("short_raddhn", 8)
@@ -11918,14 +11939,17 @@ rule raddhn o0:v8b, o1:v8h, o2:v8h => emit 4, 0x2E204000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn2_v16b_d1_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v1.16b, v1.8h, v2.8h
 @ensure lanes("full_raddhn2", 8)
 @property run_raddhn2_v16b_d2_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v2.16b, v1.8h, v2.8h
 @ensure lanes("full_raddhn2", 8)
 @property run_raddhn2_v16b_d3_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v3.16b, v1.8h, v2.8h
 @ensure lanes("full_raddhn2", 8)
@@ -11941,14 +11965,17 @@ rule raddhn2 o0:v16b, o1:v8h, o2:v8h => emit 4, 0x6E204000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn_v4h_d1_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v1.4h, v1.4s, v2.4s
 @ensure lanes("short_raddhn", 16)
 @property run_raddhn_v4h_d2_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v2.4h, v1.4s, v2.4s
 @ensure lanes("short_raddhn", 16)
 @property run_raddhn_v4h_d3_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v3.4h, v1.4s, v2.4s
 @ensure lanes("short_raddhn", 16)
@@ -11964,14 +11991,17 @@ rule raddhn o0:v4h, o1:v4s, o2:v4s => emit 4, 0x2E604000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn2_v8h_d1_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v1.8h, v1.4s, v2.4s
 @ensure lanes("full_raddhn2", 16)
 @property run_raddhn2_v8h_d2_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v2.8h, v1.4s, v2.4s
 @ensure lanes("full_raddhn2", 16)
 @property run_raddhn2_v8h_d3_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v3.8h, v1.4s, v2.4s
 @ensure lanes("full_raddhn2", 16)
@@ -11987,14 +12017,17 @@ rule raddhn2 o0:v8h, o1:v4s, o2:v4s => emit 4, 0x6E604000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn_v2s_d1_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v1.2s, v1.2d, v2.2d
 @ensure lanes("short_raddhn", 32)
 @property run_raddhn_v2s_d2_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v2.2s, v1.2d, v2.2d
 @ensure lanes("short_raddhn", 32)
 @property run_raddhn_v2s_d3_128 neon
+@prove words short_raddhn
 @given a0, a1, b0, b1
 @when raddhn v3.2s, v1.2d, v2.2d
 @ensure lanes("short_raddhn", 32)
@@ -12010,14 +12043,17 @@ rule raddhn o0:v2s, o1:v2d, o2:v2d => emit 4, 0x2EA04000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_raddhn2_v4s_d1_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v1.4s, v1.2d, v2.2d
 @ensure lanes("full_raddhn2", 32)
 @property run_raddhn2_v4s_d2_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v2.4s, v1.2d, v2.2d
 @ensure lanes("full_raddhn2", 32)
 @property run_raddhn2_v4s_d3_128 neon
+@prove words full_raddhn2
 @given a0, a1, b0, b1
 @when raddhn2 v3.4s, v1.2d, v2.2d
 @ensure lanes("full_raddhn2", 32)
@@ -12212,14 +12248,17 @@ rule rev64 o0:v4s, o1:v4s => emit 4, 0x4EA00800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn_v8b_d1_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v1.8b, v1.8h, v2.8h
 @ensure lanes("short_rsubhn", 8)
 @property run_rsubhn_v8b_d2_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v2.8b, v1.8h, v2.8h
 @ensure lanes("short_rsubhn", 8)
 @property run_rsubhn_v8b_d3_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v3.8b, v1.8h, v2.8h
 @ensure lanes("short_rsubhn", 8)
@@ -12235,14 +12274,17 @@ rule rsubhn o0:v8b, o1:v8h, o2:v8h => emit 4, 0x2E206000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn2_v16b_d1_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v1.16b, v1.8h, v2.8h
 @ensure lanes("full_rsubhn2", 8)
 @property run_rsubhn2_v16b_d2_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v2.16b, v1.8h, v2.8h
 @ensure lanes("full_rsubhn2", 8)
 @property run_rsubhn2_v16b_d3_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v3.16b, v1.8h, v2.8h
 @ensure lanes("full_rsubhn2", 8)
@@ -12258,14 +12300,17 @@ rule rsubhn2 o0:v16b, o1:v8h, o2:v8h => emit 4, 0x6E206000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn_v4h_d1_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v1.4h, v1.4s, v2.4s
 @ensure lanes("short_rsubhn", 16)
 @property run_rsubhn_v4h_d2_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v2.4h, v1.4s, v2.4s
 @ensure lanes("short_rsubhn", 16)
 @property run_rsubhn_v4h_d3_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v3.4h, v1.4s, v2.4s
 @ensure lanes("short_rsubhn", 16)
@@ -12281,14 +12326,17 @@ rule rsubhn o0:v4h, o1:v4s, o2:v4s => emit 4, 0x2E606000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn2_v8h_d1_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v1.8h, v1.4s, v2.4s
 @ensure lanes("full_rsubhn2", 16)
 @property run_rsubhn2_v8h_d2_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v2.8h, v1.4s, v2.4s
 @ensure lanes("full_rsubhn2", 16)
 @property run_rsubhn2_v8h_d3_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v3.8h, v1.4s, v2.4s
 @ensure lanes("full_rsubhn2", 16)
@@ -12304,14 +12352,17 @@ rule rsubhn2 o0:v8h, o1:v4s, o2:v4s => emit 4, 0x6E606000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn_v2s_d1_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v1.2s, v1.2d, v2.2d
 @ensure lanes("short_rsubhn", 32)
 @property run_rsubhn_v2s_d2_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v2.2s, v1.2d, v2.2d
 @ensure lanes("short_rsubhn", 32)
 @property run_rsubhn_v2s_d3_128 neon
+@prove words short_rsubhn
 @given a0, a1, b0, b1
 @when rsubhn v3.2s, v1.2d, v2.2d
 @ensure lanes("short_rsubhn", 32)
@@ -12327,14 +12378,17 @@ rule rsubhn o0:v2s, o1:v2d, o2:v2d => emit 4, 0x2EA06000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_rsubhn2_v4s_d1_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v1.4s, v1.2d, v2.2d
 @ensure lanes("full_rsubhn2", 32)
 @property run_rsubhn2_v4s_d2_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v2.4s, v1.2d, v2.2d
 @ensure lanes("full_rsubhn2", 32)
 @property run_rsubhn2_v4s_d3_128 neon
+@prove words full_rsubhn2
 @given a0, a1, b0, b1
 @when rsubhn2 v3.4s, v1.2d, v2.2d
 @ensure lanes("full_rsubhn2", 32)
@@ -12416,14 +12470,17 @@ rule saba o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA07C00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_sabal_v8h_d1_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v1.8h, v1.8b, v2.8b
 @ensure lanes("full_sabal", 16)
 @property run_sabal_v8h_d2_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v2.8h, v1.8b, v2.8b
 @ensure lanes("full_sabal", 16)
 @property run_sabal_v8h_d3_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v3.8h, v1.8b, v2.8b
 @ensure lanes("full_sabal", 16)
@@ -12439,14 +12496,17 @@ rule sabal o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E205000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabal2_v8h_d1_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_sabal2", 16)
 @property run_sabal2_v8h_d2_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_sabal2", 16)
 @property run_sabal2_v8h_d3_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_sabal2", 16)
@@ -12462,14 +12522,17 @@ rule sabal2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E205000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_sabal_v4s_d1_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v1.4s, v1.4h, v2.4h
 @ensure lanes("full_sabal", 32)
 @property run_sabal_v4s_d2_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v2.4s, v1.4h, v2.4h
 @ensure lanes("full_sabal", 32)
 @property run_sabal_v4s_d3_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v3.4s, v1.4h, v2.4h
 @ensure lanes("full_sabal", 32)
@@ -12485,14 +12548,17 @@ rule sabal o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E605000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabal2_v4s_d1_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_sabal2", 32)
 @property run_sabal2_v4s_d2_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_sabal2", 32)
 @property run_sabal2_v4s_d3_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_sabal2", 32)
@@ -12508,14 +12574,17 @@ rule sabal2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E605000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_sabal_v2d_d1_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v1.2d, v1.2s, v2.2s
 @ensure lanes("full_sabal", 64)
 @property run_sabal_v2d_d2_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v2.2d, v1.2s, v2.2s
 @ensure lanes("full_sabal", 64)
 @property run_sabal_v2d_d3_128 neon
+@prove words full_sabal
 @given a0, a1, b0, b1
 @when sabal v3.2d, v1.2s, v2.2s
 @ensure lanes("full_sabal", 64)
@@ -12531,14 +12600,17 @@ rule sabal o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA05000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabal2_v2d_d1_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_sabal2", 64)
 @property run_sabal2_v2d_d2_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_sabal2", 64)
 @property run_sabal2_v2d_d3_128 neon
+@prove words full_sabal2
 @given a0, a1, b0, b1
 @when sabal2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_sabal2", 64)
@@ -12853,14 +12925,17 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl_v8h_d1_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_sabdl", 16)
 @property run_sabdl_v8h_d2_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_sabdl", 16)
 @property run_sabdl_v8h_d3_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_sabdl", 16)
@@ -12876,14 +12951,17 @@ rule sabdl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E207000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl2_v8h_d1_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_sabdl2", 16)
 @property run_sabdl2_v8h_d2_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_sabdl2", 16)
 @property run_sabdl2_v8h_d3_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_sabdl2", 16)
@@ -12899,14 +12977,17 @@ rule sabdl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E207000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl_v4s_d1_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_sabdl", 32)
 @property run_sabdl_v4s_d2_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_sabdl", 32)
 @property run_sabdl_v4s_d3_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_sabdl", 32)
@@ -12922,14 +13003,17 @@ rule sabdl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E607000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl2_v4s_d1_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_sabdl2", 32)
 @property run_sabdl2_v4s_d2_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_sabdl2", 32)
 @property run_sabdl2_v4s_d3_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_sabdl2", 32)
@@ -12945,14 +13029,17 @@ rule sabdl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E607000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl_v2d_d1_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_sabdl", 64)
 @property run_sabdl_v2d_d2_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_sabdl", 64)
 @property run_sabdl_v2d_d3_128 neon
+@prove words full_sabdl
 @given a0, a1, b0, b1
 @when sabdl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_sabdl", 64)
@@ -12968,14 +13055,17 @@ rule sabdl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA07000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_sabdl2_v2d_d1_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_sabdl2", 64)
 @property run_sabdl2_v2d_d2_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_sabdl2", 64)
 @property run_sabdl2_v2d_d3_128 neon
+@prove words full_sabdl2
 @given a0, a1, b0, b1
 @when sabdl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_sabdl2", 64)
@@ -12990,10 +13080,12 @@ rule sabdl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x4EA07000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v4h_d1_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.4h, v2.8b
 @ensure lanes("short_sadalp", 16)
 @property run_sadalp_v4h_d2_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.4h, v2.8b
 @ensure lanes("short_sadalp", 16)
@@ -13008,10 +13100,12 @@ rule sadalp o0:v4h, o1:v8b => emit 4, 0x0E206800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v8h_d1_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.8h, v2.16b
 @ensure lanes("full_sadalp", 16)
 @property run_sadalp_v8h_d2_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.8h, v2.16b
 @ensure lanes("full_sadalp", 16)
@@ -13026,10 +13120,12 @@ rule sadalp o0:v8h, o1:v16b => emit 4, 0x4E206800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v2s_d1_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.2s, v2.4h
 @ensure lanes("short_sadalp", 32)
 @property run_sadalp_v2s_d2_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.2s, v2.4h
 @ensure lanes("short_sadalp", 32)
@@ -13044,10 +13140,12 @@ rule sadalp o0:v2s, o1:v4h => emit 4, 0x0E606800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v4s_d1_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.4s, v2.8h
 @ensure lanes("full_sadalp", 32)
 @property run_sadalp_v4s_d2_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.4s, v2.8h
 @ensure lanes("full_sadalp", 32)
@@ -13062,10 +13160,12 @@ rule sadalp o0:v4s, o1:v8h => emit 4, 0x4E606800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v1d_d1_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.1d, v2.2s
 @ensure lanes("short_sadalp", 64)
 @property run_sadalp_v1d_d2_128 neon
+@prove words short_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.1d, v2.2s
 @ensure lanes("short_sadalp", 64)
@@ -13080,10 +13180,12 @@ rule sadalp o0:v1d, o1:v2s => emit 4, 0x0EA06800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sadalp_v2d_d1_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v1.2d, v2.4s
 @ensure lanes("full_sadalp", 64)
 @property run_sadalp_v2d_d2_128 neon
+@prove words full_sadalp
 @given a0, a1, b0, b1
 @when sadalp v2.2d, v2.4s
 @ensure lanes("full_sadalp", 64)
@@ -13099,14 +13201,17 @@ rule sadalp o0:v2d, o1:v4s => emit 4, 0x4EA06800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_saddl_v8h_d1_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_saddl", 16)
 @property run_saddl_v8h_d2_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_saddl", 16)
 @property run_saddl_v8h_d3_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_saddl", 16)
@@ -13122,14 +13227,17 @@ rule saddl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E200000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddl2_v8h_d1_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_saddl2", 16)
 @property run_saddl2_v8h_d2_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_saddl2", 16)
 @property run_saddl2_v8h_d3_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_saddl2", 16)
@@ -13145,14 +13253,17 @@ rule saddl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E200000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_saddl_v4s_d1_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_saddl", 32)
 @property run_saddl_v4s_d2_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_saddl", 32)
 @property run_saddl_v4s_d3_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_saddl", 32)
@@ -13168,14 +13279,17 @@ rule saddl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E600000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddl2_v4s_d1_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_saddl2", 32)
 @property run_saddl2_v4s_d2_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_saddl2", 32)
 @property run_saddl2_v4s_d3_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_saddl2", 32)
@@ -13191,14 +13305,17 @@ rule saddl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E600000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_saddl_v2d_d1_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_saddl", 64)
 @property run_saddl_v2d_d2_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_saddl", 64)
 @property run_saddl_v2d_d3_128 neon
+@prove words full_saddl
 @given a0, a1, b0, b1
 @when saddl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_saddl", 64)
@@ -13214,14 +13331,17 @@ rule saddl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA00000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddl2_v2d_d1_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_saddl2", 64)
 @property run_saddl2_v2d_d2_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_saddl2", 64)
 @property run_saddl2_v2d_d3_128 neon
+@prove words full_saddl2
 @given a0, a1, b0, b1
 @when saddl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_saddl2", 64)
@@ -13236,10 +13356,12 @@ rule saddl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x4EA00000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v4h_d1_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.4h, v2.8b
 @ensure lanes("short_saddlp", 16)
 @property run_saddlp_v4h_d2_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.4h, v2.8b
 @ensure lanes("short_saddlp", 16)
@@ -13254,10 +13376,12 @@ rule saddlp o0:v4h, o1:v8b => emit 4, 0x0E202800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v8h_d1_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.8h, v2.16b
 @ensure lanes("full_saddlp", 16)
 @property run_saddlp_v8h_d2_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.8h, v2.16b
 @ensure lanes("full_saddlp", 16)
@@ -13272,10 +13396,12 @@ rule saddlp o0:v8h, o1:v16b => emit 4, 0x4E202800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v2s_d1_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.2s, v2.4h
 @ensure lanes("short_saddlp", 32)
 @property run_saddlp_v2s_d2_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.2s, v2.4h
 @ensure lanes("short_saddlp", 32)
@@ -13290,10 +13416,12 @@ rule saddlp o0:v2s, o1:v4h => emit 4, 0x0E602800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v4s_d1_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.4s, v2.8h
 @ensure lanes("full_saddlp", 32)
 @property run_saddlp_v4s_d2_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.4s, v2.8h
 @ensure lanes("full_saddlp", 32)
@@ -13308,10 +13436,12 @@ rule saddlp o0:v4s, o1:v8h => emit 4, 0x4E602800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v1d_d1_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.1d, v2.2s
 @ensure lanes("short_saddlp", 64)
 @property run_saddlp_v1d_d2_128 neon
+@prove words short_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.1d, v2.2s
 @ensure lanes("short_saddlp", 64)
@@ -13326,10 +13456,12 @@ rule saddlp o0:v1d, o1:v2s => emit 4, 0x0EA02800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_saddlp_v2d_d1_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v1.2d, v2.4s
 @ensure lanes("full_saddlp", 64)
 @property run_saddlp_v2d_d2_128 neon
+@prove words full_saddlp
 @given a0, a1, b0, b1
 @when saddlp v2.2d, v2.4s
 @ensure lanes("full_saddlp", 64)
@@ -13395,14 +13527,17 @@ rule saddlv o0:freg, o1:v4s => emit 4, 0x4EB03800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_saddw_v8h_d1_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v1.8h, v1.8h, v2.8b
 @ensure lanes("full_saddw", 16)
 @property run_saddw_v8h_d2_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v2.8h, v1.8h, v2.8b
 @ensure lanes("full_saddw", 16)
 @property run_saddw_v8h_d3_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v3.8h, v1.8h, v2.8b
 @ensure lanes("full_saddw", 16)
@@ -13418,14 +13553,17 @@ rule saddw o0:v8h, o1:v8h, o2:v8b => emit 4, 0x0E201000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddw2_v8h_d1_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v1.8h, v1.8h, v2.16b
 @ensure lanes("full_saddw2", 16)
 @property run_saddw2_v8h_d2_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v2.8h, v1.8h, v2.16b
 @ensure lanes("full_saddw2", 16)
 @property run_saddw2_v8h_d3_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v3.8h, v1.8h, v2.16b
 @ensure lanes("full_saddw2", 16)
@@ -13441,14 +13579,17 @@ rule saddw2 o0:v8h, o1:v8h, o2:v16b => emit 4, 0x4E201000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_saddw_v4s_d1_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v1.4s, v1.4s, v2.4h
 @ensure lanes("full_saddw", 32)
 @property run_saddw_v4s_d2_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v2.4s, v1.4s, v2.4h
 @ensure lanes("full_saddw", 32)
 @property run_saddw_v4s_d3_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v3.4s, v1.4s, v2.4h
 @ensure lanes("full_saddw", 32)
@@ -13464,14 +13605,17 @@ rule saddw o0:v4s, o1:v4s, o2:v4h => emit 4, 0x0E601000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddw2_v4s_d1_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v1.4s, v1.4s, v2.8h
 @ensure lanes("full_saddw2", 32)
 @property run_saddw2_v4s_d2_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v2.4s, v1.4s, v2.8h
 @ensure lanes("full_saddw2", 32)
 @property run_saddw2_v4s_d3_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v3.4s, v1.4s, v2.8h
 @ensure lanes("full_saddw2", 32)
@@ -13487,14 +13631,17 @@ rule saddw2 o0:v4s, o1:v4s, o2:v8h => emit 4, 0x4E601000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_saddw_v2d_d1_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v1.2d, v1.2d, v2.2s
 @ensure lanes("full_saddw", 64)
 @property run_saddw_v2d_d2_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v2.2d, v1.2d, v2.2s
 @ensure lanes("full_saddw", 64)
 @property run_saddw_v2d_d3_128 neon
+@prove words full_saddw
 @given a0, a1, b0, b1
 @when saddw v3.2d, v1.2d, v2.2s
 @ensure lanes("full_saddw", 64)
@@ -13510,14 +13657,17 @@ rule saddw o0:v2d, o1:v2d, o2:v2s => emit 4, 0x0EA01000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_saddw2_v2d_d1_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v1.2d, v1.2d, v2.4s
 @ensure lanes("full_saddw2", 64)
 @property run_saddw2_v2d_d2_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v2.2d, v1.2d, v2.4s
 @ensure lanes("full_saddw2", 64)
 @property run_saddw2_v2d_d3_128 neon
+@prove words full_saddw2
 @given a0, a1, b0, b1
 @when saddw2 v3.2d, v1.2d, v2.4s
 @ensure lanes("full_saddw2", 64)
@@ -15878,14 +16028,17 @@ rule sminv o0:sreg, o1:v4s => emit 4, 0x4EB1A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_smlal_v8h_d1_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v1.8h, v1.8b, v2.8b
 @ensure lanes("full_smlal", 16)
 @property run_smlal_v8h_d2_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v2.8h, v1.8b, v2.8b
 @ensure lanes("full_smlal", 16)
 @property run_smlal_v8h_d3_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v3.8h, v1.8b, v2.8b
 @ensure lanes("full_smlal", 16)
@@ -15901,14 +16054,17 @@ rule smlal o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E208000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlal2_v8h_d1_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_smlal2", 16)
 @property run_smlal2_v8h_d2_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_smlal2", 16)
 @property run_smlal2_v8h_d3_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_smlal2", 16)
@@ -15924,14 +16080,17 @@ rule smlal2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E208000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_smlal_v4s_d1_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v1.4s, v1.4h, v2.4h
 @ensure lanes("full_smlal", 32)
 @property run_smlal_v4s_d2_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v2.4s, v1.4h, v2.4h
 @ensure lanes("full_smlal", 32)
 @property run_smlal_v4s_d3_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v3.4s, v1.4h, v2.4h
 @ensure lanes("full_smlal", 32)
@@ -15947,14 +16106,17 @@ rule smlal o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E608000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlal2_v4s_d1_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_smlal2", 32)
 @property run_smlal2_v4s_d2_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_smlal2", 32)
 @property run_smlal2_v4s_d3_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_smlal2", 32)
@@ -15970,14 +16132,17 @@ rule smlal2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E608000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_smlal_v2d_d1_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v1.2d, v1.2s, v2.2s
 @ensure lanes("full_smlal", 64)
 @property run_smlal_v2d_d2_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v2.2d, v1.2s, v2.2s
 @ensure lanes("full_smlal", 64)
 @property run_smlal_v2d_d3_128 neon
+@prove words full_smlal
 @given a0, a1, b0, b1
 @when smlal v3.2d, v1.2s, v2.2s
 @ensure lanes("full_smlal", 64)
@@ -15993,14 +16158,17 @@ rule smlal o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA08000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlal2_v2d_d1_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_smlal2", 64)
 @property run_smlal2_v2d_d2_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_smlal2", 64)
 @property run_smlal2_v2d_d3_128 neon
+@prove words full_smlal2
 @given a0, a1, b0, b1
 @when smlal2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_smlal2", 64)
@@ -16016,14 +16184,17 @@ rule smlal2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x4EA08000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl_v8h_d1_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_smlsl", 16)
 @property run_smlsl_v8h_d2_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_smlsl", 16)
 @property run_smlsl_v8h_d3_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_smlsl", 16)
@@ -16039,14 +16210,17 @@ rule smlsl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E20A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl2_v8h_d1_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_smlsl2", 16)
 @property run_smlsl2_v8h_d2_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_smlsl2", 16)
 @property run_smlsl2_v8h_d3_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_smlsl2", 16)
@@ -16062,14 +16236,17 @@ rule smlsl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E20A000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl_v4s_d1_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_smlsl", 32)
 @property run_smlsl_v4s_d2_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_smlsl", 32)
 @property run_smlsl_v4s_d3_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_smlsl", 32)
@@ -16085,14 +16262,17 @@ rule smlsl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E60A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl2_v4s_d1_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_smlsl2", 32)
 @property run_smlsl2_v4s_d2_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_smlsl2", 32)
 @property run_smlsl2_v4s_d3_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_smlsl2", 32)
@@ -16108,14 +16288,17 @@ rule smlsl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E60A000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl_v2d_d1_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_smlsl", 64)
 @property run_smlsl_v2d_d2_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_smlsl", 64)
 @property run_smlsl_v2d_d3_128 neon
+@prove words full_smlsl
 @given a0, a1, b0, b1
 @when smlsl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_smlsl", 64)
@@ -16131,14 +16314,17 @@ rule smlsl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA0A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smlsl2_v2d_d1_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_smlsl2", 64)
 @property run_smlsl2_v2d_d2_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_smlsl2", 64)
 @property run_smlsl2_v2d_d3_128 neon
+@prove words full_smlsl2
 @given a0, a1, b0, b1
 @when smlsl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_smlsl2", 64)
@@ -16165,14 +16351,17 @@ rule smmla o0:v4s, o1:v16b, o2:v16b => emit 4, 0x4E80A400 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_smull_v8h_d1_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v1.8h, v1.8b, v2.8b
 @ensure lanes("full_smull", 16)
 @property run_smull_v8h_d2_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v2.8h, v1.8b, v2.8b
 @ensure lanes("full_smull", 16)
 @property run_smull_v8h_d3_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v3.8h, v1.8b, v2.8b
 @ensure lanes("full_smull", 16)
@@ -16188,14 +16377,17 @@ rule smull o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E20C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smull2_v8h_d1_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_smull2", 16)
 @property run_smull2_v8h_d2_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_smull2", 16)
 @property run_smull2_v8h_d3_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_smull2", 16)
@@ -16211,14 +16403,17 @@ rule smull2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E20C000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_smull_v4s_d1_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v1.4s, v1.4h, v2.4h
 @ensure lanes("full_smull", 32)
 @property run_smull_v4s_d2_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v2.4s, v1.4h, v2.4h
 @ensure lanes("full_smull", 32)
 @property run_smull_v4s_d3_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v3.4s, v1.4h, v2.4h
 @ensure lanes("full_smull", 32)
@@ -16234,14 +16429,17 @@ rule smull o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E60C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smull2_v4s_d1_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_smull2", 32)
 @property run_smull2_v4s_d2_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_smull2", 32)
 @property run_smull2_v4s_d3_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_smull2", 32)
@@ -16257,14 +16455,17 @@ rule smull2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E60C000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_smull_v2d_d1_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v1.2d, v1.2s, v2.2s
 @ensure lanes("full_smull", 64)
 @property run_smull_v2d_d2_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v2.2d, v1.2s, v2.2s
 @ensure lanes("full_smull", 64)
 @property run_smull_v2d_d3_128 neon
+@prove words full_smull
 @given a0, a1, b0, b1
 @when smull v3.2d, v1.2s, v2.2s
 @ensure lanes("full_smull", 64)
@@ -16280,14 +16481,17 @@ rule smull o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA0C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_smull2_v2d_d1_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_smull2", 64)
 @property run_smull2_v2d_d2_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_smull2", 64)
 @property run_smull2_v2d_d3_128 neon
+@prove words full_smull2
 @given a0, a1, b0, b1
 @when smull2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_smull2", 64)
@@ -17578,10 +17782,12 @@ rule sqxtn o0:sreg, o1:freg => emit 4, 0x5EA14800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn_v8b_d1_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v1.8b, v2.8h
 @ensure lanes("short_sqxtn", 8)
 @property run_sqxtn_v8b_d2_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v2.8b, v2.8h
 @ensure lanes("short_sqxtn", 8)
@@ -17596,10 +17802,12 @@ rule sqxtn o0:v8b, o1:v8h => emit 4, 0x0E214800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn2_v16b_d1_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v1.16b, v2.8h
 @ensure lanes("full_sqxtn2", 8)
 @property run_sqxtn2_v16b_d2_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v2.16b, v2.8h
 @ensure lanes("full_sqxtn2", 8)
@@ -17614,10 +17822,12 @@ rule sqxtn2 o0:v16b, o1:v8h => emit 4, 0x4E214800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn_v4h_d1_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v1.4h, v2.4s
 @ensure lanes("short_sqxtn", 16)
 @property run_sqxtn_v4h_d2_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v2.4h, v2.4s
 @ensure lanes("short_sqxtn", 16)
@@ -17632,10 +17842,12 @@ rule sqxtn o0:v4h, o1:v4s => emit 4, 0x0E614800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn2_v8h_d1_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v1.8h, v2.4s
 @ensure lanes("full_sqxtn2", 16)
 @property run_sqxtn2_v8h_d2_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v2.8h, v2.4s
 @ensure lanes("full_sqxtn2", 16)
@@ -17650,10 +17862,12 @@ rule sqxtn2 o0:v8h, o1:v4s => emit 4, 0x4E614800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn_v2s_d1_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v1.2s, v2.2d
 @ensure lanes("short_sqxtn", 32)
 @property run_sqxtn_v2s_d2_128 neon
+@prove words short_sqxtn
 @given a0, a1, b0, b1
 @when sqxtn v2.2s, v2.2d
 @ensure lanes("short_sqxtn", 32)
@@ -17668,10 +17882,12 @@ rule sqxtn o0:v2s, o1:v2d => emit 4, 0x0EA14800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtn2_v4s_d1_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v1.4s, v2.2d
 @ensure lanes("full_sqxtn2", 32)
 @property run_sqxtn2_v4s_d2_128 neon
+@prove words full_sqxtn2
 @given a0, a1, b0, b1
 @when sqxtn2 v2.4s, v2.2d
 @ensure lanes("full_sqxtn2", 32)
@@ -17716,10 +17932,12 @@ rule sqxtun o0:sreg, o1:freg => emit 4, 0x7EA12800 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun_v8b_d1_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v1.8b, v2.8h
 @ensure lanes("short_sqxtun", 8)
 @property run_sqxtun_v8b_d2_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v2.8b, v2.8h
 @ensure lanes("short_sqxtun", 8)
@@ -17734,10 +17952,12 @@ rule sqxtun o0:v8b, o1:v8h => emit 4, 0x2E212800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun2_v16b_d1_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v1.16b, v2.8h
 @ensure lanes("full_sqxtun2", 8)
 @property run_sqxtun2_v16b_d2_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v2.16b, v2.8h
 @ensure lanes("full_sqxtun2", 8)
@@ -17752,10 +17972,12 @@ rule sqxtun2 o0:v16b, o1:v8h => emit 4, 0x6E212800 | (o0 & 0x1F) | ((o1 & 0x1F) 
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun_v4h_d1_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v1.4h, v2.4s
 @ensure lanes("short_sqxtun", 16)
 @property run_sqxtun_v4h_d2_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v2.4h, v2.4s
 @ensure lanes("short_sqxtun", 16)
@@ -17770,10 +17992,12 @@ rule sqxtun o0:v4h, o1:v4s => emit 4, 0x2E612800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun2_v8h_d1_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v1.8h, v2.4s
 @ensure lanes("full_sqxtun2", 16)
 @property run_sqxtun2_v8h_d2_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v2.8h, v2.4s
 @ensure lanes("full_sqxtun2", 16)
@@ -17788,10 +18012,12 @@ rule sqxtun2 o0:v8h, o1:v4s => emit 4, 0x6E612800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun_v2s_d1_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v1.2s, v2.2d
 @ensure lanes("short_sqxtun", 32)
 @property run_sqxtun_v2s_d2_128 neon
+@prove words short_sqxtun
 @given a0, a1, b0, b1
 @when sqxtun v2.2s, v2.2d
 @ensure lanes("short_sqxtun", 32)
@@ -17806,10 +18032,12 @@ rule sqxtun o0:v2s, o1:v2d => emit 4, 0x2EA12800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_sqxtun2_v4s_d1_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v1.4s, v2.2d
 @ensure lanes("full_sqxtun2", 32)
 @property run_sqxtun2_v4s_d2_128 neon
+@prove words full_sqxtun2
 @given a0, a1, b0, b1
 @when sqxtun2 v2.4s, v2.2d
 @ensure lanes("full_sqxtun2", 32)
@@ -18300,14 +18528,17 @@ rule sshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE04400 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl_v8h_d1_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_ssubl", 16)
 @property run_ssubl_v8h_d2_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_ssubl", 16)
 @property run_ssubl_v8h_d3_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_ssubl", 16)
@@ -18323,14 +18554,17 @@ rule ssubl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x0E202000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl2_v8h_d1_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_ssubl2", 16)
 @property run_ssubl2_v8h_d2_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_ssubl2", 16)
 @property run_ssubl2_v8h_d3_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_ssubl2", 16)
@@ -18346,14 +18580,17 @@ rule ssubl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x4E202000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl_v4s_d1_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_ssubl", 32)
 @property run_ssubl_v4s_d2_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_ssubl", 32)
 @property run_ssubl_v4s_d3_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_ssubl", 32)
@@ -18369,14 +18606,17 @@ rule ssubl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x0E602000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl2_v4s_d1_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_ssubl2", 32)
 @property run_ssubl2_v4s_d2_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_ssubl2", 32)
 @property run_ssubl2_v4s_d3_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_ssubl2", 32)
@@ -18392,14 +18632,17 @@ rule ssubl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x4E602000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl_v2d_d1_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_ssubl", 64)
 @property run_ssubl_v2d_d2_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_ssubl", 64)
 @property run_ssubl_v2d_d3_128 neon
+@prove words full_ssubl
 @given a0, a1, b0, b1
 @when ssubl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_ssubl", 64)
@@ -18415,14 +18658,17 @@ rule ssubl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x0EA02000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubl2_v2d_d1_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_ssubl2", 64)
 @property run_ssubl2_v2d_d2_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_ssubl2", 64)
 @property run_ssubl2_v2d_d3_128 neon
+@prove words full_ssubl2
 @given a0, a1, b0, b1
 @when ssubl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_ssubl2", 64)
@@ -18438,14 +18684,17 @@ rule ssubl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x4EA02000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw_v8h_d1_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v1.8h, v1.8h, v2.8b
 @ensure lanes("full_ssubw", 16)
 @property run_ssubw_v8h_d2_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v2.8h, v1.8h, v2.8b
 @ensure lanes("full_ssubw", 16)
 @property run_ssubw_v8h_d3_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v3.8h, v1.8h, v2.8b
 @ensure lanes("full_ssubw", 16)
@@ -18461,14 +18710,17 @@ rule ssubw o0:v8h, o1:v8h, o2:v8b => emit 4, 0x0E203000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw2_v8h_d1_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v1.8h, v1.8h, v2.16b
 @ensure lanes("full_ssubw2", 16)
 @property run_ssubw2_v8h_d2_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v2.8h, v1.8h, v2.16b
 @ensure lanes("full_ssubw2", 16)
 @property run_ssubw2_v8h_d3_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v3.8h, v1.8h, v2.16b
 @ensure lanes("full_ssubw2", 16)
@@ -18484,14 +18736,17 @@ rule ssubw2 o0:v8h, o1:v8h, o2:v16b => emit 4, 0x4E203000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw_v4s_d1_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v1.4s, v1.4s, v2.4h
 @ensure lanes("full_ssubw", 32)
 @property run_ssubw_v4s_d2_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v2.4s, v1.4s, v2.4h
 @ensure lanes("full_ssubw", 32)
 @property run_ssubw_v4s_d3_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v3.4s, v1.4s, v2.4h
 @ensure lanes("full_ssubw", 32)
@@ -18507,14 +18762,17 @@ rule ssubw o0:v4s, o1:v4s, o2:v4h => emit 4, 0x0E603000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw2_v4s_d1_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v1.4s, v1.4s, v2.8h
 @ensure lanes("full_ssubw2", 32)
 @property run_ssubw2_v4s_d2_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v2.4s, v1.4s, v2.8h
 @ensure lanes("full_ssubw2", 32)
 @property run_ssubw2_v4s_d3_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v3.4s, v1.4s, v2.8h
 @ensure lanes("full_ssubw2", 32)
@@ -18530,14 +18788,17 @@ rule ssubw2 o0:v4s, o1:v4s, o2:v8h => emit 4, 0x4E603000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw_v2d_d1_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v1.2d, v1.2d, v2.2s
 @ensure lanes("full_ssubw", 64)
 @property run_ssubw_v2d_d2_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v2.2d, v1.2d, v2.2s
 @ensure lanes("full_ssubw", 64)
 @property run_ssubw_v2d_d3_128 neon
+@prove words full_ssubw
 @given a0, a1, b0, b1
 @when ssubw v3.2d, v1.2d, v2.2s
 @ensure lanes("full_ssubw", 64)
@@ -18553,14 +18814,17 @@ rule ssubw o0:v2d, o1:v2d, o2:v2s => emit 4, 0x0EA03000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_ssubw2_v2d_d1_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v1.2d, v1.2d, v2.4s
 @ensure lanes("full_ssubw2", 64)
 @property run_ssubw2_v2d_d2_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v2.2d, v1.2d, v2.4s
 @ensure lanes("full_ssubw2", 64)
 @property run_ssubw2_v2d_d3_128 neon
+@prove words full_ssubw2
 @given a0, a1, b0, b1
 @when ssubw2 v3.2d, v1.2d, v2.4s
 @ensure lanes("full_ssubw2", 64)
@@ -18853,14 +19117,17 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_subhn_v8b_d1_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v1.8b, v1.8h, v2.8h
 @ensure lanes("short_subhn", 8)
 @property run_subhn_v8b_d2_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v2.8b, v1.8h, v2.8h
 @ensure lanes("short_subhn", 8)
 @property run_subhn_v8b_d3_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v3.8b, v1.8h, v2.8h
 @ensure lanes("short_subhn", 8)
@@ -18876,14 +19143,17 @@ rule subhn o0:v8b, o1:v8h, o2:v8h => emit 4, 0x0E206000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_subhn2_v16b_d1_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v1.16b, v1.8h, v2.8h
 @ensure lanes("full_subhn2", 8)
 @property run_subhn2_v16b_d2_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v2.16b, v1.8h, v2.8h
 @ensure lanes("full_subhn2", 8)
 @property run_subhn2_v16b_d3_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v3.16b, v1.8h, v2.8h
 @ensure lanes("full_subhn2", 8)
@@ -18899,14 +19169,17 @@ rule subhn2 o0:v16b, o1:v8h, o2:v8h => emit 4, 0x4E206000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_subhn_v4h_d1_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v1.4h, v1.4s, v2.4s
 @ensure lanes("short_subhn", 16)
 @property run_subhn_v4h_d2_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v2.4h, v1.4s, v2.4s
 @ensure lanes("short_subhn", 16)
 @property run_subhn_v4h_d3_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v3.4h, v1.4s, v2.4s
 @ensure lanes("short_subhn", 16)
@@ -18922,14 +19195,17 @@ rule subhn o0:v4h, o1:v4s, o2:v4s => emit 4, 0x0E606000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_subhn2_v8h_d1_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v1.8h, v1.4s, v2.4s
 @ensure lanes("full_subhn2", 16)
 @property run_subhn2_v8h_d2_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v2.8h, v1.4s, v2.4s
 @ensure lanes("full_subhn2", 16)
 @property run_subhn2_v8h_d3_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v3.8h, v1.4s, v2.4s
 @ensure lanes("full_subhn2", 16)
@@ -18945,14 +19221,17 @@ rule subhn2 o0:v8h, o1:v4s, o2:v4s => emit 4, 0x4E606000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_subhn_v2s_d1_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v1.2s, v1.2d, v2.2d
 @ensure lanes("short_subhn", 32)
 @property run_subhn_v2s_d2_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v2.2s, v1.2d, v2.2d
 @ensure lanes("short_subhn", 32)
 @property run_subhn_v2s_d3_128 neon
+@prove words short_subhn
 @given a0, a1, b0, b1
 @when subhn v3.2s, v1.2d, v2.2d
 @ensure lanes("short_subhn", 32)
@@ -18968,14 +19247,17 @@ rule subhn o0:v2s, o1:v2d, o2:v2d => emit 4, 0x0EA06000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_subhn2_v4s_d1_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v1.4s, v1.2d, v2.2d
 @ensure lanes("full_subhn2", 32)
 @property run_subhn2_v4s_d2_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v2.4s, v1.2d, v2.2d
 @ensure lanes("full_subhn2", 32)
 @property run_subhn2_v4s_d3_128 neon
+@prove words full_subhn2
 @given a0, a1, b0, b1
 @when subhn2 v3.4s, v1.2d, v2.2d
 @ensure lanes("full_subhn2", 32)
@@ -19114,14 +19396,17 @@ rule suqadd o0:v2d, o1:v2d => emit 4, 0x4EE03800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn1_v8b_d1_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_trn1", 8)
 @property run_trn1_v8b_d2_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_trn1", 8)
 @property run_trn1_v8b_d3_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_trn1", 8)
@@ -19207,14 +19492,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn1_v4h_d1_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_trn1", 16)
 @property run_trn1_v4h_d2_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_trn1", 16)
 @property run_trn1_v4h_d3_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_trn1", 16)
@@ -19286,14 +19574,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn1_v2s_d1_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_trn1", 32)
 @property run_trn1_v2s_d2_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_trn1", 32)
 @property run_trn1_v2s_d3_128 neon
+@prove words short_trn1
 @given a0, a1, b0, b1
 @when trn1 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_trn1", 32)
@@ -19399,14 +19690,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn2_v8b_d1_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_trn2", 8)
 @property run_trn2_v8b_d2_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_trn2", 8)
 @property run_trn2_v8b_d3_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_trn2", 8)
@@ -19492,14 +19786,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn2_v4h_d1_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_trn2", 16)
 @property run_trn2_v4h_d2_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_trn2", 16)
 @property run_trn2_v4h_d3_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_trn2", 16)
@@ -19571,14 +19868,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_trn2_v2s_d1_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_trn2", 32)
 @property run_trn2_v2s_d2_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_trn2", 32)
 @property run_trn2_v2s_d3_128 neon
+@prove words short_trn2
 @given a0, a1, b0, b1
 @when trn2 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_trn2", 32)
@@ -19737,14 +20037,17 @@ rule uaba o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA07C00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_uabal_v8h_d1_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v1.8h, v1.8b, v2.8b
 @ensure lanes("full_uabal", 16)
 @property run_uabal_v8h_d2_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v2.8h, v1.8b, v2.8b
 @ensure lanes("full_uabal", 16)
 @property run_uabal_v8h_d3_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v3.8h, v1.8b, v2.8b
 @ensure lanes("full_uabal", 16)
@@ -19760,14 +20063,17 @@ rule uabal o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E205000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabal2_v8h_d1_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_uabal2", 16)
 @property run_uabal2_v8h_d2_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_uabal2", 16)
 @property run_uabal2_v8h_d3_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_uabal2", 16)
@@ -19783,14 +20089,17 @@ rule uabal2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E205000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_uabal_v4s_d1_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v1.4s, v1.4h, v2.4h
 @ensure lanes("full_uabal", 32)
 @property run_uabal_v4s_d2_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v2.4s, v1.4h, v2.4h
 @ensure lanes("full_uabal", 32)
 @property run_uabal_v4s_d3_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v3.4s, v1.4h, v2.4h
 @ensure lanes("full_uabal", 32)
@@ -19806,14 +20115,17 @@ rule uabal o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E605000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabal2_v4s_d1_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_uabal2", 32)
 @property run_uabal2_v4s_d2_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_uabal2", 32)
 @property run_uabal2_v4s_d3_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_uabal2", 32)
@@ -19829,14 +20141,17 @@ rule uabal2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E605000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uabal_v2d_d1_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v1.2d, v1.2s, v2.2s
 @ensure lanes("full_uabal", 64)
 @property run_uabal_v2d_d2_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v2.2d, v1.2s, v2.2s
 @ensure lanes("full_uabal", 64)
 @property run_uabal_v2d_d3_128 neon
+@prove words full_uabal
 @given a0, a1, b0, b1
 @when uabal v3.2d, v1.2s, v2.2s
 @ensure lanes("full_uabal", 64)
@@ -19852,14 +20167,17 @@ rule uabal o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA05000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabal2_v2d_d1_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_uabal2", 64)
 @property run_uabal2_v2d_d2_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_uabal2", 64)
 @property run_uabal2_v2d_d3_128 neon
+@prove words full_uabal2
 @given a0, a1, b0, b1
 @when uabal2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_uabal2", 64)
@@ -20174,14 +20492,17 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl_v8h_d1_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_uabdl", 16)
 @property run_uabdl_v8h_d2_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_uabdl", 16)
 @property run_uabdl_v8h_d3_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_uabdl", 16)
@@ -20197,14 +20518,17 @@ rule uabdl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E207000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl2_v8h_d1_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_uabdl2", 16)
 @property run_uabdl2_v8h_d2_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_uabdl2", 16)
 @property run_uabdl2_v8h_d3_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_uabdl2", 16)
@@ -20220,14 +20544,17 @@ rule uabdl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E207000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl_v4s_d1_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_uabdl", 32)
 @property run_uabdl_v4s_d2_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_uabdl", 32)
 @property run_uabdl_v4s_d3_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_uabdl", 32)
@@ -20243,14 +20570,17 @@ rule uabdl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E607000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl2_v4s_d1_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_uabdl2", 32)
 @property run_uabdl2_v4s_d2_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_uabdl2", 32)
 @property run_uabdl2_v4s_d3_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_uabdl2", 32)
@@ -20266,14 +20596,17 @@ rule uabdl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E607000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl_v2d_d1_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_uabdl", 64)
 @property run_uabdl_v2d_d2_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_uabdl", 64)
 @property run_uabdl_v2d_d3_128 neon
+@prove words full_uabdl
 @given a0, a1, b0, b1
 @when uabdl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_uabdl", 64)
@@ -20289,14 +20622,17 @@ rule uabdl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA07000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uabdl2_v2d_d1_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_uabdl2", 64)
 @property run_uabdl2_v2d_d2_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_uabdl2", 64)
 @property run_uabdl2_v2d_d3_128 neon
+@prove words full_uabdl2
 @given a0, a1, b0, b1
 @when uabdl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_uabdl2", 64)
@@ -20311,10 +20647,12 @@ rule uabdl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x6EA07000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v4h_d1_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.4h, v2.8b
 @ensure lanes("short_uadalp", 16)
 @property run_uadalp_v4h_d2_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.4h, v2.8b
 @ensure lanes("short_uadalp", 16)
@@ -20329,10 +20667,12 @@ rule uadalp o0:v4h, o1:v8b => emit 4, 0x2E206800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v8h_d1_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.8h, v2.16b
 @ensure lanes("full_uadalp", 16)
 @property run_uadalp_v8h_d2_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.8h, v2.16b
 @ensure lanes("full_uadalp", 16)
@@ -20347,10 +20687,12 @@ rule uadalp o0:v8h, o1:v16b => emit 4, 0x6E206800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v2s_d1_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.2s, v2.4h
 @ensure lanes("short_uadalp", 32)
 @property run_uadalp_v2s_d2_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.2s, v2.4h
 @ensure lanes("short_uadalp", 32)
@@ -20365,10 +20707,12 @@ rule uadalp o0:v2s, o1:v4h => emit 4, 0x2E606800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v4s_d1_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.4s, v2.8h
 @ensure lanes("full_uadalp", 32)
 @property run_uadalp_v4s_d2_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.4s, v2.8h
 @ensure lanes("full_uadalp", 32)
@@ -20383,10 +20727,12 @@ rule uadalp o0:v4s, o1:v8h => emit 4, 0x6E606800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v1d_d1_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.1d, v2.2s
 @ensure lanes("short_uadalp", 64)
 @property run_uadalp_v1d_d2_128 neon
+@prove words short_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.1d, v2.2s
 @ensure lanes("short_uadalp", 64)
@@ -20401,10 +20747,12 @@ rule uadalp o0:v1d, o1:v2s => emit 4, 0x2EA06800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uadalp_v2d_d1_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v1.2d, v2.4s
 @ensure lanes("full_uadalp", 64)
 @property run_uadalp_v2d_d2_128 neon
+@prove words full_uadalp
 @given a0, a1, b0, b1
 @when uadalp v2.2d, v2.4s
 @ensure lanes("full_uadalp", 64)
@@ -20420,14 +20768,17 @@ rule uadalp o0:v2d, o1:v4s => emit 4, 0x6EA06800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl_v8h_d1_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_uaddl", 16)
 @property run_uaddl_v8h_d2_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_uaddl", 16)
 @property run_uaddl_v8h_d3_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_uaddl", 16)
@@ -20443,14 +20794,17 @@ rule uaddl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E200000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl2_v8h_d1_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_uaddl2", 16)
 @property run_uaddl2_v8h_d2_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_uaddl2", 16)
 @property run_uaddl2_v8h_d3_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_uaddl2", 16)
@@ -20466,14 +20820,17 @@ rule uaddl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E200000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl_v4s_d1_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_uaddl", 32)
 @property run_uaddl_v4s_d2_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_uaddl", 32)
 @property run_uaddl_v4s_d3_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_uaddl", 32)
@@ -20489,14 +20846,17 @@ rule uaddl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E600000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl2_v4s_d1_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_uaddl2", 32)
 @property run_uaddl2_v4s_d2_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_uaddl2", 32)
 @property run_uaddl2_v4s_d3_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_uaddl2", 32)
@@ -20512,14 +20872,17 @@ rule uaddl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E600000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl_v2d_d1_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_uaddl", 64)
 @property run_uaddl_v2d_d2_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_uaddl", 64)
 @property run_uaddl_v2d_d3_128 neon
+@prove words full_uaddl
 @given a0, a1, b0, b1
 @when uaddl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_uaddl", 64)
@@ -20535,14 +20898,17 @@ rule uaddl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA00000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddl2_v2d_d1_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_uaddl2", 64)
 @property run_uaddl2_v2d_d2_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_uaddl2", 64)
 @property run_uaddl2_v2d_d3_128 neon
+@prove words full_uaddl2
 @given a0, a1, b0, b1
 @when uaddl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_uaddl2", 64)
@@ -20557,10 +20923,12 @@ rule uaddl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x6EA00000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v4h_d1_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.4h, v2.8b
 @ensure lanes("short_uaddlp", 16)
 @property run_uaddlp_v4h_d2_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.4h, v2.8b
 @ensure lanes("short_uaddlp", 16)
@@ -20575,10 +20943,12 @@ rule uaddlp o0:v4h, o1:v8b => emit 4, 0x2E202800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v8h_d1_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.8h, v2.16b
 @ensure lanes("full_uaddlp", 16)
 @property run_uaddlp_v8h_d2_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.8h, v2.16b
 @ensure lanes("full_uaddlp", 16)
@@ -20593,10 +20963,12 @@ rule uaddlp o0:v8h, o1:v16b => emit 4, 0x6E202800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v2s_d1_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.2s, v2.4h
 @ensure lanes("short_uaddlp", 32)
 @property run_uaddlp_v2s_d2_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.2s, v2.4h
 @ensure lanes("short_uaddlp", 32)
@@ -20611,10 +20983,12 @@ rule uaddlp o0:v2s, o1:v4h => emit 4, 0x2E602800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v4s_d1_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.4s, v2.8h
 @ensure lanes("full_uaddlp", 32)
 @property run_uaddlp_v4s_d2_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.4s, v2.8h
 @ensure lanes("full_uaddlp", 32)
@@ -20629,10 +21003,12 @@ rule uaddlp o0:v4s, o1:v8h => emit 4, 0x6E602800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v1d_d1_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.1d, v2.2s
 @ensure lanes("short_uaddlp", 64)
 @property run_uaddlp_v1d_d2_128 neon
+@prove words short_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.1d, v2.2s
 @ensure lanes("short_uaddlp", 64)
@@ -20647,10 +21023,12 @@ rule uaddlp o0:v1d, o1:v2s => emit 4, 0x2EA02800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uaddlp_v2d_d1_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v1.2d, v2.4s
 @ensure lanes("full_uaddlp", 64)
 @property run_uaddlp_v2d_d2_128 neon
+@prove words full_uaddlp
 @given a0, a1, b0, b1
 @when uaddlp v2.2d, v2.4s
 @ensure lanes("full_uaddlp", 64)
@@ -20716,14 +21094,17 @@ rule uaddlv o0:freg, o1:v4s => emit 4, 0x6EB03800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw_v8h_d1_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v1.8h, v1.8h, v2.8b
 @ensure lanes("full_uaddw", 16)
 @property run_uaddw_v8h_d2_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v2.8h, v1.8h, v2.8b
 @ensure lanes("full_uaddw", 16)
 @property run_uaddw_v8h_d3_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v3.8h, v1.8h, v2.8b
 @ensure lanes("full_uaddw", 16)
@@ -20739,14 +21120,17 @@ rule uaddw o0:v8h, o1:v8h, o2:v8b => emit 4, 0x2E201000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw2_v8h_d1_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v1.8h, v1.8h, v2.16b
 @ensure lanes("full_uaddw2", 16)
 @property run_uaddw2_v8h_d2_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v2.8h, v1.8h, v2.16b
 @ensure lanes("full_uaddw2", 16)
 @property run_uaddw2_v8h_d3_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v3.8h, v1.8h, v2.16b
 @ensure lanes("full_uaddw2", 16)
@@ -20762,14 +21146,17 @@ rule uaddw2 o0:v8h, o1:v8h, o2:v16b => emit 4, 0x6E201000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw_v4s_d1_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v1.4s, v1.4s, v2.4h
 @ensure lanes("full_uaddw", 32)
 @property run_uaddw_v4s_d2_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v2.4s, v1.4s, v2.4h
 @ensure lanes("full_uaddw", 32)
 @property run_uaddw_v4s_d3_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v3.4s, v1.4s, v2.4h
 @ensure lanes("full_uaddw", 32)
@@ -20785,14 +21172,17 @@ rule uaddw o0:v4s, o1:v4s, o2:v4h => emit 4, 0x2E601000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw2_v4s_d1_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v1.4s, v1.4s, v2.8h
 @ensure lanes("full_uaddw2", 32)
 @property run_uaddw2_v4s_d2_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v2.4s, v1.4s, v2.8h
 @ensure lanes("full_uaddw2", 32)
 @property run_uaddw2_v4s_d3_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v3.4s, v1.4s, v2.8h
 @ensure lanes("full_uaddw2", 32)
@@ -20808,14 +21198,17 @@ rule uaddw2 o0:v4s, o1:v4s, o2:v8h => emit 4, 0x6E601000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw_v2d_d1_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v1.2d, v1.2d, v2.2s
 @ensure lanes("full_uaddw", 64)
 @property run_uaddw_v2d_d2_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v2.2d, v1.2d, v2.2s
 @ensure lanes("full_uaddw", 64)
 @property run_uaddw_v2d_d3_128 neon
+@prove words full_uaddw
 @given a0, a1, b0, b1
 @when uaddw v3.2d, v1.2d, v2.2s
 @ensure lanes("full_uaddw", 64)
@@ -20831,14 +21224,17 @@ rule uaddw o0:v2d, o1:v2d, o2:v2s => emit 4, 0x2EA01000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_uaddw2_v2d_d1_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v1.2d, v1.2d, v2.4s
 @ensure lanes("full_uaddw2", 64)
 @property run_uaddw2_v2d_d2_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v2.2d, v1.2d, v2.4s
 @ensure lanes("full_uaddw2", 64)
 @property run_uaddw2_v2d_d3_128 neon
+@prove words full_uaddw2
 @given a0, a1, b0, b1
 @when uaddw2 v3.2d, v1.2d, v2.4s
 @ensure lanes("full_uaddw2", 64)
@@ -23004,14 +23400,17 @@ rule uminv o0:sreg, o1:v4s => emit 4, 0x6EB1A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_umlal_v8h_d1_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v1.8h, v1.8b, v2.8b
 @ensure lanes("full_umlal", 16)
 @property run_umlal_v8h_d2_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v2.8h, v1.8b, v2.8b
 @ensure lanes("full_umlal", 16)
 @property run_umlal_v8h_d3_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v3.8h, v1.8b, v2.8b
 @ensure lanes("full_umlal", 16)
@@ -23027,14 +23426,17 @@ rule umlal o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E208000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlal2_v8h_d1_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_umlal2", 16)
 @property run_umlal2_v8h_d2_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_umlal2", 16)
 @property run_umlal2_v8h_d3_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_umlal2", 16)
@@ -23050,14 +23452,17 @@ rule umlal2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E208000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_umlal_v4s_d1_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v1.4s, v1.4h, v2.4h
 @ensure lanes("full_umlal", 32)
 @property run_umlal_v4s_d2_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v2.4s, v1.4h, v2.4h
 @ensure lanes("full_umlal", 32)
 @property run_umlal_v4s_d3_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v3.4s, v1.4h, v2.4h
 @ensure lanes("full_umlal", 32)
@@ -23073,14 +23478,17 @@ rule umlal o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E608000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlal2_v4s_d1_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_umlal2", 32)
 @property run_umlal2_v4s_d2_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_umlal2", 32)
 @property run_umlal2_v4s_d3_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_umlal2", 32)
@@ -23096,14 +23504,17 @@ rule umlal2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E608000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_umlal_v2d_d1_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v1.2d, v1.2s, v2.2s
 @ensure lanes("full_umlal", 64)
 @property run_umlal_v2d_d2_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v2.2d, v1.2s, v2.2s
 @ensure lanes("full_umlal", 64)
 @property run_umlal_v2d_d3_128 neon
+@prove words full_umlal
 @given a0, a1, b0, b1
 @when umlal v3.2d, v1.2s, v2.2s
 @ensure lanes("full_umlal", 64)
@@ -23119,14 +23530,17 @@ rule umlal o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA08000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlal2_v2d_d1_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_umlal2", 64)
 @property run_umlal2_v2d_d2_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_umlal2", 64)
 @property run_umlal2_v2d_d3_128 neon
+@prove words full_umlal2
 @given a0, a1, b0, b1
 @when umlal2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_umlal2", 64)
@@ -23142,14 +23556,17 @@ rule umlal2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x6EA08000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl_v8h_d1_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_umlsl", 16)
 @property run_umlsl_v8h_d2_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_umlsl", 16)
 @property run_umlsl_v8h_d3_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_umlsl", 16)
@@ -23165,14 +23582,17 @@ rule umlsl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E20A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl2_v8h_d1_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_umlsl2", 16)
 @property run_umlsl2_v8h_d2_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_umlsl2", 16)
 @property run_umlsl2_v8h_d3_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_umlsl2", 16)
@@ -23188,14 +23608,17 @@ rule umlsl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E20A000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl_v4s_d1_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_umlsl", 32)
 @property run_umlsl_v4s_d2_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_umlsl", 32)
 @property run_umlsl_v4s_d3_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_umlsl", 32)
@@ -23211,14 +23634,17 @@ rule umlsl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E60A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl2_v4s_d1_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_umlsl2", 32)
 @property run_umlsl2_v4s_d2_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_umlsl2", 32)
 @property run_umlsl2_v4s_d3_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_umlsl2", 32)
@@ -23234,14 +23660,17 @@ rule umlsl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E60A000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl_v2d_d1_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_umlsl", 64)
 @property run_umlsl_v2d_d2_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_umlsl", 64)
 @property run_umlsl_v2d_d3_128 neon
+@prove words full_umlsl
 @given a0, a1, b0, b1
 @when umlsl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_umlsl", 64)
@@ -23257,14 +23686,17 @@ rule umlsl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA0A000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umlsl2_v2d_d1_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_umlsl2", 64)
 @property run_umlsl2_v2d_d2_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_umlsl2", 64)
 @property run_umlsl2_v2d_d3_128 neon
+@prove words full_umlsl2
 @given a0, a1, b0, b1
 @when umlsl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_umlsl2", 64)
@@ -23291,14 +23723,17 @@ rule ummla o0:v4s, o1:v16b, o2:v16b => emit 4, 0x6E80A400 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_umull_v8h_d1_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v1.8h, v1.8b, v2.8b
 @ensure lanes("full_umull", 16)
 @property run_umull_v8h_d2_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v2.8h, v1.8b, v2.8b
 @ensure lanes("full_umull", 16)
 @property run_umull_v8h_d3_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v3.8h, v1.8b, v2.8b
 @ensure lanes("full_umull", 16)
@@ -23314,14 +23749,17 @@ rule umull o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E20C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umull2_v8h_d1_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_umull2", 16)
 @property run_umull2_v8h_d2_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_umull2", 16)
 @property run_umull2_v8h_d3_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_umull2", 16)
@@ -23337,14 +23775,17 @@ rule umull2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E20C000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_umull_v4s_d1_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v1.4s, v1.4h, v2.4h
 @ensure lanes("full_umull", 32)
 @property run_umull_v4s_d2_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v2.4s, v1.4h, v2.4h
 @ensure lanes("full_umull", 32)
 @property run_umull_v4s_d3_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v3.4s, v1.4h, v2.4h
 @ensure lanes("full_umull", 32)
@@ -23360,14 +23801,17 @@ rule umull o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E60C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umull2_v4s_d1_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_umull2", 32)
 @property run_umull2_v4s_d2_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_umull2", 32)
 @property run_umull2_v4s_d3_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_umull2", 32)
@@ -23383,14 +23827,17 @@ rule umull2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E60C000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_umull_v2d_d1_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v1.2d, v1.2s, v2.2s
 @ensure lanes("full_umull", 64)
 @property run_umull_v2d_d2_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v2.2d, v1.2s, v2.2s
 @ensure lanes("full_umull", 64)
 @property run_umull_v2d_d3_128 neon
+@prove words full_umull
 @given a0, a1, b0, b1
 @when umull v3.2d, v1.2s, v2.2s
 @ensure lanes("full_umull", 64)
@@ -23406,14 +23853,17 @@ rule umull o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA0C000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_umull2_v2d_d1_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_umull2", 64)
 @property run_umull2_v2d_d2_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_umull2", 64)
 @property run_umull2_v2d_d3_128 neon
+@prove words full_umull2
 @given a0, a1, b0, b1
 @when umull2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_umull2", 64)
@@ -23974,10 +24424,12 @@ rule uqxtn o0:sreg, o1:freg => emit 4, 0x7EA14800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn_v8b_d1_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v1.8b, v2.8h
 @ensure lanes("short_uqxtn", 8)
 @property run_uqxtn_v8b_d2_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v2.8b, v2.8h
 @ensure lanes("short_uqxtn", 8)
@@ -23992,10 +24444,12 @@ rule uqxtn o0:v8b, o1:v8h => emit 4, 0x2E214800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn2_v16b_d1_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v1.16b, v2.8h
 @ensure lanes("full_uqxtn2", 8)
 @property run_uqxtn2_v16b_d2_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v2.16b, v2.8h
 @ensure lanes("full_uqxtn2", 8)
@@ -24010,10 +24464,12 @@ rule uqxtn2 o0:v16b, o1:v8h => emit 4, 0x6E214800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn_v4h_d1_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v1.4h, v2.4s
 @ensure lanes("short_uqxtn", 16)
 @property run_uqxtn_v4h_d2_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v2.4h, v2.4s
 @ensure lanes("short_uqxtn", 16)
@@ -24028,10 +24484,12 @@ rule uqxtn o0:v4h, o1:v4s => emit 4, 0x2E614800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn2_v8h_d1_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v1.8h, v2.4s
 @ensure lanes("full_uqxtn2", 16)
 @property run_uqxtn2_v8h_d2_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v2.8h, v2.4s
 @ensure lanes("full_uqxtn2", 16)
@@ -24046,10 +24504,12 @@ rule uqxtn2 o0:v8h, o1:v4s => emit 4, 0x6E614800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn_v2s_d1_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v1.2s, v2.2d
 @ensure lanes("short_uqxtn", 32)
 @property run_uqxtn_v2s_d2_128 neon
+@prove words short_uqxtn
 @given a0, a1, b0, b1
 @when uqxtn v2.2s, v2.2d
 @ensure lanes("short_uqxtn", 32)
@@ -24064,10 +24524,12 @@ rule uqxtn o0:v2s, o1:v2d => emit 4, 0x2EA14800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_uqxtn2_v4s_d1_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v1.4s, v2.2d
 @ensure lanes("full_uqxtn2", 32)
 @property run_uqxtn2_v4s_d2_128 neon
+@prove words full_uqxtn2
 @given a0, a1, b0, b1
 @when uqxtn2 v2.4s, v2.2d
 @ensure lanes("full_uqxtn2", 32)
@@ -24741,14 +25203,17 @@ rule usqadd o0:v2d, o1:v2d => emit 4, 0x6EE03800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @ensure size == 4
 @ensure little == reference
 @property run_usubl_v8h_d1_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v1.8h, v1.8b, v2.8b
 @ensure lanes("full_usubl", 16)
 @property run_usubl_v8h_d2_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v2.8h, v1.8b, v2.8b
 @ensure lanes("full_usubl", 16)
 @property run_usubl_v8h_d3_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v3.8h, v1.8b, v2.8b
 @ensure lanes("full_usubl", 16)
@@ -24764,14 +25229,17 @@ rule usubl o0:v8h, o1:v8b, o2:v8b => emit 4, 0x2E202000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubl2_v8h_d1_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v1.8h, v1.16b, v2.16b
 @ensure lanes("full_usubl2", 16)
 @property run_usubl2_v8h_d2_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v2.8h, v1.16b, v2.16b
 @ensure lanes("full_usubl2", 16)
 @property run_usubl2_v8h_d3_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v3.8h, v1.16b, v2.16b
 @ensure lanes("full_usubl2", 16)
@@ -24787,14 +25255,17 @@ rule usubl2 o0:v8h, o1:v16b, o2:v16b => emit 4, 0x6E202000 | (o0 & 0x1F) | ((o1 
 @ensure size == 4
 @ensure little == reference
 @property run_usubl_v4s_d1_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v1.4s, v1.4h, v2.4h
 @ensure lanes("full_usubl", 32)
 @property run_usubl_v4s_d2_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v2.4s, v1.4h, v2.4h
 @ensure lanes("full_usubl", 32)
 @property run_usubl_v4s_d3_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v3.4s, v1.4h, v2.4h
 @ensure lanes("full_usubl", 32)
@@ -24810,14 +25281,17 @@ rule usubl o0:v4s, o1:v4h, o2:v4h => emit 4, 0x2E602000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubl2_v4s_d1_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v1.4s, v1.8h, v2.8h
 @ensure lanes("full_usubl2", 32)
 @property run_usubl2_v4s_d2_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v2.4s, v1.8h, v2.8h
 @ensure lanes("full_usubl2", 32)
 @property run_usubl2_v4s_d3_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v3.4s, v1.8h, v2.8h
 @ensure lanes("full_usubl2", 32)
@@ -24833,14 +25307,17 @@ rule usubl2 o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E602000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_usubl_v2d_d1_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v1.2d, v1.2s, v2.2s
 @ensure lanes("full_usubl", 64)
 @property run_usubl_v2d_d2_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v2.2d, v1.2s, v2.2s
 @ensure lanes("full_usubl", 64)
 @property run_usubl_v2d_d3_128 neon
+@prove words full_usubl
 @given a0, a1, b0, b1
 @when usubl v3.2d, v1.2s, v2.2s
 @ensure lanes("full_usubl", 64)
@@ -24856,14 +25333,17 @@ rule usubl o0:v2d, o1:v2s, o2:v2s => emit 4, 0x2EA02000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubl2_v2d_d1_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v1.2d, v1.4s, v2.4s
 @ensure lanes("full_usubl2", 64)
 @property run_usubl2_v2d_d2_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v2.2d, v1.4s, v2.4s
 @ensure lanes("full_usubl2", 64)
 @property run_usubl2_v2d_d3_128 neon
+@prove words full_usubl2
 @given a0, a1, b0, b1
 @when usubl2 v3.2d, v1.4s, v2.4s
 @ensure lanes("full_usubl2", 64)
@@ -24879,14 +25359,17 @@ rule usubl2 o0:v2d, o1:v4s, o2:v4s => emit 4, 0x6EA02000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_usubw_v8h_d1_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v1.8h, v1.8h, v2.8b
 @ensure lanes("full_usubw", 16)
 @property run_usubw_v8h_d2_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v2.8h, v1.8h, v2.8b
 @ensure lanes("full_usubw", 16)
 @property run_usubw_v8h_d3_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v3.8h, v1.8h, v2.8b
 @ensure lanes("full_usubw", 16)
@@ -24902,14 +25385,17 @@ rule usubw o0:v8h, o1:v8h, o2:v8b => emit 4, 0x2E203000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubw2_v8h_d1_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v1.8h, v1.8h, v2.16b
 @ensure lanes("full_usubw2", 16)
 @property run_usubw2_v8h_d2_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v2.8h, v1.8h, v2.16b
 @ensure lanes("full_usubw2", 16)
 @property run_usubw2_v8h_d3_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v3.8h, v1.8h, v2.16b
 @ensure lanes("full_usubw2", 16)
@@ -24925,14 +25411,17 @@ rule usubw2 o0:v8h, o1:v8h, o2:v16b => emit 4, 0x6E203000 | (o0 & 0x1F) | ((o1 &
 @ensure size == 4
 @ensure little == reference
 @property run_usubw_v4s_d1_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v1.4s, v1.4s, v2.4h
 @ensure lanes("full_usubw", 32)
 @property run_usubw_v4s_d2_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v2.4s, v1.4s, v2.4h
 @ensure lanes("full_usubw", 32)
 @property run_usubw_v4s_d3_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v3.4s, v1.4s, v2.4h
 @ensure lanes("full_usubw", 32)
@@ -24948,14 +25437,17 @@ rule usubw o0:v4s, o1:v4s, o2:v4h => emit 4, 0x2E603000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubw2_v4s_d1_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v1.4s, v1.4s, v2.8h
 @ensure lanes("full_usubw2", 32)
 @property run_usubw2_v4s_d2_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v2.4s, v1.4s, v2.8h
 @ensure lanes("full_usubw2", 32)
 @property run_usubw2_v4s_d3_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v3.4s, v1.4s, v2.8h
 @ensure lanes("full_usubw2", 32)
@@ -24971,14 +25463,17 @@ rule usubw2 o0:v4s, o1:v4s, o2:v8h => emit 4, 0x6E603000 | (o0 & 0x1F) | ((o1 & 
 @ensure size == 4
 @ensure little == reference
 @property run_usubw_v2d_d1_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v1.2d, v1.2d, v2.2s
 @ensure lanes("full_usubw", 64)
 @property run_usubw_v2d_d2_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v2.2d, v1.2d, v2.2s
 @ensure lanes("full_usubw", 64)
 @property run_usubw_v2d_d3_128 neon
+@prove words full_usubw
 @given a0, a1, b0, b1
 @when usubw v3.2d, v1.2d, v2.2s
 @ensure lanes("full_usubw", 64)
@@ -24994,14 +25489,17 @@ rule usubw o0:v2d, o1:v2d, o2:v2s => emit 4, 0x2EA03000 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_usubw2_v2d_d1_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v1.2d, v1.2d, v2.4s
 @ensure lanes("full_usubw2", 64)
 @property run_usubw2_v2d_d2_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v2.2d, v1.2d, v2.4s
 @ensure lanes("full_usubw2", 64)
 @property run_usubw2_v2d_d3_128 neon
+@prove words full_usubw2
 @given a0, a1, b0, b1
 @when usubw2 v3.2d, v1.2d, v2.4s
 @ensure lanes("full_usubw2", 64)
@@ -25030,14 +25528,17 @@ rule usubw2 o0:v2d, o1:v2d, o2:v4s => emit 4, 0x6EA03000 | (o0 & 0x1F) | ((o1 & 
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp1_v8b_d1_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp1", 8)
 @property run_uzp1_v8b_d2_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp1", 8)
 @property run_uzp1_v8b_d3_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp1", 8)
@@ -25123,14 +25624,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp1_v4h_d1_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp1", 16)
 @property run_uzp1_v4h_d2_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp1", 16)
 @property run_uzp1_v4h_d3_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp1", 16)
@@ -25202,14 +25706,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp1_v2s_d1_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp1", 32)
 @property run_uzp1_v2s_d2_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp1", 32)
 @property run_uzp1_v2s_d3_128 neon
+@prove words short_uzp1
 @given a0, a1, b0, b1
 @when uzp1 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp1", 32)
@@ -25315,14 +25822,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp2_v8b_d1_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp2", 8)
 @property run_uzp2_v8b_d2_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp2", 8)
 @property run_uzp2_v8b_d3_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_uzp2", 8)
@@ -25408,14 +25918,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp2_v4h_d1_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp2", 16)
 @property run_uzp2_v4h_d2_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp2", 16)
 @property run_uzp2_v4h_d3_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_uzp2", 16)
@@ -25487,14 +26000,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_uzp2_v2s_d1_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp2", 32)
 @property run_uzp2_v2s_d2_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp2", 32)
 @property run_uzp2_v2s_d3_128 neon
+@prove words short_uzp2
 @given a0, a1, b0, b1
 @when uzp2 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_uzp2", 32)
@@ -25586,10 +26102,12 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_xtn_v8b_d1_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v1.8b, v2.8h
 @ensure lanes("short_xtn", 8)
 @property run_xtn_v8b_d2_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v2.8b, v2.8h
 @ensure lanes("short_xtn", 8)
@@ -25604,10 +26122,12 @@ rule xtn o0:v8b, o1:v8h => emit 4, 0x0E212800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @ensure size == 4
 @ensure little == reference
 @property run_xtn2_v16b_d1_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v1.16b, v2.8h
 @ensure lanes("full_xtn2", 8)
 @property run_xtn2_v16b_d2_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v2.16b, v2.8h
 @ensure lanes("full_xtn2", 8)
@@ -25622,10 +26142,12 @@ rule xtn2 o0:v16b, o1:v8h => emit 4, 0x4E212800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @ensure size == 4
 @ensure little == reference
 @property run_xtn_v4h_d1_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v1.4h, v2.4s
 @ensure lanes("short_xtn", 16)
 @property run_xtn_v4h_d2_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v2.4h, v2.4s
 @ensure lanes("short_xtn", 16)
@@ -25640,10 +26162,12 @@ rule xtn o0:v4h, o1:v4s => emit 4, 0x0E612800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @ensure size == 4
 @ensure little == reference
 @property run_xtn2_v8h_d1_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v1.8h, v2.4s
 @ensure lanes("full_xtn2", 16)
 @property run_xtn2_v8h_d2_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v2.8h, v2.4s
 @ensure lanes("full_xtn2", 16)
@@ -25658,10 +26182,12 @@ rule xtn2 o0:v8h, o1:v4s => emit 4, 0x4E612800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5
 @ensure size == 4
 @ensure little == reference
 @property run_xtn_v2s_d1_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v1.2s, v2.2d
 @ensure lanes("short_xtn", 32)
 @property run_xtn_v2s_d2_128 neon
+@prove words short_xtn
 @given a0, a1, b0, b1
 @when xtn v2.2s, v2.2d
 @ensure lanes("short_xtn", 32)
@@ -25676,10 +26202,12 @@ rule xtn o0:v2s, o1:v2d => emit 4, 0x0EA12800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @ensure size == 4
 @ensure little == reference
 @property run_xtn2_v4s_d1_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v1.4s, v2.2d
 @ensure lanes("full_xtn2", 32)
 @property run_xtn2_v4s_d2_128 neon
+@prove words full_xtn2
 @given a0, a1, b0, b1
 @when xtn2 v2.4s, v2.2d
 @ensure lanes("full_xtn2", 32)
@@ -25708,14 +26236,17 @@ rule xtn2 o0:v4s, o1:v2d => emit 4, 0x4EA12800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip1_v8b_d1_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_zip1", 8)
 @property run_zip1_v8b_d2_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_zip1", 8)
 @property run_zip1_v8b_d3_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_zip1", 8)
@@ -25801,14 +26332,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip1_v4h_d1_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_zip1", 16)
 @property run_zip1_v4h_d2_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_zip1", 16)
 @property run_zip1_v4h_d3_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_zip1", 16)
@@ -25880,14 +26414,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip1_v2s_d1_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_zip1", 32)
 @property run_zip1_v2s_d2_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_zip1", 32)
 @property run_zip1_v2s_d3_128 neon
+@prove words short_zip1
 @given a0, a1, b0, b1
 @when zip1 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_zip1", 32)
@@ -25993,14 +26530,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip2_v8b_d1_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v1.8b, v1.8b, v2.8b
 @ensure lanes("short_zip2", 8)
 @property run_zip2_v8b_d2_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v2.8b, v1.8b, v2.8b
 @ensure lanes("short_zip2", 8)
 @property run_zip2_v8b_d3_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v3.8b, v1.8b, v2.8b
 @ensure lanes("short_zip2", 8)
@@ -26086,14 +26626,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip2_v4h_d1_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v1.4h, v1.4h, v2.4h
 @ensure lanes("short_zip2", 16)
 @property run_zip2_v4h_d2_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v2.4h, v1.4h, v2.4h
 @ensure lanes("short_zip2", 16)
 @property run_zip2_v4h_d3_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v3.4h, v1.4h, v2.4h
 @ensure lanes("short_zip2", 16)
@@ -26165,14 +26708,17 @@ end
 @when emit 4, 0x4e183e60
 @ensure x0 == 0
 @property run_zip2_v2s_d1_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v1.2s, v1.2s, v2.2s
 @ensure lanes("short_zip2", 32)
 @property run_zip2_v2s_d2_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v2.2s, v1.2s, v2.2s
 @ensure lanes("short_zip2", 32)
 @property run_zip2_v2s_d3_128 neon
+@prove words short_zip2
 @given a0, a1, b0, b1
 @when zip2 v3.2s, v1.2s, v2.2s
 @ensure lanes("short_zip2", 32)

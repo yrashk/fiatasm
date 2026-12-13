@@ -223,6 +223,12 @@ def main():
         wide = '@property run_vpaddb_256 avx\n@prove words add'
         plant(directory, 'x64-ext.run_vpaddb_256', wide, wide.replace('words add','words sub'),
               'Z3 counterexample', 'means differs from plain')
+        for key, op, wrong in [('xtn2_v16b_d2', 'full_xtn2', 'short_xtn'),
+                               ('saddl_v8h_d1', 'full_saddl', 'full_uaddl')]:
+            name = f'run_{key}_128'
+            spec = f'@property {name} neon\n@prove words {op}'
+            plant(directory, 'a64-simd.' + name, spec, spec.replace(op, wrong),
+                  'Z3 counterexample', 'means differs from plain')
         xtn = 'rule xtn2 o0:v16b, o1:v8h => emit 4, 0x4E212800'
         plant(directory, 'a64-simd.run_xtn2_v16b_d2_128', xtn,
               xtn.replace('4E21', '0E21'), 'plain: lanes')
