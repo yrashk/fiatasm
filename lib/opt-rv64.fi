@@ -278,10 +278,20 @@ end
 @says "compare equal to zero directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_eq"
+@property exit_jeq_zero
+@given r0
+@exit taken
+@when jeq r0, 0, taken
+@ensure taken == select(old(r0) - 0, 0, 1)
 rule jeq a:reg, v, t => opt.rv64.jeq_imm a, v, t
 @says "register-register jeq with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_eq"
+@property exit_jeq_regs
+@given r0, r1
+@exit taken
+@when jeq r0, r1, taken
+@ensure taken == select(old(r0) - old(r1), 0, 1)
 rule jeq a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -323,10 +333,20 @@ end
 @says "compare not-equal to zero directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ne"
+@property exit_jne_zero
+@given r0
+@exit taken
+@when jne r0, 0, taken
+@ensure taken == select(old(r0) - 0, 1, 0)
 rule jne a:reg, v, t => opt.rv64.jne_imm a, v, t
 @says "register-register jne with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ne"
+@property exit_jne_regs
+@given r0, r1
+@exit taken
+@when jne r0, r1, taken
+@ensure taken == select(old(r0) - old(r1), 1, 0)
 rule jne a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -368,10 +388,20 @@ end
 @says "compare signed < 0 directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_lt"
+@property exit_jlt_zero
+@given r0
+@exit taken
+@when jlt r0, 0, taken
+@ensure taken == slt(old(r0), 0)
 rule jlt a:reg, v, t => opt.rv64.jlt_imm a, v, t
 @says "register-register jlt with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_lt"
+@property exit_jlt_regs
+@given r0, r1
+@exit taken
+@when jlt r0, r1, taken
+@ensure taken == slt(old(r0), old(r1))
 rule jlt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -407,10 +437,20 @@ end
 @says "compare signed >= 0 directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ge"
+@property exit_jge_zero
+@given r0
+@exit taken
+@when jge r0, 0, taken
+@ensure taken == 1 - slt(old(r0), 0)
 rule jge a:reg, v, t => opt.rv64.jge_imm a, v, t
 @says "register-register jge with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ge"
+@property exit_jge_regs
+@given r0, r1
+@exit taken
+@when jge r0, r1, taken
+@ensure taken == 1 - slt(old(r0), old(r1))
 rule jge a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -446,10 +486,20 @@ end
 @says "compare signed <= 0 directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_le"
+@property exit_jle_zero
+@given r0
+@exit taken
+@when jle r0, 0, taken
+@ensure taken == 1 - slt(0, old(r0))
 rule jle a:reg, v, t => opt.rv64.jle_imm a, v, t
 @says "register-register jle with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_le"
+@property exit_jle_regs
+@given r0, r1
+@exit taken
+@when jle r0, r1, taken
+@ensure taken == 1 - slt(old(r1), old(r0))
 rule jle a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -485,10 +535,20 @@ end
 @says "compare signed > 0 directly against x0 or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_gt"
+@property exit_jgt_zero
+@given r0
+@exit taken
+@when jgt r0, 0, taken
+@ensure taken == slt(0, old(r0))
 rule jgt a:reg, v, t => opt.rv64.jgt_imm a, v, t
 @says "register-register jgt with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_gt"
+@property exit_jgt_regs
+@given r0, r1
+@exit taken
+@when jgt r0, r1, taken
+@ensure taken == slt(old(r1), old(r0))
 rule jgt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -513,6 +573,11 @@ end
 @says "register-register jb pass-through with self/zero-RHS elision"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_b"
+@property exit_jb_regs
+@given r0, r1
+@exit taken
+@when jb r0, r1, taken
+@ensure taken == sltu(old(r0), old(r1))
 rule jb a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -540,6 +605,11 @@ end
 @says "register-register jae pass-through with self/zero-RHS fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ae"
+@property exit_jae_regs
+@given r0, r1
+@exit taken
+@when jae r0, r1, taken
+@ensure taken == 1 - sltu(old(r0), old(r1))
 rule jae a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -1393,6 +1463,13 @@ end
 @says "adjacent store-to-load forwarding: replace immediate reload with mov (or elide)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.forward"
+@property forward_word
+@given r0, r1
+@memory r2 0
+@when st [r2 + 0], r0
+@when ld r1, [r2 + 0]
+@ensure mem1 == old(r0)
+@ensure r1 == old(r0)
 rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]

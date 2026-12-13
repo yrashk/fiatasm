@@ -207,7 +207,8 @@ def declarations(path):
                 if tag != 'rule' or not ((prop.inputs or prop.target == 'bytes') and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                if (prop.memory or prop.branch or prop.trap) and prop.target.removeprefix('concrete-') != prop.arch:
+                if (prop.memory or prop.branch or prop.trap) and prop.target not in (
+                        prop.arch, 'concrete-' + prop.arch, 'opt-' + prop.arch):
                     raise ValueError('memory, branch and trap checks require native meanings')
                 if prop.oracle and (prop.target != 'bytes' or len(prop.when) != 1):
                     raise ValueError('LLVM oracle requires a single native byte property')

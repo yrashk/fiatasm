@@ -290,10 +290,20 @@ end
 @says "fuse compare-with-zero equal branch into single-instruction CBZ or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_eq"
+@property exit_jeq_zero
+@given r0
+@exit taken
+@when jeq r0, 0, taken
+@ensure taken == select(old(r0) - 0, 0, 1)
 rule jeq a:reg, v, t => opt.a64.jeq_imm a, v, t
 @says "register-register jeq with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.fold_jeq"
+@property exit_jeq_regs
+@given r0, r1
+@exit taken
+@when jeq r0, r1, taken
+@ensure taken == select(old(r0) - old(r1), 0, 1)
 rule jeq a:reg, rhs:reg, t
     opt.gk.qsame a, rhs
     if opt_q_same == 1
@@ -348,10 +358,20 @@ end
 @says "fuse compare-with-zero not-equal branch into single-instruction CBNZ or fold statically"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ne"
+@property exit_jne_zero
+@given r0
+@exit taken
+@when jne r0, 0, taken
+@ensure taken == select(old(r0) - 0, 1, 0)
 rule jne a:reg, v, t => opt.a64.jne_imm a, v, t
 @says "register-register jne with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ne"
+@property exit_jne_regs
+@given r0, r1
+@exit taken
+@when jne r0, r1, taken
+@ensure taken == select(old(r0) - old(r1), 1, 0)
 rule jne a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -389,9 +409,19 @@ rule opt.a64.jlt_imm a, v, t
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_lt"
+@property exit_jlt_zero
+@given r0
+@exit taken
+@when jlt r0, 0, taken
+@ensure taken == slt(old(r0), 0)
 rule jlt a:reg, v, t => opt.a64.jlt_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_lt"
+@property exit_jlt_regs
+@given r0, r1
+@exit taken
+@when jlt r0, r1, taken
+@ensure taken == slt(old(r0), old(r1))
 rule jlt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -423,9 +453,19 @@ rule opt.a64.jge_imm a, v, t
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_ge"
+@property exit_jge_zero
+@given r0
+@exit taken
+@when jge r0, 0, taken
+@ensure taken == 1 - slt(old(r0), 0)
 rule jge a:reg, v, t => opt.a64.jge_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.fold_jge"
+@property exit_jge_regs
+@given r0, r1
+@exit taken
+@when jge r0, r1, taken
+@ensure taken == 1 - slt(old(r0), old(r1))
 rule jge a:reg, rhs:reg, t
     opt.gk.qsame a, rhs
     if opt_q_same == 1
@@ -469,9 +509,19 @@ rule opt.a64.jle_imm a, v, t
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_le"
+@property exit_jle_zero
+@given r0
+@exit taken
+@when jle r0, 0, taken
+@ensure taken == 1 - slt(0, old(r0))
 rule jle a:reg, v, t => opt.a64.jle_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.fold_jle"
+@property exit_jle_regs
+@given r0, r1
+@exit taken
+@when jle r0, r1, taken
+@ensure taken == 1 - slt(old(r1), old(r0))
 rule jle a:reg, rhs:reg, t
     opt.gk.qsame a, rhs
     if opt_q_same == 1
@@ -515,9 +565,19 @@ rule opt.a64.jgt_imm a, v, t
 end
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_gt"
+@property exit_jgt_zero
+@given r0
+@exit taken
+@when jgt r0, 0, taken
+@ensure taken == slt(0, old(r0))
 rule jgt a:reg, v, t => opt.a64.jgt_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_gt"
+@property exit_jgt_regs
+@given r0, r1
+@exit taken
+@when jgt r0, r1, taken
+@ensure taken == slt(old(r1), old(r0))
 rule jgt a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -543,6 +603,11 @@ end
 @says "register-register jb pass-through with self/zero-RHS elision"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.compare_b"
+@property exit_jb_regs
+@given r0, r1
+@exit taken
+@when jb r0, r1, taken
+@ensure taken == sltu(old(r0), old(r1))
 rule jb a:reg, b:reg, t
     opt.gk.qsame a, b
     if opt_q_same == 1
@@ -572,6 +637,11 @@ end
 @says "register-register jae pass-through with self/zero-RHS fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.fold_jae"
+@property exit_jae_regs
+@given r0, r1
+@exit taken
+@when jae r0, r1, taken
+@ensure taken == 1 - sltu(old(r0), old(r1))
 rule jae a:reg, rhs:reg, t
     opt.gk.qsame a, rhs
     if opt_q_same == 1
@@ -1153,6 +1223,13 @@ end
 @says "fuse 64-bit load [p + 0] + pointer increment into single AArch64 LDR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_add_imm"
+@property post_ld_add_imm
+@given r0
+@memory r2 0
+@when ld r0, [r2 + 0]
+@when add r2, 8
+@ensure r2 == old(r2) + 8
+@ensure r0 == old(mem1) & 0xffffffffffffffff
 rule
     ld d:reg, [p:reg + 0]
     add p, v
@@ -1164,6 +1241,13 @@ end
 @says "keep 64-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_add_reg"
+@property post_ld_add_reg
+@given r0, r1
+@memory r2 0
+@when ld r0, [r2 + 0]
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure r0 == old(mem1) & 0xffffffffffffffff
 rule
     ld d:reg, [p:reg + 0]
     add p, r:reg
@@ -1177,6 +1261,13 @@ end
 @says "fuse 64-bit load [p + 0] + pointer decrement into single AArch64 LDR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_sub_imm"
+@property post_ld_sub_imm
+@given r0
+@memory r2 0
+@when ld r0, [r2 + 0]
+@when sub r2, 8
+@ensure r2 == old(r2) - 8
+@ensure r0 == old(mem1) & 0xffffffffffffffff
 rule
     ld d:reg, [p:reg + 0]
     sub p, v
@@ -1188,6 +1279,13 @@ end
 @says "keep 64-bit load + reg sub on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_sub_reg"
+@property post_ld_sub_reg
+@given r0, r1
+@memory r2 0
+@when ld r0, [r2 + 0]
+@when sub r2, r1
+@ensure r2 == old(r2) - old(r1)
+@ensure r0 == old(mem1) & 0xffffffffffffffff
 rule
     ld d:reg, [p:reg + 0]
     sub p, r:reg
@@ -1201,6 +1299,13 @@ end
 @says "fuse 64-bit store [p + 0] + pointer increment into single AArch64 STR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_add_imm"
+@property post_st_add_imm
+@given r0
+@memory r2 0
+@when st [r2 + 0], r0
+@when add r2, 8
+@ensure r2 == old(r2) + 8
+@ensure mem1 == (old(mem1) & 0x0) | (old(r0) & 0xffffffffffffffff)
 rule
     st [p:reg + 0], s:reg
     add p, v
@@ -1211,6 +1316,13 @@ end
 @says "keep 64-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_add_reg"
+@property post_st_add_reg
+@given r0, r1
+@memory r2 0
+@when st [r2 + 0], r0
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure mem1 == (old(mem1) & 0x0) | (old(r0) & 0xffffffffffffffff)
 rule
     st [p:reg + 0], s:reg
     add p, r:reg
@@ -1223,6 +1335,13 @@ end
 @says "fuse 64-bit store [p + 0] + pointer decrement into single AArch64 STR post-index"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_sub_imm"
+@property post_st_sub_imm
+@given r0
+@memory r2 0
+@when st [r2 + 0], r0
+@when sub r2, 8
+@ensure r2 == old(r2) - 8
+@ensure mem1 == (old(mem1) & 0x0) | (old(r0) & 0xffffffffffffffff)
 rule
     st [p:reg + 0], s:reg
     sub p, v
@@ -1233,6 +1352,13 @@ end
 @says "keep 64-bit store + reg sub on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post8_sub_reg"
+@property post_st_sub_reg
+@given r0, r1
+@memory r2 0
+@when st [r2 + 0], r0
+@when sub r2, r1
+@ensure r2 == old(r2) - old(r1)
+@ensure mem1 == (old(mem1) & 0x0) | (old(r0) & 0xffffffffffffffff)
 rule
     st [p:reg + 0], s:reg
     sub p, r:reg
@@ -1246,6 +1372,13 @@ end
 @from "Arm ARM A-profile, C6.2 LDRB (immediate, post-index): 0x38400400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post1_add_imm"
+@property post_ld1_add_imm
+@given r0
+@memory r2 0
+@when ld1 r0, [r2 + 0]
+@when add r2, 1
+@ensure r2 == old(r2) + 1
+@ensure r0 == old(mem1) & 0xff
 rule
     ld1 d:reg, [p:reg + 0]
     add p, v
@@ -1257,6 +1390,13 @@ end
 @says "keep 8-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post1_add_reg"
+@property post_ld1_add_reg
+@given r0, r1
+@memory r2 0
+@when ld1 r0, [r2 + 0]
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure r0 == old(mem1) & 0xff
 rule
     ld1 d:reg, [p:reg + 0]
     add p, r:reg
@@ -1271,6 +1411,13 @@ end
 @from "Arm ARM A-profile, C6.2 STRB (immediate, post-index): 0x38000400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post1_add_imm"
+@property post_st1_add_imm
+@given r0
+@memory r2 0
+@when st1 [r2 + 0], r0
+@when add r2, 1
+@ensure r2 == old(r2) + 1
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(r0) & 0xff)
 rule
     st1 [p:reg + 0], s:reg
     add p, v
@@ -1281,6 +1428,13 @@ end
 @says "keep 8-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post1_add_reg"
+@property post_st1_add_reg
+@given r0, r1
+@memory r2 0
+@when st1 [r2 + 0], r0
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(r0) & 0xff)
 rule
     st1 [p:reg + 0], s:reg
     add p, r:reg
@@ -1294,6 +1448,13 @@ end
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index, 32-bit): 0xB8400400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post4_add_imm"
+@property post_ld4_add_imm
+@given r0
+@memory r2 0
+@when ld4 r0, [r2 + 0]
+@when add r2, 4
+@ensure r2 == old(r2) + 4
+@ensure r0 == old(mem1) & 0xffffffff
 rule
     ld4 d:reg, [p:reg + 0]
     add p, v
@@ -1305,6 +1466,13 @@ end
 @says "keep 32-bit load + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post4_add_reg"
+@property post_ld4_add_reg
+@given r0, r1
+@memory r2 0
+@when ld4 r0, [r2 + 0]
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure r0 == old(mem1) & 0xffffffff
 rule
     ld4 d:reg, [p:reg + 0]
     add p, r:reg
@@ -1319,6 +1487,13 @@ end
 @from "Arm ARM A-profile, C6.2 STR (immediate, post-index, 32-bit): 0xB8000400 | (simm9<<12)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post4_add_imm"
+@property post_st4_add_imm
+@given r0
+@memory r2 0
+@when st4 [r2 + 0], r0
+@when add r2, 4
+@ensure r2 == old(r2) + 4
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(r0) & 0xffffffff)
 rule
     st4 [p:reg + 0], s:reg
     add p, v
@@ -1329,6 +1504,13 @@ end
 @says "keep 32-bit store + reg add on native path (outranks post-index imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.post4_add_reg"
+@property post_st4_add_reg
+@given r0, r1
+@memory r2 0
+@when st4 [r2 + 0], r0
+@when add r2, r1
+@ensure r2 == old(r2) + old(r1)
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(r0) & 0xffffffff)
 rule
     st4 [p:reg + 0], s:reg
     add p, r:reg
@@ -1559,6 +1741,13 @@ end
 @says "fuse adjacent 64-bit loads at consecutive 8-byte offsets into single LDP"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.pair"
+@property pair_load
+@given r0, r1
+@memory r2 0 pair
+@when ld r0, [r2 + 0]
+@when ld r1, [r2 + 8]
+@ensure r0 == old(mem1)
+@ensure r1 == old(mem2)
 rule
     ld d1:reg, [b:reg + o1]
     ld d2:reg, [b + o2]
@@ -1573,6 +1762,13 @@ end
 @says "fuse adjacent 64-bit stores at consecutive 8-byte offsets into single STP"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.pair"
+@property pair_store
+@given r0, r1
+@memory r2 0 pair
+@when st [r2 + 0], r0
+@when st [r2 + 8], r1
+@ensure mem1 == old(r0)
+@ensure mem2 == old(r1)
 rule
     st [b:reg + o1], s1:reg
     st [b + o2], s2:reg
@@ -1585,6 +1781,13 @@ end
 @says "adjacent store-to-load forwarding: replace immediate reload with mov (or elide)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.forward"
+@property forward_word
+@given r0, r1
+@memory r2 0
+@when st [r2 + 0], r0
+@when ld r1, [r2 + 0]
+@ensure mem1 == old(r0)
+@ensure r1 == old(r0)
 rule
     st [b:reg + o], s:reg
     ld d:reg, [b + o]
