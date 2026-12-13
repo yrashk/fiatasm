@@ -1239,6 +1239,8 @@ class Check:
 
         self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
+        if prop.target in runtime.TARGETS and 'fp_' in prop.ensure[0].args[0].value:
+            floating = True
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
         self.cache = {}
         self.generated = None

@@ -611,6 +611,10 @@ rule movmskps o0:reg32, o1:xmm => x.sse 1, 0, 0, 0x50, o0, o1
 @oracle llvm-x64 sqrtps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_sqrtps_128 sse
+@given a0, a1, b0, b1
+@when sqrtps xmm1, xmm2
+@ensure lanes("fp_src_sqrt", 32)
 rule sqrtps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x51, o0, o1
 @from "Intel SDM Vol 2A–2B (RSQRTPS, Intel XED SSE)"
 @property llvm_rsqrtps_xmm_xmm bytes
@@ -771,6 +775,10 @@ rule movmskpd o0:reg32, o1:xmm => x.sse 1, 0, 1, 0x50, o0, o1
 @oracle llvm-x64 sqrtpd xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_sqrtpd_128 sse
+@given a0, a1, b0, b1
+@when sqrtpd xmm1, xmm2
+@ensure lanes("fp_src_sqrt", 64)
 rule sqrtpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x51, o0, o1
 @from "Intel SDM Vol 2A–2B (ANDNPD, Intel XED SSE2)"
 @property llvm_andnpd_xmm_xmm bytes
@@ -1712,6 +1720,10 @@ rule cvtsd2si o0:reg, o1:xmm => x.sse 1, 1, 3, 0x2D, o0, o1
 @oracle llvm-x64 addps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_addps_128 sse
+@given a0, a1, b0, b1
+@when addps xmm1, xmm2
+@ensure lanes("fp_add", 32)
 rule addps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x58, o0, o1
 @from "Intel SDM Vol 2A–2B (MULPS, Intel XED SSE)"
 @property llvm_mulps_xmm_xmm bytes
@@ -1722,6 +1734,10 @@ rule addps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x58, o0, o1
 @oracle llvm-x64 mulps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_mulps_128 sse
+@given a0, a1, b0, b1
+@when mulps xmm1, xmm2
+@ensure lanes("fp_mul", 32)
 rule mulps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x59, o0, o1
 @from "Intel SDM Vol 2A–2B (CVTPS2PD, Intel XED SSE2)"
 @property llvm_cvtps2pd_xmm_xmm bytes
@@ -1752,6 +1768,10 @@ rule cvtdq2ps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5B, o0, o1
 @oracle llvm-x64 subps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_subps_128 sse
+@given a0, a1, b0, b1
+@when subps xmm1, xmm2
+@ensure lanes("fp_sub", 32)
 rule subps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5C, o0, o1
 @from "Intel SDM Vol 2A–2B (MINPS, Intel XED SSE)"
 @property llvm_minps_xmm_xmm bytes
@@ -1762,6 +1782,10 @@ rule subps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5C, o0, o1
 @oracle llvm-x64 minps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_minps_128 sse
+@given a0, a1, b0, b1
+@when minps xmm1, xmm2
+@ensure lanes("fp_x86min", 32)
 rule minps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5D, o0, o1
 @from "Intel SDM Vol 2A–2B (DIVPS, Intel XED SSE)"
 @property llvm_divps_xmm_xmm bytes
@@ -1772,6 +1796,10 @@ rule minps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5D, o0, o1
 @oracle llvm-x64 divps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_divps_128 sse
+@given a0, a1, b0, b1
+@when divps xmm1, xmm2
+@ensure lanes("fp_div", 32)
 rule divps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5E, o0, o1
 @from "Intel SDM Vol 2A–2B (MAXPS, Intel XED SSE)"
 @property llvm_maxps_xmm_xmm bytes
@@ -1782,6 +1810,10 @@ rule divps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5E, o0, o1
 @oracle llvm-x64 maxps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_maxps_128 sse
+@given a0, a1, b0, b1
+@when maxps xmm1, xmm2
+@ensure lanes("fp_x86max", 32)
 rule maxps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x5F, o0, o1
 @from "Intel SDM Vol 2A–2B (CVTSS2SD, Intel XED SSE2)"
 @property llvm_cvtss2sd_xmm_xmm bytes
@@ -1852,6 +1884,10 @@ rule cvtps2dq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5B, o0, o1
 @oracle llvm-x64 minpd xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_minpd_128 sse
+@given a0, a1, b0, b1
+@when minpd xmm1, xmm2
+@ensure lanes("fp_x86min", 64)
 rule minpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5D, o0, o1
 @from "Intel SDM Vol 2A–2B (MAXPD, Intel XED SSE2)"
 @property llvm_maxpd_xmm_xmm bytes
@@ -1862,6 +1898,10 @@ rule minpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5D, o0, o1
 @oracle llvm-x64 maxpd xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_maxpd_128 sse
+@given a0, a1, b0, b1
+@when maxpd xmm1, xmm2
+@ensure lanes("fp_x86max", 64)
 rule maxpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x5F, o0, o1
 @from "Intel SDM Vol 2A–2B (CVTSD2SS, Intel XED SSE2)"
 @property llvm_cvtsd2ss_xmm_xmm bytes

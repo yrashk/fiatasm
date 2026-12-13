@@ -190,6 +190,72 @@ def lane_body(op, w, xs, ys):
     return body
 
 
+def floating(arch, op, types):
+    t = types[0]
+    if arch == 'rv64':
+        if op not in ('vfadd.vv','vfsub.vv','vfmul.vv','vfdiv.vv','vfmin.vv','vfmax.vv'):
+            return []
+        model = op[2:-3]
+        if model in ('min','max'):
+            model = 'num'+model
+        return [s for bits,w in ((128,32),(256,64)) for s in
+                contract(op.replace('.','_'),'rvv',bits,op+' v1, v1, v2','fp_'+model,w)]
+    if arch == 'x64':
+        m = re.fullmatch(r'(v?)(add|sub|div|mul|min|max|sqrt)p([sd])',op)
+        if not m or t not in ('xmm','ymm'):
+            return []
+        vex,model,fmt = m.groups()
+        three = vex and model!='sqrt'
+        if types != [t]*(3 if three else 2):
+            return []
+        if model in ('min','max'):
+            model = 'x86'+model
+        if model == 'sqrt':
+            model = 'src_sqrt'
+        stmt = f'{op} {t}1, ' + (f'{t}1, ' if three else '') + f'{t}2'
+        return contract(op,'avx' if vex else 'sse',128 if t=='xmm' else 256,
+                        stmt,'fp_'+model,32 if fmt=='s' else 64)
+    if t not in ('v4s','v2d','zs','zd'):
+        return []
+    pred = types[1:2] == ['pm']
+    regs = types[2:] if pred else types[1:]
+    if regs not in ([t],[t,t]):
+        return []
+    if len(regs)==2:
+        models = {f'f{k}':k for k in ('add','sub','mul','div','min','max','divr','subr')}
+        models.update(fminnm='armmin', fmaxnm='armmax')
+    else:
+        models = dict(fabs='abs', fneg='neg', fsqrt='sqrt', scvtf='from_s', ucvtf='from_u')
+        for mode, suffix in enumerate('nzmpa'):
+            models['frint'+suffix] = f'round{mode}'
+            for sign in 'su':
+                models['fcvt'+suffix+sign] = f'to_{sign}{mode}'
+    if op not in models:
+        return []
+    target = 'merge' if pred else 'neon' if t.startswith('v') else 'sve'
+    a,b = (f'{t[0]}{i}.{t[1:]}' for i in (1,2))
+    stmt = f'{op} {a}, ' + ('p0.m, ' if pred else '') + (a+', ' if len(regs)==2 else '') + b
+    model = ('src_' if len(regs)==1 else '') + models[op]
+    return [line for size in ([128] if target=='neon' else [128,256])
+            for line in contract(f'{op}_{t}_{target}',target,size,stmt,'fp_'+model,32 if t[-1]=='s' else 64)]
+
+
+def wasm_float(op):
+    ty,_,name = op.partition('.')
+    if ty not in ('f32','f64','f32x4','f64x2'):
+        return []
+    names = {k:k for k in ('add','sub','mul','div','min','max','neg','abs','sqrt','copysign',
+                             'eq','ne','lt','le','gt','ge')}
+    names.update(nearest='round0',trunc='round1',floor='round2',ceil='round3')
+    if name not in names:
+        return []
+    simd = 'x' in ty
+    args = 'a0, a1, b0, b1' if simd else 'a0, b0'
+    model = ('simd_' if simd else '')+'fp_'+names[name]
+    return [f'@property run_{ty}_{name} wasm-vm','@given '+args,'@when '+op,
+            f'@ensure result("{model}", {ty[1:3]})']
+
+
 def attach(text, arch):
     out = []
     for line in text.splitlines(keepends=True):
@@ -204,10 +270,13 @@ def attach(text, arch):
                 props = riscv(op)
             else:
                 props = intel(op, types)
+            if not props:
+                props = floating(arch, op, types)
             if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
                 target = props[0].split()[-1]
                 model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
-                meaning = packed_body(target, model, int(width))
+                if not model.startswith('fp_'):
+                    meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')
             out.extend(s+'\n' for s in props)
@@ -217,7 +286,8 @@ def attach(text, arch):
 
 
 def wasm(op):
-    import re
+    if op.startswith(('f32','f64')):
+        return wasm_float(op)
     m = re.fullmatch(r'(i32|i64|v128|i8x16|i16x8|i32x4|i64x2)\.(\w+)',op)
     if not m:
         return []

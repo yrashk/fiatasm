@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const [hex, signature] = process.argv.slice(2);
 const [out, ...args] = signature.split(',');
-const load = {32:[0x28],64:[0x29],128:[0xfd,0]};
-const store = {32:[0x36],64:[0x37],128:[0xfd,11]};
+const load = {f32:[0x2a],f64:[0x2b],32:[0x28],64:[0x29],128:[0xfd,0]};
+const store = {f32:[0x38],f64:[0x39],32:[0x36],64:[0x37],128:[0xfd,11]};
 const body = [0, 0x41,32];  // no locals, result address
 for (const [i, width] of args.entries())
     body.push(0x41, i*16, ...load[width], 0,0);

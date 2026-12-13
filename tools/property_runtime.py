@@ -2,6 +2,7 @@
 
 import functools
 import property_vm
+import property_fp
 import shutil
 import struct
 import subprocess
@@ -90,6 +91,11 @@ def unpack(words):
     return sum(v << (64*i) for i, v in enumerate(words))
 
 
+def split_result(after,w):
+    value = unpack([after[f'd{i}'] for i in range(len(after))])
+    return [(value >> i) & ((1<<w)-1) for i in range(0,len(after)*64,w)]
+
+
 def lanes(target, op, w, before, after):
     """Lane zero starts at the least significant byte of the first word."""
     bits = 64 * len(after)
@@ -102,6 +108,19 @@ def lanes(target, op, w, before, after):
         y = [y[0]] * len(x)
     if target == 'rvi':
         y = [7] * len(x)
+    if op.startswith('fp_'):
+        model = op[3:]
+        source_only = model.startswith('src_')
+        model = model.removeprefix('src_')
+        for i,(a,b,actual) in enumerate(zip(x,y,split_result(after,w))):
+            if 'pred' in before and not before['pred'] & (1 << (i*w//8)) or i >= before.get('vl',len(x)):
+                if actual != a:
+                    return False
+                continue
+            expected = property_fp.packed(model,w,b if source_only else a,b)
+            if not property_fp.matches(model,w,expected,actual):
+                return False
+        return True
     if op in ('unary_rev','unary_rev16','unary_rev32','unary_rev64'):
         group = len(y) if op == 'unary_rev' else int(op[9:])//w
         result = [v for i in range(0,len(y),group) for v in reversed(y[i:i+group])]

@@ -1214,6 +1214,10 @@ rule vpcmpistrm o0:xmm, o1:xmm, imm => x.vex.i8 3, 0, 0, 1, 0x62, o0, 0, o1, imm
 @oracle llvm-x64 vaddpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vaddpd_128 avx
+@given a0, a1, b0, b1
+@when vaddpd xmm1, xmm1, xmm2
+@ensure lanes("fp_add", 64)
 rule vaddpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x58, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VADDPD, Intel XED AVX)"
 @property llvm_vaddpd_ymm_ymm_ymm bytes
@@ -1225,6 +1229,10 @@ rule vaddpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x58, o0, o1, o2
 @oracle llvm-x64 vaddpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vaddpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vaddpd ymm1, ymm1, ymm2
+@ensure lanes("fp_add", 64)
 rule vaddpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x58, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VADDPS, Intel XED AVX)"
 @property llvm_vaddps_xmm_xmm_xmm bytes
@@ -1236,6 +1244,10 @@ rule vaddpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x58, o0, o1, o2
 @oracle llvm-x64 vaddps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vaddps_128 avx
+@given a0, a1, b0, b1
+@when vaddps xmm1, xmm1, xmm2
+@ensure lanes("fp_add", 32)
 rule vaddps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x58, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VADDPS, Intel XED AVX)"
 @property llvm_vaddps_ymm_ymm_ymm bytes
@@ -1247,6 +1259,10 @@ rule vaddps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x58, o0, o1, o2
 @oracle llvm-x64 vaddps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vaddps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vaddps ymm1, ymm1, ymm2
+@ensure lanes("fp_add", 32)
 rule vaddps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x58, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VADDSD, Intel XED AVX)"
 @property llvm_vaddsd_xmm_xmm_xmm bytes
@@ -1770,6 +1786,10 @@ rule vcvtss2sd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 2, 0x5A, o0, o1, o2
 @oracle llvm-x64 vdivpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vdivpd_128 avx
+@given a0, a1, b0, b1
+@when vdivpd xmm1, xmm1, xmm2
+@ensure lanes("fp_div", 64)
 rule vdivpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5E, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VDIVPD, Intel XED AVX)"
 @property llvm_vdivpd_ymm_ymm_ymm bytes
@@ -1781,6 +1801,10 @@ rule vdivpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5E, o0, o1, o2
 @oracle llvm-x64 vdivpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vdivpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vdivpd ymm1, ymm1, ymm2
+@ensure lanes("fp_div", 64)
 rule vdivpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5E, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VDIVPS, Intel XED AVX)"
 @property llvm_vdivps_xmm_xmm_xmm bytes
@@ -1792,6 +1816,10 @@ rule vdivpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5E, o0, o1, o2
 @oracle llvm-x64 vdivps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vdivps_128 avx
+@given a0, a1, b0, b1
+@when vdivps xmm1, xmm1, xmm2
+@ensure lanes("fp_div", 32)
 rule vdivps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5E, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VDIVPS, Intel XED AVX)"
 @property llvm_vdivps_ymm_ymm_ymm bytes
@@ -1803,6 +1831,10 @@ rule vdivps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5E, o0, o1, o2
 @oracle llvm-x64 vdivps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vdivps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vdivps ymm1, ymm1, ymm2
+@ensure lanes("fp_div", 32)
 rule vdivps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5E, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VDIVSD, Intel XED AVX)"
 @property llvm_vdivsd_xmm_xmm_xmm bytes
@@ -2028,6 +2060,10 @@ rule vtestpd o0:ymm, o1:ymm => x.vex 2, 0, 1, 1, 0x0F, o0, 0, o1
 @oracle llvm-x64 vmaxpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmaxpd_128 avx
+@given a0, a1, b0, b1
+@when vmaxpd xmm1, xmm1, xmm2
+@ensure lanes("fp_x86max", 64)
 rule vmaxpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5F, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMAXPD, Intel XED AVX)"
 @property llvm_vmaxpd_ymm_ymm_ymm bytes
@@ -2039,6 +2075,10 @@ rule vmaxpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5F, o0, o1, o2
 @oracle llvm-x64 vmaxpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmaxpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vmaxpd ymm1, ymm1, ymm2
+@ensure lanes("fp_x86max", 64)
 rule vmaxpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5F, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMAXPS, Intel XED AVX)"
 @property llvm_vmaxps_xmm_xmm_xmm bytes
@@ -2050,6 +2090,10 @@ rule vmaxpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5F, o0, o1, o2
 @oracle llvm-x64 vmaxps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmaxps_128 avx
+@given a0, a1, b0, b1
+@when vmaxps xmm1, xmm1, xmm2
+@ensure lanes("fp_x86max", 32)
 rule vmaxps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5F, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMAXPS, Intel XED AVX)"
 @property llvm_vmaxps_ymm_ymm_ymm bytes
@@ -2061,6 +2105,10 @@ rule vmaxps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5F, o0, o1, o2
 @oracle llvm-x64 vmaxps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmaxps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vmaxps ymm1, ymm1, ymm2
+@ensure lanes("fp_x86max", 32)
 rule vmaxps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5F, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMAXSD, Intel XED AVX)"
 @property llvm_vmaxsd_xmm_xmm_xmm bytes
@@ -2094,6 +2142,10 @@ rule vmaxss o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 2, 0x5F, o0, o1, o2
 @oracle llvm-x64 vminpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vminpd_128 avx
+@given a0, a1, b0, b1
+@when vminpd xmm1, xmm1, xmm2
+@ensure lanes("fp_x86min", 64)
 rule vminpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5D, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMINPD, Intel XED AVX)"
 @property llvm_vminpd_ymm_ymm_ymm bytes
@@ -2105,6 +2157,10 @@ rule vminpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5D, o0, o1, o2
 @oracle llvm-x64 vminpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vminpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vminpd ymm1, ymm1, ymm2
+@ensure lanes("fp_x86min", 64)
 rule vminpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5D, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMINPS, Intel XED AVX)"
 @property llvm_vminps_xmm_xmm_xmm bytes
@@ -2116,6 +2172,10 @@ rule vminpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5D, o0, o1, o2
 @oracle llvm-x64 vminps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vminps_128 avx
+@given a0, a1, b0, b1
+@when vminps xmm1, xmm1, xmm2
+@ensure lanes("fp_x86min", 32)
 rule vminps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5D, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMINPS, Intel XED AVX)"
 @property llvm_vminps_ymm_ymm_ymm bytes
@@ -2127,6 +2187,10 @@ rule vminps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5D, o0, o1, o2
 @oracle llvm-x64 vminps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vminps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vminps ymm1, ymm1, ymm2
+@ensure lanes("fp_x86min", 32)
 rule vminps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5D, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMINSD, Intel XED AVX)"
 @property llvm_vminsd_xmm_xmm_xmm bytes
@@ -3369,6 +3433,10 @@ rule vrsqrtss o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 2, 0x52, o0, o1, o2
 @oracle llvm-x64 vsqrtpd xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsqrtpd_128 avx
+@given a0, a1, b0, b1
+@when vsqrtpd xmm1, xmm2
+@ensure lanes("fp_src_sqrt", 64)
 rule vsqrtpd o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x51, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (AVX) (VSQRTPD, Intel XED AVX)"
 @property llvm_vsqrtpd_ymm_ymm bytes
@@ -3379,6 +3447,10 @@ rule vsqrtpd o0:xmm, o1:xmm => x.vex 1, 0, 0, 1, 0x51, o0, 0, o1
 @oracle llvm-x64 vsqrtpd ymm{n0}, ymm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsqrtpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vsqrtpd ymm1, ymm2
+@ensure lanes("fp_src_sqrt", 64)
 rule vsqrtpd o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x51, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (AVX) (VSQRTPS, Intel XED AVX)"
 @property llvm_vsqrtps_xmm_xmm bytes
@@ -3389,6 +3461,10 @@ rule vsqrtpd o0:ymm, o1:ymm => x.vex 1, 0, 1, 1, 0x51, o0, 0, o1
 @oracle llvm-x64 vsqrtps xmm{n0}, xmm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsqrtps_128 avx
+@given a0, a1, b0, b1
+@when vsqrtps xmm1, xmm2
+@ensure lanes("fp_src_sqrt", 32)
 rule vsqrtps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x51, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (AVX) (VSQRTPS, Intel XED AVX)"
 @property llvm_vsqrtps_ymm_ymm bytes
@@ -3399,6 +3475,10 @@ rule vsqrtps o0:xmm, o1:xmm => x.vex 1, 0, 0, 0, 0x51, o0, 0, o1
 @oracle llvm-x64 vsqrtps ymm{n0}, ymm{n1}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsqrtps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vsqrtps ymm1, ymm2
+@ensure lanes("fp_src_sqrt", 32)
 rule vsqrtps o0:ymm, o1:ymm => x.vex 1, 0, 1, 0, 0x51, o0, 0, o1
 @from "Intel SDM Vol 2A–2C (AVX) (VSQRTSD, Intel XED AVX)"
 @property llvm_vsqrtsd_xmm_xmm_xmm bytes
@@ -3476,6 +3556,10 @@ rule vunpckhps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x15, o0, o1, o2
 @oracle llvm-x64 vsubpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsubpd_128 avx
+@given a0, a1, b0, b1
+@when vsubpd xmm1, xmm1, xmm2
+@ensure lanes("fp_sub", 64)
 rule vsubpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5C, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VSUBPD, Intel XED AVX)"
 @property llvm_vsubpd_ymm_ymm_ymm bytes
@@ -3487,6 +3571,10 @@ rule vsubpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x5C, o0, o1, o2
 @oracle llvm-x64 vsubpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsubpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vsubpd ymm1, ymm1, ymm2
+@ensure lanes("fp_sub", 64)
 rule vsubpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5C, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VSUBPS, Intel XED AVX)"
 @property llvm_vsubps_xmm_xmm_xmm bytes
@@ -3498,6 +3586,10 @@ rule vsubpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x5C, o0, o1, o2
 @oracle llvm-x64 vsubps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsubps_128 avx
+@given a0, a1, b0, b1
+@when vsubps xmm1, xmm1, xmm2
+@ensure lanes("fp_sub", 32)
 rule vsubps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5C, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VSUBPS, Intel XED AVX)"
 @property llvm_vsubps_ymm_ymm_ymm bytes
@@ -3509,6 +3601,10 @@ rule vsubps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x5C, o0, o1, o2
 @oracle llvm-x64 vsubps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vsubps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vsubps ymm1, ymm1, ymm2
+@ensure lanes("fp_sub", 32)
 rule vsubps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x5C, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VSUBSD, Intel XED AVX)"
 @property llvm_vsubsd_xmm_xmm_xmm bytes
@@ -3542,6 +3638,10 @@ rule vsubss o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 2, 0x5C, o0, o1, o2
 @oracle llvm-x64 vmulpd xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmulpd_128 avx
+@given a0, a1, b0, b1
+@when vmulpd xmm1, xmm1, xmm2
+@ensure lanes("fp_mul", 64)
 rule vmulpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x59, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMULPD, Intel XED AVX)"
 @property llvm_vmulpd_ymm_ymm_ymm bytes
@@ -3553,6 +3653,10 @@ rule vmulpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x59, o0, o1, o2
 @oracle llvm-x64 vmulpd ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmulpd_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vmulpd ymm1, ymm1, ymm2
+@ensure lanes("fp_mul", 64)
 rule vmulpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x59, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMULPS, Intel XED AVX)"
 @property llvm_vmulps_xmm_xmm_xmm bytes
@@ -3564,6 +3668,10 @@ rule vmulpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x59, o0, o1, o2
 @oracle llvm-x64 vmulps xmm{n0}, xmm{n1}, xmm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmulps_128 avx
+@given a0, a1, b0, b1
+@when vmulps xmm1, xmm1, xmm2
+@ensure lanes("fp_mul", 32)
 rule vmulps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x59, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMULPS, Intel XED AVX)"
 @property llvm_vmulps_ymm_ymm_ymm bytes
@@ -3575,6 +3683,10 @@ rule vmulps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x59, o0, o1, o2
 @oracle llvm-x64 vmulps ymm{n0}, ymm{n1}, ymm{n2}
 @ensure size == reference_size
 @ensure little == reference
+@property run_vmulps_256 avx
+@given a0, a1, a2, a3, b0, b1, b2, b3
+@when vmulps ymm1, ymm1, ymm2
+@ensure lanes("fp_mul", 32)
 rule vmulps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x59, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (AVX) (VMULSD, Intel XED AVX)"
 @property llvm_vmulsd_xmm_xmm_xmm bytes
