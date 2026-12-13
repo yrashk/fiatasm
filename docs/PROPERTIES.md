@@ -357,3 +357,19 @@ The NEON fixture loads V1 and V2 from the two inputs and sets V3 to the bitwise 
 ```
 
 Here V2 supplies eight 16-bit elements. The old low 64 bits must survive. Each old element supplies its low byte to the high half, in order. The negative control replaces XTN2 with XTN, which writes the low half and clears the high half. The checker also covers signed and unsigned widening, saturation, pairwise results and 64-bit permutations.
+
+## Exercise displacement limits and memory faults
+
+Declare a signed displacement matrix before the memory fixture. The runner adjusts the base for each displacement so that all effective addresses land on the same guarded word. For a post-indexed operation, keep the fixture offset at zero and check the final base separately.
+
+```fi
+@property edge_writeback_ldr_pre_64
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 disp
+@when ldr.pre x0, [x1 + disp]
+@ensure x0 == old(mem1)
+@ensure x1 == old(x1) + disp
+```
+
+To check an unmapped page, use a separate CPU-only property with `@assume x1 == 0`, a load or store through X1 and `@trap segv`. Each case runs in its own QEMU process. A mapped access must fail this property. The meaning engine has no page map, so these fault checks make no symbolic claim.

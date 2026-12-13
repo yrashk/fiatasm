@@ -27,6 +27,8 @@ QEMU = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
 TRAPS = {'x64': {'divide': signal.SIGFPE, 'illegal': signal.SIGILL},
          'a64': {'illegal': signal.SIGILL, 'brk': signal.SIGTRAP},
          'rv64': {'ebreak': signal.SIGTRAP}}
+for signals in TRAPS.values():
+    signals['segv'] = signal.SIGSEGV
 LLVM_TARGET = {'a64-simd': 'a64', 'a64-ext': 'a64', 'rv64-vec': 'rv64',
                'x64-ext': 'x64', 'x64-sse': 'x64', 'x64-avx512': 'x64'}
 GPR = {'reg': 'rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15'.split(),
@@ -46,7 +48,7 @@ class Property:
     when: list = field(default_factory=list)
     ensure: list = field(default_factory=list)
     memory: str = ''
-    offset: int = 0
+    offset: int | str = 0
     branch: str = ''
     via: str = ''
     encoding: bytes = b''
@@ -85,7 +87,8 @@ class Property:
             yield replace(self, name=self.name + '__' + '_'.join(choices),
                           inputs=list(dict.fromkeys(map(expand, self.inputs))),
                           assume=expressions(self.assume), when=list(map(expand, self.when)),
-                          ensure=expressions(self.ensure), memory=expand(self.memory), operands={})
+                          ensure=expressions(self.ensure), memory=expand(self.memory),
+                          offset=int(expand(str(self.offset)),0), operands={})
 
     @property
     def key(self):
@@ -160,11 +163,12 @@ def declarations(path):
                 if prop.memory or len(words) not in (1, 2):
                     raise ValueError('expected @memory BASE [OFFSET]')
                 prop.memory = words[0]
-                prop.offset = int(words[1], 0) if len(words) == 2 else 0
+                if len(words) == 2:
+                    prop.offset = words[1] if words[1] in prop.operands else int(words[1], 0)
                 for guard in ('mem0', prop.words[-1]):
                     prop.ensure.append(ast.parse(f'{guard} == old({guard})', mode='eval').body)
             elif tag == '@operand':
-                m = re.fullmatch(r'(\w+) in (\w+(?:, *\w+)*)', value)
+                m = re.fullmatch(r'(\w+) in (-?\w+(?:, *-?\w+)*)', value)
                 if not m or m[1] in prop.operands:
                     raise ValueError('expected @operand NAME in VALUE, VALUE, ...')
                 prop.operands[m[1]] = [v.strip() for v in m[2].split(',')]
@@ -207,7 +211,10 @@ def declarations(path):
                 if tag != 'rule' or not ((prop.inputs or prop.target == 'bytes') and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                if (prop.memory or prop.branch or prop.trap) and prop.target not in (
+                if prop.trap == 'segv':
+                    if prop.target != 'cpu-' + prop.arch or prop.memory or prop.branch:
+                        raise ValueError('segv requires a CPU-only property without a mapped fixture')
+                elif (prop.memory or prop.branch or prop.trap) and prop.target not in (
                         prop.arch, 'concrete-' + prop.arch, 'opt-' + prop.arch):
                     raise ValueError('memory, branch and trap checks require native meanings')
                 if prop.oracle and (prop.target != 'bytes' or len(prop.when) != 1):

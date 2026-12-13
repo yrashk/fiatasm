@@ -171,6 +171,8 @@ def main():
         iadd = 'rule OpIAdd ty, id, o2, o3 => emit 4, (5 << 16) | 128'
         plant(directory, 'spirv-ext.run_OpIAdd', iadd,
               iadd.replace('128', '130'), 'plain: result')
+        plant(directory, 'a64.unmapped_memory_ldr_64_load', '@when ldr x0, [x1 + 0]',
+              '@when ldr x0, [s4 + 0]', 'plain: expected segv trap')
         xtn = 'rule xtn2 o0:v16b, o1:v8h => emit 4, 0x4E212800'
         plant(directory, 'a64-simd.run_xtn2_v16b_d2_128', xtn,
               xtn.replace('4E21', '0E21'), 'plain: lanes')

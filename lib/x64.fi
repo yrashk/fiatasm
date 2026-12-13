@@ -264,6 +264,19 @@ means d = s
 @ensure rax == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@property edge_memory_mov_64_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov rax, [rcx + disp]
+@ensure rax == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
+@property unmapped_memory_mov_64_load cpu-x64
+@given rax, rcx
+@assume rcx == 0
+@when mov rax, [rcx + 0]
+@trap segv
 rule mov d:reg, [b:reg + o] => x.rm 0x48, 0x8B, d, b, o
 means d = load(8, b + o)
 
@@ -275,6 +288,19 @@ means d = load(8, b + o)
 @ensure mem1 == (old(mem1) & 0x0) | (old(rax) & 0xffffffffffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@property edge_memory_mov_64_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov [rcx + disp], rax
+@ensure mem1 == (old(mem1) & 0x0) | (old(rax) & 0xffffffffffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@property unmapped_memory_mov_64_store cpu-x64
+@given rax, rcx
+@assume rcx == 0
+@when mov [rcx + 0], rax
+@trap segv
 rule mov [b:reg + o], s:reg => x.rm 0x48, 0x89, s, b, o
 means store(8, b + o, s)
 
@@ -366,6 +392,14 @@ means d = s
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@property edge_memory_mov_32_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov eax, [rcx + disp]
+@ensure rax == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg32, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
 means d = load(4, b + o)
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
@@ -373,6 +407,14 @@ means d = load(4, b + o)
 @given rax
 @memory rcx 8
 @when mov [rcx + 8], eax
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@property edge_memory_mov_32_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov [rcx + disp], eax
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
@@ -406,6 +448,14 @@ means d = s
 @ensure rax == (old(rax) & 0xffffffffffff0000) | (old(mem1) & 0xffff)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@property edge_memory_mov_16_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov ax, [rcx + disp]
+@ensure rax == (old(rax) & 0xffffffffffff0000) | (old(mem1) & 0xffff)
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg16, [b:reg + o]
     emit 1, 0x66
     x.rm 0x40, 0x8B, d, b, o
@@ -416,6 +466,14 @@ means d = load(2, b + o)
 @given rax
 @memory rcx 8
 @when mov [rcx + 8], ax
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(rax) & 0xffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@property edge_memory_mov_16_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov [rcx + disp], ax
 @ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(rax) & 0xffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
@@ -449,6 +507,14 @@ means d = s
 @ensure rax == (old(rax) & 0xffffffffffffff00) | (old(mem1) & 0xff)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@property edge_memory_mov_8_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov al, [rcx + disp]
+@ensure rax == (old(rax) & 0xffffffffffffff00) | (old(mem1) & 0xff)
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg8, [b:reg + o] => x.rm 0x40, 0x8A, d, b, o
 means d = load(1, b + o)
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
@@ -456,6 +522,14 @@ means d = load(1, b + o)
 @given rax
 @memory rcx 8
 @when mov [rcx + 8], al
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@property edge_memory_mov_8_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov [rcx + disp], al
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
@@ -485,6 +559,14 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@property edge_memory_mov4_32_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov4 rax, [rcx + disp]
+@ensure rax == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov4 d:reg, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
 means d = load(4, b + o)
 @says "32-bit store of low dword of s"
@@ -493,6 +575,14 @@ means d = load(4, b + o)
 @given rax
 @memory rcx 8
 @when mov4 [rcx + 8], rax
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@property edge_memory_mov4_32_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov4 [rcx + disp], rax
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
@@ -507,6 +597,14 @@ means store(4, b + o, s)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@property edge_memory_mov1_8_store
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when mov1 [rcx + disp], rax
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov1 [b:reg + o], s:reg => x.rm 0x40, 0x88, s, b, o
 means store(1, b + o, s)
 @says "8-bit load zero-extended to 64 bits"
@@ -515,6 +613,14 @@ means store(1, b + o, s)
 @given rax
 @memory rcx 8
 @when movzx1 rax, [rcx + 8]
+@ensure rax == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
+@property edge_memory_movzx1_8_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when movzx1 rax, [rcx + disp]
 @ensure rax == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
