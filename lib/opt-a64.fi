@@ -107,6 +107,10 @@ end
 @says "elide self-move and intra-block redundant copy/same-constant move via ghost registers"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.constant"
+@property copy_word
+@given r0, r1
+@when mov r0, r1
+@ensure r0 == old(r1)
 rule mov d:reg, s:reg
     opt.gk.qsame d, s
     if opt_q_same == 1
@@ -181,6 +185,11 @@ end
 
 @says "invalidate ghost state on rem"
 @tested "opt.test.remainder"
+@property modulo
+@given r0, r1
+@assume r1 != 0
+@when rem r0, r1
+@ensure r0 == urem(old(r0), old(r1))
 rule rem d:reg, s:reg
     udiv t1, d, s
     msub d, t1, s, d
@@ -200,6 +209,10 @@ end
 @says "constant-fold shl when d holds a known block constant, else lsl + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.shl"
+@property shl_edge
+@given r0
+@when shl r0, 63
+@ensure r0 == old(r0) << 63
 rule shl d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -215,6 +228,10 @@ end
 @says "constant-fold shr when d holds a known non-negative constant, else lsr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.shr"
+@property shr_edge
+@given r0
+@when shr r0, 63
+@ensure r0 == old(r0) >> 63
 rule shr d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -235,6 +252,10 @@ end
 @says "constant-fold sar when d holds a known constant, else asr + ghost kill"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.sar"
+@property sar_edge
+@given r0
+@when sar r0, 63
+@ensure r0 == asr(old(r0), 63)
 rule sar d:reg, n
     opt.require_const n
     opt.gk.qconst d
@@ -556,10 +577,18 @@ end
 @says "add immediate: ghost constant fold or elide 0"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.add"
+@property add_imm
+@given r0
+@when add r0, 17
+@ensure r0 == old(r0) + 17
 rule add d:reg, v => opt.a64.add_imm d, v
 @says "add reg-reg: propagate known constant RHS, else 3-op ADD"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.add"
+@property add_regs
+@given r0, r1
+@when add r0, r1
+@ensure r0 == old(r0) + old(r1)
 rule add d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -590,10 +619,18 @@ end
 @says "sub immediate: ghost constant fold or elide 0"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.sub"
+@property sub_imm
+@given r0
+@when sub r0, 17
+@ensure r0 == old(r0) - 17
 rule sub d:reg, v => opt.a64.sub_imm d, v
 @says "sub reg-reg: zero on d==s, propagate known constant RHS, else 3-op SUB"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.sub"
+@property sub_regs
+@given r0, r1
+@when sub r0, r1
+@ensure r0 == old(r0) - old(r1)
 rule sub d:reg, s:reg
     if d == s
         set d, 0
@@ -688,10 +725,18 @@ end
 @says "single-instruction AND with AArch64 logical bitmask immediates and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.and"
+@property and_imm
+@given r0
+@when and r0, 17
+@ensure r0 == old(r0) & 17
 rule and d:reg, v => opt.a64.and_imm d, v
 @says "and reg-reg: elide d==s, propagate known constant RHS, else 3-op AND"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.and"
+@property and_regs
+@given r0, r1
+@when and r0, r1
+@ensure r0 == old(r0) & old(r1)
 rule and d:reg, s:reg
     if d == s
         fill 0
@@ -768,10 +813,18 @@ end
 @says "single-instruction ORR with AArch64 logical bitmask immediates and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.or"
+@property or_imm
+@given r0
+@when or r0, 17
+@ensure r0 == old(r0) | 17
 rule or d:reg, v => opt.a64.or_imm d, v
 @says "or reg-reg: elide d==s, propagate known constant RHS, else 3-op ORR"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.or"
+@property or_regs
+@given r0, r1
+@when or r0, r1
+@ensure r0 == old(r0) | old(r1)
 rule or d:reg, s:reg
     if d == s
         fill 0
@@ -835,10 +888,18 @@ end
 @says "single-instruction EOR with AArch64 logical bitmask immediates, MVN for -1, and ghost folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.xor"
+@property xor_imm
+@given r0
+@when xor r0, 17
+@ensure r0 == old(r0) ^ 17
 rule xor d:reg, v => opt.a64.xor_imm d, v
 @says "xor reg-reg: zero on d==s, propagate known constant RHS, else 3-op EOR"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.xor"
+@property xor_regs
+@given r0, r1
+@when xor r0, r1
+@ensure r0 == old(r0) ^ old(r1)
 rule xor d:reg, s:reg
     if d == s
         set d, 0
@@ -897,10 +958,18 @@ end
 @says "strength-reduce multiply by constant with ghost constant folding"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mul"
+@property mul_imm
+@given r0
+@when mul r0, 17
+@ensure r0 == old(r0) * 17
 rule mul d:reg, v => opt.a64.mul_imm d, v
 @says "mul reg-reg: propagate known constant RHS into shift/ADD-lsl, else 3-op MUL"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mul"
+@property mul_regs
+@given r0, r1
+@when mul r0, r1
+@ensure r0 == old(r0) * old(r1)
 rule mul d:reg, s:reg
     opt.gk.qconst s
     if opt_q_hit == 1
@@ -1226,6 +1295,11 @@ end
 @says "fuse zero-then-add copy idiom into a single mov (when d != s)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.copy"
+@property zero_add
+@given r0, r1
+@when set r0, 0
+@when add r0, r1
+@ensure r0 == old(r1)
 rule
     set d:reg, 0
     add d, s:reg
@@ -1236,6 +1310,11 @@ end
 @says "fuse 2-op mov d, s; add d, imm12 into 3-op AArch64 ADD d, s, imm12"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_add_imm"
+@property copy_add_imm
+@given r0, r1
+@when mov r0, r1
+@when add r0, 17
+@ensure r0 == old(r1) + 17
 rule
     mov d:reg, s:reg
     add d, v
@@ -1274,6 +1353,11 @@ end
 @says "fuse 2-op mov d, s; sub d, imm12 into 3-op AArch64 SUB d, s, imm12"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_sub_imm"
+@property copy_sub_imm
+@given r0, r1
+@when mov r0, r1
+@when sub r0, 17
+@ensure r0 == old(r1) - 17
 rule
     mov d:reg, s:reg
     sub d, v
@@ -1291,6 +1375,11 @@ end
 @says "fuse 2-op mov d, s; sub d, r into 3-op AArch64 SUB d, s, r (outranks imm shape)"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_sub_reg"
+@property copy_sub_regs
+@given r0, r1, r2
+@when mov r0, r1
+@when sub r0, r2
+@ensure r0 == old(r1) - old(r2)
 rule
     mov d:reg, s:reg
     sub d, r:reg
@@ -1306,6 +1395,11 @@ end
 @says "fuse mov d, s; and d, r into 3-op AArch64 AND d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_and_reg"
+@property copy_and_regs
+@given r0, r1, r2
+@when mov r0, r1
+@when and r0, r2
+@ensure r0 == old(r1) & old(r2)
 rule
     mov d:reg, s:reg
     and d, r:reg
@@ -1321,6 +1415,11 @@ end
 @says "fuse mov d, s; or d, r into 3-op AArch64 ORR d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_or_reg"
+@property copy_or_regs
+@given r0, r1, r2
+@when mov r0, r1
+@when or r0, r2
+@ensure r0 == old(r1) | old(r2)
 rule
     mov d:reg, s:reg
     or d, r:reg
@@ -1336,6 +1435,11 @@ end
 @says "fuse mov d, s; xor d, r into 3-op AArch64 EOR d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_xor_reg"
+@property copy_xor_regs
+@given r0, r1, r2
+@when mov r0, r1
+@when xor r0, r2
+@ensure r0 == old(r1) ^ old(r2)
 rule
     mov d:reg, s:reg
     xor d, r:reg
@@ -1351,6 +1455,11 @@ end
 @says "fuse mov d, s; mul d, r into 3-op AArch64 MUL d, s, r"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.mov_mul_reg"
+@property copy_mul_regs
+@given r0, r1, r2
+@when mov r0, r1
+@when mul r0, r2
+@ensure r0 == old(r1) * old(r2)
 rule
     mov d:reg, s:reg
     mul d, r:reg
@@ -1442,6 +1551,11 @@ end
 @says "elide dead first constant load when immediately overwritten"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
 @tested "opt.test.constant"
+@property replace_constant
+@given r0
+@when set r0, 3
+@when set r0, 17
+@ensure r0 == 17
 rule
     set d:reg, a
     set d, b
