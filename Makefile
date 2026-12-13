@@ -311,6 +311,7 @@ tileircheck: build/fiat0
 	python3 spikes/gen_isa_diff.py tileir
 isa: build/fiat0 build/fiat build/fiatm
 	python3 spikes/isa_diff.py
+	python3 spikes/operand_roundtrip.py
 	python3 spikes/gen_isa_diff.py
 aircheck: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) $(if $(AIR_LLVM_BIN),--llvm-bin "$(AIR_LLVM_BIN)")
