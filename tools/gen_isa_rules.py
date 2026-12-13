@@ -5840,6 +5840,7 @@ def ebpf_property(rule):
             f'@ensure word(0) >> 16 == {off}', f'@ensure word(4) == {imm}']
 
 
+@checked_immediates('bpf')
 def generate_ebpf(cache_dir=None, online=False):
     """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))

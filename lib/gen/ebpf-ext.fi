@@ -23,7 +23,10 @@
 @given a0, b0, mem
 @when sdiv r0, -7
 @ensure result("sdiv_imm", 64)
-rule sdiv d:reg, v => bpf.insn 0x37, d, 0, 1, v
+rule sdiv d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x37, d, 0, 1, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (SDIV64 reg: 0x3F, off=1)"
 @property fields_sdiv_reg bytes
 @given rd:u8, rs:u8
@@ -57,7 +60,10 @@ rule sdiv d:reg, s:reg => bpf.insn 0x3F, d, s, 1, 0
 @given a0, b0, mem
 @when smod r0, -7
 @ensure result("smod_imm", 64)
-rule smod d:reg, v => bpf.insn 0x97, d, 0, 1, v
+rule smod d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x97, d, 0, 1, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (SMOD64 reg: 0x9F, off=1)"
 @property fields_smod_reg bytes
 @given rd:u8, rs:u8
@@ -95,6 +101,7 @@ rule smod d:reg, s:reg => bpf.insn 0x9F, d, s, 1, 0
 @when movsx r0, r1, 8
 @ensure result("movsx", 64)
 rule movsx d:reg, s:reg, bits
+    bpf.require_imm bits
     assert (bits == 8) | (bits == 16) | (bits == 32)
     bpf.insn 0xBF, d, s, bits, 0
 end
@@ -116,7 +123,10 @@ end
 @given a0, b0, mem
 @when mul32 r0, -7
 @ensure result("mul_imm", 32)
-rule mul32 d:reg, v => bpf.insn 0x24, d, 0, 0, v
+rule mul32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x24, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL32 reg: 0x2C)"
 @property fields_mul32_reg bytes
 @given rd:u8, rs:u8
@@ -150,7 +160,10 @@ rule mul32 d:reg, s:reg => bpf.insn 0x2C, d, s, 0, 0
 @given a0, b0, mem
 @when div32 r0, -7
 @ensure result("div_imm", 32)
-rule div32 d:reg, v => bpf.insn 0x34, d, 0, 0, v
+rule div32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x34, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV32 reg: 0x3C)"
 @property fields_div32_reg bytes
 @given rd:u8, rs:u8
@@ -184,7 +197,10 @@ rule div32 d:reg, s:reg => bpf.insn 0x3C, d, s, 0, 0
 @given a0, b0, mem
 @when or32 r0, -7
 @ensure result("or_imm", 32)
-rule or32 d:reg, v => bpf.insn 0x44, d, 0, 0, v
+rule or32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x44, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR32 reg: 0x4C)"
 @property fields_or32_reg bytes
 @given rd:u8, rs:u8
@@ -218,7 +234,10 @@ rule or32 d:reg, s:reg => bpf.insn 0x4C, d, s, 0, 0
 @given a0, b0, mem
 @when and32 r0, -7
 @ensure result("and_imm", 32)
-rule and32 d:reg, v => bpf.insn 0x54, d, 0, 0, v
+rule and32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x54, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND32 reg: 0x5C)"
 @property fields_and32_reg bytes
 @given rd:u8, rs:u8
@@ -252,7 +271,10 @@ rule and32 d:reg, s:reg => bpf.insn 0x5C, d, s, 0, 0
 @given a0, b0, mem
 @when lsh32 r0, 7
 @ensure result("lsh_imm", 32)
-rule lsh32 d:reg, v => bpf.insn 0x64, d, 0, 0, v
+rule lsh32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x64, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH32 reg: 0x6C)"
 @property fields_lsh32_reg bytes
 @given rd:u8, rs:u8
@@ -286,7 +308,10 @@ rule lsh32 d:reg, s:reg => bpf.insn 0x6C, d, s, 0, 0
 @given a0, b0, mem
 @when rsh32 r0, 7
 @ensure result("rsh_imm", 32)
-rule rsh32 d:reg, v => bpf.insn 0x74, d, 0, 0, v
+rule rsh32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x74, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH32 reg: 0x7C)"
 @property fields_rsh32_reg bytes
 @given rd:u8, rs:u8
@@ -320,7 +345,10 @@ rule rsh32 d:reg, s:reg => bpf.insn 0x7C, d, s, 0, 0
 @given a0, b0, mem
 @when mod32 r0, -7
 @ensure result("mod_imm", 32)
-rule mod32 d:reg, v => bpf.insn 0x94, d, 0, 0, v
+rule mod32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x94, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOD32 reg: 0x9C)"
 @property fields_mod32_reg bytes
 @given rd:u8, rs:u8
@@ -354,7 +382,10 @@ rule mod32 d:reg, s:reg => bpf.insn 0x9C, d, s, 0, 0
 @given a0, b0, mem
 @when xor32 r0, -7
 @ensure result("xor_imm", 32)
-rule xor32 d:reg, v => bpf.insn 0xA4, d, 0, 0, v
+rule xor32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0xA4, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR32 reg: 0xAC)"
 @property fields_xor32_reg bytes
 @given rd:u8, rs:u8
@@ -388,7 +419,10 @@ rule xor32 d:reg, s:reg => bpf.insn 0xAC, d, s, 0, 0
 @given a0, b0, mem
 @when arsh32 r0, 7
 @ensure result("arsh_imm", 32)
-rule arsh32 d:reg, v => bpf.insn 0xC4, d, 0, 0, v
+rule arsh32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0xC4, d, 0, 0, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH32 reg: 0xCC)"
 @property fields_arsh32_reg bytes
 @given rd:u8, rs:u8
@@ -438,7 +472,10 @@ rule neg32 d:reg => bpf.insn 0x84, d, 0, 0, 0
 @given a0, b0, mem
 @when sdiv32 r0, -7
 @ensure result("sdiv_imm", 32)
-rule sdiv32 d:reg, v => bpf.insn 0x34, d, 0, 1, v
+rule sdiv32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x34, d, 0, 1, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (SDIV32 reg: 0x3C, off=1)"
 @property fields_sdiv32_reg bytes
 @given rd:u8, rs:u8
@@ -472,7 +509,10 @@ rule sdiv32 d:reg, s:reg => bpf.insn 0x3C, d, s, 1, 0
 @given a0, b0, mem
 @when smod32 r0, -7
 @ensure result("smod_imm", 32)
-rule smod32 d:reg, v => bpf.insn 0x94, d, 0, 1, v
+rule smod32 d:reg, v
+    bpf.require_imm v
+    bpf.insn 0x94, d, 0, 1, v
+end
 @from "RFC 9669, §4.1 Arithmetic Instructions (SMOD32 reg: 0x9C, off=1)"
 @property fields_smod32_reg bytes
 @given rd:u8, rs:u8
@@ -510,6 +550,7 @@ rule smod32 d:reg, s:reg => bpf.insn 0x9C, d, s, 1, 0
 @when movsx32 r0, r1, 8
 @ensure result("movsx", 32)
 rule movsx32 d:reg, s:reg, bits
+    bpf.require_imm bits
     assert (bits == 8) | (bits == 16)
     bpf.insn 0xBC, d, s, bits, 0
 end
@@ -678,7 +719,11 @@ rule bswap64 d:reg => bpf.insn 0xD7, d, 0, 0, 64
 @given a0, b0, mem
 @when jset r0, -7, $ + 16
 @ensure result("jset_imm", 64)
-rule jset d:reg, v, t => bpf.jcc 0x45, d, 0, v, t
+rule jset d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x45, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSET reg: 0x4D)"
 @property fields_jset_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -696,7 +741,10 @@ rule jset d:reg, v, t => bpf.jcc 0x45, d, 0, v, t
 @given a0, b0, mem
 @when jset r0, r1, $ + 16
 @ensure result("jset_reg", 64)
-rule jset d:reg, s:reg, t => bpf.jcc 0x4D, d, s, 0, t
+rule jset d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x4D, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGE imm: 0x75)"
 @property fields_jsge bytes
 @given rd:u8, k:u32, dist:u16
@@ -712,7 +760,11 @@ rule jset d:reg, s:reg, t => bpf.jcc 0x4D, d, s, 0, t
 @given a0, b0, mem
 @when jsge r0, -7, $ + 16
 @ensure result("jsge_imm", 64)
-rule jsge d:reg, v, t => bpf.jcc 0x75, d, 0, v, t
+rule jsge d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x75, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGE reg: 0x7D)"
 @property fields_jsge_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -730,7 +782,10 @@ rule jsge d:reg, v, t => bpf.jcc 0x75, d, 0, v, t
 @given a0, b0, mem
 @when jsge r0, r1, $ + 16
 @ensure result("jsge_reg", 64)
-rule jsge d:reg, s:reg, t => bpf.jcc 0x7D, d, s, 0, t
+rule jsge d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x7D, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLT imm: 0xC5)"
 @property fields_jslt bytes
 @given rd:u8, k:u32, dist:u16
@@ -746,7 +801,11 @@ rule jsge d:reg, s:reg, t => bpf.jcc 0x7D, d, s, 0, t
 @given a0, b0, mem
 @when jslt r0, -7, $ + 16
 @ensure result("jslt_imm", 64)
-rule jslt d:reg, v, t => bpf.jcc 0xC5, d, 0, v, t
+rule jslt d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xC5, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLT reg: 0xCD)"
 @property fields_jslt_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -764,7 +823,10 @@ rule jslt d:reg, v, t => bpf.jcc 0xC5, d, 0, v, t
 @given a0, b0, mem
 @when jslt r0, r1, $ + 16
 @ensure result("jslt_reg", 64)
-rule jslt d:reg, s:reg, t => bpf.jcc 0xCD, d, s, 0, t
+rule jslt d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xCD, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLE imm: 0xD5)"
 @property fields_jsle bytes
 @given rd:u8, k:u32, dist:u16
@@ -780,7 +842,11 @@ rule jslt d:reg, s:reg, t => bpf.jcc 0xCD, d, s, 0, t
 @given a0, b0, mem
 @when jsle r0, -7, $ + 16
 @ensure result("jsle_imm", 64)
-rule jsle d:reg, v, t => bpf.jcc 0xD5, d, 0, v, t
+rule jsle d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xD5, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLE reg: 0xDD)"
 @property fields_jsle_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -798,7 +864,10 @@ rule jsle d:reg, v, t => bpf.jcc 0xD5, d, 0, v, t
 @given a0, b0, mem
 @when jsle r0, r1, $ + 16
 @ensure result("jsle_reg", 64)
-rule jsle d:reg, s:reg, t => bpf.jcc 0xDD, d, s, 0, t
+rule jsle d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xDD, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JA32: 0x06, 32-bit imm offset)"
 @property fields_ja32 bytes
 @given dist:u32
@@ -813,6 +882,7 @@ rule jsle d:reg, s:reg, t => bpf.jcc 0xDD, d, s, 0, t
 @when ja32 $ + 16
 @ensure result("ja", 32)
 rule ja32 t
+    bpf.require_imm t
     let .d = t - ($ + 8)
     assert (.d & 7) == 0
     bpf.insn 0x06, 0, 0, 0, .d >> 3
@@ -832,7 +902,11 @@ end
 @given a0, b0, mem
 @when jeq32 r0, -7, $ + 16
 @ensure result("jeq_imm", 32)
-rule jeq32 d:reg, v, t => bpf.jcc 0x16, d, 0, v, t
+rule jeq32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x16, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JEQ32 reg: 0x1E)"
 @property fields_jeq32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -850,7 +924,10 @@ rule jeq32 d:reg, v, t => bpf.jcc 0x16, d, 0, v, t
 @given a0, b0, mem
 @when jeq32 r0, r1, $ + 16
 @ensure result("jeq_reg", 32)
-rule jeq32 d:reg, s:reg, t => bpf.jcc 0x1E, d, s, 0, t
+rule jeq32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x1E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JGT32 imm: 0x26)"
 @property fields_jgt32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -866,7 +943,11 @@ rule jeq32 d:reg, s:reg, t => bpf.jcc 0x1E, d, s, 0, t
 @given a0, b0, mem
 @when jgt32 r0, -7, $ + 16
 @ensure result("jgt_imm", 32)
-rule jgt32 d:reg, v, t => bpf.jcc 0x26, d, 0, v, t
+rule jgt32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x26, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JGT32 reg: 0x2E)"
 @property fields_jgt32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -884,7 +965,10 @@ rule jgt32 d:reg, v, t => bpf.jcc 0x26, d, 0, v, t
 @given a0, b0, mem
 @when jgt32 r0, r1, $ + 16
 @ensure result("jgt_reg", 32)
-rule jgt32 d:reg, s:reg, t => bpf.jcc 0x2E, d, s, 0, t
+rule jgt32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x2E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JGE32 imm: 0x36)"
 @property fields_jge32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -900,7 +984,11 @@ rule jgt32 d:reg, s:reg, t => bpf.jcc 0x2E, d, s, 0, t
 @given a0, b0, mem
 @when jge32 r0, -7, $ + 16
 @ensure result("jge_imm", 32)
-rule jge32 d:reg, v, t => bpf.jcc 0x36, d, 0, v, t
+rule jge32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x36, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JGE32 reg: 0x3E)"
 @property fields_jge32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -918,7 +1006,10 @@ rule jge32 d:reg, v, t => bpf.jcc 0x36, d, 0, v, t
 @given a0, b0, mem
 @when jge32 r0, r1, $ + 16
 @ensure result("jge_reg", 32)
-rule jge32 d:reg, s:reg, t => bpf.jcc 0x3E, d, s, 0, t
+rule jge32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x3E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSET32 imm: 0x46)"
 @property fields_jset32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -934,7 +1025,11 @@ rule jge32 d:reg, s:reg, t => bpf.jcc 0x3E, d, s, 0, t
 @given a0, b0, mem
 @when jset32 r0, -7, $ + 16
 @ensure result("jset_imm", 32)
-rule jset32 d:reg, v, t => bpf.jcc 0x46, d, 0, v, t
+rule jset32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x46, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSET32 reg: 0x4E)"
 @property fields_jset32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -952,7 +1047,10 @@ rule jset32 d:reg, v, t => bpf.jcc 0x46, d, 0, v, t
 @given a0, b0, mem
 @when jset32 r0, r1, $ + 16
 @ensure result("jset_reg", 32)
-rule jset32 d:reg, s:reg, t => bpf.jcc 0x4E, d, s, 0, t
+rule jset32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x4E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JNE32 imm: 0x56)"
 @property fields_jne32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -968,7 +1066,11 @@ rule jset32 d:reg, s:reg, t => bpf.jcc 0x4E, d, s, 0, t
 @given a0, b0, mem
 @when jne32 r0, -7, $ + 16
 @ensure result("jne_imm", 32)
-rule jne32 d:reg, v, t => bpf.jcc 0x56, d, 0, v, t
+rule jne32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x56, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JNE32 reg: 0x5E)"
 @property fields_jne32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -986,7 +1088,10 @@ rule jne32 d:reg, v, t => bpf.jcc 0x56, d, 0, v, t
 @given a0, b0, mem
 @when jne32 r0, r1, $ + 16
 @ensure result("jne_reg", 32)
-rule jne32 d:reg, s:reg, t => bpf.jcc 0x5E, d, s, 0, t
+rule jne32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x5E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGT32 imm: 0x66)"
 @property fields_jsgt32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1002,7 +1107,11 @@ rule jne32 d:reg, s:reg, t => bpf.jcc 0x5E, d, s, 0, t
 @given a0, b0, mem
 @when jsgt32 r0, -7, $ + 16
 @ensure result("jsgt_imm", 32)
-rule jsgt32 d:reg, v, t => bpf.jcc 0x66, d, 0, v, t
+rule jsgt32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x66, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGT32 reg: 0x6E)"
 @property fields_jsgt32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1020,7 +1129,10 @@ rule jsgt32 d:reg, v, t => bpf.jcc 0x66, d, 0, v, t
 @given a0, b0, mem
 @when jsgt32 r0, r1, $ + 16
 @ensure result("jsgt_reg", 32)
-rule jsgt32 d:reg, s:reg, t => bpf.jcc 0x6E, d, s, 0, t
+rule jsgt32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x6E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGE32 imm: 0x76)"
 @property fields_jsge32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1036,7 +1148,11 @@ rule jsgt32 d:reg, s:reg, t => bpf.jcc 0x6E, d, s, 0, t
 @given a0, b0, mem
 @when jsge32 r0, -7, $ + 16
 @ensure result("jsge_imm", 32)
-rule jsge32 d:reg, v, t => bpf.jcc 0x76, d, 0, v, t
+rule jsge32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0x76, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSGE32 reg: 0x7E)"
 @property fields_jsge32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1054,7 +1170,10 @@ rule jsge32 d:reg, v, t => bpf.jcc 0x76, d, 0, v, t
 @given a0, b0, mem
 @when jsge32 r0, r1, $ + 16
 @ensure result("jsge_reg", 32)
-rule jsge32 d:reg, s:reg, t => bpf.jcc 0x7E, d, s, 0, t
+rule jsge32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0x7E, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JLT32 imm: 0xA6)"
 @property fields_jlt32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1070,7 +1189,11 @@ rule jsge32 d:reg, s:reg, t => bpf.jcc 0x7E, d, s, 0, t
 @given a0, b0, mem
 @when jlt32 r0, -7, $ + 16
 @ensure result("jlt_imm", 32)
-rule jlt32 d:reg, v, t => bpf.jcc 0xA6, d, 0, v, t
+rule jlt32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xA6, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JLT32 reg: 0xAE)"
 @property fields_jlt32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1088,7 +1211,10 @@ rule jlt32 d:reg, v, t => bpf.jcc 0xA6, d, 0, v, t
 @given a0, b0, mem
 @when jlt32 r0, r1, $ + 16
 @ensure result("jlt_reg", 32)
-rule jlt32 d:reg, s:reg, t => bpf.jcc 0xAE, d, s, 0, t
+rule jlt32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xAE, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JLE32 imm: 0xB6)"
 @property fields_jle32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1104,7 +1230,11 @@ rule jlt32 d:reg, s:reg, t => bpf.jcc 0xAE, d, s, 0, t
 @given a0, b0, mem
 @when jle32 r0, -7, $ + 16
 @ensure result("jle_imm", 32)
-rule jle32 d:reg, v, t => bpf.jcc 0xB6, d, 0, v, t
+rule jle32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xB6, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JLE32 reg: 0xBE)"
 @property fields_jle32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1122,7 +1252,10 @@ rule jle32 d:reg, v, t => bpf.jcc 0xB6, d, 0, v, t
 @given a0, b0, mem
 @when jle32 r0, r1, $ + 16
 @ensure result("jle_reg", 32)
-rule jle32 d:reg, s:reg, t => bpf.jcc 0xBE, d, s, 0, t
+rule jle32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xBE, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLT32 imm: 0xC6)"
 @property fields_jslt32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1138,7 +1271,11 @@ rule jle32 d:reg, s:reg, t => bpf.jcc 0xBE, d, s, 0, t
 @given a0, b0, mem
 @when jslt32 r0, -7, $ + 16
 @ensure result("jslt_imm", 32)
-rule jslt32 d:reg, v, t => bpf.jcc 0xC6, d, 0, v, t
+rule jslt32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xC6, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLT32 reg: 0xCE)"
 @property fields_jslt32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1156,7 +1293,10 @@ rule jslt32 d:reg, v, t => bpf.jcc 0xC6, d, 0, v, t
 @given a0, b0, mem
 @when jslt32 r0, r1, $ + 16
 @ensure result("jslt_reg", 32)
-rule jslt32 d:reg, s:reg, t => bpf.jcc 0xCE, d, s, 0, t
+rule jslt32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xCE, d, s, 0, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLE32 imm: 0xD6)"
 @property fields_jsle32 bytes
 @given rd:u8, k:u32, dist:u16
@@ -1172,7 +1312,11 @@ rule jslt32 d:reg, s:reg, t => bpf.jcc 0xCE, d, s, 0, t
 @given a0, b0, mem
 @when jsle32 r0, -7, $ + 16
 @ensure result("jsle_imm", 32)
-rule jsle32 d:reg, v, t => bpf.jcc 0xD6, d, 0, v, t
+rule jsle32 d:reg, v, t
+    bpf.require_imm v
+    bpf.require_imm t
+    bpf.jcc 0xD6, d, 0, v, t
+end
 @from "RFC 9669, §4.3 Jump Instructions (JSLE32 reg: 0xDE)"
 @property fields_jsle32_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1190,7 +1334,10 @@ rule jsle32 d:reg, v, t => bpf.jcc 0xD6, d, 0, v, t
 @given a0, b0, mem
 @when jsle32 r0, r1, $ + 16
 @ensure result("jsle_reg", 32)
-rule jsle32 d:reg, s:reg, t => bpf.jcc 0xDE, d, s, 0, t
+rule jsle32 d:reg, s:reg, t
+    bpf.require_imm t
+    bpf.jcc 0xDE, d, s, 0, t
+end
 
 ; ---- Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2) ----
 
@@ -1209,7 +1356,11 @@ rule jsle32 d:reg, s:reg, t => bpf.jcc 0xDE, d, s, 0, t
 @given a0, b0, mem
 @when stb [r10 + -8], -7
 @ensure result("stb", 64)
-rule stb [b:reg + o], v => bpf.insn 0x72, b, 0, o, v
+rule stb [b:reg + o], v
+    bpf.require_imm o
+    bpf.require_imm v
+    bpf.insn 0x72, b, 0, o, v
+end
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STH: 0x6A)"
 @property fields_sth bytes
 @given rd:u8, k:u32, dist:u16
@@ -1225,7 +1376,11 @@ rule stb [b:reg + o], v => bpf.insn 0x72, b, 0, o, v
 @given a0, b0, mem
 @when sth [r10 + -8], -7
 @ensure result("sth", 64)
-rule sth [b:reg + o], v => bpf.insn 0x6A, b, 0, o, v
+rule sth [b:reg + o], v
+    bpf.require_imm o
+    bpf.require_imm v
+    bpf.insn 0x6A, b, 0, o, v
+end
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STW: 0x62)"
 @property fields_stw bytes
 @given rd:u8, k:u32, dist:u16
@@ -1241,7 +1396,11 @@ rule sth [b:reg + o], v => bpf.insn 0x6A, b, 0, o, v
 @given a0, b0, mem
 @when stw [r10 + -8], -7
 @ensure result("stw", 64)
-rule stw [b:reg + o], v => bpf.insn 0x62, b, 0, o, v
+rule stw [b:reg + o], v
+    bpf.require_imm o
+    bpf.require_imm v
+    bpf.insn 0x62, b, 0, o, v
+end
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STDW: 0x7A)"
 @property fields_stdw bytes
 @given rd:u8, k:u32, dist:u16
@@ -1257,7 +1416,11 @@ rule stw [b:reg + o], v => bpf.insn 0x62, b, 0, o, v
 @given a0, b0, mem
 @when stdw [r10 + -8], -7
 @ensure result("stdw", 64)
-rule stdw [b:reg + o], v => bpf.insn 0x7A, b, 0, o, v
+rule stdw [b:reg + o], v
+    bpf.require_imm o
+    bpf.require_imm v
+    bpf.insn 0x7A, b, 0, o, v
+end
 @from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSB: 0x91)"
 @property fields_ldxsb bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1275,7 +1438,10 @@ rule stdw [b:reg + o], v => bpf.insn 0x7A, b, 0, o, v
 @given a0, b0, mem
 @when ldxsb r0, [r10 + -8]
 @ensure result("ldxsb", 64)
-rule ldxsb d:reg, [b:reg + o] => bpf.insn 0x91, d, b, o, 0
+rule ldxsb d:reg, [b:reg + o]
+    bpf.require_imm o
+    bpf.insn 0x91, d, b, o, 0
+end
 @from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSH: 0x89)"
 @property fields_ldxsh bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1293,7 +1459,10 @@ rule ldxsb d:reg, [b:reg + o] => bpf.insn 0x91, d, b, o, 0
 @given a0, b0, mem
 @when ldxsh r0, [r10 + -8]
 @ensure result("ldxsh", 64)
-rule ldxsh d:reg, [b:reg + o] => bpf.insn 0x89, d, b, o, 0
+rule ldxsh d:reg, [b:reg + o]
+    bpf.require_imm o
+    bpf.insn 0x89, d, b, o, 0
+end
 @from "RFC 9669, §5.2 Sign-Extension Load Operations (LDXSW: 0x81)"
 @property fields_ldxsw bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1311,7 +1480,10 @@ rule ldxsh d:reg, [b:reg + o] => bpf.insn 0x89, d, b, o, 0
 @given a0, b0, mem
 @when ldxsw r0, [r10 + -8]
 @ensure result("ldxsw", 64)
-rule ldxsw d:reg, [b:reg + o] => bpf.insn 0x81, d, b, o, 0
+rule ldxsw d:reg, [b:reg + o]
+    bpf.require_imm o
+    bpf.insn 0x81, d, b, o, 0
+end
 
 ; ---- 64-bit Atomic Operations (RFC 9669 §5.3, BPF_ATOMIC | BPF_DW | BPF_STX = 0xDB) ----
 
@@ -1332,7 +1504,10 @@ rule ldxsw d:reg, [b:reg + o] => bpf.insn 0x81, d, b, o, 0
 @given a0, b0, mem
 @when atomic.add [r10 + -8], r1
 @ensure result("atomic.add", 64)
-rule atomic.add [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x00
+rule atomic.add [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0x00
+end
 @from "RFC 9669, §5.3 Atomic Operations (atomic.or: 0xDB, imm=0x40)"
 @property fields_atomic_or_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1350,7 +1525,10 @@ rule atomic.add [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x00
 @given a0, b0, mem
 @when atomic.or [r10 + -8], r1
 @ensure result("atomic.or", 64)
-rule atomic.or [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x40
+rule atomic.or [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0x40
+end
 @from "RFC 9669, §5.3 Atomic Operations (atomic.and: 0xDB, imm=0x50)"
 @property fields_atomic_and_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1368,7 +1546,10 @@ rule atomic.or [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x40
 @given a0, b0, mem
 @when atomic.and [r10 + -8], r1
 @ensure result("atomic.and", 64)
-rule atomic.and [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x50
+rule atomic.and [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0x50
+end
 @from "RFC 9669, §5.3 Atomic Operations (atomic.xor: 0xDB, imm=0xA0)"
 @property fields_atomic_xor_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1386,7 +1567,10 @@ rule atomic.and [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x50
 @given a0, b0, mem
 @when atomic.xor [r10 + -8], r1
 @ensure result("atomic.xor", 64)
-rule atomic.xor [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xA0
+rule atomic.xor [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0xA0
+end
 @from "RFC 9669, §5.3 Atomic Operations (atomic.xchg: 0xDB, imm=0xE1)"
 @property fields_atomic_xchg_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1404,7 +1588,10 @@ rule atomic.xor [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xA0
 @given a0, b0, mem
 @when atomic.xchg [r10 + -8], r1
 @ensure result("atomic.xchg", 64)
-rule atomic.xchg [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xE1
+rule atomic.xchg [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0xE1
+end
 @from "RFC 9669, §5.3 Atomic Operations (atomic.cmpxchg: 0xDB, imm=0xF1)"
 @property fields_atomic_cmpxchg_reg bytes
 @given rd:u8, rs:u8, dist:u16
@@ -1422,4 +1609,7 @@ rule atomic.xchg [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xE1
 @given a0, b0, mem
 @when atomic.cmpxchg [r10 + -8], r1
 @ensure result("atomic.cmpxchg", 64)
-rule atomic.cmpxchg [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0xF1
+rule atomic.cmpxchg [b:reg + o], s:reg
+    bpf.require_imm o
+    bpf.insn 0xDB, b, s, o, 0xF1
+end
