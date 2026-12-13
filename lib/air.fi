@@ -20,6 +20,15 @@ struct.end
 ; ---- LLVM bitstream ----
 
 @from "LLVM Bitcode File Format, Bitcode Wrapper Format"
+@property air_bc_wrapper bytes
+@given n:u32
+@when air.bc.wrapper n
+@ensure size == 20
+@ensure word(0) == 0x0b17c0de
+@ensure word(4) == 0
+@ensure word(8) == 20
+@ensure word(12) == old(n)
+@ensure word(16) == 0xffffffff
 rule air.bc.wrapper size
     init AirBitcodeWrapper
         init.set AirBitcodeWrapper.magic, 0x0b17c0de
@@ -32,6 +41,14 @@ end
 
 @says "pack fields least significant bit first into a partial byte"
 @from "LLVM Bitcode File Format, Bitstream Format / Fixed Width Integers"
+@property air_bc_bits bytes
+@given a:u8, b:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when air.bc.bits 3, a & 7
+@when air.bc.bits 5, b & 31
+@ensure size == 1
+@ensure little == (old(a) & 7) | ((old(b) & 31) << 3)
 rule air.bc.bits w, v
     let .width = air_bc[0] + w
     let .word = air_bc[1] | (v << air_bc[0])
@@ -47,6 +64,13 @@ end
 
 @says "shift unsigned so a bad operand cannot recurse on the sign bit"
 @from "LLVM Bitcode File Format, Bitstream Format / Variable Width Integers"
+@property air_bc_vbr bytes
+@given n:u64
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when air.bc.vbr 8, n
+@ensure size <= 10
+@ensure uleb == old(n)
 rule air.bc.vbr w, v
     let .value = v
     let .high = (.value >> (w - 1)) & ((1 << (65 - w)) - 1)

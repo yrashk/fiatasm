@@ -381,32 +381,97 @@ ORACLE_CONFIG = {
 }
 
 
+def operand_variants(isa, cases):
+    """Rename both sides of each differential case, preserving tied operands."""
+    yield from cases
+    seen = set(cases)
+    for delta in (8, 16, 24):
+
+        def rename(m):
+            cls, num = m.groups()
+            i = int(num)
+            if isa.startswith('a64'):
+                # p0..7 for governing predicates. Keep grouped vectors consecutive.
+                if cls == 'p':
+                    return 'p' + str((i + delta // 4) % 8)
+                return cls + str(i + min(delta, 22))  # avoid special register 31
+            if isa.startswith('rv64'):
+                if cls == 'v':
+                    # Whole register loads and widening ops need aligned groups.
+                    return 'v' + str({8: 16, 16: 24, 24: 8}.get(i, i))
+                if head.startswith('c.'):
+                    return cls + str(8 + (i + delta // 4) % 8)
+                return cls + str((i + delta) % 32)
+            if isa == 'ebpf':
+                return cls + str(1 + (i - 1 + delta) % 9) if 1 <= i <= 9 else m[0]
+            if cls == 'k':
+                return 'k' + str(8 - i)
+            if cls == 'zmm' and i < 8:
+                return cls + str(i + delta)
+            # Independently exercise the extension bits of destination and
+            # source fields. This also varies the length of VEX prefixes.
+            high = delta == 8 or (delta == 16 and i == 1) or (delta == 24 and i != 1)
+            return cls + str(i ^ 8 if high else i)
+
+        def change(s):
+            if isa.startswith('x64'):
+                gprs = {'rax':'r15', 'rcx':'r14', 'rdx':'r13', 'r9':'r8',
+                        'eax':'r15d', 'ecx':'r14d', 'edx':'r13d', 'r9d':'r8d',
+                        'al':'r15b', 'cl':'r14b', 'dl':'r13b', 'r9b':'r8b'}
+                if delta == 16:
+                    gprs = {k:v for k,v in gprs.items() if k in ('rax', 'eax', 'al')}
+                if delta == 24:
+                    gprs = {k:v for k,v in gprs.items() if k not in ('rax', 'eax', 'al')}
+                if s.endswith(', 3'):
+                    s = s[:-1] + {8:'0', 16:'128', 24:'255'}[delta]
+                s = re.sub(r'\b(?:'+'|'.join(gprs)+r')\b', lambda m: gprs[m[0]], s)
+                pattern = 'xmm|ymm|zmm|k'
+            elif isa == 'ebpf':
+                pattern = 'r|w'
+            else:
+                pattern = '[xwdfbhqvszp]'
+            return re.sub(r'\b(' + pattern + r')(\d+)\b', rename, s)
+
+        for f, g, head in cases:
+            oracle = change(g)
+            if isa == 'rv64' and not head.startswith('c.'):
+                oracle = '.option norvc\n' + oracle
+            # With a high source LLVM can reverse a register move to save
+            # one byte. Ask for the same load-direction VEX3 form as Fiat.
+            if isa == 'x64' and re.fullmatch(r'vmov\w+ [xy]mm1, (?:[xy]mm10, )?[xy]mm1[01]', oracle):
+                oracle = '{vex3} ' + oracle
+            variant = change(f), oracle, head
+            if variant[0] != f and variant not in seen:
+                seen.add(variant)
+                yield variant
+
+
 def verify_isa(isa):
     cfg = ORACLE_CONFIG[isa]
     cases = _synth_cases_from_gen(isa, cfg.get('gen'))
-    fiat_stmts = [c[0] for c in cases]
-    gas_stmts = [c[1] for c in cases]
-    if isa.startswith('x64'):
-        gas_stmts = ['.intel_syntax noprefix'] + gas_stmts
+    forms = len(cases)
+    cases = list(operand_variants(isa, cases))
+    def compare(rows):
+        if not rows:
+            return 0
+        asm = [c[1] for c in rows]
+        if isa.startswith('x64'):
+            asm.insert(0, '.intel_syntax noprefix')
+        fb, fe = fiat_assemble(cfg['lib'], [c[0] for c in rows])
+        gb, ge = clang_assemble(cfg['clang'], asm)
+        if fb is not None and fb == gb:
+            return 0
+        if len(rows) > 1:
+            mid = len(rows) // 2
+            return compare(rows[:mid]) + compare(rows[mid:])
+        f, g, head = rows[0]
+        print(f'  DIFF [{head}]: fiat={f!r} ({fe or fb.hex()}) != oracle={g!r} ({ge or gb.hex()})')
+        return 1
 
-    fiat_bytes, _ = fiat_assemble(cfg['lib'], fiat_stmts)
-    gas_bytes, _ = clang_assemble(cfg['clang'], gas_stmts)
-
-    diffs = 0
-    if fiat_bytes is None or gas_bytes is None or fiat_bytes != gas_bytes:
-        for fiat_s, gas_s, head in cases:
-            fb, fe = fiat_assemble(cfg['lib'], [fiat_s])
-            gs = (['.intel_syntax noprefix', gas_s] if isa.startswith('x64') else [gas_s])
-            gb, ge = clang_assemble(cfg['clang'], gs)
-            if fb is None:
-                print(f'  FIAT FAIL [{head}]: {fiat_s!r} -> {fe}')
-                diffs += 1
-            elif gb is None:
-                print(f'  ORACLE FAIL [{head}]: {gas_s!r} -> {ge}')
-                diffs += 1
-            elif fb != gb:
-                print(f'  DIFF [{head}]: fiat={fiat_s!r} ({fb.hex()}) != oracle={gas_s!r} ({gb.hex()})')
-                diffs += 1
+    # LLVM rejects a MOVPRFX followed by an unrelated instruction. Assemble
+    # those prefixes alone so the rest of the vector corpus can stay batched.
+    diffs = sum(compare([c]) for c in cases if c[2] == 'movprfx')
+    diffs += compare([c for c in cases if c[2] != 'movprfx'])
 
     neg_fail = 0
     for neg in cfg['negatives']:
@@ -416,7 +481,7 @@ def verify_isa(isa):
             neg_fail += 1
 
     status = 'OK' if (diffs == 0 and neg_fail == 0) else 'FAIL'
-    print(f'gen-isa-diff [{isa}]: {len(cases)} forms, {diffs} diffs, {len(cfg["negatives"]) - neg_fail}/{len(cfg["negatives"])} negatives rejected -> {status}')
+    print(f'gen-isa-diff [{isa}]: {forms} forms, {len(cases)} cases, {diffs} diffs, {len(cfg["negatives"]) - neg_fail}/{len(cfg["negatives"])} negatives rejected -> {status}')
     return diffs == 0 and neg_fail == 0
 
 
@@ -454,6 +519,25 @@ def verify_wasm():
             stmts.append('i8x16.shuffle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15')
         else:
             raise RuntimeError(f'unhandled wasm rule pattern: {head} {pat!r}')
+
+    forms = len(stmts)
+    for stmt in stmts[:]:
+        name = stmt.split()[0]
+        if name == 'v128.const':
+            stmts.append(f'{name} 0x123456789abcdef, -1')
+        elif name in ('f32.const', 'f64.const'):
+            stmts.append(f'{name} 0x80000000')
+        elif 'lane' in name and ' ' in stmt:
+            if name.startswith('v128.'):
+                lanes = 128 // int(re.search(r'(\d+)_lane', name)[1])
+                stmts.append(f'{name} 0, 4294967295, {lanes-1}')
+            else:
+                lanes = int(re.search(r'x(\d+)\.', name)[1])
+                stmts.append(f'{name} {lanes-1}')
+        elif ('load' in name or 'store' in name) and stmt.endswith(' 0, 0'):
+            stmts.extend(f'{name} 0, {off}' for off in (127, 128, 4294967295))
+        elif name == 'i8x16.shuffle':
+            stmts.append(name + ' ' + ', '.join(map(str, range(31, 15, -1))))
 
     # Build a minimal valid Wasm 2.0 module with 1 func, 1 table, 1 memory, 1 passive elem,
     # 1 passive data segment (with DataCount section), and `unreachable; <op>` for every rule.
@@ -523,17 +607,58 @@ def verify_wasm():
             print(f'  WASM VALIDATE FAIL: {nv.stderr.strip()}')
             return False
 
-    print(f'gen-isa-diff [wasm]: {len(stmts)} opcodes validated by Node.js WebAssembly.validate -> OK')
+    print(f'gen-isa-diff [wasm]: {forms} opcodes, {len(stmts)} cases validated by Node.js WebAssembly.validate -> OK')
     return True
 
 
+def check_bpf_fields():
+    """RFC 9669 instruction fields, including signed PC-relative offsets."""
+    rows = []
+
+    def add(stmt, opcode, dst=0, src=0, offset=0, imm=0):
+        rows.append((stmt, struct.pack('<BBhi', opcode, dst | (src << 4), offset, imm)))
+
+    for i, off in enumerate((-32768, -1, 0, 1, 32767)):
+        dst, src = i, 9-i
+        imm = (-2147483648, -1, 0, 1, 2147483647)[i]
+        target = (len(rows)+1+off)*8
+        add(f'ja {target}', 5, offset=off)
+        for name, code in zip(('jeq', 'jgt', 'jge', 'jne', 'jsgt', 'jlt', 'jle'), (1, 2, 3, 5, 6, 10, 11)):
+            target = (len(rows)+1+off)*8
+            add(f'{name} r{dst}, {imm}, {target}', code*16+5, dst, 0, off, imm)
+            add(f'{name} r{dst}, r{src}, {target+8}', code*16+13, dst, src, off)
+        for suffix, size in zip(('w', 'h', 'b', 'dw'), (0, 8, 16, 24)):
+            add(f'ldx{suffix} r{dst}, [r{src} + ({off})]', 0x61+size, dst, src, off)
+            add(f'stx{suffix} [r{src} + ({off})], r{dst}', 0x63+size, src, dst, off)
+        for op, name in enumerate('add sub mul div or and lsh rsh neg mod xor mov arsh'.split()):
+            if name == 'neg':
+                add(f'neg r{dst}', 0x87, dst)
+                continue
+            add(f'{name} r{dst}, r{src}', op*16+15, dst, src)
+            if name in ('add', 'sub', 'mov'):
+                add(f'{name}32 r{dst}, r{src}', op*16+12, dst, src)
+                add(f'{name}32 r{dst}, {imm}', op*16+4, dst, imm=imm)
+        add(f'call {imm}', 0x85, imm=imm)
+        add('exit', 0x95)
+    data, err = fiat_assemble('lib/ebpf.fi', [s for s, _ in rows])
+    assert data is not None, err
+    assert len(data) == 8 * len(rows)
+    for i, (stmt, expected) in enumerate(rows):
+        actual = data[8*i:8*i+8]
+        assert actual == expected, (stmt, actual.hex(), expected.hex())
+    print(f'gen-isa-diff [ebpf]: {len(rows)} RFC 9669 field checks')
+
+
 def verify_ebpf():
+    check_bpf_fields()
     if not shutil.which('clang'):
         print('gen-isa-diff [ebpf]: SKIP (clang not installed)')
         return True
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import gen_isa_rules
     _, _, _, tests = gen_isa_rules.generate_ebpf()
+    forms = len(tests)
+    tests = list(operand_variants('ebpf', tests))
     fiat_stmts = [c[0] for c in tests]
     gas_stmts = [c[1] for c in tests]
     clang_args = ['--target=bpf', '-mcpu=v4']
@@ -565,7 +690,7 @@ def verify_ebpf():
             neg_fail += 1
 
     status = 'OK' if (diffs == 0 and neg_fail == 0) else 'FAIL'
-    print(f'gen-isa-diff [ebpf]: {len(tests)} forms, {diffs} diffs, {len(negatives) - neg_fail}/{len(negatives)} negatives rejected -> {status}')
+    print(f'gen-isa-diff [ebpf]: {forms} forms, {len(tests)} cases, {diffs} diffs, {len(negatives) - neg_fail}/{len(negatives)} negatives rejected -> {status}')
     return diffs == 0 and neg_fail == 0
 
 
@@ -573,6 +698,24 @@ def verify_spirv():
     grammar_path = os.path.join(ROOT, 'third_party', 'isa-specs', 'spirv', 'spirv.core.grammar.json')
     grammar = json.load(open(grammar_path, encoding='utf-8'))
     opcodes = {ins['opname']: ins['opcode'] for ins in grammar['instructions']}
+
+    # Exercise the typed binary wrappers with changing SSA IDs. Resolve the
+    # opcode by public grammar name, independently of each wrapper's number.
+    statements, words = [], []
+    for result in (101, 255, 256, 4096):
+        a, b = result-2, result-1
+        statements.extend(['ghost spv_st[2] = 2', 'ghost spv_st[3] = 0'])
+        for name, op in zip('iadd isub imul udiv umod fadd fsub fmul fdiv ieq ine ugt uge ult ule'.split(),
+                            'IAdd ISub IMul UDiv UMod FAdd FSub FMul FDiv IEqual INotEqual UGreaterThan UGreaterThanEqual ULessThan ULessThanEqual'.split()):
+            ty = 'spv.f32' if name.startswith('f') else 'spv.u32'
+            tid = 3 if name in ('ieq', 'ine', 'ugt', 'uge', 'ult', 'ule') else 5 if name.startswith('f') else 4
+            statements.extend([f'ghost spv_st[1] = {result}', f'ghost spv_vty[{a}] = {ty}',
+                               f'ghost spv_vty[{b}] = {ty}', f'spv.{name} result{len(words)}, {a}, {b}'])
+            words.extend([(5 << 16) | opcodes['Op'+op], tid, result, a, b])
+    data, error = fiat_assemble('lib/spirv.fi', statements)
+    assert data is not None, error
+    assert data == struct.pack(f'<{len(words)}I', *words), 'SPIR-V typed binary records differ'
+    print(f'gen-isa-diff [spirv]: {len(words)//5} typed binary records')
 
     gen_path = os.path.join(ROOT, 'lib', 'gen', 'spirv-ext.fi')
     stmts = []
@@ -587,10 +730,12 @@ def verify_spirv():
         wc = 1 + len(params)
         opc = opcodes[head]
         if params:
-            vals = list(range(1, len(params) + 1))
-            stmts.append(f'{head} ' + ', '.join(str(v) for v in vals))
-            expected_words.append((wc << 16) | opc)
-            expected_words.extend(vals)
+            # Vary every operand independently of the opcode and word count.
+            for base in (0, 0x7fffffff, 0xffffffff - len(params)):
+                vals = [base + i + 1 for i in range(len(params))]
+                stmts.append(f'{head} ' + ', '.join(str(v) for v in vals))
+                expected_words.append((wc << 16) | opc)
+                expected_words.extend(vals)
         else:
             stmts.append(head)
             expected_words.append((wc << 16) | opc)
@@ -604,7 +749,7 @@ def verify_spirv():
         print(f'  DIFF [spirv]: got {len(fb)} bytes, expected {len(expected_bytes)} bytes')
         return False
 
-    print(f'gen-isa-diff [spirv]: {len(stmts)} forms, 0 diffs against Khronos spirv.core.grammar.json -> OK')
+    print(f'gen-isa-diff [spirv]: {len(stmts)} cases, 0 diffs against Khronos spirv.core.grammar.json -> OK')
     return True
 
 
@@ -691,6 +836,34 @@ def verify_air():
     if cast_opcs != list(range(13)):
         print(f'  DIFF [air]: expected cast opcodes 0..12, got {cast_opcs}')
         return False
+
+    # A longer instruction chain crosses VBR6 boundaries for relative SSA
+    # references. Swap the inputs to expose accidentally reversed fields.
+    from air_check import INT_OPS, FLOAT_OPS
+    operations = []
+    expected = []
+    for repeat in range(8):
+        for names, ops, a, b in ((INT_OPS, range(13), 'iv', 'air.tid'),
+                                           (FLOAT_OPS, (0, 1, 2, 4, 6), 'fv', 'fv2')):
+            for name, op in zip(names, ops):
+                lhs, rhs = (b, a) if repeat % 2 else (a, b)
+                i = len(expected)
+                operations.append(f'air.{name} result{i}, {lhs}, {rhs}')
+                # Each load produces a widened index, a pointer and a value.
+                offsets = {'iv': 4, 'fv': 7, 'fv2': 1, 'air.tid': 10}
+                expected.append([2, i + offsets[lhs], i + offsets[rhs], op])
+    body = k1[:k1.index('    air.fneg fn, fv')] + ['air.load fv2, a, air.tid'] + operations + ['air.ret', 'air.finish']
+    blob, error = fiat_assemble('lib/air.fi', body)
+    assert blob is not None, error
+    reader = Bitcode(blob)
+    _, outer = reader.block(2, 8 * len(reader.data))
+    _, blocks = outer[8]
+    records, _ = blocks[12]
+    actual = [r for r in records if r[0] == 2]
+    assert len(actual) == len(expected)
+    for stmt, got, want in zip(operations, actual, expected):
+        assert got == want, (stmt, got, want)
+    print(f'gen-isa-diff [air]: {len(actual)} binary records decoded')
 
     # Kernel 2: air.unreachable terminator
     k2 = [
@@ -1021,6 +1194,37 @@ def tileir_check_records(lib):
     return preview, tested
 
 
+def check_tileir_fields(lib, profiles):
+    """Decode fixed records at ULEB boundaries for each supported version."""
+    by_version = {}
+    for profile in profiles:
+        for minor, encoding in profile:
+            for k, base in enumerate((0, 127, 128, 16383, 16384, 0x7fffffff)):
+                values = [allowed[(k+i) % len(allowed)] if allowed else base+i
+                          for i, (_, kind, allowed) in enumerate(encoding.fields)]
+                by_version.setdefault(minor, []).append((encoding, values))
+    for minor, rows in by_version.items():
+        source = [f'tileir.header 13, {minor}, 0']
+        for enc, values in rows:
+            source.append(enc.opcode.head + ' ' + ', '.join(map(str, values)))
+        blob, error = fiat_assemble(lib, source)
+        assert blob is not None, error
+        reader = TileIRReader(blob[12:])
+        for enc, values in rows:
+            assert reader.uleb() == enc.opcode.value, enc.opcode.head
+            fields = [reader.uleb() for _ in enc.results]
+            flags = [name for name, kind, _ in enc.attributes if kind == 'unit']
+            mask = reader.uleb() if flags else 0
+            assert mask < 1 << len(flags), enc.opcode.head
+            for name, kind, _ in enc.attributes:
+                assert kind in ('index', 'enum', 'unit'), kind
+                fields.append((mask >> flags.index(name)) & 1 if kind == 'unit' else reader.uleb())
+            fields.extend(reader.uleb() for _ in enc.operands)
+            assert fields == values, (minor, enc.opcode.head, fields, values)
+        reader.finish()
+    print(f'gen-isa-diff [tileir]: {sum(map(len, by_version.values()))} fixed records decoded')
+
+
 def verify_tileir():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import tileir_spec
@@ -1037,6 +1241,7 @@ def verify_tileir():
         with open(os.path.join(ROOT, 'lib', 'gen', 'tileir-ext.fi'), encoding='utf-8') as f:
             heads = [m[1] for line in f if (m := RULE_RE.match(line))]
         assert heads == [profile[0][1].opcode.head for profile in profiles] + record_heads, 'generated Tile IR coverage drift'
+        check_tileir_fields(lib, profiles)
         table, params, source, records, strings = tileir_examples(encodings)
         data, error = fiat_assemble(lib, tileir_module(table, params, source, strings))
         assert data is not None, error

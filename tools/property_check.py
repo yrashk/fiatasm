@@ -116,6 +116,16 @@ def expression(node, before, after, symbolic=False, defined=None):
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
             if x.func.id == 'old' and len(x.args) == 1 and isinstance(x.args[0], ast.Name):
                 return before[x.args[0].id]
+            if x.func.id in ('byte', 'word', 'uleb_at', 'sleb_at') and len(x.args) == 1:
+                data = after['_data']
+                offset = visit(x.args[0])
+                fn = x.func.id
+                if fn in ('byte', 'word'):
+                    width = 1 if fn == 'byte' else 4
+                    if offset + width > len(data):
+                        return -1
+                    return int.from_bytes(data[offset:offset+width], 'little')
+                return decode_leb(data[offset:], fn == 'sleb_at')
             if x.func.id == 'select' and len(x.args) == 3:
                 c, a, b = map(visit, x.args)
                 return z3.If(c != 0, a, b) if symbolic else (a if c else b)
@@ -413,19 +423,28 @@ def execute(p, rows, overlay):
             for i, code in enumerate(spans)]
 
 
+def decode_leb(data, signed=False):
+    if not data or data[-1] >= 128 or any(x < 128 for x in data[:-1]):
+        return -1
+    value = sum((b & 127) << (7*i) for i, b in enumerate(data))
+    if signed and data[-1] & 64:
+        value -= 1 << (7 * len(data))
+    if signed and -(1 << 63) <= value < (1 << 63):
+        return value & MASK
+    return -1 if signed else value
+
+
 def bytes_only(p, rows):
     args = ', '.join(r.split(':')[0] for r in p.inputs)
     lines = [f'include "{p.path}"', f'rule property.run {args}', *p.when, 'end']
-    lines.extend('property.run ' + ', '.join(map(str, row)) for row in rows)
+    lines.extend('property.run ' + ', '.join(str(mn.sg(v)) for v in row) for row in rows)
     spans, _ = assemble(p, lines, False, True)
     if len(spans) != len(rows):
         raise ValueError('incomplete output trace')
     results = []
     for data in spans:
-        actual = dict(size=len(data), little=int.from_bytes(data, 'little'))
-        if any(isinstance(x, ast.Name) and x.id == 'uleb' for e in p.ensure for x in ast.walk(e)):
-            valid = data and data[-1] < 128 and all(x >= 128 for x in data[:-1])
-            actual['uleb'] = sum((b & 127) << (7*i) for i, b in enumerate(data)) if valid else -1
+        actual = dict(size=len(data), little=int.from_bytes(data, 'little'),
+                      uleb=decode_leb(data), _data=data)
         results.append((data, actual))
     return results
 

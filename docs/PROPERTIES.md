@@ -90,7 +90,7 @@ For a byte encoder, give the input widths and check the output directly. This ex
 @ensure uleb == old(n)
 ```
 
-Byte inputs support `u8`, `u16`, `u32` and `u64`. The available observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
+Byte inputs support `u8`, `u16`, `u32` and `u64`. Basic observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
 
 ## How replay and shrinking work
 
@@ -104,3 +104,26 @@ python3 tools/property_check.py --property opt-x64.quotient --replay 1,2
 ```
 
 The reducer deletes spans of bytes, decodes the remaining stream again and tries smaller individual choices. It accepts only simpler inputs satisfying the assumptions and reproducing the same failed checks. The report includes the reduced stream and the decoded values. Save the values for long-lived regressions because the stream format may evolve.
+
+
+## Check encoded fields
+
+Use `byte(offset)` and `word(offset)` for a byte and a little-endian 32-bit word. Offsets count bytes from the start of the observed sequence. `uleb_at(offset)` and `sleb_at(offset)` decode the remaining bytes as a single unsigned or signed LEB128 integer. Signed results use the 64-bit two’s complement representation. Pair the value check with a size check for the target format.
+
+For example, the eBPF double-word load splits one constant across two instruction slots. The inline check verifies both headers and reconstructs the full constant.
+
+```fi
+@property lddw bytes
+@given n:u64
+@when lddw r9, n
+@ensure size == 16
+@ensure word(0) == 0x918
+@ensure word(8) == 0
+@ensure word(4) | (word(12) << 32) == old(n)
+```
+
+## Check generated instruction families
+
+Run `make gen-isa` for the whole [differential suite](../spikes/gen_isa_diff.py), or select targets with `python3 spikes/gen_isa_diff.py a64-simd x64-avx512`. Install the oracle tools used in Linux CI. Check the output for skipped tools.
+
+The suite varies register banks and operands while preserving constraints such as tied registers and vector groups. LLVM assembles the native and eBPF comparison programs. Other checks validate Wasm modules with Node, compare SPIR-V words against the Khronos grammar, and decode AIR relative references and versioned Tile IR fields. These are checks of the wire formats. The generated cases are separate from the inline properties and use the instruction text for reproduction.
