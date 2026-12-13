@@ -20,6 +20,7 @@ import tempfile
 import z3
 import means as mn
 import property_fp
+import property_runtime as runtime
 
 ROOT = Path(mn.ROOT)
 QEMU = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
@@ -113,7 +114,7 @@ class Property:
 
 def frame_conditions(prop):
     """Declared registers and memory stay unchanged unless observed as outputs."""
-    if prop.trap or prop.target == 'bytes':
+    if prop.trap or prop.target == 'bytes' or prop.target in runtime.TARGETS:
         return prop
 
     def outputs(node):
@@ -290,7 +291,7 @@ def uleb_fields(values):
     return data
 
 
-def expression(node, before, after, symbolic=False, defined=None):
+def expression(node, before, after, symbolic=False, defined=None, target=None):
     def visit(x):
         if isinstance(x, ast.Name):
             return after[x.id]
@@ -306,6 +307,8 @@ def expression(node, before, after, symbolic=False, defined=None):
                 return (a << b) & MASK
             return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
+            if x.func.id == 'lanes' and target in runtime.TARGETS:
+                return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after)
             if x.func.id == 'uleb_fields':
                 return int(after['_data'] == uleb_fields(map(visit, x.args)))
             if x.func.id == 'air_records':
@@ -402,6 +405,8 @@ def expression(node, before, after, symbolic=False, defined=None):
                 return a // b if x.func.id == 'udiv' else a % b
         raise ValueError(f'unsupported property expression {ast.unparse(x)}')
 
+    if target in runtime.TARGETS and isinstance(node, ast.Call):
+        return visit(node)
     if not isinstance(node, ast.Compare) or len(node.ops) != 1:
         raise ValueError('a property predicate needs one comparison')
     op = type(node.ops[0])
@@ -919,6 +924,14 @@ def assemble_oracles(items):
     for i, stmt in enumerate(asm):
         if stmt in isolated:
             expected[i] = isolated[stmt]
+    for i, code in enumerate(traced_cells([c.p for c, _ in items], lines, first)):
+        check, row = items[i]
+        ref = int.from_bytes(expected[i], 'little')
+        check.cache[row] = code, dict(byte_state(code), reference=ref, reference_size=len(expected[i]))
+
+
+def traced_cells(props, lines, first):
+    """Return bytes in source order and require one attached rule hit per cell."""
     with tempfile.TemporaryDirectory() as td:
         src, binary, trace = (Path(td) / n for n in ('property.fi', 'out', 'trace'))
         src.write_text('\n'.join(lines) + '\n')
@@ -933,18 +946,33 @@ def assemble_oracles(items):
                 if event['kind'] == 'cell' and event['file'] == str(src):
                     index = event['line'] - first
                     cells[event['id']] = (index, event['offset'], event['size'])
-                if event['parent'] in cells and event['file'] == str(prop.path):
+                if event['parent'] in cells and event['file'] == str(props[0].path):
                     i = cells[event['parent']][0]
-                    if items[i][0].p.line == event['line']:
+                    if props[i].line == event['line']:
                         hits.add(i)
-        if len(cells) != len(items) or len(hits) != len(items):
-            i = next((i for i in range(len(items)) if i not in hits), 0)
-            raise ValueError(f'{items[i][0].p.key} missed attached rule for {lines[i+first-1]}')
-        for i, offset, size in cells.values():
-            check, row = items[i]
-            code = data[offset:offset+size]
-            ref = int.from_bytes(expected[i], 'little')
-            check.cache[row] = code, dict(byte_state(code), reference=ref, reference_size=len(expected[i]))
+        if len(cells) != len(props) or len(hits) != len(props):
+            i = next((i for i in range(len(props)) if i not in hits), 0)
+            raise ValueError(f'{props[i].key} missed attached rule for {lines[i+first-1]}')
+        return [data[offset:offset+size] for _, offset, size in sorted(cells.values())]
+
+
+def runtime_codes(props):
+    codes = {}
+    for path, group in itertools.groupby(props, key=lambda p: p.path):
+        group = list(group)
+        p = group[0]
+        sources = [path]
+        if path.stem in LLVM_TARGET:
+            base = p.libdir / (LLVM_TARGET[path.stem]+'.fi')
+            sources = [base] if path.stem.endswith('-ext') else [base, path]
+        elif path.stem.endswith('-ext'):
+            sources = [p.libdir / (path.stem.removesuffix('-ext')+'.fi')]
+        lines = [f'include "{s}"' for s in sources]
+        first = len(lines)+1
+        lines.extend(q.when[0] for q in group)
+        codes.update(zip((q.key for q in group), traced_cells(group, lines, first)))
+    return codes
+
 
 
 def run_oracles(props, seed, audit, count, replay):
@@ -1046,10 +1074,16 @@ class Audit:
             # Deliberately exclude the differential comparison here. A bad
             # meaning and bad encoding can agree with each other.
             if (p.trap and mutant.get('trap') != p.trap) or any(
-                    not expression(e, before, mutant) for e in p.ensure):
+                    not expression(e, before, mutant, target=p.target) for e in p.ensure):
                 self.killed.add(key)
 
-        if p.trap:
+        if p.target in runtime.TARGETS:
+            for name, value in after.items():
+                for bit in (0, 63):
+                    attempt(f'{name} bit {bit}', {**after, name: value ^ (1 << bit)})
+            if len(after) >= 2 and after['d0'] != after['d1']:
+                attempt('swap destination words', dict(after, d0=after['d1'], d1=after['d0']))
+        elif p.trap:
             attempt('missing trap', {})
         elif p.target == 'bytes':
             data = after['_data']
@@ -1082,7 +1116,12 @@ class Check:
         self.names = [r.split(':')[0] for r in prop.inputs] + prop.words
         if len(set(self.names)) != len(self.names) or prop.memory in self.names:
             raise ValueError('duplicate input')
-        if prop.target == 'bytes':
+        if prop.target in runtime.TARGETS:
+            self.widths = [64] * len(self.names)
+            self.meanings = None
+            self.instruction = None
+            runtime.validate(prop)
+        elif prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
                 raise ValueError('byte properties need unsigned inputs such as n:u32')
             self.widths = [int(r.split(':u')[1]) for r in prop.inputs]
@@ -1141,7 +1180,11 @@ class Check:
     def compare(self, rows):
         p = self.p
         paths = {}
-        if p.target != 'bytes':
+        if p.target in runtime.TARGETS:
+            if self.instruction is None:
+                self.instruction = runtime_codes([p])[p.key]
+            paths['plain'] = runtime.execute(p, self.instruction, rows)
+        elif p.target != 'bytes':
             paths['plain'] = execute(p, rows, False)
             if p.overlay:
                 paths['optimized'] = execute(p, rows, True)
@@ -1164,7 +1207,7 @@ class Check:
                 if p.trap and state.get('trap') != p.trap:
                     failures.append(f'{label}: expected {p.trap} trap')
                 for e in p.ensure:
-                    if not expression(e, before, state):
+                    if not expression(e, before, state, target=p.target):
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')
@@ -1175,6 +1218,12 @@ class Check:
 
     def generate(self, count):
         rows = []
+        if self.p.target in runtime.TARGETS:
+            for row in runtime.boundaries(self.p):
+                if self.allowed(row):
+                    rows.append(row)
+                if len(rows) == count:
+                    break
         # Equal expected and memory values alone cannot expose a missing
         # store when the replacement is equal too. Force distinct writes.
         if self.compare_exchange and self.p.memory:
@@ -1252,6 +1301,8 @@ class Check:
             if self.compare_exchange and self.p.memory and len(self.changed) != 2:
                 raise ValueError('compare-exchange needs changed and unchanged memory')
         mode = 'bytes' if self.p.target == 'bytes' else ('QEMU plain+optimized' if self.p.overlay else 'QEMU')
+        if self.p.target in runtime.TARGETS:
+            mode = self.p.target
         proof = 'means and Z3 unsat' if self.prove else (
             'concrete means only' if self.meanings else 'no meaning requested')
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
@@ -1355,14 +1406,17 @@ def main():
         ap.error('invalid replay words or stream')
     audit = Audit() if args.audit else None
     try:
+        codes = runtime_codes([p for p in props if p.target in runtime.TARGETS])
         run_oracles([p for p in props if p.oracle], args.seed, audit, args.cases, replay)
     except (ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
-        sys.exit(f'FAIL LLVM property: {e}')
+        sys.exit(f'FAIL batched property: {e}')
     for p in props:
         if p.oracle:
             continue
         try:
-            Check(p, args.seed, audit).run(args.cases, replay)
+            check = Check(p, args.seed, audit)
+            check.instruction = codes.get(p.key)
+            check.run(args.cases, replay)
         except (ValueError, KeyError, ArithmeticError, RuntimeError, subprocess.SubprocessError, z3.Z3Exception) as e:
             sys.exit(f'FAIL {p.key}: {e}')
 

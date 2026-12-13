@@ -1,0 +1,248 @@
+"""Concrete properties for instructions operating on packed data."""
+
+import functools
+import shutil
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+TARGETS = {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
+MASK = (1 << 64) - 1
+
+
+def signed(x, width):
+    sign = 1 << (width - 1)
+    return (x ^ sign) - sign
+
+
+def scalar(op, x, y, w):
+    """Mathematical lane results, truncated by the caller."""
+    a, b = signed(x, w), signed(y, w)
+    if op in ('sqdmulh','sqrdmulh'):
+        rounding = (1 << (w-1)) if op == 'sqrdmulh' else 0
+        return min((1 << (w-1))-1, (2*a*b+rounding) >> w)
+    if op in ('sqadd', 'sqsub', 'uqadd', 'uqsub'):
+        lo = -(1 << (w-1)) if op.startswith('s') else 0
+        if lo:
+            x, y = a, b
+        value = x+y if op.endswith('add') else x-y
+        return min(max(lo, value), lo+(1 << w)-1)
+    if op in ('shadd', 'uhadd', 'srhadd', 'urhadd', 'shsub', 'uhsub', 'shsubr', 'uhsubr'):
+        if op.startswith('s'):
+            x, y = a, b
+        if op.endswith('subr'):
+            return (y-x)//2
+        return (x-y)//2 if op.endswith('sub') else (x+y+int('rh' in op))//2
+    if op in ('sdiv', 'srem'):
+        if b == 0:
+            return -1 if op == 'sdiv' else x
+        q = abs(a)//abs(b) * (-1 if (a < 0) != (b < 0) else 1)
+        return q if op == 'sdiv' else a-q*b
+    if op in ('lsl', 'lsr', 'asr'):
+        n = min(y, w)
+        return {'lsl': x << n, 'lsr': x >> n, 'asr': a >> n}[op]
+    if op in ('shl', 'shr', 'sar'):
+        return scalar({'shl': 'lsl', 'shr': 'lsr', 'sar': 'asr'}[op], x, y % w, w)
+    if op in ('zip1', 'zip2', 'trn1', 'trn2', 'uzp1', 'uzp2'):
+        raise ValueError('permutation needs a complete vector')
+    return {
+        'add': x+y, 'sub': x-y, 'subr': y-x, 'mul': x*y,
+        'and': x & y, 'orr': x | y, 'eor': x ^ y, 'bic': x & ~y,
+        'orn': x | ~y, 'andn': ~x & y, 'sabd': abs(a-b), 'uabd': abs(x-y),
+        'smin': min(a,b), 'smax': max(a,b), 'umin': min(x,y), 'umax': max(x,y),
+        'smulh': (a*b) >> w, 'umulh': (x*y) >> w, 'sumulh': (a*y) >> w,
+        'udiv': x//y if y else -1, 'urem': x%y if y else x,
+        'cmeq': -int(x == y), 'cmne': -int(x != y), 'cmge': -int(a >= b),
+        'cmgt': -int(a > b), 'cmhi': -int(x > y), 'cmhs': -int(x >= y),
+        'cmtst': -int(bool(x & y)), 'sneg': -a, 'abs': abs(a), 'not': ~x,
+        'cnt': x.bit_count(), 'clz': w-x.bit_length(), 'ctz': (x & -x).bit_length()-1 if x else w,
+    }[op]
+
+
+def unary(op, x, w):
+    a = signed(x,w)
+    top = (1 << (w-1))-1
+    return {
+        'abs': abs(a), 'neg': -a, 'sqabs': min(abs(a),top), 'sqneg': min(-a,top),
+        'cnt': x.bit_count(), 'clz': w-x.bit_length(), 'cnot': int(not x), 'not': ~x,
+        'cls': w-1-(~a if a < 0 else a).bit_length(), 'sxtb': signed(x & 255,8),
+        'uxtb': x & 255, 'rbit': int(f'{x:0{w}b}'[::-1],2),
+        'revb': int.from_bytes(x.to_bytes(w//8,'little'),'big'),
+    }[op]
+
+
+def shift3(op, old, x, w):
+    if op == 'shl':
+        return x << 3
+    if op == 'sli':
+        return (old & 7) | (x << 3)
+    if op == 'sri':
+        return (old & (7 << (w-3))) | (x >> 3)
+    value = signed(x,w) if op.startswith('s') else x
+    rounding = 4 if op[1] == 'r' else 0
+    return ((value+rounding) >> 3) + (old if op.endswith('a') else 0)
+
+
+def unpack(words):
+    return sum(v << (64*i) for i, v in enumerate(words))
+
+
+def lanes(target, op, w, before, after):
+    """Lane zero starts at the least significant byte of the first word."""
+    bits = 64 * len(after)
+    mask = (1 << w)-1
+    def split(prefix):
+        v = unpack([before[f'{prefix}{i}'] for i in range(len(after))])
+        return [(v >> i) & mask for i in range(0, bits, w)]
+    x, y = split('a'), split('b')
+    if target == 'rvx':
+        y = [y[0]] * len(x)
+    if target == 'rvi':
+        y = [7] * len(x)
+    if op in ('unary_rev','unary_rev16','unary_rev32','unary_rev64'):
+        group = len(y) if op == 'unary_rev' else int(op[9:])//w
+        result = [v for i in range(0,len(y),group) for v in reversed(y[i:i+group])]
+    elif op.startswith('unary_'):
+        result = [unary(op[6:], v,w) for v in y]
+    elif op.startswith('imm_'):
+        result = [shift3(op[4:], a, a if target in ('sse','avx') else b, w) for a,b in zip(x,y)]
+    elif op.startswith(('zip', 'uzp', 'trn')):
+        half = int(op[-1])-1
+        count = len(x)
+        interleave = lambda a, b: [v for pair in zip(a, b) for v in pair]
+        result = {'zip': interleave(x,y)[half*count:(half+1)*count],
+                  'uzp': (x+y)[half::2], 'trn': interleave(x[half::2], y[half::2])}[op[:3]]
+    elif op in ('addp', 'sminp', 'smaxp', 'uminp', 'umaxp'):
+        result = [scalar(op[:-1], a,b,w) for a,b in zip((x+y)[::2], (x+y)[1::2])]
+    else:
+        result = [scalar(op, a,b,w) for a,b in zip(x,y)]
+    if target == 'merge':
+        result = [v if before['pred'] & (1 << (i*w//8)) else x[i] for i,v in enumerate(result)]
+    if target.startswith('rv'):
+        active = min(len(x), before['vl'])
+        result[active:] = x[active:]
+    expected = sum((v & mask) << (w*i) for i,v in enumerate(result))
+    return expected == unpack([after[f'd{i}'] for i in range(len(after))])
+
+
+# The guest reads a table after its code and writes one full register per row.
+# Only the fixture is assembled by clang. The instruction comes from Fiat.
+BASE = 0x400000
+TABLE = 0x410000
+
+
+@functools.lru_cache(maxsize=128)
+def fixture(target, size, w, count, instruction):
+    if target in ('sse', 'avx'):
+        arch, machine, flags = 'x86_64', 62, []
+        reg = 'xmm' if size == 16 else 'ymm'
+        move = 'movdqu' if target == 'sse' else 'vmovdqu'
+        init = ['.intel_syntax noprefix', 'sub rsp, 64', f'mov r8, {TABLE}']
+        load = [f'{move} {reg}1, [r8]', f'{move} {reg}2, [r8+{size}]']
+        store = [f'{move} [rsp], {reg}1', 'mov eax,1', 'mov edi,1', 'mov rsi,rsp',
+                 f'mov edx,{size}', 'syscall', f'add r8,{2*size}']
+        exit_code = ['mov eax,60', 'xor edi,edi', 'syscall']
+    elif target in ('neon', 'sve', 'merge'):
+        arch, machine, flags = 'aarch64', 183, ['-march=armv9-a+sve2']
+        init = ['sub sp,sp,64', f'mov x9,{TABLE}']
+        if target == 'neon':
+            load, save = ['ldp q1,q2,[x9]'], 'str q1,[sp]'
+        else:
+            load, save = ['ldr z1,[x9]', 'ldr z2,[x9,#1,mul vl]'], 'str z1,[sp]'
+            if target == 'merge':
+                load += [f'add x10,x9,{2*size}', 'ldr p0,[x10]']
+        step = 2*size + (8 if target == 'merge' else 0)
+        store = [save, 'mov x0,1', 'mov x1,sp', f'mov x2,{size}', 'mov x8,64', 'svc 0',
+                 f'add x9,x9,{step}']
+        exit_code = ['mov x0,0', 'mov x8,93', 'svc 0']
+    else:
+        arch, machine, flags = 'riscv64', 243, ['-march=rv64gv']
+        init = ['addi sp,sp,-64', f'li t0,{TABLE}']
+        load = [f'ld t3,{2*size}(t0)', f'vsetvli t2,t3,e{w},m1,tu,mu', 'vl1re8.v v1,(t0)', f'addi t1,t0,{size}', 'vl1re8.v v2,(t1)', 'ld a3,0(t1)']
+        store = ['vs1r.v v1,(sp)', 'li a0,1', 'mv a1,sp', f'li a2,{size}', 'li a7,64',
+                 'ecall', f'addi t0,t0,{2*size+8}']
+        exit_code = ['li a0,0', 'li a7,93', 'ecall']
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"spikes"))
+    try:
+        from gen_isa_diff import clang_assemble
+    finally:
+        sys.path.pop(0)
+    op = '.byte ' + ','.join(map(str, instruction))
+    code, err = clang_assemble([f'--target={arch}-linux-gnu', *flags],
+                               init + (load + [op] + store)*count + exit_code)
+    if err:
+        raise ValueError(err[:500])
+    # A single read-only executable segment. Reserve one page for ELF headers.
+    ident = b'\x7fELF\x02\x01\x01' + bytes(9)
+    header = struct.pack('<16sHHIQQQIHHHHHH', ident, 2, machine, 1, BASE+4096, 64, 0,
+                         0, 64, 56, 1, 0, 0, 0)
+    length = TABLE-BASE + count*(2*size + (8 if target == 'merge' or target.startswith('rv') else 0))
+    segment = struct.pack('<IIQQQQQQ', 1, 5, 0, BASE, BASE, length, length, 4096)
+    binary = (header+segment).ljust(4096,b'\0') + code
+    if len(binary) > TABLE-BASE:
+        raise ValueError('fixture overlaps data')
+    cpu = 'max'
+    if target in ('merge', 'sve'):
+        cpu += f',sve-max-vq={size//16}'
+    if arch == 'riscv64':
+        cpu = f'rv64,v=true,vlen={size*8},vext_spec=v1.0'
+    return arch, cpu, binary.ljust(TABLE-BASE,b'\0')
+
+
+def execute(p, code, rows):
+    target = p.target
+    w = p.ensure[0].args[1].value
+    size = 4*(len(rows[0])-int(target == 'merge' or target.startswith('rv')))
+    if target.startswith('rv'):
+        # Beyond VLMAX the ISA permits more than one VL. Clamp before VSETVLI.
+        rows = [(*r[:-1], min(r[-1],size*8//w)) for r in rows]
+    data = b''.join(struct.pack('<'+'Q'*len(row), *row) for row in rows)
+    arch, cpu, binary = fixture(target, size, w, len(rows), code)
+    with tempfile.TemporaryDirectory() as td:
+        guest = Path(td)/'guest'
+        guest.write_bytes(binary+data)
+        guest.chmod(0o755)
+        qemu = 'qemu-'+arch
+        run = subprocess.run([shutil.which(qemu) or qemu+'-static', '-cpu', cpu, guest],
+                             cwd=td, capture_output=True, timeout=10)
+    if run.returncode or len(run.stdout) != size*len(rows):
+        raise ValueError(f'{arch} guest exit {run.returncode}: {run.stderr[:200]}')
+    return [(code, {f'd{i}': word for i,word in enumerate(result)})
+            for result in struct.iter_unpack('<'+'Q'*(size//8), run.stdout)]
+
+
+def validate(p):
+    import ast
+    if len(p.ensure) != 1 or len(p.when) != 1:
+        raise ValueError('one instruction and one lane assertion required')
+    e = p.ensure[0]
+    if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == 'lanes'
+            and len(e.args) == 2 and isinstance(e.args[0], ast.Constant)
+            and isinstance(e.args[1], ast.Constant) and e.args[1].value in (8,16,32,64)):
+        raise ValueError('expected lanes("operation", width)')
+    words = len(p.inputs)//2
+    names = [f'{prefix}{i}' for prefix in 'ab' for i in range(words)]
+    if p.target == 'merge':
+        names.append('pred')
+    if p.target.startswith('rv'):
+        names.append('vl')
+    if p.inputs != names or words not in (2,4) or (words == 4 and p.target in ('sse','neon')):
+        raise ValueError('invalid vector register layout')
+
+
+def boundaries(p):
+    """Force an inter-word carry, unequal halves and mixed active lanes."""
+    n = len(p.inputs)//2
+    a = [MASK, 0x807fff01807fff01] * (n//2)
+    b = [1, 0xff01807fff01807f] * (n//2)
+    if p.target == 'merge':
+        for pred in (0, MASK, 0x55555555, 0xff00ff):
+            yield (*a, *b, pred)
+    elif p.target.startswith('rv'):
+        vlmax = n*64//p.ensure[0].args[1].value
+        for vl in (vlmax, 0, 1, vlmax-1):
+            yield (*a, *b, vl)
+    else:
+        yield (*a, *b)

@@ -22,6 +22,7 @@ Invariants enforced by generated files:
   - Explicit `assert` range/alignment checks so invalid operands fail cleanly.
 """
 import argparse
+import gen_runtime_properties
 import csv
 import io
 import json
@@ -2511,7 +2512,7 @@ def generate_rv64_vec(cache_dir, online=False):
                 'vsetivli x5, 4, 0x0D0', 'vsetivli x5, 4, e32, m1, ta, ma',
             )
 
-    return '\n'.join(out) + '\n', len(seen), total_rules, test_cases
+    return gen_runtime_properties.attach('\n'.join(out) + '\n', 'rv64'), len(seen), total_rules, test_cases
 
 
 # ============================================================================
@@ -3900,7 +3901,7 @@ def generate_a64_simd(cache_dir, online=False):
                 out.extend(expanded)
             out.append('')
 
-    return '\n'.join(out) + '\n', len(mnem_set), len(seen_rules), test_cases
+    return gen_runtime_properties.attach('\n'.join(out) + '\n', 'a64'), len(mnem_set), len(seen_rules), test_cases
 
 
 # ============================================================================
@@ -4948,7 +4949,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(base_lines)
         out.append('')
 
-    return x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
+    return gen_runtime_properties.attach(x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):
@@ -5158,7 +5159,7 @@ def generate_x64_sse(cache_dir, online=False):
             out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.sse {e["m"]}, {e["w"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["b_expr"]}')
         mnem_set.add(e['mnem'])
         tests.append((e['stmt'], e['stmt'], e['ext']))
-    return x64_oracles('\n'.join(out) + '\n'), len(mnem_set), len(entries), tests
+    return gen_runtime_properties.attach(x64_oracles('\n'.join(out) + '\n'), 'x64'), len(mnem_set), len(entries), tests
 
 
 def generate_x64_avx512(cache_dir, online=False):

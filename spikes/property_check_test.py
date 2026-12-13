@@ -168,6 +168,14 @@ def main():
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
+        # Lose the upper eight lanes, then exchange two different SUB sources.
+        plant(directory, 'a64-simd.run_add_v16b_neon_128', vector_add,
+              vector_add.replace('4E20', '0E20'), 'plain: lanes')
+        vector_sub = vector_add.replace('rule add', 'rule sub').replace('4E20', '6E20')
+        fields = ' | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)'
+        plant(directory, 'a64-simd.run_sub_v16b_neon_128', vector_sub + fields,
+              vector_sub + fields.replace('o1', 'tmp').replace('o2', 'o1').replace('tmp', 'o2'),
+              'plain: lanes')
         # A scalar add lets 0xff + 1 corrupt the next byte.
         packed = ('partial = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)\n'
                   '    o0 = partial ^ ((o1 ^ o2) & 0x8080808080808080)')

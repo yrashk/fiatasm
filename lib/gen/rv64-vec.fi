@@ -1795,6 +1795,14 @@ rule vfwnmsac.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xFE001057 | (s2 << 20) | (
 @oracle llvm-rv64 vadd.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vadd_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vadd.vx v1, v1, x13
+@ensure lanes("add", 8)
+@property run_vadd_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vadd.vx v1, v1, x13
+@ensure lanes("add", 32)
 rule vadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x02004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSUB.VX, riscv-opcodes:rv_v)"
 @property llvm_vsub_vx bytes
@@ -1806,6 +1814,14 @@ rule vadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x02004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vsub.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsub_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsub.vx v1, v1, x13
+@ensure lanes("sub", 8)
+@property run_vsub_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsub.vx v1, v1, x13
+@ensure lanes("sub", 32)
 rule vsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VRSUB.VX, riscv-opcodes:rv_v)"
 @property llvm_vrsub_vx bytes
@@ -1817,6 +1833,14 @@ rule vsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0A004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vrsub.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vrsub_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vrsub.vx v1, v1, x13
+@ensure lanes("subr", 8)
+@property run_vrsub_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vrsub.vx v1, v1, x13
+@ensure lanes("subr", 32)
 rule vrsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMINU.VX, riscv-opcodes:rv_v)"
 @property llvm_vminu_vx bytes
@@ -1828,6 +1852,14 @@ rule vrsub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x0E004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vminu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vminu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vminu.vx v1, v1, x13
+@ensure lanes("umin", 8)
+@property run_vminu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vminu.vx v1, v1, x13
+@ensure lanes("umin", 32)
 rule vminu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x12004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMIN.VX, riscv-opcodes:rv_v)"
 @property llvm_vmin_vx bytes
@@ -1839,6 +1871,14 @@ rule vminu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x12004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vmin.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmin_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmin.vx v1, v1, x13
+@ensure lanes("smin", 8)
+@property run_vmin_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmin.vx v1, v1, x13
+@ensure lanes("smin", 32)
 rule vmin.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x16004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMAXU.VX, riscv-opcodes:rv_v)"
 @property llvm_vmaxu_vx bytes
@@ -1850,6 +1890,14 @@ rule vmin.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x16004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vmaxu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmaxu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmaxu.vx v1, v1, x13
+@ensure lanes("umax", 8)
+@property run_vmaxu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmaxu.vx v1, v1, x13
+@ensure lanes("umax", 32)
 rule vmaxu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMAX.VX, riscv-opcodes:rv_v)"
 @property llvm_vmax_vx bytes
@@ -1861,6 +1909,14 @@ rule vmaxu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1A004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vmax.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmax_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmax.vx v1, v1, x13
+@ensure lanes("smax", 8)
+@property run_vmax_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmax.vx v1, v1, x13
+@ensure lanes("smax", 32)
 rule vmax.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VAND.VX, riscv-opcodes:rv_v)"
 @property llvm_vand_vx bytes
@@ -1872,6 +1928,14 @@ rule vmax.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x1E004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vand.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vand_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vand.vx v1, v1, x13
+@ensure lanes("and", 8)
+@property run_vand_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vand.vx v1, v1, x13
+@ensure lanes("and", 32)
 rule vand.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x26004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VOR.VX, riscv-opcodes:rv_v)"
 @property llvm_vor_vx bytes
@@ -1883,6 +1947,14 @@ rule vand.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x26004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vor.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vor_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vor.vx v1, v1, x13
+@ensure lanes("orr", 8)
+@property run_vor_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vor.vx v1, v1, x13
+@ensure lanes("orr", 32)
 rule vor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VXOR.VX, riscv-opcodes:rv_v)"
 @property llvm_vxor_vx bytes
@@ -1894,6 +1966,14 @@ rule vor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2A004057 | (s2 << 20) | (s1 << 
 @oracle llvm-rv64 vxor.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vxor_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vxor.vx v1, v1, x13
+@ensure lanes("eor", 8)
+@property run_vxor_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vxor.vx v1, v1, x13
+@ensure lanes("eor", 32)
 rule vxor.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x2E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VRGATHER.VX, riscv-opcodes:rv_v)"
 @property llvm_vrgather_vx bytes
@@ -2113,6 +2193,14 @@ rule vmsgt.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x7E004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vsaddu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsaddu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsaddu.vx v1, v1, x13
+@ensure lanes("uqadd", 8)
+@property run_vsaddu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsaddu.vx v1, v1, x13
+@ensure lanes("uqadd", 32)
 rule vsaddu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSADD.VX, riscv-opcodes:rv_v)"
 @property llvm_vsadd_vx bytes
@@ -2124,6 +2212,14 @@ rule vsaddu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82004057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsadd.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsadd_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsadd.vx v1, v1, x13
+@ensure lanes("sqadd", 8)
+@property run_vsadd_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsadd.vx v1, v1, x13
+@ensure lanes("sqadd", 32)
 rule vsadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSUBU.VX, riscv-opcodes:rv_v)"
 @property llvm_vssubu_vx bytes
@@ -2135,6 +2231,14 @@ rule vsadd.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vssubu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vssubu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vssubu.vx v1, v1, x13
+@ensure lanes("uqsub", 8)
+@property run_vssubu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vssubu.vx v1, v1, x13
+@ensure lanes("uqsub", 32)
 rule vssubu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSUB.VX, riscv-opcodes:rv_v)"
 @property llvm_vssub_vx bytes
@@ -2146,6 +2250,14 @@ rule vssubu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A004057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vssub.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vssub_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vssub.vx v1, v1, x13
+@ensure lanes("sqsub", 8)
+@property run_vssub_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vssub.vx v1, v1, x13
+@ensure lanes("sqsub", 32)
 rule vssub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSLL.VX, riscv-opcodes:rv_v)"
 @property llvm_vsll_vx bytes
@@ -2157,6 +2269,14 @@ rule vssub.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vsll.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsll_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsll.vx v1, v1, x13
+@ensure lanes("shl", 8)
+@property run_vsll_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsll.vx v1, v1, x13
+@ensure lanes("shl", 32)
 rule vsll.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x96004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSMUL.VX, riscv-opcodes:rv_v)"
 @property llvm_vsmul_vx bytes
@@ -2179,6 +2299,14 @@ rule vsmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9E004057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vsrl.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsrl_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsrl.vx v1, v1, x13
+@ensure lanes("shr", 8)
+@property run_vsrl_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsrl.vx v1, v1, x13
+@ensure lanes("shr", 32)
 rule vsrl.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xA2004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSRA.VX, riscv-opcodes:rv_v)"
 @property llvm_vsra_vx bytes
@@ -2190,6 +2318,14 @@ rule vsrl.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xA2004057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vsra.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vsra_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vsra.vx v1, v1, x13
+@ensure lanes("sar", 8)
+@property run_vsra_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsra.vx v1, v1, x13
+@ensure lanes("sar", 32)
 rule vsra.vx d:vreg, s2:vreg, s1:reg => emit 4, 0xA6004057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSRL.VX, riscv-opcodes:rv_v)"
 @property llvm_vssrl_vx bytes
@@ -2267,6 +2403,14 @@ rule vnclip.wx d:vreg, s2:vreg, s1:reg => emit 4, 0xBE004057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vadd.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vadd_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vadd.vv v1, v1, v2
+@ensure lanes("add", 8)
+@property run_vadd_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vadd.vv v1, v1, v2
+@ensure lanes("add", 32)
 rule vadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSUB.VV, riscv-opcodes:rv_v)"
 @property llvm_vsub_vv bytes
@@ -2278,6 +2422,14 @@ rule vadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x02000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vsub.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsub_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsub.vv v1, v1, v2
+@ensure lanes("sub", 8)
+@property run_vsub_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsub.vv v1, v1, v2
+@ensure lanes("sub", 32)
 rule vsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMINU.VV, riscv-opcodes:rv_v)"
 @property llvm_vminu_vv bytes
@@ -2289,6 +2441,14 @@ rule vsub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x0A000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vminu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vminu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vminu.vv v1, v1, v2
+@ensure lanes("umin", 8)
+@property run_vminu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vminu.vv v1, v1, v2
+@ensure lanes("umin", 32)
 rule vminu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMIN.VV, riscv-opcodes:rv_v)"
 @property llvm_vmin_vv bytes
@@ -2300,6 +2460,14 @@ rule vminu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x12000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vmin.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmin_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmin.vv v1, v1, v2
+@ensure lanes("smin", 8)
+@property run_vmin_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmin.vv v1, v1, v2
+@ensure lanes("smin", 32)
 rule vmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x16000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMAXU.VV, riscv-opcodes:rv_v)"
 @property llvm_vmaxu_vv bytes
@@ -2311,6 +2479,14 @@ rule vmin.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x16000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vmaxu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmaxu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmaxu.vv v1, v1, v2
+@ensure lanes("umax", 8)
+@property run_vmaxu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmaxu.vv v1, v1, v2
+@ensure lanes("umax", 32)
 rule vmaxu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMAX.VV, riscv-opcodes:rv_v)"
 @property llvm_vmax_vv bytes
@@ -2322,6 +2498,14 @@ rule vmaxu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1A000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vmax.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmax_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmax.vv v1, v1, v2
+@ensure lanes("smax", 8)
+@property run_vmax_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmax.vv v1, v1, v2
+@ensure lanes("smax", 32)
 rule vmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VAND.VV, riscv-opcodes:rv_v)"
 @property llvm_vand_vv bytes
@@ -2333,6 +2517,14 @@ rule vmax.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x1E000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vand.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vand_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vand.vv v1, v1, v2
+@ensure lanes("and", 8)
+@property run_vand_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vand.vv v1, v1, v2
+@ensure lanes("and", 32)
 rule vand.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VOR.VV, riscv-opcodes:rv_v)"
 @property llvm_vor_vv bytes
@@ -2344,6 +2536,14 @@ rule vand.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x26000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vor.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vor_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vor.vv v1, v1, v2
+@ensure lanes("orr", 8)
+@property run_vor_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vor.vv v1, v1, v2
+@ensure lanes("orr", 32)
 rule vor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VXOR.VV, riscv-opcodes:rv_v)"
 @property llvm_vxor_vv bytes
@@ -2355,6 +2555,14 @@ rule vor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2A000057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vxor.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vxor_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vxor.vv v1, v1, v2
+@ensure lanes("eor", 8)
+@property run_vxor_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vxor.vv v1, v1, v2
+@ensure lanes("eor", 32)
 rule vxor.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x2E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VRGATHER.VV, riscv-opcodes:rv_v)"
 @property llvm_vrgather_vv bytes
@@ -2541,6 +2749,14 @@ rule vmsle.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x76000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsaddu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsaddu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsaddu.vv v1, v1, v2
+@ensure lanes("uqadd", 8)
+@property run_vsaddu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsaddu.vv v1, v1, v2
+@ensure lanes("uqadd", 32)
 rule vsaddu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSADD.VV, riscv-opcodes:rv_v)"
 @property llvm_vsadd_vv bytes
@@ -2552,6 +2768,14 @@ rule vsaddu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82000057 | (s2 << 20) | (s1
 @oracle llvm-rv64 vsadd.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsadd_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsadd.vv v1, v1, v2
+@ensure lanes("sqadd", 8)
+@property run_vsadd_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsadd.vv v1, v1, v2
+@ensure lanes("sqadd", 32)
 rule vsadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSUBU.VV, riscv-opcodes:rv_v)"
 @property llvm_vssubu_vv bytes
@@ -2563,6 +2787,14 @@ rule vsadd.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vssubu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vssubu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vssubu.vv v1, v1, v2
+@ensure lanes("uqsub", 8)
+@property run_vssubu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vssubu.vv v1, v1, v2
+@ensure lanes("uqsub", 32)
 rule vssubu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSUB.VV, riscv-opcodes:rv_v)"
 @property llvm_vssub_vv bytes
@@ -2574,6 +2806,14 @@ rule vssubu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A000057 | (s2 << 20) | (s1
 @oracle llvm-rv64 vssub.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vssub_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vssub.vv v1, v1, v2
+@ensure lanes("sqsub", 8)
+@property run_vssub_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vssub.vv v1, v1, v2
+@ensure lanes("sqsub", 32)
 rule vssub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSLL.VV, riscv-opcodes:rv_v)"
 @property llvm_vsll_vv bytes
@@ -2585,6 +2825,14 @@ rule vssub.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsll.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsll_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsll.vv v1, v1, v2
+@ensure lanes("shl", 8)
+@property run_vsll_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsll.vv v1, v1, v2
+@ensure lanes("shl", 32)
 rule vsll.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x96000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSMUL.VV, riscv-opcodes:rv_v)"
 @property llvm_vsmul_vv bytes
@@ -2607,6 +2855,14 @@ rule vsmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9E000057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vsrl.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsrl_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsrl.vv v1, v1, v2
+@ensure lanes("shr", 8)
+@property run_vsrl_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsrl.vv v1, v1, v2
+@ensure lanes("shr", 32)
 rule vsrl.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xA2000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSRA.VV, riscv-opcodes:rv_v)"
 @property llvm_vsra_vv bytes
@@ -2618,6 +2874,14 @@ rule vsrl.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xA2000057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vsra.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vsra_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vsra.vv v1, v1, v2
+@ensure lanes("sar", 8)
+@property run_vsra_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsra.vv v1, v1, v2
+@ensure lanes("sar", 32)
 rule vsra.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0xA6000057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VSSRL.VV, riscv-opcodes:rv_v)"
 @property llvm_vssrl_vv bytes
@@ -2717,6 +2981,14 @@ rule vwredsum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6000057 | (s2 << 20) | (
 @oracle llvm-rv64 vadd.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vadd_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vadd.vi v1, v1, 7
+@ensure lanes("add", 8)
+@property run_vadd_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vadd.vi v1, v1, 7
+@ensure lanes("add", 32)
 rule vadd.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x02003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2731,6 +3003,14 @@ end
 @oracle llvm-rv64 vrsub.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vrsub_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vrsub.vi v1, v1, 7
+@ensure lanes("subr", 8)
+@property run_vrsub_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vrsub.vi v1, v1, 7
+@ensure lanes("subr", 32)
 rule vrsub.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x0E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2745,6 +3025,14 @@ end
 @oracle llvm-rv64 vand.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vand_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vand.vi v1, v1, 7
+@ensure lanes("and", 8)
+@property run_vand_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vand.vi v1, v1, 7
+@ensure lanes("and", 32)
 rule vand.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x26003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2759,6 +3047,14 @@ end
 @oracle llvm-rv64 vor.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vor_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vor.vi v1, v1, 7
+@ensure lanes("orr", 8)
+@property run_vor_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vor.vi v1, v1, 7
+@ensure lanes("orr", 32)
 rule vor.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x2A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2773,6 +3069,14 @@ end
 @oracle llvm-rv64 vxor.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vxor_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vxor.vi v1, v1, 7
+@ensure lanes("eor", 8)
+@property run_vxor_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vxor.vi v1, v1, 7
+@ensure lanes("eor", 32)
 rule vxor.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x2E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2985,6 +3289,14 @@ end
 @oracle llvm-rv64 vsaddu.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vsaddu_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vsaddu.vi v1, v1, 7
+@ensure lanes("uqadd", 8)
+@property run_vsaddu_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsaddu.vi v1, v1, 7
+@ensure lanes("uqadd", 32)
 rule vsaddu.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x82003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -2999,6 +3311,14 @@ end
 @oracle llvm-rv64 vsadd.vi v{n0+8}, v{n1+16}, ({k} - 16)
 @ensure size == 4
 @ensure little == reference
+@property run_vsadd_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vsadd.vi v1, v1, 7
+@ensure lanes("sqadd", 8)
+@property run_vsadd_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsadd.vi v1, v1, 7
+@ensure lanes("sqadd", 32)
 rule vsadd.vi d:vreg, s2:vreg, imm
     assert fits(5, imm)
     emit 4, 0x86003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3013,6 +3333,14 @@ end
 @oracle llvm-rv64 vsll.vi v{n0+8}, v{n1+16}, {k}
 @ensure size == 4
 @ensure little == reference
+@property run_vsll_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vsll.vi v1, v1, 7
+@ensure lanes("shl", 8)
+@property run_vsll_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsll.vi v1, v1, 7
+@ensure lanes("shl", 32)
 rule vsll.vi d:vreg, s2:vreg, imm
     assert imm >= 0
     assert imm < 32
@@ -3074,6 +3402,14 @@ rule vmv8r.v d:vreg, s2:vreg => emit 4, 0x9E03B057 | (s2 << 20) | (d << 7)
 @oracle llvm-rv64 vsrl.vi v{n0+8}, v{n1+16}, {k}
 @ensure size == 4
 @ensure little == reference
+@property run_vsrl_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vsrl.vi v1, v1, 7
+@ensure lanes("shr", 8)
+@property run_vsrl_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsrl.vi v1, v1, 7
+@ensure lanes("shr", 32)
 rule vsrl.vi d:vreg, s2:vreg, imm
     assert imm >= 0
     assert imm < 32
@@ -3089,6 +3425,14 @@ end
 @oracle llvm-rv64 vsra.vi v{n0+8}, v{n1+16}, {k}
 @ensure size == 4
 @ensure little == reference
+@property run_vsra_vi_128 rvi
+@given a0, a1, b0, b1, vl
+@when vsra.vi v1, v1, 7
+@ensure lanes("sar", 8)
+@property run_vsra_vi_256 rvi
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vsra.vi v1, v1, 7
+@ensure lanes("sar", 32)
 rule vsra.vi d:vreg, s2:vreg, imm
     assert imm >= 0
     assert imm < 32
@@ -3564,6 +3908,14 @@ rule vfirst.m d:reg, s2:vreg => emit 4, 0x4208A057 | (s2 << 20) | (d << 7)
 @oracle llvm-rv64 vdivu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vdivu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vdivu.vv v1, v1, v2
+@ensure lanes("udiv", 8)
+@property run_vdivu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vdivu.vv v1, v1, v2
+@ensure lanes("udiv", 32)
 rule vdivu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VDIV.VV, riscv-opcodes:rv_v)"
 @property llvm_vdiv_vv bytes
@@ -3575,6 +3927,14 @@ rule vdivu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x82002057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vdiv.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vdiv_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vdiv.vv v1, v1, v2
+@ensure lanes("sdiv", 8)
+@property run_vdiv_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vdiv.vv v1, v1, v2
+@ensure lanes("sdiv", 32)
 rule vdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VREMU.VV, riscv-opcodes:rv_v)"
 @property llvm_vremu_vv bytes
@@ -3586,6 +3946,14 @@ rule vdiv.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x86002057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vremu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vremu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vremu.vv v1, v1, v2
+@ensure lanes("urem", 8)
+@property run_vremu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vremu.vv v1, v1, v2
+@ensure lanes("urem", 32)
 rule vremu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VREM.VV, riscv-opcodes:rv_v)"
 @property llvm_vrem_vv bytes
@@ -3597,6 +3965,14 @@ rule vremu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8A002057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vrem.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vrem_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vrem.vv v1, v1, v2
+@ensure lanes("srem", 8)
+@property run_vrem_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vrem.vv v1, v1, v2
+@ensure lanes("srem", 32)
 rule vrem.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULHU.VV, riscv-opcodes:rv_v)"
 @property llvm_vmulhu_vv bytes
@@ -3608,6 +3984,14 @@ rule vrem.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x8E002057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vmulhu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulhu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmulhu.vv v1, v1, v2
+@ensure lanes("umulh", 8)
+@property run_vmulhu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulhu.vv v1, v1, v2
+@ensure lanes("umulh", 32)
 rule vmulhu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x92002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMUL.VV, riscv-opcodes:rv_v)"
 @property llvm_vmul_vv bytes
@@ -3619,6 +4003,14 @@ rule vmulhu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x92002057 | (s2 << 20) | (s1
 @oracle llvm-rv64 vmul.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmul_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmul.vv v1, v1, v2
+@ensure lanes("mul", 8)
+@property run_vmul_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmul.vv v1, v1, v2
+@ensure lanes("mul", 32)
 rule vmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x96002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULHSU.VV, riscv-opcodes:rv_v)"
 @property llvm_vmulhsu_vv bytes
@@ -3630,6 +4022,14 @@ rule vmul.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x96002057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vmulhsu.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulhsu_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmulhsu.vv v1, v1, v2
+@ensure lanes("sumulh", 8)
+@property run_vmulhsu_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulhsu.vv v1, v1, v2
+@ensure lanes("sumulh", 32)
 rule vmulhsu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9A002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULH.VV, riscv-opcodes:rv_v)"
 @property llvm_vmulh_vv bytes
@@ -3641,6 +4041,14 @@ rule vmulhsu.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9A002057 | (s2 << 20) | (s
 @oracle llvm-rv64 vmulh.vv v{n0+8}, v{n1+16}, v{n2+24}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulh_vv_128 rvv
+@given a0, a1, b0, b1, vl
+@when vmulh.vv v1, v1, v2
+@ensure lanes("smulh", 8)
+@property run_vmulh_vv_256 rvv
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulh.vv v1, v1, v2
+@ensure lanes("smulh", 32)
 rule vmulh.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x9E002057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMADD.VV, riscv-opcodes:rv_v)"
 @property llvm_vmadd_vv bytes
@@ -3926,6 +4334,14 @@ rule vslide1down.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x3E006057 | (s2 << 20) |
 @oracle llvm-rv64 vdivu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vdivu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vdivu.vx v1, v1, x13
+@ensure lanes("udiv", 8)
+@property run_vdivu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vdivu.vx v1, v1, x13
+@ensure lanes("udiv", 32)
 rule vdivu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VDIV.VX, riscv-opcodes:rv_v)"
 @property llvm_vdiv_vx bytes
@@ -3937,6 +4353,14 @@ rule vdivu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x82006057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vdiv.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vdiv_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vdiv.vx v1, v1, x13
+@ensure lanes("sdiv", 8)
+@property run_vdiv_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vdiv.vx v1, v1, x13
+@ensure lanes("sdiv", 32)
 rule vdiv.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VREMU.VX, riscv-opcodes:rv_v)"
 @property llvm_vremu_vx bytes
@@ -3948,6 +4372,14 @@ rule vdiv.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x86006057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vremu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vremu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vremu.vx v1, v1, x13
+@ensure lanes("urem", 8)
+@property run_vremu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vremu.vx v1, v1, x13
+@ensure lanes("urem", 32)
 rule vremu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VREM.VX, riscv-opcodes:rv_v)"
 @property llvm_vrem_vx bytes
@@ -3959,6 +4391,14 @@ rule vremu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8A006057 | (s2 << 20) | (s1 <
 @oracle llvm-rv64 vrem.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vrem_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vrem.vx v1, v1, x13
+@ensure lanes("srem", 8)
+@property run_vrem_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vrem.vx v1, v1, x13
+@ensure lanes("srem", 32)
 rule vrem.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULHU.VX, riscv-opcodes:rv_v)"
 @property llvm_vmulhu_vx bytes
@@ -3970,6 +4410,14 @@ rule vrem.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x8E006057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vmulhu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulhu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmulhu.vx v1, v1, x13
+@ensure lanes("umulh", 8)
+@property run_vmulhu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulhu.vx v1, v1, x13
+@ensure lanes("umulh", 32)
 rule vmulhu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x92006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMUL.VX, riscv-opcodes:rv_v)"
 @property llvm_vmul_vx bytes
@@ -3981,6 +4429,14 @@ rule vmulhu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x92006057 | (s2 << 20) | (s1 
 @oracle llvm-rv64 vmul.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmul_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmul.vx v1, v1, x13
+@ensure lanes("mul", 8)
+@property run_vmul_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmul.vx v1, v1, x13
+@ensure lanes("mul", 32)
 rule vmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x96006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULHSU.VX, riscv-opcodes:rv_v)"
 @property llvm_vmulhsu_vx bytes
@@ -3992,6 +4448,14 @@ rule vmul.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x96006057 | (s2 << 20) | (s1 <<
 @oracle llvm-rv64 vmulhsu.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulhsu_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmulhsu.vx v1, v1, x13
+@ensure lanes("sumulh", 8)
+@property run_vmulhsu_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulhsu.vx v1, v1, x13
+@ensure lanes("sumulh", 32)
 rule vmulhsu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9A006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMULH.VX, riscv-opcodes:rv_v)"
 @property llvm_vmulh_vx bytes
@@ -4003,6 +4467,14 @@ rule vmulhsu.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9A006057 | (s2 << 20) | (s1
 @oracle llvm-rv64 vmulh.vx v{n0+8}, v{n1+16}, x{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_vmulh_vx_128 rvx
+@given a0, a1, b0, b1, vl
+@when vmulh.vx v1, v1, x13
+@ensure lanes("smulh", 8)
+@property run_vmulh_vx_256 rvx
+@given a0, a1, a2, a3, b0, b1, b2, b3, vl
+@when vmulh.vx v1, v1, x13
+@ensure lanes("smulh", 32)
 rule vmulh.vx d:vreg, s2:vreg, s1:reg => emit 4, 0x9E006057 | (s2 << 20) | (s1 << 15) | (d << 7)
 @from "RISC-V Vector 1.0 ISA (VMADD.VX, riscv-opcodes:rv_v)"
 @property llvm_vmadd_vx bytes
