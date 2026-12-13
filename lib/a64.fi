@@ -754,6 +754,7 @@ end
 @ensure mem2 == old(mem2)
 rule ldp d1:reg, d2:reg, [b:reg + o]
     a.require_imm o
+    assert d1 != d2, "ldp needs distinct destinations"
     assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9400000|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1
 end
@@ -812,6 +813,7 @@ end
 @ensure x1 == old(x1) + disp
 rule ldr.pre d:reg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != d), "writeback base overlaps transfer register"
     assert fits(9, o), "ldr.pre offset must fit signed 9 bits"
     emit 4, 0xF8400C00|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -851,6 +853,7 @@ end
 @ensure x1 == old(x1) + disp
 rule ldr.post d:reg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != d), "writeback base overlaps transfer register"
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xF8400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -890,6 +893,7 @@ end
 @ensure x1 == old(x1) + disp
 rule str.pre s:reg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != s), "writeback base overlaps transfer register"
     assert fits(9, o), "str.pre offset must fit signed 9 bits"
     emit 4, 0xF8000C00|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -925,6 +929,7 @@ end
 @ensure x1 == old(x1) + disp
 rule str.post s:reg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != s), "writeback base overlaps transfer register"
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xF8000400|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -961,6 +966,7 @@ end
 @ensure x1 == old(x1) + disp
 rule ldr.post d:wreg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != d), "writeback base overlaps transfer register"
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xB8400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -1000,6 +1006,7 @@ end
 @ensure x1 == old(x1) + disp
 rule str.post s:wreg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != s), "writeback base overlaps transfer register"
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xB8000400|((o&0x1FF)<<12)|(b<<5)|s
 end
@@ -1035,6 +1042,7 @@ end
 @ensure x1 == old(x1) + disp
 rule ldrb.post d:wreg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != d), "writeback base overlaps transfer register"
     assert fits(9, o), "ldrb.post offset must fit signed 9 bits"
     emit 4, 0x38400400|((o&0x1FF)<<12)|(b<<5)|d
 end
@@ -1074,6 +1082,7 @@ end
 @ensure x1 == old(x1) + disp
 rule strb.post s:wreg, [b:reg + o]
     a.require_imm o
+    assert (b == 31) | (b != s), "writeback base overlaps transfer register"
     assert fits(9, o), "strb.post offset must fit signed 9 bits"
     emit 4, 0x38000400|((o&0x1FF)<<12)|(b<<5)|s
 end

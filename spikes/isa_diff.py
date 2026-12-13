@@ -285,6 +285,7 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    'ldp x1, x1, [x2 + 8]', 'ldr.post x1, [x1 + 8]', 'strb.post w1, [x1 + 1]',
     *[f'add x0, x1, x2, {mode} 1' for mode in ('lsr', 'asr', 'typo')],
     'add x0, x1, 4096, lsl 12',
     'sub x0, x1, -1, lsl 12',
