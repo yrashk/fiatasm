@@ -112,6 +112,10 @@ let q31 : qreg = 31
 slice v8b = freg[0:64] write zext
 slice v4h = freg[0:64] write zext
 slice v2s = freg[0:64] write zext
+slice v16b = freg[0:64] write zext
+slice v8h = freg[0:64] write zext
+slice v4s = freg[0:64] write zext
+slice v2d = freg[0:64] write zext
 let v0.8b : v8b = 0
 let v1.8b : v8b = 1
 let v2.8b : v8b = 2
@@ -3568,6 +3572,7 @@ rule add o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E208400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)
     o0 = partial ^ ((o1 ^ o2) & 0x8080808080808080)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property llvm_add_v16b_v16b_v16b bytes
@@ -3580,10 +3585,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when add v1.16b, v1.16b, v2.16b
 @ensure lanes("add", 8)
 rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)
+    lo = t ^ ((o1 ^ o2) & 0x8080808080808080)
+    t = (fregh[idx(o1)] & 0x7f7f7f7f7f7f7f7f) + (fregh[idx(o2)] & 0x7f7f7f7f7f7f7f7f)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)]) & 0x8080808080808080)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property lanes_add_4h_17 a64
 @given x0, x1, x2
@@ -3627,6 +3641,7 @@ rule add o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E608400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 & 0x7fff7fff7fff7fff) + (o2 & 0x7fff7fff7fff7fff)
     o0 = partial ^ ((o1 ^ o2) & 0x8000800080008000)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property llvm_add_v8h_v8h_v8h bytes
@@ -3639,10 +3654,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when add v1.8h, v1.8h, v2.8h
 @ensure lanes("add", 16)
 rule add o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 & 0x7fff7fff7fff7fff) + (o2 & 0x7fff7fff7fff7fff)
+    lo = t ^ ((o1 ^ o2) & 0x8000800080008000)
+    t = (fregh[idx(o1)] & 0x7fff7fff7fff7fff) + (fregh[idx(o2)] & 0x7fff7fff7fff7fff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)]) & 0x8000800080008000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property lanes_add_2s_17 a64
 @given x0, x1, x2
@@ -3680,6 +3704,7 @@ rule add o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA08400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 & 0x7fffffff7fffffff) + (o2 & 0x7fffffff7fffffff)
     o0 = partial ^ ((o1 ^ o2) & 0x8000000080000000)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property llvm_add_v4s_v4s_v4s bytes
@@ -3692,10 +3717,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_add_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when add v1.4s, v1.4s, v2.4s
 @ensure lanes("add", 32)
 rule add o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 & 0x7fffffff7fffffff) + (o2 & 0x7fffffff7fffffff)
+    lo = t ^ ((o1 ^ o2) & 0x8000000080000000)
+    t = (fregh[idx(o1)] & 0x7fffffff7fffffff) + (fregh[idx(o2)] & 0x7fffffff7fffffff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)]) & 0x8000000080000000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 @property llvm_add_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -3707,10 +3741,19 @@ rule add o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08400 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_add_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when add v1.2d, v1.2d, v2.2d
 @ensure lanes("add", 64)
 rule add o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 & 0x7fffffffffffffff) + (o2 & 0x7fffffffffffffff)
+    lo = t ^ ((o1 ^ o2) & 0x8000000000000000)
+    t = (fregh[idx(o1)] & 0x7fffffffffffffff) + (fregh[idx(o2)] & 0x7fffffffffffffff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)]) & 0x8000000000000000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADDHN_advsimd, ADDHN_asimddiff_N)"
 @property llvm_addhn_v8b_v8h_v8h bytes
 @given n0:u8, n1:u8, n2:u8
@@ -3838,6 +3881,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((a + b) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property llvm_addp_v16b_v16b_v16b bytes
@@ -3850,10 +3894,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_addp_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when addp v1.16b, v1.16b, v2.16b
 @ensure lanes("addp", 8)
 rule addp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o1, 8) & 0xff
+    lo = lo | (((a+b) & 0xff) << 0)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o1, 24) & 0xff
+    lo = lo | (((a+b) & 0xff) << 8)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o1, 40) & 0xff
+    lo = lo | (((a+b) & 0xff) << 16)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o1, 56) & 0xff
+    lo = lo | (((a+b) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o1)], 8) & 0xff
+    lo = lo | (((a+b) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o1)], 24) & 0xff
+    lo = lo | (((a+b) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o1)], 40) & 0xff
+    lo = lo | (((a+b) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o1)], 56) & 0xff
+    lo = lo | (((a+b) & 0xff) << 56)
+    a = lshr(o2, 0) & 0xff
+    b = lshr(o2, 8) & 0xff
+    hi = hi | (((a+b) & 0xff) << 0)
+    a = lshr(o2, 16) & 0xff
+    b = lshr(o2, 24) & 0xff
+    hi = hi | (((a+b) & 0xff) << 8)
+    a = lshr(o2, 32) & 0xff
+    b = lshr(o2, 40) & 0xff
+    hi = hi | (((a+b) & 0xff) << 16)
+    a = lshr(o2, 48) & 0xff
+    b = lshr(o2, 56) & 0xff
+    hi = hi | (((a+b) & 0xff) << 24)
+    a = lshr(fregh[idx(o2)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((a+b) & 0xff) << 32)
+    a = lshr(fregh[idx(o2)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((a+b) & 0xff) << 40)
+    a = lshr(fregh[idx(o2)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((a+b) & 0xff) << 48)
+    a = lshr(fregh[idx(o2)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((a+b) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property lanes_addp_4h_17 a64
 @given x0, x1, x2
@@ -3889,6 +3988,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((a + b) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property llvm_addp_v8h_v8h_v8h bytes
@@ -3901,10 +4001,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_addp_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when addp v1.8h, v1.8h, v2.8h
 @ensure lanes("addp", 16)
 rule addp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o1, 16) & 0xffff
+    lo = lo | (((a+b) & 0xffff) << 0)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o1, 48) & 0xffff
+    lo = lo | (((a+b) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o1)], 16) & 0xffff
+    lo = lo | (((a+b) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o1)], 48) & 0xffff
+    lo = lo | (((a+b) & 0xffff) << 48)
+    a = lshr(o2, 0) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    hi = hi | (((a+b) & 0xffff) << 0)
+    a = lshr(o2, 32) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    hi = hi | (((a+b) & 0xffff) << 16)
+    a = lshr(fregh[idx(o2)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((a+b) & 0xffff) << 32)
+    a = lshr(fregh[idx(o2)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((a+b) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property lanes_addp_2s_17 a64
 @given x0, x1, x2
@@ -3932,6 +4063,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((a + b) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property llvm_addp_v4s_v4s_v4s bytes
@@ -3944,10 +4076,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_addp_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when addp v1.4s, v1.4s, v2.4s
 @ensure lanes("addp", 32)
 rule addp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o1, 32) & 0xffffffff
+    lo = lo | (((a+b) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    lo = lo | (((a+b) & 0xffffffff) << 32)
+    a = lshr(o2, 0) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    hi = hi | (((a+b) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((a+b) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADDP_advsimd_vec, ADDP_asimdsame_only)"
 @property llvm_addp_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -3959,10 +4110,23 @@ rule addp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0BC00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_addp_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when addp v1.2d, v1.2d, v2.2d
 @ensure lanes("addp", 64)
 rule addp o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE0BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff
+    lo = lo | (((a+b) & 0xffffffffffffffff) << 0)
+    a = lshr(o2, 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff
+    hi = hi | (((a+b) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ADDV_advsimd, ADDV_asimdall_only)"
 @property llvm_addv_breg_v8b bytes
 @given n0:u8, n1:u8
@@ -4075,10 +4239,21 @@ rule and o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E201C00 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_and_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when and v1.16b, v1.16b, v2.16b
 @ensure lanes("and", 8)
 rule and o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a & b
+    a = fregh[idx(o1)]
+    b = fregh[idx(o2)]
+    hi = a & b
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (BCAX_advsimd, BCAX_VVV16_crypto4)"
 @property llvm_bcax_v16b_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8, n3:u8
@@ -4176,10 +4351,21 @@ rule bic o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E601C00 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_bic_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when bic v1.16b, v1.16b, v2.16b
 @ensure lanes("bic", 8)
 rule bic o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E601C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a & ~b
+    a = fregh[idx(o1)]
+    b = fregh[idx(o2)]
+    hi = a & ~b
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (BIF_advsimd, BIF_asimdsame_only)"
 @property llvm_bif_v8b_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4452,6 +4638,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((0 - (a == b)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property llvm_cmeq_v16b_v16b_v16b bytes
@@ -4464,10 +4651,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmeq_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmeq v1.16b, v1.16b, v2.16b
 @ensure lanes("cmeq", 8)
 rule cmeq o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E208C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((0 - (a == b)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((0 - (a == b)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property lanes_cmeq_4h_17 a64
 @given x0, x1, x2
@@ -4503,6 +4745,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((0 - (a == b)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property llvm_cmeq_v8h_v8h_v8h bytes
@@ -4515,10 +4758,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmeq_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmeq v1.8h, v1.8h, v2.8h
 @ensure lanes("cmeq", 16)
 rule cmeq o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E608C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((0 - (a == b)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((0 - (a == b)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((0 - (a == b)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((0 - (a == b)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((0 - (a == b)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((0 - (a == b)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((0 - (a == b)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((0 - (a == b)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property lanes_cmeq_2s_17 a64
 @given x0, x1, x2
@@ -4546,6 +4820,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((0 - (a == b)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property llvm_cmeq_v4s_v4s_v4s bytes
@@ -4558,10 +4833,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmeq_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmeq v1.4s, v1.4s, v2.4s
 @ensure lanes("cmeq", 32)
 rule cmeq o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((0 - (a == b)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((0 - (a == b)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((0 - (a == b)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((0 - (a == b)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMEQ_advsimd_reg, CMEQ_asimdsame_only)"
 @property llvm_cmeq_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4573,10 +4867,23 @@ rule cmeq o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08C00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_cmeq_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmeq v1.2d, v1.2d, v2.2d
 @ensure lanes("cmeq", 64)
 rule cmeq o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffffffffffff
+    b = lshr(o2, 0) & 0xffffffffffffffff
+    lo = lo | (((0 - (a == b)) & 0xffffffffffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff
+    hi = hi | (((0 - (a == b)) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asisdsame_only)"
 @property llvm_cmge_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4639,6 +4946,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | (((0 - (a >= b)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property llvm_cmge_v16b_v16b_v16b bytes
@@ -4651,10 +4959,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmge_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmge v1.16b, v1.16b, v2.16b
 @ensure lanes("cmge", 8)
 rule cmge o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E203C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | (((0 - (a >= b)) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | (((0 - (a >= b)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property lanes_cmge_4h_17 a64
 @given x0, x1, x2
@@ -4690,6 +5053,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | (((0 - (a >= b)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property llvm_cmge_v8h_v8h_v8h bytes
@@ -4702,10 +5066,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmge_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmge v1.8h, v1.8h, v2.8h
 @ensure lanes("cmge", 16)
 rule cmge o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E603C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property lanes_cmge_2s_17 a64
 @given x0, x1, x2
@@ -4733,6 +5128,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | (((0 - (a >= b)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property llvm_cmge_v4s_v4s_v4s bytes
@@ -4745,10 +5141,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmge_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmge v1.4s, v1.4s, v2.4s
 @ensure lanes("cmge", 32)
 rule cmge o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | (((0 - (a >= b)) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | (((0 - (a >= b)) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a >= b)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a >= b)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGE_advsimd_reg, CMGE_asimdsame_only)"
 @property llvm_cmge_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4760,10 +5175,23 @@ rule cmge o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03C00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_cmge_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmge v1.2d, v1.2d, v2.2d
 @ensure lanes("cmge", 64)
 rule cmge o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(64, lshr(o1, 0))
+    b = sext(64, lshr(o2, 0))
+    lo = lo | (((0 - (a >= b)) & 0xffffffffffffffff) << 0)
+    a = sext(64, lshr(fregh[idx(o1)], 0))
+    b = sext(64, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a >= b)) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asisdsame_only)"
 @property llvm_cmgt_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4826,6 +5254,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | (((0 - (a > b)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property llvm_cmgt_v16b_v16b_v16b bytes
@@ -4838,10 +5267,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmgt_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmgt v1.16b, v1.16b, v2.16b
 @ensure lanes("cmgt", 8)
 rule cmgt o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E203400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | (((0 - (a > b)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | (((0 - (a > b)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | (((0 - (a > b)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | (((0 - (a > b)) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | (((0 - (a > b)) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | (((0 - (a > b)) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | (((0 - (a > b)) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | (((0 - (a > b)) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a > b)) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | (((0 - (a > b)) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((0 - (a > b)) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | (((0 - (a > b)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a > b)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | (((0 - (a > b)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((0 - (a > b)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | (((0 - (a > b)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property lanes_cmgt_4h_17 a64
 @given x0, x1, x2
@@ -4877,6 +5361,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | (((0 - (a > b)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property llvm_cmgt_v8h_v8h_v8h bytes
@@ -4889,10 +5374,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmgt_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmgt v1.8h, v1.8h, v2.8h
 @ensure lanes("cmgt", 16)
 rule cmgt o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E603400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | (((0 - (a > b)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | (((0 - (a > b)) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | (((0 - (a > b)) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | (((0 - (a > b)) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a > b)) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((0 - (a > b)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a > b)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((0 - (a > b)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property lanes_cmgt_2s_17 a64
 @given x0, x1, x2
@@ -4920,6 +5436,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | (((0 - (a > b)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property llvm_cmgt_v4s_v4s_v4s bytes
@@ -4932,10 +5449,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmgt_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmgt v1.4s, v1.4s, v2.4s
 @ensure lanes("cmgt", 32)
 rule cmgt o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | (((0 - (a > b)) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | (((0 - (a > b)) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a > b)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((0 - (a > b)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMGT_advsimd_reg, CMGT_asimdsame_only)"
 @property llvm_cmgt_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4947,10 +5483,23 @@ rule cmgt o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03400 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_cmgt_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmgt v1.2d, v1.2d, v2.2d
 @ensure lanes("cmgt", 64)
 rule cmgt o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(64, lshr(o1, 0))
+    b = sext(64, lshr(o2, 0))
+    lo = lo | (((0 - (a > b)) & 0xffffffffffffffff) << 0)
+    a = sext(64, lshr(fregh[idx(o1)], 0))
+    b = sext(64, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((0 - (a > b)) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asisdsame_only)"
 @property llvm_cmhi_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5013,6 +5562,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((0 - (a > b)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property llvm_cmhi_v16b_v16b_v16b bytes
@@ -5025,10 +5575,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhi_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhi v1.16b, v1.16b, v2.16b
 @ensure lanes("cmhi", 8)
 rule cmhi o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E203400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((0 - (a > b)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((0 - (a > b)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property lanes_cmhi_4h_17 a64
 @given x0, x1, x2
@@ -5064,6 +5669,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((0 - (a > b)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property llvm_cmhi_v8h_v8h_v8h bytes
@@ -5076,10 +5682,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhi_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhi v1.8h, v1.8h, v2.8h
 @ensure lanes("cmhi", 16)
 rule cmhi o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E603400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((0 - (a > b)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((0 - (a > b)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((0 - (a > b)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((0 - (a > b)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((0 - (a > b)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((0 - (a > b)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((0 - (a > b)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((0 - (a > b)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property lanes_cmhi_2s_17 a64
 @given x0, x1, x2
@@ -5107,6 +5744,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((0 - (a > b)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property llvm_cmhi_v4s_v4s_v4s bytes
@@ -5119,10 +5757,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhi_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhi v1.4s, v1.4s, v2.4s
 @ensure lanes("cmhi", 32)
 rule cmhi o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((0 - (a > b)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((0 - (a > b)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((0 - (a > b)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((0 - (a > b)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHI_advsimd, CMHI_asimdsame_only)"
 @property llvm_cmhi_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5134,10 +5791,23 @@ rule cmhi o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03400 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_cmhi_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhi v1.2d, v1.2d, v2.2d
 @ensure lanes("cmhi", 64)
 rule cmhi o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffffffffffff
+    b = lshr(o2, 0) & 0xffffffffffffffff
+    lo = lo | (((0 - ((a ^ 0x8000000000000000) > (b ^ 0x8000000000000000))) & 0xffffffffffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff
+    hi = hi | (((0 - ((a ^ 0x8000000000000000) > (b ^ 0x8000000000000000))) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asisdsame_only)"
 @property llvm_cmhs_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5200,6 +5870,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((0 - (a >= b)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property llvm_cmhs_v16b_v16b_v16b bytes
@@ -5212,10 +5883,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhs_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhs v1.16b, v1.16b, v2.16b
 @ensure lanes("cmhs", 8)
 rule cmhs o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E203C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((0 - (a >= b)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((0 - (a >= b)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property lanes_cmhs_4h_17 a64
 @given x0, x1, x2
@@ -5251,6 +5977,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((0 - (a >= b)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property llvm_cmhs_v8h_v8h_v8h bytes
@@ -5263,10 +5990,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhs_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhs v1.8h, v1.8h, v2.8h
 @ensure lanes("cmhs", 16)
 rule cmhs o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E603C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((0 - (a >= b)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((0 - (a >= b)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property lanes_cmhs_2s_17 a64
 @given x0, x1, x2
@@ -5294,6 +6052,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((0 - (a >= b)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property llvm_cmhs_v4s_v4s_v4s bytes
@@ -5306,10 +6065,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmhs_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhs v1.4s, v1.4s, v2.4s
 @ensure lanes("cmhs", 32)
 rule cmhs o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((0 - (a >= b)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((0 - (a >= b)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((0 - (a >= b)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((0 - (a >= b)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMHS_advsimd, CMHS_asimdsame_only)"
 @property llvm_cmhs_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5321,10 +6099,23 @@ rule cmhs o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03C00 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_cmhs_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmhs v1.2d, v1.2d, v2.2d
 @ensure lanes("cmhs", 64)
 rule cmhs o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffffffffffff
+    b = lshr(o2, 0) & 0xffffffffffffffff
+    lo = lo | (((0 - ((a ^ 0x8000000000000000) >= (b ^ 0x8000000000000000))) & 0xffffffffffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff
+    hi = hi | (((0 - ((a ^ 0x8000000000000000) >= (b ^ 0x8000000000000000))) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asisdsame_only)"
 @property llvm_cmtst_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5387,6 +6178,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((0 - ((a & b) != 0)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property llvm_cmtst_v16b_v16b_v16b bytes
@@ -5399,10 +6191,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmtst_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmtst v1.16b, v1.16b, v2.16b
 @ensure lanes("cmtst", 8)
 rule cmtst o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property lanes_cmtst_4h_17 a64
 @given x0, x1, x2
@@ -5438,6 +6285,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((0 - ((a & b) != 0)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property llvm_cmtst_v8h_v8h_v8h bytes
@@ -5450,10 +6298,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmtst_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmtst v1.8h, v1.8h, v2.8h
 @ensure lanes("cmtst", 16)
 rule cmtst o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E608C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property lanes_cmtst_2s_17 a64
 @given x0, x1, x2
@@ -5481,6 +6360,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((0 - ((a & b) != 0)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property llvm_cmtst_v4s_v4s_v4s bytes
@@ -5493,10 +6373,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_cmtst_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmtst v1.4s, v1.4s, v2.4s
 @ensure lanes("cmtst", 32)
 rule cmtst o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CMTST_advsimd, CMTST_asimdsame_only)"
 @property llvm_cmtst_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -5508,10 +6407,23 @@ rule cmtst o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08C00 | (o0 & 0x1F) | ((o1 & 0
 @ensure size == 4
 @ensure little == reference
 @property run_cmtst_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when cmtst v1.2d, v1.2d, v2.2d
 @ensure lanes("cmtst", 64)
 rule cmtst o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffffffffffff
+    b = lshr(o2, 0) & 0xffffffffffffffff
+    lo = lo | (((0 - ((a & b) != 0)) & 0xffffffffffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff
+    hi = hi | (((0 - ((a & b) != 0)) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (CNT_advsimd, CNT_asimdmisc_R)"
 @property llvm_cnt_v8b_v8b bytes
 @given n0:u8, n1:u8
@@ -5570,10 +6482,21 @@ rule eor o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E201C00 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_eor_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when eor v1.16b, v1.16b, v2.16b
 @ensure lanes("eor", 8)
 rule eor o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a ^ b
+    a = fregh[idx(o1)]
+    b = fregh[idx(o2)]
+    hi = a ^ b
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (FABD_advsimd, FABD_asisdsamefp16_only)"
 @property llvm_fabd_hreg_hreg_hreg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -9635,6 +10558,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((a * b) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (MUL_advsimd_vec, MUL_asimdsame_only)"
 @property llvm_mul_v16b_v16b_v16b bytes
@@ -9647,10 +10571,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_mul_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when mul v1.16b, v1.16b, v2.16b
 @ensure lanes("mul", 8)
 rule mul o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E209C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((a*b) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((a*b) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((a*b) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((a*b) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((a*b) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((a*b) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((a*b) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((a*b) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((a*b) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((a*b) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((a*b) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((a*b) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((a*b) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((a*b) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((a*b) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((a*b) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (MUL_advsimd_vec, MUL_asimdsame_only)"
 @property lanes_mul_4h_17 a64
 @given x0, x1, x2
@@ -9686,6 +10665,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((a * b) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (MUL_advsimd_vec, MUL_asimdsame_only)"
 @property llvm_mul_v8h_v8h_v8h bytes
@@ -9698,10 +10678,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_mul_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when mul v1.8h, v1.8h, v2.8h
 @ensure lanes("mul", 16)
 rule mul o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E609C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((a*b) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((a*b) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((a*b) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((a*b) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((a*b) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((a*b) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((a*b) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((a*b) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (MUL_advsimd_vec, MUL_asimdsame_only)"
 @property lanes_mul_2s_17 a64
 @given x0, x1, x2
@@ -9729,6 +10740,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((a * b) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (MUL_advsimd_vec, MUL_asimdsame_only)"
 @property llvm_mul_v4s_v4s_v4s bytes
@@ -9741,10 +10753,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_mul_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when mul v1.4s, v1.4s, v2.4s
 @ensure lanes("mul", 32)
 rule mul o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA09C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((a*b) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((a*b) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((a*b) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((a*b) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (NEG_advsimd, NEG_asimdmisc_R)"
 @property llvm_neg_v8b_v8b bytes
 @given n0:u8, n1:u8
@@ -9877,10 +10908,21 @@ rule orn o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EE01C00 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_orn_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when orn v1.16b, v1.16b, v2.16b
 @ensure lanes("orn", 8)
 rule orn o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4EE01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a | ~b
+    a = fregh[idx(o1)]
+    b = fregh[idx(o2)]
+    hi = a | ~b
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ORR_advsimd_reg, ORR_asimdsame_only)"
 @property llvm_orr_v8b_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -9903,10 +10945,21 @@ rule orr o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EA01C00 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_orr_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when orr v1.16b, v1.16b, v2.16b
 @ensure lanes("orr", 8)
 rule orr o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4EA01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a | b
+    a = fregh[idx(o1)]
+    b = fregh[idx(o2)]
+    hi = a | b
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (PMUL_advsimd, PMUL_asimdsame_only)"
 @property llvm_pmul_v8b_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -10467,6 +11520,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SABD_advsimd, SABD_asimdsame_only)"
 @property llvm_sabd_v16b_v16b_v16b bytes
@@ -10479,10 +11533,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sabd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sabd v1.16b, v1.16b, v2.16b
 @ensure lanes("sabd", 8)
 rule sabd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E207400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SABD_advsimd, SABD_asimdsame_only)"
 @property lanes_sabd_4h_17 a64
 @given x0, x1, x2
@@ -10518,6 +11627,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SABD_advsimd, SABD_asimdsame_only)"
 @property llvm_sabd_v8h_v8h_v8h bytes
@@ -10530,10 +11640,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sabd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sabd v1.8h, v1.8h, v2.8h
 @ensure lanes("sabd", 16)
 rule sabd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E607400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SABD_advsimd, SABD_asimdsame_only)"
 @property lanes_sabd_2s_17 a64
 @given x0, x1, x2
@@ -10561,6 +11702,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SABD_advsimd, SABD_asimdsame_only)"
 @property llvm_sabd_v4s_v4s_v4s bytes
@@ -10573,10 +11715,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sabd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sabd v1.4s, v1.4s, v2.4s
 @ensure lanes("sabd", 32)
 rule sabd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA07400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SABDL_advsimd, SABDL_asimddiff_L)"
 @property llvm_sabdl_v8h_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -11216,6 +12377,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | ((((a + b + 0) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHADD_advsimd, SHADD_asimdsame_only)"
 @property llvm_shadd_v16b_v16b_v16b bytes
@@ -11228,10 +12390,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shadd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shadd v1.16b, v1.16b, v2.16b
 @ensure lanes("shadd", 8)
 rule shadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E200400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SHADD_advsimd, SHADD_asimdsame_only)"
 @property lanes_shadd_4h_17 a64
 @given x0, x1, x2
@@ -11267,6 +12484,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | ((((a + b + 0) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHADD_advsimd, SHADD_asimdsame_only)"
 @property llvm_shadd_v8h_v8h_v8h bytes
@@ -11279,10 +12497,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shadd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shadd v1.8h, v1.8h, v2.8h
 @ensure lanes("shadd", 16)
 rule shadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E600400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SHADD_advsimd, SHADD_asimdsame_only)"
 @property lanes_shadd_2s_17 a64
 @given x0, x1, x2
@@ -11310,6 +12559,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHADD_advsimd, SHADD_asimdsame_only)"
 @property llvm_shadd_v4s_v4s_v4s bytes
@@ -11322,10 +12572,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shadd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shadd v1.4s, v1.4s, v2.4s
 @ensure lanes("shadd", 32)
 rule shadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA00400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property lanes_shsub_8b_17 a64
 @given x0, x1, x2
@@ -11377,6 +12646,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | ((((a - b + 0) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property llvm_shsub_v16b_v16b_v16b bytes
@@ -11389,10 +12659,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shsub_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shsub v1.16b, v1.16b, v2.16b
 @ensure lanes("shsub", 8)
 rule shsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E202400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property lanes_shsub_4h_17 a64
 @given x0, x1, x2
@@ -11428,6 +12753,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | ((((a - b + 0) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property llvm_shsub_v8h_v8h_v8h bytes
@@ -11440,10 +12766,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shsub_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shsub v1.8h, v1.8h, v2.8h
 @ensure lanes("shsub", 16)
 rule shsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E602400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property lanes_shsub_2s_17 a64
 @given x0, x1, x2
@@ -11471,6 +12828,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SHSUB_advsimd, SHSUB_asimdsame_only)"
 @property llvm_shsub_v4s_v4s_v4s bytes
@@ -11483,10 +12841,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_shsub_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when shsub v1.4s, v1.4s, v2.4s
 @ensure lanes("shsub", 32)
 rule shsub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA02400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SM3PARTW1_advsimd, SM3PARTW1_VVV4_cryptosha512_3)"
 @property llvm_sm3partw1_v4s_v4s_v4s bytes
 @given n0:u8, n1:u8, n2:u8
@@ -11601,6 +12978,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAX_advsimd, SMAX_asimdsame_only)"
 @property llvm_smax_v16b_v16b_v16b bytes
@@ -11613,10 +12991,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smax v1.16b, v1.16b, v2.16b
 @ensure lanes("smax", 8)
 rule smax o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E206400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAX_advsimd, SMAX_asimdsame_only)"
 @property lanes_smax_4h_17 a64
 @given x0, x1, x2
@@ -11656,6 +13105,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAX_advsimd, SMAX_asimdsame_only)"
 @property llvm_smax_v8h_v8h_v8h bytes
@@ -11668,10 +13118,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smax v1.8h, v1.8h, v2.8h
 @ensure lanes("smax", 16)
 rule smax o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E606400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAX_advsimd, SMAX_asimdsame_only)"
 @property lanes_smax_2s_17 a64
 @given x0, x1, x2
@@ -11701,6 +13190,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAX_advsimd, SMAX_asimdsame_only)"
 @property llvm_smax_v4s_v4s_v4s bytes
@@ -11713,10 +13203,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smax_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smax v1.4s, v1.4s, v2.4s
 @ensure lanes("smax", 32)
 rule smax o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA06400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property lanes_smaxp_8b_17 a64
 @given x0, x1, x2
@@ -11776,6 +13289,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property llvm_smaxp_v16b_v16b_v16b bytes
@@ -11788,10 +13302,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smaxp_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smaxp v1.16b, v1.16b, v2.16b
 @ensure lanes("smaxp", 8)
 rule smaxp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o1, 8))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o1, 24))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o1, 40))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o1, 56))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o1)], 8))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o1)], 24))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o1)], 40))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o1)], 56))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = sext(8, lshr(o2, 0))
+    b = sext(8, lshr(o2, 8))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o2, 16))
+    b = sext(8, lshr(o2, 24))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o2, 32))
+    b = sext(8, lshr(o2, 40))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o2, 48))
+    b = sext(8, lshr(o2, 56))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o2)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o2)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o2)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o2)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property lanes_smaxp_4h_17 a64
 @given x0, x1, x2
@@ -11831,6 +13416,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property llvm_smaxp_v8h_v8h_v8h bytes
@@ -11843,10 +13429,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smaxp_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smaxp v1.8h, v1.8h, v2.8h
 @ensure lanes("smaxp", 16)
 rule smaxp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o1, 16))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o1, 48))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o1)], 16))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o1)], 48))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = sext(16, lshr(o2, 0))
+    b = sext(16, lshr(o2, 16))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o2, 32))
+    b = sext(16, lshr(o2, 48))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o2)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o2)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property lanes_smaxp_2s_17 a64
 @given x0, x1, x2
@@ -11876,6 +13501,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMAXP_advsimd, SMAXP_asimdsame_only)"
 @property llvm_smaxp_v4s_v4s_v4s bytes
@@ -11888,10 +13514,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smaxp_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smaxp v1.4s, v1.4s, v2.4s
 @ensure lanes("smaxp", 32)
 rule smaxp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o1, 32))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o1)], 32))
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = sext(32, lshr(o2, 0))
+    b = sext(32, lshr(o2, 32))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o2)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMAXV_advsimd, SMAXV_asimdall_only)"
 @property llvm_smaxv_breg_v8b bytes
 @given n0:u8, n1:u8
@@ -12001,6 +13650,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMIN_advsimd, SMIN_asimdsame_only)"
 @property llvm_smin_v16b_v16b_v16b bytes
@@ -12013,10 +13663,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smin v1.16b, v1.16b, v2.16b
 @ensure lanes("smin", 8)
 rule smin o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E206C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMIN_advsimd, SMIN_asimdsame_only)"
 @property lanes_smin_4h_17 a64
 @given x0, x1, x2
@@ -12056,6 +13777,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMIN_advsimd, SMIN_asimdsame_only)"
 @property llvm_smin_v8h_v8h_v8h bytes
@@ -12068,10 +13790,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smin v1.8h, v1.8h, v2.8h
 @ensure lanes("smin", 16)
 rule smin o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E606C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMIN_advsimd, SMIN_asimdsame_only)"
 @property lanes_smin_2s_17 a64
 @given x0, x1, x2
@@ -12101,6 +13862,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMIN_advsimd, SMIN_asimdsame_only)"
 @property llvm_smin_v4s_v4s_v4s bytes
@@ -12113,10 +13875,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_smin_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when smin v1.4s, v1.4s, v2.4s
 @ensure lanes("smin", 32)
 rule smin o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA06C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property lanes_sminp_8b_17 a64
 @given x0, x1, x2
@@ -12176,6 +13961,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property llvm_sminp_v16b_v16b_v16b bytes
@@ -12188,10 +13974,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sminp_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sminp v1.16b, v1.16b, v2.16b
 @ensure lanes("sminp", 8)
 rule sminp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o1, 8))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o1, 24))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o1, 40))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o1, 56))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o1)], 8))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o1)], 24))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o1)], 40))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o1)], 56))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = sext(8, lshr(o2, 0))
+    b = sext(8, lshr(o2, 8))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = sext(8, lshr(o2, 16))
+    b = sext(8, lshr(o2, 24))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = sext(8, lshr(o2, 32))
+    b = sext(8, lshr(o2, 40))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = sext(8, lshr(o2, 48))
+    b = sext(8, lshr(o2, 56))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o2)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o2)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o2)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o2)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property lanes_sminp_4h_17 a64
 @given x0, x1, x2
@@ -12231,6 +14088,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property llvm_sminp_v8h_v8h_v8h bytes
@@ -12243,10 +14101,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sminp_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sminp v1.8h, v1.8h, v2.8h
 @ensure lanes("sminp", 16)
 rule sminp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o1, 16))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o1, 48))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o1)], 16))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o1)], 48))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = sext(16, lshr(o2, 0))
+    b = sext(16, lshr(o2, 16))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = sext(16, lshr(o2, 32))
+    b = sext(16, lshr(o2, 48))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o2)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o2)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property lanes_sminp_2s_17 a64
 @given x0, x1, x2
@@ -12276,6 +14173,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SMINP_advsimd, SMINP_asimdsame_only)"
 @property llvm_sminp_v4s_v4s_v4s bytes
@@ -12288,10 +14186,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sminp_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sminp v1.4s, v1.4s, v2.4s
 @ensure lanes("sminp", 32)
 rule sminp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o1, 32))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o1)], 32))
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = sext(32, lshr(o2, 0))
+    b = sext(32, lshr(o2, 32))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o2)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SMINV_advsimd, SMINV_asimdall_only)"
 @property llvm_sminv_breg_v8b bytes
 @given n0:u8, n1:u8
@@ -14028,6 +15949,7 @@ means
     b = sext(8, lshr(o2, 56))
     packed = packed | ((((a + b + 1) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SRHADD_advsimd, SRHADD_asimdsame_only)"
 @property llvm_srhadd_v16b_v16b_v16b bytes
@@ -14040,10 +15962,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_srhadd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when srhadd v1.16b, v1.16b, v2.16b
 @ensure lanes("srhadd", 8)
 rule srhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E201400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o1, 0))
+    b = sext(8, lshr(o2, 0))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(o1, 8))
+    b = sext(8, lshr(o2, 8))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(o1, 16))
+    b = sext(8, lshr(o2, 16))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(o1, 24))
+    b = sext(8, lshr(o2, 24))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(o1, 32))
+    b = sext(8, lshr(o2, 32))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(o1, 40))
+    b = sext(8, lshr(o2, 40))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(o1, 48))
+    b = sext(8, lshr(o2, 48))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(o1, 56))
+    b = sext(8, lshr(o2, 56))
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 56)
+    a = sext(8, lshr(fregh[idx(o1)], 0))
+    b = sext(8, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 0)
+    a = sext(8, lshr(fregh[idx(o1)], 8))
+    b = sext(8, lshr(fregh[idx(o2)], 8))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 8)
+    a = sext(8, lshr(fregh[idx(o1)], 16))
+    b = sext(8, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 16)
+    a = sext(8, lshr(fregh[idx(o1)], 24))
+    b = sext(8, lshr(fregh[idx(o2)], 24))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 24)
+    a = sext(8, lshr(fregh[idx(o1)], 32))
+    b = sext(8, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 32)
+    a = sext(8, lshr(fregh[idx(o1)], 40))
+    b = sext(8, lshr(fregh[idx(o2)], 40))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 40)
+    a = sext(8, lshr(fregh[idx(o1)], 48))
+    b = sext(8, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 48)
+    a = sext(8, lshr(fregh[idx(o1)], 56))
+    b = sext(8, lshr(fregh[idx(o2)], 56))
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SRHADD_advsimd, SRHADD_asimdsame_only)"
 @property lanes_srhadd_4h_17 a64
 @given x0, x1, x2
@@ -14079,6 +16056,7 @@ means
     b = sext(16, lshr(o2, 48))
     packed = packed | ((((a + b + 1) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SRHADD_advsimd, SRHADD_asimdsame_only)"
 @property llvm_srhadd_v8h_v8h_v8h bytes
@@ -14091,10 +16069,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_srhadd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when srhadd v1.8h, v1.8h, v2.8h
 @ensure lanes("srhadd", 16)
 rule srhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E601400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o1, 0))
+    b = sext(16, lshr(o2, 0))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(o1, 16))
+    b = sext(16, lshr(o2, 16))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(o1, 32))
+    b = sext(16, lshr(o2, 32))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(o1, 48))
+    b = sext(16, lshr(o2, 48))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 48)
+    a = sext(16, lshr(fregh[idx(o1)], 0))
+    b = sext(16, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 0)
+    a = sext(16, lshr(fregh[idx(o1)], 16))
+    b = sext(16, lshr(fregh[idx(o2)], 16))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 16)
+    a = sext(16, lshr(fregh[idx(o1)], 32))
+    b = sext(16, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 32)
+    a = sext(16, lshr(fregh[idx(o1)], 48))
+    b = sext(16, lshr(fregh[idx(o2)], 48))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SRHADD_advsimd, SRHADD_asimdsame_only)"
 @property lanes_srhadd_2s_17 a64
 @given x0, x1, x2
@@ -14122,6 +16131,7 @@ means
     b = sext(32, lshr(o2, 32))
     packed = packed | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SRHADD_advsimd, SRHADD_asimdsame_only)"
 @property llvm_srhadd_v4s_v4s_v4s bytes
@@ -14134,10 +16144,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_srhadd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when srhadd v1.4s, v1.4s, v2.4s
 @ensure lanes("srhadd", 32)
 rule srhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA01400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = sext(32, lshr(o1, 0))
+    b = sext(32, lshr(o2, 0))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(o1, 32))
+    b = sext(32, lshr(o2, 32))
+    lo = lo | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
+    a = sext(32, lshr(fregh[idx(o1)], 0))
+    b = sext(32, lshr(fregh[idx(o2)], 0))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffffffff) << 0)
+    a = sext(32, lshr(fregh[idx(o1)], 32))
+    b = sext(32, lshr(fregh[idx(o2)], 32))
+    hi = hi | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asisdsame_only)"
 @property llvm_srshl_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -14501,6 +16530,7 @@ rule sub o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E208400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 | 0x8080808080808080) - (o2 & 0x7f7f7f7f7f7f7f7f)
     o0 = partial ^ ((o1 ^ o2 ^ 0x8080808080808080) & 0x8080808080808080)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property llvm_sub_v16b_v16b_v16b bytes
@@ -14513,10 +16543,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sub v1.16b, v1.16b, v2.16b
 @ensure lanes("sub", 8)
 rule sub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 | 0x8080808080808080) - (o2 & 0x7f7f7f7f7f7f7f7f)
+    lo = t ^ ((o1 ^ o2 ^ 0x8080808080808080) & 0x8080808080808080)
+    t = (fregh[idx(o1)] | 0x8080808080808080) - (fregh[idx(o2)] & 0x7f7f7f7f7f7f7f7f)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)] ^ 0x8080808080808080) & 0x8080808080808080)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property lanes_sub_4h_17 a64
 @given x0, x1, x2
@@ -14560,6 +16599,7 @@ rule sub o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E608400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 | 0x8000800080008000) - (o2 & 0x7fff7fff7fff7fff)
     o0 = partial ^ ((o1 ^ o2 ^ 0x8000800080008000) & 0x8000800080008000)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property llvm_sub_v8h_v8h_v8h bytes
@@ -14572,10 +16612,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sub v1.8h, v1.8h, v2.8h
 @ensure lanes("sub", 16)
 rule sub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 | 0x8000800080008000) - (o2 & 0x7fff7fff7fff7fff)
+    lo = t ^ ((o1 ^ o2 ^ 0x8000800080008000) & 0x8000800080008000)
+    t = (fregh[idx(o1)] | 0x8000800080008000) - (fregh[idx(o2)] & 0x7fff7fff7fff7fff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)] ^ 0x8000800080008000) & 0x8000800080008000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property lanes_sub_2s_17 a64
 @given x0, x1, x2
@@ -14613,6 +16662,7 @@ rule sub o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA08400 | (o0 & 0x1F) | ((o1 & 0x1
 means
     partial = (o1 | 0x8000000080000000) - (o2 & 0x7fffffff7fffffff)
     o0 = partial ^ ((o1 ^ o2 ^ 0x8000000080000000) & 0x8000000080000000)
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property llvm_sub_v4s_v4s_v4s bytes
@@ -14625,10 +16675,19 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_sub_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sub v1.4s, v1.4s, v2.4s
 @ensure lanes("sub", 32)
 rule sub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 | 0x8000000080000000) - (o2 & 0x7fffffff7fffffff)
+    lo = t ^ ((o1 ^ o2 ^ 0x8000000080000000) & 0x8000000080000000)
+    t = (fregh[idx(o1)] | 0x8000000080000000) - (fregh[idx(o2)] & 0x7fffffff7fffffff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)] ^ 0x8000000080000000) & 0x8000000080000000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 @property llvm_sub_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -14640,10 +16699,19 @@ rule sub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08400 | (o0 & 0x1F) | ((o1 & 0x1
 @ensure size == 4
 @ensure little == reference
 @property run_sub_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when sub v1.2d, v1.2d, v2.2d
 @ensure lanes("sub", 64)
 rule sub o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    t = (o1 | 0x8000000000000000) - (o2 & 0x7fffffffffffffff)
+    lo = t ^ ((o1 ^ o2 ^ 0x8000000000000000) & 0x8000000000000000)
+    t = (fregh[idx(o1)] | 0x8000000000000000) - (fregh[idx(o2)] & 0x7fffffffffffffff)
+    hi = t ^ ((fregh[idx(o1)] ^ fregh[idx(o2)] ^ 0x8000000000000000) & 0x8000000000000000)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (SUBHN_advsimd, SUBHN_asimddiff_N)"
 @property llvm_subhn_v8b_v8h_v8h bytes
 @given n0:u8, n1:u8, n2:u8
@@ -14855,6 +16923,7 @@ means
     packed = packed | (((lshr(o1, 48)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 48)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property llvm_trn1_v16b_v16b_v16b bytes
@@ -14867,10 +16936,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn1_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn1 v1.16b, v1.16b, v2.16b
 @ensure lanes("trn1", 8)
 rule trn1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E002800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(o1, 16) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(o2, 16) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(o1, 32) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(o2, 32) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(o1, 48) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(o2, 48) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(fregh[idx(o1)], 0) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(fregh[idx(o1)], 16) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(fregh[idx(o2)], 16) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(fregh[idx(o1)], 48) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property lanes_trn1_4h_17 a64
 @given x0, x1, x2
@@ -14898,6 +16990,7 @@ means
     packed = packed | (((lshr(o1, 32)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 32)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property llvm_trn1_v8h_v8h_v8h bytes
@@ -14910,10 +17003,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn1_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn1 v1.8h, v1.8h, v2.8h
 @ensure lanes("trn1", 16)
 rule trn1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E402800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(o1, 32) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(o2, 32) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(fregh[idx(o1)], 0) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property lanes_trn1_2s_17 a64
 @given x0, x1, x2
@@ -14937,6 +17045,7 @@ means
     packed = packed | (((lshr(o1, 0)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 0)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property llvm_trn1_v4s_v4s_v4s bytes
@@ -14949,10 +17058,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn1_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn1 v1.4s, v1.4s, v2.4s
 @ensure lanes("trn1", 32)
 rule trn1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E802800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o1)], 0) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN1_advsimd, TRN1_asimdperm_only)"
 @property llvm_trn1_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -14964,10 +17084,19 @@ rule trn1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E802800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_trn1_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn1 v1.2d, v1.2d, v2.2d
 @ensure lanes("trn1", 64)
 rule trn1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC02800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(o2, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property lanes_trn2_8b_17 a64
 @given x0, x1, x2
@@ -15003,6 +17132,7 @@ means
     packed = packed | (((lshr(o1, 56)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 56)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property llvm_trn2_v16b_v16b_v16b bytes
@@ -15015,10 +17145,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn2_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn2 v1.16b, v1.16b, v2.16b
 @ensure lanes("trn2", 8)
 rule trn2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E006800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 8) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(o2, 8) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(o1, 24) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(o2, 24) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(o1, 40) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(o2, 40) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(o1, 56) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(o2, 56) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(fregh[idx(o1)], 8) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 8) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(fregh[idx(o1)], 24) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(fregh[idx(o2)], 24) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(fregh[idx(o1)], 40) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 40) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(fregh[idx(o1)], 56) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(fregh[idx(o2)], 56) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property lanes_trn2_4h_17 a64
 @given x0, x1, x2
@@ -15046,6 +17199,7 @@ means
     packed = packed | (((lshr(o1, 48)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 48)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property llvm_trn2_v8h_v8h_v8h bytes
@@ -15058,10 +17212,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn2_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn2 v1.8h, v1.8h, v2.8h
 @ensure lanes("trn2", 16)
 rule trn2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E406800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 16) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(o2, 16) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(o1, 48) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(o2, 48) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(fregh[idx(o1)], 16) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 16) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(fregh[idx(o1)], 48) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property lanes_trn2_2s_17 a64
 @given x0, x1, x2
@@ -15085,6 +17254,7 @@ means
     packed = packed | (((lshr(o1, 32)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 32)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property llvm_trn2_v4s_v4s_v4s bytes
@@ -15097,10 +17267,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_trn2_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn2 v1.4s, v1.4s, v2.4s
 @ensure lanes("trn2", 32)
 rule trn2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E806800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 32) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(o2, 32) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (TRN2_advsimd, TRN2_asimdperm_only)"
 @property llvm_trn2_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -15112,10 +17293,19 @@ rule trn2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E806800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_trn2_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when trn2 v1.2d, v1.2d, v2.2d
 @ensure lanes("trn2", 64)
 rule trn2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC06800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UABA_advsimd, UABA_asimdsame_only)"
 @property llvm_uaba_v8b_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -15299,6 +17489,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UABD_advsimd, UABD_asimdsame_only)"
 @property llvm_uabd_v16b_v16b_v16b bytes
@@ -15311,10 +17502,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uabd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uabd v1.16b, v1.16b, v2.16b
 @ensure lanes("uabd", 8)
 rule uabd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E207400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UABD_advsimd, UABD_asimdsame_only)"
 @property lanes_uabd_4h_17 a64
 @given x0, x1, x2
@@ -15350,6 +17596,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UABD_advsimd, UABD_asimdsame_only)"
 @property llvm_uabd_v8h_v8h_v8h bytes
@@ -15362,10 +17609,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uabd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uabd v1.8h, v1.8h, v2.8h
 @ensure lanes("uabd", 16)
 rule uabd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E607400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UABD_advsimd, UABD_asimdsame_only)"
 @property lanes_uabd_2s_17 a64
 @given x0, x1, x2
@@ -15393,6 +17671,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UABD_advsimd, UABD_asimdsame_only)"
 @property llvm_uabd_v4s_v4s_v4s bytes
@@ -15405,10 +17684,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uabd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uabd v1.4s, v1.4s, v2.4s
 @ensure lanes("uabd", 32)
 rule uabd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA07400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | (((((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UABDL_advsimd, UABDL_asimddiff_L)"
 @property llvm_uabdl_v8h_v8b_v8b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -15908,6 +18206,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | ((((a + b + 0) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHADD_advsimd, UHADD_asimdsame_only)"
 @property llvm_uhadd_v16b_v16b_v16b bytes
@@ -15920,10 +18219,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhadd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhadd v1.16b, v1.16b, v2.16b
 @ensure lanes("uhadd", 8)
 rule uhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E200400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | ((((a + b + 0) >> 1) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | ((((a + b + 0) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UHADD_advsimd, UHADD_asimdsame_only)"
 @property lanes_uhadd_4h_17 a64
 @given x0, x1, x2
@@ -15959,6 +18313,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | ((((a + b + 0) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHADD_advsimd, UHADD_asimdsame_only)"
 @property llvm_uhadd_v8h_v8h_v8h bytes
@@ -15971,10 +18326,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhadd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhadd v1.8h, v1.8h, v2.8h
 @ensure lanes("uhadd", 16)
 rule uhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E600400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UHADD_advsimd, UHADD_asimdsame_only)"
 @property lanes_uhadd_2s_17 a64
 @given x0, x1, x2
@@ -16002,6 +18388,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHADD_advsimd, UHADD_asimdsame_only)"
 @property llvm_uhadd_v4s_v4s_v4s bytes
@@ -16014,10 +18401,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhadd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhadd v1.4s, v1.4s, v2.4s
 @ensure lanes("uhadd", 32)
 rule uhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA00400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | ((((a + b + 0) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property lanes_uhsub_8b_17 a64
 @given x0, x1, x2
@@ -16069,6 +18475,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | ((((a - b + 0) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property llvm_uhsub_v16b_v16b_v16b bytes
@@ -16081,10 +18488,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhsub_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhsub v1.16b, v1.16b, v2.16b
 @ensure lanes("uhsub", 8)
 rule uhsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E202400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | ((((a - b + 0) >> 1) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | ((((a - b + 0) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property lanes_uhsub_4h_17 a64
 @given x0, x1, x2
@@ -16120,6 +18582,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | ((((a - b + 0) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property llvm_uhsub_v8h_v8h_v8h bytes
@@ -16132,10 +18595,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhsub_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhsub v1.8h, v1.8h, v2.8h
 @ensure lanes("uhsub", 16)
 rule uhsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E602400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property lanes_uhsub_2s_17 a64
 @given x0, x1, x2
@@ -16163,6 +18657,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UHSUB_advsimd, UHSUB_asimdsame_only)"
 @property llvm_uhsub_v4s_v4s_v4s bytes
@@ -16175,10 +18670,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uhsub_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uhsub v1.4s, v1.4s, v2.4s
 @ensure lanes("uhsub", 32)
 rule uhsub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA02400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | ((((a - b + 0) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property lanes_umax_8b_17 a64
 @given x0, x1, x2
@@ -16238,6 +18752,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property llvm_umax_v16b_v16b_v16b bytes
@@ -16250,10 +18765,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umax v1.16b, v1.16b, v2.16b
 @ensure lanes("umax", 8)
 rule umax o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E206400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property lanes_umax_4h_17 a64
 @given x0, x1, x2
@@ -16293,6 +18879,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property llvm_umax_v8h_v8h_v8h bytes
@@ -16305,10 +18892,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umax v1.8h, v1.8h, v2.8h
 @ensure lanes("umax", 16)
 rule umax o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E606400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property lanes_umax_2s_17 a64
 @given x0, x1, x2
@@ -16338,6 +18964,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAX_advsimd, UMAX_asimdsame_only)"
 @property llvm_umax_v4s_v4s_v4s bytes
@@ -16350,10 +18977,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umax_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umax v1.4s, v1.4s, v2.4s
 @ensure lanes("umax", 32)
 rule umax o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA06400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property lanes_umaxp_8b_17 a64
 @given x0, x1, x2
@@ -16413,6 +19063,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property llvm_umaxp_v16b_v16b_v16b bytes
@@ -16425,10 +19076,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umaxp_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umaxp v1.16b, v1.16b, v2.16b
 @ensure lanes("umaxp", 8)
 rule umaxp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E20A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o1, 8) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o1, 24) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o1, 40) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o1, 56) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o1)], 8) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o1)], 24) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o1)], 40) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o1)], 56) & 0xff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = lshr(o2, 0) & 0xff
+    b = lshr(o2, 8) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o2, 16) & 0xff
+    b = lshr(o2, 24) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o2, 32) & 0xff
+    b = lshr(o2, 40) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o2, 48) & 0xff
+    b = lshr(o2, 56) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o2)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o2)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o2)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o2)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property lanes_umaxp_4h_17 a64
 @given x0, x1, x2
@@ -16468,6 +19190,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property llvm_umaxp_v8h_v8h_v8h bytes
@@ -16480,10 +19203,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umaxp_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umaxp v1.8h, v1.8h, v2.8h
 @ensure lanes("umaxp", 16)
 rule umaxp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E60A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o1, 16) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o1, 48) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o1)], 16) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o1)], 48) & 0xffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = lshr(o2, 0) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o2, 32) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o2)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o2)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property lanes_umaxp_2s_17 a64
 @given x0, x1, x2
@@ -16513,6 +19275,7 @@ means
     choose = 0 - (a > b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMAXP_advsimd, UMAXP_asimdsame_only)"
 @property llvm_umaxp_v4s_v4s_v4s bytes
@@ -16525,10 +19288,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umaxp_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umaxp v1.4s, v1.4s, v2.4s
 @ensure lanes("umaxp", 32)
 rule umaxp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA0A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o1, 32) & 0xffffffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    choose = 0 - (a > b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = lshr(o2, 0) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    choose = 0 - (a > b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMAXV_advsimd, UMAXV_asimdall_only)"
 @property llvm_umaxv_breg_v8b bytes
 @given n0:u8, n1:u8
@@ -16638,6 +19424,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMIN_advsimd, UMIN_asimdsame_only)"
 @property llvm_umin_v16b_v16b_v16b bytes
@@ -16650,10 +19437,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umin v1.16b, v1.16b, v2.16b
 @ensure lanes("umin", 8)
 rule umin o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E206C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMIN_advsimd, UMIN_asimdsame_only)"
 @property lanes_umin_4h_17 a64
 @given x0, x1, x2
@@ -16693,6 +19551,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMIN_advsimd, UMIN_asimdsame_only)"
 @property llvm_umin_v8h_v8h_v8h bytes
@@ -16705,10 +19564,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umin v1.8h, v1.8h, v2.8h
 @ensure lanes("umin", 16)
 rule umin o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E606C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMIN_advsimd, UMIN_asimdsame_only)"
 @property lanes_umin_2s_17 a64
 @given x0, x1, x2
@@ -16738,6 +19636,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMIN_advsimd, UMIN_asimdsame_only)"
 @property llvm_umin_v4s_v4s_v4s bytes
@@ -16750,10 +19649,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_umin_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when umin v1.4s, v1.4s, v2.4s
 @ensure lanes("umin", 32)
 rule umin o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA06C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property lanes_uminp_8b_17 a64
 @given x0, x1, x2
@@ -16813,6 +19735,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property llvm_uminp_v16b_v16b_v16b bytes
@@ -16825,10 +19748,81 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uminp_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uminp v1.16b, v1.16b, v2.16b
 @ensure lanes("uminp", 8)
 rule uminp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E20AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o1, 8) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o1, 24) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o1, 40) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o1, 56) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o1)], 8) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o1)], 24) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o1)], 40) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o1)], 56) & 0xff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    a = lshr(o2, 0) & 0xff
+    b = lshr(o2, 8) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 0)
+    a = lshr(o2, 16) & 0xff
+    b = lshr(o2, 24) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 8)
+    a = lshr(o2, 32) & 0xff
+    b = lshr(o2, 40) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 16)
+    a = lshr(o2, 48) & 0xff
+    b = lshr(o2, 56) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 24)
+    a = lshr(fregh[idx(o2)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 32)
+    a = lshr(fregh[idx(o2)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 40)
+    a = lshr(fregh[idx(o2)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 48)
+    a = lshr(fregh[idx(o2)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property lanes_uminp_4h_17 a64
 @given x0, x1, x2
@@ -16868,6 +19862,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property llvm_uminp_v8h_v8h_v8h bytes
@@ -16880,10 +19875,49 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uminp_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uminp v1.8h, v1.8h, v2.8h
 @ensure lanes("uminp", 16)
 rule uminp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E60AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o1, 16) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o1, 48) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o1)], 16) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o1)], 48) & 0xffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    a = lshr(o2, 0) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 0)
+    a = lshr(o2, 32) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 16)
+    a = lshr(fregh[idx(o2)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 32)
+    a = lshr(fregh[idx(o2)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property lanes_uminp_2s_17 a64
 @given x0, x1, x2
@@ -16913,6 +19947,7 @@ means
     choose = 0 - (a < b)
     packed = packed | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UMINP_advsimd, UMINP_asimdsame_only)"
 @property llvm_uminp_v4s_v4s_v4s bytes
@@ -16925,10 +19960,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uminp_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uminp v1.4s, v1.4s, v2.4s
 @ensure lanes("uminp", 32)
 rule uminp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA0AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o1, 32) & 0xffffffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    choose = 0 - (a < b)
+    lo = lo | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    a = lshr(o2, 0) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    choose = 0 - (a < b)
+    hi = hi | (((b ^ ((a ^ b) & choose)) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UMINV_advsimd, UMINV_asimdall_only)"
 @property llvm_uminv_breg_v8b bytes
 @given n0:u8, n1:u8
@@ -17865,6 +20923,7 @@ means
     b = lshr(o2, 56) & 0xff
     packed = packed | ((((a + b + 1) >> 1) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (URHADD_advsimd, URHADD_asimdsame_only)"
 @property llvm_urhadd_v16b_v16b_v16b bytes
@@ -17877,10 +20936,65 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_urhadd_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when urhadd v1.16b, v1.16b, v2.16b
 @ensure lanes("urhadd", 8)
 rule urhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E201400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xff
+    b = lshr(o2, 0) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 0)
+    a = lshr(o1, 8) & 0xff
+    b = lshr(o2, 8) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 8)
+    a = lshr(o1, 16) & 0xff
+    b = lshr(o2, 16) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 16)
+    a = lshr(o1, 24) & 0xff
+    b = lshr(o2, 24) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 24)
+    a = lshr(o1, 32) & 0xff
+    b = lshr(o2, 32) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 32)
+    a = lshr(o1, 40) & 0xff
+    b = lshr(o2, 40) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 40)
+    a = lshr(o1, 48) & 0xff
+    b = lshr(o2, 48) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 48)
+    a = lshr(o1, 56) & 0xff
+    b = lshr(o2, 56) & 0xff
+    lo = lo | ((((a + b + 1) >> 1) & 0xff) << 56)
+    a = lshr(fregh[idx(o1)], 0) & 0xff
+    b = lshr(fregh[idx(o2)], 0) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 0)
+    a = lshr(fregh[idx(o1)], 8) & 0xff
+    b = lshr(fregh[idx(o2)], 8) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 8)
+    a = lshr(fregh[idx(o1)], 16) & 0xff
+    b = lshr(fregh[idx(o2)], 16) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 16)
+    a = lshr(fregh[idx(o1)], 24) & 0xff
+    b = lshr(fregh[idx(o2)], 24) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 24)
+    a = lshr(fregh[idx(o1)], 32) & 0xff
+    b = lshr(fregh[idx(o2)], 32) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 32)
+    a = lshr(fregh[idx(o1)], 40) & 0xff
+    b = lshr(fregh[idx(o2)], 40) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 40)
+    a = lshr(fregh[idx(o1)], 48) & 0xff
+    b = lshr(fregh[idx(o2)], 48) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 48)
+    a = lshr(fregh[idx(o1)], 56) & 0xff
+    b = lshr(fregh[idx(o2)], 56) & 0xff
+    hi = hi | ((((a + b + 1) >> 1) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (URHADD_advsimd, URHADD_asimdsame_only)"
 @property lanes_urhadd_4h_17 a64
 @given x0, x1, x2
@@ -17916,6 +21030,7 @@ means
     b = lshr(o2, 48) & 0xffff
     packed = packed | ((((a + b + 1) >> 1) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (URHADD_advsimd, URHADD_asimdsame_only)"
 @property llvm_urhadd_v8h_v8h_v8h bytes
@@ -17928,10 +21043,41 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_urhadd_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when urhadd v1.8h, v1.8h, v2.8h
 @ensure lanes("urhadd", 16)
 rule urhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E601400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffff
+    b = lshr(o2, 0) & 0xffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 0)
+    a = lshr(o1, 16) & 0xffff
+    b = lshr(o2, 16) & 0xffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 16)
+    a = lshr(o1, 32) & 0xffff
+    b = lshr(o2, 32) & 0xffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 32)
+    a = lshr(o1, 48) & 0xffff
+    b = lshr(o2, 48) & 0xffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffff) << 48)
+    a = lshr(fregh[idx(o1)], 0) & 0xffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 0)
+    a = lshr(fregh[idx(o1)], 16) & 0xffff
+    b = lshr(fregh[idx(o2)], 16) & 0xffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 16)
+    a = lshr(fregh[idx(o1)], 32) & 0xffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 32)
+    a = lshr(fregh[idx(o1)], 48) & 0xffff
+    b = lshr(fregh[idx(o2)], 48) & 0xffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (URHADD_advsimd, URHADD_asimdsame_only)"
 @property lanes_urhadd_2s_17 a64
 @given x0, x1, x2
@@ -17959,6 +21105,7 @@ means
     b = lshr(o2, 32) & 0xffffffff
     packed = packed | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (URHADD_advsimd, URHADD_asimdsame_only)"
 @property llvm_urhadd_v4s_v4s_v4s bytes
@@ -17971,10 +21118,29 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_urhadd_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when urhadd v1.4s, v1.4s, v2.4s
 @ensure lanes("urhadd", 32)
 rule urhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA01400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    a = lshr(o1, 0) & 0xffffffff
+    b = lshr(o2, 0) & 0xffffffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffffffff) << 0)
+    a = lshr(o1, 32) & 0xffffffff
+    b = lshr(o2, 32) & 0xffffffff
+    lo = lo | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
+    a = lshr(fregh[idx(o1)], 0) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 0) & 0xffffffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffffffff) << 0)
+    a = lshr(fregh[idx(o1)], 32) & 0xffffffff
+    b = lshr(fregh[idx(o2)], 32) & 0xffffffff
+    hi = hi | ((((a + b + 1) >> 1) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asisdsame_only)"
 @property llvm_urshl_freg_freg_freg bytes
 @given n0:u8, n1:u8, n2:u8
@@ -18481,6 +21647,7 @@ means
     packed = packed | (((lshr(o2, 32)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 48)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property llvm_uzp1_v16b_v16b_v16b bytes
@@ -18493,10 +21660,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp1_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp1 v1.16b, v1.16b, v2.16b
 @ensure lanes("uzp1", 8)
 rule uzp1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E001800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(o1, 16) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(o1, 32) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(o1, 48) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(fregh[idx(o1)], 16) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(fregh[idx(o1)], 32) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(fregh[idx(o1)], 48) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(o2, 0) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(o2, 16) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(o2, 32) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(o2, 48) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 16) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property lanes_uzp1_4h_17 a64
 @given x0, x1, x2
@@ -18524,6 +21714,7 @@ means
     packed = packed | (((lshr(o2, 0)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 32)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property llvm_uzp1_v8h_v8h_v8h bytes
@@ -18536,10 +21727,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp1_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp1 v1.8h, v1.8h, v2.8h
 @ensure lanes("uzp1", 16)
 rule uzp1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E401800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(o1, 32) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(fregh[idx(o1)], 32) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(o2, 0) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(o2, 32) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property lanes_uzp1_2s_17 a64
 @given x0, x1, x2
@@ -18563,6 +21769,7 @@ means
     packed = packed | (((lshr(o1, 0)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 0)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property llvm_uzp1_v4s_v4s_v4s bytes
@@ -18575,10 +21782,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp1_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp1 v1.4s, v1.4s, v2.4s
 @ensure lanes("uzp1", 32)
 rule uzp1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E801800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(o2, 0) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP1_advsimd, UZP1_asimdperm_only)"
 @property llvm_uzp1_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -18590,10 +21808,19 @@ rule uzp1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E801800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_uzp1_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp1 v1.2d, v1.2d, v2.2d
 @ensure lanes("uzp1", 64)
 rule uzp1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC01800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(o2, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property lanes_uzp2_8b_17 a64
 @given x0, x1, x2
@@ -18629,6 +21856,7 @@ means
     packed = packed | (((lshr(o2, 40)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 56)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property llvm_uzp2_v16b_v16b_v16b bytes
@@ -18641,10 +21869,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp2_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp2 v1.16b, v1.16b, v2.16b
 @ensure lanes("uzp2", 8)
 rule uzp2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E005800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 8) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(o1, 24) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(o1, 40) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(o1, 56) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(fregh[idx(o1)], 8) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(fregh[idx(o1)], 24) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(fregh[idx(o1)], 40) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(fregh[idx(o1)], 56) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(o2, 8) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(o2, 24) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(o2, 40) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(o2, 56) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(fregh[idx(o2)], 8) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 24) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(fregh[idx(o2)], 40) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(fregh[idx(o2)], 56) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property lanes_uzp2_4h_17 a64
 @given x0, x1, x2
@@ -18672,6 +21923,7 @@ means
     packed = packed | (((lshr(o2, 16)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 48)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property llvm_uzp2_v8h_v8h_v8h bytes
@@ -18684,10 +21936,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp2_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp2 v1.8h, v1.8h, v2.8h
 @ensure lanes("uzp2", 16)
 rule uzp2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E405800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 16) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(o1, 48) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(fregh[idx(o1)], 16) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(fregh[idx(o1)], 48) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(o2, 16) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(o2, 48) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(fregh[idx(o2)], 16) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property lanes_uzp2_2s_17 a64
 @given x0, x1, x2
@@ -18711,6 +21978,7 @@ means
     packed = packed | (((lshr(o1, 32)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 32)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property llvm_uzp2_v4s_v4s_v4s bytes
@@ -18723,10 +21991,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_uzp2_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp2 v1.4s, v1.4s, v2.4s
 @ensure lanes("uzp2", 32)
 rule uzp2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E805800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 32) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(fregh[idx(o1)], 32) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(o2, 32) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (UZP2_advsimd, UZP2_asimdperm_only)"
 @property llvm_uzp2_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -18738,10 +22017,19 @@ rule uzp2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E805800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_uzp2_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when uzp2 v1.2d, v1.2d, v2.2d
 @ensure lanes("uzp2", 64)
 rule uzp2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC05800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (XTN_advsimd, XTN_asimdmisc_N)"
 @property llvm_xtn_v8b_v8h bytes
 @given n0:u8, n1:u8
@@ -18837,6 +22125,7 @@ means
     packed = packed | (((lshr(o1, 24)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 24)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property llvm_zip1_v16b_v16b_v16b bytes
@@ -18849,10 +22138,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip1_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip1 v1.16b, v1.16b, v2.16b
 @ensure lanes("zip1", 8)
 rule zip1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E003800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(o1, 8) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(o2, 8) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(o1, 16) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(o2, 16) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(o1, 24) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(o2, 24) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(o1, 32) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(o2, 32) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(o1, 40) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(o2, 40) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(o1, 48) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(o2, 48) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(o1, 56) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(o2, 56) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property lanes_zip1_4h_17 a64
 @given x0, x1, x2
@@ -18880,6 +22192,7 @@ means
     packed = packed | (((lshr(o1, 16)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 16)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property llvm_zip1_v8h_v8h_v8h bytes
@@ -18892,10 +22205,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip1_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip1 v1.8h, v1.8h, v2.8h
 @ensure lanes("zip1", 16)
 rule zip1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E403800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(o1, 16) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(o2, 16) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(o1, 32) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(o2, 32) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(o1, 48) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(o2, 48) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property lanes_zip1_2s_17 a64
 @given x0, x1, x2
@@ -18919,6 +22247,7 @@ means
     packed = packed | (((lshr(o1, 0)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 0)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property llvm_zip1_v4s_v4s_v4s bytes
@@ -18931,10 +22260,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip1_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip1 v1.4s, v1.4s, v2.4s
 @ensure lanes("zip1", 32)
 rule zip1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E803800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(o2, 0) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(o1, 32) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(o2, 32) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP1_advsimd, ZIP1_asimdperm_only)"
 @property llvm_zip1_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -18946,10 +22286,19 @@ rule zip1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E803800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_zip1_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip1 v1.2d, v1.2d, v2.2d
 @ensure lanes("zip1", 64)
 rule zip1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC03800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(o1, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(o2, 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property lanes_zip2_8b_17 a64
 @given x0, x1, x2
@@ -18985,6 +22334,7 @@ means
     packed = packed | (((lshr(o1, 56)) & 0xff) << 48)
     packed = packed | (((lshr(o2, 56)) & 0xff) << 56)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property llvm_zip2_v16b_v16b_v16b bytes
@@ -18997,10 +22347,33 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip2_v16b_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip2 v1.16b, v1.16b, v2.16b
 @ensure lanes("zip2", 8)
 rule zip2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E007800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xff) & 0xff) << 0)
+    lo = lo | (((lshr(fregh[idx(o2)], 0) & 0xff) & 0xff) << 8)
+    lo = lo | (((lshr(fregh[idx(o1)], 8) & 0xff) & 0xff) << 16)
+    lo = lo | (((lshr(fregh[idx(o2)], 8) & 0xff) & 0xff) << 24)
+    lo = lo | (((lshr(fregh[idx(o1)], 16) & 0xff) & 0xff) << 32)
+    lo = lo | (((lshr(fregh[idx(o2)], 16) & 0xff) & 0xff) << 40)
+    lo = lo | (((lshr(fregh[idx(o1)], 24) & 0xff) & 0xff) << 48)
+    lo = lo | (((lshr(fregh[idx(o2)], 24) & 0xff) & 0xff) << 56)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xff) & 0xff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xff) & 0xff) << 8)
+    hi = hi | (((lshr(fregh[idx(o1)], 40) & 0xff) & 0xff) << 16)
+    hi = hi | (((lshr(fregh[idx(o2)], 40) & 0xff) & 0xff) << 24)
+    hi = hi | (((lshr(fregh[idx(o1)], 48) & 0xff) & 0xff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xff) & 0xff) << 40)
+    hi = hi | (((lshr(fregh[idx(o1)], 56) & 0xff) & 0xff) << 48)
+    hi = hi | (((lshr(fregh[idx(o2)], 56) & 0xff) & 0xff) << 56)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property lanes_zip2_4h_17 a64
 @given x0, x1, x2
@@ -19028,6 +22401,7 @@ means
     packed = packed | (((lshr(o1, 48)) & 0xffff) << 32)
     packed = packed | (((lshr(o2, 48)) & 0xffff) << 48)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property llvm_zip2_v8h_v8h_v8h bytes
@@ -19040,10 +22414,25 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip2_v8h_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip2 v1.8h, v1.8h, v2.8h
 @ensure lanes("zip2", 16)
 rule zip2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E407800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffff) & 0xffff) << 0)
+    lo = lo | (((lshr(fregh[idx(o2)], 0) & 0xffff) & 0xffff) << 16)
+    lo = lo | (((lshr(fregh[idx(o1)], 16) & 0xffff) & 0xffff) << 32)
+    lo = lo | (((lshr(fregh[idx(o2)], 16) & 0xffff) & 0xffff) << 48)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xffff) & 0xffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffff) & 0xffff) << 16)
+    hi = hi | (((lshr(fregh[idx(o1)], 48) & 0xffff) & 0xffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o2)], 48) & 0xffff) & 0xffff) << 48)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property lanes_zip2_2s_17 a64
 @given x0, x1, x2
@@ -19067,6 +22456,7 @@ means
     packed = packed | (((lshr(o1, 32)) & 0xffffffff) << 0)
     packed = packed | (((lshr(o2, 32)) & 0xffffffff) << 32)
     o0 = packed
+    fregh[idx(o0)] = 0
 end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property llvm_zip2_v4s_v4s_v4s bytes
@@ -19079,10 +22469,21 @@ end
 @ensure size == 4
 @ensure little == reference
 @property run_zip2_v4s_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip2 v1.4s, v1.4s, v2.4s
 @ensure lanes("zip2", 32)
 rule zip2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E807800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffffffff) & 0xffffffff) << 0)
+    lo = lo | (((lshr(fregh[idx(o2)], 0) & 0xffffffff) & 0xffffffff) << 32)
+    hi = hi | (((lshr(fregh[idx(o1)], 32) & 0xffffffff) & 0xffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 32) & 0xffffffff) & 0xffffffff) << 32)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (ZIP2_advsimd, ZIP2_asimdperm_only)"
 @property llvm_zip2_v2d_v2d_v2d bytes
 @given n0:u8, n1:u8, n2:u8
@@ -19094,10 +22495,19 @@ rule zip2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E807800 | (o0 & 0x1F) | ((o1 & 0x
 @ensure size == 4
 @ensure little == reference
 @property run_zip2_v2d_neon_128 neon
+@prove lanes
 @given a0, a1, b0, b1
 @when zip2 v1.2d, v1.2d, v2.2d
 @ensure lanes("zip2", 64)
 rule zip2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC07800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    lo = 0
+    hi = 0
+    lo = lo | (((lshr(fregh[idx(o1)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    hi = hi | (((lshr(fregh[idx(o2)], 0) & 0xffffffffffffffff) & 0xffffffffffffffff) << 0)
+    o0 = lo
+    fregh[idx(o0)] = hi
+end
 @from "Arm ARM A64 (EXT_advsimd, EXT_asimdext_only)"
 @property llvm_ext_v8b_4 bytes
 @given n0:u8, n1:u8, n2:u8, n3:u8

@@ -168,6 +168,10 @@ def main():
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
+        # Corrupt just the high word of the meaning while leaving the bytes alone.
+        plant(directory, 'a64-simd.run_add_v16b_neon_128',
+              'fregh[idx(o0)] = hi', 'fregh[idx(o0)] = lo',
+              'Z3 counterexample', 'means differs from plain')
         # Lose the upper eight lanes, then exchange two different SUB sources.
         plant(directory, 'a64-simd.run_add_v16b_neon_128', vector_add,
               vector_add.replace('4E20', '0E20'), 'plain: lanes')

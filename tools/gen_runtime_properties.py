@@ -99,10 +99,102 @@ def riscv(op):
             for line in contract(name+'_'+suffix,'r'+suffix,size,stmt,models[name],width)]
 
 
+def packed_body(target, op, width):
+    """Build both words before either write, including destructive aliases."""
+    high = 'fregh' if target == 'neon' else 'xmmh'
+    left, right = ('o1','o2') if target == 'neon' else ('o0','o1')
+    words = lambda r: (r, f'{high}[idx({r})]')
+    a, b = words(left), words(right)
+    dest = words('o0')
+    result = ['lo', 'hi']
+    body = []
+    logic = {'and': 'a & b', 'andn': '~a & b', 'orr': 'a | b',
+             'orn': 'a | ~b', 'eor': 'a ^ b', 'bic': 'a & ~b'}
+    if op in logic:
+        for name,x,y in zip(result,a,b):
+            body += [f'a = {x}', f'b = {y}', f'{name} = {logic[op]}']
+    elif op in ('add','sub'):
+        # Do the arithmetic in parallel with one guard bit per element.
+        top = sum(1 << i for i in range(width-1,64,width))
+        low = (1 << 64)-1-top
+        for name,x,y in zip(result,a,b):
+            if op == 'add':
+                body += [f't = ({x} & {low:#x}) + ({y} & {low:#x})',
+                         f'{name} = t ^ (({x} ^ {y}) & {top:#x})']
+            else:
+                body += [f't = ({x} | {top:#x}) - ({y} & {low:#x})',
+                         f'{name} = t ^ (({x} ^ {y} ^ {top:#x}) & {top:#x})']
+    else:
+        body = lane_body(op,width,a,b)
+        if not body:
+            return []
+    body += [f'{d} = {v}' for d,v in zip(dest,result)]
+    return ['means', *('    '+s for s in body), 'end']
+
+
+def lane_body(op, w, xs, ys):
+    n = 128//w
+    mask = (1 << w)-1
+    pair = op in ('addp','sminp','smaxp','uminp','umaxp')
+    name = op[:-1] if pair else op
+    signed = name in ('smin','smax','cmgt','cmge','sabd','shsub','shadd','srhadd','smulh')
+    shuffle = op.startswith(('zip','uzp','trn'))
+    def read(source, lane):
+        word, shift = divmod(lane*w,64)
+        bits = f'lshr({source[word]}, {shift})'
+        return f'sext({w}, {bits})' if signed else f'{bits} & {mask:#x}'
+    body = ['lo = 0','hi = 0']
+    for i in range(n):
+        if shuffle:
+            part = int(op[-1])-1
+            if op.startswith('zip'):
+                src, j = i%2, (i+part*n)//2
+            elif op.startswith('uzp'):
+                src, j = divmod(2*i+part,n)
+            else:
+                src, j = i%2, (i & ~1)+part
+            val = read((xs,ys)[src],j)
+        else:
+            if pair:
+                src,j = divmod(2*i,n)
+                a,b = (read((xs,ys)[src],j+k) for k in (0,1))
+            else:
+                a,b = read(xs,i),read(ys,i)
+            body += [f'a = {a}', f'b = {b}']
+            if name in ('smin','smax','umin','umax'):
+                cmp = '<' if name.endswith('min') else '>'
+                body.append(f'choose = 0 - (a {cmp} b)')
+                val = 'b ^ ((a ^ b) & choose)'
+            elif name in ('sabd','uabd'):
+                val = '((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)'
+            elif name in ('shadd','uhadd','shsub','uhsub','srhadd','urhadd'):
+                sign = '-' if name.endswith('sub') else '+'
+                val = f'(a {sign} b + {int(name[1]=="r")}) >> 1'
+            elif name in ('cmhs','cmhi'):
+                bias = 1 << (w-1)
+                cmp = '>=' if name == 'cmhs' else '>'
+                if w == 64:
+                    val = f'0 - ((a ^ {bias:#x}) {cmp} (b ^ {bias:#x}))'
+                else:
+                    val = f'0 - (a {cmp} b)'
+            else:
+                val = {'add':'a+b', 'mul':'a*b', 'cmeq':'0 - (a == b)',
+                       'cmgt':'0 - (a > b)', 'cmge':'0 - (a >= b)',
+                       'cmtst':'0 - ((a & b) != 0)', 'smulh':f'(a*b) >> {w}',
+                       'umulh':f'lshr(a*b, {w})'}.get(name)
+                if val is None:
+                    return []
+        word, shift = divmod(i*w,64)
+        d = ('lo','hi')[word]
+        body.append(f'{d} = {d} | ((({val}) & {mask:#x}) << {shift})')
+    return body
+
+
 def attach(text, arch):
     out = []
     for line in text.splitlines(keepends=True):
         m = re.match(r'^rule ([\w.]+) (.+)', line)
+        meaning = []
         if m:
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
@@ -112,8 +204,15 @@ def attach(text, arch):
                 props = riscv(op)
             else:
                 props = intel(op, types)
+            if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
+                target = props[0].split()[-1]
+                model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
+                meaning = packed_body(target, model, int(width))
+                if meaning:
+                    props.insert(1, '@prove lanes')
             out.extend(s+'\n' for s in props)
         out.append(line)
+        out.extend(s+'\n' for s in meaning)
     return ''.join(out)
 
 

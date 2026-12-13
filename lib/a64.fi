@@ -70,6 +70,7 @@ state excl : 64
 state excl.valid : 1
 @says "V registers, low 64 bits; a D write clears the rest, an S write the upper 32 of these"
 state freg[32]
+state fregh[32]
 slice wreg = reg[0:32] write zext
 slice sreg = freg[0:32] write zext
 
@@ -1719,7 +1720,10 @@ means pc = pc.next
 @ensure x0 == old(x1)
 @ensure x1 == old(x1)
 rule fmov d:freg, n:freg => emit 4, 0x1E604000|(n<<5)|d
-means d = n
+means
+    d = n
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM A-profile, C7.2 FMOV (general, Xn -> Dd)"
 @property fmov_in
 @given x0, x1
@@ -1728,7 +1732,10 @@ means d = n
 @ensure x0 == old(x1)
 @ensure x1 == old(x1)
 rule fmov d:freg, n:reg  => emit 4, 0x9E670000|(n<<5)|d
-means d = n
+means
+    d = n
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM A-profile, C7.2 FMOV (general, Dn -> Xd)"
 @property fmov_out
 @given x0, x1
@@ -1760,6 +1767,7 @@ means
         x16 = x16 + b
         d = load(8, x16)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 STR (SIMD&FP, 64-bit)"
 @property transfer_write_fstr
@@ -1798,6 +1806,7 @@ means
     else
         d = fadd(64, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FSUB (scalar double)"
 @property numeric_fsub_64_64 concrete-a64
@@ -1814,6 +1823,7 @@ means
     else
         d = fsub(64, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FMUL (scalar double)"
 @property numeric_fmul_64_64 concrete-a64
@@ -1830,6 +1840,7 @@ means
     else
         d = fmul(64, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FDIV (scalar double)"
 @property numeric_fdiv_64_64 concrete-a64
@@ -1846,6 +1857,7 @@ means
     else
         d = fdiv(64, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FSQRT (scalar double)"
 @property numeric_fsqrt_64_64 concrete-a64
@@ -1861,6 +1873,7 @@ means
     else
         d = fsqrt(64, n, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FNEG (scalar double)"
 @property fneg_bits
@@ -1871,7 +1884,10 @@ end
 @ensure x0 == old(x1) ^ 0x8000000000000000
 @ensure x1 == old(x1)
 rule fneg  d:freg, n:freg => emit 4, 0x1E614000|(n<<5)|d
-means d = n ^ 0x8000000000000000
+means
+    d = n ^ 0x8000000000000000
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM A-profile, C7.2 FABS (scalar double)"
 @property fabs_bits
 @given x0, x1
@@ -1881,7 +1897,10 @@ means d = n ^ 0x8000000000000000
 @ensure x0 == old(x1) & 0x7fffffffffffffff
 @ensure x1 == old(x1)
 rule fabs  d:freg, n:freg => emit 4, 0x1E60C000|(n<<5)|d
-means d = n & 0x7FFFFFFFFFFFFFFF
+means
+    d = n & 0x7FFFFFFFFFFFFFFF
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM A-profile, C7.2 FCMP (scalar double)"
 @property extra_compare_64 concrete-a64
 @given x0, x1, x2, x3
@@ -1929,6 +1948,7 @@ means
     else
         d = fadd(32, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FSUB (scalar single)"
 @property numeric_fsub_32_64 concrete-a64
@@ -1945,6 +1965,7 @@ means
     else
         d = fsub(32, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FMUL (scalar single)"
 @property numeric_fmul_32_64 concrete-a64
@@ -1961,6 +1982,7 @@ means
     else
         d = fmul(32, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FDIV (scalar single)"
 @property numeric_fdiv_32_64 concrete-a64
@@ -1977,6 +1999,7 @@ means
     else
         d = fdiv(32, n, m, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FSQRT (scalar single)"
 @property numeric_fsqrt_32_64 concrete-a64
@@ -1992,6 +2015,7 @@ means
     else
         d = fsqrt(32, n, 0)
     end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM A-profile, C7.2 FCMP (scalar single)"
 @property extra_compare_32 concrete-a64
@@ -2032,7 +2056,10 @@ end
 @when fmov x0, d17
 @ensure x0 == fp_from_int(64, 0, 64, 1, old(x0))
 rule scvtf  d:freg, n:reg  => emit 4, 0x9E620000|(n<<5)|d
-means d = i2f(64, n, 64, 1, 0)
+means
+    d = i2f(64, n, 64, 1, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM A-profile, C7.2 FCVTZS (double -> 64-bit int)"
 @property numeric_fcvtzs_64_64 concrete-a64
 @given x0
