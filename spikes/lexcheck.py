@@ -1,4 +1,4 @@
-import re, sys, subprocess, glob
+import re, sys, subprocess, glob, tempfile
 LEX = re.compile(r'''(?P<ws>[ \t\r]+|;.*)|(?P<num>0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*)
 |(?P<id>[A-Za-z_.][A-Za-z0-9_.]*)|(?P<str>"[^"]*")|(?P<chr>'[^']')
 |(?P<op>=>|<<|>>|==|!=|<=|>=|[-+*/%&|^~!<>=()\[\],:$@#{}?])''', re.X)
@@ -22,4 +22,17 @@ for p in sorted(glob.glob('**/*.fi', recursive=True)):
     expected = ref(p)
     ok = expected == a == b; bad += not ok
     print('ok ' if ok else 'BAD', p, expected, a if not ok else '', b if not ok else '')
+# A failed read or an oversized source must never produce a partial hash.
+with tempfile.NamedTemporaryFile() as src:
+    for size in (4 << 20, (4 << 20) + 1):
+        src.seek(0)
+        src.write(b' ' * size)
+        src.flush()
+        for cmd in (['build/lexer-x64'], ['qemu-aarch64-static', 'build/lexer-a64']):
+            run = subprocess.run([*cmd, src.name], capture_output=True)
+            if size == 4 << 20:
+                assert run.returncode == 0 and run.stdout.strip() == b'cbf29ce484222325 0000000000000000'
+            else:
+                assert run.returncode == 1 and not run.stdout
+        src.truncate(0)
 sys.exit(bad)

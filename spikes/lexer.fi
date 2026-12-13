@@ -7,6 +7,7 @@ let K_STR = 4
 let K_CHR = 5
 let K_REM = 6
 let BUF = 4096
+let INPUT_LIMIT = 4 << 20
 rule class d
     ld1 d, [s0 + 0]
     add d, s4
@@ -59,14 +60,25 @@ lex:
     mov s0, r0
     mov s1, ctx
     add s1, BUF
+    mov s2, s1
+    add s2, INPUT_LIMIT
 .read:
     mov r0, s0
     mov r1, s1
+    mov r2, s2
+    sub r2, s1
+    add r2, 1               ; one extra byte distinguishes exact fit from overflow
+    jle r2, 65536, .chunk
     set r2, 65536
+.chunk:
     dev DEV_READ
-    jle r0, 0, .eof
+    jlt r0, 0, .error
+    jeq r0, 0, .eof
     add s1, r0
-    jmp .read
+    jae s2, s1, .read
+.error:
+    set r0, 1
+    dev DEV_EXIT
 .eof:
     mov s0, ctx
     add s0, BUF

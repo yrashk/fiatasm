@@ -13,6 +13,6 @@ static int64_t ex(int64_t c){exit(99);}
 static const char*ar(int64_t i){return i==1?"mem:a":0;}
 int main(int c,char**v){
   FILE*f=fopen(v[1],"rb"); char*m=mmap(0,65536,7,MAP_PRIVATE|MAP_ANON,-1,0); fread(m,1,65536,f); __builtin___clear_cache(m,m+65536);
-  fiat_dev*d=aligned_alloc(4096,1<<20); memset(d,0,1<<20); d->read=rd;d->write=wr;d->open=op;d->close=cl;d->exit=ex;d->arg=ar;
+  fiat_dev*d=aligned_alloc(4096,(4<<20)+8192); memset(d,0,(4<<20)+8192); d->read=rd;d->write=wr;d->open=op;d->close=cl;d->exit=ex;d->arg=ar;
   long n=((long(*)(void*))m)(d); printf("%016lx %ld tokens, via memory devices\n",((unsigned long*)d)[16],n); return !(n==12);
 }
