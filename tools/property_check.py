@@ -17,10 +17,16 @@ import subprocess
 import sys
 import tempfile
 
-import z3
+try:
+    import z3
+    import property_words
+except ModuleNotFoundError as error:
+    if error.name != 'z3' or __name__ == '__main__':
+        raise
+    z3 = None  # Offline site builds only generate inputs.
 import means as mn
+import property_report
 import property_fp
-import property_words
 import property_runtime as runtime
 
 ROOT = Path(mn.ROOT)
@@ -169,7 +175,7 @@ def declarations(path):
             value = ' '.join(words)
             if tag == '@prove':
                 if len(words)==2 and words[0]=='words' and not prop.word_model and prop.target in (
-                        'avx','merge','sve','rvv','rvx','rvi'):
+                        'neon','avx','merge','sve','rvv','rvx','rvi'):
                     prop.word_model = words[1]
                     continue
                 if prop.prove_lanes or value != 'lanes' or prop.target not in ('neon','sse'):
@@ -261,8 +267,10 @@ def declarations(path):
 # Z3 bit vectors. Never evaluate source strings as Python.
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
        ast.BitAnd: operator.and_, ast.BitOr: operator.or_, ast.BitXor: operator.xor}
-CMPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: z3.ULT,
-        ast.LtE: z3.ULE, ast.Gt: z3.UGT, ast.GtE: z3.UGE}
+CMPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne}
+if z3:
+    CMPS.update({ast.Lt: z3.ULT,
+        ast.LtE: z3.ULE, ast.Gt: z3.UGT, ast.GtE: z3.UGE})
 
 
 @functools.lru_cache(maxsize=1)
@@ -649,6 +657,73 @@ def lane_reference(op, width, lhs, rhs):
     return z3.Concat(*(lane(a,b) for a,b in reversed(list(zip(xs,ys)))))
 
 
+def resize_reference(op, w, a, b, dest):
+    """Element-wise ISA semantics, independent of the mask-based transfer."""
+    length, op = op.split('_')
+    n = (64 if length == 'short' else 128) // w
+    old = {1:a, 2:b, 3:~a}[dest]
+
+    def lane(x, i, size=w):
+        return z3.Extract((i+1)*size-1, i*size, x)
+
+    def join(xs):
+        return xs[0] if len(xs) == 1 else z3.Concat(*reversed(xs))
+
+    if op.startswith(('trn','zip','uzp')):
+        first = int(op[-1])-1
+        if op.startswith('uzp'):
+            xs = [lane(v,i) for v in (a,b) for i in range(first,n,2)]
+        else:
+            indices = range(first,n,2) if op.startswith('trn') else range(first*n//2,(first+1)*n//2)
+            xs = [lane(v,i) for i in indices for v in (a,b)]
+        return z3.ZeroExt(64, join(xs))
+
+    upper = op.endswith('2')
+    name = op.removesuffix('2')
+    if name.endswith(('xtn','xtun','hn')):
+        xs = []
+        for i in range(64//w):
+            x, y = lane(a,i,2*w), lane(b,i,2*w)
+            if name.endswith('hn'):
+                value = x-y if 'sub' in name else x+y
+                if name.startswith('r'):
+                    value += 1 << (w-1)
+                xs.append(z3.Extract(2*w-1,w,value))
+                continue
+            if name == 'uqxtn':
+                y = z3.If(z3.UGT(y, (1<<w)-1), (1<<w)-1, y)
+            elif name != 'xtn':
+                lo,hi = (-(1<<(w-1)), (1<<(w-1))-1) if name == 'sqxtn' else (0, (1<<w)-1)
+                y = z3.If(y < lo, lo, z3.If(y > hi, hi, y))
+            xs.append(lane(y,0))
+        return z3.Concat(join(xs), lane(old,0,64)) if upper else z3.ZeroExt(64,join(xs))
+
+    def wide(v,i):
+        extend = z3.SignExt if name.startswith('s') else z3.ZeroExt
+        return extend(w//2, lane(v,i,w//2))
+
+    xs = []
+    for i in range(n):
+        idx = i+n if upper else i
+        x, y = wide(a,idx), wide(b,idx)
+        if name.endswith('lp'):
+            value = wide(b,2*i) + wide(b,2*i+1)
+        elif name[1:] in ('abdl','abal'):
+            value = z3.If(x-y < 0, y-x, x-y)
+        elif name[1:] in ('mull','mlal','mlsl'):
+            value = x*y
+        else:
+            if name.endswith('w'):
+                x = lane(a,i)
+            value = x-y if 'sub' in name else x+y
+        if name[1:] in ('adalp','abal','mlal'):
+            value = lane(old,i) + value
+        if name.endswith('mlsl'):
+            value = lane(old,i) - value
+        xs.append(value)
+    return z3.ZeroExt(128-n*w,join(xs))
+
+
 class WordModel:
     """Prove a packed model at the fixture width, then check it against QEMU."""
     def __init__(self, p):
@@ -656,11 +731,25 @@ class WordModel:
         self.n = len(p.inputs)//2
         self.bits = self.n*64
         self.op,self.w = (node.value for node in p.ensure[0].args)
+        if p.target == 'neon':
+            # Never interpret a misspelled model as signed addition.
+            valid = (r'(?:short_(?:zip[12]|uzp[12]|trn[12])'
+                     r'|(?:full|short)_[su]a(?:dd|da)lp'
+                     r'|full_[su](?:add[wl]|sub[wl]|mull|ml[as]l|ab[ad]l)2?'
+                     r'|short_(?:(?:[su]q)?xtn|sqxtun|r?(?:add|sub)hn)'
+                     r'|full_(?:(?:[su]q)?xtn|sqxtun|r?(?:add|sub)hn)2)')
+            if self.bits != 128 or not all(re.fullmatch(valid, op) for op in (self.op, p.word_model)):
+                raise ValueError('expected a NEON width-changing or shuffle model')
+
+    def transfer(self, a, b, control):
+        if self.p.target == 'neon':
+            return property_words.resize(self.p.word_model,self.w,a,b,runtime.destination(self.p))
+        return property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
 
     def concrete(self, before):
         a,b = (runtime.unpack([before[f'{k}{i}'] for i in range(self.n)]) for k in 'ab')
         control = before.get('pred',before.get('vl',0))
-        result = property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
+        result = self.transfer(a,b,control)
         return {f'd{i}': (result >> (64*i)) & MASK for i in range(self.n)}
 
     def counterexample(self):
@@ -669,11 +758,12 @@ class WordModel:
         a = z3.Concat(*reversed(inputs[:n]))
         b = z3.Concat(*reversed(inputs[n:2*n]))
         control = z3.ZeroExt(bits-64,inputs[-1]) if len(inputs)>2*n else 0
-        actual = property_words.transfer(self.p.word_model,target,bits,w,a,b,control)
+        actual = self.transfer(a,b,control)
         if target in ('rvi','rvx'):
             scalar = z3.BitVecVal(7,w) if target=='rvi' else z3.Extract(w-1,0,b)
             b = z3.RepeatBitVec(bits//w,scalar)
-        reference = lane_reference(self.op,w,a,b)
+        reference = (resize_reference(self.op,w,a,b,runtime.destination(self.p))
+                     if target == 'neon' else lane_reference(self.op,w,a,b))
         if target == 'merge' or target.startswith('rv'):
             lanes = []
             for i in range(0,bits,w):
@@ -683,10 +773,11 @@ class WordModel:
             reference = z3.Concat(*reversed(lanes))
         # Prove each RVV element separately. Replicated scalar operands combined
         # with symbolic tail masks make even 64-bit comparisons costly under load.
-        rv = target.startswith('rv')
-        step = w if rv else 64
-        solver = z3.SolverFor('QF_BV') if rv else z3.Solver()
-        solver.set(timeout=10000 if rv else 5000)
+        # Narrowing and widening also need only one lane per query.
+        per_lane = target.startswith('rv') or target == 'neon'
+        step = w if per_lane else 64
+        solver = z3.SolverFor('QF_BV') if per_lane else z3.Solver()
+        solver.set(timeout=10000 if per_lane else 5000)
         for i in range(0,bits,step):
             solver.push()
             hi = i+step-1
@@ -1024,6 +1115,32 @@ def decode_leb(data, signed=False):
     return -1 if signed else value
 
 
+def oracle_pair(prop, names, row):
+    """Expand register slots identically for the assembler, oracle and browser."""
+    bindings = dict(zip(names, row))
+
+    def render(template):
+        def slot(m):
+            value = bindings[m[1]]
+            if m[3]:
+                if value >= len(GPR[m[3]]):
+                    raise ValueError('invalid x64 register index')
+                return GPR[m[3]][value]
+            # Consecutive NEON registers wrap from V31 to V0.
+            return str((value + int(m[2])) % 32 if m[2] else value)
+        return re.sub(r'\{(\w+)(?:\+(\d+)|:(reg32|reg))?\}', slot, template)
+
+    instruction = render(prop.when[0])
+    statement = render(prop.oracle)
+    # LLVM can swap commutative sources or reverse a register move to
+    # save one byte. A high ModRM r/m source in the written operand
+    # order needs VEX3. Select it from the operands, never Fiat's bytes.
+    if prop.path.stem == 'x64-ext' and re.fullmatch(
+            r'v\w+ [xy]mm\d+, (?:[xy]mm\d+, )?[xy]mm(?:[89]|1[0-5])(?:, \d+)?', statement):
+        statement = '{vex3} ' + statement
+    return instruction, statement
+
+
 def assemble_oracles(items):
     """Batch direct register forms. Each source cell must hit its own rule."""
     if not items:
@@ -1042,27 +1159,8 @@ def assemble_oracles(items):
     first = len(lines) + 1
     asm = []
     for check, row in items:
-        bindings = dict(zip(check.names, row))
-
-        def render(template):
-            def slot(m):
-                value = bindings[m[1]]
-                if m[3]:
-                    if value >= len(GPR[m[3]]):
-                        raise ValueError('invalid x64 register index')
-                    return GPR[m[3]][value]
-                # Consecutive NEON registers wrap from V31 to V0.
-                return str((value + int(m[2])) % 32 if m[2] else value)
-            return re.sub(r'\{(\w+)(?:\+(\d+)|:(reg32|reg))?\}', slot, template)
-
-        lines.append(render(check.p.when[0]))
-        statement = render(check.p.oracle)
-        # LLVM can swap commutative sources or reverse a register move to
-        # save one byte. A high ModRM r/m source in the written operand
-        # order needs VEX3. Select it from the operands, never Fiat's bytes.
-        if check.p.path.stem == 'x64-ext' and re.fullmatch(
-                r'v\w+ [xy]mm\d+, (?:[xy]mm\d+, )?[xy]mm(?:[89]|1[0-5])(?:, \d+)?', statement):
-            statement = '{vex3} ' + statement
+        instruction, statement = oracle_pair(check.p, check.names, row)
+        lines.append(instruction)
         asm.append(statement)
     def clang_words(statements):
         # Frame each variable-length x64 instruction with its independently
@@ -1272,52 +1370,23 @@ class Audit:
               f'{self.implied} implied assumptions')
 
 
-class Check:
-    def __init__(self, prop, seed, audit=None):
-        self.audit = audit
+class Samples:
+    """Expand a contract into concrete inputs without running a backend."""
+    def __init__(self, prop, seed):
         self.p = prop
         self.names = [r.split(':')[0] for r in prop.inputs] + prop.words
         if len(set(self.names)) != len(self.names) or prop.memory in self.names:
             raise ValueError('duplicate input')
-        if prop.target in runtime.TARGETS:
-            self.widths = [32 if prop.target == 'vulkan' else 64] * len(self.names)
-            self.meanings = None
-            self.instruction = None
-            runtime.validate(prop)
-            if prop.prove_lanes or prop.word_model:
-                if prop.assume:
-                    raise ValueError('packed proofs require unrestricted inputs')
-                self.meanings = WordModel(prop) if prop.word_model else PackedMeanings(prop)
-        elif prop.target == 'bytes':
+        if prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
                 raise ValueError('byte properties need unsigned inputs such as n:u32')
             self.widths = [int(r.split(':u')[1]) for r in prop.inputs]
-            self.meanings = None
         else:
-            if prop.arch not in QEMU:
-                raise ValueError('expected x64, a64, rv64 or bytes')
-            self.widths = [64] * len(self.names)
-            self.meanings = Meanings(prop)
-            lib = self.meanings.lib
-            allowed = {lib.reg(f'r{i}')[2] for i in range(7)}
-            link = {'a64': 'x30', 'rv64': 'x1'}.get(prop.arch)
-            if prop.branch == 'always' and prop.relative == link:
-                allowed.add(lib.reg(prop.relative)[2])
-            if any(lib.reg(r)[1] != 'reg' or lib.reg(r)[4] != 64 or i not in allowed
-                   for r, i in self.meanings.regs.items() if not (prop.stack and r == prop.memory)):
-                raise ValueError('inputs must use the seven Lira volatile GPRs or their native names')
-            if prop.target.startswith('cpu-'):
-                self.meanings = None
-
-        self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
+            self.widths = [32 if prop.target == 'vulkan' else 64] * len(self.names)
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
         if prop.target in runtime.TARGETS and 'fp_' in prop.ensure[0].args[0].value:
             floating = True
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
-        self.cache = {}
-        self.generated = None
-        self.exits = set()
-        self.changed = set()
         self.compare_exchange = any(stmt.split()[0].startswith(('cas', 'cmpxchg', 'lock.cmpxchg'))
                                     for stmt in prop.when)
 
@@ -1332,6 +1401,71 @@ class Check:
             return False
         before = self.before(values)
         return all(expression(e, before, before) for e in self.p.assume)
+
+    def generate(self, count):
+        rows = []
+        if self.p.target in runtime.TARGETS:
+            for row in runtime.boundaries(self.p):
+                if self.allowed(row):
+                    rows.append(row)
+                if len(rows) == count:
+                    break
+        # Equal expected and memory values alone cannot expose a missing
+        # store when the replacement is equal too. Force distinct writes.
+        if self.compare_exchange and self.p.memory:
+            for name in self.p.inputs:
+                row = tuple(int(r == name) for r in self.names)
+                if self.allowed(row):
+                    rows.append(row)
+                if len(rows) == count:
+                    break
+        for i in range(count * 64):
+            if len(rows) == count:
+                break
+            values = self.choices.draw(i)
+            if self.allowed(values):
+                rows.append(values)
+            if len(rows) >= count:
+                break
+        if len(rows) < count:
+            raise ValueError('not enough inputs satisfy the assumptions')
+        return rows
+
+class Check(Samples):
+    def __init__(self, prop, seed, audit=None):
+        self.audit = audit
+        super().__init__(prop, seed)
+        if prop.target in runtime.TARGETS:
+            self.meanings = None
+            self.instruction = None
+            runtime.validate(prop)
+            if prop.prove_lanes or prop.word_model:
+                if prop.assume:
+                    raise ValueError('packed proofs require unrestricted inputs')
+                self.meanings = WordModel(prop) if prop.word_model else PackedMeanings(prop)
+        elif prop.target == 'bytes':
+            self.meanings = None
+        else:
+            if prop.arch not in QEMU:
+                raise ValueError('expected x64, a64, rv64 or bytes')
+            self.meanings = Meanings(prop)
+            lib = self.meanings.lib
+            allowed = {lib.reg(f'r{i}')[2] for i in range(7)}
+            link = {'a64': 'x30', 'rv64': 'x1'}.get(prop.arch)
+            if prop.branch == 'always' and prop.relative == link:
+                allowed.add(lib.reg(prop.relative)[2])
+            if any(lib.reg(r)[1] != 'reg' or lib.reg(r)[4] != 64 or i not in allowed
+                   for r, i in self.meanings.regs.items() if not (prop.stack and r == prop.memory)):
+                raise ValueError('inputs must use the seven Lira volatile GPRs or their native names')
+            if prop.target.startswith('cpu-'):
+                self.meanings = None
+
+        self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
+        self.cache = {}
+        self.generated = None
+        self.outcomes = []
+        self.exits = set()
+        self.changed = set()
 
     def failures(self, rows):
         # A signal or timeout from a batched guest gives no row number. Isolate
@@ -1380,39 +1514,15 @@ class Check:
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')
+            if not failures:
+                observed = states['bytes' if p.target == 'bytes' else 'plain']
+                self.outcomes.append({k: (v.hex() if isinstance(v, bytes) else
+                                          hex(v) if isinstance(v, int) else str(v))
+                                      for k, v in observed.items() if before.get(k) != v})
             if self.audit and not failures:
                 self.audit.observe(p, before, states['bytes' if p.target == 'bytes' else 'plain'])
             if failures:
                 yield values, failures, states, {k: v[i][0].hex() for k, v in paths.items()}
-
-    def generate(self, count):
-        rows = []
-        if self.p.target in runtime.TARGETS:
-            for row in runtime.boundaries(self.p):
-                if self.allowed(row):
-                    rows.append(row)
-                if len(rows) == count:
-                    break
-        # Equal expected and memory values alone cannot expose a missing
-        # store when the replacement is equal too. Force distinct writes.
-        if self.compare_exchange and self.p.memory:
-            for name in self.p.inputs:
-                row = tuple(int(r == name) for r in self.names)
-                if self.allowed(row):
-                    rows.append(row)
-                if len(rows) == count:
-                    break
-        for i in range(count * 64):
-            if len(rows) == count:
-                break
-            values = self.choices.draw(i)
-            if self.allowed(values):
-                rows.append(values)
-            if len(rows) >= count:
-                break
-        if len(rows) < count:
-            raise ValueError('not enough inputs satisfy the assumptions')
-        return rows
 
     def run(self, count, replay):
         if isinstance(replay, bytes):
@@ -1476,6 +1586,8 @@ class Check:
             'concrete means only' if self.meanings else 'no meaning requested')
         if self.p.word_model:
             proof = 'packed model and Z3 unsat'
+        property_report.record(self.p.key, property_report.inputs(rows),
+                               f'{mode} · {proof}', self.outcomes)
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 

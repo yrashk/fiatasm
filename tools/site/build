@@ -29,6 +29,8 @@ from sitegen.pages import (  # noqa: E402
     verify_page,
 )
 from sitegen.playground import build_playground_page  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+from sitegen.properties import build_properties_page
 from sitegen.rules import build_rules_page, collect_rules  # noqa: E402
 
 
@@ -81,6 +83,7 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
         build_playground_page(ROOT, out_dir, metrics, do_fetch, playground_image),
         *guide_and_spec_pages(ROOT),
         *build_isa_pages(ROOT, isa_rows),
+        build_properties_page(ROOT, out_dir, all_rules),
         build_rules_page(ROOT, out_dir, all_rules, all_regs, rule_stats),
         verify_page(metrics, ROOT),
         build_issues_page(gh_data, out_dir),

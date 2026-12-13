@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 
+import property_report
 from property_check import Choices, ROOT, shard
 
 
@@ -352,6 +353,8 @@ def main():
         for i, case in selected:
             try:
                 check(case, Path(tmp), lib, args.assembler)
+                property_report.record(f'invalid-{i}', [[case.good, case.bad, case.reason]],
+                                       'Operand checks', [dict(control='accepted', mutation='rejected')])
             except ValueError as exc:
                 print(f'FAIL {case.isa} --seed {args.seed} --case {i}: {exc}', flush=True)
                 failed += 1

@@ -483,7 +483,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       <h1>Verification<span aria-hidden="true">.</span></h1>
       <p>Fiat runs the bytes it emits and asks Z3 to find inputs that break the rules. Each catches mistakes the other can miss.</p>
       <p>Try a <a href="{REPO_URL}/issues/185">real optimizer bug</a>. The CPU divided correctly, but the optimizer dropped the copy that returned the answer. Which input hides it?</p>
-      <nav aria-label="Verification sections"><a href="#properties">The property ↓</a><a href="#proofs">Z3 proofs ↓</a><a href="#coverage">Coverage ↓</a></nav>
+      <nav aria-label="Verification sections"><a href="../properties/">Browse properties →</a><a href="#properties">The property ↓</a><a href="#proofs">Z3 proofs ↓</a><a href="#coverage">Coverage ↓</a></nav>
     </div>
     <figure class="v-demo v-quotient" id="optimizer-tests">
       <figcaption>Did the quotient survive? <span>QEMU · recorded runs</span></figcaption>

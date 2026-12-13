@@ -1,0 +1,35 @@
+#explorer {margin: 1.6rem 0 4rem}
+#explorer .queries, #explorer .workspace {display:grid; gap:14px}
+#explorer .queries {grid-template-columns:2fr 1fr 1fr; margin-bottom:14px}
+#explorer .workspace {grid-template-columns:minmax(240px, 1fr) minmax(0, 2fr); align-items:start}
+#explorer :is(input,select,button,aside,section) {
+  color:var(--ink); background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--radius); min-width:0; margin:0;
+}
+#explorer :is(input,select,button) {padding:10px; font:inherit; font-size:14px; max-width:100%}
+#explorer :is(button,select) {cursor:pointer}
+#explorer button:disabled {opacity:.4; cursor:default}
+#pmatches {padding:12px 16px; color:var(--ink-dim); font-size:14px}
+#plist {max-height:65vh; overflow:auto}
+#plist a {display:block; padding:10px 16px; color:var(--ink); text-decoration:none; border-top:1px solid var(--border)}
+#plist a:hover {background:var(--surface-2)}
+#plist a[aria-current=true] {background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent)}
+#plist :is(strong,small) {display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#explorer small {font:12px/1.6 var(--font-mono); color:var(--ink-dim)}
+#pdetail {padding:clamp(14px,2vw,26px); overflow-wrap:anywhere}
+#pdetail > small {color:var(--accent); text-transform:uppercase}
+#pdetail h2 {margin:4px 0; font:600 1.3rem/1.35 var(--font-mono)}
+#pdetail h3 {margin:20px 0 8px; font-size:16px}
+#pdetail pre {white-space:pre-wrap; overflow-wrap:anywhere; margin:14px 0 0; font:13px/1.65 var(--font-mono); padding:14px; background:var(--code-bg); border-radius:var(--radius-sm)}
+#pdetail .case-picker {display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:18px 0 8px}
+#pdetail .case-picker h3 {margin:0 auto 0 0}
+#pdetail dl {display:grid; grid-template-columns:minmax(7.2em,25%) 1fr; margin:0; font:13px/1.6 var(--font-mono)}
+#pdetail :is(dt,dd) {padding:7px 0; margin:0; border-bottom:1px solid var(--border)}
+#pdetail dt {color:var(--ink-dim)}
+@media (max-width:760px) {
+  #explorer .workspace {grid-template-columns:1fr}
+  #explorer .queries {grid-template-columns:1fr 1fr}
+  #pq {grid-column:span 2}
+  #plist {max-height:150px}
+}
+#pdetail h4 {margin:12px 0 2px; font-size:14px; color:var(--ink-dim)}

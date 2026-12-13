@@ -35,6 +35,7 @@
 
   function applyUrlParams() {
     const params = new URLSearchParams(window.location.search);
+    state.line = Number(params.get('line'));
     if (params.get('q')) state.q = params.get('q');
     if (params.get('isa')) state.lib = 'isa:' + params.get('isa');
     if (params.get('lib')) state.lib = params.get('lib');
@@ -56,6 +57,7 @@
   }
 
   function matches(r) {
+    if (state.line && r.line !== state.line) return false;
     if (state.layer !== 'all' && r.layer !== state.layer) return false;
     if (state.lib !== 'all' && r.file !== state.lib && 'isa:' + r.isa !== state.lib) return false;
     if (state.flags.has('from') && !r.from) return false;
@@ -86,7 +88,7 @@
     if (r.proven) badges.push(`<span class="badge badge-ok">@proven${typeof r.proven === 'string' ? ' ' + esc(r.proven) : ''}</span>`);
     if (r.tested) badges.push(`<span class="badge">@tested ${esc(r.tested)}</span>`);
     for (const property of r.properties || []) {
-      badges.push(`<a class="badge" href="../guides/properties/">@property ${esc(property)}</a>`);
+      badges.push(`<a class="badge" href="../properties/?p=${encodeURIComponent(r.file.split('/').pop().slice(0,-3) + '.' + property)}">@property ${esc(property)}</a>`);
     }
     if (r.from) badges.push(`<span class="badge badge-gold">@from ${esc(r.from)}</span>`);
 
@@ -187,6 +189,7 @@
 
   if (qInput) {
     qInput.addEventListener('input', function () {
+      state.line = 0;
       state.q = qInput.value.trim();
       state.limit = 120;
       render();
@@ -195,6 +198,7 @@
   if (layerSel) {
     layerSel.addEventListener('change', function () {
       state.layer = layerSel.value;
+      state.line = 0;
       state.limit = 120;
       render();
     });
@@ -202,6 +206,7 @@
   if (libSel) {
     libSel.addEventListener('change', function () {
       state.lib = libSel.value;
+      state.line = 0;
       state.limit = 120;
       render();
     });
@@ -232,6 +237,7 @@
     qInput.value = state.q = "";
     layerSel.value = state.layer = "all";
     libSel.value = state.lib = "all";
+    state.line = 0;
     groupSel.value = state.group = "head";
     chips.forEach(c => c.classList.remove("is-on"));
     state.flags.clear();
