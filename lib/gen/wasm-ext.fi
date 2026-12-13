@@ -590,10 +590,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.load: 0x2A)"
 @property record_f32_load bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 3
 @when f32.load a, o
 @ensure wasm_bytes("f32.load", old(a), old(o)) == 1
 rule f32.load a, o
+    w.memarg a, o, 2
     emit 1, 0x2A
     uleb a
     uleb o
@@ -605,6 +606,7 @@ end
 @when f64.load a, o
 @ensure wasm_bytes("f64.load", old(a), old(o)) == 1
 rule f64.load a, o
+    w.memarg a, o, 3
     emit 1, 0x2B
     uleb a
     uleb o
@@ -612,10 +614,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_s: 0x30)"
 @property record_i64_load8_s bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 1
 @when i64.load8_s a, o
 @ensure wasm_bytes("i64.load8_s", old(a), old(o)) == 1
 rule i64.load8_s a, o
+    w.memarg a, o, 0
     emit 1, 0x30
     uleb a
     uleb o
@@ -623,10 +626,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_s: 0x32)"
 @property record_i64_load16_s bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 2
 @when i64.load16_s a, o
 @ensure wasm_bytes("i64.load16_s", old(a), old(o)) == 1
 rule i64.load16_s a, o
+    w.memarg a, o, 1
     emit 1, 0x32
     uleb a
     uleb o
@@ -634,10 +638,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_u: 0x33)"
 @property record_i64_load16_u bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 2
 @when i64.load16_u a, o
 @ensure wasm_bytes("i64.load16_u", old(a), old(o)) == 1
 rule i64.load16_u a, o
+    w.memarg a, o, 1
     emit 1, 0x33
     uleb a
     uleb o
@@ -645,10 +650,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_s: 0x34)"
 @property record_i64_load32_s bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 3
 @when i64.load32_s a, o
 @ensure wasm_bytes("i64.load32_s", old(a), old(o)) == 1
 rule i64.load32_s a, o
+    w.memarg a, o, 2
     emit 1, 0x34
     uleb a
     uleb o
@@ -656,10 +662,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.store: 0x38)"
 @property record_f32_store bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 3
 @when f32.store a, o
 @ensure wasm_bytes("f32.store", old(a), old(o)) == 1
 rule f32.store a, o
+    w.memarg a, o, 2
     emit 1, 0x38
     uleb a
     uleb o
@@ -671,6 +678,7 @@ end
 @when f64.store a, o
 @ensure wasm_bytes("f64.store", old(a), old(o)) == 1
 rule f64.store a, o
+    w.memarg a, o, 3
     emit 1, 0x39
     uleb a
     uleb o
@@ -678,10 +686,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store16: 0x3B)"
 @property record_i32_store16 bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 2
 @when i32.store16 a, o
 @ensure wasm_bytes("i32.store16", old(a), old(o)) == 1
 rule i32.store16 a, o
+    w.memarg a, o, 1
     emit 1, 0x3B
     uleb a
     uleb o
@@ -689,10 +698,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store16: 0x3D)"
 @property record_i64_store16 bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 2
 @when i64.store16 a, o
 @ensure wasm_bytes("i64.store16", old(a), old(o)) == 1
 rule i64.store16 a, o
+    w.memarg a, o, 1
     emit 1, 0x3D
     uleb a
     uleb o
@@ -700,10 +710,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load: 0xFD 0x00)"
 @property record_v128_load bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 5
 @when v128.load a, o
 @ensure wasm_bytes("v128.load", old(a), old(o)) == 1
 rule v128.load a, o
+    w.memarg a, o, 4
     emit 1, 0xFD, 0x00
     uleb a
     uleb o
@@ -715,6 +726,7 @@ end
 @when v128.load8x8_s a, o
 @ensure wasm_bytes("v128.load8x8_s", old(a), old(o)) == 1
 rule v128.load8x8_s a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x01
     uleb a
     uleb o
@@ -726,6 +738,7 @@ end
 @when v128.load8x8_u a, o
 @ensure wasm_bytes("v128.load8x8_u", old(a), old(o)) == 1
 rule v128.load8x8_u a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x02
     uleb a
     uleb o
@@ -737,6 +750,7 @@ end
 @when v128.load16x4_s a, o
 @ensure wasm_bytes("v128.load16x4_s", old(a), old(o)) == 1
 rule v128.load16x4_s a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x03
     uleb a
     uleb o
@@ -748,6 +762,7 @@ end
 @when v128.load16x4_u a, o
 @ensure wasm_bytes("v128.load16x4_u", old(a), old(o)) == 1
 rule v128.load16x4_u a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x04
     uleb a
     uleb o
@@ -759,6 +774,7 @@ end
 @when v128.load32x2_s a, o
 @ensure wasm_bytes("v128.load32x2_s", old(a), old(o)) == 1
 rule v128.load32x2_s a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x05
     uleb a
     uleb o
@@ -770,6 +786,7 @@ end
 @when v128.load32x2_u a, o
 @ensure wasm_bytes("v128.load32x2_u", old(a), old(o)) == 1
 rule v128.load32x2_u a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x06
     uleb a
     uleb o
@@ -777,10 +794,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load8_splat: 0xFD 0x07)"
 @property record_v128_load8_splat bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 1
 @when v128.load8_splat a, o
 @ensure wasm_bytes("v128.load8_splat", old(a), old(o)) == 1
 rule v128.load8_splat a, o
+    w.memarg a, o, 0
     emit 1, 0xFD, 0x07
     uleb a
     uleb o
@@ -788,10 +806,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load16_splat: 0xFD 0x08)"
 @property record_v128_load16_splat bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 2
 @when v128.load16_splat a, o
 @ensure wasm_bytes("v128.load16_splat", old(a), old(o)) == 1
 rule v128.load16_splat a, o
+    w.memarg a, o, 1
     emit 1, 0xFD, 0x08
     uleb a
     uleb o
@@ -799,10 +818,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32_splat: 0xFD 0x09)"
 @property record_v128_load32_splat bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 3
 @when v128.load32_splat a, o
 @ensure wasm_bytes("v128.load32_splat", old(a), old(o)) == 1
 rule v128.load32_splat a, o
+    w.memarg a, o, 2
     emit 1, 0xFD, 0x09
     uleb a
     uleb o
@@ -814,6 +834,7 @@ end
 @when v128.load64_splat a, o
 @ensure wasm_bytes("v128.load64_splat", old(a), old(o)) == 1
 rule v128.load64_splat a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x0A
     uleb a
     uleb o
@@ -821,10 +842,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load32_zero: 0xFD 0x5C)"
 @property record_v128_load32_zero bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 3
 @when v128.load32_zero a, o
 @ensure wasm_bytes("v128.load32_zero", old(a), old(o)) == 1
 rule v128.load32_zero a, o
+    w.memarg a, o, 2
     emit 1, 0xFD, 0x5C
     uleb a
     uleb o
@@ -836,6 +858,7 @@ end
 @when v128.load64_zero a, o
 @ensure wasm_bytes("v128.load64_zero", old(a), old(o)) == 1
 rule v128.load64_zero a, o
+    w.memarg a, o, 3
     emit 1, 0xFD, 0x5D
     uleb a
     uleb o
@@ -843,10 +866,11 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.store: 0xFD 0x0B)"
 @property record_v128_store bytes
 @given a:u32, o:u32
-@assume a < 4
+@assume a < 5
 @when v128.store a, o
 @ensure wasm_bytes("v128.store", old(a), old(o)) == 1
 rule v128.store a, o
+    w.memarg a, o, 4
     emit 1, 0xFD, 0x0B
     uleb a
     uleb o
@@ -855,10 +879,11 @@ end
 @property record_v128_load8_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 16
-@assume a < 4
+@assume a < 1
 @when v128.load8_lane a, o, lane
 @ensure wasm_bytes("v128.load8_lane", old(a), old(o), old(lane)) == 1
 rule v128.load8_lane a, o, lane
+    w.memarg a, o, 0
     assert lane >= 0
     assert lane < 16
     emit 1, 0xFD, 0x54
@@ -870,10 +895,11 @@ end
 @property record_v128_load16_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 8
-@assume a < 4
+@assume a < 2
 @when v128.load16_lane a, o, lane
 @ensure wasm_bytes("v128.load16_lane", old(a), old(o), old(lane)) == 1
 rule v128.load16_lane a, o, lane
+    w.memarg a, o, 1
     assert lane >= 0
     assert lane < 8
     emit 1, 0xFD, 0x55
@@ -885,10 +911,11 @@ end
 @property record_v128_load32_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 4
-@assume a < 4
+@assume a < 3
 @when v128.load32_lane a, o, lane
 @ensure wasm_bytes("v128.load32_lane", old(a), old(o), old(lane)) == 1
 rule v128.load32_lane a, o, lane
+    w.memarg a, o, 2
     assert lane >= 0
     assert lane < 4
     emit 1, 0xFD, 0x56
@@ -904,6 +931,7 @@ end
 @when v128.load64_lane a, o, lane
 @ensure wasm_bytes("v128.load64_lane", old(a), old(o), old(lane)) == 1
 rule v128.load64_lane a, o, lane
+    w.memarg a, o, 3
     assert lane >= 0
     assert lane < 2
     emit 1, 0xFD, 0x57
@@ -915,10 +943,11 @@ end
 @property record_v128_store8_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 16
-@assume a < 4
+@assume a < 1
 @when v128.store8_lane a, o, lane
 @ensure wasm_bytes("v128.store8_lane", old(a), old(o), old(lane)) == 1
 rule v128.store8_lane a, o, lane
+    w.memarg a, o, 0
     assert lane >= 0
     assert lane < 16
     emit 1, 0xFD, 0x58
@@ -930,10 +959,11 @@ end
 @property record_v128_store16_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 8
-@assume a < 4
+@assume a < 2
 @when v128.store16_lane a, o, lane
 @ensure wasm_bytes("v128.store16_lane", old(a), old(o), old(lane)) == 1
 rule v128.store16_lane a, o, lane
+    w.memarg a, o, 1
     assert lane >= 0
     assert lane < 8
     emit 1, 0xFD, 0x59
@@ -945,10 +975,11 @@ end
 @property record_v128_store32_lane bytes
 @given a:u32, o:u32, lane:u32
 @assume lane < 4
-@assume a < 4
+@assume a < 3
 @when v128.store32_lane a, o, lane
 @ensure wasm_bytes("v128.store32_lane", old(a), old(o), old(lane)) == 1
 rule v128.store32_lane a, o, lane
+    w.memarg a, o, 2
     assert lane >= 0
     assert lane < 4
     emit 1, 0xFD, 0x5A
@@ -964,6 +995,7 @@ end
 @when v128.store64_lane a, o, lane
 @ensure wasm_bytes("v128.store64_lane", old(a), old(o), old(lane)) == 1
 rule v128.store64_lane a, o, lane
+    w.memarg a, o, 3
     assert lane >= 0
     assert lane < 2
     emit 1, 0xFD, 0x5B

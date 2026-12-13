@@ -5457,6 +5457,14 @@ def _find_encode_hex(enc, pat_regex):
     return int(m.group(1), 16)
 
 
+def wasm_alignment(op):
+    """Maximum log2 alignment is set by bytes accessed, not result width."""
+    ty, access = op.split('.')
+    packed = re.match(r'(?:load|store)(\d+)(?:x(\d+))?', access)
+    bits = int(packed[1]) * int(packed[2] or 1) if packed else int(ty[1:])
+    return {8: 0, 16: 1, 32: 2, 64: 3, 128: 4}[bits]
+
+
 def wasm_property(rule):
     head = rule[5:].split('=>')[0].strip()
     op, _, args = head.partition(' ')
@@ -5475,7 +5483,7 @@ def wasm_property(rule):
         bits = int(re.search(r'(?:load|store|^i|^f)(\d+)', op)[1])
         prop.append(f'@assume lane < {128 // bits}')
     if names and names[0] == 'a':
-        prop.append('@assume a < 4')
+        prop.append(f'@assume a < {wasm_alignment(op) + 1}')
     if op == 'i8x16.shuffle':
         prop.extend(f'@assume {n} < 32' for n in names)
     values = ''.join(f', old({n})' for n in names)
@@ -5534,6 +5542,8 @@ def generate_wasm(cache_dir, online=False):
             return
         buckets[bkey].append(f'@from "{from_str}"')
         buckets[bkey].extend(wasm_property(rule_lines[0]))
+        if rule_lines[0].startswith(f'rule {mnem} a, o'):
+            rule_lines.insert(1, f'    w.memarg a, o, {wasm_alignment(mnem)}')
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
