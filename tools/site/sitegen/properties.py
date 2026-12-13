@@ -1,8 +1,10 @@
 """Build an offline property index and fetchable batches of real generator rows."""
 import ast
 import json
+import os
 import subprocess
 
+from property_report import inputs, verified
 from property_check import Samples, declarations, oracle_pair
 from property_invalid import cases
 from .layout import Page
@@ -40,7 +42,7 @@ def catalog(root, rules):
             sample = Samples(p, 1)
             rows = sample.generate(32) if sample.names else [()]
             variant = dict(key=p.key, file=file, line=p.line, names=sample.names,
-                           text=describe(p), cases=[[hex(v) for v in row] for row in rows])
+                           text=describe(p), cases=inputs(rows))
             if p.oracle:
                 variant['instructions'] = [oracle_pair(p, sample.names, row) for row in rows]
             group['variants'].append(variant)
@@ -57,6 +59,21 @@ def catalog(root, rules):
 def build_properties_page(root, out, rules):
     subprocess.run(['make', '-s', 'build/prop_choices.so'], cwd=root, check=True)
     entries = catalog(root, rules)
+    run = os.environ.get('PROPERTY_RESULT_RUN')
+    if run:
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        path = root / 'build/site-data/property-results.jsonl'
+        try:
+            results = verified(path, commit, run, entries)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            if os.environ.get('REQUIRE_PROPERTY_RESULTS'):
+                raise
+            print(f'Using previews only: {exc}')
+        else:
+            for entry in entries.values():
+                for variant in entry['variants']:
+                    variant['result'] = results[variant['key']]
+            print(f'Loaded {len(results)} verified property results')
     folder = out / 'properties'
     folder.mkdir(exist_ok=True)
 

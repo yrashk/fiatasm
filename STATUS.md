@@ -27,6 +27,8 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 ## Rule properties
 
+The [Property Browser](https://fiatasm.org/properties/) links rule overloads to generated cases and replay commands (#243). It displays per-case results from the latest complete default-branch snapshot when the commit and inputs match (#244).
+
 The operand sweeps (#234–#238) cover all register equality patterns for 18 native arithmetic forms, scratch conflicts, immediate endpoints, register classes, dependent instructions and native round trips. AArch64 bitfield guards avoid signed overflow (#239). RV64 upper immediates reject discarded bits (#240).
 
 The disassembler can learn rules that need distinct registers (#232). It starts one register at 3 when register zero in every position fails, then flips individual bits and reassembles each result.

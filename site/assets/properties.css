@@ -32,3 +32,4 @@
   #pq {grid-column:span 2}
   #plist {max-height:150px}
 }
+#pdetail h4 {margin:12px 0 2px; font-size:14px; color:var(--ink-dim)}

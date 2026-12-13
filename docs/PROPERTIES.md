@@ -463,3 +463,27 @@ Wasm properties exercise signed and unsigned extension, pairwise sums, narrowing
 The Vulkan fixture also checks insertion and extraction of a 13-bit field at bit 7, dynamic vector indexing, and floating-point arithmetic and comparisons. It converts integers below 4,096 to binary32 exactly. This subset avoids denormal and NaN behavior that varies by device.
 
 With LLVM 18, run `make AIR_LLVM_BIN=/usr/lib/llvm-18/bin aircheck`. LLVM disassembles Fiat's AIR kernel and `lli` executes its integer operations using the host layout. The test compares 13 results per input and replaces addition with subtraction to check for a mismatch. This is a separate kernel test. The inline coverage table excludes it. `make tileircheck` checks records and, when available, compiles kernels with NVIDIA's `tileiras`. Compilation alone gives no evidence about GPU results.
+
+## Inspect a generated case
+
+Open the [Property Browser](https://fiatasm.org/properties/) from Verification
+or a rule's property badge. Choose a variant and case. The URL identifies both.
+The browser uses the runner's default generator, including correlated operand
+rows, boundary cases and assumptions. For LLVM checks it shows the expanded
+Fiat and reference instructions. The replay command runs one case locally.
+
+The default branch publishes one complete property snapshot. Each variant
+includes its ordered inputs, observed outputs and check mode. Operand checks
+record the accepted control and rejected mutation. The site checks the commit,
+run, keys and every ordered input before attaching outcomes. If a check fails,
+look at the CI log for the failure and reduced replay. The browser shows a
+preview when there is no matching complete run. Failed runs cannot replace
+the last complete snapshot.
+
+To inspect a local run from a clean checkout, use these commands.
+
+```sh
+mkdir -p build/site-data
+GITHUB_SHA=$(git rev-parse HEAD) GITHUB_RUN_ID=local make propertycheck-positive PROPERTY_REPORT=build/site-data/property-results.jsonl
+PROPERTY_RESULT_RUN=local REQUIRE_PROPERTY_RESULTS=1 make check-site
+```

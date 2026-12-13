@@ -198,3 +198,11 @@ Keep property declarations as ordered annotations on rules and shapes (#191). Ex
 ### 2026-12-13 – Shrink packed choices in the reference checker (#196)
 
 Fixed-width replay could simplify one input at a time. Variable-length choices let the reducer delete a span and reinterpret later draws. Keep decoded inputs as the stable replay format. Revisit byte deletion if properties start generating entire instruction sequences with dependencies between draws.
+
+### 2026-12-13 – Keep one verified property snapshot (#244)
+
+Publish the default branch's property results only after the site generator
+matches the three shards against every expected case. The cleanup job has
+permission to delete artifacts and runs without a checkout. It removes older
+property snapshots and this run's staging files. Interrupted staging files
+expire after one day. Pull request runs do not upload property artifacts.

@@ -25,6 +25,7 @@ except ModuleNotFoundError as error:
         raise
     z3 = None  # Offline site builds only generate inputs.
 import means as mn
+import property_report
 import property_fp
 import property_runtime as runtime
 
@@ -1462,6 +1463,7 @@ class Check(Samples):
         self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
         self.cache = {}
         self.generated = None
+        self.outcomes = []
         self.exits = set()
         self.changed = set()
 
@@ -1512,6 +1514,11 @@ class Check(Samples):
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')
+            if not failures:
+                observed = states['bytes' if p.target == 'bytes' else 'plain']
+                self.outcomes.append({k: (v.hex() if isinstance(v, bytes) else
+                                          hex(v) if isinstance(v, int) else str(v))
+                                      for k, v in observed.items() if before.get(k) != v})
             if self.audit and not failures:
                 self.audit.observe(p, before, states['bytes' if p.target == 'bytes' else 'plain'])
             if failures:
@@ -1579,6 +1586,8 @@ class Check(Samples):
             'concrete means only' if self.meanings else 'no meaning requested')
         if self.p.word_model:
             proof = 'packed model and Z3 unsat'
+        property_report.record(self.p.key, property_report.inputs(rows),
+                               f'{mode} · {proof}', self.outcomes)
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 

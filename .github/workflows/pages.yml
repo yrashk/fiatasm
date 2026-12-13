@@ -86,6 +86,26 @@ jobs:
             fi
           done
 
+      - name: Fetch the complete property snapshot for this checkout
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/artifacts"
+          item=$(gh api "$api?name=property-results" |
+            jq -r --arg sha "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" '
+              [.artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha
+                and .workflow_run.head_branch == $branch)] | max_by(.workflow_run.id) |
+              select(.) | [.id, .workflow_run.id] | @tsv') || exit 0
+          if [ -n "$item" ]; then
+            read -r id run <<< "$item"
+            mkdir -p build/site-data
+            if gh api "$api/$id/zip" > /tmp/properties.zip &&
+               unzip -p /tmp/properties.zip property-results.jsonl > build/site-data/property-results.jsonl; then
+              echo "PROPERTY_RESULT_RUN=$run" >> "$GITHUB_ENV"
+            fi
+          fi
+
       - name: Build fiatasm.org (tools/site/build)
         env:
           GH_TOKEN: ${{ github.token }}

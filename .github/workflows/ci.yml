@@ -85,11 +85,19 @@ jobs:
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
           case "$SUITE" in
             proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
-            properties-*) make -j3 propertycheck-positive PROPERTY_SHARD="${SUITE#properties-}/3" ;;
+            properties-*) make -j3 propertycheck-positive PROPERTY_REPORT="build/$SUITE.jsonl" PROPERTY_SHARD="${SUITE#properties-}/3" ;;
             *) make -j3 --output-sync=target "check-$SUITE" ;;
           esac
           # keep only the tables this run loaded or learned (fiatm touches a file it loads)
           find build/fiatm-cache -type f ! -newer build/fiatm-cache.start -delete
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && startsWith(matrix.suite, 'properties-')
+        with:
+          name: property-pending-${{ matrix.suite }}
+          path: build/${{ matrix.suite }}.jsonl
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       # One writer for the shared cache. Core exercises all three decoders.
       - uses: actions/cache/save@v4
         if: matrix.suite == 'core' && steps.decoder.outputs.cache-hit != 'true'
@@ -118,6 +126,67 @@ jobs:
         with:
           name: site-metrics
           path: build/site-data/site-metrics.json
+
+  property-snapshot:
+    needs: linux
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: property-pending-*
+          path: build/shards
+          merge-multiple: true
+      - name: Require every generated row and operand pair before publication
+        env:
+          PROPERTY_RESULT_RUN: ${{ github.run_id }}
+          REQUIRE_PROPERTY_RESULTS: '1'
+        run: |
+          mkdir -p build/site-data
+          cat build/shards/properties-{1,2,3}.jsonl > build/site-data/property-results.jsonl
+          make check-site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: property-results
+          path: build/site-data/property-results.jsonl
+          if-no-files-found: error
+          overwrite: true
+
+  # Never execute checkout code with artifact deletion privileges.
+  prune-property-results:
+    needs: property-snapshot
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const repo = context.repo;
+            const actions = github.rest.actions;
+            const files = await github.paginate(actions.listArtifactsForRepo, {...repo, per_page: 100});
+            const reports = files.filter(a => !a.expired &&
+              a.workflow_run?.head_branch === context.payload.repository.default_branch &&
+              a.workflow_run.head_repository_id === context.payload.repository.id);
+            const complete = reports.filter(a => a.name === 'property-results');
+            if (!complete.some(a => a.workflow_run.id === context.runId)) {
+              throw new Error('No complete snapshot for current run');
+            }
+            const newest = Math.max(...complete.map(a => a.workflow_run.id));
+            for (const a of reports) {
+              const id = a.workflow_run.id;
+              if ((a.name === 'property-results' && id < newest) ||
+                  (/^property-pending-properties-[123]$/.test(a.name) && id === context.runId)) {
+                try {
+                  await github.rest.actions.deleteArtifact({...repo, artifact_id: a.id});
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+            }
 
   # Preserve the required check name even when a matrix job fails.
   check:

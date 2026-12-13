@@ -77,6 +77,23 @@
       const [fiat, llvm] = test.instructions[position - 1];
       panel.append(node('pre', 'Fiat    ' + fiat + '\nLLVM    ' + llvm));
     }
+    if (test.result) {
+      const {commit, run, mode, outcomes} = test.result;
+      const summary = node('h3', 'Passed · ');
+      if (run === 'local') summary.append('Local run');
+      else summary.append(link('CI run at ' + commit.slice(0, 8) + ' →',
+        'https://github.com/yrashk/fiatasm/actions/runs/' + run));
+      panel.append(summary, node('small', mode));
+      const outputs = Object.entries(outcomes[position - 1])
+        .filter(([name]) => name !== 'uleb' || test.text.includes('uleb'))
+        .map(([name, value]) => [name === '_data' ? 'Bytes' : name, value]);
+      if (outputs.length) {
+        panel.append(node('h4', invalid ? 'Observed decisions' : 'Outputs and changed values'));
+        fields(outputs);
+      } else panel.append(node('p', 'Observed values unchanged.'));
+    } else {
+      panel.append(node('p', 'Preview only · No complete CI results for this revision.'));
+    }
     const command = invalid ? 'property_invalid.py --seed 144 --case ' + key.slice(8)
       : 'property_check.py --property ' + test.key + (row.length ? ' --replay ' + row.join(',') : '');
     panel.append(node('h3', 'Replay locally'), node('pre', 'python3 tools/' + command));
