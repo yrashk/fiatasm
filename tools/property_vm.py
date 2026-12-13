@@ -112,6 +112,19 @@ def wasm_expected(op,w,values):
 
 
 def check(target, op, w, before, after):
+    if target == 'vulkan':
+        x,y = before['a0'],before['b0']
+        if op == 'reverse':
+            value = int(f'{x:032b}'[::-1],2)
+        elif op == 'select':
+            value = x if x else y
+        elif op.startswith('bool_'):
+            a,b = bool(x),bool(y)
+            value = dict(bool_eq=a==b,bool_ne=a!=b,bool_and=a and b,
+                         bool_or=a or b,bool_not=not a)[op]
+        else:
+            value = math_op(op,x,y,32)
+        return after == dict(a0=x,b0=y,d0=value&0xffffffff)
     if target == 'wasm-vm':
         if op.startswith(('simd_fp_', 'fp_')):
             if after['trap']:

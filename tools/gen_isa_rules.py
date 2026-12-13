@@ -6066,7 +6066,7 @@ def generate_spirv(cache_dir=None, online=False):
         out.extend(buckets[cls])
         out.append('')
 
-    return '\n'.join(out), len(seen), rules, tests
+    return gen_runtime_properties.vm_properties('\n'.join(out), 'spirv'), len(seen), rules, tests
 
 
 # ============================================================================

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VM = {'wasm-vm', 'ebpf-vm'}
+VM = {'wasm-vm', 'ebpf-vm', 'vulkan'}
 TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
 MASK = (1 << 64) - 1
 
@@ -215,6 +215,9 @@ def fixture(target, size, w, count, instruction):
 def execute(p, code, rows):
     target = p.target
     w = p.ensure[0].args[1].value
+    if target == 'vulkan':
+        import property_spirv
+        return property_spirv.execute(code,rows)
     if target == 'wasm-vm':
         return property_vm.wasm(code, p.ensure[0].args[0].value, w, rows)
     if target == 'ebpf-vm':
@@ -254,7 +257,11 @@ def validate(p):
     if p.target.startswith('rv'):
         names.append('vl')
     if p.target in VM:
-        if p.target == 'wasm-vm':
+        if p.target == 'vulkan':
+            if e.args[1].value != 32:
+                raise ValueError('Vulkan fixture requires 32-bit words')
+            expected = ['a0','b0']
+        elif p.target == 'wasm-vm':
             expected = ['a0','a1','b0','b1'] if e.args[0].value.startswith('simd_') else ['a0','b0']
         else:
             expected = ['a0','b0','mem']
@@ -267,6 +274,11 @@ def validate(p):
 
 def boundaries(p):
     """Force an inter-word carry, unequal halves and mixed active lanes."""
+    if p.target == 'vulkan':
+        yield (0x80000000, 1)
+        yield (0, 31)
+        yield (0xffffffff, 3)
+        return
     if p.target == 'ebpf-vm':
         yield (7,7,7)
         yield (0, MASK, 0)

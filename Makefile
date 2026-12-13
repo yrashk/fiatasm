@@ -1,7 +1,7 @@
 # Default `make` builds build/fiat (needs only a C compiler and make); `make fiat0` builds only the C bootstrap.
 # Linux `make check` also needs Python 3, Node, QEMU user-mode (AArch64 and RISC-V),
-# the AArch64 GNU cross-compiler and Unicorn.
-# Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu && pip install unicorn z3-solver
+# the AArch64 GNU cross-compiler, Unicorn, SPIR-V Tools and a Vulkan CPU driver.
+# Debian/Ubuntu: apt install gcc make python3 nodejs qemu-user-static gcc-aarch64-linux-gnu spirv-tools libvulkan-dev mesa-vulkan-drivers && pip install unicorn z3-solver
 # The CI AIR oracle uses llvm-18 and AIR_LLVM_BIN=/usr/lib/llvm-18/bin.
 # Apple silicon `make check` needs Python 3, Node and the standard macOS tools.
 # `make wave7` needs Z3 and Unicorn on either host.
@@ -355,7 +355,9 @@ build/prop_choices.so: tools/prop_choices.c
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -O2 -fPIC -shared $< -o $@
 propertycheck: propertycheck-positive propertycheck-negative
-propertycheck-positive propertycheck-negative: build/fiat build/fiatm build/prop_choices.so
+build/property_vulkan: tools/property_vulkan.c | build
+	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $< -lvulkan
+propertycheck-positive propertycheck-negative: build/fiat build/fiatm build/prop_choices.so build/property_vulkan
 propertycheck-positive:
 	python3 tools/property_check.py --audit $(if $(PROPERTY_SHARD),--shard $(PROPERTY_SHARD))
 propertycheck-negative:

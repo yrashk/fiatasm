@@ -313,7 +313,10 @@ def vm_properties(text, target):
     out = []
     for line in text.splitlines(keepends=True):
         if line.startswith('rule '):
-            props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
+            if target == 'spirv':
+                props = spirv(line.split()[1])
+            else:
+                props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
             out.extend(p+'\n' for p in props)
         out.append(line)
     return ''.join(out)
@@ -354,3 +357,35 @@ def ebpf(line):
             args += ', $ + 16'
     return [f'@property run_{key} ebpf-vm', '@given a0, b0, mem',
             f'@when {name} {args}'.rstrip(), f'@ensure result("{model}", {w})']
+
+
+def spirv(name):
+    ops = dict(IAdd='add',ISub='sub',IMul='mul',UDiv='div_u',UMod='rem_u',SDiv='div_s',
+               ShiftLeftLogical='shl',ShiftRightLogical='shr_u',ShiftRightArithmetic='shr_s',
+               BitwiseAnd='and',BitwiseOr='or',BitwiseXor='xor',Not='not',SNegate='neg',
+               BitCount='popcnt',BitReverse='reverse',Select='select')
+    compares = dict(IEqual='eq',INotEqual='ne',LogicalEqual='bool_eq',LogicalNotEqual='bool_ne',
+                    LogicalAnd='bool_and',LogicalOr='bool_or',LogicalNot='bool_not')
+    for prefix,sign in [('U','u'),('S','s')]:
+        for cmp,key in [('GreaterThan','gt'),('LessThan','lt')]:
+            compares[prefix+cmp] = key+'_'+sign
+            compares[prefix+cmp+'Equal'] = key[0]+'e_'+sign
+    op = name.removeprefix('Op')
+    if op not in ops and op not in compares:
+        return []
+    args = '23, 24' if op.startswith('Logical') else '20, 21'
+    if op in ('Not','SNegate','BitCount','BitReverse','LogicalNot'):
+        args = args.split(',')[0]
+    if op == 'Select':
+        args = '23, 20, 21'
+    guards = []
+    if op in ('UDiv','UMod','SDiv'):
+        guards.append('@assume b0 != 0')
+    if op == 'SDiv':
+        guards.append('@assume ((a0 ^ 2147483648) | (b0 ^ 4294967295)) != 0')
+    if op.startswith('Shift'):
+        guards.append('@assume b0 < 32')
+    model = ops.get(op) or compares[op]
+    return [f'@property run_{name} vulkan', '@given a0, b0', *guards,
+            f'@when {name} {2 if op in compares else 1}, 22, {args}',
+            f'@ensure result("{model}", 32)']

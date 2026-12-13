@@ -1056,7 +1056,7 @@ def runtime_codes(props):
         if path.stem in LLVM_TARGET:
             base = p.libdir / (LLVM_TARGET[path.stem]+'.fi')
             sources = [base] if path.stem.endswith('-ext') else [base, path]
-        elif path.stem.endswith('-ext'):
+        elif path.stem in ('wasm-ext','ebpf-ext'):
             sources = [p.libdir / (path.stem.removesuffix('-ext')+'.fi')]
         lines = [f'include "{s}"' for s in sources]
         first = len(lines)+1
@@ -1208,7 +1208,7 @@ class Check:
         if len(set(self.names)) != len(self.names) or prop.memory in self.names:
             raise ValueError('duplicate input')
         if prop.target in runtime.TARGETS:
-            self.widths = [64] * len(self.names)
+            self.widths = [32 if prop.target == 'vulkan' else 64] * len(self.names)
             self.meanings = None
             self.instruction = None
             runtime.validate(prop)

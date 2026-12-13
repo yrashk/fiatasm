@@ -203,15 +203,15 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 
 | ISA | Public encoding forms with a property | Forms with an execution property |
 | --- | ---: | ---: |
-| AArch64 | 3,453 | 1,105 |
-| x64 | 1,280 | 503 |
-| RV64 | 643 | 326 |
-| SPIR-V | 495 | 0 |
-| Wasm | 461 | 170 |
+| AArch64 | 3,453 | 1,211 |
+| x64 | 1,280 | 541 |
+| RV64 | 643 | 332 |
+| SPIR-V | 495 | 32 |
+| Wasm | 461 | 248 |
 | eBPF | 139 | 138 |
 | Tile IR | 120 | 0 |
 | AIR | 54 | 0 |
-| Total | 6,645 | 2,242 |
+| Total | 6,645 | 2,502 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -271,7 +271,23 @@ The same concrete mode checks high products with arbitrary-precision integers, c
 
 For 64-bit NEON ADD and SUB, the `8b`, `4h` and `2s` arrangements alias the same register as the corresponding D register. The meaning uses masks to keep carries and borrows inside each lane. The property extracts one lane at a time and checks the low bits of its sum or difference. Three assignments cover a distinct destination and both source aliases.
 
-The symbolic model covers the low 64 bits. A separate QEMU property seeds the upper half of V19 with INS and reads it back with UMOV after the operation. Those two fixture words come from LLVM. The upper half must be zero. The negative controls replace packed addition with scalar addition and redirect the destination to a different register. Both faults must fail and replay.
+The 64-bit result occupies the low word. The meaning clears the high word in `fregh`. A separate QEMU property seeds the upper half of V19 with INS and reads it back with UMOV after the operation. Those two fixture words come from LLVM. The upper half must be zero. The negative controls replace packed addition with scalar addition and redirect the destination to a different register. Both faults must fail and replay.
+
+## Prove packed integer results
+
+For 128-bit NEON and SSE operations, add `@prove lanes` to check the rule's meaning against a separate lane calculation. Here is the property for addition of sixteen bytes.
+
+```fi
+@property run_add_v16b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when add v1.16b, v1.16b, v2.16b
+@ensure lanes("add", 8)
+```
+
+The meaning computes two 64-bit words with masks to stop carries at byte boundaries. Z3 splits each 128-bit input into sixteen bytes, adds each pair independently and looks for any input that makes the two results differ. The proof covers the displayed register assignment. QEMU separately runs the emitted bytes on generated inputs. One negative test writes the low result twice in the meaning and checks that the counterexample replays.
+
+Floating-point vector properties use concrete inputs. The checker evaluates IEEE operations with Z3 on those inputs and checks the observed lanes. These checks do not prove a result for every bit pattern.
 
 ## Check a full vector in QEMU
 
@@ -315,3 +331,16 @@ Run `python3 tools/property_check.py --property wasm.run_i32_shr_s --replay 2147
 The `ebpf-vm` target takes the initial values of R0, R1 and the final eight bytes of the stack. A [single-step interpreter](../tools/property_vm.py) decodes the emitted bytes. A separate source-level calculation checks both registers, the stack word and the next instruction slot. Atomic operations run in one thread. This fixture has no kernel helper environment. It leaves `call` to the encoding check.
 
 Edit [the property generator](../tools/gen_runtime_properties.py) for generated rules. Each execution property sits beside its encoding property. Replay uses the same packed choice stream and reducer for both.
+
+## Run SPIR-V on a Vulkan CPU device
+
+Install `spirv-tools`, `libvulkan-dev` and `mesa-vulkan-drivers` on Debian or Ubuntu. Run `make build/property_vulkan` before a focused replay.
+
+```fi
+@property run_OpIAdd vulkan
+@given a0, b0
+@when OpIAdd 1, 22, 20, 21
+@ensure result("add", 32)
+```
+
+Run `python3 tools/property_check.py --property spirv-ext.run_OpIAdd --replay 4294967295,1`. The sum should wrap to zero. The [fixture](../tools/property_spirv.py) loads the inputs into IDs 20 and 21, inserts Fiat's instruction and stores ID 22. It validates the completed module with `spirv-val` before the [C runner](../tools/property_vulkan.c) dispatches it on a CPU driver such as Mesa lavapipe. The checker observes both inputs and the result. A negative test substitutes a valid subtraction instruction. Physical GPU behavior remains untested.

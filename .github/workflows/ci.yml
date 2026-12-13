@@ -58,6 +58,9 @@ jobs:
           case "${{ matrix.suite }}" in
             means|ssa|proofs|properties-*) packages+=(qemu-user-static) ;;
           esac
+          case "${{ matrix.suite }}" in
+            proofs|properties-*) packages+=(libvulkan-dev mesa-vulkan-drivers spirv-tools) ;;
+          esac
           sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           python3 -m pip install --break-system-packages -q unicorn z3-solver
       # A piped crash handler ignores RLIMIT_CORE. Hundreds of expected guest
