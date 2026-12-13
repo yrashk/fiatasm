@@ -267,6 +267,16 @@ rule spv.buffer id, scalar, access
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.7 OpConstant"
+@property spv_const_u32 bytes
+@given n:u32
+@when ghost spv_st[2] = 1
+@when ghost spv_st[1] = 100
+@when spv.const.u32 .value, n
+@ensure size == 16
+@ensure word(0) == 0x4002b
+@ensure word(4) == 4
+@ensure word(8) == 100
+@ensure word(12) == old(n)
 rule spv.const.u32 id, val
     assert spv_st[2] == 1, "spv.const.u32 belongs in spv.constants"
     assert (val >= 0) & (val <= 0xffffffff), "SPIR-V u32 constant out of range"
@@ -275,6 +285,16 @@ rule spv.const.u32 id, val
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.7 OpConstant"
+@property spv_const_f32 bytes
+@given n:u32
+@when ghost spv_st[2] = 1
+@when ghost spv_st[1] = 100
+@when spv.const.f32 .value, n
+@ensure size == 16
+@ensure word(0) == 0x4002b
+@ensure word(4) == 5
+@ensure word(8) == 100
+@ensure word(12) == old(n)
 rule spv.const.f32 id, bits
     assert spv_st[2] == 1, "spv.const.f32 belongs in spv.constants"
     assert (bits >= 0) & (bits <= 0xffffffff), "SPIR-V f32 bit pattern out of range"

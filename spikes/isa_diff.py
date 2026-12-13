@@ -184,6 +184,13 @@ X64_PAIRS = [
 
 # ---- AArch64 test pairs: (fiat_stmt, gas_stmt) ----
 A64_PAIRS = [
+    ('add x0, x1, 0, lsl 12', 'add x0, x1, #0, lsl #12'),
+    ('sub x30, x2, 4095, lsl 12', 'sub x30, x2, #4095, lsl #12'),
+    ('cmp xzr, 1, lsl 12', 'cmp sp, #1, lsl #12'),
+    ('add x1, x2, x3, lsl 12', 'add x1, x2, x3, lsl #12'),
+    ('add x0, x17, 4096', 'add x0, x17, #1, lsl #12'),
+    ('sub x17, x17, 16773120', 'sub x17, x17, #4095, lsl #12'),
+    ('cmp x17, 4096', 'cmp x17, #1, lsl #12'),
     # Loads / stores
     ('ldrh x0, [x1 + 4]', 'ldrh w0, [x1, #4]'),
     ('strh x2, [x3 + 6]', 'strh w2, [x3, #6]'),
@@ -278,6 +285,21 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    'add x0, x1, 4096, lsl 12',
+    'sub x0, x1, -1, lsl 12',
+    'cmp x1, 4096, lsl 12',
+    'add x0, x1, w2, lsl 12',
+    'sub x0, x1, x2, lsl 12',
+    'cmp x1, x2, lsl 12',
+    *[f'{op} x0, [x16 + 32768]' for op in
+      ('ldr', 'ldr4', 'ldrh', 'ldrb', 'ldrsw', 'ldrsh', 'ldrsb', 'str', 'str4', 'strh', 'strb')],
+    *[f'{op} x16, [x1 + -257]' for op in ('str', 'str4', 'strh', 'strb')],
+    'fldr d0, [x16 + 32768]',
+    'fstr d16, [x16 + 32768]',
+    'let alias : reg = x16\nstr alias, [x0 + 32768]',
+    'add x0, x17, 4097',
+    'sub x1, x17, 16777216',
+    'let alias : reg = x17\ncmp alias, -1',
     'ldp x0, x1, [x2 + 4]',
     'ldp x0, x1, [x2 + 1024]',
     'ubfx x0, x1, 60, 8',
@@ -316,6 +338,31 @@ def check_x64_relative_offsets():
     print(f'{"ok " if failures == 0 else "BAD"} x64 signed relative offsets ({failures} failures)')
     return failures
 
+def check_a64_shifted_source():
+    # Every imm12 field with and without LSL #12. Zero uses the short form.
+    values = list(range(4096)) + [n << 12 for n in range(1, 4096)]
+    for op in ('add x0, x17', 'sub x17, x17', 'cmp x17'):
+        source = [f'{op}, {v}' for v in values]
+        actual = asm_fiat('a64', source)
+        expected = asm_gas('a64', source)
+        if actual != expected:
+            i = next((j for j in range(len(values)) if actual[4*j:4*j+4] != expected[4*j:4*j+4]), -1)
+            raise AssertionError(f'{source[i]}: different shifted immediate bytes')
+    print(f'a64: {3*len(values)} x17 immediates agree with GNU as')
+
+
+def check_a64_memory_scratch():
+    # A load may overwrite its temporary address. D16 is independent of X16.
+    actual = asm_fiat('a64', ['ldr x16, [x0 + 32768]', 'fstr d16, [x0 + 32768]',
+                              'str x16, [x16 + 32760]', 'str x16, [x16 + -256]'])
+    expected = asm_gas('a64', ['mov x16, 32768', 'add x16, x16, x0', 'ldr x16, [x16]',
+                               'mov x16, 32768', 'add x16, x16, x0', 'str d16, [x16]',
+                               'str x16, [x16, 32760]', 'stur x16, [x16, -256]'])
+    assert actual == expected, 'safe x16 memory aliases differ from GNU as'
+
+
+check_a64_memory_scratch()
+check_a64_shifted_source()
 bad = check_x64_relative_offsets()
 for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BAD)):
     f_bytes = asm_fiat(arch, [a for a, _ in pairs])
@@ -353,6 +400,8 @@ for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BA
     D = dis.Dis(f'lib/{arch}.fi')
     rows = list(D.all(f_bytes, 0x400000))
     raw_bytes = sum(len(b) for _, b, _, s in rows if s is None)
+    if arch == 'a64' and raw_bytes:
+        raise AssertionError(f'A64 disassembly fell back to {raw_bytes} raw bytes')
     back = asm_fiat(arch, [x for _, _, x, _ in rows])
     rt_ok = (back == f_bytes)
     if not rt_ok:

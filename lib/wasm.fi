@@ -26,6 +26,11 @@ end
 
 @says "signed 32-bit LEB128; ratchets to wider form as value grows"
 @from "WebAssembly Core Spec 2.0, §5.2.2 Integers (sN)"
+@property sleb bytes
+@given n:u32
+@when sleb n - 2147483648
+@ensure size <= 5
+@ensure sleb_at(0) == old(n) - 2147483648
 rule sleb n
 | fits(7, n)  => emit 1, n&127
 | fits(14, n) => emit 1, (n&127)|128, (n>>7)&127
@@ -35,6 +40,11 @@ end
 
 @says "signed 64-bit LEB128 (recursive; handles arbitrary 64-bit signed values)"
 @from "WebAssembly Core Spec 2.0, §5.2.2 Integers (s64)"
+@property sleb64 bytes
+@given n:u64
+@when sleb64 n
+@ensure size <= 10
+@ensure sleb_at(0) == old(n)
 rule sleb64 n
     if fits(7, n)
         emit 1, n & 127
@@ -52,6 +62,12 @@ rule wasm => emit 1, 0, "asm", 1, 0, 0, 0
 
 @says "section header: 1-byte id followed by uleb byte length"
 @from "WebAssembly Core Spec 2.0, §5.5.2 Sections"
+@property section bytes
+@given n:u32
+@when section 10, n
+@ensure size <= 6
+@ensure byte(0) == 10
+@ensure uleb_at(1) == old(n)
 rule section id, size
     emit 1, id
     uleb size
@@ -91,16 +107,34 @@ rule w.else => emit 1, 0x05
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (end: 0x0B)"
 rule finish => emit 1, 0x0B
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (br: 0x0C)"
+@property br bytes
+@given n:u32
+@when br n
+@ensure size <= 6
+@ensure byte(0) == 12
+@ensure uleb_at(1) == old(n)
 rule br n
     emit 1, 0x0C
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (br_if: 0x0D)"
+@property br_if bytes
+@given n:u32
+@when br_if n
+@ensure size <= 6
+@ensure byte(0) == 13
+@ensure uleb_at(1) == old(n)
 rule br_if n
     emit 1, 0x0D
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (br_table: 0x0E)"
+@property br_table_hdr bytes
+@given n:u32
+@when br_table.hdr n
+@ensure size <= 6
+@ensure byte(0) == 14
+@ensure uleb_at(1) == old(n)
 rule br_table.hdr n
     emit 1, 0x0E
     uleb n
@@ -108,6 +142,12 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (return: 0x0F)"
 rule w.return => emit 1, 0x0F
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (call: 0x10)"
+@property w_call bytes
+@given n:u32
+@when w.call n
+@ensure size <= 6
+@ensure byte(0) == 16
+@ensure uleb_at(1) == old(n)
 rule w.call n
     emit 1, 0x10
     uleb n
@@ -126,26 +166,56 @@ rule drop => emit 1, 0x1A
 @from "WebAssembly Core Spec 2.0, §5.4.3 Parametric Instructions (select: 0x1B)"
 rule select => emit 1, 0x1B
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (local.get: 0x20)"
+@property local_get bytes
+@given n:u32
+@when local.get n
+@ensure size <= 6
+@ensure byte(0) == 32
+@ensure uleb_at(1) == old(n)
 rule local.get n
     emit 1, 0x20
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (local.set: 0x21)"
+@property local_set bytes
+@given n:u32
+@when local.set n
+@ensure size <= 6
+@ensure byte(0) == 33
+@ensure uleb_at(1) == old(n)
 rule local.set n
     emit 1, 0x21
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (local.tee: 0x22)"
+@property local_tee bytes
+@given n:u32
+@when local.tee n
+@ensure size <= 6
+@ensure byte(0) == 34
+@ensure uleb_at(1) == old(n)
 rule local.tee n
     emit 1, 0x22
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (global.get: 0x23)"
+@property global_get bytes
+@given n:u32
+@when global.get n
+@ensure size <= 6
+@ensure byte(0) == 35
+@ensure uleb_at(1) == old(n)
 rule global.get n
     emit 1, 0x23
     uleb n
 end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (global.set: 0x24)"
+@property global_set bytes
+@given n:u32
+@when global.set n
+@ensure size <= 6
+@ensure byte(0) == 36
+@ensure uleb_at(1) == old(n)
 rule global.set n
     emit 1, 0x24
     uleb n
@@ -160,30 +230,121 @@ rule w.mem op, align, off
     uleb off
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load: 0x28)"
+@property i32_load bytes
+@given n:u32
+@when i32.load 0, n
+@ensure size <= 7
+@ensure byte(0) == 40
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.load a, o => w.mem 0x28, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load: 0x29)"
+@property i64_load bytes
+@given n:u32
+@when i64.load 0, n
+@ensure size <= 7
+@ensure byte(0) == 41
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.load a, o => w.mem 0x29, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load8_s: 0x2C)"
+@property i32_load8_s bytes
+@given n:u32
+@when i32.load8_s 0, n
+@ensure size <= 7
+@ensure byte(0) == 44
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.load8_s a, o => w.mem 0x2C, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load8_u: 0x2D)"
+@property i32_load8_u bytes
+@given n:u32
+@when i32.load8_u 0, n
+@ensure size <= 7
+@ensure byte(0) == 45
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.load8_u a, o => w.mem 0x2D, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_s: 0x2E)"
+@property i32_load16_s bytes
+@given n:u32
+@when i32.load16_s 0, n
+@ensure size <= 7
+@ensure byte(0) == 46
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.load16_s a, o => w.mem 0x2E, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_u: 0x2F)"
+@property i32_load16_u bytes
+@given n:u32
+@when i32.load16_u 0, n
+@ensure size <= 7
+@ensure byte(0) == 47
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.load16_u a, o => w.mem 0x2F, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_u: 0x31)"
+@property i64_load8_u bytes
+@given n:u32
+@when i64.load8_u 0, n
+@ensure size <= 7
+@ensure byte(0) == 49
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.load8_u a, o => w.mem 0x31, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_u: 0x35)"
+@property i64_load32_u bytes
+@given n:u32
+@when i64.load32_u 0, n
+@ensure size <= 7
+@ensure byte(0) == 53
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.load32_u a, o => w.mem 0x35, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store: 0x36)"
+@property i32_store bytes
+@given n:u32
+@when i32.store 0, n
+@ensure size <= 7
+@ensure byte(0) == 54
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.store a, o => w.mem 0x36, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store: 0x37)"
+@property i64_store bytes
+@given n:u32
+@when i64.store 0, n
+@ensure size <= 7
+@ensure byte(0) == 55
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.store a, o => w.mem 0x37, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store8: 0x3A)"
+@property i32_store8 bytes
+@given n:u32
+@when i32.store8 0, n
+@ensure size <= 7
+@ensure byte(0) == 58
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i32.store8 a, o => w.mem 0x3A, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store8: 0x3C)"
+@property i64_store8 bytes
+@given n:u32
+@when i64.store8 0, n
+@ensure size <= 7
+@ensure byte(0) == 60
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.store8 a, o => w.mem 0x3C, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store32: 0x3E)"
+@property i64_store32 bytes
+@given n:u32
+@when i64.store32 0, n
+@ensure size <= 7
+@ensure byte(0) == 62
+@ensure byte(1) == 0
+@ensure uleb_at(2) == old(n)
 rule i64.store32 a, o => w.mem 0x3E, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (memory.size: 0x3F 0x00)"
 rule memory.size => emit 1, 0x3F, 0x00
@@ -193,6 +354,12 @@ rule memory.grow => emit 1, 0x40, 0x00
 ; ---- i32 numeric instructions ----
 
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.const: 0x41)"
+@property i32_const bytes
+@given n:u32
+@when i32.const n - 2147483648
+@ensure size <= 6
+@ensure byte(0) == 65
+@ensure sleb_at(1) == old(n) - 2147483648
 rule i32.const n
     emit 1, 0x41
     sleb n
@@ -259,6 +426,12 @@ rule i32.rotr => emit 1, 0x78
 ; ---- i64 numeric instructions & conversions ----
 
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.const: 0x42)"
+@property i64_const bytes
+@given n:u64
+@when i64.const n
+@ensure size <= 11
+@ensure byte(0) == 66
+@ensure sleb_at(1) == old(n)
 rule i64.const n
     emit 1, 0x42
     sleb64 n

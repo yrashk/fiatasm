@@ -31,17 +31,46 @@ def plant(directory, key, old, new, *evidence, replay=True):
             command = shlex.split(result.splitlines()[-1])
             assert command[:2] == ['python3', 'tools/property_check.py'] and '--replay' in command
             reject([sys.executable, *command[1:]], *evidence)
+            tape = next(shlex.split(line) for line in result.splitlines() if ' --stream ' in line)
+            reject([sys.executable, *tape[1:]], *evidence)
         print(f'ok  {key}: caught {evidence[0]}')
     finally:
         path.write_text(source)
 
 
+def check_streams():
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from property_check import Choices
+    a, b = (Choices(77, [8, 16, 32, 64]) for _ in range(2))
+    for row in range(256):
+        values = a.draw(row)
+        assert values == b.draw(row)
+        assert a.decode(a.streams[values])[0] == values
+        assert a.decode(a.encode(values))[0] == values
+    # Two one-byte choices, followed by two zero tags. Deleting the first
+    # draw moves the second into a different operand slot.
+    values, tape = a.decode(bytes.fromhex('290d00'))
+    assert values == (10, 3, 0, 0)
+    assert (3, 0, 0, 0) in list(a.smaller(values))
+    for bad in (tape[:-1], tape + bytes(1), bytes.fromhex('290d80')):
+        try:
+            a.decode(bad)
+        except ValueError:
+            continue
+        raise AssertionError('invalid tape accepted')
+    print('ok  256 mixed-width streams, deletion and strict replay')
+
+
 def main():
+    check_streams()
     with tempfile.TemporaryDirectory() as td:
         directory = Path(td)
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         (directory / 'gen').symlink_to(LIB / 'gen', target_is_directory=True)
+        shift = 'rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
+        plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
+              'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
         plant(directory, 'x64.add_sum', add, add.replace('0x01', '0x29'),
               'plain: rdi ==', '4829f7', "'rdi': 0, 'rsi': 1")

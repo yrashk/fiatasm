@@ -192,3 +192,7 @@ An optimizer rule names an example with `@tested`. The example is a dormant rule
 ## 2026-12-12 – One property across execution and meanings
 
 Keep property declarations as ordered annotations on rules and shapes (#191). Existing ports preserve them in the model. The reference checker uses the C input generator and meaning engine, the existing Python SMT translator, QEMU and Z3. A proof about a meaning can miss a wrong encoding, so a solver witness also goes through the concrete paths. A single output can miss a clobbered input, so every register in `@given` is compared. Revisit the annotation format when a property needs control flow or memory fixtures beyond a straight-line register sequence.
+
+### 2026-12-13 – Shrink packed choices in the reference checker (#196)
+
+Fixed-width replay could simplify one input at a time. Variable-length choices let the reducer delete a span and reinterpret later draws. Keep decoded inputs as the stable replay format. Revisit byte deletion if properties start generating entire instruction sequences with dependencies between draws.

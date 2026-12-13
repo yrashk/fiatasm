@@ -108,14 +108,71 @@ def expression(node, before, after, symbolic=False, defined=None):
             return -visit(x.operand) & MASK
         if isinstance(x, ast.BinOp) and type(x.op) in OPS:
             return OPS[type(x.op)](visit(x.left), visit(x.right)) & MASK
+        if isinstance(x, ast.BinOp) and isinstance(x.op, (ast.LShift, ast.RShift)):
+            a, b = visit(x.left), visit(x.right) & 63
+            if isinstance(x.op, ast.LShift):
+                return (a << b) & MASK
+            return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
             if x.func.id == 'old' and len(x.args) == 1 and isinstance(x.args[0], ast.Name):
                 return before[x.args[0].id]
+            if x.func.id in ('byte', 'word', 'uleb_at', 'sleb_at') and len(x.args) == 1:
+                data = after['_data']
+                offset = visit(x.args[0])
+                fn = x.func.id
+                if fn in ('byte', 'word'):
+                    width = 1 if fn == 'byte' else 4
+                    if offset + width > len(data):
+                        return -1
+                    return int.from_bytes(data[offset:offset+width], 'little')
+                return decode_leb(data[offset:], fn == 'sleb_at')
+            if x.func.id == 'select' and len(x.args) == 3:
+                c, a, b = map(visit, x.args)
+                return z3.If(c != 0, a, b) if symbolic else (a if c else b)
+            if x.func.id in ('clz', 'ctz', 'bswap', 'reverse', 'popcount') and len(x.args) == 1:
+                a = visit(x.args[0])
+                fn = x.func.id
+                if fn in ('bswap', 'reverse'):
+                    step = 8 if fn == 'bswap' else 1
+                    if symbolic:
+                        return z3.Concat(*[z3.Extract(i+step-1, i, a) for i in range(0, 64, step)])
+                    return sum(((a >> i) & ((1 << step)-1)) << (64-step-i) for i in range(0, 64, step))
+                if fn == 'popcount':
+                    if symbolic:
+                        return sum(z3.ZeroExt(63, z3.Extract(i, i, a)) for i in range(64))
+                    return a.bit_count()
+                if symbolic:
+                    n = z3.BitVecVal(64, 64)
+                    for i in reversed(range(64)):
+                        bit = i if fn == 'ctz' else 63-i
+                        n = z3.If(z3.Extract(bit, bit, a) == 1, z3.BitVecVal(i, 64), n)
+                    return n
+                return (a & -a).bit_length()-1 if fn == 'ctz' and a else 64-a.bit_length()
+            if x.func.id in ('slt', 'sltu', 'asr') and len(x.args) == 2:
+                a, b = map(visit, x.args)
+                if x.func.id == 'asr':
+                    return (a >> (b & 63)) if symbolic else (mn.sg(a) >> (b & 63)) & MASK
+                if symbolic:
+                    cond = a < b if x.func.id == 'slt' else z3.ULT(a, b)
+                    return z3.If(cond, z3.BitVecVal(1, 64), z3.BitVecVal(0, 64))
+                return int(mn.sg(a) < mn.sg(b) if x.func.id == 'slt' else a < b)
+            if x.func.id in ('sdiv', 'srem') and len(x.args) == 2:
+                a, b = map(visit, x.args)
+                if symbolic:
+                    defined.append(b != 0)
+                    return a / b if x.func.id == 'sdiv' else z3.SRem(a, b)
+                a, b = mn.sg(a), mn.sg(b)
+                q = abs(a) // abs(b)
+                if (a < 0) != (b < 0):
+                    q = -q
+                return (q if x.func.id == 'sdiv' else a - b * q) & MASK
             if x.func.id in ('udiv', 'urem') and len(x.args) == 2:
                 a, b = map(visit, x.args)
                 if symbolic:
                     defined.append(b != 0)
-                    return z3.UDiv(a, b) if x.func.id == 'udiv' else z3.URem(a, b)
+                    # Use the same remainder identity as the symbolic meaning engine.
+                    q = z3.UDiv(a, b)
+                    return q if x.func.id == "udiv" else a - q * b
                 return a // b if x.func.id == 'udiv' else a % b
         raise ValueError(f'unsupported property expression {ast.unparse(x)}')
 
@@ -129,27 +186,79 @@ def expression(node, before, after, symbolic=False, defined=None):
 
 
 class Choices:
-    def __init__(self, seed):
+    """One bounded, LSB-first stream per example. No state crosses a replay."""
+    def __init__(self, seed, widths):
         self.lib = ct.CDLL(str(ROOT / 'build/prop_choices.so'))
-        self.lib.prop_draw.argtypes = [ct.POINTER(WORD), ct.c_uint, ct.c_uint, ct.POINTER(WORD)]
-        self.lib.prop_draw.restype = None
+        self.lib.prop_edges.argtypes = [ct.c_uint, ct.c_uint, ct.POINTER(WORD)]
+        self.lib.prop_edges.restype = None
+        self.lib.prop_fill.argtypes = [ct.POINTER(WORD), ct.c_char_p, ct.c_size_t]
+        self.lib.prop_fill.restype = None
+        self.lib.prop_decode.argtypes = [ct.c_char_p, ct.c_size_t, ct.c_char_p, ct.c_uint, ct.POINTER(WORD)]
+        self.lib.prop_decode.restype = ct.c_size_t
         self.lib.prop_smaller.argtypes = [WORD, ct.c_uint]
         self.lib.prop_smaller.restype = WORD
         self.seed = WORD(seed)
+        self.widths = bytes(widths)
+        self.capacity = (sum(widths) + 2 * len(widths) + 7) // 8
+        self.streams = {}
 
-    def draw(self, widths, row):
-        out = (WORD * len(widths))()
-        self.lib.prop_draw(ct.byref(self.seed), row, len(widths), out)
-        return tuple(v & ((1 << w) - 1) for v, w in zip(out, widths))
+    def encode(self, values):
+        # Edge rows, solver witnesses and shrunk words also have a replay tape.
+        bits = pos = 0
+        for v, w in zip(values, self.widths):
+            v &= (1 << w) - 1
+            tag = 0 if not v else 1 if v < 64 else 3
+            bits |= (tag | v << 2) << pos
+            pos += 2 + (w if tag == 3 else 6 if tag else 0)
+        return bits.to_bytes((pos + 7) // 8, 'little')
+
+    def decode(self, data, strict=True):
+        out = (WORD * len(self.widths))()
+        used = self.lib.prop_decode(data, len(data), self.widths, len(out), out)
+        if not used:
+            raise ValueError('truncated choice stream')
+        raw = int.from_bytes(data, 'little')
+        tape = (raw & ((1 << used) - 1)).to_bytes((used + 7) // 8, 'little')
+        if strict and tape != data:
+            raise ValueError('trailing choice data or nonzero padding')
+        return tuple(out), tape
+
+    def draw(self, row):
+        if row < 7 or row % 3 == 0:
+            out = (WORD * len(self.widths))()
+            self.lib.prop_edges(row, len(out), out)
+            data = self.encode(out)
+        else:
+            buf = ct.create_string_buffer(self.capacity)
+            self.lib.prop_fill(ct.byref(self.seed), buf, self.capacity)
+            data = buf.raw
+        values, tape = self.decode(data, strict=False)
+        self.streams.setdefault(values, tape)
+        return values
 
     def smaller(self, values):
+        seen = {values}
+        tape = self.streams.get(values, self.encode(values))
+        # Delete contiguous ranges. Re-reading the suffix can change subsequent
+        # choices and their widths. Pad an exhausted candidate with zero draws.
+        size = len(tape)
+        while size:
+            for start in range(0, len(tape), size):
+                data = tape[:start] + tape[start+size:]
+                row, trimmed = self.decode(data.ljust(self.capacity, b'\0'), strict=False)
+                if row not in seen and sum(row) < sum(values):
+                    seen.add(row)
+                    self.streams[row] = trimmed
+                    yield row
+            size //= 2
         for i, v in enumerate(values):
-            seen = {v}
             for step in range(68):
                 x = self.lib.prop_smaller(v, step)
-                if x not in seen:
-                    seen.add(x)
-                    yield values[:i] + (x,) + values[i+1:]
+                row = values[:i] + (x,) + values[i+1:]
+                if row not in seen:
+                    seen.add(row)
+                    self.streams[row] = self.encode(row)
+                    yield row
 
 
 def solve(solver):
@@ -314,19 +423,28 @@ def execute(p, rows, overlay):
             for i, code in enumerate(spans)]
 
 
+def decode_leb(data, signed=False):
+    if not data or data[-1] >= 128 or any(x < 128 for x in data[:-1]):
+        return -1
+    value = sum((b & 127) << (7*i) for i, b in enumerate(data))
+    if signed and data[-1] & 64:
+        value -= 1 << (7 * len(data))
+    if signed and -(1 << 63) <= value < (1 << 63):
+        return value & MASK
+    return -1 if signed else value
+
+
 def bytes_only(p, rows):
     args = ', '.join(r.split(':')[0] for r in p.inputs)
     lines = [f'include "{p.path}"', f'rule property.run {args}', *p.when, 'end']
-    lines.extend('property.run ' + ', '.join(map(str, row)) for row in rows)
+    lines.extend('property.run ' + ', '.join(str(mn.sg(v)) for v in row) for row in rows)
     spans, _ = assemble(p, lines, False, True)
     if len(spans) != len(rows):
         raise ValueError('incomplete output trace')
     results = []
     for data in spans:
-        actual = dict(size=len(data), little=int.from_bytes(data, 'little'))
-        if any(isinstance(x, ast.Name) and x.id == 'uleb' for e in p.ensure for x in ast.walk(e)):
-            valid = data and data[-1] < 128 and all(x >= 128 for x in data[:-1])
-            actual['uleb'] = sum((b & 127) << (7*i) for i, b in enumerate(data)) if valid else -1
+        actual = dict(size=len(data), little=int.from_bytes(data, 'little'),
+                      uleb=decode_leb(data), _data=data)
         results.append((data, actual))
     return results
 
@@ -334,7 +452,6 @@ def bytes_only(p, rows):
 class Check:
     def __init__(self, prop, seed):
         self.p = prop
-        self.choices = Choices(seed)
         self.names = [r.split(':')[0] for r in prop.inputs]
         if len(set(self.names)) != len(self.names):
             raise ValueError('duplicate input')
@@ -355,6 +472,8 @@ class Check:
                 raise ValueError('inputs must use the seven Lira volatile GPRs or their native names')
             if prop.target.startswith('cpu-'):
                 self.meanings = None
+
+        self.choices = Choices(seed, self.widths)
 
     def allowed(self, values):
         if len(values) != len(self.names) or any(v < 0 or v >= 1 << w for v, w in zip(values, self.widths)):
@@ -400,6 +519,9 @@ class Check:
                 yield values, failures, states, {k: v[i][0].hex() for k, v in paths.items()}
 
     def run(self, count, replay):
+        if isinstance(replay, bytes):
+            replay, tape = self.choices.decode(replay)
+            self.choices.streams[replay] = tape
         witness = self.meanings.counterexample() if self.meanings else None
         if witness is not None:
             print(f'{self.p.key} Z3 counterexample {witness}', flush=True)
@@ -410,7 +532,7 @@ class Check:
         else:
             rows = []
             for i in range(count * 64):
-                values = self.choices.draw(self.widths, i)
+                values = self.choices.draw(i)
                 if self.allowed(values):
                     rows.append(values)
                 if len(rows) >= count:
@@ -442,6 +564,8 @@ class Check:
             path = self.p.path
             lib = '' if path.parent == ROOT / 'lib' else f' --lib {shlex.quote(str(path))}'
             command = f'python3 tools/property_check.py{lib} --property {self.p.key} --replay ' + ','.join(map(str, values))
+            tape = self.choices.streams.get(values, self.choices.encode(values))
+            print(f'python3 tools/property_check.py{lib} --property {self.p.key} --stream {tape.hex()}', flush=True)
             raise ValueError(f'{reasons} inputs={dict(zip(self.names, values))} {states} bytes={codes}\n{command}')
         mode = 'bytes' if self.p.target == 'bytes' else ('QEMU plain+optimized' if self.p.overlay else 'QEMU')
         proof = 'means and Z3 unsat' if self.meanings else 'no meaning requested'
@@ -453,10 +577,12 @@ def main():
     ap.add_argument('--cases', type=int, default=32)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--property')
-    ap.add_argument('--replay', help='comma-separated words in @given order')
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument('--stream', help='replay one packed hex choice stream')
+    source.add_argument('--replay', help='comma-separated words in @given order')
     ap.add_argument('--lib', type=Path)
     args = ap.parse_args()
-    if args.cases < 1 or (args.replay is not None and not args.property):
+    if args.cases < 1 or ((args.replay is not None or args.stream is not None) and not args.property):
         ap.error('use a positive case count and select a property for replay')
     paths = [args.lib.resolve()] if args.lib else sorted((ROOT / 'lib').glob('*.fi'))
     props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key]
@@ -464,8 +590,10 @@ def main():
         ap.error('no matching property or duplicate property names')
     try:
         replay = tuple(int(x, 0) for x in args.replay.split(',')) if args.replay is not None else None
+        if args.stream is not None:
+            replay = bytes.fromhex(args.stream)
     except ValueError:
-        ap.error('invalid replay words')
+        ap.error('invalid replay words or stream')
     for p in props:
         try:
             Check(p, args.seed).run(args.cases, replay)

@@ -18,16 +18,63 @@ static const uint64_t edges[] = {
     INT64_MAX, UINT64_C(1)<<63, UINT64_MAX
 };
 
-void prop_draw(uint64_t *state, unsigned row, unsigned count, uint64_t *out) {
+/* Each input consumes a two-bit choice followed by zero, six or width bits.
+ * The same decoder runs during generation, reduction and replay. The caller
+ * supplies at most 66 bits per input, rounded up once for the whole row. */
+struct cursor {
+    const uint8_t *data;
+    size_t pos;
+};
+
+static uint64_t take(struct cursor *c, unsigned width) {
+    uint64_t v = 0;
+    for (unsigned i = 0; i < width; ++i) {
+        size_t k = c->pos++;
+        v |= (uint64_t)((c->data[k / 8] >> (k % 8)) & 1) << i;
+    }
+    return v;
+}
+
+size_t prop_decode(const uint8_t *data, size_t bytes, const uint8_t *widths,
+                   unsigned count, uint64_t *out) {
+    struct cursor c = {data, 0};
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned w = widths[i];
+        if (!w || w > 64 || c.pos + 2 > bytes * 8) return 0;
+        unsigned tag = take(&c, 2);
+        unsigned n = tag == 3 ? w : tag ? 6 : 0;
+        if (c.pos + n > bytes * 8) return 0;
+        uint64_t v = take(&c, n);
+        if (tag == 2) {
+            uint64_t edge = edges[(v >> 1) % (sizeof edges / sizeof *edges)];
+            v = (v & 1) ? -edge : edge;
+        }
+        out[i] = v & (UINT64_MAX >> (64 - w));
+    }
+    return c.pos;
+}
+
+void prop_fill(uint64_t *state, uint8_t *data, size_t bytes) {
+    uint64_t v = 0;
+    for (size_t i = 0; i < bytes; ++i) {
+        if (!(i % 8)) v = draw(state);
+        data[i] = (uint8_t)v;
+        v >>= 8;
+    }
+}
+
+void prop_edges(unsigned row, unsigned count, uint64_t *out) {
     size_t n = sizeof edges / sizeof *edges;
     for (unsigned i = 0; i < count; ++i) {
-        uint64_t v = draw(state);
+        uint64_t v;
         if (row == 0) v = 0;
         else if (row == 1) v = 1;
         else if (row == 2) v = i ? 3 : 10; /* #185 */
-        else if (row % 3 == 0) v = edges[(row / 3 - 1 + i) % n];
-        else if (row % 3 == 1) v = -edges[v % n];
-        else if (i && (v & 7) == 0) v = out[0];
+        else if (row == 3) v = i ? UINT64_MAX : UINT64_C(1) << 63;
+        else if (row == 4) v = i ? 64 : UINT64_MAX;
+        else if (row == 5) v = i ? 63 : UINT64_C(1) << 63;
+        else if (row == 6) v = i ? 65 : INT64_MAX;
+        else v = edges[(row / 3 - 3 + i) % n];
         out[i] = v;
     }
 }

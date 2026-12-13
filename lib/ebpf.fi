@@ -32,6 +32,14 @@ bitfield.end
 
 @says "8-byte eBPF instruction: op(1) | BpfRegs(dst:4, src:4)(1) | off(2) | imm(4)"
 @from "RFC 9669, §3 Instruction Encoding"
+@property bpf_insn bytes
+@given op:u8, off:u16, n:u32
+@when bpf.insn op, 9, 10, off - 32768, n - 2147483648
+@ensure size == 8
+@ensure byte(0) == old(op)
+@ensure byte(1) == 0xa9
+@ensure word(0) >> 16 == old(off) ^ 32768
+@ensure word(4) == old(n) ^ 2147483648
 rule bpf.insn op, dst, src, off, imm
     assert fits(16, off) & fits(32, imm)
     emit 1, op
@@ -46,41 +54,89 @@ end
 ; ---- 64-bit ALU (BPF_ALU64 = 0x07, BPF_K = 0x00, BPF_X = 0x08) ----
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD64 imm: 0x07)"
+@property add bytes
+@given n:u32
+@when add r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x907
+@ensure word(4) == old(n) ^ 2147483648
 rule add d:reg, v => bpf.insn 0x07, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD64 reg: 0x0F)"
 rule add d:reg, s:reg => bpf.insn 0x0F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 imm: 0x17)"
+@property sub bytes
+@given n:u32
+@when sub r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x917
+@ensure word(4) == old(n) ^ 2147483648
 rule sub d:reg, v => bpf.insn 0x17, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 reg: 0x1F)"
 rule sub d:reg, s:reg => bpf.insn 0x1F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 imm: 0x27)"
+@property mul bytes
+@given n:u32
+@when mul r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x927
+@ensure word(4) == old(n) ^ 2147483648
 rule mul d:reg, v => bpf.insn 0x27, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 reg: 0x2F)"
 rule mul d:reg, s:reg => bpf.insn 0x2F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV64 imm: 0x37)"
+@property div bytes
+@given n:u32
+@when div r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x937
+@ensure word(4) == old(n) ^ 2147483648
 rule div d:reg, v => bpf.insn 0x37, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV64 reg: 0x3F)"
 rule div d:reg, s:reg => bpf.insn 0x3F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR64 imm: 0x47)"
+@property or bytes
+@given n:u32
+@when or r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x947
+@ensure word(4) == old(n) ^ 2147483648
 rule or d:reg, v => bpf.insn 0x47, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR64 reg: 0x4F)"
 rule or d:reg, s:reg => bpf.insn 0x4F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 imm: 0x57)"
+@property and bytes
+@given n:u32
+@when and r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x957
+@ensure word(4) == old(n) ^ 2147483648
 rule and d:reg, v => bpf.insn 0x57, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 reg: 0x5F)"
 rule and d:reg, s:reg => bpf.insn 0x5F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 imm: 0x67)"
+@property lsh bytes
+@given n:u32
+@when lsh r9, n & 63
+@ensure size == 8
+@ensure word(0) == 0x967
+@ensure word(4) == old(n) & 63
 rule lsh d:reg, v => bpf.insn 0x67, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 reg: 0x6F)"
 rule lsh d:reg, s:reg => bpf.insn 0x6F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH64 imm: 0x77)"
+@property rsh bytes
+@given n:u32
+@when rsh r9, n & 63
+@ensure size == 8
+@ensure word(0) == 0x977
+@ensure word(4) == old(n) & 63
 rule rsh d:reg, v => bpf.insn 0x77, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH64 reg: 0x7F)"
 rule rsh d:reg, s:reg => bpf.insn 0x7F, d, s, 0, 0
@@ -89,21 +145,45 @@ rule rsh d:reg, s:reg => bpf.insn 0x7F, d, s, 0, 0
 rule neg d:reg => bpf.insn 0x87, d, 0, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOD64 imm: 0x97)"
+@property mod bytes
+@given n:u32
+@when mod r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x997
+@ensure word(4) == old(n) ^ 2147483648
 rule mod d:reg, v => bpf.insn 0x97, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOD64 reg: 0x9F)"
 rule mod d:reg, s:reg => bpf.insn 0x9F, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR64 imm: 0xA7)"
+@property xor bytes
+@given n:u32
+@when xor r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x9a7
+@ensure word(4) == old(n) ^ 2147483648
 rule xor d:reg, v => bpf.insn 0xA7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR64 reg: 0xAF)"
 rule xor d:reg, s:reg => bpf.insn 0xAF, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 imm: 0xB7)"
+@property mov bytes
+@given n:u32
+@when mov r9, n - 2147483648
+@ensure size == 8
+@ensure word(0) == 0x9b7
+@ensure word(4) == old(n) ^ 2147483648
 rule mov d:reg, v => bpf.insn 0xB7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 reg: 0xBF)"
 rule mov d:reg, s:reg => bpf.insn 0xBF, d, s, 0, 0
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH64 imm: 0xC7)"
+@property arsh bytes
+@given n:u32
+@when arsh r9, n & 63
+@ensure size == 8
+@ensure word(0) == 0x9c7
+@ensure word(4) == old(n) & 63
 rule arsh d:reg, v => bpf.insn 0xC7, d, 0, 0, v
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH64 reg: 0xCF)"
 rule arsh d:reg, s:reg => bpf.insn 0xCF, d, s, 0, 0
@@ -127,6 +207,13 @@ rule mov32 d:reg, s:reg => bpf.insn 0xBC, d, s, 0, 0
 
 @says "16-byte LDDW: load 64-bit immediate into dst"
 @from "RFC 9669, §5.4 64-bit Immediate Instructions (LDDW: 0x18)"
+@property lddw bytes
+@given n:u64
+@when lddw r9, n
+@ensure size == 16
+@ensure word(0) == 0x918
+@ensure word(8) == 0
+@ensure word(4) | (word(12) << 32) == old(n)
 rule lddw d:reg, v
     emit 1, 0x18, d
     emit 2, 0

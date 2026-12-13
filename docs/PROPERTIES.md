@@ -57,7 +57,11 @@ Place the annotation group immediately above a rule or shape. Stack groups to ch
 | `@when STATEMENT` | Execute one ordinary assembly statement. Repeat for a sequence. |
 | `@ensure EXPRESSION` | Assert a comparison on the result. Use `old(r)` for an input. Multiple assertions all apply. |
 
-Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions.
+Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions. Signed `sdiv` truncates toward zero and `srem` keeps the dividend’s sign. Results wrap to 64 bits. `<<`, logical `>>` and arithmetic `asr(a, n)` use the low six bits of the count.
+
+Use `slt` and `sltu` for signed and unsigned comparisons that produce 0 or 1. `select(c, a, b)` returns `a` for nonzero `c` and `b` otherwise. `clz`, `ctz` and `popcount` count leading zeros, trailing zeros and set bits. Both zero counts return 64 on zero. `reverse` reverses the bits and `bswap` reverses the bytes.
+
+The native properties cover signed and unsigned division, aliasing, immediate boundaries, narrow writes and extensions, shifts and bit operations. The x64 and A64 comparison sequences consume flags in conditional moves and sets. The existing full-state checks remain responsible for flags that these sequences do not read.
 
 For a multi-statement shape, keep every statement in the group. This example checks aliasing. Both operands of the addition must read the copied value.
 
@@ -86,4 +90,42 @@ For a byte encoder, give the input widths and check the output directly. This ex
 @ensure uleb == old(n)
 ```
 
-Byte inputs support `u8`, `u16`, `u32` and `u64`. The available observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
+Byte inputs support `u8`, `u16`, `u32` and `u64`. Basic observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
+
+## How replay and shrinking work
+
+Each case has a packed stream of choices. The C decoder reads the low bits first. Two bits select zero, a six-bit integer, a signed boundary choice or a literal at the input width. A different choice can change how many bits the next input consumes. The generator mixes seeded streams with scheduled boundary rows.
+
+For example, the quotient inputs 1 and 2 each take one byte. Replay them with either command.
+
+```sh
+python3 tools/property_check.py --property opt-x64.quotient --stream 0509
+python3 tools/property_check.py --property opt-x64.quotient --replay 1,2
+```
+
+The reducer deletes spans of bytes, decodes the remaining stream again and tries smaller individual choices. It accepts only simpler inputs satisfying the assumptions and reproducing the same failed checks. The report includes the reduced stream and the decoded values. Save the values for long-lived regressions because the stream format may evolve.
+
+
+## Check encoded fields
+
+Use `byte(offset)` and `word(offset)` for a byte and a little-endian 32-bit word. Offsets count bytes from the start of the observed sequence. `uleb_at(offset)` and `sleb_at(offset)` decode the remaining bytes as a single unsigned or signed LEB128 integer. Signed results use the 64-bit two’s complement representation. Pair the value check with a size check for the target format.
+
+For example, the eBPF double-word load splits one constant across two instruction slots. The inline check verifies both headers and reconstructs the full constant.
+
+```fi
+@property lddw bytes
+@given n:u64
+@when lddw r9, n
+@ensure size == 16
+@ensure word(0) == 0x918
+@ensure word(8) == 0
+@ensure word(4) | (word(12) << 32) == old(n)
+```
+
+## Check generated instruction families
+
+Run `make gen-isa` for the whole [differential suite](../spikes/gen_isa_diff.py), or select targets with `python3 spikes/gen_isa_diff.py a64-simd x64-avx512`. Install the oracle tools used in Linux CI. Check the output for skipped tools.
+
+The suite varies register banks and operands while preserving constraints such as tied registers and vector groups. LLVM assembles the native and eBPF comparison programs. Other checks validate Wasm modules with Node, compare SPIR-V words against the Khronos grammar, and decode AIR relative references and versioned Tile IR fields. These are checks of the wire formats. The generated cases are separate from the inline properties and use the instruction text for reproduction.
+
+The same command checks handwritten native forms against LLVM. It enumerates every signed 12-bit displacement for RV64 integer loads and stores, all x64 base and legal index registers at every scale with boundary displacements, and AArch64 scaled and unscaled memory limits. It also varies register aliases and shift counts. To run only these three targets and their base extensions, use `python3 spikes/gen_isa_diff.py x64 a64 rv64`.
