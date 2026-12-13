@@ -26,10 +26,22 @@ class ExplanationTest(unittest.TestCase):
         path = ROOT / 'lib/a64.fi'
         forms = {p.name: (src, lines) for p, src, lines in checked_contracts(path)}
         src, lines = forms['memory_ldr_64_load']
-        self.assertIn('Place one word at x1 + 8.', lines)
+        self.assertIn('Before execution, the 8 bytes starting at x1 + 8 form the first data word (mem1).', lines)
         self.assertIn('Load the 64-bit value from the first data word into x0.', lines)
-        self.assertIn('Automatically keep guard words mem0 and mem2 unchanged.', lines)
+        self.assertIn('before the data (mem0)', lines[-1])
+        self.assertIn('after it (mem2) stay unchanged', lines[-1])
         self.assertEqual(decode(lines), src)
+        src, lines = forms['indexed_ldr']
+        self.assertIn('8 bytes starting at x2 + 8', lines[1])
+        self.assertIn('Copy all 8 bytes that mem1 held before execution into x0.', lines)
+        self.assertEqual(decode(lines), src)
+        src, lines = forms['pair_ldp']
+        self.assertIn('The next 8 bytes form the second data word (mem2).', lines[1])
+        self.assertIn('Copy all 8 bytes that mem2 held before execution into x1.', lines)
+        self.assertIn('after it (mem3) stay unchanged', lines[-1])
+        self.assertEqual(decode(lines), src)
+        with self.assertRaises(ValueError):
+            verify(path, src, [line.replace('mem3', 'mem2') for line in lines])
         src, lines = forms['edge_memory_ldr_64_load__-256']
         self.assertIn('For this case use disp = -256.', lines)
         self.assertIn('@memory x1 disp', decode(lines))
