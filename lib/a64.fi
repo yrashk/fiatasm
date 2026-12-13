@@ -1761,10 +1761,15 @@ end
 @when ubfx x0, x1, 48, 16
 @ensure x0 == (old(x1) >> 48) & 65535
 @ensure x1 == old(x1)
+@property boundary_ubfx
+@given x0, x1
+@when ubfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule ubfx d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "ubfx bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"
     emit 4, 0xD3400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
 means d = lshr(n, lsb) & ((1 << width) - 1)
@@ -1775,10 +1780,15 @@ means d = lshr(n, lsb) & ((1 << width) - 1)
 @when sbfx x0, x1, 48, 16
 @ensure x0 == asr(old(x1), 48)
 @ensure x1 == old(x1)
+@property boundary_sbfx
+@given x0, x1
+@when sbfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule sbfx d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "sbfx bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"
     emit 4, 0x93400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
 means d = sext(width, lshr(n, lsb))
@@ -1789,10 +1799,15 @@ means d = sext(width, lshr(n, lsb))
 @when bfi x0, x1, 48, 16
 @ensure x0 == (old(x0) & 0xffffffffffff) | (old(x1) << 48)
 @ensure x1 == old(x1)
+@property boundary_bfi
+@given x0, x1
+@when bfi x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule bfi d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "bfi bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"
     emit 4, 0xB3400000|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d
 end
 means

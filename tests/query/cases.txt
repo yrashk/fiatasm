@@ -371,7 +371,7 @@ query means ldaddal@48d50485
 ---
 fiat-query 1
 means ldaddal@48d50485
-means ldaddal@48d50485 lib/a64.fi:2015
+means ldaddal@48d50485 lib/a64.fi:2030
   set a b
   if (== (idx b) 31)
     set a sp

@@ -209,8 +209,20 @@ def regressions():
     yield Case('ebpf', 'ldxb r1, [r2 + 3]', 'ldxb r1, [r2 + r3]', IMM_ERROR)
 
 
+def bitfields():
+    for op in ('ubfx', 'sbfx', 'bfi'):
+        stem = f'{op} x0, x1, '
+        for start in (0, 1, 31, 63):
+            good = stem + f'{start}, {64-start}'
+            for width in (0, 65-start, 9223372036854775807):
+                yield Case('a64', good, stem + f'{start}, {width}', 'bitfield out of range')
+        for start in (-1, 64, 9223372036854775807):
+            yield Case('a64', stem + '63, 1', stem + f'{start}, 1', 'bitfield out of range')
+
+
 def cases(lib, seed):
     yield from regressions()
+    yield from bitfields()
     for isa in NATIVE:
         yield from native(isa, Choices(seed, [8]), lib)
     for mode in ('lsr', 'asr', 'typo'):
