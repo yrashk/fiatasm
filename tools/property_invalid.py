@@ -260,6 +260,33 @@ def boundaries():
                          lambda v: bytes([opcode, 1, 0, 0]) + word(v & 0xffffffff))
 
 
+def wrong_classes():
+    # Each tuple describes a legal signature, a foreign register, and
+    # positions where immediate overloads diagnose a register themselves.
+    for isa, ops, regs, foreign, numeric in [
+        ('x64', 'add sub and or xor cmp test', ('rax', 'rcx'), ('xmm1', 'ax', 'dl'), {1}),
+        ('x64', 'addsd subsd mulsd divsd', ('xmm0', 'xmm1'), ('rax', 'ecx'), set()),
+        ('a64', 'add sub', ('x0', 'x1', 'x2'), ('w3', 'd2', 'f1'), {2}),
+        ('a64', 'and orr eor mul lslv lsrv asrv', ('x0', 'x1', 'x2'), ('w3', 'd2'), set()),
+        ('a64', 'fadd fsub fmul fdiv', ('d0', 'd1', 'd2'), ('x3', 'f3'), set()),
+        ('rv64', 'add sub and or xor mul sll srl sra', ('x10', 'x11', 'x12'), ('f1',), set()),
+        ('rv64', 'fadd.s fsub.s fmul.s fdiv.s', ('f1', 'f2', 'f3'), ('x1',), set()),
+    ]:
+        for op in ops.split():
+            good = op + ' ' + ', '.join(regs)
+            for i in range(len(regs)):
+                for bad in foreign:
+                    operands = list(regs)
+                    operands[i] = bad
+                    reason = IMM_ERROR if i in numeric else 'no rule: ' + op
+                    yield Case(isa, good, op + ' ' + ', '.join(operands), reason)
+    # eBPF has only one register class. A typed word with the same numeric
+    # value must not be allowed to stand in for a destination register.
+    for op in ('add', 'sub', 'mov', 'mul', 'and', 'xor', 'or'):
+        stem = f'let foreign : other = 1\n{op} '
+        yield Case('ebpf', stem + 'r1, r2', stem + 'foreign, r2', 'no rule: ' + op)
+
+
 def cases(lib, seed):
     yield from regressions()
     yield from bitfields()
@@ -271,6 +298,7 @@ def cases(lib, seed):
     yield from overlaps()
     yield from wasm(lib)
     yield from other()
+    yield from wrong_classes()
     yield from boundaries()
 
 
