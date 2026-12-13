@@ -27,7 +27,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 ## Rule properties
 
-[`make propertycheck`](docs/PROPERTIES.md) runs 146 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. All 152 properties with meanings check concrete execution and symbolic assertions (#194). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195).
+[`make propertycheck`](docs/PROPERTIES.md) runs 149 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. All 155 properties with meanings check concrete execution and symbolic assertions (#194). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195).
 
 ## Lira lowering verification
 
@@ -89,6 +89,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 - **`seed/fiat0.c`** (stage 0 pure bootstrap, C99, <= 1000 lines enforced in `Makefile`): minimal C99 implementation of `SPEC.md` §§1–6, §10.2 (`use`/`bytes`), and `--with` / `with "path"`. 106/106 conformance tests pass. ASan/UBSan and `spikes/twins.py` pass in the macOS check. Reproduces `A == B == C` byte-for-byte.
 
 ## Instruction meanings
+
+AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197).
 
 The mutation checks stage deliberately broken libraries under `build/` so parallel site builds cannot publish them in the rule catalog or playground (#192).
 

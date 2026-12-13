@@ -184,6 +184,9 @@ X64_PAIRS = [
 
 # ---- AArch64 test pairs: (fiat_stmt, gas_stmt) ----
 A64_PAIRS = [
+    ('add x0, x17, 4096', 'add x0, x17, #1, lsl #12'),
+    ('sub x17, x17, 16773120', 'sub x17, x17, #4095, lsl #12'),
+    ('cmp x17, 4096', 'cmp x17, #1, lsl #12'),
     # Loads / stores
     ('ldrh x0, [x1 + 4]', 'ldrh w0, [x1, #4]'),
     ('strh x2, [x3 + 6]', 'strh w2, [x3, #6]'),
@@ -278,6 +281,9 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    'add x0, x17, 4097',
+    'sub x1, x17, 16777216',
+    'let alias : reg = x17\ncmp alias, -1',
     'ldp x0, x1, [x2 + 4]',
     'ldp x0, x1, [x2 + 1024]',
     'ubfx x0, x1, 60, 8',
@@ -316,6 +322,20 @@ def check_x64_relative_offsets():
     print(f'{"ok " if failures == 0 else "BAD"} x64 signed relative offsets ({failures} failures)')
     return failures
 
+def check_a64_shifted_source():
+    # Every imm12 field with and without LSL #12. Zero uses the short form.
+    values = list(range(4096)) + [n << 12 for n in range(1, 4096)]
+    for op in ('add x0, x17', 'sub x17, x17', 'cmp x17'):
+        source = [f'{op}, {v}' for v in values]
+        actual = asm_fiat('a64', source)
+        expected = asm_gas('a64', source)
+        if actual != expected:
+            i = next((j for j in range(len(values)) if actual[4*j:4*j+4] != expected[4*j:4*j+4]), -1)
+            raise AssertionError(f'{source[i]}: different shifted immediate bytes')
+    print(f'a64: {3*len(values)} x17 immediates agree with GNU as')
+
+
+check_a64_shifted_source()
 bad = check_x64_relative_offsets()
 for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BAD)):
     f_bytes = asm_fiat(arch, [a for a, _ in pairs])

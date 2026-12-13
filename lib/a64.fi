@@ -201,11 +201,17 @@ rule mov d:reg, v
 end
 means d = v
 
-@says "add/sub/cmp immediate: 12-bit unsigned inline, else load into x17 and use register form"
+@says "add/sub/cmp immediate: use shifted imm12 for a wide x17 source that the materializer would overwrite"
 @clobbers x17
 @from "Arm ARM A-profile, C6.2 ADD/SUB/SUBS (immediate & shifted register)"
 rule a.imm iop, rop, d, n, v
-| (v >> 12) == 0 => emit 4, iop|(v<<10)|(n<<5)|d
+| ((v >> 12) == 0) | (n == x17)
+    ; Keep x17 in this arm while forward operands settle. The shifted form
+    ; accepts only multiples of 4096 with a 12-bit quotient.
+    let .shift = (v >> 12) != 0
+    assert (.shift == 0) | (((v & 4095) == 0) & ((v >> 24) == 0)), "wide immediate requires x17 as scratch"
+    let .imm = (v & 4095) | (v >> 12)
+    emit 4, iop|(.shift<<22)|(.imm<<10)|(n<<5)|d
 |
     mov x17, v
     a.rrr rop, d, n, x17
@@ -677,9 +683,14 @@ end
 @given x0
 @when add x0, x0, 4095
 @ensure x0 == old(x0) + 4095
+@property add_shifted_source
+@given x0
+@when mov x17, x0
+@when add x0, x17, 4096
+@ensure x0 == old(x0) + 4096
 rule add d:reg, n:reg, v => a.imm 0x91000000, 0x8B000000, d, n, v
 means
-    if (v >> 12) == 0
+    if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
         if idx(n) == 31
             a = sp
@@ -700,9 +711,14 @@ end
 @given x0
 @when sub x0, x0, 4095
 @ensure x0 == old(x0) - 4095
+@property sub_shifted_source
+@given x0
+@when mov x17, x0
+@when sub x0, x17, 4096
+@ensure x0 == old(x0) - 4096
 rule sub d:reg, n:reg, v => a.imm 0xD1000000, 0xCB000000, d, n, v
 means
-    if (v >> 12) == 0
+    if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
         if idx(n) == 31
             a = sp
@@ -930,9 +946,15 @@ means d = a + n * m
 rule msub d:reg, n:reg, m:reg, a:reg => emit 4, 0x9B008000|(m<<16)|(a<<10)|(n<<5)|d
 means d = a - n * m
 @from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, immediate)"
+@property cmp_shifted_source
+@given x0
+@when mov x17, x0
+@when cmp x17, 4096
+@when cset.eq x0
+@ensure x0 == 1 - sltu(old(x0), 4096) - sltu(4096, old(x0))
 rule cmp  n:reg, v => a.imm 0xF1000000, 0xEB000000, 31, n, v
 means
-    if (v >> 12) == 0
+    if ((v >> 12) == 0) | (idx(n) == 17)
         a = n
         if idx(n) == 31
             a = sp
