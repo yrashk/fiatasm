@@ -899,6 +899,47 @@ end'''
     return T
 
 
+def rv_fp_properties(mnem):
+    """Bit-level contracts independent of the generated floating-point meanings."""
+    if mnem == 'fsgnj.s':
+        yield '@property unboxed_single rv64'
+        yield '@given x10'
+        yield '@assume (x10 >> 32) != 0xffffffff'
+        yield '@when fmv.d.x f31, x10'
+        yield '@when fsgnj.s f31, f31, f31'
+        yield '@when fmv.x.d x10, f31'
+        yield '@ensure x10 == 0xffffffff7fc00000'
+    for suffix, move_in, move_out, sign in [('s', 'fmv.w.x', 'fmv.x.w', 1 << 31),
+                                            ('d', 'fmv.d.x', 'fmv.x.d', 1 << 63)]:
+        single = suffix == 's'
+        setup = [f'{move_in} f31, x10']
+        if mnem == move_in:
+            steps = setup + ['fmv.x.d x10, f31']
+            expected = 'old(x10) | 0xffffffff00000000' if single else 'old(x10)'
+        elif mnem == move_out:
+            steps = setup + [f'{move_out} x10, f31']
+            expected = 'asr(old(x10) << 32, 32)' if single else 'old(x10)'
+        elif mnem in (f'fsgnj.{suffix}', f'fsgnjn.{suffix}', f'fsgnjx.{suffix}'):
+            steps = setup + [f'{move_in} f1, x11', f'{mnem} f31, f31, f1', 'fmv.x.d x10, f31']
+            rhs = f'(old(x11) & {sign:#x})'
+            if mnem.startswith('fsgnjx'):
+                expected = f'old(x10) ^ {rhs}'
+            else:
+                if mnem.startswith('fsgnjn'):
+                    rhs = f'({rhs} ^ {sign:#x})'
+                expected = f'(old(x10) & {sign-1:#x}) | {rhs}'
+            if single:
+                expected = f'({expected}) | 0xffffffff00000000'
+        else:
+            continue
+        yield f'@property {mnem.replace(".", "_")} rv64'
+        yield '@given x10, x11'
+        for step in steps:
+            yield f'@when {step}'
+        yield f'@ensure x10 == {expected}'
+        yield '@ensure x11 == old(x11)'
+
+
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -952,6 +993,7 @@ def generate_rv64(cache_dir, online=False):
             def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None):
                 nonlocal total_rules
                 section_lines.append(f'@from "{from_str}"')
+                section_lines.extend(rv_fp_properties(mnem))
                 expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
                 if not asserts:
                     if pat:

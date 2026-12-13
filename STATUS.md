@@ -27,7 +27,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 ## Rule properties
 
-[`make propertycheck`](docs/PROPERTIES.md) runs 152 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. Of these, 157 check both executable meanings and symbolic assertions. The x64 helper runs only in QEMU (#194). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195). Native differential cases cover register aliases, shift counts and addressing boundaries (#200).
+[`make propertycheck`](docs/PROPERTIES.md) runs 175 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. Of these, 180 check both executable meanings and symbolic assertions. The x64 helper runs only in QEMU (#194). The floating-point properties check register transfers, sign bits, NaN payloads and RISC-V single-precision boxing (#201). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195). Native differential cases cover register aliases, shift counts and addressing boundaries (#200).
 
 ## Lira lowering verification
 

@@ -811,6 +811,21 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJ.S, riscv-opcodes:rv_f)"
+@property unboxed_single rv64
+@given x10
+@assume (x10 >> 32) != 0xffffffff
+@when fmv.d.x f31, x10
+@when fsgnj.s f31, f31, f31
+@when fmv.x.d x10, f31
+@ensure x10 == 0xffffffff7fc00000
+@property fsgnj_s rv64
+@given x10, x11
+@when fmv.w.x f31, x10
+@when fmv.w.x f1, x11
+@when fsgnj.s f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == ((old(x10) & 0x7fffffff) | (old(x11) & 0x80000000)) | 0xffffffff00000000
+@ensure x11 == old(x11)
 rule fsgnj.s d:freg, s1:freg, s2:freg => emit 4, 0x20000053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = funbox(32, s1)
@@ -818,6 +833,14 @@ means
     d = fbox(32, (a & 0x7fffffff) | (b & 0x80000000))
 end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJN.S, riscv-opcodes:rv_f)"
+@property fsgnjn_s rv64
+@given x10, x11
+@when fmv.w.x f31, x10
+@when fmv.w.x f1, x11
+@when fsgnjn.s f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == ((old(x10) & 0x7fffffff) | ((old(x11) & 0x80000000) ^ 0x80000000)) | 0xffffffff00000000
+@ensure x11 == old(x11)
 rule fsgnjn.s d:freg, s1:freg, s2:freg => emit 4, 0x20001053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = funbox(32, s1)
@@ -825,6 +848,14 @@ means
     d = fbox(32, (a & 0x7fffffff) | (~b & 0x80000000))
 end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSGNJX.S, riscv-opcodes:rv_f)"
+@property fsgnjx_s rv64
+@given x10, x11
+@when fmv.w.x f31, x10
+@when fmv.w.x f1, x11
+@when fsgnjx.s f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == (old(x10) ^ (old(x11) & 0x80000000)) | 0xffffffff00000000
+@ensure x11 == old(x11)
 rule fsgnjx.s d:freg, s1:freg, s2:freg => emit 4, 0x20002053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = funbox(32, s1)
@@ -916,6 +947,12 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.X.W, riscv-opcodes:rv_f)"
+@property fmv_x_w rv64
+@given x10, x11
+@when fmv.w.x f31, x10
+@when fmv.x.w x10, f31
+@ensure x10 == asr(old(x10) << 32, 32)
+@ensure x11 == old(x11)
 rule fmv.x.w d:reg, s1:freg => emit 4, 0xE0000053 | (s1 << 15) | (d << 7)
 means d = sext(32, s1)
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FEQ.S, riscv-opcodes:rv_f)"
@@ -1010,6 +1047,12 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FMV.W.X, riscv-opcodes:rv_f)"
+@property fmv_w_x rv64
+@given x10, x11
+@when fmv.w.x f31, x10
+@when fmv.x.d x10, f31
+@ensure x10 == old(x10) | 0xffffffff00000000
+@ensure x11 == old(x11)
 rule fmv.w.x d:freg, s1:reg => emit 4, 0xF0000053 | (s1 << 15) | (d << 7)
 means d = fbox(32, s1)
 
@@ -1493,6 +1536,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJ.D, riscv-opcodes:rv_d)"
+@property fsgnj_d rv64
+@given x10, x11
+@when fmv.d.x f31, x10
+@when fmv.d.x f1, x11
+@when fsgnj.d f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == (old(x10) & 0x7fffffffffffffff) | (old(x11) & 0x8000000000000000)
+@ensure x11 == old(x11)
 rule fsgnj.d d:freg, s1:freg, s2:freg => emit 4, 0x22000053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = s1
@@ -1500,6 +1551,14 @@ means
     d = (a & 0x7fffffffffffffff) | (b & 0x8000000000000000)
 end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJN.D, riscv-opcodes:rv_d)"
+@property fsgnjn_d rv64
+@given x10, x11
+@when fmv.d.x f31, x10
+@when fmv.d.x f1, x11
+@when fsgnjn.d f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == (old(x10) & 0x7fffffffffffffff) | ((old(x11) & 0x8000000000000000) ^ 0x8000000000000000)
+@ensure x11 == old(x11)
 rule fsgnjn.d d:freg, s1:freg, s2:freg => emit 4, 0x22001053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = s1
@@ -1507,6 +1566,14 @@ means
     d = (a & 0x7fffffffffffffff) | (~b & 0x8000000000000000)
 end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSGNJX.D, riscv-opcodes:rv_d)"
+@property fsgnjx_d rv64
+@given x10, x11
+@when fmv.d.x f31, x10
+@when fmv.d.x f1, x11
+@when fsgnjx.d f31, f31, f1
+@when fmv.x.d x10, f31
+@ensure x10 == old(x10) ^ (old(x11) & 0x8000000000000000)
+@ensure x11 == old(x11)
 rule fsgnjx.d d:freg, s1:freg, s2:freg => emit 4, 0x22002053 | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     a = s1
@@ -1826,6 +1893,12 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.X.D, riscv-opcodes:rv64_d)"
+@property fmv_x_d rv64
+@given x10, x11
+@when fmv.d.x f31, x10
+@when fmv.x.d x10, f31
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule fmv.x.d d:reg, s1:freg => emit 4, 0xE2000053 | (s1 << 15) | (d << 7)
 means d = s1
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FCVT.D.L, riscv-opcodes:rv64_d)"
@@ -1893,6 +1966,12 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FMV.D.X, riscv-opcodes:rv64_d)"
+@property fmv_d_x rv64
+@given x10, x11
+@when fmv.d.x f31, x10
+@when fmv.x.d x10, f31
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule fmv.d.x d:freg, s1:reg => emit 4, 0xF2000053 | (s1 << 15) | (d << 7)
 means d = s1
 

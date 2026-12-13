@@ -129,3 +129,9 @@ Run `make gen-isa` for the whole [differential suite](../spikes/gen_isa_diff.py)
 The suite varies register banks and operands while preserving constraints such as tied registers and vector groups. LLVM assembles the native and eBPF comparison programs. Other checks validate Wasm modules with Node, compare SPIR-V words against the Khronos grammar, and decode AIR relative references and versioned Tile IR fields. These are checks of the wire formats. The generated cases are separate from the inline properties and use the instruction text for reproduction.
 
 The same command checks handwritten native forms against LLVM. It enumerates every signed 12-bit displacement for RV64 integer loads and stores, all x64 base and legal index registers at every scale with boundary displacements, and AArch64 scaled and unscaled memory limits. It also varies register aliases and shift counts. To run only these three targets and their base extensions, use `python3 spikes/gen_isa_diff.py x64 a64 rv64`.
+
+## Floating-point bit patterns
+
+Properties that name native floating-point or XMM registers also draw positive and negative zero, subnormals, infinities and quiet and signaling NaNs. The checker moves the bits through integer registers, so a comparison can detect a lost sign bit or a changed payload. These checks cover transfers and bit operations. They do not establish rounding behavior for floating-point arithmetic.
+
+For example, `x64.movss_bits` loads two XMM registers, moves the low 32 bits and checks that bits 32 through 63 of the destination survive. `rv64-ext.unboxed_single` checks that reading an improperly boxed single through a sign-injection instruction yields a boxed canonical NaN. The RISC-V generator writes these properties next to their rules in `lib/gen/rv64-ext.fi`.

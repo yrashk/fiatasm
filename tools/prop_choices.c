@@ -63,7 +63,7 @@ void prop_fill(uint64_t *state, uint8_t *data, size_t bytes) {
     }
 }
 
-void prop_edges(unsigned row, unsigned count, uint64_t *out) {
+void prop_edges(unsigned row, unsigned count, uint64_t *out, int floating) {
     size_t n = sizeof edges / sizeof *edges;
     for (unsigned i = 0; i < count; ++i) {
         uint64_t v;
@@ -74,6 +74,18 @@ void prop_edges(unsigned row, unsigned count, uint64_t *out) {
         else if (row == 4) v = i ? 64 : UINT64_MAX;
         else if (row == 5) v = i ? 63 : UINT64_C(1) << 63;
         else if (row == 6) v = i ? 65 : INT64_MAX;
+        /* IEEE binary64 and binary32 infinities, quiet/signaling NaNs and
+         * subnormals. Pair opposite signs for sign-injection instructions. */
+        else if (floating && row < 17) {
+            static const uint64_t fp[] = {
+                UINT64_C(0x7ff0000000000000), UINT64_C(0x7ff8000012345678),
+                UINT64_C(0x7ff0000000000001), UINT64_C(0x000fffffffffffff),
+                0x7f800000, 0x7fc12345, 0x7f800001, 0x007fffff,
+                UINT64_C(0x8000000000000000), 0x80000000
+            };
+            uint64_t sign = (row < 11 || row == 15) ? UINT64_C(1) << 63 : UINT64_C(1) << 31;
+            v = fp[row - 7] ^ (i ? sign : 0);
+        }
         else v = edges[(row / 3 - 3 + i) % n];
         out[i] = v;
     }

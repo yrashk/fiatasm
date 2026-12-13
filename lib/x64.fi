@@ -1609,6 +1609,14 @@ means pc = pc.next
 ; ---- SSE2 scalar & packed floating-point ----
 
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r"
+@property movsd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when movsd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r9)
+@ensure r9 == old(r9)
 rule movsd d:xmm, s:xmm => x.sse 0xF2, 0x10, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r (load)"
@@ -1627,6 +1635,14 @@ rule movsd [b:reg + o], s:xmm
 end
 means store(8, b + o, s)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r"
+@property movss_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when movss xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == (old(r8) & 0xffffffff00000000) | (old(r9) & 0xffffffff)
+@ensure r9 == old(r9)
 rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s
 means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r (load)"
@@ -1645,12 +1661,24 @@ rule movss [b:reg + o], s:xmm
 end
 means store(4, b + o, s)
 @from "Intel SDM vol 2B, MOVQ: 66 REX.W 0F 6E /r (GPR -> XMM)"
+@property movq_in
+@given r8, r9
+@when movq xmm15, r9
+@when movq r8, xmm15
+@ensure r8 == old(r9)
+@ensure r9 == old(r9)
 rule movq d:xmm, s:reg => emit 1, 0x66, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x6E, 0xC0|((d&7)<<3)|(s&7)
 means
     d = s
     xmmh[idx(d)] = 0
 end
 @from "Intel SDM vol 2B, MOVQ: 66 REX.W 0F 7E /r (XMM -> GPR)"
+@property movq_out
+@given r8, r9
+@when movq xmm15, r9
+@when movq r8, xmm15
+@ensure r8 == old(r9)
+@ensure r9 == old(r9)
 rule movq d:reg, s:xmm => emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC0|((s&7)<<3)|(d&7)
 means d = s
 
@@ -2031,18 +2059,42 @@ means
     xmmh[idx(d)] = rh
 end
 @from "Intel SDM vol 2A, ANDPD: 66 0F 54 /r"
+@property andpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when andpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) & old(r9)
+@ensure r9 == old(r9)
 rule andpd d:xmm, s:xmm => x.sse 0x66, 0x54, d, s
 means
     d = d & s
     xmmh[idx(d)] = xmmh[idx(d)] & xmmh[idx(s)]
 end
 @from "Intel SDM vol 2B, ORPD: 66 0F 56 /r"
+@property orpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when orpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) | old(r9)
+@ensure r9 == old(r9)
 rule orpd  d:xmm, s:xmm => x.sse 0x66, 0x56, d, s
 means
     d = d | s
     xmmh[idx(d)] = xmmh[idx(d)] | xmmh[idx(s)]
 end
 @from "Intel SDM vol 2C, XORPD: 66 0F 57 /r"
+@property xorpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when xorpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) ^ old(r9)
+@ensure r9 == old(r9)
 rule xorpd d:xmm, s:xmm => x.sse 0x66, 0x57, d, s
 means
     d = d ^ s

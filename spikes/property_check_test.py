@@ -68,6 +68,9 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         (directory / 'gen').symlink_to(LIB / 'gen', target_is_directory=True)
+        scalar = 'rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s'
+        plant(directory, 'x64.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
+              'plain: r8 ==', 'means differs from plain')
         shift = 'rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
         plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
               'plain: rdi ==', '9223372036854775808')

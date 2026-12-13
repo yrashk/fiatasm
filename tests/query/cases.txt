@@ -387,7 +387,7 @@ query means movsd@eeb60e57
 ---
 fiat-query 1
 means movsd@eeb60e57
-means movsd@eeb60e57 lib/x64.fi:1619
+means movsd@eeb60e57 lib/x64.fi:1627
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 

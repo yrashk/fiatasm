@@ -47,11 +47,15 @@ class Property:
         return self.target.removeprefix('cpu-').removeprefix('opt-')
 
     @property
+    def libdir(self):
+        return self.path.parent.parent if self.path.parent.name == 'gen' else self.path.parent
+
+    @property
     def libraries(self):
         # Keep execution and symbolic binding on the same library tree, including
         # isolated copies used for planted faults.
-        base = self.path.parent / f'lira-{self.arch}.fi'
-        if self.overlay or self.path.stem in (self.arch, base.stem):
+        base = self.libdir / f'lira-{self.arch}.fi'
+        if self.overlay or self.path.stem in (self.arch, base.stem, f'{self.arch}-ext'):
             return [base]
         return [base, self.path]
 
@@ -187,9 +191,9 @@ def expression(node, before, after, symbolic=False, defined=None):
 
 class Choices:
     """One bounded, LSB-first stream per example. No state crosses a replay."""
-    def __init__(self, seed, widths):
+    def __init__(self, seed, widths, floating=False):
         self.lib = ct.CDLL(str(ROOT / 'build/prop_choices.so'))
-        self.lib.prop_edges.argtypes = [ct.c_uint, ct.c_uint, ct.POINTER(WORD)]
+        self.lib.prop_edges.argtypes = [ct.c_uint, ct.c_uint, ct.POINTER(WORD), ct.c_int]
         self.lib.prop_edges.restype = None
         self.lib.prop_fill.argtypes = [ct.POINTER(WORD), ct.c_char_p, ct.c_size_t]
         self.lib.prop_fill.restype = None
@@ -198,6 +202,7 @@ class Choices:
         self.lib.prop_smaller.argtypes = [WORD, ct.c_uint]
         self.lib.prop_smaller.restype = WORD
         self.seed = WORD(seed)
+        self.floating = floating
         self.widths = bytes(widths)
         self.capacity = (sum(widths) + 2 * len(widths) + 7) // 8
         self.streams = {}
@@ -224,9 +229,9 @@ class Choices:
         return tuple(out), tape
 
     def draw(self, row):
-        if row < 7 or row % 3 == 0:
+        if row < (17 if self.floating else 7) or row % 3 == 0:
             out = (WORD * len(self.widths))()
-            self.lib.prop_edges(row, len(out), out)
+            self.lib.prop_edges(row, len(out), out, self.floating)
             data = self.encode(out)
         else:
             buf = ct.create_string_buffer(self.capacity)
@@ -280,7 +285,7 @@ def parse_term(text, decls, boolean=False):
 class Meanings:
     def __init__(self, prop):
         self.prop = prop
-        self.lib = mn.Lib(*map(str, prop.libraries), str(prop.path.parent / 'lira-means.fi'))
+        self.lib = mn.Lib(*map(str, prop.libraries), str(prop.libdir / 'lira-means.fi'))
         self.regs = {r: self.lib.reg(r)[2] for r in prop.inputs}
         if len(set(self.regs.values())) != len(self.regs):
             raise ValueError('give each physical register once')
@@ -473,7 +478,8 @@ class Check:
             if prop.target.startswith('cpu-'):
                 self.meanings = None
 
-        self.choices = Choices(seed, self.widths)
+        floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
+        self.choices = Choices(seed, self.widths, floating)
 
     def allowed(self, values):
         if len(values) != len(self.names) or any(v < 0 or v >= 1 << w for v, w in zip(values, self.widths)):
@@ -562,7 +568,7 @@ class Check:
                         break
                     values, reasons, states, codes = smaller
             path = self.p.path
-            lib = '' if path.parent == ROOT / 'lib' else f' --lib {shlex.quote(str(path))}'
+            lib = '' if self.p.libdir == ROOT / 'lib' else f' --lib {shlex.quote(str(path))}'
             command = f'python3 tools/property_check.py{lib} --property {self.p.key} --replay ' + ','.join(map(str, values))
             tape = self.choices.streams.get(values, self.choices.encode(values))
             print(f'python3 tools/property_check.py{lib} --property {self.p.key} --stream {tape.hex()}', flush=True)
@@ -584,7 +590,8 @@ def main():
     args = ap.parse_args()
     if args.cases < 1 or ((args.replay is not None or args.stream is not None) and not args.property):
         ap.error('use a positive case count and select a property for replay')
-    paths = [args.lib.resolve()] if args.lib else sorted((ROOT / 'lib').glob('*.fi'))
+    paths = [args.lib.resolve()] if args.lib else sorted(
+        path for folder in ('lib', 'lib/gen') for path in (ROOT / folder).glob('*.fi'))
     props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key]
     if not props or len({p.key for p in props}) != len(props):
         ap.error('no matching property or duplicate property names')

@@ -554,6 +554,13 @@ class Smt:
                 s.undef_when.append('true')
             return s.fresh() if v is None else v
         T = [s.term(x) for x in a]
+        if f in ('fbox', 'funbox') and a[0] == 32:
+            high = bv(0xffffffff00000000)
+            if f == 'fbox':
+                return f'(bvor {T[1]} {high})'
+            # RISC-V D: an improperly boxed single reads as a canonical qNaN.
+            return (f'(ite (= (bvand {T[1]} {high}) {high}) '
+                    f'(bvand {T[1]} {bv(0xffffffff)}) {bv(0x7fc00000)})')
         if f in ('sext', 'zext'):
             n = a[0]
             if not isinstance(n, int):
