@@ -27,7 +27,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 ## Rule properties
 
-[`make propertycheck`](docs/PROPERTIES.md) runs 149 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. All 155 properties with meanings check concrete execution and symbolic assertions (#194). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195).
+[`make propertycheck`](docs/PROPERTIES.md) runs 152 native properties, six optimizer properties and 52 byte properties across Wasm, eBPF, SPIR-V, AIR and Tile IR. Of these, 157 check both executable meanings and symbolic assertions. The x64 helper runs only in QEMU (#194). The Linux proof suite runs the checker and its planted failures (#191). Packed choice streams support generation, reduction and replay (#196). The generated ISA checks vary operands and decode records across all eight targets (#195).
 
 ## Lira lowering verification
 
@@ -90,7 +90,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197). Wide memory accesses reject x16 bases and integer stores from x16 before materializing the address (#198).
+AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197). Explicit `lsl 12` immediate forms let the decoder recover these instructions (#199). Wide memory accesses reject x16 bases and integer stores from x16 before materializing the address (#198).
 
 The mutation checks stage deliberately broken libraries under `build/` so parallel site builds cannot publish them in the rule catalog or playground (#192).
 

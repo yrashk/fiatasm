@@ -184,6 +184,10 @@ X64_PAIRS = [
 
 # ---- AArch64 test pairs: (fiat_stmt, gas_stmt) ----
 A64_PAIRS = [
+    ('add x0, x1, 0, lsl 12', 'add x0, x1, #0, lsl #12'),
+    ('sub x30, x2, 4095, lsl 12', 'sub x30, x2, #4095, lsl #12'),
+    ('cmp xzr, 1, lsl 12', 'cmp sp, #1, lsl #12'),
+    ('add x1, x2, x3, lsl 12', 'add x1, x2, x3, lsl #12'),
     ('add x0, x17, 4096', 'add x0, x17, #1, lsl #12'),
     ('sub x17, x17, 16773120', 'sub x17, x17, #4095, lsl #12'),
     ('cmp x17, 4096', 'cmp x17, #1, lsl #12'),
@@ -281,6 +285,12 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    'add x0, x1, 4096, lsl 12',
+    'sub x0, x1, -1, lsl 12',
+    'cmp x1, 4096, lsl 12',
+    'add x0, x1, w2, lsl 12',
+    'sub x0, x1, x2, lsl 12',
+    'cmp x1, x2, lsl 12',
     *[f'{op} x0, [x16 + 32768]' for op in
       ('ldr', 'ldr4', 'ldrh', 'ldrb', 'ldrsw', 'ldrsh', 'ldrsb', 'str', 'str4', 'strh', 'strb')],
     *[f'{op} x16, [x1 + -257]' for op in ('str', 'str4', 'strh', 'strb')],
@@ -390,6 +400,8 @@ for arch, pairs, negs in (('x64', X64_PAIRS, X64_BAD), ('a64', A64_PAIRS, A64_BA
     D = dis.Dis(f'lib/{arch}.fi')
     rows = list(D.all(f_bytes, 0x400000))
     raw_bytes = sum(len(b) for _, b, _, s in rows if s is None)
+    if arch == 'a64' and raw_bytes:
+        raise AssertionError(f'A64 disassembly fell back to {raw_bytes} raw bytes')
     back = asm_fiat(arch, [x for _, _, x, _ in rows])
     rt_ok = (back == f_bytes)
     if not rt_ok:

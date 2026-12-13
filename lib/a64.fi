@@ -2,6 +2,7 @@
 ;
 ; Layer: native target rules. Usable directly by hand or underneath `lira-a64.fi`.
 ; Coverage (PLAN M4):
+;   - Shifted ADD/SUB/CMP immediates use an explicit imm12 followed by `lsl 12`.
 ;   - 64-bit GPRs (`reg`: x0..x30, xzr), 32-bit GPRs (`wreg`: w0..w30, wzr),
 ;     64-bit scalar FP (`freg`: d0..d31), 32-bit scalar FP (`sreg`: s0..s31)
 ;   - Full load/store forms: scaled/unscaled/wide, `ldp`/`stp`, pre/post-index,
@@ -634,6 +635,86 @@ means
         b = w
     end
 end
+@says "explicit shifted immediate keeps bit 22 visible to the decoder"
+@from "Arm ARM A-profile, C6.2 ADD (immediate), sh=1"
+@property add_lsl12
+@given x0
+@when add x0, x0, 4095, lsl 12
+@ensure x0 == old(x0) + 16773120
+rule add d:reg, n:reg, imm, "lsl" 12
+    assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
+    emit 4, 0x91400000|(imm<<10)|(n<<5)|d
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    r = a + (imm << 12)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@from "Arm ARM A-profile, C6.2 ADD (immediate)"
+rule add d:reg, n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
+
+@says "explicit shifted immediate keeps bit 22 visible to the decoder"
+@from "Arm ARM A-profile, C6.2 SUB (immediate), sh=1"
+@property sub_lsl12
+@given x0
+@when sub x0, x0, 4095, lsl 12
+@ensure x0 == old(x0) - 16773120
+rule sub d:reg, n:reg, imm, "lsl" 12
+    assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
+    emit 4, 0xD1400000|(imm<<10)|(n<<5)|d
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    r = a - (imm << 12)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@from "Arm ARM A-profile, C6.2 SUB (immediate)"
+rule sub d:reg, n:reg, m:reg, "lsl" 12 => assert 0, "expected imm12"
+@from "Arm ARM A-profile, C6.2 SUB (immediate)"
+rule sub d:reg, n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
+
+@says "explicit shifted immediate keeps bit 22 visible to the decoder"
+@from "Arm ARM A-profile, C6.2 SUBS (immediate), sh=1"
+@property cmp_lsl12
+@given x0
+@when cmp x0, 4095, lsl 12
+@when cset.lo x0
+@ensure x0 == sltu(old(x0), 16773120)
+rule cmp n:reg, imm, "lsl" 12
+    assert (imm >> 12) == 0, "shifted immediate must fit unsigned 12 bits"
+    emit 4, 0xF1400000|(imm<<10)|(n<<5)|31
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    y = imm << 12
+    r = a - y
+    nf = lshr(r, 63)
+    zf = r == 0
+    cf = ule(y, a)
+    vf = lshr((a ^ y) & (a ^ r), 63)
+end
+@from "Arm ARM A-profile, C6.2 SUBS (immediate)"
+rule cmp n:reg, m:reg, "lsl" 12 => assert 0, "expected imm12"
+@from "Arm ARM A-profile, C6.2 SUBS (immediate)"
+rule cmp n:reg, m:wreg, "lsl" 12 => assert 0, "expected imm12"
+
 @says "ADD (shifted register), LSL only: the scaled index the overlays emit"
 @from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
 @property shifted_add
