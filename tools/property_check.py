@@ -618,6 +618,9 @@ library = functools.lru_cache(maxsize=8)(mn.Lib)
 
 def lane_reference(op, width, lhs, rhs):
     """Use lane-width bit vectors. Arithmetic wraps without software masks."""
+    if op.startswith('low64_'):
+        low = lane_reference(op[6:], width, z3.Extract(63,0,lhs), z3.Extract(63,0,rhs))
+        return z3.ZeroExt(64, low)
     w = width
     def split(v):
         return [z3.Extract(i+w-1, i, v) for i in range(0,v.size(),w)]

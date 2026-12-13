@@ -76,7 +76,23 @@ def unary(op, x, w):
     }[op]
 
 
+def neon_shift(op, value, count, w):
+    """NEON reads only the signed low byte of a variable shift count."""
+    n = signed(count & 255, 8)
+    x = signed(value, w) if op.startswith('s') else value
+    if n < 0:
+        bias = 1 << (-n-1) if 'r' in op else 0
+        return (x+bias) >> -n
+    result = x << n
+    if 'q' in op:
+        lo = -(1 << (w-1)) if op.startswith('s') and op != 'sqshlu' else 0
+        result = min(max(result, lo), lo + (1 << w) - 1)
+    return result
+
+
 def shift3(op, old, x, w):
+    if op in ('sqshl','uqshl','sqshlu'):
+        return neon_shift(op, x, 3, w)
     if op == 'shl':
         return x << 3
     if op == 'sli':
@@ -156,6 +172,9 @@ def resized(op, w, a, b, old):
 
 def lanes(target, op, w, before, after, dest=1):
     """Lane zero starts at the least significant byte of the first word."""
+    if op.startswith('low64_'):
+        # Keep the upper inputs live in QEMU but exclude them from the oracle.
+        return after['d1'] == 0 and lanes(target, op[6:], w, before, {'d0': after['d0']}, dest)
     bits = 64 * len(after)
     mask = (1 << w)-1
     def split(prefix):
@@ -188,6 +207,11 @@ def lanes(target, op, w, before, after, dest=1):
         result = [v for i in range(0,len(y),group) for v in reversed(y[i:i+group])]
     elif op.startswith('unary_'):
         result = [unary(op[6:], v,w) for v in y]
+    elif op.startswith('var_'):
+        result = [neon_shift(op[4:], a, b, w) for a,b in zip(x,y)]
+    elif op.startswith('zero_'):
+        result = [-int(dict(cmeq=v==0, cmgt=v>0, cmge=v>=0, cmlt=v<0, cmle=v<=0)[op[5:]])
+                  for v in (signed(b,w) for b in y)]
     elif op.startswith('imm_'):
         result = [shift3(op[4:], a, a if target in ('sse','avx') else b, w) for a,b in zip(x,y)]
     elif op.startswith(('zip', 'uzp', 'trn')):
@@ -351,6 +375,11 @@ def boundaries(p):
         yield (1 << 63,MASK)
         yield (1,0)
         return
+    if p.target == 'neon' and 'var_' in p.ensure[0].args[0].value:
+        w = p.ensure[0].args[1].value
+        for count in (-w-1, -w, -1, 0, 1, w-1, w, w+1):
+            # High count bits must be ignored, even when the lane is 64 bits.
+            yield (1 << (w-1), MASK, (MASK ^ 255) | (count & 255), 1)
     n = len(p.inputs)//2
     a = [MASK, 0x807fff01807fff01] * (n//2)
     b = [1, 0xff01807fff01807f] * (n//2)

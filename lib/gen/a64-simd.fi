@@ -735,6 +735,10 @@ end
 @oracle llvm-a64 usra v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_usra_v2s_128 neon
+@given a0, a1, b0, b1
+@when usra v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_usra", 32)
 rule usra o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -773,6 +777,10 @@ end
 @oracle llvm-a64 usra v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_usra_v4h_128 neon
+@given a0, a1, b0, b1
+@when usra v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_usra", 16)
 rule usra o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -811,6 +819,10 @@ end
 @oracle llvm-a64 usra v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_usra_v8b_128 neon
+@given a0, a1, b0, b1
+@when usra v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_usra", 8)
 rule usra o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -870,6 +882,10 @@ end
 @oracle llvm-a64 ushr v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ushr_v2s_128 neon
+@given a0, a1, b0, b1
+@when ushr v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_ushr", 32)
 rule ushr o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -908,6 +924,10 @@ end
 @oracle llvm-a64 ushr v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ushr_v4h_128 neon
+@given a0, a1, b0, b1
+@when ushr v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_ushr", 16)
 rule ushr o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -946,6 +966,10 @@ end
 @oracle llvm-a64 ushr v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ushr_v8b_128 neon
+@given a0, a1, b0, b1
+@when ushr v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_ushr", 8)
 rule ushr o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1005,6 +1029,10 @@ end
 @oracle llvm-a64 ursra v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ursra_v2s_128 neon
+@given a0, a1, b0, b1
+@when ursra v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_ursra", 32)
 rule ursra o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1043,6 +1071,10 @@ end
 @oracle llvm-a64 ursra v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ursra_v4h_128 neon
+@given a0, a1, b0, b1
+@when ursra v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_ursra", 16)
 rule ursra o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1081,6 +1113,10 @@ end
 @oracle llvm-a64 ursra v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ursra_v8b_128 neon
+@given a0, a1, b0, b1
+@when ursra v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_ursra", 8)
 rule ursra o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1140,6 +1176,10 @@ end
 @oracle llvm-a64 urshr v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_urshr_v2s_128 neon
+@given a0, a1, b0, b1
+@when urshr v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_urshr", 32)
 rule urshr o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1178,6 +1218,10 @@ end
 @oracle llvm-a64 urshr v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_urshr_v4h_128 neon
+@given a0, a1, b0, b1
+@when urshr v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_urshr", 16)
 rule urshr o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1216,6 +1260,10 @@ end
 @oracle llvm-a64 urshr v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_urshr_v8b_128 neon
+@given a0, a1, b0, b1
+@when urshr v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_urshr", 8)
 rule urshr o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1232,6 +1280,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.2d, v{n1}.2d, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v2d_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.2d, v2.2d, 3
+@ensure lanes("imm_uqshl", 64)
 rule uqshl o0:v2d, o1:v2d, sh
     a.require_imm sh
     assert sh >= 0
@@ -1248,6 +1300,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.4s, v{n1}.4s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v4s_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.4s, v2.4s, 3
+@ensure lanes("imm_uqshl", 32)
 rule uqshl o0:v4s, o1:v4s, sh
     a.require_imm sh
     assert sh >= 0
@@ -1264,6 +1320,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v2s_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_uqshl", 32)
 rule uqshl o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 0
@@ -1280,6 +1340,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.8h, v{n1}.8h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v8h_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.8h, v2.8h, 3
+@ensure lanes("imm_uqshl", 16)
 rule uqshl o0:v8h, o1:v8h, sh
     a.require_imm sh
     assert sh >= 0
@@ -1296,6 +1360,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v4h_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_uqshl", 16)
 rule uqshl o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 0
@@ -1312,6 +1380,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.16b, v{n1}.16b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v16b_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.16b, v2.16b, 3
+@ensure lanes("imm_uqshl", 8)
 rule uqshl o0:v16b, o1:v16b, sh
     a.require_imm sh
     assert sh >= 0
@@ -1328,6 +1400,10 @@ end
 @oracle llvm-a64 uqshl v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v8b_imm_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_uqshl", 8)
 rule uqshl o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 0
@@ -1387,6 +1463,10 @@ end
 @oracle llvm-a64 ssra v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ssra_v2s_128 neon
+@given a0, a1, b0, b1
+@when ssra v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_ssra", 32)
 rule ssra o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1425,6 +1505,10 @@ end
 @oracle llvm-a64 ssra v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ssra_v4h_128 neon
+@given a0, a1, b0, b1
+@when ssra v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_ssra", 16)
 rule ssra o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1463,6 +1547,10 @@ end
 @oracle llvm-a64 ssra v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_ssra_v8b_128 neon
+@given a0, a1, b0, b1
+@when ssra v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_ssra", 8)
 rule ssra o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1522,6 +1610,10 @@ end
 @oracle llvm-a64 sshr v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sshr_v2s_128 neon
+@given a0, a1, b0, b1
+@when sshr v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_sshr", 32)
 rule sshr o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1560,6 +1652,10 @@ end
 @oracle llvm-a64 sshr v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sshr_v4h_128 neon
+@given a0, a1, b0, b1
+@when sshr v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_sshr", 16)
 rule sshr o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1598,6 +1694,10 @@ end
 @oracle llvm-a64 sshr v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sshr_v8b_128 neon
+@given a0, a1, b0, b1
+@when sshr v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_sshr", 8)
 rule sshr o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1657,6 +1757,10 @@ end
 @oracle llvm-a64 srsra v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srsra_v2s_128 neon
+@given a0, a1, b0, b1
+@when srsra v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_srsra", 32)
 rule srsra o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1695,6 +1799,10 @@ end
 @oracle llvm-a64 srsra v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srsra_v4h_128 neon
+@given a0, a1, b0, b1
+@when srsra v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_srsra", 16)
 rule srsra o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1733,6 +1841,10 @@ end
 @oracle llvm-a64 srsra v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srsra_v8b_128 neon
+@given a0, a1, b0, b1
+@when srsra v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_srsra", 8)
 rule srsra o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1792,6 +1904,10 @@ end
 @oracle llvm-a64 srshr v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srshr_v2s_128 neon
+@given a0, a1, b0, b1
+@when srshr v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_srshr", 32)
 rule srshr o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1830,6 +1946,10 @@ end
 @oracle llvm-a64 srshr v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srshr_v4h_128 neon
+@given a0, a1, b0, b1
+@when srshr v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_srshr", 16)
 rule srshr o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -1868,6 +1988,10 @@ end
 @oracle llvm-a64 srshr v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_srshr_v8b_128 neon
+@given a0, a1, b0, b1
+@when srshr v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_srshr", 8)
 rule srshr o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -1927,6 +2051,10 @@ end
 @oracle llvm-a64 sri v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sri_v2s_128 neon
+@given a0, a1, b0, b1
+@when sri v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_sri", 32)
 rule sri o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 1
@@ -1965,6 +2093,10 @@ end
 @oracle llvm-a64 sri v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sri_v4h_128 neon
+@given a0, a1, b0, b1
+@when sri v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_sri", 16)
 rule sri o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 1
@@ -2003,6 +2135,10 @@ end
 @oracle llvm-a64 sri v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sri_v8b_128 neon
+@given a0, a1, b0, b1
+@when sri v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_sri", 8)
 rule sri o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 1
@@ -2019,6 +2155,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.2d, v{n1}.2d, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v2d_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.2d, v2.2d, 3
+@ensure lanes("imm_sqshlu", 64)
 rule sqshlu o0:v2d, o1:v2d, sh
     a.require_imm sh
     assert sh >= 0
@@ -2035,6 +2175,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.4s, v{n1}.4s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v4s_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.4s, v2.4s, 3
+@ensure lanes("imm_sqshlu", 32)
 rule sqshlu o0:v4s, o1:v4s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2051,6 +2195,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v2s_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_sqshlu", 32)
 rule sqshlu o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2067,6 +2215,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.8h, v{n1}.8h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v8h_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.8h, v2.8h, 3
+@ensure lanes("imm_sqshlu", 16)
 rule sqshlu o0:v8h, o1:v8h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2083,6 +2235,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v4h_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_sqshlu", 16)
 rule sqshlu o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2099,6 +2255,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.16b, v{n1}.16b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v16b_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.16b, v2.16b, 3
+@ensure lanes("imm_sqshlu", 8)
 rule sqshlu o0:v16b, o1:v16b, sh
     a.require_imm sh
     assert sh >= 0
@@ -2115,6 +2275,10 @@ end
 @oracle llvm-a64 sqshlu v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshlu_v8b_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshlu v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_sqshlu", 8)
 rule sqshlu o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 0
@@ -2131,6 +2295,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.2d, v{n1}.2d, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v2d_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.2d, v2.2d, 3
+@ensure lanes("imm_sqshl", 64)
 rule sqshl o0:v2d, o1:v2d, sh
     a.require_imm sh
     assert sh >= 0
@@ -2147,6 +2315,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.4s, v{n1}.4s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v4s_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.4s, v2.4s, 3
+@ensure lanes("imm_sqshl", 32)
 rule sqshl o0:v4s, o1:v4s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2163,6 +2335,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v2s_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_sqshl", 32)
 rule sqshl o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2179,6 +2355,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.8h, v{n1}.8h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v8h_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.8h, v2.8h, 3
+@ensure lanes("imm_sqshl", 16)
 rule sqshl o0:v8h, o1:v8h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2195,6 +2375,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v4h_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_sqshl", 16)
 rule sqshl o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2211,6 +2395,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.16b, v{n1}.16b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v16b_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.16b, v2.16b, 3
+@ensure lanes("imm_sqshl", 8)
 rule sqshl o0:v16b, o1:v16b, sh
     a.require_imm sh
     assert sh >= 0
@@ -2227,6 +2415,10 @@ end
 @oracle llvm-a64 sqshl v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v8b_imm_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_sqshl", 8)
 rule sqshl o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 0
@@ -2283,6 +2475,10 @@ end
 @oracle llvm-a64 sli v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sli_v2s_128 neon
+@given a0, a1, b0, b1
+@when sli v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_sli", 32)
 rule sli o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2319,6 +2515,10 @@ end
 @oracle llvm-a64 sli v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sli_v4h_128 neon
+@given a0, a1, b0, b1
+@when sli v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_sli", 16)
 rule sli o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2355,6 +2555,10 @@ end
 @oracle llvm-a64 sli v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_sli_v8b_128 neon
+@given a0, a1, b0, b1
+@when sli v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_sli", 8)
 rule sli o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 0
@@ -2411,6 +2615,10 @@ end
 @oracle llvm-a64 shl v{n0}.2s, v{n1}.2s, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_shl_v2s_128 neon
+@given a0, a1, b0, b1
+@when shl v1.2s, v2.2s, 3
+@ensure lanes("low64_imm_shl", 32)
 rule shl o0:v2s, o1:v2s, sh
     a.require_imm sh
     assert sh >= 0
@@ -2447,6 +2655,10 @@ end
 @oracle llvm-a64 shl v{n0}.4h, v{n1}.4h, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_shl_v4h_128 neon
+@given a0, a1, b0, b1
+@when shl v1.4h, v2.4h, 3
+@ensure lanes("low64_imm_shl", 16)
 rule shl o0:v4h, o1:v4h, sh
     a.require_imm sh
     assert sh >= 0
@@ -2483,6 +2695,10 @@ end
 @oracle llvm-a64 shl v{n0}.8b, v{n1}.8b, #{n2}
 @ensure size == 4
 @ensure little == reference
+@property run_shl_v8b_128 neon
+@given a0, a1, b0, b1
+@when shl v1.8b, v2.8b, 3
+@ensure lanes("low64_imm_shl", 8)
 rule shl o0:v8b, o1:v8b, sh
     a.require_imm sh
     assert sh >= 0
@@ -3058,6 +3274,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.2d, v{n1}.2d, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v2d_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.2d, v2.2d, 0
+@ensure lanes("zero_cmlt", 64)
 rule cmlt o0:v2d, o1:v2d, z
     a.require_imm z
     assert z == 0
@@ -3072,6 +3292,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.4s, v{n1}.4s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v4s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.4s, v2.4s, 0
+@ensure lanes("zero_cmlt", 32)
 rule cmlt o0:v4s, o1:v4s, z
     a.require_imm z
     assert z == 0
@@ -3086,6 +3310,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.2s, v{n1}.2s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v2s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.2s, v2.2s, 0
+@ensure lanes("low64_zero_cmlt", 32)
 rule cmlt o0:v2s, o1:v2s, z
     a.require_imm z
     assert z == 0
@@ -3100,6 +3328,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.8h, v{n1}.8h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v8h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.8h, v2.8h, 0
+@ensure lanes("zero_cmlt", 16)
 rule cmlt o0:v8h, o1:v8h, z
     a.require_imm z
     assert z == 0
@@ -3114,6 +3346,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.4h, v{n1}.4h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v4h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.4h, v2.4h, 0
+@ensure lanes("low64_zero_cmlt", 16)
 rule cmlt o0:v4h, o1:v4h, z
     a.require_imm z
     assert z == 0
@@ -3128,6 +3364,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.16b, v{n1}.16b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v16b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.16b, v2.16b, 0
+@ensure lanes("zero_cmlt", 8)
 rule cmlt o0:v16b, o1:v16b, z
     a.require_imm z
     assert z == 0
@@ -3142,6 +3382,10 @@ end
 @oracle llvm-a64 cmlt v{n0}.8b, v{n1}.8b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmlt_v8b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmlt v1.8b, v2.8b, 0
+@ensure lanes("low64_zero_cmlt", 8)
 rule cmlt o0:v8b, o1:v8b, z
     a.require_imm z
     assert z == 0
@@ -3170,6 +3414,10 @@ end
 @oracle llvm-a64 cmle v{n0}.2d, v{n1}.2d, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v2d_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.2d, v2.2d, 0
+@ensure lanes("zero_cmle", 64)
 rule cmle o0:v2d, o1:v2d, z
     a.require_imm z
     assert z == 0
@@ -3184,6 +3432,10 @@ end
 @oracle llvm-a64 cmle v{n0}.4s, v{n1}.4s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v4s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.4s, v2.4s, 0
+@ensure lanes("zero_cmle", 32)
 rule cmle o0:v4s, o1:v4s, z
     a.require_imm z
     assert z == 0
@@ -3198,6 +3450,10 @@ end
 @oracle llvm-a64 cmle v{n0}.2s, v{n1}.2s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v2s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.2s, v2.2s, 0
+@ensure lanes("low64_zero_cmle", 32)
 rule cmle o0:v2s, o1:v2s, z
     a.require_imm z
     assert z == 0
@@ -3212,6 +3468,10 @@ end
 @oracle llvm-a64 cmle v{n0}.8h, v{n1}.8h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v8h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.8h, v2.8h, 0
+@ensure lanes("zero_cmle", 16)
 rule cmle o0:v8h, o1:v8h, z
     a.require_imm z
     assert z == 0
@@ -3226,6 +3486,10 @@ end
 @oracle llvm-a64 cmle v{n0}.4h, v{n1}.4h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v4h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.4h, v2.4h, 0
+@ensure lanes("low64_zero_cmle", 16)
 rule cmle o0:v4h, o1:v4h, z
     a.require_imm z
     assert z == 0
@@ -3240,6 +3504,10 @@ end
 @oracle llvm-a64 cmle v{n0}.16b, v{n1}.16b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v16b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.16b, v2.16b, 0
+@ensure lanes("zero_cmle", 8)
 rule cmle o0:v16b, o1:v16b, z
     a.require_imm z
     assert z == 0
@@ -3254,6 +3522,10 @@ end
 @oracle llvm-a64 cmle v{n0}.8b, v{n1}.8b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmle_v8b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmle v1.8b, v2.8b, 0
+@ensure lanes("low64_zero_cmle", 8)
 rule cmle o0:v8b, o1:v8b, z
     a.require_imm z
     assert z == 0
@@ -3282,6 +3554,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.2d, v{n1}.2d, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v2d_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.2d, v2.2d, 0
+@ensure lanes("zero_cmgt", 64)
 rule cmgt o0:v2d, o1:v2d, z
     a.require_imm z
     assert z == 0
@@ -3296,6 +3572,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.4s, v{n1}.4s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v4s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.4s, v2.4s, 0
+@ensure lanes("zero_cmgt", 32)
 rule cmgt o0:v4s, o1:v4s, z
     a.require_imm z
     assert z == 0
@@ -3310,6 +3590,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.2s, v{n1}.2s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v2s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.2s, v2.2s, 0
+@ensure lanes("low64_zero_cmgt", 32)
 rule cmgt o0:v2s, o1:v2s, z
     a.require_imm z
     assert z == 0
@@ -3324,6 +3608,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.8h, v{n1}.8h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v8h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.8h, v2.8h, 0
+@ensure lanes("zero_cmgt", 16)
 rule cmgt o0:v8h, o1:v8h, z
     a.require_imm z
     assert z == 0
@@ -3338,6 +3626,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.4h, v{n1}.4h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v4h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.4h, v2.4h, 0
+@ensure lanes("low64_zero_cmgt", 16)
 rule cmgt o0:v4h, o1:v4h, z
     a.require_imm z
     assert z == 0
@@ -3352,6 +3644,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.16b, v{n1}.16b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v16b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.16b, v2.16b, 0
+@ensure lanes("zero_cmgt", 8)
 rule cmgt o0:v16b, o1:v16b, z
     a.require_imm z
     assert z == 0
@@ -3366,6 +3662,10 @@ end
 @oracle llvm-a64 cmgt v{n0}.8b, v{n1}.8b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmgt_v8b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmgt v1.8b, v2.8b, 0
+@ensure lanes("low64_zero_cmgt", 8)
 rule cmgt o0:v8b, o1:v8b, z
     a.require_imm z
     assert z == 0
@@ -3394,6 +3694,10 @@ end
 @oracle llvm-a64 cmge v{n0}.2d, v{n1}.2d, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v2d_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.2d, v2.2d, 0
+@ensure lanes("zero_cmge", 64)
 rule cmge o0:v2d, o1:v2d, z
     a.require_imm z
     assert z == 0
@@ -3408,6 +3712,10 @@ end
 @oracle llvm-a64 cmge v{n0}.4s, v{n1}.4s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v4s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.4s, v2.4s, 0
+@ensure lanes("zero_cmge", 32)
 rule cmge o0:v4s, o1:v4s, z
     a.require_imm z
     assert z == 0
@@ -3422,6 +3730,10 @@ end
 @oracle llvm-a64 cmge v{n0}.2s, v{n1}.2s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v2s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.2s, v2.2s, 0
+@ensure lanes("low64_zero_cmge", 32)
 rule cmge o0:v2s, o1:v2s, z
     a.require_imm z
     assert z == 0
@@ -3436,6 +3748,10 @@ end
 @oracle llvm-a64 cmge v{n0}.8h, v{n1}.8h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v8h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.8h, v2.8h, 0
+@ensure lanes("zero_cmge", 16)
 rule cmge o0:v8h, o1:v8h, z
     a.require_imm z
     assert z == 0
@@ -3450,6 +3766,10 @@ end
 @oracle llvm-a64 cmge v{n0}.4h, v{n1}.4h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v4h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.4h, v2.4h, 0
+@ensure lanes("low64_zero_cmge", 16)
 rule cmge o0:v4h, o1:v4h, z
     a.require_imm z
     assert z == 0
@@ -3464,6 +3784,10 @@ end
 @oracle llvm-a64 cmge v{n0}.16b, v{n1}.16b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v16b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.16b, v2.16b, 0
+@ensure lanes("zero_cmge", 8)
 rule cmge o0:v16b, o1:v16b, z
     a.require_imm z
     assert z == 0
@@ -3478,6 +3802,10 @@ end
 @oracle llvm-a64 cmge v{n0}.8b, v{n1}.8b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmge_v8b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmge v1.8b, v2.8b, 0
+@ensure lanes("low64_zero_cmge", 8)
 rule cmge o0:v8b, o1:v8b, z
     a.require_imm z
     assert z == 0
@@ -3506,6 +3834,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.2d, v{n1}.2d, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v2d_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.2d, v2.2d, 0
+@ensure lanes("zero_cmeq", 64)
 rule cmeq o0:v2d, o1:v2d, z
     a.require_imm z
     assert z == 0
@@ -3520,6 +3852,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.4s, v{n1}.4s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v4s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.4s, v2.4s, 0
+@ensure lanes("zero_cmeq", 32)
 rule cmeq o0:v4s, o1:v4s, z
     a.require_imm z
     assert z == 0
@@ -3534,6 +3870,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.2s, v{n1}.2s, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v2s_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.2s, v2.2s, 0
+@ensure lanes("low64_zero_cmeq", 32)
 rule cmeq o0:v2s, o1:v2s, z
     a.require_imm z
     assert z == 0
@@ -3548,6 +3888,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.8h, v{n1}.8h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v8h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.8h, v2.8h, 0
+@ensure lanes("zero_cmeq", 16)
 rule cmeq o0:v8h, o1:v8h, z
     a.require_imm z
     assert z == 0
@@ -3562,6 +3906,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.4h, v{n1}.4h, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v4h_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.4h, v2.4h, 0
+@ensure lanes("low64_zero_cmeq", 16)
 rule cmeq o0:v4h, o1:v4h, z
     a.require_imm z
     assert z == 0
@@ -3576,6 +3924,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.16b, v{n1}.16b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v16b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.16b, v2.16b, 0
+@ensure lanes("zero_cmeq", 8)
 rule cmeq o0:v16b, o1:v16b, z
     a.require_imm z
     assert z == 0
@@ -3590,6 +3942,10 @@ end
 @oracle llvm-a64 cmeq v{n0}.8b, v{n1}.8b, #0
 @ensure size == 4
 @ensure little == reference
+@property run_cmeq_v8b_zero_128 neon
+@given a0, a1, b0, b1
+@when cmeq v1.8b, v2.8b, 0
+@ensure lanes("low64_zero_cmeq", 8)
 rule cmeq o0:v8b, o1:v8b, z
     a.require_imm z
     assert z == 0
@@ -3618,6 +3974,10 @@ end
 @oracle llvm-a64 abs v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_abs_v8b_128 neon
+@given a0, a1, b0, b1
+@when abs v1.8b, v2.8b
+@ensure lanes("low64_unary_abs", 8)
 rule abs o0:v8b, o1:v8b => emit 4, 0x0E20B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (ABS_advsimd, ABS_asimdmisc_R)"
 @property llvm_abs_v16b_v16b bytes
@@ -3642,6 +4002,10 @@ rule abs o0:v16b, o1:v16b => emit 4, 0x4E20B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 abs v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_abs_v4h_128 neon
+@given a0, a1, b0, b1
+@when abs v1.4h, v2.4h
+@ensure lanes("low64_unary_abs", 16)
 rule abs o0:v4h, o1:v4h => emit 4, 0x0E60B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (ABS_advsimd, ABS_asimdmisc_R)"
 @property llvm_abs_v8h_v8h bytes
@@ -3666,6 +4030,10 @@ rule abs o0:v8h, o1:v8h => emit 4, 0x4E60B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 abs v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_abs_v2s_128 neon
+@given a0, a1, b0, b1
+@when abs v1.2s, v2.2s
+@ensure lanes("low64_unary_abs", 32)
 rule abs o0:v2s, o1:v2s => emit 4, 0x0EA0B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (ABS_advsimd, ABS_asimdmisc_R)"
 @property llvm_abs_v4s_v4s bytes
@@ -4575,7 +4943,29 @@ rule aesmc o0:v16b, o1:v16b => emit 4, 0x4E286800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 and v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_and_v8b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when and v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_and", 8)
+@property run_and_v8b_neon_d2_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when and v2.8b, v1.8b, v2.8b
+@ensure lanes("low64_and", 8)
+@property run_and_v8b_neon_d3_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when and v3.8b, v1.8b, v2.8b
+@ensure lanes("low64_and", 8)
 rule and o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a & b
+    o0 = lo
+    fregh[idx(o0)] = 0
+end
 @from "Arm ARM A64 (AND_advsimd, AND_asimdsame_only)"
 @property llvm_and_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4697,7 +5087,29 @@ rule bfmmla o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E40EC00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 bic v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_bic_v8b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when bic v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_bic", 8)
+@property run_bic_v8b_neon_d2_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when bic v2.8b, v1.8b, v2.8b
+@ensure lanes("low64_bic", 8)
+@property run_bic_v8b_neon_d3_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when bic v3.8b, v1.8b, v2.8b
+@ensure lanes("low64_bic", 8)
 rule bic o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E601C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a & ~b
+    o0 = lo
+    fregh[idx(o0)] = 0
+end
 @from "Arm ARM A64 (BIC_advsimd_reg, BIC_asimdsame_only)"
 @property llvm_bic_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -4809,6 +5221,10 @@ rule bsl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E601C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 cls v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_cls_v8b_128 neon
+@given a0, a1, b0, b1
+@when cls v1.8b, v2.8b
+@ensure lanes("low64_unary_cls", 8)
 rule cls o0:v8b, o1:v8b => emit 4, 0x0E204800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLS_advsimd, CLS_asimdmisc_R)"
 @property llvm_cls_v16b_v16b bytes
@@ -4833,6 +5249,10 @@ rule cls o0:v16b, o1:v16b => emit 4, 0x4E204800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 cls v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_cls_v4h_128 neon
+@given a0, a1, b0, b1
+@when cls v1.4h, v2.4h
+@ensure lanes("low64_unary_cls", 16)
 rule cls o0:v4h, o1:v4h => emit 4, 0x0E604800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLS_advsimd, CLS_asimdmisc_R)"
 @property llvm_cls_v8h_v8h bytes
@@ -4857,6 +5277,10 @@ rule cls o0:v8h, o1:v8h => emit 4, 0x4E604800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 cls v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_cls_v2s_128 neon
+@given a0, a1, b0, b1
+@when cls v1.2s, v2.2s
+@ensure lanes("low64_unary_cls", 32)
 rule cls o0:v2s, o1:v2s => emit 4, 0x0EA04800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLS_advsimd, CLS_asimdmisc_R)"
 @property llvm_cls_v4s_v4s bytes
@@ -4881,6 +5305,10 @@ rule cls o0:v4s, o1:v4s => emit 4, 0x4EA04800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 clz v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_clz_v8b_128 neon
+@given a0, a1, b0, b1
+@when clz v1.8b, v2.8b
+@ensure lanes("low64_unary_clz", 8)
 rule clz o0:v8b, o1:v8b => emit 4, 0x2E204800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLZ_advsimd, CLZ_asimdmisc_R)"
 @property llvm_clz_v16b_v16b bytes
@@ -4905,6 +5333,10 @@ rule clz o0:v16b, o1:v16b => emit 4, 0x6E204800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 clz v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_clz_v4h_128 neon
+@given a0, a1, b0, b1
+@when clz v1.4h, v2.4h
+@ensure lanes("low64_unary_clz", 16)
 rule clz o0:v4h, o1:v4h => emit 4, 0x2E604800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLZ_advsimd, CLZ_asimdmisc_R)"
 @property llvm_clz_v8h_v8h bytes
@@ -4929,6 +5361,10 @@ rule clz o0:v8h, o1:v8h => emit 4, 0x6E604800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 clz v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_clz_v2s_128 neon
+@given a0, a1, b0, b1
+@when clz v1.2s, v2.2s
+@ensure lanes("low64_unary_clz", 32)
 rule clz o0:v2s, o1:v2s => emit 4, 0x2EA04800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CLZ_advsimd, CLZ_asimdmisc_R)"
 @property llvm_clz_v4s_v4s bytes
@@ -7041,6 +7477,10 @@ end
 @oracle llvm-a64 cnt v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_cnt_v8b_128 neon
+@given a0, a1, b0, b1
+@when cnt v1.8b, v2.8b
+@ensure lanes("low64_unary_cnt", 8)
 rule cnt o0:v8b, o1:v8b => emit 4, 0x0E205800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (CNT_advsimd, CNT_asimdmisc_R)"
 @property llvm_cnt_v16b_v16b bytes
@@ -7078,7 +7518,29 @@ rule eor3 o0:v16b, o1:v16b, o2:v16b, o3:v16b => emit 4, 0xCE000000 | (o0 & 0x1F)
 @oracle llvm-a64 eor v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_eor_v8b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when eor v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_eor", 8)
+@property run_eor_v8b_neon_d2_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when eor v2.8b, v1.8b, v2.8b
+@ensure lanes("low64_eor", 8)
+@property run_eor_v8b_neon_d3_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when eor v3.8b, v1.8b, v2.8b
+@ensure lanes("low64_eor", 8)
 rule eor o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a ^ b
+    o0 = lo
+    fregh[idx(o0)] = 0
+end
 @from "Arm ARM A64 (EOR_advsimd, EOR_asimdsame_only)"
 @property llvm_eor_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -7232,6 +7694,10 @@ rule fabs o0:v8h, o1:v8h => emit 4, 0x4EF8F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5
 @oracle llvm-a64 fabs v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fabs_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fabs v1.2s, v2.2s
+@ensure lanes("low64_fp_src_abs", 32)
 rule fabs o0:v2s, o1:v2s => emit 4, 0x0EA0F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FABS_advsimd, FABS_asimdmisc_R)"
 @property llvm_fabs_v4s_v4s bytes
@@ -7479,6 +7945,10 @@ rule fadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E401400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fadd v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fadd_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fadd v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_add", 32)
 rule fadd o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0E20D400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FADD_advsimd, FADD_asimdsame_only)"
 @property llvm_fadd_v4s_v4s_v4s bytes
@@ -7959,6 +8429,10 @@ rule fcvtas o0:v8h, o1:v8h => emit 4, 0x4E79C800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtas v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtas_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtas v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_s4", 32)
 rule fcvtas o0:v2s, o1:v2s => emit 4, 0x0E21C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTAS_advsimd, FCVTAS_asimdmisc_R)"
 @property llvm_fcvtas_v4s_v4s bytes
@@ -8047,6 +8521,10 @@ rule fcvtau o0:v8h, o1:v8h => emit 4, 0x6E79C800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtau v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtau_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtau v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_u4", 32)
 rule fcvtau o0:v2s, o1:v2s => emit 4, 0x2E21C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTAU_advsimd, FCVTAU_asimdmisc_R)"
 @property llvm_fcvtau_v4s_v4s bytes
@@ -8175,6 +8653,10 @@ rule fcvtms o0:v8h, o1:v8h => emit 4, 0x4E79B800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtms v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtms_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtms v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_s2", 32)
 rule fcvtms o0:v2s, o1:v2s => emit 4, 0x0E21B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTMS_advsimd, FCVTMS_asimdmisc_R)"
 @property llvm_fcvtms_v4s_v4s bytes
@@ -8263,6 +8745,10 @@ rule fcvtmu o0:v8h, o1:v8h => emit 4, 0x6E79B800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtmu v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtmu_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtmu v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_u2", 32)
 rule fcvtmu o0:v2s, o1:v2s => emit 4, 0x2E21B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTMU_advsimd, FCVTMU_asimdmisc_R)"
 @property llvm_fcvtmu_v4s_v4s bytes
@@ -8391,6 +8877,10 @@ rule fcvtns o0:v8h, o1:v8h => emit 4, 0x4E79A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtns v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtns_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtns v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_s0", 32)
 rule fcvtns o0:v2s, o1:v2s => emit 4, 0x0E21A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTNS_advsimd, FCVTNS_asimdmisc_R)"
 @property llvm_fcvtns_v4s_v4s bytes
@@ -8479,6 +8969,10 @@ rule fcvtnu o0:v8h, o1:v8h => emit 4, 0x6E79A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtnu v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtnu_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtnu v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_u0", 32)
 rule fcvtnu o0:v2s, o1:v2s => emit 4, 0x2E21A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTNU_advsimd, FCVTNU_asimdmisc_R)"
 @property llvm_fcvtnu_v4s_v4s bytes
@@ -8567,6 +9061,10 @@ rule fcvtps o0:v8h, o1:v8h => emit 4, 0x4EF9A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtps v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtps_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtps v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_s3", 32)
 rule fcvtps o0:v2s, o1:v2s => emit 4, 0x0EA1A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTPS_advsimd, FCVTPS_asimdmisc_R)"
 @property llvm_fcvtps_v4s_v4s bytes
@@ -8655,6 +9153,10 @@ rule fcvtpu o0:v8h, o1:v8h => emit 4, 0x6EF9A800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtpu v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtpu_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtpu v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_u3", 32)
 rule fcvtpu o0:v2s, o1:v2s => emit 4, 0x2EA1A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTPU_advsimd, FCVTPU_asimdmisc_R)"
 @property llvm_fcvtpu_v4s_v4s bytes
@@ -8773,6 +9275,10 @@ rule fcvtzs o0:v8h, o1:v8h => emit 4, 0x4EF9B800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtzs v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtzs_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtzs v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_s1", 32)
 rule fcvtzs o0:v2s, o1:v2s => emit 4, 0x0EA1B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTZS_advsimd_int, FCVTZS_asimdmisc_R)"
 @property llvm_fcvtzs_v4s_v4s bytes
@@ -8861,6 +9367,10 @@ rule fcvtzu o0:v8h, o1:v8h => emit 4, 0x6EF9B800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 fcvtzu v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fcvtzu_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fcvtzu v1.2s, v2.2s
+@ensure lanes("low64_fp_src_to_u1", 32)
 rule fcvtzu o0:v2s, o1:v2s => emit 4, 0x2EA1B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FCVTZU_advsimd_int, FCVTZU_asimdmisc_R)"
 @property llvm_fcvtzu_v4s_v4s bytes
@@ -8942,6 +9452,10 @@ rule fdiv o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E403C00 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fdiv v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fdiv_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fdiv v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_div", 32)
 rule fdiv o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2E20FC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FDIV_advsimd, FDIV_asimdsame_only)"
 @property llvm_fdiv_v4s_v4s_v4s bytes
@@ -9028,6 +9542,10 @@ rule fmax o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E403400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fmax v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fmax_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fmax v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_max", 32)
 rule fmax o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0E20F400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FMAX_advsimd, FMAX_asimdsame_only)"
 @property llvm_fmax_v4s_v4s_v4s bytes
@@ -9102,6 +9620,10 @@ rule fmaxnm o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E400400 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 fmaxnm v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fmaxnm_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fmaxnm v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_armmax", 32)
 rule fmaxnm o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0E20C400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FMAXNM_advsimd, FMAXNM_asimdsame_only)"
 @property llvm_fmaxnm_v4s_v4s_v4s bytes
@@ -9346,6 +9868,10 @@ rule fmin o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4EC03400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fmin v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fmin_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fmin v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_min", 32)
 rule fmin o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA0F400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FMIN_advsimd, FMIN_asimdsame_only)"
 @property llvm_fmin_v4s_v4s_v4s bytes
@@ -9420,6 +9946,10 @@ rule fminnm o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4EC00400 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 fminnm v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fminnm_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fminnm v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_armmin", 32)
 rule fminnm o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA0C400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FMINNM_advsimd, FMINNM_asimdsame_only)"
 @property llvm_fminnm_v4s_v4s_v4s bytes
@@ -9880,6 +10410,10 @@ rule fmul o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E401C00 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fmul v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fmul_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fmul v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_mul", 32)
 rule fmul o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2E20DC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FMUL_advsimd_vec, FMUL_asimdsame_only)"
 @property llvm_fmul_v4s_v4s_v4s bytes
@@ -10039,6 +10573,10 @@ rule fneg o0:v8h, o1:v8h => emit 4, 0x6EF8F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5
 @oracle llvm-a64 fneg v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fneg_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fneg v1.2s, v2.2s
+@ensure lanes("low64_fp_src_neg", 32)
 rule fneg o0:v2s, o1:v2s => emit 4, 0x2EA0F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FNEG_advsimd, FNEG_asimdmisc_R)"
 @property llvm_fneg_v4s_v4s bytes
@@ -10460,6 +10998,10 @@ rule frinta o0:v8h, o1:v8h => emit 4, 0x6E798800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 frinta v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_frinta_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when frinta v1.2s, v2.2s
+@ensure lanes("low64_fp_src_round4", 32)
 rule frinta o0:v2s, o1:v2s => emit 4, 0x2E218800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FRINTA_advsimd, FRINTA_asimdmisc_R)"
 @property llvm_frinta_v4s_v4s bytes
@@ -10588,6 +11130,10 @@ rule frintm o0:v8h, o1:v8h => emit 4, 0x4E799800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 frintm v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_frintm_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when frintm v1.2s, v2.2s
+@ensure lanes("low64_fp_src_round2", 32)
 rule frintm o0:v2s, o1:v2s => emit 4, 0x0E219800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FRINTM_advsimd, FRINTM_asimdmisc_R)"
 @property llvm_frintm_v4s_v4s bytes
@@ -10656,6 +11202,10 @@ rule frintn o0:v8h, o1:v8h => emit 4, 0x4E798800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 frintn v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_frintn_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when frintn v1.2s, v2.2s
+@ensure lanes("low64_fp_src_round0", 32)
 rule frintn o0:v2s, o1:v2s => emit 4, 0x0E218800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FRINTN_advsimd, FRINTN_asimdmisc_R)"
 @property llvm_frintn_v4s_v4s bytes
@@ -10724,6 +11274,10 @@ rule frintp o0:v8h, o1:v8h => emit 4, 0x4EF98800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 frintp v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_frintp_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when frintp v1.2s, v2.2s
+@ensure lanes("low64_fp_src_round3", 32)
 rule frintp o0:v2s, o1:v2s => emit 4, 0x0EA18800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FRINTP_advsimd, FRINTP_asimdmisc_R)"
 @property llvm_frintp_v4s_v4s bytes
@@ -10852,6 +11406,10 @@ rule frintz o0:v8h, o1:v8h => emit 4, 0x4EF99800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 frintz v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_frintz_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when frintz v1.2s, v2.2s
+@ensure lanes("low64_fp_src_round1", 32)
 rule frintz o0:v2s, o1:v2s => emit 4, 0x0EA19800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FRINTZ_advsimd, FRINTZ_asimdmisc_R)"
 @property llvm_frintz_v4s_v4s bytes
@@ -11088,6 +11646,10 @@ rule fsqrt o0:v8h, o1:v8h => emit 4, 0x6EF9F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 fsqrt v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fsqrt_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fsqrt v1.2s, v2.2s
+@ensure lanes("low64_fp_src_sqrt", 32)
 rule fsqrt o0:v2s, o1:v2s => emit 4, 0x2EA1F800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (FSQRT_advsimd, FSQRT_asimdmisc_R)"
 @property llvm_fsqrt_v4s_v4s bytes
@@ -11159,6 +11721,10 @@ rule fsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4EC01400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 fsub v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_fsub_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when fsub v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_fp_sub", 32)
 rule fsub o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA0D400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (FSUB_advsimd, FSUB_asimdsame_only)"
 @property llvm_fsub_v4s_v4s_v4s bytes
@@ -11641,6 +12207,10 @@ end
 @oracle llvm-a64 neg v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_neg_v8b_128 neon
+@given a0, a1, b0, b1
+@when neg v1.8b, v2.8b
+@ensure lanes("low64_unary_neg", 8)
 rule neg o0:v8b, o1:v8b => emit 4, 0x2E20B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (NEG_advsimd, NEG_asimdmisc_R)"
 @property llvm_neg_v16b_v16b bytes
@@ -11665,6 +12235,10 @@ rule neg o0:v16b, o1:v16b => emit 4, 0x6E20B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 neg v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_neg_v4h_128 neon
+@given a0, a1, b0, b1
+@when neg v1.4h, v2.4h
+@ensure lanes("low64_unary_neg", 16)
 rule neg o0:v4h, o1:v4h => emit 4, 0x2E60B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (NEG_advsimd, NEG_asimdmisc_R)"
 @property llvm_neg_v8h_v8h bytes
@@ -11689,6 +12263,10 @@ rule neg o0:v8h, o1:v8h => emit 4, 0x6E60B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 neg v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_neg_v2s_128 neon
+@given a0, a1, b0, b1
+@when neg v1.2s, v2.2s
+@ensure lanes("low64_unary_neg", 32)
 rule neg o0:v2s, o1:v2s => emit 4, 0x2EA0B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (NEG_advsimd, NEG_asimdmisc_R)"
 @property llvm_neg_v4s_v4s bytes
@@ -11727,6 +12305,10 @@ rule neg o0:v2d, o1:v2d => emit 4, 0x6EE0B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @oracle llvm-a64 not v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_not_v8b_128 neon
+@given a0, a1, b0, b1
+@when not v1.8b, v2.8b
+@ensure lanes("low64_unary_not", 8)
 rule not o0:v8b, o1:v8b => emit 4, 0x2E205800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (NOT_advsimd, NOT_asimdmisc_R)"
 @property llvm_not_v16b_v16b bytes
@@ -11752,7 +12334,29 @@ rule not o0:v16b, o1:v16b => emit 4, 0x6E205800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 orn v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_orn_v8b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orn v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_orn", 8)
+@property run_orn_v8b_neon_d2_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orn v2.8b, v1.8b, v2.8b
+@ensure lanes("low64_orn", 8)
+@property run_orn_v8b_neon_d3_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orn v3.8b, v1.8b, v2.8b
+@ensure lanes("low64_orn", 8)
 rule orn o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EE01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a | ~b
+    o0 = lo
+    fregh[idx(o0)] = 0
+end
 @from "Arm ARM A64 (ORN_advsimd, ORN_asimdsame_only)"
 @property llvm_orn_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -11799,7 +12403,29 @@ end
 @oracle llvm-a64 orr v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_orr_v8b_neon_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orr v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_orr", 8)
+@property run_orr_v8b_neon_d2_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orr v2.8b, v1.8b, v2.8b
+@ensure lanes("low64_orr", 8)
+@property run_orr_v8b_neon_d3_128 neon
+@prove lanes
+@given a0, a1, b0, b1
+@when orr v3.8b, v1.8b, v2.8b
+@ensure lanes("low64_orr", 8)
 rule orr o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EA01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    a = o1
+    b = o2
+    lo = a | b
+    o0 = lo
+    fregh[idx(o0)] = 0
+end
 @from "Arm ARM A64 (ORR_advsimd_reg, ORR_asimdsame_only)"
 @property llvm_orr_v16b_v16b_v16b bytes
 @given n0:u8, n1:u8, n2:u8
@@ -12078,6 +12704,10 @@ rule rax1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0xCE608C00 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 rbit v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_rbit_v8b_128 neon
+@given a0, a1, b0, b1
+@when rbit v1.8b, v2.8b
+@ensure lanes("low64_unary_rbit", 8)
 rule rbit o0:v8b, o1:v8b => emit 4, 0x2E605800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (RBIT_advsimd, RBIT_asimdmisc_R)"
 @property llvm_rbit_v16b_v16b bytes
@@ -12102,6 +12732,10 @@ rule rbit o0:v16b, o1:v16b => emit 4, 0x6E605800 | (o0 & 0x1F) | ((o1 & 0x1F) <<
 @oracle llvm-a64 rev16 v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_rev16_v8b_128 neon
+@given a0, a1, b0, b1
+@when rev16 v1.8b, v2.8b
+@ensure lanes("low64_unary_rev16", 8)
 rule rev16 o0:v8b, o1:v8b => emit 4, 0x0E201800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV16_advsimd, REV16_asimdmisc_R)"
 @property llvm_rev16_v16b_v16b bytes
@@ -12126,6 +12760,10 @@ rule rev16 o0:v16b, o1:v16b => emit 4, 0x4E201800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 rev32 v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_rev32_v8b_128 neon
+@given a0, a1, b0, b1
+@when rev32 v1.8b, v2.8b
+@ensure lanes("low64_unary_rev32", 8)
 rule rev32 o0:v8b, o1:v8b => emit 4, 0x2E200800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV32_advsimd, REV32_asimdmisc_R)"
 @property llvm_rev32_v16b_v16b bytes
@@ -12150,6 +12788,10 @@ rule rev32 o0:v16b, o1:v16b => emit 4, 0x6E200800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 rev32 v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_rev32_v4h_128 neon
+@given a0, a1, b0, b1
+@when rev32 v1.4h, v2.4h
+@ensure lanes("low64_unary_rev32", 16)
 rule rev32 o0:v4h, o1:v4h => emit 4, 0x2E600800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV32_advsimd, REV32_asimdmisc_R)"
 @property llvm_rev32_v8h_v8h bytes
@@ -12174,6 +12816,10 @@ rule rev32 o0:v8h, o1:v8h => emit 4, 0x6E600800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 rev64 v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_rev64_v8b_128 neon
+@given a0, a1, b0, b1
+@when rev64 v1.8b, v2.8b
+@ensure lanes("low64_unary_rev64", 8)
 rule rev64 o0:v8b, o1:v8b => emit 4, 0x0E200800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV64_advsimd, REV64_asimdmisc_R)"
 @property llvm_rev64_v16b_v16b bytes
@@ -12198,6 +12844,10 @@ rule rev64 o0:v16b, o1:v16b => emit 4, 0x4E200800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 rev64 v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_rev64_v4h_128 neon
+@given a0, a1, b0, b1
+@when rev64 v1.4h, v2.4h
+@ensure lanes("low64_unary_rev64", 16)
 rule rev64 o0:v4h, o1:v4h => emit 4, 0x0E600800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV64_advsimd, REV64_asimdmisc_R)"
 @property llvm_rev64_v8h_v8h bytes
@@ -12222,6 +12872,10 @@ rule rev64 o0:v8h, o1:v8h => emit 4, 0x4E600800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 rev64 v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_rev64_v2s_128 neon
+@given a0, a1, b0, b1
+@when rev64 v1.2s, v2.2s
+@ensure lanes("low64_unary_rev64", 32)
 rule rev64 o0:v2s, o1:v2s => emit 4, 0x0EA00800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (REV64_advsimd, REV64_asimdmisc_R)"
 @property llvm_rev64_v4s_v4s bytes
@@ -13711,6 +14365,10 @@ rule scvtf o0:v8h, o1:v8h => emit 4, 0x4E79D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 scvtf v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_scvtf_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when scvtf v1.2s, v2.2s
+@ensure lanes("low64_fp_src_from_s", 32)
 rule scvtf o0:v2s, o1:v2s => emit 4, 0x0E21D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SCVTF_advsimd_int, SCVTF_asimdmisc_R)"
 @property llvm_scvtf_v4s_v4s bytes
@@ -16545,6 +17203,10 @@ rule sqabs o0:freg, o1:freg => emit 4, 0x5EE07800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 sqabs v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqabs_v8b_128 neon
+@given a0, a1, b0, b1
+@when sqabs v1.8b, v2.8b
+@ensure lanes("low64_unary_sqabs", 8)
 rule sqabs o0:v8b, o1:v8b => emit 4, 0x0E207800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQABS_advsimd, SQABS_asimdmisc_R)"
 @property llvm_sqabs_v16b_v16b bytes
@@ -16569,6 +17231,10 @@ rule sqabs o0:v16b, o1:v16b => emit 4, 0x4E207800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 sqabs v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqabs_v4h_128 neon
+@given a0, a1, b0, b1
+@when sqabs v1.4h, v2.4h
+@ensure lanes("low64_unary_sqabs", 16)
 rule sqabs o0:v4h, o1:v4h => emit 4, 0x0E607800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQABS_advsimd, SQABS_asimdmisc_R)"
 @property llvm_sqabs_v8h_v8h bytes
@@ -16593,6 +17259,10 @@ rule sqabs o0:v8h, o1:v8h => emit 4, 0x4E607800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 sqabs v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqabs_v2s_128 neon
+@given a0, a1, b0, b1
+@when sqabs v1.2s, v2.2s
+@ensure lanes("low64_unary_sqabs", 32)
 rule sqabs o0:v2s, o1:v2s => emit 4, 0x0EA07800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQABS_advsimd, SQABS_asimdmisc_R)"
 @property llvm_sqabs_v4s_v4s bytes
@@ -16676,6 +17346,10 @@ rule sqadd o0:freg, o1:freg, o2:freg => emit 4, 0x5EE00C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqadd v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqadd_v8b_neon_128 neon
+@given a0, a1, b0, b1
+@when sqadd v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_sqadd", 8)
 rule sqadd o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E200C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQADD_advsimd, SQADD_asimdsame_only)"
 @property llvm_sqadd_v16b_v16b_v16b bytes
@@ -16702,6 +17376,10 @@ rule sqadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E200C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqadd v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqadd_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when sqadd v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_sqadd", 16)
 rule sqadd o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E600C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQADD_advsimd, SQADD_asimdsame_only)"
 @property llvm_sqadd_v8h_v8h_v8h bytes
@@ -16728,6 +17406,10 @@ rule sqadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E600C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqadd v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqadd_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when sqadd v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_sqadd", 32)
 rule sqadd o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA00C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQADD_advsimd, SQADD_asimdsame_only)"
 @property llvm_sqadd_v4s_v4s_v4s bytes
@@ -16923,6 +17605,10 @@ rule sqdmulh o0:sreg, o1:sreg, o2:sreg => emit 4, 0x5EA0B400 | (o0 & 0x1F) | ((o
 @oracle llvm-a64 sqdmulh v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqdmulh_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when sqdmulh v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_sqdmulh", 16)
 rule sqdmulh o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E60B400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQDMULH_advsimd_vec, SQDMULH_asimdsame_only)"
 @property llvm_sqdmulh_v8h_v8h_v8h bytes
@@ -16949,6 +17635,10 @@ rule sqdmulh o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60B400 | (o0 & 0x1F) | ((o1 &
 @oracle llvm-a64 sqdmulh v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqdmulh_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when sqdmulh v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_sqdmulh", 32)
 rule sqdmulh o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA0B400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQDMULH_advsimd_vec, SQDMULH_asimdsame_only)"
 @property llvm_sqdmulh_v4s_v4s_v4s bytes
@@ -17080,6 +17770,10 @@ rule sqneg o0:freg, o1:freg => emit 4, 0x7EE07800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 sqneg v{n0}.8b, v{n1}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqneg_v8b_128 neon
+@given a0, a1, b0, b1
+@when sqneg v1.8b, v2.8b
+@ensure lanes("low64_unary_sqneg", 8)
 rule sqneg o0:v8b, o1:v8b => emit 4, 0x2E207800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQNEG_advsimd, SQNEG_asimdmisc_R)"
 @property llvm_sqneg_v16b_v16b bytes
@@ -17104,6 +17798,10 @@ rule sqneg o0:v16b, o1:v16b => emit 4, 0x6E207800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @oracle llvm-a64 sqneg v{n0}.4h, v{n1}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqneg_v4h_128 neon
+@given a0, a1, b0, b1
+@when sqneg v1.4h, v2.4h
+@ensure lanes("low64_unary_sqneg", 16)
 rule sqneg o0:v4h, o1:v4h => emit 4, 0x2E607800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQNEG_advsimd, SQNEG_asimdmisc_R)"
 @property llvm_sqneg_v8h_v8h bytes
@@ -17128,6 +17826,10 @@ rule sqneg o0:v8h, o1:v8h => emit 4, 0x6E607800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 sqneg v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqneg_v2s_128 neon
+@given a0, a1, b0, b1
+@when sqneg v1.2s, v2.2s
+@ensure lanes("low64_unary_sqneg", 32)
 rule sqneg o0:v2s, o1:v2s => emit 4, 0x2EA07800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (SQNEG_advsimd, SQNEG_asimdmisc_R)"
 @property llvm_sqneg_v4s_v4s bytes
@@ -17321,6 +18023,10 @@ rule sqrdmulh o0:sreg, o1:sreg, o2:sreg => emit 4, 0x7EA0B400 | (o0 & 0x1F) | ((
 @oracle llvm-a64 sqrdmulh v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqrdmulh_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when sqrdmulh v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_sqrdmulh", 16)
 rule sqrdmulh o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E60B400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRDMULH_advsimd_vec, SQRDMULH_asimdsame_only)"
 @property llvm_sqrdmulh_v8h_v8h_v8h bytes
@@ -17347,6 +18053,10 @@ rule sqrdmulh o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E60B400 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqrdmulh v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqrdmulh_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when sqrdmulh v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_sqrdmulh", 32)
 rule sqrdmulh o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA0B400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRDMULH_advsimd_vec, SQRDMULH_asimdsame_only)"
 @property llvm_sqrdmulh_v4s_v4s_v4s bytes
@@ -17417,6 +18127,10 @@ rule sqrshl o0:freg, o1:freg, o2:freg => emit 4, 0x5EE05C00 | (o0 & 0x1F) | ((o1
 @oracle llvm-a64 sqrshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_sqrshl", 8)
 rule sqrshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E205C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v16b_v16b_v16b bytes
@@ -17428,6 +18142,10 @@ rule sqrshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E205C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 sqrshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_sqrshl", 8)
 rule sqrshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E205C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v4h_v4h_v4h bytes
@@ -17439,6 +18157,10 @@ rule sqrshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E205C00 | (o0 & 0x1F) | ((o1
 @oracle llvm-a64 sqrshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_sqrshl", 16)
 rule sqrshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E605C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v8h_v8h_v8h bytes
@@ -17450,6 +18172,10 @@ rule sqrshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E605C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 sqrshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_sqrshl", 16)
 rule sqrshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E605C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v2s_v2s_v2s bytes
@@ -17461,6 +18187,10 @@ rule sqrshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E605C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 sqrshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_sqrshl", 32)
 rule sqrshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v4s_v4s_v4s bytes
@@ -17472,6 +18202,10 @@ rule sqrshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA05C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 sqrshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_sqrshl", 32)
 rule sqrshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQRSHL_advsimd, SQRSHL_asimdsame_only)"
 @property llvm_sqrshl_v2d_v2d_v2d bytes
@@ -17483,6 +18217,10 @@ rule sqrshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA05C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 sqrshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_sqrshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when sqrshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_sqrshl", 64)
 rule sqrshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asisdsame_only)"
 @property llvm_sqshl_breg_breg_breg bytes
@@ -17538,6 +18276,10 @@ rule sqshl o0:freg, o1:freg, o2:freg => emit 4, 0x5EE04C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_sqshl", 8)
 rule sqshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E204C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v16b_v16b_v16b bytes
@@ -17549,6 +18291,10 @@ rule sqshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E204C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_sqshl", 8)
 rule sqshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E204C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v4h_v4h_v4h bytes
@@ -17560,6 +18306,10 @@ rule sqshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E204C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_sqshl", 16)
 rule sqshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E604C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v8h_v8h_v8h bytes
@@ -17571,6 +18321,10 @@ rule sqshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E604C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_sqshl", 16)
 rule sqshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E604C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v2s_v2s_v2s bytes
@@ -17582,6 +18336,10 @@ rule sqshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E604C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_sqshl", 32)
 rule sqshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v4s_v4s_v4s bytes
@@ -17593,6 +18351,10 @@ rule sqshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA04C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_sqshl", 32)
 rule sqshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSHL_advsimd_reg, SQSHL_asimdsame_only)"
 @property llvm_sqshl_v2d_v2d_v2d bytes
@@ -17604,6 +18366,10 @@ rule sqshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA04C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_sqshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when sqshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_sqshl", 64)
 rule sqshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSUB_advsimd, SQSUB_asisdsame_only)"
 @property llvm_sqsub_breg_breg_breg bytes
@@ -17659,6 +18425,10 @@ rule sqsub o0:freg, o1:freg, o2:freg => emit 4, 0x5EE02C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqsub v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sqsub_v8b_neon_128 neon
+@given a0, a1, b0, b1
+@when sqsub v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_sqsub", 8)
 rule sqsub o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E202C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSUB_advsimd, SQSUB_asimdsame_only)"
 @property llvm_sqsub_v16b_v16b_v16b bytes
@@ -17685,6 +18455,10 @@ rule sqsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E202C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 sqsub v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sqsub_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when sqsub v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_sqsub", 16)
 rule sqsub o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E602C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSUB_advsimd, SQSUB_asimdsame_only)"
 @property llvm_sqsub_v8h_v8h_v8h bytes
@@ -17711,6 +18485,10 @@ rule sqsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E602C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 sqsub v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sqsub_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when sqsub v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_sqsub", 32)
 rule sqsub o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA02C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SQSUB_advsimd, SQSUB_asimdsame_only)"
 @property llvm_sqsub_v4s_v4s_v4s bytes
@@ -18362,6 +19140,10 @@ rule srshl o0:freg, o1:freg, o2:freg => emit 4, 0x5EE05400 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 srshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_srshl", 8)
 rule srshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E205400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v16b_v16b_v16b bytes
@@ -18373,6 +19155,10 @@ rule srshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E205400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 srshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_srshl", 8)
 rule srshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E205400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v4h_v4h_v4h bytes
@@ -18384,6 +19170,10 @@ rule srshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E205400 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 srshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_srshl", 16)
 rule srshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E605400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v8h_v8h_v8h bytes
@@ -18395,6 +19185,10 @@ rule srshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E605400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 srshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_srshl", 16)
 rule srshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E605400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v2s_v2s_v2s bytes
@@ -18406,6 +19200,10 @@ rule srshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E605400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 srshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_srshl", 32)
 rule srshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v4s_v4s_v4s bytes
@@ -18417,6 +19215,10 @@ rule srshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA05400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 srshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_srshl", 32)
 rule srshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SRSHL_advsimd, SRSHL_asimdsame_only)"
 @property llvm_srshl_v2d_v2d_v2d bytes
@@ -18428,6 +19230,10 @@ rule srshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA05400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 srshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_srshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when srshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_srshl", 64)
 rule srshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asisdsame_only)"
 @property llvm_sshl_freg_freg_freg bytes
@@ -18450,6 +19256,10 @@ rule sshl o0:freg, o1:freg, o2:freg => emit 4, 0x5EE04400 | (o0 & 0x1F) | ((o1 &
 @oracle llvm-a64 sshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_sshl", 8)
 rule sshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E204400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v16b_v16b_v16b bytes
@@ -18461,6 +19271,10 @@ rule sshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E204400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 sshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_sshl", 8)
 rule sshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E204400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v4h_v4h_v4h bytes
@@ -18472,6 +19286,10 @@ rule sshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E204400 | (o0 & 0x1F) | ((o1 &
 @oracle llvm-a64 sshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_sshl", 16)
 rule sshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E604400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v8h_v8h_v8h bytes
@@ -18483,6 +19301,10 @@ rule sshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E604400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 sshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_sshl", 16)
 rule sshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E604400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v2s_v2s_v2s bytes
@@ -18494,6 +19316,10 @@ rule sshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E604400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 sshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_sshl", 32)
 rule sshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v4s_v4s_v4s bytes
@@ -18505,6 +19331,10 @@ rule sshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA04400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 sshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_sshl", 32)
 rule sshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSHL_advsimd, SSHL_asimdsame_only)"
 @property llvm_sshl_v2d_v2d_v2d bytes
@@ -18516,6 +19346,10 @@ rule sshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA04400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 sshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_sshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when sshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_sshl", 64)
 rule sshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SSUBL_advsimd, SSUBL_asimddiff_L)"
 @property llvm_ssubl_v8h_v8b_v8b bytes
@@ -21278,6 +22112,10 @@ rule ucvtf o0:v8h, o1:v8h => emit 4, 0x6E79D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @oracle llvm-a64 ucvtf v{n0}.2s, v{n1}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_ucvtf_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when ucvtf v1.2s, v2.2s
+@ensure lanes("low64_fp_src_from_u", 32)
 rule ucvtf o0:v2s, o1:v2s => emit 4, 0x2E21D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (UCVTF_advsimd_int, UCVTF_asimdmisc_R)"
 @property llvm_ucvtf_v4s_v4s bytes
@@ -23922,6 +24760,10 @@ rule uqadd o0:freg, o1:freg, o2:freg => emit 4, 0x7EE00C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqadd v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_uqadd_v8b_neon_128 neon
+@given a0, a1, b0, b1
+@when uqadd v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_uqadd", 8)
 rule uqadd o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E200C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQADD_advsimd, UQADD_asimdsame_only)"
 @property llvm_uqadd_v16b_v16b_v16b bytes
@@ -23948,6 +24790,10 @@ rule uqadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E200C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqadd v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_uqadd_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when uqadd v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_uqadd", 16)
 rule uqadd o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E600C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQADD_advsimd, UQADD_asimdsame_only)"
 @property llvm_uqadd_v8h_v8h_v8h bytes
@@ -23974,6 +24820,10 @@ rule uqadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E600C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqadd v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_uqadd_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when uqadd v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_uqadd", 32)
 rule uqadd o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA00C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQADD_advsimd, UQADD_asimdsame_only)"
 @property llvm_uqadd_v4s_v4s_v4s bytes
@@ -24059,6 +24909,10 @@ rule uqrshl o0:freg, o1:freg, o2:freg => emit 4, 0x7EE05C00 | (o0 & 0x1F) | ((o1
 @oracle llvm-a64 uqrshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_uqrshl", 8)
 rule uqrshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E205C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v16b_v16b_v16b bytes
@@ -24070,6 +24924,10 @@ rule uqrshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E205C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 uqrshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_uqrshl", 8)
 rule uqrshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E205C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v4h_v4h_v4h bytes
@@ -24081,6 +24939,10 @@ rule uqrshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E205C00 | (o0 & 0x1F) | ((o1
 @oracle llvm-a64 uqrshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_uqrshl", 16)
 rule uqrshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E605C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v8h_v8h_v8h bytes
@@ -24092,6 +24954,10 @@ rule uqrshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E605C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 uqrshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_uqrshl", 16)
 rule uqrshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E605C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v2s_v2s_v2s bytes
@@ -24103,6 +24969,10 @@ rule uqrshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E605C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 uqrshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_uqrshl", 32)
 rule uqrshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v4s_v4s_v4s bytes
@@ -24114,6 +24984,10 @@ rule uqrshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA05C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 uqrshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_uqrshl", 32)
 rule uqrshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQRSHL_advsimd, UQRSHL_asimdsame_only)"
 @property llvm_uqrshl_v2d_v2d_v2d bytes
@@ -24125,6 +24999,10 @@ rule uqrshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA05C00 | (o0 & 0x1F) | ((o1 & 
 @oracle llvm-a64 uqrshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_uqrshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when uqrshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_uqrshl", 64)
 rule uqrshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE05C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asisdsame_only)"
 @property llvm_uqshl_breg_breg_breg bytes
@@ -24180,6 +25058,10 @@ rule uqshl o0:freg, o1:freg, o2:freg => emit 4, 0x7EE04C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_uqshl", 8)
 rule uqshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v16b_v16b_v16b bytes
@@ -24191,6 +25073,10 @@ rule uqshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_uqshl", 8)
 rule uqshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E204C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v4h_v4h_v4h bytes
@@ -24202,6 +25088,10 @@ rule uqshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E204C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_uqshl", 16)
 rule uqshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E604C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v8h_v8h_v8h bytes
@@ -24213,6 +25103,10 @@ rule uqshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E604C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_uqshl", 16)
 rule uqshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E604C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v2s_v2s_v2s bytes
@@ -24224,6 +25118,10 @@ rule uqshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E604C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_uqshl", 32)
 rule uqshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v4s_v4s_v4s bytes
@@ -24235,6 +25133,10 @@ rule uqshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA04C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_uqshl", 32)
 rule uqshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSHL_advsimd_reg, UQSHL_asimdsame_only)"
 @property llvm_uqshl_v2d_v2d_v2d bytes
@@ -24246,6 +25148,10 @@ rule uqshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA04C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_uqshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when uqshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_uqshl", 64)
 rule uqshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE04C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSUB_advsimd, UQSUB_asisdsame_only)"
 @property llvm_uqsub_breg_breg_breg bytes
@@ -24301,6 +25207,10 @@ rule uqsub o0:freg, o1:freg, o2:freg => emit 4, 0x7EE02C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqsub v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_uqsub_v8b_neon_128 neon
+@given a0, a1, b0, b1
+@when uqsub v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_uqsub", 8)
 rule uqsub o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E202C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSUB_advsimd, UQSUB_asimdsame_only)"
 @property llvm_uqsub_v16b_v16b_v16b bytes
@@ -24327,6 +25237,10 @@ rule uqsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E202C00 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 uqsub v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_uqsub_v4h_neon_128 neon
+@given a0, a1, b0, b1
+@when uqsub v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_uqsub", 16)
 rule uqsub o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E602C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSUB_advsimd, UQSUB_asimdsame_only)"
 @property llvm_uqsub_v8h_v8h_v8h bytes
@@ -24353,6 +25267,10 @@ rule uqsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E602C00 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 uqsub v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_uqsub_v2s_neon_128 neon
+@given a0, a1, b0, b1
+@when uqsub v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_uqsub", 32)
 rule uqsub o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA02C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (UQSUB_advsimd, UQSUB_asimdsame_only)"
 @property llvm_uqsub_v4s_v4s_v4s bytes
@@ -24874,6 +25792,10 @@ rule urshl o0:freg, o1:freg, o2:freg => emit 4, 0x7EE05400 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 urshl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_urshl", 8)
 rule urshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E205400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v16b_v16b_v16b bytes
@@ -24885,6 +25807,10 @@ rule urshl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E205400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 urshl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_urshl", 8)
 rule urshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E205400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v4h_v4h_v4h bytes
@@ -24896,6 +25822,10 @@ rule urshl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E205400 | (o0 & 0x1F) | ((o1 
 @oracle llvm-a64 urshl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_urshl", 16)
 rule urshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E605400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v8h_v8h_v8h bytes
@@ -24907,6 +25837,10 @@ rule urshl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E605400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 urshl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_urshl", 16)
 rule urshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E605400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v2s_v2s_v2s bytes
@@ -24918,6 +25852,10 @@ rule urshl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E605400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 urshl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_urshl", 32)
 rule urshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v4s_v4s_v4s bytes
@@ -24929,6 +25867,10 @@ rule urshl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA05400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 urshl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_urshl", 32)
 rule urshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSHL_advsimd, URSHL_asimdsame_only)"
 @property llvm_urshl_v2d_v2d_v2d bytes
@@ -24940,6 +25882,10 @@ rule urshl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA05400 | (o0 & 0x1F) | ((o1 & 0
 @oracle llvm-a64 urshl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_urshl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when urshl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_urshl", 64)
 rule urshl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE05400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (URSQRTE_advsimd, URSQRTE_asimdmisc_R)"
 @property llvm_ursqrte_v2s_v2s bytes
@@ -25004,6 +25950,10 @@ rule ushl o0:freg, o1:freg, o2:freg => emit 4, 0x7EE04400 | (o0 & 0x1F) | ((o1 &
 @oracle llvm-a64 ushl v{n0}.8b, v{n1}.8b, v{n2}.8b
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v8b_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.8b, v1.8b, v2.8b
+@ensure lanes("low64_var_ushl", 8)
 rule ushl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v16b_v16b_v16b bytes
@@ -25015,6 +25965,10 @@ rule ushl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 ushl v{n0}.16b, v{n1}.16b, v{n2}.16b
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v16b_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.16b, v1.16b, v2.16b
+@ensure lanes("var_ushl", 8)
 rule ushl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E204400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v4h_v4h_v4h bytes
@@ -25026,6 +25980,10 @@ rule ushl o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E204400 | (o0 & 0x1F) | ((o1 &
 @oracle llvm-a64 ushl v{n0}.4h, v{n1}.4h, v{n2}.4h
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v4h_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.4h, v1.4h, v2.4h
+@ensure lanes("low64_var_ushl", 16)
 rule ushl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E604400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v8h_v8h_v8h bytes
@@ -25037,6 +25995,10 @@ rule ushl o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E604400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 ushl v{n0}.8h, v{n1}.8h, v{n2}.8h
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v8h_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.8h, v1.8h, v2.8h
+@ensure lanes("var_ushl", 16)
 rule ushl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E604400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v2s_v2s_v2s bytes
@@ -25048,6 +26010,10 @@ rule ushl o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E604400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 ushl v{n0}.2s, v{n1}.2s, v{n2}.2s
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v2s_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.2s, v1.2s, v2.2s
+@ensure lanes("low64_var_ushl", 32)
 rule ushl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v4s_v4s_v4s bytes
@@ -25059,6 +26025,10 @@ rule ushl o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA04400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 ushl v{n0}.4s, v{n1}.4s, v{n2}.4s
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v4s_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.4s, v1.4s, v2.4s
+@ensure lanes("var_ushl", 32)
 rule ushl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USHL_advsimd, USHL_asimdsame_only)"
 @property llvm_ushl_v2d_v2d_v2d bytes
@@ -25070,6 +26040,10 @@ rule ushl o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA04400 | (o0 & 0x1F) | ((o1 & 0x
 @oracle llvm-a64 ushl v{n0}.2d, v{n1}.2d, v{n2}.2d
 @ensure size == 4
 @ensure little == reference
+@property run_ushl_v2d_reg_128 neon
+@given a0, a1, b0, b1
+@when ushl v1.2d, v1.2d, v2.2d
+@ensure lanes("var_ushl", 64)
 rule ushl o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE04400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (USMMLA_advsimd_vec, USMMLA_asimdsame2_G)"
 @property llvm_usmmla_v4s_v16b_v16b bytes

@@ -209,6 +209,10 @@ def main():
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
             shutil.copy(LIB / name, directory)
         check_operand_mutations(directory)
+        # Change only Q. The low lanes still match, but the high word can now be nonzero.
+        short_shift = 'rule ushl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204400'
+        plant(directory, 'a64-simd.run_ushl_v8b_reg_128', short_shift,
+              short_shift.replace('2E20', '6E20'), 'plain: lanes')
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
