@@ -37,10 +37,30 @@ class ExplanationTest(unittest.TestCase):
         self.assertIn('Store', ' '.join(forms['memory_str_64_store'][1]))
         self.assertIn('trap', ' '.join(forms['unmapped_memory_ldr_64_load'][1]))
 
+    def test_runtime_models(self):
+        cases = [
+            ('lanes("full_saddl", 16)', 'signed lanes from the lower half of both inputs'),
+            ('lanes("full_saddl2", 16)', 'signed lanes from the upper half of both inputs'),
+            ('lanes("lsr", 32)', 'capped at the lane width'),
+            ('lanes("shr", 32)', 'modulo the lane width'),
+            ('lanes("fp_src_to_s1", 32)', 'signed integers (toward zero)'),
+            ('result("simd_narrow_i16x8_u", 8)', 'signed 16-bit lanes to the unsigned 8-bit range'),
+            ('result("atomic.cmpxchg", 64)', 'atomic compare and exchange'),
+            ('result("jsge_imm", 64)', 'greater than or equal to the constant −7 as signed integers'),
+        ]
+        for expression, meaning in cases:
+            with self.subTest(expression=expression):
+                src = '@ensure ' + expression
+                line = translate(src, FORWARD)
+                self.assertIn(meaning, line)
+                self.assertEqual(translate(line, REVERSE), src)
+        with self.assertRaisesRegex(ValueError, 'Unknown lane_model'):
+            translate('@ensure lanes("future", 16)', FORWARD)
+
     def test_nested(self):
         src = '@ensure x0 == select(sltu(old(x0), old(x1)), popcount(old(x1)), old(x0) & 5)'
         line = translate(src, FORWARD)
-        self.assertIn('unsigned less-than flag', line)
+        self.assertIn('as unsigned integers, otherwise', line)
         self.assertIn('the value of x0 before execution', line)
         self.assertIn('number of set bits', line)
         self.assertNotIn('old(', line)
@@ -49,7 +69,28 @@ class ExplanationTest(unittest.TestCase):
             translate('@ensure r0 == unrecognized(old(r0))', FORWARD)
         line = translate('@ensure x0 == old(mem1) & 5', FORWARD)
         self.assertNotIn('Load', line)
-        self.assertIn('& 5', line)
+        self.assertIn('bitwise AND', line)
+
+    def test_expression_meanings(self):
+        for expr, phrase in [
+            ('x10 == asr(old(mem1) << 56, 56)', 'Sign-extend the low 8 bits'),
+            ('x10 == asr(old(mem1) << 56, 55)', 'with sign extension'),
+            ('x10 == old(x11) >> 4', 'with zero fill'),
+            ('x10 == high_product(old(x10), old(x11), 1, 0)', 'and unsigned'),
+            ('x0 == select(sltu(old(x0), old(x1)), old(x1), old(x0))', 'larger'),
+            ('taken == 1 ^ sltu(old(x1), old(x2))', 'at least'),
+            ('x0 == fp_to_arm(64, 1, 32, 0, old(x0))', 'toward zero'),
+            ('wasm_bytes("i32.extend16_s") == 1', 'match the WebAssembly encoding'),
+            ('word(0) == (3 << 16) | spirv_opcode("OpIAdd")', 'upper 16 bits'),
+            ('(x2 >> 8) & 0xff == ((old(x0) >> 8) + (old(x1) >> 8)) & 0xff', 'wrapping to 8 bits'),
+            ('rax == (select(sltu((old(rcx) & 255), 32), old(rax) & ((1 << old(rcx)) - 1), old(rax))) & 0xffffffff',
+             'reduced modulo 256'),
+        ]:
+            with self.subTest(expr=expr):
+                source = '@ensure ' + expr
+                line = translate(source, FORWARD)
+                self.assertIn(phrase, line)
+                self.assertEqual(translate(line, REVERSE), source)
 
     def test_website_only(self):
         css = dict(filename='site/assets/verify.css')
