@@ -1,5 +1,4 @@
 """Build an offline property index and fetchable batches of real generator rows."""
-import ast
 import hashlib
 import json
 import os
@@ -11,34 +10,17 @@ from local_checks import select
 from .issues import REPO
 
 from property_report import inputs, verified
-from property_check import Samples, declarations, oracle_pair
+from property_check import Samples, oracle_pair
 from property_invalid import cases
 from .layout import Page
-from .explain import explain
-
-
-def describe(p):
-    lines = [f'assume  {ast.unparse(e)}' for e in p.assume]
-    if p.word_model:
-        lines.append("prove   words " + p.word_model)
-    elif p.prove_lanes:
-        lines.append("prove   lanes")
-    if p.memory:
-        lines.append(f'memory  {p.memory} {p.offset:+d}')
-    lines.extend('when    ' + stmt for stmt in p.when)
-    for label, value in [('branch', p.branch), ('trap', p.trap), ('relative', p.relative),
-                         ('oracle', p.oracle), ('bytes', p.encoding.hex())]:
-        if value:
-            lines.append(f'{label:8}{value}')
-    lines.extend(f'ensure  {ast.unparse(e)}' for e in p.ensure)
-    return '\n'.join(lines)
+from .explain import checked_contracts
 
 
 def catalog(root, rules):
     owners = {(r['file'], r['line']): r for r in rules if r.get('properties')}
     entries = {}
     for file in sorted({file for file, _ in owners}):
-        for p in declarations(root / file):
+        for p, source, sentences in checked_contracts(root / file):
             rule = owners[file, p.line]
             name = max((n for n in rule['properties'] if p.name == n or
                         p.name.startswith(n + '__')), key=len)
@@ -49,10 +31,10 @@ def catalog(root, rules):
             sample = Samples(p, 1)
             rows = sample.generate(32) if sample.names else [()]
             variant = dict(key=p.key, file=file, line=p.line, names=sample.names,
-                           text=describe(p), explanation=explain(p), cases=inputs(rows))
+                           text='\n'.join(source), explanation=sentences, cases=inputs(rows))
             if p.oracle:
                 variant['instructions'] = [oracle_pair(p, sample.names, row) for row in rows]
-            elif len(p.when) <= 3:
+            elif p.name != name and len(p.when) <= 3:
                 variant['steps'] = p.when
             group['variants'].append(variant)
     if len(entries) != sum(len(r['properties']) for r in owners.values()):
