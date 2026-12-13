@@ -57,7 +57,11 @@ Place the annotation group immediately above a rule or shape. Stack groups to ch
 | `@when STATEMENT` | Execute one ordinary assembly statement. Repeat for a sequence. |
 | `@ensure EXPRESSION` | Assert a comparison on the result. Use `old(r)` for an input. Multiple assertions all apply. |
 
-Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions.
+Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions. Signed `sdiv` truncates toward zero and `srem` keeps the dividend’s sign. Results wrap to 64 bits. `<<`, logical `>>` and arithmetic `asr(a, n)` use the low six bits of the count.
+
+Use `slt` and `sltu` for signed and unsigned comparisons that produce 0 or 1. `select(c, a, b)` returns `a` for nonzero `c` and `b` otherwise. `clz`, `ctz` and `popcount` count leading zeros, trailing zeros and set bits. Both zero counts return 64 on zero. `reverse` reverses the bits and `bswap` reverses the bytes.
+
+The native properties cover signed and unsigned division, aliasing, immediate boundaries, narrow writes and extensions, shifts and bit operations. The x64 and A64 comparison sequences consume flags in conditional moves and sets. The existing full-state checks remain responsible for flags that these sequences do not read.
 
 For a multi-statement shape, keep every statement in the group. This example checks aliasing. Both operands of the addition must read the copied value.
 

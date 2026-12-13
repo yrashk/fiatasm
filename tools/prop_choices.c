@@ -25,6 +25,10 @@ void prop_draw(uint64_t *state, unsigned row, unsigned count, uint64_t *out) {
         if (row == 0) v = 0;
         else if (row == 1) v = 1;
         else if (row == 2) v = i ? 3 : 10; /* #185 */
+        else if (row == 3) v = i ? UINT64_MAX : UINT64_C(1) << 63;
+        else if (row == 4) v = i ? 64 : UINT64_MAX;
+        else if (row == 5) v = i ? 63 : UINT64_C(1) << 63;
+        else if (row == 6) v = i ? 65 : INT64_MAX;
         else if (row % 3 == 0) v = edges[(row / 3 - 1 + i) % n];
         else if (row % 3 == 1) v = -edges[v % n];
         else if (i && (v & 7) == 0) v = out[0];

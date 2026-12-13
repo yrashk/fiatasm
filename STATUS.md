@@ -27,7 +27,7 @@ Single source of truth for what is true of the codebase right now. Update this f
 
 ## Rule properties
 
-[`make propertycheck`](docs/PROPERTIES.md) runs 12 properties on native rules, optimizer rules and shapes, and a WebAssembly byte encoder. Ten also check concrete and symbolic meanings. The Linux proof suite runs the checker and its planted failures (#191).
+[`make propertycheck`](docs/PROPERTIES.md) runs 146 native properties, six optimizer properties and a WebAssembly byte property. All 152 properties with meanings check concrete execution and symbolic assertions (#194). The Linux proof suite runs the checker and its planted failures (#191).
 
 ## Lira lowering verification
 

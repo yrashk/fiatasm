@@ -42,6 +42,9 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         (directory / 'gen').symlink_to(LIB / 'gen', target_is_directory=True)
+        shift = 'rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
+        plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
+              'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
         plant(directory, 'x64.add_sum', add, add.replace('0x01', '0x29'),
               'plain: rdi ==', '4829f7', "'rdi': 0, 'rsi': 1")

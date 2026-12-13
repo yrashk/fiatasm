@@ -227,6 +227,11 @@ end
 
 @says "register copy: ORR Xd, XZR, Xs"
 @from "Arm ARM A-profile, C6.2 MOV (register)"
+@property copy
+@given x0, x1
+@when mov x0, x1
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule mov d:reg, s:reg => a.rrr 0xAA000000, d, 31, s
 means d = s
 
@@ -622,6 +627,11 @@ means
 end
 @says "ADD (shifted register), LSL only: the scaled index the overlays emit"
 @from "Arm ARM A-profile, C6.2 ADD (shifted register): 0x8B000000 | (imm6<<10)"
+@property shifted_add
+@given x0, x1
+@when add x0, x0, x1, lsl 63
+@ensure x0 == old(x0) + (old(x1) << 63)
+@ensure x1 == old(x1)
 rule add d:reg, n:reg, m:reg, lsl k
     assert (k >> 6) == 0, "add shift must be 0..63"
     emit 4, 0x8B000000|(m<<16)|((k&63)<<10)|(n<<5)|d
@@ -663,6 +673,10 @@ end
 ; ---- Arithmetic, logic, bitfield and bit ops ----
 
 @from "Arm ARM A-profile, C6.2 ADD (immediate)"
+@property add_immediate
+@given x0
+@when add x0, x0, 4095
+@ensure x0 == old(x0) + 4095
 rule add d:reg, n:reg, v => a.imm 0x91000000, 0x8B000000, d, n, v
 means
     if (v >> 12) == 0
@@ -682,6 +696,10 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 SUB (immediate)"
+@property sub_immediate
+@given x0
+@when sub x0, x0, 4095
+@ensure x0 == old(x0) - 4095
 rule sub d:reg, n:reg, v => a.imm 0xD1000000, 0xCB000000, d, n, v
 means
     if (v >> 12) == 0
@@ -709,32 +727,77 @@ end
 rule add d:reg, n:reg, m:reg => a.rrr 0x8B000000, d, n, m
 means d = n + m
 @from "Arm ARM A-profile, C6.2 SUB (shifted register)"
+@property sub_words
+@given x0, x1
+@when sub x0, x0, x1
+@ensure x0 == old(x0) - old(x1)
+@ensure x1 == old(x1)
 rule sub d:reg, n:reg, m:reg => a.rrr 0xCB000000, d, n, m
 means d = n - m
 @from "Arm ARM A-profile, C6.2 AND (shifted register)"
+@property and_words
+@given x0, x1
+@when and x0, x0, x1
+@ensure x0 == old(x0) & old(x1)
+@ensure x1 == old(x1)
 rule and d:reg, n:reg, m:reg => a.rrr 0x8A000000, d, n, m
 means d = n & m
 @from "Arm ARM A-profile, C6.2 ORR (shifted register)"
+@property orr_words
+@given x0, x1
+@when orr x0, x0, x1
+@ensure x0 == old(x0) | old(x1)
+@ensure x1 == old(x1)
 rule orr d:reg, n:reg, m:reg => a.rrr 0xAA000000, d, n, m
 means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register)"
+@property eor_words
+@given x0, x1
+@when eor x0, x0, x1
+@ensure x0 == old(x0) ^ old(x1)
+@ensure x1 == old(x1)
 rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
 means d = n ^ m
 
 ; 32-bit forms (sf = 0): the result is written zero-extended (`wreg` is `reg[0:32] write zext`)
 @from "Arm ARM A-profile, C6.2 ADD (shifted register), 32-bit"
+@property add_low32
+@given x0, x1
+@when add w0, w0, w1
+@ensure x0 == (old(x0) + old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule add d:wreg, n:wreg, m:wreg => a.rrr 0x0B000000, d, n, m
 means d = n + m
 @from "Arm ARM A-profile, C6.2 SUB (shifted register), 32-bit"
+@property sub_low32
+@given x0, x1
+@when sub w0, w0, w1
+@ensure x0 == (old(x0) - old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule sub d:wreg, n:wreg, m:wreg => a.rrr 0x4B000000, d, n, m
 means d = n - m
 @from "Arm ARM A-profile, C6.2 AND (shifted register), 32-bit"
+@property and_low32
+@given x0, x1
+@when and w0, w0, w1
+@ensure x0 == (old(x0) & old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule and d:wreg, n:wreg, m:wreg => a.rrr 0x0A000000, d, n, m
 means d = n & m
 @from "Arm ARM A-profile, C6.2 ORR (shifted register), 32-bit"
+@property orr_low32
+@given x0, x1
+@when orr w0, w0, w1
+@ensure x0 == (old(x0) | old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule orr d:wreg, n:wreg, m:wreg => a.rrr 0x2A000000, d, n, m
 means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register), 32-bit"
+@property eor_low32
+@given x0, x1
+@when eor w0, w0, w1
+@ensure x0 == (old(x0) ^ old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule eor d:wreg, n:wreg, m:wreg => a.rrr 0x4A000000, d, n, m
 means d = n ^ m
 
@@ -780,9 +843,19 @@ means
 end
 
 @from "Arm ARM A-profile, C6.2 NEG (SUB Xd, XZR, Xm)"
+@property negate
+@given x0, x1
+@when neg x0, x1
+@ensure x0 == -old(x1)
+@ensure x1 == old(x1)
 rule neg  d:reg, m:reg => a.rrr 0xCB000000, d, 31, m
 means d = 0 - m
 @from "Arm ARM A-profile, C6.2 MVN (ORN Xd, XZR, Xm)"
+@property complement
+@given x0, x1
+@when mvn x0, x1
+@ensure x0 == old(x1) ^ -1
+@ensure x1 == old(x1)
 rule mvn  d:reg, m:reg => a.rrr 0xAA200000, d, 31, m
 means d = ~m
 @from "Arm ARM A-profile, C6.2 TST (ANDS XZR, Xn, Xm)"
@@ -795,9 +868,24 @@ means
     vf = 0
 end
 @from "Arm ARM A-profile, C6.2 MUL (MADD with Ra=XZR)"
+@property mul_words
+@given x0, x1
+@when mul x0, x0, x1
+@ensure x0 == old(x0) * old(x1)
+@ensure x1 == old(x1)
 rule mul  d:reg, n:reg, m:reg => a.rrr 0x9B007C00, d, n, m
 means d = n * m
 @from "Arm ARM A-profile, C6.2 UDIV"
+@property udiv_nonzero
+@given x0, x1
+@assume x1 != 0
+@when udiv x0, x0, x1
+@ensure x0 == udiv(old(x0), old(x1))
+@ensure x1 == old(x1)
+@property udiv_zero
+@given x0
+@when udiv x0, x0, xzr
+@ensure x0 == 0
 rule udiv d:reg, n:reg, m:reg => a.rrr 0x9AC00800, d, n, m
 means
     if m == 0
@@ -807,6 +895,16 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 SDIV"
+@property sdiv_nonzero
+@given x0, x1
+@assume x1 != 0
+@when sdiv x0, x0, x1
+@ensure x0 == sdiv(old(x0), old(x1))
+@ensure x1 == old(x1)
+@property sdiv_zero
+@given x0
+@when sdiv x0, x0, xzr
+@ensure x0 == 0
 rule sdiv d:reg, n:reg, m:reg => a.rrr 0x9AC00C00, d, n, m
 means
     if m == 0
@@ -816,9 +914,19 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 MADD: Rd = Ra + Rn * Rm"
+@property madd_alias
+@given x0, x1
+@when madd x0, x0, x1, x0
+@ensure x0 == old(x0) + old(x0) * old(x1)
+@ensure x1 == old(x1)
 rule madd d:reg, n:reg, m:reg, a:reg => emit 4, 0x9B000000|(m<<16)|(a<<10)|(n<<5)|d
 means d = a + n * m
 @from "Arm ARM A-profile, C6.2 MSUB: Rd = Ra - Rn * Rm"
+@property msub_alias
+@given x0, x1
+@when msub x0, x0, x1, x0
+@ensure x0 == old(x0) - old(x0) * old(x1)
+@ensure x1 == old(x1)
 rule msub d:reg, n:reg, m:reg, a:reg => emit 4, 0x9B008000|(m<<16)|(a<<10)|(n<<5)|d
 means d = a - n * m
 @from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, immediate)"
@@ -855,33 +963,65 @@ means
 end
 
 @from "Arm ARM A-profile, C6.2 LSL (immediate, UBFM alias)"
+@property lsl_fixed
+@given x0
+@when lsl x0, x0, 63
+@ensure x0 == old(x0) << 63
 rule lsl  d:reg, s:reg, n
     assert (n >> 6) == 0, "lsl: shift out of range"
     emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
 end
 means d = s << n
 @from "Arm ARM A-profile, C6.2 LSR (immediate, UBFM alias)"
+@property lsr_fixed
+@given x0
+@when lsr x0, x0, 63
+@ensure x0 == old(x0) >> 63
 rule lsr  d:reg, s:reg, n
     assert (n >> 6) == 0, "lsr: shift out of range"
     emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
 end
 means d = lshr(s, n)
 @from "Arm ARM A-profile, C6.2 ASR (immediate, SBFM alias)"
+@property asr_fixed
+@given x0
+@when asr x0, x0, 63
+@ensure x0 == asr(old(x0), 63)
 rule asr  d:reg, s:reg, n
     assert (n >> 6) == 0, "asr: shift out of range"
     emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
 end
 means d = s >> n
 @from "Arm ARM A-profile, C6.2 LSLV"
+@property lslv_variable
+@given x0, x1
+@when lslv x0, x0, x1
+@ensure x0 == old(x0) << (old(x1) & 63)
+@ensure x1 == old(x1)
 rule lslv d:reg, n:reg, m:reg => a.rrr 0x9AC02000, d, n, m
 means d = n << (m & 63)
 @from "Arm ARM A-profile, C6.2 LSRV"
+@property lsrv_variable
+@given x0, x1
+@when lsrv x0, x0, x1
+@ensure x0 == old(x0) >> (old(x1) & 63)
+@ensure x1 == old(x1)
 rule lsrv d:reg, n:reg, m:reg => a.rrr 0x9AC02400, d, n, m
 means d = lshr(n, m & 63)
 @from "Arm ARM A-profile, C6.2 ASRV"
+@property asrv_variable
+@given x0, x1
+@when asrv x0, x0, x1
+@ensure x0 == asr(old(x0), (old(x1) & 63))
+@ensure x1 == old(x1)
 rule asrv d:reg, n:reg, m:reg => a.rrr 0x9AC02800, d, n, m
 means d = n >> (m & 63)
 @from "Arm ARM A-profile, C6.2 RORV"
+@property rotate
+@given x0, x1
+@when rorv x0, x0, x1
+@ensure x0 == (old(x0) >> old(x1)) | (old(x0) << -old(x1))
+@ensure x1 == old(x1)
 rule rorv d:reg, n:reg, m:reg => a.rrr 0x9AC02C00, d, n, m
 means
     k = m & 63
@@ -889,9 +1029,19 @@ means
 end
 
 @from "Arm ARM A-profile, C6.2 CLZ"
+@property clz_word
+@given x0, x1
+@when clz x0, x1
+@ensure x0 == clz(old(x1))
+@ensure x1 == old(x1)
 rule clz  d:reg, n:reg => emit 4, 0xDAC01000|(n<<5)|d
 means d = clz(n)
 @from "Arm ARM A-profile, C6.2 RBIT"
+@property rbit_word
+@given x0, x1
+@when rbit x0, x1
+@ensure x0 == reverse(old(x1))
+@ensure x1 == old(x1)
 rule rbit d:reg, n:reg => emit 4, 0xDAC00000|(n<<5)|d
 means
     x = n
@@ -904,6 +1054,11 @@ means
     d = x
 end
 @from "Arm ARM A-profile, C6.2 REV (64-bit byte reverse)"
+@property rev_word
+@given x0, x1
+@when rev x0, x1
+@ensure x0 == bswap(old(x1))
+@ensure x1 == old(x1)
 rule rev  d:reg, n:reg => emit 4, 0xDAC00C00|(n<<5)|d
 means
     x = n
@@ -916,6 +1071,11 @@ end
 ; Bitfield extract and insert
 @says "unsigned bitfield extract: UBFX Xd, Xn, #lsb, #width"
 @from "Arm ARM A-profile, C6.2 UBFX (UBFM alias)"
+@property ubfx_top
+@given x0, x1
+@when ubfx x0, x1, 48, 16
+@ensure x0 == (old(x1) >> 48) & 65535
+@ensure x1 == old(x1)
 rule ubfx d:reg, n:reg, lsb, width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "ubfx bitfield out of range"
     emit 4, 0xD3400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
@@ -923,6 +1083,11 @@ end
 means d = lshr(n, lsb) & ((1 << width) - 1)
 @says "signed bitfield extract: SBFX Xd, Xn, #lsb, #width"
 @from "Arm ARM A-profile, C6.2 SBFX (SBFM alias)"
+@property sbfx_top
+@given x0, x1
+@when sbfx x0, x1, 48, 16
+@ensure x0 == asr(old(x1), 48)
+@ensure x1 == old(x1)
 rule sbfx d:reg, n:reg, lsb, width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "sbfx bitfield out of range"
     emit 4, 0x93400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
@@ -930,6 +1095,11 @@ end
 means d = sext(width, lshr(n, lsb))
 @says "bitfield insert: BFI Xd, Xn, #lsb, #width"
 @from "Arm ARM A-profile, C6.2 BFI (BFM alias)"
+@property bfi_top
+@given x0, x1
+@when bfi x0, x1, 48, 16
+@ensure x0 == (old(x0) & 0xffffffffffff) | (old(x1) << 48)
+@ensure x1 == old(x1)
 rule bfi d:reg, n:reg, lsb, width
     assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "bfi bitfield out of range"
     emit 4, 0xB3400000|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d
@@ -944,6 +1114,12 @@ end
 @from "Arm ARM A-profile, C6.2 CSEL"
 rule a.csel cc, d, n, m => emit 4, 0x9A800000|(m<<16)|(cc<<12)|(n<<5)|d
 @from "Arm ARM A-profile, C6.2 CSEL (EQ: 0)"
+@property select_eq
+@given x0, x1
+@when cmp x0, x1
+@when csel.eq x0, x1, x0
+@ensure x0 == select((1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0))), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, n, m
 means
     if zf
@@ -953,6 +1129,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (NE: 1)"
+@property select_ne
+@given x0, x1
+@when cmp x0, x1
+@when csel.ne x0, x1, x0
+@ensure x0 == select((1 - (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0)))), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.ne d:reg, n:reg, m:reg => a.csel 1, d, n, m
 means
     if !zf
@@ -962,6 +1144,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (HS: 2)"
+@property select_hs
+@given x0, x1
+@when cmp x0, x1
+@when csel.hs x0, x1, x0
+@ensure x0 == select((1 - sltu(old(x0), old(x1))), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.hs d:reg, n:reg, m:reg => a.csel 2, d, n, m
 means
     if cf
@@ -971,6 +1159,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (LO: 3)"
+@property select_lo
+@given x0, x1
+@when cmp x0, x1
+@when csel.lo x0, x1, x0
+@ensure x0 == select(sltu(old(x0), old(x1)), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.lo d:reg, n:reg, m:reg => a.csel 3, d, n, m
 means
     if !cf
@@ -980,6 +1174,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (GE: 10)"
+@property select_ge
+@given x0, x1
+@when cmp x0, x1
+@when csel.ge x0, x1, x0
+@ensure x0 == select((1 - slt(old(x0), old(x1))), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.ge d:reg, n:reg, m:reg => a.csel 10, d, n, m
 means
     if nf == vf
@@ -989,6 +1189,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (LT: 11)"
+@property select_lt
+@given x0, x1
+@when cmp x0, x1
+@when csel.lt x0, x1, x0
+@ensure x0 == select(slt(old(x0), old(x1)), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.lt d:reg, n:reg, m:reg => a.csel 11, d, n, m
 means
     if nf != vf
@@ -998,6 +1204,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (GT: 12)"
+@property select_gt
+@given x0, x1
+@when cmp x0, x1
+@when csel.gt x0, x1, x0
+@ensure x0 == select(slt(old(x1), old(x0)), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.gt d:reg, n:reg, m:reg => a.csel 12, d, n, m
 means
     if !zf & (nf == vf)
@@ -1007,6 +1219,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CSEL (LE: 13)"
+@property select_le
+@given x0, x1
+@when cmp x0, x1
+@when csel.le x0, x1, x0
+@ensure x0 == select((1 - slt(old(x1), old(x0))), old(x1), old(x0))
+@ensure x1 == old(x1)
 rule csel.le d:reg, n:reg, m:reg => a.csel 13, d, n, m
 means
     if !(!zf & (nf == vf))
@@ -1019,27 +1237,75 @@ end
 @from "Arm ARM A-profile, C6.2 CSET (CSINC Xd, XZR, XZR, invert(cc))"
 rule a.cset cc, d => emit 4, 0x9A9F07E0|((cc^1)<<12)|d
 @from "Arm ARM A-profile, C6.2 CSET (EQ: 0)"
+@property set_eq
+@given x0, x1
+@when cmp x0, x1
+@when cset.eq x0
+@ensure x0 == (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0)))
+@ensure x1 == old(x1)
 rule cset.eq d:reg => a.cset 0, d
 means d = zf
 @from "Arm ARM A-profile, C6.2 CSET (NE: 1)"
+@property set_ne
+@given x0, x1
+@when cmp x0, x1
+@when cset.ne x0
+@ensure x0 == (1 - (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0))))
+@ensure x1 == old(x1)
 rule cset.ne d:reg => a.cset 1, d
 means d = !zf
 @from "Arm ARM A-profile, C6.2 CSET (HS: 2)"
+@property set_hs
+@given x0, x1
+@when cmp x0, x1
+@when cset.hs x0
+@ensure x0 == (1 - sltu(old(x0), old(x1)))
+@ensure x1 == old(x1)
 rule cset.hs d:reg => a.cset 2, d
 means d = cf
 @from "Arm ARM A-profile, C6.2 CSET (LO: 3)"
+@property set_lo
+@given x0, x1
+@when cmp x0, x1
+@when cset.lo x0
+@ensure x0 == sltu(old(x0), old(x1))
+@ensure x1 == old(x1)
 rule cset.lo d:reg => a.cset 3, d
 means d = !cf
 @from "Arm ARM A-profile, C6.2 CSET (GE: 10)"
+@property set_ge
+@given x0, x1
+@when cmp x0, x1
+@when cset.ge x0
+@ensure x0 == (1 - slt(old(x0), old(x1)))
+@ensure x1 == old(x1)
 rule cset.ge d:reg => a.cset 10, d
 means d = nf == vf
 @from "Arm ARM A-profile, C6.2 CSET (LT: 11)"
+@property set_lt
+@given x0, x1
+@when cmp x0, x1
+@when cset.lt x0
+@ensure x0 == slt(old(x0), old(x1))
+@ensure x1 == old(x1)
 rule cset.lt d:reg => a.cset 11, d
 means d = nf != vf
 @from "Arm ARM A-profile, C6.2 CSET (GT: 12)"
+@property set_gt
+@given x0, x1
+@when cmp x0, x1
+@when cset.gt x0
+@ensure x0 == slt(old(x1), old(x0))
+@ensure x1 == old(x1)
 rule cset.gt d:reg => a.cset 12, d
 means d = !zf & (nf == vf)
 @from "Arm ARM A-profile, C6.2 CSET (LE: 13)"
+@property set_le
+@given x0, x1
+@when cmp x0, x1
+@when cset.le x0
+@ensure x0 == (1 - slt(old(x1), old(x0)))
+@ensure x1 == old(x1)
 rule cset.le d:reg => a.cset 13, d
 means d = !(!zf & (nf == vf))
 

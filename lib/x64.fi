@@ -244,6 +244,11 @@ end
 means d = v
 
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r"
+@property copy
+@given rdi, rsi
+@when mov rdi, rsi
+@ensure rdi == old(rsi)
+@ensure rsi == old(rsi)
 rule mov d:reg, s:reg => x.rr 0x89, s, d
 means d = s
 
@@ -296,6 +301,11 @@ rule mov d:reg32, v
 end
 means d = v
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
+@property copy32
+@given rdi, rsi
+@when mov edi, esi
+@ensure rdi == (old(rsi) & 4294967295)
+@ensure rsi == old(rsi)
 rule mov d:reg32, s:reg32 => x.rr32 0x89, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
@@ -313,6 +323,11 @@ rule mov d:reg16, v
 end
 means d = v
 @from "Intel SDM vol 2B, MOV: 66 89 /r"
+@property copy16
+@given rdi, rsi
+@when mov di, si
+@ensure rdi == (old(rdi) & -65536) | (old(rsi) & 65535)
+@ensure rsi == old(rsi)
 rule mov d:reg16, s:reg16 => emit 1, 0x66, 0x40|((s>>3)<<2)|(d>>3), 0x89, 0xC0|((s&7)<<3)|(d&7)
 means d = s
 @from "Intel SDM vol 2B, MOV: 66 8B /r"
@@ -333,6 +348,11 @@ means store(2, b + o, s)
 rule mov d:reg8, v => emit 1, 0x40|(d>>3), 0xB0|(d&7), v
 means d = v
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
+@property copy8
+@given rdi, rsi
+@when mov dil, sil
+@ensure rdi == (old(rdi) & -256) | (old(rsi) & 255)
+@ensure rsi == old(rsi)
 rule mov d:reg8, s:reg8 => x.rr32 0x88, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: REX 8A /r"
@@ -378,18 +398,43 @@ means d = load(1, b + o)
 
 ; Zero- and sign-extending register moves
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
+@property movzx8
+@given rdi, rsi
+@when movzx rdi, sil
+@ensure rdi == old(rsi) & 255
+@ensure rsi == old(rsi)
 rule movzx d:reg, s:reg8  => x.0frr 0xB6, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B7 /r"
+@property movzx16
+@given rdi, rsi
+@when movzx rdi, si
+@ensure rdi == old(rsi) & 65535
+@ensure rsi == old(rsi)
 rule movzx d:reg, s:reg16 => x.0frr 0xB7, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BE /r"
+@property movsx8
+@given rdi, rsi
+@when movsx rdi, sil
+@ensure rdi == asr(old(rsi) << 56, 56)
+@ensure rsi == old(rsi)
 rule movsx d:reg, s:reg8  => x.0frr 0xBE, d, s
 means d = sext(8, s)
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BF /r"
+@property movsx16
+@given rdi, rsi
+@when movsx rdi, si
+@ensure rdi == asr(old(rsi) << 48, 48)
+@ensure rsi == old(rsi)
 rule movsx d:reg, s:reg16 => x.0frr 0xBF, d, s
 means d = sext(16, s)
 @from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
+@property movsx32
+@given rdi, rsi
+@when movsx rdi, esi
+@ensure rdi == asr(old(rsi) << 32, 32)
+@ensure rsi == old(rsi)
 rule movsx d:reg, s:reg32 => x.rr 0x63, d, s
 means d = sext(32, s)
 
@@ -415,6 +460,10 @@ means d = b + i * s + o
 ; ---- Arithmetic, logic, shifts, rotates and bit operations ----
 
 @from "Intel SDM vol 2A, ADD: REX.W 81/83 /0"
+@property add_immediate
+@given rdi
+@when add rdi, (-129)
+@ensure rdi == old(rdi) + -129
 rule add d:reg, v => x.imm 0, 0x01, d, v
 means
     if !fits(32, v)
@@ -432,6 +481,10 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, OR: REX.W 81/83 /1"
+@property or_immediate
+@given rdi
+@when or rdi, (-129)
+@ensure rdi == old(rdi) | -129
 rule or  d:reg, v => x.imm 1, 0x09, d, v
 means
     if !fits(32, v)
@@ -449,6 +502,10 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, AND: REX.W 81/83 /4"
+@property and_immediate
+@given rdi
+@when and rdi, (-129)
+@ensure rdi == old(rdi) & -129
 rule and d:reg, v => x.imm 4, 0x21, d, v
 means
     if !fits(32, v)
@@ -466,6 +523,10 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SUB: REX.W 81/83 /5"
+@property sub_immediate
+@given rdi
+@when sub rdi, (-129)
+@ensure rdi == old(rdi) - -129
 rule sub d:reg, v => x.imm 5, 0x29, d, v
 means
     if !fits(32, v)
@@ -483,6 +544,10 @@ means
     d = r
 end
 @from "Intel SDM vol 2C, XOR: REX.W 81/83 /6"
+@property xor_immediate
+@given rdi
+@when xor rdi, (-129)
+@ensure rdi == old(rdi) ^ -129
 rule xor d:reg, v => x.imm 6, 0x31, d, v
 means
     if !fits(32, v)
@@ -542,6 +607,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, OR: REX.W 09 /r"
+@property or_words
+@given rdi, rsi
+@when or rdi, rsi
+@ensure rdi == old(rdi) | old(rsi)
+@ensure rsi == old(rsi)
 rule or  d:reg, s:reg => x.rr 0x09, s, d
 means
     a = d
@@ -556,6 +626,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, AND: REX.W 21 /r"
+@property and_words
+@given rdi, rsi
+@when and rdi, rsi
+@ensure rdi == old(rdi) & old(rsi)
+@ensure rsi == old(rsi)
 rule and d:reg, s:reg => x.rr 0x21, s, d
 means
     a = d
@@ -570,6 +645,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SUB: REX.W 29 /r"
+@property sub_words
+@given rdi, rsi
+@when sub rdi, rsi
+@ensure rdi == old(rdi) - old(rsi)
+@ensure rsi == old(rsi)
 rule sub d:reg, s:reg => x.rr 0x29, s, d
 means
     a = d
@@ -584,6 +664,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2C, XOR: REX.W 31 /r"
+@property xor_words
+@given rdi, rsi
+@when xor rdi, rsi
+@ensure rdi == old(rdi) ^ old(rsi)
+@ensure rsi == old(rsi)
 rule xor d:reg, s:reg => x.rr 0x31, s, d
 means
     a = d
@@ -613,6 +698,11 @@ end
 
 ; 32-bit register-register ALU
 @from "Intel SDM vol 2A, ADD: 01 /r (32-bit)"
+@property add_low32
+@given rdi, rsi
+@when add edi, esi
+@ensure rdi == (old(rdi) + old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
 rule add d:reg32, s:reg32 => x.rr32 0x01, s, d
 means
     a = d
@@ -627,6 +717,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, OR: 09 /r (32-bit)"
+@property or_low32
+@given rdi, rsi
+@when or edi, esi
+@ensure rdi == (old(rdi) | old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
 rule or  d:reg32, s:reg32 => x.rr32 0x09, s, d
 means
     a = d
@@ -641,6 +736,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, AND: 21 /r (32-bit)"
+@property and_low32
+@given rdi, rsi
+@when and edi, esi
+@ensure rdi == (old(rdi) & old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
 rule and d:reg32, s:reg32 => x.rr32 0x21, s, d
 means
     a = d
@@ -655,6 +755,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SUB: 29 /r (32-bit)"
+@property sub_low32
+@given rdi, rsi
+@when sub edi, esi
+@ensure rdi == (old(rdi) - old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
 rule sub d:reg32, s:reg32 => x.rr32 0x29, s, d
 means
     a = d
@@ -669,6 +774,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2C, XOR: 31 /r (32-bit)"
+@property xor_low32
+@given rdi, rsi
+@when xor edi, esi
+@ensure rdi == (old(rdi) ^ old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
 rule xor d:reg32, s:reg32
 | 1
     x.rr32 0x31, s, d
@@ -703,6 +813,11 @@ means
 end
 
 @from "Intel SDM vol 2A, IMUL: REX.W 0F AF /r"
+@property imul_words
+@given rdi, rsi
+@when imul rdi, rsi
+@ensure rdi == old(rdi) * old(rsi)
+@ensure rsi == old(rsi)
 rule imul d:reg, s:reg => emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)
 means
     r = d * s
@@ -718,6 +833,11 @@ end
 
 @says "signed multiply by an immediate: imm8 sign-extended (6B) or imm32 (69); CF and OF set when the product overflows"
 @from "Intel SDM vol 2A, IMUL: REX.W 6B /r ib, REX.W 69 /r id"
+@property product_imm
+@given rdi, rsi
+@when imul rdi, rsi, (-129)
+@ensure rdi == old(rsi) * -129
+@ensure rsi == old(rsi)
 rule imul d:reg, s:reg, v
 | fits(8, v)
     emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x6B, 0xC0|((d&7)<<3)|(s&7), v
@@ -741,6 +861,14 @@ end
 @says "unsigned divide RDX:RAX by s -> quotient RAX, remainder RDX"
 @clobbers rax, rdx
 @from "Intel SDM vol 2A, DIV: REX.W F7 /6"
+@property divide
+@given rax, rdx, rsi
+@assume rsi != 0
+@when xor rdx, rdx
+@when div rsi
+@ensure rax == udiv(old(rax), old(rsi))
+@ensure rdx == urem(old(rax), old(rsi))
+@ensure rsi == old(rsi)
 rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)
 means
     if (s == 0) | !ult(rdx, s)
@@ -759,6 +887,10 @@ means
 end
 
 @from "Intel SDM vol 2B, NEG: REX.W F7 /3"
+@property negate
+@given rdi
+@when neg rdi
+@ensure rdi == -old(rdi)
 rule neg d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD8|(d&7)
 means
     a = d
@@ -772,6 +904,10 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, NOT: REX.W F7 /2"
+@property complement
+@given rdi
+@when not rdi
+@ensure rdi == old(rdi) ^ -1
 rule not d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD0|(d&7)
 means d = ~d
 @from "Intel SDM vol 2B, TEST: REX.W F7 /0 id"
@@ -802,6 +938,10 @@ means
 end
 
 @from "Intel SDM vol 2B, SHL: REX.W C1 /4 ib"
+@property shl_fixed
+@given rdi
+@when shl rdi, 63
+@ensure rdi == old(rdi) << 63
 rule shl d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE0|(d&7), n
 means
     c = n & 63
@@ -821,6 +961,10 @@ means
     end
 end
 @from "Intel SDM vol 2B, SHR: REX.W C1 /5 ib"
+@property shr_fixed
+@given rdi
+@when shr rdi, 63
+@ensure rdi == old(rdi) >> 63
 rule shr d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xE8|(d&7), n
 means
     c = n & 63
@@ -840,6 +984,10 @@ means
     end
 end
 @from "Intel SDM vol 2B, SAR: REX.W C1 /7 ib"
+@property sar_fixed
+@given rdi
+@when sar rdi, 63
+@ensure rdi == asr(old(rdi), 63)
 rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n
 means
     c = n & 63
@@ -859,6 +1007,10 @@ means
     end
 end
 @from "Intel SDM vol 2B, ROL: REX.W C1 /0 ib"
+@property rol_word
+@given rdi
+@when rol rdi, 63
+@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
 rule rol d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC0|(d&7), n
 means
     c = n & 63
@@ -874,6 +1026,10 @@ means
     end
 end
 @from "Intel SDM vol 2B, ROR: REX.W C1 /1 ib"
+@property ror_word
+@given rdi
+@when ror rdi, 1
+@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
 rule ror d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xC8|(d&7), n
 means
     c = n & 63
@@ -889,6 +1045,11 @@ means
     end
 end
 @from "Intel SDM vol 2B, SHL: REX.W D3 /4 (by CL)"
+@property shl_variable
+@given rdi, rcx
+@when shl rdi, cl
+@ensure rdi == old(rdi) << (old(rcx) & 63)
+@ensure rcx == old(rcx)
 rule shl d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE0|(d&7)
 means
     c = rcx & 63
@@ -908,6 +1069,11 @@ means
     end
 end
 @from "Intel SDM vol 2B, SHR: REX.W D3 /5 (by CL)"
+@property shr_variable
+@given rdi, rcx
+@when shr rdi, cl
+@ensure rdi == old(rdi) >> (old(rcx) & 63)
+@ensure rcx == old(rcx)
 rule shr d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE8|(d&7)
 means
     c = rcx & 63
@@ -927,6 +1093,11 @@ means
     end
 end
 @from "Intel SDM vol 2B, SAR: REX.W D3 /7 (by CL)"
+@property sar_variable
+@given rdi, rcx
+@when sar rdi, cl
+@ensure rdi == asr(old(rdi), (old(rcx) & 63))
+@ensure rcx == old(rcx)
 rule sar d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xF8|(d&7)
 means
     c = rcx & 63
@@ -958,6 +1129,11 @@ means
     pf = undefined
 end
 @from "Intel SDM vol 2A, BTS: REX.W 0F AB /r"
+@property bts_bit
+@given rdi, rsi
+@when bts rdi, rsi
+@ensure rdi == old(rdi) | ((1 << (old(rsi) & 63)))
+@ensure rsi == old(rsi)
 rule bts d:reg, s:reg => x.0frr 0xAB, s, d
 means
     k = s & 63
@@ -969,6 +1145,11 @@ means
     d = d | (1 << k)
 end
 @from "Intel SDM vol 2A, BTR: REX.W 0F B3 /r"
+@property btr_bit
+@given rdi, rsi
+@when btr rdi, rsi
+@ensure rdi == old(rdi) & ((1 << (old(rsi) & 63)) ^ -1)
+@ensure rsi == old(rsi)
 rule btr d:reg, s:reg => x.0frr 0xB3, s, d
 means
     k = s & 63
@@ -980,6 +1161,11 @@ means
     d = d & ~(1 << k)
 end
 @from "Intel SDM vol 2A, BTC: REX.W 0F BB /r"
+@property btc_bit
+@given rdi, rsi
+@when btc rdi, rsi
+@ensure rdi == old(rdi) ^ ((1 << (old(rsi) & 63)))
+@ensure rsi == old(rsi)
 rule btc d:reg, s:reg => x.0frr 0xBB, s, d
 means
     k = s & 63
@@ -991,6 +1177,12 @@ means
     d = d ^ (1 << k)
 end
 @from "Intel SDM vol 2A, BSF: REX.W 0F BC /r"
+@property bsf_word
+@given rdi, rsi
+@assume rsi != 0
+@when bsf rdi, rsi
+@ensure rdi == ctz(old(rsi))
+@ensure rsi == old(rsi)
 rule bsf d:reg, s:reg => x.0frr 0xBC, d, s
 means
     if s == 0
@@ -1007,6 +1199,12 @@ means
     pf = undefined
 end
 @from "Intel SDM vol 2A, BSR: REX.W 0F BD /r"
+@property bsr_word
+@given rdi, rsi
+@assume rsi != 0
+@when bsr rdi, rsi
+@ensure rdi == 63 - clz(old(rsi))
+@ensure rsi == old(rsi)
 rule bsr d:reg, s:reg => x.0frr 0xBD, d, s
 means
     if s == 0
@@ -1023,6 +1221,11 @@ means
     pf = undefined
 end
 @from "Intel SDM vol 2B, POPCNT: F3 REX.W 0F B8 /r"
+@property popcnt_word
+@given rdi, rsi
+@when popcnt rdi, rsi
+@ensure rdi == popcount(old(rsi))
+@ensure rsi == old(rsi)
 rule popcnt d:reg, s:reg => emit 1, 0xF3, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xB8, 0xC0|((d&7)<<3)|(s&7)
 means
     zf = s == 0
@@ -1039,6 +1242,12 @@ end
 @from "Intel SDM vol 2A, CMOVcc: REX.W 0F 40+cc /r"
 rule x.cmov cc, d, s => x.0frr 0x40|cc, d, s
 @from "Intel SDM vol 2A, CMOVB (cc=2)"
+@property cmovb_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovb rdi, rsi
+@ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovb  d:reg, s:reg => x.cmov 2, d, s
 means
     if cf
@@ -1046,6 +1255,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVAE (cc=3)"
+@property cmovae_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovae rdi, rsi
+@ensure rdi == select((1 - sltu(old(rdi), old(rsi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovae d:reg, s:reg => x.cmov 3, d, s
 means
     if cf == 0
@@ -1053,6 +1268,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVE (cc=4)"
+@property cmove_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmove rdi, rsi
+@ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmove  d:reg, s:reg => x.cmov 4, d, s
 means
     if zf
@@ -1060,6 +1281,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVNE (cc=5)"
+@property cmovne_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovne rdi, rsi
+@ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovne d:reg, s:reg => x.cmov 5, d, s
 means
     if zf == 0
@@ -1067,6 +1294,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVBE (cc=6)"
+@property cmovbe_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovbe rdi, rsi
+@ensure rdi == select((1 - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovbe d:reg, s:reg => x.cmov 6, d, s
 means
     if (cf | zf) != 0
@@ -1074,6 +1307,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVA (cc=7)"
+@property cmova_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmova rdi, rsi
+@ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmova  d:reg, s:reg => x.cmov 7, d, s
 means
     if (cf | zf) == 0
@@ -1081,6 +1320,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVL (cc=12)"
+@property cmovl_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovl rdi, rsi
+@ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovl  d:reg, s:reg => x.cmov 12, d, s
 means
     if sf != of
@@ -1088,6 +1333,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVGE (cc=13)"
+@property cmovge_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovge rdi, rsi
+@ensure rdi == select((1 - slt(old(rdi), old(rsi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovge d:reg, s:reg => x.cmov 13, d, s
 means
     if sf == of
@@ -1095,6 +1346,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVLE (cc=14)"
+@property cmovle_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovle rdi, rsi
+@ensure rdi == select((1 - slt(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovle d:reg, s:reg => x.cmov 14, d, s
 means
     if (zf != 0) | (sf != of)
@@ -1102,6 +1359,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, CMOVG (cc=15)"
+@property cmovg_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovg rdi, rsi
+@ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule cmovg  d:reg, s:reg => x.cmov 15, d, s
 means
     if (zf == 0) & (sf == of)
@@ -1112,6 +1375,12 @@ end
 @from "Intel SDM vol 2B, SETcc: REX 0F 90+cc /0"
 rule x.setcc cc, d => emit 1, 0x40|(d>>3), 0x0F, 0x90|cc, 0xC0|(d&7)
 @from "Intel SDM vol 2B, SETB (cc=2)"
+@property setb_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setb dil
+@ensure rdi == (old(rdi) & -256) | sltu(old(rdi), old(rsi))
+@ensure rsi == old(rsi)
 rule setb  d:reg8 => x.setcc 2, d
 means
     if cf
@@ -1121,6 +1390,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETAE (cc=3)"
+@property setae_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setae dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)))
+@ensure rsi == old(rsi)
 rule setae d:reg8 => x.setcc 3, d
 means
     if cf == 0
@@ -1130,6 +1405,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETE (cc=4)"
+@property sete_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when sete dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
 rule sete  d:reg8 => x.setcc 4, d
 means
     if zf
@@ -1139,6 +1420,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETNE (cc=5)"
+@property setne_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setne dil
+@ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))))
+@ensure rsi == old(rsi)
 rule setne d:reg8 => x.setcc 5, d
 means
     if zf == 0
@@ -1148,6 +1435,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETBE (cc=6)"
+@property setbe_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setbe dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
 rule setbe d:reg8 => x.setcc 6, d
 means
     if (cf | zf) != 0
@@ -1157,6 +1450,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETA (cc=7)"
+@property seta_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when seta dil
+@ensure rdi == (old(rdi) & -256) | sltu(old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule seta  d:reg8 => x.setcc 7, d
 means
     if (cf | zf) == 0
@@ -1166,6 +1465,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETL (cc=12)"
+@property setl_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setl dil
+@ensure rdi == (old(rdi) & -256) | slt(old(rdi), old(rsi))
+@ensure rsi == old(rsi)
 rule setl  d:reg8 => x.setcc 12, d
 means
     if sf != of
@@ -1175,6 +1480,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETGE (cc=13)"
+@property setge_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setge dil
+@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rdi), old(rsi)))
+@ensure rsi == old(rsi)
 rule setge d:reg8 => x.setcc 13, d
 means
     if sf == of
@@ -1184,6 +1495,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETLE (cc=14)"
+@property setle_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setle dil
+@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
 rule setle d:reg8 => x.setcc 14, d
 means
     if (zf != 0) | (sf != of)
@@ -1193,6 +1510,12 @@ means
     end
 end
 @from "Intel SDM vol 2B, SETG (cc=15)"
+@property setg_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setg dil
+@ensure rdi == (old(rdi) & -256) | slt(old(rsi), old(rdi))
+@ensure rsi == old(rsi)
 rule setg  d:reg8 => x.setcc 15, d
 means
     if (zf == 0) & (sf == of)
@@ -1205,6 +1528,11 @@ end
 ; ---- Atomics and memory barriers ----
 
 @from "Intel SDM vol 2C, XCHG: REX.W 90+rd / REX.W 87 /r"
+@property exchange
+@given rdi, rsi
+@when xchg rdi, rsi
+@ensure rdi == old(rsi)
+@ensure rsi == old(rdi)
 rule xchg d:reg, s:reg
 | d == 0 & s != 0
     emit 1, 0x48|(s>>3), 0x90|(s&7)

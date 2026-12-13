@@ -108,14 +108,61 @@ def expression(node, before, after, symbolic=False, defined=None):
             return -visit(x.operand) & MASK
         if isinstance(x, ast.BinOp) and type(x.op) in OPS:
             return OPS[type(x.op)](visit(x.left), visit(x.right)) & MASK
+        if isinstance(x, ast.BinOp) and isinstance(x.op, (ast.LShift, ast.RShift)):
+            a, b = visit(x.left), visit(x.right) & 63
+            if isinstance(x.op, ast.LShift):
+                return (a << b) & MASK
+            return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
             if x.func.id == 'old' and len(x.args) == 1 and isinstance(x.args[0], ast.Name):
                 return before[x.args[0].id]
+            if x.func.id == 'select' and len(x.args) == 3:
+                c, a, b = map(visit, x.args)
+                return z3.If(c != 0, a, b) if symbolic else (a if c else b)
+            if x.func.id in ('clz', 'ctz', 'bswap', 'reverse', 'popcount') and len(x.args) == 1:
+                a = visit(x.args[0])
+                fn = x.func.id
+                if fn in ('bswap', 'reverse'):
+                    step = 8 if fn == 'bswap' else 1
+                    if symbolic:
+                        return z3.Concat(*[z3.Extract(i+step-1, i, a) for i in range(0, 64, step)])
+                    return sum(((a >> i) & ((1 << step)-1)) << (64-step-i) for i in range(0, 64, step))
+                if fn == 'popcount':
+                    if symbolic:
+                        return sum(z3.ZeroExt(63, z3.Extract(i, i, a)) for i in range(64))
+                    return a.bit_count()
+                if symbolic:
+                    n = z3.BitVecVal(64, 64)
+                    for i in reversed(range(64)):
+                        bit = i if fn == 'ctz' else 63-i
+                        n = z3.If(z3.Extract(bit, bit, a) == 1, z3.BitVecVal(i, 64), n)
+                    return n
+                return (a & -a).bit_length()-1 if fn == 'ctz' and a else 64-a.bit_length()
+            if x.func.id in ('slt', 'sltu', 'asr') and len(x.args) == 2:
+                a, b = map(visit, x.args)
+                if x.func.id == 'asr':
+                    return (a >> (b & 63)) if symbolic else (mn.sg(a) >> (b & 63)) & MASK
+                if symbolic:
+                    cond = a < b if x.func.id == 'slt' else z3.ULT(a, b)
+                    return z3.If(cond, z3.BitVecVal(1, 64), z3.BitVecVal(0, 64))
+                return int(mn.sg(a) < mn.sg(b) if x.func.id == 'slt' else a < b)
+            if x.func.id in ('sdiv', 'srem') and len(x.args) == 2:
+                a, b = map(visit, x.args)
+                if symbolic:
+                    defined.append(b != 0)
+                    return a / b if x.func.id == 'sdiv' else z3.SRem(a, b)
+                a, b = mn.sg(a), mn.sg(b)
+                q = abs(a) // abs(b)
+                if (a < 0) != (b < 0):
+                    q = -q
+                return (q if x.func.id == 'sdiv' else a - b * q) & MASK
             if x.func.id in ('udiv', 'urem') and len(x.args) == 2:
                 a, b = map(visit, x.args)
                 if symbolic:
                     defined.append(b != 0)
-                    return z3.UDiv(a, b) if x.func.id == 'udiv' else z3.URem(a, b)
+                    # Use the same remainder identity as the symbolic meaning engine.
+                    q = z3.UDiv(a, b)
+                    return q if x.func.id == "udiv" else a - q * b
                 return a // b if x.func.id == 'udiv' else a % b
         raise ValueError(f'unsupported property expression {ast.unparse(x)}')
 

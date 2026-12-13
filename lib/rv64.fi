@@ -223,37 +223,77 @@ means d = v
 ; ---- RV64I Register-Immediate ALU & shifts ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ADDI"
+@property addi_negative
+@given x10, x11
+@when addi x10, x11, (-2048)
+@ensure x10 == old(x11) + -2048
+@ensure x11 == old(x11)
 rule addi  d:reg, s:reg, v => rv.i 0, 0x13, d, s, v
 means d = s + v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 SLTI"
+@property slti_compare
+@given x10
+@when slti x10, x10, (-1)
+@ensure x10 == slt(old(x10), -1)
 rule slti  d:reg, s:reg, v => rv.i 2, 0x13, d, s, v
 means d = s < v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 SLTIU"
+@property sltiu_compare
+@given x10
+@when sltiu x10, x10, (-1)
+@ensure x10 == sltu(old(x10), -1)
 rule sltiu d:reg, s:reg, v => rv.i 3, 0x13, d, s, v
 means d = ult(s, v)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 XORI"
+@property xori_negative
+@given x10, x11
+@when xori x10, x11, (-2048)
+@ensure x10 == old(x11) ^ -2048
+@ensure x11 == old(x11)
 rule xori  d:reg, s:reg, v => rv.i 4, 0x13, d, s, v
 means d = s ^ v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ORI"
+@property ori_negative
+@given x10, x11
+@when ori x10, x11, (-2048)
+@ensure x10 == old(x11) | -2048
+@ensure x11 == old(x11)
 rule ori   d:reg, s:reg, v => rv.i 6, 0x13, d, s, v
 means d = s | v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 ANDI"
+@property andi_negative
+@given x10, x11
+@when andi x10, x11, (-2048)
+@ensure x10 == old(x11) & -2048
+@ensure x11 == old(x11)
 rule andi  d:reg, s:reg, v => rv.i 7, 0x13, d, s, v
 means d = s & v
 
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SLLI"
+@property slli_fixed
+@given x10
+@when slli x10, x10, 63
+@ensure x10 == old(x10) << 63
 rule slli d:reg, s:reg, n
     assert (n >= 0) & (n < 64)
     emit 4, ((n & 63)<<20)|(s<<15)|(1<<12)|(d<<7)|0x13
 end
 means d = s << n
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SRLI"
+@property srli_fixed
+@given x10
+@when srli x10, x10, 63
+@ensure x10 == old(x10) >> 63
 rule srli d:reg, s:reg, n
     assert (n >= 0) & (n < 64)
     emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13
 end
 means d = lshr(s, n)
 @from "RISC-V Unprivileged ISA v20191213, §5.2 RV64I SRAI"
+@property srai_fixed
+@given x10
+@when srai x10, x10, 63
+@ensure x10 == asr(old(x10), 63)
 rule srai d:reg, s:reg, n
     assert (n >= 0) & (n < 64)
     emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13
@@ -271,37 +311,97 @@ means d = s >> n
 rule add  d:reg, a:reg, b:reg => rv.r 0x00, 0, 0x33, d, a, b
 means d = a + b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SUB"
+@property sub_words
+@given x10, x11
+@when sub x10, x10, x11
+@ensure x10 == old(x10) - old(x11)
+@ensure x11 == old(x11)
 rule sub  d:reg, a:reg, b:reg => rv.r 0x20, 0, 0x33, d, a, b
 means d = a - b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLL"
+@property sll_variable
+@given x10, x11
+@when sll x10, x10, x11
+@ensure x10 == old(x10) << (old(x11) & 63)
+@ensure x11 == old(x11)
 rule sll  d:reg, a:reg, b:reg => rv.r 0x00, 1, 0x33, d, a, b
 means d = a << (b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLT"
+@property slt_compare
+@given x10, x11
+@when slt x10, x10, x11
+@ensure x10 == slt(old(x10), old(x11))
+@ensure x11 == old(x11)
 rule slt  d:reg, a:reg, b:reg => rv.r 0x00, 2, 0x33, d, a, b
 means d = a < b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLTU"
+@property sltu_compare
+@given x10, x11
+@when sltu x10, x10, x11
+@ensure x10 == sltu(old(x10), old(x11))
+@ensure x11 == old(x11)
 rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b
 means d = ult(a, b)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 XOR"
+@property xor_words
+@given x10, x11
+@when xor x10, x10, x11
+@ensure x10 == old(x10) ^ old(x11)
+@ensure x11 == old(x11)
 rule xor  d:reg, a:reg, b:reg => rv.r 0x00, 4, 0x33, d, a, b
 means d = a ^ b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SRL"
+@property srl_variable
+@given x10, x11
+@when srl x10, x10, x11
+@ensure x10 == old(x10) >> (old(x11) & 63)
+@ensure x11 == old(x11)
 rule srl  d:reg, a:reg, b:reg => rv.r 0x00, 5, 0x33, d, a, b
 means d = lshr(a, b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SRA"
+@property sra_variable
+@given x10, x11
+@when sra x10, x10, x11
+@ensure x10 == asr(old(x10), (old(x11) & 63))
+@ensure x11 == old(x11)
 rule sra  d:reg, a:reg, b:reg => rv.r 0x20, 5, 0x33, d, a, b
 means d = a >> (b & 63)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 OR"
+@property or_words
+@given x10, x11
+@when or x10, x10, x11
+@ensure x10 == old(x10) | old(x11)
+@ensure x11 == old(x11)
 rule or   d:reg, a:reg, b:reg => rv.r 0x00, 6, 0x33, d, a, b
 means d = a | b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 AND"
+@property and_words
+@given x10, x11
+@when and x10, x10, x11
+@ensure x10 == old(x10) & old(x11)
+@ensure x11 == old(x11)
 rule and  d:reg, a:reg, b:reg => rv.r 0x00, 7, 0x33, d, a, b
 means d = a & b
 
 @from "RISC-V Unprivileged ISA v20191213, §7.1 M Extension (MUL)"
+@property mul_words
+@given x10, x11
+@when mul x10, x10, x11
+@ensure x10 == old(x10) * old(x11)
+@ensure x11 == old(x11)
 rule mul  d:reg, a:reg, b:reg => rv.r 0x01, 0, 0x33, d, a, b
 means d = a * b
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (DIV)"
+@property div_nonzero
+@given x10, x11
+@assume x11 != 0
+@when div x10, x10, x11
+@ensure x10 == sdiv(old(x10), old(x11))
+@ensure x11 == old(x11)
+@property div_zero
+@given x10
+@when div x10, x10, x0
+@ensure x10 == -1
 rule div  d:reg, a:reg, b:reg => rv.r 0x01, 4, 0x33, d, a, b
 means
     if b == 0
@@ -315,6 +415,16 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (DIVU)"
+@property divu_nonzero
+@given x10, x11
+@assume x11 != 0
+@when divu x10, x10, x11
+@ensure x10 == udiv(old(x10), old(x11))
+@ensure x11 == old(x11)
+@property divu_zero
+@given x10
+@when divu x10, x10, x0
+@ensure x10 == -1
 rule divu d:reg, a:reg, b:reg => rv.r 0x01, 5, 0x33, d, a, b
 means
     if b == 0
@@ -324,6 +434,16 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (REM)"
+@property rem_nonzero
+@given x10, x11
+@assume x11 != 0
+@when rem x10, x10, x11
+@ensure x10 == srem(old(x10), old(x11))
+@ensure x11 == old(x11)
+@property rem_zero
+@given x10
+@when rem x10, x10, x0
+@ensure x10 == old(x10)
 rule rem  d:reg, a:reg, b:reg => rv.r 0x01, 6, 0x33, d, a, b
 means
     if b == 0
@@ -337,6 +457,16 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (REMU)"
+@property remu_nonzero
+@given x10, x11
+@assume x11 != 0
+@when remu x10, x10, x11
+@ensure x10 == urem(old(x10), old(x11))
+@ensure x11 == old(x11)
+@property remu_zero
+@given x10
+@when remu x10, x10, x0
+@ensure x10 == old(x10)
 rule remu d:reg, a:reg, b:reg => rv.r 0x01, 7, 0x33, d, a, b
 means
     if b == 0
