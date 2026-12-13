@@ -28,6 +28,13 @@ On Linux with the [build dependencies](../Makefile), run the whole property suit
 make propertycheck
 ```
 
+RISC-V V requires a reduction with zero active lanes to leave its destination unchanged. Ubuntu's `qemu-user-static` build `8.2.2+ds-0ubuntu1.20` instead writes the seed on all 16 reduction forms ([#265](https://github.com/yrashk/fiatasm/issues/265)). CI uses QEMU 10.0.13 for the RISC-V property checks. On x86-64 Linux, reproduce that setup without changing system packages with
+
+```sh
+tools/rvv-qemu
+PATH="$PWD/build/rvv-qemu:$PATH" make propertycheck
+```
+
 Linux CI deals the sorted list of files and their variants round-robin across three workers. Each runs the audit. The proofs job runs the planted failures once. To reproduce the second worker locally, use `make propertycheck-positive PROPERTY_SHARD=2/3`. Run the negative controls with `make propertycheck-negative`.
 
 For one property, choose a seed and case count or supply the input words in declaration order.
