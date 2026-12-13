@@ -28,6 +28,8 @@ On Linux with the [build dependencies](../Makefile), run the whole property suit
 make propertycheck
 ```
 
+Linux CI deals the sorted list of files and their variants round-robin across three workers. Each runs the audit. The proofs job runs the planted failures once. To reproduce the second worker locally, use `make propertycheck-positive PROPERTY_SHARD=2/3`. Run the negative controls with `make propertycheck-negative`.
+
 For one property, choose a seed and case count or supply the input words in declaration order.
 
 ```sh

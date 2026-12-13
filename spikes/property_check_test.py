@@ -42,7 +42,18 @@ def plant(directory, key, old, new, *evidence, replay=True):
 
 def check_streams():
     sys.path.insert(0, str(ROOT / 'tools'))
-    from property_check import Choices
+    from property_check import Choices, shard
+    for n in (3, 4, 873, 874):
+        keys = list(range(n))
+        parts = [shard(keys, f'{i}/3') for i in (1, 2, 3)]
+        assert sorted(sum(parts, [])) == keys
+        assert max(map(len, parts)) - min(map(len, parts)) <= 1
+    for bad in ('0/3', '4/3', '1/0', '1/4', '1', '1/-3'):
+        try:
+            shard([0, 1, 2], bad)
+        except ValueError:
+            continue
+        raise AssertionError('invalid shard accepted')
     a, b = (Choices(77, [8, 16, 32, 64]) for _ in range(2))
     for row in range(256):
         values = a.draw(row)

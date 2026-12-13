@@ -7,12 +7,12 @@ from dataclasses import dataclass, field, replace
 import functools
 import itertools
 import json
-import signal
 import operator
 from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -932,11 +932,23 @@ class Check:
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 
+def shard(properties, spec):
+    """Deal variants round-robin after validating the full set of names."""
+    match = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*)', spec)
+    if not match:
+        raise ValueError('expected --shard INDEX/TOTAL, for example 1/3')
+    index, total = map(int, match.groups())
+    if not index <= total <= len(properties):
+        raise ValueError('need 1 <= index <= total <= number of variants')
+    return properties[index-1::total]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--cases', type=int, default=32)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--property')
+    ap.add_argument('--shard', metavar='INDEX/TOTAL', help='select one 1-based CI partition')
     ap.add_argument('--audit', action='store_true', help='challenge assumptions and mutate observed results')
     source = ap.add_mutually_exclusive_group()
     source.add_argument('--stream', help='replay one packed hex choice stream')
@@ -950,6 +962,12 @@ def main():
     props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key or p.key.startswith(args.property + '__')]
     if not props or len({p.key for p in props}) != len(props):
         ap.error('no matching property or duplicate property names')
+    if args.shard:
+        try:
+            props = shard(props, args.shard)
+        except ValueError as e:
+            ap.error(str(e))
+        print(f'property shard {args.shard}: {len(props)} variants', flush=True)
     if (args.stream is not None or args.replay is not None) and len(props) != 1:
         ap.error('select one operand variant for replay')
     try:

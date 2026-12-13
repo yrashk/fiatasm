@@ -349,12 +349,15 @@ search: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64
 	python3 spikes/search_check.py
 withcheck: build/fiat build/fiat0 build/fiat-x64 build/fiat-a64 build/fiat-rv64
 	python3 spikes/with_check.py
-.PHONY: propertycheck
+.PHONY: propertycheck propertycheck-positive propertycheck-negative
 build/prop_choices.so: tools/prop_choices.c
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -O2 -fPIC -shared $< -o $@
-propertycheck: build/fiat build/fiatm build/prop_choices.so
-	python3 tools/property_check.py --audit
+propertycheck: propertycheck-positive propertycheck-negative
+propertycheck-positive propertycheck-negative: build/fiat build/fiatm build/prop_choices.so
+propertycheck-positive:
+	python3 tools/property_check.py --audit $(if $(PROPERTY_SHARD),--shard $(PROPERTY_SHARD))
+propertycheck-negative:
 	python3 spikes/property_check_test.py
 
 optcheck: build/fiat build/fiat0 build/fiatm
