@@ -446,17 +446,94 @@ def operand_variants(isa, cases):
                 yield variant
 
 
+def native_operand_cases(isa):
+    """Handwritten forms. Generate equivalent source in each assembler's syntax."""
+    if isa == 'x64':
+        regs = 'rax rcx rdx rbx rsp rbp rsi rdi'.split() + [f'r{i}' for i in range(8, 16)]
+        for i, dst in enumerate(regs):
+            for src in regs:
+                for op in 'add sub or and xor cmp imul test mov'.split():
+                    text = f'{op} {dst}, {src}'
+                    yield text, text, op
+            for op in ('shl', 'shr', 'sar', 'rol', 'ror'):
+                # LLVM uses an implicit-one form for 1, Fiat an explicit byte.
+                for n in (0, 2, 31, 32, 63, 64, 65, 127, 128, 255):
+                    text = f'{op} {dst}, {n}'
+                    yield text, text, op
+            for n in (-2147483648, -129, -128, 0, 127, 128, 2147483647):
+                for src in regs:
+                    text = f'imul {dst}, {src}, {n}'
+                    yield text, text, 'imul'
+            for index in regs:
+                if index == 'rsp':
+                    continue
+                for scale in (1, 2, 4, 8):
+                    # Explicit displacement avoids the optional no-disp form.
+                    for disp in (-2147483648, -129, -128, 127, 128, 2147483647):
+                        addr = f'[{dst} + {index} * {scale} + ({disp})]'
+                        reg = regs[(i + scale) % 16]
+                        for text in (f'mov {reg}, {addr}', f'mov {addr}, {reg}', f'lea {reg}, {addr}'):
+                            yield text, text, 'SIB'
+        return
+
+    if isa == 'rv64':
+        # Sweep all 12 displacement bits for both contiguous and split fields.
+        for off in range(-2048, 2048):
+            base, value = f'x{off % 32}', f'x{(off >> 5) % 32}'
+            for op in ('lb', 'lh', 'lw', 'ld', 'lbu', 'lhu', 'lwu', 'sb', 'sh', 'sw', 'sd'):
+                addr = f'[{base} + ({off})]'
+                args = f'{value}, {addr}' if op.startswith('l') else f'{addr}, {value}'
+                yield f'{op} {args}', f'{op} {value}, {off}({base})', op
+        ops = 'add sub sll slt sltu xor srl sra or and mul div divu rem remu'
+        count = 32
+    elif isa == 'a64':
+        for name, op, prefix, width in (
+                ('ldr', 'ldr', 'x', 8), ('ldr4', 'ldr', 'w', 4), ('ldrh', 'ldrh', 'w', 2),
+                ('ldrb', 'ldrb', 'w', 1), ('ldrsw', 'ldrsw', 'x', 4), ('ldrsh', 'ldrsh', 'x', 2),
+                ('ldrsb', 'ldrsb', 'x', 1), ('str', 'str', 'x', 8), ('str4', 'str', 'w', 4),
+                ('strh', 'strh', 'w', 2), ('strb', 'strb', 'w', 1),
+                ('fldr', 'ldr', 'd', 8), ('fstr', 'str', 'd', 8)):
+            for i in range(32):
+                base = f'x{i}' if i != 31 else 'xzr'
+                data = f'd{i}' if prefix == 'd' else base
+                reg = f'{prefix}{i}' if prefix == 'd' or i != 31 else prefix+'zr'
+                for off in (-256, -1, 0, 1, 255, 256, width * 4095):
+                    yield (f'{name} {data}, [{base} + ({off})]',
+                           f'{op} {reg}, [{"sp" if i == 31 else base}, #{off}]', name)
+        ops = 'add sub and orr eor mul udiv sdiv lslv lsrv asrv rorv'
+        count = 31
+    else:
+        return
+
+    shifts = ('slli', 'srli', 'srai') if isa == 'rv64' else ('lsl', 'lsr', 'asr')
+    for op in shifts:
+        for n in range(64):
+            for i in range(count):
+                text = f'{op} x{i}, x{(i+n) % count}, {n}'
+                yield text, text, op
+    for op in ops.split():
+        for i in range(count):
+            for j in range(count):
+                # Include destination aliases, equal sources and distinct triples.
+                for dst in dict.fromkeys((i, j, (i+j+1) % count)):
+                    text = f'{op} x{dst}, x{i}, x{j}'
+                    yield text, text, op
+
+
 def verify_isa(isa):
     cfg = ORACLE_CONFIG[isa]
     cases = _synth_cases_from_gen(isa, cfg.get('gen'))
     forms = len(cases)
     cases = list(operand_variants(isa, cases))
+
     def compare(rows):
         if not rows:
             return 0
         asm = [c[1] for c in rows]
         if isa.startswith('x64'):
             asm.insert(0, '.intel_syntax noprefix')
+        if isa == 'rv64':
+            asm.insert(0, '.option norvc')
         fb, fe = fiat_assemble(cfg['lib'], [c[0] for c in rows])
         gb, ge = clang_assemble(cfg['clang'], asm)
         if fb is not None and fb == gb:
@@ -472,6 +549,11 @@ def verify_isa(isa):
     # those prefixes alone so the rest of the vector corpus can stay batched.
     diffs = sum(compare([c]) for c in cases if c[2] == 'movprfx')
     diffs += compare([c for c in cases if c[2] != 'movprfx'])
+    native = list(native_operand_cases(isa))
+    if native:
+        for i in range(0, len(native), 2048):
+            diffs += compare(native[i:i+2048])
+        print(f'gen-isa-diff [{isa}]: {len(native)} handwritten operand cases')
 
     neg_fail = 0
     for neg in cfg['negatives']:
