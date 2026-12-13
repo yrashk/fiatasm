@@ -232,19 +232,21 @@ end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load: 0x28)"
 @property i32_load bytes
 @given n:u32
-@when i32.load 0, n
+@operand align in 0, 1, 2
+@when i32.load align, n
 @ensure size <= 7
 @ensure byte(0) == 40
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i32.load a, o => w.mem 0x28, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load: 0x29)"
 @property i64_load bytes
 @given n:u32
-@when i64.load 0, n
+@operand align in 0, 1, 2, 3
+@when i64.load align, n
 @ensure size <= 7
 @ensure byte(0) == 41
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i64.load a, o => w.mem 0x29, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load8_s: 0x2C)"
@@ -268,19 +270,21 @@ rule i32.load8_u a, o => w.mem 0x2D, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_s: 0x2E)"
 @property i32_load16_s bytes
 @given n:u32
-@when i32.load16_s 0, n
+@operand align in 0, 1
+@when i32.load16_s align, n
 @ensure size <= 7
 @ensure byte(0) == 46
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i32.load16_s a, o => w.mem 0x2E, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_u: 0x2F)"
 @property i32_load16_u bytes
 @given n:u32
-@when i32.load16_u 0, n
+@operand align in 0, 1
+@when i32.load16_u align, n
 @ensure size <= 7
 @ensure byte(0) == 47
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i32.load16_u a, o => w.mem 0x2F, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_u: 0x31)"
@@ -295,28 +299,31 @@ rule i64.load8_u a, o => w.mem 0x31, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_u: 0x35)"
 @property i64_load32_u bytes
 @given n:u32
-@when i64.load32_u 0, n
+@operand align in 0, 1, 2
+@when i64.load32_u align, n
 @ensure size <= 7
 @ensure byte(0) == 53
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i64.load32_u a, o => w.mem 0x35, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store: 0x36)"
 @property i32_store bytes
 @given n:u32
-@when i32.store 0, n
+@operand align in 0, 1, 2
+@when i32.store align, n
 @ensure size <= 7
 @ensure byte(0) == 54
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i32.store a, o => w.mem 0x36, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store: 0x37)"
 @property i64_store bytes
 @given n:u32
-@when i64.store 0, n
+@operand align in 0, 1, 2, 3
+@when i64.store align, n
 @ensure size <= 7
 @ensure byte(0) == 55
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i64.store a, o => w.mem 0x37, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store8: 0x3A)"
@@ -340,10 +347,11 @@ rule i64.store8 a, o => w.mem 0x3C, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store32: 0x3E)"
 @property i64_store32 bytes
 @given n:u32
-@when i64.store32 0, n
+@operand align in 0, 1, 2
+@when i64.store32 align, n
 @ensure size <= 7
 @ensure byte(0) == 62
-@ensure byte(1) == 0
+@ensure byte(1) == align
 @ensure uleb_at(2) == old(n)
 rule i64.store32 a, o => w.mem 0x3E, a, o
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (memory.size: 0x3F 0x00)"

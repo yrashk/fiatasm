@@ -253,25 +253,62 @@ rule mov d:reg, s:reg => x.rr 0x89, s, d
 means d = s
 
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r"
+@property memory_mov_64_load
+@given rax
+@memory rcx 8
+@when mov rax, [rcx + 8]
+@ensure rax == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg, [b:reg + o] => x.rm 0x48, 0x8B, d, b, o
 means d = load(8, b + o)
 
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r"
+@property memory_mov_64_store
+@given rax
+@memory rcx 8
+@when mov [rcx + 8], rax
+@ensure mem1 == (old(mem1) & 0x0) | (old(rax) & 0xffffffffffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov [b:reg + o], s:reg => x.rm 0x48, 0x89, s, b, o
 means store(8, b + o, s)
 
 @says "64-bit load with SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (SIB)"
+@property sib_load
+@given rax, r8
+@memory rdx 16
+@assume r8 == 2
+@when mov rax, [rdx + r8 * 4 + 8]
+@ensure r8 == old(r8)
+@ensure rdx == old(rdx)
+@ensure rax == old(mem1)
+@ensure mem1 == old(mem1)
 rule mov d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8B, d, b, i, s, o
 means d = load(8, b + i * s + o)
 
 @says "64-bit store with SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (SIB)"
+@property sib_store
+@given rax, r8
+@memory rdx 16
+@assume r8 == 2
+@when mov [rdx + r8 * 4 + 8], rax
+@ensure r8 == old(r8)
+@ensure rdx == old(rdx)
+@ensure mem1 == old(rax)
 rule mov [b:reg + i:reg * s + o], sreg:reg => x.sib_rm 0x48, 0x89, sreg, b, i, s, o
 means store(8, b + i * s + o, sreg)
 
 @says "64-bit RIP-relative load [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 8B /r (RIP-relative)"
+@property relative_load
+@memory rdx
+@given rax
+@when mov rax, [rip + mem1]
+@ensure rax == old(mem1)
+@ensure mem1 == old(mem1)
 rule mov d:reg, ["rip" + t]
     assert fits(32, t - $ - 7), "RIP-relative load displacement must fit signed 32 bits"
     emit 1, 0x48|((d>>3)<<2), 0x8B, 5|((d&7)<<3)
@@ -281,6 +318,11 @@ means d = load(8, t)
 
 @says "64-bit RIP-relative store [rip + target]"
 @from "Intel SDM vol 2B, MOV: REX.W 89 /r (RIP-relative)"
+@property relative_store
+@memory rdx
+@given rax
+@when mov [rip + mem1], rax
+@ensure mem1 == old(rax)
 rule mov ["rip" + t], s:reg
     assert fits(32, t - $ - 7), "RIP-relative store displacement must fit signed 32 bits"
     emit 1, 0x48|((s>>3)<<2), 0x89, 5|((s&7)<<3)
@@ -309,9 +351,23 @@ means d = v
 rule mov d:reg32, s:reg32 => x.rr32 0x89, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
+@property memory_mov_32_load
+@given rax
+@memory rcx 8
+@when mov eax, [rcx + 8]
+@ensure rax == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg32, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
 means d = load(4, b + o)
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
+@property memory_mov_32_store
+@given rax
+@memory rcx 8
+@when mov [rcx + 8], eax
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov [b:reg + o], s:reg32 => x.rm 0x40, 0x89, s, b, o
 means store(4, b + o, s)
 
@@ -331,12 +387,26 @@ means d = v
 rule mov d:reg16, s:reg16 => emit 1, 0x66, 0x40|((s>>3)<<2)|(d>>3), 0x89, 0xC0|((s&7)<<3)|(d&7)
 means d = s
 @from "Intel SDM vol 2B, MOV: 66 8B /r"
+@property memory_mov_16_load
+@given rax
+@memory rcx 8
+@when mov ax, [rcx + 8]
+@ensure rax == (old(rax) & 0xffffffffffff0000) | (old(mem1) & 0xffff)
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg16, [b:reg + o]
     emit 1, 0x66
     x.rm 0x40, 0x8B, d, b, o
 end
 means d = load(2, b + o)
 @from "Intel SDM vol 2B, MOV: 66 89 /r"
+@property memory_mov_16_store
+@given rax
+@memory rcx 8
+@when mov [rcx + 8], ax
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(rax) & 0xffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov [b:reg + o], s:reg16
     emit 1, 0x66
     x.rm 0x40, 0x89, s, b, o
@@ -356,9 +426,23 @@ means d = v
 rule mov d:reg8, s:reg8 => x.rr32 0x88, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: REX 8A /r"
+@property memory_mov_8_load
+@given rax
+@memory rcx 8
+@when mov al, [rcx + 8]
+@ensure rax == (old(rax) & 0xffffffffffffff00) | (old(mem1) & 0xff)
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov d:reg8, [b:reg + o] => x.rm 0x40, 0x8A, d, b, o
 means d = load(1, b + o)
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
+@property memory_mov_8_store
+@given rax
+@memory rcx 8
+@when mov [rcx + 8], al
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov [b:reg + o], s:reg8 => x.rm 0x40, 0x88, s, b, o
 means store(1, b + o, s)
 
@@ -378,18 +462,46 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 ; Lira 32-bit/8-bit memory helpers (retained for compatibility)
 @says "32-bit load, zero-extended to 64 bits by x86-64 architecture"
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
+@property memory_mov4_32_load
+@given rax
+@memory rcx 8
+@when mov4 rax, [rcx + 8]
+@ensure rax == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule mov4 d:reg, [b:reg + o] => x.rm 0x40, 0x8B, d, b, o
 means d = load(4, b + o)
 @says "32-bit store of low dword of s"
 @from "Intel SDM vol 2B, MOV: 89 /r (32-bit)"
+@property memory_mov4_32_store
+@given rax
+@memory rcx 8
+@when mov4 [rcx + 8], rax
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov4 [b:reg + o], s:reg => x.rm 0x40, 0x89, s, b, o
 means store(4, b + o, s)
 @says "8-bit store of low byte of s (REX prefix 0x40 ensures uniform SIL/DIL/SPL/BPL)"
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
+@property memory_mov1_8_store
+@given rax
+@memory rcx 8
+@when mov1 [rcx + 8], rax
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
 rule mov1 [b:reg + o], s:reg => x.rm 0x40, 0x88, s, b, o
 means store(1, b + o, s)
 @says "8-bit load zero-extended to 64 bits"
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"
+@property memory_movzx1_8_load
+@given rax
+@memory rcx 8
+@when movzx1 rax, [rcx + 8]
+@ensure rax == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
 rule movzx1 d:reg, [b:reg + o]
     emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xB6
     x.mem d, b, o
@@ -449,11 +561,20 @@ means d = t
 
 @says "effective address [base + disp]"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r"
+@property address_offset
+@given rax, r8
+@when lea rax, [r8 + 128]
+@ensure rax == old(r8) + 128
 rule lea d:reg, [b:reg + o] => x.rm 0x48, 0x8D, d, b, o
 means d = b + o
 
 @says "effective address of SIB [base + index*scale + disp]"
 @from "Intel SDM vol 2A, LEA: REX.W 8D /r (SIB)"
+@property address_scale
+@operand scale in 1, 2, 4, 8
+@given rax, r8, r9
+@when lea rax, [r8 + r9 * scale + 128]
+@ensure rax == old(r8) + old(r9) * scale + 128
 rule lea d:reg, [b:reg + i:reg * s + o] => x.sib_rm 0x48, 0x8D, d, b, i, s, o
 means d = b + i * s + o
 
@@ -593,6 +714,12 @@ end
 @when sub rdi, rsi
 @ensure rdi == old(rdi)
 @ensure rsi == old(rsi)
+@property operand_add
+@operand dst in rax, r8
+@operand src in rax, r9
+@given dst, src
+@when add dst, src
+@ensure dst == old(dst) + old(src)
 rule add d:reg, s:reg => x.rr 0x01, s, d
 means
     a = d
@@ -869,6 +996,11 @@ end
 @ensure rax == udiv(old(rax), old(rsi))
 @ensure rdx == urem(old(rax), old(rsi))
 @ensure rsi == old(rsi)
+@property zero_trap
+@given rax, rdx, rsi
+@assume rsi == 0
+@when div rsi
+@trap divide
 rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)
 means
     if (s == 0) | !ult(rdx, s)
@@ -1546,6 +1678,13 @@ means
 end
 @says "atomic exchange with memory (LOCK is implicit for XCHG with memory operand)"
 @from "Intel SDM vol 2C, XCHG: REX.W 87 /r"
+@property locked_xchg
+@given rax, rcx
+@memory rdx 8
+@when xchg [rdx + 8], rax
+@ensure mem1 == old(rax)
+@ensure rax == old(mem1)
+@ensure rcx == old(rcx)
 rule xchg [b:reg + o], s:reg => x.rm 0x48, 0x87, s, b, o
 means
     a = b + o
@@ -1555,6 +1694,13 @@ means
 end
 @says "atomic compare-and-exchange [b + o] with RAX -> s"
 @from "Intel SDM vol 2A, CMPXCHG: F0 REX.W 0F B1 /r"
+@property locked_lock_cmpxchg
+@given rax, rcx
+@memory rdx 8
+@when lock.cmpxchg [rdx + 8], rcx
+@ensure mem1 == select(old(rax) ^ old(mem1), old(mem1), old(rcx))
+@ensure rax == old(mem1)
+@ensure rcx == old(rcx)
 rule lock.cmpxchg [b:reg + o], s:reg
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xB1
     x.mem s, b, o
@@ -1578,6 +1724,13 @@ means
 end
 @says "atomic fetch-and-add [b + o] += s (old value returned in s)"
 @from "Intel SDM vol 2C, XADD: F0 REX.W 0F C1 /r"
+@property locked_lock_xadd
+@given rax, rcx
+@memory rdx 8
+@when lock.xadd [rdx + 8], rax
+@ensure mem1 == old(mem1) + old(rax)
+@ensure rax == old(mem1)
+@ensure rcx == old(rcx)
 rule lock.xadd [b:reg + o], s:reg
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xC1
     x.mem s, b, o
@@ -1620,6 +1773,14 @@ means pc = pc.next
 rule movsd d:xmm, s:xmm => x.sse 0xF2, 0x10, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r (load)"
+@property transfer_read_movsd
+@given rax
+@memory rdx 8
+@when movq xmm15, rax
+@when movsd xmm15, [rdx + 8]
+@when movq rax, xmm15
+@ensure rax == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
 rule movsd d:xmm, [b:reg + o]
     emit 1, 0xF2, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
@@ -1629,6 +1790,12 @@ means
     xmmh[idx(d)] = 0
 end
 @from "Intel SDM vol 2B, MOVSD: F2 0F 11 /r (store)"
+@property transfer_write_movsd
+@given rax
+@memory rdx 8
+@when movq xmm15, rax
+@when movsd [rdx + 8], xmm15
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(rax) & 0xffffffffffffffff)
 rule movsd [b:reg + o], s:xmm
     emit 1, 0xF2, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
@@ -1646,6 +1813,14 @@ means store(8, b + o, s)
 rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s
 means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r (load)"
+@property transfer_read_movss
+@given rax
+@memory rdx 8
+@when movq xmm15, rax
+@when movss xmm15, [rdx + 8]
+@when movq rax, xmm15
+@ensure rax == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
 rule movss d:xmm, [b:reg + o]
     emit 1, 0xF3, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
     x.mem d, b, o
@@ -1655,6 +1830,12 @@ means
     xmmh[idx(d)] = 0
 end
 @from "Intel SDM vol 2B, MOVSS: F3 0F 11 /r (store)"
+@property transfer_write_movss
+@given rax
+@memory rdx 8
+@when movq xmm15, rax
+@when movss [rdx + 8], xmm15
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(rax) & 0xffffffff)
 rule movss [b:reg + o], s:xmm
     emit 1, 0xF3, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
     x.mem s, b, o
@@ -2264,6 +2445,12 @@ means trap "syscall"
 
 ; Conditional jumps (cc = 0..15)
 @from "Intel SDM vol 2A, Jcc (JO: cc=0)"
+@property branch_jo
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jo taken
+@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)
 rule jo  t => x.jcc 0, t
 means
     if of
@@ -2271,6 +2458,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JNO: cc=1)"
+@property branch_jno
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jno taken
+@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1
 rule jno t => x.jcc 1, t
 means
     if of == 0
@@ -2278,6 +2471,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JB: cc=2)"
+@property branch_jb
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jb taken
+@ensure taken == sltu(old(rax), old(rcx))
 rule jb  t => x.jcc 2, t
 means
     if cf
@@ -2285,6 +2484,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JAE: cc=3)"
+@property branch_jae
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jae taken
+@ensure taken == sltu(old(rax), old(rcx)) ^ 1
 rule jae t => x.jcc 3, t
 means
     if cf == 0
@@ -2292,6 +2497,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JE: cc=4)"
+@property branch_je
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when je taken
+@ensure taken == select((old(rax) - old(rcx)), 0, 1)
 rule je  t => x.jcc 4, t
 means
     if zf
@@ -2299,6 +2510,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JNE: cc=5)"
+@property branch_jne
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jne taken
+@ensure taken == select((old(rax) - old(rcx)), 0, 1) ^ 1
 rule jne t => x.jcc 5, t
 means
     if zf == 0
@@ -2306,6 +2523,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JBE: cc=6)"
+@property branch_jbe
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jbe taken
+@ensure taken == (1 ^ sltu(old(rcx), old(rax)))
 rule jbe t => x.jcc 6, t
 means
     if (cf | zf) != 0
@@ -2313,6 +2536,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JA: cc=7)"
+@property branch_ja
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when ja taken
+@ensure taken == (1 ^ sltu(old(rcx), old(rax))) ^ 1
 rule ja  t => x.jcc 7, t
 means
     if (cf | zf) == 0
@@ -2320,6 +2549,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JS: cc=8)"
+@property branch_js
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when js taken
+@ensure taken == ((old(rax) - old(rcx)) >> 63)
 rule js  t => x.jcc 8, t
 means
     if sf
@@ -2327,6 +2562,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JNS: cc=9)"
+@property branch_jns
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jns taken
+@ensure taken == ((old(rax) - old(rcx)) >> 63) ^ 1
 rule jns t => x.jcc 9, t
 means
     if sf == 0
@@ -2334,6 +2575,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JP: cc=10)"
+@property branch_jp
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jp taken
+@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1))
 rule jp  t => x.jcc 10, t
 means
     if pf
@@ -2341,6 +2588,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JNP: cc=11)"
+@property branch_jnp
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jnp taken
+@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1
 rule jnp t => x.jcc 11, t
 means
     if pf == 0
@@ -2348,6 +2601,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JL: cc=12)"
+@property branch_jl
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jl taken
+@ensure taken == slt(old(rax), old(rcx))
 rule jl  t => x.jcc 12, t
 means
     if sf != of
@@ -2355,6 +2614,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JGE: cc=13)"
+@property branch_jge
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jge taken
+@ensure taken == slt(old(rax), old(rcx)) ^ 1
 rule jge t => x.jcc 13, t
 means
     if sf == of
@@ -2362,6 +2627,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JLE: cc=14)"
+@property branch_jle
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jle taken
+@ensure taken == (1 ^ slt(old(rcx), old(rax)))
 rule jle t => x.jcc 14, t
 means
     if (zf != 0) | (sf != of)
@@ -2369,6 +2640,12 @@ means
     end
 end
 @from "Intel SDM vol 2A, Jcc (JG: cc=15)"
+@property branch_jg
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jg taken
+@ensure taken == (1 ^ slt(old(rcx), old(rax))) ^ 1
 rule jg  t => x.jcc 15, t
 means
     if (zf == 0) & (sf == of)

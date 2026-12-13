@@ -228,6 +228,12 @@ means d = v
 @when addi x10, x11, (-2048)
 @ensure x10 == old(x11) + -2048
 @ensure x11 == old(x11)
+@property operand_addi
+@operand dst in x10, x11
+@operand k in 0, 2047
+@given dst, x10
+@when addi dst, x10, k
+@ensure dst == old(x10) + k
 rule addi  d:reg, s:reg, v => rv.i 0, 0x13, d, s, v
 means d = s + v
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 SLTI"
@@ -479,37 +485,114 @@ end
 ; ---- Loads & stores ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.6 / §5.3 Loads (LB, LH, LW, LD, LBU, LHU, LWU)"
+@property memory_lb_8_load
+@given x10
+@memory x11 8
+@when lb x10, [x11 + 8]
+@ensure x10 == asr(old(mem1) << 56, 56)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lb  d:reg, [b:reg + o] => rv.i 0, 0x03, d, b, o
 means d = sext(8, load(1, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LH"
+@property memory_lh_16_load
+@given x10
+@memory x11 8
+@when lh x10, [x11 + 8]
+@ensure x10 == asr(old(mem1) << 48, 48)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lh  d:reg, [b:reg + o] => rv.i 1, 0x03, d, b, o
 means d = sext(16, load(2, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LW"
+@property memory_lw_32_load
+@given x10
+@memory x11 8
+@when lw x10, [x11 + 8]
+@ensure x10 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lw  d:reg, [b:reg + o] => rv.i 2, 0x03, d, b, o
 means d = sext(32, load(4, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LD"
+@property memory_ld_64_load
+@given x10
+@memory x11 8
+@when ld x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule ld  d:reg, [b:reg + o] => rv.i 3, 0x03, d, b, o
 means d = load(8, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LBU"
+@property memory_lbu_8_load
+@given x10
+@memory x11 8
+@when lbu x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lbu d:reg, [b:reg + o] => rv.i 4, 0x03, d, b, o
 means d = load(1, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LHU"
+@property memory_lhu_16_load
+@given x10
+@memory x11 8
+@when lhu x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lhu d:reg, [b:reg + o] => rv.i 5, 0x03, d, b, o
 means d = load(2, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LWU"
+@property memory_lwu_32_load
+@given x10
+@memory x11 8
+@when lwu x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lwu d:reg, [b:reg + o] => rv.i 6, 0x03, d, b, o
 means d = load(4, b + o)
 
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SB"
+@property memory_sb_8_store
+@given x10
+@memory x11 8
+@when sb [x11 + 8], x10
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x10) & 0xff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sb [b:reg + o], s:reg => rv.s 0, s, b, o
 means store(1, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SH"
+@property memory_sh_16_store
+@given x10
+@memory x11 8
+@when sh [x11 + 8], x10
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x10) & 0xffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sh [b:reg + o], s:reg => rv.s 1, s, b, o
 means store(2, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SW"
+@property memory_sw_32_store
+@given x10
+@memory x11 8
+@when sw [x11 + 8], x10
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sw [b:reg + o], s:reg => rv.s 2, s, b, o
 means store(4, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 SD"
+@property memory_sd_64_store
+@given x10
+@memory x11 8
+@when sd [x11 + 8], x10
+@ensure mem1 == (old(mem1) & 0x0) | (old(x10) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sd [b:reg + o], s:reg => rv.s 3, s, b, o
 means store(8, b + o, s)
 
@@ -530,6 +613,11 @@ means
 end
 
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BEQ"
+@property branch_beq
+@given x10, x11
+@exit taken
+@when beq x10, x11, taken
+@ensure taken == select((old(x10) - old(x11)), 0, 1)
 rule beq  a:reg, b:reg, t => rv.bcc 0, a, b, t
 means
     if a == b
@@ -537,6 +625,11 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BNE"
+@property branch_bne
+@given x10, x11
+@exit taken
+@when bne x10, x11, taken
+@ensure taken == select((old(x10) - old(x11)), 0, 1) ^ 1
 rule bne  a:reg, b:reg, t => rv.bcc 1, a, b, t
 means
     if a != b
@@ -544,6 +637,11 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BLT"
+@property branch_blt
+@given x10, x11
+@exit taken
+@when blt x10, x11, taken
+@ensure taken == slt(old(x10), old(x11))
 rule blt  a:reg, b:reg, t => rv.bcc 4, a, b, t
 means
     if a < b
@@ -551,6 +649,11 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BGE"
+@property branch_bge
+@given x10, x11
+@exit taken
+@when bge x10, x11, taken
+@ensure taken == slt(old(x10), old(x11)) ^ 1
 rule bge  a:reg, b:reg, t => rv.bcc 5, a, b, t
 means
     if a >= b
@@ -558,6 +661,11 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BLTU"
+@property branch_bltu
+@given x10, x11
+@exit taken
+@when bltu x10, x11, taken
+@ensure taken == sltu(old(x10), old(x11))
 rule bltu a:reg, b:reg, t => rv.bcc 6, a, b, t
 means
     if ult(a, b)
@@ -565,6 +673,11 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20191213, §2.5.2 BGEU"
+@property branch_bgeu
+@given x10, x11
+@exit taken
+@when bgeu x10, x11, taken
+@ensure taken == sltu(old(x10), old(x11)) ^ 1
 rule bgeu a:reg, b:reg, t => rv.bcc 7, a, b, t
 means
     if !ult(a, b)

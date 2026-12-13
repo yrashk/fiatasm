@@ -201,6 +201,13 @@ end
 ; ---- A Extension (32-bit Atomics) (rv_a) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.W, riscv-opcodes:rv_a)"
+@property memory_lr_w_64 rv64
+@memory x12
+@given x10, x11, x13
+@when lr.w x11, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x12 == old(x12)
 rule lr.w d:reg, [s1:reg] => emit 4, 0x1000202F | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -212,6 +219,15 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.W, riscv-opcodes:rv_a)"
+@property memory_sc_w_64 rv64
+@memory x12
+@given x10, x11, x13
+@when lr.w x11, [x12]
+@when sc.w x13, x10, [x12]
+@ensure x13 == 0
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure mem1 == (old(mem1) & -4294967296) | (old(x10) & 0xffffffff)
+@ensure x12 == old(x12)
 rule sc.w d:reg, s2:reg, [s1:reg] => emit 4, 0x1800202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
@@ -223,6 +239,14 @@ means
     resv.valid = 0
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.W, riscv-opcodes:rv_a)"
+@property memory_amoswap_w_64 rv64
+@memory x12
+@given x10, x11
+@when amoswap.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(x10) & 0xffffffff)) & 0xffffffff)
 rule amoswap.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0800202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -235,6 +259,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.W, riscv-opcodes:rv_a)"
+@property memory_amoadd_w_64 rv64
+@memory x12
+@given x10, x11
+@when amoadd.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) + (old(x10) & 0xffffffff)) & 0xffffffff)
 rule amoadd.w d:reg, s2:reg, [s1:reg] => emit 4, 0x0000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -247,6 +279,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.W, riscv-opcodes:rv_a)"
+@property memory_amoxor_w_64 rv64
+@memory x12
+@given x10, x11
+@when amoxor.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) ^ (old(x10) & 0xffffffff)) & 0xffffffff)
 rule amoxor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x2000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -259,6 +299,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.W, riscv-opcodes:rv_a)"
+@property memory_amoand_w_64 rv64
+@memory x12
+@given x10, x11
+@when amoand.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) & (old(x10) & 0xffffffff)) & 0xffffffff)
 rule amoand.w d:reg, s2:reg, [s1:reg] => emit 4, 0x6000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -271,6 +319,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.W, riscv-opcodes:rv_a)"
+@property memory_amoor_w_64 rv64
+@memory x12
+@given x10, x11
+@when amoor.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) | (old(x10) & 0xffffffff)) & 0xffffffff)
 rule amoor.w d:reg, s2:reg, [s1:reg] => emit 4, 0x4000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -283,6 +339,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.W, riscv-opcodes:rv_a)"
+@property memory_amomin_w_64 rv64
+@memory x12
+@given x10, x11
+@when amomin.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x10) & 0xffffffff) ^ 0x80000000), (old(mem1) & 0xffffffff), (old(x10) & 0xffffffff))) & 0xffffffff)
 rule amomin.w d:reg, s2:reg, [s1:reg] => emit 4, 0x8000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -299,6 +363,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.W, riscv-opcodes:rv_a)"
+@property memory_amomax_w_64 rv64
+@memory x12
+@given x10, x11
+@when amomax.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x10) & 0xffffffff) ^ 0x80000000), (old(x10) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule amomax.w d:reg, s2:reg, [s1:reg] => emit 4, 0xA000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -315,6 +387,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.W, riscv-opcodes:rv_a)"
+@property memory_amominu_w_64 rv64
+@memory x12
+@given x10, x11
+@when amominu.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x10) & 0xffffffff) ^ 0x0), (old(mem1) & 0xffffffff), (old(x10) & 0xffffffff))) & 0xffffffff)
 rule amominu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xC000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -331,6 +411,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.W, riscv-opcodes:rv_a)"
+@property memory_amomaxu_w_64 rv64
+@memory x12
+@given x10, x11
+@when amomaxu.w x11, x10, [x12]
+@ensure x11 == asr(old(mem1) << 32, 32)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x10) & 0xffffffff) ^ 0x0), (old(x10) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule amomaxu.w d:reg, s2:reg, [s1:reg] => emit 4, 0xE000202F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 3) != 0
@@ -350,6 +438,13 @@ end
 ; ---- RV64A (64-bit Atomics) (rv64_a) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (LR.D, riscv-opcodes:rv64_a)"
+@property memory_lr_d_64 rv64
+@memory x12
+@given x10, x11, x13
+@when lr.d x11, [x12]
+@ensure x11 == old(mem1)
+@ensure mem1 == old(mem1)
+@ensure x12 == old(x12)
 rule lr.d d:reg, [s1:reg] => emit 4, 0x1000302F | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -361,6 +456,15 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (SC.D, riscv-opcodes:rv64_a)"
+@property memory_sc_d_64 rv64
+@memory x12
+@given x10, x11, x13
+@when lr.d x11, [x12]
+@when sc.d x13, x10, [x12]
+@ensure x13 == 0
+@ensure x11 == old(mem1)
+@ensure mem1 == old(x10)
+@ensure x12 == old(x12)
 rule sc.d d:reg, s2:reg, [s1:reg] => emit 4, 0x1800302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if resv.valid & (resv == s1)      ; a held reservation is aligned: LR checked it
@@ -372,6 +476,14 @@ means
     resv.valid = 0
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOSWAP.D, riscv-opcodes:rv64_a)"
+@property memory_amoswap_d_64 rv64
+@memory x12
+@given x10, x11
+@when amoswap.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(x10) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule amoswap.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0800302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -384,6 +496,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOADD.D, riscv-opcodes:rv64_a)"
+@property memory_amoadd_d_64 rv64
+@memory x12
+@given x10, x11
+@when amoadd.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) + (old(x10) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule amoadd.d d:reg, s2:reg, [s1:reg] => emit 4, 0x0000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -396,6 +516,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOXOR.D, riscv-opcodes:rv64_a)"
+@property memory_amoxor_d_64 rv64
+@memory x12
+@given x10, x11
+@when amoxor.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) ^ (old(x10) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule amoxor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x2000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -408,6 +536,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOAND.D, riscv-opcodes:rv64_a)"
+@property memory_amoand_d_64 rv64
+@memory x12
+@given x10, x11
+@when amoand.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) & (old(x10) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule amoand.d d:reg, s2:reg, [s1:reg] => emit 4, 0x6000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -420,6 +556,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOOR.D, riscv-opcodes:rv64_a)"
+@property memory_amoor_d_64 rv64
+@memory x12
+@given x10, x11
+@when amoor.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) | (old(x10) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule amoor.d d:reg, s2:reg, [s1:reg] => emit 4, 0x4000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -432,6 +576,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMIN.D, riscv-opcodes:rv64_a)"
+@property memory_amomin_d_64 rv64
+@memory x12
+@given x10, x11
+@when amomin.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x10) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(mem1) & 0xffffffffffffffff), (old(x10) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule amomin.d d:reg, s2:reg, [s1:reg] => emit 4, 0x8000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -448,6 +600,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAX.D, riscv-opcodes:rv64_a)"
+@property memory_amomax_d_64 rv64
+@memory x12
+@given x10, x11
+@when amomax.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x10) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(x10) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule amomax.d d:reg, s2:reg, [s1:reg] => emit 4, 0xA000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -464,6 +624,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMINU.D, riscv-opcodes:rv64_a)"
+@property memory_amominu_d_64 rv64
+@memory x12
+@given x10, x11
+@when amominu.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x10) & 0xffffffffffffffff) ^ 0x0), (old(mem1) & 0xffffffffffffffff), (old(x10) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule amominu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xC000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -480,6 +648,14 @@ means
     end
 end
 @from "RISC-V Unprivileged ISA v20240411, §13 A Extension (AMOMAXU.D, riscv-opcodes:rv64_a)"
+@property memory_amomaxu_d_64 rv64
+@memory x12
+@given x10, x11
+@when amomaxu.d x11, x10, [x12]
+@ensure x11 == (old(mem1) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x12 == old(x12)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x10) & 0xffffffffffffffff) ^ 0x0), (old(x10) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule amomaxu.d d:reg, s2:reg, [s1:reg] => emit 4, 0xE000302F | (s2 << 20) | (s1 << 15) | (d << 7)
 means
     if (s1 & 7) != 0
@@ -499,12 +675,28 @@ end
 ; ---- F Extension (Single-Precision FP) (rv_f) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FLW, riscv-opcodes:rv_f)"
+@property memory_flw_64 rv64
+@memory x11 8
+@given x10
+@when flw f1, [x11 + 8]
+@when fmv.x.d x10, f1
+@ensure x10 == old(mem1) | 0xffffffff00000000
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule flw d:freg, [s1:reg + imm]
     assert fits(12, imm)
     emit 4, 0x00002007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
 means d = fbox(32, load(4, s1 + imm))
 @from "RISC-V Unprivileged ISA v20240411, §20 F Extension (FSW, riscv-opcodes:rv_f)"
+@property memory_fsw_64 rv64
+@memory x11 8
+@given x10
+@when fmv.d.x f1, x10
+@when fsw [x11 + 8], f1
+@ensure x10 == old(x10)
+@ensure mem1 == (old(mem1) & -4294967296) | (old(x10) & 0xffffffff)
+@ensure x11 == old(x11)
 rule fsw [s1:reg + imm], s2:freg
     assert fits(12, imm)
     emit 4, 0x00002027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
@@ -1224,12 +1416,28 @@ end
 ; ---- D Extension (Double-Precision FP) (rv_d) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FLD, riscv-opcodes:rv_d)"
+@property memory_fld_64 rv64
+@memory x11 8
+@given x10
+@when fld f1, [x11 + 8]
+@when fmv.x.d x10, f1
+@ensure x10 == old(mem1)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule fld d:freg, [s1:reg + imm]
     assert fits(12, imm)
     emit 4, 0x00003007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
 means d = load(8, s1 + imm)
 @from "RISC-V Unprivileged ISA v20240411, §21 D Extension (FSD, riscv-opcodes:rv_d)"
+@property memory_fsd_64 rv64
+@memory x11 8
+@given x10
+@when fmv.d.x f1, x10
+@when fsd [x11 + 8], f1
+@ensure x10 == old(x10)
+@ensure mem1 == old(x10)
+@ensure x11 == old(x11)
 rule fsd [s1:reg + imm], s2:freg
     assert fits(12, imm)
     emit 4, 0x00003027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
@@ -2630,6 +2838,13 @@ rule c.addi4spn d:reg, imm
 end
 means d = x2 + imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property memory_c_lw_64 rv64
+@memory x11 8
+@given x10
+@when c.lw x10, [x11 + 8]
+@ensure x10 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule c.lw d:reg, [s1:reg + imm]
     assert d >= 8
     assert d < 16
@@ -2642,6 +2857,13 @@ rule c.lw d:reg, [s1:reg + imm]
 end
 means d = sext(32, load(4, s1 + imm))
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property memory_c_sw_64 rv64
+@memory x11 8
+@given x10
+@when c.sw [x11 + 8], x10
+@ensure x10 == old(x10)
+@ensure mem1 == (old(mem1) & -4294967296) | (old(x10) & 0xffffffff)
+@ensure x11 == old(x11)
 rule c.sw [s1:reg + imm], s2:reg
     assert s1 >= 8
     assert s1 < 16
@@ -2825,6 +3047,13 @@ rule c.swsp s2:reg, imm
 end
 means store(4, x2 + imm, s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+@property memory_c_ld_64 rv64
+@memory x11 8
+@given x10
+@when c.ld x10, [x11 + 8]
+@ensure x10 == old(mem1)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule c.ld d:reg, [s1:reg + imm]
     assert d >= 8
     assert d < 16
@@ -2837,6 +3066,13 @@ rule c.ld d:reg, [s1:reg + imm]
 end
 means d = load(8, s1 + imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+@property memory_c_sd_64 rv64
+@memory x11 8
+@given x10
+@when c.sd [x11 + 8], x10
+@ensure x10 == old(x10)
+@ensure mem1 == old(x10)
+@ensure x11 == old(x11)
 rule c.sd [s1:reg + imm], s2:reg
     assert s1 >= 8
     assert s1 < 16

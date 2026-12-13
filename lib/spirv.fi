@@ -270,12 +270,13 @@ end
 @property spv_const_u32 bytes
 @given n:u32
 @when ghost spv_st[2] = 1
-@when ghost spv_st[1] = 100
+@operand next_id in 100, 255, 65535
+@when ghost spv_st[1] = next_id
 @when spv.const.u32 .value, n
 @ensure size == 16
 @ensure word(0) == 0x4002b
 @ensure word(4) == 4
-@ensure word(8) == 100
+@ensure word(8) == next_id
 @ensure word(12) == old(n)
 rule spv.const.u32 id, val
     assert spv_st[2] == 1, "spv.const.u32 belongs in spv.constants"
@@ -288,12 +289,13 @@ end
 @property spv_const_f32 bytes
 @given n:u32
 @when ghost spv_st[2] = 1
-@when ghost spv_st[1] = 100
+@operand next_id in 100, 255, 65535
+@when ghost spv_st[1] = next_id
 @when spv.const.f32 .value, n
 @ensure size == 16
 @ensure word(0) == 0x4002b
 @ensure word(4) == 5
-@ensure word(8) == 100
+@ensure word(8) == next_id
 @ensure word(12) == old(n)
 rule spv.const.f32 id, bits
     assert spv_st[2] == 1, "spv.const.f32 belongs in spv.constants"

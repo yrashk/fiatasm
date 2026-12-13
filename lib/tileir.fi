@@ -80,8 +80,9 @@ let tileir.section.producer = 0x07  ; 13.3+
 @from "NVIDIA CUDA Tile IR Spec, §5.3"
 @property tileir_section bytes
 @given n:u32
-@when tileir.section 7, n
-@ensure byte(0) == 7
+@operand section_id in 1, 2, 3, 4, 5, 6, 7
+@when tileir.section section_id, n
+@ensure byte(0) == section_id
 @ensure uleb_at(1) == old(n)
 rule tileir.section id, size
     assert (id >= 1) & (id <= 7), "Tile IR section ID must be 1..7"

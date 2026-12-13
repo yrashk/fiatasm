@@ -1632,6 +1632,13 @@ rule vfnmsub231ss o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBF, o0, o1, o2
 ; ---- Usable 64-bit Base, Bitmanip (LZCNT/TZCNT) & CRC32 ----
 
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
+@property memory_lzcnt_64 x64
+@memory rdx
+@given rax
+@when lzcnt rax, [rdx]
+@ensure rax == clz(old(mem1))
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule lzcnt o0:reg, [o1:reg] => x.leg.mem 1, 1, 2, 0xBD, o0, o1
 means
     a = load(8, o1)
@@ -1679,6 +1686,13 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
+@property memory_tzcnt_64 x64
+@memory rdx
+@given rax
+@when tzcnt rax, [rdx]
+@ensure rax == ctz(old(mem1))
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule tzcnt o0:reg, [o1:reg] => x.leg.mem 1, 1, 2, 0xBC, o0, o1
 means
     a = load(8, o1)
@@ -2096,6 +2110,15 @@ rule fxsave64 [o0:reg] => x.leg.mem 1, 1, 0, 0xAE, 0, o0
 @from "Intel SDM Vol 2A–2B (FXRSTOR64, Intel XED SSE)"
 rule fxrstor64 [o0:reg] => x.leg.mem 1, 1, 0, 0xAE, 1, o0
 @from "Intel SDM Vol 2A–2B (LDMXCSR, Intel XED SSE)"
+@property memory_ldmxcsr_64 x64
+@memory rdx pair
+@given rax
+@assume mem1 <= 65535
+@when lea r10, [rdx + 8]
+@when ldmxcsr [rdx]
+@when stmxcsr [r10]
+@ensure mem1 == old(mem1)
+@ensure mem2 == (old(mem2) & -4294967296) | old(mem1)
 rule ldmxcsr [o0:reg] => x.leg.mem 1, 0, 0, 0xAE, 2, o0
 means
     v = load(4, o0)
@@ -2105,6 +2128,15 @@ means
     mxcsr = v
 end
 @from "Intel SDM Vol 2A–2B (STMXCSR, Intel XED SSE)"
+@property memory_stmxcsr_64 x64
+@memory rdx pair
+@given rax
+@assume mem1 <= 65535
+@when lea r10, [rdx + 8]
+@when ldmxcsr [rdx]
+@when stmxcsr [r10]
+@ensure mem1 == old(mem1)
+@ensure mem2 == (old(mem2) & -4294967296) | old(mem1)
 rule stmxcsr [o0:reg] => x.leg.mem 1, 0, 0, 0xAE, 3, o0
 means store(4, o0, mxcsr)
 @from "Intel SDM Vol 2A–2B (SGDT, Intel XED BASE)"
@@ -2118,12 +2150,46 @@ rule invlpg [o0:reg] => x.leg.mem 1, 0, 0, 0x01, 7, o0
 @from "Intel SDM Vol 2A–2B (SWAPGS, Intel XED LONGMODE)"
 rule swapgs => emit 1, 0x0F, 0x01, 0xF8
 @from "Intel SDM Vol 2A–2B (MOVLPS, Intel XED SSE)"
+@property memory_movlps_load x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movlps xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [r10], xmm1
+@ensure mem1 == old(mem1)
+@ensure rax == old(mem1)
+@ensure mem2 == old(mem2)
 rule movlps o0:xmm, [o1:reg] => x.leg.mem 1, 0, 0, 0x12, o0, o1
 means o0 = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPS, Intel XED SSE)"
+@property memory_movhps_load x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movhps xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [r10], xmm1
+@ensure mem1 == old(mem1)
+@ensure rax == old(rax)
+@ensure mem2 == old(mem1)
 rule movhps o0:xmm, [o1:reg] => x.leg.mem 1, 0, 0, 0x16, o0, o1
 means xmmh[idx(o0)] = load(8, o1)
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
+@property carry_adc_32_0 x64
+@given rax, rcx
+@setup cf = 0
+@when adc eax, ecx
+@ensure rax == (old(rax) + old(rcx) + 0) & 0xffffffff
+@property carry_adc_32_1 x64
+@given rax, rcx
+@setup cf = 1
+@when adc eax, ecx
+@ensure rax == (old(rax) + old(rcx) + 1) & 0xffffffff
 @property adc_32 x64
 @given rax, rcx
 @when cmp rax, rcx
@@ -2145,6 +2211,16 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
+@property carry_adc_64_0 x64
+@given rax, rcx
+@setup cf = 0
+@when adc rax, rcx
+@ensure rax == (old(rax) + old(rcx) + 0) & 0xffffffffffffffff
+@property carry_adc_64_1 x64
+@given rax, rcx
+@setup cf = 1
+@when adc rax, rcx
+@ensure rax == (old(rax) + old(rcx) + 1) & 0xffffffffffffffff
 @property adc_64 x64
 @given rax, rcx
 @when cmp rax, rcx
@@ -2166,6 +2242,16 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
+@property carry_sbb_32_0 x64
+@given rax, rcx
+@setup cf = 0
+@when sbb eax, ecx
+@ensure rax == (old(rax) - old(rcx) - 0) & 0xffffffff
+@property carry_sbb_32_1 x64
+@given rax, rcx
+@setup cf = 1
+@when sbb eax, ecx
+@ensure rax == (old(rax) - old(rcx) - 1) & 0xffffffff
 @property sbb_32 x64
 @given rax, rcx
 @when cmp rax, rcx
@@ -2187,6 +2273,16 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
+@property carry_sbb_64_0 x64
+@given rax, rcx
+@setup cf = 0
+@when sbb rax, rcx
+@ensure rax == (old(rax) - old(rcx) - 0) & 0xffffffffffffffff
+@property carry_sbb_64_1 x64
+@given rax, rcx
+@setup cf = 1
+@when sbb rax, rcx
+@ensure rax == (old(rax) - old(rcx) - 1) & 0xffffffffffffffff
 @property sbb_64 x64
 @given rax, rcx
 @when cmp rax, rcx
@@ -2358,21 +2454,81 @@ rule clts => emit 1, 0x0F, 0x06
 @from "Intel SDM Vol 2A–2B (SYSRET, Intel XED LONGMODE)"
 rule sysret => emit 1, 0x0F, 0x07
 @from "Intel SDM Vol 2A–2B (MOVLPS, Intel XED SSE)"
+@property memory_movlps_store x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movlps [rdx], xmm1
+@ensure mem1 == old(rax)
+@ensure mem2 == old(mem2)
 rule movlps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x13, o1, o0
 means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPS, Intel XED SSE)"
+@property memory_movhps_store x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movhps [rdx], xmm1
+@ensure mem1 == old(mem2)
+@ensure mem2 == old(mem2)
 rule movhps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x17, o1, o0
 means store(8, o0, xmmh[idx(o1)])
 @from "Intel SDM Vol 2A–2B (MOVLPD, Intel XED SSE2)"
+@property memory_movlpd_load x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movlpd xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [r10], xmm1
+@ensure mem1 == old(mem1)
+@ensure rax == old(mem1)
+@ensure mem2 == old(mem2)
 rule movlpd o0:xmm, [o1:reg] => x.leg.mem 1, 0, 1, 0x12, o0, o1
 means o0 = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVLPD, Intel XED SSE2)"
+@property memory_movlpd_store x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movlpd [rdx], xmm1
+@ensure mem1 == old(rax)
+@ensure mem2 == old(mem2)
 rule movlpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x13, o1, o0
 means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPD, Intel XED SSE2)"
+@property memory_movhpd_load x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movhpd xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [r10], xmm1
+@ensure mem1 == old(mem1)
+@ensure rax == old(rax)
+@ensure mem2 == old(mem1)
 rule movhpd o0:xmm, [o1:reg] => x.leg.mem 1, 0, 1, 0x16, o0, o1
 means xmmh[idx(o0)] = load(8, o1)
 @from "Intel SDM Vol 2A–2B (MOVHPD, Intel XED SSE2)"
+@property memory_movhpd_store x64
+@memory rdx pair
+@given rax
+@when lea r10, [rdx + 8]
+@when movq xmm1, rax
+@when movhps xmm1, [r10]
+@when movhpd [rdx], xmm1
+@ensure mem1 == old(mem2)
+@ensure mem2 == old(mem2)
 rule movhpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x17, o1, o0
 means store(8, o0, xmmh[idx(o1)])
 @from "Intel SDM Vol 2A–2B (WRMSR, Intel XED BASE)"
@@ -2384,6 +2540,14 @@ rule rdmsr => emit 1, 0x0F, 0x32
 @from "Intel SDM Vol 2A–2B (RDPMC, Intel XED BASE)"
 rule rdpmc => emit 1, 0x0F, 0x33
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
+@property memory_cmovo_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovo rax, [rdx]
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63), old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovo o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x40, o0, o1
 means
     v = load(8, o1)
@@ -2420,6 +2584,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
+@property memory_cmovno_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovno rax, [rdx]
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovno o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x41, o0, o1
 means
     v = load(8, o1)
@@ -2456,6 +2628,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
+@property memory_cmovnb_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnb rax, [rdx]
+@ensure rax == select(sltu(old(rax), old(rcx)) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnb o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x43, o0, o1
 means
     v = load(8, o1)
@@ -2492,6 +2672,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
+@property memory_cmovz_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovz rax, [rdx]
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1), old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovz o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x44, o0, o1
 means
     v = load(8, o1)
@@ -2528,6 +2716,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
+@property memory_cmovnz_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnz rax, [rdx]
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnz o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x45, o0, o1
 means
     v = load(8, o1)
@@ -2564,6 +2760,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
+@property memory_cmovnbe_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnbe rax, [rdx]
+@ensure rax == select((1 ^ sltu(old(rcx), old(rax))) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnbe o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x47, o0, o1
 means
     v = load(8, o1)
@@ -2650,6 +2854,12 @@ means o0 = !(cf | zf)
 @from "Intel SDM Vol 2A–2B (CPUID, Intel XED BASE)"
 rule cpuid => emit 1, 0x0F, 0xA2
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
+@property memory_cmpxchg_64 x64
+@memory rdx
+@given rax, rcx
+@when cmpxchg [rdx], rcx
+@ensure mem1 == select(old(rax) ^ old(mem1), old(mem1), old(rcx))
+@ensure rax == old(mem1)
 rule cmpxchg [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xB1, o1, o0
 means
     a = rax
@@ -2715,6 +2925,12 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
+@property memory_xadd_64 x64
+@memory rdx
+@given rax
+@when xadd [rdx], rax
+@ensure mem1 == old(mem1) + old(rax)
+@ensure rax == old(mem1)
 rule xadd [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xC1, o1, o0
 means
     a = load(8, o0)
@@ -2772,12 +2988,30 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (MOVNTI, Intel XED SSE2)"
+@property memory_movnti_eax x64
+@memory rdx
+@given rax
+@when movnti [rdx], eax
+@ensure mem1 == (old(mem1) & -4294967296) | (old(rax) & 0xffffffff)
 rule movnti [o0:reg], o1:reg32 => x.leg.mem 1, 0, 0, 0xC3, o1, o0
 means store(4, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVNTI, Intel XED SSE2)"
+@property memory_movnti_rax x64
+@memory rdx
+@given rax
+@when movnti [rdx], rax
+@ensure mem1 == old(rax)
 rule movnti [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xC3, o1, o0
 means store(8, o0, o1)
 @from "Intel SDM Vol 2A–2B (MOVNTDQ, Intel XED SSE2)"
+@property memory_movntdq_64 x64
+@memory rdx pair
+@given rax
+@when movq xmm1, rax
+@when movhps xmm1, [rdx]
+@when movntdq [rdx], xmm1
+@ensure mem1 == old(rax)
+@ensure mem2 == old(mem1)
 rule movntdq [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0xE7, o1, o0
 means
     if (o0 & 15) != 0
@@ -2787,6 +3021,15 @@ means
     store(8, o0 + 8, xmmh[idx(o1)])
 end
 @from "Intel SDM Vol 2A–2B (LDDQU, Intel XED SSE3)"
+@property memory_lddqu_64 x64
+@memory rdx pair
+@given rax
+@when lddqu xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure rax == old(mem1)
+@ensure mem1 == old(mem2)
+@ensure mem2 == old(mem2)
 rule lddqu o0:xmm, [o1:reg] => x.leg.mem 1, 0, 3, 0xF0, o0, o1
 means
     o0 = load(8, o1)
@@ -2797,6 +3040,14 @@ rule invd => emit 1, 0x0F, 0x08
 @from "Intel SDM Vol 2A–2B (WBINVD, Intel XED BASE)"
 rule wbinvd => emit 1, 0x0F, 0x09
 @from "Intel SDM Vol 2A–2B (MOVNTPS, Intel XED SSE)"
+@property memory_movntps_64 x64
+@memory rdx pair
+@given rax
+@when movq xmm1, rax
+@when movhps xmm1, [rdx]
+@when movntps [rdx], xmm1
+@ensure mem1 == old(rax)
+@ensure mem2 == old(mem1)
 rule movntps [o0:reg], o1:xmm => x.leg.mem 1, 0, 0, 0x2B, o1, o0
 means
     if (o0 & 15) != 0
@@ -2806,6 +3057,14 @@ means
     store(8, o0 + 8, xmmh[idx(o1)])
 end
 @from "Intel SDM Vol 2A–2B (MOVNTPD, Intel XED SSE2)"
+@property memory_movntpd_64 x64
+@memory rdx pair
+@given rax
+@when movq xmm1, rax
+@when movhps xmm1, [rdx]
+@when movntpd [rdx], xmm1
+@ensure mem1 == old(rax)
+@ensure mem2 == old(mem1)
 rule movntpd [o0:reg], o1:xmm => x.leg.mem 1, 0, 1, 0x2B, o1, o0
 means
     if (o0 & 15) != 0
@@ -2815,6 +3074,14 @@ means
     store(8, o0 + 8, xmmh[idx(o1)])
 end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
+@property memory_cmovs_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovs rax, [rdx]
+@ensure rax == select(((old(rax) - old(rcx)) >> 63), old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovs o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x48, o0, o1
 means
     v = load(8, o1)
@@ -2851,6 +3118,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
+@property memory_cmovns_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovns rax, [rdx]
+@ensure rax == select(((old(rax) - old(rcx)) >> 63) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovns o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x49, o0, o1
 means
     v = load(8, o1)
@@ -2887,6 +3162,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
+@property memory_cmovp_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovp rax, [rdx]
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)), old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovp o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4A, o0, o1
 means
     v = load(8, o1)
@@ -2923,6 +3206,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
+@property memory_cmovnp_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnp rax, [rdx]
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnp o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4B, o0, o1
 means
     v = load(8, o1)
@@ -2959,6 +3250,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
+@property memory_cmovnl_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnl rax, [rdx]
+@ensure rax == select(slt(old(rax), old(rcx)) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnl o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4D, o0, o1
 means
     v = load(8, o1)
@@ -2995,6 +3294,14 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
+@property memory_cmovnle_64 x64
+@memory rdx
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnle rax, [rdx]
+@ensure rax == select((1 ^ slt(old(rcx), old(rax))) ^ 1, old(mem1), old(rax)) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure rdx == old(rdx)
 rule cmovnle o0:reg, [o1:reg] => x.leg.mem 1, 1, 0, 0x4F, o0, o1
 means
     v = load(8, o1)
@@ -3133,6 +3440,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
+@property memory_shrd_64 x64
+@memory rdx
+@given rax, rcx
+@when shrd [rdx], rax
+@ensure mem1 == select(old(rcx) & 63, (old(mem1) >> old(rcx)) | (old(rax) << (-old(rcx))), old(mem1))
 rule shrd [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xAD, o1, o0
 means
     n = rcx & 63
@@ -3258,6 +3570,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
+@property memory_shld_64 x64
+@memory rdx
+@given rax, rcx
+@when shld [rdx], rax
+@ensure mem1 == select(old(rcx) & 63, (old(mem1) << old(rcx)) | (old(rax) >> (-old(rcx))), old(mem1))
 rule shld [o0:reg], o1:reg => x.leg.mem 1, 1, 0, 0xA5, o1, o0
 means
     n = rcx & 63
@@ -3368,6 +3685,15 @@ means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 4)
 rule crc32 o0:reg, o1:reg => x.leg 2, 1, 3, 0xF1, o0, o1
 means o0 = crc32(0x82F63B78, o0 & 0xffffffff, o1, 8)
 @from "Intel SDM Vol 2A–2B (MOVNTDQA, Intel XED SSE4)"
+@property memory_movntdqa_64 x64
+@memory rdx pair
+@given rax
+@when movntdqa xmm1, [rdx]
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure rax == old(mem1)
+@ensure mem1 == old(mem2)
+@ensure mem2 == old(mem2)
 rule movntdqa o0:xmm, [o1:reg] => x.leg.mem 2, 0, 1, 0x2A, o0, o1
 means
     if (o1 & 15) != 0

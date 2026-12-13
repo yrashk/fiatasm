@@ -3,8 +3,10 @@
 import argparse
 import ast
 import ctypes as ct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+import itertools
 import json
+import signal
 import operator
 from pathlib import Path
 import re
@@ -33,6 +35,37 @@ class Property:
     assume: list = field(default_factory=list)
     when: list = field(default_factory=list)
     ensure: list = field(default_factory=list)
+    memory: str = ''
+    offset: int = 0
+    branch: bool = False
+    trap: str = ''
+    operands: dict = field(default_factory=dict)
+    pair: bool = False
+
+    @property
+    def words(self):
+        if not self.memory:
+            return []
+        return ['mem0', 'mem1', 'mem2', 'mem3'] if self.pair else ['mem0', 'mem1', 'mem2']
+
+    @property
+    def registers(self):
+        return self.inputs + ([self.memory] if self.memory else [])
+
+    def variants(self):
+        if not self.operands:
+            yield self
+            return
+        for choices in itertools.product(*self.operands.values()):
+            bindings = dict(zip(self.operands, choices))
+            def expand(text):
+                return re.sub(r'\b\w+\b', lambda m: bindings.get(m[0], m[0]), text)
+            def expressions(nodes):
+                return [ast.parse(expand(ast.unparse(e)), mode='eval').body for e in nodes]
+            yield replace(self, name=self.name + '__' + '_'.join(choices),
+                          inputs=list(dict.fromkeys(map(expand, self.inputs))),
+                          assume=expressions(self.assume), when=list(map(expand, self.when)),
+                          ensure=expressions(self.ensure), memory=expand(self.memory), operands={})
 
     @property
     def key(self):
@@ -72,12 +105,37 @@ def declarations(path):
             if len(words) not in (1, 2) or not re.fullmatch(r'[A-Za-z_]\w*', words[0]):
                 raise ValueError(f'{path}:{n}: expected @property NAME [TARGET]')
             pending.append(Property(path, words[0], words[1] if len(words) == 2 else path.stem))
-        elif tag in ('@given', '@assume', '@when', '@ensure'):
+        elif tag in ('@given', '@assume', '@when', '@ensure', '@memory', '@exit', '@trap', '@operand', '@setup'):
             if not pending or not words:
                 raise ValueError(f'{path}:{n}: misplaced or empty {tag}')
             prop = pending[-1]
             value = ' '.join(words)
-            if tag == '@given':
+            if tag == '@memory':
+                if words[-1] == 'pair':
+                    prop.pair = True
+                    words.pop()
+                if prop.memory or len(words) not in (1, 2):
+                    raise ValueError('expected @memory BASE [OFFSET]')
+                prop.memory = words[0]
+                prop.offset = int(words[1], 0) if len(words) == 2 else 0
+                for guard in ('mem0', prop.words[-1]):
+                    prop.ensure.append(ast.parse(f'{guard} == old({guard})', mode='eval').body)
+            elif tag == '@operand':
+                m = re.fullmatch(r'(\w+) in (\w+(?:, *\w+)*)', value)
+                if not m or m[1] in prop.operands:
+                    raise ValueError('expected @operand NAME in VALUE, VALUE, ...')
+                prop.operands[m[1]] = [v.strip() for v in m[2].split(',')]
+            elif tag == '@setup':
+                if prop.when or prop.arch != 'x64' or value not in ('cf = 0', 'cf = 1'):
+                    raise ValueError('expected x64 carry setup before @when')
+                prop.when.append('stc' if value.endswith('1') else 'clc')
+            elif tag == '@exit' and value == 'taken':
+                prop.branch = True
+            elif tag == '@trap' and value == 'divide' and prop.arch == 'x64':
+                prop.trap = value
+            elif tag in ('@exit', '@trap'):
+                raise ValueError('expected @exit taken or x64 @trap divide')
+            elif tag == '@given':
                 prop.inputs.extend(x.strip() for x in value.split(','))
             elif tag == '@when':
                 prop.when.append(value)
@@ -85,10 +143,21 @@ def declarations(path):
                 getattr(prop, tag[1:]).append(ast.parse(value, mode='eval').body)
         elif pending and not tag.startswith('@'):
             for prop in pending:
-                if tag != 'rule' or not (prop.inputs and prop.when and prop.ensure):
+                if tag != 'rule' or not (prop.inputs and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                yield prop
+                if (prop.memory or prop.branch or prop.trap) and prop.target != prop.arch:
+                    raise ValueError('memory, branch and trap checks require native meanings')
+                if prop.branch and not any(isinstance(x, ast.Name) and x.id == 'taken'
+                                           for e in prop.ensure for x in ast.walk(e)):
+                    raise ValueError('branch must assert its exit')
+                if prop.memory and (len(prop.ensure) == 2 or prop.branch):
+                    raise ValueError('memory needs an explicit postcondition and straight-line code')
+                if prop.trap and (prop.ensure or prop.branch or len(prop.when) != 1):
+                    raise ValueError('expected one trapping operation and no post-state')
+                if prop.branch and not re.search(r'\btaken$', prop.when[-1]):
+                    raise ValueError('the last operation must branch to taken')
+                yield from prop.variants()
             pending.clear()
     if pending:
         raise ValueError(f'{path}: property without a rule')
@@ -350,35 +419,63 @@ class Meanings:
     def __init__(self, prop):
         self.prop = prop
         self.lib = mn.Lib(*map(str, prop.libraries), str(prop.libdir / 'lira-means.fi'))
-        self.regs = {r: self.lib.reg(r)[2] for r in prop.inputs}
+        self.regs = {r: self.lib.reg(r)[2] for r in prop.registers}
         if len(set(self.regs.values())) != len(self.regs):
             raise ValueError('give each physical register once')
         self.program = []
         if prop.target.startswith('cpu-'):
             return
-        for stmt in prop.when:
+        for j, stmt in enumerate(prop.when):
+            if prop.memory:
+                stmt = re.sub(r'\bmem1\b', '16', stmt)
+            if prop.branch:
+                stmt = re.sub(r'\btaken$', '64', stmt)
             bound = self.lib.find(stmt, portable=prop.overlay)
             if not bound:
                 raise ValueError(f'no meaning for {stmt}')
             ir = self.lib.bind(*bound)
-            if re.search(r"'(?:pc|pcn|wpc|load|store)'", repr(ir)):
-                raise ValueError('symbolic properties currently require straight-line register operations')
+            if re.search(r"'(?:pc|pcn|wpc)'", repr(ir)) and not (prop.branch and j == len(prop.when)-1):
+                raise ValueError('control transfer requires a final @exit')
+            if re.search(r"'(?:load|store)'", repr(ir)) and not prop.memory:
+                raise ValueError('memory access requires @memory')
             self.program.append(ir)
 
     def concrete(self, before):
         state = mn.Machine(self.lib)
+        p = self.prop
         for r, i in self.regs.items():
             state.R['reg'][i] = before[r]
+        for i, word in enumerate(p.words):
+            state.mem.store(8, 8 + i*8, before[word])
+        state.mem.writes.clear()
         for ir in self.program:
-            _, trap = state.run(ir, 0, 1)
+            pc, trap = state.run(ir, 0, 1)
             if trap:
+                if trap == p.trap:
+                    return {'trap': trap}
                 raise ValueError(f'meaning trapped: {trap}')
-        return {r: state.R['reg'][i] for r, i in self.regs.items()}
+        after = {r: state.R['reg'][i] for r, i in self.regs.items()}
+        if p.branch:
+            if pc not in (1, 64):
+                raise ValueError('unexpected branch target')
+            after['taken'] = int(pc == 64)
+        if p.memory:
+            if not (state.mem.reads | state.mem.writes) <= set(range(8, 8 + 8*len(p.words))):
+                raise ValueError('meaning accessed memory outside the fixture')
+            after.update({w: state.mem.load(8, 8 + i*8) for i, w in enumerate(p.words)})
+        return after
 
     def counterexample(self):
         p = self.prop
         old = {r: z3.BitVec(f'init_r{i}', 64) for r, i in self.regs.items()}
         decls = {str(v): v for v in old.values()}
+        initial = mn.Smt(self.lib)
+        if p.memory:
+            initial.regs['reg', self.regs[p.memory]] = (16 - p.offset) & MASK
+            old[p.memory] = z3.BitVecVal(16 - p.offset, 64)
+            decls['init_mem'] = z3.Array('init_mem', z3.BitVecSort(64), z3.BitVecSort(8))
+            for i, word in enumerate(p.words):
+                old[word] = parse_term(initial.call('load', [8, 8 + i*8]), decls)
         solver = z3.Solver()
         solver.set(timeout=5000)
         for e in p.assume:
@@ -387,12 +484,18 @@ class Meanings:
             solver.add(expression(e, old, old, True))
         if solve(solver) == z3.unsat:
             raise ValueError('unsatisfiable assumptions')
-        paths = [(mn.Smt(self.lib), z3.BoolVal(True))]
+        paths = [(initial, z3.BoolVal(True))]
+        violations = []
         for ir in self.program:
             new = []
             for state, guard in paths:
-                for cond, final, _, trap in state.run(ir, 0, 1):
+                for cond, final, pc, trap in state.run(ir, 0, 1):
                     path = z3.And(guard, parse_term(cond, decls, True) if cond else True)
+                    if p.trap:
+                        violations.append(z3.And(path, trap != p.trap))
+                        continue
+                    if p.branch:
+                        final.next_pc = pc
                     if trap or final.undef_when:
                         solver.push()
                         solver.add(path, z3.Or(bool(trap), *[parse_term(t, decls, True)
@@ -403,10 +506,15 @@ class Meanings:
                     if not trap:
                         new.append((final, path))
             paths = new
-        violations = []
         for state, guard in paths:
             after = {r: parse_term(state.term(state.get('reg', i)), decls)
                      for r, i in self.regs.items()}
+            if p.branch:
+                pc = parse_term(state.term(state.next_pc), decls)
+                violations.append(z3.And(guard, pc != 1, pc != 64))
+                after['taken'] = z3.If(pc == 64, z3.BitVecVal(1, 64), z3.BitVecVal(0, 64))
+            for i, word in enumerate(p.words):
+                after[word] = parse_term(state.call('load', [8, 8 + i*8]), decls)
             for e in p.ensure:
                 defined = []
                 check = expression(e, old, after, True, defined)
@@ -421,7 +529,8 @@ class Meanings:
             raise ValueError('no symbolic paths')
         solver.add(z3.Or(*violations))
         if solve(solver) == z3.sat:
-            return tuple(solver.model().eval(v, model_completion=True).as_long() for v in old.values())
+            model = solver.model()
+            return tuple(model.eval(old[name], model_completion=True).as_long() for name in p.inputs + p.words)
         return None
 
 
@@ -465,6 +574,8 @@ def assemble(p, lines, overlay, require_hit):
                                     cwd=td, capture_output=True, timeout=10)
         except subprocess.TimeoutExpired as error:
             raise GuestFailure(overlay, spans, 'timeout') from error
+        if p.trap and result.returncode == -signal.SIGFPE:
+            return spans, None
         if result.returncode:
             raise GuestFailure(overlay, spans, f'exit {result.returncode}')
         return spans, result.stdout
@@ -472,23 +583,53 @@ def assemble(p, lines, overlay, require_hit):
 
 def execute(p, rows, overlay):
     """Collect each register before the output syscall clobbers argument registers."""
-    stride = len(p.inputs) * 8
+    if p.trap and len(rows) > 1:
+        # A signal terminates the process, so each input needs its own guest.
+        return [execute(p, [row], overlay)[0] for row in rows]
+    outputs = p.registers + (['taken'] if p.branch else []) + p.words
+    # The payload begins at an aligned address immediately after mem0.
+    # Its modeled address is 16. Normalize the base back to that coordinate
+    # system before collecting results, including pre/post-index writeback.
+    slots = [i*8 for i in range(len(outputs))]
+    if p.memory and slots[-len(p.words)] % 16 == 0:
+        slots[-len(p.words):] = [x + 8 for x in slots[-len(p.words):]]
+    stride = (slots[-1] + 16) // 16 * 16 if p.memory else len(outputs) * 8
     lines = [f'include "{lib}"' for lib in p.libraries]
     lines += [f'include "{ROOT}/lib/elf.fi"', f'include "{ROOT}/lib/linux.fi"']
-    lines += ['rule property.run', *p.when, 'end', 'main:', 'begin', 'lea s4, results']
+    target = ' taken' if p.branch else ' mem1' if p.memory else ''
+    lines += ['rule property.run' + target, *p.when, 'end',
+              'main:', 'begin', 'lea s4, results']
     for k, values in enumerate(rows):
         lines.append(f'case{k}:')
+        offset = k * stride
+        if p.memory:
+            start = offset + slots[-len(p.words)]
+            for j, v in enumerate(values[-len(p.words):]):
+                lines += [f'set r0, {mn.sg(v)}', f'st [s4 + {start + j*8}], r0']
+            base = start + 8 - p.offset
+            lines += [f'mov {p.memory}, s4', f'add {p.memory}, {base}']
         lines.extend(f'set {r}, {mn.sg(v)}' for r, v in zip(p.inputs, values))
-        lines.append('property.run')
-        lines.extend(f'st [s4 + {k * stride + j * 8}], {r}' for j, r in enumerate(p.inputs))
+        if p.branch:
+            lines += [f'property.run yes{k}', 'set s3, 0', f'jmp done{k}',
+                      f'yes{k}:', 'set s3, 1', f'done{k}:']
+        else:
+            lines.append(f'property.run results + {start+8}' if p.memory else 'property.run')
+        if p.memory:
+            lines += [f'sub {p.memory}, s4', f'sub {p.memory}, {start-8}']
+        registers = p.registers + (['s3'] if p.branch else [])
+        lines.extend(f'st [s4 + {offset + j * 8}], {r}' for j, r in enumerate(registers))
     size = stride * len(rows)
     lines += ['set r0, 1', 'mov r1, s4', f'set r2, {size}', 'dev DEV_WRITE', 'return',
-              'image_end:', 'org image_end + 8192', 'results:', f'org results + {size}', 'bss_end:']
+              'image_end:', 'org (image_end + 8207) & -16', 'results:', f'org results + {size}', 'bss_end:']
     spans, output = assemble(p, lines, overlay, overlay or not p.overlay)
+    if p.trap and output is None and len(spans) != 1:
+        raise ValueError('incomplete trap trace')
+    if p.trap and output is None:
+        return [(spans[0], {'trap': p.trap})]
     if len(output) != size or len(spans) != len(rows):
         raise ValueError('incomplete QEMU report or trace')
-    return [(code, dict(zip(p.inputs, (int.from_bytes(output[j:j+8], 'little')
-                                       for j in range(i*stride, (i+1)*stride, 8)))))
+    return [(code, dict(zip(outputs, (int.from_bytes(output[j:j+8], 'little')
+                                      for j in (i*stride + slot for slot in slots)))))
             for i, code in enumerate(spans)]
 
 
@@ -521,8 +662,8 @@ def bytes_only(p, rows):
 class Check:
     def __init__(self, prop, seed):
         self.p = prop
-        self.names = [r.split(':')[0] for r in prop.inputs]
-        if len(set(self.names)) != len(self.names):
+        self.names = [r.split(':')[0] for r in prop.inputs] + prop.words
+        if len(set(self.names)) != len(self.names) or prop.memory in self.names:
             raise ValueError('duplicate input')
         if prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
@@ -544,11 +685,21 @@ class Check:
 
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
+        self.exits = set()
+        self.changed = set()
+        self.compare_exchange = any(stmt.split()[0].startswith(('cas', 'cmpxchg', 'lock.cmpxchg'))
+                                    for stmt in prop.when)
+
+    def before(self, values):
+        before = dict(zip(self.names, values))
+        if self.p.memory:
+            before[self.p.memory] = (16 - self.p.offset) & MASK
+        return before
 
     def allowed(self, values):
         if len(values) != len(self.names) or any(v < 0 or v >= 1 << w for v, w in zip(values, self.widths)):
             return False
-        before = dict(zip(self.names, values))
+        before = self.before(values)
         return all(expression(e, before, before) for e in self.p.assume)
 
     def failures(self, rows):
@@ -574,12 +725,18 @@ class Check:
         else:
             paths['bytes'] = bytes_only(p, rows)
         for i, values in enumerate(rows):
-            before = dict(zip(self.names, values))
+            before = self.before(values)
             states = {label: results[i][1] for label, results in paths.items()}
             if self.meanings:
                 states['means'] = self.meanings.concrete(before)
+            if p.branch:
+                self.exits.add(states['plain']['taken'])
+            if self.compare_exchange and p.memory:
+                self.changed.add(states['plain']['mem1'] != before['mem1'])
             failures = []
             for label, state in states.items():
+                if p.trap and state.get('trap') != p.trap:
+                    failures.append(f'{label}: expected {p.trap} trap')
                 for e in p.ensure:
                     if not expression(e, before, state):
                         failures.append(f'{label}: {ast.unparse(e)}')
@@ -601,7 +758,18 @@ class Check:
             rows = [witness]
         else:
             rows = []
+            # Equal expected and memory values alone cannot expose a missing
+            # store when the replacement is equal too. Force distinct writes.
+            if self.compare_exchange and self.p.memory:
+                for name in self.p.inputs:
+                    row = tuple(int(r == name) for r in self.names)
+                    if self.allowed(row):
+                        rows.append(row)
+                    if len(rows) == count:
+                        break
             for i in range(count * 64):
+                if len(rows) == count:
+                    break
                 values = self.choices.draw(i)
                 if self.allowed(values):
                     rows.append(values)
@@ -637,6 +805,11 @@ class Check:
             tape = self.choices.streams.get(values, self.choices.encode(values))
             print(f'python3 tools/property_check.py{lib} --property {self.p.key} --stream {tape.hex()}', flush=True)
             raise ValueError(f'{reasons} inputs={dict(zip(self.names, values))} {states} bytes={codes}\n{command}')
+        if replay is None and count >= 32:
+            if self.p.branch and len(self.exits) != 2:
+                raise ValueError('branch needs both taken and fallthrough cases')
+            if self.compare_exchange and self.p.memory and len(self.changed) != 2:
+                raise ValueError('compare-exchange needs changed and unchanged memory')
         mode = 'bytes' if self.p.target == 'bytes' else ('QEMU plain+optimized' if self.p.overlay else 'QEMU')
         proof = 'means and Z3 unsat' if self.meanings else 'no meaning requested'
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
@@ -656,9 +829,11 @@ def main():
         ap.error('use a positive case count and select a property for replay')
     paths = [args.lib.resolve()] if args.lib else sorted(
         path for folder in ('lib', 'lib/gen') for path in (ROOT / folder).glob('*.fi'))
-    props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key]
+    props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key or p.key.startswith(args.property + '__')]
     if not props or len({p.key for p in props}) != len(props):
         ap.error('no matching property or duplicate property names')
+    if (args.stream is not None or args.replay is not None) and len(props) != 1:
+        ap.error('select one operand variant for replay')
     try:
         replay = tuple(int(x, 0) for x in args.replay.split(',')) if args.replay is not None else None
         if args.stream is not None:

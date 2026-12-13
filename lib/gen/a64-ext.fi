@@ -394,6 +394,14 @@ means pc = undefined
 rule brab n:reg, m:reg => emit 4, 0xD71F0C00 | (n << 5) | m
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C32_comswap)"
+@property memory_cas_32 a64
+@memory x2
+@given x1, x0
+@when cas w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff), old(x1))) & 0xffffffff)
 rule cas s:wreg, t:wreg, [n:reg] => emit 4, 0x88A07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -410,6 +418,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASA_C32_comswap)"
+@property memory_casa_32 a64
+@memory x2
+@given x1, x0
+@when casa w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff), old(x1))) & 0xffffffff)
 rule casa s:wreg, t:wreg, [n:reg] => emit 4, 0x88E07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -426,6 +442,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASL_C32_comswap)"
+@property memory_casl_32 a64
+@memory x2
+@given x1, x0
+@when casl w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff), old(x1))) & 0xffffffff)
 rule casl s:wreg, t:wreg, [n:reg] => emit 4, 0x88A0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -442,6 +466,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C64_comswap)"
+@property memory_cas_64 a64
+@memory x2
+@given x1, x0
+@when cas x0, x1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffffffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff), old(x1))) & 0xffffffffffffffff)
 rule cas s:reg, t:reg, [n:reg] => emit 4, 0xC8A07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -458,6 +490,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASA_C64_comswap)"
+@property memory_casa_64 a64
+@memory x2
+@given x1, x0
+@when casa x0, x1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffffffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff), old(x1))) & 0xffffffffffffffff)
 rule casa s:reg, t:reg, [n:reg] => emit 4, 0xC8E07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -474,6 +514,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CAS (CASL_C64_comswap)"
+@property memory_casl_64 a64
+@memory x2
+@given x1, x0
+@when casl x0, x1, [x2]
+@ensure x0 == (old(mem1) & 0xffffffffffffffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff), old(x1))) & 0xffffffffffffffff)
 rule casl s:reg, t:reg, [n:reg] => emit 4, 0xC8A0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -490,6 +538,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASAB_C32_comswap)"
+@property memory_casab_32 a64
+@memory x2
+@given x1, x0
+@when casab w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select((old(mem1) & 0xff) ^ (old(x0) & 0xff), (old(mem1) & 0xff), old(x1))) & 0xff)
 rule casab s:wreg, t:wreg, [n:reg] => emit 4, 0x08E07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -503,6 +559,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASALB_C32_comswap)"
+@property memory_casalb_32 a64
+@memory x2
+@given x1, x0
+@when casalb w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select((old(mem1) & 0xff) ^ (old(x0) & 0xff), (old(mem1) & 0xff), old(x1))) & 0xff)
 rule casalb s:wreg, t:wreg, [n:reg] => emit 4, 0x08E0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -516,6 +580,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASB_C32_comswap)"
+@property memory_casb_32 a64
+@memory x2
+@given x1, x0
+@when casb w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select((old(mem1) & 0xff) ^ (old(x0) & 0xff), (old(mem1) & 0xff), old(x1))) & 0xff)
 rule casb s:wreg, t:wreg, [n:reg] => emit 4, 0x08A07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -529,6 +601,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASB (CASLB_C32_comswap)"
+@property memory_caslb_32 a64
+@memory x2
+@given x1, x0
+@when caslb w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select((old(mem1) & 0xff) ^ (old(x0) & 0xff), (old(mem1) & 0xff), old(x1))) & 0xff)
 rule caslb s:wreg, t:wreg, [n:reg] => emit 4, 0x08A0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -542,6 +622,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASAH_C32_comswap)"
+@property memory_casah_32 a64
+@memory x2
+@given x1, x0
+@when casah w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select((old(mem1) & 0xffff) ^ (old(x0) & 0xffff), (old(mem1) & 0xffff), old(x1))) & 0xffff)
 rule casah s:wreg, t:wreg, [n:reg] => emit 4, 0x48E07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -558,6 +646,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASALH_C32_comswap)"
+@property memory_casalh_32 a64
+@memory x2
+@given x1, x0
+@when casalh w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select((old(mem1) & 0xffff) ^ (old(x0) & 0xffff), (old(mem1) & 0xffff), old(x1))) & 0xffff)
 rule casalh s:wreg, t:wreg, [n:reg] => emit 4, 0x48E0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -574,6 +670,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASH_C32_comswap)"
+@property memory_cash_32 a64
+@memory x2
+@given x1, x0
+@when cash w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select((old(mem1) & 0xffff) ^ (old(x0) & 0xffff), (old(mem1) & 0xffff), old(x1))) & 0xffff)
 rule cash s:wreg, t:wreg, [n:reg] => emit 4, 0x48A07C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -590,6 +694,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASH (CASLH_C32_comswap)"
+@property memory_caslh_32 a64
+@memory x2
+@given x1, x0
+@when caslh w0, w1, [x2]
+@ensure x0 == (old(mem1) & 0xffff)
+@ensure x1 == old(x1)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select((old(mem1) & 0xffff) ^ (old(x0) & 0xffff), (old(mem1) & 0xffff), old(x1))) & 0xffff)
 rule caslh s:wreg, t:wreg, [n:reg] => emit 4, 0x48A0FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -606,6 +718,14 @@ means
     s = v
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASP_CP32_comswappr)"
+@property memory_casp_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when casp w0, w1, w2, w3, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == select(((old(x0) ^ (old(mem1) & 0xffffffff)) | (old(x1) ^ (old(mem1) >> 32))) & 0xffffffff, old(mem1), (old(x2) & 0xffffffff) | (old(x3) << 32))
+@ensure x4 == old(x4)
 rule casp s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -631,6 +751,14 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPA_CP32_comswappr)"
+@property memory_caspa_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when caspa w0, w1, w2, w3, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == select(((old(x0) ^ (old(mem1) & 0xffffffff)) | (old(x1) ^ (old(mem1) >> 32))) & 0xffffffff, old(mem1), (old(x2) & 0xffffffff) | (old(x3) << 32))
+@ensure x4 == old(x4)
 rule caspa s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -656,6 +784,14 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPAL_CP32_comswappr)"
+@property memory_caspal_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when caspal w0, w1, w2, w3, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == select(((old(x0) ^ (old(mem1) & 0xffffffff)) | (old(x1) ^ (old(mem1) >> 32))) & 0xffffffff, old(mem1), (old(x2) & 0xffffffff) | (old(x3) << 32))
+@ensure x4 == old(x4)
 rule caspal s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -681,6 +817,14 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPL_CP32_comswappr)"
+@property memory_caspl_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when caspl w0, w1, w2, w3, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == select(((old(x0) ^ (old(mem1) & 0xffffffff)) | (old(x1) ^ (old(mem1) >> 32))) & 0xffffffff, old(mem1), (old(x2) & 0xffffffff) | (old(x3) << 32))
+@ensure x4 == old(x4)
 rule caspl s:wreg, s2:wreg, t:wreg, t2:wreg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -706,6 +850,15 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASP_CP64_comswappr)"
+@property memory_casp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when casp x0, x1, x2, x3, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem1), old(x2))
+@ensure mem2 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem2), old(x3))
+@ensure x4 == old(x4)
 rule casp s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -731,6 +884,15 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPA_CP64_comswappr)"
+@property memory_caspa_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when caspa x0, x1, x2, x3, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem1), old(x2))
+@ensure mem2 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem2), old(x3))
+@ensure x4 == old(x4)
 rule caspa s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -756,6 +918,15 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPAL_CP64_comswappr)"
+@property memory_caspal_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when caspal x0, x1, x2, x3, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem1), old(x2))
+@ensure mem2 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem2), old(x3))
+@ensure x4 == old(x4)
 rule caspal s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -781,6 +952,15 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CASP (CASPL_CP64_comswappr)"
+@property memory_caspl_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when caspl x0, x1, x2, x3, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem1), old(x2))
+@ensure mem2 == select(((old(x0) ^ old(mem1)) | (old(x1) ^ old(mem2))) & 0xffffffffffffffff, old(mem2), old(x3))
+@ensure x4 == old(x4)
 rule caspl s:reg, s2:reg, t:reg, t2:reg, [n:reg]
     assert (s & 1) == 0
     assert s2 == s + 1
@@ -1130,6 +1310,14 @@ means trap "illegal"
 rule eretab => emit 4, 0xD69F0FFF
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_32_memop)"
+@property memory_ldadd_32 a64
+@memory x2
+@given x0, x1
+@when ldadd w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) + (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldadd s:wreg, t:wreg, [n:reg] => emit 4, 0xB8200000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1144,6 +1332,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDA_32_memop)"
+@property memory_ldadda_32 a64
+@memory x2
+@given x0, x1
+@when ldadda w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) + (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldadda s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1158,6 +1354,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDL_32_memop)"
+@property memory_ldaddl_32 a64
+@memory x2
+@given x0, x1
+@when ldaddl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) + (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldaddl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8600000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1172,6 +1376,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_64_memop)"
+@property memory_ldadd_64 a64
+@memory x2
+@given x0, x1
+@when ldadd x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) + (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldadd s:reg, t:reg, [n:reg] => emit 4, 0xF8200000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1186,6 +1398,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDA_64_memop)"
+@property memory_ldadda_64 a64
+@memory x2
+@given x0, x1
+@when ldadda x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) + (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldadda s:reg, t:reg, [n:reg] => emit 4, 0xF8A00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1200,6 +1420,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADDL_64_memop)"
+@property memory_ldaddl_64 a64
+@memory x2
+@given x0, x1
+@when ldaddl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) + (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldaddl s:reg, t:reg, [n:reg] => emit 4, 0xF8600000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1214,6 +1442,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDAB_32_memop)"
+@property memory_ldaddab_32 a64
+@memory x2
+@given x0, x1
+@when ldaddab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) + (old(x0) & 0xff)) & 0xff)
 rule ldaddab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1225,6 +1461,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDALB_32_memop)"
+@property memory_ldaddalb_32 a64
+@memory x2
+@given x0, x1
+@when ldaddalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) + (old(x0) & 0xff)) & 0xff)
 rule ldaddalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1236,6 +1480,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDB_32_memop)"
+@property memory_ldaddb_32 a64
+@memory x2
+@given x0, x1
+@when ldaddb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) + (old(x0) & 0xff)) & 0xff)
 rule ldaddb s:wreg, t:wreg, [n:reg] => emit 4, 0x38200000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1247,6 +1499,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDB (LDADDLB_32_memop)"
+@property memory_ldaddlb_32 a64
+@memory x2
+@given x0, x1
+@when ldaddlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) + (old(x0) & 0xff)) & 0xff)
 rule ldaddlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38600000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1258,6 +1518,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDAH_32_memop)"
+@property memory_ldaddah_32 a64
+@memory x2
+@given x0, x1
+@when ldaddah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) + (old(x0) & 0xffff)) & 0xffff)
 rule ldaddah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1272,6 +1540,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDALH_32_memop)"
+@property memory_ldaddalh_32 a64
+@memory x2
+@given x0, x1
+@when ldaddalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) + (old(x0) & 0xffff)) & 0xffff)
 rule ldaddalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E00000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1286,6 +1562,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDH_32_memop)"
+@property memory_ldaddh_32 a64
+@memory x2
+@given x0, x1
+@when ldaddh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) + (old(x0) & 0xffff)) & 0xffff)
 rule ldaddh s:wreg, t:wreg, [n:reg] => emit 4, 0x78200000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1300,6 +1584,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDADDH (LDADDLH_32_memop)"
+@property memory_ldaddlh_32 a64
+@memory x2
+@given x0, x1
+@when ldaddlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) + (old(x0) & 0xffff)) & 0xffff)
 rule ldaddlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78600000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1314,6 +1606,13 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_32L_memop)"
+@property memory_ldapr_32 a64
+@memory x2
+@given x0
+@when ldapr w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapr t:wreg, [n:reg] => emit 4, 0xB8BFC000 | t | (n << 5)
 means
     a = n
@@ -1326,6 +1625,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPR (LDAPR_64L_memop)"
+@property memory_ldapr_64 a64
+@memory x2
+@given x0
+@when ldapr x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapr t:reg, [n:reg] => emit 4, 0xF8BFC000 | t | (n << 5)
 means
     a = n
@@ -1338,6 +1644,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPRB (LDAPRB_32L_memop)"
+@property memory_ldaprb_32 a64
+@memory x2
+@given x0
+@when ldaprb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaprb t:wreg, [n:reg] => emit 4, 0x38BFC000 | t | (n << 5)
 means
     a = n
@@ -1347,6 +1660,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPRH (LDAPRH_32L_memop)"
+@property memory_ldaprh_32 a64
+@memory x2
+@given x0
+@when ldaprh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaprh t:wreg, [n:reg] => emit 4, 0x78BFC000 | t | (n << 5)
 means
     a = n
@@ -1359,6 +1679,13 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_32_ldapstl_unscaled)"
+@property memory_ldapur_32 a64
+@memory x2
+@given x0
+@when ldapur w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapur t:wreg, [n:reg] => emit 4, 0x99400000 | t | (n << 5)
 means
     a = n
@@ -1371,6 +1698,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPUR_gen (LDAPUR_64_ldapstl_unscaled)"
+@property memory_ldapur_64 a64
+@memory x2
+@given x0
+@when ldapur x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapur t:reg, [n:reg] => emit 4, 0xD9400000 | t | (n << 5)
 means
     a = n
@@ -1383,6 +1717,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURB (LDAPURB_32_ldapstl_unscaled)"
+@property memory_ldapurb_32 a64
+@memory x2
+@given x0
+@when ldapurb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapurb t:wreg, [n:reg] => emit 4, 0x19400000 | t | (n << 5)
 means
     a = n
@@ -1392,6 +1733,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURH (LDAPURH_32_ldapstl_unscaled)"
+@property memory_ldapurh_32 a64
+@memory x2
+@given x0
+@when ldapurh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapurh t:wreg, [n:reg] => emit 4, 0x59400000 | t | (n << 5)
 means
     a = n
@@ -1404,6 +1752,13 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_32_ldapstl_unscaled)"
+@property memory_ldapursb_32 a64
+@memory x2
+@given x0
+@when ldapursb w0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapursb t:wreg, [n:reg] => emit 4, 0x19C00000 | t | (n << 5)
 means
     a = n
@@ -1413,6 +1768,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSB (LDAPURSB_64_ldapstl_unscaled)"
+@property memory_ldapursb_64 a64
+@memory x2
+@given x0
+@when ldapursb x0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapursb t:reg, [n:reg] => emit 4, 0x19800000 | t | (n << 5)
 means
     a = n
@@ -1422,6 +1784,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_32_ldapstl_unscaled)"
+@property memory_ldapursh_32 a64
+@memory x2
+@given x0
+@when ldapursh w0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapursh t:wreg, [n:reg] => emit 4, 0x59C00000 | t | (n << 5)
 means
     a = n
@@ -1434,6 +1803,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSH (LDAPURSH_64_ldapstl_unscaled)"
+@property memory_ldapursh_64 a64
+@memory x2
+@given x0
+@when ldapursh x0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapursh t:reg, [n:reg] => emit 4, 0x59800000 | t | (n << 5)
 means
     a = n
@@ -1446,6 +1822,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDAPURSW (LDAPURSW_64_ldapstl_unscaled)"
+@property memory_ldapursw_64 a64
+@memory x2
+@given x0
+@when ldapursw x0, [x2]
+@ensure x0 == asr(old(mem1) << 32, 32) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldapursw t:reg, [n:reg] => emit 4, 0x99800000 | t | (n << 5)
 means
     a = n
@@ -1458,6 +1841,13 @@ means
     t = sext(32, load(4, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR32_ldstord)"
+@property memory_ldar_32 a64
+@memory x2
+@given x0
+@when ldar w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldar t:wreg, [n:reg] => emit 4, 0x88DFFC00 | t | (n << 5)
 means
     a = n
@@ -1470,6 +1860,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAR (LDAR_LR64_ldstord)"
+@property memory_ldar_64 a64
+@memory x2
+@given x0
+@when ldar x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldar t:reg, [n:reg] => emit 4, 0xC8DFFC00 | t | (n << 5)
 means
     a = n
@@ -1482,6 +1879,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDARB (LDARB_LR32_ldstord)"
+@property memory_ldarb_32 a64
+@memory x2
+@given x0
+@when ldarb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldarb t:wreg, [n:reg] => emit 4, 0x08DFFC00 | t | (n << 5)
 means
     a = n
@@ -1491,6 +1895,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDARH (LDARH_LR32_ldstord)"
+@property memory_ldarh_32 a64
+@memory x2
+@given x0
+@when ldarh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldarh t:wreg, [n:reg] => emit 4, 0x48DFFC00 | t | (n << 5)
 means
     a = n
@@ -1503,6 +1914,14 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXP (LDAXP_LP32_ldstexclp)"
+@property memory_ldaxp_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when ldaxp w0, w1, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == old(mem1)
+@ensure x4 == old(x4)
 rule ldaxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F8000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -1523,6 +1942,15 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXP (LDAXP_LP64_ldstexclp)"
+@property memory_ldaxp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when ldaxp x0, x1, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
+@ensure x4 == old(x4)
 rule ldaxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F8000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -1543,6 +1971,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXR (LDAXR_LR32_ldstexclr)"
+@property memory_ldaxr_32 a64
+@memory x2
+@given x0
+@when ldaxr w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaxr t:wreg, [n:reg] => emit 4, 0x885FFC00 | t | (n << 5)
 means
     a = n
@@ -1557,6 +1992,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXR (LDAXR_LR64_ldstexclr)"
+@property memory_ldaxr_64 a64
+@memory x2
+@given x0
+@when ldaxr x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaxr t:reg, [n:reg] => emit 4, 0xC85FFC00 | t | (n << 5)
 means
     a = n
@@ -1571,6 +2013,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXRB (LDAXRB_LR32_ldstexclr)"
+@property memory_ldaxrb_32 a64
+@memory x2
+@given x0
+@when ldaxrb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaxrb t:wreg, [n:reg] => emit 4, 0x085FFC00 | t | (n << 5)
 means
     a = n
@@ -1582,6 +2031,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDAXRH (LDAXRH_LR32_ldstexclr)"
+@property memory_ldaxrh_32 a64
+@memory x2
+@given x0
+@when ldaxrh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldaxrh t:wreg, [n:reg] => emit 4, 0x485FFC00 | t | (n << 5)
 means
     a = n
@@ -1596,6 +2052,14 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLR_32_memop)"
+@property memory_ldclr_32 a64
+@memory x2
+@given x0, x1
+@when ldclr w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) & (-1 ^ (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldclr s:wreg, t:wreg, [n:reg] => emit 4, 0xB8201000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1610,6 +2074,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRA_32_memop)"
+@property memory_ldclra_32 a64
+@memory x2
+@given x0, x1
+@when ldclra w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) & (-1 ^ (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldclra s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1624,6 +2096,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRAL_32_memop)"
+@property memory_ldclral_32 a64
+@memory x2
+@given x0, x1
+@when ldclral w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) & (-1 ^ (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldclral s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1638,6 +2118,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRL_32_memop)"
+@property memory_ldclrl_32 a64
+@memory x2
+@given x0, x1
+@when ldclrl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) & (-1 ^ (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldclrl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8601000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1652,6 +2140,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLR_64_memop)"
+@property memory_ldclr_64 a64
+@memory x2
+@given x0, x1
+@when ldclr x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) & (-1 ^ (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldclr s:reg, t:reg, [n:reg] => emit 4, 0xF8201000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1666,6 +2162,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRA_64_memop)"
+@property memory_ldclra_64 a64
+@memory x2
+@given x0, x1
+@when ldclra x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) & (-1 ^ (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldclra s:reg, t:reg, [n:reg] => emit 4, 0xF8A01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1680,6 +2184,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRAL_64_memop)"
+@property memory_ldclral_64 a64
+@memory x2
+@given x0, x1
+@when ldclral x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) & (-1 ^ (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldclral s:reg, t:reg, [n:reg] => emit 4, 0xF8E01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1694,6 +2206,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLR (LDCLRL_64_memop)"
+@property memory_ldclrl_64 a64
+@memory x2
+@given x0, x1
+@when ldclrl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) & (-1 ^ (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldclrl s:reg, t:reg, [n:reg] => emit 4, 0xF8601000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1708,6 +2228,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRAB_32_memop)"
+@property memory_ldclrab_32 a64
+@memory x2
+@given x0, x1
+@when ldclrab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) & (-1 ^ (old(x0) & 0xff))) & 0xff)
 rule ldclrab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1719,6 +2247,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRALB_32_memop)"
+@property memory_ldclralb_32 a64
+@memory x2
+@given x0, x1
+@when ldclralb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) & (-1 ^ (old(x0) & 0xff))) & 0xff)
 rule ldclralb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1730,6 +2266,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRB_32_memop)"
+@property memory_ldclrb_32 a64
+@memory x2
+@given x0, x1
+@when ldclrb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) & (-1 ^ (old(x0) & 0xff))) & 0xff)
 rule ldclrb s:wreg, t:wreg, [n:reg] => emit 4, 0x38201000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1741,6 +2285,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRB (LDCLRLB_32_memop)"
+@property memory_ldclrlb_32 a64
+@memory x2
+@given x0, x1
+@when ldclrlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) & (-1 ^ (old(x0) & 0xff))) & 0xff)
 rule ldclrlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38601000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1752,6 +2304,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRAH_32_memop)"
+@property memory_ldclrah_32 a64
+@memory x2
+@given x0, x1
+@when ldclrah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) & (-1 ^ (old(x0) & 0xffff))) & 0xffff)
 rule ldclrah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1766,6 +2326,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRALH_32_memop)"
+@property memory_ldclralh_32 a64
+@memory x2
+@given x0, x1
+@when ldclralh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) & (-1 ^ (old(x0) & 0xffff))) & 0xffff)
 rule ldclralh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E01000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1780,6 +2348,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRH_32_memop)"
+@property memory_ldclrh_32 a64
+@memory x2
+@given x0, x1
+@when ldclrh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) & (-1 ^ (old(x0) & 0xffff))) & 0xffff)
 rule ldclrh s:wreg, t:wreg, [n:reg] => emit 4, 0x78201000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1794,6 +2370,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDCLRH (LDCLRLH_32_memop)"
+@property memory_ldclrlh_32 a64
+@memory x2
+@given x0, x1
+@when ldclrlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) & (-1 ^ (old(x0) & 0xffff))) & 0xffff)
 rule ldclrlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78601000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1808,6 +2392,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEOR_32_memop)"
+@property memory_ldeor_32 a64
+@memory x2
+@given x0, x1
+@when ldeor w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldeor s:wreg, t:wreg, [n:reg] => emit 4, 0xB8202000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1822,6 +2414,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORA_32_memop)"
+@property memory_ldeora_32 a64
+@memory x2
+@given x0, x1
+@when ldeora w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldeora s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1836,6 +2436,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORAL_32_memop)"
+@property memory_ldeoral_32 a64
+@memory x2
+@given x0, x1
+@when ldeoral w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldeoral s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1850,6 +2458,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORL_32_memop)"
+@property memory_ldeorl_32 a64
+@memory x2
+@given x0, x1
+@when ldeorl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) ^ (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldeorl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8602000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1864,6 +2480,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEOR_64_memop)"
+@property memory_ldeor_64 a64
+@memory x2
+@given x0, x1
+@when ldeor x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldeor s:reg, t:reg, [n:reg] => emit 4, 0xF8202000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1878,6 +2502,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORA_64_memop)"
+@property memory_ldeora_64 a64
+@memory x2
+@given x0, x1
+@when ldeora x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldeora s:reg, t:reg, [n:reg] => emit 4, 0xF8A02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1892,6 +2524,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORAL_64_memop)"
+@property memory_ldeoral_64 a64
+@memory x2
+@given x0, x1
+@when ldeoral x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldeoral s:reg, t:reg, [n:reg] => emit 4, 0xF8E02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1906,6 +2546,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEOR (LDEORL_64_memop)"
+@property memory_ldeorl_64 a64
+@memory x2
+@given x0, x1
+@when ldeorl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) ^ (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldeorl s:reg, t:reg, [n:reg] => emit 4, 0xF8602000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1920,6 +2568,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORAB_32_memop)"
+@property memory_ldeorab_32 a64
+@memory x2
+@given x0, x1
+@when ldeorab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) ^ (old(x0) & 0xff)) & 0xff)
 rule ldeorab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1931,6 +2587,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORALB_32_memop)"
+@property memory_ldeoralb_32 a64
+@memory x2
+@given x0, x1
+@when ldeoralb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) ^ (old(x0) & 0xff)) & 0xff)
 rule ldeoralb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1942,6 +2606,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORB_32_memop)"
+@property memory_ldeorb_32 a64
+@memory x2
+@given x0, x1
+@when ldeorb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) ^ (old(x0) & 0xff)) & 0xff)
 rule ldeorb s:wreg, t:wreg, [n:reg] => emit 4, 0x38202000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1953,6 +2625,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORB (LDEORLB_32_memop)"
+@property memory_ldeorlb_32 a64
+@memory x2
+@given x0, x1
+@when ldeorlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) ^ (old(x0) & 0xff)) & 0xff)
 rule ldeorlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38602000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1964,6 +2644,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORAH_32_memop)"
+@property memory_ldeorah_32 a64
+@memory x2
+@given x0, x1
+@when ldeorah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) ^ (old(x0) & 0xffff)) & 0xffff)
 rule ldeorah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1978,6 +2666,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORALH_32_memop)"
+@property memory_ldeoralh_32 a64
+@memory x2
+@given x0, x1
+@when ldeoralh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) ^ (old(x0) & 0xffff)) & 0xffff)
 rule ldeoralh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E02000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -1992,6 +2688,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORH_32_memop)"
+@property memory_ldeorh_32 a64
+@memory x2
+@given x0, x1
+@when ldeorh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) ^ (old(x0) & 0xffff)) & 0xffff)
 rule ldeorh s:wreg, t:wreg, [n:reg] => emit 4, 0x78202000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2006,6 +2710,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDEORH (LDEORLH_32_memop)"
+@property memory_ldeorlh_32 a64
+@memory x2
+@given x0, x1
+@when ldeorlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) ^ (old(x0) & 0xffff)) & 0xffff)
 rule ldeorlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78602000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2020,6 +2732,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDNP_gen (LDNP_32_ldstnapair_offs)"
+@property memory_ldnp_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when ldnp w0, w1, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == old(mem1)
+@ensure x4 == old(x4)
 rule ldnp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x28400000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -2035,6 +2755,15 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDNP_gen (LDNP_64_ldstnapair_offs)"
+@property memory_ldnp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when ldnp x0, x1, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
+@ensure x4 == old(x4)
 rule ldnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8400000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -2050,6 +2779,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDPSW (LDPSW_64_ldstpair_off)"
+@property memory_ldpsw_64 a64
+@memory x4
+@given x0, x1, x2, x3
+@when ldpsw x0, x1, [x4]
+@ensure x0 == asr(old(mem1) << 32, 32)
+@ensure x1 == asr(old(mem1), 32)
+@ensure mem1 == old(mem1)
+@ensure x4 == old(x4)
 rule ldpsw t1:reg, t2:reg, [n:reg] => emit 4, 0x69400000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -2065,6 +2802,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSET_32_memop)"
+@property memory_ldset_32 a64
+@memory x2
+@given x0, x1
+@when ldset w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) | (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldset s:wreg, t:wreg, [n:reg] => emit 4, 0xB8203000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2079,6 +2824,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETA_32_memop)"
+@property memory_ldseta_32 a64
+@memory x2
+@given x0, x1
+@when ldseta w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) | (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldseta s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2093,6 +2846,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETAL_32_memop)"
+@property memory_ldsetal_32 a64
+@memory x2
+@given x0, x1
+@when ldsetal w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) | (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldsetal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2107,6 +2868,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETL_32_memop)"
+@property memory_ldsetl_32 a64
+@memory x2
+@given x0, x1
+@when ldsetl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(mem1) & 0xffffffff) | (old(x0) & 0xffffffff)) & 0xffffffff)
 rule ldsetl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8603000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2121,6 +2890,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSET_64_memop)"
+@property memory_ldset_64 a64
+@memory x2
+@given x0, x1
+@when ldset x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) | (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldset s:reg, t:reg, [n:reg] => emit 4, 0xF8203000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2135,6 +2912,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETA_64_memop)"
+@property memory_ldseta_64 a64
+@memory x2
+@given x0, x1
+@when ldseta x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) | (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldseta s:reg, t:reg, [n:reg] => emit 4, 0xF8A03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2149,6 +2934,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETAL_64_memop)"
+@property memory_ldsetal_64 a64
+@memory x2
+@given x0, x1
+@when ldsetal x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) | (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldsetal s:reg, t:reg, [n:reg] => emit 4, 0xF8E03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2163,6 +2956,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSET (LDSETL_64_memop)"
+@property memory_ldsetl_64 a64
+@memory x2
+@given x0, x1
+@when ldsetl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(mem1) & 0xffffffffffffffff) | (old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule ldsetl s:reg, t:reg, [n:reg] => emit 4, 0xF8603000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2177,6 +2978,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETAB_32_memop)"
+@property memory_ldsetab_32 a64
+@memory x2
+@given x0, x1
+@when ldsetab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) | (old(x0) & 0xff)) & 0xff)
 rule ldsetab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2188,6 +2997,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETALB_32_memop)"
+@property memory_ldsetalb_32 a64
+@memory x2
+@given x0, x1
+@when ldsetalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) | (old(x0) & 0xff)) & 0xff)
 rule ldsetalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2199,6 +3016,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETB_32_memop)"
+@property memory_ldsetb_32 a64
+@memory x2
+@given x0, x1
+@when ldsetb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) | (old(x0) & 0xff)) & 0xff)
 rule ldsetb s:wreg, t:wreg, [n:reg] => emit 4, 0x38203000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2210,6 +3035,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETB (LDSETLB_32_memop)"
+@property memory_ldsetlb_32 a64
+@memory x2
+@given x0, x1
+@when ldsetlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(mem1) & 0xff) | (old(x0) & 0xff)) & 0xff)
 rule ldsetlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38603000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2221,6 +3054,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETAH_32_memop)"
+@property memory_ldsetah_32 a64
+@memory x2
+@given x0, x1
+@when ldsetah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) | (old(x0) & 0xffff)) & 0xffff)
 rule ldsetah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2235,6 +3076,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETALH_32_memop)"
+@property memory_ldsetalh_32 a64
+@memory x2
+@given x0, x1
+@when ldsetalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) | (old(x0) & 0xffff)) & 0xffff)
 rule ldsetalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E03000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2249,6 +3098,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETH_32_memop)"
+@property memory_ldseth_32 a64
+@memory x2
+@given x0, x1
+@when ldseth w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) | (old(x0) & 0xffff)) & 0xffff)
 rule ldseth s:wreg, t:wreg, [n:reg] => emit 4, 0x78203000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2263,6 +3120,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSETH (LDSETLH_32_memop)"
+@property memory_ldsetlh_32 a64
+@memory x2
+@given x0, x1
+@when ldsetlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(mem1) & 0xffff) | (old(x0) & 0xffff)) & 0xffff)
 rule ldsetlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78603000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2277,6 +3142,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAX_32_memop)"
+@property memory_ldsmax_32 a64
+@memory x2
+@given x0, x1
+@when ldsmax w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldsmax s:wreg, t:wreg, [n:reg] => emit 4, 0xB8204000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2295,6 +3168,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXA_32_memop)"
+@property memory_ldsmaxa_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxa w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldsmaxa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2313,6 +3194,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXAL_32_memop)"
+@property memory_ldsmaxal_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxal w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldsmaxal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2331,6 +3220,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXL_32_memop)"
+@property memory_ldsmaxl_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldsmaxl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8604000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2349,6 +3246,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAX_64_memop)"
+@property memory_ldsmax_64 a64
+@memory x2
+@given x0, x1
+@when ldsmax x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmax s:reg, t:reg, [n:reg] => emit 4, 0xF8204000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2367,6 +3272,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXA_64_memop)"
+@property memory_ldsmaxa_64 a64
+@memory x2
+@given x0, x1
+@when ldsmaxa x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmaxa s:reg, t:reg, [n:reg] => emit 4, 0xF8A04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2385,6 +3298,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXAL_64_memop)"
+@property memory_ldsmaxal_64 a64
+@memory x2
+@given x0, x1
+@when ldsmaxal x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmaxal s:reg, t:reg, [n:reg] => emit 4, 0xF8E04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2403,6 +3324,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAX (LDSMAXL_64_memop)"
+@property memory_ldsmaxl_64 a64
+@memory x2
+@given x0, x1
+@when ldsmaxl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmaxl s:reg, t:reg, [n:reg] => emit 4, 0xF8604000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2421,6 +3350,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXAB_32_memop)"
+@property memory_ldsmaxab_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldsmaxab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2436,6 +3373,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXALB_32_memop)"
+@property memory_ldsmaxalb_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldsmaxalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2451,6 +3396,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXB_32_memop)"
+@property memory_ldsmaxb_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldsmaxb s:wreg, t:wreg, [n:reg] => emit 4, 0x38204000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2466,6 +3419,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXB (LDSMAXLB_32_memop)"
+@property memory_ldsmaxlb_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldsmaxlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38604000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2481,6 +3442,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXAH_32_memop)"
+@property memory_ldsmaxah_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldsmaxah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2499,6 +3468,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXALH_32_memop)"
+@property memory_ldsmaxalh_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldsmaxalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E04000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2517,6 +3494,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXH_32_memop)"
+@property memory_ldsmaxh_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldsmaxh s:wreg, t:wreg, [n:reg] => emit 4, 0x78204000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2535,6 +3520,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMAXH (LDSMAXLH_32_memop)"
+@property memory_ldsmaxlh_32 a64
+@memory x2
+@given x0, x1
+@when ldsmaxlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldsmaxlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78604000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2553,6 +3546,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMIN_32_memop)"
+@property memory_ldsmin_32 a64
+@memory x2
+@given x0, x1
+@when ldsmin w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldsmin s:wreg, t:wreg, [n:reg] => emit 4, 0xB8205000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2571,6 +3572,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINA_32_memop)"
+@property memory_ldsmina_32 a64
+@memory x2
+@given x0, x1
+@when ldsmina w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldsmina s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2589,6 +3598,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINAL_32_memop)"
+@property memory_ldsminal_32 a64
+@memory x2
+@given x0, x1
+@when ldsminal w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldsminal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2607,6 +3624,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINL_32_memop)"
+@property memory_ldsminl_32 a64
+@memory x2
+@given x0, x1
+@when ldsminl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x80000000, (old(x0) & 0xffffffff) ^ 0x80000000), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldsminl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8605000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2625,6 +3650,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMIN_64_memop)"
+@property memory_ldsmin_64 a64
+@memory x2
+@given x0, x1
+@when ldsmin x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmin s:reg, t:reg, [n:reg] => emit 4, 0xF8205000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2643,6 +3676,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINA_64_memop)"
+@property memory_ldsmina_64 a64
+@memory x2
+@given x0, x1
+@when ldsmina x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsmina s:reg, t:reg, [n:reg] => emit 4, 0xF8A05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2661,6 +3702,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINAL_64_memop)"
+@property memory_ldsminal_64 a64
+@memory x2
+@given x0, x1
+@when ldsminal x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsminal s:reg, t:reg, [n:reg] => emit 4, 0xF8E05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2679,6 +3728,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMIN (LDSMINL_64_memop)"
+@property memory_ldsminl_64 a64
+@memory x2
+@given x0, x1
+@when ldsminl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x8000000000000000, (old(x0) & 0xffffffffffffffff) ^ 0x8000000000000000), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldsminl s:reg, t:reg, [n:reg] => emit 4, 0xF8605000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2697,6 +3754,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINAB_32_memop)"
+@property memory_ldsminab_32 a64
+@memory x2
+@given x0, x1
+@when ldsminab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule ldsminab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2712,6 +3777,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINALB_32_memop)"
+@property memory_ldsminalb_32 a64
+@memory x2
+@given x0, x1
+@when ldsminalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule ldsminalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2727,6 +3800,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINB_32_memop)"
+@property memory_ldsminb_32 a64
+@memory x2
+@given x0, x1
+@when ldsminb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule ldsminb s:wreg, t:wreg, [n:reg] => emit 4, 0x38205000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2742,6 +3823,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINB (LDSMINLB_32_memop)"
+@property memory_ldsminlb_32 a64
+@memory x2
+@given x0, x1
+@when ldsminlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x80, (old(x0) & 0xff) ^ 0x80), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule ldsminlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38605000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2757,6 +3846,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINAH_32_memop)"
+@property memory_ldsminah_32 a64
+@memory x2
+@given x0, x1
+@when ldsminah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule ldsminah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2775,6 +3872,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINALH_32_memop)"
+@property memory_ldsminalh_32 a64
+@memory x2
+@given x0, x1
+@when ldsminalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule ldsminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E05000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2793,6 +3898,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINH_32_memop)"
+@property memory_ldsminh_32 a64
+@memory x2
+@given x0, x1
+@when ldsminh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule ldsminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78205000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2811,6 +3924,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDSMINH (LDSMINLH_32_memop)"
+@property memory_ldsminlh_32 a64
+@memory x2
+@given x0, x1
+@when ldsminlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x8000, (old(x0) & 0xffff) ^ 0x8000), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule ldsminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78605000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2829,6 +3950,13 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_32_ldst_unpriv)"
+@property memory_ldtr_32 a64
+@memory x2
+@given x0
+@when ldtr w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtr t:wreg, [n:reg] => emit 4, 0xB8400800 | t | (n << 5)
 means
     a = n
@@ -2838,6 +3966,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDTR (LDTR_64_ldst_unpriv)"
+@property memory_ldtr_64 a64
+@memory x2
+@given x0
+@when ldtr x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtr t:reg, [n:reg] => emit 4, 0xF8400800 | t | (n << 5)
 means
     a = n
@@ -2847,6 +3982,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRB (LDTRB_32_ldst_unpriv)"
+@property memory_ldtrb_32 a64
+@memory x2
+@given x0
+@when ldtrb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrb t:wreg, [n:reg] => emit 4, 0x38400800 | t | (n << 5)
 means
     a = n
@@ -2856,6 +3998,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRH (LDTRH_32_ldst_unpriv)"
+@property memory_ldtrh_32 a64
+@memory x2
+@given x0
+@when ldtrh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrh t:wreg, [n:reg] => emit 4, 0x78400800 | t | (n << 5)
 means
     a = n
@@ -2865,6 +4014,13 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_32_ldst_unpriv)"
+@property memory_ldtrsb_32 a64
+@memory x2
+@given x0
+@when ldtrsb w0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrsb t:wreg, [n:reg] => emit 4, 0x38C00800 | t | (n << 5)
 means
     a = n
@@ -2874,6 +4030,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRSB (LDTRSB_64_ldst_unpriv)"
+@property memory_ldtrsb_64 a64
+@memory x2
+@given x0
+@when ldtrsb x0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrsb t:reg, [n:reg] => emit 4, 0x38800800 | t | (n << 5)
 means
     a = n
@@ -2883,6 +4046,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_32_ldst_unpriv)"
+@property memory_ldtrsh_32 a64
+@memory x2
+@given x0
+@when ldtrsh w0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrsh t:wreg, [n:reg] => emit 4, 0x78C00800 | t | (n << 5)
 means
     a = n
@@ -2892,6 +4062,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRSH (LDTRSH_64_ldst_unpriv)"
+@property memory_ldtrsh_64 a64
+@memory x2
+@given x0
+@when ldtrsh x0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrsh t:reg, [n:reg] => emit 4, 0x78800800 | t | (n << 5)
 means
     a = n
@@ -2901,6 +4078,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDTRSW (LDTRSW_64_ldst_unpriv)"
+@property memory_ldtrsw_64 a64
+@memory x2
+@given x0
+@when ldtrsw x0, [x2]
+@ensure x0 == asr(old(mem1) << 32, 32) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldtrsw t:reg, [n:reg] => emit 4, 0xB8800800 | t | (n << 5)
 means
     a = n
@@ -2910,6 +4094,14 @@ means
     t = sext(32, load(4, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAX_32_memop)"
+@property memory_ldumax_32 a64
+@memory x2
+@given x0, x1
+@when ldumax w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldumax s:wreg, t:wreg, [n:reg] => emit 4, 0xB8206000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2928,6 +4120,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXA_32_memop)"
+@property memory_ldumaxa_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxa w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldumaxa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2946,6 +4146,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXAL_32_memop)"
+@property memory_ldumaxal_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxal w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldumaxal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2964,6 +4172,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXL_32_memop)"
+@property memory_ldumaxl_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(x0) & 0xffffffff), (old(mem1) & 0xffffffff))) & 0xffffffff)
 rule ldumaxl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8606000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -2982,6 +4198,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAX_64_memop)"
+@property memory_ldumax_64 a64
+@memory x2
+@given x0, x1
+@when ldumax x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumax s:reg, t:reg, [n:reg] => emit 4, 0xF8206000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3000,6 +4224,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXA_64_memop)"
+@property memory_ldumaxa_64 a64
+@memory x2
+@given x0, x1
+@when ldumaxa x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumaxa s:reg, t:reg, [n:reg] => emit 4, 0xF8A06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3018,6 +4250,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXAL_64_memop)"
+@property memory_ldumaxal_64 a64
+@memory x2
+@given x0, x1
+@when ldumaxal x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumaxal s:reg, t:reg, [n:reg] => emit 4, 0xF8E06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3036,6 +4276,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAX (LDUMAXL_64_memop)"
+@property memory_ldumaxl_64 a64
+@memory x2
+@given x0, x1
+@when ldumaxl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(x0) & 0xffffffffffffffff), (old(mem1) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumaxl s:reg, t:reg, [n:reg] => emit 4, 0xF8606000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3054,6 +4302,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXAB_32_memop)"
+@property memory_ldumaxab_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldumaxab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3069,6 +4325,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXALB_32_memop)"
+@property memory_ldumaxalb_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldumaxalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3084,6 +4348,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXB_32_memop)"
+@property memory_ldumaxb_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldumaxb s:wreg, t:wreg, [n:reg] => emit 4, 0x38206000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3099,6 +4371,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXB (LDUMAXLB_32_memop)"
+@property memory_ldumaxlb_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(x0) & 0xff), (old(mem1) & 0xff))) & 0xff)
 rule ldumaxlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38606000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3114,6 +4394,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXAH_32_memop)"
+@property memory_ldumaxah_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldumaxah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3132,6 +4420,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXALH_32_memop)"
+@property memory_ldumaxalh_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldumaxalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E06000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3150,6 +4446,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXH_32_memop)"
+@property memory_ldumaxh_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldumaxh s:wreg, t:wreg, [n:reg] => emit 4, 0x78206000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3168,6 +4472,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMAXH (LDUMAXLH_32_memop)"
+@property memory_ldumaxlh_32 a64
+@memory x2
+@given x0, x1
+@when ldumaxlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(x0) & 0xffff), (old(mem1) & 0xffff))) & 0xffff)
 rule ldumaxlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78606000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3186,6 +4498,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMIN_32_memop)"
+@property memory_ldumin_32 a64
+@memory x2
+@given x0, x1
+@when ldumin w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldumin s:wreg, t:wreg, [n:reg] => emit 4, 0xB8207000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3204,6 +4524,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINA_32_memop)"
+@property memory_ldumina_32 a64
+@memory x2
+@given x0, x1
+@when ldumina w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule ldumina s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3222,6 +4550,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINAL_32_memop)"
+@property memory_lduminal_32 a64
+@memory x2
+@given x0, x1
+@when lduminal w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule lduminal s:wreg, t:wreg, [n:reg] => emit 4, 0xB8E07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3240,6 +4576,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINL_32_memop)"
+@property memory_lduminl_32 a64
+@memory x2
+@given x0, x1
+@when lduminl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | ((select(sltu((old(mem1) & 0xffffffff) ^ 0x0, (old(x0) & 0xffffffff) ^ 0x0), (old(mem1) & 0xffffffff), (old(x0) & 0xffffffff))) & 0xffffffff)
 rule lduminl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8607000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3258,6 +4602,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMIN_64_memop)"
+@property memory_ldumin_64 a64
+@memory x2
+@given x0, x1
+@when ldumin x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumin s:reg, t:reg, [n:reg] => emit 4, 0xF8207000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3276,6 +4628,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINA_64_memop)"
+@property memory_ldumina_64 a64
+@memory x2
+@given x0, x1
+@when ldumina x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule ldumina s:reg, t:reg, [n:reg] => emit 4, 0xF8A07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3294,6 +4654,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINAL_64_memop)"
+@property memory_lduminal_64 a64
+@memory x2
+@given x0, x1
+@when lduminal x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule lduminal s:reg, t:reg, [n:reg] => emit 4, 0xF8E07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3312,6 +4680,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMIN (LDUMINL_64_memop)"
+@property memory_lduminl_64 a64
+@memory x2
+@given x0, x1
+@when lduminl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | ((select(sltu((old(mem1) & 0xffffffffffffffff) ^ 0x0, (old(x0) & 0xffffffffffffffff) ^ 0x0), (old(mem1) & 0xffffffffffffffff), (old(x0) & 0xffffffffffffffff))) & 0xffffffffffffffff)
 rule lduminl s:reg, t:reg, [n:reg] => emit 4, 0xF8607000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3330,6 +4706,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINAB_32_memop)"
+@property memory_lduminab_32 a64
+@memory x2
+@given x0, x1
+@when lduminab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule lduminab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3345,6 +4729,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINALB_32_memop)"
+@property memory_lduminalb_32 a64
+@memory x2
+@given x0, x1
+@when lduminalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule lduminalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3360,6 +4752,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINB_32_memop)"
+@property memory_lduminb_32 a64
+@memory x2
+@given x0, x1
+@when lduminb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule lduminb s:wreg, t:wreg, [n:reg] => emit 4, 0x38207000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3375,6 +4775,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINB (LDUMINLB_32_memop)"
+@property memory_lduminlb_32 a64
+@memory x2
+@given x0, x1
+@when lduminlb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | ((select(sltu((old(mem1) & 0xff) ^ 0x0, (old(x0) & 0xff) ^ 0x0), (old(mem1) & 0xff), (old(x0) & 0xff))) & 0xff)
 rule lduminlb s:wreg, t:wreg, [n:reg] => emit 4, 0x38607000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3390,6 +4798,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINAH_32_memop)"
+@property memory_lduminah_32 a64
+@memory x2
+@given x0, x1
+@when lduminah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule lduminah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3408,6 +4824,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINALH_32_memop)"
+@property memory_lduminalh_32 a64
+@memory x2
+@given x0, x1
+@when lduminalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule lduminalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E07000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3426,6 +4850,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINH_32_memop)"
+@property memory_lduminh_32 a64
+@memory x2
+@given x0, x1
+@when lduminh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule lduminh s:wreg, t:wreg, [n:reg] => emit 4, 0x78207000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3444,6 +4876,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUMINH (LDUMINLH_32_memop)"
+@property memory_lduminlh_32 a64
+@memory x2
+@given x0, x1
+@when lduminlh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | ((select(sltu((old(mem1) & 0xffff) ^ 0x0, (old(x0) & 0xffff) ^ 0x0), (old(mem1) & 0xffff), (old(x0) & 0xffff))) & 0xffff)
 rule lduminlh s:wreg, t:wreg, [n:reg] => emit 4, 0x78607000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -3462,6 +4902,13 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_32_ldst_unscaled)"
+@property memory_ldur_32 a64
+@memory x2
+@given x0
+@when ldur w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldur t:wreg, [n:reg] => emit 4, 0xB8400000 | t | (n << 5)
 means
     a = n
@@ -3471,6 +4918,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDUR_gen (LDUR_64_ldst_unscaled)"
+@property memory_ldur_64 a64
+@memory x2
+@given x0
+@when ldur x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldur t:reg, [n:reg] => emit 4, 0xF8400000 | t | (n << 5)
 means
     a = n
@@ -3480,6 +4934,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDURB (LDURB_32_ldst_unscaled)"
+@property memory_ldurb_32 a64
+@memory x2
+@given x0
+@when ldurb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldurb t:wreg, [n:reg] => emit 4, 0x38400000 | t | (n << 5)
 means
     a = n
@@ -3489,6 +4950,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDURH (LDURH_32_ldst_unscaled)"
+@property memory_ldurh_32 a64
+@memory x2
+@given x0
+@when ldurh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldurh t:wreg, [n:reg] => emit 4, 0x78400000 | t | (n << 5)
 means
     a = n
@@ -3498,6 +4966,13 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_32_ldst_unscaled)"
+@property memory_ldursb_32 a64
+@memory x2
+@given x0
+@when ldursb w0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldursb t:wreg, [n:reg] => emit 4, 0x38C00000 | t | (n << 5)
 means
     a = n
@@ -3507,6 +4982,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDURSB (LDURSB_64_ldst_unscaled)"
+@property memory_ldursb_64 a64
+@memory x2
+@given x0
+@when ldursb x0, [x2]
+@ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldursb t:reg, [n:reg] => emit 4, 0x38800000 | t | (n << 5)
 means
     a = n
@@ -3516,6 +4998,13 @@ means
     t = sext(8, load(1, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_32_ldst_unscaled)"
+@property memory_ldursh_32 a64
+@memory x2
+@given x0
+@when ldursh w0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldursh t:wreg, [n:reg] => emit 4, 0x78C00000 | t | (n << 5)
 means
     a = n
@@ -3525,6 +5014,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDURSH (LDURSH_64_ldst_unscaled)"
+@property memory_ldursh_64 a64
+@memory x2
+@given x0
+@when ldursh x0, [x2]
+@ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldursh t:reg, [n:reg] => emit 4, 0x78800000 | t | (n << 5)
 means
     a = n
@@ -3534,6 +5030,13 @@ means
     t = sext(16, load(2, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDURSW (LDURSW_64_ldst_unscaled)"
+@property memory_ldursw_64 a64
+@memory x2
+@given x0
+@when ldursw x0, [x2]
+@ensure x0 == asr(old(mem1) << 32, 32) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldursw t:reg, [n:reg] => emit 4, 0xB8800000 | t | (n << 5)
 means
     a = n
@@ -3543,6 +5046,14 @@ means
     t = sext(32, load(4, a))
 end
 @from "Arm ARM (A64 XML 2023-12), LDXP (LDXP_LP32_ldstexclp)"
+@property memory_ldxp_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when ldxp w0, w1, [x4]
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == old(mem1)
+@ensure x4 == old(x4)
 rule ldxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F0000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -3563,6 +5074,15 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDXP (LDXP_LP64_ldstexclp)"
+@property memory_ldxp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when ldxp x0, x1, [x4]
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
+@ensure x4 == old(x4)
 rule ldxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F0000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -3583,6 +5103,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR32_ldstexclr)"
+@property memory_ldxr_32 a64
+@memory x2
+@given x0
+@when ldxr w0, [x2]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldxr t:wreg, [n:reg] => emit 4, 0x885F7C00 | t | (n << 5)
 means
     a = n
@@ -3597,6 +5124,13 @@ means
     t = load(4, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDXR (LDXR_LR64_ldstexclr)"
+@property memory_ldxr_64 a64
+@memory x2
+@given x0
+@when ldxr x0, [x2]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldxr t:reg, [n:reg] => emit 4, 0xC85F7C00 | t | (n << 5)
 means
     a = n
@@ -3611,6 +5145,13 @@ means
     t = load(8, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDXRB (LDXRB_LR32_ldstexclr)"
+@property memory_ldxrb_32 a64
+@memory x2
+@given x0
+@when ldxrb w0, [x2]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldxrb t:wreg, [n:reg] => emit 4, 0x085F7C00 | t | (n << 5)
 means
     a = n
@@ -3622,6 +5163,13 @@ means
     t = load(1, a)
 end
 @from "Arm ARM (A64 XML 2023-12), LDXRH (LDXRH_LR32_ldstexclr)"
+@property memory_ldxrh_32 a64
+@memory x2
+@given x0
+@when ldxrh w0, [x2]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x2 == old(x2)
 rule ldxrh t:wreg, [n:reg] => emit 4, 0x485F7C00 | t | (n << 5)
 means
     a = n
@@ -3934,6 +5482,13 @@ means d = a - sext(32, n) * sext(32, m)
 rule smulh d:reg, n:reg, m:reg => emit 4, 0x9B407C00 | d | (n << 5) | (m << 16)
 means d = mulh(n, m)
 @from "Arm ARM (A64 XML 2023-12), STLR (STLR_SL32_ldstord)"
+@property memory_stlr_32 a64
+@memory x2
+@given x0
+@when stlr w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x2 == old(x2)
 rule stlr t:wreg, [n:reg] => emit 4, 0x889FFC00 | t | (n << 5)
 means
     a = n
@@ -3946,6 +5501,13 @@ means
     store(4, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLR (STLR_SL64_ldstord)"
+@property memory_stlr_64 a64
+@memory x2
+@given x0
+@when stlr x0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x2 == old(x2)
 rule stlr t:reg, [n:reg] => emit 4, 0xC89FFC00 | t | (n << 5)
 means
     a = n
@@ -3958,6 +5520,13 @@ means
     store(8, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLRB (STLRB_SL32_ldstord)"
+@property memory_stlrb_32 a64
+@memory x2
+@given x0
+@when stlrb w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x2 == old(x2)
 rule stlrb t:wreg, [n:reg] => emit 4, 0x089FFC00 | t | (n << 5)
 means
     a = n
@@ -3967,6 +5536,13 @@ means
     store(1, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLRH (STLRH_SL32_ldstord)"
+@property memory_stlrh_32 a64
+@memory x2
+@given x0
+@when stlrh w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
+@ensure x2 == old(x2)
 rule stlrh t:wreg, [n:reg] => emit 4, 0x489FFC00 | t | (n << 5)
 means
     a = n
@@ -3979,6 +5555,13 @@ means
     store(2, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_32_ldapstl_unscaled)"
+@property memory_stlur_32 a64
+@memory x2
+@given x0
+@when stlur w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x2 == old(x2)
 rule stlur t:wreg, [n:reg] => emit 4, 0x99000000 | t | (n << 5)
 means
     a = n
@@ -3991,6 +5574,13 @@ means
     store(4, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLUR_gen (STLUR_64_ldapstl_unscaled)"
+@property memory_stlur_64 a64
+@memory x2
+@given x0
+@when stlur x0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x2 == old(x2)
 rule stlur t:reg, [n:reg] => emit 4, 0xD9000000 | t | (n << 5)
 means
     a = n
@@ -4003,6 +5593,13 @@ means
     store(8, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLURB (STLURB_32_ldapstl_unscaled)"
+@property memory_stlurb_32 a64
+@memory x2
+@given x0
+@when stlurb w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x2 == old(x2)
 rule stlurb t:wreg, [n:reg] => emit 4, 0x19000000 | t | (n << 5)
 means
     a = n
@@ -4012,6 +5609,13 @@ means
     store(1, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLURH (STLURH_32_ldapstl_unscaled)"
+@property memory_stlurh_32 a64
+@memory x2
+@given x0
+@when stlurh w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
+@ensure x2 == old(x2)
 rule stlurh t:wreg, [n:reg] => emit 4, 0x59000000 | t | (n << 5)
 means
     a = n
@@ -4024,6 +5628,16 @@ means
     store(2, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STLXP (STLXP_SP32_ldstexclp)"
+@property memory_stlxp_32 a64
+@memory x4
+@given x0, x1, x2, x3, x5
+@when ldxp w0, w1, [x4]
+@when stlxp w5, w2, w3, [x4]
+@ensure x5 == 0
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
+@ensure x4 == old(x4)
 rule stlxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4043,6 +5657,17 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STLXP (STLXP_SP64_ldstexclp)"
+@property memory_stlxp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3, x5
+@when ldxp x0, x1, [x4]
+@when stlxp w5, x2, x3, [x4]
+@ensure x5 == 0
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(x2)
+@ensure mem2 == old(x3)
+@ensure x4 == old(x4)
 rule stlxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4062,6 +5687,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STLXR (STLXR_SR32_ldstexclr)"
+@property memory_stlxr_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxr w3, [x2]
+@when stlxr w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xffffffff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 rule stlxr s:wreg, t:wreg, [n:reg] => emit 4, 0x8800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4080,6 +5713,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STLXRB (STLXRB_SR32_ldstexclr)"
+@property memory_stlxrb_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxrb w3, [x2]
+@when stlxrb w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 rule stlxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x0800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4095,6 +5736,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STLXRH (STLXRH_SR32_ldstexclr)"
+@property memory_stlxrh_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxrh w3, [x2]
+@when stlxrh w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xffff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 rule stlxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x4800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4113,6 +5762,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STNP_gen (STNP_32_ldstnapair_offs)"
+@property memory_stnp_32 a64
+@memory x4
+@given x0, x1, x2, x3
+@when stnp w2, w3, [x4]
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
+@ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
+@ensure x4 == old(x4)
 rule stnp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x28000000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4123,6 +5780,15 @@ means
     store(4, a + 4, t2)
 end
 @from "Arm ARM (A64 XML 2023-12), STNP_gen (STNP_64_ldstnapair_offs)"
+@property memory_stnp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3
+@when stnp x2, x3, [x4]
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
+@ensure mem1 == old(x2)
+@ensure mem2 == old(x3)
+@ensure x4 == old(x4)
 rule stnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8000000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4133,6 +5799,13 @@ means
     store(8, a + 8, t2)
 end
 @from "Arm ARM (A64 XML 2023-12), STTR (STTR_32_ldst_unpriv)"
+@property memory_sttr_32 a64
+@memory x2
+@given x0
+@when sttr w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x2 == old(x2)
 rule sttr t:wreg, [n:reg] => emit 4, 0xB8000800 | t | (n << 5)
 means
     a = n
@@ -4142,6 +5815,13 @@ means
     store(4, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STTR (STTR_64_ldst_unpriv)"
+@property memory_sttr_64 a64
+@memory x2
+@given x0
+@when sttr x0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x2 == old(x2)
 rule sttr t:reg, [n:reg] => emit 4, 0xF8000800 | t | (n << 5)
 means
     a = n
@@ -4151,6 +5831,13 @@ means
     store(8, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STTRB (STTRB_32_ldst_unpriv)"
+@property memory_sttrb_32 a64
+@memory x2
+@given x0
+@when sttrb w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x2 == old(x2)
 rule sttrb t:wreg, [n:reg] => emit 4, 0x38000800 | t | (n << 5)
 means
     a = n
@@ -4160,6 +5847,13 @@ means
     store(1, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STTRH (STTRH_32_ldst_unpriv)"
+@property memory_sttrh_32 a64
+@memory x2
+@given x0
+@when sttrh w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
+@ensure x2 == old(x2)
 rule sttrh t:wreg, [n:reg] => emit 4, 0x78000800 | t | (n << 5)
 means
     a = n
@@ -4169,6 +5863,13 @@ means
     store(2, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_32_ldst_unscaled)"
+@property memory_stur_32 a64
+@memory x2
+@given x0
+@when stur w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x2 == old(x2)
 rule stur t:wreg, [n:reg] => emit 4, 0xB8000000 | t | (n << 5)
 means
     a = n
@@ -4178,6 +5879,13 @@ means
     store(4, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STUR_gen (STUR_64_ldst_unscaled)"
+@property memory_stur_64 a64
+@memory x2
+@given x0
+@when stur x0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x2 == old(x2)
 rule stur t:reg, [n:reg] => emit 4, 0xF8000000 | t | (n << 5)
 means
     a = n
@@ -4187,6 +5895,13 @@ means
     store(8, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STURB (STURB_32_ldst_unscaled)"
+@property memory_sturb_32 a64
+@memory x2
+@given x0
+@when sturb w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x2 == old(x2)
 rule sturb t:wreg, [n:reg] => emit 4, 0x38000000 | t | (n << 5)
 means
     a = n
@@ -4196,6 +5911,13 @@ means
     store(1, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STURH (STURH_32_ldst_unscaled)"
+@property memory_sturh_32 a64
+@memory x2
+@given x0
+@when sturh w0, [x2]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
+@ensure x2 == old(x2)
 rule sturh t:wreg, [n:reg] => emit 4, 0x78000000 | t | (n << 5)
 means
     a = n
@@ -4205,6 +5927,16 @@ means
     store(2, a, t)
 end
 @from "Arm ARM (A64 XML 2023-12), STXP (STXP_SP32_ldstexclp)"
+@property memory_stxp_32 a64
+@memory x4
+@given x0, x1, x2, x3, x5
+@when ldxp w0, w1, [x4]
+@when stxp w5, w2, w3, [x4]
+@ensure x5 == 0
+@ensure x0 == (old(mem1) & 0xffffffff)
+@ensure x1 == (old(mem1) >> 32)
+@ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
+@ensure x4 == old(x4)
 rule stxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4224,6 +5956,17 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STXP (STXP_SP64_ldstexclp)"
+@property memory_stxp_64 a64
+@memory x4 pair
+@given x0, x1, x2, x3, x5
+@when ldxp x0, x1, [x4]
+@when stxp w5, x2, x3, [x4]
+@ensure x5 == 0
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(x2)
+@ensure mem2 == old(x3)
+@ensure x4 == old(x4)
 rule stxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -4243,6 +5986,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STXR (STXR_SR32_ldstexclr)"
+@property memory_stxr_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxr w3, [x2]
+@when stxr w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xffffffff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 rule stxr s:wreg, t:wreg, [n:reg] => emit 4, 0x88007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4261,6 +6012,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STXRB (STXRB_SR32_ldstexclr)"
+@property memory_stxrb_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxrb w3, [x2]
+@when stxrb w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 rule stxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x08007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4276,6 +6035,14 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), STXRH (STXRH_SR32_ldstexclr)"
+@property memory_stxrh_32 a64
+@memory x2
+@given x0, x1, x3
+@when ldxrh w3, [x2]
+@when stxrh w1, w0, [x2]
+@ensure x1 == 0
+@ensure x3 == old(mem1) & 0xffff
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 rule stxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x48007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4330,6 +6097,14 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWP_32_memop)"
+@property memory_swp_32 a64
+@memory x2
+@given x0, x1
+@when swp w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(x0) & 0xffffffff)) & 0xffffffff)
 rule swp s:wreg, t:wreg, [n:reg] => emit 4, 0xB8208000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4344,6 +6119,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPA_32_memop)"
+@property memory_swpa_32 a64
+@memory x2
+@given x0, x1
+@when swpa w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(x0) & 0xffffffff)) & 0xffffffff)
 rule swpa s:wreg, t:wreg, [n:reg] => emit 4, 0xB8A08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4358,6 +6141,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPL_32_memop)"
+@property memory_swpl_32 a64
+@memory x2
+@given x0, x1
+@when swpl w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (((old(x0) & 0xffffffff)) & 0xffffffff)
 rule swpl s:wreg, t:wreg, [n:reg] => emit 4, 0xB8608000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4372,6 +6163,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWP_64_memop)"
+@property memory_swp_64 a64
+@memory x2
+@given x0, x1
+@when swp x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule swp s:reg, t:reg, [n:reg] => emit 4, 0xF8208000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4386,6 +6185,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPA_64_memop)"
+@property memory_swpa_64 a64
+@memory x2
+@given x0, x1
+@when swpa x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule swpa s:reg, t:reg, [n:reg] => emit 4, 0xF8A08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4400,6 +6207,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWP (SWPL_64_memop)"
+@property memory_swpl_64 a64
+@memory x2
+@given x0, x1
+@when swpl x0, x1, [x2]
+@ensure x1 == (old(mem1) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (((old(x0) & 0xffffffffffffffff)) & 0xffffffffffffffff)
 rule swpl s:reg, t:reg, [n:reg] => emit 4, 0xF8608000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4414,6 +6229,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPAB_32_memop)"
+@property memory_swpab_32 a64
+@memory x2
+@given x0, x1
+@when swpab w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(x0) & 0xff)) & 0xff)
 rule swpab s:wreg, t:wreg, [n:reg] => emit 4, 0x38A08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4425,6 +6248,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPALB_32_memop)"
+@property memory_swpalb_32 a64
+@memory x2
+@given x0, x1
+@when swpalb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(x0) & 0xff)) & 0xff)
 rule swpalb s:wreg, t:wreg, [n:reg] => emit 4, 0x38E08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4436,6 +6267,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPB_32_memop)"
+@property memory_swpb_32 a64
+@memory x2
+@given x0, x1
+@when swpb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(x0) & 0xff)) & 0xff)
 rule swpb s:wreg, t:wreg, [n:reg] => emit 4, 0x38208000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4447,6 +6286,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPB (SWPLB_32_memop)"
+@property memory_swplb_32 a64
+@memory x2
+@given x0, x1
+@when swplb w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (((old(x0) & 0xff)) & 0xff)
 rule swplb s:wreg, t:wreg, [n:reg] => emit 4, 0x38608000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4458,6 +6305,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPAH_32_memop)"
+@property memory_swpah_32 a64
+@memory x2
+@given x0, x1
+@when swpah w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(x0) & 0xffff)) & 0xffff)
 rule swpah s:wreg, t:wreg, [n:reg] => emit 4, 0x78A08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4472,6 +6327,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPALH_32_memop)"
+@property memory_swpalh_32 a64
+@memory x2
+@given x0, x1
+@when swpalh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(x0) & 0xffff)) & 0xffff)
 rule swpalh s:wreg, t:wreg, [n:reg] => emit 4, 0x78E08000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4486,6 +6349,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPH_32_memop)"
+@property memory_swph_32 a64
+@memory x2
+@given x0, x1
+@when swph w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(x0) & 0xffff)) & 0xffff)
 rule swph s:wreg, t:wreg, [n:reg] => emit 4, 0x78208000 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -4500,6 +6371,14 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), SWPH (SWPLH_32_memop)"
+@property memory_swplh_32 a64
+@memory x2
+@given x0, x1
+@when swplh w0, w1, [x2]
+@ensure x1 == (old(mem1) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x2 == old(x2)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (((old(x0) & 0xffff)) & 0xffff)
 rule swplh s:wreg, t:wreg, [n:reg] => emit 4, 0x78608000 | (s << 16) | t | (n << 5)
 means
     a = n

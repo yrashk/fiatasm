@@ -645,10 +645,197 @@ def intel_integer(op, width, imm):
                 f'@ensure rax == {result}']
 
 
+def rv_transfers(op, tag):
+    """Exercise reservations in one uninterrupted LR/SC pair."""
+    if op in ('lr.w', 'lr.d', 'sc.w', 'sc.d'):
+        suffix = op[-1]
+        old = 'asr(old(mem1) << 32, 32)' if suffix == 'w' else 'old(mem1)'
+        lines = [tag, '@memory x12', '@given x10, x11, x13', f'@when lr.{suffix} x11, [x12]']
+        mem = 'old(mem1)'
+        if op.startswith('sc'):
+            lines += [f'@when sc.{suffix} x13, x10, [x12]', '@ensure x13 == 0']
+            mem = 'old(x10)' if suffix == 'd' else '(old(mem1) & -4294967296) | (old(x10) & 0xffffffff)'
+        return lines + [f'@ensure x11 == {old}', f'@ensure mem1 == {mem}', '@ensure x12 == old(x12)']
+    if op not in ('flw', 'fld', 'fsw', 'fsd', 'c.lw', 'c.sw', 'c.ld', 'c.sd'):
+        return []
+    fp = op.startswith('f')
+    reg = 'f1' if fp else 'x10'
+    load = op[-2] == 'l'
+    stmt = f'{reg}, [x11 + 8]' if load else f'[x11 + 8], {reg}'
+    lines = [tag, '@memory x11 8', '@given x10']
+    if fp and not load:
+        lines.append('@when fmv.d.x f1, x10')
+    lines.append(f'@when {op} {stmt}')
+    if fp and load:
+        lines.append('@when fmv.x.d x10, f1')
+    data, mem = 'old(mem1)', 'old(x10)'
+    if op.endswith('w'):
+        data = 'old(mem1) | 0xffffffff00000000' if fp else 'asr(old(mem1) << 32, 32)'
+        mem = '(old(mem1) & -4294967296) | (old(x10) & 0xffffffff)'
+    return lines + ['@ensure x10 == ' + (data if load else 'old(x10)'),
+                    '@ensure mem1 == ' + ('old(mem1)' if load else mem), '@ensure x11 == old(x11)']
+
+
+def arm_pair(op, tag, width):
+    paired = width == 64 and op != 'ldpsw'
+    reg = 'x' if width == 64 else 'w'
+    lines = [tag, '@memory x4' + (' pair' if paired else ''), '@given x0, x1, x2, x3']
+    old = ['old(mem1)', 'old(mem2)'] if paired else ['(old(mem1) & 0xffffffff)', '(old(mem1) >> 32)']
+    new = ['old(x2)', 'old(x3)'] if paired else ['(old(x2) & 0xffffffff) | (old(x3) << 32)']
+    mem = ['old(mem1)', 'old(mem2)'] if paired else ['old(mem1)']
+    if op.startswith('casp'):
+        lines.append(f'@when {op} {reg}0, {reg}1, {reg}2, {reg}3, [x4]')
+        mask = (1 << width) - 1
+        diff = f'((old(x0) ^ {old[0]}) | (old(x1) ^ {old[1]})) & {mask:#x}'
+        mem = [f'select({diff}, {m}, {v})' for m, v in zip(mem, new)]
+    elif op.startswith('ld'):
+        lines.append(f'@when {op} {reg}0, {reg}1, [x4]')
+        if op == 'ldpsw':
+            old = ['asr(old(mem1) << 32, 32)', 'asr(old(mem1), 32)']
+    elif op == 'stnp':
+        lines.append(f'@when stnp {reg}2, {reg}3, [x4]')
+        old, mem = ['old(x0)', 'old(x1)'], new
+    else:
+        lines += [f'@when ldxp {reg}0, {reg}1, [x4]', f'@when {op} w5, {reg}2, {reg}3, [x4]']
+        lines[2] += ', x5'
+        lines.append('@ensure x5 == 0')
+        mem = new
+    return lines + [f'@ensure x{i} == {v}' for i, v in enumerate(old)] + [
+        f'@ensure mem{i+1} == {v}' for i, v in enumerate(mem)] + ['@ensure x4 == old(x4)']
+
+
+def memory_properties(arch, head):
+    """Observe target data, adjacent guards, address and returned old value."""
+    op = head.split()[0]
+    width = 32 if ':wreg' in head else 64
+    tag = f"@property memory_{op.replace('.', '_')}_{width} {arch}"
+    if arch == 'x64':
+        if op in ('ldmxcsr', 'stmxcsr'):
+            # Copy the floating-point environment to a separate, poisoned slot.
+            return [tag, '@memory rdx pair', '@given rax', '@assume mem1 <= 65535',
+                    '@when lea r10, [rdx + 8]', '@when ldmxcsr [rdx]', '@when stmxcsr [r10]',
+                    '@ensure mem1 == old(mem1)', '@ensure mem2 == (old(mem2) & -4294967296) | old(mem1)']
+        if op in ('movlps', 'movhps', 'movlpd', 'movhpd'):
+            store = head.split()[1].startswith('[')
+            high = op.startswith('movh')
+            lines = [tag.replace('_64 ', '_store ' if store else '_load '),
+                     '@memory rdx pair', '@given rax', '@when lea r10, [rdx + 8]',
+                     '@when movq xmm1, rax', '@when movhps xmm1, [r10]']
+            if store:
+                return lines + [f'@when {op} [rdx], xmm1',
+                                '@ensure mem1 == ' + ('old(mem2)' if high else 'old(rax)'),
+                                '@ensure mem2 == old(mem2)']
+            return lines + [f'@when {op} xmm1, [rdx]', '@when movq rax, xmm1',
+                            '@when movhps [r10], xmm1', '@ensure mem1 == old(mem1)',
+                            '@ensure rax == ' + ('old(rax)' if high else 'old(mem1)'),
+                            '@ensure mem2 == ' + ('old(mem1)' if high else 'old(mem2)')]
+        if op in ('movntdq', 'movntps', 'movntpd'):
+            return [tag, '@memory rdx pair', '@given rax', '@when movq xmm1, rax',
+                    '@when movhps xmm1, [rdx]', f'@when {op} [rdx], xmm1',
+                    '@ensure mem1 == old(rax)', '@ensure mem2 == old(mem1)']
+        if op in ('lddqu', 'movntdqa'):
+            return [tag, '@memory rdx pair', '@given rax', f'@when {op} xmm1, [rdx]',
+                    '@when movq rax, xmm1', '@when movhps [rdx], xmm1',
+                    '@ensure rax == old(mem1)', '@ensure mem1 == old(mem2)', '@ensure mem2 == old(mem2)']
+        if op == 'movnti':
+            r = 'eax' if ':reg32' in head else 'rax'
+            value = 'old(rax)' if r == 'rax' else '(old(mem1) & -4294967296) | (old(rax) & 0xffffffff)'
+            return [f'@property memory_movnti_{r} x64', '@memory rdx', '@given rax',
+                    f'@when movnti [rdx], {r}', f'@ensure mem1 == {value}']
+        if op in ('shld', 'shrd'):
+            value = ('(old(mem1) << old(rcx)) | (old(rax) >> (-old(rcx)))' if op == 'shld'
+                     else '(old(mem1) >> old(rcx)) | (old(rax) << (-old(rcx)))')
+            return [tag, '@memory rdx', '@given rax, rcx', f'@when {op} [rdx], rax',
+                    f'@ensure mem1 == select(old(rcx) & 63, {value}, old(mem1))']
+        if op.startswith('cmov'):
+            lines = intel_integer(op, 64, False)
+            lines[-2] = f'@when {op} rax, [rdx]'
+            lines[-1] = lines[-1].replace(', old(rcx), old(rax)', ', old(mem1), old(rax)')
+        elif op in ('tzcnt', 'lzcnt'):
+            fn = 'ctz' if op == 'tzcnt' else 'clz'
+            lines = ['@given rax', f'@when {op} rax, [rdx]', f'@ensure rax == {fn}(old(mem1))']
+        elif op == 'xadd':
+            return [tag, '@memory rdx', '@given rax', '@when xadd [rdx], rax',
+                    '@ensure mem1 == old(mem1) + old(rax)', '@ensure rax == old(mem1)']
+        elif op == 'cmpxchg':
+            return [tag, '@memory rdx', '@given rax, rcx', '@when cmpxchg [rdx], rcx',
+                    '@ensure mem1 == select(old(rax) ^ old(mem1), old(mem1), old(rcx))',
+                    '@ensure rax == old(mem1)']
+        else:
+            return []
+        return [tag, '@memory rdx', *lines, '@ensure mem1 == old(mem1)', '@ensure rdx == old(rdx)']
+
+    if arch == 'rv64':
+        if not op.startswith('amo'):
+            return rv_transfers(op, tag)
+        bits = 32 if op.endswith('.w') else 64
+        kind = op[3:-2]
+        source, dest, base = 'x10', 'x11', 'x12'
+        stmt = f'{op} x11, x10, [x12]'
+    else:
+        reg = 'w' if width == 32 else 'x'
+        source, dest, base = 'x0', 'x1', 'x2'
+        bits = 8 if op.endswith('b') else 16 if op.endswith('h') else 32 if op.endswith('sw') else width
+        if op.startswith('casp') or op in ('ldaxp', 'ldxp', 'ldnp', 'ldpsw', 'stlxp', 'stxp', 'stnp'):
+            if op in ('stxp', 'stlxp'):
+                width = 32 if 't1:wreg' in head else 64
+                tag = f'@property memory_{op}_{width} a64'
+            return arm_pair(op, tag, width)
+        if op.startswith(('stxr', 'stlxr')):
+            load = 'ldxr' + op.split('xr')[1]
+            mask = (1 << bits) - 1
+            return [tag, '@memory x2', '@given x0, x1, x3',
+                    f'@when {load} {reg}3, [x2]', f'@when {op} w1, {reg}0, [x2]',
+                    '@ensure x1 == 0', f'@ensure x3 == old(mem1) & {mask:#x}',
+                    f'@ensure mem1 == (old(mem1) & (-1 ^ {mask:#x})) | (old(x0) & {mask:#x})']
+        if head.endswith('t:wreg, [n:reg]') or head.endswith('t:reg, [n:reg]'):
+            if head.count(':') == 2 and op.startswith(('ldxr', 'ldaxr', 'ldar', 'ldap', 'ldur', 'ldtr', 'stlr', 'stlur', 'stur', 'sttr')):
+                load = op.startswith('ld')
+                stmt = f'{op} {reg}0, [x2]'
+                mask = (1 << bits) - 1
+                value = f'old(mem1) & {mask:#x}'
+                if op.endswith(('sb', 'sh', 'sw')):
+                    value = f'asr(old(mem1) << {64-bits}, {64-bits}) & {(1<<width)-1:#x}'
+                data = value if load else 'old(x0)'
+                mem = 'old(mem1)' if load else f'(old(mem1) & (-1 ^ {mask:#x})) | (old(x0) & {mask:#x})'
+                return [tag, '@memory x2', '@given x0', f'@when {stmt}', f'@ensure x0 == {data}',
+                        f'@ensure mem1 == {mem}', '@ensure x2 == old(x2)']
+        match = re.fullmatch(r'(ldadd|ldclr|ldeor|ldset|ldsmax|ldsmin|ldumax|ldumin|swp|cas)(a?l?)([bh]?)', op)
+        if not match:
+            return []
+        kind = match[1].removeprefix('ld')
+        stmt = f'{op} {reg}0, {reg}1, [x2]'
+
+    mask = (1 << bits) - 1
+    left, right = f'(old(mem1) & {mask:#x})', f'(old({source}) & {mask:#x})'
+    binary = {'add': '+', 'eor': '^', 'xor': '^', 'or': '|', 'set': '|', 'and': '&'}
+    if kind in binary:
+        value = f'{left} {binary[kind]} {right}'
+    elif kind == 'clr':
+        value = f'{left} & (-1 ^ {right})'
+    elif kind in ('swp', 'swap'):
+        value = right
+    elif kind == 'cas':
+        source, dest = dest, source
+        value = f'select({left} ^ {right}, {left}, old({source}))'
+    else:
+        assert 'min' in kind or 'max' in kind
+        # Flip the sign bit to order signed bit patterns as unsigned integers.
+        sign = 0 if 'u' in kind else 1 << (bits-1)
+        test = f'sltu({left} ^ {sign:#x}, {right} ^ {sign:#x})'
+        x, y = (left, right) if 'min' in kind else (right, left)
+        value = f'select({test}, {x}, {y})'
+    result = 'asr(old(mem1) << 32, 32)' if arch == 'rv64' and bits == 32 else left
+    return [tag, f'@memory {base}', f'@given {source}, {dest}', f'@when {stmt}',
+            f'@ensure {dest} == {result}', f'@ensure {source} == old({source})',
+            f'@ensure {base} == old({base})',
+            f'@ensure mem1 == (old(mem1) & (-1 ^ {mask:#x})) | (({value}) & {mask:#x})']
+
+
 def integer_properties(arch, head):
     """Keep the oracle independent of the meaning and encoding tables."""
     if '[' in head:
-        return []
+        return memory_properties(arch, head)
     op = head.split()[0]
     width = 32 if ':wreg' in head or ':reg32' in head else 64
     if arch == 'rv64':
@@ -661,7 +848,15 @@ def integer_properties(arch, head):
         return []
     if op in ('rcl', 'rcr', 'shld', 'shrd') and 'imm' in head:
         op += '_imm'
-    return [f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
+    extra = []
+    if arch == 'x64' and op in ('adc', 'sbb'):
+        x, y = ('eax', 'ecx') if width == 32 else ('rax', 'rcx')
+        sign = '+' if op == 'adc' else '-'
+        for carry in (0, 1):
+            extra += [f'@property carry_{op}_{width}_{carry} x64', '@given rax, rcx',
+                      f'@setup cf = {carry}', f'@when {op} {x}, {y}',
+                      f'@ensure rax == (old(rax) {sign} old(rcx) {sign} {carry}) & {(1<<width)-1:#x}']
+    return [*extra, f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
 
 
 def attach_means(text, table, arch):

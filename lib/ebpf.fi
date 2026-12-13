@@ -34,10 +34,12 @@ bitfield.end
 @from "RFC 9669, §3 Instruction Encoding"
 @property bpf_insn bytes
 @given op:u8, off:u16, n:u32
-@when bpf.insn op, 9, 10, off - 32768, n - 2147483648
+@operand dest in 0, 9, 10
+@operand source in 0, 1, 10
+@when bpf.insn op, dest, source, off - 32768, n - 2147483648
 @ensure size == 8
 @ensure byte(0) == old(op)
-@ensure byte(1) == 0xa9
+@ensure byte(1) == (source << 4) | dest
 @ensure word(0) >> 16 == old(off) ^ 32768
 @ensure word(4) == old(n) ^ 2147483648
 rule bpf.insn op, dst, src, off, imm

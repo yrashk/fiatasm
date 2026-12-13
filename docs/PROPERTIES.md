@@ -41,7 +41,7 @@ Reintroducing the original bug shrinks to that last pair. The plain build and th
 
 1. **What did the CPU execute?** Fiat assembles batches of inputs into a Linux program. QEMU runs the emitted machine code and reports all declared registers. For an overlay, both plain and optimized versions must satisfy the assertions and agree on those registers.
 2. **What does the source mean?** The C meaning engine binds the statements as written, before any decoding. It executes them on the same inputs. The checker compares each declared result with QEMU and checks the assertions again.
-3. **Can the meaning violate the property?** Z3 searches the bound meaning for a counterexample over all declared 64-bit input values satisfying the assumptions. A satisfying model supplies a concrete input for execution and shrinking. Unsatisfiable assumptions, possible traps or undefined arithmetic, solver timeouts and unknown answers fail the check.
+3. **Can the meaning violate the property?** Z3 searches the bound meaning for a counterexample over all declared 64-bit input values satisfying the assumptions. A satisfying model supplies a concrete input for execution and shrinking. Unsatisfiable assumptions, unexpected traps or undefined arithmetic, solver timeouts and unknown answers fail the check.
 
 An `unsat` result covers the assertions about the meaning for these fixed instructions and register assignments. QEMU tests the encoding and optimization on the generated inputs. A symbolic result says nothing about untested encodings or the correctness of an emulator.
 
@@ -74,7 +74,46 @@ For a multi-statement shape, keep every statement in the group. This example che
 @ensure r1 == old(r1)
 ```
 
-The [checker](../tools/property_check.py) runs native properties on `x64`, `a64` and `rv64`. Use `opt-x64`, `opt-a64` or `opt-rv64` for Lira overlays. The current symbolic path handles straight-line register operations. Initialize all inputs. Keep the harness stack, device table and output pointer intact. Flags, memory, control flow and traps require the broader [meaning checks](MEANINGS.md). The [C generator](../tools/prop_choices.c) varies values at fixed operand positions. Write separate groups for other register assignments.
+The [checker](../tools/property_check.py) runs native properties on `x64`, `a64` and `rv64`. Use `opt-x64`, `opt-a64` or `opt-rv64` for Lira overlays. Initialize inputs and keep the harness stack, device table and output pointer intact.
+
+## Vary the instruction and observe its effects
+
+Use `@operand` to enumerate a finite list of assembly tokens. Every combination gets a separate trace, proof and set of generated values. Two operand names can refer to the same register. The checker initializes it once. For example, the following checks both distinct and aliased operands.
+
+```fi
+@property operand_add
+@operand dst in rax, r8
+@operand src in rax, r9
+@given dst, src
+@when add dst, src
+@ensure dst == old(dst) + old(src)
+```
+
+Run all four with `--property x64.operand_add`. Replay a specific assignment with `--property x64.operand_add__r8_r9 --replay 1,2`. Shrinking keeps that operand assignment fixed.
+
+For a memory check, name the base register and the displacement to the first data word. This store writes eight bytes at the base plus eight.
+
+```fi
+@property memory_mov_64_store
+@given rax
+@memory rcx 8
+@when mov [rcx + 8], rax
+@ensure mem1 == old(rax)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+```
+
+The checker generates little-endian 64-bit words after the register inputs in replay order. It checks that the two guards, `mem0` and `mem2`, keep their original values. Use `@memory x2 16 pair` for two data words and guards `mem0` and `mem3`. The displacement defaults to zero. In the model `mem1` starts at address 16. The guest uses an aligned buffer and reports the base relative to that buffer so writeback is observable. A RIP-relative operand can name `mem1` directly.
+
+These checks compare final bytes and register values. The concrete meaning engine also checks access bounds. Guard words cannot detect every guest access outside the fixture or a write that leaves the bytes unchanged. Atomic tests exercise one thread. They make no claim about memory ordering under contention.
+
+| Annotation | Effect |
+| --- | --- |
+| `@setup cf = 1` | Set x64 carry with STC before the sequence. Use 0 for CLC. |
+| `@exit taken` | End in a conditional branch to `taken`. Assert `taken == 1` for the jump and 0 for fallthrough, or compare it with a predicate. The default run requires both outcomes. |
+| `@trap divide` | Expect one x64 instruction to raise SIGFPE in its own QEMU process and a divide trap in its meaning. There is no post-state assertion. |
+
+The [meaning checks](MEANINGS.md) exercise additional flags, control flow and traps.
 
 ## Rules without a meaning
 

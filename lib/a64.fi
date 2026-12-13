@@ -246,6 +246,13 @@ rule mov d:reg, s:reg => a.rrr 0xAA000000, d, 31, s
 means d = s
 
 @from "Arm ARM A-profile, C6.2 LDR / LDUR (64-bit)"
+@property memory_ldr_64_load
+@given x0
+@memory x1 8
+@when ldr x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldr   d:reg, [b:reg + o] => a.mem 0xF9400000, 0xF8400000, 3, d, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -261,6 +268,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDR / LDUR (32-bit, zero-extends to 64-bit)"
+@property memory_ldr4_32_load
+@given x0
+@memory x1 8
+@when ldr4 x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldr4  d:reg, [b:reg + o] => a.mem 0xB9400000, 0xB8400000, 2, d, b, o
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
@@ -276,6 +290,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDRH / LDURH (16-bit, zero-extends to 64-bit)"
+@property memory_ldrh_16_load
+@given x0
+@memory x1 8
+@when ldrh x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrh  d:reg, [b:reg + o] => a.mem 0x79400000, 0x78400000, 1, d, b, o
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
@@ -291,6 +312,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDRB / LDURB (8-bit, zero-extends to 64-bit)"
+@property memory_ldrb_8_load
+@given x0
+@memory x1 8
+@when ldrb x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrb  d:reg, [b:reg + o] => a.mem 0x39400000, 0x38400000, 0, d, b, o
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
@@ -306,6 +334,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDRSW / LDURSW (32-bit sign-extended to 64-bit)"
+@property memory_ldrsw_32_load
+@given x0
+@memory x1 8
+@when ldrsw x0, [x1 + 8]
+@ensure x0 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrsw d:reg, [b:reg + o] => a.mem 0xB9800000, 0xB8800000, 2, d, b, o
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
@@ -321,6 +356,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDRSH / LDURSH (16-bit sign-extended to 64-bit)"
+@property memory_ldrsh_16_load
+@given x0
+@memory x1 8
+@when ldrsh x0, [x1 + 8]
+@ensure x0 == asr(old(mem1) << 48, 48)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrsh d:reg, [b:reg + o] => a.mem 0x79800000, 0x78800000, 1, d, b, o
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
@@ -336,6 +378,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 LDRSB / LDURSB (8-bit sign-extended to 64-bit)"
+@property memory_ldrsb_8_load
+@given x0
+@memory x1 8
+@when ldrsb x0, [x1 + 8]
+@ensure x0 == asr(old(mem1) << 56, 56)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrsb d:reg, [b:reg + o] => a.mem 0x39800000, 0x38800000, 0, d, b, o
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
@@ -351,6 +400,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 STR / STUR (64-bit)"
+@property memory_str_64_store
+@given x0
+@memory x1 8
+@when str x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0x0) | (old(x0) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
 rule str   s:reg, [b:reg + o] => a.mem 0xF9000000, 0xF8000000, 3, s, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -366,6 +422,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 STR / STUR (32-bit)"
+@property memory_str4_32_store
+@given x0
+@memory x1 8
+@when str4 x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x0) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
 rule str4  s:reg, [b:reg + o] => a.mem 0xB9000000, 0xB8000000, 2, s, b, o
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
@@ -381,6 +444,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 STRH / STURH (16-bit)"
+@property memory_strh_16_store
+@given x0
+@memory x1 8
+@when strh x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x0) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
 rule strh  s:reg, [b:reg + o] => a.mem 0x79000000, 0x78000000, 1, s, b, o
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
@@ -396,6 +466,13 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 STRB / STURB (8-bit)"
+@property memory_strb_8_store
+@given x0
+@memory x1 8
+@when strb x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x0) & 0xff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
 rule strb  s:reg, [b:reg + o] => a.mem 0x39000000, 0x38000000, 0, s, b, o
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
@@ -413,6 +490,15 @@ end
 
 @says "64-bit register-offset load: LDR Xt, [Xn, Xm]"
 @from "Arm ARM A-profile, C6.2 LDR (register)"
+@property indexed_ldr
+@memory x2 8
+@given x0, x1
+@assume x1 == 8
+@when ldr x0, [x2 + x1]
+@ensure x2 == old(x2)
+@ensure x1 == old(x1)
+@ensure x0 == old(mem1)
+@ensure mem1 == old(mem1)
 rule ldr d:reg, [b:reg + i:reg] => emit 4, 0xF8606800|(i<<16)|(b<<5)|d
 means
     a = b
@@ -423,6 +509,14 @@ means
 end
 @says "64-bit register-offset store: STR Xt, [Xn, Xm]"
 @from "Arm ARM A-profile, C6.2 STR (register)"
+@property indexed_str
+@memory x2 8
+@given x0, x1
+@assume x1 == 8
+@when str x0, [x2 + x1]
+@ensure x2 == old(x2)
+@ensure x1 == old(x1)
+@ensure mem1 == old(x0)
 rule str s:reg, [b:reg + i:reg] => emit 4, 0xF8206800|(i<<16)|(b<<5)|s
 means
     a = b
@@ -434,6 +528,15 @@ end
 
 @says "load pair of 64-bit registers: LDP Xt1, Xt2, [Xn, #imm] (8-byte aligned, -512..504)"
 @from "Arm ARM A-profile, C6.2 LDP (signed offset)"
+@property pair_ldp
+@memory x2 16 pair
+@given x0, x1
+@when ldp x0, x1, [x2 + 16]
+@ensure x2 == old(x2)
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
 rule ldp d1:reg, d2:reg, [b:reg + o]
     assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9400000|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1
@@ -453,6 +556,13 @@ means
 end
 @says "store pair of 64-bit registers: STP Xt1, Xt2, [Xn, #imm] (8-byte aligned, -512..504)"
 @from "Arm ARM A-profile, C6.2 STP (signed offset)"
+@property pair_stp
+@memory x2 16 pair
+@given x0, x1
+@when stp x0, x1, [x2 + 16]
+@ensure x2 == old(x2)
+@ensure mem1 == old(x0)
+@ensure mem2 == old(x1)
 rule stp s1:reg, s2:reg, [b:reg + o]
     assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9000000|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1
@@ -468,6 +578,13 @@ end
 
 @says "pre-indexed 64-bit load: LDR Xt, [Xn, #simm9]!"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, pre-index)"
+@property writeback_ldr_pre_64
+@given x0
+@memory x1 8
+@when ldr.pre x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + 8
 rule ldr.pre d:reg, [b:reg + o]
     assert fits(9, o), "ldr.pre offset must fit signed 9 bits"
     emit 4, 0xF8400C00|((o&0x1FF)<<12)|(b<<5)|d
@@ -491,6 +608,13 @@ means
 end
 @says "post-indexed 64-bit load: LDR Xt, [Xn], #simm9"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index)"
+@property writeback_ldr_post_64
+@given x0
+@memory x1 0
+@when ldr.post x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + 8
 rule ldr.post d:reg, [b:reg + o]
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xF8400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -514,6 +638,13 @@ means
 end
 @says "pre-indexed 64-bit store: STR Xt, [Xn, #simm9]!"
 @from "Arm ARM A-profile, C6.2 STR (immediate, pre-index)"
+@property writeback_str_pre_64
+@given x0
+@memory x1 8
+@when str.pre x0, [x1 + 8]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x1 == old(x1) + 8
 rule str.pre s:reg, [b:reg + o]
     assert fits(9, o), "str.pre offset must fit signed 9 bits"
     emit 4, 0xF8000C00|((o&0x1FF)<<12)|(b<<5)|s
@@ -533,6 +664,13 @@ means
 end
 @says "post-indexed 64-bit store: STR Xt, [Xn], #simm9"
 @from "Arm ARM A-profile, C6.2 STR (immediate, post-index)"
+@property writeback_str_post_64
+@given x0
+@memory x1 0
+@when str.post x0, [x1 + 8]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x1 == old(x1) + 8
 rule str.post s:reg, [b:reg + o]
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xF8000400|((o&0x1FF)<<12)|(b<<5)|s
@@ -553,6 +691,13 @@ end
 
 @says "post-indexed 32-bit load: LDR Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index), 32-bit"
+@property writeback_ldr_post_32
+@given x0
+@memory x1 0
+@when ldr.post w0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + 8
 rule ldr.post d:wreg, [b:reg + o]
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xB8400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -576,6 +721,13 @@ means
 end
 @says "post-indexed 32-bit store: STR Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
 @from "Arm ARM A-profile, C6.2 STR (immediate, post-index), 32-bit"
+@property writeback_str_post_32
+@given x0
+@memory x1 0
+@when str.post w0, [x1 + 8]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x1 == old(x1) + 8
 rule str.post s:wreg, [b:reg + o]
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xB8000400|((o&0x1FF)<<12)|(b<<5)|s
@@ -595,6 +747,13 @@ means
 end
 @says "post-indexed byte load: LDRB Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
 @from "Arm ARM A-profile, C6.2 LDRB (immediate, post-index)"
+@property writeback_ldrb_post_8
+@given x0
+@memory x1 0
+@when ldrb.post w0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + 8
 rule ldrb.post d:wreg, [b:reg + o]
     assert fits(9, o), "ldrb.post offset must fit signed 9 bits"
     emit 4, 0x38400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -618,6 +777,13 @@ means
 end
 @says "post-indexed byte store: STRB Wt, [Xn], #simm9: the narrow forms the post-increment overlay emits"
 @from "Arm ARM A-profile, C6.2 STRB (immediate, post-index)"
+@property writeback_strb_post_8
+@given x0
+@memory x1 0
+@when strb.post w0, [x1 + 8]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x1 == old(x1) + 8
 rule strb.post s:wreg, [b:reg + o]
     assert fits(9, o), "strb.post offset must fit signed 9 bits"
     emit 4, 0x38000400|((o&0x1FF)<<12)|(b<<5)|s
@@ -772,6 +938,13 @@ end
 @when mov x17, x0
 @when add x0, x17, 4096
 @ensure x0 == old(x0) + 4096
+@property operand_add
+@operand dst in x0, x1
+@operand src in x0, x1
+@operand k in 0, 4095
+@given dst, src
+@when add dst, src, k
+@ensure dst == old(src) + k
 rule add d:reg, n:reg, v => a.imm 0x91000000, 0x8B000000, d, n, v
 means
     if ((v >> 12) == 0) | (idx(n) == 17)
@@ -1419,6 +1592,13 @@ means d = !(!zf & (nf == vf))
 
 @says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]; under FEAT_LSE2 (Armv8.4) an access that crosses a 16-byte block faults"
 @from "Arm ARM A-profile, C6.2 LDADDAL (64-bit)"
+@property atomic_ldaddal
+@given x0, x1
+@memory x2
+@when ldaddal x0, x1, [x2]
+@ensure x1 == old(mem1)
+@ensure mem1 == old(x0) + old(mem1)
+@ensure x2 == old(x2)
 rule ldaddal s:reg, t:reg, [b:reg] => emit 4, 0xF8E00000|(s<<16)|(b<<5)|t
 means
     a = b
@@ -1434,6 +1614,13 @@ means
 end
 @says "atomic swap with acquire-release semantics: SWPAL Xs, Xt, [Xn]"
 @from "Arm ARM A-profile, C6.2 SWPAL (64-bit)"
+@property atomic_swpal
+@given x0, x1
+@memory x2
+@when swpal x0, x1, [x2]
+@ensure x1 == old(mem1)
+@ensure mem1 == old(x0)
+@ensure x2 == old(x2)
 rule swpal   s:reg, t:reg, [b:reg] => emit 4, 0xF8E08000|(s<<16)|(b<<5)|t
 means
     a = b
@@ -1449,6 +1636,13 @@ means
 end
 @says "atomic compare-and-swap with acquire-release semantics: CASAL Xs, Xt, [Xn]"
 @from "Arm ARM A-profile, C6.2 CASAL (64-bit)"
+@property atomic_casal
+@given x0, x1
+@memory x2
+@when casal x0, x1, [x2]
+@ensure x0 == old(mem1)
+@ensure mem1 == select(old(x0) ^ old(mem1), old(mem1), old(x1))
+@ensure x2 == old(x2)
 rule casal   s:reg, t:reg, [b:reg] => emit 4, 0xC8E0FC00|(s<<16)|(b<<5)|t
 means
     a = b
@@ -1499,6 +1693,14 @@ means d = n
 rule fmov d:reg,  n:freg => emit 4, 0x9E660000|(n<<5)|d
 means d = n
 @from "Arm ARM A-profile, C7.2 LDR (SIMD&FP, 64-bit)"
+@property transfer_read_fldr
+@given x0
+@memory x1 8
+@when fmov d31, x0
+@when fldr d31, [x1 + 8]
+@when fmov x0, d31
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
 rule fldr d:freg, [b:reg + o] => a.mem 0xFD400000, 0xFC400000, 3, d, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -1514,6 +1716,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C7.2 STR (SIMD&FP, 64-bit)"
+@property transfer_write_fstr
+@given x0
+@memory x1 8
+@when fmov d31, x0
+@when fstr d31, [x1 + 8]
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 rule fstr s:freg, [b:reg + o] => a.mem 0xFD000000, 0xFC000000, 3, s, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -1735,6 +1943,12 @@ rule a.bcc cc, t
 end
 
 @from "Arm ARM A-profile, C1.2.4 Condition codes (EQ: 0)"
+@property branch_b_eq
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.eq taken
+@ensure taken == select((old(x0) - old(x1)), 0, 1)
 rule b.eq t => a.bcc 0, t
 means
     if zf
@@ -1742,6 +1956,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (NE: 1)"
+@property branch_b_ne
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ne taken
+@ensure taken == select((old(x0) - old(x1)), 0, 1) ^ 1
 rule b.ne t => a.bcc 1, t
 means
     if !zf
@@ -1749,6 +1969,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (HS/CS: 2)"
+@property branch_b_hs
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.hs taken
+@ensure taken == sltu(old(x0), old(x1)) ^ 1
 rule b.hs t => a.bcc 2, t
 means
     if cf
@@ -1756,6 +1982,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (LO/CC: 3)"
+@property branch_b_lo
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.lo taken
+@ensure taken == sltu(old(x0), old(x1))
 rule b.lo t => a.bcc 3, t
 means
     if !cf
@@ -1763,6 +1995,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (MI: 4)"
+@property branch_b_mi
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.mi taken
+@ensure taken == ((old(x0) - old(x1)) >> 63)
 rule b.mi t => a.bcc 4, t
 means
     if nf
@@ -1770,6 +2008,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (PL: 5)"
+@property branch_b_pl
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.pl taken
+@ensure taken == ((old(x0) - old(x1)) >> 63) ^ 1
 rule b.pl t => a.bcc 5, t
 means
     if !nf
@@ -1777,6 +2021,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (VS: 6)"
+@property branch_b_vs
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.vs taken
+@ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63)
 rule b.vs t => a.bcc 6, t
 means
     if vf
@@ -1784,6 +2034,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (VC: 7)"
+@property branch_b_vc
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.vc taken
+@ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63) ^ 1
 rule b.vc t => a.bcc 7, t
 means
     if !vf
@@ -1791,6 +2047,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (HI: 8)"
+@property branch_b_hi
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.hi taken
+@ensure taken == (1 ^ sltu(old(x1), old(x0))) ^ 1
 rule b.hi t => a.bcc 8, t
 means
     if cf & !zf
@@ -1798,6 +2060,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (LS: 9)"
+@property branch_b_ls
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ls taken
+@ensure taken == (1 ^ sltu(old(x1), old(x0)))
 rule b.ls t => a.bcc 9, t
 means
     if !(cf & !zf)
@@ -1805,6 +2073,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (GE: 10)"
+@property branch_b_ge
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ge taken
+@ensure taken == slt(old(x0), old(x1)) ^ 1
 rule b.ge t => a.bcc 10, t
 means
     if nf == vf
@@ -1812,6 +2086,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (LT: 11)"
+@property branch_b_lt
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.lt taken
+@ensure taken == slt(old(x0), old(x1))
 rule b.lt t => a.bcc 11, t
 means
     if nf != vf
@@ -1819,6 +2099,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (GT: 12)"
+@property branch_b_gt
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.gt taken
+@ensure taken == (1 ^ slt(old(x1), old(x0))) ^ 1
 rule b.gt t => a.bcc 12, t
 means
     if !zf & (nf == vf)
@@ -1826,6 +2112,12 @@ means
     end
 end
 @from "Arm ARM A-profile, C1.2.4 Condition codes (LE: 13)"
+@property branch_b_le
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.le taken
+@ensure taken == (1 ^ slt(old(x1), old(x0)))
 rule b.le t => a.bcc 13, t
 means
     if !(!zf & (nf == vf))
@@ -1834,6 +2126,11 @@ means
 end
 
 @from "Arm ARM A-profile, C6.2 CBZ"
+@property branch_cbz
+@given x0
+@exit taken
+@when cbz x0, taken
+@ensure taken == select(old(x0), 0, 1)
 rule cbz n:reg, t
     assert fits(21, t - $), "compare-and-branch target out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
@@ -1845,6 +2142,11 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 CBNZ"
+@property branch_cbnz
+@given x0
+@exit taken
+@when cbnz x0, taken
+@ensure taken == select(old(x0), 1, 0)
 rule cbnz n:reg, t
     assert fits(21, t - $), "compare-and-branch target out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"

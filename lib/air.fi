@@ -45,10 +45,11 @@ end
 @given a:u8, b:u8
 @when ghost air_bc[0] = 0
 @when ghost air_bc[1] = 0
-@when air.bc.bits 3, a & 7
-@when air.bc.bits 5, b & 31
+@operand split in 1, 3, 4, 7
+@when air.bc.bits split, a & ((1 << split) - 1)
+@when air.bc.bits 8 - split, b & ((1 << (8 - split)) - 1)
 @ensure size == 1
-@ensure little == (old(a) & 7) | ((old(b) & 31) << 3)
+@ensure little == ((old(a) & ((1 << split) - 1)) | (old(b) << split)) & 255
 rule air.bc.bits w, v
     let .width = air_bc[0] + w
     let .word = air_bc[1] | (v << air_bc[0])

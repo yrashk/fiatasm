@@ -124,6 +124,17 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi'):
             shutil.copy(LIB / name, directory)
+        # Change only the tested displacement. Report stores use this helper too.
+        plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
+              '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')
+        branch = 'rule je  t => x.jcc 4, t'
+        plant(directory, 'x64.branch_je', branch, branch.replace('4, t', '5, t'),
+              'plain: taken ==', 'means differs from plain')
+        plant(directory, 'x64-ext.carry_adc_64_1', 'rule stc => emit 1, 0xF9',
+              'rule stc => emit 1, 0xF8', 'plain: rax ==', 'means differs from plain')
+        divide = 'rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)'
+        plant(directory, 'x64.zero_trap', divide, 'rule div s:reg => emit 1, 0x90',
+              'plain: expected divide trap')
         shift_add = 'rule sh1add d:reg, s1:reg, s2:reg => emit 4, 0x20002033'
         plant(directory, 'rv64-ext.sh1add_64', shift_add, shift_add.replace('2033', '4033'),
               'plain: x10 ==', 'means differs from plain')
@@ -134,6 +145,8 @@ def main():
         plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
               'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
+        plant(directory, 'x64.operand_add__r8_r9', add, add.replace('0x01', '0x29'),
+              'plain: r8 ==', 'means differs from plain')
         plant(directory, 'x64.add_sum', add, add.replace('0x01', '0x29'),
               'plain: rdi ==', '4829f7', "'rdi': 0, 'rsi': 1")
         plant(directory, 'x64.add_sum', add + '\nmeans\n    a = d\n    b = s\n    r = (a + b)',
