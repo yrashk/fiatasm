@@ -56,7 +56,10 @@ PAIRS = [
     ('@oracle {text}', 'Compare with the reference assembly {text}.'),
     ('@ensure taken == 1', 'Take the branch.'),
     ('@ensure taken == 0', 'Fall through without branching.'),
-    ('@ensure mem1 == old(mem1)', 'Keep the first data word unchanged.'),
+    ('@ensure mem1 == old(mem1)', 'Keep the first data word (mem1) unchanged.'),
+    ('@ensure mem2 == old(mem2)', 'Keep the second data word (mem2) unchanged.'),
+    ('@ensure {reg} == old(mem1)', 'Copy all 8 bytes that mem1 held before execution into {reg}.'),
+    ('@ensure {reg} == old(mem2)', 'Copy all 8 bytes that mem2 held before execution into {reg}.'),
     ('@ensure word({n}) == old({reg})', 'Match the 32-bit word at byte offset {n} to the value of {reg} before execution.'),
     ('@ensure byte({n}) == {value}', 'Require byte {n} to equal {value}.'),
     ('@ensure size == 1', 'Emit exactly one byte.'),
@@ -69,12 +72,18 @@ PAIRS = [
     ('@ensure lanes("{lane_model}", {n})', 'For {n}-bit destination lanes, check {lane_model}.'),
     ('@ensure result("{vm_model}", {n})', 'Use the {n}-bit model to check {vm_model}.'),
 ]
-for pair, noun in [(' pair', 'a pair of words'), ('', 'one word')]:
-    PAIRS.extend([
-        ('@memory {base} -{offset}' + pair, 'Place ' + noun + ' at {base} − {offset}.'),
-        ('@memory {base} {offset}' + pair, 'Place ' + noun + ' at {base} + {offset}.'),
-        ('@memory {base}' + pair, 'Place ' + noun + ' at {base}.'),
-    ])
+# The runner anchors mem1 at the effective address before any base writeback.
+for pair, extra in [(' pair', ' The next 8 bytes form the second data word (mem2).'), ('', '')]:
+    for operand, address in [(' -{offset}', '{base} − {offset}'), (' {offset}', '{base} + {offset}'),
+                             ('', '{base}')]:
+        PAIRS.append(('@memory {base}' + operand + pair,
+                      'Before execution, the 8 bytes starting at ' + address +
+                      ' form the first data word (mem1).' + extra))
+
+GUARDS = ('To catch unintended writes, the test checks that the 8 bytes immediately before the data '
+          '({left}) and the 8 bytes immediately after it ({right}) stay unchanged.')
+GUARD_PATTERN = pattern(GUARDS)
+
 
 for fn, sign in [('sltu', 'unsigned'), ('slt', 'signed')]:
     for invert, relation in [('', 'less than'), ('1 - ', 'greater than or equal to')]:
@@ -231,7 +240,7 @@ def annotate(p, source, sentences):
     names = implicit(p, source)
     if names:
         if p.memory:
-            lines.append(f'Automatically keep guard words {names[0]} and {names[1]} unchanged.')
+            lines.append(GUARDS.format(left=names[0], right=names[1]))
             names = names[2:]
         if names:
             lines.append('Automatically preserve ' + ' and '.join(names) + '.')
@@ -245,7 +254,7 @@ def parse(sentences):
     if lines and (m := re.fullmatch(r'Automatically preserve (.+)\.', lines[-1])):
         automatic = m[1].split(' and ')
         lines.pop()
-    if lines and (m := re.fullmatch(r'Automatically keep guard words (\w+) and (\w+) unchanged\.', lines[-1])):
+    if lines and (m := GUARD_PATTERN.fullmatch(lines[-1])):
         automatic = [m[1], m[2]] + automatic
         lines.pop()
     bindings = None
