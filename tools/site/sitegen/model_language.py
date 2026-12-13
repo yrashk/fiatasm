@@ -150,6 +150,21 @@ for suffix in ('imm', 'reg'):
             condition = f'the first input is {test} {arg}{comparison}'
         VM['j' + key + '_' + suffix] = 'jumping exactly when ' + condition
 
+for key, comparison in dict(eq='equal to', gt='greater than', ge='at least',
+                            lt='less than', le='at most').items():
+    LANES['zero_cm' + key] = f'all bits set if the signed input is {comparison} zero, otherwise all bits clear'
+for prefix, sign in [('s', 'signed'), ('u', 'unsigned')]:
+    LANES['imm_' + prefix + 'qshl'] = f'a left shift by 3 clamped to the {sign} range'
+    for sat, left in [('', 'left'), ('q', f'left with saturation to the {sign} range')]:
+        for rounding, right in [('', 'right'), ('r', 'right with rounding')]:
+            LANES[f'var_{prefix}{sat}{rounding}shl'] = (
+                f'a {sign} shift by the signed low byte of the second input '
+                f'({left} for positive counts, {right} for negative counts, unchanged for zero)')
+LANES['imm_sqshlu'] = 'a left shift of the signed input by 3 clamped to the unsigned range'
+for key, description in list(LANES.items()):
+    if not key.startswith(('full_', 'short_')):
+        LANES['low64_' + key] = description + ' in the low 64 bits and verify that the upper 64 bits are cleared'
+
 MODELS = {'lane_model': LANES, 'vm_model': VM}
 INVERSE = {field: {v: k for k, v in models.items()} for field, models in MODELS.items()}
 for field, models in MODELS.items():

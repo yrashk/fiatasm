@@ -38,6 +38,14 @@ def resize(op, types):
     return lines
 
 
+SHORT_NEON = ('v8b', 'v4h', 'v2s')
+NEON = SHORT_NEON + ('v16b', 'v8h', 'v4s', 'v2d')
+
+
+def arm_model(t, op):
+    return 'low64_' + op if t in SHORT_NEON else op
+
+
 def arm(op, types):
     supported = """
         add sub subr mul and orr eor bic orn cmeq cmge cmgt cmhi cmhs cmtst
@@ -46,12 +54,19 @@ def arm(op, types):
         zip1 zip2 uzp1 uzp2 trn1 trn2 addp sminp smaxp uminp umaxp sdiv udiv
     """.split()
     t = types[0]
-    if t not in ('v16b','v8h','v4s','v2d','zb','zh','zs','zd'):
+    if t not in NEON + ('zb','zh','zs','zd'):
         return []
     width = dict(b=8,h=16,s=32,d=64)[t[-1]]
     a, b = (f'{t[0]}{i}.{t[1:]}' for i in (1,2))
+    if t in NEON:
+        if types == [t,t,'z'] and op in ('cmeq','cmgt','cmge','cmlt','cmle'):
+            return contract(op+'_'+t+'_zero','neon',128,f'{op} {a}, {b}, 0',arm_model(t,'zero_'+op),width)
+        if types == [t]*3 and re.fullmatch('[su]q?r?shl', op):
+            return contract(op+'_'+t+'_reg','neon',128,f'{op} {a}, {a}, {b}',arm_model(t,'var_'+op),width)
+        if types == [t,t,'sh'] and op in ('sqshl','uqshl','sqshlu'):
+            return contract(op+'_'+t+'_imm','neon',128,f'{op} {a}, {b}, 3',arm_model(t,'imm_'+op),width)
     if types == [t,t,'sh'] and op in ('shl','sshr','ushr','srshr','urshr','sli','sri','ssra','usra','srsra','ursra'):
-        return contract(op+'_'+t, 'neon',128,f'{op} {a}, {b}, 3','imm_'+op,width)
+        return contract(op+'_'+t, 'neon',128,f'{op} {a}, {b}, 3',arm_model(t,'imm_'+op),width)
     if types in ([t,t], [t,'pm',t]):
         unary = 'abs neg cls clz cnot cnt not rbit revb sqabs sqneg sxtb uxtb rev16 rev32 rev64 rev'.split()
         if op not in unary:
@@ -59,11 +74,12 @@ def arm(op, types):
         target = 'merge' if len(types)==3 else ('sve' if t[0]=='z' else 'neon')
         stmt = f'{op} {a}, ' + ('p0.m, ' if target=='merge' else '') + b
         return [line for size in ([128] if target == 'neon' else [128,256])
-                for line in contract(op+'_'+t,target,size,stmt,'unary_'+op,width)]
+                for line in contract(op+'_'+t,target,size,stmt,arm_model(t,'unary_'+op),width)]
     pred = types == [t, 'pm', t, t]
     if op not in supported or not (pred or types == [t]*3):
         return []
-    if t not in ('v16b','v8h','v4s','v2d','zb','zh','zs','zd'):
+    # Other short binary operations already have inline properties or resize models.
+    if t in SHORT_NEON and op not in ('and','orr','eor','bic','orn','sqadd','sqsub','uqadd','uqsub','sqdmulh','sqrdmulh'):
         return []
     if pred and op.endswith('p'):
         return []
@@ -72,7 +88,7 @@ def arm(op, types):
     stmt = f'{op} {a}, ' + ('p0.m, ' if pred else '') + f'{a}, {b}'
     key = f'{op}_{t}_{target}'
     return [line for size in ([128] if target == 'neon' else [128,256])
-            for line in contract(key,target,size,stmt,op,width)]
+            for line in contract(key,target,size,stmt,arm_model(t,op),width)]
 
 
 def intel(op, types):
@@ -136,6 +152,12 @@ def packed_body(target, op, width):
     body = []
     logic = {'and': 'a & b', 'andn': '~a & b', 'orr': 'a | b',
              'orn': 'a | ~b', 'eor': 'a ^ b', 'bic': 'a & ~b'}
+    if op.startswith('low64_'):
+        op = op.removeprefix('low64_')
+        if op not in logic:
+            return []
+        result = ['lo', '0']
+        a, b = a[:1], b[:1]
     if op in logic:
         for name,x,y in zip(result,a,b):
             body += [f'a = {x}', f'b = {y}', f'{name} = {logic[op]}']
@@ -241,7 +263,7 @@ def floating(arch, op, types):
         stmt = f'{op} {t}1, ' + (f'{t}1, ' if three else '') + f'{t}2'
         return contract(op,'avx' if vex else 'sse',128 if t=='xmm' else 256,
                         stmt,'fp_'+model,32 if fmt=='s' else 64)
-    if t not in ('v4s','v2d','zs','zd'):
+    if t not in ('v2s','v4s','v2d','zs','zd'):
         return []
     pred = types[1:2] == ['pm']
     regs = types[2:] if pred else types[1:]
@@ -263,7 +285,7 @@ def floating(arch, op, types):
     stmt = f'{op} {a}, ' + ('p0.m, ' if pred else '') + (a+', ' if len(regs)==2 else '') + b
     model = ('src_' if len(regs)==1 else '') + models[op]
     return [line for size in ([128] if target=='neon' else [128,256])
-            for line in contract(f'{op}_{t}_{target}',target,size,stmt,'fp_'+model,32 if t[-1]=='s' else 64)]
+            for line in contract(f'{op}_{t}_{target}',target,size,stmt,arm_model(t,'fp_'+model),32 if t[-1]=='s' else 64)]
 
 
 def wasm_float(op):
@@ -304,7 +326,7 @@ def attach(text, arch):
             if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
                 target = props[0].split()[-1]
                 model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
-                if not model.startswith('fp_'):
+                if not model.removeprefix('low64_').startswith('fp_'):
                     meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')

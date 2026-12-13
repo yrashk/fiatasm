@@ -247,7 +247,7 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 
 | ISA | Public encoding forms with a property | Forms with an execution property |
 | --- | ---: | ---: |
-| AArch64 | 3,453 | 1,391 |
+| AArch64 | 3,453 | 1,612 |
 | x64 | 1,280 | 541 |
 | RV64 | 643 | 332 |
 | SPIR-V | 495 | 46 |
@@ -255,7 +255,7 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 | eBPF | 139 | 138 |
 | Tile IR | 120 | 0 |
 | AIR | 54 | 0 |
-| Total | 6,645 | 2,731 |
+| Total | 6,645 | 2,952 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -265,12 +265,12 @@ This Linux run used the default case count. A variant fixes an operand assignmen
 
 | Check | Count |
 | --- | ---: |
-| Property variants | 9,887 |
-| Generated and fixed cases | 302,186 |
-| Z3 checks of rule meanings | 1,956 |
+| Property variants | 10,118 |
+| Generated and fixed cases | 309,578 |
+| Z3 checks of rule meanings | 1,971 |
 | Z3 checks of vector models | 786 |
 | Optimizer variants | 188 |
-| Detected output mutations | 62,106 |
+| Detected output mutations | 63,261 |
 | Lira lowering cases proved | 71,215 |
 
 The audit caught every output mutation it tried in this run. A mutation counts once per variant, field and tactic. See [the proof inventory](../STATUS.md#lira-lowering-verification) for assumptions and operand coverage.
@@ -365,6 +365,8 @@ The first two words fill Z1, starting at the low end. The next two fill Z2. Each
 ```sh
 python3 tools/property_check.py --property a64-simd.run_add_zs_merge_128 --replay 4294967295,0,4294967297,0,1
 ```
+
+A short NEON instruction still writes a 128-bit destination. For example, `lanes("low64_var_ushl", 8)` shifts eight unsigned bytes in the low half and requires the high half to become zero. The signed low byte of each count selects the shift distance and direction. Positive counts shift left and negative counts shift right. The runner supplies nonzero upper inputs so an accidental 16-byte instruction can fail even when the first eight results agree.
 
 Fiat supplies the instruction bytes. Clang assembles the surrounding guest. QEMU runs the batch and returns the complete destination at the selected vector width. [The checker](../tools/property_runtime.py) splits the original inputs into lanes and computes the expected result with integer arithmetic. It includes a case where the low word overflows and the high word must stay independent. The mutation tests exchange words of the output, swap SUB operands and substitute an eight-byte ADD for a sixteen-byte ADD.
 
