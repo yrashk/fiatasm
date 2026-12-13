@@ -15,7 +15,7 @@
     return response.json();
   };
   let index;
-  try { index = await read('index.json'); }
+  try { index = await read($('explorer').dataset.index || 'index.json'); }
   catch { count.textContent = 'Could not load the index. Reload to retry.'; return; }
   for (const [menu, column] of [[isa, 1], [target, 3]]) {
     for (const value of [...new Set(index.map(r => r[column]))].sort()) {
@@ -33,10 +33,21 @@
     const params = new URLSearchParams({p: key, v: variants.indexOf(test), case: position});
     history.replaceState(null, '', '?' + params);
     panel.replaceChildren(node('small', arch + '  /  ' + kind), node('h2', key));
+    const links = node('div', '');
+    links.className = 'property-links';
     if (test.file) {
-      panel.append(link('View rule · ' + head + ' →', '../rules/?' +
+      links.append(link('View rule · ' + head + ' →', '../rules/?' +
         new URLSearchParams({lib: test.file, line: test.line})));
     }
+    if (test.result) {
+      const {run, commit} = test.result;
+      links.append(run === 'local' ? node('span', 'Passed · Local run') :
+        link('CI passed · ' + commit.slice(0, 8) + ' →',
+          'https://github.com/yrashk/fiatasm/actions/runs/' + run));
+    } else {
+      links.append(node('span', 'Preview · No verified CI results'));
+    }
+    panel.append(links);
     if (variants.length > 1) {
       const menu = node('select', '');
       menu.setAttribute('aria-label', 'Operand variant');
@@ -90,12 +101,8 @@
       panel.append(node('pre', 'Fiat    ' + fiat + '\nLLVM    ' + llvm));
     }
     if (test.result) {
-      const {commit, run, mode, outcomes} = test.result;
-      const summary = node('h3', 'Passed · ');
-      if (run === 'local') summary.append('Local run');
-      else summary.append(link('CI run at ' + commit.slice(0, 8) + ' →',
-        'https://github.com/yrashk/fiatasm/actions/runs/' + run));
-      panel.append(summary, node('small', mode));
+      const {mode, outcomes} = test.result;
+      panel.append(node('h3', 'Case ' + position + ' passed'), node('small', mode));
       const outputs = Object.entries(outcomes[position - 1])
         .filter(([name]) => name !== 'uleb' || test.text.includes('uleb'))
         .map(([name, value]) => [name === '_data' ? 'Bytes' : name, value]);
@@ -103,8 +110,6 @@
         panel.append(node('h4', invalid ? 'Observed decisions' : 'Outputs and changed values'));
         fields(outputs);
       } else panel.append(node('p', 'Observed values unchanged.'));
-    } else {
-      panel.append(node('p', 'Preview only · No complete CI results for this revision.'));
     }
     const command = invalid ? 'property_invalid.py --seed 144 --case ' + key.slice(8)
       : 'property_check.py --property ' + test.key + (row.length ? ' --replay ' + row.join(',') : '');
@@ -120,10 +125,11 @@
       try {
         const part = await read(entry[4] + '.json');
         if (id !== request) return;
+        if (!part[active]?.length) throw new Error('Catalog changed');
         batch = entry[4];
         data = part;
       } catch {
-        if (id === request) panel.textContent = 'Could not load cases. Select the property to retry.';
+        if (id === request) panel.textContent = 'Could not load this version of the cases. Reload the page to get the latest catalog.';
         return;
       }
     }
