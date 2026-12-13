@@ -45,7 +45,19 @@
       menu.onchange = () => detail(entry, variants, menu.selectedIndex, 1);
       panel.append(node('h3', 'Operand variant'), menu);
     }
-    if (test.text) panel.append(node('pre', test.text));
+    if (test.steps) panel.append(node('pre', test.steps.join('\n')));
+    if (test.explanation?.length) {
+      const explanation = node('div', '');
+      explanation.className = 'contract-summary';
+      explanation.append(node('h3', 'What this checks'));
+      for (const sentence of test.explanation) explanation.append(node('p', sentence));
+      panel.append(explanation);
+    }
+    if (test.text) {
+      const code = node('details', '');
+      code.append(node('summary', invalid ? 'Extension' : 'Exact contract'), node('pre', test.text));
+      panel.append(code);
+    }
     const picker = node('div', '');
     picker.className = 'case-picker';
     picker.append(node('h3', invalid ? 'Operand pair' : 'Generated inputs'));

@@ -13,6 +13,7 @@ from property_report import inputs, verified
 from property_check import Samples, declarations, oracle_pair
 from property_invalid import cases
 from .layout import Page
+from .explain import explain
 
 
 def describe(p):
@@ -47,9 +48,11 @@ def catalog(root, rules):
             sample = Samples(p, 1)
             rows = sample.generate(32) if sample.names else [()]
             variant = dict(key=p.key, file=file, line=p.line, names=sample.names,
-                           text=describe(p), cases=inputs(rows))
+                           text=describe(p), explanation=explain(p), cases=inputs(rows))
             if p.oracle:
                 variant['instructions'] = [oracle_pair(p, sample.names, row) for row in rows]
+            elif len(p.when) <= 3:
+                variant['steps'] = p.when
             group['variants'].append(variant)
     if len(entries) != sum(len(r['properties']) for r in owners.values()):
         raise ValueError('rule and property indexes disagree')
@@ -57,7 +60,10 @@ def catalog(root, rules):
         key = f'invalid-{i}'
         entries[key] = dict(key=key, isa=c.isa, head=c.bad, target='invalid',
                             variants=[dict(key=key, names=['Accept', 'Reject', 'Diagnostic'],
-                                           text=c.extension, cases=[[c.good, c.bad, c.reason]])])
+                                           text=c.extension,
+                                           explanation=['Accept the control instruction, then reject the '
+                                                        'changed operand with the expected diagnostic.'],
+                                           cases=[[c.good, c.bad, c.reason]])])
     return entries
 
 
