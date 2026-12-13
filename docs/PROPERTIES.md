@@ -201,17 +201,17 @@ For example, the eBPF double-word load splits one constant across two instructio
 
 The full run checks the [ISA manifests](isa/) before distributing work. It counts each public rule definition once, even if several definitions share a mnemonic. An operand matrix may give one definition many variants. Internal helpers, listed pseudo-instructions and rules that immediately reject an operand combination are exempt. A missing property fails the run with the definition's file and line. Use a focused replay while editing, then run the full suite to check coverage.
 
-| ISA | Public encoding forms with a property |
-| --- | ---: |
-| AArch64 | 3,453 |
-| x64 | 1,280 |
-| RV64 | 643 |
-| SPIR-V | 495 |
-| Wasm | 461 |
-| eBPF | 139 |
-| Tile IR | 120 |
-| AIR | 54 |
-| Total | 6,645 |
+| ISA | Public encoding forms with a property | Forms with an execution property |
+| --- | ---: | ---: |
+| AArch64 | 3,453 | 1,105 |
+| x64 | 1,280 | 503 |
+| RV64 | 643 | 326 |
+| SPIR-V | 495 | 0 |
+| Wasm | 461 | 170 |
+| eBPF | 139 | 138 |
+| Tile IR | 120 | 0 |
+| AIR | 54 | 0 |
+| Total | 6,645 | 2,242 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -272,3 +272,46 @@ The same concrete mode checks high products with arbitrary-precision integers, c
 For 64-bit NEON ADD and SUB, the `8b`, `4h` and `2s` arrangements alias the same register as the corresponding D register. The meaning uses masks to keep carries and borrows inside each lane. The property extracts one lane at a time and checks the low bits of its sum or difference. Three assignments cover a distinct destination and both source aliases.
 
 The symbolic model covers the low 64 bits. A separate QEMU property seeds the upper half of V19 with INS and reads it back with UMOV after the operation. Those two fixture words come from LLVM. The upper half must be zero. The negative controls replace packed addition with scalar addition and redirect the destination to a different register. Both faults must fail and replay.
+
+## Check a full vector in QEMU
+
+A packed property names the operation on each lane and its width in bits. For example, this SVE instruction adds two vectors of 32-bit integers in the lanes selected by P0. Other lanes keep their original values.
+
+```fi
+@property run_add_zs_merge_128 merge
+@given a0, a1, b0, b1, pred
+@when add z1.s, p0.m, z1.s, z2.s
+@ensure lanes("add", 32)
+```
+
+The first two words fill Z1, starting at the low end. The next two fill Z2. Each predicate bit corresponds to one byte. A 32-bit lane reads the predicate bit for its first byte. For example, this replay enables the first lane and leaves the second inactive.
+
+```sh
+python3 tools/property_check.py --property a64-simd.run_add_zs_merge_128 --replay 4294967295,0,4294967297,0,1
+```
+
+Fiat supplies the instruction bytes. Clang assembles the surrounding guest. QEMU runs the batch and returns the complete destination at the selected vector width. [The checker](../tools/property_runtime.py) splits the original inputs into lanes and computes the expected result with integer arithmetic. It includes a case where the low word overflows and the high word must stay independent. The mutation tests exchange words of the output, swap SUB operands and substitute an eight-byte ADD for a sixteen-byte ADD.
+
+| Target | Execution fixture |
+| --- | --- |
+| `neon` | 128-bit destination |
+| `sve`, `merge` | 128 and 256 bits, with a generated predicate for merging forms |
+| `sse`, `avx` | XMM or YMM at the instruction width |
+| `rvv`, `rvx`, `rvi` | Vector, scalar or immediate second operand. VLEN 128 uses eight-bit elements. VLEN 256 uses 32-bit elements. |
+
+The RVV fixture clamps the last input to the maximum element count before setting VL. It checks tail preservation at zero, one, partial and full length with the tail-undisturbed policy. Immediate forms use 7. The native fixtures use fixed register assignments. They check the selected destination, leaving other registers and status flags outside the contract. These sampled properties supplement the separate LLVM byte comparisons. They do not add a full vector register file to the symbolic meaning engine.
+
+## Check Wasm and eBPF results
+
+```fi
+@property run_i32_shr_s wasm-vm
+@given a0, b0
+@when i32.shr_s
+@ensure result("shr_s", 32)
+```
+
+Run `python3 tools/property_check.py --property wasm.run_i32_shr_s --replay 2147483648,1`. The result must be 0xc0000000. The negative control substitutes a logical shift, which produces 0x40000000. Node instantiates a small Wasm module with the traced instruction. Inputs and results pass through linear memory so the test sees all 128 bits of a SIMD value. Division by zero and signed division overflow must trap.
+
+The `ebpf-vm` target takes the initial values of R0, R1 and the final eight bytes of the stack. A [single-step interpreter](../tools/property_vm.py) decodes the emitted bytes. A separate source-level calculation checks both registers, the stack word and the next instruction slot. Atomic operations run in one thread. This fixture has no kernel helper environment. It leaves `call` to the encoding check.
+
+Edit [the property generator](../tools/gen_runtime_properties.py) for generated rules. Each execution property sits beside its encoding property. Replay uses the same packed choice stream and reducer for both.

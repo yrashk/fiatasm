@@ -307,6 +307,8 @@ def expression(node, before, after, symbolic=False, defined=None, target=None):
                 return (a << b) & MASK
             return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
+            if x.func.id == 'result' and target in runtime.VM:
+                return runtime.property_vm.check(target, x.args[0].value, visit(x.args[1]), before, after)
             if x.func.id == 'lanes' and target in runtime.TARGETS:
                 return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after)
             if x.func.id == 'uleb_fields':
@@ -1081,7 +1083,7 @@ class Audit:
             for name, value in after.items():
                 for bit in (0, 63):
                     attempt(f'{name} bit {bit}', {**after, name: value ^ (1 << bit)})
-            if len(after) >= 2 and after['d0'] != after['d1']:
+            if 'd1' in after and after['d0'] != after['d1']:
                 attempt('swap destination words', dict(after, d0=after['d1'], d1=after['d0']))
         elif p.trap:
             attempt('missing trap', {})

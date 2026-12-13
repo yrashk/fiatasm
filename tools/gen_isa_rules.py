@@ -5720,7 +5720,7 @@ def generate_wasm(cache_dir, online=False):
             out.extend(buckets[key])
             out.append('')
 
-    return '\n'.join(out), len(mnem_set), len(mnem_set), test_cases
+    return gen_runtime_properties.vm_properties('\n'.join(out), 'wasm'), len(mnem_set), len(mnem_set), test_cases
 
 
 # ============================================================================
@@ -5967,7 +5967,7 @@ def generate_ebpf(cache_dir=None, online=False):
         if line.startswith('rule '):
             annotated.extend(ebpf_property(line))
         annotated.append(line)
-    return '\n'.join(annotated), len(mnem_set), rules, tests
+    return gen_runtime_properties.vm_properties('\n'.join(annotated), 'ebpf'), len(mnem_set), rules, tests
 
 
 # ============================================================================

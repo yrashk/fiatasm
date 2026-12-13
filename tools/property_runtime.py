@@ -1,13 +1,15 @@
 """Concrete properties for instructions operating on packed data."""
 
 import functools
+import property_vm
 import shutil
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
-TARGETS = {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
+VM = {'wasm-vm', 'ebpf-vm'}
+TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
 MASK = (1 << 64) - 1
 
 
@@ -194,6 +196,10 @@ def fixture(target, size, w, count, instruction):
 def execute(p, code, rows):
     target = p.target
     w = p.ensure[0].args[1].value
+    if target == 'wasm-vm':
+        return property_vm.wasm(code, p.ensure[0].args[0].value, w, rows)
+    if target == 'ebpf-vm':
+        return [(code,property_vm.bpf_step(code,*row)) for row in rows]
     size = 4*(len(rows[0])-int(target == 'merge' or target.startswith('rv')))
     if target.startswith('rv'):
         # Beyond VLMAX the ISA permits more than one VL. Clamp before VSETVLI.
@@ -218,7 +224,7 @@ def validate(p):
     if len(p.ensure) != 1 or len(p.when) != 1:
         raise ValueError('one instruction and one lane assertion required')
     e = p.ensure[0]
-    if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == 'lanes'
+    if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == ('result' if p.target in VM else 'lanes')
             and len(e.args) == 2 and isinstance(e.args[0], ast.Constant)
             and isinstance(e.args[1], ast.Constant) and e.args[1].value in (8,16,32,64)):
         raise ValueError('expected lanes("operation", width)')
@@ -228,12 +234,30 @@ def validate(p):
         names.append('pred')
     if p.target.startswith('rv'):
         names.append('vl')
+    if p.target in VM:
+        if p.target == 'wasm-vm':
+            expected = ['a0','a1','b0','b1'] if e.args[0].value.startswith('simd_') else ['a0','b0']
+        else:
+            expected = ['a0','b0','mem']
+        if p.inputs != expected:
+            raise ValueError('unexpected VM operands')
+        return
     if p.inputs != names or words not in (2,4) or (words == 4 and p.target in ('sse','neon')):
         raise ValueError('invalid vector register layout')
 
 
 def boundaries(p):
     """Force an inter-word carry, unequal halves and mixed active lanes."""
+    if p.target == 'ebpf-vm':
+        yield (7,7,7)
+        yield (0, MASK, 0)
+        yield (0x80000000,0xffffffff,0x8000800080008000)
+        return
+    if p.target == 'wasm-vm' and len(p.inputs)==2:
+        yield (1 << 31,MASK)
+        yield (1 << 63,MASK)
+        yield (1,0)
+        return
     n = len(p.inputs)//2
     a = [MASK, 0x807fff01807fff01] * (n//2)
     b = [1, 0xff01807fff01807f] * (n//2)

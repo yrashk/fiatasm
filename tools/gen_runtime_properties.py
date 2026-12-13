@@ -115,3 +115,73 @@ def attach(text, arch):
             out.extend(s+'\n' for s in props)
         out.append(line)
     return ''.join(out)
+
+
+def wasm(op):
+    import re
+    m = re.fullmatch(r'(i32|i64|v128|i8x16|i16x8|i32x4|i64x2)\.(\w+)',op)
+    if not m:
+        return []
+    ty,name = m.groups()
+    allowed = """
+        add sub mul and or xor andnot not neg abs avgr_u shl shr_s shr_u rotl rotr
+        popcnt clz ctz eqz eq ne gt_s gt_u lt_s lt_u ge_s ge_u le_s le_u
+        min_s min_u max_s max_u add_sat_s add_sat_u sub_sat_s sub_sat_u
+        div_s div_u rem_s rem_u extend8_s extend16_s extend32_s extend_i32_s
+        extend_i32_u wrap_i64 all_true any_true bitmask
+    """.split()
+    if name not in allowed:
+        return []
+    width = int(ty[1:].split('x')[0]) if ty!='v128' else 64
+    simd = ty not in ('i32','i64')
+    args = 'a0, a1, b0, b1' if simd else 'a0, b0'
+    model = 'simd_'+name if simd else name
+    return [f'@property run_{ty}_{name} wasm-vm', '@given '+args, '@when '+op,
+            f'@ensure result("{model}", {width})']
+
+
+def vm_properties(text, target):
+    out = []
+    for line in text.splitlines(keepends=True):
+        if line.startswith('rule '):
+            props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
+            out.extend(p+'\n' for p in props)
+        out.append(line)
+    return ''.join(out)
+
+
+def ebpf(line):
+    """Vary r0, r1 and the word at r10-8. Branch targets are two slots ahead."""
+    head = line.partition('=>')[0].split()
+    name = head[1]
+    if name in ('bpf.insn', 'bpf.jcc', 'call'):
+        return []
+    w = 32 if name.endswith('32') and not name.startswith(('be','le','bswap')) else 64
+    op = name[:-2] if w==32 else name
+    key, model = name.replace('.','_'), op
+    if name.startswith('ldx'):
+        args = 'r0, [r10 + -8]'
+    elif name.startswith(('stx','atomic.')):
+        args = '[r10 + -8], r1'
+    elif name.startswith('st'):
+        args = '[r10 + -8], -7'
+    elif name == 'lddw':
+        args = 'r0, 0x76543210fedcba98'
+    elif op == 'ja':
+        args = '$ + 16'
+    elif op == 'exit':
+        args = ''
+    elif op == 'movsx':
+        args = 'r0, r1, 8'
+    elif len(head) == 3:
+        args = 'r0'
+    else:
+        imm = head[3].rstrip(',') == 'v'
+        key += '_imm' if imm else '_reg'
+        model += '_imm' if imm else '_reg'
+        value = '7' if op in ('lsh','rsh','arsh') else '-7'
+        args = 'r0, ' + (value if imm else 'r1')
+        if op.startswith('j'):
+            args += ', $ + 16'
+    return [f'@property run_{key} ebpf-vm', '@given a0, b0, mem',
+            f'@when {name} {args}'.rstrip(), f'@ensure result("{model}", {w})']

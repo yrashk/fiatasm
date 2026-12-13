@@ -230,6 +230,11 @@ def main():
               '', 'optimized: r0 ==', 'optimized differs from plain')
         plant(directory, 'opt-x64.quotient', '    next div s\n',
               '    next div s\n    set r1, 99\n', 'optimized: r1 == old(r1)')
+        # Logical shift in place of signed shift and reversed eBPF subtraction.
+        plant(directory, 'wasm.run_i32_shr_s', 'rule i32.shr_s => emit 1, 0x75',
+              'rule i32.shr_s => emit 1, 0x76', 'plain: result')
+        plant(directory, 'ebpf.run_sub_reg', 'rule sub d:reg, s:reg => bpf.insn 0x1F, d, s',
+              'rule sub d:reg, s:reg => bpf.insn 0x1F, s, d', 'plain: result')
         plant(directory, 'wasm.unsigned_leb', '| (n >> 7) == 0  => emit 1, n',
               '| (n >> 7) == 0  => emit 1, 0', 'bytes: uleb ==')
         plant(directory, 'x64.add_sum', '@when add rdi, rsi', '@when sub rdi, rsi',
