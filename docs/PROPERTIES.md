@@ -366,6 +366,10 @@ The first two words fill Z1, starting at the low end. The next two fill Z2. Each
 python3 tools/property_check.py --property a64-simd.run_add_zs_merge_128 --replay 4294967295,0,4294967297,0,1
 ```
 
+The RV64 `rvpack` fixture sets up independent vectors. The `a` words initialize the destination v1. The `b` words supply v2 and the `c` words supply v3 or its low scalar in x13 or f13. The low bits of `mask` initialize v0. The runner clamps `vl` to the selected capacity and requests undisturbed tails. Each model runs at 128 and 256 bits. Widening and narrowing use fractional LMUL so the wider side fits in one register.
+
+The checker compares all destination bits for normal writes. For mask results it expands the active bits of v4 to whole lanes and ignores architecturally unspecified mask tails. Fixed-point tests set vxrm to round to nearest with ties up. Floating-point arithmetic uses the default nearest-even mode. Unordered sums use exact small integers and a seed of one so every allowed reduction order agrees. Z3 evaluates concrete IEEE results here. These cases do not count as symbolic proofs.
+
 A short NEON instruction still writes a 128-bit destination. For example, `lanes("low64_var_ushl", 8)` shifts eight unsigned bytes in the low half and requires the high half to become zero. The signed low byte of each count selects the shift distance and direction. Positive counts shift left and negative counts shift right. The runner supplies nonzero upper inputs so an accidental 16-byte instruction can fail even when the first eight results agree.
 
 Fiat supplies the instruction bytes. Clang assembles the surrounding guest. QEMU runs the batch and returns the complete destination at the selected vector width. [The checker](../tools/property_runtime.py) splits the original inputs into lanes and computes the expected result with integer arithmetic. It includes a case where the low word overflows and the high word must stay independent. The mutation tests exchange words of the output, swap SUB operands and substitute an eight-byte ADD for a sixteen-byte ADD.

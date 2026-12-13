@@ -21,7 +21,7 @@ def reject(command, *evidence):
 
 def plant(directory, key, old, new, *evidence, replay=True):
     name = key.split('.')[0] + '.fi'
-    if name.endswith(('-ext.fi', '-simd.fi')):
+    if name.endswith(('-ext.fi', '-simd.fi', '-vec.fi')):
         name = 'gen/' + name
     source = (LIB / name).read_text()
     assert old in source, old
@@ -213,6 +213,13 @@ def main():
         short_shift = 'rule ushl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204400'
         plant(directory, 'a64-simd.run_ushl_v8b_reg_128', short_shift,
               short_shift.replace('2E20', '6E20'), 'plain: lanes')
+        rv_compare = 'rule vmslt.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x6E000057'
+        plant(directory, 'rv64-vec.run_vmslt_vv_128', rv_compare,
+              rv_compare.replace('6E00','6A00'), 'plain: lanes')
+        rv_madd = ('rule vmadd.vv d:vreg, s1:vreg, s2:vreg => emit 4, 0xA6002057'
+                   ' | (s2 << 20) | (s1 << 15)')
+        plant(directory, 'rv64-vec.run_vmadd_vv_256', rv_madd,
+              rv_madd.replace('s2 << 20', 's1 << 20').replace('s1 << 15', 's2 << 15'), 'plain: lanes')
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
