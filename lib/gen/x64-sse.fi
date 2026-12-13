@@ -52,7 +52,10 @@ end
 @given a0, a1, b0, b1
 @when psrlw xmm1, 3
 @ensure lanes("imm_ushr", 16)
-rule psrlw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 2, o0, imm
+rule psrlw o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x71, 2, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSRAW, Intel XED SSE2)"
 @property llvm_psraw_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -65,7 +68,10 @@ rule psrlw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 2, o0, imm
 @given a0, a1, b0, b1
 @when psraw xmm1, 3
 @ensure lanes("imm_sshr", 16)
-rule psraw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 4, o0, imm
+rule psraw o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x71, 4, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSLLW, Intel XED SSE2)"
 @property llvm_psllw_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -78,7 +84,10 @@ rule psraw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 4, o0, imm
 @given a0, a1, b0, b1
 @when psllw xmm1, 3
 @ensure lanes("imm_shl", 16)
-rule psllw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 6, o0, imm
+rule psllw o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x71, 6, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSRLD, Intel XED SSE2)"
 @property llvm_psrld_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -91,7 +100,10 @@ rule psllw o0:xmm, imm => x.sse.i8 1, 0, 1, 0x71, 6, o0, imm
 @given a0, a1, b0, b1
 @when psrld xmm1, 3
 @ensure lanes("imm_ushr", 32)
-rule psrld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 2, o0, imm
+rule psrld o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x72, 2, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSRAD, Intel XED SSE2)"
 @property llvm_psrad_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -104,7 +116,10 @@ rule psrld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 2, o0, imm
 @given a0, a1, b0, b1
 @when psrad xmm1, 3
 @ensure lanes("imm_sshr", 32)
-rule psrad o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 4, o0, imm
+rule psrad o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x72, 4, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSLLD, Intel XED SSE2)"
 @property llvm_pslld_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -117,7 +132,10 @@ rule psrad o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 4, o0, imm
 @given a0, a1, b0, b1
 @when pslld xmm1, 3
 @ensure lanes("imm_shl", 32)
-rule pslld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 6, o0, imm
+rule pslld o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x72, 6, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSRLQ, Intel XED SSE2)"
 @property llvm_psrlq_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -130,7 +148,10 @@ rule pslld o0:xmm, imm => x.sse.i8 1, 0, 1, 0x72, 6, o0, imm
 @given a0, a1, b0, b1
 @when psrlq xmm1, 3
 @ensure lanes("imm_ushr", 64)
-rule psrlq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 2, o0, imm
+rule psrlq o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x73, 2, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSRLDQ, Intel XED SSE2)"
 @property llvm_psrldq_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -139,7 +160,10 @@ rule psrlq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 2, o0, imm
 @oracle llvm-x64 psrldq xmm{n0}, {n1}
 @ensure size == reference_size
 @ensure little == reference
-rule psrldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 3, o0, imm
+rule psrldq o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x73, 3, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSLLQ, Intel XED SSE2)"
 @property llvm_psllq_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -152,7 +176,10 @@ rule psrldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 3, o0, imm
 @given a0, a1, b0, b1
 @when psllq xmm1, 3
 @ensure lanes("imm_shl", 64)
-rule psllq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 6, o0, imm
+rule psllq o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x73, 6, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSLLDQ, Intel XED SSE2)"
 @property llvm_pslldq_xmm_imm bytes
 @given n0:u8, n1:u8
@@ -161,7 +188,10 @@ rule psllq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 6, o0, imm
 @oracle llvm-x64 pslldq xmm{n0}, {n1}
 @ensure size == reference_size
 @ensure little == reference
-rule pslldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 7, o0, imm
+rule pslldq o0:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x73, 7, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PSHUFD, Intel XED SSE2)"
 @property llvm_pshufd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -171,7 +201,10 @@ rule pslldq o0:xmm, imm => x.sse.i8 1, 0, 1, 0x73, 7, o0, imm
 @oracle llvm-x64 pshufd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pshufd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0x70, o0, o1, imm
+rule pshufd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0x70, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PSHUFLW, Intel XED SSE2)"
 @property llvm_pshuflw_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -181,7 +214,10 @@ rule pshufd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0x70, o0, o1, imm
 @oracle llvm-x64 pshuflw xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pshuflw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 3, 0x70, o0, o1, imm
+rule pshuflw o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 3, 0x70, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PSHUFHW, Intel XED SSE2)"
 @property llvm_pshufhw_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -191,7 +227,10 @@ rule pshuflw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 3, 0x70, o0, o1, imm
 @oracle llvm-x64 pshufhw xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pshufhw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0x70, o0, o1, imm
+rule pshufhw o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 2, 0x70, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (CMPPS, Intel XED SSE)"
 @property llvm_cmpps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -201,7 +240,10 @@ rule pshufhw o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0x70, o0, o1, imm
 @oracle llvm-x64 cmpps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule cmpps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC2, o0, o1, imm
+rule cmpps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 0, 0xC2, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (SHUFPS, Intel XED SSE)"
 @property llvm_shufps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -211,7 +253,10 @@ rule cmpps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC2, o0, o1, imm
 @oracle llvm-x64 shufps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule shufps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC6, o0, o1, imm
+rule shufps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 0, 0xC6, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (CMPSS, Intel XED SSE)"
 @property llvm_cmpss_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -221,7 +266,10 @@ rule shufps o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 0, 0xC6, o0, o1, imm
 @oracle llvm-x64 cmpss xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule cmpss o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0xC2, o0, o1, imm
+rule cmpss o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 2, 0xC2, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (CMPPD, Intel XED SSE2)"
 @property llvm_cmppd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -231,7 +279,10 @@ rule cmpss o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 2, 0xC2, o0, o1, imm
 @oracle llvm-x64 cmppd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule cmppd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC2, o0, o1, imm
+rule cmppd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0xC2, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PINSRW, Intel XED SSE2)"
 @property llvm_pinsrw_xmm_reg32_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -241,7 +292,10 @@ rule cmppd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC2, o0, o1, imm
 @oracle llvm-x64 pinsrw xmm{n0}, {n1:reg32}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pinsrw o0:xmm, o1:reg32, imm => x.sse.i8 1, 0, 1, 0xC4, o0, o1, imm
+rule pinsrw o0:xmm, o1:reg32, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0xC4, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (SHUFPD, Intel XED SSE2)"
 @property llvm_shufpd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -251,7 +305,10 @@ rule pinsrw o0:xmm, o1:reg32, imm => x.sse.i8 1, 0, 1, 0xC4, o0, o1, imm
 @oracle llvm-x64 shufpd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule shufpd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC6, o0, o1, imm
+rule shufpd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 1, 0, 1, 0xC6, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PALIGNR, Intel XED SSSE3)"
 @property llvm_palignr_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -261,7 +318,10 @@ rule shufpd o0:xmm, o1:xmm, imm => x.sse.i8 1, 0, 1, 0xC6, o0, o1, imm
 @oracle llvm-x64 palignr xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule palignr o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0F, o0, o1, imm
+rule palignr o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0F, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (BLENDPD, Intel XED SSE4)"
 @property llvm_blendpd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -271,7 +331,10 @@ rule palignr o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0F, o0, o1, imm
 @oracle llvm-x64 blendpd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule blendpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0D, o0, o1, imm
+rule blendpd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0D, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (BLENDPS, Intel XED SSE4)"
 @property llvm_blendps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -281,7 +344,10 @@ rule blendpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0D, o0, o1, imm
 @oracle llvm-x64 blendps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule blendps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0C, o0, o1, imm
+rule blendps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0C, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (DPPD, Intel XED SSE4)"
 @property llvm_dppd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -291,7 +357,10 @@ rule blendps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0C, o0, o1, imm
 @oracle llvm-x64 dppd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule dppd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x41, o0, o1, imm
+rule dppd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x41, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (DPPS, Intel XED SSE4)"
 @property llvm_dpps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -301,7 +370,10 @@ rule dppd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x41, o0, o1, imm
 @oracle llvm-x64 dpps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule dpps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x40, o0, o1, imm
+rule dpps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x40, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (EXTRACTPS, Intel XED SSE4)"
 @property llvm_extractps_reg32_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -311,7 +383,10 @@ rule dpps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x40, o0, o1, imm
 @oracle llvm-x64 extractps {n0:reg32}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule extractps o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x17, o1, o0, imm
+rule extractps o0:reg32, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x17, o1, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (INSERTPS, Intel XED SSE4)"
 @property llvm_insertps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -321,7 +396,10 @@ rule extractps o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x17, o1, o0, imm
 @oracle llvm-x64 insertps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule insertps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x21, o0, o1, imm
+rule insertps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x21, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (MPSADBW, Intel XED SSE4)"
 @property llvm_mpsadbw_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -331,7 +409,10 @@ rule insertps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x21, o0, o1, imm
 @oracle llvm-x64 mpsadbw xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule mpsadbw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x42, o0, o1, imm
+rule mpsadbw o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x42, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PBLENDW, Intel XED SSE4)"
 @property llvm_pblendw_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -341,7 +422,10 @@ rule mpsadbw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x42, o0, o1, imm
 @oracle llvm-x64 pblendw xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pblendw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0E, o0, o1, imm
+rule pblendw o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0E, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PEXTRB, Intel XED SSE4)"
 @property llvm_pextrb_reg32_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -351,7 +435,10 @@ rule pblendw o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0E, o0, o1, imm
 @oracle llvm-x64 pextrb {n0:reg32}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pextrb o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x14, o1, o0, imm
+rule pextrb o0:reg32, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x14, o1, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PEXTRQ, Intel XED SSE4)"
 @property llvm_pextrq_reg_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -361,7 +448,10 @@ rule pextrb o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x14, o1, o0, imm
 @oracle llvm-x64 pextrq {n0:reg}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pextrq o0:reg, o1:xmm, imm => x.sse.i8 3, 1, 1, 0x16, o1, o0, imm
+rule pextrq o0:reg, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 1, 1, 0x16, o1, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PEXTRD, Intel XED SSE4)"
 @property llvm_pextrd_reg32_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -371,7 +461,10 @@ rule pextrq o0:reg, o1:xmm, imm => x.sse.i8 3, 1, 1, 0x16, o1, o0, imm
 @oracle llvm-x64 pextrd {n0:reg32}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pextrd o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x16, o1, o0, imm
+rule pextrd o0:reg32, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x16, o1, o0, imm
+end
 @from "Intel SDM Vol 2A–2B (PINSRB, Intel XED SSE4)"
 @property llvm_pinsrb_xmm_reg32_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -381,7 +474,10 @@ rule pextrd o0:reg32, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x16, o1, o0, imm
 @oracle llvm-x64 pinsrb xmm{n0}, {n1:reg32}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pinsrb o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x20, o0, o1, imm
+rule pinsrb o0:xmm, o1:reg32, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x20, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PINSRD, Intel XED SSE4)"
 @property llvm_pinsrd_xmm_reg32_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -391,7 +487,10 @@ rule pinsrb o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x20, o0, o1, imm
 @oracle llvm-x64 pinsrd xmm{n0}, {n1:reg32}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pinsrd o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x22, o0, o1, imm
+rule pinsrd o0:xmm, o1:reg32, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x22, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PINSRQ, Intel XED SSE4)"
 @property llvm_pinsrq_xmm_reg_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -401,7 +500,10 @@ rule pinsrd o0:xmm, o1:reg32, imm => x.sse.i8 3, 0, 1, 0x22, o0, o1, imm
 @oracle llvm-x64 pinsrq xmm{n0}, {n1:reg}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pinsrq o0:xmm, o1:reg, imm => x.sse.i8 3, 1, 1, 0x22, o0, o1, imm
+rule pinsrq o0:xmm, o1:reg, imm
+    x.require_imm imm
+    x.sse.i8 3, 1, 1, 0x22, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (ROUNDPD, Intel XED SSE4)"
 @property llvm_roundpd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -411,7 +513,10 @@ rule pinsrq o0:xmm, o1:reg, imm => x.sse.i8 3, 1, 1, 0x22, o0, o1, imm
 @oracle llvm-x64 roundpd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule roundpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x09, o0, o1, imm
+rule roundpd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x09, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (ROUNDPS, Intel XED SSE4)"
 @property llvm_roundps_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -421,7 +526,10 @@ rule roundpd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x09, o0, o1, imm
 @oracle llvm-x64 roundps xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule roundps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x08, o0, o1, imm
+rule roundps o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x08, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (ROUNDSD, Intel XED SSE4)"
 @property llvm_roundsd_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -431,7 +539,10 @@ rule roundps o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x08, o0, o1, imm
 @oracle llvm-x64 roundsd xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule roundsd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0B, o0, o1, imm
+rule roundsd o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0B, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (ROUNDSS, Intel XED SSE4)"
 @property llvm_roundss_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -441,7 +552,10 @@ rule roundsd o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0B, o0, o1, imm
 @oracle llvm-x64 roundss xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule roundss o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0A, o0, o1, imm
+rule roundss o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x0A, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PCMPESTRI, Intel XED SSE4)"
 @property llvm_pcmpestri_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -451,7 +565,10 @@ rule roundss o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x0A, o0, o1, imm
 @oracle llvm-x64 pcmpestri xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pcmpestri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x61, o0, o1, imm
+rule pcmpestri o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x61, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PCMPISTRI, Intel XED SSE4)"
 @property llvm_pcmpistri_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -461,7 +578,10 @@ rule pcmpestri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x61, o0, o1, imm
 @oracle llvm-x64 pcmpistri xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pcmpistri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x63, o0, o1, imm
+rule pcmpistri o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x63, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PCMPESTRM, Intel XED SSE4)"
 @property llvm_pcmpestrm_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -471,7 +591,10 @@ rule pcmpistri o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x63, o0, o1, imm
 @oracle llvm-x64 pcmpestrm xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pcmpestrm o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x60, o0, o1, imm
+rule pcmpestrm o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x60, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (PCMPISTRM, Intel XED SSE4)"
 @property llvm_pcmpistrm_xmm_xmm_imm bytes
 @given n0:u8, n1:u8, n2:u8
@@ -481,7 +604,10 @@ rule pcmpestrm o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x60, o0, o1, imm
 @oracle llvm-x64 pcmpistrm xmm{n0}, xmm{n1}, {n2}
 @ensure size == reference_size
 @ensure little == reference
-rule pcmpistrm o0:xmm, o1:xmm, imm => x.sse.i8 3, 0, 1, 0x62, o0, o1, imm
+rule pcmpistrm o0:xmm, o1:xmm, imm
+    x.require_imm imm
+    x.sse.i8 3, 0, 1, 0x62, o0, o1, imm
+end
 @from "Intel SDM Vol 2A–2B (MOVHLPS, Intel XED SSE)"
 @property llvm_movhlps_xmm_xmm bytes
 @given n0:u8, n1:u8

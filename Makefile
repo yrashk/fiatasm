@@ -359,6 +359,7 @@ build/property_vulkan: tools/property_vulkan.c | build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $< -lvulkan
 propertycheck-positive propertycheck-negative: build/fiat build/fiatm build/prop_choices.so build/property_vulkan
 propertycheck-positive:
+	python3 tools/property_invalid.py $(if $(PROPERTY_SHARD),--shard $(PROPERTY_SHARD))
 	python3 tools/property_check.py --audit $(if $(PROPERTY_SHARD),--shard $(PROPERTY_SHARD))
 propertycheck-negative:
 	python3 spikes/property_check_test.py

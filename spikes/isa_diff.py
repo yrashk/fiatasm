@@ -199,6 +199,9 @@ A64_PAIRS = [
     ('ldrsb x8, [x9 + 1]', 'ldrsb x8, [x9, #1]'),
     ('ldr x10, [x11 + x12]', 'ldr x10, [x11, x12]'),
     ('str x13, [x14 + x15]', 'str x13, [x14, x15]'),
+    ('ldp x30, x0, [x2 + -16]', 'ldp x30, x0, [x2, #-16]'),
+    ('ldr.post w0, [x30 + 4]', 'ldr w0, [x30], #4'),
+    ('strb.post w30, [x0 + 1]', 'strb w30, [x0], #1'),
     ('ldp x0, x1, [x2 + 16]', 'ldp x0, x1, [x2, #16]'),
     ('stp x19, x20, [x29 + -16]', 'stp x19, x20, [x29, #-16]'),
     ('ldr.pre x0, [x1 + 16]', 'ldr x0, [x1, #16]!'),
@@ -285,6 +288,8 @@ X64_BAD = [
     'cmp r11, 1 << 40',
 ]
 A64_BAD = [
+    'ldp x1, x1, [x2 + 8]', 'ldr.post x1, [x1 + 8]', 'strb.post w1, [x1 + 1]',
+    *[f'add x0, x1, x2, {mode} 1' for mode in ('lsr', 'asr', 'typo')],
     'add x0, x1, 4096, lsl 12',
     'sub x0, x1, -1, lsl 12',
     'cmp x1, 4096, lsl 12',

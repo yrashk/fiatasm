@@ -67,6 +67,8 @@ end
 @when fence 3, 1
 @ensure x10 == old(x10)
 rule fence pred, succ
+    rv.require_imm pred
+    rv.require_imm succ
     assert pred >= 0
     assert pred < 16
     assert succ >= 0
@@ -92,6 +94,7 @@ means trap "ebreak"
 @when addiw x10, x10, -2048
 @ensure x10 == asr((old(x10) - 2048) << 32, 32)
 rule addiw d:reg, s1:reg, imm
+    rv.require_imm imm
     assert fits(12, imm)
     emit 4, 0x0000001B | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
@@ -102,6 +105,7 @@ means d = sext(32, s1 + imm)
 @when slliw x10, x10, 13
 @ensure x10 == asr((old(x10) << 13) << 32, 32)
 rule slliw d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 32
     emit 4, 0x0000101B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
@@ -113,6 +117,7 @@ means d = sext(32, s1 << n)
 @when srliw x10, x10, 13
 @ensure x10 == asr(((old(x10) & 0xffffffff) >> 13) << 32, 32)
 rule srliw d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 32
     emit 4, 0x0000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
@@ -124,6 +129,7 @@ means d = sext(32, lshr(zext(32, s1), n))
 @when sraiw x10, x10, 13
 @ensure x10 == asr((asr(old(x10) << 32, 45)) << 32, 32)
 rule sraiw d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 32
     emit 4, 0x4000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
@@ -743,6 +749,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
 rule flw d:freg, [s1:reg + imm]
+    rv.require_imm imm
     assert fits(12, imm)
     emit 4, 0x00002007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
@@ -757,6 +764,7 @@ means d = fbox(32, load(4, s1 + imm))
 @ensure mem1 == (old(mem1) & -4294967296) | (old(x10) & 0xffffffff)
 @ensure x11 == old(x11)
 rule fsw [s1:reg + imm], s2:freg
+    rv.require_imm imm
     assert fits(12, imm)
     emit 4, 0x00002027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
 end
@@ -796,6 +804,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(32, 1, old(x10), old(x11), old(x12)) | 0xffffffff00000000
 rule fmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -850,6 +859,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(32, 1, old(x10), old(x11), old(x12) ^ 0x80000000) | 0xffffffff00000000
 rule fmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -904,6 +914,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(32, 1, old(x10) ^ 0x80000000, old(x11), old(x12)) | 0xffffffff00000000
 rule fnmsub.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0000004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -958,6 +969,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(32, 1, old(x10) ^ 0x80000000, old(x11), old(x12) ^ 0x80000000) | 0xffffffff00000000
 rule fnmadd.s d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0000004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1009,6 +1021,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_add(32, 1, old(x10), old(x11)) | 0xffffffff00000000
 rule fadd.s d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x00000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1059,6 +1072,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_sub(32, 1, old(x10), old(x11)) | 0xffffffff00000000
 rule fsub.s d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x08000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1109,6 +1123,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_mul(32, 1, old(x10), old(x11)) | 0xffffffff00000000
 rule fmul.s d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x10000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1159,6 +1174,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_div(32, 1, old(x10), old(x11)) | 0xffffffff00000000
 rule fdiv.s d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x18000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1206,6 +1222,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_sqrt(32, 1, old(x10)) | 0xffffffff00000000
 rule fsqrt.s d:freg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x58000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1332,6 +1349,7 @@ end
 @when fcvt.w.s x10, f1, 1
 @ensure x10 == fp_to_rv(32, 1, 32, 1, old(x10))
 rule fcvt.w.s d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1376,6 +1394,7 @@ end
 @when fcvt.wu.s x10, f1, 1
 @ensure x10 == fp_to_rv(32, 1, 32, 0, old(x10))
 rule fcvt.wu.s d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1478,6 +1497,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(32, 1, 32, 1, old(x10)) | 0xffffffff00000000
 rule fcvt.s.w d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1520,6 +1540,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(32, 1, 32, 0, old(x10)) | 0xffffffff00000000
 rule fcvt.s.wu d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1575,6 +1596,7 @@ end
 @when fcvt.l.s x10, f1, 1
 @ensure x10 == fp_to_rv(32, 1, 64, 1, old(x10))
 rule fcvt.l.s d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1619,6 +1641,7 @@ end
 @when fcvt.lu.s x10, f1, 1
 @ensure x10 == fp_to_rv(32, 1, 64, 0, old(x10))
 rule fcvt.lu.s d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1662,6 +1685,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(32, 1, 64, 1, old(x10)) | 0xffffffff00000000
 rule fcvt.s.l d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1704,6 +1728,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(32, 1, 64, 0, old(x10)) | 0xffffffff00000000
 rule fcvt.s.lu d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD0300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1733,6 +1758,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
 rule fld d:freg, [s1:reg + imm]
+    rv.require_imm imm
     assert fits(12, imm)
     emit 4, 0x00003007 | ((imm & 0xFFF) << 20) | (s1 << 15) | (d << 7)
 end
@@ -1747,6 +1773,7 @@ means d = load(8, s1 + imm)
 @ensure mem1 == old(x10)
 @ensure x11 == old(x11)
 rule fsd [s1:reg + imm], s2:freg
+    rv.require_imm imm
     assert fits(12, imm)
     emit 4, 0x00003027 | (((imm >> 5) & 0x7F) << 25) | (s2 << 20) | (s1 << 15) | ((imm & 0x1F) << 7)
 end
@@ -1786,6 +1813,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(64, 1, old(x10), old(x11), old(x12))
 rule fmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000043 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1840,6 +1868,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(64, 1, old(x10), old(x11), old(x12) ^ 0x8000000000000000)
 rule fmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000047 | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1894,6 +1923,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(64, 1, old(x10) ^ 0x8000000000000000, old(x11), old(x12))
 rule fnmsub.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0200004B | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1948,6 +1978,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_fma(64, 1, old(x10) ^ 0x8000000000000000, old(x11), old(x12) ^ 0x8000000000000000)
 rule fnmadd.d d:freg, s1:freg, s2:freg, s3:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0200004F | (s3 << 27) | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -1999,6 +2030,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_add(64, 1, old(x10), old(x11))
 rule fadd.d d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x02000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2049,6 +2081,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_sub(64, 1, old(x10), old(x11))
 rule fsub.d d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x0A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2099,6 +2132,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_mul(64, 1, old(x10), old(x11))
 rule fmul.d d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x12000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2149,6 +2183,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_div(64, 1, old(x10), old(x11))
 rule fdiv.d d:freg, s1:freg, s2:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x1A000053 | (s2 << 20) | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2196,6 +2231,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_sqrt(64, 1, old(x10))
 rule fsqrt.d d:freg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x5A000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2316,6 +2352,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_convert(32, 1, 64, old(x10)) | 0xffffffff00000000
 rule fcvt.s.d d:freg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x40100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2361,6 +2398,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_convert(64, 1, 32, old(x10))
 rule fcvt.d.s d:freg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0x42000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2455,6 +2493,7 @@ end
 @when fcvt.w.d x10, f1, 1
 @ensure x10 == fp_to_rv(64, 1, 32, 1, old(x10))
 rule fcvt.w.d d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2499,6 +2538,7 @@ end
 @when fcvt.wu.d x10, f1, 1
 @ensure x10 == fp_to_rv(64, 1, 32, 0, old(x10))
 rule fcvt.wu.d d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2542,6 +2582,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(64, 1, 32, 1, old(x10))
 rule fcvt.d.w d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2000053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2584,6 +2625,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(64, 1, 32, 0, old(x10))
 rule fcvt.d.wu d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2100053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2630,6 +2672,7 @@ end
 @when fcvt.l.d x10, f1, 1
 @ensure x10 == fp_to_rv(64, 1, 64, 1, old(x10))
 rule fcvt.l.d d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2674,6 +2717,7 @@ end
 @when fcvt.lu.d x10, f1, 1
 @ensure x10 == fp_to_rv(64, 1, 64, 0, old(x10))
 rule fcvt.lu.d d:reg, s1:freg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xC2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2726,6 +2770,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(64, 1, 64, 1, old(x10))
 rule fcvt.d.l d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2200053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2768,6 +2813,7 @@ end
 @when fmv.x.d x10, f4
 @ensure x10 == fp_from_int(64, 1, 64, 0, old(x10))
 rule fcvt.d.lu d:freg, s1:reg, rm
+    rv.require_imm rm
     assert rm >= 0
     assert rm <= 7
     emit 4, 0xD2300053 | (s1 << 15) | ((rm & 0x7) << 12) | (d << 7)
@@ -2805,6 +2851,7 @@ means d = s1
 @ensure x12 == old(x10) & 31
 @ensure x10 == (old(x11)) & 31
 rule csrrw d:reg, csr, s1:reg
+    rv.require_imm csr
     assert csr >= 0
     assert csr < 4096
     emit 4, 0x00001073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
@@ -2846,6 +2893,7 @@ end
 @ensure x12 == old(x10) & 31
 @ensure x10 == (old(x10) | old(x11)) & 31
 rule csrrs d:reg, csr, s1:reg
+    rv.require_imm csr
     assert csr >= 0
     assert csr < 4096
     emit 4, 0x00002073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
@@ -2887,6 +2935,7 @@ end
 @ensure x12 == old(x10) & 31
 @ensure x10 == (old(x10) & (-1 ^ old(x11))) & 31
 rule csrrc d:reg, csr, s1:reg
+    rv.require_imm csr
     assert csr >= 0
     assert csr < 4096
     emit 4, 0x00003073 | ((csr & 0xFFF) << 20) | (s1 << 15) | (d << 7)
@@ -2928,6 +2977,8 @@ end
 @ensure x12 == old(x10) & 31
 @ensure x10 == (21) & 31
 rule csrrwi d:reg, csr, zimm
+    rv.require_imm csr
+    rv.require_imm zimm
     assert csr >= 0
     assert csr < 4096
     assert zimm >= 0
@@ -2971,6 +3022,8 @@ end
 @ensure x12 == old(x10) & 31
 @ensure x10 == (old(x10) | 21) & 31
 rule csrrsi d:reg, csr, zimm
+    rv.require_imm csr
+    rv.require_imm zimm
     assert csr >= 0
     assert csr < 4096
     assert zimm >= 0
@@ -3014,6 +3067,8 @@ end
 @ensure x12 == old(x10) & 31
 @ensure x10 == (old(x10) & (-1 ^ 21)) & 31
 rule csrrci d:reg, csr, zimm
+    rv.require_imm csr
+    rv.require_imm zimm
     assert csr >= 0
     assert csr < 4096
     assert zimm >= 0
@@ -3128,6 +3183,7 @@ means d = s2 + (zext(32, s1) << 3)
 @when slli.uw x10, x10, 37
 @ensure x10 == (old(x10) & 0xffffffff) << 37
 rule slli.uw d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x0800101B | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3361,6 +3417,7 @@ end
 @when roriw x10, x10, 13
 @ensure x10 == asr((((old(x10) & 0xffffffff) >> 13) | ((old(x10) & 0xffffffff) << 19)) << 32, 32)
 rule roriw d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 32
     emit 4, 0x6000501B | ((n & 0x1F) << 20) | (s1 << 15) | (d << 7)
@@ -3375,6 +3432,7 @@ end
 @when rori x10, x10, 37
 @ensure x10 == (old(x10) >> 37) | (old(x10) << 27)
 rule rori d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x60005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3458,6 +3516,7 @@ means d = s1 | (1 << (s2 & 63))
 @when bclri x10, x10, 63
 @ensure x10 == old(x10) & (-1 ^ (1 << 63))
 rule bclri d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x48001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3469,6 +3528,7 @@ means d = s1 & ~(1 << n)
 @when bexti x10, x10, 63
 @ensure x10 == (old(x10) >> 63) & 1
 rule bexti d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x48005013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3480,6 +3540,7 @@ means d = lshr(s1, n) & 1
 @when binvi x10, x10, 63
 @ensure x10 == old(x10) ^ (1 << 63)
 rule binvi d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x68001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3491,6 +3552,7 @@ means d = s1 ^ (1 << n)
 @when bseti x10, x10, 63
 @ensure x10 == old(x10) | (1 << 63)
 rule bseti d:reg, s1:reg, n
+    rv.require_imm n
     assert n >= 0
     assert n < 64
     emit 4, 0x28001013 | ((n & 0x3F) << 20) | (s1 << 15) | (d << 7)
@@ -3507,6 +3569,7 @@ means d = s1 | (1 << n)
 @when sub x10, x10, x2
 @ensure x10 == 508
 rule c.addi4spn d:reg, imm
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert imm > 0
@@ -3524,6 +3587,7 @@ means d = x2 + imm
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
 rule c.lw d:reg, [s1:reg + imm]
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert s1 >= 8
@@ -3543,6 +3607,7 @@ means d = sext(32, load(4, s1 + imm))
 @ensure mem1 == (old(mem1) & -4294967296) | (old(x10) & 0xffffffff)
 @ensure x11 == old(x11)
 rule c.sw [s1:reg + imm], s2:reg
+    rv.require_imm imm
     assert s1 >= 8
     assert s1 < 16
     assert s2 >= 8
@@ -3568,6 +3633,7 @@ end
 @when c.addi x10, -17
 @ensure x10 == old(x10) - 17
 rule c.addi d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm >= -32
     assert imm < 32
@@ -3581,6 +3647,7 @@ means d = d + imm
 @when c.li x10, -17
 @ensure x10 == -17
 rule c.li d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm >= -32
     assert imm < 32
@@ -3594,6 +3661,7 @@ means d = imm
 @when c.addi16sp -32
 @ensure x2 == old(x2) - 32
 rule c.addi16sp imm
+    rv.require_imm imm
     assert imm >= -512
     assert imm < 512
     assert imm != 0
@@ -3607,6 +3675,7 @@ means x2 = x2 + imm
 @when c.lui x10, -17
 @ensure x10 == -69632
 rule c.lui d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert d != 2
     assert imm >= -32
@@ -3621,6 +3690,7 @@ means d = sext(18, (imm & 63) << 12)
 @when c.andi x10, -17
 @ensure x10 == old(x10) & -17
 rule c.andi d:reg, imm
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert imm >= -32
@@ -3687,6 +3757,7 @@ means d = d & s2
 @when c.j taken - $
 @ensure taken == 1
 rule c.j off
+    rv.require_imm off
     assert off >= -2048
     assert off < 2048
     assert (off & 1) == 0
@@ -3700,6 +3771,7 @@ means pc = pc + off
 @when c.beqz x10, taken - $
 @ensure taken == select(old(x10), 0, 1)
 rule c.beqz s1:reg, off
+    rv.require_imm off
     assert s1 >= 8
     assert s1 < 16
     assert off >= -256
@@ -3719,6 +3791,7 @@ end
 @when c.bnez x10, taken - $
 @ensure taken == select(old(x10), 1, 0)
 rule c.bnez s1:reg, off
+    rv.require_imm off
     assert s1 >= 8
     assert s1 < 16
     assert off >= -256
@@ -3738,6 +3811,7 @@ end
 @when c.lwsp x10, 16
 @ensure x10 == asr(old(mem1) << 32, 32)
 rule c.lwsp d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm >= 0
     assert imm < 256
@@ -3810,6 +3884,7 @@ means d = d + s2
 @when c.swsp x10, 16
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)
 rule c.swsp s2:reg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 256
     assert (imm & 3) == 0
@@ -3825,6 +3900,7 @@ means store(4, x2 + imm, s2)
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
 rule c.ld d:reg, [s1:reg + imm]
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert s1 >= 8
@@ -3844,6 +3920,7 @@ means d = load(8, s1 + imm)
 @ensure mem1 == old(x10)
 @ensure x11 == old(x11)
 rule c.sd [s1:reg + imm], s2:reg
+    rv.require_imm imm
     assert s1 >= 8
     assert s1 < 16
     assert s2 >= 8
@@ -3860,6 +3937,7 @@ means store(8, s1 + imm, s2)
 @when c.addiw x10, -17
 @ensure x10 == asr((old(x10) - 17) << 32, 32)
 rule c.addiw d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm >= -32
     assert imm < 32
@@ -3872,6 +3950,7 @@ means d = sext(32, d + imm)
 @when c.srli x10, 37
 @ensure x10 == old(x10) >> 37
 rule c.srli d:reg, imm
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert imm > 0
@@ -3885,6 +3964,7 @@ means d = lshr(d, imm)
 @when c.srai x10, 37
 @ensure x10 == asr(old(x10), 37)
 rule c.srai d:reg, imm
+    rv.require_imm imm
     assert d >= 8
     assert d < 16
     assert imm > 0
@@ -3924,6 +4004,7 @@ means d = sext(32, d + s2)
 @when c.slli x10, 37
 @ensure x10 == old(x10) << 37
 rule c.slli d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm > 0
     assert imm < 64
@@ -3937,6 +4018,7 @@ means d = d << imm
 @when c.ldsp x10, 16
 @ensure x10 == old(mem1)
 rule c.ldsp d:reg, imm
+    rv.require_imm imm
     assert d != 0
     assert imm >= 0
     assert imm < 512
@@ -3951,6 +4033,7 @@ means d = load(8, x2 + imm)
 @when c.sdsp x10, 16
 @ensure mem1 == old(x10)
 rule c.sdsp s2:reg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 512
     assert (imm & 7) == 0

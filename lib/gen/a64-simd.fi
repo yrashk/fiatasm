@@ -698,6 +698,7 @@ let p15.z : pz = 15
 @when usra v1.2d, v2.2d, 3
 @ensure lanes("imm_usra", 64)
 rule usra o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x6F001400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -718,6 +719,7 @@ end
 @when usra v1.4s, v2.4s, 3
 @ensure lanes("imm_usra", 32)
 rule usra o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x6F001400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -734,6 +736,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule usra o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x2F001400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -754,6 +757,7 @@ end
 @when usra v1.8h, v2.8h, 3
 @ensure lanes("imm_usra", 16)
 rule usra o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x6F001400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -770,6 +774,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule usra o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x2F001400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -790,6 +795,7 @@ end
 @when usra v1.16b, v2.16b, 3
 @ensure lanes("imm_usra", 8)
 rule usra o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x6F001400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -806,6 +812,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule usra o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x2F001400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -826,6 +833,7 @@ end
 @when ushr v1.2d, v2.2d, 3
 @ensure lanes("imm_ushr", 64)
 rule ushr o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x6F000400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -846,6 +854,7 @@ end
 @when ushr v1.4s, v2.4s, 3
 @ensure lanes("imm_ushr", 32)
 rule ushr o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x6F000400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -862,6 +871,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ushr o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x2F000400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -882,6 +892,7 @@ end
 @when ushr v1.8h, v2.8h, 3
 @ensure lanes("imm_ushr", 16)
 rule ushr o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x6F000400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -898,6 +909,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ushr o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x2F000400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -918,6 +930,7 @@ end
 @when ushr v1.16b, v2.16b, 3
 @ensure lanes("imm_ushr", 8)
 rule ushr o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x6F000400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -934,6 +947,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ushr o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x2F000400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -954,6 +968,7 @@ end
 @when ursra v1.2d, v2.2d, 3
 @ensure lanes("imm_ursra", 64)
 rule ursra o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x6F003400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -974,6 +989,7 @@ end
 @when ursra v1.4s, v2.4s, 3
 @ensure lanes("imm_ursra", 32)
 rule ursra o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x6F003400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -990,6 +1006,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ursra o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x2F003400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1010,6 +1027,7 @@ end
 @when ursra v1.8h, v2.8h, 3
 @ensure lanes("imm_ursra", 16)
 rule ursra o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x6F003400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1026,6 +1044,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ursra o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x2F003400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1046,6 +1065,7 @@ end
 @when ursra v1.16b, v2.16b, 3
 @ensure lanes("imm_ursra", 8)
 rule ursra o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x6F003400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1062,6 +1082,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ursra o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x2F003400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1082,6 +1103,7 @@ end
 @when urshr v1.2d, v2.2d, 3
 @ensure lanes("imm_urshr", 64)
 rule urshr o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x6F002400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1102,6 +1124,7 @@ end
 @when urshr v1.4s, v2.4s, 3
 @ensure lanes("imm_urshr", 32)
 rule urshr o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x6F002400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1118,6 +1141,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule urshr o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x2F002400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1138,6 +1162,7 @@ end
 @when urshr v1.8h, v2.8h, 3
 @ensure lanes("imm_urshr", 16)
 rule urshr o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x6F002400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1154,6 +1179,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule urshr o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x2F002400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1174,6 +1200,7 @@ end
 @when urshr v1.16b, v2.16b, 3
 @ensure lanes("imm_urshr", 8)
 rule urshr o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x6F002400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1190,6 +1217,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule urshr o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x2F002400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1205,6 +1233,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 63
     emit 4, 0x6F007400 | ((64 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1220,6 +1249,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x6F007400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1235,6 +1265,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x2F007400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1250,6 +1281,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x6F007400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1265,6 +1297,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x2F007400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1280,6 +1313,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x6F007400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1295,6 +1329,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule uqshl o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x2F007400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1315,6 +1350,7 @@ end
 @when ssra v1.2d, v2.2d, 3
 @ensure lanes("imm_ssra", 64)
 rule ssra o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x4F001400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1335,6 +1371,7 @@ end
 @when ssra v1.4s, v2.4s, 3
 @ensure lanes("imm_ssra", 32)
 rule ssra o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x4F001400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1351,6 +1388,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ssra o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x0F001400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1371,6 +1409,7 @@ end
 @when ssra v1.8h, v2.8h, 3
 @ensure lanes("imm_ssra", 16)
 rule ssra o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x4F001400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1387,6 +1426,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ssra o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x0F001400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1407,6 +1447,7 @@ end
 @when ssra v1.16b, v2.16b, 3
 @ensure lanes("imm_ssra", 8)
 rule ssra o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x4F001400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1423,6 +1464,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ssra o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x0F001400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1443,6 +1485,7 @@ end
 @when sshr v1.2d, v2.2d, 3
 @ensure lanes("imm_sshr", 64)
 rule sshr o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x4F000400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1463,6 +1506,7 @@ end
 @when sshr v1.4s, v2.4s, 3
 @ensure lanes("imm_sshr", 32)
 rule sshr o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x4F000400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1479,6 +1523,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sshr o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x0F000400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1499,6 +1544,7 @@ end
 @when sshr v1.8h, v2.8h, 3
 @ensure lanes("imm_sshr", 16)
 rule sshr o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x4F000400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1515,6 +1561,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sshr o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x0F000400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1535,6 +1582,7 @@ end
 @when sshr v1.16b, v2.16b, 3
 @ensure lanes("imm_sshr", 8)
 rule sshr o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x4F000400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1551,6 +1599,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sshr o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x0F000400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1571,6 +1620,7 @@ end
 @when srsra v1.2d, v2.2d, 3
 @ensure lanes("imm_srsra", 64)
 rule srsra o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x4F003400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1591,6 +1641,7 @@ end
 @when srsra v1.4s, v2.4s, 3
 @ensure lanes("imm_srsra", 32)
 rule srsra o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x4F003400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1607,6 +1658,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srsra o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x0F003400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1627,6 +1679,7 @@ end
 @when srsra v1.8h, v2.8h, 3
 @ensure lanes("imm_srsra", 16)
 rule srsra o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x4F003400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1643,6 +1696,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srsra o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x0F003400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1663,6 +1717,7 @@ end
 @when srsra v1.16b, v2.16b, 3
 @ensure lanes("imm_srsra", 8)
 rule srsra o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x4F003400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1679,6 +1734,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srsra o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x0F003400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1699,6 +1755,7 @@ end
 @when srshr v1.2d, v2.2d, 3
 @ensure lanes("imm_srshr", 64)
 rule srshr o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x4F002400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1719,6 +1776,7 @@ end
 @when srshr v1.4s, v2.4s, 3
 @ensure lanes("imm_srshr", 32)
 rule srshr o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x4F002400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1735,6 +1793,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srshr o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x0F002400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1755,6 +1814,7 @@ end
 @when srshr v1.8h, v2.8h, 3
 @ensure lanes("imm_srshr", 16)
 rule srshr o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x4F002400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1771,6 +1831,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srshr o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x0F002400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1791,6 +1852,7 @@ end
 @when srshr v1.16b, v2.16b, 3
 @ensure lanes("imm_srshr", 8)
 rule srshr o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x4F002400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1807,6 +1869,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule srshr o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x0F002400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1827,6 +1890,7 @@ end
 @when sri v1.2d, v2.2d, 3
 @ensure lanes("imm_sri", 64)
 rule sri o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 64
     emit 4, 0x6F004400 | ((128 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1847,6 +1911,7 @@ end
 @when sri v1.4s, v2.4s, 3
 @ensure lanes("imm_sri", 32)
 rule sri o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x6F004400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1863,6 +1928,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sri o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 32
     emit 4, 0x2F004400 | ((64 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1883,6 +1949,7 @@ end
 @when sri v1.8h, v2.8h, 3
 @ensure lanes("imm_sri", 16)
 rule sri o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x6F004400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1899,6 +1966,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sri o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 16
     emit 4, 0x2F004400 | ((32 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1919,6 +1987,7 @@ end
 @when sri v1.16b, v2.16b, 3
 @ensure lanes("imm_sri", 8)
 rule sri o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x6F004400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1935,6 +2004,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sri o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 1
     assert sh <= 8
     emit 4, 0x2F004400 | ((16 - sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1950,6 +2020,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 63
     emit 4, 0x6F006400 | ((64 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1965,6 +2036,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x6F006400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1980,6 +2052,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x2F006400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -1995,6 +2068,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x6F006400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2010,6 +2084,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x2F006400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2025,6 +2100,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x6F006400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2040,6 +2116,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshlu o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x2F006400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2055,6 +2132,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 63
     emit 4, 0x4F007400 | ((64 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2070,6 +2148,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x4F007400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2085,6 +2164,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x0F007400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2100,6 +2180,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x4F007400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2115,6 +2196,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x0F007400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2130,6 +2212,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x4F007400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2145,6 +2228,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sqshl o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x0F007400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2164,6 +2248,7 @@ end
 @when sli v1.2d, v2.2d, 3
 @ensure lanes("imm_sli", 64)
 rule sli o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 63
     emit 4, 0x6F005400 | ((64 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2183,6 +2268,7 @@ end
 @when sli v1.4s, v2.4s, 3
 @ensure lanes("imm_sli", 32)
 rule sli o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x6F005400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2198,6 +2284,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sli o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x2F005400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2217,6 +2304,7 @@ end
 @when sli v1.8h, v2.8h, 3
 @ensure lanes("imm_sli", 16)
 rule sli o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x6F005400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2232,6 +2320,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sli o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x2F005400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2251,6 +2340,7 @@ end
 @when sli v1.16b, v2.16b, 3
 @ensure lanes("imm_sli", 8)
 rule sli o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x6F005400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2266,6 +2356,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule sli o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x2F005400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2285,6 +2376,7 @@ end
 @when shl v1.2d, v2.2d, 3
 @ensure lanes("imm_shl", 64)
 rule shl o0:v2d, o1:v2d, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 63
     emit 4, 0x4F005400 | ((64 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2304,6 +2396,7 @@ end
 @when shl v1.4s, v2.4s, 3
 @ensure lanes("imm_shl", 32)
 rule shl o0:v4s, o1:v4s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x4F005400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2319,6 +2412,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule shl o0:v2s, o1:v2s, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 31
     emit 4, 0x0F005400 | ((32 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2338,6 +2432,7 @@ end
 @when shl v1.8h, v2.8h, 3
 @ensure lanes("imm_shl", 16)
 rule shl o0:v8h, o1:v8h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x4F005400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2353,6 +2448,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule shl o0:v4h, o1:v4h, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 15
     emit 4, 0x0F005400 | ((16 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2372,6 +2468,7 @@ end
 @when shl v1.16b, v2.16b, 3
 @ensure lanes("imm_shl", 8)
 rule shl o0:v16b, o1:v16b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x4F005400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2387,6 +2484,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule shl o0:v8b, o1:v8b, sh
+    a.require_imm sh
     assert sh >= 0
     assert sh <= 7
     emit 4, 0x0F005400 | ((8 + sh) << 16) | ((o1 & 0x1F) << 5) | (o0 & 0x1F)
@@ -2401,6 +2499,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE0E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2414,6 +2513,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA0E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2427,6 +2527,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA0E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2440,6 +2541,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EF8E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2453,6 +2555,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EF8E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2466,6 +2569,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE0E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2479,6 +2583,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:sreg, o1:sreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EA0E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2492,6 +2597,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:hreg, o1:hreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EF8E800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2505,6 +2611,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EE0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2518,6 +2625,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2531,6 +2639,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2544,6 +2653,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2557,6 +2667,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2570,6 +2681,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EE0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2583,6 +2695,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:sreg, o1:sreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2596,6 +2709,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:hreg, o1:hreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2609,6 +2723,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2622,6 +2737,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2635,6 +2751,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2648,6 +2765,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2661,6 +2779,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2674,6 +2793,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2687,6 +2807,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:sreg, o1:sreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2700,6 +2821,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:hreg, o1:hreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2713,6 +2835,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EE0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2726,6 +2849,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2739,6 +2863,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2752,6 +2877,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2765,6 +2891,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2778,6 +2905,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EE0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2791,6 +2919,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:sreg, o1:sreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EA0C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2804,6 +2933,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:hreg, o1:hreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EF8C800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2817,6 +2947,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2830,6 +2961,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2843,6 +2975,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2856,6 +2989,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2869,6 +3003,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2882,6 +3017,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2895,6 +3031,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:sreg, o1:sreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EA0D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2908,6 +3045,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:hreg, o1:hreg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EF8D800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2921,6 +3059,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE0A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2934,6 +3073,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA0A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2947,6 +3087,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA0A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2960,6 +3101,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E60A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2973,6 +3115,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E60A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2986,6 +3129,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v16b, o1:v16b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E20A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -2999,6 +3143,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:v8b, o1:v8b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E20A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3012,6 +3157,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmlt o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE0A800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3025,6 +3171,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EE09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3038,6 +3185,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EA09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3051,6 +3199,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EA09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3064,6 +3213,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6E609800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3077,6 +3227,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2E609800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3090,6 +3241,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v16b, o1:v16b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6E209800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3103,6 +3255,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:v8b, o1:v8b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2E209800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3116,6 +3269,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmle o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EE09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3129,6 +3283,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3142,6 +3297,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3155,6 +3311,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3168,6 +3325,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E608800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3181,6 +3339,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E608800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3194,6 +3353,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v16b, o1:v16b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E208800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3207,6 +3367,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:v8b, o1:v8b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E208800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3220,6 +3381,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmgt o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3233,6 +3395,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EE08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3246,6 +3409,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6EA08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3259,6 +3423,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2EA08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3272,6 +3437,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6E608800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3285,6 +3451,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2E608800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3298,6 +3465,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v16b, o1:v16b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x6E208800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3311,6 +3479,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:v8b, o1:v8b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x2E208800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3324,6 +3493,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmge o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x7EE08800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3337,6 +3507,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v2d, o1:v2d, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EE09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3350,6 +3521,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v4s, o1:v4s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4EA09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3363,6 +3535,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v2s, o1:v2s, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0EA09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3376,6 +3549,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v8h, o1:v8h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E609800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3389,6 +3563,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v4h, o1:v4h, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E609800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3402,6 +3577,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v16b, o1:v16b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x4E209800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3415,6 +3591,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:v8b, o1:v8b, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x0E209800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -3428,6 +3605,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule cmeq o0:freg, o1:freg, z
+    a.require_imm z
     assert z == 0
     emit 4, 0x5EE09800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 end
@@ -26088,6 +26266,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ext o0:v8b, o1:v8b, o2:v8b, idx
+    a.require_imm idx
     assert idx >= 0
     assert idx < 8
     emit 4, 0x2E000000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16) | ((idx & 0xF) << 11)
@@ -26104,6 +26283,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule ext o0:v16b, o1:v16b, o2:v16b, idx
+    a.require_imm idx
     assert idx >= 0
     assert idx < 16
     emit 4, 0x6E000000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16) | ((idx & 0xF) << 11)
@@ -27958,6 +28138,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmne o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D32000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -27973,6 +28154,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmne o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65932000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -27988,6 +28170,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmne o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65532000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28003,6 +28186,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D12010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28018,6 +28202,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65912010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28033,6 +28218,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmle o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65512010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28048,6 +28234,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D12000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28063,6 +28250,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65912000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28078,6 +28266,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmlt o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65512000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28093,6 +28282,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D02000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28108,6 +28298,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65902000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28123,6 +28314,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmge o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65502000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28138,6 +28330,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D02010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28153,6 +28346,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65902010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28168,6 +28362,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmgt o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65502010 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28183,6 +28378,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:pd, o1:pz, o2:zd, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65D22000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28198,6 +28394,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:ps, o1:pz, o2:zs, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65922000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -28213,6 +28410,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule fcmeq o0:ph, o1:pz, o2:zh, z
+    a.require_imm z
     assert o1 < 8
     assert z == 0
     emit 4, 0x65522000 | (o0 & 0xF) | ((o1 & 0x7) << 10) | ((o2 & 0x1F) << 5)
@@ -46660,6 +46858,7 @@ rule zip1 o0:zq, o1:zq, o2:zq => emit 4, 0x05A00000 | (o0 & 0x1F) | ((o1 & 0x1F)
 @ensure size == 4
 @ensure little == reference
 rule addpl o0:reg, o1:reg, imm
+    a.require_imm imm
     assert imm >= -32
     assert imm < 32
     emit 4, 0x04605000 | (o0 & 0x1F) | ((o1 & 0x1F) << 16) | ((imm & 0x3F) << 5)
@@ -46675,6 +46874,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule addvl o0:reg, o1:reg, imm
+    a.require_imm imm
     assert imm >= -32
     assert imm < 32
     emit 4, 0x04205000 | (o0 & 0x1F) | ((o1 & 0x1F) << 16) | ((imm & 0x3F) << 5)

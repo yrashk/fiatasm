@@ -146,6 +146,30 @@ def check_audit():
     print('ok  implied bound, invalid replay and missing result assertion')
 
 
+def check_operand_mutations(directory):
+    from property_invalid import Accepted, cases, check
+
+    tests = list(cases(LIB, 144))
+    assert {t.isa for t in tests} == {'x64', 'a64', 'rv64', 'ebpf', 'wasm', 'air', 'spirv', 'tileir'}
+    for filename, prefix, old, new in [
+        ('x64.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
+        ('gen/wasm-ext.fi', 'v128.load8_lane 0, 0, ', '    assert lane < 16', '    assert lane <= 16'),
+    ]:
+        test = next(t for t in tests if t.good.startswith(prefix) and '-1' not in t.bad)
+        path = directory / filename
+        original = path.read_text()
+        check(test, directory, directory, ROOT / 'build/fiat')
+        path.write_text(original.replace(old, new, 1))
+        try:
+            check(test, directory, directory, ROOT / 'build/fiat')
+        except Accepted as exc:
+            assert 'mutation' in str(exc) and 'emitted' in str(exc), exc
+        else:
+            raise AssertionError(f'accepted mutation escaped: {test.bad}')
+        finally:
+            path.write_text(original)
+
+
 def main():
     check_streams()
     check_domains()
@@ -165,6 +189,7 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
             shutil.copy(LIB / name, directory)
+        check_operand_mutations(directory)
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
               vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
@@ -220,7 +245,7 @@ def main():
         # Change only the tested displacement. Report stores use this helper too.
         plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
               '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')
-        branch = 'rule je  t => x.jcc 4, t'
+        branch = 'x.jcc 4, t'
         plant(directory, 'x64.branch_je', branch, branch.replace('4, t', '5, t'),
               'plain: taken ==', 'means differs from plain')
         plant(directory, 'x64-ext.carry_adc_64_1', 'rule stc => emit 1, 0xF9',
@@ -234,7 +259,7 @@ def main():
         scalar = 'rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s'
         plant(directory, 'x64.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
               'plain: r8 ==', 'means differs from plain')
-        shift = 'rule sar d:reg, n => emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
+        shift = 'emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
         plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
               'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'

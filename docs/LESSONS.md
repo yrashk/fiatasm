@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Mutate the operand token as well as its value** (#144). An immediate property can pass for every number while the assembler silently turns a register into its index. Check the class before arithmetic loses it. Pair each invalid spelling with a legal control so a broken fixture cannot pass.
+
 - **Keep capture names distinct from emitted mnemonics** (#217). The AArch64 branch fold substituted the register bound to `b` into `b t`. Use `rhs` for the operand and exercise a known-taken branch so that the test reaches the replacement.
 
 - **Keep scratch files out of lexer scans** (`#113`). The lexer could list a fuzz case just before the fuzzer deleted it. It skips `build/` now. Use hidden temporary directories for tests that must write under the source tree.

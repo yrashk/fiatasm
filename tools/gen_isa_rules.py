@@ -22,6 +22,7 @@ Invariants enforced by generated files:
   - Explicit `assert` range/alignment checks so invalid operands fail cleanly.
 """
 import argparse
+import functools
 import gen_runtime_properties
 import csv
 import io
@@ -1741,6 +1742,39 @@ def rv_fp_properties(mnem):
         yield '@ensure x11 == old(x11)'
 
 
+def checked_immediates(prefix):
+    """Generated public rules use classed registers and bare numeric fields.
+
+    Insert checks after property/meaning attachment, before any field arithmetic.
+    Private encoding helpers also take register numbers, so leave them alone.
+    """
+    def decorate(generate):
+        @functools.wraps(generate)
+        def checked(*args, **kwargs):
+            text, mnemonics, rules, tests = generate(*args, **kwargs)
+            out = []
+            for line in text.split('\n'):
+                header, arrow, body = line.partition('=>')
+                parts = header.split(None, 2)
+                if (len(parts) != 3 or parts[0] != 'rule'
+                        or parts[1].startswith(prefix + '.')):
+                    out.append(line)
+                    continue
+                pattern = re.sub(r'"[^"]*"|\w+:\w+', '', parts[2])
+                fields = re.findall(r'\b[A-Za-z_]\w*', pattern)
+                if not fields:
+                    out.append(line)
+                    continue
+                out.append(header.rstrip())
+                out.extend(f'    {prefix}.require_imm {field}' for field in fields)
+                if arrow:
+                    out.extend(['    ' + body.strip(), 'end'])
+            return '\n'.join(out), mnemonics, rules, tests
+        return checked
+    return decorate
+
+
+@checked_immediates('rv')
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'rv64.fi'))
@@ -2262,6 +2296,7 @@ def rv_vector_property(op, fiat, llvm):
             '@ensure size == 4', '@ensure little == reference']
 
 
+@checked_immediates('rv')
 def generate_rv64_vec(cache_dir, online=False):
     """Generate RVV 1.0 vector extension rules (`lib/gen/rv64-vec.fi`) from `rv_v`."""
     lut = _parse_rv_arg_lut(cache_dir, online=online)
@@ -2792,6 +2827,7 @@ def _parse_a64_bits(regdiagram, enc):
     return fixed, var_fields
 
 
+@checked_immediates('a')
 def generate_a64(cache_dir, online=False):
     raw = read_spec(
         'a64/a64-xml.tar.xz',
@@ -3444,6 +3480,7 @@ def extra_simd_property(line):
             '@ensure size == 4', '@ensure little == reference']
 
 
+@checked_immediates('a')
 def generate_a64_simd(cache_dir, online=False):
     """Generate AArch64 NEON AdvSIMD and SVE/SVE2 register rules (`lib/gen/a64-simd.fi`) from Arm XML."""
     raw = read_spec(
@@ -4319,6 +4356,7 @@ def x64_oracles(text):
     return '\n'.join(out)
 
 
+@checked_immediates('x')
 def generate_x64(cache_dir, online=False):
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'x64.fi'))
     # Map (mnem, fiat_pat) -> entry dict; prefer shorter 2-byte VEX (m==1, w==0) when XED has multiple encodings
@@ -4955,6 +4993,7 @@ def generate_x64(cache_dir, online=False):
     return gen_runtime_properties.attach(x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
+@checked_immediates('x')
 def generate_x64_sse(cache_dir, online=False):
     """Generate SSE/SSE2/SSE3/SSSE3/SSE4 reg-reg rules (`lib/gen/x64-sse.fi`) from Intel XED."""
     existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])
@@ -5165,6 +5204,7 @@ def generate_x64_sse(cache_dir, online=False):
     return gen_runtime_properties.attach(x64_oracles('\n'.join(out) + '\n'), 'x64'), len(mnem_set), len(entries), tests
 
 
+@checked_immediates('x')
 def generate_x64_avx512(cache_dir, online=False):
     """Generate AVX-512 Foundation EVEX reg-reg rules (`lib/gen/x64-avx512.fi`) from Intel XED."""
     existing = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'x64.fi'))['rule_heads'])
@@ -5417,6 +5457,14 @@ def _find_encode_hex(enc, pat_regex):
     return int(m.group(1), 16)
 
 
+def wasm_alignment(op):
+    """Maximum log2 alignment is set by bytes accessed, not result width."""
+    ty, access = op.split('.')
+    packed = re.match(r'(?:load|store)(\d+)(?:x(\d+))?', access)
+    bits = int(packed[1]) * int(packed[2] or 1) if packed else int(ty[1:])
+    return {8: 0, 16: 1, 32: 2, 64: 3, 128: 4}[bits]
+
+
 def wasm_property(rule):
     head = rule[5:].split('=>')[0].strip()
     op, _, args = head.partition(' ')
@@ -5435,7 +5483,7 @@ def wasm_property(rule):
         bits = int(re.search(r'(?:load|store|^i|^f)(\d+)', op)[1])
         prop.append(f'@assume lane < {128 // bits}')
     if names and names[0] == 'a':
-        prop.append('@assume a < 4')
+        prop.append(f'@assume a < {wasm_alignment(op) + 1}')
     if op == 'i8x16.shuffle':
         prop.extend(f'@assume {n} < 32' for n in names)
     values = ''.join(f', old({n})' for n in names)
@@ -5494,6 +5542,8 @@ def generate_wasm(cache_dir, online=False):
             return
         buckets[bkey].append(f'@from "{from_str}"')
         buckets[bkey].extend(wasm_property(rule_lines[0]))
+        if rule_lines[0].startswith(f'rule {mnem} a, o'):
+            rule_lines.insert(1, f'    w.memarg a, o, {wasm_alignment(mnem)}')
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
@@ -5698,6 +5748,7 @@ def generate_wasm(cache_dir, online=False):
     op_shuf = _find_encode_hex(enc, r'VecBinary \(V128 \(I8x16 \(V128Op\.Shuffle is\)\)\)\s*->\s*vecop 0x([0-9a-f]+)l')
     add_rule('simd', 'i8x16.shuffle', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Shuffle (i8x16.shuffle: 0xFD 0x{op_shuf:02X})',
              ['rule i8x16.shuffle l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15',
+              *[f'    assert (l{i} >= 0) & (l{i} < 32), "shuffle lane must be 0..31"' for i in range(16)],
               f'    emit 1, 0xFD, 0x{op_shuf:02X}, l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15', 'end'])
 
     out = [
@@ -5800,6 +5851,7 @@ def ebpf_property(rule):
             f'@ensure word(0) >> 16 == {off}', f'@ensure word(4) == {imm}']
 
 
+@checked_immediates('bpf')
 def generate_ebpf(cache_dir=None, online=False):
     """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))

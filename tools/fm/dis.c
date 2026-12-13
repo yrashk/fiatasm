@@ -409,6 +409,18 @@ static void learn_rule(fm_dis *d, int ri) {
   i128 *zero = xmalloc((size_t)(r->nn + 1) * sizeof *zero);
   const Asm *first = fasm(d, text(d, r, zero), 0, "");
   if (first) { learn(d, ri, zero, first); free(zero); return; }
+  /* A pair of registers may have to differ (LDP, writeback loads/stores).
+   * Try one register at 3. Its Hamming distance from zero is two, so
+   * flipping any one bit of either register still leaves a valid pair. */
+  if (r->ncap - r->nfree >= 2) {
+    for (int c = 0; c < r->ncap; c++) {
+      if (r->capc[c] < 0 || !reg_name(&d->cls[r->capc[c]], 3)) continue;
+      zero[r->capn[c]] = 3;
+      first = fasm(d, text(d, r, zero), 0, "");
+      if (first) { learn(d, ri, zero, first); free(zero); return; }
+      zero[r->capn[c]] = 0;
+    }
+  }
   /* an immediate whose zero is refused (a SIB scale of 1, 2, 4 or 8): learn from each small power of two */
   static const int seeds[4] = {1, 2, 4, 8};
   i128 *seed = xmalloc((size_t)(r->nn + 1) * sizeof *seed), *tmp = xmalloc((size_t)(r->nn + 1) * sizeof *tmp);
@@ -485,10 +497,12 @@ static void learn(fm_dis *d, int ri, const i128 *zero, const Asm *first) {
           if (r->capc[c] >= 0) {
             if (fixed[n]) continue;
             for (int i = 0; i < 6; i++) {
-              if (!reg_name(&d->cls[r->capc[c]], (i128)1 << i)) continue;
-              int p = probe(d, r, b0, n, (i128)1 << i, fl, a0, f0, nw, q, tmp);
+              i128 flipped = b0[n] ^ ((i128)1 << i);
+              if (!reg_name(&d->cls[r->capc[c]], flipped)) continue;
+              i128 delta = flipped - b0[n];
+              int p = probe(d, r, b0, n, delta, fl, a0, f0, nw, q, tmp);
               if (p < 0) split = n;
-              else if (p) ADDCOL(n, (i128)1 << i);
+              else if (p) ADDCOL(n, delta);
             }
           } else {
             int top = -1, i, last = 63;
@@ -716,7 +730,7 @@ static int start_probe(fm_dis *d, int parse) {
  * Written to a temporary name and renamed, so a reader never sees half a file. FIATM_NO_CACHE=1 disables it. */
 
 #define CACHE_MAGIC "FMDIS\x1a\r\n"
-#define CACHE_VERSION "fm-dis-cache 1"
+#define CACHE_VERSION "fm-dis-cache 2"
 
 static u64 fnv_more(u64 h, const void *p, size_t n) {
   const unsigned char *k = p;

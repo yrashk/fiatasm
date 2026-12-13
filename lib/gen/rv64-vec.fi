@@ -52,6 +52,8 @@ let v31 : vreg = 31
 @ensure size == 4
 @ensure little == reference
 rule vsetivli d:reg, avl, vtype
+    rv.require_imm avl
+    rv.require_imm vtype
     assert avl >= 0
     assert avl < 32
     assert vtype >= 0
@@ -68,6 +70,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vsetvli d:reg, s1:reg, vtype
+    rv.require_imm vtype
     assert vtype >= 0
     assert vtype < 2048
     emit 4, 0x00007057 | ((vtype & 0x7FF) << 20) | (s1 << 15) | (d << 7)
@@ -3078,6 +3081,7 @@ rule vwredsum.vs d:vreg, s2:vreg, s1:vreg => emit 4, 0xC6000057 | (s2 << 20) | (
 @when vadd.vi v1, v1, 7
 @ensure lanes("add", 32)
 rule vadd.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x02003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3102,6 +3106,7 @@ end
 @when vrsub.vi v1, v1, 7
 @ensure lanes("subr", 32)
 rule vrsub.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x0E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3126,6 +3131,7 @@ end
 @when vand.vi v1, v1, 7
 @ensure lanes("and", 32)
 rule vand.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x26003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3150,6 +3156,7 @@ end
 @when vor.vi v1, v1, 7
 @ensure lanes("orr", 32)
 rule vor.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x2A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3174,6 +3181,7 @@ end
 @when vxor.vi v1, v1, 7
 @ensure lanes("eor", 32)
 rule vxor.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x2E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3188,6 +3196,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vrgather.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0x32003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3203,6 +3212,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vslideup.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0x3A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3218,6 +3228,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vslidedown.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0x3E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3233,6 +3244,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vadc.vim d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x40003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3247,6 +3259,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmadc.vim d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x44003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3261,6 +3274,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmadc.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x46003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3275,6 +3289,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmerge.vim d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x5C003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3288,6 +3303,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmv.v.i d:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x5E003057 | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3302,6 +3318,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmseq.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x62003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3316,6 +3333,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmsne.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x66003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3330,6 +3348,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmsleu.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x72003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3344,6 +3363,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmsle.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x76003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3358,6 +3378,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmsgtu.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x7A003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3372,6 +3393,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vmsgt.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x7E003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3394,6 +3416,7 @@ end
 @when vsaddu.vi v1, v1, 7
 @ensure lanes("uqadd", 32)
 rule vsaddu.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x82003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3416,6 +3439,7 @@ end
 @when vsadd.vi v1, v1, 7
 @ensure lanes("sqadd", 32)
 rule vsadd.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert fits(5, imm)
     emit 4, 0x86003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
 end
@@ -3438,6 +3462,7 @@ end
 @when vsll.vi v1, v1, 7
 @ensure lanes("shl", 32)
 rule vsll.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0x96003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3507,6 +3532,7 @@ rule vmv8r.v d:vreg, s2:vreg => emit 4, 0x9E03B057 | (s2 << 20) | (d << 7)
 @when vsrl.vi v1, v1, 7
 @ensure lanes("shr", 32)
 rule vsrl.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xA2003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3530,6 +3556,7 @@ end
 @when vsra.vi v1, v1, 7
 @ensure lanes("sar", 32)
 rule vsra.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xA6003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3545,6 +3572,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vssrl.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xAA003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3560,6 +3588,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vssra.vi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xAE003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3575,6 +3604,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vnsrl.wi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xB2003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3590,6 +3620,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vnsra.wi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xB6003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3605,6 +3636,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vnclipu.wi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xBA003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)
@@ -3620,6 +3652,7 @@ end
 @ensure size == 4
 @ensure little == reference
 rule vnclip.wi d:vreg, s2:vreg, imm
+    rv.require_imm imm
     assert imm >= 0
     assert imm < 32
     emit 4, 0xBE003057 | (s2 << 20) | ((imm & 0x1F) << 15) | (d << 7)

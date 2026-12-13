@@ -8,7 +8,8 @@
   "lira_library": "lib/lira-wasm.fi",
   "internal_prefixes": [],
   "internal_rules": [
-    "w.mem"
+    "w.mem",
+    "w.memarg"
   ],
   "pseudo_rules": [
     "wasm",
