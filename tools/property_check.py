@@ -19,6 +19,7 @@ import tempfile
 
 import z3
 import means as mn
+import property_fp
 
 ROOT = Path(mn.ROOT)
 QEMU = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
@@ -78,7 +79,7 @@ class Property:
 
     @property
     def arch(self):
-        return self.target.removeprefix('cpu-').removeprefix('opt-')
+        return self.target.removeprefix('concrete-').removeprefix('cpu-').removeprefix('opt-')
 
     @property
     def libdir(self):
@@ -166,7 +167,7 @@ def declarations(path):
                 if tag != 'rule' or not (prop.inputs and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                if (prop.memory or prop.branch or prop.trap) and prop.target != prop.arch:
+                if (prop.memory or prop.branch or prop.trap) and prop.target.removeprefix('concrete-') != prop.arch:
                     raise ValueError('memory, branch and trap checks require native meanings')
                 if prop.branch and not any(isinstance(x, ast.Name) and x.id == 'taken'
                                            for e in prop.ensure for x in ast.walk(e)):
@@ -175,7 +176,7 @@ def declarations(path):
                     raise ValueError('memory needs an explicit postcondition and straight-line code')
                 if prop.trap and (prop.ensure or prop.branch or len(prop.when) != 1):
                     raise ValueError('expected one trapping operation and no post-state')
-                if prop.branch and not re.search(r'\btaken$', prop.when[-1]):
+                if prop.branch and not re.search(r'\btaken(?: - \$)?$', prop.when[-1]):
                     raise ValueError('the last operation must branch to taken')
                 for variant in prop.variants():
                     yield frame_conditions(variant)
@@ -208,6 +209,29 @@ def expression(node, before, after, symbolic=False, defined=None):
                 return (a << b) & MASK
             return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
+            if x.func.id in ('high_product', 'polynomial', 'crc'):
+                if symbolic:
+                    raise ValueError('sampled arithmetic requires concrete properties')
+                a, b, *params = map(visit, x.args)
+                if x.func.id == 'high_product':
+                    sa, sb = params
+                    return (((mn.sg(a) if sa else a) * (mn.sg(b) if sb else b)) >> 64) & MASK
+                if x.func.id == 'polynomial':
+                    product = 0
+                    for i in range(64):
+                        if b & (1 << i):
+                            product ^= a << i
+                    return (product >> params[0]) & MASK
+                bits, poly = params
+                acc = a & 0xffffffff
+                for i in range(bits):
+                    acc = (acc >> 1) ^ (poly if (acc ^ (b >> i)) & 1 else 0)
+                return acc
+            if x.func.id.startswith('fp_'):
+                if symbolic:
+                    raise ValueError('numerical FP helpers require concrete properties')
+                args = list(map(visit, x.args))
+                return property_fp.evaluate(x.func.id[3:], *args)
             if x.func.id == 'old' and len(x.args) == 1 and isinstance(x.args[0], ast.Name):
                 return before[x.args[0].id]
             if x.func.id in ('byte', 'word', 'uleb_at', 'sleb_at') and len(x.args) == 1:
@@ -454,7 +478,7 @@ class Meanings:
             if prop.memory:
                 stmt = re.sub(r'\bmem1\b', '16', stmt)
             if prop.branch:
-                stmt = re.sub(r'\btaken$', '64', stmt)
+                stmt = re.sub(r'\btaken(?: - \$)?$', '64', stmt)
             bound = self.lib.find(stmt, portable=prop.overlay)
             if not bound:
                 raise ValueError(f'no meaning for {stmt}')
@@ -722,7 +746,7 @@ class Audit:
             self.rejected += 1
             # Only the symbolic engine sees the relaxed contract. An arbitrary
             # address or divisor outside the original domain may be unsafe.
-            if check.meanings:
+            if check.prove:
                 relaxed = replace(p, assume=p.assume[:i] + p.assume[i+1:])
                 try:
                     witness = Meanings(relaxed).counterexample()
@@ -796,6 +820,7 @@ class Check:
             if prop.target.startswith('cpu-'):
                 self.meanings = None
 
+        self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
         self.exits = set()
@@ -866,7 +891,7 @@ class Check:
             self.choices.streams[replay] = tape
         if self.audit:
             self.audit.assumptions(self)
-        witness = self.meanings.counterexample() if self.meanings else None
+        witness = self.meanings.counterexample() if self.prove else None
         if witness is not None:
             print(f'{self.p.key} Z3 counterexample {witness}', flush=True)
         if replay is not None:
@@ -928,7 +953,8 @@ class Check:
             if self.compare_exchange and self.p.memory and len(self.changed) != 2:
                 raise ValueError('compare-exchange needs changed and unchanged memory')
         mode = 'bytes' if self.p.target == 'bytes' else ('QEMU plain+optimized' if self.p.overlay else 'QEMU')
-        proof = 'means and Z3 unsat' if self.meanings else 'no meaning requested'
+        proof = 'means and Z3 unsat' if self.prove else (
+            'concrete means only' if self.meanings else 'no meaning requested')
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 

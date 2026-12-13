@@ -233,6 +233,10 @@ rule x.sse pfx, op2, d, s => emit 1, pfx, 0x40|((d>>3)<<2)|(s>>3), 0x0F, op2, 0x
 
 @says "move 64-bit immediate: sign-extended imm32 (C7 /0) or full imm64 (B8+rd)"
 @from "Intel SDM vol 2B, MOV: REX.W C7 /0 id, REX.W B8+rd io"
+@property extra_literal_64
+@given rax
+@when mov rax, 9223372036854775801
+@ensure rax == 9223372036854775801
 rule mov d:reg, v
 | fits(32, v)
     emit 1, 0x48|(d>>3), 0xC7, 0xC0|(d&7)
@@ -332,6 +336,10 @@ means store(8, t, s)
 
 ; 32-bit moves (zero-extend to 64-bit GPR)
 @from "Intel SDM vol 2B, MOV: B8+rd id"
+@property extra_literal_32
+@given rax
+@when mov eax, 2147483641
+@ensure rax == 2147483641
 rule mov d:reg32, v
 | 1
     emit 1, 0x40|(d>>3), 0xB8|(d&7)
@@ -373,6 +381,10 @@ means store(4, b + o, s)
 
 ; 16-bit moves (operand-size prefix 0x66)
 @from "Intel SDM vol 2B, MOV: 66 B8+rw iw"
+@property extra_literal_16
+@given rax
+@when mov ax, 32761
+@ensure rax == 32761 | (old(rax) & -65536)
 rule mov d:reg16, v
     emit 1, 0x66, 0x40|(d>>3), 0xB8|(d&7)
     emit 2, v
@@ -415,6 +427,10 @@ means store(2, b + o, s)
 
 ; 8-bit moves (uniform REX 0x40 so spl/bpl/sil/dil are addressable)
 @from "Intel SDM vol 2B, MOV: REX B0+rb ib"
+@property extra_literal_8
+@given rax
+@when mov al, 121
+@ensure rax == 121 | (old(rax) & -256)
 rule mov d:reg8, v => emit 1, 0x40|(d>>3), 0xB0|(d&7), v
 means d = v
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
@@ -686,6 +702,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, CMP: REX.W 81/83 /7"
+@property extra_cmp_64_imm
+@given rax, rcx, rdx
+@when cmp rax, 127
+@when sete dl
+@ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ 127) & 0xffffffffffffffff, 0, 1))
 rule cmp d:reg, v => x.imm 7, 0x39, d, v
 means
     if !fits(32, v)
@@ -810,6 +831,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, CMP: REX.W 39 /r"
+@property extra_cmp_64_reg
+@given rax, rcx, rdx
+@when cmp rax, rcx
+@when sete dl
+@ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ old(rcx)) & 0xffffffffffffffff, 0, 1))
 rule cmp d:reg, s:reg => x.rr 0x39, s, d
 means
     a = d
@@ -926,6 +952,11 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, CMP: 39 /r (32-bit)"
+@property extra_cmp_32_reg
+@given rax, rcx, rdx
+@when cmp eax, ecx
+@when sete dl
+@ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ old(rcx)) & 0xffffffff, 0, 1))
 rule cmp d:reg32, s:reg32 => x.rr32 0x39, s, d
 means
     a = d
@@ -1043,6 +1074,11 @@ end
 rule not d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD0|(d&7)
 means d = ~d
 @from "Intel SDM vol 2B, TEST: REX.W F7 /0 id"
+@property extra_test_64_imm
+@given rax, rcx, rdx
+@when test rax, 127
+@when sete dl
+@ensure rdx == (old(rdx) & -256) | (select((old(rax) & 127) & 0xffffffffffffffff, 0, 1))
 rule test d:reg, v
     assert fits(32, v), "test immediate must fit 32 signed bits"
     emit 1, 0x48|(d>>3), 0xF7, 0xC0|(d&7)
@@ -1058,6 +1094,11 @@ means
     pf = (cpop(r & 255) & 1) == 0
 end
 @from "Intel SDM vol 2B, TEST: REX.W 85 /r"
+@property extra_test_64_reg
+@given rax, rcx, rdx
+@when test rax, rcx
+@when sete dl
+@ensure rdx == (old(rdx) & -256) | (select((old(rax) & old(rcx)) & 0xffffffffffffffff, 0, 1))
 rule test d:reg, s:reg => x.rr 0x85, s, d
 means
     r = d & s
@@ -1251,6 +1292,11 @@ end
 
 ; Bit test, scan and population count
 @from "Intel SDM vol 2A, BT: REX.W 0F A3 /r"
+@property extra_bt_64_reg
+@given rax, rcx, rdx
+@when bt rax, rcx
+@when setb dl
+@ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & 1)
 rule bt  d:reg, s:reg => x.0frr 0xA3, s, d
 means
     k = s & 63
@@ -1864,6 +1910,13 @@ rule movq d:reg, s:xmm => emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC
 means d = s
 
 @from "Intel SDM vol 2A, ADDSD: F2 0F 58 /r"
+@property extra_addsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when addsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
 rule addsd  d:xmm, s:xmm => x.sse 0xF2, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -1884,6 +1937,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SUBSD: F2 0F 5C /r"
+@property extra_subsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when subsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
 rule subsd  d:xmm, s:xmm => x.sse 0xF2, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -1904,6 +1964,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, MULSD: F2 0F 59 /r"
+@property extra_mulsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when mulsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
 rule mulsd  d:xmm, s:xmm => x.sse 0xF2, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -1924,6 +1991,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2A, DIVSD: F2 0F 5E /r"
+@property extra_divsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when divsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
 rule divsd  d:xmm, s:xmm => x.sse 0xF2, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -1944,6 +2018,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, SQRTSD: F2 0F 51 /r"
+@property extra_sqrtsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when sqrtsd xmm1, xmm1
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_sqrt(64, 0, old(rax))
 rule sqrtsd d:xmm, s:xmm => x.sse 0xF2, 0x51, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -1960,6 +2041,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, MINSD: F2 0F 5D /r"
+@property extra_minsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when minsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure rax == fp_x86_min(64, 0, old(rax), old(rcx))
 rule minsd  d:xmm, s:xmm => x.sse 0xF2, 0x5D, d, s
 means
     if flt(64, d, s)
@@ -1972,6 +2060,13 @@ means
     d = r
 end
 @from "Intel SDM vol 2B, MAXSD: F2 0F 5F /r"
+@property extra_maxsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when maxsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure rax == fp_x86_max(64, 0, old(rax), old(rcx))
 rule maxsd  d:xmm, s:xmm => x.sse 0xF2, 0x5F, d, s
 means
     if flt(64, s, d)
@@ -1985,6 +2080,13 @@ means
 end
 
 @from "Intel SDM vol 2A, ADDSS: F3 0F 58 /r"
+@property extra_addss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when addss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
 rule addss  d:xmm, s:xmm => x.sse 0xF3, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2007,6 +2109,13 @@ means
     d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
 end
 @from "Intel SDM vol 2B, SUBSS: F3 0F 5C /r"
+@property extra_subss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when subss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
 rule subss  d:xmm, s:xmm => x.sse 0xF3, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2029,6 +2138,13 @@ means
     d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
 end
 @from "Intel SDM vol 2B, MULSS: F3 0F 59 /r"
+@property extra_mulss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when mulss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
 rule mulss  d:xmm, s:xmm => x.sse 0xF3, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2051,6 +2167,13 @@ means
     d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
 end
 @from "Intel SDM vol 2A, DIVSS: F3 0F 5E /r"
+@property extra_divss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when divss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
 rule divss  d:xmm, s:xmm => x.sse 0xF3, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2073,6 +2196,13 @@ means
     d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
 end
 @from "Intel SDM vol 2B, SQRTSS: F3 0F 51 /r"
+@property extra_sqrtss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when sqrtss xmm1, xmm1
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | (old(rax) & 0xffffffff00000000)
 rule sqrtss d:xmm, s:xmm => x.sse 0xF3, 0x51, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2092,6 +2222,19 @@ means
 end
 
 @from "Intel SDM vol 2A, ADDPD: 66 0F 58 /r"
+@property extra_addpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when addpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
 rule addpd d:xmm, s:xmm => x.sse 0x66, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2129,6 +2272,19 @@ means
     xmmh[idx(d)] = rh
 end
 @from "Intel SDM vol 2B, SUBPD: 66 0F 5C /r"
+@property extra_subpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when subpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
 rule subpd d:xmm, s:xmm => x.sse 0x66, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2166,6 +2322,19 @@ means
     xmmh[idx(d)] = rh
 end
 @from "Intel SDM vol 2B, MULPD: 66 0F 59 /r"
+@property extra_mulpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when mulpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
 rule mulpd d:xmm, s:xmm => x.sse 0x66, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2203,6 +2372,19 @@ means
     xmmh[idx(d)] = rh
 end
 @from "Intel SDM vol 2A, DIVPD: 66 0F 5E /r"
+@property extra_divpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when divpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
 rule divpd d:xmm, s:xmm => x.sse 0x66, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2283,6 +2465,13 @@ means
 end
 
 @from "Intel SDM vol 2B, UCOMISD: 66 0F 2E /r"
+@property extra_ucomisd concrete-x64
+@given rax, rcx, rdx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when ucomisd xmm1, xmm2
+@when setp dl
+@ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, old(rax), old(rcx))
 rule ucomisd d:xmm, s:xmm => x.sse 0x66, 0x2E, d, s
 means
     a = d
@@ -2303,6 +2492,13 @@ means
     mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
 end
 @from "Intel SDM vol 2B, UCOMISS: 0F 2E /r"
+@property extra_ucomiss concrete-x64
+@given rax, rcx, rdx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when ucomiss xmm1, xmm2
+@when setp dl
+@ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, old(rax), old(rcx))
 rule ucomiss d:xmm, s:xmm => emit 1, 0x40|((d>>3)<<2)|(s>>3), 0x0F, 0x2E, 0xC0|((d&7)<<3)|(s&7)
 means
     a = d & 0xFFFFFFFF
@@ -2323,6 +2519,11 @@ means
     mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
 end
 @from "Intel SDM vol 2A, CVTSI2SD: F2 REX.W 0F 2A /r"
+@property extra_cvtsi2sd concrete-x64
+@given rax
+@when cvtsi2sd xmm1, rax
+@when movq rax, xmm1
+@ensure rax == fp_from_int(64, 0, 64, 1, old(rax))
 rule cvtsi2sd  d:xmm, s:reg => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2A, 0xC0|((d&7)<<3)|(s&7)
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2331,6 +2532,11 @@ means
     mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
 end
 @from "Intel SDM vol 2A, CVTTSD2SI: F2 REX.W 0F 2C /r"
+@property extra_cvttsd2si concrete-x64
+@given rax
+@when movq xmm1, rax
+@when cvttsd2si rax, xmm1
+@ensure rax == fp_to_x64(64, 1, 64, 1, old(rax))
 rule cvttsd2si d:reg, s:xmm => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2C, 0xC0|((d&7)<<3)|(s&7)
 means
     e = fexc(f2i(64, s, 64, 1, 1))
@@ -2352,9 +2558,17 @@ means pc = pc.next
 rule ud2 => emit 1, 0x0F, 0x0B
 means trap "illegal"
 @from "Intel SDM vol 2A, CDQ: 99"
+@property extra_cdq
+@given rax, rdx
+@when cdq
+@ensure rdx == asr(old(rax) << 32, 63) & 0xffffffff
 rule cdq => emit 1, 0x99
 means edx = sext(32, eax) >> 63
 @from "Intel SDM vol 2A, CQO: REX.W 99"
+@property extra_cqo
+@given rax, rdx
+@when cqo
+@ensure rdx == asr(old(rax), 63)
 rule cqo => emit 1, 0x48, 0x99
 means rdx = rax >> 63
 

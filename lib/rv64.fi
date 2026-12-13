@@ -171,6 +171,10 @@ end
 ; ---- Upper immediates & constant materialization ----
 
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 Integer Register-Immediate (LUI)"
+@property extra_lui
+@given x10
+@when lui x10, 0x12345000
+@ensure x10 == 0x12345000
 rule lui d:reg, imm => rv.u 0x37, d, imm
 means d = sext(32, imm & 0xFFFFF000)
 
@@ -194,6 +198,10 @@ end
 
 @says "materialise arbitrary 64-bit constant into d (1..8 instructions, exact for all 2^64 values)"
 @from "RISC-V Unprivileged ISA v20191213, §2.4.1 / §5.2 RV64I LUI, ADDI, SLLI"
+@property extra_li
+@given x10
+@when li x10, 0x123456789abcdef0
+@ensure x10 == 0x123456789abcdef0
 rule li d:reg, v
 | fits(12, v)
     rv.i 0, 0x13, d, 0, v

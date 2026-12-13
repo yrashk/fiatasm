@@ -497,6 +497,45 @@ def rv_integer(op):
         cmp = f'slt{suffix}({a}, {b})'
         binary['min'+suffix] = f'select({cmp}, {a}, {b})'
         binary['max'+suffix] = f'select({cmp}, {b}, {a})'
+    if op in ('c.beqz', 'c.bnez'):
+        exits = '0, 1' if op == 'c.beqz' else '1, 0'
+        return ['@given x10', '@exit taken', f'@when {op} x10, taken - $',
+                f'@ensure taken == select(old(x10), {exits})']
+    if op in ('csrrw', 'csrrs', 'csrrc', 'csrrwi', 'csrrsi', 'csrrci'):
+        # Seed fflags, capture its old value and read the updated flags back.
+        src, val = ('21', '21') if op.endswith('i') else ('x11', b)
+        result = {'w': val, 's': f'{a} | {val}', 'c': f'{a} & (-1 ^ {val})'}[op[4]]
+        return ['@given x10, x11, x12', '@when csrrw x12, 1, x10',
+                f'@when {op} x12, 1, {src}', '@when csrrsi x10, 1, 0',
+                f'@ensure x12 == {a} & 31', f'@ensure x10 == ({result}) & 31']
+    immediate = {
+        'addiw': (-2048, f'{a} - 2048'), 'slliw': (13, f'{a} << 13'),
+        'srliw': (13, f'{lo} >> 13'), 'sraiw': (13, f'asr({a} << 32, 45)'),
+        'roriw': (13, f'({lo} >> 13) | ({lo} << 19)'),
+        'slli.uw': (37, f'{lo} << 37'), 'rori': (37, f'({a} >> 37) | ({a} << 27)'),
+        'c.addi': (-17, f'{a} - 17'), 'c.addiw': (-17, f'{a} - 17'),
+        'c.li': (-17, '-17'), 'c.lui': (-17, '-69632'), 'c.andi': (-17, f'{a} & -17'),
+        'c.slli': (37, f'{a} << 37'), 'c.srai': (37, f'asr({a}, 37)'),
+        'c.srli': (37, f'{a} >> 37'),
+    }
+    for name in ('bclr', 'bext', 'binv', 'bset'):
+        immediate[name+'i'] = (63, binary[name].replace(b, '63'))
+    if op in immediate:
+        imm, expr = immediate[op]
+        if op.endswith('w') and op != 'slli.uw':
+            expr = f'asr(({expr}) << 32, 32)'
+        operands = 'x10' if op.startswith('c.') else 'x10, x10'
+        return ['@given x10', f'@when {op} {operands}, {imm}', f'@ensure x10 == {expr}']
+    if op == 'orc.b':
+        unary[op] = ' | '.join(f'select({a} & {m:#x}, {m:#x}, 0)'
+                               for m in (255 << i for i in range(0, 64, 8)))
+    if op.startswith('c.'):
+        expr = {'c.mv': b, 'c.add': f'{a} + {b}', 'c.sub': f'{a} - {b}',
+                'c.xor': f'{a} ^ {b}', 'c.or': f'{a} | {b}', 'c.and': f'{a} & {b}'}.get(op)
+        if op[2:] in word:
+            expr = f'asr(({word[op[2:]]}) << 32, 32)'
+        if expr:
+            return ['@given x10, x11', f'@when {op} x10, x11', f'@ensure x10 == {expr}']
     if op in word:
         binary[op] = f'asr(({word[op]}) << 32, 32)'
     if op in unary:
@@ -536,6 +575,31 @@ def arm_integer(op, width):
                           f'@ensure x{i} == asr(old(x{i}) << 32, 32)']
             return lines + [f'@ensure x2 == old(x2) {sign} x0 * x1']
         return lines + [f'@ensure x2 == old(x2) {sign} ({a} & 0xffffffff) * ({b} & 0xffffffff)']
+    if op in ('setf8', 'setf16'):
+        bits = int(op[4:])
+        return ['@given x0, x1, x2', f'@when {op} w0', '@when cset.eq x1', '@when cset.lt x2',
+                f'@ensure x1 == select({a} & {(1<<bits)-1}, 0, 1)',
+                f'@ensure x2 == ({a} >> {bits}) & 1']
+    if op == 'rmif':
+        return ['@given x0, x1, x2', '@when rmif x0, 7, 15', '@when cset.eq x1',
+                '@when cset.hs x2', '@ensure x1 == (old(x0) >> 9) & 1',
+                '@ensure x2 == (old(x0) >> 8) & 1']
+    if op == 'cfinv':
+        return ['@given x0, x1', '@when cmp x0, x1', '@when cfinv', '@when cset.hs x1',
+                '@ensure x1 == sltu(old(x0), old(x1))']
+    if op in ('bfm', 'ubfm'):
+        keep = f'({b} & {mask ^ 65535:#x}) | ' if op == 'bfm' else ''
+        return ['@given x0, x1', f'@when {op} {r}1, {r}0, 5, 20',
+                f'@ensure x1 == {keep}(({a} >> 5) & 65535)']
+    if op in ('csel', 'csinc', 'csinv', 'csneg'):
+        other = {'csel': b, 'csinc': b+' + 1', 'csinv': '-1 ^ '+b, 'csneg': '-'+b}[op]
+        return ['@given x0, x1, x2', '@when cmp x0, x1', f'@when {op} {r}2, {r}0, {r}1, 3',
+                f'@ensure x2 == select(sltu({a}, {b}), {a}, {other}) & {mask:#x}']
+    if op in ('ccmp', 'ccmn'):
+        sign = '-' if op == 'ccmp' else '+'
+        return ['@given x0, x1, x2', '@when cmp x0, x1', f'@when {op} {r}0, {r}1, 0, 2',
+                '@when cset.eq x2',
+                f'@ensure x2 == select(sltu({a}, {b}), 0, select(({a} {sign} {b}) & {mask:#x}, 0, 1))']
     if op == 'sbfm':
         return ['@given x0', f'@when sbfm {r}0, {r}0, 5, 20',
                 f'@ensure x0 == asr({a} << 43, 48) & {mask:#x}']
@@ -551,6 +615,11 @@ def intel_integer(op, width, imm):
     a, b = 'old(rax)', 'old(rcx)'
     mask = (1 << width) - 1
     x, y = ('eax', 'ecx') if width == 32 else ('rax', 'rcx')
+    if op == 'bextr':
+        start, length = f'({b} & 255)', f'(({b} >> 8) & 255)'
+        field = f'select(sltu({length}, {width}), (1 << {length}) - 1, {mask:#x})'
+        shifted = f'select(sltu({start}, {width}), ({a} & {mask:#x}) >> {start}, 0)'
+        return ['@given rax, rcx', f'@when bextr {x}, {x}, {y}', f'@ensure rax == {shifted} & {field}']
     lo = f'({a} & {mask:#x})'
     sign = f'asr({a} << 32, 32)' if width == 32 else a
     count = f'({b} & {width-1})'
@@ -832,10 +901,173 @@ def memory_properties(arch, head):
             f'@ensure mem1 == (old(mem1) & (-1 ^ {mask:#x})) | (({value}) & {mask:#x})']
 
 
+def numeric_properties(arch, head):
+    """Build concrete IEEE checks from the operand types, independent of the meanings."""
+    op = head.split()[0]
+    if arch == 'rv64':
+        parts = op.split('.')
+        if len(parts) < 2 or parts[0] not in {
+                'fadd', 'fsub', 'fmul', 'fdiv', 'fsqrt', 'fmin', 'fmax', 'fcvt',
+                'fmadd', 'fmsub', 'fnmadd', 'fnmsub', 'feq', 'flt', 'fle', 'fclass'}:
+            return []
+        explicit = head.endswith(', rm')
+        mode = 1 if explicit else 0
+        suffix = ', 1' if explicit else ''
+        name = op.replace('.', '_') + ('_rtz' if explicit else '')
+        lines = [f'@property numeric_{name} concrete-rv64']
+        src, dst = parts[-1], parts[1]
+        w = 32 if src == 's' else 64
+        out = 32 if dst == 's' else 64
+        kind = parts[0][1:]
+        n = 3 if kind in ('madd', 'msub', 'nmadd', 'nmsub') else 1 if kind in ('sqrt', 'cvt', 'class') else 2
+        integer = kind in ('eq', 'lt', 'le', 'class') or dst not in ('s', 'd')
+        lines.append('@given ' + ', '.join(f'x{i+10}' for i in range(n)))
+        regs = []
+        args = []
+        for i in range(n):
+            reg = f'x{i+10}'
+            if src in ('s', 'd'):
+                lines.append(f'@when fmv.{"w" if w == 32 else "d"}.x f{i+1}, {reg}')
+                reg = f'f{i+1}'
+            regs.append(reg)
+            args.append(f'old(x{i+10})')
+        lines.append(f'@when {op} {"x10" if integer else "f4"}, ' + ', '.join(regs) + suffix)
+        if kind == 'cvt':
+            if integer:
+                expected = f'fp_to_rv({w}, {mode}, {32 if dst[0]=="w" else 64}, {int(len(dst)==1)}, old(x10))'
+            elif src in ('s', 'd'):
+                expected = f'fp_convert({out}, {mode}, {w}, old(x10))'
+            else:
+                expected = f'fp_from_int({out}, {mode}, {32 if src[0]=="w" else 64}, {int(len(src)==1)}, old(x10))'
+        elif kind == 'class':
+            expected = f'fp_class({w}, old(x10))'
+        else:
+            if n == 3:
+                if kind.startswith('n'):
+                    args[0] += f' ^ {1<<(w-1):#x}'
+                if kind in ('msub', 'nmadd'):
+                    args[2] += f' ^ {1<<(w-1):#x}'
+                kind = 'fma'
+            if kind in ('min', 'max'):
+                kind = 'num_' + kind
+            expected = f'fp_{kind}({w}, {mode}, ' + ', '.join(args) + ')'
+        if not integer:
+            lines.append('@when fmv.x.d x10, f4')
+            if out == 32:
+                expected += ' | 0xffffffff00000000'
+        return lines + [f'@ensure x10 == {expected}']
+
+    if arch != 'a64':
+        return []
+    w = 32 if ':sreg' in head else 64
+    iw = 32 if ':wreg' in head else 64
+    f, r = ('f' if w == 32 else 'd'), ('w' if iw == 32 else 'x')
+    tag = f'@property numeric_{op}_{w}_{iw} concrete-a64'
+    modes = {'n': 0, 'z': 1, 'm': 2, 'p': 3, 'a': 4, 'i': 0, 'x': 0}
+    if op in ('fcsel', 'fccmp', 'fccmpe'):
+        lines = [tag, '@given x0, x1, x2', '@when fmov d17, x0', '@when fmov d18, x1', '@when cmp x0, x1']
+        if op == 'fcsel':
+            return lines + [f'@when fcsel {f}19, {f}17, {f}18, 3', '@when fmov x2, d19',
+                            f'@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & {(1<<w)-1:#x}']
+        return lines + [f'@when {op} {f}17, {f}18, 0, 2', '@when cset.eq x2',
+                        f'@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq({w}, 0, old(x0), old(x1)))']
+    if op in ('scvtf', 'ucvtf'):
+        return [tag, '@given x0', f'@when {op} {f}17, {r}0', '@when fmov x0, d17',
+                f'@ensure x0 == fp_from_int({w}, 0, {iw}, {int(op=="scvtf")}, old(x0))']
+    if op.startswith('fcvt') or op == 'fjcvtzs':
+        kind = 'js' if op == 'fjcvtzs' else 'arm'
+        return [tag, '@given x0', '@when fmov d17, x0', f'@when {op} {r}0, {f}17',
+                f'@ensure x0 == fp_to_{kind}({w}, {modes[op[-2]]}, {iw}, {int(op[-1]=="s")}, old(x0))']
+    if op.startswith('frint'):
+        limit = int(op[5:-1] or 0)
+        return [tag, '@given x0', '@when fmov d17, x0', f'@when {op} {f}18, {f}17', '@when fmov x0, d18',
+                f'@ensure fp_canon({w}, x0) == fp_round({w}, {modes[op[-1]]}, old(x0), {limit})']
+    if op not in ('fadd', 'fsub', 'fmul', 'fdiv', 'fsqrt', 'fnmul', 'fmadd', 'fnmadd', 'fmsub',
+                  'fnmsub', 'fmin', 'fmax', 'fminnm', 'fmaxnm'):
+        return []
+    kind = op[1:]
+    n = 3 if kind in ('madd', 'msub', 'nmadd', 'nmsub') else 1 if op == 'fsqrt' else 2
+    args = [f'old(x{i})' for i in range(n)]
+    lines = [tag, '@given ' + ', '.join(f'x{i}' for i in range(n))]
+    lines += [f'@when fmov d{i+17}, x{i}' for i in range(n)]
+    lines += [f'@when {op} {f}20, ' + ', '.join(f'{f}{i+17}' for i in range(n)), '@when fmov x0, d20']
+    if n == 3:
+        if kind in ('msub', 'nmadd'):
+            args[0] += f' ^ {1<<(w-1):#x}'
+        if kind.startswith('n'):
+            args[2] += f' ^ {1<<(w-1):#x}'
+        kind = 'fma'
+    if kind == 'nmul':
+        args[0] += f' ^ {1<<(w-1):#x}'
+        kind = 'mul'
+    if kind.endswith('nm'):
+        kind = 'arm_' + kind[:-2]
+    return lines + [f'@ensure fp_canon({w}, x0) == fp_{kind}({w}, 0, ' + ', '.join(args) + ')']
+
+
+def sampled_integer(arch, head):
+    op = head.split()[0]
+    w = 32 if ':reg32' in head else 64
+    tag = f'@property sampled_{op}_{w} concrete-{arch}'
+    if op.startswith('crc32'):
+        if arch == 'a64':
+            bits = dict(b=8, h=16, w=32, x=64)[op[-1]]
+            poly = 0x82f63b78 if op.startswith('crc32c') else 0xedb88320
+            src = 'x1' if bits == 64 else 'w1'
+            return [tag, '@given x0, x1', f'@when {op} w0, w0, {src}',
+                    f'@ensure x0 == crc(old(x0), old(x1), {bits}, {poly:#x})']
+        if arch == 'x64':
+            bits = 8 if ':reg8' in head else w
+            src = {8:'cl', 32:'ecx', 64:'rcx'}[bits]
+            dst = 'eax' if w == 32 else 'rax'
+            return [tag.replace(' concrete', f'_{bits} concrete'),
+                    '@given rax, rcx', f'@when crc32 {dst}, {src}',
+                    f'@ensure rax == crc(old(rax), old(rcx), {bits}, 0x82f63b78)']
+    if arch == 'rv64' and op in ('divw', 'divuw', 'remw', 'remuw'):
+        cast = '(old({}) & 0xffffffff)' if 'u' in op else 'asr(old({}) << 32, 32)'
+        fn = ('u' if 'u' in op else 's') + op[:3]
+        a, b = cast.format('x10'), cast.format('x11')
+        zero = '-1' if op.startswith('div') else a
+        expr = f'select({b}, {fn}({a}, select({b}, {b}, 1)), {zero})'
+        return [tag, '@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == asr(({expr}) << 32, 32)']
+    if arch == 'rv64' and op in ('clmul', 'clmulr', 'clmulh'):
+        shift = {'clmul': 0, 'clmulr': 63, 'clmulh': 64}[op]
+        return [tag, '@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == polynomial(old(x10), old(x11), {shift})']
+    if op in ('mulh', 'mulhsu', 'mulhu', 'smulh', 'umulh'):
+        a, b = ('x0', 'x1') if arch == 'a64' else ('x10', 'x11')
+        sa, sb = int(op not in ('umulh', 'mulhu')), int(op in ('smulh', 'mulh'))
+        return [tag, f'@given {a}, {b}', f'@when {op} {a}, {a}, {b}',
+                f'@ensure {a} == high_product(old({a}), old({b}), {sa}, {sb})']
+    if arch == 'x64' and op == 'idiv':
+        extend, divisor = ('cdq', 'ecx') if w == 32 else ('cqo', 'rcx')
+        cast = 'asr(old({}) << 32, 32)' if w == 32 else 'old({})'
+        a, b = cast.format('rax'), cast.format('rcx')
+        mask = (1 << w)-1
+        # Exclude a zero divisor and the unrepresentable INT_MIN / -1.
+        return [tag, '@given rax, rcx, rdx', f'@assume (rcx & {mask:#x}) != 0',
+                f'@assume (((rax & {mask:#x}) ^ {1<<(w-1)}) | ((rcx & {mask:#x}) ^ {mask:#x})) != 0',
+                f'@when {extend}', f'@when idiv {divisor}',
+                f'@ensure rax == sdiv({a}, {b}) & {mask:#x}', f'@ensure rdx == srem({a}, {b}) & {mask:#x}']
+    if arch == 'x64' and op in ('mul', 'mulx'):
+        ax, cx, dx = ('eax', 'ecx', 'edx') if w == 32 else ('rax', 'rcx', 'rdx')
+        insn = f'mul {cx}' if op == 'mul' else f'mulx {dx}, {ax}, {cx}'
+        a = 'old(rax)' if op == 'mul' else 'old(rdx)'
+        prod = f'({a} & 0xffffffff) * (old(rcx) & 0xffffffff)'
+        hi = f'({prod}) >> 32' if w == 32 else f'high_product({a}, old(rcx), 0, 0)'
+        return [tag, '@given rax, rcx, rdx', f'@when {insn}',
+                f'@ensure rax == ({a} * old(rcx)) & {(1<<w)-1:#x}', f'@ensure rdx == {hi}']
+    return []
+
+
 def integer_properties(arch, head):
     """Keep the oracle independent of the meaning and encoding tables."""
     if '[' in head:
         return memory_properties(arch, head)
+    numeric = sampled_integer(arch, head) or numeric_properties(arch, head)
+    if numeric:
+        return numeric
     op = head.split()[0]
     width = 32 if ':wreg' in head or ':reg32' in head else 64
     if arch == 'rv64':

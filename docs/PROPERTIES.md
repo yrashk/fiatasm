@@ -92,7 +92,7 @@ The [checker](../tools/property_check.py) runs native properties on `x64`, `a64`
 
 ## Vary the instruction and observe its effects
 
-Use `@operand` to enumerate a finite list of assembly tokens. Every combination gets a separate trace, proof and set of generated values. Two operand names can refer to the same register. The checker initializes it once. For example, the following checks both distinct and aliased operands.
+Use `@operand` to enumerate a finite list of assembly tokens. Every combination gets a separate trace and set of generated values. Symbolic targets also get a proof per combination. Two operand names can refer to the same register. The checker initializes it once. For example, the following checks both distinct and aliased operands.
 
 ```fi
 @property operand_add
@@ -124,7 +124,7 @@ These checks compare final bytes and register values. The concrete meaning engin
 | Annotation | Effect |
 | --- | --- |
 | `@setup cf = 1` | Set x64 carry with STC before the sequence. Use 0 for CLC. |
-| `@exit taken` | End in a conditional branch to `taken`. Assert `taken == 1` for the jump and 0 for fallthrough, or compare it with a predicate. The default run requires both outcomes. |
+| `@exit taken` | End in a conditional branch to `taken`. Use `taken - $` for a relative displacement such as RV64 `c.beqz`. Assert `taken == 1` for the jump and 0 for fallthrough, or compare it with a predicate. The default run requires both outcomes. |
 | `@trap divide` | Expect one x64 instruction to raise SIGFPE in its own QEMU process and a divide trap in its meaning. There is no post-state assertion. |
 
 The [meaning checks](MEANINGS.md) exercise additional flags, control flow and traps.
@@ -157,7 +157,7 @@ Use one `@assume` per condition. These three lines allow exactly three values of
 
 The generator recognizes unsigned comparisons with integer literals (`<`, `<=`, `>`, `>=`, `==`) and alignment masks of the form `(x & mask) == 0` where the mask is one less than a power of two. It draws from the aligned values in the interval and shrinks their indices. Other predicates still filter candidates. A replay outside the domain fails.
 
-Z3 first checks that all assumptions can hold together. It then searches for a violation under those same assumptions. The proof covers every permitted input, including values the generator never drew. To set machine state such as carry, put an instruction that sets it in an earlier `@when`.
+For symbolic targets, Z3 first checks that all assumptions can hold together. It then searches for a violation under those same assumptions. The proof covers every permitted input, including values the generator never drew. To set machine state such as carry, put an instruction that sets it in an earlier `@when`.
 
 ## How replay and shrinking work
 
@@ -199,6 +199,24 @@ The same command checks handwritten native forms against LLVM. It enumerates eve
 
 ## Floating-point bit patterns
 
-Properties that name native floating-point or XMM registers also draw positive and negative zero, subnormals, infinities and quiet and signaling NaNs. The checker moves the bits through integer registers, so a comparison can detect a lost sign bit or a changed payload. These checks cover transfers and bit operations. They do not establish rounding behavior for floating-point arithmetic.
+Properties that name native floating-point or XMM registers also draw positive and negative zero, subnormals, infinities and quiet and signaling NaNs. The checker moves the bits through integer registers, so a comparison can detect a lost sign bit or a changed payload. Transfer and sign properties check exact bits. Arithmetic properties also test rounding on generated inputs.
 
 For example, `x64.movss_bits` loads two XMM registers, moves the low 32 bits and checks that bits 32 through 63 of the destination survive. `rv64-ext.unboxed_single` checks that reading an improperly boxed single through a sign-injection instruction yields a boxed canonical NaN. The RISC-V generator writes these properties next to their rules in `lib/gen/rv64-ext.fi`.
+
+## Check arithmetic on concrete inputs
+
+Use `concrete-x64`, `concrete-a64` or `concrete-rv64` when the oracle evaluates one input at a time. For example, this property on `addsd` moves two double-precision bit patterns into XMM registers and checks the sum.
+
+```fi
+@property extra_addsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when addsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
+```
+
+The runner compares QEMU and the C meaning engine bit for bit, including NaN payloads. It also checks each result against [an independent calculation](../tools/property_fp.py). Here Z3 evaluates a binary64 sum with rounding to nearest, ties to even. IEEE arithmetic leaves the NaN payload unspecified in Z3, so only the independent comparison uses `fp_canon`. Signed zeros remain distinct. The mode numbers are 0 for nearest even, 1 for toward zero, 2 for down, 3 for up and 4 for nearest with ties away from zero.
+
+The same concrete mode checks high products with arbitrary-precision integers, carryless products with shifts and XORs, and CRCs one bit at a time. The runner prints `concrete means only` for these sampled checks. They support assumptions, shrinking, replay and mutation audits. They give no universal proof. Use a normal native target whenever the symbolic engine can prove the assertion.

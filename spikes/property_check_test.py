@@ -150,6 +150,14 @@ def main():
     check_streams()
     check_domains()
     check_audit()
+    from property_fp import evaluate
+    # Halfway between 1 and its successor, nearest-even vs upward.
+    assert evaluate('add', 32, 0, 0x3f800000, 0x33800000) == 0x3f800000
+    assert evaluate('add', 32, 3, 0x3f800000, 0x33800000) == 0x3f800001
+    # (1 + 2^-23)(1 - 2^-23) - 1 would round to zero if split.
+    assert evaluate('fma', 32, 0, 0x3f800001, 0x3f7ffffe, 0xbf800000) == 0xa8800000
+    assert evaluate('to_rv', 32, 0, 32, 0, 0x7fc00000) == (1 << 64) - 1
+    assert evaluate('to_arm', 32, 0, 32, 0, 0x7fc00000) == 0
     with tempfile.TemporaryDirectory() as td:
         directory = Path(td)
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
@@ -157,6 +165,9 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi'):
             shutil.copy(LIB / name, directory)
+        # Machine and meaning agree on addition. A wrong oracle must still fail.
+        plant(directory, 'x64.extra_addsd', 'fp_add(64, 0, old(rax), old(rcx))',
+              'fp_sub(64, 0, old(rax), old(rcx))', 'plain: fp_canon', 'means: fp_canon')
         # Change only the tested displacement. Report stores use this helper too.
         plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
               '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')

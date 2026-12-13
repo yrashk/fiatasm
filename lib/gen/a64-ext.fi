@@ -276,6 +276,10 @@ means
     x30 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_32M_bitfield)"
+@property bfm_32 a64
+@given x0, x1
+@when bfm w1, w0, 5, 20
+@ensure x1 == (old(x1) & 0xffff0000) | ((old(x0) >> 5) & 65535)
 rule bfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
     assert immr < 32
@@ -291,6 +295,10 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_64M_bitfield)"
+@property bfm_64 a64
+@given x0, x1
+@when bfm x1, x0, 5, 20
+@ensure x1 == (old(x1) & 0xffffffffffff0000) | ((old(x0) >> 5) & 65535)
 rule bfm d:reg, n:reg, immr, imms
     assert immr >= 0
     assert immr < 64
@@ -986,6 +994,12 @@ means
     s2 = v2
 end
 @from "Arm ARM (A64 XML 2023-12), CCMN_reg (CCMN_32_condcmp_reg)"
+@property ccmn_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when ccmn w0, w1, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) + old(x1)) & 0xffffffff, 0, 1))
 rule ccmn n:wreg, m:wreg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -1014,6 +1028,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CCMN_reg (CCMN_64_condcmp_reg)"
+@property ccmn_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when ccmn x0, x1, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) + old(x1)) & 0xffffffffffffffff, 0, 1))
 rule ccmn n:reg, m:reg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -1042,6 +1062,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CCMP_reg (CCMP_32_condcmp_reg)"
+@property ccmp_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when ccmp w0, w1, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) - old(x1)) & 0xffffffff, 0, 1))
 rule ccmp n:wreg, m:wreg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -1070,6 +1096,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CCMP_reg (CCMP_64_condcmp_reg)"
+@property ccmp_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when ccmp x0, x1, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, select((old(x0) - old(x1)) & 0xffffffffffffffff, 0, 1))
 rule ccmp n:reg, m:reg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -1124,30 +1156,67 @@ means d = cpop(n)
 rule cnt d:reg, n:reg => emit 4, 0xDAC01C00 | d | (n << 5)
 means d = cpop(n)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32B_32C_dp_2src)"
+@property sampled_crc32b_64 concrete-a64
+@given x0, x1
+@when crc32b w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 8, 0xedb88320)
 rule crc32b d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04000 | d | (n << 5) | (m << 16)
 means d = crc32(0xEDB88320, n, m, 1)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32H_32C_dp_2src)"
+@property sampled_crc32h_64 concrete-a64
+@given x0, x1
+@when crc32h w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 16, 0xedb88320)
 rule crc32h d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04400 | d | (n << 5) | (m << 16)
 means d = crc32(0xEDB88320, n, m, 2)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32W_32C_dp_2src)"
+@property sampled_crc32w_64 concrete-a64
+@given x0, x1
+@when crc32w w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 32, 0xedb88320)
 rule crc32w d:wreg, n:wreg, m:wreg => emit 4, 0x1AC04800 | d | (n << 5) | (m << 16)
 means d = crc32(0xEDB88320, n, m, 4)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32X_64C_dp_2src)"
+@property sampled_crc32x_64 concrete-a64
+@given x0, x1
+@when crc32x w0, w0, x1
+@ensure x0 == crc(old(x0), old(x1), 64, 0xedb88320)
 rule crc32x d:wreg, n:wreg, m:reg => emit 4, 0x9AC04C00 | d | (n << 5) | (m << 16)
 means d = crc32(0xEDB88320, n, m, 8)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CB_32C_dp_2src)"
+@property sampled_crc32cb_64 concrete-a64
+@given x0, x1
+@when crc32cb w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 8, 0x82f63b78)
 rule crc32cb d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05000 | d | (n << 5) | (m << 16)
 means d = crc32(0x82F63B78, n, m, 1)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CH_32C_dp_2src)"
+@property sampled_crc32ch_64 concrete-a64
+@given x0, x1
+@when crc32ch w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 16, 0x82f63b78)
 rule crc32ch d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05400 | d | (n << 5) | (m << 16)
 means d = crc32(0x82F63B78, n, m, 2)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CW_32C_dp_2src)"
+@property sampled_crc32cw_64 concrete-a64
+@given x0, x1
+@when crc32cw w0, w0, w1
+@ensure x0 == crc(old(x0), old(x1), 32, 0x82f63b78)
 rule crc32cw d:wreg, n:wreg, m:wreg => emit 4, 0x1AC05800 | d | (n << 5) | (m << 16)
 means d = crc32(0x82F63B78, n, m, 4)
 @from "Arm ARM (A64 XML 2023-12), CRC32C (CRC32CX_64C_dp_2src)"
+@property sampled_crc32cx_64 concrete-a64
+@given x0, x1
+@when crc32cx w0, w0, x1
+@ensure x0 == crc(old(x0), old(x1), 64, 0x82f63b78)
 rule crc32cx d:wreg, n:wreg, m:reg => emit 4, 0x9AC05C00 | d | (n << 5) | (m << 16)
 means d = crc32(0x82F63B78, n, m, 8)
 @from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_32_condsel)"
+@property csel_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csel w2, w0, w1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffff
 rule csel d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
@@ -1164,6 +1233,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property csel_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csel x2, x0, x1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffffffffffff
 rule csel d:reg, n:reg, m:reg, cond
     assert cond >= 0
     assert cond < 16
@@ -1180,6 +1254,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_32_condsel)"
+@property csinc_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csinc w2, w0, w1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1) + 1) & 0xffffffff
 rule csinc d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
@@ -1196,6 +1275,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property csinc_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csinc x2, x0, x1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1) + 1) & 0xffffffffffffffff
 rule csinc d:reg, n:reg, m:reg, cond
     assert cond >= 0
     assert cond < 16
@@ -1212,6 +1296,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_32_condsel)"
+@property csinv_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csinv w2, w0, w1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -1 ^ old(x1)) & 0xffffffff
 rule csinv d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
@@ -1228,6 +1317,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSINV (CSINV_64_condsel)"
+@property csinv_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csinv x2, x0, x1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -1 ^ old(x1)) & 0xffffffffffffffff
 rule csinv d:reg, n:reg, m:reg, cond
     assert cond >= 0
     assert cond < 16
@@ -1244,6 +1338,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_32_condsel)"
+@property csneg_32 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csneg w2, w0, w1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -old(x1)) & 0xffffffff
 rule csneg d:wreg, n:wreg, m:wreg, cond
     assert cond >= 0
     assert cond < 16
@@ -1260,6 +1359,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSNEG (CSNEG_64_condsel)"
+@property csneg_64 a64
+@given x0, x1, x2
+@when cmp x0, x1
+@when csneg x2, x0, x1, 3
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), -old(x1)) & 0xffffffffffffffff
 rule csneg d:reg, n:reg, m:reg, cond
     assert cond >= 0
     assert cond < 16
@@ -5278,6 +5382,13 @@ means
     d = (lshr(x, 16) & 0xffff0000ffff) | ((x & 0xffff0000ffff) << 16)
 end
 @from "Arm ARM (A64 XML 2023-12), RMIF (RMIF_only_rmif)"
+@property rmif_64 a64
+@given x0, x1, x2
+@when rmif x0, 7, 15
+@when cset.eq x1
+@when cset.hs x2
+@ensure x1 == (old(x0) >> 9) & 1
+@ensure x2 == (old(x0) >> 8) & 1
 rule rmif n:reg, sh, mask
     assert sh >= 0
     assert sh < 64
@@ -5407,6 +5518,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SETF (SETF8_only_setf)"
+@property setf8_32 a64
+@given x0, x1, x2
+@when setf8 w0
+@when cset.eq x1
+@when cset.lt x2
+@ensure x1 == select(old(x0) & 255, 0, 1)
+@ensure x2 == (old(x0) >> 8) & 1
 rule setf8 n:wreg => emit 4, 0x3A00080D | (n << 5)
 means
     nf = lshr(n, 7) & 1
@@ -5414,6 +5532,13 @@ means
     vf = (lshr(n, 8) ^ lshr(n, 7)) & 1
 end
 @from "Arm ARM (A64 XML 2023-12), SETF (SETF16_only_setf)"
+@property setf16_32 a64
+@given x0, x1, x2
+@when setf16 w0
+@when cset.eq x1
+@when cset.lt x2
+@ensure x1 == select(old(x0) & 65535, 0, 1)
+@ensure x2 == (old(x0) >> 16) & 1
 rule setf16 n:wreg => emit 4, 0x3A00480D | (n << 5)
 means
     nf = lshr(n, 15) & 1
@@ -5479,6 +5604,10 @@ end
 rule smsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B208000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a - sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMULH (SMULH_64_dp_3src)"
+@property sampled_smulh_64 concrete-a64
+@given x0, x1
+@when smulh x0, x0, x1
+@ensure x0 == high_product(old(x0), old(x1), 1, 1)
 rule smulh d:reg, n:reg, m:reg => emit 4, 0x9B407C00 | d | (n << 5) | (m << 16)
 means d = mulh(n, m)
 @from "Arm ARM (A64 XML 2023-12), STLR (STLR_SL32_ldstord)"
@@ -6393,6 +6522,10 @@ means
     t = v
 end
 @from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_32M_bitfield)"
+@property ubfm_32 a64
+@given x0, x1
+@when ubfm w1, w0, 5, 20
+@ensure x1 == ((old(x0) >> 5) & 65535)
 rule ubfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
     assert immr < 32
@@ -6408,6 +6541,10 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
+@property ubfm_64 a64
+@given x0, x1
+@when ubfm x1, x0, 5, 20
+@ensure x1 == ((old(x0) >> 5) & 65535)
 rule ubfm d:reg, n:reg, immr, imms
     assert immr >= 0
     assert immr < 64
@@ -6480,6 +6617,10 @@ end
 rule umsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA08000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a - n * m
 @from "Arm ARM (A64 XML 2023-12), UMULH (UMULH_64_dp_3src)"
+@property sampled_umulh_64 concrete-a64
+@given x0, x1
+@when umulh x0, x0, x1
+@ensure x0 == high_product(old(x0), old(x1), 0, 0)
 rule umulh d:reg, n:reg, m:reg => emit 4, 0x9BC07C00 | d | (n << 5) | (m << 16)
 means d = mulhu(n, m)
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACD_64Z_dp_1src)"
@@ -6495,6 +6636,14 @@ means x30 = undefined
 ; ---- A64 Scalar Floating-Point Extensions ----
 
 @from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_S_floatccmp)"
+@property numeric_fccmp_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fccmp f17, f18, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(32, 0, old(x0), old(x1)))
 rule fccmp n:sreg, m:sreg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -6540,6 +6689,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_D_floatccmp)"
+@property numeric_fccmp_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fccmp d17, d18, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(64, 0, old(x0), old(x1)))
 rule fccmp n:freg, m:freg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -6585,6 +6742,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_S_floatccmp)"
+@property numeric_fccmpe_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fccmpe f17, f18, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(32, 0, old(x0), old(x1)))
 rule fccmpe n:sreg, m:sreg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -6630,6 +6795,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCCMPE_float (FCCMPE_D_floatccmp)"
+@property numeric_fccmpe_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fccmpe d17, d18, 0, 2
+@when cset.eq x2
+@ensure x2 == select(sltu(old(x0), old(x1)), 0, fp_eq(64, 0, old(x0), old(x1)))
 rule fccmpe n:freg, m:freg, nzcv, cond
     assert nzcv >= 0
     assert nzcv < 16
@@ -6675,6 +6848,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_S_floatsel)"
+@property numeric_fcsel_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fcsel f19, f17, f18, 3
+@when fmov x2, d19
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffff
 rule fcsel d:sreg, n:sreg, m:sreg, cond
     assert cond >= 0
     assert cond < 16
@@ -6691,6 +6872,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_D_floatsel)"
+@property numeric_fcsel_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when cmp x0, x1
+@when fcsel d19, d17, d18, 3
+@when fmov x2, d19
+@ensure x2 == select(sltu(old(x0), old(x1)), old(x0), old(x1)) & 0xffffffffffffffff
 rule fcsel d:freg, n:freg, m:freg, cond
     assert cond >= 0
     assert cond < 16
@@ -6707,6 +6896,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32S_float2int)"
+@property numeric_fcvtas_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtas w0, f17
+@ensure x0 == fp_to_arm(32, 4, 32, 1, old(x0))
 rule fcvtas d:wreg, n:sreg => emit 4, 0x1E240000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6716,6 +6910,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_64S_float2int)"
+@property numeric_fcvtas_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtas x0, f17
+@ensure x0 == fp_to_arm(32, 4, 64, 1, old(x0))
 rule fcvtas d:reg, n:sreg => emit 4, 0x9E240000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6725,6 +6924,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_32D_float2int)"
+@property numeric_fcvtas_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtas w0, d17
+@ensure x0 == fp_to_arm(64, 4, 32, 1, old(x0))
 rule fcvtas d:wreg, n:freg => emit 4, 0x1E640000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6734,6 +6938,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAS_float (FCVTAS_64D_float2int)"
+@property numeric_fcvtas_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtas x0, d17
+@ensure x0 == fp_to_arm(64, 4, 64, 1, old(x0))
 rule fcvtas d:reg, n:freg => emit 4, 0x9E640000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6743,6 +6952,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_32S_float2int)"
+@property numeric_fcvtau_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtau w0, f17
+@ensure x0 == fp_to_arm(32, 4, 32, 0, old(x0))
 rule fcvtau d:wreg, n:sreg => emit 4, 0x1E250000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6752,6 +6966,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_64S_float2int)"
+@property numeric_fcvtau_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtau x0, f17
+@ensure x0 == fp_to_arm(32, 4, 64, 0, old(x0))
 rule fcvtau d:reg, n:sreg => emit 4, 0x9E250000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6761,6 +6980,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_32D_float2int)"
+@property numeric_fcvtau_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtau w0, d17
+@ensure x0 == fp_to_arm(64, 4, 32, 0, old(x0))
 rule fcvtau d:wreg, n:freg => emit 4, 0x1E650000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6770,6 +6994,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTAU_float (FCVTAU_64D_float2int)"
+@property numeric_fcvtau_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtau x0, d17
+@ensure x0 == fp_to_arm(64, 4, 64, 0, old(x0))
 rule fcvtau d:reg, n:freg => emit 4, 0x9E650000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6779,6 +7008,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_32S_float2int)"
+@property numeric_fcvtms_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtms w0, f17
+@ensure x0 == fp_to_arm(32, 2, 32, 1, old(x0))
 rule fcvtms d:wreg, n:sreg => emit 4, 0x1E300000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6788,6 +7022,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_64S_float2int)"
+@property numeric_fcvtms_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtms x0, f17
+@ensure x0 == fp_to_arm(32, 2, 64, 1, old(x0))
 rule fcvtms d:reg, n:sreg => emit 4, 0x9E300000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6797,6 +7036,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_32D_float2int)"
+@property numeric_fcvtms_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtms w0, d17
+@ensure x0 == fp_to_arm(64, 2, 32, 1, old(x0))
 rule fcvtms d:wreg, n:freg => emit 4, 0x1E700000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6806,6 +7050,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMS_float (FCVTMS_64D_float2int)"
+@property numeric_fcvtms_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtms x0, d17
+@ensure x0 == fp_to_arm(64, 2, 64, 1, old(x0))
 rule fcvtms d:reg, n:freg => emit 4, 0x9E700000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6815,6 +7064,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_32S_float2int)"
+@property numeric_fcvtmu_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtmu w0, f17
+@ensure x0 == fp_to_arm(32, 2, 32, 0, old(x0))
 rule fcvtmu d:wreg, n:sreg => emit 4, 0x1E310000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6824,6 +7078,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_64S_float2int)"
+@property numeric_fcvtmu_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtmu x0, f17
+@ensure x0 == fp_to_arm(32, 2, 64, 0, old(x0))
 rule fcvtmu d:reg, n:sreg => emit 4, 0x9E310000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6833,6 +7092,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_32D_float2int)"
+@property numeric_fcvtmu_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtmu w0, d17
+@ensure x0 == fp_to_arm(64, 2, 32, 0, old(x0))
 rule fcvtmu d:wreg, n:freg => emit 4, 0x1E710000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6842,6 +7106,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTMU_float (FCVTMU_64D_float2int)"
+@property numeric_fcvtmu_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtmu x0, d17
+@ensure x0 == fp_to_arm(64, 2, 64, 0, old(x0))
 rule fcvtmu d:reg, n:freg => emit 4, 0x9E710000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6851,6 +7120,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_32S_float2int)"
+@property numeric_fcvtns_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtns w0, f17
+@ensure x0 == fp_to_arm(32, 0, 32, 1, old(x0))
 rule fcvtns d:wreg, n:sreg => emit 4, 0x1E200000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6860,6 +7134,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_64S_float2int)"
+@property numeric_fcvtns_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtns x0, f17
+@ensure x0 == fp_to_arm(32, 0, 64, 1, old(x0))
 rule fcvtns d:reg, n:sreg => emit 4, 0x9E200000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6869,6 +7148,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_32D_float2int)"
+@property numeric_fcvtns_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtns w0, d17
+@ensure x0 == fp_to_arm(64, 0, 32, 1, old(x0))
 rule fcvtns d:wreg, n:freg => emit 4, 0x1E600000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6878,6 +7162,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNS_float (FCVTNS_64D_float2int)"
+@property numeric_fcvtns_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtns x0, d17
+@ensure x0 == fp_to_arm(64, 0, 64, 1, old(x0))
 rule fcvtns d:reg, n:freg => emit 4, 0x9E600000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6887,6 +7176,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_32S_float2int)"
+@property numeric_fcvtnu_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtnu w0, f17
+@ensure x0 == fp_to_arm(32, 0, 32, 0, old(x0))
 rule fcvtnu d:wreg, n:sreg => emit 4, 0x1E210000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6896,6 +7190,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_64S_float2int)"
+@property numeric_fcvtnu_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtnu x0, f17
+@ensure x0 == fp_to_arm(32, 0, 64, 0, old(x0))
 rule fcvtnu d:reg, n:sreg => emit 4, 0x9E210000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6905,6 +7204,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_32D_float2int)"
+@property numeric_fcvtnu_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtnu w0, d17
+@ensure x0 == fp_to_arm(64, 0, 32, 0, old(x0))
 rule fcvtnu d:wreg, n:freg => emit 4, 0x1E610000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6914,6 +7218,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTNU_float (FCVTNU_64D_float2int)"
+@property numeric_fcvtnu_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtnu x0, d17
+@ensure x0 == fp_to_arm(64, 0, 64, 0, old(x0))
 rule fcvtnu d:reg, n:freg => emit 4, 0x9E610000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6923,6 +7232,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_32S_float2int)"
+@property numeric_fcvtps_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtps w0, f17
+@ensure x0 == fp_to_arm(32, 3, 32, 1, old(x0))
 rule fcvtps d:wreg, n:sreg => emit 4, 0x1E280000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6932,6 +7246,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_64S_float2int)"
+@property numeric_fcvtps_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtps x0, f17
+@ensure x0 == fp_to_arm(32, 3, 64, 1, old(x0))
 rule fcvtps d:reg, n:sreg => emit 4, 0x9E280000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6941,6 +7260,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_32D_float2int)"
+@property numeric_fcvtps_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtps w0, d17
+@ensure x0 == fp_to_arm(64, 3, 32, 1, old(x0))
 rule fcvtps d:wreg, n:freg => emit 4, 0x1E680000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6950,6 +7274,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPS_float (FCVTPS_64D_float2int)"
+@property numeric_fcvtps_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtps x0, d17
+@ensure x0 == fp_to_arm(64, 3, 64, 1, old(x0))
 rule fcvtps d:reg, n:freg => emit 4, 0x9E680000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6959,6 +7288,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_32S_float2int)"
+@property numeric_fcvtpu_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtpu w0, f17
+@ensure x0 == fp_to_arm(32, 3, 32, 0, old(x0))
 rule fcvtpu d:wreg, n:sreg => emit 4, 0x1E290000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6968,6 +7302,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_64S_float2int)"
+@property numeric_fcvtpu_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtpu x0, f17
+@ensure x0 == fp_to_arm(32, 3, 64, 0, old(x0))
 rule fcvtpu d:reg, n:sreg => emit 4, 0x9E290000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -6977,6 +7316,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_32D_float2int)"
+@property numeric_fcvtpu_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtpu w0, d17
+@ensure x0 == fp_to_arm(64, 3, 32, 0, old(x0))
 rule fcvtpu d:wreg, n:freg => emit 4, 0x1E690000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6986,6 +7330,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTPU_float (FCVTPU_64D_float2int)"
+@property numeric_fcvtpu_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtpu x0, d17
+@ensure x0 == fp_to_arm(64, 3, 64, 0, old(x0))
 rule fcvtpu d:reg, n:freg => emit 4, 0x9E690000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -6995,6 +7344,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_32S_float2int)"
+@property numeric_fcvtzu_32_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtzu w0, f17
+@ensure x0 == fp_to_arm(32, 1, 32, 0, old(x0))
 rule fcvtzu d:wreg, n:sreg => emit 4, 0x1E390000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7004,6 +7358,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_64S_float2int)"
+@property numeric_fcvtzu_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtzu x0, f17
+@ensure x0 == fp_to_arm(32, 1, 64, 0, old(x0))
 rule fcvtzu d:reg, n:sreg => emit 4, 0x9E390000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7013,6 +7372,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_32D_float2int)"
+@property numeric_fcvtzu_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtzu w0, d17
+@ensure x0 == fp_to_arm(64, 1, 32, 0, old(x0))
 rule fcvtzu d:wreg, n:freg => emit 4, 0x1E790000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7022,6 +7386,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_64D_float2int)"
+@property numeric_fcvtzu_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtzu x0, d17
+@ensure x0 == fp_to_arm(64, 1, 64, 0, old(x0))
 rule fcvtzu d:reg, n:freg => emit 4, 0x9E790000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7031,6 +7400,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FJCVTZS (FJCVTZS_32D_float2int)"
+@property numeric_fjcvtzs_64_32 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fjcvtzs w0, d17
+@ensure x0 == fp_to_js(64, 1, 32, 1, old(x0))
 rule fjcvtzs d:wreg, n:freg => emit 4, 0x1E7E0000 | d | (n << 5)
 means
     r = fjcvt(64, n)
@@ -7041,6 +7415,14 @@ means
     vf = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FMADD_float (FMADD_S_floatdp3)"
+@property numeric_fmadd_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fmadd f20, f17, f18, f19
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_fma(32, 0, old(x0), old(x1), old(x2))
 rule fmadd d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F000000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n
@@ -7076,6 +7458,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMADD_float (FMADD_D_floatdp3)"
+@property numeric_fmadd_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fmadd d20, d17, d18, d19
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_fma(64, 0, old(x0), old(x1), old(x2))
 rule fmadd d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F400000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n
@@ -7111,6 +7501,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_S_floatdp2)"
+@property numeric_fmax_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmax f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_max(32, 0, old(x0), old(x1))
 rule fmax d:sreg, n:sreg, m:sreg => emit 4, 0x1E204800 | d | (n << 5) | (m << 16)
 means
     if fisnan(32, n) | fisnan(32, m)
@@ -7120,6 +7517,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMAX_float (FMAX_D_floatdp2)"
+@property numeric_fmax_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmax d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_max(64, 0, old(x0), old(x1))
 rule fmax d:freg, n:freg, m:freg => emit 4, 0x1E604800 | d | (n << 5) | (m << 16)
 means
     if fisnan(64, n) | fisnan(64, m)
@@ -7129,6 +7533,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_S_floatdp2)"
+@property numeric_fmaxnm_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmaxnm f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_arm_max(32, 0, old(x0), old(x1))
 rule fmaxnm d:sreg, n:sreg, m:sreg => emit 4, 0x1E206800 | d | (n << 5) | (m << 16)
 means
     if fissnan(32, n) | fissnan(32, m) | (fisnan(32, n) & fisnan(32, m))
@@ -7138,6 +7549,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMAXNM_float (FMAXNM_D_floatdp2)"
+@property numeric_fmaxnm_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmaxnm d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_arm_max(64, 0, old(x0), old(x1))
 rule fmaxnm d:freg, n:freg, m:freg => emit 4, 0x1E606800 | d | (n << 5) | (m << 16)
 means
     if fissnan(64, n) | fissnan(64, m) | (fisnan(64, n) & fisnan(64, m))
@@ -7147,6 +7565,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_S_floatdp2)"
+@property numeric_fmin_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmin f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_min(32, 0, old(x0), old(x1))
 rule fmin d:sreg, n:sreg, m:sreg => emit 4, 0x1E205800 | d | (n << 5) | (m << 16)
 means
     if fisnan(32, n) | fisnan(32, m)
@@ -7156,6 +7581,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMIN_float (FMIN_D_floatdp2)"
+@property numeric_fmin_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmin d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_min(64, 0, old(x0), old(x1))
 rule fmin d:freg, n:freg, m:freg => emit 4, 0x1E605800 | d | (n << 5) | (m << 16)
 means
     if fisnan(64, n) | fisnan(64, m)
@@ -7165,6 +7597,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_S_floatdp2)"
+@property numeric_fminnm_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fminnm f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_arm_min(32, 0, old(x0), old(x1))
 rule fminnm d:sreg, n:sreg, m:sreg => emit 4, 0x1E207800 | d | (n << 5) | (m << 16)
 means
     if fissnan(32, n) | fissnan(32, m) | (fisnan(32, n) & fisnan(32, m))
@@ -7174,6 +7613,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMINNM_float (FMINNM_D_floatdp2)"
+@property numeric_fminnm_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fminnm d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_arm_min(64, 0, old(x0), old(x1))
 rule fminnm d:freg, n:freg, m:freg => emit 4, 0x1E607800 | d | (n << 5) | (m << 16)
 means
     if fissnan(64, n) | fissnan(64, m) | (fisnan(64, n) & fisnan(64, m))
@@ -7183,6 +7629,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_S_floatdp3)"
+@property numeric_fmsub_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fmsub f20, f17, f18, f19
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_fma(32, 0, old(x0) ^ 0x80000000, old(x1), old(x2))
 rule fmsub d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F008000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n ^ 0x80000000
@@ -7218,6 +7672,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_D_floatdp3)"
+@property numeric_fmsub_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fmsub d20, d17, d18, d19
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_fma(64, 0, old(x0) ^ 0x8000000000000000, old(x1), old(x2))
 rule fmsub d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F408000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n ^ 0x8000000000000000
@@ -7253,6 +7715,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_S_floatdp3)"
+@property numeric_fnmadd_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fnmadd f20, f17, f18, f19
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_fma(32, 0, old(x0) ^ 0x80000000, old(x1), old(x2) ^ 0x80000000)
 rule fnmadd d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F200000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n ^ 0x80000000
@@ -7288,6 +7758,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_D_floatdp3)"
+@property numeric_fnmadd_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fnmadd d20, d17, d18, d19
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_fma(64, 0, old(x0) ^ 0x8000000000000000, old(x1), old(x2) ^ 0x8000000000000000)
 rule fnmadd d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F600000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n ^ 0x8000000000000000
@@ -7323,6 +7801,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_S_floatdp3)"
+@property numeric_fnmsub_32_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fnmsub f20, f17, f18, f19
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_fma(32, 0, old(x0), old(x1), old(x2) ^ 0x80000000)
 rule fnmsub d:sreg, n:sreg, m:sreg, a:sreg => emit 4, 0x1F208000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n
@@ -7358,6 +7844,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMSUB_float (FNMSUB_D_floatdp3)"
+@property numeric_fnmsub_64_64 concrete-a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmov d19, x2
+@when fnmsub d20, d17, d18, d19
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_fma(64, 0, old(x0), old(x1), old(x2) ^ 0x8000000000000000)
 rule fnmsub d:freg, n:freg, m:freg, a:freg => emit 4, 0x1F608000 | d | (n << 5) | (m << 16) | (a << 10)
 means
     x = n
@@ -7393,6 +7887,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_S_floatdp2)"
+@property numeric_fnmul_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fnmul f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_mul(32, 0, old(x0) ^ 0x80000000, old(x1))
 rule fnmul d:sreg, n:sreg, m:sreg => emit 4, 0x1E208800 | d | (n << 5) | (m << 16)
 means
     if fisnan(32, n) | fisnan(32, m)
@@ -7402,6 +7903,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FNMUL_float (FNMUL_D_floatdp2)"
+@property numeric_fnmul_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fnmul d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_mul(64, 0, old(x0) ^ 0x8000000000000000, old(x1))
 rule fnmul d:freg, n:freg, m:freg => emit 4, 0x1E608800 | d | (n << 5) | (m << 16)
 means
     if fisnan(64, n) | fisnan(64, m)
@@ -7411,6 +7919,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_S_floatdp1)"
+@property numeric_frint32x_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint32x f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 32)
 rule frint32x d:sreg, n:sreg => emit 4, 0x1E28C000 | d | (n << 5)
 means
     r = frint(32, n, 0)
@@ -7421,6 +7935,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32X_float (FRINT32X_D_floatdp1)"
+@property numeric_frint32x_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint32x d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 32)
 rule frint32x d:freg, n:freg => emit 4, 0x1E68C000 | d | (n << 5)
 means
     r = frint(64, n, 0)
@@ -7431,6 +7951,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_S_floatdp1)"
+@property numeric_frint32z_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint32z f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 1, old(x0), 32)
 rule frint32z d:sreg, n:sreg => emit 4, 0x1E284000 | d | (n << 5)
 means
     r = frint(32, n, 1)
@@ -7441,6 +7967,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT32Z_float (FRINT32Z_D_floatdp1)"
+@property numeric_frint32z_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint32z d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 1, old(x0), 32)
 rule frint32z d:freg, n:freg => emit 4, 0x1E684000 | d | (n << 5)
 means
     r = frint(64, n, 1)
@@ -7451,6 +7983,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_S_floatdp1)"
+@property numeric_frint64x_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint64x f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 64)
 rule frint64x d:sreg, n:sreg => emit 4, 0x1E29C000 | d | (n << 5)
 means
     r = frint(32, n, 0)
@@ -7461,6 +7999,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64X_float (FRINT64X_D_floatdp1)"
+@property numeric_frint64x_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint64x d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 64)
 rule frint64x d:freg, n:freg => emit 4, 0x1E69C000 | d | (n << 5)
 means
     r = frint(64, n, 0)
@@ -7471,6 +8015,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_S_floatdp1)"
+@property numeric_frint64z_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint64z f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 1, old(x0), 64)
 rule frint64z d:sreg, n:sreg => emit 4, 0x1E294000 | d | (n << 5)
 means
     r = frint(32, n, 1)
@@ -7481,6 +8031,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINT64Z_float (FRINT64Z_D_floatdp1)"
+@property numeric_frint64z_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frint64z d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 1, old(x0), 64)
 rule frint64z d:freg, n:freg => emit 4, 0x1E694000 | d | (n << 5)
 means
     r = frint(64, n, 1)
@@ -7491,57 +8047,161 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_S_floatdp1)"
+@property numeric_frinta_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frinta f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 4, old(x0), 0)
 rule frinta d:sreg, n:sreg => emit 4, 0x1E264000 | d | (n << 5)
 means d = frint(32, n, 4)
 @from "Arm ARM (A64 XML 2023-12), FRINTA_float (FRINTA_D_floatdp1)"
+@property numeric_frinta_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frinta d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 4, old(x0), 0)
 rule frinta d:freg, n:freg => emit 4, 0x1E664000 | d | (n << 5)
 means d = frint(64, n, 4)
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_S_floatdp1)"
+@property numeric_frinti_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frinti f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frinti d:sreg, n:sreg => emit 4, 0x1E27C000 | d | (n << 5)
 means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTI_float (FRINTI_D_floatdp1)"
+@property numeric_frinti_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frinti d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frinti d:freg, n:freg => emit 4, 0x1E67C000 | d | (n << 5)
 means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_S_floatdp1)"
+@property numeric_frintm_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintm f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 2, old(x0), 0)
 rule frintm d:sreg, n:sreg => emit 4, 0x1E254000 | d | (n << 5)
 means d = frint(32, n, 2)
 @from "Arm ARM (A64 XML 2023-12), FRINTM_float (FRINTM_D_floatdp1)"
+@property numeric_frintm_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintm d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 2, old(x0), 0)
 rule frintm d:freg, n:freg => emit 4, 0x1E654000 | d | (n << 5)
 means d = frint(64, n, 2)
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_S_floatdp1)"
+@property numeric_frintn_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintn f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frintn d:sreg, n:sreg => emit 4, 0x1E244000 | d | (n << 5)
 means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTN_float (FRINTN_D_floatdp1)"
+@property numeric_frintn_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintn d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frintn d:freg, n:freg => emit 4, 0x1E644000 | d | (n << 5)
 means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_S_floatdp1)"
+@property numeric_frintp_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintp f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 3, old(x0), 0)
 rule frintp d:sreg, n:sreg => emit 4, 0x1E24C000 | d | (n << 5)
 means d = frint(32, n, 3)
 @from "Arm ARM (A64 XML 2023-12), FRINTP_float (FRINTP_D_floatdp1)"
+@property numeric_frintp_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintp d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 3, old(x0), 0)
 rule frintp d:freg, n:freg => emit 4, 0x1E64C000 | d | (n << 5)
 means d = frint(64, n, 3)
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_S_floatdp1)"
+@property numeric_frintx_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintx f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 0, old(x0), 0)
 rule frintx d:sreg, n:sreg => emit 4, 0x1E274000 | d | (n << 5)
 means d = frint(32, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTX_float (FRINTX_D_floatdp1)"
+@property numeric_frintx_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintx d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 0, old(x0), 0)
 rule frintx d:freg, n:freg => emit 4, 0x1E674000 | d | (n << 5)
 means d = frint(64, n, 0)
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_S_floatdp1)"
+@property numeric_frintz_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintz f18, f17
+@when fmov x0, d18
+@ensure fp_canon(32, x0) == fp_round(32, 1, old(x0), 0)
 rule frintz d:sreg, n:sreg => emit 4, 0x1E25C000 | d | (n << 5)
 means d = frint(32, n, 1)
 @from "Arm ARM (A64 XML 2023-12), FRINTZ_float (FRINTZ_D_floatdp1)"
+@property numeric_frintz_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when frintz d18, d17
+@when fmov x0, d18
+@ensure fp_canon(64, x0) == fp_round(64, 1, old(x0), 0)
 rule frintz d:freg, n:freg => emit 4, 0x1E65C000 | d | (n << 5)
 means d = frint(64, n, 1)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S32_float2int)"
+@property numeric_ucvtf_32_32 concrete-a64
+@given x0
+@when ucvtf f17, w0
+@when fmov x0, d17
+@ensure x0 == fp_from_int(32, 0, 32, 0, old(x0))
 rule ucvtf d:sreg, n:wreg => emit 4, 0x1E230000 | d | (n << 5)
 means d = i2f(32, n, 32, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D32_float2int)"
+@property numeric_ucvtf_64_32 concrete-a64
+@given x0
+@when ucvtf d17, w0
+@when fmov x0, d17
+@ensure x0 == fp_from_int(64, 0, 32, 0, old(x0))
 rule ucvtf d:freg, n:wreg => emit 4, 0x1E630000 | d | (n << 5)
 means d = i2f(64, n, 32, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S64_float2int)"
+@property numeric_ucvtf_32_64 concrete-a64
+@given x0
+@when ucvtf f17, x0
+@when fmov x0, d17
+@ensure x0 == fp_from_int(32, 0, 64, 0, old(x0))
 rule ucvtf d:sreg, n:reg => emit 4, 0x9E230000 | d | (n << 5)
 means d = i2f(32, n, 64, 0, 0)
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_D64_float2int)"
+@property numeric_ucvtf_64_64 concrete-a64
+@given x0
+@when ucvtf d17, x0
+@when fmov x0, d17
+@ensure x0 == fp_from_int(64, 0, 64, 0, old(x0))
 rule ucvtf d:freg, n:reg => emit 4, 0x9E630000 | d | (n << 5)
 means d = i2f(64, n, 64, 0, 0)
 
@@ -7565,6 +8225,12 @@ rule brk imm
 end
 means trap "brk"
 @from "Arm ARM (A64 XML 2023-12), CFINV (CFINV_M_pstate)"
+@property cfinv_64 a64
+@given x0, x1
+@when cmp x0, x1
+@when cfinv
+@when cset.hs x1
+@ensure x1 == sltu(old(x0), old(x1))
 rule cfinv => emit 4, 0xD500401F
 means cf = !cf
 @from "Arm ARM (A64 XML 2023-12), CLREX (CLREX_BN_barriers)"
