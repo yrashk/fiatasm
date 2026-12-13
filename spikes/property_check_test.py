@@ -165,6 +165,9 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi'):
             shutil.copy(LIB / name, directory)
+        vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
+        plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
+              vector_add.replace('4E20', '6E20'), 'bytes: little == reference')
         # A scalar add lets 0xff + 1 corrupt the next byte.
         packed = ('partial = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)\n'
                   '    o0 = partial ^ ((o1 ^ o2) & 0x8080808080808080)')

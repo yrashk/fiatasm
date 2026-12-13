@@ -169,3 +169,5 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 - **Learn the ISA databases with a compiled port first.** On `lib/{rv64,a64,x64}.fi` the C, C++, Rust and TypeScript ports take 2–16 minutes each; the Python reference takes about an hour for rv64 alone under load. Settle design questions (here, which biases to try) on the C port's databases and `ruledb_check --lib --db`. The reference learns `tests/ruledb/mini.fi` only (owner decision during `#142`); its ISA encoders are checked on the C port's databases.
   - Learned during `#142`.
+
+- **Run `make lexer` when a generated library grows substantially.** Inline properties pushed the SIMD source past 1 MiB. The two lexer fixtures reported different hashes because they stopped on short input buffers (#212). Check the read limit and token counts before debugging token classification. Both fixtures now fail above 4 MiB.

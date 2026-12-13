@@ -1146,6 +1146,22 @@ def arm_word_property(head):
 
 def control_properties(arch, head):
     op = head.split()[0]
+    if arch == 'a64' and op in ('sys', 'sysl', 'mrs', 'msr'):
+        system = op in ('sys', 'sysl')
+        names = ['rt', 'op1', 'cn', 'cm', 'op2']
+        guards = ['rt < 31', 'op1 < 8', 'cn < 16', 'cm < 16', 'op2 < 8']
+        fiat = '{op1}, {cn}, {cm}, {op2}'
+        llvm = '#{op1}, c{cn}, c{cm}, #{op2}'
+        if not system:
+            names.append('op0')
+            guards += ['op0 >= 2', 'op0 < 4']
+            fiat = '{op0}, ' + fiat
+            llvm = 's{op0}_{op1}_c{cn}_c{cm}_{op2}'
+        def statement(args):
+            return op + ' ' + ('x{rt}, ' + args if op in ('mrs', 'sysl') else args + ', x{rt}')
+        return [f'@property llvm_{op} bytes', '@given ' + ', '.join(n+':u8' for n in names),
+                *['@assume ' + g for g in guards], '@when ' + statement(fiat),
+                '@oracle llvm-a64 ' + statement(llvm), '@ensure size == 4', '@ensure little == reference']
     if arch == 'a64' and (encoding := arm_word_property(head)):
         return encoding
     # Independent little-endian fixtures from llvm-mc -show-encoding.
@@ -2212,6 +2228,37 @@ def generate_rv64(cache_dir, online=False):
     return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}, 'rv64'), total_mnems, total_rules, test_cases
 
 
+def rv_vector_property(op, fiat, llvm):
+    # Give the three operands disjoint banks. Whole-register transfers must
+    # also start at a multiple of their register group size.
+    regs = re.findall(r'\b[vfx]\d+\b', fiat)
+    slots, guards = {}, []
+    group = re.match(r'v(?:mv|l|s)([1248])(?:r|re)', op)
+    for i, reg in enumerate(regs):
+        name = f'n{i}'
+        if reg.startswith('v'):
+            slots[reg] = f'v{{{name}+{8*(i+1)}}}'
+            guards.append(f'@assume {name} < 8')
+            if group and int(group[1]) > 1:
+                guards.append(f'@assume ({name} & {int(group[1])-1}) == 0')
+        else:
+            slots[reg] = reg[0] + '{' + name + '}'
+            guards.append(f'@assume {name} < 32')
+    def expand(stmt):
+        return re.sub(r'\b[vfx]\d+\b', lambda m: slots.get(m[0], m[0]), stmt)
+    names = [f'n{i}:u8' for i in range(len(regs))]
+    fiat, llvm = expand(fiat), expand(llvm)
+    if fiat.endswith((', -3', ', 5')) or op == 'vsetivli':
+        old = '4' if op == 'vsetivli' else fiat.split()[-1]
+        names.append('k:u8')
+        guards.append('@assume k < 32')
+        imm = '({k} - 16)' if old == '-3' else '{k}'
+        fiat, llvm = (stmt.replace(', ' + old, ', ' + imm) for stmt in (fiat, llvm))
+    return [f"@property llvm_{op.replace('.', '_')} bytes", '@given ' + ', '.join(names),
+            *guards, '@when ' + fiat, '@oracle llvm-rv64 ' + llvm,
+            '@ensure size == 4', '@ensure little == reference']
+
+
 def generate_rv64_vec(cache_dir, online=False):
     """Generate RVV 1.0 vector extension rules (`lib/gen/rv64-vec.fi`) from `rv_v`."""
     lut = _parse_rv_arg_lut(cache_dir, online=online)
@@ -2274,6 +2321,7 @@ def generate_rv64_vec(cache_dir, online=False):
         def emit_v(pat, asserts, parts, fiat_s, gas_s):
             nonlocal total_rules
             out.append(f'@from "{from_str}"')
+            out.extend(rv_vector_property(mnem, fiat_s, gas_s))
             expr = ' | '.join([f'0x{base_word:08X}'] + parts) if parts else f'0x{base_word:08X}'
             if not asserts:
                 out.append(f'rule {mnem} {pat} => emit 4, {expr}')
@@ -3189,33 +3237,122 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
     return None
 
 
+def neon_lanes(op, width):
+    """Return packed meaning statements and independent per-lane assertions."""
+    count = 64 // width
+    mask = (1 << width) - 1
+    # The reference rearranges lists of lanes. The meaning indexes the original
+    # registers directly, so a wrong half or stride is visible to the proof.
+    sources = [[f'((old(x{r}) >> {i*width}) & {mask:#x})' for i in range(count)]
+               for r in (0, 1)]
+    a, b = sources
+    pair = op in ('addp', 'sminp', 'smaxp', 'uminp', 'umaxp')
+    if pair:
+        a, b = (a+b)[::2], (a+b)[1::2]
+    shuffle = op[:3] in ('zip', 'uzp', 'trn')
+    if shuffle:
+        part = int(op[-1])-1
+        interleaved = [x for ab in zip(a, b) for x in ab]
+        expected = {'zip': interleaved[part*count:(part+1)*count],
+                    'uzp': (a+b)[part::2],
+                    'trn': [x for ab in zip(a[part::2], b[part::2]) for x in ab]}[op[:3]]
+    signed = op.startswith('s') or op in ('cmge', 'cmgt')
+    body, checks = ['    packed = 0'], []
+    for i in range(count):
+        shift = i * width
+        if shuffle:
+            if op.startswith('zip'):
+                reg, index = i % 2, (part*count+i)//2
+            elif op.startswith('uzp'):
+                reg, index = i//(count//2), (2*i+part) % count
+            else:
+                reg, index = i % 2, (i & ~1) + part
+            value = f'lshr(o{reg+1}, {index*width})'
+            oracle = expected[i]
+        else:
+            for j, var in enumerate(('a', 'b')):
+                reg, index = (i//(count//2), (2*i+j) % count) if pair else (j, i)
+                bits = f'lshr(o{reg+1}, {index*width})'
+                extract = f'sext({width}, {bits})' if signed else f'{bits} & {mask:#x}'
+                body.append(f'    {var} = {extract}')
+            x, y = a[i], b[i]
+            # Bias signed values into unsigned order for comparisons. In the
+            # meaning the operands are already sign extended.
+            bias = 1 << (width-1) if signed else 0
+            lt = f'sltu({x} ^ {bias}, {y} ^ {bias})'
+            gt = f'sltu({y} ^ {bias}, {x} ^ {bias})'
+            if op in ('mul', 'addp'):
+                sign = '*' if op == 'mul' else '+'
+                value, oracle = f'a {sign} b', f'{x} {sign} {y}'
+            elif op in ('cmeq', 'cmtst', 'cmge', 'cmgt', 'cmhi', 'cmhs'):
+                cond = {'cmeq': 'a == b', 'cmtst': '(a & b) != 0', 'cmge': 'a >= b',
+                        'cmgt': 'a > b', 'cmhi': 'a > b', 'cmhs': 'a >= b'}[op]
+                value = f'0 - ({cond})'
+                oracle = {'cmeq': f'select({x} ^ {y}, 0, -1)',
+                          'cmtst': f'select({x} & {y}, -1, 0)',
+                          'cmgt': f'-{gt}', 'cmhi': f'-{gt}',
+                          'cmge': f'{lt} - 1', 'cmhs': f'{lt} - 1'}[op]
+            elif op in ('smin', 'smax', 'umin', 'umax', 'sminp', 'smaxp', 'uminp', 'umaxp'):
+                cmp = '<' if 'min' in op else '>'
+                body.append(f'    choose = 0 - (a {cmp} b)')
+                value = 'b ^ ((a ^ b) & choose)'
+                oracle = f'select({lt if cmp == "<" else gt}, {x}, {y})'
+            elif op in ('sabd', 'uabd'):
+                value = '((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)'
+                oracle = f'select({lt}, {y} - {x}, {x} - {y})'
+            elif op in ('shadd', 'uhadd', 'shsub', 'uhsub', 'srhadd', 'urhadd'):
+                sign = '-' if op.endswith('sub') else '+'
+                rounding = int(op[1] == 'r')
+                value = f'(a {sign} b + {rounding}) >> 1'
+                # For signed halving, bias both inputs. The offsets cancel
+                # for subtraction and contribute one sign bit for addition.
+                correction = bias if sign == '+' else 0
+                oracle = f'((({x} ^ {bias}) {sign} ({y} ^ {bias}) + {rounding}) >> 1) ^ {correction}'
+            else:
+                return None
+        body.append(f'    packed = packed | ((({value}) & {mask:#x}) << {shift})')
+        checks.append(f'@ensure (x2 >> {shift}) & {mask:#x} == ({oracle}) & {mask:#x}')
+    return [*body, '    o0 = packed'], checks
+
+
 def neon_arithmetic(line):
     """Pack whole-register arithmetic in the meaning and check lanes separately."""
-    match = re.fullmatch(r'rule (add|sub) o0:v(8b|4h|2s), o1:v\2, o2:v\2 => .*', line)
+    match = re.fullmatch(r'rule ([a-z0-9]+) o0:v(8b|4h|2s), o1:v\2, o2:v\2 => .*', line)
     if not match:
         return [line]
     op, arr = match.groups()
     width = {'8b': 8, '4h': 16, '2s': 32}[arr]
     name = f'{op}_{arr}'
-    sign = '+' if op == 'add' else '-'
-    lanes = range(0, 64, width)
-    high = sum(1 << (i + width - 1) for i in lanes)
-    low = (1 << 64) - 1 - high
-    # Prevent inter-lane carry or borrow. Reconstruct the top bit of each
-    # lane from the input signs and the carry/borrow out of the low part.
-    left = f'(o1 & {low:#x})' if op == 'add' else f'(o1 | {high:#x})'
-    correction = 'o1 ^ o2' if op == 'add' else f'o1 ^ o2 ^ {high:#x}'
-    body = ['means', f'    partial = {left} {sign} (o2 & {low:#x})',
-            f'    o0 = partial ^ (({correction}) & {high:#x})', 'end']
+    if op in ('add', 'sub'):
+        sign = '+' if op == 'add' else '-'
+        lanes = range(0, 64, width)
+        high = sum(1 << (i + width - 1) for i in lanes)
+        low = (1 << 64) - 1 - high
+        # Prevent inter-lane carry or borrow. Reconstruct the top bit of each
+        # lane from the input signs and the carry/borrow out of the low part.
+        left = f'(o1 & {low:#x})' if op == 'add' else f'(o1 | {high:#x})'
+        correction = 'o1 ^ o2' if op == 'add' else f'o1 ^ o2 ^ {high:#x}'
+        body = ['means', f'    partial = {left} {sign} (o2 & {low:#x})',
+                f'    o0 = partial ^ (({correction}) & {high:#x})', 'end']
+        checks = []
+        for shift in lanes:
+            mask = (1 << width) - 1
+            checks.append(f'@ensure (x2 >> {shift}) & {mask:#x} == '
+                         f'((old(x0) >> {shift}) {sign} (old(x1) >> {shift})) & {mask:#x}')
+        destinations = (17, 18, 19)
+    else:
+        result = neon_lanes(op, width)
+        if not result:
+            return [line]
+        statements, checks = result
+        body = ['means', *statements, 'end']
+        destinations = (17,)
     lines = []
-    for dst in (17, 18, 19):
+    for dst in destinations:
         lines += [f'@property lanes_{name}_{dst} a64', '@given x0, x1, x2',
                   '@when fmov d17, x0', '@when fmov d18, x1',
                   f'@when {op} v{dst}.{arr}, v17.{arr}, v18.{arr}', f'@when fmov x2, d{dst}']
-        for shift in lanes:
-            mask = (1 << width) - 1
-            lines.append(f'@ensure (x2 >> {shift}) & {mask:#x} == '
-                         f'((old(x0) >> {shift}) {sign} (old(x1) >> {shift})) & {mask:#x}')
+        lines.extend(checks)
     # The D-register model has no upper half. Independently seed and read
     # V19.D[1] with llvm-mc fixtures for INS V19.D[1], X0 and UMOV X0, V19.D[1].
     lines += [f'@property upper_{name} cpu-a64', '@given x0, x1',
@@ -3223,6 +3360,84 @@ def neon_arithmetic(line):
               '@when emit 4, 0x4e181c13', f'@when {op} v19.{arr}, v17.{arr}, v18.{arr}',
               '@when emit 4, 0x4e183e60', '@ensure x0 == 0']
     return [*lines, line, *body]
+
+
+def simd_encoding_property(mnem, resolved, fields, zero_cmp):
+    """Independent assembler templates share only the declared operand choices."""
+    args, fiat, llvm, classes = {}, [], [], []
+    for cls, field, fiat_fmt, llvm_fmt in resolved:
+        classes.append(cls)
+        if field not in args:
+            limit = 1 << fields[field][2]
+            if cls in ('reg', 'wreg'):
+                limit = min(limit, 31)  # X31 and W31 need instruction-specific spellings.
+            args[field] = (f'n{len(args)}', limit)
+        slot = '{' + args[field][0] + '}'
+        fiat.append(fiat_fmt.format(i=slot))
+        llvm.append(llvm_fmt.format(i=slot))
+    if zero_cmp is not None:
+        fiat.append('0')
+        llvm.append(zero_cmp)
+        classes.append('zero')
+    key = '_'.join([mnem.replace('.', '_'), *classes])
+    return [f'@property llvm_{key} bytes',
+            '@given ' + ', '.join(f'{name}:u8' for name, _ in args.values()),
+            *[f'@assume {name} < {limit}' for name, limit in args.values()],
+            f'@when {mnem} ' + ', '.join(fiat),
+            f'@oracle llvm-a64 {mnem} ' + ', '.join(llvm),
+            '@ensure size == 4', '@ensure little == reference']
+
+
+def extra_simd_property(line):
+    """Immediate shifts, consecutive lists and predicated memory operands."""
+    head = line.split('=>')[0].strip()
+    _, op, args = head.split(' ', 2)
+    pattern = args.split(', ')
+    cls = pattern[0].split(':')[1]
+    arr = cls[1:]
+    limits = [32]
+    guards = []
+    if op == 'ext':
+        limits += [32, 32, int(arr[:-1])]
+        fiat = ', '.join(f'v{{n{i}}}.{arr}' for i in range(3)) + ', {n3}'
+        llvm = fiat.replace('{n3}', '#{n3}')
+    elif args.endswith(', sh'):
+        bits = {'b': 8, 'h': 16, 's': 32, 'd': 64}[arr[-1]]
+        right = op in ('sshr', 'ushr', 'srshr', 'urshr', 'sri', 'ssra', 'usra', 'srsra', 'ursra')
+        limits += [32, bits + int(right)]
+        if right:
+            guards = ['@assume n2 > 0']
+        fiat = f'v{{n0}}.{arr}, v{{n1}}.{arr}, {{n2}}'
+        llvm = fiat.replace('{n2}', '#{n2}')
+    elif cls.startswith('v') and args.endswith('[b:reg]'):
+        # Exercise wraparound from V31 to V0.
+        regs = ', '.join(f'v{{n0+{i}}}.{arr}' for i in range(len(pattern)-1))
+        limits += [31]
+        fiat = regs + ', [x{n1}]'
+        llvm = '{ ' + regs + ' }, [x{n1}]'
+    elif cls.startswith('z') and args.endswith('[o2:reg]'):
+        limits += [8, 31]
+        pred = 'p{n1}.z' if ':pz' in args else 'p{n1}'
+        fiat = f'z{{n0}}.{arr}, {pred}, [x{{n2}}]'
+        llvm = f'{{ z{{n0}}.{arr} }}, {pred.replace(".z", "/z")}, [x{{n2}}]'
+    elif op in ('ptrue', 'ptrues'):
+        limits = [16]
+        fiat = llvm = f'p{{n0}}.{arr}'
+    elif op in ('addvl', 'addpl'):
+        limits = [31, 31, 64]
+        fiat = 'x{n0}, x{n1}, {n2} - 32'
+        llvm = 'x{n0}, x{n1}, #({n2} - 32)'
+    elif args == 'o0:reg':
+        limits = [31]
+        fiat = llvm = 'x{n0}'
+    else:
+        raise ValueError(f'unrecognized SIMD form: {head}')
+    key = f'{op}_{cls}_{len(pattern)}'
+    return [f'@property llvm_{key} bytes',
+            '@given ' + ', '.join(f'n{i}:u8' for i in range(len(limits))),
+            *[f'@assume n{i} < {bound}' for i, bound in enumerate(limits)], *guards,
+            f'@when {op} {fiat}', f'@oracle llvm-a64 {op} {llvm}',
+            '@ensure size == 4', '@ensure little == reference']
 
 
 def generate_a64_simd(cache_dir, online=False):
@@ -3447,6 +3662,8 @@ def generate_a64_simd(cache_dir, online=False):
                         rlines.append('end')
                     else:
                         rlines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}')
+                    if len(neon_arithmetic(rlines[1])) == 1:
+                        rlines[1:1] = simd_encoding_property(mnem, resolved, rem_fields, zero_cmp)
                     # Later rules win (SPEC §3.2): untyped zero-compare rules go before register-typed rules
                     if zero_cmp is not None:
                         buckets[bkey][:0] = rlines
@@ -3677,7 +3894,10 @@ def generate_a64_simd(cache_dir, online=False):
             out.append(f'; ---- {title} ----')
             out.append('')
             for line in buckets[key]:
-                out.extend(neon_arithmetic(line))
+                expanded = neon_arithmetic(line)
+                if line.startswith('rule ') and len(expanded) == 1 and out[-1].startswith('@from'):
+                    out.extend(extra_simd_property(line))
+                out.extend(expanded)
             out.append('')
 
     return '\n'.join(out) + '\n', len(mnem_set), len(seen_rules), test_cases
@@ -4055,6 +4275,44 @@ def _x64_means():
         T[h] = full(True)
     T['lddqu'] = full(False)
     return T
+
+
+def x64_oracles(text):
+    """Keep existing execution properties, check the other public encoders against LLVM."""
+    out = []
+    attached = False
+    for line in text.split('\n'):
+        if line.startswith('@property '):
+            attached = True
+        if line.startswith('rule '):
+            head = line[5:].split('=>')[0].strip()
+            op, _, args = head.partition(' ')
+            if not attached and not op.startswith('x.'):
+                names, types, guards, operands = [], [], [], []
+                for i, arg in enumerate(args.split(', ') if args else []):
+                    name = f'n{i}'
+                    names.append(name + ':u8')
+                    cls = arg.strip('[]').split(':')[-1]
+                    types.append(('mem_' if arg.startswith('[') else '') + cls)
+                    slot = '{' + name + '}'
+                    if cls != 'imm':
+                        limit = {'xmm': 16, 'ymm': 16, 'zmm': 32, 'kreg': 8, 'reg': 16, 'reg32': 16}[cls]
+                        guards.append(f'@assume {name} < {limit}')
+                        if cls in ('reg', 'reg32'):
+                            slot = '{' + name + ':' + cls + '}'
+                        else:
+                            slot = ('k' if cls == 'kreg' else cls) + slot
+                    operands.append('[' + slot + ']' if arg.startswith('[') else slot)
+                key = '_'.join([op.replace('.', '_'), *types])
+                stmt = (op + ' ' + ', '.join(operands)).rstrip()
+                out.append(f'@property llvm_{key} bytes')
+                if names:
+                    out.append('@given ' + ', '.join(names))
+                out.extend([*guards, '@when ' + stmt, '@oracle llvm-x64 ' + stmt,
+                            '@ensure size == reference_size', '@ensure little == reference'])
+            attached = False
+        out.append(line)
+    return '\n'.join(out)
 
 
 def generate_x64(cache_dir, online=False):
@@ -4690,7 +4948,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(base_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), _x64_means(), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
+    return x64_oracles(attach_means('\n'.join(out), _x64_means(), 'x64')), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):
@@ -4900,7 +5158,7 @@ def generate_x64_sse(cache_dir, online=False):
             out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.sse {e["m"]}, {e["w"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["b_expr"]}')
         mnem_set.add(e['mnem'])
         tests.append((e['stmt'], e['stmt'], e['ext']))
-    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+    return x64_oracles('\n'.join(out) + '\n'), len(mnem_set), len(entries), tests
 
 
 def generate_x64_avx512(cache_dir, online=False):
@@ -5118,7 +5376,7 @@ def generate_x64_avx512(cache_dir, online=False):
             out.append(f'rule {e["mnem"]} {e["fiat_pat"]} => x.evex {e["m"]}, {e["w"]}, {e["l2"]}, {e["pp"]}, 0x{e["op"]:02X}, {e["r_expr"]}, {e["v_expr"]}, {e["b_expr"]}')
         mnem_set.add(e['mnem'])
         tests.append((e['stmt'], e['stmt'], e['ext']))
-    return '\n'.join(out) + '\n', len(mnem_set), len(entries), tests
+    return x64_oracles('\n'.join(out) + '\n'), len(mnem_set), len(entries), tests
 
 
 # ============================================================================
@@ -5153,6 +5411,31 @@ def _find_encode_hex(enc, pat_regex):
     m = re.search(pat_regex, enc, re.M)
     assert m, f'pattern not found in wasm/encode.ml: {pat_regex}'
     return int(m.group(1), 16)
+
+
+def wasm_property(rule):
+    head = rule[5:].split('=>')[0].strip()
+    op, _, args = head.partition(' ')
+    names = args.split(', ') if args else []
+    prop = [f"@property record_{op.replace('.', '_')} bytes"]
+    if op == 'name':
+        return prop + ['@when name "Fiat"', '@ensure size == 5', '@ensure little == 0x7461694604']
+    if args == 't':
+        types = '112, 111' if op.startswith('ref.') else '64, 127, 126, 125, 124'
+        prop += [f'@operand ty in {types}']
+        return prop + [f'@when {op} ty', f'@ensure wasm_bytes("{op}", ty) == 1']
+    widths = {'f32.const': 32, 'f64.const': 64, 'v128.const': 64, 'i8x16.shuffle': 8}
+    if names:
+        prop.append('@given ' + ', '.join(f'{n}:u{widths.get(op, 32)}' for n in names))
+    if 'lane' in names:
+        bits = int(re.search(r'(?:load|store|^i|^f)(\d+)', op)[1])
+        prop.append(f'@assume lane < {128 // bits}')
+    if names and names[0] == 'a':
+        prop.append('@assume a < 4')
+    if op == 'i8x16.shuffle':
+        prop.extend(f'@assume {n} < 32' for n in names)
+    values = ''.join(f', old({n})' for n in names)
+    return prop + ['@when ' + head, f'@ensure wasm_bytes("{op}"{values}) == 1']
 
 
 def generate_wasm(cache_dir, online=False):
@@ -5206,6 +5489,7 @@ def generate_wasm(cache_dir, online=False):
         if mnem in existing or mnem in mnem_set:
             return
         buckets[bkey].append(f'@from "{from_str}"')
+        buckets[bkey].extend(wasm_property(rule_lines[0]))
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
@@ -5442,6 +5726,76 @@ def generate_wasm(cache_dir, online=False):
 # 5. Linux eBPF generator (RFC 9669 BPF ISA)
 # ============================================================================
 
+def ebpf_property(rule):
+    """Pack the independent RFC 9669 class, operation, source and offset fields."""
+    op, *args = rule[5:].split('=>')[0].strip().split()
+    stem = op.removesuffix('32')
+    form = ' '.join(args)
+    source = 's:reg' in form
+    inputs, guards, setup = [], [], []
+    dst = src = off = imm = '0'
+    if ':reg' in form:
+        inputs.append('rd:u8')
+        guards.append('@assume rd < 10')
+        setup.append('@when let .d : reg = rd')
+        dst = 'old(rd)'
+    if source or op.startswith('ldx'):
+        inputs.append('rs:u8')
+        guards.append('@assume rs < 11')
+        setup.append('@when let .s : reg = rs')
+        src = 'old(rs)'
+    if ' v' in form or op == 'call':
+        inputs.append('k:u32')
+        imm = '(old(k) ^ 0x80000000)'
+    if '[' in form or op.startswith('j'):
+        if op == 'ja32':
+            inputs.append('dist:u32')
+            imm = '(old(dist) ^ 0x80000000)'
+            target = '$ + 8 + (dist - 2147483648) * 8'
+        else:
+            inputs.append('dist:u16')
+            off = '(old(dist) ^ 32768)'
+            target = '$ + 8 + (dist - 32768) * 8'
+    alu = 'add sub mul div or and lsh rsh neg mod xor mov arsh'.split()
+    jumps = 'ja jeq jgt jge jset jne jsgt jsge call exit jlt jle jslt jsle'.split()
+    value = '.s' if source else 'k - 2147483648'
+    if stem in jumps:
+        opcode = 16*jumps.index(stem) + (6 if op.endswith('32') else 5) + 8*source
+        if stem in ('call', 'exit'):
+            operands = '' if stem == 'exit' else value
+        else:
+            operands = target if stem == 'ja' else f'.d, {value}, {target}'
+    elif '[' in form:
+        size = {'w': 0, 'h': 8, 'b': 16, 'dw': 24}
+        if op.startswith('atomic.'):
+            opcode = 0xdb
+            imm = str({'add': 0, 'or': 64, 'and': 80, 'xor': 160, 'xchg': 225, 'cmpxchg': 241}[op[7:]])
+        elif op.startswith('ldxs'):
+            opcode = 0x81 + size[op[4:]]
+        else:
+            prefix = 'ldx' if op.startswith('ldx') else 'stx' if source else 'st'
+            opcode = {'ldx': 0x61, 'st': 0x62, 'stx': 0x63}[prefix] + size[op[len(prefix):]]
+        operands = '.d, [.s + (dist - 32768)]' if op.startswith('ldx') else f'[.d + (dist - 32768)], {value}'
+    elif op.startswith(('le', 'be', 'bswap')):
+        opcode = {'le': 0xd4, 'be': 0xdc, 'bswap': 0xd7}[op[:-2]]
+        operands, imm = '.d', op[-2:]
+    else:
+        code = {'sdiv': 'div', 'smod': 'mod', 'movsx': 'mov'}.get(stem, stem)
+        opcode = 16*alu.index(code) + (4 if op.endswith('32') else 7) + 8*source
+        operands = '.d' if code == 'neg' else f'.d, {value}'
+        if stem in ('sdiv', 'smod'):
+            off = '1'
+        if stem == 'movsx':
+            guards.append('@operand width in 8, 16' + (', 32' if op == 'movsx' else ''))
+            operands += ', width'
+            off = 'width'
+    name = op.replace('.', '_') + ('_reg' if source else '')
+    return [f'@property fields_{name} bytes', *(['@given ' + ', '.join(inputs)] if inputs else []),
+            *guards, *setup, f'@when {op} {operands}'.rstrip(), '@ensure size == 8',
+            f'@ensure byte(0) == {opcode:#x}', f'@ensure byte(1) == {dst} | ({src} << 4)',
+            f'@ensure word(0) >> 16 == {off}', f'@ensure word(4) == {imm}']
+
+
 def generate_ebpf(cache_dir=None, online=False):
     """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))
@@ -5607,7 +5961,12 @@ def generate_ebpf(cache_dir=None, online=False):
                   [(f'{mnem} [r1 + 8], r2', gas_s, 'atomic')])
     out.append('')
 
-    return '\n'.join(out), len(mnem_set), rules, tests
+    annotated = []
+    for line in out:
+        if line.startswith('rule '):
+            annotated.extend(ebpf_property(line))
+        annotated.append(line)
+    return '\n'.join(annotated), len(mnem_set), rules, tests
 
 
 # ============================================================================
@@ -5669,6 +6028,14 @@ def generate_spirv(cache_dir=None, online=False):
         head_word = f'({wc} << 16) | {opcode}'
         sec = buckets.setdefault(cls or 'Core', [])
         sec.append(f'@from "Khronos SPIR-V Unified Spec, §3.42 {cls or "Core"} ({opname}: opcode {opcode})"')
+        sec.append(f'@property record_{opname} bytes')
+        args = [f'n{i}' for i in range(len(pnames))]
+        if args:
+            sec.append('@given ' + ', '.join(f'{n}:u32' for n in args))
+        sec += [('@when ' + opname + ' ' + ', '.join(args)).rstrip(),
+                f'@ensure size == {wc * 4}',
+                f'@ensure word(0) == ({wc} << 16) | spirv_opcode("{opname}")']
+        sec.extend(f'@ensure word({4*(i+1)}) == old({n})' for i, n in enumerate(args))
         if pnames:
             pat = ', '.join(pnames)
             sec.append(f'rule {opname} {pat} => emit 4, {head_word}, {pat}')
@@ -5704,6 +6071,67 @@ def generate_spirv(cache_dir=None, online=False):
 
 AIR_INST_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/IR/Instruction.def'
 AIR_BC_URL = 'https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-13.0.1/llvm/include/llvm/Bitcode/LLVMBitCodes.h'
+
+
+def air_property(op):
+    # LLVM 13 bitcode records use backwards SSA distances, except for the
+    # signed PHI operands. Vary the next value across VBR group boundaries.
+    casts = 'trunc zext sext fptoui fptosi uitofp sitofp fptrunc fpext ptrtoint inttoptr bitcast addrspacecast'.split()
+    alu = 'add sub mul udiv sdiv urem srem shl lshr ashr and or xor'.split()
+    if op in casts:
+        ty = {'trunc': 8, 'uitofp': 3, 'sitofp': 3, 'inttoptr': 4, 'bitcast': 3}.get(op, 1)
+        args, record = f'.out, 35, {ty}', f'3, 3, A, {ty}, {casts.index(op)}'
+    elif op in alu or op in ('fadd', 'fsub', 'fmul', 'fdiv', 'frem'):
+        code = {'fdiv': 4, 'frem': 6}.get(op)
+        if code is None:
+            code = alu.index(op.removeprefix('f'))
+        args, record = '.out, 35, 36', f'2, 3, A, B, {code}'
+    else:
+        args, record = {
+            'icmp': ('.out, 32, 35, 36', '28, 3, A, B, 32'),
+            'fcmp': ('.out, 4, 35, 36', '28, 3, A, B, 4'),
+            'fneg': ('.out, 35', '56, 2, A, 0'),
+            'select': ('.out, 37, 35, 36', '29, 3, A, B, C'),
+            'guard': ('37', '11, 3, 1, 299, C'),
+            'br': ('n', '11, 1, old(n)'),
+            'cbr': ('37, n, n + 1', '11, 3, old(n), old(n)+1, C'),
+            'phi': ('.out, air.i32, 35, 1, 36, 2', '16, 5, 1, 2 * A, 1, 2 * B, 2'),
+            'load': ('.out, 34, 35', '3, 3, A, 2, 1, 43, 4, 0, 1, A+2, 1, 20, 4, 1, 1, 3, 0'),
+            'store': ('34, 35, 36', '3, 3, A, 2, 1, 43, 4, 0, 1, A+2, 1, 44, 4, 1, B+2, 3, 0'),
+            'ret': ('', '10, 0'), 'unreachable': ('', '15, 0'),
+            'fence': ('5, 1', '36, 2, 5, 1'),
+            'freeze': ('.out, 35, 1', '58, 1, A'),
+            'extractelement': ('.out, 35, 36, 1', '6, 2, A, B'),
+            'insertelement': ('.out, 35, 36, 37, 1', '7, 3, A, B, C'),
+            'shufflevector': ('.out, 35, 36, 37, 1', '8, 3, A, B, C'),
+            'extractvalue': ('.out, 35, n, 1', '26, 2, A, old(n)'),
+            'insertvalue': ('.out, 35, 36, n, 1', '27, 3, A, B, old(n)'),
+            'alloca': ('.out, 1, 1, n, 4', '19, 4, 1, 1, old(n), 4'),
+            'getelementptr': ('.out, 1, 1, 34, 35', '43, 4, 1, 1, A+1, A'),
+            'atomicrmw': ('.out, 34, 35, 1, 0, 5, 1, 1', '59, 6, A+1, A, 1, 0, 5, 1'),
+            'cmpxchg': ('.out, 34, 35, 36, 0, 5, 1, 1', '46, 6, A+1, A, B, 0, 5, 1'),
+        }[op]
+    lines = [f'@property bitcode_{op} bytes']
+    if op not in ('ret', 'unreachable', 'fence'):
+        lines += ['@given n:u8', '@when ghost air_state[1] = 64 + n']
+    lines += ['@when ghost air_bc[0] = 0', '@when ghost air_bc[1] = 0', '@when ghost air_bc[3] = $',
+              '@when ghost air_state[2] = 2', '@when ghost air_state[4] = 0']
+    if 'A' in record or 'B' in record:
+        ty = 'air.f32' if op in ('fadd', 'fsub', 'fmul', 'fdiv', 'frem', 'fcmp', 'fneg', 'fptosi', 'fptoui', 'fptrunc', 'fpext') else 'air.i32'
+        lines += [f'@when ghost air_value_type[35] = {ty}', f'@when ghost air_value_type[36] = {ty}']
+    if 'C' in record:
+        lines.append('@when ghost air_value_type[37] = air.i1')
+    if op in ('br', 'cbr', 'guard', 'phi'):
+        lines += ['@when ghost air_summary[1] = 300', '@when ghost air_state[5] = 1']
+    if op == 'phi':
+        lines += ['@when ghost air_summary[2] = 320', '@when ghost air_state[8] = 1']
+    if op in ('load', 'store', 'getelementptr', 'atomicrmw', 'cmpxchg'):
+        lines += ['@when ghost air_state[0] = 1', '@when ghost air_value_type[34] = 4',
+                  '@when ghost air_arg_access[0] = air.read_write']
+    for i, name in enumerate('ABC'):
+        record = record.replace(name, f'(old(n)+{29-i})')
+    return lines + [f'@when air.{op} {args}'.rstrip(), '@when air.bc.align',
+                    f'@ensure air_records({record}) == 1']
 
 
 def generate_air(cache_dir=None, online=False):
@@ -5915,7 +6343,98 @@ def generate_air(cache_dir=None, online=False):
         rules += 1
         tests.append(f'air.{extra}')
 
-    return '\n'.join(out), len(mnems), rules, tests
+    annotated = []
+    for line in out:
+        if line.startswith('rule air.') and not line.startswith('rule air.cast.raw'):
+            annotated.extend(air_property(line.split()[1][4:]))
+        annotated.append(line)
+    return '\n'.join(annotated), len(mnems), rules, tests
+
+
+# Small wire-format examples for variable-length records (§5.7). Keep the
+# expected fields independent of record_encodings' Fiat implementation.
+# a and b vary over SSA/type indices, including multi-byte ULEBs.
+TILE_RECORDS = {
+    'assume_div_by': ('a, b, div_by, 8', 'a 8 8 0 b'),
+    'assume_same_elements': ('a, b, same_elements, [(2)]', 'a 9 1 2 0 0 0 0 0 0 0 b'),
+    'assume_bounded': ('a, b, bounded, 3, -2, 5', 'a 12 3 3 10 b'),
+    'atomic_castko': ('a, 4, 1, 2, b, 6, 7, 8, -1', 'a 4 1 1 2 b 6 7 8'),
+    'atomic_rmwtko': ('a, 4, 1, 2, 3, b, 6, -1, 7', 'a 4 2 1 2 3 b 6 7'),
+    'break': ('[(a) (b)]', '0 2 a b'),
+    'constant': ('a, b', 'a b'),
+    'continue': ('[(a) (b)]', '0 2 a b'),
+    'extract': ('a, b, [(3) (4)]', '1 a 3 b 3 4'),
+    'for': ('[(a)], 1, 8, 2, [(b)], 1', '1 a 1 4 1 8 2 b 1'),
+    'get_global': ('a, b', 'a b'),
+    'get_index_space_shape': ('[(a) (3)], b', '2 a 3 b'),
+    'get_tensor_shape': ('[(a) (3)], b', '2 a 3 b'),
+    'if': ('[(a)], b', '1 a b 2'),
+    'join_tokens': ('a, [(b) (3)]', '1 a 2 b 3'),
+    'load_ptr_tko': ('a, 4, 1, 2, [], b, 6, 7, -1', 'a 4 13 1 2 b 6 7'),
+    'load_view_tko': ('a, 4, 0, -1, [], [(1)], b, [(6)], 7', '2 a 4 4 0 1 1 b 1 6 7'),
+    'loop': ('[(a)], [(b)]', '1 a 1 b 1'),
+    'make_tensor_view': ('a, b, [(2) (3)], [(4) (5)]', '1 a b 2 2 3 2 4 5'),
+    'permute': ('a, b, [(1) (0)]', 'a 2 1 0 0 0 0 0 0 0 b'),
+    'print_tko_legacy': ('a, [(b)]', '0 a 1 b'),
+    'print_tko': ('a, 3, [(b)], 4', '1 a 1 3 1 b 4'),
+    'reduce': ('[(a)], 2, [(0)], [(b)]', '1 a 2 1 0 1 b 1'),
+    'return': ('[(a) (b)]', '0 2 a b'),
+    'scan': ('[(a)], 2, 1, [(0)], [(b)]', '1 a 2 1 1 0 1 b 1'),
+    'store_ptr_tko': ('a, 3, 1, [], b, 4, 5, -1', 'a 5 3 1 b 4 5'),
+    'store_view_tko': ('a, 0, -1, [], [(0)], b, 3, [(4)], 5', '1 a 4 0 1 0 b 3 1 4 5'),
+    'yield': ('[(a) (b)]', '0 2 a b'),
+    'alloca': ('a, b, 16, 1', 'a 1 b 16'),
+    'atomic_red_view_tko': ('a, 1, 0, 2, [(1)], b, [(3)], 4, 5', '1 a 1 1 0 2 1 1 b 1 3 4 5'),
+    'insert': ('a, b, 3, [(4)]', '1 a 3 b 3 4'),
+    'gdc_launch_dependents_tko': ('a, b', 'a 1 b'),
+    'gdc_wait_tko': ('a, b', 'a 1 b'),
+    'multimem_load_reduce_view_tko': ('a, 4, 1, 2, 3, [(1)], b, [(6)], 7', '2 a 4 3 1 2 3 1 1 b 1 6 7'),
+    'multimem_reduce_view_tko': ('a, 1, 2, 3, [(1)], b, 4, [(6)], 7', '1 a 1 1 2 3 1 1 b 4 1 6 7'),
+    'multimem_store_view_tko': ('a, 0, -1, [(0)], b, 4, [(6)], 7', '1 a 2 0 1 0 b 4 1 6 7'),
+    'preview.call': ('[(a)], 3, [(b)], 0, [], [], []', '1 a 0 3 0 1 b'),
+}
+
+
+def tile_record_property(opcode, pattern):
+    name = opcode.head.removeprefix('tileir.')
+    if name == 'assume':
+        name += '_' + pattern.split('"')[1]
+    if pattern == 'message, values':
+        name += '_legacy'
+    args, fields = TILE_RECORDS[name]
+    expected = ', '.join(f'old({v})' if v in ('a', 'b') else v for v in fields.split())
+    return [f"@property tile_{name.replace('.', '_')} bytes", '@given a:u32, b:u32',
+            f'@when ghost tileir_version[0] = {3329 if name.endswith("_legacy") else 3333}',
+            f'@when ghost tileir_version[1] = {int(opcode.family == "Preview")}',
+            f'@when {opcode.head} {args}',
+            f'@ensure uleb_fields({opcode.value}, {expected}) == 1']
+
+
+def tile_fixed_property(encoding, minor):
+    args, inputs, assumptions, expected, flags = [], [], [], [], []
+    for i, (_, kind, values) in enumerate(encoding.fields):
+        var = f'n{i}'
+        if values and (len(values) == 1 or values[0] != 0):
+            args.append(str(values[-1]))
+            expected.append(args[-1])
+            continue
+        args.append(var)
+        inputs.append(var + (':u8' if values else ':u32'))
+        if values:
+            limit = next(n for n in range(max(values) + 2) if n not in values)
+            assumptions.append(f'@assume {var} < {limit}')
+        if kind == 'unit':
+            flags.append(f'(old({var}) << {len(flags)})')
+        else:
+            expected.append(f'old({var})')
+    if flags:
+        expected.insert(len(encoding.results), ' | '.join(flags))
+    op = encoding.opcode
+    given = ['@given ' + ', '.join(inputs)] if inputs else []
+    return [f'@property tile_{op.mnemonic}_{minor} bytes', *given, *assumptions,
+            f'@when ghost tileir_version[0] = {3328 + minor}',
+            (f'@when tileir.{op.mnemonic} ' + ', '.join(args)).rstrip(),
+            '@ensure uleb_fields(' + ', '.join([str(op.value), *expected]) + ') == 1']
 
 
 def generate_tileir(cache_dir=None, online=False):
@@ -5946,6 +6465,7 @@ def generate_tileir(cache_dir=None, online=False):
             out.append('@says "explicit attributes in TableGen order, before SSA operand indices"')
         out += [
             f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            *tile_fixed_property(encoding, high),
             f'rule {head}' + (' ' + ', '.join(names) if names else ''),
         ]
         out.append(f'    tileir.field.version {low}, {high}')
@@ -5989,6 +6509,7 @@ def generate_tileir(cache_dir=None, online=False):
         out.extend([
             '@says "encode the operation header and its opcode-specific fields"',
             f'@from "NVIDIA CUDA Tile IR Spec, §5.7 & BytecodeOpcodes.td ({opcode.name}: 0x{opcode.value:x})"',
+            *tile_record_property(opcode, pattern),
             f'rule {head} {pattern}',
             *guards,
             f'    tileir.uleb 0x{opcode.value:x}',

@@ -8776,6 +8776,19 @@ end
 means
 end
 @from "Arm ARM (A64 XML 2023-12), MRS (MRS_RS_systemmove)"
+@property llvm_mrs bytes
+@given rt:u8, op1:u8, cn:u8, cm:u8, op2:u8, op0:u8
+@assume rt < 31
+@assume op1 < 8
+@assume cn < 16
+@assume cm < 16
+@assume op2 < 8
+@assume op0 >= 2
+@assume op0 < 4
+@when mrs x{rt}, {op0}, {op1}, {cn}, {cm}, {op2}
+@oracle llvm-a64 mrs x{rt}, s{op0}_{op1}_c{cn}_c{cm}_{op2}
+@ensure size == 4
+@ensure little == reference
 rule mrs t:reg, op0, op1, crn, crm, op2
     assert op0 >= 2
     assert op0 < 4
@@ -8790,6 +8803,19 @@ rule mrs t:reg, op0, op1, crn, crm, op2
     emit 4, 0xD5300000 | (((op0 - 2) & 1) << 19) | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)
 end
 @from "Arm ARM (A64 XML 2023-12), MSR_reg (MSR_SR_systemmove)"
+@property llvm_msr bytes
+@given rt:u8, op1:u8, cn:u8, cm:u8, op2:u8, op0:u8
+@assume rt < 31
+@assume op1 < 8
+@assume cn < 16
+@assume cm < 16
+@assume op2 < 8
+@assume op0 >= 2
+@assume op0 < 4
+@when msr {op0}, {op1}, {cn}, {cm}, {op2}, x{rt}
+@oracle llvm-a64 msr s{op0}_{op1}_c{cn}_c{cm}_{op2}, x{rt}
+@ensure size == 4
+@ensure little == reference
 rule msr op0, op1, crn, crm, op2, t:reg
     assert op0 >= 2
     assert op0 < 4
@@ -8843,6 +8869,17 @@ rule smc imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), SYS (SYS_CR_systeminstrs)"
+@property llvm_sys bytes
+@given rt:u8, op1:u8, cn:u8, cm:u8, op2:u8
+@assume rt < 31
+@assume op1 < 8
+@assume cn < 16
+@assume cm < 16
+@assume op2 < 8
+@when sys {op1}, {cn}, {cm}, {op2}, x{rt}
+@oracle llvm-a64 sys #{op1}, c{cn}, c{cm}, #{op2}, x{rt}
+@ensure size == 4
+@ensure little == reference
 rule sys op1, crn, crm, op2, t:reg
     assert op1 >= 0
     assert op1 < 8
@@ -8855,6 +8892,17 @@ rule sys op1, crn, crm, op2, t:reg
     emit 4, 0xD5080000 | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)
 end
 @from "Arm ARM (A64 XML 2023-12), SYSL (SYSL_RC_systeminstrs)"
+@property llvm_sysl bytes
+@given rt:u8, op1:u8, cn:u8, cm:u8, op2:u8
+@assume rt < 31
+@assume op1 < 8
+@assume cn < 16
+@assume cm < 16
+@assume op2 < 8
+@when sysl x{rt}, {op1}, {cn}, {cm}, {op2}
+@oracle llvm-a64 sysl x{rt}, #{op1}, c{cn}, c{cm}, #{op2}
+@ensure size == 4
+@ensure little == reference
 rule sysl t:reg, op1, crn, crm, op2
     assert op1 >= 0
     assert op1 < 8

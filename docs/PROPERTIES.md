@@ -197,6 +197,44 @@ For example, the eBPF double-word load splits one constant across two instructio
 @ensure word(4) | (word(12) << 32) == old(n)
 ```
 
+## Require a property on each encoding
+
+The full run checks the [ISA manifests](isa/) before distributing work. It counts each public rule definition once, even if several definitions share a mnemonic. An operand matrix may give one definition many variants. Internal helpers, listed pseudo-instructions and rules that immediately reject an operand combination are exempt. A missing property fails the run with the definition's file and line. Use a focused replay while editing, then run the full suite to check coverage.
+
+| ISA | Public encoding forms with a property |
+| --- | ---: |
+| AArch64 | 3,453 |
+| x64 | 1,280 |
+| RV64 | 643 |
+| SPIR-V | 495 |
+| Wasm | 461 |
+| eBPF | 139 |
+| Tile IR | 120 |
+| AIR | 54 |
+| Total | 6,645 |
+
+A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
+
+## Compare instruction bytes with LLVM
+
+Use Clang with the AArch64, RISC-V and x86 targets enabled. For example, this SSE property varies the register and shift count. Both assemblers see the same numeric choices.
+
+```fi
+@property llvm_psrlw_xmm_imm bytes
+@given n0:u8, n1:u8
+@assume n0 < 16
+@when psrlw xmm{n0}, {n1}
+@oracle llvm-x64 psrlw xmm{n0}, {n1}
+@ensure size == reference_size
+@ensure little == reference
+```
+
+Run `python3 tools/property_check.py --property x64-sse.llvm_psrlw_xmm_imm --replay 15,255`. The checker traces the Fiat instruction, assembles the reference separately and compares both length and value. Checking length catches extra trailing zero bytes. LLVM can choose a shorter equivalent instruction. For some x64 register forms the checker requests VEX3 from the operand order to compare the same encoding.
+
+The other oracle targets are `llvm-a64` and `llvm-rv64`. Use `{n0+1}` for the next consecutive vector register modulo 32. For x64 use `{n0:reg}` or `{n0:reg32}` for the corresponding general-purpose register. Keep shared operands tied by repeating a placeholder. Edit [the generator](../tools/gen_isa_rules.py) for generated families.
+
+For binary formats, use `wasm_bytes` with the [opcode table](../tools/wasm_reference.txt), `spirv_opcode` with Khronos instruction names, `air_records` for LLVM bitcode records or `uleb_fields` for a sequence of unsigned LEB128 fields. The SPIR-V grammar and Tile IR opcode data also feed generation. These checks can catch field layout and serialization mistakes but can miss a mistake in shared source data. They cover specific record shapes. Whole-module validation and execution require separate tests.
+
 ## Check generated instruction families
 
 Run `make gen-isa` for the whole [differential suite](../spikes/gen_isa_diff.py), or select targets with `python3 spikes/gen_isa_diff.py a64-simd x64-avx512`. Install the oracle tools used in Linux CI. Check the output for skipped tools.

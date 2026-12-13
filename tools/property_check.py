@@ -26,6 +26,10 @@ QEMU = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
 TRAPS = {'x64': {'divide': signal.SIGFPE, 'illegal': signal.SIGILL},
          'a64': {'illegal': signal.SIGILL, 'brk': signal.SIGTRAP},
          'rv64': {'ebreak': signal.SIGTRAP}}
+LLVM_TARGET = {'a64-simd': 'a64', 'a64-ext': 'a64', 'rv64-vec': 'rv64',
+               'x64-ext': 'x64', 'x64-sse': 'x64', 'x64-avx512': 'x64'}
+GPR = {'reg': 'rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15'.split(),
+       'reg32': 'eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d'.split()}
 WORD = ct.c_uint64
 MASK = mn.M
 
@@ -45,6 +49,7 @@ class Property:
     branch: str = ''
     via: str = ''
     encoding: bytes = b''
+    oracle: str = ''
     relative: str = ''
     page: bool = False
     trap: str = ''
@@ -137,7 +142,7 @@ def declarations(path):
             if len(words) not in (1, 2) or not re.fullmatch(r'[A-Za-z_]\w*', words[0]):
                 raise ValueError(f'{path}:{n}: expected @property NAME [TARGET]')
             pending.append(Property(path, words[0], words[1] if len(words) == 2 else path.stem))
-        elif tag in ('@given', '@assume', '@when', '@ensure', '@memory', '@relative', '@encoding', '@exit', '@trap', '@operand', '@setup'):
+        elif tag in ('@given', '@assume', '@when', '@ensure', '@memory', '@relative', '@encoding', '@oracle', '@exit', '@trap', '@operand', '@setup'):
             if not pending or not words:
                 raise ValueError(f'{path}:{n}: misplaced or empty {tag}')
             prop = pending[-1]
@@ -166,6 +171,11 @@ def declarations(path):
                     raise ValueError('expected @relative REGISTER [page]')
                 prop.relative = words[0]
                 prop.page = len(words) == 2
+            elif tag == '@oracle':
+                if (prop.oracle or path.stem not in LLVM_TARGET or len(words) < 2
+                        or words[0] != 'llvm-' + LLVM_TARGET[path.stem]):
+                    raise ValueError('expected one matching LLVM oracle')
+                prop.oracle = ' '.join(words[1:])
             elif tag == '@encoding':
                 if prop.encoding or not re.fullmatch(r'(?:[0-9a-fA-F]{2})+', value):
                     raise ValueError('expected one hexadecimal byte string')
@@ -193,6 +203,8 @@ def declarations(path):
                 prop.line = n
                 if (prop.memory or prop.branch or prop.trap) and prop.target.removeprefix('concrete-') != prop.arch:
                     raise ValueError('memory, branch and trap checks require native meanings')
+                if prop.oracle and (prop.target != 'bytes' or len(prop.when) != 1):
+                    raise ValueError('LLVM oracle requires a single native byte property')
                 if prop.relative and (prop.relative not in prop.inputs or prop.memory or prop.trap
                                       or prop.target != prop.arch or len(prop.when) != 1
                                       or (prop.page and prop.arch != 'a64')):
@@ -223,6 +235,61 @@ CMPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: z3.ULT,
         ast.LtE: z3.ULE, ast.Gt: z3.UGT, ast.GtE: z3.UGE}
 
 
+@functools.lru_cache(maxsize=1)
+def spirv_opcodes():
+    source = ROOT / 'third_party/isa-specs/spirv/spirv.core.grammar.json'
+    return {ins['opname']: ins['opcode'] for ins in json.loads(source.read_text())['instructions']}
+
+
+@functools.lru_cache(maxsize=1)
+def wasm_opcodes():
+    rows = (ROOT / 'tools/wasm_reference.txt').read_text().splitlines()
+    return {name: bytes.fromhex(code) for name, code in
+            (line.split() for line in rows if line and not line.startswith('#'))}
+
+
+def air_records(words):
+    """Encode LLVM unabbreviated records with VBR6 fields and 32-bit padding."""
+    bits = position = 0
+    while words:
+        code, count = words[:2]
+        fields, words = words[:2+count], words[2+count:]
+        if len(fields) != count + 2:
+            raise ValueError('wrong number of AIR operands')
+        bits |= 3 << position
+        position += 8
+        for field in fields:
+            while True:
+                field, digit = divmod(field, 32)
+                bits |= (digit | (32 if field else 0)) << position
+                position += 6
+                if not field:
+                    break
+    return bits.to_bytes(4*((position+31)//32), 'little')
+
+
+def wasm_bytes(op, args):
+    data = bytearray(wasm_opcodes()[op])
+    for v in args:
+        if op in ('f32.const', 'f64.const', 'v128.const'):
+            data.extend(v.to_bytes(4 if op == 'f32.const' else 8, 'little'))
+        else:
+            # All selected nonconstant operands are unsigned LEBs or single
+            # byte lane/type indices below 128, where both formats coincide.
+            data.extend(uleb_fields([v]))
+    return data
+
+
+def uleb_fields(values):
+    data = bytearray()
+    for v in values:
+        while v >= 128:
+            data.append(128 | (v & 127))
+            v >>= 7
+        data.append(v)
+    return data
+
+
 def expression(node, before, after, symbolic=False, defined=None):
     def visit(x):
         if isinstance(x, ast.Name):
@@ -239,6 +306,17 @@ def expression(node, before, after, symbolic=False, defined=None):
                 return (a << b) & MASK
             return z3.LShR(a, b) if symbolic else a >> b
         if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and not x.keywords:
+            if x.func.id == 'uleb_fields':
+                return int(after['_data'] == uleb_fields(map(visit, x.args)))
+            if x.func.id == 'air_records':
+                return int(after['_data'] == air_records(list(map(visit, x.args))))
+            if x.func.id in ('spirv_opcode', 'wasm_bytes') and x.args:
+                if symbolic or not isinstance(x.args[0], ast.Constant) or not isinstance(x.args[0].value, str):
+                    raise ValueError('expected a literal instruction name in a byte property')
+                op = x.args[0].value
+                if x.func.id == 'spirv_opcode':
+                    return spirv_opcodes()[op]
+                return int(after['_data'] == wasm_bytes(op, map(visit, x.args[1:])))
             if x.func.id in ('high_product', 'polynomial', 'crc'):
                 if symbolic:
                     raise ValueError('sampled arithmetic requires concrete properties')
@@ -778,13 +856,126 @@ def decode_leb(data, signed=False):
     return -1 if signed else value
 
 
+def assemble_oracles(items):
+    """Batch direct register forms. Each source cell must hit its own rule."""
+    if not items:
+        return
+    sys.path.insert(0, str(ROOT / 'spikes'))
+    try:
+        import gen_isa_diff as diff
+    finally:
+        sys.path.pop(0)
+    prop = items[0][0].p
+    arch = LLVM_TARGET[prop.path.stem]
+    config = 'a64-simd' if arch == 'a64' else prop.path.stem.removesuffix('-ext')
+    lines = [f'include "{prop.libdir}/{arch}.fi"']
+    if not prop.path.stem.endswith('-ext'):
+        lines.append(f'include "{prop.path}"')
+    first = len(lines) + 1
+    asm = []
+    for check, row in items:
+        bindings = dict(zip(check.names, row))
+
+        def render(template):
+            def slot(m):
+                value = bindings[m[1]]
+                if m[3]:
+                    if value >= len(GPR[m[3]]):
+                        raise ValueError('invalid x64 register index')
+                    return GPR[m[3]][value]
+                # Consecutive NEON registers wrap from V31 to V0.
+                return str((value + int(m[2])) % 32 if m[2] else value)
+            return re.sub(r'\{(\w+)(?:\+(\d+)|:(reg32|reg))?\}', slot, template)
+
+        lines.append(render(check.p.when[0]))
+        statement = render(check.p.oracle)
+        # LLVM can swap commutative sources or reverse a register move to
+        # save one byte. A high ModRM r/m source in the written operand
+        # order needs VEX3. Select it from the operands, never Fiat's bytes.
+        if check.p.path.stem == 'x64-ext' and re.fullmatch(
+                r'v\w+ [xy]mm\d+, (?:[xy]mm\d+, )?[xy]mm(?:[89]|1[0-5])(?:, \d+)?', statement):
+            statement = '{vex3} ' + statement
+        asm.append(statement)
+    def clang_words(statements):
+        # Frame each variable-length x64 instruction with its independently
+        # assembled byte length. No marker byte can collide with an immediate.
+        stride = 16 if arch == 'x64' else 4
+        source = statements
+        if arch == 'x64':
+            source = ['.intel_syntax noprefix'] + [
+                f'.byte 2f - 1f\n1: {stmt}\n2: .balign 16, 0' for stmt in statements]
+        code, error = diff.clang_assemble(diff.ORACLE_CONFIG[config]['clang'], source)
+        if error or len(code) != stride * len(statements):
+            raise ValueError(f'LLVM rejected property batch: {error[:600]}')
+        if arch == 'x64':
+            return [code[i+1:i+1+code[i]] for i in range(0, len(code), stride)]
+        return [code[i:i+4] for i in range(0, len(code), 4)]
+
+    # LLVM diagnoses the instruction following MOVPRFX. Each example is
+    # independent, so assemble those prefixes in isolation.
+    prefixes = {stmt for stmt in asm if stmt.startswith('movprfx ')}
+    expected = clang_words(['nop' if stmt in prefixes else stmt for stmt in asm])
+    isolated = {stmt: clang_words([stmt])[0] for stmt in prefixes}
+    for i, stmt in enumerate(asm):
+        if stmt in isolated:
+            expected[i] = isolated[stmt]
+    with tempfile.TemporaryDirectory() as td:
+        src, binary, trace = (Path(td) / n for n in ('property.fi', 'out', 'trace'))
+        src.write_text('\n'.join(lines) + '\n')
+        subprocess.run([ROOT / 'build/fiat', '--trace', trace, src, binary], check=True)
+        data = binary.read_bytes()
+        last = None
+        with trace.open() as events:
+            for event in map(json.loads, events):
+                if event['round'] != last:
+                    cells, hits = {}, set()
+                    last = event['round']
+                if event['kind'] == 'cell' and event['file'] == str(src):
+                    index = event['line'] - first
+                    cells[event['id']] = (index, event['offset'], event['size'])
+                if event['parent'] in cells and event['file'] == str(prop.path):
+                    i = cells[event['parent']][0]
+                    if items[i][0].p.line == event['line']:
+                        hits.add(i)
+        if len(cells) != len(items) or len(hits) != len(items):
+            i = next((i for i in range(len(items)) if i not in hits), 0)
+            raise ValueError(f'{items[i][0].p.key} missed attached rule for {lines[i+first-1]}')
+        for i, offset, size in cells.values():
+            check, row = items[i]
+            code = data[offset:offset+size]
+            ref = int.from_bytes(expected[i], 'little')
+            check.cache[row] = code, dict(byte_state(code), reference=ref, reference_size=len(expected[i]))
+
+
+def run_oracles(props, seed, audit, count, replay):
+    # Use bounded batches to amortize loading the SIMD library and starting
+    # clang. Single-property replay and shrinking use the identical path.
+    for _, group in itertools.groupby(props, key=lambda p: p.path):
+        run_oracle_group(list(group), seed, audit, count, replay)
+
+
+def run_oracle_group(props, seed, audit, count, replay):
+    for start in range(0, len(props), 96):
+        checks = [Check(p, seed, audit) for p in props[start:start+96]]
+        if replay is None:
+            batch = []
+            for check in checks:
+                check.generated = check.generate(count) if check.names else [()]
+                batch.extend((check, row) for row in check.generated)
+            for i in range(0, len(batch), 3072):
+                assemble_oracles(batch[i:i+3072])
+        for check in checks:
+            check.run(count, replay)
+
+
 def bytes_only(p, rows):
     args = ', '.join(r.split(':')[0] for r in p.inputs)
     # Native extensions need their parent library's register declarations.
     source = p.path
-    if source.stem in {a + '-ext' for a in QEMU}:
+    if source.stem in {a + '-ext' for a in (*QEMU, 'wasm', 'ebpf', 'tileir')}:
         source = p.libdir / (source.stem.removesuffix('-ext') + '.fi')
-    lines = [f'include "{source}"', f'rule property.run {args}', *p.when, 'end']
+    lines = [f'include "{p.libdir}/air.fi"'] if source.stem == 'air-ext' else []
+    lines += [f'include "{source}"', f'rule property.run {args}', *p.when, 'end']
     lines.extend('property.run ' + ', '.join(str(mn.sg(v)) for v in row) for row in rows)
     spans, _ = assemble(p, lines, False, True)
     if len(spans) != len(rows):
@@ -864,7 +1055,7 @@ class Audit:
             data = after['_data']
             for i in range(len(data)):
                 broken = data[:i] + bytes([data[i] ^ 1]) + data[i+1:]
-                attempt(f'byte {i} bit 0', byte_state(broken))
+                attempt(f'byte {i} bit 0', {**after, **byte_state(broken)})
         else:
             for name, value in after.items():
                 if name == 'taken':
@@ -915,6 +1106,8 @@ class Check:
         self.prove = self.meanings is not None and not prop.target.startswith('concrete-')
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
         self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
+        self.cache = {}
+        self.generated = None
         self.exits = set()
         self.changed = set()
         self.compare_exchange = any(stmt.split()[0].startswith(('cas', 'cmpxchg', 'lock.cmpxchg'))
@@ -952,6 +1145,9 @@ class Check:
             paths['plain'] = execute(p, rows, False)
             if p.overlay:
                 paths['optimized'] = execute(p, rows, True)
+        elif p.oracle:
+            assemble_oracles([(self, row) for row in rows if row not in self.cache])
+            paths['bytes'] = [self.cache[row] for row in rows]
         else:
             paths['bytes'] = bytes_only(p, rows)
         for i, values in enumerate(rows):
@@ -977,6 +1173,29 @@ class Check:
             if failures:
                 yield values, failures, states, {k: v[i][0].hex() for k, v in paths.items()}
 
+    def generate(self, count):
+        rows = []
+        # Equal expected and memory values alone cannot expose a missing
+        # store when the replacement is equal too. Force distinct writes.
+        if self.compare_exchange and self.p.memory:
+            for name in self.p.inputs:
+                row = tuple(int(r == name) for r in self.names)
+                if self.allowed(row):
+                    rows.append(row)
+                if len(rows) == count:
+                    break
+        for i in range(count * 64):
+            if len(rows) == count:
+                break
+            values = self.choices.draw(i)
+            if self.allowed(values):
+                rows.append(values)
+            if len(rows) >= count:
+                break
+        if len(rows) < count:
+            raise ValueError('not enough inputs satisfy the assumptions')
+        return rows
+
     def run(self, count, replay):
         if isinstance(replay, bytes):
             replay, tape = self.choices.decode(replay)
@@ -994,26 +1213,7 @@ class Check:
         elif witness is not None:
             rows = [witness]
         else:
-            rows = []
-            # Equal expected and memory values alone cannot expose a missing
-            # store when the replacement is equal too. Force distinct writes.
-            if self.compare_exchange and self.p.memory:
-                for name in self.p.inputs:
-                    row = tuple(int(r == name) for r in self.names)
-                    if self.allowed(row):
-                        rows.append(row)
-                    if len(rows) == count:
-                        break
-            for i in range(count * 64):
-                if len(rows) == count:
-                    break
-                values = self.choices.draw(i)
-                if self.allowed(values):
-                    rows.append(values)
-                if len(rows) >= count:
-                    break
-            if len(rows) < count:
-                raise ValueError('not enough inputs satisfy the assumptions')
+            rows = self.generated if self.generated is not None else self.generate(count)
         if not all(map(self.allowed, rows)):
             raise ValueError('invalid replay or solver witness')
         failure = None
@@ -1057,6 +1257,56 @@ class Check:
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 
+def check_coverage(props):
+    """Count definitions, even when overloads share a head or signature."""
+    from collections import Counter, defaultdict
+    import isa_coverage as isa
+
+    attached = defaultdict(set)
+    for p in props:
+        attached[p.path.resolve()].add(p.line)
+    for _, doc in isa.load_manifests():
+        if doc['status'] != 'implemented':
+            continue
+        paths = isa.doc_lib_paths(doc)
+        forms = isa.parse_fi_list(paths)['rule_forms']
+        required = Counter({h: len(rows) for h, rows in forms.items()
+                            if h not in doc.get('pseudo_rules', [])
+                            and not isa.is_internal(h, doc.get('internal_prefixes', []),
+                                                    doc.get('internal_rules', []))})
+        seen, covered = set(), Counter()
+
+        def visit(path):
+            path = path.resolve()
+            if path in seen:
+                return
+            seen.add(path)
+            lines = path.read_text().splitlines()
+            for n, line in enumerate(lines, 1):
+                code = line.partition(';')[0].strip()
+                inc = isa.GEN_INCLUDE_RE.match(code)
+                if inc:
+                    visit(path.parent / inc[1])
+                match = isa.RULE_LINE_RE.match(code)
+                if code == 'rule':
+                    first = next((s for raw in lines[n:] if (s := raw.partition(';')[0].strip())), '')
+                    match = isa.SHAPE_HEAD_RE.match(first)
+                if not match or match[1] not in required:
+                    continue
+                if re.search(r'=>\s*assert\s+0\s*,', code):
+                    required[match[1]] -= 1
+                elif n in attached[path]:
+                    covered[match[1]] += 1
+                else:
+                    raise ValueError(f'{path}:{n}: missing property for {match[1]}')
+
+        for path in paths:
+            visit(Path(path))
+        if covered != +required:
+            raise ValueError(f'{doc["library"]}: property inventory disagrees with ISA manifest')
+        print(f'{doc["library"]}: {sum(covered.values())} public encoding forms with properties')
+
+
 def shard(properties, spec):
     """Deal variants round-robin after validating the full set of names."""
     match = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*)', spec)
@@ -1087,6 +1337,8 @@ def main():
     props = [p for path in paths for p in declarations(path) if not args.property or args.property == p.key or p.key.startswith(args.property + '__')]
     if not props or len({p.key for p in props}) != len(props):
         ap.error('no matching property or duplicate property names')
+    if not args.property and not args.lib:
+        check_coverage(props)
     if args.shard:
         try:
             props = shard(props, args.shard)
@@ -1102,7 +1354,13 @@ def main():
     except ValueError:
         ap.error('invalid replay words or stream')
     audit = Audit() if args.audit else None
+    try:
+        run_oracles([p for p in props if p.oracle], args.seed, audit, args.cases, replay)
+    except (ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
+        sys.exit(f'FAIL LLVM property: {e}')
     for p in props:
+        if p.oracle:
+            continue
         try:
             Check(p, args.seed, audit).run(args.cases, replay)
         except (ValueError, KeyError, ArithmeticError, RuntimeError, subprocess.SubprocessError, z3.Z3Exception) as e:

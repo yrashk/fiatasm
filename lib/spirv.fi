@@ -307,6 +307,29 @@ end
 ; ---- Memory instructions (OpAccessChain + OpLoad / OpStore) ----
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.8 OpAccessChain / OpLoad"
+@property typed_load bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = 51
+@when ghost spv_vty[.base + 1] = spv.u32
+@when ghost spv_vty[.base + 2] = spv.u32
+@when ghost spv_bidx[.base] = 0
+@when ghost spv_bacc[0] = spv.read_write
+@when spv.load .out, .base, .base + 1
+@ensure size == 40
+@ensure word(0) == (6 << 16) | spirv_opcode("OpAccessChain")
+@ensure word(4) == 15
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 17
+@ensure word(20) == 32 + 16 * old(n) + 1
+@ensure word(24) == (4 << 16) | spirv_opcode("OpLoad")
+@ensure word(28) == 4
+@ensure word(32) == 32 + 16 * old(n) + 9
+@ensure word(36) == 32 + 16 * old(n) + 8
 rule spv.load out, buf, idx
     spv.in_body
     spv.require idx, spv.u32
@@ -322,6 +345,28 @@ rule spv.load out, buf, idx
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.8 OpAccessChain / OpStore"
+@property typed_store bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = 51
+@when ghost spv_vty[.base + 1] = spv.u32
+@when ghost spv_vty[.base + 2] = spv.u32
+@when ghost spv_bidx[.base] = 0
+@when ghost spv_bacc[0] = spv.read_write
+@when spv.store .base, .base + 1, .base + 2
+@ensure size == 36
+@ensure word(0) == (6 << 16) | spirv_opcode("OpAccessChain")
+@ensure word(4) == 15
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 17
+@ensure word(20) == 32 + 16 * old(n) + 1
+@ensure word(24) == (3 << 16) | spirv_opcode("OpStore")
+@ensure word(28) == 32 + 16 * old(n) + 8
+@ensure word(32) == 32 + 16 * old(n) + 2
 rule spv.store buf, idx, val
     spv.in_body
     spv.require idx, spv.u32
@@ -338,39 +383,281 @@ end
 ; ---- Arithmetic & Relational instructions ----
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpIAdd"
+@property typed_iadd bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.iadd .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpIAdd")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.iadd out, a, b => spv.binop 128, out, spv.u32, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpISub"
+@property typed_isub bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.isub .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpISub")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.isub out, a, b => spv.binop 130, out, spv.u32, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpIMul"
+@property typed_imul bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.imul .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpIMul")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.imul out, a, b => spv.binop 132, out, spv.u32, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpUDiv"
+@property typed_udiv bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.udiv .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpUDiv")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.udiv out, a, b => spv.binop 134, out, spv.u32, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpUMod"
+@property typed_umod bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.umod .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpUMod")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.umod out, a, b => spv.binop 137, out, spv.u32, spv.u32, a, b
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFAdd"
+@property typed_fadd bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.f32
+@when ghost spv_vty[.base + 1] = spv.f32
+@when spv.fadd .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpFAdd")
+@ensure word(4) == 5
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.fadd out, a, b => spv.binop 129, out, spv.f32, spv.f32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFSub"
+@property typed_fsub bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.f32
+@when ghost spv_vty[.base + 1] = spv.f32
+@when spv.fsub .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpFSub")
+@ensure word(4) == 5
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.fsub out, a, b => spv.binop 131, out, spv.f32, spv.f32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFMul"
+@property typed_fmul bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.f32
+@when ghost spv_vty[.base + 1] = spv.f32
+@when spv.fmul .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpFMul")
+@ensure word(4) == 5
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.fmul out, a, b => spv.binop 133, out, spv.f32, spv.f32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.13 OpFDiv"
+@property typed_fdiv bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.f32
+@when ghost spv_vty[.base + 1] = spv.f32
+@when spv.fdiv .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpFDiv")
+@ensure word(4) == 5
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.fdiv out, a, b => spv.binop 136, out, spv.f32, spv.f32, a, b
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpIEqual"
+@property typed_ieq bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.ieq .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpIEqual")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.ieq out, a, b => spv.binop 170, out, spv.bool, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpINotEqual"
+@property typed_ine bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.ine .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpINotEqual")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.ine out, a, b => spv.binop 171, out, spv.bool, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpUGreaterThan"
+@property typed_ugt bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.ugt .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpUGreaterThan")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.ugt out, a, b => spv.binop 172, out, spv.bool, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpUGreaterThanEqual"
+@property typed_uge bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.uge .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpUGreaterThanEqual")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.uge out, a, b => spv.binop 174, out, spv.bool, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpULessThan"
+@property typed_ult bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.ult .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpULessThan")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.ult out, a, b => spv.binop 176, out, spv.bool, spv.u32, a, b
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpULessThanEqual"
+@property typed_ule bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when spv.ule .out, .base, .base + 1
+@ensure size == 20
+@ensure word(0) == (5 << 16) | spirv_opcode("OpULessThanEqual")
+@ensure word(4) == 3
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
 rule spv.ule out, a, b => spv.binop 178, out, spv.bool, spv.u32, a, b
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.15 OpSelect"
+@property typed_select bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_vty[.base + 0] = spv.bool
+@when ghost spv_vty[.base + 1] = spv.u32
+@when ghost spv_vty[.base + 2] = spv.u32
+@when spv.select .out, .base, .base + 1, .base + 2
+@ensure size == 24
+@ensure word(0) == (6 << 16) | spirv_opcode("OpSelect")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 1
+@ensure word(20) == 32 + 16 * old(n) + 2
 rule spv.select out, cond, yes, no
     spv.in_body
     spv.require cond, spv.bool
@@ -386,6 +673,16 @@ end
 ; ---- Control-Flow instructions ----
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpLabel"
+@property typed_label bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 1
+@when spv.label .label
+@ensure size == 8
+@ensure word(0) == (2 << 16) | spirv_opcode("OpLabel")
+@ensure word(4) == 32 + 16 * old(n) + 8
 rule spv.label id
     assert spv_st[2] == 2, "spv.label belongs after spv.body"
     assert spv_st[3], "previous SPIR-V block needs a terminator before spv.label"
@@ -396,6 +693,20 @@ rule spv.label id
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpSelectionMerge"
+@property typed_selection_merge bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_bound[0] = 8192
+@when ghost spv_vty[.base + 4] = 99
+@when ghost spv_vty[.base + 5] = 99
+@when spv.selection_merge .base + 4
+@ensure size == 12
+@ensure word(0) == (3 << 16) | spirv_opcode("OpSelectionMerge")
+@ensure word(4) == 32 + 16 * old(n) + 4
+@ensure word(8) == 0
 rule spv.selection_merge merge_lbl
     spv.in_body
     spv.require_label merge_lbl
@@ -403,6 +714,21 @@ rule spv.selection_merge merge_lbl
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpLoopMerge"
+@property typed_loop_merge bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_bound[0] = 8192
+@when ghost spv_vty[.base + 4] = 99
+@when ghost spv_vty[.base + 5] = 99
+@when spv.loop_merge .base + 4, .base + 5
+@ensure size == 16
+@ensure word(0) == (4 << 16) | spirv_opcode("OpLoopMerge")
+@ensure word(4) == 32 + 16 * old(n) + 4
+@ensure word(8) == 32 + 16 * old(n) + 5
+@ensure word(12) == 0
 rule spv.loop_merge merge_lbl, cont_lbl
     spv.in_body
     spv.require_label merge_lbl
@@ -411,6 +737,19 @@ rule spv.loop_merge merge_lbl, cont_lbl
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpBranch"
+@property typed_br bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_bound[0] = 8192
+@when ghost spv_vty[.base + 4] = 99
+@when ghost spv_vty[.base + 5] = 99
+@when spv.br .base + 4
+@ensure size == 8
+@ensure word(0) == (2 << 16) | spirv_opcode("OpBranch")
+@ensure word(4) == 32 + 16 * old(n) + 4
 rule spv.br target
     spv.in_body
     spv.require_label target
@@ -419,6 +758,22 @@ rule spv.br target
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpBranchConditional"
+@property typed_cbr bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_bound[0] = 8192
+@when ghost spv_vty[.base + 4] = 99
+@when ghost spv_vty[.base + 5] = 99
+@when ghost spv_vty[.base + 0] = spv.bool
+@when spv.cbr .base, .base + 4, .base + 5
+@ensure size == 16
+@ensure word(0) == (4 << 16) | spirv_opcode("OpBranchConditional")
+@ensure word(4) == 32 + 16 * old(n) + 0
+@ensure word(8) == 32 + 16 * old(n) + 4
+@ensure word(12) == 32 + 16 * old(n) + 5
 rule spv.cbr cond, yes, no
     spv.in_body
     spv.require cond, spv.bool
@@ -429,6 +784,27 @@ rule spv.cbr cond, yes, no
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpPhi"
+@property typed_phi bytes
+@given n:u8
+@when let .base = 32 + 16 * n
+@when ghost spv_st[1] = .base + 8
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when ghost spv_bound[0] = 8192
+@when ghost spv_vty[.base + 4] = 99
+@when ghost spv_vty[.base + 5] = 99
+@when ghost spv_vty[.base + 0] = spv.u32
+@when ghost spv_vty[.base + 1] = spv.u32
+@when ghost spv_st[4] = 1
+@when spv.phi .out, spv.u32, .base, .base + 4, .base + 1, .base + 5
+@ensure size == 28
+@ensure word(0) == (7 << 16) | spirv_opcode("OpPhi")
+@ensure word(4) == 4
+@ensure word(8) == 32 + 16 * old(n) + 8
+@ensure word(12) == 32 + 16 * old(n) + 0
+@ensure word(16) == 32 + 16 * old(n) + 4
+@ensure word(20) == 32 + 16 * old(n) + 1
+@ensure word(24) == 32 + 16 * old(n) + 5
 rule spv.phi out, ty, v0, bb0, v1, bb1
     assert spv_st[2] == 2, "spv.phi belongs after spv.body"
     assert !spv_st[3], "SPIR-V instruction after block terminator"
@@ -445,6 +821,12 @@ rule spv.phi out, ty, v0, bb0, v1, bb1
 end
 
 @from "Khronos SPIR-V Specification 1.6, §3.42.17 OpReturn"
+@property typed_ret bytes
+@when ghost spv_st[2] = 2
+@when ghost spv_st[3] = 0
+@when spv.ret
+@ensure size == 4
+@ensure word(0) == (1 << 16) | spirv_opcode("OpReturn")
 rule spv.ret
     spv.in_body
     emit 4, (1 << 16) | 253

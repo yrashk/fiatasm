@@ -48,6 +48,8 @@ For a known change, run the narrowest check that can catch a mistake.
 
 For every rule or shape in `lib/opt-*.fi`, link an [inline example](docs/OPTIMIZER_TESTS.md) with `@tested`. Exercise the rewrite in `when`. Check both builds against a known answer where possible.
 
+Attach a [property](docs/PROPERTIES.md) to each public encoding definition. For generated forms edit the generator. The full property run checks the ISA inventory, excluding listed pseudo-instructions and explicit rejections. Prefer a meaning with an independent result assertion where the runner can observe execution. Report byte-only coverage separately.
+
 Keep the small database fixture cold in `make portcheck`. Use the C port's database for ISA encoder work.
 
 Run `make check-local-plan` to see the targets for staged, unstaged and untracked files. `make -j3 check-local` runs them. Set `CHECK_BASE=origin/master` to include committed changes since the merge base. A clean checkout runs the quick checks. Shared sources (including `lib/`), unknown paths and unavailable Git history select the full gate. Use the focused commands above while editing those sources.
