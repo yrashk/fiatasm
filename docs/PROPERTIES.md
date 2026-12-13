@@ -45,6 +45,16 @@ Reintroducing the original bug shrinks to that last pair. The plain build and th
 
 An `unsat` result covers the assertions about the meaning for these fixed instructions and register assignments. QEMU tests the encoding and optimization on the generated inputs. A symbolic result says nothing about untested encodings or the correctness of an emulator.
 
+## Challenge the property
+
+`make propertycheck` runs the audit. For a single rule use `python3 tools/property_check.py --audit --property x64.branch_je`.
+
+The audit negates one assumption at a time while retaining the others. If Z3 finds a witness, the packed replay must decode to the same words and fail the input guard. The checker also asks whether the symbolic proof survives dropping that condition. An implied condition has no such witness. A condition may be useful for sampling even if the proof holds without it. Only the symbolic engine sees the relaxed contract.
+
+For valid rows the audit mutates copies of observed outputs. It flips low and high register or memory bits, restores previous values to simulate a missing write, reverses branch outcomes, drops expected traps and flips the low bit of individual emitted bytes for byte properties. It checks the independent assertions alone. Two implementations can agree on a wrong answer.
+
+A mutation counts once per variant, field and tactic. A single detecting case suffices. A survivor is a prompt for review. Some bits may be unspecified or irrelevant. These samples cannot rule out every incorrect result. Separate tests in `spikes/property_check_test.py` change real instructions in temporary library copies and check replay.
+
 ## Write a property
 
 Place the annotation group immediately above a rule or shape. Stack groups to check more than one property. The checker uses the library filename without `.fi` plus the property name as its selector. The annotations travel in the [canonical model](MODEL.md) and leave emitted code and rule identities unchanged.
@@ -56,6 +66,8 @@ Place the annotation group immediately above a rule or shape. Stack groups to ch
 | `@assume r1 != 0` | Filter initial states. Multiple assumptions all apply. |
 | `@when STATEMENT` | Execute one ordinary assembly statement. Repeat for a sequence. |
 | `@ensure EXPRESSION` | Assert a comparison on the result. Use `old(r)` for an input. Multiple assertions all apply. |
+
+A declared register or memory word that appears only inside `old(...)` or nowhere in the assertions must keep its input value. Write an explicit assertion for each changed output. For example, `@ensure x0 == old(x0) + old(x1)` also requires a declared `x1` to be preserved if no other assertion reads its final value. Byte checks and expected traps have no such post-state.
 
 Expressions use unsigned 64-bit words, wrapping `+`, `-`, `*`, bitwise `&`, `|`, `^`, and comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`. Use parentheses for clarity. Assertions also accept `udiv(a, b)` and `urem(a, b)`. Exclude zero divisors in the assumptions. Signed `sdiv` truncates toward zero and `srem` keeps the dividend’s sign. Results wrap to 64 bits. `<<`, logical `>>` and arithmetic `asr(a, n)` use the low six bits of the count.
 

@@ -354,7 +354,7 @@ build/prop_choices.so: tools/prop_choices.c
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -O2 -fPIC -shared $< -o $@
 propertycheck: build/fiat build/fiatm build/prop_choices.so
-	python3 tools/property_check.py
+	python3 tools/property_check.py --audit
 	python3 spikes/property_check_test.py
 
 optcheck: build/fiat build/fiat0 build/fiatm

@@ -4,6 +4,7 @@ import argparse
 import ast
 import ctypes as ct
 from dataclasses import dataclass, field, replace
+import functools
 import itertools
 import json
 import signal
@@ -93,6 +94,25 @@ class Property:
         return [base, self.path]
 
 
+def frame_conditions(prop):
+    """Declared registers and memory stay unchanged unless observed as outputs."""
+    if prop.trap or prop.target == 'bytes':
+        return prop
+
+    def outputs(node):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'old':
+            return
+        if isinstance(node, ast.Name):
+            yield node.id
+        for child in ast.iter_child_nodes(node):
+            yield from outputs(child)
+
+    observed = {r for e in prop.ensure for r in outputs(e)}
+    preserved = [ast.parse(f'{r} == old({r})', mode='eval').body
+                 for r in prop.registers + prop.words if r not in observed]
+    return replace(prop, ensure=prop.ensure + preserved)
+
+
 def declarations(path):
     """Annotations attach to the next rule, just like @tested."""
     pending = []
@@ -157,7 +177,8 @@ def declarations(path):
                     raise ValueError('expected one trapping operation and no post-state')
                 if prop.branch and not re.search(r'\btaken$', prop.when[-1]):
                     raise ValueError('the last operation must branch to taken')
-                yield from prop.variants()
+                for variant in prop.variants():
+                    yield frame_conditions(variant)
             pending.clear()
     if pending:
         raise ValueError(f'{path}: property without a rule')
@@ -415,10 +436,14 @@ def parse_term(text, decls, boolean=False):
     return term if boolean else term.arg(0)
 
 
+# Match the lifetime of the immutable library snapshots in means._server.
+library = functools.lru_cache(maxsize=8)(mn.Lib)
+
+
 class Meanings:
     def __init__(self, prop):
         self.prop = prop
-        self.lib = mn.Lib(*map(str, prop.libraries), str(prop.libdir / 'lira-means.fi'))
+        self.lib = library(*map(str, prop.libraries), str(prop.libdir / 'lira-means.fi'))
         self.regs = {r: self.lib.reg(r)[2] for r in prop.registers}
         if len(set(self.regs.values())) != len(self.regs):
             raise ValueError('give each physical register once')
@@ -653,14 +678,102 @@ def bytes_only(p, rows):
         raise ValueError('incomplete output trace')
     results = []
     for data in spans:
-        actual = dict(size=len(data), little=int.from_bytes(data, 'little'),
-                      uleb=decode_leb(data), _data=data)
-        results.append((data, actual))
+        results.append((data, byte_state(data)))
     return results
 
 
+def byte_state(data):
+    return dict(size=len(data), little=int.from_bytes(data, 'little'),
+                uleb=decode_leb(data), _data=data)
+
+
+class Audit:
+    """Challenge the contract itself, independently of CPU/meaning agreement."""
+    def __init__(self):
+        self.killed = set()
+        self.tried = set()
+        self.rejected = self.implied = 0
+
+    def assumptions(self, check):
+        p = check.p
+        if not p.assume:
+            return
+        old = {name: z3.BitVec(name, 64) for name in check.names}
+        if p.memory:
+            old[p.memory] = z3.BitVecVal(16 - p.offset, 64)
+        clauses = [expression(e, old, old, True) for e in p.assume]
+        for i, e in enumerate(p.assume):
+            solver = z3.Solver()
+            solver.set(timeout=5000)
+            for name, width in zip(check.names, check.widths):
+                if width < 64:
+                    solver.add(z3.ULT(old[name], 1 << width))
+            solver.add(*(clauses[:i] + [z3.Not(clauses[i])] + clauses[i+1:]))
+            label = f'{p.key} without {ast.unparse(e)}'
+            if solve(solver) == z3.unsat:
+                self.implied += 1
+                print(f'audit: {label}: implied by remaining constraints')
+                continue
+            model = solver.model()
+            row = tuple(model.eval(old[n], model_completion=True).as_long() for n in check.names)
+            decoded, _ = check.choices.decode(check.choices.encode(row))
+            if decoded != row or check.allowed(decoded):
+                raise ValueError(f'{label}: invalid replay escaped the input guard')
+            self.rejected += 1
+            # Only the symbolic engine sees the relaxed contract. An arbitrary
+            # address or divisor outside the original domain may be unsafe.
+            if check.meanings:
+                relaxed = replace(p, assume=p.assume[:i] + p.assume[i+1:])
+                try:
+                    witness = Meanings(relaxed).counterexample()
+                    outcome = 'proof still holds' if witness is None else f'counterexample {witness}'
+                except ValueError as exc:
+                    if not str(exc).startswith('assumptions permit'):
+                        raise
+                    outcome = str(exc)
+                print(f'audit: {label}: rejected {row}, {outcome}')
+
+    def observe(self, p, before, after):
+        def attempt(name, mutant):
+            key = (p.key, name)
+            if key in self.killed:
+                return
+            self.tried.add(key)
+            # Deliberately exclude the differential comparison here. A bad
+            # meaning and bad encoding can agree with each other.
+            if (p.trap and mutant.get('trap') != p.trap) or any(
+                    not expression(e, before, mutant) for e in p.ensure):
+                self.killed.add(key)
+
+        if p.trap:
+            attempt('missing trap', {})
+        elif p.target == 'bytes':
+            data = after['_data']
+            for i in range(len(data)):
+                broken = data[:i] + bytes([data[i] ^ 1]) + data[i+1:]
+                attempt(f'byte {i} bit 0', byte_state(broken))
+        else:
+            for name, value in after.items():
+                if name == 'taken':
+                    attempt('inverted exit', dict(after, taken=value ^ 1))
+                    continue
+                if before[name] != value:
+                    attempt(f'omit {name} write', {**after, name: before[name]})
+                for bit in (0, 63):
+                    attempt(f'{name} bit {bit}', {**after, name: value ^ (1 << bit)})
+
+    def report(self):
+        survivors = self.tried - self.killed
+        for key, name in sorted(survivors):
+            print(f'audit survivor: {key}: {name}')
+        print(f'audit: {len(self.killed)}/{len(self.tried)} observable mutations detected, '
+              f'{len(survivors)} for review, {self.rejected} invalid inputs rejected, '
+              f'{self.implied} implied assumptions')
+
+
 class Check:
-    def __init__(self, prop, seed):
+    def __init__(self, prop, seed, audit=None):
+        self.audit = audit
         self.p = prop
         self.names = [r.split(':')[0] for r in prop.inputs] + prop.words
         if len(set(self.names)) != len(self.names) or prop.memory in self.names:
@@ -742,6 +855,8 @@ class Check:
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')
+            if self.audit and not failures:
+                self.audit.observe(p, before, states['bytes' if p.target == 'bytes' else 'plain'])
             if failures:
                 yield values, failures, states, {k: v[i][0].hex() for k, v in paths.items()}
 
@@ -749,6 +864,8 @@ class Check:
         if isinstance(replay, bytes):
             replay, tape = self.choices.decode(replay)
             self.choices.streams[replay] = tape
+        if self.audit:
+            self.audit.assumptions(self)
         witness = self.meanings.counterexample() if self.meanings else None
         if witness is not None:
             print(f'{self.p.key} Z3 counterexample {witness}', flush=True)
@@ -820,6 +937,7 @@ def main():
     ap.add_argument('--cases', type=int, default=32)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--property')
+    ap.add_argument('--audit', action='store_true', help='challenge assumptions and mutate observed results')
     source = ap.add_mutually_exclusive_group()
     source.add_argument('--stream', help='replay one packed hex choice stream')
     source.add_argument('--replay', help='comma-separated words in @given order')
@@ -840,11 +958,15 @@ def main():
             replay = bytes.fromhex(args.stream)
     except ValueError:
         ap.error('invalid replay words or stream')
+    audit = Audit() if args.audit else None
     for p in props:
         try:
-            Check(p, args.seed).run(args.cases, replay)
+            Check(p, args.seed, audit).run(args.cases, replay)
         except (ValueError, KeyError, ArithmeticError, RuntimeError, subprocess.SubprocessError, z3.Z3Exception) as e:
             sys.exit(f'FAIL {p.key}: {e}')
+
+    if audit:
+        audit.report()
 
 
 if __name__ == '__main__':

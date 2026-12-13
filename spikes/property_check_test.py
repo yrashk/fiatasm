@@ -114,9 +114,31 @@ def check_domains():
     print('ok  aligned range, shrink, strict replay and scoped proof')
 
 
+def check_audit():
+    """A weak independent oracle must survive even when the two engines agree."""
+    import ast
+    from property_check import Audit, Check, declarations
+    p = next(p for p in declarations(LIB / 'x64.fi') if p.name == 'add_sum')
+    p.assume = [ast.parse(s, mode='eval').body for s in ('rdi < 16', 'rdi < 32')]
+    p.ensure = [ast.parse('rsi == old(rsi)', mode='eval').body]
+    audit = Audit()
+    Check(p, 1, audit).run(8, None)
+    assert (audit.rejected, audit.implied) == (1, 1)
+    assert (p.key, 'omit rdi write') in audit.tried - audit.killed
+    assert (p.key, 'rsi bit 63') in audit.killed
+
+    # Now require a correct sum. The omitted write should be detected.
+    p.ensure.append(ast.parse('rdi == old(rdi) + old(rsi)', mode='eval').body)
+    audit = Audit()
+    Check(p, 1, audit).run(8, None)
+    assert audit.tried == audit.killed
+    print('ok  implied bound, invalid replay and missing result assertion')
+
+
 def main():
     check_streams()
     check_domains()
+    check_audit()
     with tempfile.TemporaryDirectory() as td:
         directory = Path(td)
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
