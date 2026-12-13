@@ -293,13 +293,13 @@ end
 rule jeq a:reg, v, t => opt.a64.jeq_imm a, v, t
 @says "register-register jeq with ghost constant propagation"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
-@tested "opt.test.compare_eq"
-rule jeq a:reg, b:reg, t
-    opt.gk.qsame a, b
+@tested "opt.test.fold_jeq"
+rule jeq a:reg, rhs:reg, t
+    opt.gk.qsame a, rhs
     if opt_q_same == 1
         b t
     else
-        opt.gk.qconst b
+        opt.gk.qconst rhs
         if opt_q_hit == 1
             let .c = opt_q_val
             opt.a64.jeq_imm a, .c, t
@@ -307,13 +307,25 @@ rule jeq a:reg, b:reg, t
             opt.gk.qconst a
             if opt_q_hit == 1
                 let .c = opt_q_val
-                opt.a64.jeq_imm b, .c, t
+                opt.a64.jeq_imm rhs, .c, t
             else
-                cmp a, b
+                cmp a, rhs
                 b.eq t
             end
         end
     end
+end
+
+rule opt.test.fold_jeq
+    given
+        set r0, 0
+        set r1, 0
+        set r2, 7
+    when
+        jeq r0, r1, .done
+        set r2, 9
+    .done:
+    expect r2, 7
 end
 
 @says "internal jne immediate with static folding and single-instruction CBNZ for 0"
@@ -413,21 +425,33 @@ end
 @tested "opt.test.compare_ge"
 rule jge a:reg, v, t => opt.a64.jge_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
-@tested "opt.test.compare_ge"
-rule jge a:reg, b:reg, t
-    opt.gk.qsame a, b
+@tested "opt.test.fold_jge"
+rule jge a:reg, rhs:reg, t
+    opt.gk.qsame a, rhs
     if opt_q_same == 1
         b t
     else
-        opt.gk.qconst b
+        opt.gk.qconst rhs
         if opt_q_hit == 1
             let .c = opt_q_val
             opt.a64.jge_imm a, .c, t
         else
-            cmp a, b
+            cmp a, rhs
             b.ge t
         end
     end
+end
+
+rule opt.test.fold_jge
+    given
+        set r0, 0
+        set r1, 0
+        set r2, 7
+    when
+        jge r0, r1, .done
+        set r2, 9
+    .done:
+    expect r2, 7
 end
 
 @says "signed <= with static constant folding"
@@ -447,21 +471,33 @@ end
 @tested "opt.test.compare_le"
 rule jle a:reg, v, t => opt.a64.jle_imm a, v, t
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
-@tested "opt.test.compare_le"
-rule jle a:reg, b:reg, t
-    opt.gk.qsame a, b
+@tested "opt.test.fold_jle"
+rule jle a:reg, rhs:reg, t
+    opt.gk.qsame a, rhs
     if opt_q_same == 1
         b t
     else
-        opt.gk.qconst b
+        opt.gk.qconst rhs
         if opt_q_hit == 1
             let .c = opt_q_val
             opt.a64.jle_imm a, .c, t
         else
-            cmp a, b
+            cmp a, rhs
             b.le t
         end
     end
+end
+
+rule opt.test.fold_jle
+    given
+        set r0, 0
+        set r1, 0
+        set r2, 7
+    when
+        jle r0, r1, .done
+        set r2, 9
+    .done:
+    expect r2, 7
 end
 
 @says "signed > with static constant folding"
@@ -535,25 +571,37 @@ rule jae a:reg, v, t
 end
 @says "register-register jae pass-through with self/zero-RHS fold"
 @proven "spikes/opt_check.py (z3 QF_ABV unsat)"
-@tested "opt.test.compare_ae"
-rule jae a:reg, b:reg, t
-    opt.gk.qsame a, b
+@tested "opt.test.fold_jae"
+rule jae a:reg, rhs:reg, t
+    opt.gk.qsame a, rhs
     if opt_q_same == 1
         b t
     else
-        opt.gk.qconst b
+        opt.gk.qconst rhs
         if opt_q_hit == 1
             if opt_q_val == 0
                 b t
             else
-                cmp a, b
+                cmp a, rhs
                 b.hs t
             end
         else
-            cmp a, b
+            cmp a, rhs
             b.hs t
         end
     end
+end
+
+rule opt.test.fold_jae
+    given
+        set r0, 0
+        set r1, 0
+        set r2, 7
+    when
+        jae r0, r1, .done
+        set r2, 9
+    .done:
+    expect r2, 7
 end
 
 ; ---- Arithmetic & logical immediate encodings + ghost constant folding/propagation ----
