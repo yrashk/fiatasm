@@ -163,7 +163,7 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         shutil.copytree(LIB / 'gen', directory / 'gen')
-        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi'):
+        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
             shutil.copy(LIB / name, directory)
         vector_add = 'rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400'
         plant(directory, 'a64-simd.llvm_add_v16b_v16b_v16b', vector_add,
@@ -173,6 +173,9 @@ def main():
               iadd.replace('128', '130'), 'plain: result')
         plant(directory, 'a64.unmapped_memory_ldr_64_load', '@when ldr x0, [x1 + 0]',
               '@when ldr x0, [s4 + 0]', 'plain: expected segv trap')
+        extend = 'rule i16x8.extend_high_i8x16_s => emit 1, 0xFD, 0x88, 0x01'
+        plant(directory, 'wasm-ext.run_i16x8_extend_high_i8x16_s', extend,
+              extend.replace('0x88','0x87'), 'plain: result')
         wide = '@property run_vpaddb_256 avx\n@prove words add'
         plant(directory, 'x64-ext.run_vpaddb_256', wide, wide.replace('words add','words sub'),
               'Z3 counterexample', 'means differs from plain')

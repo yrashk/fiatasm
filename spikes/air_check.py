@@ -354,6 +354,59 @@ air.finish
             assert run.returncode and b"assert" in run.stderr, (candidate, assembler, run.stderr)
 
 
+def check_llvm_execution(host, llvm_bin, directory):
+    """Run the emitted kernel body on a CPU with one output per operation."""
+    import random
+    rng = random.Random(223)
+    rows = [0,1,2,3,0x7fffffff,0x80000000,0xfffffffe,0xffffffff]
+    rows.extend(rng.getrandbits(32) for _ in range(24))
+    def expected(x):
+        a = x if x < 1<<31 else x-(1<<32)
+        q = abs(a)//2 * (-1 if a<0 else 1)
+        return dict(add=x+2, sub=x-2, mul=x*2, udiv=x//2, sdiv=q, urem=x%2,
+                    srem=a-2*q, shl=x<<2, lshr=x>>2, ashr=a>>2,
+                    **{'and':x&2, 'or':x|2, 'xor':x^2})
+    lines = ['air.kernel "integer_checks"', 'air.buffer src, "input", air.i32, air.read']
+    for op in INT_OPS:
+        lines.append(f'air.buffer dst_{op}, "dst_{op}", air.i32, air.read_write')
+    lines += ['air.constants', 'air.const.i32 two, 2', 'air.body', 'air.load a, src, air.tid']
+    for op in INT_OPS:
+        lines += [f'air.{op} v_{op}, a, two', f'air.store dst_{op}, air.tid, v_{op}']
+    lines += ['air.ret','air.finish']
+    source = source_file(directory, 'integer_checks', '\n'.join(lines)+'\n')
+    binary = directory / 'integer_checks.air'
+    assemble(host, source, binary)
+    ir = subprocess.check_output([llvm_bin/'llvm-dis',binary,'-o','-'],text=True)
+    # Keep the function and its address spaces intact. Let lli choose host layout.
+    kernel = '\n'.join(l for l in ir.splitlines() if not l.startswith('target '))
+    ty = f'[{len(rows)} x i32]'
+    args = ['ptr addrspace(1) @src']
+    harness = ['@src = addrspace(1) global '+ty+' ['+', '.join(f'i32 {x}' for x in rows)+']']
+    for op in INT_OPS:
+        harness.append(f'@dst_{op} = addrspace(1) global {ty} zeroinitializer')
+        args.append(f'ptr addrspace(1) @dst_{op}')
+    harness.append('define i32 @main() {')
+    for i in range(len(rows)):
+        harness.append(f'call void @integer_checks({", ".join(args)}, i32 {i})')
+    error = 'false'
+    for i,x in enumerate(rows):
+        for op,v in expected(x).items():
+            k = f'{op}_{i}'
+            harness += [f'%p{k} = getelementptr {ty}, ptr addrspace(1) @dst_{op}, i32 0, i32 {i}',
+                        f'%v{k} = load i32, ptr addrspace(1) %p{k}',
+                        f'%e{k} = icmp ne i32 %v{k}, {v & 0xffffffff}',
+                        f'%bad{k} = or i1 {error}, %e{k}']
+            error = f'%bad{k}'
+    harness += [f'%status = zext i1 {error} to i32', 'ret i32 %status','}']
+    def run(body):
+        return subprocess.run([llvm_bin/'lli','-'],input=body+'\n'+'\n'.join(harness)+'\n',
+                              text=True,timeout=30).returncode
+    assert run(kernel)==0, 'AIR integer result differs from reference'
+    assert ' = add i32 ' in kernel
+    assert run(kernel.replace(' = add i32 ',' = sub i32 ',1))==1, 'missed AIR addition fault'
+    print(f'AIR host execution passed {len(rows)*len(INT_OPS)} integer checks and caught subtraction')
+
+
 def check_llvm(llvm_bin, vector, axpy, threshold, operations, matmul_dyn, directory):
     def compare(binary, signature, instructions):
         reference = directory / f"{binary.stem}.reference.bc"
@@ -571,6 +624,7 @@ def main():
         check_rejections(host, directory)
         print("AIR: checked bitcode, ABI, scalar operations, predicates, guards, CFG/phi loops, limits, rejection and byte identity")
         if options.llvm_bin:
+            check_llvm_execution(host, options.llvm_bin, directory)
             check_llvm(options.llvm_bin, vector, axpy, threshold, operations, matmul_dyn, directory)
         if options.metal or options.gpu:
             check_metal(vector, axpy, threshold, operations, directory, options.gpu)

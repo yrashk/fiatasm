@@ -335,7 +335,8 @@ def wasm(op):
         div_s div_u rem_s rem_u extend8_s extend16_s extend32_s extend_i32_s
         extend_i32_u wrap_i64 all_true any_true bitmask
     """.split()
-    if name not in allowed:
+    changes_width = re.fullmatch(r'(?:extend_low|extend_high|extmul_low|extmul_high|extadd_pairwise|narrow)_i[0-9]+x[0-9]+_[su]', name)
+    if name not in allowed and not changes_width and name not in ('swizzle','dot_i16x8_s','q15mulr_sat_s'):
         return []
     width = int(ty[1:].split('x')[0]) if ty!='v128' else 64
     simd = ty not in ('i32','i64')
@@ -407,6 +408,24 @@ def spirv(name):
             compares[prefix+cmp] = key+'_'+sign
             compares[prefix+cmp+'Equal'] = key[0]+'e_'+sign
     op = name.removeprefix('Op')
+    # The fixture converts bounded integers exactly to f32 in IDs 25 and 26.
+    fp = dict(FAdd='add', FSub='sub', FMul='mul', FNegate='neg',
+              FOrdEqual='eq', FOrdNotEqual='ne', FOrdLessThan='lt', FOrdGreaterThan='gt',
+              FOrdLessThanEqual='le', FOrdGreaterThanEqual='ge')
+    if op in fp:
+        ty = 2 if op.startswith('FOrd') else 3
+        args = '25' if op=='FNegate' else '25, 26'
+        return [f'@property run_{name} vulkan', '@given a0, b0',
+                '@assume a0 < 4096', '@assume b0 < 4096',
+                f'@when {name} {ty}, 22, {args}', f'@ensure result("float_{fp[op]}", 32)']
+    bits = {'BitFieldInsert':('insert','20, 21, 27, 28'),
+            'BitFieldUExtract':('uextract','20, 27, 28'),
+            'BitFieldSExtract':('sextract','20, 27, 28'),
+            'VectorExtractDynamic':('pick','29, 30')}
+    if op in bits:
+        model,args = bits[op]
+        return [f'@property run_{name} vulkan', '@given a0, b0',
+                f'@when {name} 1, 22, {args}', f'@ensure result("{model}", 32)']
     if op not in ops and op not in compares:
         return []
     args = '23, 24' if op.startswith('Logical') else '20, 21'

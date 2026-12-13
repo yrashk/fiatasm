@@ -21,7 +21,7 @@ def wasm_signature(op, width):
             return [128,128,32]
         if name in ('all_true','any_true','bitmask'):
             return [32,128]
-        if name in ('neg','abs','not','popcnt'):
+        if name in ('neg','abs','not','popcnt') or name.startswith(('extend_','extadd_')):
             return [128,128]
         return [128,128,128]
     if op in ('wrap_i64','extend_i32_s','extend_i32_u'):
@@ -76,12 +76,38 @@ def math_op(op,x,y,w):
     }[op]
 
 
+def wasm_resize(op,w,x,y):
+    def split(v,width,sign):
+        fields = [(v>>i) & ((1<<width)-1) for i in range(0,128,width)]
+        return [signed(f,width) for f in fields] if sign else fields
+    def pack(lanes):
+        return sum((v & ((1<<w)-1)) << (i*w) for i,v in enumerate(lanes))
+    if op == 'swizzle':
+        table = split(x,8,False)
+        return pack(table[i] if i<16 else 0 for i in split(y,8,False))
+    if op.startswith('narrow_'):
+        # Both narrowing modes read signed inputs. The suffix selects the output range.
+        lo = -(1<<(w-1)) if op.endswith('_s') else 0
+        return pack(min(lo+(1<<w)-1,max(lo,v)) for v in split(x,w*2,True)+split(y,w*2,True))
+    if op == 'q15mulr_sat_s':
+        return pack(min(32767,(a*b+16384)>>15) for a,b in zip(split(x,16,True),split(y,16,True)))
+    left,right = (split(v,w//2,op.endswith('_s')) for v in (x,y))
+    if op.startswith(('dot_','extmul_')):
+        left = [a*b for a,b in zip(left,right)]
+    if op.startswith(('dot_','extadd_')):
+        return pack(a+b for a,b in zip(left[::2],left[1::2]))
+    n = 128//w
+    return pack(left[n:] if '_high_' in op else left[:n])
+
+
 def wasm_expected(op,w,values):
     mask = (1 << w)-1
     if op.startswith('simd_'):
         op = op[5:]
         a,b,c,d = values
         x,y = a | (b<<64), c | (d<<64)
+        if op.startswith(('extend_', 'extadd_', 'extmul_', 'narrow_', 'swizzle', 'dot_', 'q15mulr_')):
+            return wasm_resize(op,w,x,y)
         lanes = [(x>>i)&mask for i in range(0,128,w)]
         if op == 'all_true':
             return int(all(lanes))
@@ -114,7 +140,18 @@ def wasm_expected(op,w,values):
 def check(target, op, w, before, after):
     if target == 'vulkan':
         x,y = before['a0'],before['b0']
-        if op == 'reverse':
+        if op.startswith('float_'):
+            left,right = (struct.unpack('<I',struct.pack('<f',v))[0] for v in (x,y))
+            value = property_fp.packed(op[6:],32,left,right)
+        elif op == 'insert':
+            value = (x & ~(8191<<7)) | ((y&8191)<<7)
+        elif op in ('uextract','sextract'):
+            value = (x>>7)&8191
+            if op == 'sextract':
+                value = signed(value,13)
+        elif op == 'pick':
+            value = y if y&1 else x
+        elif op == 'reverse':
             value = int(f'{x:032b}'[::-1],2)
         elif op == 'select':
             value = x if x else y

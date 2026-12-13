@@ -22,6 +22,10 @@ OpDecorate %buffer Binding 0
 %fn = OpTypeFunction %void
 %1 = OpTypeInt 32 0
 %2 = OpTypeBool
+%3 = OpTypeFloat 32
+%pair = OpTypeVector %1 2
+%27 = OpConstant %1 7
+%28 = OpConstant %1 13
 %zero = OpConstant %1 0
 %one = OpConstant %1 1
 %two = OpConstant %1 2
@@ -48,6 +52,10 @@ OpDecorate %buffer Binding 0
 %21 = OpLoad %1 %b
 %23 = OpINotEqual %2 %20 %zero
 %24 = OpINotEqual %2 %21 %zero
+%25 = OpConvertUToF %3 %20
+%26 = OpConvertUToF %3 %21
+%29 = OpCompositeConstruct %pair %20 %21
+%30 = OpBitwiseAnd %1 %21 %one
 %22 = OpIAdd %1 %20 %21
 OUTPUT
 OpReturn
@@ -55,10 +63,12 @@ OpFunctionEnd
 """
 
 
-@functools.lru_cache(maxsize=2)
-def template(boolean):
+@functools.lru_cache(maxsize=3)
+def template(result_type):
     output = ('%value = OpSelect %1 %22 %one %zero\nOpStore %c %value'
-              if boolean else 'OpStore %c %22')
+              if result_type == 2 else 'OpStore %c %22')
+    if result_type == 3:
+        output = '%value = OpBitcast %1 %22\nOpStore %c %value'
     return subprocess.run(['spirv-as','--target-env','vulkan1.1','--preserve-numeric-ids','-o','-','-'],
                           input=SHADER.replace('OUTPUT',output).encode(), stdout=subprocess.PIPE,
                           check=True).stdout
@@ -66,7 +76,7 @@ def template(boolean):
 
 def execute(code,rows):
     marker = struct.pack('<5I', (5<<16)|128, 1,22,20,21)
-    shader = template(struct.unpack_from('<I',code,4)[0] == 2)
+    shader = template(struct.unpack_from('<I',code,4)[0])
     if shader.count(marker) != 1:
         raise ValueError('SPIR-V fixture must have exactly one insertion point')
     data = b''.join(struct.pack('<III',a,b,0xa5a5a5a5) for a,b in rows)

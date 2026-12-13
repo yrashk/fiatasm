@@ -203,15 +203,15 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 
 | ISA | Public encoding forms with a property | Forms with an execution property |
 | --- | ---: | ---: |
-| AArch64 | 3,453 | 1,211 |
+| AArch64 | 3,453 | 1,391 |
 | x64 | 1,280 | 541 |
 | RV64 | 643 | 332 |
-| SPIR-V | 495 | 32 |
-| Wasm | 461 | 248 |
+| SPIR-V | 495 | 46 |
+| Wasm | 461 | 283 |
 | eBPF | 139 | 138 |
 | Tile IR | 120 | 0 |
 | AIR | 54 | 0 |
-| Total | 6,645 | 2,502 |
+| Total | 6,645 | 2,731 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -387,3 +387,11 @@ To check an unmapped page, use a separate CPU-only property with `@assume x1 == 
 The [whole-vector model](../tools/property_words.py) uses a guard bit per element to keep carries inside each byte. Z3 checks this against 32 independent byte additions for all input bits. The runner also compares the model and lane assertion with sampled QEMU results. A planted subtraction model must yield a reproducible witness.
 
 For SVE merging operations the model expands the predicate into a write mask. RVV uses a prefix mask of the selected length with tail preservation. The fixture clamps VL to the element count. Proofs cover the declared widths and fixture settings. The report distinguishes these transfer models from the rule's own `means` and from tests of the emitted machine code.
+
+## Check changes of representation
+
+Wasm properties exercise signed and unsigned extension, pairwise sums, narrowing, widening products, swizzles, dot products and rounded Q15 multiplication in Node. The two narrowing modes both read signed inputs. The output range depends on the suffix.
+
+The Vulkan fixture also checks insertion and extraction of a 13-bit field at bit 7, dynamic vector indexing, and floating-point arithmetic and comparisons. It converts integers below 4,096 to binary32 exactly. This subset avoids denormal and NaN behavior that varies by device.
+
+With LLVM 18, run `make AIR_LLVM_BIN=/usr/lib/llvm-18/bin aircheck`. LLVM disassembles Fiat's AIR kernel and `lli` executes its integer operations using the host layout. The test compares 13 results per input and replaces addition with subtraction to check for a mismatch. This is a separate kernel test. The inline coverage table excludes it. `make tileircheck` checks records and, when available, compiles kernels with NVIDIA's `tileiras`. Compilation alone gives no evidence about GPU results.
