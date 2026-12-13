@@ -88,6 +88,17 @@ def build_site(out_dir: Path, do_fetch: bool, playground_image: Path | None = No
     ]
 
     write_pages(out_dir, pages, ci_status)
+    # GitHub Pages serves static files. Retain old bookmarks and Markdown clients.
+    legacy = out_dir / 'verify'
+    legacy.mkdir(exist_ok=True)
+    (legacy / 'index.html').write_text("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Verification</title>
+<link rel="canonical" href="https://fiatasm.org/verification/">
+<script>location.replace('../verification/' + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0;url=../verification/">
+</head><body><a href="../verification/">Verification</a></body></html>
+""", encoding='utf-8')
+    shutil.copyfile(out_dir / 'verification/index.md', legacy / 'index.md')
     write_llms_txt(out_dir, pages)
     write_meta_files(out_dir, pages)
 

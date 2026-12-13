@@ -1341,6 +1341,7 @@ rule vaddsubps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 3, 0xD0, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandpd_128 avx
+@prove words and
 @given a0, a1, b0, b1
 @when vandpd xmm1, xmm1, xmm2
 @ensure lanes("and", 64)
@@ -1356,6 +1357,7 @@ rule vandpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x54, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandpd_256 avx
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vandpd ymm1, ymm1, ymm2
 @ensure lanes("and", 64)
@@ -1371,6 +1373,7 @@ rule vandpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x54, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandps_128 avx
+@prove words and
 @given a0, a1, b0, b1
 @when vandps xmm1, xmm1, xmm2
 @ensure lanes("and", 64)
@@ -1386,6 +1389,7 @@ rule vandps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x54, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandps_256 avx
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vandps ymm1, ymm1, ymm2
 @ensure lanes("and", 64)
@@ -1401,6 +1405,7 @@ rule vandps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x54, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandnpd_128 avx
+@prove words andn
 @given a0, a1, b0, b1
 @when vandnpd xmm1, xmm1, xmm2
 @ensure lanes("andn", 64)
@@ -1416,6 +1421,7 @@ rule vandnpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x55, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandnpd_256 avx
+@prove words andn
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vandnpd ymm1, ymm1, ymm2
 @ensure lanes("andn", 64)
@@ -1431,6 +1437,7 @@ rule vandnpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x55, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandnps_128 avx
+@prove words andn
 @given a0, a1, b0, b1
 @when vandnps xmm1, xmm1, xmm2
 @ensure lanes("andn", 64)
@@ -1446,6 +1453,7 @@ rule vandnps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x55, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vandnps_256 avx
+@prove words andn
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vandnps ymm1, ymm1, ymm2
 @ensure lanes("andn", 64)
@@ -2415,6 +2423,7 @@ rule vmovsldup o0:ymm, o1:ymm => x.vex 1, 0, 1, 2, 0x12, o0, 0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpor_128 avx
+@prove words orr
 @given a0, a1, b0, b1
 @when vpor xmm1, xmm1, xmm2
 @ensure lanes("orr", 64)
@@ -2430,6 +2439,7 @@ rule vpor o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEB, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpand_128 avx
+@prove words and
 @given a0, a1, b0, b1
 @when vpand xmm1, xmm1, xmm2
 @ensure lanes("and", 64)
@@ -2445,6 +2455,7 @@ rule vpand o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDB, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpandn_128 avx
+@prove words andn
 @given a0, a1, b0, b1
 @when vpandn xmm1, xmm1, xmm2
 @ensure lanes("andn", 64)
@@ -2460,6 +2471,7 @@ rule vpandn o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDF, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpxor_128 avx
+@prove words eor
 @given a0, a1, b0, b1
 @when vpxor xmm1, xmm1, xmm2
 @ensure lanes("eor", 64)
@@ -2659,6 +2671,7 @@ rule vpsrad o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE2, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddb_128 avx
+@prove words add
 @given a0, a1, b0, b1
 @when vpaddb xmm1, xmm1, xmm2
 @ensure lanes("add", 8)
@@ -2674,6 +2687,7 @@ rule vpaddb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFC, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddw_128 avx
+@prove words add
 @given a0, a1, b0, b1
 @when vpaddw xmm1, xmm1, xmm2
 @ensure lanes("add", 16)
@@ -2689,6 +2703,7 @@ rule vpaddw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFD, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddd_128 avx
+@prove words add
 @given a0, a1, b0, b1
 @when vpaddd xmm1, xmm1, xmm2
 @ensure lanes("add", 32)
@@ -2704,6 +2719,7 @@ rule vpaddd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddq_128 avx
+@prove words add
 @given a0, a1, b0, b1
 @when vpaddq xmm1, xmm1, xmm2
 @ensure lanes("add", 64)
@@ -2809,6 +2825,7 @@ rule vpavgw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xE3, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqb_128 avx
+@prove words cmeq
 @given a0, a1, b0, b1
 @when vpcmpeqb xmm1, xmm1, xmm2
 @ensure lanes("cmeq", 8)
@@ -2824,6 +2841,7 @@ rule vpcmpeqb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x74, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqw_128 avx
+@prove words cmeq
 @given a0, a1, b0, b1
 @when vpcmpeqw xmm1, xmm1, xmm2
 @ensure lanes("cmeq", 16)
@@ -2839,6 +2857,7 @@ rule vpcmpeqw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x75, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqd_128 avx
+@prove words cmeq
 @given a0, a1, b0, b1
 @when vpcmpeqd xmm1, xmm1, xmm2
 @ensure lanes("cmeq", 32)
@@ -2854,6 +2873,7 @@ rule vpcmpeqd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x76, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqq_128 avx
+@prove words cmeq
 @given a0, a1, b0, b1
 @when vpcmpeqq xmm1, xmm1, xmm2
 @ensure lanes("cmeq", 64)
@@ -2869,6 +2889,7 @@ rule vpcmpeqq o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x29, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtb_128 avx
+@prove words cmgt
 @given a0, a1, b0, b1
 @when vpcmpgtb xmm1, xmm1, xmm2
 @ensure lanes("cmgt", 8)
@@ -2884,6 +2905,7 @@ rule vpcmpgtb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x64, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtw_128 avx
+@prove words cmgt
 @given a0, a1, b0, b1
 @when vpcmpgtw xmm1, xmm1, xmm2
 @ensure lanes("cmgt", 16)
@@ -2899,6 +2921,7 @@ rule vpcmpgtw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x65, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtd_128 avx
+@prove words cmgt
 @given a0, a1, b0, b1
 @when vpcmpgtd xmm1, xmm1, xmm2
 @ensure lanes("cmgt", 32)
@@ -2914,6 +2937,7 @@ rule vpcmpgtd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x66, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtq_128 avx
+@prove words cmgt
 @given a0, a1, b0, b1
 @when vpcmpgtq xmm1, xmm1, xmm2
 @ensure lanes("cmgt", 64)
@@ -3203,6 +3227,7 @@ rule vpsubusw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xD9, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubb_128 avx
+@prove words sub
 @given a0, a1, b0, b1
 @when vpsubb xmm1, xmm1, xmm2
 @ensure lanes("sub", 8)
@@ -3218,6 +3243,7 @@ rule vpsubb o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF8, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubw_128 avx
+@prove words sub
 @given a0, a1, b0, b1
 @when vpsubw xmm1, xmm1, xmm2
 @ensure lanes("sub", 16)
@@ -3233,6 +3259,7 @@ rule vpsubw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xF9, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubd_128 avx
+@prove words sub
 @given a0, a1, b0, b1
 @when vpsubd xmm1, xmm1, xmm2
 @ensure lanes("sub", 32)
@@ -3248,6 +3275,7 @@ rule vpsubd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xFA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubq_128 avx
+@prove words sub
 @given a0, a1, b0, b1
 @when vpsubq xmm1, xmm1, xmm2
 @ensure lanes("sub", 64)
@@ -3721,6 +3749,7 @@ rule vmulss o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 2, 0x59, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vorpd_128 avx
+@prove words orr
 @given a0, a1, b0, b1
 @when vorpd xmm1, xmm1, xmm2
 @ensure lanes("orr", 64)
@@ -3736,6 +3765,7 @@ rule vorpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x56, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vorpd_256 avx
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vorpd ymm1, ymm1, ymm2
 @ensure lanes("orr", 64)
@@ -3751,6 +3781,7 @@ rule vorpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x56, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vorps_128 avx
+@prove words orr
 @given a0, a1, b0, b1
 @when vorps xmm1, xmm1, xmm2
 @ensure lanes("orr", 64)
@@ -3766,6 +3797,7 @@ rule vorps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x56, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vorps_256 avx
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vorps ymm1, ymm1, ymm2
 @ensure lanes("orr", 64)
@@ -3781,6 +3813,7 @@ rule vorps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x56, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsb_128 avx
+@prove words smax
 @given a0, a1, b0, b1
 @when vpmaxsb xmm1, xmm1, xmm2
 @ensure lanes("smax", 8)
@@ -3796,6 +3829,7 @@ rule vpmaxsb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3C, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsw_128 avx
+@prove words smax
 @given a0, a1, b0, b1
 @when vpmaxsw xmm1, xmm1, xmm2
 @ensure lanes("smax", 16)
@@ -3811,6 +3845,7 @@ rule vpmaxsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsd_128 avx
+@prove words smax
 @given a0, a1, b0, b1
 @when vpmaxsd xmm1, xmm1, xmm2
 @ensure lanes("smax", 32)
@@ -3826,6 +3861,7 @@ rule vpmaxsd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3D, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxub_128 avx
+@prove words umax
 @given a0, a1, b0, b1
 @when vpmaxub xmm1, xmm1, xmm2
 @ensure lanes("umax", 8)
@@ -3841,6 +3877,7 @@ rule vpmaxub o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxuw_128 avx
+@prove words umax
 @given a0, a1, b0, b1
 @when vpmaxuw xmm1, xmm1, xmm2
 @ensure lanes("umax", 16)
@@ -3856,6 +3893,7 @@ rule vpmaxuw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3E, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxud_128 avx
+@prove words umax
 @given a0, a1, b0, b1
 @when vpmaxud xmm1, xmm1, xmm2
 @ensure lanes("umax", 32)
@@ -3871,6 +3909,7 @@ rule vpmaxud o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3F, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsb_128 avx
+@prove words smin
 @given a0, a1, b0, b1
 @when vpminsb xmm1, xmm1, xmm2
 @ensure lanes("smin", 8)
@@ -3886,6 +3925,7 @@ rule vpminsb o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x38, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsw_128 avx
+@prove words smin
 @given a0, a1, b0, b1
 @when vpminsw xmm1, xmm1, xmm2
 @ensure lanes("smin", 16)
@@ -3901,6 +3941,7 @@ rule vpminsw o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xEA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsd_128 avx
+@prove words smin
 @given a0, a1, b0, b1
 @when vpminsd xmm1, xmm1, xmm2
 @ensure lanes("smin", 32)
@@ -3916,6 +3957,7 @@ rule vpminsd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x39, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminub_128 avx
+@prove words umin
 @given a0, a1, b0, b1
 @when vpminub xmm1, xmm1, xmm2
 @ensure lanes("umin", 8)
@@ -3931,6 +3973,7 @@ rule vpminub o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0xDA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminuw_128 avx
+@prove words umin
 @given a0, a1, b0, b1
 @when vpminuw xmm1, xmm1, xmm2
 @ensure lanes("umin", 16)
@@ -3946,6 +3989,7 @@ rule vpminuw o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0x3A, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminud_128 avx
+@prove words umin
 @given a0, a1, b0, b1
 @when vpminud xmm1, xmm1, xmm2
 @ensure lanes("umin", 32)
@@ -4047,6 +4091,7 @@ rule vunpcklps o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 0, 0x14, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vxorpd_128 avx
+@prove words eor
 @given a0, a1, b0, b1
 @when vxorpd xmm1, xmm1, xmm2
 @ensure lanes("eor", 64)
@@ -4062,6 +4107,7 @@ rule vxorpd o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 1, 0x57, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vxorpd_256 avx
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vxorpd ymm1, ymm1, ymm2
 @ensure lanes("eor", 64)
@@ -4077,6 +4123,7 @@ rule vxorpd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x57, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vxorps_128 avx
+@prove words eor
 @given a0, a1, b0, b1
 @when vxorps xmm1, xmm1, xmm2
 @ensure lanes("eor", 64)
@@ -4092,6 +4139,7 @@ rule vxorps o0:xmm, o1:xmm, o2:xmm => x.vex 1, 0, 0, 0, 0x57, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vxorps_256 avx
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vxorps ymm1, ymm1, ymm2
 @ensure lanes("eor", 64)
@@ -4855,6 +4903,7 @@ rule vpsrad o0:ymm, o1:ymm, o2:xmm => x.vex 1, 0, 1, 1, 0xE2, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddb_256 avx
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpaddb ymm1, ymm1, ymm2
 @ensure lanes("add", 8)
@@ -4870,6 +4919,7 @@ rule vpaddb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFC, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddw_256 avx
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpaddw ymm1, ymm1, ymm2
 @ensure lanes("add", 16)
@@ -4885,6 +4935,7 @@ rule vpaddw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFD, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddd_256 avx
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpaddd ymm1, ymm1, ymm2
 @ensure lanes("add", 32)
@@ -4900,6 +4951,7 @@ rule vpaddd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpaddq_256 avx
+@prove words add
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpaddq ymm1, ymm1, ymm2
 @ensure lanes("add", 64)
@@ -5005,6 +5057,7 @@ rule vpavgw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xE3, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqb_256 avx
+@prove words cmeq
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpeqb ymm1, ymm1, ymm2
 @ensure lanes("cmeq", 8)
@@ -5020,6 +5073,7 @@ rule vpcmpeqb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x74, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqw_256 avx
+@prove words cmeq
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpeqw ymm1, ymm1, ymm2
 @ensure lanes("cmeq", 16)
@@ -5035,6 +5089,7 @@ rule vpcmpeqw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x75, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqd_256 avx
+@prove words cmeq
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpeqd ymm1, ymm1, ymm2
 @ensure lanes("cmeq", 32)
@@ -5050,6 +5105,7 @@ rule vpcmpeqd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x76, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpeqq_256 avx
+@prove words cmeq
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpeqq ymm1, ymm1, ymm2
 @ensure lanes("cmeq", 64)
@@ -5065,6 +5121,7 @@ rule vpcmpeqq o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x29, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtb_256 avx
+@prove words cmgt
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpgtb ymm1, ymm1, ymm2
 @ensure lanes("cmgt", 8)
@@ -5080,6 +5137,7 @@ rule vpcmpgtb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x64, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtw_256 avx
+@prove words cmgt
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpgtw ymm1, ymm1, ymm2
 @ensure lanes("cmgt", 16)
@@ -5095,6 +5153,7 @@ rule vpcmpgtw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x65, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtd_256 avx
+@prove words cmgt
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpgtd ymm1, ymm1, ymm2
 @ensure lanes("cmgt", 32)
@@ -5110,6 +5169,7 @@ rule vpcmpgtd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x66, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpcmpgtq_256 avx
+@prove words cmgt
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpcmpgtq ymm1, ymm1, ymm2
 @ensure lanes("cmgt", 64)
@@ -5213,6 +5273,7 @@ rule vpmaddubsw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x04, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsb_256 avx
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxsb ymm1, ymm1, ymm2
 @ensure lanes("smax", 8)
@@ -5228,6 +5289,7 @@ rule vpmaxsb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3C, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsw_256 avx
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxsw ymm1, ymm1, ymm2
 @ensure lanes("smax", 16)
@@ -5243,6 +5305,7 @@ rule vpmaxsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxsd_256 avx
+@prove words smax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxsd ymm1, ymm1, ymm2
 @ensure lanes("smax", 32)
@@ -5258,6 +5321,7 @@ rule vpmaxsd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3D, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxub_256 avx
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxub ymm1, ymm1, ymm2
 @ensure lanes("umax", 8)
@@ -5273,6 +5337,7 @@ rule vpmaxub o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDE, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxuw_256 avx
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxuw ymm1, ymm1, ymm2
 @ensure lanes("umax", 16)
@@ -5288,6 +5353,7 @@ rule vpmaxuw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3E, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpmaxud_256 avx
+@prove words umax
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpmaxud ymm1, ymm1, ymm2
 @ensure lanes("umax", 32)
@@ -5303,6 +5369,7 @@ rule vpmaxud o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3F, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsb_256 avx
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminsb ymm1, ymm1, ymm2
 @ensure lanes("smin", 8)
@@ -5318,6 +5385,7 @@ rule vpminsb o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x38, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsw_256 avx
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminsw ymm1, ymm1, ymm2
 @ensure lanes("smin", 16)
@@ -5333,6 +5401,7 @@ rule vpminsw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminsd_256 avx
+@prove words smin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminsd ymm1, ymm1, ymm2
 @ensure lanes("smin", 32)
@@ -5348,6 +5417,7 @@ rule vpminsd o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x39, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminub_256 avx
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminub ymm1, ymm1, ymm2
 @ensure lanes("umin", 8)
@@ -5363,6 +5433,7 @@ rule vpminub o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminuw_256 avx
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminuw ymm1, ymm1, ymm2
 @ensure lanes("umin", 16)
@@ -5378,6 +5449,7 @@ rule vpminuw o0:ymm, o1:ymm, o2:ymm => x.vex 2, 0, 1, 1, 0x3A, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpminud_256 avx
+@prove words umin
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpminud ymm1, ymm1, ymm2
 @ensure lanes("umin", 32)
@@ -5601,6 +5673,7 @@ rule vpsubusw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xD9, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubb_256 avx
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpsubb ymm1, ymm1, ymm2
 @ensure lanes("sub", 8)
@@ -5616,6 +5689,7 @@ rule vpsubb o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF8, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubw_256 avx
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpsubw ymm1, ymm1, ymm2
 @ensure lanes("sub", 16)
@@ -5631,6 +5705,7 @@ rule vpsubw o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xF9, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubd_256 avx
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpsubd ymm1, ymm1, ymm2
 @ensure lanes("sub", 32)
@@ -5646,6 +5721,7 @@ rule vpsubd o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xFA, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpsubq_256 avx
+@prove words sub
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpsubq ymm1, ymm1, ymm2
 @ensure lanes("sub", 64)
@@ -5749,6 +5825,7 @@ rule vpunpcklqdq o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0x6C, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpor_256 avx
+@prove words orr
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpor ymm1, ymm1, ymm2
 @ensure lanes("orr", 64)
@@ -5764,6 +5841,7 @@ rule vpor o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xEB, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpand_256 avx
+@prove words and
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpand ymm1, ymm1, ymm2
 @ensure lanes("and", 64)
@@ -5779,6 +5857,7 @@ rule vpand o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDB, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpandn_256 avx
+@prove words andn
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpandn ymm1, ymm1, ymm2
 @ensure lanes("andn", 64)
@@ -5794,6 +5873,7 @@ rule vpandn o0:ymm, o1:ymm, o2:ymm => x.vex 1, 0, 1, 1, 0xDF, o0, o1, o2
 @ensure size == reference_size
 @ensure little == reference
 @property run_vpxor_256 avx
+@prove words eor
 @given a0, a1, a2, a3, b0, b1, b2, b3
 @when vpxor ymm1, ymm1, ymm2
 @ensure lanes("eor", 64)

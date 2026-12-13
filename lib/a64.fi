@@ -259,6 +259,19 @@ means d = s
 @ensure x0 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
+@property edge_memory_ldr_64_load
+@operand disp in -256, -1, 0, 255, 32760
+@given x0
+@memory x1 disp
+@when ldr x0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
+@property unmapped_memory_ldr_64_load cpu-a64
+@given x0, x1
+@assume x1 == 0
+@when ldr x0, [x1 + 0]
+@trap segv
 rule ldr   d:reg, [b:reg + o] => a.mem 0xF9400000, 0xF8400000, 3, d, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -278,6 +291,14 @@ end
 @given x0
 @memory x1 8
 @when ldr4 x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
+@property edge_memory_ldr4_32_load
+@operand disp in -256, -1, 0, 255, 16380
+@given x0
+@memory x1 disp
+@when ldr4 x0, [x1 + disp]
 @ensure x0 == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
@@ -303,6 +324,14 @@ end
 @ensure x0 == old(mem1) & 0xffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
+@property edge_memory_ldrh_16_load
+@operand disp in -256, -1, 0, 255, 8190
+@given x0
+@memory x1 disp
+@when ldrh x0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrh  d:reg, [b:reg + o] => a.mem 0x79400000, 0x78400000, 1, d, b, o
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
@@ -322,6 +351,14 @@ end
 @given x0
 @memory x1 8
 @when ldrb x0, [x1 + 8]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
+@property edge_memory_ldrb_8_load
+@operand disp in -256, -1, 0, 255, 4095
+@given x0
+@memory x1 disp
+@when ldrb x0, [x1 + disp]
 @ensure x0 == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
@@ -347,6 +384,14 @@ end
 @ensure x0 == asr(old(mem1) << 32, 32)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
+@property edge_memory_ldrsw_32_load
+@operand disp in -256, -1, 0, 255, 16380
+@given x0
+@memory x1 disp
+@when ldrsw x0, [x1 + disp]
+@ensure x0 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrsw d:reg, [b:reg + o] => a.mem 0xB9800000, 0xB8800000, 2, d, b, o
 means
     if (((o >> 14) == 0) & ((o & 3) == 0)) | fits(9, o)
@@ -366,6 +411,14 @@ end
 @given x0
 @memory x1 8
 @when ldrsh x0, [x1 + 8]
+@ensure x0 == asr(old(mem1) << 48, 48)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
+@property edge_memory_ldrsh_16_load
+@operand disp in -256, -1, 0, 255, 8190
+@given x0
+@memory x1 disp
+@when ldrsh x0, [x1 + disp]
 @ensure x0 == asr(old(mem1) << 48, 48)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
@@ -391,6 +444,14 @@ end
 @ensure x0 == asr(old(mem1) << 56, 56)
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1)
+@property edge_memory_ldrsb_8_load
+@operand disp in -256, -1, 0, 255, 4095
+@given x0
+@memory x1 disp
+@when ldrsb x0, [x1 + disp]
+@ensure x0 == asr(old(mem1) << 56, 56)
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1)
 rule ldrsb d:reg, [b:reg + o] => a.mem 0x39800000, 0x38800000, 0, d, b, o
 means
     if (((o >> 12) == 0) & ((o & 0) == 0)) | fits(9, o)
@@ -413,6 +474,19 @@ end
 @ensure mem1 == (old(mem1) & 0x0) | (old(x0) & 0xffffffffffffffff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
+@property edge_memory_str_64_store
+@operand disp in -256, -1, 0, 255, 32760
+@given x0
+@memory x1 disp
+@when str x0, [x1 + disp]
+@ensure mem1 == (old(mem1) & 0x0) | (old(x0) & 0xffffffffffffffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
+@property unmapped_memory_str_64_store cpu-a64
+@given x0, x1
+@assume x1 == 0
+@when str x0, [x1 + 0]
+@trap segv
 rule str   s:reg, [b:reg + o] => a.mem 0xF9000000, 0xF8000000, 3, s, b, o
 means
     if (((o >> 15) == 0) & ((o & 7) == 0)) | fits(9, o)
@@ -432,6 +506,14 @@ end
 @given x0
 @memory x1 8
 @when str4 x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x0) & 0xffffffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
+@property edge_memory_str4_32_store
+@operand disp in -256, -1, 0, 255, 16380
+@given x0
+@memory x1 disp
+@when str4 x0, [x1 + disp]
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x0) & 0xffffffff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
@@ -457,6 +539,14 @@ end
 @ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x0) & 0xffff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
+@property edge_memory_strh_16_store
+@operand disp in -256, -1, 0, 255, 8190
+@given x0
+@memory x1 disp
+@when strh x0, [x1 + disp]
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x0) & 0xffff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
 rule strh  s:reg, [b:reg + o] => a.mem 0x79000000, 0x78000000, 1, s, b, o
 means
     if (((o >> 13) == 0) & ((o & 1) == 0)) | fits(9, o)
@@ -476,6 +566,14 @@ end
 @given x0
 @memory x1 8
 @when strb x0, [x1 + 8]
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x0) & 0xff)
+@ensure x0 == old(x0)
+@ensure x1 == old(x1)
+@property edge_memory_strb_8_store
+@operand disp in -256, -1, 0, 255, 4095
+@given x0
+@memory x1 disp
+@when strb x0, [x1 + disp]
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x0) & 0xff)
 @ensure x0 == old(x0)
 @ensure x1 == old(x1)
@@ -543,6 +641,16 @@ end
 @ensure x1 == old(mem2)
 @ensure mem1 == old(mem1)
 @ensure mem2 == old(mem2)
+@property edge_pair_ldp
+@operand disp in -512, 504
+@memory x2 disp pair
+@given x0, x1
+@when ldp x0, x1, [x2 + disp]
+@ensure x2 == old(x2)
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
 rule ldp d1:reg, d2:reg, [b:reg + o]
     assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9400000|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1
@@ -591,6 +699,14 @@ end
 @ensure x0 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_ldr_pre_64
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 disp
+@when ldr.pre x0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + disp
 rule ldr.pre d:reg, [b:reg + o]
     assert fits(9, o), "ldr.pre offset must fit signed 9 bits"
     emit 4, 0xF8400C00|((o&0x1FF)<<12)|(b<<5)|d
@@ -621,6 +737,14 @@ end
 @ensure x0 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_ldr_post_64
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when ldr.post x0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + disp
 rule ldr.post d:reg, [b:reg + o]
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xF8400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -651,6 +775,14 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_str_pre_64
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 disp
+@when str.pre x0, [x1 + disp]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x1 == old(x1) + disp
 rule str.pre s:reg, [b:reg + o]
     assert fits(9, o), "str.pre offset must fit signed 9 bits"
     emit 4, 0xF8000C00|((o&0x1FF)<<12)|(b<<5)|s
@@ -677,6 +809,14 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_str_post_64
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when str.post x0, [x1 + disp]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
+@ensure x1 == old(x1) + disp
 rule str.post s:reg, [b:reg + o]
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xF8000400|((o&0x1FF)<<12)|(b<<5)|s
@@ -704,6 +844,14 @@ end
 @ensure x0 == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_ldr_post_32
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when ldr.post w0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + disp
 rule ldr.post d:wreg, [b:reg + o]
     assert fits(9, o), "ldr.post offset must fit signed 9 bits"
     emit 4, 0xB8400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -734,6 +882,14 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_str_post_32
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when str.post w0, [x1 + disp]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
+@ensure x1 == old(x1) + disp
 rule str.post s:wreg, [b:reg + o]
     assert fits(9, o), "str.post offset must fit signed 9 bits"
     emit 4, 0xB8000400|((o&0x1FF)<<12)|(b<<5)|s
@@ -760,6 +916,14 @@ end
 @ensure x0 == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_ldrb_post_8
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when ldrb.post w0, [x1 + disp]
+@ensure x0 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x1 == old(x1) + disp
 rule ldrb.post d:wreg, [b:reg + o]
     assert fits(9, o), "ldrb.post offset must fit signed 9 bits"
     emit 4, 0x38400400|((o&0x1FF)<<12)|(b<<5)|d
@@ -790,6 +954,14 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x1 == old(x1) + 8
+@property edge_writeback_strb_post_8
+@operand disp in -256, -1, 0, 255
+@given x0
+@memory x1 0
+@when strb.post w0, [x1 + disp]
+@ensure x0 == old(x0)
+@ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
+@ensure x1 == old(x1) + disp
 rule strb.post s:wreg, [b:reg + o]
     assert fits(9, o), "strb.post offset must fit signed 9 bits"
     emit 4, 0x38000400|((o&0x1FF)<<12)|(b<<5)|s

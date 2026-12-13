@@ -20,6 +20,7 @@ import tempfile
 import z3
 import means as mn
 import property_fp
+import property_words
 import property_runtime as runtime
 
 ROOT = Path(mn.ROOT)
@@ -27,6 +28,8 @@ QEMU = {'x64': 'qemu-x86_64', 'a64': 'qemu-aarch64', 'rv64': 'qemu-riscv64'}
 TRAPS = {'x64': {'divide': signal.SIGFPE, 'illegal': signal.SIGILL},
          'a64': {'illegal': signal.SIGILL, 'brk': signal.SIGTRAP},
          'rv64': {'ebreak': signal.SIGTRAP}}
+for signals in TRAPS.values():
+    signals['segv'] = signal.SIGSEGV
 LLVM_TARGET = {'a64-simd': 'a64', 'a64-ext': 'a64', 'rv64-vec': 'rv64',
                'x64-ext': 'x64', 'x64-sse': 'x64', 'x64-avx512': 'x64'}
 GPR = {'reg': 'rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15'.split(),
@@ -46,7 +49,7 @@ class Property:
     when: list = field(default_factory=list)
     ensure: list = field(default_factory=list)
     memory: str = ''
-    offset: int = 0
+    offset: int | str = 0
     branch: str = ''
     via: str = ''
     encoding: bytes = b''
@@ -57,6 +60,7 @@ class Property:
     operands: dict = field(default_factory=dict)
     pair: bool = False
     prove_lanes: bool = False
+    word_model: str = ""
 
     @property
     def stack(self):
@@ -85,7 +89,8 @@ class Property:
             yield replace(self, name=self.name + '__' + '_'.join(choices),
                           inputs=list(dict.fromkeys(map(expand, self.inputs))),
                           assume=expressions(self.assume), when=list(map(expand, self.when)),
-                          ensure=expressions(self.ensure), memory=expand(self.memory), operands={})
+                          ensure=expressions(self.ensure), memory=expand(self.memory),
+                          offset=int(expand(str(self.offset)),0), operands={})
 
     @property
     def key(self):
@@ -150,6 +155,10 @@ def declarations(path):
             prop = pending[-1]
             value = ' '.join(words)
             if tag == '@prove':
+                if len(words)==2 and words[0]=='words' and not prop.word_model and prop.target in (
+                        'avx','merge','sve','rvv','rvx','rvi'):
+                    prop.word_model = words[1]
+                    continue
                 if prop.prove_lanes or value != 'lanes' or prop.target not in ('neon','sse'):
                     raise ValueError('expected @prove lanes on NEON or SSE')
                 prop.prove_lanes = True
@@ -160,11 +169,12 @@ def declarations(path):
                 if prop.memory or len(words) not in (1, 2):
                     raise ValueError('expected @memory BASE [OFFSET]')
                 prop.memory = words[0]
-                prop.offset = int(words[1], 0) if len(words) == 2 else 0
+                if len(words) == 2:
+                    prop.offset = words[1] if words[1] in prop.operands else int(words[1], 0)
                 for guard in ('mem0', prop.words[-1]):
                     prop.ensure.append(ast.parse(f'{guard} == old({guard})', mode='eval').body)
             elif tag == '@operand':
-                m = re.fullmatch(r'(\w+) in (\w+(?:, *\w+)*)', value)
+                m = re.fullmatch(r'(\w+) in (-?\w+(?:, *-?\w+)*)', value)
                 if not m or m[1] in prop.operands:
                     raise ValueError('expected @operand NAME in VALUE, VALUE, ...')
                 prop.operands[m[1]] = [v.strip() for v in m[2].split(',')]
@@ -207,7 +217,10 @@ def declarations(path):
                 if tag != 'rule' or not ((prop.inputs or prop.target == 'bytes') and prop.when and (prop.ensure or prop.trap)):
                     raise ValueError(f'{prop.key}: need inputs, operation, assertion and attached rule')
                 prop.line = n
-                if (prop.memory or prop.branch or prop.trap) and prop.target not in (
+                if prop.trap == 'segv':
+                    if prop.target != 'cpu-' + prop.arch or prop.memory or prop.branch:
+                        raise ValueError('segv requires a CPU-only property without a mapped fixture')
+                elif (prop.memory or prop.branch or prop.trap) and prop.target not in (
                         prop.arch, 'concrete-' + prop.arch, 'opt-' + prop.arch):
                     raise ValueError('memory, branch and trap checks require native meanings')
                 if prop.oracle and (prop.target != 'bytes' or len(prop.when) != 1):
@@ -297,7 +310,7 @@ def uleb_fields(values):
     return data
 
 
-def expression(node, before, after, symbolic=False, defined=None, target=None):
+def expression(node, before, after, symbolic=False, defined=None, target=None, dest=1):
     def visit(x):
         if isinstance(x, ast.Name):
             return after[x.id]
@@ -316,7 +329,7 @@ def expression(node, before, after, symbolic=False, defined=None, target=None):
             if x.func.id == 'result' and target in runtime.VM:
                 return runtime.property_vm.check(target, x.args[0].value, visit(x.args[1]), before, after)
             if x.func.id == 'lanes' and target in runtime.TARGETS:
-                return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after)
+                return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after, dest)
             if x.func.id == 'uleb_fields':
                 return int(after['_data'] == uleb_fields(map(visit, x.args)))
             if x.func.id == 'air_records':
@@ -589,7 +602,7 @@ def lane_reference(op, width, lhs, rhs):
     """Use lane-width bit vectors. Arithmetic wraps without software masks."""
     w = width
     def split(v):
-        return [z3.Extract(i+w-1, i, v) for i in range(0,128,w)]
+        return [z3.Extract(i+w-1, i, v) for i in range(0,v.size(),w)]
     xs, ys = split(lhs), split(rhs)
     if op.startswith(('zip','uzp','trn')):
         half = int(op[-1])-1
@@ -621,13 +634,61 @@ def lane_reference(op, width, lhs, rhs):
             cond = {'cmeq':a==b, 'cmge':a>=b, 'cmgt':a>b, 'cmhs':z3.UGE(a,b),
                     'cmhi':z3.UGT(a,b), 'cmtst':(a&b)!=0}[op]
             return z3.If(cond,z3.BitVecVal(-1,w),z3.BitVecVal(0,w))
-        return {'add':a+b, 'sub':a-b, 'mul':a*b, 'and':a&b, 'eor':a^b,
+        return {'add':a+b, 'sub':a-b, 'subr':b-a, 'mul':a*b, 'and':a&b, 'eor':a^b,
                 'orr':a|b, 'orn':a|~b, 'bic':a&~b, 'andn':~a&b}[op]
     return z3.Concat(*(lane(a,b) for a,b in reversed(list(zip(xs,ys)))))
 
 
+class WordModel:
+    """Prove a packed model at the fixture width, then check it against QEMU."""
+    def __init__(self, p):
+        self.p = p
+        self.n = len(p.inputs)//2
+        self.bits = self.n*64
+        self.op,self.w = (node.value for node in p.ensure[0].args)
+
+    def concrete(self, before):
+        a,b = (runtime.unpack([before[f'{k}{i}'] for i in range(self.n)]) for k in 'ab')
+        control = before.get('pred',before.get('vl',0))
+        result = property_words.transfer(self.p.word_model,self.p.target,self.bits,self.w,a,b,control)
+        return {f'd{i}': (result >> (64*i)) & MASK for i in range(self.n)}
+
+    def counterexample(self):
+        n,w,bits,target = self.n,self.w,self.bits,self.p.target
+        inputs = [z3.BitVec(name,64) for name in self.p.inputs]
+        a = z3.Concat(*reversed(inputs[:n]))
+        b = z3.Concat(*reversed(inputs[n:2*n]))
+        control = z3.ZeroExt(bits-64,inputs[-1]) if len(inputs)>2*n else 0
+        actual = property_words.transfer(self.p.word_model,target,bits,w,a,b,control)
+        if target in ('rvi','rvx'):
+            scalar = z3.BitVecVal(7,w) if target=='rvi' else z3.Extract(w-1,0,b)
+            b = z3.RepeatBitVec(bits//w,scalar)
+        reference = lane_reference(self.op,w,a,b)
+        if target == 'merge' or target.startswith('rv'):
+            lanes = []
+            for i in range(0,bits,w):
+                enabled = (z3.Extract(i//8,i//8,control)==1 if target=='merge'
+                           else z3.UGT(control,i//w))
+                lanes.append(z3.If(enabled,z3.Extract(i+w-1,i,reference),z3.Extract(i+w-1,i,a)))
+            reference = z3.Concat(*reversed(lanes))
+        # Prove each RVV element separately. Replicated scalar operands combined
+        # with symbolic tail masks make even 64-bit comparisons costly under load.
+        rv = target.startswith('rv')
+        step = w if rv else 64
+        solver = z3.SolverFor('QF_BV') if rv else z3.Solver()
+        solver.set(timeout=10000 if rv else 5000)
+        for i in range(0,bits,step):
+            solver.push()
+            hi = i+step-1
+            solver.add(z3.Extract(hi,i,actual) != z3.Extract(hi,i,reference))
+            if solve(solver) == z3.sat:
+                return tuple(solver.model().eval(v,model_completion=True).as_long() for v in inputs)
+            solver.pop()
+        return None
+
+
 class PackedMeanings:
-    """The guest writes register 1 in place, with register 2 as the other source."""
+    """Read both sources before writing a possibly overlapping destination."""
     def __init__(self, p):
         self.prop = p
         arch, self.files = {'neon': ('a64', ('freg','fregh')),
@@ -637,6 +698,7 @@ class PackedMeanings:
         if not bound:
             raise ValueError(f'no packed meaning for {p.when[0]}')
         self.ir = self.lib.bind(*bound)
+        self.dest = runtime.destination(p)
         self.slots = [(f,i) for i in (1,2) for f in self.files]
 
     def concrete(self, before):
@@ -646,7 +708,7 @@ class PackedMeanings:
         _, trap = m.run(self.ir, 0, 4)
         if trap:
             raise ValueError(f'packed meaning trapped: {trap}')
-        return {f'd{i}':m.R[f][1] for i,f in enumerate(self.files)}
+        return {f'd{i}':m.R[f][self.dest] for i,f in enumerate(self.files)}
 
     def counterexample(self):
         initial = mn.Smt(self.lib)
@@ -658,7 +720,7 @@ class PackedMeanings:
         if len(paths)!=1 or paths[0][0] or paths[0][3] or paths[0][1].undef_when:
             raise ValueError('packed proof requires a total straight-line meaning')
         final = paths[0][1]
-        actual = z3.Concat(*(parse_term(final.term(final.get(f,1)),decls) for f in reversed(self.files)))
+        actual = z3.Concat(*(parse_term(final.term(final.get(f,self.dest)),decls) for f in reversed(self.files)))
         solver = z3.Solver()
         solver.set(timeout=5000)
         solver.add(actual != expected)
@@ -1165,7 +1227,7 @@ class Audit:
             # Deliberately exclude the differential comparison here. A bad
             # meaning and bad encoding can agree with each other.
             if (p.trap and mutant.get('trap') != p.trap) or any(
-                    not expression(e, before, mutant, target=p.target) for e in p.ensure):
+                    not expression(e, before, mutant, target=p.target, dest=runtime.destination(p)) for e in p.ensure):
                 self.killed.add(key)
 
         if p.target in runtime.TARGETS:
@@ -1212,10 +1274,10 @@ class Check:
             self.meanings = None
             self.instruction = None
             runtime.validate(prop)
-            if prop.prove_lanes:
+            if prop.prove_lanes or prop.word_model:
                 if prop.assume:
                     raise ValueError('packed proofs require unrestricted inputs')
-                self.meanings = PackedMeanings(prop)
+                self.meanings = WordModel(prop) if prop.word_model else PackedMeanings(prop)
         elif prop.target == 'bytes':
             if not all(re.fullmatch(r'\w+:u(8|16|32|64)', r) for r in prop.inputs):
                 raise ValueError('byte properties need unsigned inputs such as n:u32')
@@ -1304,7 +1366,7 @@ class Check:
                 if p.trap and state.get('trap') != p.trap:
                     failures.append(f'{label}: expected {p.trap} trap')
                 for e in p.ensure:
-                    if not expression(e, before, state, target=p.target):
+                    if not expression(e, before, state, target=p.target, dest=runtime.destination(p)):
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')
@@ -1402,6 +1464,8 @@ class Check:
             mode = self.p.target
         proof = 'means and Z3 unsat' if self.prove else (
             'concrete means only' if self.meanings else 'no meaning requested')
+        if self.p.word_model:
+            proof = 'packed model and Z3 unsat'
         print(f'ok {self.p.key}: {len(rows)} {mode} cases, {proof}')
 
 

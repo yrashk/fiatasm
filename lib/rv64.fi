@@ -505,6 +505,14 @@ end
 @ensure x10 == asr(old(mem1) << 56, 56)
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
+@property edge_memory_lb_8_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lb x10, [x11 + disp]
+@ensure x10 == asr(old(mem1) << 56, 56)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lb  d:reg, [b:reg + o] => rv.i 0, 0x03, d, b, o
 means d = sext(8, load(1, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LH"
@@ -512,6 +520,14 @@ means d = sext(8, load(1, b + o))
 @given x10
 @memory x11 8
 @when lh x10, [x11 + 8]
+@ensure x10 == asr(old(mem1) << 48, 48)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
+@property edge_memory_lh_16_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lh x10, [x11 + disp]
 @ensure x10 == asr(old(mem1) << 48, 48)
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
@@ -525,6 +541,14 @@ means d = sext(16, load(2, b + o))
 @ensure x10 == asr(old(mem1) << 32, 32)
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
+@property edge_memory_lw_32_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lw x10, [x11 + disp]
+@ensure x10 == asr(old(mem1) << 32, 32)
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lw  d:reg, [b:reg + o] => rv.i 2, 0x03, d, b, o
 means d = sext(32, load(4, b + o))
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LD"
@@ -535,6 +559,19 @@ means d = sext(32, load(4, b + o))
 @ensure x10 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
+@property edge_memory_ld_64_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when ld x10, [x11 + disp]
+@ensure x10 == old(mem1) & 0xffffffffffffffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
+@property unmapped_memory_ld_64_load cpu-rv64
+@given x10, x11
+@assume x11 == 0
+@when ld x10, [x11 + 0]
+@trap segv
 rule ld  d:reg, [b:reg + o] => rv.i 3, 0x03, d, b, o
 means d = load(8, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 LBU"
@@ -542,6 +579,14 @@ means d = load(8, b + o)
 @given x10
 @memory x11 8
 @when lbu x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
+@property edge_memory_lbu_8_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lbu x10, [x11 + disp]
 @ensure x10 == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
@@ -555,6 +600,14 @@ means d = load(1, b + o)
 @ensure x10 == old(mem1) & 0xffff
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
+@property edge_memory_lhu_16_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lhu x10, [x11 + disp]
+@ensure x10 == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
 rule lhu d:reg, [b:reg + o] => rv.i 5, 0x03, d, b, o
 means d = load(2, b + o)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 LWU"
@@ -562,6 +615,14 @@ means d = load(2, b + o)
 @given x10
 @memory x11 8
 @when lwu x10, [x11 + 8]
+@ensure x10 == old(mem1) & 0xffffffff
+@ensure mem1 == old(mem1)
+@ensure x11 == old(x11)
+@property edge_memory_lwu_32_load
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when lwu x10, [x11 + disp]
 @ensure x10 == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x11 == old(x11)
@@ -576,6 +637,14 @@ means d = load(4, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x10) & 0xff)
 @ensure x10 == old(x10)
 @ensure x11 == old(x11)
+@property edge_memory_sb_8_store
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when sb [x11 + disp], x10
+@ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(x10) & 0xff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sb [b:reg + o], s:reg => rv.s 0, s, b, o
 means store(1, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §2.6 SH"
@@ -583,6 +652,14 @@ means store(1, b + o, s)
 @given x10
 @memory x11 8
 @when sh [x11 + 8], x10
+@ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x10) & 0xffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
+@property edge_memory_sh_16_store
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when sh [x11 + disp], x10
 @ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(x10) & 0xffff)
 @ensure x10 == old(x10)
 @ensure x11 == old(x11)
@@ -596,6 +673,14 @@ means store(2, b + o, s)
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)
 @ensure x10 == old(x10)
 @ensure x11 == old(x11)
+@property edge_memory_sw_32_store
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when sw [x11 + disp], x10
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
 rule sw [b:reg + o], s:reg => rv.s 2, s, b, o
 means store(4, b + o, s)
 @from "RISC-V Unprivileged ISA v20191213, §5.3 SD"
@@ -606,6 +691,19 @@ means store(4, b + o, s)
 @ensure mem1 == (old(mem1) & 0x0) | (old(x10) & 0xffffffffffffffff)
 @ensure x10 == old(x10)
 @ensure x11 == old(x11)
+@property edge_memory_sd_64_store
+@operand disp in -2048, -1, 0, 2047
+@given x10
+@memory x11 disp
+@when sd [x11 + disp], x10
+@ensure mem1 == (old(mem1) & 0x0) | (old(x10) & 0xffffffffffffffff)
+@ensure x10 == old(x10)
+@ensure x11 == old(x11)
+@property unmapped_memory_sd_64_store cpu-rv64
+@given x10, x11
+@assume x11 == 0
+@when sd [x11 + 0], x10
+@trap segv
 rule sd [b:reg + o], s:reg => rv.s 3, s, b, o
 means store(8, b + o, s)
 

@@ -8,8 +8,34 @@ def contract(key, target, size, stmt, op, width):
         names.append('pred')
     if target.startswith('rv'):
         names.append('vl')
-    return [f'@property run_{key}_{size} {target}', '@given '+', '.join(names),
+    proof = []
+    if (target in ('avx','merge','sve','rvv','rvx','rvi') and op in
+            'add sub subr and orr eor andn bic orn smin smax umin umax cmgt cmge cmhi cmhs cmeq'.split()):
+        proof = [f'@prove words {op}']
+    return [f'@property run_{key}_{size} {target}', *proof, '@given '+', '.join(names),
             f'@when {stmt}', f'@ensure lanes("{op}", {width})']
+
+
+def resize(op, types):
+    if not all(re.fullmatch(r'v[0-9]+[bhsd]', t) for t in types):
+        return []
+    base = op.removesuffix('2')
+    narrow = base in ('xtn','sqxtn','uqxtn','sqxtun')
+    high = base in ('addhn','subhn','raddhn','rsubhn')
+    long = base in 'saddl uaddl ssubl usubl saddw uaddw ssubw usubw smull umull sabdl uabdl smlal umlal smlsl umlsl sabal uabal'.split()
+    pair = base in ('saddlp','uaddlp','sadalp','uadalp')
+    permute = op in ('zip1','zip2','uzp1','uzp2','trn1','trn2') and types[0] in ('v8b','v4h','v2s')
+    if not (narrow or high or long or pair or permute):
+        return []
+    dest = types[0]
+    width = dict(b=8,h=16,s=32,d=64)[dest[-1]]
+    model = ('short_' if int(dest[1:-1])*width == 64 else 'full_') + op
+    lines = []
+    for d in ([1,2] if len(types)==2 else [1,2,3]):
+        regs = [d,2] if len(types)==2 else [d,1,2]
+        args = ', '.join(f'v{i}.{t[1:]}' for i,t in zip(regs,types))
+        lines.extend(contract(f'{op}_{dest}_d{d}', 'neon', 128, f'{op} {args}', model, width))
+    return lines
 
 
 def arm(op, types):
@@ -265,6 +291,9 @@ def attach(text, arch):
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
             if arch == 'a64':
+                extra = resize(op, types)
+                if extra:
+                    out.extend(s+'\n' for s in extra)
                 props = arm(op, types)
             elif arch == 'rv64':
                 props = riscv(op)
@@ -279,6 +308,13 @@ def attach(text, arch):
                     meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')
+                    if target == 'neon':
+                        original = props[:]
+                        for d in (2,3):
+                            alias = original[:]
+                            alias[0] = alias[0].replace('_128 ', f'_d{d}_128 ')
+                            alias[3] = alias[3].replace(' v1.', f' v{d}.', 1)
+                            props.extend(alias)
             out.extend(s+'\n' for s in props)
         out.append(line)
         out.extend(s+'\n' for s in meaning)
@@ -299,7 +335,8 @@ def wasm(op):
         div_s div_u rem_s rem_u extend8_s extend16_s extend32_s extend_i32_s
         extend_i32_u wrap_i64 all_true any_true bitmask
     """.split()
-    if name not in allowed:
+    changes_width = re.fullmatch(r'(?:extend_low|extend_high|extmul_low|extmul_high|extadd_pairwise|narrow)_i[0-9]+x[0-9]+_[su]', name)
+    if name not in allowed and not changes_width and name not in ('swizzle','dot_i16x8_s','q15mulr_sat_s'):
         return []
     width = int(ty[1:].split('x')[0]) if ty!='v128' else 64
     simd = ty not in ('i32','i64')
@@ -371,6 +408,24 @@ def spirv(name):
             compares[prefix+cmp] = key+'_'+sign
             compares[prefix+cmp+'Equal'] = key[0]+'e_'+sign
     op = name.removeprefix('Op')
+    # The fixture converts bounded integers exactly to f32 in IDs 25 and 26.
+    fp = dict(FAdd='add', FSub='sub', FMul='mul', FNegate='neg',
+              FOrdEqual='eq', FOrdNotEqual='ne', FOrdLessThan='lt', FOrdGreaterThan='gt',
+              FOrdLessThanEqual='le', FOrdGreaterThanEqual='ge')
+    if op in fp:
+        ty = 2 if op.startswith('FOrd') else 3
+        args = '25' if op=='FNegate' else '25, 26'
+        return [f'@property run_{name} vulkan', '@given a0, b0',
+                '@assume a0 < 4096', '@assume b0 < 4096',
+                f'@when {name} {ty}, 22, {args}', f'@ensure result("float_{fp[op]}", 32)']
+    bits = {'BitFieldInsert':('insert','20, 21, 27, 28'),
+            'BitFieldUExtract':('uextract','20, 27, 28'),
+            'BitFieldSExtract':('sextract','20, 27, 28'),
+            'VectorExtractDynamic':('pick','29, 30')}
+    if op in bits:
+        model,args = bits[op]
+        return [f'@property run_{name} vulkan', '@given a0, b0',
+                f'@when {name} 1, 22, {args}', f'@ensure result("{model}", 32)']
     if op not in ops and op not in compares:
         return []
     args = '23, 24' if op.startswith('Logical') else '20, 21'
