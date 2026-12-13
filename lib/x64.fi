@@ -128,6 +128,11 @@ let xmm15 : xmm = 15
 
 @says "REX.W + opcode + ModRM(mod=11, reg=r, rm=b)"
 @from "Intel SDM vol 2A, §2.1 Instruction Format (REX, ModRM)"
+@property add_helper cpu-x64
+@given rdi, rsi
+@when x.rr 0x01, rsi, rdi
+@ensure rdi == old(rdi) + old(rsi)
+@ensure rsi == old(rsi)
 rule x.rr op, r, b => emit 1, 0x48|((r>>3)<<2)|(b>>3), op, 0xC0|((r&7)<<3)|(b&7)
 
 @says "32-bit REX(0x40) + opcode + ModRM(mod=11, reg=r, rm=b)"
@@ -512,6 +517,17 @@ means
 end
 
 @from "Intel SDM vol 2A, ADD: REX.W 01 /r"
+@property add_sum
+@given rdi, rsi
+@when add rdi, rsi
+@ensure rdi == old(rdi) + old(rsi)
+@ensure rsi == old(rsi)
+@property add_inverse
+@given rdi, rsi
+@when add rdi, rsi
+@when sub rdi, rsi
+@ensure rdi == old(rdi)
+@ensure rsi == old(rsi)
 rule add d:reg, s:reg => x.rr 0x01, s, d
 means
     a = d

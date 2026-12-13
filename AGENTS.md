@@ -34,6 +34,7 @@ For a known change, run the narrowest check that can catch a mistake.
 
 | Work | Command |
 |---|---|
+| Generated rule properties | `make propertycheck` or [replay one case](docs/PROPERTIES.md) |
 | One native meaning | `make check-meaning ARCH=rv64 RULE=add` |
 | One portable operation against Unicorn | `make check-model ARCH=rv64 RULE=add` |
 | Optimizer rules and shapes | `python3 spikes/opt_check.py --inline`, then `make optcheck` |

@@ -56,7 +56,7 @@ jobs:
           sudo apt-get update -qq
           packages=(z3)
           case "${{ matrix.suite }}" in
-            means|ssa) packages+=(qemu-user-static) ;;
+            means|ssa|proofs) packages+=(qemu-user-static) ;;
           esac
           sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           python3 -m pip install --break-system-packages -q unicorn z3-solver

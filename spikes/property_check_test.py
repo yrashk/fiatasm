@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Plant independent faults in private library copies and replay the failures."""
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LIB = ROOT / 'lib'
+CHECK = [sys.executable, 'tools/property_check.py']
+
+
+def reject(command, *evidence):
+    proc = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, timeout=60)
+    result = proc.stdout + proc.stderr
+    assert proc.returncode > 0 and all(s in result for s in evidence), result
+    return result
+
+
+def plant(directory, key, old, new, *evidence, replay=True):
+    name = key.split('.')[0] + '.fi'
+    source = (LIB / name).read_text()
+    assert old in source, old
+    path = directory / name
+    path.write_text(source.replace(old, new, 1))
+    try:
+        result = reject([*CHECK, '--lib', path, '--property', key, '--cases', '8'], *evidence)
+        if replay:
+            command = shlex.split(result.splitlines()[-1])
+            assert command[:2] == ['python3', 'tools/property_check.py'] and '--replay' in command
+            reject([sys.executable, *command[1:]], *evidence)
+        print(f'ok  {key}: caught {evidence[0]}')
+    finally:
+        path.write_text(source)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as td:
+        directory = Path(td)
+        for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
+            shutil.copy(LIB / name, directory)
+        (directory / 'gen').symlink_to(LIB / 'gen', target_is_directory=True)
+        add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
+        plant(directory, 'x64.add_sum', add, add.replace('0x01', '0x29'),
+              'plain: rdi ==', '4829f7', "'rdi': 0, 'rsi': 1")
+        plant(directory, 'x64.add_sum', add + '\nmeans\n    a = d\n    b = s\n    r = (a + b)',
+              add + '\nmeans\n    a = d\n    b = s\n    r = (a - b)', 'means: rdi ==', '4801f7')
+        # No sampled case is needed for this rare answer. Z3 supplies the witness.
+        plant(directory, 'x64.add_sum', '@when add rdi, rsi\n@ensure rdi == old(rdi) + old(rsi)',
+              '@when add rdi, rsi\n@ensure rdi != 0x12345678', 'Z3 counterexample', 'plain: rdi !=', 'means: rdi !=')
+        plant(directory, 'opt-x64.quotient', '    opt.gk.kill rax\n    opt.gk.kill rdx\n',
+              '', 'optimized: r0 ==', 'optimized differs from plain')
+        plant(directory, 'opt-x64.quotient', '    next div s\n',
+              '    next div s\n    set r1, 99\n', 'optimized: r1 == old(r1)')
+        plant(directory, 'wasm.unsigned_leb', '| (n >> 7) == 0  => emit 1, n',
+              '| (n >> 7) == 0  => emit 1, 0', 'bytes: uleb ==')
+        plant(directory, 'x64.add_sum', '@when add rdi, rsi', '@when sub rdi, rsi',
+              'missed in', replay=False)
+        plant(directory, 'opt-x64.quotient', '@assume r1 != 0', '@assume r1 != r1',
+              'unsatisfiable assumptions', replay=False)
+        plant(directory, 'opt-x64.quotient', '@assume r1 != 0', '',
+              'undefined operation', replay=False)
+        reject([*CHECK, '--property', 'missing'], 'no matching property')
+
+
+if __name__ == '__main__':
+    main()

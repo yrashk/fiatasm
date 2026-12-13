@@ -548,7 +548,10 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       <h2>Did the quotient survive?</h2>
       <p>An x86-64 optimization once dropped the instruction that copied the quotient back to <code>r0</code>. The CPU divided 10 by 3, but the program still returned 10.</p>
       <p>Fiat runs the example twice under QEMU. Both builds must return 3. The assembly trace must also show that the example used the rule under test.</p>
-      <a href="../guides/optimizer-tests/">Write an inline optimizer test →</a>
+      <nav aria-label="Optimizer guides">
+        <a href="../guides/optimizer-tests/">Write an inline test →</a>
+        <a href="../guides/properties/">Check generated inputs →</a>
+      </nav>
       <code class="v-cmd">make optcheck</code>
     </div>
     <figure class="v-demo">
@@ -601,6 +604,7 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
 - `make semantics` compares Unicorn execution with the Python model.
 - `make check-proof ARCH=x64 RULE=add` checks the addition example with Z3.
 - `make prove-models` compares the proof models with Unicorn.
+- `make propertycheck` checks [rule properties](../guides/properties/) against generated inputs and symbolic meanings.
 - `make optcheck` runs [inline examples](../guides/optimizer-tests/) and proofs before and after optimization.
 - `make check` runs the full gate. See the [Makefile]({REPO_URL}/blob/master/Makefile) for dependencies.
 

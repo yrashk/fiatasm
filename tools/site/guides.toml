@@ -26,6 +26,12 @@ title = 'Target Optimization Rulesets & Provenance'
 summary = 'Opt-in per-target optimization overlays (lib/opt-{x64,a64,rv64}.fi), Z3 SMT proofs, QEMU benchmarks, and byte provenance.'
 
 [[guide]]
+slug = 'properties'
+path = 'docs/PROPERTIES.md'
+title = 'Check a rule with generated inputs'
+summary = 'Test emitted bytes in QEMU, check the source meaning, and replay a counterexample from Z3.'
+
+[[guide]]
 slug = 'optimizer-tests'
 path = 'docs/OPTIMIZER_TESTS.md'
 title = 'Test an optimizer rule'

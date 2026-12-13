@@ -12,6 +12,11 @@
 
 @says "unsigned 32-bit LEB128; ratchets to wider form as value grows"
 @from "WebAssembly Core Spec 2.0, §5.2.2 Integers (uN)"
+@property unsigned_leb bytes
+@given n:u32
+@when uleb n
+@ensure size <= 5
+@ensure uleb == old(n)
 rule uleb n
 | (n >> 7) == 0  => emit 1, n
 | (n >> 14) == 0 => emit 1, (n&127)|128, n>>7

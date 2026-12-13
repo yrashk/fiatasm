@@ -188,3 +188,7 @@ An architecture can split its instructions across several generated libraries. T
 ## 2026-12-12 – Run optimizer examples through ordinary Fiat shapes
 
 An optimizer rule names an example with `@tested`. The example is a dormant rule in the overlay. Test-only shapes expand its setup, operation and result check. The x64 quotient bug survived a proof of the individual operations because the optimizer carried stale register facts between them. The harness now checks the sequence twice and credits only final-round matches inside `when`. This keeps test syntax out of the assembler. Revisit the layout if storing examples alongside rules measurably slows normal builds or a new target needs a different observation mechanism.
+
+## 2026-12-12 – One property across execution and meanings
+
+Keep property declarations as ordered annotations on rules and shapes (#191). Existing ports preserve them in the model. The reference checker uses the C input generator and meaning engine, the existing Python SMT translator, QEMU and Z3. A proof about a meaning can miss a wrong encoding, so a solver witness also goes through the concrete paths. A single output can miss a clobbered input, so every register in `@given` is compared. Revisit the annotation format when a property needs control flow or memory fixtures beyond a straight-line register sequence.

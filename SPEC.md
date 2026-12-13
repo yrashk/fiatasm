@@ -400,6 +400,7 @@ Any word is allowed. These have agreed meanings:
 | `@needs "avx2"` | CPU feature required |
 | `@clobbers r2, flags` | what is destroyed beyond the obvious |
 | `@proven "..."`, `@tested "..."`, `@trusted "reason"` | evidence, strongest first |
+| `@property`, `@given`, `@assume`, `@when`, `@ensure` | [rule properties](docs/PROPERTIES.md) for the reference checker |
 | `@cost 3` | measured cost on a named machine, for search |
 | `@unsafe "..."` | why care is needed |
 | `@since 1`, `@deprecated "..."` | lifecycle |
