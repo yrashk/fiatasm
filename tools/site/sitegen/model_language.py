@@ -1,4 +1,6 @@
 """One distinct readable phrase per named runtime model, within each family."""
+import property_rvv
+
 if __package__:
     from .expressions import ROUNDING
 else:
@@ -165,7 +167,9 @@ for key, description in list(LANES.items()):
     if not key.startswith(('full_', 'short_')):
         LANES['low64_' + key] = description + ' in the low 64 bits and verify that the upper 64 bits are cleared'
 
-MODELS = {'lane_model': LANES, 'vm_model': VM}
+RVV = {key.removeprefix('rv_'): model.text for key, model in property_rvv.MODELS.items()}
+
+MODELS = {'rv_model': RVV, 'lane_model': LANES, 'vm_model': VM}
 INVERSE = {field: {v: k for k, v in models.items()} for field, models in MODELS.items()}
 for field, models in MODELS.items():
     if len(models) != len(INVERSE[field]):

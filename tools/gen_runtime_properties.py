@@ -1,5 +1,6 @@
 """Select instructions with independent, executable packed-lane contracts."""
 import re
+import property_rvv
 
 
 def contract(key, target, size, stmt, op, width):
@@ -126,6 +127,15 @@ def intel(op, types):
 
 
 def riscv(op):
+    if op in property_rvv.RULES:
+        model = property_rvv.RULES[op]
+        stmt = property_rvv.statement(op, model)
+        lines = []
+        for size, width in zip((16, 32), model.widths):
+            lines.extend([f"@property run_{op.replace('.', '_')}_{size*8} rvpack",
+                          '@given ' + ', '.join(property_rvv.inputs(size)),
+                          f'@when {stmt}', f'@ensure lanes("{model.key}", {width})'])
+        return lines
     name, _, suffix = op.partition('.')
     models = dict(vadd='add', vsub='sub', vrsub='subr', vmin='smin', vmax='smax',
                   vminu='umin', vmaxu='umax', vand='and', vor='orr', vxor='eor',

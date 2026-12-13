@@ -4,6 +4,7 @@ import functools
 import re
 import property_vm
 import property_fp
+import property_rvv
 import shutil
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 VM = {'wasm-vm', 'ebpf-vm', 'vulkan'}
-TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi'}
+TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi', 'rvpack'}
 MASK = (1 << 64) - 1
 
 
@@ -172,6 +173,8 @@ def resized(op, w, a, b, old):
 
 def lanes(target, op, w, before, after, dest=1):
     """Lane zero starts at the least significant byte of the first word."""
+    if target == 'rvpack':
+        return property_rvv.matches(property_rvv.MODELS[op], w, before, after)
     if op.startswith('low64_'):
         # Keep the upper inputs live in QEMU but exclude them from the oracle.
         return after['d1'] == 0 and lanes(target, op[6:], w, before, {'d0': after['d0']}, dest)
@@ -240,7 +243,7 @@ TABLE = 0x410000
 
 
 @functools.lru_cache(maxsize=128)
-def fixture(target, size, w, count, instruction, dest=1):
+def fixture(target, size, w, count, instruction, dest=1, model=None):
     if target in ('sse', 'avx'):
         arch, machine, flags = 'x86_64', 62, []
         reg = 'xmm' if size == 16 else 'ymm'
@@ -265,11 +268,15 @@ def fixture(target, size, w, count, instruction, dest=1):
         exit_code = ['mov x0,0', 'mov x8,93', 'svc 0']
     else:
         arch, machine, flags = 'riscv64', 243, ['-march=rv64gv']
-        init = ['addi sp,sp,-64', f'li t0,{TABLE}']
+        init = ['addi sp,sp,-512', f'li t0,{TABLE}']
         load = [f'ld t3,{2*size}(t0)', f'vsetvli t2,t3,e{w},m1,tu,mu', 'vl1re8.v v1,(t0)', f'addi t1,t0,{size}', 'vl1re8.v v2,(t1)', 'ld a3,0(t1)']
         store = ['vs1r.v v1,(sp)', 'li a0,1', 'mv a1,sp', f'li a2,{size}', 'li a7,64',
                  'ecall', f'addi t0,t0,{2*size+8}']
         exit_code = ['li a0,0', 'li a7,93', 'ecall']
+        if target == 'rvpack':
+            load, save = property_rvv.guest(model,size,w)
+            store = save + ['li a0,1', 'mv a1,sp', f'li a2,{model.output_size(size)}', 'li a7,64',
+                            'ecall', f'addi t0,t0,{3*size+16}']
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"spikes"))
     try:
@@ -286,6 +293,8 @@ def fixture(target, size, w, count, instruction, dest=1):
     header = struct.pack('<16sHHIQQQIHHHHHH', ident, 2, machine, 1, BASE+4096, 64, 0,
                          0, 64, 56, 1, 0, 0, 0)
     length = TABLE-BASE + count*(2*size + (8 if target == 'merge' or target.startswith('rv') else 0))
+    if target == 'rvpack':
+        length = TABLE-BASE + count*(3*size+16)
     segment = struct.pack('<IIQQQQQQ', 1, 5, 0, BASE, BASE, length, length, 4096)
     binary = (header+segment).ljust(4096,b'\0') + code
     if len(binary) > TABLE-BASE:
@@ -309,11 +318,16 @@ def execute(p, code, rows):
     if target == 'ebpf-vm':
         return [(code,property_vm.bpf_step(code,*row)) for row in rows]
     size = 4*(len(rows[0])-int(target == 'merge' or target.startswith('rv')))
+    model = None
+    if target == 'rvpack':
+        model = property_rvv.MODELS[p.ensure[0].args[0].value]
+        size = (len(rows[0])-2)//3*8
     if target.startswith('rv'):
         # Beyond VLMAX the ISA permits more than one VL. Clamp before VSETVLI.
-        rows = [(*r[:-1], min(r[-1],size*8//w)) for r in rows]
+        vlmax = size*8//w//(2 if model and model.fractional else 1)
+        rows = [(*r[:-1], min(r[-1],vlmax)) for r in rows]
     data = b''.join(struct.pack('<'+'Q'*len(row), *row) for row in rows)
-    arch, cpu, binary = fixture(target, size, w, len(rows), code, destination(p))
+    arch, cpu, binary = fixture(target, size, w, len(rows), code, destination(p), model)
     with tempfile.TemporaryDirectory() as td:
         guest = Path(td)/'guest'
         guest.write_bytes(binary+data)
@@ -321,6 +335,8 @@ def execute(p, code, rows):
         qemu = 'qemu-'+arch
         run = subprocess.run([shutil.which(qemu) or qemu+'-static', '-cpu', cpu, guest],
                              cwd=td, capture_output=True, timeout=10)
+    if model:
+        size = model.output_size(size)
     if run.returncode or len(run.stdout) != size*len(rows):
         raise ValueError(f'{arch} guest exit {run.returncode}: {run.stderr[:200]}')
     return [(code, {f'd{i}': word for i,word in enumerate(result)})
@@ -336,6 +352,12 @@ def validate(p):
             and len(e.args) == 2 and isinstance(e.args[0], ast.Constant)
             and isinstance(e.args[1], ast.Constant) and e.args[1].value in (8,16,32,64)):
         raise ValueError('expected lanes("operation", width)')
+    if p.target == 'rvpack':
+        model = property_rvv.MODELS.get(e.args[0].value)
+        if not model or not any(p.inputs == property_rvv.inputs(size) and e.args[1].value == width
+                                for size, width in zip((16,32),model.widths)):
+            raise ValueError('invalid RVV model, width or inputs')
+        return
     words = len(p.inputs)//2
     names = [f'{prefix}{i}' for prefix in 'ab' for i in range(words)]
     if p.target == 'merge':
@@ -360,6 +382,10 @@ def validate(p):
 
 def boundaries(p):
     """Force an inter-word carry, unequal halves and mixed active lanes."""
+    if p.target == 'rvpack':
+        key,w = (a.value for a in p.ensure[0].args)
+        yield from property_rvv.boundaries((len(p.inputs)-2)//3*8, property_rvv.MODELS[key], w)
+        return
     if p.target == 'vulkan':
         yield (0x80000000, 1)
         yield (0, 31)

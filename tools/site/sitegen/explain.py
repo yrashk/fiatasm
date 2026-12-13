@@ -69,6 +69,7 @@ PAIRS = [
     ('@ensure {reg} == old({src})', 'Set {reg} to the value of {src} before execution.'),
     ('@ensure size == reference_size', 'Match the reference instruction length.'),
     ('@ensure little == reference', 'Match the reference bytes in little-endian order.'),
+    ('@ensure lanes("rv_{rv_model}", {n})', 'With {n}-bit elements, check {rv_model}.'),
     ('@ensure lanes("{lane_model}", {n})', 'For {n}-bit destination lanes, check {lane_model}.'),
     ('@ensure result("{vm_model}", {n})', 'Use the {n}-bit model to check {vm_model}.'),
 ]

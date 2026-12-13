@@ -63,6 +63,11 @@ jobs:
           esac
           sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           python3 -m pip install --break-system-packages -q unicorn z3-solver
+      - name: Use the tested RISC-V emulator for property checks
+        if: matrix.suite == 'proofs' || startsWith(matrix.suite, 'properties-')
+        run: |
+          tools/rvv-qemu "$RUNNER_TEMP/rvv-qemu"
+          echo "$RUNNER_TEMP/rvv-qemu" >> "$GITHUB_PATH"
       # A piped crash handler ignores RLIMIT_CORE. Hundreds of expected guest
       # traps would each start it on this disposable GitHub-hosted runner.
       - name: Let QEMU's zero core limit take effect
