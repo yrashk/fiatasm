@@ -344,3 +344,16 @@ Install `spirv-tools`, `libvulkan-dev` and `mesa-vulkan-drivers` on Debian or Ub
 ```
 
 Run `python3 tools/property_check.py --property spirv-ext.run_OpIAdd --replay 4294967295,1`. The sum should wrap to zero. The [fixture](../tools/property_spirv.py) loads the inputs into IDs 20 and 21, inserts Fiat's instruction and stores ID 22. It validates the completed module with `spirv-val` before the [C runner](../tools/property_vulkan.c) dispatches it on a CPU driver such as Mesa lavapipe. The checker observes both inputs and the result. A negative test substitutes a valid subtraction instruction. Physical GPU behavior remains untested.
+
+## Check register overlap and changing lane widths
+
+The NEON fixture loads V1 and V2 from the two inputs and sets V3 to the bitwise complement of V1. It observes the destination named in the instruction. Binary operations can overwrite V1, overwrite V2 or write a separate V3. The packed integer proof uses the same destination and reads both inputs before the write.
+
+```fi
+@property run_xtn2_v16b_d2_128 neon
+@given a0, a1, b0, b1
+@when xtn2 v2.16b, v2.8h
+@ensure lanes("full_xtn2", 8)
+```
+
+Here V2 supplies eight 16-bit elements. The old low 64 bits must survive. Each old element supplies its low byte to the high half, in order. The negative control replaces XTN2 with XTN, which writes the low half and clears the high half. The checker also covers signed and unsigned widening, saturation, pairwise results and 64-bit permutations.

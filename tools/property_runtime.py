@@ -1,6 +1,7 @@
 """Concrete properties for instructions operating on packed data."""
 
 import functools
+import re
 import property_vm
 import property_fp
 import shutil
@@ -96,13 +97,74 @@ def split_result(after,w):
     return [(value >> i) & ((1<<w)-1) for i in range(0,len(after)*64,w)]
 
 
-def lanes(target, op, w, before, after):
+def destination(p):
+    if p.target != 'neon':
+        return 1
+    m = re.match(r'\w+ v([123])\.', p.when[0])
+    if not m:
+        raise ValueError('expected a NEON destination in V1, V2 or V3')
+    return int(m[1])
+
+
+def resized(op, w, a, b, old):
+    """Return a complete NEON register, including the untouched part of *2 writes."""
+    length, op = op.split('_',1)
+    n = (64 if length == 'short' else 128)//w
+    def fields(v, bits, sign=False):
+        values = [(v >> i) & ((1 << bits)-1) for i in range(0,128,bits)]
+        return [signed(x,bits) for x in values] if sign else values
+    def join(values):
+        return sum((v & ((1 << w)-1)) << (i*w) for i,v in enumerate(values))
+    if op.startswith(('zip','uzp','trn')):
+        x,y = fields(a,w)[:n],fields(b,w)[:n]
+        h = int(op[-1])-1
+        if op.startswith('uzp'):
+            return join((x+y)[h::2])
+        indices = range(h,n,2) if op.startswith('trn') else range(h*n//2,(h+1)*n//2)
+        return join(v for i in indices for v in (x[i],y[i]))
+    upper = op.endswith('2')
+    name = op.removesuffix('2')
+    if name.endswith(('xtn','xtun','hn')):
+        if name.endswith('hn'):
+            bias = (1 << (w-1)) if name.startswith('r') else 0
+            sign = -1 if 'sub' in name else 1
+            values = [(x+sign*y+bias)>>w for x,y in zip(fields(a,2*w),fields(b,2*w))]
+        else:
+            values = fields(b,2*w,name.startswith('s'))
+            if name != 'xtn':
+                lo = -(1 << (w-1)) if name=='sqxtn' else 0
+                values = [min(lo+(1<<w)-1,max(lo,x)) for x in values]
+        return (join(values)<<64 | (old & MASK)) if upper else join(values)
+    def source(v):
+        return fields(v,w//2,name.startswith('s'))
+    acc = fields(old,w)
+    if name.endswith('lp'):
+        y = source(b)
+        return join(y[2*i]+y[2*i+1]+(acc[i] if 'adalp' in name else 0) for i in range(n))
+    start = n if upper else 0
+    x = fields(a,w) if name.endswith('w') else source(a)[start:]
+    y = source(b)[start:]
+    def combine(i):
+        l,r = x[i],y[i]
+        if name[1:] in ('mull','mlal','mlsl'):
+            return l*r if name.endswith('mull') else acc[i]+(-1 if 'mlsl' in name else 1)*l*r
+        if name[1:] in ('abdl','abal'):
+            return abs(l-r)+(acc[i] if name.endswith('abal') else 0)
+        return l-r if 'sub' in name else l+r
+    return join(combine(i) for i in range(n))
+
+
+def lanes(target, op, w, before, after, dest=1):
     """Lane zero starts at the least significant byte of the first word."""
     bits = 64 * len(after)
     mask = (1 << w)-1
     def split(prefix):
         v = unpack([before[f'{prefix}{i}'] for i in range(len(after))])
         return [(v >> i) & mask for i in range(0, bits, w)]
+    if op.startswith(('short_', 'full_')):
+        a,b = (unpack([before[t+'0'],before[t+'1']]) for t in 'ab')
+        old = {1:a, 2:b, 3:(1<<128)-1-a}[dest]
+        return resized(op,w,a,b,old) == unpack([after['d0'],after['d1']])
     x, y = split('a'), split('b')
     if target == 'rvx':
         y = [y[0]] * len(x)
@@ -154,7 +216,7 @@ TABLE = 0x410000
 
 
 @functools.lru_cache(maxsize=128)
-def fixture(target, size, w, count, instruction):
+def fixture(target, size, w, count, instruction, dest=1):
     if target in ('sse', 'avx'):
         arch, machine, flags = 'x86_64', 62, []
         reg = 'xmm' if size == 16 else 'ymm'
@@ -168,7 +230,7 @@ def fixture(target, size, w, count, instruction):
         arch, machine, flags = 'aarch64', 183, ['-march=armv9-a+sve2']
         init = ['sub sp,sp,64', f'mov x9,{TABLE}']
         if target == 'neon':
-            load, save = ['ldp q1,q2,[x9]'], 'str q1,[sp]'
+            load, save = ['ldp q1,q2,[x9]', 'mvn v3.16b,v1.16b'], f'str q{dest},[sp]'
         else:
             load, save = ['ldr z1,[x9]', 'ldr z2,[x9,#1,mul vl]'], 'str z1,[sp]'
             if target == 'merge':
@@ -227,7 +289,7 @@ def execute(p, code, rows):
         # Beyond VLMAX the ISA permits more than one VL. Clamp before VSETVLI.
         rows = [(*r[:-1], min(r[-1],size*8//w)) for r in rows]
     data = b''.join(struct.pack('<'+'Q'*len(row), *row) for row in rows)
-    arch, cpu, binary = fixture(target, size, w, len(rows), code)
+    arch, cpu, binary = fixture(target, size, w, len(rows), code, destination(p))
     with tempfile.TemporaryDirectory() as td:
         guest = Path(td)/'guest'
         guest.write_bytes(binary+data)

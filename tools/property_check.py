@@ -297,7 +297,7 @@ def uleb_fields(values):
     return data
 
 
-def expression(node, before, after, symbolic=False, defined=None, target=None):
+def expression(node, before, after, symbolic=False, defined=None, target=None, dest=1):
     def visit(x):
         if isinstance(x, ast.Name):
             return after[x.id]
@@ -316,7 +316,7 @@ def expression(node, before, after, symbolic=False, defined=None, target=None):
             if x.func.id == 'result' and target in runtime.VM:
                 return runtime.property_vm.check(target, x.args[0].value, visit(x.args[1]), before, after)
             if x.func.id == 'lanes' and target in runtime.TARGETS:
-                return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after)
+                return runtime.lanes(target, x.args[0].value, visit(x.args[1]), before, after, dest)
             if x.func.id == 'uleb_fields':
                 return int(after['_data'] == uleb_fields(map(visit, x.args)))
             if x.func.id == 'air_records':
@@ -627,7 +627,7 @@ def lane_reference(op, width, lhs, rhs):
 
 
 class PackedMeanings:
-    """The guest writes register 1 in place, with register 2 as the other source."""
+    """Read both sources before writing a possibly overlapping destination."""
     def __init__(self, p):
         self.prop = p
         arch, self.files = {'neon': ('a64', ('freg','fregh')),
@@ -637,6 +637,7 @@ class PackedMeanings:
         if not bound:
             raise ValueError(f'no packed meaning for {p.when[0]}')
         self.ir = self.lib.bind(*bound)
+        self.dest = runtime.destination(p)
         self.slots = [(f,i) for i in (1,2) for f in self.files]
 
     def concrete(self, before):
@@ -646,7 +647,7 @@ class PackedMeanings:
         _, trap = m.run(self.ir, 0, 4)
         if trap:
             raise ValueError(f'packed meaning trapped: {trap}')
-        return {f'd{i}':m.R[f][1] for i,f in enumerate(self.files)}
+        return {f'd{i}':m.R[f][self.dest] for i,f in enumerate(self.files)}
 
     def counterexample(self):
         initial = mn.Smt(self.lib)
@@ -658,7 +659,7 @@ class PackedMeanings:
         if len(paths)!=1 or paths[0][0] or paths[0][3] or paths[0][1].undef_when:
             raise ValueError('packed proof requires a total straight-line meaning')
         final = paths[0][1]
-        actual = z3.Concat(*(parse_term(final.term(final.get(f,1)),decls) for f in reversed(self.files)))
+        actual = z3.Concat(*(parse_term(final.term(final.get(f,self.dest)),decls) for f in reversed(self.files)))
         solver = z3.Solver()
         solver.set(timeout=5000)
         solver.add(actual != expected)
@@ -1165,7 +1166,7 @@ class Audit:
             # Deliberately exclude the differential comparison here. A bad
             # meaning and bad encoding can agree with each other.
             if (p.trap and mutant.get('trap') != p.trap) or any(
-                    not expression(e, before, mutant, target=p.target) for e in p.ensure):
+                    not expression(e, before, mutant, target=p.target, dest=runtime.destination(p)) for e in p.ensure):
                 self.killed.add(key)
 
         if p.target in runtime.TARGETS:
@@ -1304,7 +1305,7 @@ class Check:
                 if p.trap and state.get('trap') != p.trap:
                     failures.append(f'{label}: expected {p.trap} trap')
                 for e in p.ensure:
-                    if not expression(e, before, state, target=p.target):
+                    if not expression(e, before, state, target=p.target, dest=runtime.destination(p)):
                         failures.append(f'{label}: {ast.unparse(e)}')
                 if 'plain' in states and state != states['plain']:
                     failures.append(f'{label} differs from plain')

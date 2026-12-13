@@ -12,6 +12,28 @@ def contract(key, target, size, stmt, op, width):
             f'@when {stmt}', f'@ensure lanes("{op}", {width})']
 
 
+def resize(op, types):
+    if not all(re.fullmatch(r'v[0-9]+[bhsd]', t) for t in types):
+        return []
+    base = op.removesuffix('2')
+    narrow = base in ('xtn','sqxtn','uqxtn','sqxtun')
+    high = base in ('addhn','subhn','raddhn','rsubhn')
+    long = base in 'saddl uaddl ssubl usubl saddw uaddw ssubw usubw smull umull sabdl uabdl smlal umlal smlsl umlsl sabal uabal'.split()
+    pair = base in ('saddlp','uaddlp','sadalp','uadalp')
+    permute = op in ('zip1','zip2','uzp1','uzp2','trn1','trn2') and types[0] in ('v8b','v4h','v2s')
+    if not (narrow or high or long or pair or permute):
+        return []
+    dest = types[0]
+    width = dict(b=8,h=16,s=32,d=64)[dest[-1]]
+    model = ('short_' if int(dest[1:-1])*width == 64 else 'full_') + op
+    lines = []
+    for d in ([1,2] if len(types)==2 else [1,2,3]):
+        regs = [d,2] if len(types)==2 else [d,1,2]
+        args = ', '.join(f'v{i}.{t[1:]}' for i,t in zip(regs,types))
+        lines.extend(contract(f'{op}_{dest}_d{d}', 'neon', 128, f'{op} {args}', model, width))
+    return lines
+
+
 def arm(op, types):
     supported = """
         add sub subr mul and orr eor bic orn cmeq cmge cmgt cmhi cmhs cmtst
@@ -265,6 +287,9 @@ def attach(text, arch):
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
             if arch == 'a64':
+                extra = resize(op, types)
+                if extra:
+                    out.extend(s+'\n' for s in extra)
                 props = arm(op, types)
             elif arch == 'rv64':
                 props = riscv(op)
@@ -279,6 +304,13 @@ def attach(text, arch):
                     meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')
+                    if target == 'neon':
+                        original = props[:]
+                        for d in (2,3):
+                            alias = original[:]
+                            alias[0] = alias[0].replace('_128 ', f'_d{d}_128 ')
+                            alias[3] = alias[3].replace(' v1.', f' v{d}.', 1)
+                            props.extend(alias)
             out.extend(s+'\n' for s in props)
         out.append(line)
         out.extend(s+'\n' for s in meaning)
