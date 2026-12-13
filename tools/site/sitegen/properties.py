@@ -3,11 +3,17 @@ import ast
 import json
 import os
 import subprocess
+import tempfile
+from pathlib import Path
+
+from local_checks import select
+from .issues import REPO
 
 from property_report import inputs, verified
 from property_check import Samples, declarations, oracle_pair
 from property_invalid import cases
 from .layout import Page
+from .explain import explain
 
 
 def describe(p):
@@ -42,9 +48,11 @@ def catalog(root, rules):
             sample = Samples(p, 1)
             rows = sample.generate(32) if sample.names else [()]
             variant = dict(key=p.key, file=file, line=p.line, names=sample.names,
-                           text=describe(p), cases=inputs(rows))
+                           text=describe(p), explanation=explain(p), cases=inputs(rows))
             if p.oracle:
                 variant['instructions'] = [oracle_pair(p, sample.names, row) for row in rows]
+            elif len(p.when) <= 3:
+                variant['steps'] = p.when
             group['variants'].append(variant)
     if len(entries) != sum(len(r['properties']) for r in owners.values()):
         raise ValueError('rule and property indexes disagree')
@@ -52,28 +60,66 @@ def catalog(root, rules):
         key = f'invalid-{i}'
         entries[key] = dict(key=key, isa=c.isa, head=c.bad, target='invalid',
                             variants=[dict(key=key, names=['Accept', 'Reject', 'Diagnostic'],
-                                           text=c.extension, cases=[[c.good, c.bad, c.reason]])])
+                                           text=c.extension,
+                                           explanation=['Accept the control instruction, then reject the '
+                                                        'changed operand with the expected diagnostic.'],
+                                           cases=[[c.good, c.bad, c.reason]])])
     return entries
 
 
-def build_properties_page(root, out, rules):
+def site_only(change):
+    # GitHub Compare truncates at 300 files and reports a rename as one path.
+    files = change.get('files', [])
+    paths = {f[k] for f in files for k in ('filename', 'previous_filename') if k in f}
+    return (change.get('status') == 'ahead' and 0 < len(files) < 300 and
+            select(paths, linux=True) == ['check-site'])
+
+
+def previous_snapshot(commit, entries):
+    """A site-only push has no property jobs. Keep the original CI attribution."""
+    def api(path):
+        return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/{path}'], timeout=30))
+
+    artifacts = api('actions/artifacts?name=property-results')['artifacts']
+    candidates = [a['workflow_run'] for a in artifacts if not a['expired']
+                  and a['workflow_run']['head_branch'] == 'master']
+    if not candidates:
+        return None
+    run = max(candidates, key=lambda r: r['id'])
+    sha, number = run['head_sha'], str(run['id'])
+    if sha != commit and not site_only(api(f'compare/{sha}...{commit}')):
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(['gh', 'run', 'download', number, '--repo', REPO, '--name',
+                        'property-results', '--dir', folder], timeout=90, check=True)
+        return verified(Path(folder) / 'property-results.jsonl', sha, number, entries)
+
+
+def load_snapshot(root, entries, fetch):
+    run = os.environ.get('PROPERTY_RESULT_RUN')
+    if not run and not fetch:
+        return None
+    try:
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        if run:
+            return verified(root / 'build/site-data/property-results.jsonl', commit, run, entries)
+        return previous_snapshot(commit, entries)
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+        if os.environ.get('REQUIRE_PROPERTY_RESULTS'):
+            raise
+        print(f'Using previews only: {exc}')
+        return None
+
+
+def build_properties_page(root, out, rules, fetch):
     subprocess.run(['make', '-s', 'build/prop_choices.so'], cwd=root, check=True)
     entries = catalog(root, rules)
-    run = os.environ.get('PROPERTY_RESULT_RUN')
-    if run:
-        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        path = root / 'build/site-data/property-results.jsonl'
-        try:
-            results = verified(path, commit, run, entries)
-        except (OSError, KeyError, TypeError, ValueError) as exc:
-            if os.environ.get('REQUIRE_PROPERTY_RESULTS'):
-                raise
-            print(f'Using previews only: {exc}')
-        else:
-            for entry in entries.values():
-                for variant in entry['variants']:
-                    variant['result'] = results[variant['key']]
-            print(f'Loaded {len(results)} verified property results')
+    results = load_snapshot(root, entries, fetch)
+    if results:
+        for entry in entries.values():
+            for variant in entry['variants']:
+                variant['result'] = results[variant['key']]
+        print(f'Loaded {len(results)} verified property results')
     folder = out / 'properties'
     folder.mkdir(exist_ok=True)
 

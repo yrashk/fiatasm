@@ -6,9 +6,9 @@
 .verify p:not(.kicker),.v-more dd { color:var(--ink-muted); font-size:16px; line-height:1.6; margin:0 0 14px; }
 .v-intro { padding:30px 0 40px; }
 .verify .v-intro p:not(.kicker) { max-width:67ch; font-size:18px; }
-.verify nav { display:flex; flex-wrap:wrap; gap:14px 28px; margin-top:26px; }
-.verify nav a { color:var(--ink); font:500 13px var(--font-mono); }
-.verify nav a:hover { color:var(--accent); }
+.verify nav { display:flex; align-items:center; flex-wrap:wrap; gap:14px 28px; margin-top:26px; }
+.verify nav a:not(.btn) { color:var(--ink); font:500 13px var(--font-mono); }
+.verify nav a:not(.btn):hover { color:var(--accent); }
 .v-step,.v-more { padding:clamp(32px,5vw,64px) 0; border-top:1px solid var(--border-strong); }
 .v-step { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:clamp(32px,6vw,84px); align-items:center; }
 .v-cmd { display:block; margin-top:22px; font:13px var(--font-mono); overflow-wrap:anywhere; }
@@ -109,6 +109,8 @@
   .v-paths h3 { font-size:21px; }
 }
 @media(max-width:510px) {
+  .v-intro nav .btn { width:100%; justify-content:center; min-height:44px; }
+  .v-intro nav { column-gap:14px; justify-content:space-between; }
   .v-source pre { font-size:clamp(10px,3.05vw,14px); }
   .v-halves span { font-size:11px; }
   .v-switch button { min-height:40px; font-size:12px; }
