@@ -98,3 +98,13 @@ uint64_t prop_smaller(uint64_t x, unsigned step) {
     if (step < 68) return x & ~(UINT64_C(1) << (67 - step));
     return x;
 }
+
+/* The legal values are first + k * step, 0 <= k <= last_index.
+ * Keep legal edge draws and map other choices into this progression.
+ * last_index == UINT64_MAX means every word is legal. */
+uint64_t prop_bounded(uint64_t v, uint64_t first, uint64_t step, uint64_t last_index) {
+    if (last_index == UINT64_MAX) return v;
+    if (v >= first && (v - first) % step == 0 && (v - first) / step <= last_index)
+        return v;
+    return first + (v % (last_index + 1)) * step;
+}

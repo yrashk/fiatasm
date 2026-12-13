@@ -63,8 +63,60 @@ def check_streams():
     print('ok  256 mixed-width streams, deletion and strict replay')
 
 
+def check_domains():
+    import ast
+    from property_check import Check, Choices, declarations, domains
+    p = next(p for p in declarations(LIB / 'x64.fi') if p.name == 'add_sum')
+    def expr(text):
+        return ast.parse(text, mode='eval').body
+
+    # Check inference exhaustively at byte width, including a mask wider
+    # than the input, and a comparison with its literal on the left.
+    for bits in range(10):
+        mask = (1 << bits) - 1
+        assumptions = [expr(f'(x & {mask}) == 0'), expr('201 >= x')]
+        bounds = domains(['x'], [8], assumptions)
+        choices = Choices(31, [8], bounds=bounds)
+        values = {choices.bounded((i,), b'')[0][0] for i in range(256)}
+        assert values == {i for i in range(202) if i & mask == 0}
+    top = 2**64 - 1
+    limits = domains(['x', 'y'], [64, 64], [expr(f'x >= {top}'), expr(f'(y & {top}) == 0')])
+    assert Choices(1, [64, 64], bounds=limits).draw(2) == (top, 0)
+    assert domains(['x'], [64], [expr('(x & 5) == 0')]) == {}
+
+    # Only three valid addresses in 2**64 words. The sum is aligned only
+    # under both assumptions. Removing either must give Z3 a witness.
+    p.assume = [expr(s) for s in ('0x10001 <= rdi', 'rdi < 0x14000',
+                                  '(rdi & 4095) == 0', 'rsi == 4096')]
+    p.ensure = [expr('(rdi & 4095) == 0')]
+    check = Check(p, 3)
+    check.run(32, None)
+    rows = {check.choices.draw(i) for i in range(128)}
+    assert rows == {(i << 12, 4096) for i in range(17, 20)}
+    for row in rows:
+        assert check.choices.decode(check.choices.streams[row])[0] == row
+        smaller = set(check.choices.smaller(row))
+        assert smaller <= rows and all(x < row for x in smaller)
+        if row != min(rows):
+            assert min(rows) in smaller
+    for replay in ((0x11001, 4096), check.choices.encode((0x11001, 4096))):
+        try:
+            check.run(1, replay)
+        except ValueError as e:
+            assert 'invalid replay' in str(e)
+        else:
+            raise AssertionError('out-of-domain replay accepted')
+    for i in (2, 3):
+        saved = p.assume.pop(i)
+        witness = Check(p, 3).meanings.counterexample()
+        assert witness is not None and check.allowed(witness) and sum(witness) & 4095
+        p.assume.insert(i, saved)
+    print('ok  aligned range, shrink, strict replay and scoped proof')
+
+
 def main():
     check_streams()
+    check_domains()
     with tempfile.TemporaryDirectory() as td:
         directory = Path(td)
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):

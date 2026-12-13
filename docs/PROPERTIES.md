@@ -92,6 +92,20 @@ For a byte encoder, give the input widths and check the output directly. This ex
 
 Byte inputs support `u8`, `u16`, `u32` and `u64`. Basic observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
 
+## Restrict the inputs
+
+Use one `@assume` per condition. These three lines allow exactly three values of `x0` – `0x11000`, `0x12000` and `0x13000`.
+
+```fi
+@assume 0x10001 <= x0
+@assume x0 < 0x14000
+@assume (x0 & 4095) == 0
+```
+
+The generator recognizes unsigned comparisons with integer literals (`<`, `<=`, `>`, `>=`, `==`) and alignment masks of the form `(x & mask) == 0` where the mask is one less than a power of two. It draws from the aligned values in the interval and shrinks their indices. Other predicates still filter candidates. A replay outside the domain fails.
+
+Z3 first checks that all assumptions can hold together. It then searches for a violation under those same assumptions. The proof covers every permitted input, including values the generator never drew. To set machine state such as carry, put an instruction that sets it in an earlier `@when`.
+
 ## How replay and shrinking work
 
 Each case has a packed stream of choices. The C decoder reads the low bits first. Two bits select zero, a six-bit integer, a signed boundary choice or a literal at the input width. A different choice can change how many bits the next input consumes. The generator mixes seeded streams with scheduled boundary rows.

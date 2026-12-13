@@ -189,9 +189,54 @@ def expression(node, before, after, symbolic=False, defined=None):
     return CMPS[op](a, b)
 
 
+def domains(names, widths, assumptions):
+    """Recognize independent unsigned intervals and power-of-two alignment.
+    The original predicates remain authoritative for every proposed row.
+    """
+    bounds = {name: [0, (1 << w) - 1, 1] for name, w in zip(names, widths)}
+
+    def literal(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value & MASK
+        return None
+
+    for expr in assumptions:
+        if not isinstance(expr, ast.Compare) or len(expr.ops) != 1:
+            continue
+        left, right = expr.left, expr.comparators[0]
+        op = type(expr.ops[0])
+        if literal(left) is not None:
+            left, right = right, left
+            op = {ast.Lt: ast.Gt, ast.LtE: ast.GtE, ast.Gt: ast.Lt, ast.GtE: ast.LtE}.get(op, op)
+        value = literal(right)
+        if value is None:
+            continue
+        if op is ast.Eq and value == 0 and isinstance(left, ast.BinOp) and isinstance(left.op, ast.BitAnd):
+            name, mask = left.left, literal(left.right)
+            if mask is not None and mask & (mask + 1) == 0 and isinstance(name, ast.Name) and name.id in bounds:
+                bounds[name.id][2] = max(bounds[name.id][2], mask + 1)
+        elif isinstance(left, ast.Name) and left.id in bounds:
+            bound = bounds[left.id]
+            if op in (ast.Gt, ast.GtE, ast.Eq):
+                bound[0] = max(bound[0], value + (op is ast.Gt))
+            if op in (ast.Lt, ast.LtE, ast.Eq):
+                bound[1] = min(bound[1], value - (op is ast.Lt))
+
+    result = {}
+    for i, (name, width) in enumerate(zip(names, widths)):
+        low, high, step = bounds[name]
+        first = (low + step - 1) // step * step
+        if first > high:
+            raise ValueError('unsatisfiable assumptions')
+        if first or high < (1 << width) - 1 or step != 1:
+            last_index = (high - first) // step
+            result[i] = first, step if last_index else 1, last_index
+    return result
+
+
 class Choices:
     """One bounded, LSB-first stream per example. No state crosses a replay."""
-    def __init__(self, seed, widths, floating=False):
+    def __init__(self, seed, widths, floating=False, bounds=None):
         self.lib = ct.CDLL(str(ROOT / 'build/prop_choices.so'))
         self.lib.prop_edges.argtypes = [ct.c_uint, ct.c_uint, ct.POINTER(WORD), ct.c_int]
         self.lib.prop_edges.restype = None
@@ -201,6 +246,9 @@ class Choices:
         self.lib.prop_decode.restype = ct.c_size_t
         self.lib.prop_smaller.argtypes = [WORD, ct.c_uint]
         self.lib.prop_smaller.restype = WORD
+        self.lib.prop_bounded.argtypes = [WORD, WORD, WORD, WORD]
+        self.lib.prop_bounded.restype = WORD
+        self.bounds = bounds or {}
         self.seed = WORD(seed)
         self.floating = floating
         self.widths = bytes(widths)
@@ -228,6 +276,19 @@ class Choices:
             raise ValueError('trailing choice data or nonzero padding')
         return tuple(out), tape
 
+    def bounded(self, values, tape, row=None):
+        # Replay is literal. Record the mapped words whenever a draw changes.
+        if not self.bounds:
+            return values, tape
+        mapped = list(values)
+        for i, (first, step, last) in self.bounds.items():
+            if row in (0, 1):
+                mapped[i] = first + row * last * step
+            else:
+                mapped[i] = self.lib.prop_bounded(values[i], first, step, last)
+        mapped = tuple(mapped)
+        return (mapped, self.encode(mapped)) if mapped != values else (values, tape)
+
     def draw(self, row):
         if row < (17 if self.floating else 7) or row % 3 == 0:
             out = (WORD * len(self.widths))()
@@ -238,6 +299,7 @@ class Choices:
             self.lib.prop_fill(ct.byref(self.seed), buf, self.capacity)
             data = buf.raw
         values, tape = self.decode(data, strict=False)
+        values, tape = self.bounded(values, tape, row)
         self.streams.setdefault(values, tape)
         return values
 
@@ -251,14 +313,16 @@ class Choices:
             for start in range(0, len(tape), size):
                 data = tape[:start] + tape[start+size:]
                 row, trimmed = self.decode(data.ljust(self.capacity, b'\0'), strict=False)
+                row, trimmed = self.bounded(row, trimmed)
                 if row not in seen and sum(row) < sum(values):
                     seen.add(row)
                     self.streams[row] = trimmed
                     yield row
             size //= 2
         for i, v in enumerate(values):
+            first, stride, _ = self.bounds.get(i, (0, 1, MASK))
             for step in range(68):
-                x = self.lib.prop_smaller(v, step)
+                x = first + stride * self.lib.prop_smaller((v - first) // stride, step)
                 row = values[:i] + (x,) + values[i+1:]
                 if row not in seen:
                     seen.add(row)
@@ -479,7 +543,7 @@ class Check:
                 self.meanings = None
 
         floating = any(re.search(r'\b(?:xmm|d|f)\d+\b', stmt) for stmt in prop.when)
-        self.choices = Choices(seed, self.widths, floating)
+        self.choices = Choices(seed, self.widths, floating, domains(self.names, self.widths, prop.assume))
 
     def allowed(self, values):
         if len(values) != len(self.names) or any(v < 0 or v >= 1 << w for v, w in zip(values, self.widths)):
