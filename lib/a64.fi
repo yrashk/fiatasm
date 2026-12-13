@@ -1324,6 +1324,13 @@ end
 @when add x0, x0, x1
 @ensure x0 == old(x0) + old(x1)
 @ensure x1 == old(x1)
+@property aliases_add
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when add dst, lhs, rhs
+@ensure dst == (old(lhs) + old(rhs))
 rule add d:reg, n:reg, m:reg => a.rrr 0x8B000000, d, n, m
 means d = n + m
 @from "Arm ARM A-profile, C6.2 SUB (shifted register)"
@@ -1332,6 +1339,13 @@ means d = n + m
 @when sub x0, x0, x1
 @ensure x0 == old(x0) - old(x1)
 @ensure x1 == old(x1)
+@property aliases_sub
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when sub dst, lhs, rhs
+@ensure dst == (old(lhs) - old(rhs))
 rule sub d:reg, n:reg, m:reg => a.rrr 0xCB000000, d, n, m
 means d = n - m
 @from "Arm ARM A-profile, C6.2 AND (shifted register)"
@@ -1340,6 +1354,13 @@ means d = n - m
 @when and x0, x0, x1
 @ensure x0 == old(x0) & old(x1)
 @ensure x1 == old(x1)
+@property aliases_and
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when and dst, lhs, rhs
+@ensure dst == (old(lhs) & old(rhs))
 rule and d:reg, n:reg, m:reg => a.rrr 0x8A000000, d, n, m
 means d = n & m
 @from "Arm ARM A-profile, C6.2 ORR (shifted register)"
@@ -1348,6 +1369,13 @@ means d = n & m
 @when orr x0, x0, x1
 @ensure x0 == old(x0) | old(x1)
 @ensure x1 == old(x1)
+@property aliases_orr
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when orr dst, lhs, rhs
+@ensure dst == (old(lhs) | old(rhs))
 rule orr d:reg, n:reg, m:reg => a.rrr 0xAA000000, d, n, m
 means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register)"
@@ -1356,6 +1384,13 @@ means d = n | m
 @when eor x0, x0, x1
 @ensure x0 == old(x0) ^ old(x1)
 @ensure x1 == old(x1)
+@property aliases_eor
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when eor dst, lhs, rhs
+@ensure dst == (old(lhs) ^ old(rhs))
 rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
 means d = n ^ m
 
@@ -1499,6 +1534,13 @@ end
 @when mul x0, x0, x1
 @ensure x0 == old(x0) * old(x1)
 @ensure x1 == old(x1)
+@property aliases_mul
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when mul dst, lhs, rhs
+@ensure dst == (old(lhs) * old(rhs))
 rule mul  d:reg, n:reg, m:reg => a.rrr 0x9B007C00, d, n, m
 means d = n * m
 @from "Arm ARM A-profile, C6.2 UDIV"

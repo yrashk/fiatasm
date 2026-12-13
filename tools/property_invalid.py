@@ -111,6 +111,18 @@ def native(isa, choices, lib):
 
 
 def overlaps():
+    # The short arm needs no temporary. The next width could overwrite a
+    # still-live source, including a register reached through a typed alias.
+    for op in ('add', 'sub', 'and', 'or', 'xor', 'cmp'):
+        stem = f'let tmp : reg = r11\n{op} tmp, '
+        yield Case('x64', stem + '2147483647', stem + '2147483648', 'requires r11')
+    for op in ('add x0, ', 'sub x0, ', 'cmp '):
+        stem = f'let tmp : reg = x17\n{op}tmp, '
+        yield Case('a64', stem + '4096', stem + '4097', 'requires x17')
+    for op in ('ldr', 'str'):
+        stem = f'{op} x0, [x16 + '
+        yield Case('a64', stem + '32760]', stem + '32768]', 'requires x16')
+    yield Case('a64', 'str x16, [x0 + 8]', 'str x16, [x0 + 32768]', 'overwrite x16')
     for op in ('ldr', 'str'):
         for mode, reg in [('pre', 'x'), ('post', 'x'), ('post', 'w'), ('b.post', 'w')]:
             name = op + ('b.post' if mode == 'b.post' else '.' + mode)
