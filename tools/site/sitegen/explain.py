@@ -11,61 +11,12 @@ if __name__ == '__main__':
 from property_check import declarations
 
 
-# Keep grouping and literals intact, including inside nested calls. Each helper
-# has a distinct phrase, so the inverse needs neither an AST nor a lookup by ID.
-FUNCTIONS = {
-    'slt': 'signed less-than flag', 'sltu': 'unsigned less-than flag',
-    'asr': 'arithmetic right shift', 'select': 'choice by condition, nonzero value, zero value',
-    'sdiv': 'signed quotient', 'udiv': 'unsigned quotient',
-    'srem': 'signed remainder', 'urem': 'unsigned remainder',
-    'high_product': 'high 64 bits of the product with signedness flags',
-    'polynomial': 'carryless product shifted right by the final argument',
-    'crc': 'CRC update with bit count and polynomial',
-    'ctz': 'number of trailing zero bits in', 'clz': 'number of leading zero bits in',
-    'popcount': 'number of set bits in', 'reverse': 'bit reversal of', 'bswap': 'byte reversal of',
-    'word': '32-bit little-endian word at byte offset', 'byte': 'byte at offset',
-    'uleb_at': 'unsigned LEB128 value at offset', 'sleb_at': 'signed LEB128 value at offset',
-    'uleb_fields': 'match with the unsigned LEB128 fields',
-    'air_records': 'match with the AIR bitcode records',
-    'wasm_bytes': 'match with the WebAssembly encoding',
-    'spirv_opcode': 'SPIR-V opcode for', 'lanes': 'lane model check', 'result': 'result model check',
-}
-for fn, label in {
-    'add': 'sum', 'sub': 'difference', 'mul': 'product', 'div': 'quotient',
-    'sqrt': 'square root', 'fma': 'fused multiply-add', 'canon': 'NaN canonicalization',
-    'class': 'classification', 'convert': 'precision conversion', 'round': 'rounding',
-    'eq': 'equality flag', 'lt': 'less-than flag', 'le': 'less-than-or-equal flag',
-    'unordered': 'unordered comparison flag', 'from_int': 'conversion from integer',
-    'to_arm': 'Arm integer conversion', 'to_rv': 'RISC-V integer conversion',
-    'to_x64': 'x86 integer conversion', 'to_js': 'JavaScript integer conversion',
-    'max': 'maximum', 'min': 'minimum', 'num_max': 'numeric maximum', 'num_min': 'numeric minimum',
-    'arm_max': 'Arm maximum', 'arm_min': 'Arm minimum',
-    'x86_max': 'x86 maximum', 'x86_min': 'x86 minimum',
-}.items():
-    FUNCTIONS['fp_' + fn] = 'floating-point ' + label
-
-INVERSE = {label: fn for fn, label in FUNCTIONS.items()}
-if len(INVERSE) != len(FUNCTIONS):
-    raise ValueError('ambiguous property helper language')
-
-QUOTED = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
-CALL = re.compile(QUOTED + r'|\bold\((\w+)\)|\b(\w+)\s*\(')
-PHRASE = re.compile(QUOTED + r'|\bthe value of (\w+) before execution|\b(' +
-                    '|'.join(map(re.escape, INVERSE)) + r') \(')
-
-
-def formula(text, reverse=False):
-    def replace(m):
-        if m[1]:
-            return f'old({m[1]})' if reverse else f'the value of {m[1]} before execution'
-        if m[2]:
-            if reverse:
-                return INVERSE[m[2]] + '('
-            if m[2] not in FUNCTIONS:
-                raise ValueError(f'unknown property helper {m[2]}')
-            return FUNCTIONS[m[2]] + ' ('
-        return m[0]  # quoted literal
-    return (PHRASE if reverse else CALL).sub(replace, text)
+if __package__:
+    from .model_language import MODELS, INVERSE
+    from .expressions import describe, reconstruct
+else:
+    from model_language import MODELS, INVERSE
+    from expressions import describe, reconstruct
 
 
 # Both halves are grammars. Repeated names mean equality (e.g. preservation).
@@ -78,7 +29,7 @@ def pattern(template):
         if name in seen:
             parts.append(f'(?P={name})')
         else:
-            value = {'target': r'[\w-]+', 'text': '.+', 'expr': '.+', 'n': r'-?\d+', 'offset': r'-?\w+'}.get(name, r'\w+')
+            value = '.+' if name in MODELS else {'target': r'[\w-]+', 'text': '.+', 'inputs': '.+', 'operands': '.+', 'expr': '.+', 'n': r'-?\d+', 'offset': r'-?\w+'}.get(name, r'\w+')
             parts.append(f'(?P<{name}>{value})')
             seen.add(name)
     return re.compile(''.join(parts))
@@ -87,11 +38,10 @@ def pattern(template):
 PAIRS = [
     ('@property {name} {target}', 'Test {name} on target {target}.'),
     ('@property {name}', 'Test {name} on the library’s default target.'),
-    ('@given {text}', 'Generate inputs for {text}.'),
-    ('@operand {text}', 'Choose operands according to {text}.'),
+    ('@given {inputs}', 'Generate inputs for {inputs}.'),
+    ('@operand {operands} in {text}', 'Try each listed choice for {operands} — {text}.'),
     ('@assume {a} != 0', 'Use only cases where {a} is nonzero.'),
     ('@assume {a} < {n}', 'Use only cases where {a} is below {n}.'),
-    ('@assume {expr}', 'Use only cases satisfying {expr}.'),
     ('@setup cf = {n}', 'Set the carry flag to {n} before execution.'),
     ('@when {text}', 'Run {text}.'),
     ('@exit taken', 'Exercise both the taken and fall-through paths.'),
@@ -101,7 +51,7 @@ PAIRS = [
     ('@relative {reg} page', 'Measure {reg} relative to the instruction page.'),
     ('@relative {reg}', 'Measure {reg} relative to the instruction address.'),
     ('@prove lanes', 'Prove the lane model.'),
-    ('@prove words {op}', 'Prove the packed word model {op}.'),
+    ('@prove words {lane_model}', 'Prove the packed word model for {lane_model}.'),
     ('@encoding {hex}', 'Require the exact instruction bytes {hex}.'),
     ('@oracle {text}', 'Compare with the reference assembly {text}.'),
     ('@ensure taken == 1', 'Take the branch.'),
@@ -116,8 +66,8 @@ PAIRS = [
     ('@ensure {reg} == old({src})', 'Set {reg} to the value of {src} before execution.'),
     ('@ensure size == reference_size', 'Match the reference instruction length.'),
     ('@ensure little == reference', 'Match the reference bytes in little-endian order.'),
-    ('@ensure lanes("{op}", {n})', 'Check the destination against model {op} with {n}-bit lanes.'),
-    ('@ensure result("{op}", {n})', 'Compare the result with model {op} at {n} bits.'),
+    ('@ensure lanes("{lane_model}", {n})', 'For {n}-bit destination lanes, check {lane_model}.'),
+    ('@ensure result("{vm_model}", {n})', 'Use the {n}-bit model to check {vm_model}.'),
 ]
 for pair, noun in [(' pair', 'a pair of words'), ('', 'one word')]:
     PAIRS.extend([
@@ -151,11 +101,59 @@ for bits in (8, 16, 32, 64):
     PAIRS.append(('@ensure mem1 == (old(mem1) & ' + hex((1 << 64)-1-mask) + ') | (old({reg}) & ' + hex(mask) + ')',
                   f'Store the low {bits} bits of the value of {{reg}} before execution in the first data word, preserving all other bits.'))
 
-# Unrecognized formulae stay exact. Never replace a predicate with a count.
+# Recognize idioms only when all constants and repeated operands agree.
+for fn, sign in [('sltu', 'unsigned'), ('slt', 'signed')]:
+    for invert, choice in [('', 'larger'), ('(1 - ', 'smaller')]:
+        end = ')' if invert else ''
+        PAIRS.append(('@ensure {reg} == select(' + invert + fn +
+                      '(old({a}), old({b}))' + end + ', old({b}), old({a}))',
+                      f'Set {{reg}} to the {choice} of {{a}} and {{b}} using their {sign} values before execution.'))
+    for prefix, suffix in [('1 ^ ', ''), ('(1 ^ ', ')')]:
+        # Preserve whether the author explicitly grouped the inverted comparison.
+        form = 'Compare' if not suffix else 'First compare'
+        PAIRS.append(('@ensure taken == ' + prefix + fn + '(old({a}), old({b}))' + suffix,
+                      form + ' the values of {a} and {b} before execution as ' + sign +
+                      ' integers. Branch if and only if {a} is at least {b}.'))
+
+for bits in (8, 16, 32):
+    shift, mask = 64 - bits, hex((1 << bits) - 1)
+    PAIRS.append(('@ensure {reg} == asr(old({a}) << ' + str(shift) + ', ' + str(shift) + ')',
+                  f'Sign-extend the low {bits} bits of the value of {{a}} before execution to 64 bits and put the result in {{reg}}.'))
+    lane = '({reg} >> {n}) & ' + mask
+    for symbol, op in [('+', 'sum'), ('-', 'difference'), ('*', 'product')]:
+        PAIRS.append(('@ensure ' + lane + ' == ((old({a}) >> {n}) ' + symbol + ' (old({b}) >> {n})) & ' + mask,
+                      f'At bit {{n}}, set the {bits}-bit lane of {{reg}} to the {op} of the corresponding lanes '
+                      f'of {{a}} and {{b}} before execution, wrapping to {bits} bits.'))
+    PAIRS.append(('@ensure ' + lane + ' == {expr}',
+                  f'The {bits}-bit lane of {{reg}} starting at bit {{n}} must equal {{expr}}.'))
+
+for bits in (32, 64):
+    mask = hex((1 << bits) - 1)
+    PAIRS.append((f'@assume (((rax & {mask}) ^ {1 << (bits-1)}) | ((rcx & {mask}) ^ {mask})) != 0',
+                  f'Exclude signed division overflow when the low {bits} bits of rax represent −{1 << (bits-1)} '
+                  f'and the low {bits} bits of rcx represent −1.'))
+    PAIRS.append((f'@assume ({{reg}} & {mask}) != 0',
+                  f'Use only cases where the low {bits} bits of {{reg}} are not all zero.'))
+PAIRS.append(('@assume ((a0 ^ 2147483648) | (b0 ^ 4294967295)) != 0',
+              'Exclude the signed division overflow pair where a0 is 2147483648 and b0 is 4294967295.'))
+
+for width in (2, 4, 8, 16, 32, 64):
+    PAIRS.append(('@assume ({reg} & ' + str(width - 1) + ') == 0',
+                  f'Use only values of {{reg}} divisible by {width}.'))
+
 PAIRS.extend([
+    ('@ensure taken == select((old({a}) - old({b})), 0, 1)',
+     'Take the branch exactly when {a} and {b} had equal values before execution.'),
+    ('@ensure taken == select((old({a}) - old({b})), 0, 1) ^ 1',
+     'Take the branch exactly when {a} and {b} had different values before execution.'),
     ('@ensure taken == {expr}', 'The branch flag (1 if taken, 0 otherwise) must equal {expr}.'),
+    ('@ensure word(0) == ({n} << 16) | spirv_opcode("{op}")',
+     'Put the word count {n} in the upper 16 bits of the first word and the SPIR-V opcode for {op} in the lower 16 bits.'),
+    ('@ensure word({n}) == {expr}', 'At byte offset {n}, the 32-bit little-endian word must equal {expr}.'),
+    ('@ensure byte({n}) == {expr}', 'At offset {n}, the byte must equal {expr}.'),
     ('@ensure {reg} == {expr}', 'Require {reg} to equal {expr}.'),
-    ('@ensure {expr}', 'Require the following condition: {expr}.'),
+    ('@ensure {expr}', 'Check that {expr}.'),
+    ('@assume {expr}', 'Use only cases where {expr}.'),
 ])
 FORWARD = [(pattern(src), dst) for src, dst in PAIRS]
 REVERSE = [(pattern(dst), src) for src, dst in PAIRS]
@@ -166,8 +164,17 @@ def translate(line, grammar):
         match = regex.fullmatch(line)
         if match:
             values = match.groupdict()
+            for field in values.keys() & MODELS.keys():
+                lookup = INVERSE if grammar is REVERSE else MODELS
+                if values[field] not in lookup[field]:
+                    raise ValueError(f'Unknown {field}: {values[field]}')
+                values[field] = lookup[field][values[field]]
+            if 'inputs' in values:
+                for bits in (8, 16, 32, 64):
+                    pair = (f':u{bits}', f' (unsigned {bits}-bit integer)')
+                    values['inputs'] = values['inputs'].replace(*(pair[::-1] if grammar is REVERSE else pair))
             if 'expr' in values:
-                values['expr'] = formula(values['expr'], grammar is REVERSE)
+                values['expr'] = (reconstruct if grammar is REVERSE else describe)(values['expr'])
             return template.format(**values)
     raise ValueError(f'Unrecognized contract line: {line}')
 
