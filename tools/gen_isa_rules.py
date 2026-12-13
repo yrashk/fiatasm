@@ -465,12 +465,213 @@ def _fp_means():
     return t
 
 
-def attach_means(text, table):
+def rv_integer(op):
+    a, b = 'old(x10)', 'old(x11)'
+    lo = f'({a} & 0xffffffff)'
+    n = f'({b} & 31)'
+    word = {
+        'addw': f'{a} + {b}', 'subw': f'{a} - {b}', 'mulw': f'{a} * {b}',
+        'sllw': f'{a} << {n}', 'srlw': f'{lo} >> {n}',
+        'sraw': f'asr(asr({a} << 32, 32), {n})',
+        'rolw': f'({lo} << {n}) | ({lo} >> (32 - {n}))',
+        'rorw': f'({lo} >> {n}) | ({lo} << (32 - {n}))',
+    }
+    unary = {
+        'clz': f'clz({a})', 'ctz': f'ctz({a})', 'cpop': f'popcount({a})',
+        'sext.b': f'asr({a} << 56, 56)', 'sext.h': f'asr({a} << 48, 48)',
+        'clzw': f'clz({lo}) - 32', 'ctzw': f'ctz({a} | 0x100000000)',
+        'cpopw': f'popcount({lo})', 'rev8': f'bswap({a})',
+    }
+    binary = {
+        'andn': f'{a} & (-1 ^ {b})', 'orn': f'{a} | (-1 ^ {b})',
+        'xnor': f'-1 ^ {a} ^ {b}', 'add.uw': f'{lo} + {b}',
+        'rol': f'({a} << {b}) | ({a} >> (-{b}))',
+        'ror': f'({a} >> {b}) | ({a} << (-{b}))',
+        'bclr': f'{a} & (-1 ^ (1 << {b}))', 'bext': f'({a} >> {b}) & 1',
+        'bset': f'{a} | (1 << {b})', 'binv': f'{a} ^ (1 << {b})',
+    }
+    for k in range(1, 4):
+        binary[f'sh{k}add'] = f'({a} << {k}) + {b}'
+        binary[f'sh{k}add.uw'] = f'({lo} << {k}) + {b}'
+    for suffix in ('', 'u'):
+        cmp = f'slt{suffix}({a}, {b})'
+        binary['min'+suffix] = f'select({cmp}, {a}, {b})'
+        binary['max'+suffix] = f'select({cmp}, {b}, {a})'
+    if op in word:
+        binary[op] = f'asr(({word[op]}) << 32, 32)'
+    if op in unary:
+        return ['@given x10', f'@when {op} x10, x10', f'@ensure x10 == {unary[op]}']
+    if op in binary:
+        return ['@given x10, x11', f'@when {op} x10, x10, x11',
+                f'@ensure x10 == {binary[op]}', '@ensure x11 == old(x11)']
+
+
+def arm_integer(op, width):
+    r = 'w' if width == 32 else 'x'
+    a = 'old(x0)'
+    b = 'old(x1)'
+    mask = (1 << width) - 1
+    unary = {
+        'cls': f'clz((({a} ^ ({a} << 1)) & {mask:#x}) >> 1) - {65-width}',
+        'rev16': f'(({a} & 0xff00ff00ff00ff) << 8) | (({a} >> 8) & 0xff00ff00ff00ff)',
+        'rev32': f'(bswap({a}) >> 32) | (bswap({a}) << 32)',
+    }
+    binary = {
+        'adds': f'{a} + {b}', 'subs': f'{a} - {b}', 'ands': f'{a} & {b}',
+        'bic': f'{a} & (-1 ^ {b})', 'bics': f'{a} & (-1 ^ {b})',
+        'orn': f'{a} | (-1 ^ {b})', 'eon': f'-1 ^ {a} ^ {b}',
+    }
+    setup = []
+    if op in ('adc', 'adcs', 'sbc', 'sbcs'):
+        setup = ['@when cmp x0, x1']
+        binary[op] = (f'{a} + {b} + 1 - sltu({a}, {b})' if op.startswith('a')
+                      else f'{a} - {b} - sltu({a}, {b})')
+    if op in ('smaddl', 'smsubl', 'umaddl', 'umsubl'):
+        lines = ['@given x0, x1, x2', f'@when {op} x2, w0, w1, x2']
+        sign = '+' if 'add' in op else '-'
+        if op.startswith('s'):
+            # Prove sign extension separately so Z3 can share the multiplier.
+            for i in (0, 1):
+                lines += [f'@when sbfm x{i}, x{i}, 0, 31',
+                          f'@ensure x{i} == asr(old(x{i}) << 32, 32)']
+            return lines + [f'@ensure x2 == old(x2) {sign} x0 * x1']
+        return lines + [f'@ensure x2 == old(x2) {sign} ({a} & 0xffffffff) * ({b} & 0xffffffff)']
+    if op == 'sbfm':
+        return ['@given x0', f'@when sbfm {r}0, {r}0, 5, 20',
+                f'@ensure x0 == asr({a} << 43, 48) & {mask:#x}']
+    if op in unary:
+        return ['@given x0', f'@when {op} {r}0, {r}0',
+                f'@ensure x0 == ({unary[op]}) & {mask:#x}']
+    if op in binary:
+        return ['@given x0, x1', *setup, f'@when {op} {r}0, {r}0, {r}1',
+                f'@ensure x0 == ({binary[op]}) & {mask:#x}', '@ensure x1 == old(x1)']
+
+
+def intel_integer(op, width, imm):
+    a, b = 'old(rax)', 'old(rcx)'
+    mask = (1 << width) - 1
+    x, y = ('eax', 'ecx') if width == 32 else ('rax', 'rcx')
+    lo = f'({a} & {mask:#x})'
+    sign = f'asr({a} << 32, 32)' if width == 32 else a
+    count = f'({b} & {width-1})'
+    unary = {
+        'blsi': f'{a} & -{a}', 'blsr': f'{a} & ({a} - 1)',
+        'blsmsk': f'{a} ^ ({a} - 1)', 'inc': f'{a} + 1', 'dec': f'{a} - 1',
+        'bswap': f'bswap({a}) >> {64-width}', 'lzcnt': f'clz({lo}) - {64-width}',
+        'tzcnt': f'ctz({a} | 0x100000000)' if width == 32 else f'ctz({a})',
+        'rorx': f'({lo} >> 13) | ({a} << {width-13})',
+    }
+    binary = {
+        'andn': f'(-1 ^ {a}) & {b}', 'shlx': f'{a} << {count}',
+        'sarx': f'asr({sign}, {count})', 'shrx': f'{lo} >> {count}',
+        'bzhi': f'select(sltu(({b} & 255), {width}), {a} & ((1 << {b}) - 1), {a})',
+    }
+    if op in unary:
+        operands = x if op in ('inc', 'dec', 'bswap') else f'{x}, {x}'
+        return ['@given rax', f'@when {op} {operands}' + (', 13' if imm else ''),
+                f'@ensure rax == ({unary[op]}) & {mask:#x}']
+    if op in binary:
+        return ['@given rax, rcx', f'@when {op} {x}, {x}, {y}',
+                f'@ensure rax == ({binary[op]}) & {mask:#x}', '@ensure rcx == old(rcx)']
+    if op in ('adc', 'sbb', 'xadd'):
+        expr = {'adc': f'{a} + {b} + sltu({a}, {b})',
+                'sbb': f'{a} - {b} - sltu({a}, {b})', 'xadd': f'{a} + {b}'}[op]
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op} {x}, {y}',
+                f'@ensure rax == ({expr}) & {mask:#x}',
+                f'@ensure rcx == {a} & {mask:#x}' if op == 'xadd' else '@ensure rcx == old(rcx)']
+    if op in ('cbw', 'cwde', 'cdqe', 'movsxd'):
+        result = {'cbw': f'({a} & -65536) | (asr({a} << 56, 56) & 65535)',
+                  'cwde': f'asr({a} << 48, 48) & 0xffffffff',
+                  'cdqe': f'asr({a} << 32, 32)', 'movsxd': f'asr({a} << 32, 32)'}[op]
+        return ['@given rax', '@when ' + ('movsxd rax, eax' if op == 'movsxd' else op),
+                f'@ensure rax == {result}']
+    if op == 'cwd':
+        return ['@given rax, rdx', '@when cwd',
+                '@ensure rdx == (old(rdx) & -65536) | (asr(old(rax) << 48, 63) & 65535)']
+    if op in ('clc', 'stc', 'cmc'):
+        carry = {'clc': '0', 'stc': '1', 'cmc': f'(1 ^ sltu({a}, {b}))'}[op]
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op}', '@when adc rax, rcx',
+                f'@ensure rax == {a} + {b} + {carry}']
+    if op == 'sahf':
+        return ['@given rax, rcx', '@when sahf', '@when adc rax, rcx',
+                f'@ensure rax == {a} + {b} + (({a} >> 8) & 1)']
+    if op == 'lahf':
+        return ['@given rax', '@when sahf', '@when lahf', '@ensure rax == (old(rax) & 0xffffffffffffd5ff) | 0x200']
+    if op in ('rcl', 'rcr'):
+        n = 7 if imm else 1
+        carry = f'sltu({a}, {b})'
+        if op == 'rcl':
+            result = f'({a} << {n}) | ({carry} << {n-1})'
+            if imm:
+                result += f' | ({lo} >> {width+1-n})'
+        else:
+            result = f'({lo} >> {n}) | ({carry} << {width-n})'
+            if imm:
+                result += f' | ({a} << {width+1-n})'
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {op} {x}' + (', 7' if imm else ''),
+                f'@ensure rax == ({result}) & {mask:#x}']
+    if op in ('shld', 'shrd'):
+        src = 'edx' if width == 32 else 'rdx'
+        n = '11' if imm else count
+        rhs = f'(old(rdx) & {mask:#x})'
+        result = (f'({a} << {n}) | ({rhs} >> ({width} - {n}))' if op == 'shld'
+                  else f'({lo} >> {n}) | ({rhs} << ({width} - {n}))')
+        return ['@given rax, rcx, rdx', f'@when {op} {x}, {src}' + (', 11' if imm else ''),
+                f'@ensure rax == select({n}, ({result}), {a}) & {mask:#x}']
+    if op == 'cmpxchg':
+        src = 'edx' if width == 32 else 'rdx'
+        diff = f'(({a} ^ {b}) & {mask:#x})'
+        return ['@given rax, rcx, rdx', f'@when cmpxchg {y}, {src}',
+                f'@ensure rax == select({diff}, {b} & {mask:#x}, {a})',
+                f'@ensure rcx == select({diff}, {b}, old(rdx) & {mask:#x})']
+    if op.startswith(('cmov', 'set')):
+        diff = f'({a} - {b})'
+        cond = {
+            'o': f'((({a} ^ {b}) & ({a} ^ {diff})) >> 63)',
+            'b': f'sltu({a}, {b})', 'z': f'select({diff}, 0, 1)',
+            'be': f'(1 ^ sltu({b}, {a}))', 's': f'({diff} >> 63)',
+            'p': f'(1 ^ (popcount({diff} & 255) & 1))',
+            'l': f'slt({a}, {b})', 'le': f'(1 ^ slt({b}, {a}))',
+        }
+        cc = op[4:] if op.startswith('cmov') else op[3:]
+        test = cond[cc[1:]] + ' ^ 1' if cc.startswith('n') else cond[cc]
+        if op.startswith('set'):
+            stmt = f'{op} al'
+            result = f'({a} & -256) | ({test})'
+        else:
+            stmt = f'{op} {x}, {y}'
+            result = f'select({test}, {b}, {a}) & {mask:#x}'
+        return ['@given rax, rcx', '@when cmp rax, rcx', f'@when {stmt}',
+                f'@ensure rax == {result}']
+
+
+def integer_properties(arch, head):
+    """Keep the oracle independent of the meaning and encoding tables."""
+    if '[' in head:
+        return []
+    op = head.split()[0]
+    width = 32 if ':wreg' in head or ':reg32' in head else 64
+    if arch == 'rv64':
+        lines = rv_integer(op)
+    elif arch == 'a64':
+        lines = arm_integer(op, width)
+    else:
+        lines = intel_integer(op, width, 'imm' in head)
+    if not lines:
+        return []
+    if op in ('rcl', 'rcr', 'shld', 'shrd') and 'imm' in head:
+        op += '_imm'
+    return [f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
+
+
+def attach_means(text, table, arch):
     """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
     lines = text.split('\n')
     out, i = [], 0
     while i < len(lines):
         line = lines[i]
+        if line.startswith('rule '):
+            out.extend(integer_properties(arch, line[5:].split('=>')[0].strip()))
         out.append(line)
         code = line.split(';')[0].strip()
         start = i
@@ -1427,7 +1628,7 @@ def generate_rv64(cache_dir, online=False):
         out.extend(c_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}), total_mnems, total_rules, test_cases
+    return attach_means('\n'.join(out), {**RV64_MEANS, **_fp_means()}, 'rv64'), total_mnems, total_rules, test_cases
 
 
 def generate_rv64_vec(cache_dir, online=False):
@@ -2243,7 +2444,7 @@ def generate_a64(cache_dir, online=False):
             out.extend(buckets[key])
             out.append('')
 
-    return attach_means('\n'.join(out), _a64_means()), len(mnem_set), len(seen_rules), test_cases
+    return attach_means('\n'.join(out), _a64_means(), 'a64'), len(mnem_set), len(seen_rules), test_cases
 
 
 A64_SIMD_FEATURES = {
@@ -3869,7 +4070,7 @@ def generate_x64(cache_dir, online=False):
         out.extend(base_lines)
         out.append('')
 
-    return attach_means('\n'.join(out), _x64_means()), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
+    return attach_means('\n'.join(out), _x64_means(), 'x64'), len(mnem_set), len(seen_rules) + len(base_rules_seen), test_cases
 
 
 def generate_x64_sse(cache_dir, online=False):

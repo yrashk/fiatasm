@@ -21,6 +21,8 @@ def reject(command, *evidence):
 
 def plant(directory, key, old, new, *evidence, replay=True):
     name = key.split('.')[0] + '.fi'
+    if name.endswith('-ext.fi'):
+        name = 'gen/' + name
     source = (LIB / name).read_text()
     assert old in source, old
     path = directory / name
@@ -67,7 +69,12 @@ def main():
         directory = Path(td)
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
-        (directory / 'gen').symlink_to(LIB / 'gen', target_is_directory=True)
+        shutil.copytree(LIB / 'gen', directory / 'gen')
+        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi'):
+            shutil.copy(LIB / name, directory)
+        shift_add = 'rule sh1add d:reg, s1:reg, s2:reg => emit 4, 0x20002033'
+        plant(directory, 'rv64-ext.sh1add_64', shift_add, shift_add.replace('2033', '4033'),
+              'plain: x10 ==', 'means differs from plain')
         scalar = 'rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s'
         plant(directory, 'x64.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
               'plain: r8 ==', 'means differs from plain')

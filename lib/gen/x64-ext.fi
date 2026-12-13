@@ -168,6 +168,10 @@ end
 ; ---- Intel SDM Vol 2A–2C (BMI1/BMI2) (bmi) ----
 
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
+@property rorx_32 x64
+@given rax
+@when rorx eax, eax, 13
+@ensure rax == (((old(rax) & 0xffffffff) >> 13) | (old(rax) << 19)) & 0xffffffff
 rule rorx o0:reg32, o1:reg32, imm => x.vex.i8 3, 0, 0, 3, 0xF0, o0, 0, o1, imm
 means
     n = imm & 31
@@ -175,6 +179,10 @@ means
     o0 = (lshr(a, n) | (a << (32 - n))) & 0xffffffff
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (RORX, Intel XED BMI2)"
+@property rorx_64 x64
+@given rax
+@when rorx rax, rax, 13
+@ensure rax == (((old(rax) & 0xffffffffffffffff) >> 13) | (old(rax) << 51)) & 0xffffffffffffffff
 rule rorx o0:reg, o1:reg, imm => x.vex.i8 3, 1, 0, 3, 0xF0, o0, 0, o1, imm
 means
     n = imm & 63
@@ -190,6 +198,11 @@ rule pext o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF5, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (PEXT, Intel XED BMI2)"
 rule pext o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF5, o0, o1, o2
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
+@property andn_32 x64
+@given rax, rcx
+@when andn eax, eax, ecx
+@ensure rax == ((-1 ^ old(rax)) & old(rcx)) & 0xffffffff
+@ensure rcx == old(rcx)
 rule andn o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF2, o0, o1, o2
 means
     a = o1
@@ -204,6 +217,11 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (ANDN, Intel XED BMI1)"
+@property andn_64 x64
+@given rax, rcx
+@when andn rax, rax, rcx
+@ensure rax == ((-1 ^ old(rax)) & old(rcx)) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule andn o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF2, o0, o1, o2
 means
     a = o1
@@ -218,6 +236,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
+@property blsr_32 x64
+@given rax
+@when blsr eax, eax
+@ensure rax == (old(rax) & (old(rax) - 1)) & 0xffffffff
 rule blsr o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 1, o0, o1
 means
     a = o1
@@ -231,6 +253,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSR, Intel XED BMI1)"
+@property blsr_64 x64
+@given rax
+@when blsr rax, rax
+@ensure rax == (old(rax) & (old(rax) - 1)) & 0xffffffffffffffff
 rule blsr o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 1, o0, o1
 means
     a = o1
@@ -244,6 +270,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
+@property blsmsk_32 x64
+@given rax
+@when blsmsk eax, eax
+@ensure rax == (old(rax) ^ (old(rax) - 1)) & 0xffffffff
 rule blsmsk o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 2, o0, o1
 means
     a = o1
@@ -257,6 +287,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSMSK, Intel XED BMI1)"
+@property blsmsk_64 x64
+@given rax
+@when blsmsk rax, rax
+@ensure rax == (old(rax) ^ (old(rax) - 1)) & 0xffffffffffffffff
 rule blsmsk o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 2, o0, o1
 means
     a = o1
@@ -270,6 +304,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
+@property blsi_32 x64
+@given rax
+@when blsi eax, eax
+@ensure rax == (old(rax) & -old(rax)) & 0xffffffff
 rule blsi o0:reg32, o1:reg32 => x.vex 2, 0, 0, 0, 0xF3, 3, o0, o1
 means
     a = o1
@@ -283,6 +321,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BLSI, Intel XED BMI1)"
+@property blsi_64 x64
+@given rax
+@when blsi rax, rax
+@ensure rax == (old(rax) & -old(rax)) & 0xffffffffffffffff
 rule blsi o0:reg, o1:reg => x.vex 2, 1, 0, 0, 0xF3, 3, o0, o1
 means
     a = o1
@@ -296,6 +338,11 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
+@property bzhi_32 x64
+@given rax, rcx
+@when bzhi eax, eax, ecx
+@ensure rax == (select(sltu((old(rcx) & 255), 32), old(rax) & ((1 << old(rcx)) - 1), old(rax))) & 0xffffffff
+@ensure rcx == old(rcx)
 rule bzhi o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 0, 0xF5, o0, o2, o1
 means
     a = o1
@@ -310,6 +357,11 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (BZHI, Intel XED BMI2)"
+@property bzhi_64 x64
+@given rax, rcx
+@when bzhi rax, rax, rcx
+@ensure rax == (select(sltu((old(rcx) & 255), 64), old(rax) & ((1 << old(rcx)) - 1), old(rax))) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule bzhi o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 0, 0xF5, o0, o2, o1
 means
     a = o1
@@ -352,36 +404,66 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
+@property shlx_32 x64
+@given rax, rcx
+@when shlx eax, eax, ecx
+@ensure rax == (old(rax) << (old(rcx) & 31)) & 0xffffffff
+@ensure rcx == old(rcx)
 rule shlx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 1, 0xF7, o0, o2, o1
 means
     n = o2 & 31
     o0 = (o1 << n) & 0xffffffff
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHLX, Intel XED BMI2)"
+@property shlx_64 x64
+@given rax, rcx
+@when shlx rax, rax, rcx
+@ensure rax == (old(rax) << (old(rcx) & 63)) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule shlx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 1, 0xF7, o0, o2, o1
 means
     n = o2 & 63
     o0 = (o1 << n) & 0xffffffffffffffff
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
+@property sarx_32 x64
+@given rax, rcx
+@when sarx eax, eax, ecx
+@ensure rax == (asr(asr(old(rax) << 32, 32), (old(rcx) & 31))) & 0xffffffff
+@ensure rcx == old(rcx)
 rule sarx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 2, 0xF7, o0, o2, o1
 means
     n = o2 & 31
     o0 = (sext(32, o1) >> n) & 0xffffffff
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SARX, Intel XED BMI2)"
+@property sarx_64 x64
+@given rax, rcx
+@when sarx rax, rax, rcx
+@ensure rax == (asr(old(rax), (old(rcx) & 63))) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule sarx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 2, 0xF7, o0, o2, o1
 means
     n = o2 & 63
     o0 = (o1 >> n)
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
+@property shrx_32 x64
+@given rax, rcx
+@when shrx eax, eax, ecx
+@ensure rax == ((old(rax) & 0xffffffff) >> (old(rcx) & 31)) & 0xffffffff
+@ensure rcx == old(rcx)
 rule shrx o0:reg32, o1:reg32, o2:reg32 => x.vex 2, 0, 0, 3, 0xF7, o0, o2, o1
 means
     n = o2 & 31
     o0 = lshr(o1, n)
 end
 @from "Intel SDM Vol 2A–2C (BMI1/BMI2) (SHRX, Intel XED BMI2)"
+@property shrx_64 x64
+@given rax, rcx
+@when shrx rax, rax, rcx
+@ensure rax == ((old(rax) & 0xffffffffffffffff) >> (old(rcx) & 63)) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule shrx o0:reg, o1:reg, o2:reg => x.vex 2, 1, 0, 3, 0xF7, o0, o2, o1
 means
     n = o2 & 63
@@ -1563,6 +1645,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
+@property lzcnt_32 x64
+@given rax
+@when lzcnt eax, eax
+@ensure rax == (clz((old(rax) & 0xffffffff)) - 32) & 0xffffffff
 rule lzcnt o0:reg32, o1:reg32 => x.leg 1, 0, 2, 0xBD, o0, o1
 means
     a = o1
@@ -1576,6 +1662,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
+@property lzcnt_64 x64
+@given rax
+@when lzcnt rax, rax
+@ensure rax == (clz((old(rax) & 0xffffffffffffffff)) - 0) & 0xffffffffffffffff
 rule lzcnt o0:reg, o1:reg => x.leg 1, 1, 2, 0xBD, o0, o1
 means
     a = o1
@@ -1602,6 +1692,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
+@property tzcnt_32 x64
+@given rax
+@when tzcnt eax, eax
+@ensure rax == (ctz(old(rax) | 0x100000000)) & 0xffffffff
 rule tzcnt o0:reg32, o1:reg32 => x.leg 1, 0, 2, 0xBC, o0, o1
 means
     a = o1
@@ -1615,6 +1709,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (TZCNT, Intel XED BMI1)"
+@property tzcnt_64 x64
+@given rax
+@when tzcnt rax, rax
+@ensure rax == (ctz(old(rax))) & 0xffffffffffffffff
 rule tzcnt o0:reg, o1:reg => x.leg 1, 1, 2, 0xBC, o0, o1
 means
     a = o1
@@ -1628,6 +1726,11 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
+@property rcl_imm_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcl eax, 7
+@ensure rax == ((old(rax) << 7) | (sltu(old(rax), old(rcx)) << 6) | ((old(rax) & 0xffffffff) >> 26)) & 0xffffffff
 rule rcl o0:reg32, imm => x.leg.i8 0, 0, 0, 0xC1, 2, o0, imm
 means
     n = imm & 31
@@ -1648,6 +1751,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
+@property rcl_imm_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcl rax, 7
+@ensure rax == ((old(rax) << 7) | (sltu(old(rax), old(rcx)) << 6) | ((old(rax) & 0xffffffffffffffff) >> 58)) & 0xffffffffffffffff
 rule rcl o0:reg, imm => x.leg.i8 0, 1, 0, 0xC1, 2, o0, imm
 means
     n = imm & 63
@@ -1666,6 +1774,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
+@property rcr_imm_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcr eax, 7
+@ensure rax == (((old(rax) & 0xffffffff) >> 7) | (sltu(old(rax), old(rcx)) << 25) | (old(rax) << 26)) & 0xffffffff
 rule rcr o0:reg32, imm => x.leg.i8 0, 0, 0, 0xC1, 3, o0, imm
 means
     n = imm & 31
@@ -1686,6 +1799,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
+@property rcr_imm_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcr rax, 7
+@ensure rax == (((old(rax) & 0xffffffffffffffff) >> 7) | (sltu(old(rax), old(rcx)) << 57) | (old(rax) << 58)) & 0xffffffffffffffff
 rule rcr o0:reg, imm => x.leg.i8 0, 1, 0, 0xC1, 3, o0, imm
 means
     n = imm & 63
@@ -1704,6 +1822,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
+@property rcl_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcl eax
+@ensure rax == ((old(rax) << 1) | (sltu(old(rax), old(rcx)) << 0)) & 0xffffffff
 rule rcl o0:reg32 => x.leg 0, 0, 0, 0xD1, 2, o0
 means
     n = 1
@@ -1724,6 +1847,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCL, Intel XED BASE)"
+@property rcl_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcl rax
+@ensure rax == ((old(rax) << 1) | (sltu(old(rax), old(rcx)) << 0)) & 0xffffffffffffffff
 rule rcl o0:reg => x.leg 0, 1, 0, 0xD1, 2, o0
 means
     n = 1
@@ -1742,6 +1870,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
+@property rcr_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcr eax
+@ensure rax == (((old(rax) & 0xffffffff) >> 1) | (sltu(old(rax), old(rcx)) << 31)) & 0xffffffff
 rule rcr o0:reg32 => x.leg 0, 0, 0, 0xD1, 3, o0
 means
     n = 1
@@ -1762,6 +1895,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (RCR, Intel XED BASE)"
+@property rcr_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when rcr rax
+@ensure rax == (((old(rax) & 0xffffffffffffffff) >> 1) | (sltu(old(rax), old(rcx)) << 63)) & 0xffffffffffffffff
 rule rcr o0:reg => x.leg 0, 1, 0, 0xD1, 3, o0
 means
     n = 1
@@ -1856,6 +1994,10 @@ means
     rdx = m
 end
 @from "Intel SDM Vol 2A–2B (INC, Intel XED BASE)"
+@property inc_32 x64
+@given rax
+@when inc eax
+@ensure rax == (old(rax) + 1) & 0xffffffff
 rule inc o0:reg32 => x.leg 0, 0, 0, 0xFF, 0, o0
 means
     a = o0
@@ -1868,6 +2010,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (INC, Intel XED BASE)"
+@property inc_64 x64
+@given rax
+@when inc rax
+@ensure rax == (old(rax) + 1) & 0xffffffffffffffff
 rule inc o0:reg => x.leg 0, 1, 0, 0xFF, 0, o0
 means
     a = o0
@@ -1880,6 +2026,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (DEC, Intel XED BASE)"
+@property dec_32 x64
+@given rax
+@when dec eax
+@ensure rax == (old(rax) - 1) & 0xffffffff
 rule dec o0:reg32 => x.leg 0, 0, 0, 0xFF, 1, o0
 means
     a = o0
@@ -1892,6 +2042,10 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (DEC, Intel XED BASE)"
+@property dec_64 x64
+@given rax
+@when dec rax
+@ensure rax == (old(rax) - 1) & 0xffffffffffffffff
 rule dec o0:reg => x.leg 0, 1, 0, 0xFF, 1, o0
 means
     a = o0
@@ -1970,6 +2124,12 @@ means o0 = load(8, o1)
 rule movhps o0:xmm, [o1:reg] => x.leg.mem 1, 0, 0, 0x16, o0, o1
 means xmmh[idx(o0)] = load(8, o1)
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
+@property adc_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when adc eax, ecx
+@ensure rax == (old(rax) + old(rcx) + sltu(old(rax), old(rcx))) & 0xffffffff
+@ensure rcx == old(rcx)
 rule adc o0:reg32, o1:reg32 => x.leg 0, 0, 0, 0x11, o1, o0
 means
     a = o0
@@ -1985,6 +2145,12 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (ADC, Intel XED BASE)"
+@property adc_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when adc rax, rcx
+@ensure rax == (old(rax) + old(rcx) + sltu(old(rax), old(rcx))) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule adc o0:reg, o1:reg => x.leg 0, 1, 0, 0x11, o1, o0
 means
     a = o0
@@ -2000,6 +2166,12 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
+@property sbb_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when sbb eax, ecx
+@ensure rax == (old(rax) - old(rcx) - sltu(old(rax), old(rcx))) & 0xffffffff
+@ensure rcx == old(rcx)
 rule sbb o0:reg32, o1:reg32 => x.leg 0, 0, 0, 0x19, o1, o0
 means
     a = o0
@@ -2015,6 +2187,12 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (SBB, Intel XED BASE)"
+@property sbb_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when sbb rax, rcx
+@ensure rax == (old(rax) - old(rcx) - sltu(old(rax), old(rcx))) & 0xffffffffffffffff
+@ensure rcx == old(rcx)
 rule sbb o0:reg, o1:reg => x.leg 0, 1, 0, 0x19, o1, o0
 means
     a = o0
@@ -2030,18 +2208,38 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (MOVSXD, Intel XED LONGMODE)"
+@property movsxd_32 x64
+@given rax
+@when movsxd rax, eax
+@ensure rax == asr(old(rax) << 32, 32)
 rule movsxd o0:reg, o1:reg32 => x.leg 0, 1, 0, 0x63, o0, o1
 means o0 = sext(32, o1)
 @from "Intel SDM Vol 2A–2B (CBW, Intel XED BASE)"
+@property cbw_64 x64
+@given rax
+@when cbw
+@ensure rax == (old(rax) & -65536) | (asr(old(rax) << 56, 56) & 65535)
 rule cbw => emit 1, 0x66, 0x98
 means rax = (rax & ~0xffff) | (sext(8, rax) & 0xffff)
 @from "Intel SDM Vol 2A–2B (CDQE, Intel XED LONGMODE)"
+@property cdqe_64 x64
+@given rax
+@when cdqe
+@ensure rax == asr(old(rax) << 32, 32)
 rule cdqe => emit 1, 0x48, 0x98
 means rax = sext(32, rax)
 @from "Intel SDM Vol 2A–2B (CWDE, Intel XED BASE)"
+@property cwde_64 x64
+@given rax
+@when cwde
+@ensure rax == asr(old(rax) << 48, 48) & 0xffffffff
 rule cwde => emit 1, 0x98
 means rax = sext(16, rax) & 0xffffffff
 @from "Intel SDM Vol 2A–2B (CWD, Intel XED BASE)"
+@property cwd_64 x64
+@given rax, rdx
+@when cwd
+@ensure rdx == (old(rdx) & -65536) | (asr(old(rax) << 48, 63) & 65535)
 rule cwd => emit 1, 0x66, 0x99
 means rdx = (rdx & ~0xffff) | (lshr(sext(16, rax), 16) & 0xffff)
 @from "Intel SDM Vol 2A–2B (PUSHFQ, Intel XED LONGMODE)"
@@ -2049,6 +2247,11 @@ rule pushfq => emit 1, 0x9C
 @from "Intel SDM Vol 2A–2B (POPFQ, Intel XED LONGMODE)"
 rule popfq => emit 1, 0x9D
 @from "Intel SDM Vol 2A–2B (SAHF, Intel XED BASE)"
+@property sahf_64 x64
+@given rax, rcx
+@when sahf
+@when adc rax, rcx
+@ensure rax == old(rax) + old(rcx) + ((old(rax) >> 8) & 1)
 rule sahf => emit 1, 0x9E
 means
     v = lshr(rax, 8)
@@ -2059,6 +2262,11 @@ means
     cf = v & 1
 end
 @from "Intel SDM Vol 2A–2B (LAHF, Intel XED BASE)"
+@property lahf_64 x64
+@given rax
+@when sahf
+@when lahf
+@ensure rax == (old(rax) & 0xffffffffffffd5ff) | 0x200
 rule lahf => emit 1, 0x9F
 means
     v = (sf << 7) | (zf << 6) | (af << 4) | (pf << 2) | 2 | cf
@@ -2103,12 +2311,30 @@ rule iretq => emit 1, 0x48, 0xCF
 @from "Intel SDM Vol 2A–2B (HLT, Intel XED BASE)"
 rule hlt => emit 1, 0xF4
 @from "Intel SDM Vol 2A–2B (CMC, Intel XED BASE)"
+@property cmc_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmc
+@when adc rax, rcx
+@ensure rax == old(rax) + old(rcx) + (1 ^ sltu(old(rax), old(rcx)))
 rule cmc => emit 1, 0xF5
 means cf = !cf
 @from "Intel SDM Vol 2A–2B (CLC, Intel XED BASE)"
+@property clc_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when clc
+@when adc rax, rcx
+@ensure rax == old(rax) + old(rcx) + 0
 rule clc => emit 1, 0xF8
 means cf = 0
 @from "Intel SDM Vol 2A–2B (STC, Intel XED BASE)"
+@property stc_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when stc
+@when adc rax, rcx
+@ensure rax == old(rax) + old(rcx) + 1
 rule stc => emit 1, 0xF9
 means cf = 1
 @from "Intel SDM Vol 2A–2B (CLI, Intel XED BASE)"
@@ -2166,6 +2392,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
+@property cmovo_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovo eax, ecx
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63), old(rcx), old(rax)) & 0xffffffff
 rule cmovo o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x40, o0, o1
 means
     if of
@@ -2176,6 +2407,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVO, Intel XED BASE)"
+@property cmovo_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovo rax, rcx
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63), old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovo o0:reg, o1:reg => x.leg 1, 1, 0, 0x40, o0, o1
 means
     v = o1
@@ -2192,6 +2428,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
+@property cmovno_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovno eax, ecx
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovno o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x41, o0, o1
 means
     if !of
@@ -2202,6 +2443,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNO, Intel XED BASE)"
+@property cmovno_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovno rax, rcx
+@ensure rax == select((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovno o0:reg, o1:reg => x.leg 1, 1, 0, 0x41, o0, o1
 means
     v = o1
@@ -2218,6 +2464,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
+@property cmovnb_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnb eax, ecx
+@ensure rax == select(sltu(old(rax), old(rcx)) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnb o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x43, o0, o1
 means
     if !cf
@@ -2228,6 +2479,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNB, Intel XED BASE)"
+@property cmovnb_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnb rax, rcx
+@ensure rax == select(sltu(old(rax), old(rcx)) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnb o0:reg, o1:reg => x.leg 1, 1, 0, 0x43, o0, o1
 means
     v = o1
@@ -2244,6 +2500,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
+@property cmovz_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovz eax, ecx
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1), old(rcx), old(rax)) & 0xffffffff
 rule cmovz o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x44, o0, o1
 means
     if zf
@@ -2254,6 +2515,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVZ, Intel XED BASE)"
+@property cmovz_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovz rax, rcx
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1), old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovz o0:reg, o1:reg => x.leg 1, 1, 0, 0x44, o0, o1
 means
     v = o1
@@ -2270,6 +2536,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
+@property cmovnz_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnz eax, ecx
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnz o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x45, o0, o1
 means
     if !zf
@@ -2280,6 +2551,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNZ, Intel XED BASE)"
+@property cmovnz_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnz rax, rcx
+@ensure rax == select(select((old(rax) - old(rcx)), 0, 1) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnz o0:reg, o1:reg => x.leg 1, 1, 0, 0x45, o0, o1
 means
     v = o1
@@ -2296,6 +2572,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
+@property cmovnbe_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnbe eax, ecx
+@ensure rax == select((1 ^ sltu(old(rcx), old(rax))) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnbe o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x47, o0, o1
 means
     if !(cf | zf)
@@ -2306,6 +2587,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNBE, Intel XED BASE)"
+@property cmovnbe_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnbe rax, rcx
+@ensure rax == select((1 ^ sltu(old(rcx), old(rax))) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnbe o0:reg, o1:reg => x.leg 1, 1, 0, 0x47, o0, o1
 means
     v = o1
@@ -2314,21 +2600,51 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SETO, Intel XED BASE)"
+@property seto_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when seto al
+@ensure rax == (old(rax) & -256) | ((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63))
 rule seto o0:reg8 => x.leg8 1, 0, 0, 0x90, 0, o0
 means o0 = of
 @from "Intel SDM Vol 2A–2B (SETNO, Intel XED BASE)"
+@property setno_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setno al
+@ensure rax == (old(rax) & -256) | ((((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1)
 rule setno o0:reg8 => x.leg8 1, 0, 0, 0x91, 0, o0
 means o0 = !of
 @from "Intel SDM Vol 2A–2B (SETNB, Intel XED BASE)"
+@property setnb_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnb al
+@ensure rax == (old(rax) & -256) | (sltu(old(rax), old(rcx)) ^ 1)
 rule setnb o0:reg8 => x.leg8 1, 0, 0, 0x93, 0, o0
 means o0 = !cf
 @from "Intel SDM Vol 2A–2B (SETZ, Intel XED BASE)"
+@property setz_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setz al
+@ensure rax == (old(rax) & -256) | (select((old(rax) - old(rcx)), 0, 1))
 rule setz o0:reg8 => x.leg8 1, 0, 0, 0x94, 0, o0
 means o0 = zf
 @from "Intel SDM Vol 2A–2B (SETNZ, Intel XED BASE)"
+@property setnz_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnz al
+@ensure rax == (old(rax) & -256) | (select((old(rax) - old(rcx)), 0, 1) ^ 1)
 rule setnz o0:reg8 => x.leg8 1, 0, 0, 0x95, 0, o0
 means o0 = !zf
 @from "Intel SDM Vol 2A–2B (SETNBE, Intel XED BASE)"
+@property setnbe_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnbe al
+@ensure rax == (old(rax) & -256) | ((1 ^ sltu(old(rcx), old(rax))) ^ 1)
 rule setnbe o0:reg8 => x.leg8 1, 0, 0, 0x97, 0, o0
 means o0 = !(cf | zf)
 @from "Intel SDM Vol 2A–2B (CPUID, Intel XED BASE)"
@@ -2353,6 +2669,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
+@property cmpxchg_32 x64
+@given rax, rcx, rdx
+@when cmpxchg ecx, edx
+@ensure rax == select(((old(rax) ^ old(rcx)) & 0xffffffff), old(rcx) & 0xffffffff, old(rax))
+@ensure rcx == select(((old(rax) ^ old(rcx)) & 0xffffffff), old(rcx), old(rdx) & 0xffffffff)
 rule cmpxchg o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xB1, o1, o0
 means
     a = rax & 0xffffffff
@@ -2371,6 +2692,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMPXCHG, Intel XED BASE)"
+@property cmpxchg_64 x64
+@given rax, rcx, rdx
+@when cmpxchg rcx, rdx
+@ensure rax == select(((old(rax) ^ old(rcx)) & 0xffffffffffffffff), old(rcx) & 0xffffffffffffffff, old(rax))
+@ensure rcx == select(((old(rax) ^ old(rcx)) & 0xffffffffffffffff), old(rcx), old(rdx) & 0xffffffffffffffff)
 rule cmpxchg o0:reg, o1:reg => x.leg 1, 1, 0, 0xB1, o1, o0
 means
     a = rax
@@ -2404,6 +2730,12 @@ means
     store(8, o0, r)
 end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
+@property xadd_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when xadd eax, ecx
+@ensure rax == (old(rax) + old(rcx)) & 0xffffffff
+@ensure rcx == old(rax) & 0xffffffff
 rule xadd o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xC1, o1, o0
 means
     a = o0
@@ -2419,6 +2751,12 @@ means
     o0 = r
 end
 @from "Intel SDM Vol 2A–2B (XADD, Intel XED BASE)"
+@property xadd_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when xadd rax, rcx
+@ensure rax == (old(rax) + old(rcx)) & 0xffffffffffffffff
+@ensure rcx == old(rax) & 0xffffffffffffffff
 rule xadd o0:reg, o1:reg => x.leg 1, 1, 0, 0xC1, o1, o0
 means
     a = o0
@@ -2485,6 +2823,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
+@property cmovs_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovs eax, ecx
+@ensure rax == select(((old(rax) - old(rcx)) >> 63), old(rcx), old(rax)) & 0xffffffff
 rule cmovs o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x48, o0, o1
 means
     if sf
@@ -2495,6 +2838,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVS, Intel XED BASE)"
+@property cmovs_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovs rax, rcx
+@ensure rax == select(((old(rax) - old(rcx)) >> 63), old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovs o0:reg, o1:reg => x.leg 1, 1, 0, 0x48, o0, o1
 means
     v = o1
@@ -2511,6 +2859,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
+@property cmovns_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovns eax, ecx
+@ensure rax == select(((old(rax) - old(rcx)) >> 63) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovns o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x49, o0, o1
 means
     if !sf
@@ -2521,6 +2874,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNS, Intel XED BASE)"
+@property cmovns_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovns rax, rcx
+@ensure rax == select(((old(rax) - old(rcx)) >> 63) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovns o0:reg, o1:reg => x.leg 1, 1, 0, 0x49, o0, o1
 means
     v = o1
@@ -2537,6 +2895,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
+@property cmovp_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovp eax, ecx
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)), old(rcx), old(rax)) & 0xffffffff
 rule cmovp o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4A, o0, o1
 means
     if pf
@@ -2547,6 +2910,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVP, Intel XED BASE)"
+@property cmovp_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovp rax, rcx
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)), old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovp o0:reg, o1:reg => x.leg 1, 1, 0, 0x4A, o0, o1
 means
     v = o1
@@ -2563,6 +2931,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
+@property cmovnp_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnp eax, ecx
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnp o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4B, o0, o1
 means
     if !pf
@@ -2573,6 +2946,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNP, Intel XED BASE)"
+@property cmovnp_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnp rax, rcx
+@ensure rax == select((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnp o0:reg, o1:reg => x.leg 1, 1, 0, 0x4B, o0, o1
 means
     v = o1
@@ -2589,6 +2967,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
+@property cmovnl_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnl eax, ecx
+@ensure rax == select(slt(old(rax), old(rcx)) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnl o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4D, o0, o1
 means
     if sf == of
@@ -2599,6 +2982,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNL, Intel XED BASE)"
+@property cmovnl_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnl rax, rcx
+@ensure rax == select(slt(old(rax), old(rcx)) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnl o0:reg, o1:reg => x.leg 1, 1, 0, 0x4D, o0, o1
 means
     v = o1
@@ -2615,6 +3003,11 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
+@property cmovnle_32 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnle eax, ecx
+@ensure rax == select((1 ^ slt(old(rcx), old(rax))) ^ 1, old(rcx), old(rax)) & 0xffffffff
 rule cmovnle o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0x4F, o0, o1
 means
     if !zf & (sf == of)
@@ -2625,6 +3018,11 @@ means
     o0 = v
 end
 @from "Intel SDM Vol 2A–2B (CMOVNLE, Intel XED BASE)"
+@property cmovnle_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when cmovnle rax, rcx
+@ensure rax == select((1 ^ slt(old(rcx), old(rax))) ^ 1, old(rcx), old(rax)) & 0xffffffffffffffff
 rule cmovnle o0:reg, o1:reg => x.leg 1, 1, 0, 0x4F, o0, o1
 means
     v = o1
@@ -2633,26 +3031,60 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SETS, Intel XED BASE)"
+@property sets_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when sets al
+@ensure rax == (old(rax) & -256) | (((old(rax) - old(rcx)) >> 63))
 rule sets o0:reg8 => x.leg8 1, 0, 0, 0x98, 0, o0
 means o0 = sf
 @from "Intel SDM Vol 2A–2B (SETNS, Intel XED BASE)"
+@property setns_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setns al
+@ensure rax == (old(rax) & -256) | (((old(rax) - old(rcx)) >> 63) ^ 1)
 rule setns o0:reg8 => x.leg8 1, 0, 0, 0x99, 0, o0
 means o0 = !sf
 @from "Intel SDM Vol 2A–2B (SETP, Intel XED BASE)"
+@property setp_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setp al
+@ensure rax == (old(rax) & -256) | ((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)))
 rule setp o0:reg8 => x.leg8 1, 0, 0, 0x9A, 0, o0
 means o0 = pf
 @from "Intel SDM Vol 2A–2B (SETNP, Intel XED BASE)"
+@property setnp_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnp al
+@ensure rax == (old(rax) & -256) | ((1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1)
 rule setnp o0:reg8 => x.leg8 1, 0, 0, 0x9B, 0, o0
 means o0 = !pf
 @from "Intel SDM Vol 2A–2B (SETNL, Intel XED BASE)"
+@property setnl_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnl al
+@ensure rax == (old(rax) & -256) | (slt(old(rax), old(rcx)) ^ 1)
 rule setnl o0:reg8 => x.leg8 1, 0, 0, 0x9D, 0, o0
 means o0 = sf == of
 @from "Intel SDM Vol 2A–2B (SETNLE, Intel XED BASE)"
+@property setnle_64 x64
+@given rax, rcx
+@when cmp rax, rcx
+@when setnle al
+@ensure rax == (old(rax) & -256) | ((1 ^ slt(old(rcx), old(rax))) ^ 1)
 rule setnle o0:reg8 => x.leg8 1, 0, 0, 0x9F, 0, o0
 means o0 = !zf & (sf == of)
 @from "Intel SDM Vol 2A–2B (RSM, Intel XED BASE)"
 rule rsm => emit 1, 0x0F, 0xAA
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
+@property shrd_imm_32 x64
+@given rax, rcx, rdx
+@when shrd eax, edx, 11
+@ensure rax == select(11, (((old(rax) & 0xffffffff) >> 11) | ((old(rdx) & 0xffffffff) << (32 - 11))), old(rax)) & 0xffffffff
 rule shrd o0:reg32, o1:reg32, imm => x.leg.i8 1, 0, 0, 0xAC, o1, o0, imm
 means
     n = imm & 31
@@ -2676,6 +3108,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
+@property shrd_imm_64 x64
+@given rax, rcx, rdx
+@when shrd rax, rdx, 11
+@ensure rax == select(11, (((old(rax) & 0xffffffffffffffff) >> 11) | ((old(rdx) & 0xffffffffffffffff) << (64 - 11))), old(rax)) & 0xffffffffffffffff
 rule shrd o0:reg, o1:reg, imm => x.leg.i8 1, 1, 0, 0xAC, o1, o0, imm
 means
     n = imm & 63
@@ -2718,6 +3154,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
+@property shrd_32 x64
+@given rax, rcx, rdx
+@when shrd eax, edx
+@ensure rax == select((old(rcx) & 31), (((old(rax) & 0xffffffff) >> (old(rcx) & 31)) | ((old(rdx) & 0xffffffff) << (32 - (old(rcx) & 31)))), old(rax)) & 0xffffffff
 rule shrd o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xAD, o1, o0
 means
     n = rcx & 31
@@ -2741,6 +3181,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHRD, Intel XED BASE)"
+@property shrd_64 x64
+@given rax, rcx, rdx
+@when shrd rax, rdx
+@ensure rax == select((old(rcx) & 63), (((old(rax) & 0xffffffffffffffff) >> (old(rcx) & 63)) | ((old(rdx) & 0xffffffffffffffff) << (64 - (old(rcx) & 63)))), old(rax)) & 0xffffffffffffffff
 rule shrd o0:reg, o1:reg => x.leg 1, 1, 0, 0xAD, o1, o0
 means
     n = rcx & 63
@@ -2762,6 +3206,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
+@property shld_imm_32 x64
+@given rax, rcx, rdx
+@when shld eax, edx, 11
+@ensure rax == select(11, ((old(rax) << 11) | ((old(rdx) & 0xffffffff) >> (32 - 11))), old(rax)) & 0xffffffff
 rule shld o0:reg32, o1:reg32, imm => x.leg.i8 1, 0, 0, 0xA4, o1, o0, imm
 means
     n = imm & 31
@@ -2785,6 +3233,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
+@property shld_imm_64 x64
+@given rax, rcx, rdx
+@when shld rax, rdx, 11
+@ensure rax == select(11, ((old(rax) << 11) | ((old(rdx) & 0xffffffffffffffff) >> (64 - 11))), old(rax)) & 0xffffffffffffffff
 rule shld o0:reg, o1:reg, imm => x.leg.i8 1, 1, 0, 0xA4, o1, o0, imm
 means
     n = imm & 63
@@ -2827,6 +3279,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
+@property shld_32 x64
+@given rax, rcx, rdx
+@when shld eax, edx
+@ensure rax == select((old(rcx) & 31), ((old(rax) << (old(rcx) & 31)) | ((old(rdx) & 0xffffffff) >> (32 - (old(rcx) & 31)))), old(rax)) & 0xffffffff
 rule shld o0:reg32, o1:reg32 => x.leg 1, 0, 0, 0xA5, o1, o0
 means
     n = rcx & 31
@@ -2850,6 +3306,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A–2B (SHLD, Intel XED BASE)"
+@property shld_64 x64
+@given rax, rcx, rdx
+@when shld rax, rdx
+@ensure rax == select((old(rcx) & 63), ((old(rax) << (old(rcx) & 63)) | ((old(rdx) & 0xffffffffffffffff) >> (64 - (old(rcx) & 63)))), old(rax)) & 0xffffffffffffffff
 rule shld o0:reg, o1:reg => x.leg 1, 1, 0, 0xA5, o1, o0
 means
     n = rcx & 63
@@ -2871,6 +3331,10 @@ means
     end
 end
 @from "Intel SDM Vol 2A (BSWAP, Intel XED BASE)"
+@property bswap_32 x64
+@given rax
+@when bswap eax
+@ensure rax == (bswap(old(rax)) >> 32) & 0xffffffff
 rule bswap o0:reg32
     if o0 >= 8
         emit 1, 0x41
@@ -2882,6 +3346,10 @@ means
     o0 = ((lshr(a, 0) & 255) << 24) | ((lshr(a, 8) & 255) << 16) | ((lshr(a, 16) & 255) << 8) | ((lshr(a, 24) & 255) << 0)
 end
 @from "Intel SDM Vol 2A (BSWAP, Intel XED BASE)"
+@property bswap_64 x64
+@given rax
+@when bswap rax
+@ensure rax == (bswap(old(rax)) >> 0) & 0xffffffffffffffff
 rule bswap o0:reg => emit 1, 0x48 | (o0 >> 3), 0x0F, 0xC8 | (o0 & 7)
 means
     a = o0

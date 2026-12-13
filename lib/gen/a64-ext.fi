@@ -30,6 +30,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_32_addsub_carry)"
+@property adc_32 a64
+@given x0, x1
+@when cmp x0, x1
+@when adc w0, w0, w1
+@ensure x0 == (old(x0) + old(x1) + 1 - sltu(old(x0), old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule adc d:wreg, n:wreg, m:wreg => emit 4, 0x1A000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -39,6 +45,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ADC (ADC_64_addsub_carry)"
+@property adc_64 a64
+@given x0, x1
+@when cmp x0, x1
+@when adc x0, x0, x1
+@ensure x0 == (old(x0) + old(x1) + 1 - sltu(old(x0), old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule adc d:reg, n:reg, m:reg => emit 4, 0x9A000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -48,6 +60,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ADCS (ADCS_32_addsub_carry)"
+@property adcs_32 a64
+@given x0, x1
+@when cmp x0, x1
+@when adcs w0, w0, w1
+@ensure x0 == (old(x0) + old(x1) + 1 - sltu(old(x0), old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule adcs d:wreg, n:wreg, m:wreg => emit 4, 0x3A000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -61,6 +79,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ADCS (ADCS_64_addsub_carry)"
+@property adcs_64 a64
+@given x0, x1
+@when cmp x0, x1
+@when adcs x0, x0, x1
+@ensure x0 == (old(x0) + old(x1) + 1 - sltu(old(x0), old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule adcs d:reg, n:reg, m:reg => emit 4, 0xBA000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -74,6 +98,11 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_32_addsub_shift)"
+@property adds_32 a64
+@given x0, x1
+@when adds w0, w0, w1
+@ensure x0 == (old(x0) + old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule adds d:wreg, n:wreg, m:wreg => emit 4, 0x2B000000 | d | (n << 5) | (m << 16)
 means
     ci = 0
@@ -87,6 +116,11 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_64_addsub_shift)"
+@property adds_64 a64
+@given x0, x1
+@when adds x0, x0, x1
+@ensure x0 == (old(x0) + old(x1)) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule adds d:reg, n:reg, m:reg => emit 4, 0xAB000000 | d | (n << 5) | (m << 16)
 means
     ci = 0
@@ -100,6 +134,11 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_32_log_shift)"
+@property ands_32 a64
+@given x0, x1
+@when ands w0, w0, w1
+@ensure x0 == (old(x0) & old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule ands d:wreg, n:wreg, m:wreg => emit 4, 0x6A000000 | d | (n << 5) | (m << 16)
 means
     r = n & m
@@ -110,6 +149,11 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_64_log_shift)"
+@property ands_64 a64
+@given x0, x1
+@when ands x0, x0, x1
+@ensure x0 == (old(x0) & old(x1)) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule ands d:reg, n:reg, m:reg => emit 4, 0xEA000000 | d | (n << 5) | (m << 16)
 means
     r = n & m
@@ -262,18 +306,33 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_32_log_shift)"
+@property bic_32 a64
+@given x0, x1
+@when bic w0, w0, w1
+@ensure x0 == (old(x0) & (-1 ^ old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule bic d:wreg, n:wreg, m:wreg => emit 4, 0x0A200000 | d | (n << 5) | (m << 16)
 means
     r = n & ~m
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), BIC_log_shift (BIC_64_log_shift)"
+@property bic_64 a64
+@given x0, x1
+@when bic x0, x0, x1
+@ensure x0 == (old(x0) & (-1 ^ old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule bic d:reg, n:reg, m:reg => emit 4, 0x8A200000 | d | (n << 5) | (m << 16)
 means
     r = n & ~m
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), BICS (BICS_32_log_shift)"
+@property bics_32 a64
+@given x0, x1
+@when bics w0, w0, w1
+@ensure x0 == (old(x0) & (-1 ^ old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule bics d:wreg, n:wreg, m:wreg => emit 4, 0x6A200000 | d | (n << 5) | (m << 16)
 means
     r = n & ~m
@@ -284,6 +343,11 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), BICS (BICS_64_log_shift)"
+@property bics_64 a64
+@given x0, x1
+@when bics x0, x0, x1
+@ensure x0 == (old(x0) & (-1 ^ old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule bics d:reg, n:reg, m:reg => emit 4, 0xEA200000 | d | (n << 5) | (m << 16)
 means
     r = n & ~m
@@ -854,12 +918,20 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CLS_int (CLS_32_dp_1src)"
+@property cls_32 a64
+@given x0
+@when cls w0, w0
+@ensure x0 == (clz(((old(x0) ^ (old(x0) << 1)) & 0xffffffff) >> 1) - 33) & 0xffffffff
 rule cls d:wreg, n:wreg => emit 4, 0x5AC01400 | d | (n << 5)
 means
     y = (n ^ (n << 1)) & 0xffffffff
     d = clz(lshr(y, 1)) - 33
 end
 @from "Arm ARM (A64 XML 2023-12), CLS_int (CLS_64_dp_1src)"
+@property cls_64 a64
+@given x0
+@when cls x0, x0
+@ensure x0 == (clz(((old(x0) ^ (old(x0) << 1)) & 0xffffffffffffffff) >> 1) - 1) & 0xffffffffffffffff
 rule cls d:reg, n:reg => emit 4, 0xDAC01400 | d | (n << 5)
 means
     y = n ^ (n << 1)
@@ -1030,12 +1102,22 @@ means d = ctz(n | 0x100000000)
 rule ctz d:reg, n:reg => emit 4, 0xDAC01800 | d | (n << 5)
 means d = ctz(n)
 @from "Arm ARM (A64 XML 2023-12), EON (EON_32_log_shift)"
+@property eon_32 a64
+@given x0, x1
+@when eon w0, w0, w1
+@ensure x0 == (-1 ^ old(x0) ^ old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule eon d:wreg, n:wreg, m:wreg => emit 4, 0x4A200000 | d | (n << 5) | (m << 16)
 means
     r = n ^ ~m
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), EON (EON_64_log_shift)"
+@property eon_64 a64
+@given x0, x1
+@when eon x0, x0, x1
+@ensure x0 == (-1 ^ old(x0) ^ old(x1)) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule eon d:reg, n:reg, m:reg => emit 4, 0xCA200000 | d | (n << 5) | (m << 16)
 means
     r = n ^ ~m
@@ -3554,12 +3636,22 @@ means
     t = load(2, a)
 end
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_32_log_shift)"
+@property orn_32 a64
+@given x0, x1
+@when orn w0, w0, w1
+@ensure x0 == (old(x0) | (-1 ^ old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule orn d:wreg, n:wreg, m:wreg => emit 4, 0x2A200000 | d | (n << 5) | (m << 16)
 means
     r = n | ~m
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_64_log_shift)"
+@property orn_64 a64
+@given x0, x1
+@when orn x0, x0, x1
+@ensure x0 == (old(x0) | (-1 ^ old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule orn d:reg, n:reg, m:reg => emit 4, 0xAA200000 | d | (n << 5) | (m << 16)
 means
     r = n | ~m
@@ -3614,12 +3706,24 @@ means pc = undefined
 rule retab => emit 4, 0xD65F0FFF
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_32_dp_1src)"
+@property rev16_32 a64
+@given x0
+@when rev16 w0, w0
+@ensure x0 == (((old(x0) & 0xff00ff00ff00ff) << 8) | ((old(x0) >> 8) & 0xff00ff00ff00ff)) & 0xffffffff
 rule rev16 d:wreg, n:wreg => emit 4, 0x5AC00400 | d | (n << 5)
 means d = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_64_dp_1src)"
+@property rev16_64 a64
+@given x0
+@when rev16 x0, x0
+@ensure x0 == (((old(x0) & 0xff00ff00ff00ff) << 8) | ((old(x0) >> 8) & 0xff00ff00ff00ff)) & 0xffffffffffffffff
 rule rev16 d:reg, n:reg => emit 4, 0xDAC00400 | d | (n << 5)
 means d = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
 @from "Arm ARM (A64 XML 2023-12), REV32_int (REV32_64_dp_1src)"
+@property rev32_64 a64
+@given x0
+@when rev32 x0, x0
+@ensure x0 == ((bswap(old(x0)) >> 32) | (bswap(old(x0)) << 32)) & 0xffffffffffffffff
 rule rev32 d:reg, n:reg => emit 4, 0xDAC00800 | d | (n << 5)
 means
     x = (lshr(n, 8) & 0xff00ff00ff00ff) | ((n & 0xff00ff00ff00ff) << 8)
@@ -3649,6 +3753,12 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SBC (SBC_32_addsub_carry)"
+@property sbc_32 a64
+@given x0, x1
+@when cmp x0, x1
+@when sbc w0, w0, w1
+@ensure x0 == (old(x0) - old(x1) - sltu(old(x0), old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule sbc d:wreg, n:wreg, m:wreg => emit 4, 0x5A000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -3658,6 +3768,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SBC (SBC_64_addsub_carry)"
+@property sbc_64 a64
+@given x0, x1
+@when cmp x0, x1
+@when sbc x0, x0, x1
+@ensure x0 == (old(x0) - old(x1) - sltu(old(x0), old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule sbc d:reg, n:reg, m:reg => emit 4, 0xDA000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -3667,6 +3783,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SBCS (SBCS_32_addsub_carry)"
+@property sbcs_32 a64
+@given x0, x1
+@when cmp x0, x1
+@when sbcs w0, w0, w1
+@ensure x0 == (old(x0) - old(x1) - sltu(old(x0), old(x1))) & 0xffffffff
+@ensure x1 == old(x1)
 rule sbcs d:wreg, n:wreg, m:wreg => emit 4, 0x7A000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -3680,6 +3802,12 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SBCS (SBCS_64_addsub_carry)"
+@property sbcs_64 a64
+@given x0, x1
+@when cmp x0, x1
+@when sbcs x0, x0, x1
+@ensure x0 == (old(x0) - old(x1) - sltu(old(x0), old(x1))) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule sbcs d:reg, n:reg, m:reg => emit 4, 0xFA000000 | d | (n << 5) | (m << 16)
 means
     ci = cf
@@ -3693,6 +3821,10 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_32M_bitfield)"
+@property sbfm_32 a64
+@given x0
+@when sbfm w0, w0, 5, 20
+@ensure x0 == asr(old(x0) << 43, 48) & 0xffffffff
 rule sbfm d:wreg, n:wreg, immr, imms
     assert immr >= 0
     assert immr < 32
@@ -3708,6 +3840,10 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_64M_bitfield)"
+@property sbfm_64 a64
+@given x0
+@when sbfm x0, x0, 5, 20
+@ensure x0 == asr(old(x0) << 43, 48) & 0xffffffffffffffff
 rule sbfm d:reg, n:reg, immr, imms
     assert immr >= 0
     assert immr < 64
@@ -3737,6 +3873,14 @@ means
     vf = (lshr(n, 16) ^ lshr(n, 15)) & 1
 end
 @from "Arm ARM (A64 XML 2023-12), SMADDL (SMADDL_64WA_dp_3src)"
+@property smaddl_32 a64
+@given x0, x1, x2
+@when smaddl x2, w0, w1, x2
+@when sbfm x0, x0, 0, 31
+@ensure x0 == asr(old(x0) << 32, 32)
+@when sbfm x1, x1, 0, 31
+@ensure x1 == asr(old(x1) << 32, 32)
+@ensure x2 == old(x2) + x0 * x1
 rule smaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B200000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a + sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_32_dp_2src)"
@@ -3776,6 +3920,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SMSUBL (SMSUBL_64WA_dp_3src)"
+@property smsubl_32 a64
+@given x0, x1, x2
+@when smsubl x2, w0, w1, x2
+@when sbfm x0, x0, 0, 31
+@ensure x0 == asr(old(x0) << 32, 32)
+@when sbfm x1, x1, 0, 31
+@ensure x1 == asr(old(x1) << 32, 32)
+@ensure x2 == old(x2) - x0 * x1
 rule smsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B208000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a - sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMULH (SMULH_64_dp_3src)"
@@ -4142,6 +4294,11 @@ means
     excl.valid = 0
 end
 @from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_32_addsub_shift)"
+@property subs_32 a64
+@given x0, x1
+@when subs w0, w0, w1
+@ensure x0 == (old(x0) - old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
 rule subs d:wreg, n:wreg, m:wreg => emit 4, 0x6B000000 | d | (n << 5) | (m << 16)
 means
     ci = 1
@@ -4155,6 +4312,11 @@ means
     d = u
 end
 @from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_64_addsub_shift)"
+@property subs_64 a64
+@given x0, x1
+@when subs x0, x0, x1
+@ensure x0 == (old(x0) - old(x1)) & 0xffffffffffffffff
+@ensure x1 == old(x1)
 rule subs d:reg, n:reg, m:reg => emit 4, 0xEB000000 | d | (n << 5) | (m << 16)
 means
     ci = 1
@@ -4389,6 +4551,10 @@ rule udf imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), UMADDL (UMADDL_64WA_dp_3src)"
+@property umaddl_32 a64
+@given x0, x1, x2
+@when umaddl x2, w0, w1, x2
+@ensure x2 == old(x2) + (old(x0) & 0xffffffff) * (old(x1) & 0xffffffff)
 rule umaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA00000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a + n * m
 @from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_32_dp_2src)"
@@ -4428,6 +4594,10 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UMSUBL (UMSUBL_64WA_dp_3src)"
+@property umsubl_32 a64
+@given x0, x1, x2
+@when umsubl x2, w0, w1, x2
+@ensure x2 == old(x2) - (old(x0) & 0xffffffff) * (old(x1) & 0xffffffff)
 rule umsubl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA08000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a - n * m
 @from "Arm ARM (A64 XML 2023-12), UMULH (UMULH_64_dp_3src)"
