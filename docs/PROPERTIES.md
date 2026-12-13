@@ -215,6 +215,22 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
+## Reading the verification totals
+
+This Linux run used the default case count. A variant fixes an operand assignment or a fixture such as a vector width. Most variants run 32 inputs. An operandless encoding runs once. The last row counts a separate proof suite for Lira lowering.
+
+| Check | Count |
+| --- | ---: |
+| Property variants | 9,719 |
+| Generated and fixed cases | 296,810 |
+| Z3 checks of rule meanings | 1,788 |
+| Z3 checks of vector models | 240 |
+| Optimizer variants | 146 |
+| Detected output mutations | 61,034 |
+| Lira lowering cases proved | 71,215 |
+
+The audit caught every output mutation it tried in this run. A mutation counts once per variant, field and tactic. See [the proof inventory](../STATUS.md#lira-lowering-verification) for assumptions and operand coverage.
+
 ## Compare instruction bytes with LLVM
 
 Use Clang with the AArch64, RISC-V and x86 targets enabled. For example, this SSE property varies the register and shift count. Both assemblers see the same numeric choices.

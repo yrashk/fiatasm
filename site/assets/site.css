@@ -336,7 +336,7 @@ h4 { font-size: 14px; margin: 16px 0 6px; }
 .copy-mini:hover { color: var(--ink); border-color: var(--border-strong); }
 .copy-mini.is-copied { color: var(--ok); border-color: var(--ok); }
 
-/* ---- Shared Cards, Grids, Tables, Metrics (used by /rules/, /isa/, /verify/, /issues/) ---- */
+/* ---- Shared Cards, Grids, Tables, Metrics (used by /rules/, /isa/, /verification/, /issues/) ---- */
 .metrics-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

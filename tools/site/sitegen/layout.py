@@ -18,7 +18,7 @@ NAV = [
     ('spec', 'Spec', 'spec/'),
     ('isa', 'ISAs', 'isa/'),
     ('rules', 'Rules', 'rules/'),
-    ('verify', 'Verify', 'verify/'),
+    ('verify', 'Verification', 'verification/'),
     ('issues', 'Issues', 'issues/'),
     ('contribute', 'Contribute', 'contribute/'),
 ]
@@ -106,7 +106,7 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
     for mj in page.module_js:
         js_tags.append(f'<script type="module" src="{asset_href(root, mj)}"></script>')
 
-    illustration = plate(page.nav) if page.path != 'guides/' and page.nav and page.nav not in ('home', 'try') else ''
+    illustration = plate(page.nav) if page.path != 'guides/' and page.nav and page.nav not in ('home', 'try', 'verify') else ''
     main_cls = ' class="wide"' if page.wide else ''
     canonical = SITE_URL + page.path
 
@@ -114,7 +114,7 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
     ci_state = ci.get('state') or 'unknown'
     ci_label = ci.get('label') or 'CI STATUS'
     ci_title = ci.get('title') or 'Latest CI workflow status on master'
-    ci_href = ci.get('url') or f'{root}verify/'
+    ci_href = ci.get('url') or f'{root}verification/'
     ci_ext = ' target="_blank" rel="noopener"' if ci.get('url') else ''
 
     return f'''<!doctype html>
@@ -145,7 +145,7 @@ def render_page(page: Page, ci_status: dict | None = None) -> str:
         </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle dark/light theme"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button>
         <a class="icon-btn" href="{REPO_URL}" target="_blank" rel="noopener" aria-label="GitHub repository">{GH_SVG}</a>
-        <a class="status-pill is-{escape(ci_state)}" id="ci-status-pill" href="{escape(ci_href)}"{ci_ext} data-verify-href="{root}verify/" title="{escape(ci_title)}"><span class="status-dot"></span><span class="status-label">{escape(ci_label)}</span></a>
+        <a class="status-pill is-{escape(ci_state)}" id="ci-status-pill" href="{escape(ci_href)}"{ci_ext} data-verify-href="{root}verification/" title="{escape(ci_title)}"><span class="status-dot"></span><span class="status-label">{escape(ci_label)}</span></a>
         <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button>
       </div>
     </div>

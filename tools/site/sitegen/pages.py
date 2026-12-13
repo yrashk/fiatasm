@@ -1,4 +1,4 @@
-"""Core pages for fiatasm.org: Home, Guides, Spec, Verify, Contribute, Try (Phase 1/2 scaffold), and 404."""
+"""Core pages for fiatasm.org: Home, Guides, Spec, Verification, Contribute, Try (Phase 1/2 scaffold), and 404."""
 
 from html import escape
 from pathlib import Path
@@ -180,7 +180,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
     <a href="rules/">Browse {metrics["rule_count"]:,} rules →</a>
   </div>
   <div class="decree-card">
-    <div class="asm-line"><code id="di-asm">add rdi, rsi</code><a href="verify/#lira-lowering-verification">Proof coverage →</a></div>
+    <div class="asm-line"><code id="di-asm">add rdi, rsi</code><a href="verification/#lira-lowering-verification">Proof coverage →</a></div>
     <div id="di-bytes" aria-live="polite"></div>
     <div class="bf-row" id="di-bf"></div>
     <pre class="decree-code"><code id="di-code"></code></pre>
@@ -454,22 +454,156 @@ def verify_page(metrics: dict, repo: Path) -> Page:
         f'<span class="v-bars" aria-hidden="true"></span></div>'
         for name, stage in [('Seed build', 'A'), ('A builds', 'B'), ('B builds', 'C')]
     )
+    # Source and inventory come from the same checkout as the guide.
+    rules = (repo / 'lib/opt-x64.fi').read_text().splitlines()
+    start = rules.index('@property quotient')
+    contract = rules[start:rules.index('rule div s:reg', start)]
+    source = '\n'.join(f'<b>{escape(line.split()[0])}</b> {escape(line.split(" ",1)[1])}' for line in contract)
+    guide = (repo / 'docs/PROPERTIES.md').read_text()
+    table = guide.split('## Require a property on each encoding',1)[1].split('| --- | ---: | ---: |',1)[1].strip().split('\n\n',1)[0]
+    snapshot = guide.split('## Reading the verification totals',1)[1].split('| --- | ---: |',1)[1].strip().split('\n\n',1)[0]
+    totals = dict(row.strip('| ').split(' | ') for row in snapshot.splitlines())
+    rows = [[cell.strip() for cell in row.strip('|').split('|')] for row in table.splitlines()]
+    _, total, executed = rows[-1]
+    def number(cell):
+        return int(cell.replace(',', ''))
+    assert all(sum(number(r[k]) for r in rows[:-1]) == number(rows[-1][k]) for k in (1,2))
+    remaining = number(total)-number(executed)
+    proofs = number(totals['Z3 checks of rule meanings']) + number(totals['Z3 checks of vector models'])
+    coverage = ''.join(
+        f'<tr><th scope="row">{escape(name)}</th><td>{count}</td><td>{run}</td>'
+        f'<td><meter min="0" max="{number(count)}" value="{number(run)}">{run} / {count}</meter></td></tr>'
+        for name,count,run in rows
+    )
     body = f'''
 <div class="verify">
   <header class="v-intro">
-    <p class="kicker">Verification / 01 – 05</p>
-    <h1>How Fiat checks its work<span>.</span></h1>
-    <p>An assembler can rebuild itself perfectly and still put a sum in the wrong register. Follow one addition through the checks that catch mistakes like this.</p>
-    <nav aria-label="Verification sections">
-      <a href="#rebuild">01 Rebuild</a><a href="#encoding">02 Encode</a>
-      <a href="#execution">03 Execute</a><a href="#lira-lowering-verification">04 Prove</a>
-      <a href="#optimizer-tests">05 Optimize</a><a href="index.md">Full reference (.md) ↗</a>
-    </nav>
-  </header>
-
-  <section class="v-step" id="rebuild">
     <div>
-      <p class="kicker">01 / Reproducibility</p>
+      <p class="kicker">Inside the test suite</p>
+      <h1>Verification<span aria-hidden="true">.</span></h1>
+      <p>Fiat runs the bytes it emits and asks Z3 to find inputs that break the rules. Each catches mistakes the other can miss.</p>
+      <p>Try a <a href="{REPO_URL}/issues/185">real optimizer bug</a>. The CPU divided correctly, but the optimizer dropped the copy that returned the answer. Which input hides it?</p>
+      <nav aria-label="Verification sections"><a href="#properties">The property ↓</a><a href="#proofs">Z3 proofs ↓</a><a href="#coverage">Coverage ↓</a></nav>
+    </div>
+    <figure class="v-demo v-quotient" id="optimizer-tests">
+      <figcaption>Did the quotient survive? <span>QEMU · recorded runs</span></figcaption>
+      <div class="v-switch" role="group" aria-label="Division inputs">
+        <button type="button" data-case="example" aria-pressed="true">10 ÷ 3</button>
+        <button type="button" data-case="hidden" aria-pressed="false">0 ÷ 1</button>
+        <button type="button" data-case="small" aria-pressed="false">1 ÷ 2</button>
+        <button type="button" data-case="skip" aria-pressed="false">1 ÷ 0</button>
+      </div>
+      <div class="v-outcomes" aria-live="polite">
+        <div>Plain build <b>3</b></div>
+        <div>Original optimizer <b>10</b></div>
+        <div>Fixed optimizer <b>3</b></div>
+        <div class="v-verdict">The old code leaves the dividend in r0.</div>
+      </div>
+    </figure>
+  </header>
+  <dl class="v-totals" aria-label="Linux verification run">
+    <div><dt>Public forms across {len(rows)-1} targets</dt><dd>{total}</dd></div>
+    <div><dt>Cases run by the property suite</dt><dd>{totals['Generated and fixed cases']}</dd></div>
+    <div><dt>Property variants checked by Z3</dt><dd>{proofs:,}</dd></div>
+    <div><dt>Lira → machine code proofs</dt><dd>{totals['Lira lowering cases proved']}</dd></div>
+  </dl>
+  <section class="v-step" id="properties">
+    <div>
+      <p class="kicker">01 / The property</p>
+      <h2>What must always hold?</h2>
+      <p>For every nonzero divisor, <code>r0</code> must receive the unsigned quotient and <code>r1</code> must keep its value. Checking both catches code that returns the right answer while destroying an input.</p>
+      <p><code>old</code> reads a register before the instruction. <code>@assume</code> limits both the generated inputs and the symbolic proof.</p>
+      <a href="{REPO_URL}/blob/master/lib/opt-x64.fi#L{start+1}">Read the rule on GitHub ↗</a>
+    </div>
+    <figure class="v-demo v-source">
+      <figcaption>Inline property <span>lib/opt-x64.fi</span></figcaption>
+      <pre><code>{source}</code></pre>
+      <div class="v-result">The assembly trace must show that this rule ran.</div>
+    </figure>
+  </section>
+  <section class="v-more" id="checking">
+    <p class="kicker">02 / The checks</p>
+    <h2>One property, three ways to check it</h2>
+    <div class="v-paths">
+      <article><code>01 · QEMU</code><h3>Run the bytes</h3><p>The generator mixes edge cases with random bits. QEMU runs plain and optimized code on each valid input. Both must agree and satisfy the property.</p></article>
+      <article><code>02 · means</code><h3>Evaluate the source</h3><p>Fiat’s C interpreter reads the instruction’s declared meaning. It computes the result from the same inputs, independently of the emitted bytes.</p></article>
+      <article><code>03 · Z3</code><h3>Look for a counterexample</h3><p>Could any two 64-bit inputs with a nonzero divisor violate the assertions? Z3 checks the meaning over that entire domain, including inputs QEMU never tried.</p></article>
+    </div>
+  </section>
+  <section class="v-step" id="proofs">
+    <div>
+      <p class="kicker">03 / Proof scope</p>
+      <h2>How far does a proof reach?</h2>
+      <p>A proof can cover every starting value for one register assignment. Change the registers, the instruction or the assumptions and the question changes.</p>
+      <p>Fiat checks register overlap, address limits and both paths through a branch. For vectors, it checks which lanes change and which must keep their values.</p>
+      <details class="v-expand"><summary>What if Z3 finds a difference?</summary>
+        <p>The runner replays the counterexample. A timeout, an unknown answer or assumptions that exclude every input fail the check.</p>
+      </details>
+    </div>
+    <figure class="v-demo v-proofs">
+      <figcaption>What Z3 compares <span>Linux suite</span></figcaption>
+      <div><b>{totals['Z3 checks of rule meanings']}</b><span>Rule meanings against inline assertions</span></div>
+      <div><b>{totals['Z3 checks of vector models']}</b><span>Whole vectors against individual lanes</span></div>
+      <div><b>{totals['Lira lowering cases proved']}</b><span>Portable Lira operations against a CPU model of the emitted bytes</span></div>
+      <a href="#lira-lowering-verification">Explore the separate Lira proofs ↓</a>
+    </figure>
+  </section>
+  <section class="v-step" id="replay">
+    <div>
+      <p class="kicker">04 / Shrinking and replay</p>
+      <h2>How small can the failure get?</h2>
+      <p>The runner shortens the input bitstream and tries smaller values. It keeps only valid inputs that still fail the same checks. With the old bug restored, it found <strong>1 ÷ 2</strong>.</p>
+      <p>Replay that pair on the fixed rule and both builds return zero.</p>
+      <a href="../guides/properties/">Write and replay a property →</a>
+    </div>
+    <figure class="v-demo v-source">
+      <figcaption>Reduced failure <span>Choice bytes · 05 09</span></figcaption>
+      <div class="v-answer"><b>Inputs</b><code>r0 = 1, r1 = 2</code></div>
+      <div class="v-answer"><b>Plain</b><code>r0 = 0, r1 = 2</code></div>
+      <div class="v-answer v-wrong"><b>Faulty</b><code>r0 = 1, r1 = 2</code></div>
+      <code class="v-cmd">python3 tools/property_check.py --property opt-x64.quotient --replay 1,2</code>
+    </figure>
+  </section>
+  <section class="v-step" id="coverage">
+    <div>
+      <p class="kicker">05 / Coverage</p>
+      <h2>What actually runs?</h2>
+      <p>Every public encoding form has a property. <strong>{executed}</strong> also have execution checks. The other {remaining:,} have only byte or format checks.</p>
+      <p>One form can have several variants, such as a different destination register or vector width. The suite runs <strong>{totals['Property variants']}</strong> variants, including {totals['Optimizer variants']} that compare plain and optimized builds.</p>
+      <details class="v-expand"><summary>What do the counts exclude?</summary>
+        <p>Internal helpers, listed pseudo-instructions and explicit rejections fall outside the inventory. Separate kernel tests, including AIR execution on the CPU, don’t count as inline properties.</p>
+      </details>
+    </div>
+    <figure class="v-demo v-coverage">
+      <figcaption>Public forms <span>Execution coverage</span></figcaption>
+      <table><thead><tr><th>Target</th><th>All</th><th>Run</th><th>Share</th></tr></thead><tbody>{coverage}</tbody></table>
+    </figure>
+  </section>
+  <section class="v-step" id="audit">
+    <div>
+      <p class="kicker">06 / Negative controls</p>
+      <h2>Would the test catch a mistake?</h2>
+      <p>The audit flips bits, reverses branches and drops expected traps. The assertions caught all <strong>{totals['Detected output mutations']}</strong> output mutations in this run.</p>
+      <p>Fiat also plants faults in temporary copies of the rules. The runner must catch each one and replay the failure.</p>
+      <details class="v-expand"><summary>How are assumptions tested?</summary><p>The audit tries to break one condition while keeping the others. For division it tries a zero divisor and checks that the input guard rejects it.</p></details>
+      <code class="v-cmd">make propertycheck</code>
+    </div>
+    <figure class="v-demo">
+      <figcaption>Planted fault <span>AArch64 · XTN2</span></figcaption>
+      <div class="v-halves">
+        <small>Op</small><small>Low 64 bits</small><small>High 64 bits</small>
+        <b>XTN2</b><span>Keep old bytes</span><span>Write result</span>
+        <b>XTN</b><span>Write result</span><span>Clear to zero</span>
+      </div>
+      <div class="v-result">Replacing XTN2 with XTN changes both halves of the register.</div>
+    </figure>
+  </section>
+  <section class="v-more v-other">
+    <p class="kicker">Further checks</p>
+    <h2>Beyond the property suite</h2>
+  <details class="v-expand" id="rebuild"><summary>Reproducible builds</summary>
+  <div class="v-step">
+    <div>
       <h2>Can Fiat rebuild itself?</h2>
       <p>A small C program builds the first x86-64 assembler. That assembler builds the next one, which builds a third. A single changed byte fails the check.</p>
       <p>Fiat also builds the same target on different hosts. An AArch64 host and an x86-64 host must produce identical RISC-V binaries.</p>
@@ -480,11 +614,12 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       <div class="v-gens">{generations}</div>
       <div class="v-result"><strong>A = B = C</strong> Same bytes at every stage</div>
     </figure>
-  </section>
+  </div>
+  </details>
 
-  <section class="v-step" id="encoding">
+  <details class="v-expand" id="encoding"><summary>Instruction encoding</summary>
+  <div class="v-step">
     <div>
-      <p class="kicker">02 / Instruction encoding</p>
       <h2>Do the bytes say “add”?</h2>
       <p>In Lira, Fiat’s portable assembly language, <code>{sample['lira']}</code> adds the second register to the first. On x86-64 those registers are <code>rdi</code> and <code>rsi</code>.</p>
       <p>Fiat and GNU as assemble native instructions independently. The test compares what <code>objdump</code> reads back and checks that Fiat rejects invalid operands.</p>
@@ -499,11 +634,12 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       </div>
       <div class="v-result"><strong>↳ objdump</strong><code>{add_native}</code></div>
     </figure>
-  </section>
+  </div>
+  </details>
 
-  <section class="v-step" id="execution">
+  <details class="v-expand" id="execution"><summary>Register execution in Unicorn</summary>
+  <div class="v-step">
     <div>
-      <p class="kicker">03 / Execution</p>
       <h2>Did the right register change?</h2>
       <p>Fiat runs the bytes in Unicorn, a CPU emulator. A separate Python model computes the expected result from the same inputs. The test compares the registers on x86-64, AArch64 and RISC-V.</p>
       <p>Try changing the destination in this example. The sum is still 12, but the program reads the wrong value from <code>rdi</code>.</p>
@@ -522,13 +658,15 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       </div>
       <div class="v-result" aria-live="polite"><code id="v-insn">{add_native}</code><strong id="v-match">Both match</strong></div>
     </figure>
-  </section>
+  </div>
+  </details>
 
-  <section class="v-step" id="lira-lowering-verification">
+  <details class="v-expand" id="lira-lowering-verification"><summary>Lira lowering proofs</summary>
+  <div class="v-step">
     <div>
-      <p class="kicker">04 / Formal proof</p>
       <h2>What if the test missed an input?</h2>
-      <p>For a chosen instruction and operands, the Z3 solver looks for any starting values that make the CPU model disagree with Lira. If it finds one, those values show how to reproduce the error.</p>
+      <p>Lira is Fiat’s portable assembly language. Z3 looks for any starting register or memory values that make the emitted machine code disagree with Lira in a CPU model.</p>
+      <p>Separate proofs cover every 64-bit constant for <code>set</code>, <code>add</code>, <code>sub</code>, <code>and</code>, <code>or</code>, <code>xor</code> and <code>mul</code> on x86-64, AArch64 and RISC-V 64.</p>
       <p>A proof covers the modeled behavior of that case. Fiat separately checks which rule branches were exercised and tests the CPU model against Unicorn.</p>
       <code class="v-cmd">make check-proof ARCH=x64 RULE=add</code>
     </div>
@@ -540,46 +678,28 @@ def verify_page(metrics: dict, repo: Path) -> Page:
       <div class="v-answer"><b>sat</b> Yes. Z3 gives a counterexample.</div>
       <div class="v-answer"><b>unsat</b> No difference for this case in the model.</div>
     </figure>
-  </section>
+  </div>
+  </details>
 
-  <section class="v-step" id="optimizer-tests">
-    <div>
-      <p class="kicker">05 / Optimization</p>
-      <h2>Did the quotient survive?</h2>
-      <p>An x86-64 optimization once dropped the instruction that copied the quotient back to <code>r0</code>. The CPU divided 10 by 3, but the program still returned 10.</p>
-      <p>Fiat runs the example twice under QEMU. Both builds must return 3. The assembly trace must also show that the example used the rule under test.</p>
-      <nav aria-label="Optimizer guides">
-        <a href="../guides/optimizer-tests/">Write an inline test →</a>
-        <a href="../guides/properties/">Check generated inputs →</a>
-      </nav>
-      <code class="v-cmd">make optcheck</code>
-    </div>
-    <figure class="v-demo">
-      <figcaption>Integer division <span>Lira / x86-64</span></figcaption>
-      <div class="v-answer"><b>Given</b><code>r0 = 10, r1 = 3</code></div>
-      <div class="v-answer"><b>When</b><code>div r0, r1</code></div>
-      <div class="v-answer"><b>Expect</b><code>r0 = 3</code></div>
-      <div class="v-result"><strong>Plain · 3</strong><strong>Optimized · 3</strong></div>
-    </figure>
-  </section>
-
-  <section class="v-more">
-    <p class="kicker">Beyond the CPU</p>
+  <details class="v-expand" id="targets"><summary>Wasm, eBPF and GPU tools</summary>
+  <div class="v-more">
     <h2>Other targets have their own checks</h2>
     <dl>
       <div><dt>WebAssembly</dt><dd>Node.js loads and runs the generated modules. The tests compare program output with expected results.</dd><dd><code>make wasm</code></dd></div>
       <div><dt>eBPF</dt><dd>A virtual machine runs the instructions from Fiat’s ELF object and checks the result.</dd><dd><code>make wave3</code></dd></div>
-      <div><dt>Metal AIR</dt><dd>LLVM 18 reads the bitcode. On a Mac with Metal, <code>make air-gpu</code> also runs kernels on the GPU.</dd><dd><code>make aircheck</code></dd></div>
-      <div><dt>SPIR-V</dt><dd><code>spirv-val</code> checks the generated module against the Vulkan 1.1 rules.</dd><dd><code>make spirvcheck</code></dd></div>
+      <div><dt>Metal AIR</dt><dd>LLVM 18 runs integer kernel operations on the host CPU. On a Mac with Metal, <code>make air-gpu</code> also runs kernels on the GPU.</dd><dd><code>make aircheck</code></dd></div>
+      <div><dt>SPIR-V</dt><dd><code>spirv-val</code> validates the module. A Vulkan CPU driver then runs the shader and returns the result for comparison.</dd><dd><code>make propertycheck</code></dd></div>
       <div><dt>Tile IR</dt><dd>NVIDIA’s <code>tileiras</code> compiles the generated kernels into GPU binaries in CI.</dd><dd><code>make tileircheck</code></dd></div>
     </dl>
-  </section>
+  </div>
+  </details>
 
+  </section>
   <section class="v-more">
     <p class="kicker">Technical reference</p>
     <h2>Reproduce the checks</h2>
     <p>Run <code>make check</code> on Linux for the full suite. The final line should read <code>ALL GREEN</code>.</p>
-    <nav aria-label="Verification resources"><a href="{REPO_URL}/blob/master/Makefile">Build requirements ↗</a>
+    <nav aria-label="Verification resources"><a href="../guides/optimizer-tests/">Optimizer tests →</a><a href="../guides/properties/">Property guide →</a><a href="{REPO_URL}/blob/master/Makefile">Build requirements ↗</a>
     <a href="{REPO_URL}/actions/workflows/ci.yml">CI runs ↗</a><a href="index.md">Agent reference (.md) ↗</a></nav>
     <details class="v-details"><summary>Proof coverage, assumptions and test cases</summary>
       <div class="prose">{evidence_html}</div>
@@ -597,6 +717,18 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
 - Cross-build matrix: 9/9 Linux routes (`{{x64, a64, rv64}}^2`) + macOS arm64 + Wasm host byte-identical
 - Conformance suite: **{metrics["conformance_cases"]}** cases.
 
+## Rule properties
+
+A Linux run checked {totals['Generated and fixed cases']} cases across {totals['Property variants']} variants. Z3 checked {totals['Z3 checks of rule meanings']} rule meanings and {totals['Z3 checks of vector models']} vector models against their properties. Lira lowering has a separate proof suite.
+
+{total} public forms have properties. {executed} have execution checks. The rest have encoding checks only.
+
+```fi
+{chr(10).join(contract)}
+```
+
+The runner checks the trace, both QEMU builds and the interpreted meaning. Z3 searches the meaning under the same assumptions. Restore the old optimizer fault and the reduced input 1,2 returns 1 instead of 0. Replay the fixed rule with `python3 tools/property_check.py --property opt-x64.quotient --replay 1,2`. See the [property guide](../guides/properties/) for assumptions, shrinking and mutation checks.
+
 ## Reproduce on Linux
 
 - `make selfhost cross` compares successive builds and host/target routes.
@@ -612,9 +744,9 @@ Fiat compares builds byte for byte. Time, hash order, assembler memory addresses
 '''
 
     return Page(
-        path='verify/',
-        title='Verification & Proofs',
-        description='Compare self-hosted and cross-built binaries byte for byte. See which Lira operand cases Z3 proves.',
+        path='verification/',
+        title='Verification',
+        description='Follow an optimizer bug through generated inputs, QEMU, Z3 and a replay. See execution coverage by target.',
         nav='verify',
         css=['verify.css'],
         js=['verify.js'],

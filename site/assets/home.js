@@ -181,7 +181,7 @@
         <div class="xray-step"><div class="xray-step-k">Instruction</div><div class="xray-step-v">${x.off}: ${x.asm}</div></div>
         <div class="xray-step"><div class="xray-step-k">Lira → x86-64</div><div class="xray-step-v">${x.lira}<br><a href="${x.link}">${x.native}</a></div></div>
         <div class="xray-step"><div class="xray-step-k">Manual</div><div class="xray-step-v" style="color:var(--gold)">${x.from}</div></div>
-        <div class="xray-step"><div class="xray-step-k">Verification</div><div class="xray-step-v"><a href="verify/#lira-lowering-verification">${x.evidence}</a></div></div>
+        <div class="xray-step"><div class="xray-step-k">Verification</div><div class="xray-step-v"><a href="verification/#lira-lowering-verification">${x.evidence}</a></div></div>
       `;
     }
 
