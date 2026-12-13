@@ -21,7 +21,7 @@ def reject(command, *evidence):
 
 def plant(directory, key, old, new, *evidence, replay=True):
     name = key.split('.')[0] + '.fi'
-    if name.endswith('-ext.fi'):
+    if name.endswith(('-ext.fi', '-simd.fi')):
         name = 'gen/' + name
     source = (LIB / name).read_text()
     assert old in source, old
@@ -163,8 +163,17 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         shutil.copytree(LIB / 'gen', directory / 'gen')
-        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi'):
+        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi'):
             shutil.copy(LIB / name, directory)
+        # A scalar add lets 0xff + 1 corrupt the next byte.
+        packed = ('partial = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)\n'
+                  '    o0 = partial ^ ((o1 ^ o2) & 0x8080808080808080)')
+        plant(directory, 'a64-simd.lanes_add_8b_19', packed, 'o0 = o1 + o2',
+              'means differs from plain', 'means: x2 >>')
+        # Writing a different destination leaves the seeded high half intact.
+        plant(directory, 'a64-simd.upper_add_8b',
+              '@when add v19.8b, v17.8b, v18.8b\n@when emit',
+              '@when add v20.8b, v17.8b, v18.8b\n@when emit', 'plain: x0 == 0')
         plant(directory, 'x64.control_mfence', 'rule mfence => emit 1, 0x0F, 0xAE, 0xF0',
               'rule mfence => emit 1, 0x0F, 0xAE, 0xE8', 'encoding mismatch')
         plant(directory, 'x64.control_ud2', 'rule ud2 => emit 1, 0x0F, 0x0B',

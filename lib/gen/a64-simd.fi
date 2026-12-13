@@ -109,6 +109,9 @@ let q31 : qreg = 31
 
 ; ---- NEON vector registers (arrangement-typed) ----
 
+slice v8b = freg[0:64] write zext
+slice v4h = freg[0:64] write zext
+slice v2s = freg[0:64] write zext
 let v0.8b : v8b = 0
 let v1.8b : v8b = 1
 let v2.8b : v8b = 2
@@ -1678,15 +1681,147 @@ rule abs o0:v4s, o1:v4s => emit 4, 0x4EA0B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (ABS_advsimd, ABS_asimdmisc_R)"
 rule abs o0:v2d, o1:v2d => emit 4, 0x4EE0B800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5)
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
+@property lanes_add_8b_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v17.8b, v17.8b, v18.8b
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) + (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) + (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) + (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) + (old(x1) >> 56)) & 0xff
+@property lanes_add_8b_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v18.8b, v17.8b, v18.8b
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) + (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) + (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) + (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) + (old(x1) >> 56)) & 0xff
+@property lanes_add_8b_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v19.8b, v17.8b, v18.8b
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) + (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) + (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) + (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) + (old(x1) >> 56)) & 0xff
+@property upper_add_8b cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when add v19.8b, v17.8b, v18.8b
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule add o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)
+    o0 = partial ^ ((o1 ^ o2) & 0x8080808080808080)
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
+@property lanes_add_4h_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v17.4h, v17.4h, v18.4h
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xffff
+@property lanes_add_4h_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v18.4h, v17.4h, v18.4h
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xffff
+@property lanes_add_4h_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v19.4h, v17.4h, v18.4h
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) + (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) + (old(x1) >> 48)) & 0xffff
+@property upper_add_4h cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when add v19.4h, v17.4h, v18.4h
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule add o0:v4h, o1:v4h, o2:v4h => emit 4, 0x0E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 & 0x7fff7fff7fff7fff) + (o2 & 0x7fff7fff7fff7fff)
+    o0 = partial ^ ((o1 ^ o2) & 0x8000800080008000)
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 rule add o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
+@property lanes_add_2s_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v17.2s, v17.2s, v18.2s
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffffffff
+@property lanes_add_2s_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v18.2s, v17.2s, v18.2s
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffffffff
+@property lanes_add_2s_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when add v19.2s, v17.2s, v18.2s
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) + (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) + (old(x1) >> 32)) & 0xffffffff
+@property upper_add_2s cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when add v19.2s, v17.2s, v18.2s
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule add o0:v2s, o1:v2s, o2:v2s => emit 4, 0x0EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 & 0x7fffffff7fffffff) + (o2 & 0x7fffffff7fffffff)
+    o0 = partial ^ ((o1 ^ o2) & 0x8000000080000000)
+end
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
 rule add o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (ADD_advsimd, ADD_asimdsame_only)"
@@ -3380,15 +3515,147 @@ rule ssubw o0:v2d, o1:v2d, o2:v2s => emit 4, 0x0EA03000 | (o0 & 0x1F) | ((o1 & 0
 @from "Arm ARM A64 (SSUBW_advsimd, SSUBW_asimddiff_W)"
 rule ssubw2 o0:v2d, o1:v2d, o2:v4s => emit 4, 0x4EA03000 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
+@property lanes_sub_8b_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v17.8b, v17.8b, v18.8b
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) - (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) - (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) - (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) - (old(x1) >> 56)) & 0xff
+@property lanes_sub_8b_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v18.8b, v17.8b, v18.8b
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) - (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) - (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) - (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) - (old(x1) >> 56)) & 0xff
+@property lanes_sub_8b_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v19.8b, v17.8b, v18.8b
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xff
+@ensure (x2 >> 8) & 0xff == ((old(x0) >> 8) - (old(x1) >> 8)) & 0xff
+@ensure (x2 >> 16) & 0xff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xff
+@ensure (x2 >> 24) & 0xff == ((old(x0) >> 24) - (old(x1) >> 24)) & 0xff
+@ensure (x2 >> 32) & 0xff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xff
+@ensure (x2 >> 40) & 0xff == ((old(x0) >> 40) - (old(x1) >> 40)) & 0xff
+@ensure (x2 >> 48) & 0xff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xff
+@ensure (x2 >> 56) & 0xff == ((old(x0) >> 56) - (old(x1) >> 56)) & 0xff
+@property upper_sub_8b cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when sub v19.8b, v17.8b, v18.8b
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule sub o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 | 0x8080808080808080) - (o2 & 0x7f7f7f7f7f7f7f7f)
+    o0 = partial ^ ((o1 ^ o2 ^ 0x8080808080808080) & 0x8080808080808080)
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 rule sub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
+@property lanes_sub_4h_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v17.4h, v17.4h, v18.4h
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xffff
+@property lanes_sub_4h_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v18.4h, v17.4h, v18.4h
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xffff
+@property lanes_sub_4h_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v19.4h, v17.4h, v18.4h
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffff
+@ensure (x2 >> 16) & 0xffff == ((old(x0) >> 16) - (old(x1) >> 16)) & 0xffff
+@ensure (x2 >> 32) & 0xffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffff
+@ensure (x2 >> 48) & 0xffff == ((old(x0) >> 48) - (old(x1) >> 48)) & 0xffff
+@property upper_sub_4h cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when sub v19.4h, v17.4h, v18.4h
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule sub o0:v4h, o1:v4h, o2:v4h => emit 4, 0x2E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 | 0x8000800080008000) - (o2 & 0x7fff7fff7fff7fff)
+    o0 = partial ^ ((o1 ^ o2 ^ 0x8000800080008000) & 0x8000800080008000)
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 rule sub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
+@property lanes_sub_2s_17 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v17.2s, v17.2s, v18.2s
+@when fmov x2, d17
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffffffff
+@property lanes_sub_2s_18 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v18.2s, v17.2s, v18.2s
+@when fmov x2, d18
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffffffff
+@property lanes_sub_2s_19 a64
+@given x0, x1, x2
+@when fmov d17, x0
+@when fmov d18, x1
+@when sub v19.2s, v17.2s, v18.2s
+@when fmov x2, d19
+@ensure (x2 >> 0) & 0xffffffff == ((old(x0) >> 0) - (old(x1) >> 0)) & 0xffffffff
+@ensure (x2 >> 32) & 0xffffffff == ((old(x0) >> 32) - (old(x1) >> 32)) & 0xffffffff
+@property upper_sub_2s cpu-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when emit 4, 0x4e181c13
+@when sub v19.2s, v17.2s, v18.2s
+@when emit 4, 0x4e183e60
+@ensure x0 == 0
 rule sub o0:v2s, o1:v2s, o2:v2s => emit 4, 0x2EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
+means
+    partial = (o1 | 0x8000000080000000) - (o2 & 0x7fffffff7fffffff)
+    o0 = partial ^ ((o1 ^ o2 ^ 0x8000000080000000) & 0x8000000080000000)
+end
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"
 rule sub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 @from "Arm ARM A64 (SUB_advsimd, SUB_asimdsame_only)"

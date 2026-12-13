@@ -3189,6 +3189,42 @@ def _a64_resolve_op(tok, sym_vals, var_fields):
     return None
 
 
+def neon_arithmetic(line):
+    """Pack whole-register arithmetic in the meaning and check lanes separately."""
+    match = re.fullmatch(r'rule (add|sub) o0:v(8b|4h|2s), o1:v\2, o2:v\2 => .*', line)
+    if not match:
+        return [line]
+    op, arr = match.groups()
+    width = {'8b': 8, '4h': 16, '2s': 32}[arr]
+    name = f'{op}_{arr}'
+    sign = '+' if op == 'add' else '-'
+    lanes = range(0, 64, width)
+    high = sum(1 << (i + width - 1) for i in lanes)
+    low = (1 << 64) - 1 - high
+    # Prevent inter-lane carry or borrow. Reconstruct the top bit of each
+    # lane from the input signs and the carry/borrow out of the low part.
+    left = f'(o1 & {low:#x})' if op == 'add' else f'(o1 | {high:#x})'
+    correction = 'o1 ^ o2' if op == 'add' else f'o1 ^ o2 ^ {high:#x}'
+    body = ['means', f'    partial = {left} {sign} (o2 & {low:#x})',
+            f'    o0 = partial ^ (({correction}) & {high:#x})', 'end']
+    lines = []
+    for dst in (17, 18, 19):
+        lines += [f'@property lanes_{name}_{dst} a64', '@given x0, x1, x2',
+                  '@when fmov d17, x0', '@when fmov d18, x1',
+                  f'@when {op} v{dst}.{arr}, v17.{arr}, v18.{arr}', f'@when fmov x2, d{dst}']
+        for shift in lanes:
+            mask = (1 << width) - 1
+            lines.append(f'@ensure (x2 >> {shift}) & {mask:#x} == '
+                         f'((old(x0) >> {shift}) {sign} (old(x1) >> {shift})) & {mask:#x}')
+    # The D-register model has no upper half. Independently seed and read
+    # V19.D[1] with llvm-mc fixtures for INS V19.D[1], X0 and UMOV X0, V19.D[1].
+    lines += [f'@property upper_{name} cpu-a64', '@given x0, x1',
+              '@when fmov d17, x0', '@when fmov d18, x1',
+              '@when emit 4, 0x4e181c13', f'@when {op} v19.{arr}, v17.{arr}, v18.{arr}',
+              '@when emit 4, 0x4e183e60', '@ensure x0 == 0']
+    return [*lines, line, *body]
+
+
 def generate_a64_simd(cache_dir, online=False):
     """Generate AArch64 NEON AdvSIMD and SVE/SVE2 register rules (`lib/gen/a64-simd.fi`) from Arm XML."""
     raw = read_spec(
@@ -3613,6 +3649,8 @@ def generate_a64_simd(cache_dir, online=False):
         for i in range(32):
             out.append(f'let {pfx}{i:<2d} : {cls} = {i}')
     out.extend(['', '; ---- NEON vector registers (arrangement-typed) ----', ''])
+    for arr in ('8b', '4h', '2s'):
+        out.append(f'slice v{arr} = freg[0:64] write zext')
     for arr in ('8b', '16b', '4h', '8h', '2s', '4s', '1d', '2d', '1q'):
         for i in range(32):
             out.append(f'let v{i}.{arr} : v{arr} = {i}')
@@ -3638,7 +3676,8 @@ def generate_a64_simd(cache_dir, online=False):
         if buckets[key]:
             out.append(f'; ---- {title} ----')
             out.append('')
-            out.extend(buckets[key])
+            for line in buckets[key]:
+                out.extend(neon_arithmetic(line))
             out.append('')
 
     return '\n'.join(out) + '\n', len(mnem_set), len(seen_rules), test_cases

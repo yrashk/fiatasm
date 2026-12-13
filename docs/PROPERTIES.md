@@ -228,3 +228,9 @@ Use `concrete-x64`, `concrete-a64` or `concrete-rv64` when the oracle evaluates 
 The runner compares QEMU and the C meaning engine bit for bit, including NaN payloads. It also checks each result against [an independent calculation](../tools/property_fp.py). Here Z3 evaluates a binary64 sum with rounding to nearest, ties to even. IEEE arithmetic leaves the NaN payload unspecified in Z3, so only the independent comparison uses `fp_canon`. Signed zeros remain distinct. The mode numbers are 0 for nearest even, 1 for toward zero, 2 for down, 3 for up and 4 for nearest with ties away from zero.
 
 The same concrete mode checks high products with arbitrary-precision integers, carryless products with shifts and XORs, and CRCs one bit at a time. The runner prints `concrete means only` for these sampled checks. They support assumptions, shrinking, replay and mutation audits. They give no universal proof. Use a normal native target whenever the symbolic engine can prove the assertion.
+
+## Check both halves of a NEON destination
+
+For 64-bit NEON ADD and SUB, the `8b`, `4h` and `2s` arrangements alias the same register as the corresponding D register. The meaning uses masks to keep carries and borrows inside each lane. The property extracts one lane at a time and checks the low bits of its sum or difference. Three assignments cover a distinct destination and both source aliases.
+
+The symbolic model covers the low 64 bits. A separate QEMU property seeds the upper half of V19 with INS and reads it back with UMOV after the operation. Those two fixture words come from LLVM. The upper half must be zero. The negative controls replace packed addition with scalar addition and redirect the destination to a different register. Both faults must fail and replay.
