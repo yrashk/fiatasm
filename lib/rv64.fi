@@ -189,6 +189,7 @@ end
 @ensure x10 == 0x12345000
 rule lui d:reg, imm
     rv.require_imm imm
+    assert ((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"
     rv.u 0x37, d, imm
 end
 means d = sext(32, imm & 0xFFFFF000)
@@ -201,6 +202,7 @@ means d = sext(32, imm & 0xFFFFF000)
 @ensure x10 == -8192
 rule auipc d:reg, imm
     rv.require_imm imm
+    assert ((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"
     rv.u 0x17, d, imm
 end
 means d = pc + sext(32, imm & 0xFFFFF000)
@@ -369,6 +371,13 @@ means d = s >> n
 @when add x10, x10, x11
 @ensure x10 == old(x10) + old(x11)
 @ensure x11 == old(x11)
+@property aliases_add
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when add dst, lhs, rhs
+@ensure dst == (old(lhs) + old(rhs))
 rule add  d:reg, a:reg, b:reg => rv.r 0x00, 0, 0x33, d, a, b
 means d = a + b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SUB"
@@ -377,6 +386,13 @@ means d = a + b
 @when sub x10, x10, x11
 @ensure x10 == old(x10) - old(x11)
 @ensure x11 == old(x11)
+@property aliases_sub
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when sub dst, lhs, rhs
+@ensure dst == (old(lhs) - old(rhs))
 rule sub  d:reg, a:reg, b:reg => rv.r 0x20, 0, 0x33, d, a, b
 means d = a - b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SLL"
@@ -401,6 +417,14 @@ means d = a < b
 @when sltu x10, x10, x11
 @ensure x10 == sltu(old(x10), old(x11))
 @ensure x11 == old(x11)
+@property chain_carry
+@given x10, x11, x12
+@when add x12, x10, x11
+@when sltu x10, x12, x10
+@when add x11, x11, x10
+@ensure x12 == old(x10) + old(x11)
+@ensure x10 == sltu(old(x10) + old(x11), old(x10))
+@ensure x11 == old(x11) + sltu(old(x10) + old(x11), old(x10))
 rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b
 means d = ult(a, b)
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 XOR"
@@ -409,6 +433,13 @@ means d = ult(a, b)
 @when xor x10, x10, x11
 @ensure x10 == old(x10) ^ old(x11)
 @ensure x11 == old(x11)
+@property aliases_xor
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when xor dst, lhs, rhs
+@ensure dst == (old(lhs) ^ old(rhs))
 rule xor  d:reg, a:reg, b:reg => rv.r 0x00, 4, 0x33, d, a, b
 means d = a ^ b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 SRL"
@@ -433,6 +464,13 @@ means d = a >> (b & 63)
 @when or x10, x10, x11
 @ensure x10 == old(x10) | old(x11)
 @ensure x11 == old(x11)
+@property aliases_or
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when or dst, lhs, rhs
+@ensure dst == (old(lhs) | old(rhs))
 rule or   d:reg, a:reg, b:reg => rv.r 0x00, 6, 0x33, d, a, b
 means d = a | b
 @from "RISC-V Unprivileged ISA v20191213, §2.4.2 AND"
@@ -441,6 +479,13 @@ means d = a | b
 @when and x10, x10, x11
 @ensure x10 == old(x10) & old(x11)
 @ensure x11 == old(x11)
+@property aliases_and
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when and dst, lhs, rhs
+@ensure dst == (old(lhs) & old(rhs))
 rule and  d:reg, a:reg, b:reg => rv.r 0x00, 7, 0x33, d, a, b
 means d = a & b
 
@@ -450,6 +495,13 @@ means d = a & b
 @when mul x10, x10, x11
 @ensure x10 == old(x10) * old(x11)
 @ensure x11 == old(x11)
+@property aliases_mul
+@operand dst in x10, x12
+@operand rhs in x10, x11
+@operand lhs in x10, x11
+@given dst, lhs, rhs
+@when mul dst, lhs, rhs
+@ensure dst == (old(lhs) * old(rhs))
 rule mul  d:reg, a:reg, b:reg => rv.r 0x01, 0, 0x33, d, a, b
 means d = a * b
 @from "RISC-V Unprivileged ISA v20191213, §7.2 M Extension (DIV)"

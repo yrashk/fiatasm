@@ -146,6 +146,24 @@ def check_audit():
     print('ok  implied bound, invalid replay and missing result assertion')
 
 
+def check_operand_rows():
+    from property_check import Property
+
+    prop = Property(LIB / 'rv64.fi', 'linked', 'rv64', inputs=['d', 's'], when=['addi d, s, k'])
+    prop.add_operands('d, s in (x10, x10), (x11, x12)')
+    prop.add_operands('k in -1, 0')
+    variants = list(prop.variants())
+    assert [v.when[0] for v in variants] == ['addi x10, x10, -1', 'addi x10, x10, 0',
+                                             'addi x11, x12, -1', 'addi x11, x12, 0']
+    assert variants[0].inputs == ['x10']
+    for malformed in ('d in 1', 'a, a in (1, 2)', 'a, b in (1, 2), (3)', 'a, b in 1, 2'):
+        try:
+            prop.add_operands(malformed)
+        except ValueError:
+            continue
+        raise AssertionError(f'accepted malformed operands: {malformed}')
+
+
 def check_operand_mutations(directory):
     from property_invalid import Accepted, cases, check
 
@@ -172,6 +190,7 @@ def check_operand_mutations(directory):
 
 def main():
     check_streams()
+    check_operand_rows()
     check_domains()
     check_audit()
     from property_fp import evaluate

@@ -76,12 +76,25 @@ class Property:
     def registers(self):
         return self.inputs + ([self.memory] if self.memory else [])
 
+    def add_operands(self, value):
+        """One domain per line. Names on the same line vary together."""
+        names, sep, values = value.partition(' in ')
+        group = tuple(name.strip() for name in names.split(','))
+        if (not sep or not all(re.fullmatch(r'[A-Za-z_]\w*', n) for n in group)
+                or len(set(group)) != len(group) or any(set(group) & set(old) for old in self.operands)):
+            raise ValueError('expected distinct @operand names followed by in')
+        row = r'-?\w+' if len(group) == 1 else r'\(' + r', *'.join([r'-?\w+'] * len(group)) + r'\)'
+        if not re.fullmatch(row + '(?:, *' + row + ')*', values):
+            raise ValueError('expected one value per @operand name in each row')
+        self.operands[group] = [tuple(re.findall(r'-?\w+', v)) for v in re.findall(row, values)]
+
     def variants(self):
         if not self.operands:
             yield self
             return
-        for choices in itertools.product(*self.operands.values()):
-            bindings = dict(zip(self.operands, choices))
+        for rows in itertools.product(*self.operands.values()):
+            choices = tuple(itertools.chain.from_iterable(rows))
+            bindings = dict(zip(itertools.chain.from_iterable(self.operands), choices, strict=True))
             def expand(text):
                 return re.sub(r'\b\w+\b', lambda m: bindings.get(m[0], m[0]), text)
             def expressions(nodes):
@@ -170,14 +183,11 @@ def declarations(path):
                     raise ValueError('expected @memory BASE [OFFSET]')
                 prop.memory = words[0]
                 if len(words) == 2:
-                    prop.offset = words[1] if words[1] in prop.operands else int(words[1], 0)
+                    prop.offset = words[1] if any(words[1] in group for group in prop.operands) else int(words[1], 0)
                 for guard in ('mem0', prop.words[-1]):
                     prop.ensure.append(ast.parse(f'{guard} == old({guard})', mode='eval').body)
             elif tag == '@operand':
-                m = re.fullmatch(r'(\w+) in (-?\w+(?:, *-?\w+)*)', value)
-                if not m or m[1] in prop.operands:
-                    raise ValueError('expected @operand NAME in VALUE, VALUE, ...')
-                prop.operands[m[1]] = [v.strip() for v in m[2].split(',')]
+                prop.add_operands(value)
             elif tag == '@setup':
                 if prop.when or prop.arch != 'x64' or value not in ('cf = 0', 'cf = 1'):
                     raise ValueError('expected x64 carry setup before @when')

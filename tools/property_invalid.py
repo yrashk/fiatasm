@@ -19,6 +19,7 @@ class Case:
     reason: str
     extension: str = ''
     simpler: tuple = ()
+    expected: bytes = b""
 
 
 # Unquoted, unclassed names are numeric fields in these public patterns.
@@ -77,6 +78,8 @@ def native(isa, choices, lib):
                     args[m[0]] = registers[cls][index]
                 elif name.startswith('"'):
                     args[name] = name.strip('"')
+                elif name == 'imm' and op in ('lui', 'auipc'):
+                    args[name] = '4096'
                 elif name == 'imm' and op.startswith('c.'):
                     args[name] = '16'
                 else:
@@ -111,6 +114,18 @@ def native(isa, choices, lib):
 
 
 def overlaps():
+    # The short arm needs no temporary. The next width could overwrite a
+    # still-live source, including a register reached through a typed alias.
+    for op in ('add', 'sub', 'and', 'or', 'xor', 'cmp'):
+        stem = f'let tmp : reg = r11\n{op} tmp, '
+        yield Case('x64', stem + '2147483647', stem + '2147483648', 'requires r11')
+    for op in ('add x0, ', 'sub x0, ', 'cmp '):
+        stem = f'let tmp : reg = x17\n{op}tmp, '
+        yield Case('a64', stem + '4096', stem + '4097', 'requires x17')
+    for op in ('ldr', 'str'):
+        stem = f'{op} x0, [x16 + '
+        yield Case('a64', stem + '32760]', stem + '32768]', 'requires x16')
+    yield Case('a64', 'str x16, [x0 + 8]', 'str x16, [x0 + 32768]', 'overwrite x16')
     for op in ('ldr', 'str'):
         for mode, reg in [('pre', 'x'), ('post', 'x'), ('post', 'w'), ('b.post', 'w')]:
             name = op + ('b.post' if mode == 'b.post' else '.' + mode)
@@ -197,8 +212,85 @@ def regressions():
     yield Case('ebpf', 'ldxb r1, [r2 + 3]', 'ldxb r1, [r2 + r3]', IMM_ERROR)
 
 
+def bitfields():
+    for op in ('ubfx', 'sbfx', 'bfi'):
+        stem = f'{op} x0, x1, '
+        for start in (0, 1, 31, 63):
+            good = stem + f'{start}, {64-start}'
+            for width in (0, 65-start, 9223372036854775807):
+                yield Case('a64', good, stem + f'{start}, {width}', 'bitfield out of range')
+        for start in (-1, 64, 9223372036854775807):
+            yield Case('a64', stem + '63, 1', stem + f'{start}, 1', 'bitfield out of range')
+
+
+def upper_immediates():
+    for op in ('lui', 'auipc'):
+        stem = f'{op} x10, '
+        for good, bad in [(0, 1), (-4096, -1), (-2147483648, -2147487744), (4294963200, 4294967296)]:
+            yield Case('rv64', stem + str(good), stem + str(bad), 'upper immediate')
+
+
+def boundaries():
+    # Legal endpoints are also checked against the architectural fields.
+    def edges(isa, stem, low, high, encode, reason='assert failed'):
+        for good, bad in ((low, low - 1), (high, high + 1)):
+            yield Case(isa, stem + str(good), stem + str(bad), reason, expected=encode(good))
+
+    def word(v):
+        return v.to_bytes(4, 'little')
+
+    for op, function in [('addi', 0), ('slti', 2), ('sltiu', 3), ('xori', 4), ('ori', 6), ('andi', 7)]:
+        base = 0x13 | (10 << 7) | (function << 12) | (11 << 15)
+        yield from edges('rv64', f'{op} x10, x11, ', -2048, 2047,
+                         lambda v: word(base | ((v & 4095) << 20)))
+    for op, base in [('slli', 0x1013), ('srli', 0x5013), ('srai', 0x40005013)]:
+        for suffix, limit in [('', 63), ('w', 31)]:
+            yield from edges('rv64', f'{op}{suffix} x10, x11, ', 0, limit,
+                             lambda v: word(base | (8 if suffix else 0) | (10 << 7) | (11 << 15) | (v << 20)))
+    for op, base in [('lsl', 0xd3400000), ('lsr', 0xd3400000), ('asr', 0x93400000)]:
+        yield from edges('a64', f'{op} x0, x1, ', 0, 63,
+                         lambda v: word(base | 32 | (((-v if op == 'lsl' else v) & 63) << 16)
+                                        | ((63 - v if op == 'lsl' else 63) << 10)))
+    yield from edges('a64', 'svc ', 0, 65535, lambda v: word(0xd4000001 | (v << 5)))
+    for op, prefix in [('imul rax, rcx, ', '4869c1'), ('test rax, ', '48f7c0')]:
+        yield from edges('x64', op, -(1 << 31), (1 << 31) - 1,
+                         lambda v: bytes.fromhex(prefix) + word(v & 0xffffffff))
+    for op, opcode in [('add', 7), ('sub', 0x17), ('mul', 0x27), ('mov', 0xb7)]:
+        yield from edges('ebpf', f'{op} r1, ', -(1 << 31), (1 << 31) - 1,
+                         lambda v: bytes([opcode, 1, 0, 0]) + word(v & 0xffffffff))
+
+
+def wrong_classes():
+    # Each tuple describes a legal signature, a foreign register, and
+    # positions where immediate overloads diagnose a register themselves.
+    for isa, ops, regs, foreign, numeric in [
+        ('x64', 'add sub and or xor cmp test', ('rax', 'rcx'), ('xmm1', 'ax', 'dl'), {1}),
+        ('x64', 'addsd subsd mulsd divsd', ('xmm0', 'xmm1'), ('rax', 'ecx'), set()),
+        ('a64', 'add sub', ('x0', 'x1', 'x2'), ('w3', 'd2', 'f1'), {2}),
+        ('a64', 'and orr eor mul lslv lsrv asrv', ('x0', 'x1', 'x2'), ('w3', 'd2'), set()),
+        ('a64', 'fadd fsub fmul fdiv', ('d0', 'd1', 'd2'), ('x3', 'f3'), set()),
+        ('rv64', 'add sub and or xor mul sll srl sra', ('x10', 'x11', 'x12'), ('f1',), set()),
+        ('rv64', 'fadd.s fsub.s fmul.s fdiv.s', ('f1', 'f2', 'f3'), ('x1',), set()),
+    ]:
+        for op in ops.split():
+            good = op + ' ' + ', '.join(regs)
+            for i in range(len(regs)):
+                for bad in foreign:
+                    operands = list(regs)
+                    operands[i] = bad
+                    reason = IMM_ERROR if i in numeric else 'no rule: ' + op
+                    yield Case(isa, good, op + ' ' + ', '.join(operands), reason)
+    # eBPF has only one register class. A typed word with the same numeric
+    # value must not be allowed to stand in for a destination register.
+    for op in ('add', 'sub', 'mov', 'mul', 'and', 'xor', 'or'):
+        stem = f'let foreign : other = 1\n{op} '
+        yield Case('ebpf', stem + 'r1, r2', stem + 'foreign, r2', 'no rule: ' + op)
+
+
 def cases(lib, seed):
     yield from regressions()
+    yield from bitfields()
+    yield from upper_immediates()
     for isa in NATIVE:
         yield from native(isa, Choices(seed, [8]), lib)
     for mode in ('lsr', 'asr', 'typo'):
@@ -206,6 +298,8 @@ def cases(lib, seed):
     yield from overlaps()
     yield from wasm(lib)
     yield from other()
+    yield from wrong_classes()
+    yield from boundaries()
 
 
 class Accepted(ValueError):
@@ -223,6 +317,8 @@ def check(case, directory, lib, assembler):
         result = subprocess.run([assembler, source, output], capture_output=True, timeout=15)
         error = result.stderr.decode(errors='replace').strip()
         if valid and result.returncode == 0 and output.stat().st_size:
+            if case.expected and output.read_bytes() != case.expected:
+                raise ValueError(f"{statement} expected {case.expected.hex()}, got {output.read_bytes().hex()}")
             continue
         if not valid and result.returncode == 1 and case.reason in error:
             continue

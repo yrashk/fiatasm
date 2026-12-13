@@ -1324,6 +1324,13 @@ end
 @when add x0, x0, x1
 @ensure x0 == old(x0) + old(x1)
 @ensure x1 == old(x1)
+@property aliases_add
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when add dst, lhs, rhs
+@ensure dst == (old(lhs) + old(rhs))
 rule add d:reg, n:reg, m:reg => a.rrr 0x8B000000, d, n, m
 means d = n + m
 @from "Arm ARM A-profile, C6.2 SUB (shifted register)"
@@ -1332,6 +1339,13 @@ means d = n + m
 @when sub x0, x0, x1
 @ensure x0 == old(x0) - old(x1)
 @ensure x1 == old(x1)
+@property aliases_sub
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when sub dst, lhs, rhs
+@ensure dst == (old(lhs) - old(rhs))
 rule sub d:reg, n:reg, m:reg => a.rrr 0xCB000000, d, n, m
 means d = n - m
 @from "Arm ARM A-profile, C6.2 AND (shifted register)"
@@ -1340,6 +1354,13 @@ means d = n - m
 @when and x0, x0, x1
 @ensure x0 == old(x0) & old(x1)
 @ensure x1 == old(x1)
+@property aliases_and
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when and dst, lhs, rhs
+@ensure dst == (old(lhs) & old(rhs))
 rule and d:reg, n:reg, m:reg => a.rrr 0x8A000000, d, n, m
 means d = n & m
 @from "Arm ARM A-profile, C6.2 ORR (shifted register)"
@@ -1348,6 +1369,13 @@ means d = n & m
 @when orr x0, x0, x1
 @ensure x0 == old(x0) | old(x1)
 @ensure x1 == old(x1)
+@property aliases_orr
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when orr dst, lhs, rhs
+@ensure dst == (old(lhs) | old(rhs))
 rule orr d:reg, n:reg, m:reg => a.rrr 0xAA000000, d, n, m
 means d = n | m
 @from "Arm ARM A-profile, C6.2 EOR (shifted register)"
@@ -1356,6 +1384,13 @@ means d = n | m
 @when eor x0, x0, x1
 @ensure x0 == old(x0) ^ old(x1)
 @ensure x1 == old(x1)
+@property aliases_eor
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when eor dst, lhs, rhs
+@ensure dst == (old(lhs) ^ old(rhs))
 rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
 means d = n ^ m
 
@@ -1499,6 +1534,13 @@ end
 @when mul x0, x0, x1
 @ensure x0 == old(x0) * old(x1)
 @ensure x1 == old(x1)
+@property aliases_mul
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when mul dst, lhs, rhs
+@ensure dst == (old(lhs) * old(rhs))
 rule mul  d:reg, n:reg, m:reg => a.rrr 0x9B007C00, d, n, m
 means d = n * m
 @from "Arm ARM A-profile, C6.2 UDIV"
@@ -1591,6 +1633,15 @@ end
 @when cmp x0, x1
 @when cset.eq x2
 @ensure x2 == select(old(x0) ^ old(x1), 0, 1)
+@property chain_flags
+@given x0, x1, x2, x3
+@when cmp x0, x1
+@when add x2, x0, x1
+@when csel.lo x3, x2, x0
+@when csel.lt x0, x1, x2
+@ensure x2 == old(x0) + old(x1)
+@ensure x3 == select(sltu(old(x0), old(x1)), old(x0) + old(x1), old(x0))
+@ensure x0 == select(slt(old(x0), old(x1)), old(x1), old(x0) + old(x1))
 rule cmp  n:reg, m:reg => a.rrr 0xEB000000, 31, n, m
 means
     x = n
@@ -1719,10 +1770,15 @@ end
 @when ubfx x0, x1, 48, 16
 @ensure x0 == (old(x1) >> 48) & 65535
 @ensure x1 == old(x1)
+@property boundary_ubfx
+@given x0, x1
+@when ubfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule ubfx d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "ubfx bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"
     emit 4, 0xD3400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
 means d = lshr(n, lsb) & ((1 << width) - 1)
@@ -1733,10 +1789,15 @@ means d = lshr(n, lsb) & ((1 << width) - 1)
 @when sbfx x0, x1, 48, 16
 @ensure x0 == asr(old(x1), 48)
 @ensure x1 == old(x1)
+@property boundary_sbfx
+@given x0, x1
+@when sbfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule sbfx d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "sbfx bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"
     emit 4, 0x93400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
 end
 means d = sext(width, lshr(n, lsb))
@@ -1747,10 +1808,15 @@ means d = sext(width, lshr(n, lsb))
 @when bfi x0, x1, 48, 16
 @ensure x0 == (old(x0) & 0xffffffffffff) | (old(x1) << 48)
 @ensure x1 == old(x1)
+@property boundary_bfi
+@given x0, x1
+@when bfi x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
 rule bfi d:reg, n:reg, lsb, width
     a.require_imm lsb
     a.require_imm width
-    assert (lsb >= 0) & (width >= 1) & (lsb + width <= 64), "bfi bitfield out of range"
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"
     emit 4, 0xB3400000|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d
 end
 means

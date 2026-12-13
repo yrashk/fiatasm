@@ -948,6 +948,12 @@ end
 @given dst, src
 @when add dst, src
 @ensure dst == old(dst) + old(src)
+@property aliases_add
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when add dst, rhs
+@ensure dst == (old(dst) + old(rhs))
 rule add d:reg, s:reg => x.rr 0x01, s, d
 means
     a = d
@@ -967,6 +973,12 @@ end
 @when or rdi, rsi
 @ensure rdi == old(rdi) | old(rsi)
 @ensure rsi == old(rsi)
+@property aliases_or
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when or dst, rhs
+@ensure dst == (old(dst) | old(rhs))
 rule or  d:reg, s:reg => x.rr 0x09, s, d
 means
     a = d
@@ -986,6 +998,12 @@ end
 @when and rdi, rsi
 @ensure rdi == old(rdi) & old(rsi)
 @ensure rsi == old(rsi)
+@property aliases_and
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when and dst, rhs
+@ensure dst == (old(dst) & old(rhs))
 rule and d:reg, s:reg => x.rr 0x21, s, d
 means
     a = d
@@ -1005,6 +1023,12 @@ end
 @when sub rdi, rsi
 @ensure rdi == old(rdi) - old(rsi)
 @ensure rsi == old(rsi)
+@property aliases_sub
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when sub dst, rhs
+@ensure dst == (old(dst) - old(rhs))
 rule sub d:reg, s:reg => x.rr 0x29, s, d
 means
     a = d
@@ -1024,6 +1048,12 @@ end
 @when xor rdi, rsi
 @ensure rdi == old(rdi) ^ old(rsi)
 @ensure rsi == old(rsi)
+@property aliases_xor
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when xor dst, rhs
+@ensure dst == (old(dst) ^ old(rhs))
 rule xor d:reg, s:reg => x.rr 0x31, s, d
 means
     a = d
@@ -1043,6 +1073,15 @@ end
 @when cmp rax, rcx
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ old(rcx)) & 0xffffffffffffffff, 0, 1))
+@property chain_flags
+@given rax, rcx, rdx, r8
+@when cmp rax, rcx
+@when mov r8, rax
+@when setb dl
+@when setl al
+@ensure rax == (old(rax) & -256) | slt(old(rax), old(rcx))
+@ensure rdx == (old(rdx) & -256) | sltu(old(rax), old(rcx))
+@ensure r8 == old(rax)
 rule cmp d:reg, s:reg => x.rr 0x39, s, d
 means
     a = d
@@ -1183,6 +1222,12 @@ end
 @when imul rdi, rsi
 @ensure rdi == old(rdi) * old(rsi)
 @ensure rsi == old(rsi)
+@property aliases_imul
+@operand dst in rax, r8
+@operand rhs in rax, r9
+@given dst, rhs
+@when imul dst, rhs
+@ensure dst == (old(dst) * old(rhs))
 rule imul d:reg, s:reg => emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)
 means
     r = d * s

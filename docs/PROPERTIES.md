@@ -105,6 +105,19 @@ Use `@operand` to enumerate a finite list of assembly tokens. Every combination 
 
 Run all four with `--property x64.operand_add`. Replay a specific assignment with `--property x64.operand_add__r8_r9 --replay 1,2`. Shrinking keeps that operand assignment fixed.
 
+Names on the same `@operand` line vary together. Separate lines still form a Cartesian product. Consider an optimizer that fuses a copy and an addition.
+
+```fi
+@property copy_then_add
+@operand rhs, before in (r0, r1), (r1, r1), (r2, r2)
+@given r0, r1, r2
+@when mov r0, r1
+@when add r0, rhs
+@ensure r0 == old(r1) + old(before)
+```
+
+When the second instruction reads `r0`, the copy has already changed its value. The first row therefore pairs `r0` with the original value of `r1`. The second row tests the same sum through a different source register. The last row adds an independent value. Run the longer sequence with `python3 tools/property_check.py --property opt-x64.chain_add`. It also exercises a prior constant assignment and a second copy and addition.
+
 For a memory check, name the base register and the displacement to the first data word. This store writes eight bytes at the base plus eight.
 
 ```fi
@@ -222,6 +235,12 @@ The native sweep reads rule heads independently of their bodies. It skips legal 
 
 When adding a numeric capture, call the target's `require_imm` helper before encoding it in each arm. Register and literal overloads still win according to rule order. A bare register fails the check. An explicit arithmetic expression still evaluates as a number. For new operand constraints, add a pair in `tools/property_invalid.py` and run `make propertycheck-negative` to exercise the planted faults.
 
+The sweep also varies register classes one operand at a time. For fixed immediate fields it compares the bytes at both legal endpoints and requires rejection just outside them. Bitfield checks include widths large enough to overflow a signed sum. Fiat's RV64 `lui` and `auipc` take the **shifted** value, such as `4096` for a field of one. The low 12 bits must be zero.
+
+## Check encode and decode together
+
+Run `python3 spikes/operand_roundtrip.py` after building `fiat0`, `fiat` and `fiatm`, or use `make isa`. Each generated x64, AArch64 or RV64 instruction gets a fixed byte window. The decoder must return one instruction consuming that window. Reassembly must reproduce the bytes, even when the decoder chooses another spelling. This catches missing decoder entries. The separate assembler comparisons are still needed because the encoder and decoder could share a mistake.
+
 ## Require a property on each encoding
 
 The full run checks the [ISA manifests](isa/) before distributing work. It counts each public rule definition once, even if several definitions share a mnemonic. An operand matrix may give one definition many variants. Internal helpers, listed pseudo-instructions and rules that immediately reject an operand combination are exempt. A missing property fails the run with the definition's file and line. Use a focused replay while editing, then run the full suite to check coverage.
@@ -246,12 +265,12 @@ This Linux run used the default case count. A variant fixes an operand assignmen
 
 | Check | Count |
 | --- | ---: |
-| Property variants | 9,719 |
-| Generated and fixed cases | 296,810 |
-| Z3 checks of rule meanings | 1,788 |
+| Property variants | 9,887 |
+| Generated and fixed cases | 302,186 |
+| Z3 checks of rule meanings | 1,956 |
 | Z3 checks of vector models | 240 |
-| Optimizer variants | 146 |
-| Detected output mutations | 61,034 |
+| Optimizer variants | 188 |
+| Detected output mutations | 62,106 |
 | Lira lowering cases proved | 71,215 |
 
 The audit caught every output mutation it tried in this run. A mutation counts once per variant, field and tactic. See [the proof inventory](../STATUS.md#lira-lowering-verification) for assumptions and operand coverage.
