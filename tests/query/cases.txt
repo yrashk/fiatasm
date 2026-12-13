@@ -335,7 +335,7 @@ query means div@538325ea
 ---
 fiat-query 1
 means div@538325ea
-means div@538325ea lib/rv64.fi:509
+means div@538325ea lib/rv64.fi:511
   if (== b 0)
     set d (neg 1)
   else
@@ -352,7 +352,7 @@ query means beq@e2b5fb6e
 ---
 fiat-query 1
 means beq@e2b5fb6e
-means beq@e2b5fb6e lib/rv64.fi:873
+means beq@e2b5fb6e lib/rv64.fi:875
   if (== a b)
     pc t
   end

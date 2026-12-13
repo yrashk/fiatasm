@@ -189,6 +189,7 @@ end
 @ensure x10 == 0x12345000
 rule lui d:reg, imm
     rv.require_imm imm
+    assert ((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"
     rv.u 0x37, d, imm
 end
 means d = sext(32, imm & 0xFFFFF000)
@@ -201,6 +202,7 @@ means d = sext(32, imm & 0xFFFFF000)
 @ensure x10 == -8192
 rule auipc d:reg, imm
     rv.require_imm imm
+    assert ((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"
     rv.u 0x17, d, imm
 end
 means d = pc + sext(32, imm & 0xFFFFF000)

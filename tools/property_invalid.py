@@ -77,6 +77,8 @@ def native(isa, choices, lib):
                     args[m[0]] = registers[cls][index]
                 elif name.startswith('"'):
                     args[name] = name.strip('"')
+                elif name == 'imm' and op in ('lui', 'auipc'):
+                    args[name] = '4096'
                 elif name == 'imm' and op.startswith('c.'):
                     args[name] = '16'
                 else:
@@ -220,9 +222,17 @@ def bitfields():
             yield Case('a64', stem + '63, 1', stem + f'{start}, 1', 'bitfield out of range')
 
 
+def upper_immediates():
+    for op in ('lui', 'auipc'):
+        stem = f'{op} x10, '
+        for good, bad in [(0, 1), (-4096, -1), (-2147483648, -2147487744), (4294963200, 4294967296)]:
+            yield Case('rv64', stem + str(good), stem + str(bad), 'upper immediate')
+
+
 def cases(lib, seed):
     yield from regressions()
     yield from bitfields()
+    yield from upper_immediates()
     for isa in NATIVE:
         yield from native(isa, Choices(seed, [8]), lib)
     for mode in ('lsr', 'asr', 'typo'):
