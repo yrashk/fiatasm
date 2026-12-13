@@ -165,6 +165,14 @@ def main():
         shutil.copytree(LIB / 'gen', directory / 'gen')
         for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi'):
             shutil.copy(LIB / name, directory)
+        plant(directory, 'x64.control_mfence', 'rule mfence => emit 1, 0x0F, 0xAE, 0xF0',
+              'rule mfence => emit 1, 0x0F, 0xAE, 0xE8', 'encoding mismatch')
+        plant(directory, 'x64.control_ud2', 'rule ud2 => emit 1, 0x0F, 0x0B',
+              'rule ud2 => emit 1, 0xCC', 'encoding mismatch')
+        plant(directory, 'x64.control_push', '@when push rax',
+              '@when push rax\n@when pop rax', 'Z3 counterexample', 'plain: rsp ==')
+        plant(directory, 'rv64.control_jal', 'd = pc + 4\n    pc = t',
+              'd = pc + 2\n    pc = t', 'Z3 counterexample', 'means: x10 ==')
         # Machine and meaning agree on addition. A wrong oracle must still fail.
         plant(directory, 'x64.extra_addsd', 'fp_add(64, 0, old(rax), old(rcx))',
               'fp_sub(64, 0, old(rax), old(rcx))', 'plain: fp_canon', 'means: fp_canon')

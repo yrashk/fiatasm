@@ -1061,11 +1061,165 @@ def sampled_integer(arch, head):
     return []
 
 
+# llvm-mc -triple aarch64 -mattr=+v8.7a,+cssc -show-encoding.
+# Assemble once with all registers zero, then set each to one to locate its
+# field. Keep the fixtures independent of the Arm XML used by the encoder.
+ARM_REGISTER_WORDS = {
+    'abs_w': (0x5ac02000, (0, 5)),
+    'abs': (0xdac02000, (0, 5)),
+    'autda': (0xdac11800, (0, 5)),
+    'autdza': (0xdac13be0, (0,)),
+    'autdb': (0xdac11c00, (0, 5)),
+    'autdzb': (0xdac13fe0, (0,)),
+    'autia': (0xdac11000, (0, 5)),
+    'autiza': (0xdac133e0, (0,)),
+    'autia1716': (0xd503219f, ()),
+    'autiasp': (0xd50323bf, ()),
+    'autiaz': (0xd503239f, ()),
+    'autib': (0xdac11400, (0, 5)),
+    'autizb': (0xdac137e0, (0,)),
+    'autib1716': (0xd50321df, ()),
+    'autibsp': (0xd50323ff, ()),
+    'autibz': (0xd50323df, ()),
+    'blraaz': (0xd63f081f, (5,)),
+    'blraa': (0xd73f0800, (5, 0)),
+    'blrabz': (0xd63f0c1f, (5,)),
+    'blrab': (0xd73f0c00, (5, 0)),
+    'braaz': (0xd61f081f, (5,)),
+    'braa': (0xd71f0800, (5, 0)),
+    'brabz': (0xd61f0c1f, (5,)),
+    'brab': (0xd71f0c00, (5, 0)),
+    'cnt_w': (0x5ac01c00, (0, 5)),
+    'cnt': (0xdac01c00, (0, 5)),
+    'ctz_w': (0x5ac01800, (0, 5)),
+    'ctz': (0xdac01800, (0, 5)),
+    'eretaa': (0xd69f0bff, ()),
+    'eretab': (0xd69f0fff, ()),
+    'pacda': (0xdac10800, (0, 5)),
+    'pacdza': (0xdac12be0, (0,)),
+    'pacdb': (0xdac10c00, (0, 5)),
+    'pacdzb': (0xdac12fe0, (0,)),
+    'pacia': (0xdac10000, (0, 5)),
+    'paciza': (0xdac123e0, (0,)),
+    'pacia1716': (0xd503211f, ()),
+    'paciasp': (0xd503233f, ()),
+    'paciaz': (0xd503231f, ()),
+    'pacib': (0xdac10400, (0, 5)),
+    'pacizb': (0xdac127e0, (0,)),
+    'pacib1716': (0xd503215f, ()),
+    'pacibsp': (0xd503237f, ()),
+    'pacibz': (0xd503235f, ()),
+    'retaa': (0xd65f0bff, ()),
+    'retab': (0xd65f0fff, ()),
+    'smax_w': (0x1ac06000, (0, 5, 16)),
+    'smax': (0x9ac06000, (0, 5, 16)),
+    'smin_w': (0x1ac06800, (0, 5, 16)),
+    'smin': (0x9ac06800, (0, 5, 16)),
+    'umax_w': (0x1ac06400, (0, 5, 16)),
+    'umax': (0x9ac06400, (0, 5, 16)),
+    'umin_w': (0x1ac06c00, (0, 5, 16)),
+    'umin': (0x9ac06c00, (0, 5, 16)),
+    'xpacd': (0xdac147e0, (0,)),
+    'xpaci': (0xdac143e0, (0,)),
+    'xpaclri': (0xd50320ff, ()),
+    'wfet': (0xd5031000, (0,)),
+    'wfit': (0xd5031020, (0,)),
+}
+
+
+def arm_word_property(head):
+    op = head.split()[0]
+    cls = 'wreg' if ':wreg' in head else 'reg'
+    key = op + ('_w' if cls == 'wreg' else '')
+    if key not in ARM_REGISTER_WORDS:
+        return []
+    base, shifts = ARM_REGISTER_WORDS[key]
+    names = 'abc'[:len(shifts)]
+    lines = [f'@property encoding_{key} bytes']
+    if names:
+        lines.append('@given ' + ', '.join(f'{n}:u8' for n in names))
+    lines.extend(f'@when let .{n} : {cls} = {n} & 31' for n in names)
+    stmt = op + (' ' + ', '.join('.'+n for n in names) if names else '')
+    expected = [f'{base:#x}', *(f'((old({n}) & 31) << {shift})' for n, shift in zip(names, shifts))]
+    return lines + [f'@when {stmt}', '@ensure size == 4', '@ensure word(0) == ' + ' | '.join(expected)]
+
+
+def control_properties(arch, head):
+    op = head.split()[0]
+    if arch == 'a64' and (encoding := arm_word_property(head)):
+        return encoding
+    # Independent little-endian fixtures from llvm-mc -show-encoding.
+    fixed = {
+        'a64': {
+            'clrex imm': ('clrex 5', '5f3503d5'), 'csdb': ('csdb', '9f2203d5'),
+            'dgh': ('dgh', 'df2003d5'), 'dmb opt': ('dmb 11', 'bf3b03d5'),
+            'dsb opt': ('dsb 15', '9f3f03d5'), 'esb': ('esb', '1f2203d5'),
+            'hint imm': ('hint 1', '3f2003d5'), 'isb opt': ('isb 15', 'df3f03d5'),
+            'sb': ('sb', 'ff3003d5'), 'sev': ('sev', '9f2003d5'),
+            'sevl': ('sevl', 'bf2003d5'), 'yield': ('yield', '3f2003d5'),
+            'wfe': ('wfe', '5f2003d5'), 'wfi': ('wfi', '7f2003d5'),
+            'brk imm': ('brk 37', 'a00420d4', 'brk'), 'udf imm': ('udf 37', '25000000', 'illegal'),
+            'dcps1 imm': ('dcps1 37', 'a104a0d4', 'illegal'), 'dcps2 imm': ('dcps2 37', 'a204a0d4', 'illegal'),
+            'dcps3 imm': ('dcps3 37', 'a304a0d4', 'illegal'), 'hlt imm': ('hlt 37', 'a00440d4', 'illegal'),
+            'hvc imm': ('hvc 37', 'a20400d4', 'illegal'), 'smc imm': ('smc 37', 'a30400d4', 'illegal'),
+            'drps': ('drps', 'e003bfd6', 'illegal'), 'eret': ('eret', 'e0039fd6', 'illegal'),
+        },
+        'rv64': {
+            'fence': ('fence', '0f00f00f'), 'fence pred, succ': ('fence 3, 1', '0f001003'),
+            'fence.i': ('fence.i', '0f100000'), 'c.nop': ('c.nop', '0100'),
+            'ebreak': ('ebreak', '73001000', 'ebreak'), 'c.ebreak': ('c.ebreak', '0290', 'ebreak'),
+        },
+    }
+    if head in fixed.get(arch, {}):
+        stmt, code, *trap = fixed[arch][head]
+        reg = 'x0' if arch == 'a64' else 'x10'
+        name = op.replace('.', '_') + ('_fields' if 'pred' in head else '')
+        return [f'@property control_{name} {arch}', f'@given {reg}', f'@encoding {code}',
+                f'@when {stmt}', f'@trap {trap[0]}' if trap else f'@ensure {reg} == old({reg})']
+    if arch == 'rv64' and op in ('c.lwsp', 'c.ldsp', 'c.swsp', 'c.sdsp'):
+        tag = f'@property control_{op.replace(".", "_")} rv64'
+        lines = [tag, '@given x10', '@memory x2 16', f'@when {op} x10, 16']
+        if op[2] == 'l':
+            expr = 'asr(old(mem1) << 32, 32)' if op == 'c.lwsp' else 'old(mem1)'
+            return lines + [f'@ensure x10 == {expr}']
+        expr = '(old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)' if op == 'c.swsp' else 'old(x10)'
+        return lines + [f'@ensure mem1 == {expr}']
+    if arch == 'rv64' and op == 'c.addi16sp':
+        return ['@property control_c_addi16sp rv64', '@given x10', '@memory x2',
+                '@when c.addi16sp -32', '@ensure x2 == old(x2) - 32']
+    if arch == 'rv64' and op == 'c.addi4spn':
+        return ['@property control_c_addi4spn rv64', '@given x10', '@memory x2',
+                '@when c.addi4spn x10, 508', '@when sub x10, x10, x2', '@ensure x10 == 508']
+    if arch == 'x64' and op == 'leave':
+        return ['@property control_leave x64', '@given rax', '@memory rsp 8',
+                '@when mov rbp, rsp', '@when add rbp, 8', '@when leave', '@when mov rax, rbp',
+                '@ensure rax == old(mem1)', '@ensure rsp == old(rsp) + 16']
+    if arch == 'rv64' and op == 'c.jr':
+        return ['@property control_c_jr rv64', '@given x10', '@exit always via x5',
+                '@when c.jr x5', '@ensure taken == 1']
+    if arch == 'rv64' and op == 'c.jalr':
+        return ['@property control_c_jalr rv64', '@given x1', '@relative x1', '@exit always via x5',
+                '@when c.jalr x5', '@ensure taken == 1', '@ensure x1 == 2']
+    if arch == 'rv64' and op == 'c.j':
+        return ['@property control_c_j rv64', '@given x10', '@exit always',
+                '@when c.j taken - $', '@ensure taken == 1']
+    if arch == 'a64' and op in ('axflag', 'xaflag'):
+        # RMIF seeds NZCV from the low nibble. Read N and V independently via CSINC.
+        z, c, v = '(old(x0) >> 2 & 1)', '(old(x0) >> 1 & 1)', '(old(x0) & 1)'
+        bits = ('0', f'{z} | {v}', f'{c} & (1 - {v})', '0') if op == 'axflag' else (
+            f'1 - ({z} | {c})', f'{z} & {c}', f'{z} | {c}', f'{z} & (1 - {c})')
+        return [f'@property control_{op} a64', '@given x0, x1, x2, x3, x4',
+                '@when rmif x0, 0, 15', f'@when {op}', '@when csinc x1, xzr, xzr, 5',
+                '@when cset.eq x2', '@when cset.hs x3', '@when csinc x4, xzr, xzr, 7',
+                *[f'@ensure x{i} == {bit}' for i, bit in enumerate(bits, 1)]]
+    return []
+
+
 def integer_properties(arch, head):
     """Keep the oracle independent of the meaning and encoding tables."""
     if '[' in head:
         return memory_properties(arch, head)
-    numeric = sampled_integer(arch, head) or numeric_properties(arch, head)
+    numeric = control_properties(arch, head) or sampled_integer(arch, head) or numeric_properties(arch, head)
     if numeric:
         return numeric
     op = head.split()[0]

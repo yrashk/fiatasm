@@ -10,6 +10,13 @@
 ; ---- A64 Base Integer, Multiply-Add, CRC32 & LSE Atomics ----
 
 @from "Arm ARM (A64 XML 2023-12), ABS (ABS_32_dp_1src)"
+@property encoding_abs_w bytes
+@given a:u8, b:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when abs .a, .b
+@ensure size == 4
+@ensure word(0) == 0x5ac02000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule abs d:wreg, n:wreg => emit 4, 0x5AC02000 | d | (n << 5)
 means
     x = sext(32, n)
@@ -20,6 +27,13 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), ABS (ABS_64_dp_1src)"
+@property encoding_abs bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when abs .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac02000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule abs d:reg, n:reg => emit 4, 0xDAC02000 | d | (n << 5)
 means
     x = n
@@ -164,6 +178,13 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDA_64P_dp_1src)"
+@property encoding_autda bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when autda .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac11800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule autda d:reg, n:reg => emit 4, 0xDAC11800 | d | (n << 5)
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -172,6 +193,12 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDZA_64Z_dp_1src)"
+@property encoding_autdza bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when autdza .a
+@ensure size == 4
+@ensure word(0) == 0xdac13be0 | ((old(a) & 31) << 0)
 rule autdza d:reg => emit 4, 0xDAC13BE0 | d
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -180,6 +207,13 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDB_64P_dp_1src)"
+@property encoding_autdb bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when autdb .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac11c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule autdb d:reg, n:reg => emit 4, 0xDAC11C00 | d | (n << 5)
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -188,6 +222,12 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTDB (AUTDZB_64Z_dp_1src)"
+@property encoding_autdzb bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when autdzb .a
+@ensure size == 4
+@ensure word(0) == 0xdac13fe0 | ((old(a) & 31) << 0)
 rule autdzb d:reg => emit 4, 0xDAC13FE0 | d
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -196,6 +236,13 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA_64P_dp_1src)"
+@property encoding_autia bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when autia .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac11000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule autia d:reg, n:reg => emit 4, 0xDAC11000 | d | (n << 5)
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -204,6 +251,12 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIZA_64Z_dp_1src)"
+@property encoding_autiza bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when autiza .a
+@ensure size == 4
+@ensure word(0) == 0xdac133e0 | ((old(a) & 31) << 0)
 rule autiza d:reg => emit 4, 0xDAC133E0 | d
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -212,6 +265,10 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIA1716_HI_hints)"
+@property encoding_autia1716 bytes
+@when autia1716
+@ensure size == 4
+@ensure word(0) == 0xd503219f
 rule autia1716 => emit 4, 0xD503219F
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -220,6 +277,10 @@ means
     x17 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIASP_HI_hints)"
+@property encoding_autiasp bytes
+@when autiasp
+@ensure size == 4
+@ensure word(0) == 0xd50323bf
 rule autiasp => emit 4, 0xD50323BF
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -228,6 +289,10 @@ means
     x30 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIA (AUTIAZ_HI_hints)"
+@property encoding_autiaz bytes
+@when autiaz
+@ensure size == 4
+@ensure word(0) == 0xd503239f
 rule autiaz => emit 4, 0xD503239F
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -236,6 +301,13 @@ means
     x30 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB_64P_dp_1src)"
+@property encoding_autib bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when autib .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac11400 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule autib d:reg, n:reg => emit 4, 0xDAC11400 | d | (n << 5)
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -244,6 +316,12 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIZB_64Z_dp_1src)"
+@property encoding_autizb bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when autizb .a
+@ensure size == 4
+@ensure word(0) == 0xdac137e0 | ((old(a) & 31) << 0)
 rule autizb d:reg => emit 4, 0xDAC137E0 | d
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -252,6 +330,10 @@ means
     d = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIB1716_HI_hints)"
+@property encoding_autib1716 bytes
+@when autib1716
+@ensure size == 4
+@ensure word(0) == 0xd50321df
 rule autib1716 => emit 4, 0xD50321DF
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -260,6 +342,10 @@ means
     x17 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBSP_HI_hints)"
+@property encoding_autibsp bytes
+@when autibsp
+@ensure size == 4
+@ensure word(0) == 0xd50323ff
 rule autibsp => emit 4, 0xD50323FF
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -268,6 +354,10 @@ means
     x30 = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), AUTIB (AUTIBZ_HI_hints)"
+@property encoding_autibz bytes
+@when autibz
+@ensure size == 4
+@ensure word(0) == 0xd50323df
 rule autibz => emit 4, 0xD50323DF
 means
     if undefined & 1        ; FEAT_FPAC: a failed authentication faults
@@ -366,39 +456,91 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAAZ_64_branch_reg)"
+@property encoding_blraaz bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when blraaz .a
+@ensure size == 4
+@ensure word(0) == 0xd63f081f | ((old(a) & 31) << 5)
 rule blraaz n:reg => emit 4, 0xD63F081F | (n << 5)
 means
     x30 = pc.next
     pc = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAA_64P_branch_reg)"
+@property encoding_blraa bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when blraa .a, .b
+@ensure size == 4
+@ensure word(0) == 0xd73f0800 | ((old(a) & 31) << 5) | ((old(b) & 31) << 0)
 rule blraa n:reg, m:reg => emit 4, 0xD73F0800 | (n << 5) | m
 means
     x30 = pc.next
     pc = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRABZ_64_branch_reg)"
+@property encoding_blrabz bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when blrabz .a
+@ensure size == 4
+@ensure word(0) == 0xd63f0c1f | ((old(a) & 31) << 5)
 rule blrabz n:reg => emit 4, 0xD63F0C1F | (n << 5)
 means
     x30 = pc.next
     pc = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAB_64P_branch_reg)"
+@property encoding_blrab bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when blrab .a, .b
+@ensure size == 4
+@ensure word(0) == 0xd73f0c00 | ((old(a) & 31) << 5) | ((old(b) & 31) << 0)
 rule blrab n:reg, m:reg => emit 4, 0xD73F0C00 | (n << 5) | m
 means
     x30 = pc.next
     pc = undefined
 end
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAAZ_64_branch_reg)"
+@property encoding_braaz bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when braaz .a
+@ensure size == 4
+@ensure word(0) == 0xd61f081f | ((old(a) & 31) << 5)
 rule braaz n:reg => emit 4, 0xD61F081F | (n << 5)
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAA_64P_branch_reg)"
+@property encoding_braa bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when braa .a, .b
+@ensure size == 4
+@ensure word(0) == 0xd71f0800 | ((old(a) & 31) << 5) | ((old(b) & 31) << 0)
 rule braa n:reg, m:reg => emit 4, 0xD71F0800 | (n << 5) | m
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRABZ_64_branch_reg)"
+@property encoding_brabz bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when brabz .a
+@ensure size == 4
+@ensure word(0) == 0xd61f0c1f | ((old(a) & 31) << 5)
 rule brabz n:reg => emit 4, 0xD61F0C1F | (n << 5)
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAB_64P_branch_reg)"
+@property encoding_brab bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when brab .a, .b
+@ensure size == 4
+@ensure word(0) == 0xd71f0c00 | ((old(a) & 31) << 5) | ((old(b) & 31) << 0)
 rule brab n:reg, m:reg => emit 4, 0xD71F0C00 | (n << 5) | m
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), CAS (CAS_C32_comswap)"
@@ -1150,9 +1292,23 @@ means
     d = clz(lshr(y, 1)) - 1
 end
 @from "Arm ARM (A64 XML 2023-12), CNT (CNT_32_dp_1src)"
+@property encoding_cnt_w bytes
+@given a:u8, b:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when cnt .a, .b
+@ensure size == 4
+@ensure word(0) == 0x5ac01c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule cnt d:wreg, n:wreg => emit 4, 0x5AC01C00 | d | (n << 5)
 means d = cpop(n)
 @from "Arm ARM (A64 XML 2023-12), CNT (CNT_64_dp_1src)"
+@property encoding_cnt bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when cnt .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac01c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule cnt d:reg, n:reg => emit 4, 0xDAC01C00 | d | (n << 5)
 means d = cpop(n)
 @from "Arm ARM (A64 XML 2023-12), CRC32 (CRC32B_32C_dp_2src)"
@@ -1380,9 +1536,23 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_32_dp_1src)"
+@property encoding_ctz_w bytes
+@given a:u8, b:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when ctz .a, .b
+@ensure size == 4
+@ensure word(0) == 0x5ac01800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule ctz d:wreg, n:wreg => emit 4, 0x5AC01800 | d | (n << 5)
 means d = ctz(n | 0x100000000)
 @from "Arm ARM (A64 XML 2023-12), CTZ (CTZ_64_dp_1src)"
+@property encoding_ctz bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when ctz .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac01800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule ctz d:reg, n:reg => emit 4, 0xDAC01800 | d | (n << 5)
 means d = ctz(n)
 @from "Arm ARM (A64 XML 2023-12), EON (EON_32_log_shift)"
@@ -1408,9 +1578,17 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), ERETA (ERETAA_64E_branch_reg)"
+@property encoding_eretaa bytes
+@when eretaa
+@ensure size == 4
+@ensure word(0) == 0xd69f0bff
 rule eretaa => emit 4, 0xD69F0BFF
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ERETA (ERETAB_64E_branch_reg)"
+@property encoding_eretab bytes
+@when eretab
+@ensure size == 4
+@ensure word(0) == 0xd69f0fff
 rule eretab => emit 4, 0xD69F0FFF
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), LDADD (LDADD_32_memop)"
@@ -5310,51 +5488,135 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), PACDA (PACDA_64P_dp_1src)"
+@property encoding_pacda bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when pacda .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac10800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule pacda d:reg, n:reg => emit 4, 0xDAC10800 | d | (n << 5)
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDA (PACDZA_64Z_dp_1src)"
+@property encoding_pacdza bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when pacdza .a
+@ensure size == 4
+@ensure word(0) == 0xdac12be0 | ((old(a) & 31) << 0)
 rule pacdza d:reg => emit 4, 0xDAC12BE0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDB (PACDB_64P_dp_1src)"
+@property encoding_pacdb bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when pacdb .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac10c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule pacdb d:reg, n:reg => emit 4, 0xDAC10C00 | d | (n << 5)
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACDB (PACDZB_64Z_dp_1src)"
+@property encoding_pacdzb bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when pacdzb .a
+@ensure size == 4
+@ensure word(0) == 0xdac12fe0 | ((old(a) & 31) << 0)
 rule pacdzb d:reg => emit 4, 0xDAC12FE0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIA_64P_dp_1src)"
+@property encoding_pacia bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when pacia .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac10000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule pacia d:reg, n:reg => emit 4, 0xDAC10000 | d | (n << 5)
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIZA_64Z_dp_1src)"
+@property encoding_paciza bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when paciza .a
+@ensure size == 4
+@ensure word(0) == 0xdac123e0 | ((old(a) & 31) << 0)
 rule paciza d:reg => emit 4, 0xDAC123E0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIA1716_HI_hints)"
+@property encoding_pacia1716 bytes
+@when pacia1716
+@ensure size == 4
+@ensure word(0) == 0xd503211f
 rule pacia1716 => emit 4, 0xD503211F
 means x17 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIASP_HI_hints)"
+@property encoding_paciasp bytes
+@when paciasp
+@ensure size == 4
+@ensure word(0) == 0xd503233f
 rule paciasp => emit 4, 0xD503233F
 means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIA (PACIAZ_HI_hints)"
+@property encoding_paciaz bytes
+@when paciaz
+@ensure size == 4
+@ensure word(0) == 0xd503231f
 rule paciaz => emit 4, 0xD503231F
 means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIB_64P_dp_1src)"
+@property encoding_pacib bytes
+@given a:u8, b:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when pacib .a, .b
+@ensure size == 4
+@ensure word(0) == 0xdac10400 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5)
 rule pacib d:reg, n:reg => emit 4, 0xDAC10400 | d | (n << 5)
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIZB_64Z_dp_1src)"
+@property encoding_pacizb bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when pacizb .a
+@ensure size == 4
+@ensure word(0) == 0xdac127e0 | ((old(a) & 31) << 0)
 rule pacizb d:reg => emit 4, 0xDAC127E0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIB1716_HI_hints)"
+@property encoding_pacib1716 bytes
+@when pacib1716
+@ensure size == 4
+@ensure word(0) == 0xd503215f
 rule pacib1716 => emit 4, 0xD503215F
 means x17 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIBSP_HI_hints)"
+@property encoding_pacibsp bytes
+@when pacibsp
+@ensure size == 4
+@ensure word(0) == 0xd503237f
 rule pacibsp => emit 4, 0xD503237F
 means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), PACIB (PACIBZ_HI_hints)"
+@property encoding_pacibz bytes
+@when pacibz
+@ensure size == 4
+@ensure word(0) == 0xd503235f
 rule pacibz => emit 4, 0xD503235F
 means x30 = undefined
 @from "Arm ARM (A64 XML 2023-12), RETA (RETAA_64E_branch_reg)"
+@property encoding_retaa bytes
+@when retaa
+@ensure size == 4
+@ensure word(0) == 0xd65f0bff
 rule retaa => emit 4, 0xD65F0BFF
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), RETA (RETAB_64E_branch_reg)"
+@property encoding_retab bytes
+@when retab
+@ensure size == 4
+@ensure word(0) == 0xd65f0fff
 rule retab => emit 4, 0xD65F0FFF
 means pc = undefined
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_32_dp_1src)"
@@ -5557,6 +5819,14 @@ end
 rule smaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9B200000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a + sext(32, n) * sext(32, m)
 @from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_32_dp_2src)"
+@property encoding_smax_w bytes
+@given a:u8, b:u8, c:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when let .c : wreg = c & 31
+@when smax .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x1ac06000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule smax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06000 | d | (n << 5) | (m << 16)
 means
     if sext(32, n) < sext(32, m)
@@ -5566,6 +5836,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SMAX_reg (SMAX_64_dp_2src)"
+@property encoding_smax bytes
+@given a:u8, b:u8, c:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when let .c : reg = c & 31
+@when smax .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x9ac06000 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule smax d:reg, n:reg, m:reg => emit 4, 0x9AC06000 | d | (n << 5) | (m << 16)
 means
     if n < m
@@ -5575,6 +5853,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_32_dp_2src)"
+@property encoding_smin_w bytes
+@given a:u8, b:u8, c:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when let .c : wreg = c & 31
+@when smin .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x1ac06800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule smin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06800 | d | (n << 5) | (m << 16)
 means
     if sext(32, n) < sext(32, m)
@@ -5584,6 +5870,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SMIN_reg (SMIN_64_dp_2src)"
+@property encoding_smin bytes
+@given a:u8, b:u8, c:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when let .c : reg = c & 31
+@when smin .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x9ac06800 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule smin d:reg, n:reg, m:reg => emit 4, 0x9AC06800 | d | (n << 5) | (m << 16)
 means
     if n < m
@@ -6560,6 +6854,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UDF_perm_undef (UDF_only_perm_undef)"
+@property control_udf a64
+@given x0
+@encoding 25000000
+@when udf 37
+@trap illegal
 rule udf imm
     assert imm >= 0
     assert imm < 65536
@@ -6574,6 +6873,14 @@ means trap "illegal"
 rule umaddl d:reg, n:wreg, m:wreg, a:reg => emit 4, 0x9BA00000 | d | (n << 5) | (m << 16) | (a << 10)
 means d = a + n * m
 @from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_32_dp_2src)"
+@property encoding_umax_w bytes
+@given a:u8, b:u8, c:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when let .c : wreg = c & 31
+@when umax .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x1ac06400 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule umax d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06400 | d | (n << 5) | (m << 16)
 means
     if ult(n, m)
@@ -6583,6 +6890,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UMAX_reg (UMAX_64_dp_2src)"
+@property encoding_umax bytes
+@given a:u8, b:u8, c:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when let .c : reg = c & 31
+@when umax .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x9ac06400 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule umax d:reg, n:reg, m:reg => emit 4, 0x9AC06400 | d | (n << 5) | (m << 16)
 means
     if ult(n, m)
@@ -6592,6 +6907,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_32_dp_2src)"
+@property encoding_umin_w bytes
+@given a:u8, b:u8, c:u8
+@when let .a : wreg = a & 31
+@when let .b : wreg = b & 31
+@when let .c : wreg = c & 31
+@when umin .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x1ac06c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule umin d:wreg, n:wreg, m:wreg => emit 4, 0x1AC06C00 | d | (n << 5) | (m << 16)
 means
     if ult(n, m)
@@ -6601,6 +6924,14 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UMIN_reg (UMIN_64_dp_2src)"
+@property encoding_umin bytes
+@given a:u8, b:u8, c:u8
+@when let .a : reg = a & 31
+@when let .b : reg = b & 31
+@when let .c : reg = c & 31
+@when umin .a, .b, .c
+@ensure size == 4
+@ensure word(0) == 0x9ac06c00 | ((old(a) & 31) << 0) | ((old(b) & 31) << 5) | ((old(c) & 31) << 16)
 rule umin d:reg, n:reg, m:reg => emit 4, 0x9AC06C00 | d | (n << 5) | (m << 16)
 means
     if ult(n, m)
@@ -6624,12 +6955,28 @@ means d = a - n * m
 rule umulh d:reg, n:reg, m:reg => emit 4, 0x9BC07C00 | d | (n << 5) | (m << 16)
 means d = mulhu(n, m)
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACD_64Z_dp_1src)"
+@property encoding_xpacd bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when xpacd .a
+@ensure size == 4
+@ensure word(0) == 0xdac147e0 | ((old(a) & 31) << 0)
 rule xpacd d:reg => emit 4, 0xDAC147E0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACI_64Z_dp_1src)"
+@property encoding_xpaci bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when xpaci .a
+@ensure size == 4
+@ensure word(0) == 0xdac143e0 | ((old(a) & 31) << 0)
 rule xpaci d:reg => emit 4, 0xDAC143E0 | d
 means d = undefined
 @from "Arm ARM (A64 XML 2023-12), XPAC (XPACLRI_HI_hints)"
+@property encoding_xpaclri bytes
+@when xpaclri
+@ensure size == 4
+@ensure word(0) == 0xd50320ff
 rule xpaclri => emit 4, 0xD50320FF
 means x30 = undefined
 
@@ -8208,6 +8555,18 @@ means d = i2f(64, n, 64, 0, 0)
 ; ---- A64 System, Hint & Exception Instructions ----
 
 @from "Arm ARM (A64 XML 2023-12), AXFLAG (AXFLAG_M_pstate)"
+@property control_axflag a64
+@given x0, x1, x2, x3, x4
+@when rmif x0, 0, 15
+@when axflag
+@when csinc x1, xzr, xzr, 5
+@when cset.eq x2
+@when cset.hs x3
+@when csinc x4, xzr, xzr, 7
+@ensure x1 == 0
+@ensure x2 == (old(x0) >> 2 & 1) | (old(x0) & 1)
+@ensure x3 == (old(x0) >> 1 & 1) & (1 - (old(x0) & 1))
+@ensure x4 == 0
 rule axflag => emit 4, 0xD500405F
 means
     z = zf | vf
@@ -8218,6 +8577,11 @@ means
     vf = 0
 end
 @from "Arm ARM (A64 XML 2023-12), BRK (BRK_EX_exception)"
+@property control_brk a64
+@given x0
+@encoding a00420d4
+@when brk 37
+@trap brk
 rule brk imm
     assert imm >= 0
     assert imm < 65536
@@ -8234,6 +8598,11 @@ means trap "brk"
 rule cfinv => emit 4, 0xD500401F
 means cf = !cf
 @from "Arm ARM (A64 XML 2023-12), CLREX (CLREX_BN_barriers)"
+@property control_clrex a64
+@given x0
+@encoding 5f3503d5
+@when clrex 5
+@ensure x0 == old(x0)
 rule clrex imm
     assert imm >= 0
     assert imm < 16
@@ -8241,10 +8610,20 @@ rule clrex imm
 end
 means excl.valid = 0
 @from "Arm ARM (A64 XML 2023-12), CSDB (CSDB_HI_hints)"
+@property control_csdb a64
+@given x0
+@encoding 9f2203d5
+@when csdb
+@ensure x0 == old(x0)
 rule csdb => emit 4, 0xD503229F
 means
 end
 @from "Arm ARM (A64 XML 2023-12), DCPS1 (DCPS1_DC_exception)"
+@property control_dcps1 a64
+@given x0
+@encoding a104a0d4
+@when dcps1 37
+@trap illegal
 rule dcps1 imm
     assert imm >= 0
     assert imm < 65536
@@ -8252,6 +8631,11 @@ rule dcps1 imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DCPS2 (DCPS2_DC_exception)"
+@property control_dcps2 a64
+@given x0
+@encoding a204a0d4
+@when dcps2 37
+@trap illegal
 rule dcps2 imm
     assert imm >= 0
     assert imm < 65536
@@ -8259,6 +8643,11 @@ rule dcps2 imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DCPS3 (DCPS3_DC_exception)"
+@property control_dcps3 a64
+@given x0
+@encoding a304a0d4
+@when dcps3 37
+@trap illegal
 rule dcps3 imm
     assert imm >= 0
     assert imm < 65536
@@ -8266,10 +8655,20 @@ rule dcps3 imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DGH (DGH_HI_hints)"
+@property control_dgh a64
+@given x0
+@encoding df2003d5
+@when dgh
+@ensure x0 == old(x0)
 rule dgh => emit 4, 0xD50320DF
 means
 end
 @from "Arm ARM (A64 XML 2023-12), DMB (DMB_BO_barriers)"
+@property control_dmb a64
+@given x0
+@encoding bf3b03d5
+@when dmb 11
+@ensure x0 == old(x0)
 rule dmb opt
     assert opt >= 0
     assert opt < 16
@@ -8278,9 +8677,19 @@ end
 means
 end
 @from "Arm ARM (A64 XML 2023-12), DRPS (DRPS_64E_branch_reg)"
+@property control_drps a64
+@given x0
+@encoding e003bfd6
+@when drps
+@trap illegal
 rule drps => emit 4, 0xD6BF03E0
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), DSB (DSB_BO_barriers)"
+@property control_dsb a64
+@given x0
+@encoding 9f3f03d5
+@when dsb 15
+@ensure x0 == old(x0)
 rule dsb opt
     assert opt >= 0
     assert opt < 16
@@ -8289,13 +8698,28 @@ end
 means
 end
 @from "Arm ARM (A64 XML 2023-12), ERET (ERET_64E_branch_reg)"
+@property control_eret a64
+@given x0
+@encoding e0039fd6
+@when eret
+@trap illegal
 rule eret => emit 4, 0xD69F03E0
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ESB (ESB_HI_hints)"
+@property control_esb a64
+@given x0
+@encoding 1f2203d5
+@when esb
+@ensure x0 == old(x0)
 rule esb => emit 4, 0xD503221F
 means
 end
 @from "Arm ARM (A64 XML 2023-12), HINT (HINT_HM_hints)"
+@property control_hint a64
+@given x0
+@encoding 3f2003d5
+@when hint 1
+@ensure x0 == old(x0)
 rule hint imm
     assert imm >= 0
     assert imm < 128
@@ -8315,6 +8739,11 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), HLT (HLT_EX_exception)"
+@property control_hlt a64
+@given x0
+@encoding a00440d4
+@when hlt 37
+@trap illegal
 rule hlt imm
     assert imm >= 0
     assert imm < 65536
@@ -8322,6 +8751,11 @@ rule hlt imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), HVC (HVC_EX_exception)"
+@property control_hvc a64
+@given x0
+@encoding a20400d4
+@when hvc 37
+@trap illegal
 rule hvc imm
     assert imm >= 0
     assert imm < 65536
@@ -8329,6 +8763,11 @@ rule hvc imm
 end
 means trap "illegal"
 @from "Arm ARM (A64 XML 2023-12), ISB (ISB_BI_barriers)"
+@property control_isb a64
+@given x0
+@encoding df3f03d5
+@when isb 15
+@ensure x0 == old(x0)
 rule isb opt
     assert opt >= 0
     assert opt < 16
@@ -8365,18 +8804,38 @@ rule msr op0, op1, crn, crm, op2, t:reg
     emit 4, 0xD5100000 | (((op0 - 2) & 1) << 19) | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)
 end
 @from "Arm ARM (A64 XML 2023-12), SB (SB_only_barriers)"
+@property control_sb a64
+@given x0
+@encoding ff3003d5
+@when sb
+@ensure x0 == old(x0)
 rule sb => emit 4, 0xD50330FF
 means
 end
 @from "Arm ARM (A64 XML 2023-12), SEV (SEV_HI_hints)"
+@property control_sev a64
+@given x0
+@encoding 9f2003d5
+@when sev
+@ensure x0 == old(x0)
 rule sev => emit 4, 0xD503209F
 means
 end
 @from "Arm ARM (A64 XML 2023-12), SEVL (SEVL_HI_hints)"
+@property control_sevl a64
+@given x0
+@encoding bf2003d5
+@when sevl
+@ensure x0 == old(x0)
 rule sevl => emit 4, 0xD50320BF
 means
 end
 @from "Arm ARM (A64 XML 2023-12), SMC (SMC_EX_exception)"
+@property control_smc a64
+@given x0
+@encoding a30400d4
+@when smc 37
+@trap illegal
 rule smc imm
     assert imm >= 0
     assert imm < 65536
@@ -8408,22 +8867,56 @@ rule sysl t:reg, op1, crn, crm, op2
     emit 4, 0xD5280000 | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)
 end
 @from "Arm ARM (A64 XML 2023-12), WFE (WFE_HI_hints)"
+@property control_wfe a64
+@given x0
+@encoding 5f2003d5
+@when wfe
+@ensure x0 == old(x0)
 rule wfe => emit 4, 0xD503205F
 means
 end
 @from "Arm ARM (A64 XML 2023-12), WFET (WFET_only_systeminstrswithreg)"
+@property encoding_wfet bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when wfet .a
+@ensure size == 4
+@ensure word(0) == 0xd5031000 | ((old(a) & 31) << 0)
 rule wfet t:reg => emit 4, 0xD5031000 | t
 means
 end
 @from "Arm ARM (A64 XML 2023-12), WFI (WFI_HI_hints)"
+@property control_wfi a64
+@given x0
+@encoding 7f2003d5
+@when wfi
+@ensure x0 == old(x0)
 rule wfi => emit 4, 0xD503207F
 means
 end
 @from "Arm ARM (A64 XML 2023-12), WFIT (WFIT_only_systeminstrswithreg)"
+@property encoding_wfit bytes
+@given a:u8
+@when let .a : reg = a & 31
+@when wfit .a
+@ensure size == 4
+@ensure word(0) == 0xd5031020 | ((old(a) & 31) << 0)
 rule wfit t:reg => emit 4, 0xD5031020 | t
 means
 end
 @from "Arm ARM (A64 XML 2023-12), XAFLAG (XAFLAG_M_pstate)"
+@property control_xaflag a64
+@given x0, x1, x2, x3, x4
+@when rmif x0, 0, 15
+@when xaflag
+@when csinc x1, xzr, xzr, 5
+@when cset.eq x2
+@when cset.hs x3
+@when csinc x4, xzr, xzr, 7
+@ensure x1 == 1 - ((old(x0) >> 2 & 1) | (old(x0) >> 1 & 1))
+@ensure x2 == (old(x0) >> 2 & 1) & (old(x0) >> 1 & 1)
+@ensure x3 == (old(x0) >> 2 & 1) | (old(x0) >> 1 & 1)
+@ensure x4 == (old(x0) >> 2 & 1) & (1 - (old(x0) >> 1 & 1))
 rule xaflag => emit 4, 0xD500403F
 means
     n = !cf & !zf
@@ -8436,6 +8929,11 @@ means
     vf = v
 end
 @from "Arm ARM (A64 XML 2023-12), YIELD (YIELD_HI_hints)"
+@property control_yield a64
+@given x0
+@encoding 3f2003d5
+@when yield
+@ensure x0 == old(x0)
 rule yield => emit 4, 0xD503203F
 means
 end

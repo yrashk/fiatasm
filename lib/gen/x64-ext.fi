@@ -2437,6 +2437,15 @@ rule scasd => emit 1, 0xAF
 @from "Intel SDM Vol 2A–2B (SCASQ, Intel XED LONGMODE)"
 rule scasq => emit 1, 0x48, 0xAF
 @from "Intel SDM Vol 2A–2B (LEAVE, Intel XED BASE)"
+@property control_leave x64
+@given rax
+@memory rsp 8
+@when mov rbp, rsp
+@when add rbp, 8
+@when leave
+@when mov rax, rbp
+@ensure rax == old(mem1)
+@ensure rsp == old(rsp) + 16
 rule leave => emit 1, 0xC9
 means
     b = rbp

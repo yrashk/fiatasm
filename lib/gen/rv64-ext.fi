@@ -52,10 +52,20 @@ state frm : 3
 ; ---- RV64I Base Integer (remaining) (rv_i) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
+@property control_fence rv64
+@given x10
+@encoding 0f00f00f
+@when fence
+@ensure x10 == old(x10)
 rule fence => emit 4, 0x0000000F | (0xF << 24) | (0xF << 20)
 means
 end
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (FENCE, riscv-opcodes:rv_i)"
+@property control_fence_fields rv64
+@given x10
+@encoding 0f001003
+@when fence 3, 1
+@ensure x10 == old(x10)
 rule fence pred, succ
     assert pred >= 0
     assert pred < 16
@@ -66,6 +76,11 @@ end
 means
 end
 @from "RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I (EBREAK, riscv-opcodes:rv_i)"
+@property control_ebreak rv64
+@given x10
+@encoding 73001000
+@when ebreak
+@trap ebreak
 rule ebreak => emit 4, 0x00100073
 means trap "ebreak"
 
@@ -3037,6 +3052,11 @@ end
 ; ---- Zifencei (Instruction-Fetch Fence) (rv_zifencei) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §6 Zifencei (FENCE.I, riscv-opcodes:rv_zifencei)"
+@property control_fence_i rv64
+@given x10
+@encoding 0f100000
+@when fence.i
+@ensure x10 == old(x10)
 rule fence.i => emit 4, 0x0000100F
 means
 end
@@ -3480,6 +3500,12 @@ means d = s1 | (1 << n)
 ; ---- Compressed 16-bit Instructions (RV64C: rv_c + rv64_c) ----
 
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_addi4spn rv64
+@given x10
+@memory x2
+@when c.addi4spn x10, 508
+@when sub x10, x10, x2
+@ensure x10 == 508
 rule c.addi4spn d:reg, imm
     assert d >= 8
     assert d < 16
@@ -3528,6 +3554,11 @@ rule c.sw [s1:reg + imm], s2:reg
 end
 means store(4, s1 + imm, s2)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_nop rv64
+@given x10
+@encoding 0100
+@when c.nop
+@ensure x10 == old(x10)
 rule c.nop => emit 2, 0x0001
 means
 end
@@ -3557,6 +3588,11 @@ rule c.li d:reg, imm
 end
 means d = imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_addi16sp rv64
+@given x10
+@memory x2
+@when c.addi16sp -32
+@ensure x2 == old(x2) - 32
 rule c.addi16sp imm
     assert imm >= -512
     assert imm < 512
@@ -3645,6 +3681,11 @@ rule c.and d:reg, s2:reg
 end
 means d = d & s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_j rv64
+@given x10
+@exit always
+@when c.j taken - $
+@ensure taken == 1
 rule c.j off
     assert off >= -2048
     assert off < 2048
@@ -3691,6 +3732,11 @@ means
     end
 end
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_lwsp rv64
+@given x10
+@memory x2 16
+@when c.lwsp x10, 16
+@ensure x10 == asr(old(mem1) << 32, 32)
 rule c.lwsp d:reg, imm
     assert d != 0
     assert imm >= 0
@@ -3700,6 +3746,11 @@ rule c.lwsp d:reg, imm
 end
 means d = sext(32, load(4, x2 + imm))
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_jr rv64
+@given x10
+@exit always via x5
+@when c.jr x5
+@ensure taken == 1
 rule c.jr s1:reg
     assert s1 != 0
     emit 2, 0x8002 | (s1 << 7)
@@ -3717,9 +3768,21 @@ rule c.mv d:reg, s2:reg
 end
 means d = s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_ebreak rv64
+@given x10
+@encoding 0290
+@when c.ebreak
+@trap ebreak
 rule c.ebreak => emit 2, 0x9002
 means trap "ebreak"
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_jalr rv64
+@given x1
+@relative x1
+@exit always via x5
+@when c.jalr x5
+@ensure taken == 1
+@ensure x1 == 2
 rule c.jalr s1:reg
     assert s1 != 0
     emit 2, 0x9002 | (s1 << 7)
@@ -3741,6 +3804,11 @@ rule c.add d:reg, s2:reg
 end
 means d = d + s2
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv_c)"
+@property control_c_swsp rv64
+@given x10
+@memory x2 16
+@when c.swsp x10, 16
+@ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(x10) & 0xffffffff)
 rule c.swsp s2:reg, imm
     assert imm >= 0
     assert imm < 256
@@ -3863,6 +3931,11 @@ rule c.slli d:reg, imm
 end
 means d = d << imm
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+@property control_c_ldsp rv64
+@given x10
+@memory x2 16
+@when c.ldsp x10, 16
+@ensure x10 == old(mem1)
 rule c.ldsp d:reg, imm
     assert d != 0
     assert imm >= 0
@@ -3872,6 +3945,11 @@ rule c.ldsp d:reg, imm
 end
 means d = load(8, x2 + imm)
 @from "RISC-V Unprivileged Spec, Ch. 16 (C-extension, rv64_c)"
+@property control_c_sdsp rv64
+@given x10
+@memory x2 16
+@when c.sdsp x10, 16
+@ensure mem1 == old(x10)
 rule c.sdsp s2:reg, imm
     assert imm >= 0
     assert imm < 512

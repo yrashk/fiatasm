@@ -125,7 +125,13 @@ These checks compare final bytes and register values. The concrete meaning engin
 | --- | --- |
 | `@setup cf = 1` | Set x64 carry with STC before the sequence. Use 0 for CLC. |
 | `@exit taken` | End in a conditional branch to `taken`. Use `taken - $` for a relative displacement such as RV64 `c.beqz`. Assert `taken == 1` for the jump and 0 for fallthrough, or compare it with a predicate. The default run requires both outcomes. |
+| `@exit always` | Assert `taken == 1` for a direct jump. For an indirect jump, `@exit always via x5` initializes x5 with the guest target and the corresponding modeled address. AArch64 accepts x16 or x30. |
+| `@relative x10` | Compare the result with an offset from the instruction address. Use `origin` in the operand or `@relative x0 page` for AArch64 ADRP. |
+| `@encoding 0faef0` | Check one traced instruction against exact bytes in emission order before running the guest. For example, LFENCE and MFENCE both preserve registers but have different bytes. This checks the encoding and fallthrough, without testing ordering across threads. |
+| `@trap illegal` | Expect SIGILL on x64 or AArch64. Use `@trap brk` on AArch64 and `@trap ebreak` on RV64 for SIGTRAP. The meaning must raise the named trap. |
 | `@trap divide` | Expect one x64 instruction to raise SIGFPE in its own QEMU process and a divide trap in its meaning. There is no post-state assertion. |
+
+For stack operations, use the stack pointer as the memory base (`rsp`, `sp` or `x2`). The guest saves its stack pointer, installs the fixture, captures the updated pointer and restores the real stack before reporting. For x64 PUSH, `@memory rsp -8` places the stack pointer eight bytes above the payload so the push writes `mem1`.
 
 The [meaning checks](MEANINGS.md) exercise additional flags, control flow and traps.
 
@@ -142,6 +148,8 @@ For a byte encoder, give the input widths and check the output directly. This ex
 @ensure size <= 5
 @ensure uleb == old(n)
 ```
+
+For an instruction with no variable operands, omit `@given` on a byte property. The runner checks the one fixed encoding once. For generated register tests use a typed local such as `@when let .d : reg = a & 31` with `@given a:u8`. AArch64 extension fixtures use LLVM reference words and field positions derived by varying one register at a time. This lets us check instructions whose execution depends on a CPU extension or authentication keys.
 
 Byte inputs support `u8`, `u16`, `u32` and `u64`. Basic observations are `size`, `little` (the bytes as one little-endian integer) and `uleb`. The last checks continuation bits and permits valid overlong forms. These checks execute no CPU instructions from the byte stream.
 

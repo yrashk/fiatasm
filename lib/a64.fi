@@ -901,6 +901,11 @@ means d = n + (m << k)
 
 @says "PC-relative address within +/- 1 MiB (signed 21-bit byte offset)"
 @from "Arm ARM A-profile, C6.2 ADR"
+@property control_adr
+@given x0
+@relative x0
+@when adr x0, origin + 259
+@ensure x0 == 259
 rule adr d:reg, t
     assert fits(21, t - $), "adr out of range"
     emit 4, 0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d
@@ -909,6 +914,11 @@ means d = t
 
 @says "PC-relative 4 KiB page address within +/- 4 GiB (signed 21-bit page delta)"
 @from "Arm ARM A-profile, C6.2 ADRP"
+@property control_adrp
+@given x0
+@relative x0 page
+@when adrp x0, origin - 8192
+@ensure x0 == -8192
 rule adrp d:reg, t
     assert fits(21, ((t & -4096) - ($ & -4096)) >> 12), "adrp out of range"
     emit 4, 0x90000000|(((((t & -4096) - ($ & -4096)) >> 12) & 3)<<29)|((((((t & -4096) - ($ & -4096)) >> 12) >> 2) & 0x7FFFF)<<5)|d
@@ -1690,6 +1700,11 @@ means
     s = v
 end
 @from "Arm ARM A-profile, C6.2 DMB (ISH: 0xB)"
+@property control_dmb_ish
+@given x0
+@encoding bf3b03d5
+@when dmb.ish
+@ensure x0 == old(x0)
 rule dmb.ish => emit 4, 0xD5033BBF
 means pc = pc.next
 
@@ -2036,10 +2051,20 @@ end
 ; ---- Branches, calls, syscalls, nop and stack ----
 
 @from "Arm ARM A-profile, C6.2 NOP"
+@property control_nop
+@given x0
+@encoding 1f2003d5
+@when nop
+@ensure x0 == old(x0)
 rule nop => emit 4, 0xD503201F
 means pc = pc.next
 
 @from "Arm ARM A-profile, C6.2 B (+/- 128 MiB)"
+@property control_b
+@given x0
+@exit always
+@when b taken
+@ensure taken == 1
 rule b t
     assert fits(28, t - $), "branch out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
@@ -2048,6 +2073,13 @@ end
 means pc = t
 
 @from "Arm ARM A-profile, C6.2 BL (+/- 128 MiB)"
+@property control_bl
+@given x30
+@relative x30
+@exit always
+@when bl taken
+@ensure taken == 1
+@ensure x30 == 4
 rule bl t
     assert fits(28, t - $), "branch out of range"
     assert ((t - $) & 3) == 0, "branch target must be aligned"
@@ -2285,9 +2317,21 @@ means
     end
 end
 @from "Arm ARM A-profile, C6.2 BR"
+@property control_br
+@given x0
+@exit always via x16
+@when br x16
+@ensure taken == 1
 rule br  n:reg => emit 4, 0xD61F0000|(n<<5)
 means pc = n
 @from "Arm ARM A-profile, C6.2 BLR"
+@property control_blr
+@given x30
+@relative x30
+@exit always via x16
+@when blr x16
+@ensure taken == 1
+@ensure x30 == 4
 rule blr n:reg => emit 4, 0xD63F0000|(n<<5)
 means
     a = n
@@ -2295,9 +2339,19 @@ means
     pc = a
 end
 @from "Arm ARM A-profile, C6.2 RET (default X30)"
+@property control_ret
+@given x0
+@exit always via x30
+@when ret
+@ensure taken == 1
 rule ret => emit 4, 0xD65F03C0
 means pc = x30
 @from "Arm ARM A-profile, C6.2 SVC"
+@property encoding_svc bytes
+@given n:u16
+@when svc n
+@ensure size == 4
+@ensure word(0) == 0xd4000001 | (old(n) << 5)
 rule svc n
     assert (n >> 16) == 0, "svc: immediate out of range"
     emit 4, 0xD4000001|(n<<5)
@@ -2306,6 +2360,12 @@ means trap "svc"
 
 @says "push 1 register with 16-byte SP alignment: STR r, [sp, #-16]!"
 @from "Arm ARM A-profile, C6.2 STR (immediate, pre-index)"
+@property control_push
+@given x0
+@memory sp -16
+@when push x0
+@ensure mem1 == old(x0)
+@ensure sp == old(sp) - 16
 rule push r:reg => emit 4, 0xF81F0FE0|r
 means
     sp = sp - 16
@@ -2313,6 +2373,12 @@ means
 end
 @says "pop 1 register with 16-byte SP alignment: LDR r, [sp], #16"
 @from "Arm ARM A-profile, C6.2 LDR (immediate, post-index)"
+@property control_pop
+@given x0
+@memory sp
+@when pop x0
+@ensure x0 == old(mem1)
+@ensure sp == old(sp) + 16
 rule pop  r:reg => emit 4, 0xF84107E0|r
 means
     v = load(8, sp)
