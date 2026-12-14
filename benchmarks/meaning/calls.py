@@ -36,6 +36,9 @@ names = {
     "crcsteps": ["advance_crc"],
     "tent": ["iterate"],
     "xtime": ["double_byte"],
+    "scramble": ["scramble_step"],
+    "bounce": ["bounce_step"],
+    "zig": ["zig_step"],
 }
 writer = csv.writer(sys.stdout)
 writer.writerow(
@@ -168,4 +171,4 @@ with tempfile.TemporaryDirectory() as tmp:
             samples = values[i * args.trials * 3 : (i + 1) * args.trials * 3]
             times = [round(median(samples[j::3]) / 32768, 3) if samples else "" for j in range(3)]
             writer.writerow([args.policy, target, "qemu" if runner else "native", *row, *times])
-        print(target, "12 x 1024 call checks passed", file=sys.stderr)
+        print(target, f"{len(names)+2} x 1024 call checks passed", file=sys.stderr)

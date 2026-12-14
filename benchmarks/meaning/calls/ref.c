@@ -90,3 +90,24 @@ U xtime(U x, U n) {
     x = double_byte(x);
   return x & 255;
 }
+HELPER U scramble_step(U x) { return (x << 3) ^ ((x & 8) ? 101 : 0); }
+U scramble(U x, U n) {
+  n &= 15;
+  while (n--)
+    x = scramble_step(x);
+  return x;
+}
+HELPER U bounce_step(U x) { return (x > 1024 ? x - 512 : x) >> 2; }
+U bounce(U x, U n) {
+  n &= 31;
+  while (n--)
+    x = bounce_step(x);
+  return x;
+}
+HELPER U zig_step(U x) { return x < 37 ? x + 91 : x >> 1; }
+U zig(U x, U n) {
+  n &= 7;
+  while (n--)
+    x = zig_step(x);
+  return x;
+}

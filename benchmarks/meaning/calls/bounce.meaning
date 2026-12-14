@@ -1,0 +1,17 @@
+module
+meaning bounce_step(x:u64) -> u64
+    if x > 1024
+        t = x - 512
+        return t >> 2
+    end
+    return x >> 2
+end
+---
+meaning bounce(x:u64, n:u64) -> u64
+    n = n & 31
+    while n
+        x = call bounce_step(x)
+        n = n - 1
+    end
+    return x
+end

@@ -12,6 +12,9 @@ ROW(collatz);
 ROW(crcsteps);
 ROW(tent);
 ROW(xtime);
+ROW(scramble);
+ROW(bounce);
+ROW(zig);
 extern U gen_far(U);
 extern U gen_abi(U, U, U, U, U, U);
 static Fn rows[][3] = {{gen_splitmix, splitmix, keep_splitmix},
@@ -23,7 +26,10 @@ static Fn rows[][3] = {{gen_splitmix, splitmix, keep_splitmix},
                        {gen_collatz, collatz, keep_collatz},
                        {gen_crcsteps, crcsteps, keep_crcsteps},
                        {gen_tent, tent, keep_tent},
-                       {gen_xtime, xtime, keep_xtime}};
+                       {gen_xtime, xtime, keep_xtime},
+                       {gen_scramble, scramble, keep_scramble},
+                       {gen_bounce, bounce, keep_bounce},
+                       {gen_zig, zig, keep_zig}};
 static U weight(U a, U b, U c, U d, U e, U f) {
   return ((((a * 3 + b) * 3 + c) * 3 + d) * 3 + e) * 3 + f;
 }
