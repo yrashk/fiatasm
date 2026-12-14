@@ -15,7 +15,34 @@ GCC 14.2, Clang 19.1.7 -O2, QEMU user 10.0.13, Rust 1.85.1,
 Node 24.22.3 and Python 3.12.14. The benchmark and its children were
 pinned to one logical CPU. Other checks ran on separate logical CPUs.
 
-## Code generation and execution
+## R12. Immediate and control-flow selection
+
+The table compares R11 (813e740) with R12 on the same five functions.
+Each revision ran three times on logical CPU 4 with 250,000 compilations
+per function. Each cell for compilation time is the median across the
+five per-function medians. The execution column is the geometric mean
+of five ratios of per-function median call times to the corresponding
+Clang times. Higher ratios mean slower execution. Only x64 ran natively.
+
+| Target | Bytes R11 → R12 | Clang bytes | Emit R11 → R12 | R12 parse + emit | Time vs Clang R11 → R12 |
+|---|---:|---:|---:|---:|---:|
+| x64 | 334 → 204 | 218 | 93 → 89 ns | 1.11 µs | 1.61× → 1.56× |
+| AArch64 | 208 → 172 | 172 | 114 → 100 ns | 1.13 µs | 1.17× → 1.17× |
+| RV64IM | 216 → 180 | 204 | 118 → 89 ns | 1.18 µs | 1.00× → 1.02× |
+
+The size reduction did not translate into a consistent runtime gain.
+For example, x64 sum shrank from 65 to 22 bytes but took 10.17 ns per
+call versus Clang's 3.30 ns. Timing varies between runs on this VM.
+The historical R11 sample below used a single run.
+
+R12 executed 10,000 random functions plus 463 directed cases per ISA.
+The directed cases cover every immediate index, the first out-of-range
+value, destructive register overlap, all six unsigned predicates,
+distant edges, a zero divisor reached on a backedge and a jump with
+a second predecessor. Each ISA also passed 5,120 Clang comparisons.
+The harness rejects a total size at or above the R11 baseline.
+
+## R11. Code generation and execution
 
 The following sample covers GCD, unsigned clamp, a multiply and XOR mix,
 a bounded summation loop and a six-argument expression under register

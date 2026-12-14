@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Learn local folds offline](docs/FUNCTIONS.md#immediates-and-branches) (#150). Sample matches require an SMT counterexample check before entering the compiler. Keep the source-constant membership mask even for linear encodings. A branch fallthrough can establish a nonzero divisor only if no edge enters at the divide. Removing this check produced an x64 divide fault on a backedge. Revisit when a general control-flow analysis can prove the fact on every incoming edge.
+
 - 2026-12-14. Give [function meanings](docs/FUNCTIONS.md) a separate input mode (#150). This lets the tools compile or interpret loops without changing instruction proofs or the bootstrap lexer. Keep emission in C99 and regenerate register patterns from the target libraries offline. A fixed home for every temporary cost 180 bytes on the six-argument x64 example. Reusing dying inputs cut it to 117. Revisit allocation across edges when edge copies and their costs can be checked on a larger corpus.
 
 - 2026-12-14. Keep the [direct allocator](spikes/select/alloc/fused/README.md) experimental (#150). Register retention reduced code size on three ISAs. Selecting around live ties saved only 96 additional bytes across the x64 corpus. Revisit after removing mandatory stores for block-local intermediates.

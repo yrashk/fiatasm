@@ -34,10 +34,10 @@ def learn(target, operands, op):
             subprocess.run(["build/fiat", p, d + "/bin"], check=True)
             return Path(d + "/bin").read_bytes()
 
-    # Probe each independently varying field with one bit set. x64 reserves
-    # rax, and an extended right operand has a separate REX bit.
+    # Probe each independently varying field with one bit set. x64 ties the destination
+    # to the left input. Both register fields have a separate REX bit.
     probes = [(0, 0, 0), (0, 0, 1)]
-    probes += [(0, 0, 8)] if x86 else [(1, 0, 0), (0, 1, 0)]
+    probes += [(0, 0, 8), (1, 1, 0), (8, 8, 0)] if x86 else [(1, 0, 0), (0, 1, 0)]
     raw = assemble(probes)
     width = len(raw) // len(probes)
     if width not in (3, 4) or len(raw) != width * len(probes):
@@ -51,17 +51,18 @@ def learn(target, operands, op):
         return delta.bit_length() - 1
 
     b = shift(1)
-    d, a, hi = (0, 0, shift(2)) if x86 else (shift(2), shift(3), 0)
+    d, a, hi = (shift(3), shift(4), shift(2)) if x86 else (shift(2), shift(3), 0)
     # Include aliasing, ties and high register numbers. Restrict A64 to
     # ordinary GPRs, so the SP / zero register spelling never enters a probe.
     rows = (
-        [(0, 0, i) for i in range(16)]
+        [(j, j, i) for i in range(16) for j in range(16)]
         if x86
         else list(itertools.product([0, 1, 2, 4, 8, 16, 30], repeat=3))
     )
 
     def encoded(i, j, k):
-        bits = base | (i << d) | (j << a)
+        bits = base
+        bits |= (((i & 7) << d) | ((i >> 3) << a)) if x86 else ((i << d) | (j << a))
         bits |= ((k & 7) << b) | ((k >> 3) << hi) if x86 else k << b
         return bits.to_bytes(width, "little")
 

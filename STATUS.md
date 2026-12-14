@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Immediate and branch selection](benchmarks/meaning/README.md) (#150) uses 827 checked operator/constant matches and 18 comparison branches in `fiatm synth --target`. Across five examples, x64 shrank from 334 to 204 bytes, AArch64 from 208 to 172, and RV64IM from 216 to 180. Emission took 89–100 ns per function by target median. The native x64 code still took 1.56× Clang's time.
+
 [Whole-function synthesis](docs/FUNCTIONS.md) (#150) compiles bounded-source unsigned integer leaves with branches and loops through `fiatm synth --target`. All five host ports interpret the language. The reference and ports passed 82 shared cases. On x64, AArch64 and RV64IM, emitted functions passed 10,000 seeded programs, four boundary programs and 5,120 comparisons with Clang per ISA. The [benchmark](benchmarks/meaning/run.py) covers five named examples. Calls, user memory and whole-function proofs remain open.
 
 [Direct register allocation](spikes/select/alloc/fused/README.md) (#150) emitted all 8,953 i64 slices at 291–339 ns per slice on first traversal, including allocation. Functions still write every SSA slot. The [next experiments](spikes/select/alloc/fused/ROADMAP.md) start with the whole-function ABI.

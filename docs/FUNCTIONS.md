@@ -118,7 +118,7 @@ independently. Native emission lives in the C99 `fiatm` tool.
   hex/raw agreement. `make portcheck` includes the common language suite
   on the enabled ports. Pass the five paths above to
   `python3 tests/function_check.py` to require all ports explicitly.
-- `make functioncheck` on Linux regenerates the ALU table and executes
+- `make functioncheck` on Linux checks regeneration of the selection tables and executes
   native bytes against Python and Clang. It needs Z3, Clang, ld.lld,
   llvm-nm and QEMU user mode for foreign targets. No solver, target
   assembler, Python or LLVM installation is needed to compile a function
@@ -141,10 +141,39 @@ synthesizer to implement six binary operations against each target library.
 It probes the resulting Fiat assembly for the register fields, checks the
 fit over register combinations and emits `tools/fm/function_patterns.h`.
 Run it into a temporary file and compare before replacing the header.
-The x64 accumulator constraint is an input. The compiler uses these
-patterns for addition, subtraction, multiplication, AND, OR and XOR.
-ABI moves, constants, comparisons, division, shifts, stack access and jump
-fixups are explicit target lowerings in `tools/fm/function.c`.
+On x64, the learner probes all register pairs with a tied destination.
+The emitter checks whether the destination overlaps the right input. It
+uses the accumulator if overwriting the destination would lose that input.
+
+### Immediates and branches
+
+`tools/function_folds.py` generates `tools/fm/function_folds.h`. It asks
+the single-instruction synthesizer for examples with a literal operand
+of 7, varies the last encoded operand and rejects illegal assemblies.
+Two sample inputs narrow down which operator and source constant each
+form might implement. The generator then runs the instruction meaning
+symbolically and asks Z3 for a counterexample over the full 64-bit input.
+It retains a match only after an unsatisfiable result. It also checks
+register substitutions against the assembler. The table covers selected
+right operands between 1 and 63. A membership mask guards every entry.
+Other constants use the ordinary register path.
+
+For instance, AArch64 can compute `x & 15` by extracting four low bits
+into a 32-bit destination. The symbolic check includes the zero extension
+of the write. No source rewrite for low masks appears in the selector.
+
+For a comparison used only as a condition, the generator matches the
+negation of the source predicate against branch meanings. It composes
+a comparison with each candidate flag consumer on x64 and AArch64 and
+tries both register orders on RV64. This produces 18 condition choices.
+Native layout, branch ranges, test-against-zero forms, division, shifts
+and ABI handling remain explicit C code. An immediate fallthrough test
+can suppress a redundant zero-divisor check only if no other edge enters
+the division. The trace reports these decisions.
+
+The local SMT checks cover selected instruction results and predicates.
+Allocation, register substitution and branch displacement encoding are
+tested through execution. There is no end-to-end equivalence proof.
 
 The allocator keeps stable homes across control-flow edges, uses volatile
 registers and allocates a private frame for spills. When a straight-line

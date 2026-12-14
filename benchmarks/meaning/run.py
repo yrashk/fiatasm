@@ -122,6 +122,30 @@ with tempfile.TemporaryDirectory() as tmp:
             params + "a=b/a\nb=c%b\nc=a+b\nreturn c\nend",
         ]
     )
+    # Exercise every table index and the first miss, with high destination
+    # registers, destructive ties and nontrivial signed/unsigned bit patterns.
+    for op in "+-*&|^":
+        for k in range(65):
+            corpus.append(params + f"c=0xfedcba9876543210\nc=c{op}{k}\nreturn c\nend")
+        corpus.append(params + f"b=a{op}b\nreturn b\nend")
+    for op in ("==", "!=", "<", "<=", ">", ">="):
+        for x, y in [(0, 0), (0, 1), (1, 0), (1, 1 << 63), (2**64 - 1, 2)]:
+            for padding in (0, 32):
+                corpus.append(
+                    params
+                    + f"a={x}\nb={y}\nif a {op} b\n"
+                    + "f=f+1\n" * padding
+                    + "return 1\nend\nreturn 0\nend"
+                )
+    corpus.extend(
+        [
+            # A loop backedge invalidates the initial nonzero fact about b.
+            params + "b=3\na=5\nif b\nwhile a%b\nb=0\na=0\nend\nend\nreturn b\nend",
+            params + "b=0\nif b==0\nreturn a/b\nend\nreturn 1\nend",
+            # The jump after the inner return has another predecessor.
+            params + "if 1\nif 0\nreturn 1\nend\nelse\nreturn 2\nend\nreturn 3\nend",
+        ]
+    )
     with (td / "vectors").open("wb") as f:
         for s in corpus:
             args = [rand() for _ in range(6)]
@@ -133,6 +157,9 @@ with tempfile.TemporaryDirectory() as tmp:
         lengths = list(map(int, batch(corpus, 0, "test")))
         rows = [row.split() for row in batch(sources, opts.repeat, "gen")]
         sizes = [int(row[0]) for row in rows]
+        # R11 baseline. Each target must retain a net size improvement.
+        if sum(sizes) >= (334, 208, 216)[idx]:
+            raise SystemExit(f"{arch} no aggregate improvement on R11: {sizes}")
         for name in examples:
             out = subprocess.check_output(
                 ["build/fiatm", "synth", "--target", arch, f"examples/meaning/{name}.meaning"]
