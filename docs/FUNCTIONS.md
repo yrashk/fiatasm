@@ -117,18 +117,20 @@ are cached across calls.
 
 ## Language contract
 
-Each file holds one function. Each header, statement, `else` and `end`
+A file holds one function or a [module](#direct-scalar-calls). Each header, statement, `else` and `end`
 occupies its own line. Space, tab and carriage return separate tokens.
 A semicolon starts a comment through the next LF. Empty lines are allowed.
 Here brackets denote optional parts and braces denote repetition.
 
 ```text
+module     = "module" function {"---" function}
 function   = "meaning" name "(" [parameter {"," parameter}] ")" "->" "u64"
              {statement} "return" expr "end"
            | "meaning" name "(" name ": bytes," name ": bytes," name ": u64)" "->" "bytes"
              "map" name "=" [name ("&" | "|" | "^")] name ["disjoint"] "end"
 parameter  = name ":" ("u64" | "bytes")
 statement  = name "=" expr
+           | name "=" "call" name "(" [name {"," name}] ")"  ; modules only
            | name "=" ("load8" | "load32" | "load64") name literal
            | ("store8" | "store32" | "store64") name literal atom
            | "advance" name literal
@@ -160,7 +162,7 @@ operator   = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>"
   unbound name is an error even in unreachable code.
 - A nested return exits the function immediately. The only top-level
   return must be the last statement, even when both arms return. Split
-  larger expressions into assignments. There are no calls, general pointers,
+  larger expressions into assignments. There are no general pointers,
   implicit conversions, floating-point types or vector operations.
 
 Inputs are ASCII without NUL, at most 65,536 bytes. Limits are 1,024 bytes
@@ -171,6 +173,81 @@ extra record for a binary expression. An `else` and a loop backedge each
 take one. The interpreter rejects an execution that needs more than
 100,000 records. Native loops have no such bound. Compiling a function
 does not run it or establish termination.
+
+## Direct scalar calls
+
+Use a closed module for helpers. The final definition is the public entry.
+This example returns 43 for inputs 20 and 3.
+
+```text
+module
+meaning twice(x: u64) -> u64
+    return x + x
+end
+---
+meaning combine(x: u64, y: u64) -> u64
+    t = call twice(x)
+    return t + y
+end
+```
+
+Try the [nested LCM example](../benchmarks/meaning/calls/lcm.meaning).
+
+```sh
+build/fiatm eval-meaning benchmarks/meaning/calls/lcm.meaning 35 4
+build/fiatm synth --target x64 benchmarks/meaning/calls/lcm.meaning --trace -o /tmp/lcm.bin
+```
+
+The first command prints 420. The second writes a position-independent
+code image. Enter at byte zero using the final function's signature.
+Keep the entire image together. It has no external references or object
+file metadata. The trace reports offsets relative to each function.
+
+- Use exactly `module` followed by LF at byte zero. Separate definitions
+  with an unindented `---` line delimited by LF on both sides. These two
+  delimiters are literal, including line endings. The file limit applies
+  to the whole module. One to 16 uniquely named functions are allowed.
+- In a module, `dst = call helper(a, b)` is a statement. A helper must be
+  defined earlier and take exactly the supplied number of scalar arguments.
+  Pass names already in scope. Bind constants and intermediate expressions
+  before the call. An empty argument list uses `()`. Assignments may
+  overwrite an argument. The callee receives copies of the old values.
+  A return exits just that invocation. Calls work in either arm and in
+  loops. The 100,000-record evaluation budget is shared across all frames.
+- Only scalar signatures are accepted. No external, recursive, indirect,
+  variadic or buffer calls are supported. Every caller is limited to 12
+  simultaneous named bindings including parameters. Leaves retain 32.
+  Record and block limits apply per function. Unused definitions are
+  validated and emitted too.
+
+| Linux ABI | Arguments in order | Result | Internal call |
+|---|---|---|---|
+| x64 System V | rdi, rsi, rdx, rcx, r8, r9 | rax | call rel32 |
+| AArch64 AAPCS64 | x0 through x5 | x0 | bl |
+| RV64IM LP64 | a0 through a5 | a0 | jal ra |
+
+This common subset uses at most six arguments, all 64-bit integers. All
+three maintain 16-byte stack alignment at the call site. On x64 the
+return address accounts for eight bytes on entry. On AArch64 and RV64IM
+non-leaves save the link register once and restore it on each return.
+Fixed homes use volatile registers and stack slots. Linear callers use
+backward liveness. Callers with branches conservatively preserve all
+register homes except the result destination. Argument moves snapshot
+sources that an earlier move would overwrite. Stack homes survive calls.
+
+The reference tool resolves names while parsing, emits bodies in reverse
+order and patches forward displacements once. The 12-binding cap keeps
+x64 spill and save offsets below 128 bytes. A call record takes at most
+six stores, six argument moves, the call, one result move and six restores
+on x64. On the other targets it takes at most 32 four-byte instructions.
+Thus the existing 128-byte record bound also covers calls. Sixteen full
+function buffers fit inside RV64's positive JAL reach. The loader must
+provide executable memory and perform any required instruction cache
+synchronization. Only load code from trusted sources.
+
+The call lowering and linker are handwritten and differentially tested.
+Existing proofs of individual selection rules do not verify the ABI,
+whole module or termination. See the [measurements](../benchmarks/meaning/README.md#r21-direct-scalar-calls).
 
 ## Byte buffers
 

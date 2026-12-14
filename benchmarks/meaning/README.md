@@ -10,6 +10,107 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R21. Direct scalar calls
+
+The [module language](../../docs/FUNCTIONS.md#direct-scalar-calls) gives
+the backend control of every call, frame and branch inside a program.
+The C runner invokes the raw image at offset zero. Clang builds the
+runner and the comparison objects. No Clang pass touches the generated
+image. R20 (`144b710`) rejects the module syntax.
+
+The first three [programs](calls/) and their [C controls](calls/ref.c)
+were fixed in `627485c` before adding call lowering. They compute the XOR
+of two consecutive SplitMix64 outputs, the low half of MurmurHash3 x64
+128-bit finalization after the length XORs and a two-stage LCM with
+wrapping products, respectively. The LCM calls a helper twice, which
+itself conditionally invokes Euclid's loop. A fourth program computes
+the complete XXH64 of one little-endian eight-byte word with a seed.
+Its C and interpreted results also matched the system XXH64 library on
+1,024 pairs. These are small scalar kernels. They do not measure a full
+streaming hash, compression library or application.
+
+Run from the repository root with Clang, LLD, llvm-nm and Linux
+user-mode QEMU for non-native targets. Use a separate R20 checkout
+for the paired comparisons.
+
+```sh
+make build/fiatm
+python3 benchmarks/meaning/calls.py --trials 15 --repeat 15000
+python3 benchmarks/meaning/ports.py --calls
+for suite in original heldout coupled
+do
+    python3 benchmarks/meaning/paired.py ../r20 --suite "$suite" --speed-only --repeat 10000
+done
+```
+
+### Compilation and code size
+
+Measurements used one pinned Xeon Platinum 8573C logical CPU, Clang
+19.1.7 and a hot C process. Each program uses two or three functions.
+The first column of times includes allocation, emission and linking from
+parsed input. Text includes parsing too. Both exclude process startup,
+file I/O and mapping executable memory. Each cell is the median across
+four program medians, each from five batches of 15,000 compilations.
+Code sizes sum raw bytes or the sizes of defined function symbols,
+including helpers and excluding inter-symbol padding. The two Clang
+columns use freestanding `-O2` and the same flags with `noinline` on
+helpers. Both allow tail calls.
+
+| Target | Emit ns/module | Text ns/module | Fiat bytes | Clang bytes | Clang noinline bytes |
+|---|---:|---:|---:|---:|---:|
+| x64 | 386 | 1,681 | 641 | 555 | 512 |
+| AArch64 | 349 | 1,577 | 752 | 444 | 568 |
+| RV64IM | 356 | 1,625 | 1,104 | 436 | 600 |
+
+The scalar retention gate was under 100 ns parsed and 500 ns from
+text on the original 17 functions. Four alternating pairs of batches
+gave the medians below. All 204 comparisons across the 20 original
+and ranking cases, 24 held-out cases and 24 coupled cases on three
+targets produced identical bytes to R20.
+
+| Target | R20 original emit/text ns | R21 original emit/text ns | R21 held-out emit/text ns | R21 coupled emit/text ns |
+|---|---:|---:|---:|---:|
+| x64 | 38.7 / 375.2 | 41.0 / 392.8 | 67.3 / 572.0 | 76.5 / 561.2 |
+| AArch64 | 34.1 / 378.5 | 38.9 / 384.1 | 55.7 / 523.3 | 66.7 / 559.0 |
+| RV64IM | 36.7 / 378.6 | 39.8 / 424.3 | 55.2 / 526.8 | 62.4 / 553.9 |
+
+The larger suites missed 500 ns from text. New modules also cost more
+per function than the original short leaves. The separate port driver
+measures warm parsing and **interpretation**, including argument handling.
+Medians across the four modules were C 1.17 µs, C++ 1.14 µs, Rust 4.02 µs,
+TypeScript 19.71 µs and Python 109.96 µs. Rust includes decimal result
+formatting. Each host also checks the expected CLI output separately.
+
+### Execution
+
+The runner checks 1,024 inputs per kernel against both controls plus
+1,024 six-argument stress cases and 1,024 long-range calls through a
+16-level chain per ISA. It rotates the order of three timed implementations
+over 15 rounds of 32,768 indirect entry calls with a common input stream.
+The table reports median CPU ns/call for native x64.
+
+| Kernel | Fiat | Clang | Clang noinline |
+|---|---:|---:|---:|
+| SplitMix64 pair | 5.686 | 2.373 | 6.355 |
+| Murmur finalization | 6.021 | 2.388 | 5.711 |
+| Nested LCM | 280.117 | 241.546 | 255.930 |
+| XXH64 eight bytes | 4.350 | 2.601 | 4.016 |
+
+| Execution environment | Geometric mean Fiat / Clang | Fiat / Clang noinline |
+|---|---:|---:|
+| Native x64 | 1.850× | 1.028× |
+| AArch64 under QEMU 10.0.13 | 1.638× | 0.989× |
+| RV64IM under QEMU 10.0.13 | 1.645× | 0.780× |
+
+Only the native row measures target hardware. The other rows include
+translation and emulator overhead. The difference between Clang modes
+motivates a bounded inlining experiment. Inlining also affects constant
+propagation, register allocation and scheduling, so the ratios cannot
+be attributed solely to call overhead. Code size grew on all targets.
+On RV64IM the eight-byte XXH64 alone used 460 bytes against Clang's
+144. Inspect constant construction and literal pools before expanding
+the call optimizer.
+
 ## R20. Two-buffer maps
 
 The [cases](systems_cases.h) and [freestanding C references](systems_ref.c)

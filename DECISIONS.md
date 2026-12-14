@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Close scalar calls over earlier definitions](docs/FUNCTIONS.md#direct-scalar-calls) (#150). Acyclic modules bound stack depth and let the emitter patch forward calls without an external linker. Six integer arguments cover the common register subset. The 12-binding caller cap keeps a call within the existing branch expansion bound. Revisit with measured pressure, interprocedural alias contracts for buffers or a need for external symbols.
+
 - 2026-12-14. [Map two equal-length ranges](docs/FUNCTIONS.md#two-buffer-maps) (#150). Snapshot semantics make overlapping results unambiguous. Prove local byte effects and traversal choices offline, then emit complete layouts by table lookup. Keep byte-only size layouts because unrolling costs space on RV64IM. Revisit independent cursors when their bounds and alias contracts can be checked across ports.
 
 - 2026-12-14. [Search for ordered components](docs/FUNCTIONS.md#ordered-coupled-updates) (#150). Stable partitioning loses update order when one accumulator reads the other. Probe isolated inputs, synthesize short terms and check their joint recurrence symbolically. Keep the restricted search offline. Revisit the decomposition for feedback loops or a producer that reads the counter.
