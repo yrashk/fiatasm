@@ -31,7 +31,7 @@ cc -ffreestanding "$dir/test.c" -o "$dir/test.o"
 # Extract just these functions so the two modules cannot share helpers.
 llvm-extract --func=XXH64 -S "$2" -o "$dir/before.ll"
 llvm-extract --func=XXH64 -S "$3" -o "$dir/after.ll"
-grep -q 'asm ".byte ' "$dir/after.ll"
+grep -q 'asm "' "$dir/after.ll"
 sed 's/@XXH64(/@selected(/g' "$dir/after.ll" > "$dir/selected.ll"
 cc "$dir/before.ll" -o "$dir/before.o"
 cc "$dir/selected.ll" -o "$dir/selected.o"

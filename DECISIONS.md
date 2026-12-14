@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Leave physical registers to LLVM in the [template experiment](spikes/select/alloc/README.md) (#150). Keeping the same templates and removing fixed registers reduced text size on all three targets. Revisit inline assembly if it blocks better combinations.
+
 - 2026-12-14. Keep the block selector in `spikes/select` (#150). Composing results from `fiatm synth` covered more i64 operations. Four- and five-instruction windows disappeared when direct synthesis saw the same literals. Compare allocated code before making this a backend.
 
 - 2026-12-14. Implement Tier 1 and Tier 2 instruction synthesis from meanings in C (`fiatm synth`, `tools/fm/smt.{h,c}`, `tools/fm/synth.{h,c}`, `#150`): concrete VM filtering with varied clobbered scalars, bottom-up observational-equivalence deduplication with cached intermediate states (depth 1–3), lazy `fiat --probe` encodability checks, and deterministic `rlimit`-bounded Z3 CEGIS proofs over a bidirectional pipe. Keeps synthesis offline outside the core assembler, establishes a fast C foundation and oracle before language ports or a C++20 Tier 3 engine. Revisit solver transport (linked Bitwuzla/Z3 C API) if CEGIS call counts dominate.
