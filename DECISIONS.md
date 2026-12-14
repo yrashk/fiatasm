@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Trace pure helpers at countdown edges](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150). A bounded pair of traces preserves argument snapshots and lets the selector budget speculative work without allocating a general CFG. Keep the entry guard to preserve zero trips. Revisit larger regions and unrolling after measuring the additional code bytes against the new loop corpus.
+
 - 2026-12-14. [Bound expansion by work, register pressure and size](docs/FUNCTIONS.md#call-optimization) (#150). Fresh value identities preserve argument snapshots through nested calls. Whole-tree admission keeps the speed path to one emission and gives a deterministic fallback for expensive or branching callees. Size mode can afford both layouts. Revisit partial expansion with data on mixed control flow, especially calls inside loops.
 
 - 2026-12-14. [Close scalar calls over earlier definitions](docs/FUNCTIONS.md#direct-scalar-calls) (#150). Acyclic modules bound stack depth and let the emitter patch forward calls without an external linker. Six integer arguments cover the common register subset. The 12-binding caller cap keeps a call within the existing branch expansion bound. Revisit with measured pressure, interprocedural alias contracts for buffers or a need for external symbols.

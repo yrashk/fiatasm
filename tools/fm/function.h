@@ -10,7 +10,7 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, unsigned char *out
                       enum MRank mode);
 size_t fm_emit_function(const MProgram *f, enum MTarget target, unsigned char *out, FILE *trace);
 /* Separate switches for deterministic policy comparisons. */
-enum { MF_INLINE = 1, MF_ALLOCATE = 2 };
+enum { MF_INLINE = 1, MF_ALLOCATE = 2, MF_DIAMOND = 4, MF_SELECT = 8, MF_LATCH = 16 };
 size_t fm_emit_module_opts(const MModule *m, enum MTarget target, unsigned char *out, FILE *trace,
                            enum MRank mode, unsigned options);
 /* Unmodified m_parse_module result. Entry at byte zero, out holds M_MODULE_BYTES. */

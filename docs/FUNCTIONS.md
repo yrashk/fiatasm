@@ -265,7 +265,7 @@ selector. The interpreter always runs the original definitions.
 - Stop at 64 visited records across all invocations or 32 values including
   entry parameters. Only straight-line copies, integer add, subtract,
   multiply, bitwise operations and literal shifts qualify. If any node
-  needs control flow, division, remainder or comparison, keep direct calls.
+  needs control flow, division, remainder or comparison, stop straight-line expansion.
 - Scan the resulting live intervals once. Prefer the left operand's
   register when that value dies at the instruction. Otherwise choose the
   first free home. If six x64 or thirteen AArch64 or RV64IM homes do
@@ -296,6 +296,45 @@ The [policy comparison](../benchmarks/meaning/README.md#r22-bounded-inlining)
 uses the internal C switches `MF_INLINE` and `MF_ALLOCATE`. The latter
 enables interval preferences after expansion and improved call saves
 and return placement in direct code. The public command uses both.
+
+### Pure helpers and countdown loops
+
+When straight-line expansion fails, inspect the parsed control flow.
+A unary helper may have one conditional with two returns or a shared
+continuation. Trace both outcomes separately, following forward jumps
+and giving each computed value a fresh register. Copies reuse an identity.
+The two traces start with the same bindings. The carried input remains
+available until both outcomes have been consumed. Admit at most 16 helper
+records and five computed values in total. Reject nested calls, further
+conditions, backedges, division and remainder. This restricts speculation
+to total scalar operations. The interpreter still follows one path.
+
+The entry can return the helper result directly or iterate it in a
+two-argument countdown. Either parameter can carry the count. Require
+a zero test, one update of the state by the helper, a unit decrement of
+the independent count and a jump back to the test. Permit up to two
+initial in-place literal ANDs and a final literal AND on the result.
+Keep the entry test for zero iterations. After each update, branch on
+the decremented count. Inductively each visit starts with exactly the
+same state and remaining count as the original loop. No iteration
+speculates past the exit. Other shapes retain ordinary calls.
+
+Sum estimated latency and micro-ops for computed values, charging two
+units for comparisons. At most 16 units allows speculative evaluation
+and a select. Otherwise inline with branches. x64 and AArch64 use the
+existing discovered conditional moves. RV64IM uses a mask in speed mode
+and branches in size mode. Size and balanced modes require the complete
+candidate to fit within the direct layout. The internal switches
+`MF_DIAMOND`, `MF_SELECT` and `MF_LATCH` isolate these decisions.
+
+`make functioncheck` searches a small target-specific set of arithmetic
+updates and branch polarities for both counter locations. Z3 checks
+the counter and successor on both paths against the Fiat meanings,
+allowing x64 flag clobbers. The test compares the shortest result with
+the emitted backedge on a probe loop. It also checks x64 LEA seeds
+for every nonnegative disp8 bias. These are local checks. The region
+grammar, register assignment, predicate lowering, branch relocation
+and whole-loop transformation are handwritten and differentially tested.
 
 ## Byte buffers
 

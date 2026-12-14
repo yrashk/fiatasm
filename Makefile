@@ -406,6 +406,7 @@ functioncheck: build/fiat build/fiatm
 	  python3 tools/function_folds.py > "$$tmp"; cmp "$$tmp" tools/fm/function_folds.h; \
 	  python3 tools/function_regions.py > "$$tmp"; cmp "$$tmp" tools/fm/function_regions.h; \
 	  python3 tools/function_costs.py > "$$tmp"; cmp "$$tmp" tools/fm/function_costs.h; \
+	  python3 tools/function_latches.py; \
 	  python3 tools/function_recurrences.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_recurrences.h; \
 	  python3 tools/function_grammar.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_grammar.h; \
 	  python3 tools/function_coupled.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_coupled.h; \

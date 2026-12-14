@@ -81,6 +81,52 @@ def straight(r, n):
     return "\n".join(code) + "\n"
 
 
+def diamond(r, n):
+    """Mix early returns, joins and tied inputs. Always bound the iteration count."""
+    cond = r.choice(["x", "bit", "x < 128", "x >= 7", "x == 0", "x != 1", "x > 255", "x <= 4096"])
+    lines = ["module", "meaning step(x:u64) -> u64"]
+    if cond == "bit":
+        lines.append("bit = x & " + str(r.choice([0, 1, 3, 128, 255, 256, 1 << 63])))
+    lines.append("if " + cond)
+    scale = r.choice([2, 3, 5, 7, 9])
+    bias = r.choice([0, 1, 127, 128])
+    shift = r.choice([0, 1, 16, 63, 64, 65])
+    a, b = r.choice(
+        [
+            ("x", "x ^ 255"),
+            ("x >> " + str(shift), "x"),
+            ("x + x", "x - 1"),
+            ("x * " + str(scale), "x >> 2"),
+            ("1", "x << 64"),
+            ("255 - x", "x + 7"),
+        ]
+    )
+    if n == 0:
+        lines += [f"x = x * {scale}", f"return x + {bias}", "end", "return x >> 1"]
+    elif n % 2:
+        lines += ["return " + a, "end", "return " + b]
+    else:
+        lines += ["x = " + a, "else", "x = " + b, "end", "return x"]
+    lines += ["end", "---"]
+    if n == 6:
+        lines += ["meaning run(x:u64) -> u64", "x = call step(x)", "return x", "end"]
+        arity = 1
+    else:
+        params = "x:u64,n:u64" if n % 2 else "n:u64,x:u64"
+        lines += [
+            f"meaning run({params}) -> u64",
+            "n = n & 15",
+            "while n",
+            "x = call step(x)",
+            "n = n - 1",
+            "end",
+            "return x",
+            "end",
+        ]
+        arity = 2
+    return "\n".join(lines) + "\n", arity
+
+
 def check(generator, count):
     r = random.Random(21)
     ranks = ["size", "speed", "balanced", "latency", "throughput"]
@@ -89,12 +135,15 @@ def check(generator, count):
         asm = [".text"]
         c = ["typedef unsigned long U;", '#include "linux.h"', "int main(void){"]
         for j in range(count):
-            src = generator(r, j % 7)
+            case = generator(r, j % 7)
+            src, arity = case if isinstance(case, tuple) else (case, 6)
             (d / str(j)).write_text(src)
             asm += [".balign 16", f".global test{j}", f"test{j}:", f'.incbin "{d}/b{j}"']
-            c += [f"extern U test{j}(U,U,U,U,U,U);"]
-            for _ in range(6):
-                args = [str(r.getrandbits(64)) for _ in range(6)]
+            c += [f"extern U test{j}({','.join(['U']*arity)});"]
+            for sample in range(6):
+                args = [str(r.getrandbits(64)) for _ in range(arity)]
+                if arity < 6 and sample < 3:
+                    args = [str((0, 1, 2**64 - 1)[sample])] * arity
                 ans = evaluate(src, args)
                 inputs = ",".join(a + "UL" for a in args)
                 c += [f"if(test{j}({inputs})!={ans}UL)return {j+1};"]
@@ -153,3 +202,4 @@ def check(generator, count):
 if __name__ == "__main__":
     check(straight, 210)
     check(branching, 70)
+    check(diamond, 210)

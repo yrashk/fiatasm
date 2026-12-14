@@ -13,9 +13,11 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--trials", type=int, default=9)
 parser.add_argument("--repeat", type=int, default=10000)
-policies = ["direct", "inline", "allocate", "both", "size"]
+policies = ["direct", "inline", "allocate", "both", "size", "branch", "select", "r22"]
 parser.add_argument("--policy", choices=policies, default="both")
-parser.add_argument("--baseline", type=Path, help="build direct mode using this R21 checkout")
+parser.add_argument(
+    "--baseline", type=Path, help="build the baseline CLI and timing driver from this checkout"
+)
 args = parser.parse_args()
 if args.baseline and args.policy != "direct":
     parser.error("--baseline requires --policy direct")
@@ -64,7 +66,10 @@ with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
     (d / "far.meaning").write_text(distant_calls())
     root = args.baseline or Path(".")
-    flags = [] if args.baseline else [str(policy)]
+    flags = [str(policy)]
+    if args.baseline:
+        driver = (root / "benchmarks/meaning/calls/compile.c").read_text()
+        flags = ["3"] if "fm_emit_module_opts" in driver else []
     run(
         "clang",
         "-O3",
@@ -104,7 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
             path = (d if name == "far" else here) / (name + ".meaning")
             out = d / name
             raw = None
-            if policy >= 3 or args.baseline:
+            if policy in (3, 4) or args.baseline:
                 cli = (args.baseline or Path(".")) / "build/fiatm"
                 rank = "size" if args.policy == "size" else "speed"
                 raw = bytes.fromhex(

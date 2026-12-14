@@ -10,6 +10,67 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R23. Pure helpers in loops
+
+[Eligibility and verification](../../docs/FUNCTIONS.md#pure-helpers-and-countdown-loops).
+The four original programs and three R22 holdouts are unchanged. Three
+additional programs were frozen in `fd46882` before implementing R23.
+They exercise a CRC update, tent map and finite-field doubling. These
+small recurrences test generalization within the chosen control-flow shape.
+
+Use the [R22 measurement method](#r22-bounded-inlining) with Clang
+19.1.7, a pinned Xeon Platinum 8573C logical CPU and three rotated
+policy orders. Other checks ran concurrently. Use a separate checkout
+for the real R22 baseline. In this comparison the CSV label `direct`
+with `--baseline` means the old checkout's default optimizer.
+
+```sh
+git worktree add --detach ../r22-base b670dd5
+make -C ../r22-base build/fiatm
+make build/fiatm
+python3 benchmarks/meaning/calls_fuzz.py
+taskset -c 4 python3 benchmarks/meaning/calls.py --policy direct --baseline ../r22-base --trials 15 --repeat 6000
+for policy in branch select both size
+do
+    taskset -c 4 python3 benchmarks/meaning/calls.py --policy "$policy" --trials 15 --repeat 6000
+done
+taskset -c 4 python3 benchmarks/meaning/paired.py ../r22-base --speed-only --repeat 8000
+```
+
+Runtime is the geometric mean of per-program time ratios to ordinary
+freestanding Clang -O2. Each cell shows R22 → R23 speed. Only x64
+ran natively. QEMU 10.0.13 results include translation overhead.
+
+| Suite | x64 | AArch64 QEMU | RV64IM QEMU |
+|---|---:|---:|---:|
+| Original four | 1.051 → 1.054 | 1.108 → 1.040 | 1.020 → 1.048 |
+| R22 holdouts | 1.810 → 1.015 | 1.422 → 0.962 | 1.442 → 0.871 |
+| Three new loops | 6.274 → 1.366 | 3.234 → 0.969 | 3.847 → 0.994 |
+
+| Native Collatz | Fiat ns | Clang ns | Fiat bytes |
+|---|---:|---:|---:|
+| R22 | 35.065 | 5.642 | 94 |
+| Inline branches | 22.879 | 5.333 | 65 |
+| Add conditional selection | 6.283 | 5.828 | 49 |
+| Add bottom test | 5.637 | 5.136 | 45 |
+
+Clang used 127 bytes for Collatz. Most of the improvement came from
+removing the data-dependent branch. Native CRC, tent and doubling still
+took 1.26×, 1.58× and 1.28× Clang respectively. Total code bytes for
+the three new loops were 207/570 on x64, 172/280 on AArch64 and
+208/152 on RV64IM (Fiat/Clang). The old holdouts took 171/220,
+208/120 and 284/168 bytes. Code size still needs work on both RISC targets.
+
+Warm median CPU ns for emission / parsing plus emission, excluding
+process startup and I/O. The scalar column covers the first 17 paired
+cases. All 20 paired programs kept identical bytes on all three targets.
+
+| Target | Scalar | Original modules | R22 holdouts | New modules |
+|---|---:|---:|---:|---:|
+| x64 | 48 / 404 | 593 / 1932 | 226 / 1264 | 138 / 1050 |
+| AArch64 | 38 / 378 | 451 / 1734 | 184 / 1131 | 159 / 988 |
+| RV64IM | 48 / 394 | 507 / 1806 | 186 / 1110 | 145 / 974 |
+
 ## R22. Bounded inlining
 
 The [optimizer](../../docs/FUNCTIONS.md#call-optimization) treats the

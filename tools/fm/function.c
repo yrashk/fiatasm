@@ -1758,6 +1758,7 @@ static size_t direct_module(const MModule *m, enum MTarget target, Byte *out, FI
   return n;
 }
 
+#include "function_diamond.h"
 size_t fm_emit_module_opts(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
                            enum MRank mode, unsigned options) {
   Expansion x;
@@ -1781,11 +1782,33 @@ size_t fm_emit_module_opts(const MModule *m, enum MTarget target, Byte *out, FIL
       fprintf(trace, "inline %d calls, weighted work %d\n", x.calls, x.work);
     return emit_body(&x.flat, target, out, trace, mode, &links);
   }
+  if (options & MF_DIAMOND) {
+    if (mode == MF_SIZE || mode == MF_BALANCED) {
+      Byte candidate[M_BYTES];
+      size_t n = loop_candidate(m, target, candidate, NULL, mode, options);
+      if (n) {
+        size_t base = direct_module(m, target, out, NULL, mode, options);
+        if (n <= base) {
+          if (trace)
+            return loop_candidate(m, target, out, trace, mode, options);
+          memcpy(out, candidate, n);
+          return n;
+        }
+        if (!trace)
+          return base;
+      }
+    } else {
+      size_t n = loop_candidate(m, target, out, trace, mode, options);
+      if (n)
+        return n;
+    }
+  }
   return direct_module(m, target, out, trace, mode, options);
 }
 size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
                       enum MRank mode) {
-  return fm_emit_module_opts(m, target, out, trace, mode, MF_INLINE | MF_ALLOCATE);
+  return fm_emit_module_opts(m, target, out, trace, mode,
+                             MF_INLINE | MF_ALLOCATE | MF_DIAMOND | MF_SELECT | MF_LATCH);
 }
 int fm_function_main(int argc, char **argv) {
   int trace = 0, ranked = 0;

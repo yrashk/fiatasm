@@ -287,6 +287,13 @@ add((calls / "cantor.meaning").read_text(), (4, 5), 50)
 add((calls / "collatz.meaning").read_text(), (7, 4), 17)
 
 
+add((calls / "crcsteps.meaning").read_text(), (1, 1), 40961)
+add((calls / "xtime.meaning").read_text(), (128, 1), 27)
+add((calls / "tent.meaning").read_text(), (129, 1), 252)
+add((calls / "collatz.meaning").read_text(), (mask, 0), mask)
+add((calls / "collatz.meaning").read_text(), (mask, 1), mask - 1)
+
+
 def chain(n):
     return module + "---\n".join(
         f"meaning f{i}() -> u64\nx = call {('one' if i==0 else 'f'+str(i-1))}()\nreturn x\nend\n"
@@ -350,7 +357,19 @@ with tempfile.TemporaryDirectory() as td:
         assert module_code(snapshot.replace("module\n", "module\n" + dead))[0] == raw
         branch = (calls / "collatz.meaning").read_text()
         raw, trace = module_code(branch)
-        assert b"inline " not in trace and b" call\n" in trace
+        assert b"inline diamond select latch" in trace and b" call\n" not in trace
+        for change in (
+            branch.replace("n * 3", "n / 3"),
+            branch.replace("step(n)", "step(count)"),
+            branch.replace("count - 1", "count - 2"),
+            branch.replace("odd = n & 1", "odd = n & 1\n    if n\n        return 1\n    end"),
+        ):
+            assert b" call\n" in module_code(change)[1]
+        for name in ("tent", "xtime", "crcsteps"):
+            assert (
+                b"inline diamond select latch"
+                in module_code((calls / (name + ".meaning")).read_text())[1]
+            )
         assert module_code(branch.replace("module\n", "module\n" + dead))[0] == raw
         assert b"inline " not in module_code(snapshot.replace("a = a + 1\n", "a = a + 1\n" * 70))[1]
         assert b"inline 2 calls" in module_code((calls / "cantor.meaning").read_text())[1]

@@ -5,9 +5,14 @@ int main(int argc, char **argv) {
     return 1;
   int t = atoi(argv[1]), n = atoi(argv[2]);
   int policy = atoi(argv[5]);
-  if (policy < 0 || policy > 4)
+  if (policy < 0 || policy > 7)
     return 1;
-  unsigned flags = policy == 4 ? 3 : policy;
+  unsigned prior = MF_INLINE | MF_ALLOCATE;
+  unsigned all = prior | MF_DIAMOND | MF_SELECT | MF_LATCH;
+  unsigned variants[] = {
+      0,    MF_INLINE, MF_ALLOCATE, all, all, prior | MF_DIAMOND, prior | MF_DIAMOND | MF_SELECT,
+      prior};
+  unsigned flags = variants[policy];
   enum MRank rank = policy == 4 ? MF_SIZE : MF_SPEED;
   char *src = m_read(argv[3]);
   MModule m;

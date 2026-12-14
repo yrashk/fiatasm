@@ -102,7 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[Bounded call expansion](docs/FUNCTIONS.md#call-optimization) (#150) uses target costs, live intervals and actual encoded sizes. The [R22 comparison](benchmarks/meaning/README.md#r22-bounded-inlining) measures all four policy combinations. Native x64 speed mode took 1.051× Clang on the original four kernels and 1.949× on three held-out programs. Branching helpers inside loops remain a gap.
+[Pure helper inlining](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150) covers unary diamonds and independent countdowns. The [R23 measurements](benchmarks/meaning/README.md#r23-pure-helpers-in-loops) put native x64 at 1.015× Clang on the R22 holdouts and 1.366× on three new loops. General CFG inlining remains open.
+
+[Bounded call expansion](docs/FUNCTIONS.md#call-optimization) (#150) uses target costs, live intervals and actual encoded sizes. The [R22 comparison](benchmarks/meaning/README.md#r22-bounded-inlining) measures all four policy combinations. Native x64 speed mode took 1.051× Clang on the original four kernels and 1.949× on three held-out programs. Branching helpers inside loops were the largest R22 gap.
 
 [Direct scalar calls](docs/FUNCTIONS.md#direct-scalar-calls) (#150) work in closed modules on x64, AArch64 and RV64IM. The interpreter and five ports share the syntax and execution limits. The C tool emits a linked code image. [R21 measurements](benchmarks/meaning/README.md#r21-direct-scalar-calls) cover nested calls, live values, argument permutations, long displacements and four kernels. External and buffer calls remain open.
 

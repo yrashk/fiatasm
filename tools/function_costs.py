@@ -180,8 +180,8 @@ def generate(arch):
     if x86:
         # Search the legal SIB family with both indices bound to the input.
         # Verify all usable register encodings, including r12 as index.
-        def lea(d, a, k):
-            return f"lea {regs[d]}, [{regs[a]} + {regs[a]} * {k} + 0]"
+        def lea(d, a, k, displacement=0):
+            return f"lea {regs[d]}, [{regs[a]} + {regs[a]} * {k} + {displacement}]"
 
         fields = [(d, a, k) for d in range(16) for a in range(16) if a != 4 for k in (1, 2, 4, 8)]
         raw = encode(arch, [lea(*f) for f in fields])
@@ -200,19 +200,31 @@ def generate(arch):
                     )
                     if v.to_bytes(5, "little") != raw[lea(d, a, k)]:
                         raise ValueError(lea(d, a, k))
-            [(cond, st, pc, trap)] = run(lib, stmt, size=5)
-            if cond or pc != 5 or trap or st.mem != "init_mem" or st.scalars or st.undef_when:
-                raise ValueError(stmt)
-            if any(
-                key != ("reg", dst) and val != f"init_r{key[1]}" for key, val in st.regs.items()
-            ):
-                raise ValueError(stmt)
             vm = means.Machine(lib)
             vm.R["reg"][src] = 1
             vm.run(lib.bind(*lib.find(stmt)), 0, 5)
             n = vm.R["reg"][dst]
-            term = st.term(st.get("reg", dst))
-            if n in best and equivalent([(term, f"(bvmul init_r{src} {means.bv(n)})")])[0]:
+            # A multiply cover may absorb a following add. Check each
+            # nonnegative disp8 field and value against the real meaning.
+            forms = [lea(dst, src, k, bias) for bias in range(128)]
+            encodings = encode(arch, forms)
+            checks = []
+            for bias, form in enumerate(forms):
+                if encodings.get(form) != raw[stmt][:4] + bytes([bias]):
+                    raise ValueError(form)
+                [(cond, st, pc, trap)] = run(lib, form, size=5)
+                if cond or pc != 5 or trap or st.mem != "init_mem" or st.scalars or st.undef_when:
+                    raise ValueError(form)
+                if any(
+                    key != ("reg", dst) and val != f"init_r{key[1]}" for key, val in st.regs.items()
+                ):
+                    raise ValueError(form)
+                term = st.term(st.get("reg", dst))
+                goal = f"(bvadd (bvmul init_r{src} {means.bv(n)}) {means.bv(bias)})"
+                checks.append((term, goal))
+            if not all(equivalent(checks)):
+                raise ValueError(f"unverified displacement family for {stmt}")
+            if n in best:
                 lat, uops = indexed[n] = cost(lib, stmt)
                 print(f"      [{n}] = {{{lat},{uops},0,0,0x{base:x}u}}, /* {stmt} */")
         print("    },")
