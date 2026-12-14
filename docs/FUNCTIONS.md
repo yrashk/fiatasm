@@ -390,5 +390,48 @@ offline proofs do not cover liveness, the allocator or complete functions.
 
 Use `--trace` with `examples/meaning/clamp.meaning` on x64 or
 `examples/meaning/msub.meaning` on AArch64 to see selected regions.
-An unmatched shape uses the ordinary emitter. The compiler leaves
-scalar countdown loops intact.
+An unmatched shape uses the ordinary emitter.
+
+## Bounded reductions
+
+Run `build/fiatm synth --target x64 examples/meaning/stride.meaning --trace`
+and look for `reduction op`. The following pattern describes the supported
+terminal region. The names stand for distinct scalar variables.
+
+```text
+n = n & 63
+while n
+    x = x + y
+    n = n - 1
+end
+return x
+```
+
+The compiler accepts a foldable mask below 64. The update may add or
+subtract the counter or a loop invariant, or XOR an invariant. It checks
+the decrement, back edge, exit, incoming jumps and returned value.
+Functions with buffers, stack frames or division keep ordinary lowering.
+Size mode keeps the loop. Other modes apply the replacement when it
+matches, without predicting the trip count. The result can cost more
+bytes or take longer for very small counts.
+
+[The generator](../tools/function_recurrences.py) evaluates the loop
+directly on samples for each of six binary operations and both sources.
+It starts a temporary at the masked count, tries up to three arithmetic,
+bitwise or single-bit shift steps, then combines the temporary with the
+original accumulator. It retains the first sequence per sample vector.
+This pruning can miss solutions. There are no supplied closed forms.
+
+Z3 checks zero trips and the one-step recurrence for each count through
+63 with symbolic 64-bit accumulator and invariant. The generator separately
+composes the Fiat instruction meanings on representative register homes.
+`make functioncheck` checks those bodies against emitted bytes between
+the mask and ABI return and regenerates the table. These checks cover
+the replacement expression and representative instructions. Register
+assignment, region recognition and complete functions still depend on
+differential tests.
+
+The C and C++ parser reads tokens as slices of the caller's text. The
+parsed program owns its name and records. Callers may release the text
+after parsing. The language and the other ports' parser contracts are
+unchanged.

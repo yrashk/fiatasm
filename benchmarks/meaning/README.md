@@ -10,6 +10,54 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R17. Text to bytes and bounded reductions
+
+On the same Xeon Platinum 8573C VM, compare against the published R16
+checkout (`7f2e0c7`). Pin the paired runs to one CPU.
+
+```sh
+python3 benchmarks/meaning/paired.py ../r16 --repeat 6000
+python3 benchmarks/meaning/paired.py ../r16 --repeat 6000 --cc cc --opt=-O2 --speed-only
+python3 benchmarks/meaning/run.py --count 1000 --repeat 500
+python3 benchmarks/meaning/buffers.py --count 300 --repeat 300 --trials 7
+```
+
+Warm CPU ns per scalar function, Clang 19 -O3 host compiler, speed mode.
+The same 20 functions and four alternating pairs as R16 each reparse
+the original text inside the timed compilation loop. This includes
+validation, allocation, selection, branch repair and machine bytes in
+memory. File I/O, process startup and offline generation are excluded.
+
+| Target | R16 text | R17 text | R17 emission only | Functions under 500 ns | Bytes R16 / R17 / Clang -O2 |
+|---|---:|---:|---:|---:|---:|
+| x64 | 1026.6 | 425.8 | 55.7 | 15/20 | 416 / 424 / 804 |
+| AArch64 | 980.0 | 462.8 | 42.0 | 16/20 | 440 / 428 / 596 |
+| RV64IM | 1106.3 | 444.4 | 52.5 | 15/20 | 496 / 484 / 552 |
+
+With GCC 14 -O2, median text-to-bytes times were 417, 453 and 412 ns
+in the same order. The Clang host build took up to 1.19 µs on individual
+scalar functions. Larger programs including XXH64 remain outside that
+budget. All five rank modes produced stable bytes across runs.
+
+Native x64 elapsed time divided by Clang -O2, lower is faster. Take
+the median ratio per function over four alternating pairs of the x64
+part of `run.py` (`--count 50 --repeat 300`), then the geometric mean.
+Each process uses seven samples of 65,536 calls per implementation.
+
+| Functions | R16 | R17 |
+|---|---:|---:|
+| All 20 | 1.595× | 1.043× |
+| Excluding only sum | 1.577× | 1.056× |
+| Excluding all five changed bodies | 1.098× | 1.136× |
+
+Only sum, sum63, subtract, stride and toggle changed bytes in speed
+mode. For example, stride fell from 7.50× to 0.98×. The variation on
+unchanged code gives a sense of timing noise. The remaining multiply
+loop (fallback) and rolling still took 2.09× and 1.89× Clang time.
+The separate native streaming run gave 1.037× over XXH64 and xor_words.
+Cross-target execution under QEMU checks results. It cannot establish
+native timing on AArch64 or RV64IM.
+
 ## R16. Bounded ranking and scalar emission
 
 The same 20 scalar programs were compiled with R15 (`52077d7`) and

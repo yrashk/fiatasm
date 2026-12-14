@@ -246,7 +246,13 @@ with tempfile.TemporaryDirectory() as td:
             ("msub", "fused arithmetic", target == "a64"),
             ("unfused", "fused arithmetic", False),
             ("pressure", "frame 0 bytes", True),
-            ("sum", "record 4 jump", True),
+            ("sum", "reduction op", True),
+            ("sum63", "reduction op", True),
+            ("subtract", "reduction op", True),
+            ("stride", "reduction op", True),
+            ("toggle", "reduction op", True),
+            ("rolling", "reduction op", False),
+            ("fallback", "reduction op", False),
         ]:
             path = examples / (name + ".meaning")
             r = run(["build/fiatm", "synth", "--target", target, path, "--trace"])
@@ -254,6 +260,19 @@ with tempfile.TemporaryDirectory() as td:
                 raise SystemExit(f"{target} {name} expected {marker}={enabled}: {r}")
             if name == "clamp" and target == "x64" and len(bytes.fromhex(r.stdout.decode())) > 18:
                 raise SystemExit("x64 nested select grew")
+        loop = (examples / "stride.meaning").read_text()
+        for old, new in [
+            ("63", "127"),
+            ("x + y", "x + x"),
+            ("n - 1", "n - 2"),
+            ("return x", "return n"),
+            ("while n", "while y"),
+            ("x = x + y", "n = n + y"),
+        ]:
+            source.write_text(loop.replace(old, new))
+            r = run(["build/fiatm", "synth", "--target", target, source, "--trace"])
+            if r.returncode or b"reduction op" in r.stderr:
+                raise SystemExit(f"unsafe reduction {target} {new}: {r}")
     for result, enabled in [("d", True), ("a", False), ("b", False)]:
         source.write_text(program(f"a=x<<7\nb=x>>57\nd=a|b\nreturn {result}"))
         r = run(["build/fiatm", "synth", "--target", "x64", source, "--trace"])
@@ -268,6 +287,7 @@ with tempfile.TemporaryDirectory() as td:
         return bytes.fromhex(r.stdout.decode()), r.stderr
 
     for arch in ("x64", "a64", "rv64im"):
+        assert b"reduction op" not in ranked("stride", "size", arch)[1]
         assert b"use chain" in ranked("scale", "speed", arch)[1]
         assert ranked("scale", "latency", arch) == ranked("scale", "cost", arch)
     assert b"skip chain" in ranked("parallel", "speed")[1]

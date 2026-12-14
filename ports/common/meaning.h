@@ -54,8 +54,13 @@ typedef struct {
 typedef struct {
   int start, patch, scope, loop, otherwise;
 } MBlock;
+/* Only parser-local tokens borrow the source. No pointer escapes in MProgram. */
 typedef struct {
-  char names[M_VARS][64];
+  const char *p;
+  size_t len;
+} MToken;
+typedef struct {
+  MToken names[M_VARS];
   int count;
   MBlock blocks[M_DEPTH];
   int depth;
@@ -65,70 +70,133 @@ static inline int m_alpha(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 static inline int m_digit(char c) { return c >= '0' && c <= '9'; }
-static inline int m_name(const char *s) {
-  if (!m_alpha(*s) || strlen(s) > 63)
-    return 0;
-  const char *reserved[] = {"meaning", "if", "else", "while", "return", "end", "u64"};
-  for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++)
-    if (!strcmp(s, reserved[i]))
-      return 0;
-  while (*++s)
-    if (!m_alpha(*s) && !m_digit(*s))
-      return 0;
-  return 1;
+#define M_IS(t, lit) ((t).len == sizeof(lit) - 1 && !memcmp((t).p, lit, sizeof(lit) - 1))
+static inline int m_same(MToken a, MToken b) {
+  return a.len == b.len && a.p[0] == b.p[0] && (a.len == 1 || !memcmp(a.p, b.p, a.len));
 }
-static inline int m_lookup(MScope *s, const char *name) {
+static inline int m_name(MToken t) {
+  /* The scanner already checked the rest of the identifier. */
+  return m_alpha(t.p[0]) &&
+         (t.len == 1 ||
+          !(M_IS(t, "meaning") || M_IS(t, "if") || M_IS(t, "else") || M_IS(t, "while") ||
+            M_IS(t, "return") || M_IS(t, "end") || M_IS(t, "u64")));
+}
+static inline int m_lookup(const MScope *s, MToken t) {
   for (int i = 0; i < s->count; i++)
-    if (!strcmp(name, s->names[i]))
+    if (m_same(t, s->names[i]))
       return i;
   return -1;
 }
-static inline int m_value(MScope *s, const char *t, MValue *v) {
-  v->id = m_lookup(s, t);
+static inline int m_number(const char *p, size_t n, MValue *v) {
+  v->id = -1;
   v->n = 0;
-  if (v->id >= 0)
-    return 1;
-  int base = 10;
-  if (t[0] == '0' && t[1] == 'x') {
-    t += 2;
-    base = 16;
+  int hex = n >= 2 && p[0] == '0' && p[1] == 'x';
+  if (hex) {
+    p += 2;
+    n -= 2;
   }
-  if (!*t)
+  if (!n)
     return 0;
-  for (; *t; t++) {
-    int d = m_digit(*t)              ? *t - '0'
-            : *t >= 'a' && *t <= 'f' ? *t - 'a' + 10
-            : *t >= 'A' && *t <= 'F' ? *t - 'A' + 10
-                                     : 16;
-    if (d >= base || v->n > (UINT64_MAX - d) / base)
-      return 0;
-    v->n = v->n * base + d;
+  for (size_t j = 0; j < n; j++) {
+    unsigned c = (unsigned char)p[j];
+    unsigned d = c - '0';
+    if (d > 9) {
+      d = (c | 32u) - 'a';
+      if (!hex || d > 5)
+        return 0;
+      d += 10;
+    }
+    if (hex) {
+      if (v->n > (UINT64_MAX >> 4))
+        return 0;
+      v->n = (v->n << 4) | d;
+    } else {
+      if (v->n > UINT64_MAX / 10 || (v->n == UINT64_MAX / 10 && d > UINT64_MAX % 10))
+        return 0;
+      v->n = v->n * 10 + d;
+    }
   }
   return 1;
 }
-static inline int m_tokens(const char *p, char t[][64]) {
+static inline int m_value(const MScope *s, MToken t, MValue *v) {
+  if (m_digit(*t.p))
+    return m_number(t.p, t.len, v);
+  v->n = 0;
+  v->id = m_lookup(s, t);
+  return v->id >= 0;
+}
+static inline int m_tokens(const char **src, MToken *t) {
+  const char *p = *src;
   int n = 0;
-  while (*p && *p != ';') {
-    if (strchr(" \t\r", *p)) {
-      p++;
+  while (*p && *p != '\n') {
+    char c = *p++;
+    if (c == ' ' || c == '\t' || c == '\r')
       continue;
+    if (c == ';') {
+      while (*p && *p != '\n')
+        if ((unsigned char)*p++ > 127)
+          return -1;
+      break;
     }
-    if (n >= 32)
+    if (n == 32 || (unsigned char)c > 127)
       return -1;
-    const char *start = p++;
-    if (m_alpha(*start) || m_digit(*start)) {
+    const char *start = p - 1;
+    if (m_alpha(c) || m_digit(c)) {
       while (m_alpha(*p) || m_digit(*p))
         p++;
-    } else if ((*p == '=' && strchr("!<>=", *start)) || (*start == '-' && *p == '>') ||
-               ((*start == '<' || *start == '>') && *p == *start))
+    } else if ((*p == '=' && (c == '!' || c == '<' || c == '>' || c == '=')) ||
+               (c == '-' && *p == '>') || ((c == '<' || c == '>') && *p == c))
       p++;
     size_t l = (size_t)(p - start);
     if (l > 63)
       return -1;
-    memcpy(t[n], start, l);
-    t[n++][l] = 0;
+    t[n].p = start;
+    t[n++].len = l;
   }
+  if (p - *src > M_LINE)
+    return -1;
+  *src = p + (*p == '\n');
   return n;
+}
+static inline int m_operator(MToken t) {
+  if (t.len == 1) {
+    switch (t.p[0]) {
+    case '+':
+      return M_ADD;
+    case '-':
+      return M_SUB;
+    case '*':
+      return M_MUL;
+    case '&':
+      return M_AND;
+    case '|':
+      return M_OR;
+    case '^':
+      return M_XOR;
+    case '/':
+      return M_DIV;
+    case '%':
+      return M_REM;
+    case '<':
+      return M_LT;
+    case '>':
+      return M_GT;
+    }
+  } else if (t.len == 2) {
+    if (M_IS(t, "<<"))
+      return M_SHL;
+    if (M_IS(t, ">>"))
+      return M_SHR;
+    if (M_IS(t, "=="))
+      return M_EQ;
+    if (M_IS(t, "!="))
+      return M_NE;
+    if (M_IS(t, "<="))
+      return M_LE;
+    if (M_IS(t, ">="))
+      return M_GE;
+  }
+  return M_COPY;
 }
 /* Return the failing line, or zero. A local introduced inside a block dies at its end. */
 static inline int m_parse(const char *src, MProgram *f) {
@@ -140,43 +208,34 @@ static inline int m_parse(const char *src, MProgram *f) {
   f->argc = f->slots = f->len = 0;
   int line = 0, returned = 0, done = 0;
   while (*src) {
-    char buf[M_LINE + 1], t[32][64];
+    MToken t[32];
     line++;
-    size_t l = strcspn(src, "\n");
-    if (l > M_LINE)
-      return line;
-    for (size_t k = 0; k < l; k++)
-      if ((unsigned char)src[k] > 127)
-        return line;
-    memcpy(buf, src, l);
-    buf[l] = 0;
-    src += l;
-    if (*src)
-      src++;
-    int n = m_tokens(buf, t);
+    int n = m_tokens(&src, t);
     if (!n)
       continue;
     if (n < 0 || done)
       return line;
     if (!*f->name) {
-      if (n < 6 || strcmp(t[0], "meaning") || !m_name(t[1]) || strcmp(t[2], "(") ||
-          strcmp(t[n - 3], ")") || strcmp(t[n - 2], "->") || strcmp(t[n - 1], "u64"))
+      if (n < 6 || !M_IS(t[0], "meaning") || !m_name(t[1]) || !M_IS(t[2], "(") ||
+          !M_IS(t[n - 3], ")") || !M_IS(t[n - 2], "->") || !M_IS(t[n - 1], "u64"))
         return line;
-      strcpy(f->name, t[1]);
-      f->buffer = n >= 9 && !strcmp(t[5], "bytes");
+      memcpy(f->name, t[1].p, t[1].len);
+      f->name[t[1].len] = 0;
+      f->buffer = n >= 9 && M_IS(t[5], "bytes");
       for (int i = 3; i < n - 3; i += 4) {
         if (s.count >= M_ARGS || i + 2 >= n - 3 || !m_name(t[i]) || m_lookup(&s, t[i]) >= 0 ||
-            strcmp(t[i + 1], ":") || strcmp(t[i + 2], i == 3 && f->buffer ? "bytes" : "u64") ||
-            (i + 3 != n - 3 && (strcmp(t[i + 3], ",") || i + 4 == n - 3)))
+            !M_IS(t[i + 1], ":") ||
+            !(i == 3 && f->buffer ? M_IS(t[i + 2], "bytes") : M_IS(t[i + 2], "u64")) ||
+            (i + 3 != n - 3 && (!M_IS(t[i + 3], ",") || i + 4 == n - 3)))
           return line;
-        strcpy(s.names[s.count++], t[i]);
+        s.names[s.count++] = t[i];
       }
       if (f->buffer && s.count < 2)
         return line;
       f->slots = f->argc = s.count;
       continue;
     }
-    if (n == 1 && !strcmp(t[0], "end")) {
+    if (n == 1 && M_IS(t[0], "end")) {
       if (!s.depth) {
         if (!returned)
           return line;
@@ -204,7 +263,7 @@ static inline int m_parse(const char *src, MProgram *f) {
     MInsn *i = &f->code[at];
     memset(i, 0, sizeof *i);
     i->line = line;
-    if (n == 1 && !strcmp(t[0], "else")) {
+    if (n == 1 && M_IS(t[0], "else")) {
       available = 0;
       if (!s.depth)
         return line;
@@ -218,25 +277,26 @@ static inline int m_parse(const char *src, MProgram *f) {
       i->op = M_JMP;
       continue;
     }
-    int loop = !strcmp(t[0], "while"), cond = loop || !strcmp(t[0], "if"), ret = !strcmp(t[0], "return");
+    int loop = M_IS(t[0], "while"), cond = loop || M_IS(t[0], "if"), ret = M_IS(t[0], "return");
     /* The first argument is an opaque cursor. Only advance can change
      * it or the remaining length. Retain a lower bound within one arm. */
     if (f->buffer) {
-      if (n == 3 && !strcmp(t[0], "advance") && !strcmp(t[1], s.names[0])) {
-        if (!m_value(&s, t[2], &i->a) || i->a.id >= 0 || !i->a.n || i->a.n > 32 || i->a.n > available)
+      if (n == 3 && M_IS(t[0], "advance") && m_same(t[1], s.names[0])) {
+        if (!m_value(&s, t[2], &i->a) || i->a.id >= 0 || !i->a.n || i->a.n > 32 ||
+            i->a.n > available)
           return line;
         i->op = M_ADVANCE;
         available -= i->a.n;
         continue;
       }
-      int load = n == 5 && !strcmp(t[1], "=");
+      int load = n == 5 && M_IS(t[1], "=");
       int k = load ? 2 : 0;
-      if ((load || n == 4) && !strcmp(t[k + 1], s.names[0])) {
-        const char *op = t[k];
-        int width = !strcmp(op, load ? "load8" : "store8")     ? 1
-                    : !strcmp(op, load ? "load32" : "store32") ? 4
-                    : !strcmp(op, load ? "load64" : "store64") ? 8
-                                                               : 0;
+      if ((load || n == 4) && m_same(t[k + 1], s.names[0])) {
+        MToken op = t[k];
+        int width = (load ? M_IS(op, "load8") : M_IS(op, "store8"))     ? 1
+                    : (load ? M_IS(op, "load32") : M_IS(op, "store32")) ? 4
+                    : (load ? M_IS(op, "load64") : M_IS(op, "store64")) ? 8
+                                                                        : 0;
         if (!width || !m_value(&s, t[k + 2], &i->a) || i->a.id >= 0 || i->a.n > 24 || i->a.n % 8 ||
             i->a.n + width > available)
           return line;
@@ -247,15 +307,15 @@ static inline int m_parse(const char *src, MProgram *f) {
           i->op = M_STORE;
           continue;
         }
-        if (!strcmp(t[0], s.names[0]) || !m_name(t[0]))
+        if (m_same(t[0], s.names[0]) || !m_name(t[0]))
           return line;
         i->op = M_LOAD;
       } else {
         for (int q = 0; q < n; q++)
-          if (!strcmp(t[q], s.names[0]))
+          if (m_same(t[q], s.names[0]))
             return line;
       }
-      if (!ret && !cond && !strcmp(t[0], s.names[1]))
+      if (!ret && !cond && m_same(t[0], s.names[1]))
         return line;
     }
     int k = cond || ret ? 1 : 2;
@@ -264,11 +324,7 @@ static inline int m_parse(const char *src, MProgram *f) {
         return line;
       i->op = M_COPY;
       if (n == k + 3) {
-        const char *ops[] = {"+",  "-",  "*",  "&",  "|", "^",  "/", "%",
-                             "<<", ">>", "==", "!=", "<", "<=", ">", ">="};
-        int op = 0;
-        while (op < M_COPY && strcmp(ops[op], t[k + 1]))
-          op++;
+        int op = m_operator(t[k + 1]);
         if (op == M_COPY || !m_value(&s, t[k + 2], &i->b))
           return line;
         if ((op == M_SHL || op == M_SHR) && i->b.id >= 0)
@@ -303,14 +359,14 @@ static inline int m_parse(const char *src, MProgram *f) {
       b->otherwise = 0;
       i->op = M_JZ;
     } else {
-      if (!m_name(t[0]) || strcmp(t[1], "="))
+      if (!m_name(t[0]) || !M_IS(t[1], "="))
         return line;
       i->dst = m_lookup(&s, t[0]);
       if (i->dst < 0) {
         if (s.count == M_VARS)
           return line;
         i->dst = s.count;
-        strcpy(s.names[s.count++], t[0]);
+        s.names[s.count++] = t[0];
         if (f->slots < s.count)
           f->slots = s.count;
       }
@@ -350,6 +406,7 @@ static inline int m_parse(const char *src, MProgram *f) {
   }
   return 0;
 }
+#undef M_IS
 static inline char *m_read(const char *path) {
   FILE *f = fopen(path, "rb");
   if (!f)
@@ -373,13 +430,12 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
   if (m_parse(src, &f) || argc != f.argc)
     return 1;
   uint64_t r[M_VARS + 1] = {0};
-  MScope scope;
-  scope.count = 0;
+
   unsigned char data[32768];
   size_t pos = 0;
   for (int j = f.buffer; j < f.argc; j++) {
     MValue v;
-    if (strlen(argv[j]) > 63 || !m_value(&scope, argv[j], &v))
+    if (strlen(argv[j]) > 63 || !m_number(argv[j], strlen(argv[j]), &v))
       return 1;
     r[j] = v.n;
   }
@@ -390,7 +446,7 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
     for (size_t j = 0; j < r[1]; j++) {
       char pair[] = {'0', 'x', hex[2 + 2 * j], hex[3 + 2 * j], 0};
       MValue v;
-      if (!m_value(&scope, pair, &v))
+      if (!m_number(pair, 4, &v))
         return 1;
       data[j] = (unsigned char)v.n;
     }
