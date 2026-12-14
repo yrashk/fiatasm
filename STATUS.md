@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. Multiple ranges and general pointer arithmetic remain unsupported.
+
 [Register selection and fusion](docs/FUNCTIONS.md#register-selection-and-fusion) (#150) adds terminal conditional choices on x64 and AArch64, AArch64 arithmetic fusion and paired x64 shifts. The [benchmark](benchmarks/meaning/README.md) executes 17 functions per target plus a native fixed-key XXH64 comparison. The x64 pressure example no longer spills. Loop elimination and general memory-using functions remain outside this selector.
 
 [Immediate and branch selection](benchmarks/meaning/README.md) (#150) uses 827 checked operator/constant matches and 18 comparison branches in `fiatm synth --target`. Across five examples, x64 shrank from 334 to 204 bytes, AArch64 from 208 to 172, and RV64IM from 216 to 180. Emission took 89–100 ns per function by target median. The native x64 code still took 1.56× Clang's time.

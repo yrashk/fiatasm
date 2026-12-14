@@ -17,6 +17,9 @@ enum Inst<'a> {
     Test(Value, usize),
     Jump(usize),
     Return(Value),
+    Load(usize, usize, usize),
+    Store(Value, usize, usize),
+    Advance(usize),
 }
 fn number(s: &str) -> Option<u64> {
     if s.len() > 63 {
@@ -76,12 +79,14 @@ fn tokens(mut s: &str) -> Option<Vec<&str>> {
     }
     Some(v)
 }
-fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>)> {
+fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
     use Inst::*;
     if !src.is_ascii() || src.contains('\0') || src.len() > 65536 {
         return None;
     }
     let mut code = Vec::new();
+    let mut buffer = false;
+    let mut available = 0;
     let mut names = Vec::new();
     let mut blocks = Vec::new();
     let (mut argc, mut done, mut returned) = (None, false, false);
@@ -101,17 +106,26 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>)> {
             if !name(id) || (!params.is_empty() && params.len() % 4 != 3) {
                 return None;
             }
+            buffer = params.get(2) == Some(&"bytes");
             for part in params.chunks(4) {
                 if !name(part[0])
                     || names.contains(&part[0])
-                    || part[1..3] != [":", "u64"]
+                    || part[1..3]
+                        != [
+                            ":",
+                            if buffer && names.is_empty() {
+                                "bytes"
+                            } else {
+                                "u64"
+                            },
+                        ]
                     || (part.len() == 4 && part[3] != ",")
                 {
                     return None;
                 }
                 names.push(part[0]);
             }
-            if names.len() > 6 {
+            if names.len() > 6 || (buffer && names.len() < 2) {
                 return None;
             }
             argc = Some(names.len());
@@ -128,6 +142,7 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>)> {
             return None;
         }
         if t == ["end"] || t == ["else"] {
+            available = 0;
             let (kind, start, patch, count) = blocks.pop()?;
             names.truncate(count);
             if h == "else" {
@@ -155,6 +170,61 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>)> {
                 .map(Value::Reg)
                 .or_else(|| number(x).map(Value::Immediate))
         };
+        if buffer {
+            if t.len() == 3 && h == "advance" && t[1] == names[0] {
+                let k = number(t[2])?;
+                if k == 0 || k > 32 || k > available {
+                    return None;
+                }
+                available -= k;
+                code.push(Advance(k as usize));
+                continue;
+            }
+            let load = t.len() == 5 && t[1] == "=";
+            let u = if load { &t[2..] } else { &t[..] };
+            if (load || t.len() == 4) && u[1] == names[0] {
+                let w = match (load, u[0]) {
+                    (true, "load8") | (false, "store8") => 1,
+                    (true, "load32") | (false, "store32") => 4,
+                    (true, "load64") | (false, "store64") => 8,
+                    _ => return None,
+                };
+                let off = number(u[2])?;
+                if off > 24 || off % 8 != 0 || off + w > available {
+                    return None;
+                }
+                if load {
+                    if !name(h) || names[..2].contains(&h) {
+                        return None;
+                    }
+                    let d = names.iter().position(|x| *x == h).unwrap_or_else(|| {
+                        names.push(h);
+                        names.len() - 1
+                    });
+                    if d >= 32 {
+                        return None;
+                    }
+                    code.push(Load(d, off as usize, w as usize));
+                } else {
+                    if u[3] == names[0] {
+                        return None;
+                    }
+                    code.push(Store(value(u[3])?, off as usize, w as usize));
+                }
+                continue;
+            }
+            if t.contains(&names[0]) || h == names[1] {
+                return None;
+            }
+            if ctrl {
+                available =
+                    if t.len() == 4 && t[1] == names[1] && t[2] == ">=" && !names.contains(&t[3]) {
+                        number(t[3])?
+                    } else {
+                        0
+                    };
+            }
+        }
         let mut a = value(expr.first()?)?;
         let (op, b) = match expr {
             [_] => ("copy", Value::Immediate(0)),
@@ -198,16 +268,31 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>)> {
     if !done || code.len() > 256 {
         return None;
     }
-    Some((argc?, code))
+    Some((argc?, code, buffer))
 }
 pub fn run(src: &str, args: &[String]) -> Option<u64> {
     use Inst::*;
-    let (argc, code) = parse(src)?;
+    let (argc, code, buffer) = parse(src)?;
     if argc != args.len() {
         return None;
     }
     let mut r = [0u64; 33];
-    for (i, s) in args.iter().enumerate() {
+    let mut data = Vec::new();
+    let mut pos = 0;
+    if buffer {
+        let hex = args[0].strip_prefix("0x")?;
+        if hex.len() > 65536
+            || hex.len() % 2 != 0
+            || !hex.bytes().all(|x| x.is_ascii_hexdigit())
+            || number(&args[1])? != (hex.len() / 2) as u64
+        {
+            return None;
+        }
+        for j in (0..hex.len()).step_by(2) {
+            data.push(u8::from_str_radix(&hex[j..j + 2], 16).ok()?);
+        }
+    }
+    for (i, s) in args.iter().enumerate().skip(buffer as usize) {
         r[i] = number(s)?;
     }
     let mut pc = 0;
@@ -215,6 +300,18 @@ pub fn run(src: &str, args: &[String]) -> Option<u64> {
         let ins = code.get(pc)?;
         pc += 1;
         match *ins {
+            Advance(k) => {
+                pos += k;
+                r[1] = r[1].checked_sub(k as u64)?;
+            }
+            Load(d, off, w) => {
+                let mut tmp = [0u8; 8];
+                tmp[..w].copy_from_slice(data.get(pos + off..pos + off + w)?);
+                r[d] = u64::from_le_bytes(tmp);
+            }
+            Store(v, off, w) => data
+                .get_mut(pos + off..pos + off + w)?
+                .copy_from_slice(&v.get(&r).to_le_bytes()[..w]),
             Return(v) => return Some(v.get(&r)),
             Jump(d) => pc = d,
             Test(v, d) => {

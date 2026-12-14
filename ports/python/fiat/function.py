@@ -52,6 +52,8 @@ def parse(source):
     blocks = []
     names = []
     argc = None
+    buffer = False
+    available = 0
     returned = done = False
     for line in source.split("\n"):
         require(len(line) <= 1024)
@@ -70,15 +72,16 @@ def parse(source):
             )
             params = t[3:-3]
             require(not params or len(params) % 4 == 3)
+            buffer = len(params) >= 3 and params[2] == "bytes"
             for j in range(0, len(params), 4):
                 require(
                     name(params[j]) not in names
-                    and params[j + 1 : j + 3] == [":", "u64"]
+                    and params[j + 1 : j + 3] == [":", "bytes" if buffer and not j else "u64"]
                     and (not j or params[j - 1] == ",")
                 )
                 names.append(params[j])
             argc = len(names)
-            require(argc <= 6)
+            require(argc <= 6 and (not buffer or argc >= 2))
             continue
         if t == ["end"] and not blocks:
             require(returned)
@@ -86,6 +89,7 @@ def parse(source):
             continue
         require(not returned)
         if t in (["end"], ["else"]):
+            available = 0
             require(blocks)
             kind, start, patch, count = blocks.pop()
             del names[count:]
@@ -98,6 +102,47 @@ def parse(source):
             code[patch][1] = len(code)
             continue
         control = h in ("if", "while", "return")
+        if buffer:
+            if len(t) == 3 and t[:2] == ["advance", names[0]]:
+                k = number(t[2])
+                require(1 <= k <= min(32, available))
+                available -= k
+                code.append(["advance", k])
+                continue
+            load = len(t) == 5 and t[1] == "="
+            u = t[2:] if load else t
+            if (load or len(t) == 4) and u[1] == names[0]:
+                width = dict(
+                    zip(
+                        (
+                            ["load8", "load32", "load64"]
+                            if load
+                            else ["store8", "store32", "store64"]
+                        ),
+                        [1, 4, 8],
+                    )
+                ).get(u[0])
+                off = number(u[2])
+                require(width and off in (0, 8, 16, 24) and off + width <= available)
+                if load:
+                    require(name(h) not in names[:2])
+                    if h not in names:
+                        names.append(h)
+                    require(len(names) <= 32)
+                    code.append(["load", names.index(h), off, width])
+                else:
+                    require(u[3] != names[0])
+                    code.append(
+                        ["store", names.index(u[3]) if u[3] in names else ~number(u[3]), off, width]
+                    )
+                continue
+            require(names[0] not in t and h != names[1])
+            if control:
+                available = (
+                    number(t[3])
+                    if len(t) == 4 and t[1:3] == [names[1], ">="] and t[3] not in names
+                    else 0
+                )
         expr = t[1 if control else 2 :]
         require(len(expr) in (1, 3))
 
@@ -129,12 +174,21 @@ def parse(source):
             require(len(names) <= 32)
             code.append([op, names.index(h), a, b])
     require(done and len(code) <= 256)
-    return argc, code
+    return argc, code, buffer
 
 
-def evaluate(source, args):
-    argc, code = parse(source)
+def evaluate(source, args, output=None):
+    argc, code, buffer = parse(source)
     require(argc == len(args))
+    data = bytearray()
+    pos = 0
+    if buffer:
+        require(
+            re.fullmatch(r"0x(?:[0-9a-fA-F]{2}){0,32768}", args[0])
+            and len(args[0]) == 2 + number(args[1]) * 2
+        )
+        data = bytearray.fromhex(args[0][2:])
+        args = ["0", *args[1:]]
     r = list(map(number, args)) + [0] * (33 - argc)
     pc = 0
 
@@ -147,8 +201,23 @@ def evaluate(source, args):
         if op == "jump":
             pc = d
             continue
+        if op == "advance":
+            pos += d
+            r[1] -= d
+            continue
+        if op in ("load", "store"):
+            off, w = values
+            require(off + w <= r[1])
+            for j in range(w):
+                if op == "store":
+                    data[pos + off + j] = (get(d) >> (8 * j)) & 255
+            if op == "load":
+                r[d] = int.from_bytes(data[pos + off : pos + off + w], "little")
+            continue
         a, b = map(get, values)
         if op == "return":
+            if output is not None:
+                output[:] = data
             return a
         if op == "test":
             if not a:

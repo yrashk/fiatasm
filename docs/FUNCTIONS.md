@@ -56,11 +56,15 @@ Here brackets denote optional parts and braces denote repetition.
 ```text
 function   = "meaning" name "(" [parameter {"," parameter}] ")" "->" "u64"
              {statement} "return" expr "end"
-parameter  = name ":" "u64"
+parameter  = name ":" ("u64" | "bytes")
 statement  = name "=" expr
+           | name "=" ("load8" | "load32" | "load64") name literal
+           | ("store8" | "store32" | "store64") name literal atom
+           | "advance" name literal
            | "if" expr {statement} ["else" {statement}] "end"
            | "while" expr {statement} "end"
            | "return" expr
+literal    = decimal | hexadecimal
 expr       = atom [operator atom]
 atom       = name | decimal | hexadecimal
 operator   = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>"
@@ -85,7 +89,7 @@ operator   = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>"
   unbound name is an error even in unreachable code.
 - A nested return exits the function immediately. The only top-level
   return must be the last statement, even when both arms return. Split
-  larger expressions into assignments. There are no calls, pointers,
+  larger expressions into assignments. There are no calls, general pointers,
   implicit conversions, floating-point types or vector operations.
 
 Inputs are ASCII without NUL, at most 65,536 bytes. Limits are 1,024 bytes
@@ -96,6 +100,102 @@ extra record for a binary expression. An `else` and a loop backedge each
 take one. The interpreter rejects an execution that needs more than
 100,000 records. Native loops have no such bound. Compiling a function
 does not run it or establish termination.
+
+## Byte buffers
+
+[XXH64](../examples/meaning/xxh64.meaning) accepts a byte range and seed.
+[XOR words](../examples/meaning/xor_words.meaning) modifies a range in place.
+For example, this function consumes eight bytes per iteration and returns
+the number of remaining bytes.
+
+```text
+meaning update(p: bytes, n: u64, key: u64) -> u64
+    while n >= 8
+        x = load64 p 0
+        x = x ^ key
+        store64 p 0 x
+        advance p 8
+    end
+    return n
+end
+```
+
+A function may declare exactly one `bytes` argument. It must be the first
+parameter and must be followed by a `u64` length. The pair represents a
+cursor and a remaining byte count. The cursor is opaque. It cannot appear
+in arithmetic, comparisons, assignments, stored data or returns. Only
+`advance` changes either member of the pair. The count is readable in
+ordinary expressions. Extra parameters remain ordinary `u64` values.
+
+- `x = load8 p 0`, `load32` and `load64` read 1, 4 or 8 bytes in
+  little-endian order. Short reads zero-extend to 64 bits.
+- `store8 p 0 x`, `store32` and `store64` write respectively the low
+  1, 4 or 8 bytes of a scalar or literal, least significant byte first.
+  The byte displacement from the current cursor is a literal 0, 8, 16 or 24.
+  Accesses can overlap. Each read observes preceding writes in program
+  order. There is no second buffer, alias qualifier or implicit copy.
+- `advance p K` moves the cursor forward by a literal 1 through 32
+  and subtracts K from the count. Each memory operation and each advance
+  consumes one interpreter record.
+
+### Bounds and calling convention
+
+The parser requires a local lower bound on the remaining count, established
+by the true arm of `if n >= K` or `while n >= K` with a literal K.
+The bound decreases on advance. Each load or store must fit entirely
+within it, including the displacement. An advance cannot exceed it.
+Entering another conditional or loop replaces the bound. An `else` or
+block end clears it. Restate the guard after a join. All implementations
+reject unguarded accesses, even in dead code. Equivalent tests such as
+`n > 7` do not establish this fact. The native code uses the source
+guard. It trusts the caller to supply a valid non-wrapping range of n
+bytes of normal memory, writable for stores and disjoint from the
+callee's frame. The range may start at any byte. The target execution
+environment must support unaligned integer accesses, including on RV64.
+A strict-alignment environment needs another lowering. No implicit
+padding, volatile or atomic semantics are assumed.
+
+The C signature of the example is
+`uint64_t update(unsigned char *p, uint64_t n, uint64_t key)`.
+The interpreter takes an exact-length hex byte string starting with
+`0x` (empty is `0x`) and a separate numeric length, up to 32,768 bytes.
+It mutates a private copy and prints the scalar return. For example,
+these commands print the same digest and compile the function.
+
+```sh
+build/fiatm eval-meaning examples/meaning/xxh64.meaning 0x000102 3 17
+ports/python/fiat-py --eval-meaning examples/meaning/xxh64.meaning 0x000102 3 17
+build/fiatm synth --target a64 examples/meaning/xxh64.meaning --trace -o /tmp/xxh64.bin
+```
+
+### Memory selection and loops
+
+`tools/function_memory.py` enumerates register and displacement forms
+in the fixed Fiat libraries. It compares candidate memory arrays, data
+registers and updated bases with the expected result using QF_ABV.
+Fiat encoding probes check the data-register field for each retained
+form. The table has 72 ordinary accesses and six AArch64 post-indexed
+forms. A matching access at displacement zero can consume a following
+advance of the same width when no other edge enters the advance. The
+remaining count is still decremented. Emission uses the checked-in
+table. The generator also checks cursor arithmetic and the comparison
+identities for loop backedges with bitvectors.
+
+Buffer functions preserve stable register assignments across branches.
+Loop nesting weights reads and writes when registers run out. Repeated
+wide literals can occupy spare registers across iterations. The x64
+allocator solves liveness across backedges before reusing shift
+intermediates. The emitter can repeat the size test at the bottom of
+a loop after the initial zero-trip check. For short x64 bodies advancing
+8 or 16 bytes, a 32-byte guard can cover multiple consecutive steps.
+The body must preserve the step order, use only zero displacements and
+avoid reading the changing count. The original loop handles the remainder.
+
+`make functioncheck` checks table regeneration and runs guarded Linux
+executables on all three targets. The [measurement guide](../benchmarks/meaning/README.md)
+describes the cases. These checks cover concrete executions. The parser's
+bound analysis, encoder field substitution, register allocation, grouping
+and ABI preservation remain outside the local SMT proofs.
 
 ## Implementations and checks
 
@@ -222,4 +322,4 @@ offline proofs do not cover liveness, the allocator or complete functions.
 Use `--trace` with `examples/meaning/clamp.meaning` on x64 or
 `examples/meaning/msub.meaning` on AArch64 to see selected regions.
 An unmatched shape uses the ordinary emitter. The compiler leaves
-countdown loops intact.
+scalar countdown loops intact.

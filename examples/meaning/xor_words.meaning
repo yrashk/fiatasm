@@ -1,0 +1,15 @@
+meaning xor_words(p: bytes, n: u64, key: u64) -> u64
+    while n >= 8
+        x = load64 p 0
+        x = x ^ key
+        store64 p 0 x
+        advance p 8
+    end
+    while n >= 1
+        x = load8 p 0
+        x = x ^ key
+        store8 p 0 x
+        advance p 1
+    end
+    return n
+end

@@ -133,6 +133,72 @@ add(program("return 0", "") + ";" + "a" * 1024)
 add(program("return x", "x:u64") + ";" + ("a" * 1000 + "\n;") * 66, [3])
 
 
+# Upstream XXH64 seed 17 on bytes 0..n-1. Include both sides of the stripe boundary.
+for length, digest in [
+    (0, 3633977153420339851),
+    (1, 4026714380544137180),
+    (31, 1095319446240600706),
+    (32, 4516711770057914323),
+    (33, 14042589509119484115),
+    (253, 18317682187233946275),
+]:
+    add(
+        (examples / "xxh64.meaning").read_text(),
+        ["0x" + bytes(range(length)).hex(), length, 17],
+        digest,
+    )
+add((examples / "xor_words.meaning").read_text(), ["0x" + "aa" * 19, 19, mask], 0)
+
+
+def buffer(body):
+    return program(body + "\nreturn 0", "p:bytes,n:u64")
+
+
+for bits in (8, 32, 64):
+    for off in (0, 8, 16, 24):
+        width = bits // 8
+        args = ["0x" + bytes(range(32)).hex(), 32]
+        add(
+            buffer(f"if n >= 32\nx=load{bits} p {off}\nreturn x\nend"),
+            args,
+            int.from_bytes(bytes(range(off, off + width)), "little"),
+        )
+        add(
+            buffer(f"if n >= 32\nstore{bits} p {off} {mask}\nx=load{bits} p {off}\nreturn x\nend"),
+            args,
+            (1 << bits) - 1,
+        )
+add(
+    buffer("if n>=8\nstore64 p 0 0x1020304050607080\nadvance p 1\nx=load32 p 0\nreturn x\nend"),
+    ["0x" + "00" * 8, 8],
+    0x40506070,
+)
+for body in [
+    "x=load8 p 0",
+    "if n>=7\nx=load64 p 0\nend",
+    "if n>=1\nadvance p 0\nend",
+    "if n>=8\nadvance p 1\nx=load64 p 0\nend",
+    "if n>=8\nelse\nx=load8 p 0\nend",
+    "if n>=8\nend\nstore8 p 0 1",
+    "if n>=8\nx=load8 p 1\nend",
+    "if n>=8\nx=load8 p n\nend",
+    "if n>=8\nstore8 p 0 p\nend",
+    "if n>=8\np=load64 p 0\nend",
+    "if n>=8\nn=load8 p 0\nend",
+    "if n>=8\nadvance p n\nend",
+    "p=n",
+    "n=n-1",
+    "x=p",
+    "if p\nend",
+    "if n>=8\nif n\nend\nadvance p 8\nend",
+]:
+    add(buffer(body), ["0x" + "00" * 8, 8])
+for bad in ["0x0", "0xGG", "0x", "0xff00", "42"]:
+    add(buffer("if n>=1\nadvance p 1\nend"), [bad, 1], valid=True)
+for params in ["p:bytes", "n:u64,p:bytes", "p:bytes,n:bytes"]:
+    add(program("return 0", params), ["0x", 0])
+
+
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, timeout=180)
 

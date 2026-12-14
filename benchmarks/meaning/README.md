@@ -15,6 +15,124 @@ GCC 14.2, Clang 19.1.7 -O2, QEMU user 10.0.13, Rust 1.85.1,
 Node 24.22.3 and Python 3.12.14. The benchmark and its children were
 pinned to one logical CPU. Other checks ran on separate logical CPUs.
 
+## R14. Variable-length buffers
+
+[XXH64](../../examples/meaning/xxh64.meaning) takes a pointer, byte count
+and seed. It handles the four-lane loop, merges, all tails and finalization.
+[XOR words](../../examples/meaning/xor_words.meaning) updates the range
+in place, XORing each full word with a key and each trailing byte with
+the low byte of that key. Both functions include the loads and pointer
+updates. The emitter writes callable bytes directly. Clang compiles the
+[comparison functions](buffer_ref.c) and the Linux harness.
+
+Run these from the repository root after building `build/fiatm`.
+
+```sh
+make functioncheck
+python3 benchmarks/meaning/buffers.py --count 10000 --trials 9 --repeat 30000
+python3 benchmarks/meaning/run.py --count 100 --repeat 100000
+```
+
+The correctness run puts an accessible 4 KiB page between two inaccessible
+pages on Linux. For lengths 0 through 257 it places the buffer at each edge,
+then runs 10,000 deterministic random cases with lengths up to 4,096.
+It checks the return and all 4,096 bytes after each call. An overread
+crossing a guard page faults. Reads within the accessible padding may
+escape detection. Each ISA passed 10,516 cases per kernel. With
+`--trials 0` the harness also checks 49 small programs at five lengths
+against the Python evaluator. Changing the x64 cursor increment by one in
+a disposable build failed probe 37. Where libxxhash.so.0 is installed,
+the script checks the host C implementation against it on a separate
+set of 10,258 inputs. This check ran here.
+
+### Measurement method
+
+The run used the Linux VM and tools above. CPU 4 ran three repetitions of
+each benchmark alongside other checks. Compilation uses host CPU time.
+The batch compiler measures repeated emission from parsed records and
+reports parsing plus emission separately. The harness checks the output
+against the CLI. Code size counts the function body, including prologue
+and return, and excludes inter-function padding.
+
+Each timing cell takes the median of nine trials per run, then the median
+across runs. The same indirect call site invokes each implementation on
+a warm buffer, alternating order. Each trial makes floor(1048576 / (n + 32))
+calls. Ratios divide generated time by Clang time. Geometric means weight
+each length and kernel equally. Foreign targets ran under QEMU. Only
+the x64 figures measure native hardware.
+
+### Buffer kernels
+
+| Target | Kernel | Emit µs | Parse + emit µs | Bytes / Clang | Time / Clang |
+|---|---|---:|---:|---:|---:|
+| x64 | xxh64 | 4.285 | 48.73 | 581 / 646 | 1.101× |
+| x64 | xor_words | 0.633 | 3.37 | 143 / 378 | 0.973× |
+| a64 | xxh64 | 2.932 | 47.05 | 660 / 588 | 1.146× |
+| a64 | xor_words | 0.237 | 2.86 | 72 / 320 | 0.958× |
+| rv64im | xxh64 | 3.595 | 54.42 | 884 / 1112 | 0.654× |
+| rv64im | xor_words | 0.342 | 5.34 | 80 / 216 | 0.555× |
+
+Combined runtime ratios across both functions and all lengths were 1.035× on x64, 1.048× on a64, 0.602× on rv64im. Combined sizes were 724 / 1,024 bytes on x64, 732 / 908 on AArch64 and 964 / 1,328 on RV64IM. AArch64 XXH64 alone exceeded Clang by 72 bytes.
+
+#### xxh64 nanoseconds per call, generated / Clang
+
+| Input bytes | Native x64 | AArch64 QEMU | RV64IM QEMU |
+|---:|---:|---:|---:|
+| 0 | 4.02 / 3.35 | 38.95 / 38.03 | 39.56 / 39.78 |
+| 1 | 4.02 / 3.35 | 39.15 / 40.19 | 39.07 / 39.67 |
+| 7 | 7.05 / 4.35 | 47.16 / 43.45 | 46.48 / 45.09 |
+| 8 | 4.54 / 3.69 | 40.81 / 41.80 | 41.39 / 53.38 |
+| 15 | 5.70 / 5.51 | 53.56 / 47.72 | 48.79 / 50.98 |
+| 31 | 7.57 / 7.26 | 60.55 / 48.41 | 52.66 / 70.74 |
+| 32 | 7.60 / 7.55 | 53.82 / 45.11 | 46.12 / 72.88 |
+| 33 | 8.24 / 8.15 | 53.15 / 46.46 | 58.38 / 73.02 |
+| 64 | 10.11 / 10.07 | 52.40 / 49.87 | 50.55 / 82.07 |
+| 256 | 26.14 / 26.12 | 90.38 / 68.43 | 85.84 / 193.02 |
+| 1024 | 90.46 / 90.45 | 243.65 / 172.93 | 178.17 / 594.16 |
+| 4096 | 347.68 / 347.72 | 785.10 / 606.87 | 652.75 / 2474.53 |
+
+#### xor_words nanoseconds per call, generated / Clang
+
+| Input bytes | Native x64 | AArch64 QEMU | RV64IM QEMU |
+|---:|---:|---:|---:|
+| 0 | 2.68 / 2.68 | 34.13 / 37.95 | 33.14 / 34.11 |
+| 1 | 2.35 / 3.01 | 36.79 / 43.03 | 30.61 / 32.04 |
+| 7 | 7.36 / 7.30 | 51.96 / 52.40 | 39.94 / 39.06 |
+| 8 | 2.02 / 2.04 | 38.57 / 39.66 | 32.94 / 36.44 |
+| 15 | 7.03 / 6.56 | 56.95 / 64.21 | 43.96 / 51.53 |
+| 31 | 8.20 / 7.21 | 61.24 / 70.12 | 51.31 / 64.97 |
+| 32 | 2.69 / 3.02 | 42.53 / 41.55 | 37.07 / 62.29 |
+| 33 | 2.93 / 3.69 | 55.14 / 49.24 | 36.41 / 65.70 |
+| 64 | 4.20 / 4.87 | 53.36 / 57.88 | 42.84 / 108.08 |
+| 256 | 8.42 / 9.08 | 115.47 / 114.72 | 96.72 / 389.72 |
+| 1024 | 27.80 / 24.94 | 440.51 / 440.83 | 305.90 / 1371.57 |
+| 4096 | 108.94 / 89.74 | 1590.25 / 1619.36 | 1123.13 / 5547.91 |
+
+### Scalar regression suite
+
+The 17 R13 cases use the same three-run aggregation as above, with seven
+trials per function inside each run. The final two columns isolate the
+original five cases and the subset without the countdown sum.
+
+| Target | Median emit ns | Parse + emit µs | Bytes / Clang | All 17 | Without sum | First 5 | First 5 without sum |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| x64 | 117.1 | 1.272 | 338 / 643 | 1.831× | 1.750× | 1.370× | 1.065× |
+| a64 | 107.8 | 1.222 | 380 / 540 | 1.131× | 1.122× | 1.060× | 1.012× |
+| rv64im | 98.7 | 1.159 | 416 / 480 | 1.173× | 1.154× | 1.060× | 0.969× |
+
+The targets apply to aggregate size, geometric mean runtime and median
+emission from parsed input. All three targets met those thresholds in
+this run. Individual cases varied. Native XXH64 took 4.01, 6.50 and
+4.28 µs to emit. Its seven-byte input took 1.62× Clang's time, whereas
+the 4,096-byte input took 347.68 ns versus 347.72 ns. XOR on 4,096 bytes
+took 108.94 ns versus 89.74 ns. Clang vectorized that loop. Fiat grouped
+four scalar iterations. The standalone text parser still dominates
+compilation of XXH64.
+
+The original suite still includes loops that Clang reduces to arithmetic.
+The x64 sum loop occupies the same 22 bytes as in R13. The new loop
+transformations require a guarded buffer cursor.
+
 ## R13. Conditional choices, fused arithmetic and register allocation
 
 Local base 357e146 includes the cost annotations. The rebased R12 tree

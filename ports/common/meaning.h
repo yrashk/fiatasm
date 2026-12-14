@@ -28,7 +28,10 @@ enum MOp {
   M_COPY,
   M_JZ,
   M_JMP,
-  M_RET
+  M_RET,
+  M_LOAD,
+  M_STORE,
+  M_ADVANCE
 };
 typedef struct {
   int id;
@@ -41,7 +44,7 @@ typedef struct {
 } MInsn;
 typedef struct {
   char name[64];
-  int argc, slots, len;
+  int argc, slots, len, buffer;
   MInsn code[M_CODE];
 } MProgram;
 typedef struct {
@@ -128,6 +131,8 @@ static inline int m_parse(const char *src, MProgram *f) {
   MScope s;
   s.count = s.depth = 0;
   f->name[0] = 0;
+  f->buffer = 0;
+  uint64_t available = 0;
   f->argc = f->slots = f->len = 0;
   int line = 0, returned = 0, done = 0;
   while (*src) {
@@ -154,13 +159,16 @@ static inline int m_parse(const char *src, MProgram *f) {
           strcmp(t[n - 3], ")") || strcmp(t[n - 2], "->") || strcmp(t[n - 1], "u64"))
         return line;
       strcpy(f->name, t[1]);
+      f->buffer = n >= 9 && !strcmp(t[5], "bytes");
       for (int i = 3; i < n - 3; i += 4) {
         if (s.count >= M_ARGS || i + 2 >= n - 3 || !m_name(t[i]) || m_lookup(&s, t[i]) >= 0 ||
-            strcmp(t[i + 1], ":") || strcmp(t[i + 2], "u64") ||
+            strcmp(t[i + 1], ":") || strcmp(t[i + 2], i == 3 && f->buffer ? "bytes" : "u64") ||
             (i + 3 != n - 3 && (strcmp(t[i + 3], ",") || i + 4 == n - 3)))
           return line;
         strcpy(s.names[s.count++], t[i]);
       }
+      if (f->buffer && s.count < 2)
+        return line;
       f->slots = f->argc = s.count;
       continue;
     }
@@ -171,6 +179,7 @@ static inline int m_parse(const char *src, MProgram *f) {
         done = 1;
         continue;
       }
+      available = 0;
       MBlock b = s.blocks[--s.depth];
       s.count = b.scope;
       if (b.loop) {
@@ -192,6 +201,7 @@ static inline int m_parse(const char *src, MProgram *f) {
     memset(i, 0, sizeof *i);
     i->line = line;
     if (n == 1 && !strcmp(t[0], "else")) {
+      available = 0;
       if (!s.depth)
         return line;
       MBlock *b = &s.blocks[s.depth - 1];
@@ -205,22 +215,65 @@ static inline int m_parse(const char *src, MProgram *f) {
       continue;
     }
     int loop = !strcmp(t[0], "while"), cond = loop || !strcmp(t[0], "if"), ret = !strcmp(t[0], "return");
-    int k = cond || ret ? 1 : 2;
-    if ((n != k + 1 && n != k + 3) || !m_value(&s, t[k], &i->a))
-      return line;
-    i->op = M_COPY;
-    if (n == k + 3) {
-      const char *ops[] = {"+",  "-",  "*",  "&",  "|", "^",  "/", "%",
-                           "<<", ">>", "==", "!=", "<", "<=", ">", ">="};
-      int op = 0;
-      while (op < M_COPY && strcmp(ops[op], t[k + 1]))
-        op++;
-      if (op == M_COPY || !m_value(&s, t[k + 2], &i->b))
+    /* The first argument is an opaque cursor. Only advance can change
+     * it or the remaining length. Retain a lower bound within one arm. */
+    if (f->buffer) {
+      if (n == 3 && !strcmp(t[0], "advance") && !strcmp(t[1], s.names[0])) {
+        if (!m_value(&s, t[2], &i->a) || i->a.id >= 0 || !i->a.n || i->a.n > 32 || i->a.n > available)
+          return line;
+        i->op = M_ADVANCE;
+        available -= i->a.n;
+        continue;
+      }
+      int load = n == 5 && !strcmp(t[1], "=");
+      int k = load ? 2 : 0;
+      if ((load || n == 4) && !strcmp(t[k + 1], s.names[0])) {
+        const char *op = t[k];
+        int width = !strcmp(op, load ? "load8" : "store8")     ? 1
+                    : !strcmp(op, load ? "load32" : "store32") ? 4
+                    : !strcmp(op, load ? "load64" : "store64") ? 8
+                                                               : 0;
+        if (!width || !m_value(&s, t[k + 2], &i->a) || i->a.id >= 0 || i->a.n > 24 || i->a.n % 8 ||
+            i->a.n + width > available)
+          return line;
+        i->a.id = width; /* memory records pack width and displacement in a */
+        if (!load) {
+          if (!m_value(&s, t[3], &i->b) || i->b.id == 0)
+            return line;
+          i->op = M_STORE;
+          continue;
+        }
+        if (!strcmp(t[0], s.names[0]) || !m_name(t[0]))
+          return line;
+        i->op = M_LOAD;
+      } else {
+        for (int q = 0; q < n; q++)
+          if (!strcmp(t[q], s.names[0]))
+            return line;
+      }
+      if (!ret && !cond && !strcmp(t[0], s.names[1]))
         return line;
-      if ((op == M_SHL || op == M_SHR) && i->b.id >= 0)
-        return line;
-      i->op = op;
     }
+    int k = cond || ret ? 1 : 2;
+    if (i->op != M_LOAD) {
+      if ((n != k + 1 && n != k + 3) || !m_value(&s, t[k], &i->a))
+        return line;
+      i->op = M_COPY;
+      if (n == k + 3) {
+        const char *ops[] = {"+",  "-",  "*",  "&",  "|", "^",  "/", "%",
+                             "<<", ">>", "==", "!=", "<", "<=", ">", ">="};
+        int op = 0;
+        while (op < M_COPY && strcmp(ops[op], t[k + 1]))
+          op++;
+        if (op == M_COPY || !m_value(&s, t[k + 2], &i->b))
+          return line;
+        if ((op == M_SHL || op == M_SHR) && i->b.id >= 0)
+          return line;
+        i->op = op;
+      }
+    }
+    if (cond)
+      available = f->buffer && i->op == M_GE && i->a.id == 1 && i->b.id < 0 ? i->b.n : 0;
     if (cond || ret) {
       if (i->op != M_COPY) {
         if (f->len == M_CODE)
@@ -286,15 +339,51 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
   uint64_t r[M_VARS + 1] = {0};
   MScope scope;
   scope.count = 0;
-  for (int j = 0; j < f.argc; j++) {
+  unsigned char data[32768];
+  size_t pos = 0;
+  for (int j = f.buffer; j < f.argc; j++) {
     MValue v;
     if (strlen(argv[j]) > 63 || !m_value(&scope, argv[j], &v))
       return 1;
     r[j] = v.n;
   }
+  if (f.buffer) {
+    const char *hex = argv[0];
+    if (r[1] > sizeof data || strncmp(hex, "0x", 2) || strlen(hex + 2) != 2 * r[1])
+      return 1;
+    for (size_t j = 0; j < r[1]; j++) {
+      char pair[] = {'0', 'x', hex[2 + 2 * j], hex[3 + 2 * j], 0};
+      MValue v;
+      if (!m_value(&scope, pair, &v))
+        return 1;
+      data[j] = (unsigned char)v.n;
+    }
+  }
   int pc = 0;
   for (int fuel = 100000; fuel; fuel--) {
     const MInsn *i = f.code + pc++;
+    if (i->op == M_ADVANCE) {
+      if (i->a.n > r[1])
+        return 1;
+      pos += i->a.n;
+      r[1] -= i->a.n;
+      continue;
+    }
+    if (i->op == M_LOAD || i->op == M_STORE) {
+      if (i->a.n + i->a.id > r[1])
+        return 1;
+      uint64_t x = 0;
+      for (int k = 0; k < i->a.id; k++) {
+        size_t index = pos + i->a.n + k;
+        if (i->op == M_LOAD)
+          x |= (uint64_t)data[index] << (8 * k);
+        else
+          data[index] = (unsigned char)(m_get(i->b, r) >> (8 * k));
+      }
+      if (i->op == M_LOAD)
+        r[i->dst] = x;
+      continue;
+    }
     uint64_t a = m_get(i->a, r), b = m_get(i->b, r), v;
     switch (i->op) {
     case M_ADD:

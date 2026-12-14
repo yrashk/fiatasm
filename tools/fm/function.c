@@ -25,11 +25,14 @@ typedef unsigned char Byte;
 typedef struct {
   Byte *p, *base;
   enum MTarget t;
-  int frame;
+  int frame, nsaved, buffer;
   int regs[M_VARS + 1];
   const MInsn *end;
   unsigned free_regs, cached;
   uint64_t constants[12];
+  int nhot;
+  uint64_t hot[4];
+  int hotreg[4];
 } Emit;
 static void byte(Emit *e, unsigned v) { *e->p++ = (Byte)v; }
 static void word(Emit *e, uint32_t v) {
@@ -63,7 +66,7 @@ static void allocate(Emit *e, const MProgram *f) {
   for (int i = 0; i < f->slots; i++)
     e->regs[i] = i < cap ? bank[e->t][i] : -1;
   int spills = f->slots > cap ? f->slots - cap : 0;
-  if (spills || (e->t == MX && f->slots > f->argc)) {
+  if (!f->buffer && (spills || (e->t == MX && f->slots > f->argc))) {
     /* With no literal RHS and no spills, r10 is never needed by source().
      * If the enlarged bank overflows, retry with the scratch reserved. */
     int borrow = e->t == MX && spills;
@@ -320,6 +323,16 @@ static int rhs_literal(Emit *e, const MInsn *i) {
   e->cached |= 1u << r;
   return r;
 }
+static int rhs(Emit *e, const MInsn *i) {
+  if (i->b.id < 0) {
+    if (e->end)
+      return rhs_literal(e, i);
+    for (int k = 0; k < e->nhot; k++)
+      if (e->hot[k] == i->b.n)
+        return e->hotreg[k];
+  }
+  return source(e, i->b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
+}
 static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
   int tmp = home(e, M_VARS), dst = home(e, i->dst), d = e->t == MX || dst < 0 ? tmp : dst;
   int a = source(e, i->a, tmp), op = i->op;
@@ -341,11 +354,7 @@ static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
     if (op == M_SHL || op == M_SHR)
       shift(e, d, a, op == M_SHL, i->b.n);
     else if (!fold_immediate(e, i, d, a, trace)) {
-      int b = e->end && i->b.id < 0 ? rhs_literal(e, i)
-                                    : source(e, i->b,
-                                             e->t == MX   ? 10
-                                             : e->t == MA ? 9
-                                                          : 6);
+      int b = rhs(e, i);
       if (op <= M_XOR) {
         const Pattern *p = &patterns[e->t][op];
         uint32_t bits = p->base;
@@ -397,7 +406,7 @@ typedef struct {
 } Jump;
 static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trace) {
   int cond = i->op == M_JZ;
-  int op = M_NE, a = 0, b = 0, test = 1;
+  int op = M_NE, a = 0, b = 0, test = 1, imm = 0;
   Edge edge = {0, 0};
   if (cond) {
     MValue value = i->a;
@@ -405,7 +414,10 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
       op = i[-1].op;
       value = i[-1].a;
       test = zero_test(i - 1);
-      if (!test)
+      imm = !test && i[-1].b.id < 0 && i[-1].b.n <= 127 && e->t != MR;
+      if (imm)
+        b = (int)i[-1].b.n;
+      else if (!test)
         b = source(e, i[-1].b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
       if (trace)
         fprintf(trace, "  fused comparison with false edge\n");
@@ -420,7 +432,12 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
   }
   Jump jump = {0, i->dst, REL32, 0};
   if (e->t == MX) {
-    if (cond)
+    if (imm) {
+      byte(e, 0x48 | (a >> 3));
+      byte(e, 0x83);
+      byte(e, 0xf8 | (a & 7));
+      byte(e, b);
+    } else if (cond)
       rr(e, test ? 0x85 : 0x39, a, test ? a : b);
     /* The x64 worst case per record is two movabs, a guarded divide
      * and a spill (< 56 bytes). Backward distances are already known. */
@@ -429,7 +446,7 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
       int bound = 0;
       for (int k = 1; k < i->dst - j && bound <= 127; k++) {
         int code = i[k].op;
-        bound += code == M_JMP ? 5 : code == M_COPY ? 18 : 56;
+        bound += code == M_JMP ? (e->buffer && i[k].dst < j + k ? 24 : 5) : code == M_COPY ? 18 : 56;
       }
       small = bound <= 127;
     } else
@@ -448,7 +465,7 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
       if (test)
         jump.bits = (op == M_NE ? 0xb4000000u : 0xb5000000u) | a;
       else {
-        word(e, 0xeb00001fu | (a << 5) | (b << 16));
+        word(e, imm ? 0xf100001fu | (a << 5) | (b << 10) : 0xeb00001fu | (a << 5) | (b << 16));
         jump.bits = 0x54000000u | edge.condition;
       }
     }
@@ -456,9 +473,9 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
     jump.kind = R_JAL;
     if (cond) {
       jump.bits = 0x63 | (edge.condition << 12) | (a << 15) | (b << 20);
-      /* JZ edges always point forward. Each record fits 128 bytes.
+      /* Forward records fit 128 bytes. Backward distances are known.
        * For distant targets invert the branch and skip one JAL. */
-      if (i->dst - j <= 31)
+      if (i->dst > j ? i->dst - j <= 31 : e->p - e->base - offset[i->dst] <= 4096)
         jump.kind = R_BRANCH;
       else
         word(e, (jump.bits ^ 0x1000u) | 0x400u);
@@ -596,24 +613,313 @@ static int dead_after(const MInsn *i, int len, int v) {
   }
   return 1;
 }
-static int paired(Emit *e, const MInsn *i, int len) {
+typedef struct {
+  uint64_t base;
+  Byte size, shift, rex;
+} Memory;
+#include "function_memory.h"
+
+static uint32_t variable(int id) { return (unsigned)id < M_VARS ? 1u << id : 0; }
+/* Buffers keep stable homes through all joins. Prioritize loop operands
+ * over cold locals and preserve any extra nonvolatile x64 homes. */
+static const Byte saved[] = {3, 5, 12, 13, 14, 15};
+static int paired(Emit *e, const MInsn *i, int len, const unsigned *live, int dry);
+static void buffer_plan(Emit *e, const MProgram *f, unsigned *live, int divides, const Byte *incoming) {
+  int cap = e->t == MX ? 12 + !divides : 13;
+  int score[M_VARS] = {0};
+  uint32_t use[M_CODE], def[M_CODE];
+  /* Only x64 needs shift-pair liveness. The other targets need
+   * per-record analysis only under register pressure. */
+  if (e->t == MX || f->slots > cap) {
+    int depth = 0, loops[M_CODE] = {0}, changed = 0;
+    live[f->len] = 0;
+    /* Compute the first reverse sweep while collecting use and def.
+     * Revisit only if a backedge has new information to propagate. */
+    for (int j = f->len - 1; j >= 0; j--) {
+      const MInsn *i = f->code + j;
+      if (i->op == M_JMP && i->dst < j) {
+        depth++;
+        loops[i->dst]++;
+      }
+      uint32_t a = i->op <= M_RET && i->op != M_JMP ? variable(i->a.id) : 0;
+      uint32_t b = (i->op < M_COPY || i->op == M_STORE) ? variable(i->b.id) : 0;
+      use[j] = a | b;
+      def[j] = (i->op <= M_COPY || i->op == M_LOAD) ? variable(i->dst) : 0;
+      if (depth && f->slots > cap) {
+        if (a)
+          score[i->a.id] += depth;
+        if (b)
+          score[i->b.id] += depth;
+        if (def[j])
+          score[i->dst] += depth;
+      }
+      depth -= loops[j];
+      uint32_t out = i->op == M_RET || i->op == M_JMP ? 0 : live[j + 1];
+      if ((i->op == M_JZ || i->op == M_JMP) && i->dst > j)
+        out |= live[i->dst];
+      live[j] = use[j] | (out & ~def[j]);
+      changed |= loops[j] && live[j];
+    }
+    while (e->t == MX && changed) {
+      changed = 0;
+      for (int j = f->len - 1; j >= 0; j--) {
+        const MInsn *i = f->code + j;
+        uint32_t out = i->op == M_RET || i->op == M_JMP ? 0 : live[j + 1];
+        if (i->op == M_JZ || i->op == M_JMP)
+          out |= live[i->dst];
+        uint32_t v = use[j] | (out & ~def[j]);
+        changed |= loops[j] && live[j] != v;
+        live[j] = v;
+      }
+    }
+  }
+  for (int v = 6; v < f->slots; v++) {
+    if (e->t == MX && v < cap)
+      e->regs[v] = v == 12 ? 11 : saved[v - 6];
+  }
+  if (e->t == MX)
+    e->nsaved = f->slots <= 6 ? 0 : f->slots >= 12 ? 6 : f->slots - 6;
+  for (int v = cap; v < f->slots; v++) {
+    int cold = -1;
+    for (int k = 6; k < f->slots; k++)
+      if (e->regs[k] >= 0 && score[k] < score[v] && (cold < 0 || score[k] < score[cold]))
+        cold = k;
+    if (cold >= 0) {
+      e->regs[v] = e->regs[cold];
+      e->regs[cold] = -1;
+    }
+  }
+  e->frame = f->slots > cap ? ((f->slots - 6) * 8 + 15) & ~15 : 0;
+  /* Look for repeated wide literals, allowing for shifts which will be
+   * covered as one instruction. Never borrow a register that remains
+   * referenced in the emitted program or is needed for ABI copies. */
+  uint32_t used = (1u << f->argc) - 1;
+  uint64_t values[12];
+  int count[12] = {0}, nv = 0;
+  for (int j = 0; j < f->len; j++) {
+    const MInsn *i = f->code + j;
+    if (e->t == MX && i->op == M_SHL && j + 3 < f->len && !incoming[j + 1] && !incoming[j + 2] &&
+        paired(e, i, f->len - j, live + j, 1)) {
+      used |= use[j] | def[j + 2];
+      j += 2;
+      continue;
+    }
+    if (e->t == MX)
+      used |= use[j] | def[j];
+    if (i->op > M_XOR || i->b.id >= 0 || i->b.n <= 2047)
+      continue;
+    int k = 0;
+    while (k < nv && values[k] != i->b.n)
+      k++;
+    if (k == 12)
+      continue;
+    if (k == nv)
+      values[nv++] = i->b.n;
+    count[k]++;
+  }
+  int available[5], nr = 0;
+  if (e->t == MX) {
+    if (!divides && f->slots <= 12)
+      available[nr++] = 11;
+    for (int k = 6; k < f->slots && nr < 4; k++)
+      if (!(used & variable(k)) && home(e, k) >= 0)
+        available[nr++] = home(e, k);
+  } else if (e->t == MA) {
+    available[nr++] = 16;
+    available[nr++] = 17;
+    if (!divides)
+      available[nr++] = 10;
+    if (f->slots < 13)
+      available[nr++] = 15;
+  } else {
+    for (int k = 18; k <= 21; k++)
+      available[nr++] = k;
+  }
+  for (int k = 0; k < nr; k++) {
+    int best = -1;
+    for (int z = 0; z < nv; z++)
+      if (count[z] > 1 && (best < 0 || count[z] > count[best]))
+        best = z;
+    if (best < 0)
+      break;
+    e->hotreg[k] = available[k];
+    e->hot[k] = values[best];
+    count[best] = 0;
+    e->nhot++;
+  }
+  if (e->t == MR)
+    e->frame += (8 * e->nhot + 15) & ~15;
+}
+static void save_regs(Emit *e, int restore) {
+  if (e->t == MR) {
+    for (int k = 0; k < e->nhot; k++)
+      stack(e, 6 + e->frame / 8 - 1 - k, e->hotreg[k], !restore);
+    return;
+  }
+  for (int k = 0; k < e->nsaved; k++) {
+    int r = saved[restore ? e->nsaved - 1 - k : k];
+    if (r >= 8)
+      byte(e, 0x41);
+    byte(e, (restore ? 0x58 : 0x50) | (r & 7));
+  }
+}
+static void advance(Emit *e, int n, int post) {
+  int a = home(e, 0), b = home(e, 1);
+  if (e->t == MX) {
+    byte(e, 0x48);
+    byte(e, 0x83);
+    byte(e, 0xc0 | a);
+    byte(e, n);
+    byte(e, 0x48);
+    byte(e, 0x83);
+    byte(e, 0xe8 | b);
+    byte(e, n);
+  } else if (e->t == MA) {
+    if (!post)
+      word(e, 0x91000000u | (n << 10) | (a << 5) | a);
+    word(e, 0xd1000000u | (n << 10) | (b << 5) | b);
+  } else {
+    word(e, (n << 20) | (a << 15) | (a << 7) | 0x13);
+    word(e, ((uint32_t)-n << 20) | (b << 15) | (b << 7) | 0x13);
+  }
+}
+static int memory_access(Emit *e, const MInsn *i, int next, FILE *trace) {
+  int store = i->op == M_STORE, w = i->a.id;
+  const Memory *row = memory_forms[e->t][store * 3 + (w == 8 ? 2 : w == 4)];
+  int post = next && !i->a.n && i[1].op == M_ADVANCE && i[1].a.n == (unsigned)w && row[4].size;
+  const Memory *m = row + (post ? 4 : i->a.n / 8);
+  int r = store ? source(e, i->b, home(e, M_VARS)) : home(e, i->dst);
+  if (r < 0)
+    r = home(e, M_VARS);
+  uint64_t code = m->base | ((uint64_t)(m->rex ? r & 7 : r) << m->shift);
+  if (m->rex)
+    code |= (r >> 3) << 2;
+  for (int k = 0; k < m->size; k++, code >>= 8)
+    byte(e, code);
+  if (!store && home(e, i->dst) < 0)
+    stack(e, i->dst, r, 1);
+  if (post) {
+    advance(e, w, 1);
+    if (trace)
+      fprintf(trace, "  post-indexed access\n");
+  }
+  return post;
+}
+
+static int paired(Emit *e, const MInsn *i, int len, const unsigned *live, int dry) {
   if (len < 4 || i[1].op != M_SHR || i[2].op != M_OR || i[0].a.id != i[1].a.id ||
       i[0].dst == i[1].a.id || i[0].dst == i[1].dst || i[2].a.id != i[0].dst || i[2].b.id != i[1].dst ||
       i[0].b.n >= 64)
     return 0;
   const ShiftPair *p = &pairs[i[0].b.n];
   int a = reg(e, i[0].a.id), d = home(e, i[2].dst);
-  if (!p->base || p->right != i[1].b.n || a < 0 || d < 0 || !dead_after(i + 2, len - 2, i[0].dst) ||
-      !dead_after(i + 2, len - 2, i[1].dst))
+  if (!p->base || p->right != i[1].b.n || a < 0 || d < 0 ||
+      (live ? (live[3] & ~variable(i[2].dst) & (variable(i[0].dst) | variable(i[1].dst))) != 0
+            : (!dead_after(i + 2, len - 2, i[0].dst) || !dead_after(i + 2, len - 2, i[1].dst))))
     return 0;
+  if (dry)
+    return 1;
   mov(e, d, a);
   word(e, p->base | (d >> 3) | ((d & 7) << 16));
   return 1;
 }
+/* Re-test the original size guard at the latch. The header still handles
+ * zero trips. Keep the two-record predicate adjacent for branch(). */
+static int latch(Emit *e, const MProgram *f, int j, const int *offset, const Byte *in, Jump *result,
+                 FILE *trace) {
+  int h = f->code[j].dst;
+  if (h + 2 >= j)
+    return 0;
+  const MInsn *head = f->code + h;
+  if (head->op != M_GE || head->dst != M_VARS || head->a.id != 1 || head->b.id >= 0 ||
+      head[1].op != M_JZ || head[1].dst != j + 1)
+    return 0;
+  MInsn pred[2] = {head[0], head[1]};
+  pred[0].op = M_LT;
+  pred[1].dst = h + 2;
+  if (e->t == MX && head->b.n == 1 && !in[j] && f->code[j - 1].op == M_ADVANCE) {
+    /* advance ends with sub remaining, stride. */
+    int pos = (int)(e->p - e->base);
+    if (pos + 2 - offset[h + 2] <= 128) {
+      byte(e, 0x75);
+      byte(e, offset[h + 2] - pos - 2);
+      result->dest = -1;
+      if (trace)
+        fprintf(trace, "  latch uses remaining count flags\n");
+      return 1;
+    }
+  }
+  *result = branch(e, &pred[1], j, offset, trace);
+  if (trace)
+    fprintf(trace, "  bottom-tested backedge\n");
+  return 1;
+}
+
+/* Group a short straight-line body when only the memory operands
+ * observe the cursor. Preserve statement order, including aliases.
+ * The original loop handles the remainder. */
+static void group(Emit *e, const MProgram *f, int j, FILE *trace) {
+  const MInsn *i = f->code + j;
+  if (e->t != MX || i->op != M_GE || i->dst != M_VARS || i->a.id != 1 || i->b.id >= 0 ||
+      (i->b.n != 8 && i->b.n != 16) || i[1].op != M_JZ)
+    return;
+  int stride = (int)i->b.n;
+  int n = i[1].dst - j;
+  if (n < 5 || n > 7 || i[n - 1].op != M_JMP || i[n - 1].dst != j || i[n - 2].op != M_ADVANCE ||
+      i[n - 2].a.n != i->b.n)
+    return;
+  int mem = 0;
+  for (int k = 2; k < n - 2; k++) {
+    const MInsn *p = i + k;
+    if (p->op == M_LOAD || p->op == M_STORE) {
+      if (p->a.n || (p->op == M_STORE && p->b.id == 1))
+        return;
+      mem++;
+    } else if (p->op > M_XOR || p->a.id == 1 || p->b.id == 1)
+      return;
+  }
+  if (!mem)
+    return;
+  if (trace)
+    fprintf(trace, "  group %d cursor steps\n", 32 / stride);
+  byte(e, 0x48);
+  byte(e, 0x83);
+  byte(e, 0xfe);
+  byte(e, 32);
+  byte(e, 0x0f);
+  byte(e, 0x82);
+  Byte *exit = e->p;
+  e->p += 4;
+  Byte *body = e->p;
+  for (int q = 0; q < 32 / stride; q++) {
+    for (int k = 2; k < n - 2; k++) {
+      MInsn step = i[k];
+      if (step.op == M_LOAD || step.op == M_STORE) {
+        step.a.n = stride * q;
+        memory_access(e, &step, 0, NULL);
+      } else
+        expression(e, &step, 0, NULL);
+    }
+  }
+  advance(e, 32, 0);
+  byte(e, 0x48);
+  byte(e, 0x83);
+  byte(e, 0xfe);
+  byte(e, 32);
+  byte(e, 0x0f);
+  byte(e, 0x83);
+  word(e, (uint32_t)(body - e->p - 4));
+  Byte *end = e->p;
+  e->p = exit;
+  word(e, (uint32_t)(end - exit - 4));
+  e->p = end;
+}
+
 size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE *trace) {
   Emit e;
   e.base = e.p = out;
   e.t = target;
+  e.buffer = f->buffer;
   allocate(&e, f);
   int offset[M_CODE], nj = 0;
   Jump jumps[M_CODE];
@@ -631,8 +937,12 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
     for (int v = 0; v < f->slots; v++)
       if (e.regs[v] == 11)
         e.regs[v] = 2;
+  unsigned live[M_CODE + 1];
+  e.nsaved = e.nhot = 0;
+  if (f->buffer)
+    buffer_plan(&e, f, live, divides, incoming);
   e.end = NULL;
-  if (target == MX && straight && !divides && !e.frame && f->len >= 4) {
+  if (!f->buffer && target == MX && straight && !divides && !e.frame && f->len >= 4) {
     e.free_regs = (1u << 11) | (1u << 9) | (1u << 8) | (1u << 7) | (1u << 6) | (1u << 2) | (1u << 1);
     e.cached = 0;
     for (int v = 0; v < f->slots; v++)
@@ -640,7 +950,11 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
     e.end = f->code + f->len;
   }
   if (trace) {
-    fprintf(trace, "%s args %d frame %d bytes\n", f->name, f->argc, e.frame);
+    fprintf(trace, "%s args %d frame %d bytes\n", f->name, f->argc, e.frame + 8 * e.nsaved);
+    if (f->buffer)
+      fprintf(trace, "  cursor v0 remaining v1\n");
+    for (int k = 0; k < e.nhot; k++)
+      fprintf(trace, "  invariant 0x%llx in register %d\n", (unsigned long long)e.hot[k], e.hotreg[k]);
     for (int v = 0; v < f->slots; v++) {
       int r = home(&e, v);
       if (r < 0)
@@ -649,23 +963,52 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
         fprintf(trace, "v%d register %d\n", v, r);
     }
   }
+  if (target == MX)
+    save_regs(&e, 0);
   adjust(&e, 1);
+  if (target == MR)
+    save_regs(&e, 0);
+  for (int k = 0; k < e.nhot; k++)
+    literal(&e, e.hotreg[k], e.hot[k]);
   if (target == MX && divides && f->argc >= 3)
     mov(&e, 11, 2); /* reserve rdx for div */
   for (int j = 0; j < f->len; j++) {
     const MInsn *i = f->code + j;
     offset[j] = (int)(e.p - out);
     if (trace) {
-      static const char *const op[] = {"+",  "-",  "*", "&",  "|", "^",  "/",    "%",  "<<",   ">>",
-                                       "==", "!=", "<", "<=", ">", ">=", "copy", "jz", "jump", "return"};
+      static const char *const op[] = {"+",    "-",  "*",    "&",      "|",    "^",     "/",      "%",
+                                       "<<",   ">>", "==",   "!=",     "<",    "<=",    ">",      ">=",
+                                       "copy", "jz", "jump", "return", "load", "store", "advance"};
       fprintf(trace, "%04x line %d record %d %s", (unsigned)offset[j], i->line, j, op[i->op]);
-      if (i->op != M_RET)
-        fprintf(trace, " -> %s%d", i->op >= M_JZ ? "record " : "v", i->dst);
+      if (i->op == M_LOAD || i->op == M_STORE)
+        fprintf(trace, " %d byte(s) at +%u", i->a.id, (unsigned)i->a.n);
+      if (i->op == M_ADVANCE)
+        fprintf(trace, " %u", (unsigned)i->a.n);
+      if (i->op < M_RET || i->op == M_LOAD)
+        fprintf(trace, " -> %s%d", i->op == M_JZ || i->op == M_JMP ? "record " : "v", i->dst);
       fputc('\n', trace);
     }
 
     int len = f->len - j, r = -1;
-    if (i->op == M_SHL && straight && target == MX && paired(&e, i, len)) {
+    if (f->buffer && i->op == M_JMP && i->dst < j &&
+        latch(&e, f, j, offset, incoming, &jumps[nj], trace)) {
+      if (jumps[nj].dest >= 0)
+        nj++;
+      continue;
+    }
+    if (f->buffer && i->op == M_GE)
+      group(&e, f, j, trace);
+    if (i->op == M_ADVANCE) {
+      advance(&e, (int)i->a.n, 0);
+      continue;
+    }
+    if (i->op == M_LOAD || i->op == M_STORE) {
+      int post = memory_access(&e, i, len > 1 && !incoming[j + 1], trace);
+      j += post;
+      continue;
+    }
+    if (i->op == M_SHL && target == MX && (straight || f->buffer) && len >= 4 && !incoming[j + 1] &&
+        !incoming[j + 2] && paired(&e, i, len, f->buffer ? live + j : NULL, 0)) {
       if (trace)
         fprintf(trace, "  fused paired shifts\n");
       j += 2;
@@ -692,7 +1035,11 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
       if (r < 0)
         r = source(&e, i->a, home(&e, M_VARS));
       mov(&e, target == MR ? 10 : 0, r);
+      if (target == MR)
+        save_regs(&e, 1);
       adjust(&e, 0);
+      if (target == MX)
+        save_regs(&e, 1);
       if (target == MX)
         byte(&e, 0xc3);
       else

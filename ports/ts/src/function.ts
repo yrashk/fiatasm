@@ -20,6 +20,8 @@ export function evaluate(src: string, args: string[]): bigint {
   const code: Inst[] = [],
     names: string[] = [],
     blocks: Block[] = [];
+  let buffer = false,
+    available = 0n;
   let done = false,
     returned = false,
     header = false;
@@ -38,12 +40,18 @@ export function evaluate(src: string, args: string[]): bigint {
       name(t[1]);
       const p = t.slice(3, -3);
       check(!p.length || p.length % 4 === 3);
+      buffer = p[2] === 'bytes';
       for (let i = 0; i < p.length; i += 4) {
         name(p[i]);
-        check(!names.includes(p[i]) && p[i + 1] === ':' && p[i + 2] === 'u64' && (!i || p[i - 1] === ','));
+        check(
+          !names.includes(p[i]) &&
+            p[i + 1] === ':' &&
+            p[i + 2] === (buffer && !i ? 'bytes' : 'u64') &&
+            (!i || p[i - 1] === ','),
+        );
         names.push(p[i]);
       }
-      check(names.length <= 6 && names.length === args.length);
+      check((!buffer || names.length >= 2) && names.length <= 6 && names.length === args.length);
       header = true;
       continue;
     }
@@ -54,6 +62,7 @@ export function evaluate(src: string, args: string[]): bigint {
     }
     check(!returned);
     if (t.length === 1 && (h === 'end' || h === 'else')) {
+      available = 0n;
       const block = blocks.pop();
       check(block);
       names.length = block.count;
@@ -66,6 +75,38 @@ export function evaluate(src: string, args: string[]): bigint {
       continue;
     }
     const ctrl = ['if', 'while', 'return'].includes(h);
+    if (buffer) {
+      if (t.length === 3 && h === 'advance' && t[1] === names[0]) {
+        const a = number(t[2]);
+        check(a > 0n && a <= 32n && a <= available);
+        available -= a;
+        code.push({ op: 'advance', d: 0, a, b: 0n });
+        continue;
+      }
+      const load = t.length === 5 && t[1] === '=',
+        u = load ? t.slice(2) : t;
+      if ((load || t.length === 4) && u[1] === names[0]) {
+        const w = [1, 4, 8][(load ? ['load8', 'load32', 'load64'] : ['store8', 'store32', 'store64']).indexOf(u[0])],
+          off = number(u[2]);
+        check(w && off <= 24n && off % 8n === 0n && off + BigInt(w) <= available);
+        if (load) {
+          name(h);
+          check(!names.slice(0, 2).includes(h));
+          if (!names.includes(h)) names.push(h);
+          check(names.length <= 32);
+        } else check(u[3] !== names[0]);
+        code.push({
+          op: (load ? 'load' : 'store') + w,
+          d: load ? names.indexOf(h) : 0,
+          a: off,
+          b: load ? 0n : value(u[3]),
+        });
+        continue;
+      }
+      check(!t.includes(names[0]) && h !== names[1]);
+      if (ctrl)
+        available = t.length === 4 && t[1] === names[1] && t[2] === '>=' && !names.includes(t[3]) ? number(t[3]) : 0n;
+    }
     const expr = t.slice(ctrl ? 1 : 2);
     check(expr.length === 1 || expr.length === 3);
     let a = value(expr[0]);
@@ -96,6 +137,14 @@ export function evaluate(src: string, args: string[]): bigint {
     }
   }
   check(done && code.length <= 256);
+  let pos = 0;
+  const data: number[] = [];
+  if (buffer) {
+    const hex = args[0];
+    check(hex.length <= 65538 && /^0x([a-fA-F0-9]{2})*$/.test(hex) && BigInt(hex.length - 2) === number(args[1]) * 2n);
+    for (let j = 2; j < hex.length; j += 2) data.push(parseInt(hex.slice(j, j + 2), 16));
+    args = ['0', ...args.slice(1)];
+  }
   const r = args.map(number);
   function get(v: Value) {
     return typeof v === 'number' ? r[v] : v;
@@ -105,6 +154,23 @@ export function evaluate(src: string, args: string[]): bigint {
     const i = code[pc++],
       a = get(i.a),
       b = get(i.b);
+    if (i.op === 'advance') {
+      pos += Number(a);
+      r[1] -= a;
+      continue;
+    }
+    if (i.op.startsWith('load') || i.op.startsWith('store')) {
+      const w = Number(i.op.slice(-1));
+      check(a + BigInt(w) <= r[1]);
+      let x = 0n;
+      for (let j = 0; j < w; j++) {
+        const k = pos + Number(a) + j;
+        if (i.op.startsWith('load')) x |= BigInt(data[k]) << BigInt(8 * j);
+        else data[k] = Number((b >> BigInt(8 * j)) & 255n);
+      }
+      if (i.op.startsWith('load')) r[i.d] = x;
+      continue;
+    }
     if (i.op === 'jump') {
       pc = i.d;
       continue;
