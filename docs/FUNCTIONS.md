@@ -46,6 +46,61 @@ It does not change how Fiat assembles `.fi` files. Use
 frame and proof obligations. Function synthesis uses the native calling
 convention as its frame and **makes no whole-function proof claim**.
 
+## Ranking a function
+
+```sh
+build/fiatm synth --target x64 examples/meaning/scale.meaning --rank size --trace
+build/fiatm synth --target x64 examples/meaning/scale.meaning --rank speed --trace
+build/fiatm synth --target x64 examples/meaning/parallel.meaning --rank speed --trace
+```
+
+The first two commands compile the same multiply by five. Size picks a
+five-byte indexed address calculation. Speed picks a shift and an add
+because the current x64 library charges three cycles for that indexed
+form. In `parallel` another multiply chain determines the estimated finish
+time. A tied four-byte multiply then wins on bytes. Each trace shows the
+path length, work, change in bytes, and acceptance of each alternative.
+A later accepted candidate supersedes an earlier one.
+
+| `--rank` | Objective to minimize |
+|---|---|
+| `speed` (default) | `max(4 * path, work)` |
+| `size` | Encoded bytes of the choices under consideration |
+| `balanced` | Twice the speed score plus bytes |
+| `latency` or `cost` | Estimated critical path |
+| `throughput` | Estimated micro-op count |
+
+Ties prefer fewer bytes, then less work, then a shorter path. The speed
+estimate assumes four micro-ops per cycle. Balanced values one cycle at
+eight bytes when latency dominates. These are portable heuristics.
+Size and balanced also omit the extra grouped x64 cursor loop.
+
+[The generator](../tools/function_costs.py) enumerates shifts and shifted
+adds with optional register operations, and indexed x64 addresses. It
+observes concrete outputs, then checks the candidate result against
+64-bit multiplication in Z3. The input library supplies the semantics
+and `@cost` weights. The generator retains one chain per matched constant
+from 2 through 63 and a separate indexed alternative where available.
+It checks the register layouts against Fiat probes. The ABI allows
+condition flags to change. The proof covers the local value expression.
+Allocation, register substitution, control flow and final bytes still
+rely on differential tests.
+
+The C emitter looks up alternatives after assigning registers. It skips
+spilled operands and unsafe scratch aliases. It greedily re-scores at
+most eight eligible sites in source order. Remaining sites use ordinary
+lowering. Functions without matches bypass scoring. There is no online
+solver, assembler or profiling step.
+
+The estimate propagates register ready times, scans forward arms in
+source order and replays each backward edge once to approximate loop
+dependencies. It counts the bytes of each choice once. It includes tied
+copies and small literal setup at those sites. Other arithmetic uses
+register-form weights, shifts share the left-shift weight, and comparisons,
+loads and divides use unit estimates. Branches, stores, spill traffic,
+flag dependencies and execution ports have no separate model. The score
+does not predict exact cycles or guarantee a globally optimal function.
+
 ## Language contract
 
 Each file holds one function. Each header, statement, `else` and `end`

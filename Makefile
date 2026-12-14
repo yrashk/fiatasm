@@ -405,6 +405,7 @@ functioncheck: build/fiat build/fiatm
 	  python3 tools/function_patterns.py > "$$tmp"; cmp "$$tmp" tools/fm/function_patterns.h; \
 	  python3 tools/function_folds.py > "$$tmp"; cmp "$$tmp" tools/fm/function_folds.h; \
 	  python3 tools/function_regions.py > "$$tmp"; cmp "$$tmp" tools/fm/function_regions.h; \
+	  python3 tools/function_costs.py > "$$tmp"; cmp "$$tmp" tools/fm/function_costs.h; \
 	  python3 tools/function_memory.py > "$$tmp"; cmp "$$tmp" tools/fm/function_memory.h
 	python3 benchmarks/meaning/run.py --count 1000 --repeat 0
 	python3 benchmarks/meaning/buffers.py --count 10000 --trials 0 --repeat 0

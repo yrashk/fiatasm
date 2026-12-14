@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Function ranking](docs/FUNCTIONS.md#ranking-a-function) (#150) uses generated latency and micro-op weights after allocation. The first alternatives cover small constant multiplications. The [measurements](benchmarks/meaning/README.md) include code size, emission time and native runtime limitations.
+
 [Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. Multiple ranges and general pointer arithmetic remain unsupported.
 
 [Register selection and fusion](docs/FUNCTIONS.md#register-selection-and-fusion) (#150) adds terminal conditional choices on x64 and AArch64, AArch64 arithmetic fusion and paired x64 shifts. The [benchmark](benchmarks/meaning/README.md) executes 17 functions per target plus a native fixed-key XXH64 comparison. The x64 pressure example no longer spills. Loop elimination and general memory-using functions remain outside this selector.

@@ -71,3 +71,11 @@ U ref_fallback(U x, U n) {
   }
   return x;
 }
+U ref_scale(U x, U y) { return x * 5 + y; }
+U ref_parallel(U x, U y, U z) { return x * 5 + (y * z) * y; }
+U ref_rolling(U x, U n, U y) {
+  n &= 63;
+  while (n--)
+    x = (x * 9) ^ y;
+  return x;
+}

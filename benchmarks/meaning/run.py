@@ -26,10 +26,15 @@ examples = dict(
     stride=3,
     toggle=3,
     fallback=2,
+    scale=2,
+    parallel=3,
+    rolling=3,
 )
 parser = argparse.ArgumentParser()
 parser.add_argument("--count", type=int, default=1000)
 parser.add_argument("--repeat", type=int, default=100000)
+modes = ["speed", "size", "balanced", "latency", "throughput"]
+parser.add_argument("--rank", choices=modes, default="speed")
 opts = parser.parse_args()
 rng = random.Random(150)
 
@@ -62,7 +67,9 @@ def generated(k):
 def batch(src, n, name):
     data = "".join(s.strip().replace("\n", "@") + "\n" for s in src)
     return subprocess.check_output(
-        [td / "compile", str(idx), str(n), td / name], text=True, input=data
+        [td / "compile", str(idx), str(n), td / name, str(modes.index(opts.rank))],
+        text=True,
+        input=data,
     ).splitlines()
 
 
@@ -182,6 +189,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for suffix in ["return f", "return f + d", "return f ^ e"]:
             corpus.append(params + f"d=f<<{k}\ne=f>>{64-k}\nf=d|e\n{suffix}\nend")
     for k in range(64):
+        for expr in [f"f=f*{k}", f"f=a*{k}", f"t=f*{k}\nf=t+f", f"t=f+a\nf=t*{k}"]:
+            corpus.append(params + expr + "\nreturn f\nend")
+    for k in range(64):
         for op, r in [("+", "f"), ("-", "f"), ("+", "d"), ("-", "d"), ("^", "d")]:
             # A prefix changes the shape, so set the argument in the vector below.
             corpus.append(params + f"f=f&63\nwhile f\ne=e{op}{r}\nf=f-1\nend\nreturn e\nend")
@@ -204,7 +214,15 @@ with tempfile.TemporaryDirectory() as tmp:
             raise SystemExit(f"{arch} no aggregate improvement on R11: {sizes}")
         for name in examples:
             out = subprocess.check_output(
-                ["build/fiatm", "synth", "--target", arch, f"examples/meaning/{name}.meaning"]
+                [
+                    "build/fiatm",
+                    "synth",
+                    "--target",
+                    arch,
+                    f"examples/meaning/{name}.meaning",
+                    "--rank",
+                    opts.rank,
+                ]
             )
             off = sum(sizes[: list(examples).index(name)])
             assert (

@@ -82,6 +82,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--count", type=int, default=10000)
 parser.add_argument("--trials", type=int, default=7)
 parser.add_argument("--repeat", type=int, default=30000)
+modes = ["speed", "size", "balanced", "latency", "throughput"]
+parser.add_argument("--rank", choices=modes, default="speed")
 args = parser.parse_args()
 
 
@@ -127,12 +129,24 @@ with tempfile.TemporaryDirectory() as tmp:
     ):
         data = "".join(p.read_text().strip().replace("\n", "@") + "\n" for p in sources)
         rows = sp.check_output(
-            [d / "emit", str(idx), str(args.repeat), d / "batch"], input=data, text=True
+            [d / "emit", str(idx), str(args.repeat), d / "batch", str(modes.index(args.rank))],
+            input=data,
+            text=True,
         ).splitlines()
         code = bytearray()
         asm = [".text"]
         for name, source in zip(names, sources):
-            run("build/fiatm", "synth", "--target", arch, source, "-o", d / name)
+            run(
+                "build/fiatm",
+                "synth",
+                "--target",
+                arch,
+                source,
+                "--rank",
+                args.rank,
+                "-o",
+                d / name,
+            )
             code.extend((d / name).read_bytes())
             asm.extend([".balign 32", f".global gen_{name}", f"gen_{name}:", f'.incbin "{d/name}"'])
         if code != (d / "batch").read_bytes():

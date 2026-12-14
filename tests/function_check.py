@@ -34,6 +34,9 @@ for name, args, result in [
     ("stride", (0, mask, mask), (-63) & mask),
     ("toggle", (1, 62, mask), 1),
     ("fallback", (3, 4), 72),
+    ("scale", (mask, 6), 1),
+    ("parallel", (1, 2, 3), 17),
+    ("rolling", (1, 2, 1), 73),
     ("clamp", (4, 5, 9), 5),
     ("clamp", (7, 5, 9), 7),
     ("clamp", (11, 5, 9), 9),
@@ -256,3 +259,23 @@ with tempfile.TemporaryDirectory() as td:
         r = run(["build/fiatm", "synth", "--target", "x64", source, "--trace"])
         if r.returncode or (b"fused paired shifts" in r.stderr) != enabled:
             raise SystemExit(f"paired shifts with live {result}: {r}")
+
+    def ranked(name, mode, arch="x64"):
+        path = examples / (name + ".meaning")
+        r = run(["build/fiatm", "synth", "--target", arch, path, "--trace", "--rank", mode])
+        if r.returncode:
+            raise SystemExit(r)
+        return bytes.fromhex(r.stdout.decode()), r.stderr
+
+    for arch in ("x64", "a64", "rv64im"):
+        assert b"use chain" in ranked("scale", "speed", arch)[1]
+        assert ranked("scale", "latency", arch) == ranked("scale", "cost", arch)
+    assert b"skip chain" in ranked("parallel", "speed")[1]
+    assert b"folded immediate 5" in ranked("parallel", "speed")[1]
+    assert b"use lea" in ranked("scale", "size")[1]
+    assert len(ranked("rolling", "size")[0]) < len(ranked("rolling", "speed")[0])
+    assert len(ranked("xor_words", "size")[0]) < len(ranked("xor_words", "speed")[0])
+    assert (
+        run(["build/fiatm", "synth", "--target", "x64", source, "--rank", "invalid"]).returncode
+        == 2
+    )

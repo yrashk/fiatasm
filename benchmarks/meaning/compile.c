@@ -2,9 +2,12 @@
 #include "function.h"
 #include <time.h>
 int main(int argc, char **argv) {
-  if (argc != 4)
+  if (argc != 4 && argc != 5)
     return 1;
   int target = atoi(argv[1]), repeat = atoi(argv[2]);
+  int mode = argc == 5 ? atoi(argv[4]) : MF_SPEED;
+  if (mode < MF_SPEED || mode > MF_THROUGHPUT)
+    return 1;
   FILE *out = fopen(argv[3], "wb");
   if (!out || target < 0 || target > 2)
     return 1;
@@ -18,7 +21,7 @@ int main(int argc, char **argv) {
         source[i] = '\n';
     if (m_parse(source, &f))
       return 1;
-    size_t bytes = fm_emit_function(&f, (enum MTarget)target, code, NULL);
+    size_t bytes = fm_emit_ranked(&f, (enum MTarget)target, code, NULL, (enum MRank)mode);
     if (fwrite(code, 1, bytes, out) != bytes)
       return 1;
     printf("%zu", bytes);
@@ -26,12 +29,12 @@ int main(int argc, char **argv) {
       volatile size_t sum = 0;
       clock_t start = clock();
       for (int k = 0; k < repeat; k++)
-        sum += fm_emit_function(&f, (enum MTarget)target, code, NULL);
+        sum += fm_emit_ranked(&f, (enum MTarget)target, code, NULL, (enum MRank)mode);
       clock_t mid = clock();
       for (int k = 0; k < repeat; k++) {
         if (m_parse(source, &f))
           return 1;
-        sum += fm_emit_function(&f, (enum MTarget)target, code, NULL);
+        sum += fm_emit_ranked(&f, (enum MTarget)target, code, NULL, (enum MRank)mode);
       }
       clock_t end = clock();
       double ns = 1e9 / CLOCKS_PER_SEC / repeat;

@@ -10,6 +10,66 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R15. Ranking after register allocation
+
+The scalar harness now includes [scale](../../examples/meaning/scale.meaning),
+[parallel](../../examples/meaning/parallel.meaning) and
+[rolling](../../examples/meaning/rolling.meaning). The first two put the
+same multiplication on different dependency paths. The third feeds the
+result back through a loop. These small cases exercise ranking directly.
+XXH64 and XOR words remain separate buffer benchmarks.
+
+```sh
+for mode in speed size balanced latency throughput; do
+  python3 benchmarks/meaning/run.py --rank "$mode" --count 1000 --repeat 80000
+done
+python3 benchmarks/meaning/buffers.py --rank size --count 500 --repeat 2000 --trials 5
+python3 benchmarks/meaning/buffers.py --rank speed --count 500 --repeat 2000 --trials 5
+```
+
+The table compares the 20 scalar functions with Clang -O2. Times are
+median nanoseconds to emit from parsed input, measured separately with
+three batches of 20,000 emissions per function. The last columns give
+aggregate text bytes. The runs used GCC 14.2 -O2 on a shared Xeon Platinum
+8573C VM. Timing varied under load.
+
+| Target | Speed ns | Size ns | Balanced ns | Speed bytes | Size bytes | Clang bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| x64 | 170.9 | 171.6 | 169.6 | 416 | 402 | 804 |
+| a64 | 133.1 | 138.4 | 143.4 | 440 | 440 | 596 |
+| rv64im | 160.5 | 158.0 | 173.2 | 496 | 496 | 552 |
+
+The 150 ns median target was met on AArch64 output only in this run.
+Speed mode's native x64 execution time was 1.651× Clang by geometric
+mean, or 1.635× excluding `sum`. On just the three new cases it was
+1.296×. The loop in `rolling` took 50.92 ns versus 21.15 ns. The cost
+model preferred a shorter dependency chain despite extra copies. Size
+mode retained the multiply and took 44.22 ns in a separate run. A single
+run cannot establish a runtime win between modes.
+
+A separate paired run alternated R14 and R15 on one logical CPU, four
+batches of 15,000 emissions each. Both were compiled with GCC -O2. The
+columns report median emission times in ns by group. The original
+suite rarely enters the new ranking code.
+
+| Target | R14 original 17 | R15 original 17 | R14 new 3 | R15 new 3 |
+|---|---:|---:|---:|---:|
+| x64 | 199.8 | 127.2 | 199.3 | 336.5 |
+| a64 | 135.2 | 143.1 | 118.5 | 211.3 |
+| rv64im | 103.4 | 129.3 | 84.9 | 250.1 |
+
+The new cases expose the cost of scanning the dependency graph once
+per alternative. The difference on unchanged inputs also shows how
+much the environment can affect short runs.
+
+On the two buffer kernels across input lengths, native x64 speed mode
+took 1.002× Clang by geometric mean, size mode 1.073×. Omitting loop
+grouping reduced XOR words from 143 to 71 bytes. XXH64 stayed at 581
+bytes. AArch64 and RV64IM execution used QEMU for differential testing.
+Their timings describe the emulator only.
+
+## Earlier measurements
+
 The 2026-12-14 run used an Intel Xeon Platinum 8573C Linux VM,
 GCC 14.2, Clang 19.1.7 -O2, QEMU user 10.0.13, Rust 1.85.1,
 Node 24.22.3 and Python 3.12.14. The benchmark and its children were
