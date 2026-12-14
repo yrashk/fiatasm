@@ -53,7 +53,7 @@ POSITIVE_CASES = [
     # ---- Tier 1: x86-64
     ('x64 mov',         'lib/x64.fi',  'rax = rdi',               ('--max', '1'), 1),
     ('x64 add',         'lib/x64.fi',  'rax = rax + rdi',         ('--max', '1'), 1),
-    ('x64 lea3',        'lib/x64.fi',  'rax = rdi + rsi',         ('--max', '1'), 1),
+    ('x64 lea3 size',   'lib/x64.fi',  'rax = rdi + rsi',         ('--max', '1', '--rank', 'size'), 1),
     ('x64 not',         'lib/x64.fi',  'rax = ~rax',              ('--max', '1'), 1),
     ('x64 neg',         'lib/x64.fi',  'rax = 0 - rax',           ('--max', '1'), 1),
     ('x64 add32',       'lib/x64.fi',  'eax = eax + edi',         ('--max', '1'), 1),
@@ -95,9 +95,42 @@ def main():
     if r.returncode == 0:
         fails.append(('x64 clobber-none xor must refuse', f'unexpectedly succeeded: {r.stdout!r}'))
 
-    # `--emit-rule` produces a valid Fiat rule that assembles when invoked
+    # Cost vs size ranking: x64 `rax = rdi + rsi` -> cost mode picks 2-cycle mov+add (cost 2), size mode picks 4-byte SIB lea (cost 3)
+    rcost = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'cost'))
+    rsize = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'size'))
+    if rcost.returncode != 0 or len(rcost.stdout.strip().splitlines()) != 2:
+        fails.append(('x64 rank=cost beats slow-lea', f'rc={rcost.returncode} out={rcost.stdout!r}'))
+    if rsize.returncode != 0 or not rsize.stdout.strip().startswith('lea '):
+        fails.append(('x64 rank=size picks 4B lea', f'rc={rsize.returncode} out={rsize.stdout!r}'))
+
+    # Known @cost strictly beats undetermined (even if undetermined is fewer bytes): synthetic fixture
+    with tempfile.TemporaryDirectory() as td:
+        fix = os.path.join(td, 'cost_fix.fi')
+        with open(fix, 'w') as f:
+            f.write(
+                'state reg[4]\n'
+                'let r0 : reg = 0\n'
+                'let r1 : reg = 1\n'
+                'rule fast_uncosted d:reg, s:reg => emit 1, 0x01\n'
+                'means d = s\n'
+                '@cost 2\n'
+                'rule costed_op d:reg, s:reg => emit 2, 0x0202\n'
+                'means d = s\n'
+            )
+        rc = subprocess.run([FIATM, 'synth', fix, 'r0 = r1', '--max', '1', '--limit', '2', '--rank', 'cost'],
+                            capture_output=True, text=True)
+        rs = subprocess.run([FIATM, 'synth', fix, 'r0 = r1', '--max', '1', '--limit', '2', '--rank', 'size'],
+                            capture_output=True, text=True)
+        if rc.returncode != 0 or 'cost=2' not in rc.stdout or 'cost=undetermined' not in rc.stdout:
+            fails.append(('cost vs undetermined', f'rc={rc.returncode} out={rc.stdout!r} err={rc.stderr!r}'))
+        elif rc.stdout.index('cost=2') > rc.stdout.index('cost=undetermined'):
+            fails.append(('cost vs undetermined order', f'undetermined beat cost=2: {rc.stdout!r}'))
+        if rs.returncode != 0 or rs.stdout.index('fast_uncosted') > rs.stdout.index('costed_op'):
+            fails.append(('size ignores undetermined', f'rc={rs.returncode} out={rs.stdout!r}'))
+
+    # `--emit-rule` produces a valid Fiat rule with @cost and @proven that assembles when invoked
     r = run_synth('lib/x64.fi', 'rax = rdi ^ rsi', ('--max', '2', '--emit-rule', 'synth_xor3'))
-    if r.returncode != 0 or '@proven' not in r.stdout or 'rule synth_xor3' not in r.stdout:
+    if r.returncode != 0 or '@cost 2' not in r.stdout or '@proven' not in r.stdout or 'rule synth_xor3' not in r.stdout:
         fails.append(('emit-rule format', f'rc={r.returncode} out={r.stdout!r}'))
     else:
         raw, err = assemble_seq('lib/x64.fi', r.stdout + '\nsynth_xor3\n')
@@ -110,13 +143,13 @@ def main():
     if r1.returncode != 0 or r1.stdout != r2.stdout:
         fails.append(('determinism', f'{r1.stdout!r} != {r2.stdout!r}'))
 
-    total = len(POSITIVE_CASES) + 4
+    total = len(POSITIVE_CASES) + 7
     if fails:
         for name, why in fails:
             print(f'FAIL {name}: {why}', file=sys.stderr)
         print(f'synthcheck: {total - len(fails)}/{total} passed', file=sys.stderr)
         sys.exit(1)
-    print(f'synthcheck: {total}/{total} passed (rv64, a64, x64 Tier 1 + Tier 2, frame conditions, emit-rule, determinism)')
+    print(f'synthcheck: {total}/{total} passed (rv64, a64, x64 Tier 1 + Tier 2, @cost vs size, frame conditions, emit-rule, determinism)')
 
 
 if __name__ == '__main__':

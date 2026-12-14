@@ -335,7 +335,7 @@ query means div@538325ea
 ---
 fiat-query 1
 means div@538325ea
-means div@538325ea lib/rv64.fi:519
+means div@538325ea lib/rv64.fi:542
   if (== b 0)
     set d (neg 1)
   else
@@ -352,7 +352,7 @@ query means beq@e2b5fb6e
 ---
 fiat-query 1
 means beq@e2b5fb6e
-means beq@e2b5fb6e lib/rv64.fi:883
+means beq@e2b5fb6e lib/rv64.fi:923
   if (== a b)
     pc t
   end
@@ -371,7 +371,7 @@ query means ldaddal@48d50485
 ---
 fiat-query 1
 means ldaddal@48d50485
-means ldaddal@48d50485 lib/a64.fi:2039
+means ldaddal@48d50485 lib/a64.fi:2125
   set a b
   if (== (idx b) 31)
     set a sp
@@ -389,7 +389,7 @@ query means movsd@c2fe7aff
 ---
 fiat-query 1
 means movsd@c2fe7aff
-means movsd@c2fe7aff lib/x64.fi:2125
+means movsd@c2fe7aff lib/x64.fi:2226
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 
@@ -399,7 +399,7 @@ query means mov@e4eafff7
 ---
 fiat-query 1
 means mov@e4eafff7
-means mov@e4eafff7 lib/x64.fi:370
+means mov@e4eafff7 lib/x64.fi:376
   store 8 (+ (+ b (* i s)) o) sreg
 
 === means-standalone-lira
@@ -444,5 +444,5 @@ fiat-query 1
 notes @clobbers
 rule x.imm@f061c66d lib/x64.fi:225
   note @clobbers r11
-rule div@a06e404e lib/x64.fi:1289
+rule div@a06e404e lib/x64.fi:1342
   note @clobbers rax , rdx

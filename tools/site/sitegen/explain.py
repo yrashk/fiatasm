@@ -205,7 +205,7 @@ def source_contracts(path):
         elif tag == '@property':
             current = []
             result[line.split()[1]] = current
-        elif tag in ('@tested', '@says', '@from', '@proven', '@clobbers'):
+        elif tag in ('@tested', '@says', '@from', '@proven', '@clobbers', '@cost'):
             continue
         if current is not None:
             current.append(line)
