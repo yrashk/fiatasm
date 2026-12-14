@@ -1,0 +1,241 @@
+; flow.fi – structured runtime branches over portable Lira (SPEC §7).
+; Include once after lira-*.fi. Only the `for` counter is written.
+; No ABI changes or runtime stack slots. Private labels invalidate ghost
+; registers at joins. Ghost memory holds the lexical stack across labels.
+
+let flow.if = 1
+let flow.else = 2
+let flow.while = 3
+let flow.for = 4
+let flow.repeat = 5
+let flow.switch = 6
+let flow.default = 7
+
+ghost flow.serial[0] = 0
+ghost flow.top[0] = 0
+ghost flow.kind[0] = 0
+ghost flow.loop[0] = 0
+ghost flow.exit[0] = 0
+; Freeze an operand before a private label clears ghost registers.
+; The more specific rule preserves register identity for Lira overloads.
+rule flow.bind dst, value => let dst = value
+rule flow.bind dst, value:reg => let dst : reg = value
+
+@says "Give each block a stable index for forward references, even at the same nesting depth"
+rule flow.push k
+    let .parent = flow.top[0]
+    ghost flow.serial[0] = flow.serial[0] + 1
+    let .id = flow.serial[0]
+    ghost flow.parent[.id] = .parent
+    ghost flow.top[0] = .id
+    ghost flow.kind[.id] = k
+    ; A missing closer should report its opener, without unresolved branches.
+    ghost flow.checked[.id] = 0
+    assert last(flow.checked[.id]), "flow: unclosed block"
+    ghost flow.end[.id] = $
+    ghost flow.resume[.id] = $
+    ghost flow.false[.id] = $
+    ghost flow.loop[.id] = flow.loop[.parent]
+    ghost flow.exit[.id] = flow.exit[.parent]
+    if (k != flow.if) & (k != flow.switch)
+        ghost flow.loop[.id] = .id
+    end
+    if k != flow.if
+        ghost flow.exit[.id] = .id
+    end
+end
+
+@says "Report a bad closer once and leave the stack intact for a later valid closer"
+rule flow.reject message
+    assert 0, message
+    ghost flow.checked[flow.top[0]] = 1
+end
+
+@says "Bind the common exit for break and any forward branches to the join"
+rule flow.pop
+.join:
+    ghost flow.checked[flow.top[0]] = 1
+    ghost flow.end[flow.top[0]] = .join
+    ghost flow.top[0] = flow.parent[flow.top[0]]
+end
+
+@says "Use the inverse branch to skip the true arm, targeting otherwise or endif"
+rule flow.cond inverse, a:reg, b
+    flow.push flow.if
+    inverse a, b, last(flow.false[flow.top[0]])
+end
+
+rule if.eq a:reg, b => flow.cond jne, a, b
+rule if.ne a:reg, b => flow.cond jeq, a, b
+rule if.lt a:reg, b => flow.cond jge, a, b
+rule if.le a:reg, b => flow.cond jgt, a, b
+rule if.gt a:reg, b => flow.cond jle, a, b
+rule if.ge a:reg, b => flow.cond jlt, a, b
+rule if.b  a:reg, b => flow.cond jae, a, b
+rule if.ae a:reg, b => flow.cond jb, a, b
+
+@says "Skip the alternative on the true path and bind the false path here"
+rule otherwise
+    let .id = flow.top[0]
+    if flow.kind[.id] == flow.if
+        jmp last(flow.end[.id])
+.alt:
+        ghost flow.false[.id] = .alt
+        ghost flow.kind[.id] = flow.else
+    else
+        assert 0, "flow: otherwise needs an unmatched if"
+    end
+end
+
+@says "Without an alternative the false path lands directly at the join"
+rule endif
+    let .id = flow.top[0]
+    if (flow.kind[.id] == flow.if) | (flow.kind[.id] == flow.else)
+        if flow.kind[.id] == flow.if
+            ghost flow.false[.id] = $
+        end
+        flow.pop
+    else
+        flow.reject "flow: expected an if before endif"
+    end
+end
+
+@says "Test before each iteration, including after continue"
+rule while x:reg
+    let .x : reg = x
+    flow.push flow.while
+.test:
+    ghost flow.head[flow.top[0]] = .test
+    ghost flow.resume[flow.top[0]] = .test
+    jeq .x, 0, last(flow.end[flow.top[0]])
+end
+
+@says "Count up over a signed half-open range, testing the upper bound on each visit"
+rule for i:reg, lo, hi
+    let .i : reg = i
+    flow.bind .limit, hi
+    flow.push flow.for
+    set .i, lo
+.test:
+    ghost flow.head[flow.top[0]] = .test
+    ghost flow.counter[flow.top[0]] = .i
+    jge .i, .limit, last(flow.end[flow.top[0]])
+end
+
+@says "A counted loop resumes at its increment, a while loop at its test"
+rule done
+    let .id = flow.top[0]
+    if (flow.kind[.id] == flow.while) | (flow.kind[.id] == flow.for)
+        if flow.kind[.id] == flow.for
+.step:
+            ghost flow.resume[.id] = .step
+            let .i : reg = flow.counter[.id]
+            add .i, 1
+        end
+        jmp flow.head[.id]
+        flow.pop
+    else
+        flow.reject "flow: done needs while or for"
+    end
+end
+
+@says "Enter the body before the first test"
+rule repeat
+    flow.push flow.repeat
+.body:
+    ghost flow.head[flow.top[0]] = .body
+end
+
+@says "Continue reaches the bottom test even on the first iteration"
+rule until x:reg
+    let .id = flow.top[0]
+    if flow.kind[.id] == flow.repeat
+        let .x : reg = x
+.test:
+        ghost flow.resume[.id] = .test
+        jeq .x, 0, flow.head[.id]
+        flow.pop
+    else
+        flow.reject "flow: until needs repeat"
+    end
+end
+
+@says "Exit the nearest loop or switch through any intervening conditionals"
+rule break
+    let .id = flow.exit[flow.top[0]]
+    if .id == 0
+        assert 0, "flow: break outside loop or switch"
+    else
+        jmp last(flow.end[.id])
+    end
+end
+
+@says "Skip switches and conditionals to resume the nearest loop"
+rule continue
+    let .id = flow.loop[flow.top[0]]
+    if .id == 0
+        assert 0, "flow: continue outside loop"
+    else
+        jmp last(flow.resume[.id])
+    end
+end
+
+@says "Remember the selector and the pending mismatch branch for this switch"
+rule switch x:reg
+    flow.push flow.switch
+    ghost flow.selector[flow.top[0]] = x
+    ghost flow.pending[flow.top[0]] = 0
+    ghost flow.start[flow.top[0]] = $
+end
+
+@says "A matched arm skips the rest, a mismatch tries the next arm"
+rule flow.arm id
+    if flow.pending[id] != 0
+        jmp last(flow.end[id])
+.next:
+        ghost flow.miss[flow.pending[id]] = .next
+    else
+        assert $ == flow.start[id], "flow: switch must start with case or default"
+    end
+end
+
+@says "Compare in source order and give each mismatch its own forward target"
+rule case value
+    let .id = flow.top[0]
+    if flow.kind[.id] == flow.switch
+        flow.bind .value, value
+        flow.arm .id
+        ghost flow.serial[0] = flow.serial[0] + 1
+        ghost flow.pending[.id] = flow.serial[0]
+        let .x : reg = flow.selector[.id]
+        ghost flow.miss[flow.serial[0]] = $
+        jne .x, .value, last(flow.miss[flow.serial[0]])
+    else
+        assert 0, "flow: expected switch without default"
+    end
+end
+
+@says "Only the final arm can be unconditional"
+rule default
+    let .id = flow.top[0]
+    if flow.kind[.id] == flow.switch
+        flow.arm .id
+        ghost flow.kind[.id] = flow.default
+    else
+        assert 0, "flow: expected switch without default"
+    end
+end
+
+@says "With no default the final mismatch exits the switch"
+rule endswitch
+    let .id = flow.top[0]
+    if (flow.kind[.id] == flow.switch) | (flow.kind[.id] == flow.default)
+        if flow.kind[.id] == flow.switch
+            assert flow.pending[.id] != 0, "flow: empty switch"
+            ghost flow.miss[flow.pending[.id]] = $
+        end
+        flow.pop
+    else
+        flow.reject "flow: endswitch needs switch"
+    end
+end

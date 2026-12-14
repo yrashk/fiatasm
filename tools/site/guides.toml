@@ -8,6 +8,12 @@ title = 'High-Level Assembly (lib/types.fi)'
 summary = 'Define structs, enums and bitfields in Lira. Check register types at assembly time and call methods through vtables.'
 
 [[guide]]
+slug = 'flow'
+path = 'docs/FLOW.md'
+title = 'Structured Control Flow in Lira'
+summary = 'Write loops, branches and switches with lib/flow.fi. See where break and continue jump in nested blocks.'
+
+[[guide]]
 slug = 'ssa'
 path = 'docs/SSA.md'
 title = 'SSA: a Portable Intermediate Language'
