@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[First-use emission](spikes/select/alloc/emit/README.md) (#150) emits executable i64 slices for all 22,259 R8 operations. Size, cost and hybrid modes average 127–193 ns/block on first traversal. LLVM allocation is measured separately. Cost-only selection added 448 bytes on x64 compared with the unpriced control.
+
 [Immediate and DAG experiment](spikes/select/alloc/dag/README.md) (#150) covers 22,259 numbered i64 operations with late constant binding. Warm planning averages 107–180 ns per eligible block. Checking new constants still costs 0.42–1.38 seconds per target on the benchmark corpus.
 
 [Multi-instruction selection](spikes/select/alloc/multi/README.md) (#150) discovers and checks two- and three-instruction sequences for i64 trees. It leaves uncovered operations to LLVM.

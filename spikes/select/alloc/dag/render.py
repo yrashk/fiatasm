@@ -38,7 +38,18 @@ def transitions(rules):
     return edges
 
 
-def render(arch, db, seed, bound, directory, files, late=False):
+def render(
+    arch,
+    db,
+    seed,
+    bound,
+    directory,
+    files,
+    late=False,
+    binder=validate,
+    alternate=None,
+    live_info=None,
+):
     rules = list(load(arch, bound, True))
 
     def call(i, dst, args):
@@ -76,13 +87,20 @@ def render(arch, db, seed, bound, directory, files, late=False):
         pending = {
             k for k, (_, make, _) in zip(literals * 2, steps, strict=True) if make == wildcard
         }
-        extra = validate(arch, form, pending)
+        extra = binder(arch, form, pending)
         mapping = {int(k[0]): wildcard + i for i, (k, _, _) in enumerate(extra)}
         rules.extend(extra)
         steps = [
             (op, mapping[k] if make == wildcard else make, src)
             for k, (op, make, src) in zip(literals * 2, steps, strict=True)
         ]
+    if alternate:
+        offset = len(rules)
+        variants = list(load(arch, alternate, True))
+        if [v[0] for v in variants] != [v[0] for v in rules[:wildcard]]:
+            raise ValueError("live table keys differ")
+        rules.extend(variants)
+        later = {p: live_info(text) for p, text in lines.items()}
     execute(
         arch,
         [
@@ -107,6 +125,8 @@ def render(arch, db, seed, bound, directory, files, late=False):
                     c["miss"] += 1
                     continue
                 args = [s for s in (x, y) if s.startswith("%")]
+                if alternate and len(args) == 1 and make < 0 and source < 0 and line in later[p]:
+                    rule += offset
                 body = []
                 if make >= 0 or source >= 0:
                     name = names[-1]

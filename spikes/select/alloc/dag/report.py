@@ -7,10 +7,10 @@ from statistics import median
 import sys
 
 
-def report(root):
+def report(root, modes_to_show=("neutral", "priced")):
     sizes = list(csv.DictReader((root / "stats.csv").read_text().splitlines()))
     for a in ("rv64", "a64", "x64"):
-        for mode in ("orig", "neutral", "priced"):
+        for mode in ("orig", *modes_to_show):
             rows = [r for r in sizes if r["arch"] == a and r["mode"] == mode]
             assert len(rows) == 27
             print(a, mode, {k: sum(int(r[k]) for r in rows) for k in ("bytes", "insns", "moves")})
@@ -20,7 +20,7 @@ def report(root):
     for key, modes in times.items():
         baseline = modes["orig"]
         print(*key, "LLVM median ns", median(baseline.values()))
-        for mode in ("neutral", "priced"):
+        for mode in modes_to_show:
             assert modes[mode].keys() == baseline.keys()
             delta = [100 * (modes[mode][i] / t - 1) for i, t in baseline.items()]
             print(

@@ -13,14 +13,14 @@ def elapsed():
     return r.ru_stime+r.ru_utime
 
 
-def measure(root, out):
+def measure(root, out, orders=None):
     writer = csv.writer(out)
     writer.writerow(["arch","workload","pair","variant","ns","digest"])
-    orders = list(itertools.permutations(["orig", "neutral", "priced"]))
+    orders = orders or list(itertools.permutations(["orig", "neutral", "priced"]))
     for arch, runner, scale in [("x64", [], 8), ("rv64", ["qemu-riscv64"], 1),
                                 ("a64", ["qemu-aarch64"], 1)]:
         expected = {}
-        for pair in range(-1, 12):
+        for pair in range(-1, 2*len(orders)):
             for mode in orders[pair % len(orders)]:
                 data = subprocess.check_output(runner + [root/arch/mode/"run", str(scale)], text=True)
                 for line in data.splitlines():

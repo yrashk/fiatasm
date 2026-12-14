@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Retain three [experimental selection objectives](spikes/select/alloc/emit/README.md) (#150). Pricing a live destructive input removed 117 of 120 extra x64 moves. Keep the comparison opt-in until more targets expose competing choices and native workloads show a repeatable benefit.
+
 - 2026-12-14. Keep [late binding](spikes/select/alloc/dag/README.md) offline (#150). Sharing reduces text size on all three targets relative to unshared selection, but the first-use cost dominates planning. Revisit after checking parameter families once and measuring native emission on unseen constants.
 
 - 2026-12-14. Keep [multi-instruction selection](spikes/select/alloc/multi/README.md) experimental (#150). Charging for live operands reduced the number of selected sites from 1,237 to 198. Native throughput did not improve consistently. Require wider coverage and evidence from hot paths before enabling it by default.

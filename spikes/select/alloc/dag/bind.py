@@ -58,7 +58,7 @@ def equal(expr, key):
     return solver.check() == z3.unsat
 
 
-def bind(arch, db, seed, files):
+def bind(arch, db, seed, files, collect=None):
     lib = means.Lib(f"lib/{arch}.fi")
     wanted = {
         shape(*row[:3])
@@ -89,6 +89,9 @@ def bind(arch, db, seed, files):
             if len(k) == 1 or (len(k) == 3 and k.count("r") == 1):
                 for m in re.finditer(r"(?<![\w.])-?\d+\b", stmt):
                     forms.add((k.count("r"), int(tie), stmt[: m.start()] + "{}" + stmt[m.end() :]))
+    if collect:
+        for row in known.values():
+            collect(lib, row)
     # Vary one slot at a time. Try small fields and parameters produced by
     # executing learned register operations on the literal and probe values.
     domain = set(range(-64, 65)) | literals
@@ -133,8 +136,11 @@ def bind(arch, db, seed, files):
             n = vals[0] if vals[0] < 1 << 63 else vals[0] - (1 << 64)
             candidates = [(str(n),)] if n in literals else []
         for k in candidates:
-            if k not in known and equal(expr, k):
-                known[k] = f"{arch} {','.join(k)} {tie} {code} {stmt}"
+            if (collect or k not in known) and equal(expr, k):
+                row = f"{arch} {','.join(k)} {tie} {code} {stmt}"
+                known.setdefault(k, row)
+                if collect:
+                    collect(lib, row)
     for k, row in sorted(known.items()):
         print(row)
     print(
