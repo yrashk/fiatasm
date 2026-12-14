@@ -311,12 +311,12 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
         raise SystemExit(f'site: unlisted docs/*.md in tools/site/guides.toml: {sorted(missing)}')
 
     topics = {
-        'Language': {'types', 'ssa', 'specialization', 'optimize', 'translate'},
+        'Language': {'types', 'flow', 'ssa', 'specialization', 'optimize', 'translate'},
         'Verification': {'meanings', 'simulator', 'simulate', 'encoders'},
         'Engine': {'ports', 'model', 'query', 'codegen', 'ruledb'},
     }
     paths = [
-        ('Write portable assembly', 'guides', ['types', 'ssa', 'specialization']),
+        ('Write portable assembly', 'guides', ['types', 'flow', 'ssa', 'specialization']),
         ('Trace an instruction', 'rules', ['meanings', 'query', 'simulator']),
         ('Build an encoder', 'isa', ['model', 'ruledb', 'encoders']),
     ]

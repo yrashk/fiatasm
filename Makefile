@@ -77,7 +77,7 @@ $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
 else
 HOST_FIAT = build/fiat-x64
 CHECKS = check-core check-proofs check-models check-ssa check-means check-ports
-CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 types lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
+CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 wave6 types flow lux blocks lexer memcheck lexdump blockdump embed wasm aircheck spirvcheck examples-check twins settle semantics observe translate reverse
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
@@ -421,6 +421,9 @@ examples-check: $(HOST_FIAT) build/fiat build/libfiat.a
 	$(MAKE) -C examples test
 	$(MAKE) -C examples clean
 	python3 tools/examples_check.py $(HOST_FIAT)
+.PHONY: flow
+flow: build/fiat0 build/fiat-x64
+	python3 tests/flow.py "$(QA)" "$(QRV)"
 types: build/fiat0 build/fiat-x64
 	python3 spikes/types_check.py
 ssacheck: build/fiat0 build/fiat-x64 build/fiat build/fiatm

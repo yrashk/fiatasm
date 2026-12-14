@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Track Lira control blocks in ghost memory in `lib/flow.fi`. A shape balances only its own opener, so nested comparisons with different suffixes can share an `endif` only with extra bookkeeping. Each block gets a distinct index for forward targets through `last()`. Revisit if shapes gain groups of equivalent openers.
+
 - 2026-12-13. Reject bare register tokens inside numeric rule bodies after overload selection (#144). A blanket ban in the matcher would also reject valid register forms and change the language across ports. Keep negative checks at the assembly boundary (#226). Revisit if the core gains a portable numeric operand class.
 
 - 2026-12-12. Cycle through AND, OR and XOR for the register opcode tests (`#79`). Three substitutions per CPU exercise each operation once as the original and once as the replacement. Add the reverse cases if an encoder error escapes this set.

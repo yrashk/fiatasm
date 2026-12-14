@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Bind ghost operands before a private label.** Labels clear ghost registers, including operands captured by a rule. Save the operand in a local `let` before the label. Preserve `:reg` for register operands so the lowering reads the register instead of using its number as a constant. See `flow.bind` in `lib/flow.fi`.
+
 - **Mutate the operand token as well as its value** (#144). An immediate property can pass for every number while the assembler silently turns a register into its index. Check the class before arithmetic loses it. Pair each invalid spelling with a legal control so a broken fixture cannot pass.
 
 - **Keep capture names distinct from emitted mnemonics** (#217). The AArch64 branch fold substituted the register bound to `b` into `b t`. Use `rhs` for the operand and exercise a known-taken branch so that the test reaches the replacement.
