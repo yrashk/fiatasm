@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Selection by meaning](spikes/select/README.md) (#150) now has a block experiment for RV64, A64 and x64. It handles adjacent i64 shifts and bitwise operations with literal operands. LLVM handles the rest.
+
 AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197). Explicit `lsl 12` immediate forms let the decoder recover these instructions (#199). Wide memory accesses reject x16 bases and integer stores from x16 before materializing the address (#198).
 
 The mutation checks stage deliberately broken libraries under `build/` so parallel site builds cannot publish them in the rule catalog or playground (#192).
