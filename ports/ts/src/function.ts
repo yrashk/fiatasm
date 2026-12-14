@@ -13,9 +13,27 @@ function name(s: string) {
   check(/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(s) && !'meaning if else while end return u64'.split(' ').includes(s));
 }
 type Value = number | bigint;
-type Inst = { op: string; d: number; a: Value; b: Value };
+type Inst = { op: string; d: number; a: Value; b: Value; target?: number; ids?: number[] };
 type Block = { kind: string; start: number; patch: number; count: number };
+type Unit = { label: string; argc: number; code: Inst[]; buffer: boolean; mapped: boolean; transform: string };
 export function evaluate(src: string, args: string[]): bigint | string {
+  check(src.length <= 65536);
+  const units: Unit[] = [];
+  if (src.startsWith('module\n')) {
+    for (const text of src.slice(7).split('\n---\n')) {
+      check(units.length < 16);
+      units.push(parse(text, units, true));
+    }
+  } else units.push(parse(src, units, false));
+  const entry = units[units.length - 1];
+  check(entry.argc === args.length);
+  return execute(entry.code, args, units);
+}
+function parse(src: string, units: Unit[], module: boolean) {
+  let label = '',
+    argc = 0,
+    slots = 0,
+    calls = false;
   let mapped = false,
     transform = '=';
   check(src.length <= 65536 && !/[^\x01-\x7f]/.test(src));
@@ -47,6 +65,7 @@ export function evaluate(src: string, args: string[]): bigint | string {
           t.slice(-3).join(' ') === (mapped ? ') -> bytes' : ') -> u64'),
       );
       name(t[1]);
+      label = t[1];
       const p = t.slice(3, -3);
       check(!p.length || p.length % 4 === 3);
       buffer = p[2] === 'bytes';
@@ -60,7 +79,8 @@ export function evaluate(src: string, args: string[]): bigint | string {
         );
         names.push(p[i]);
       }
-      check((!buffer || names.length >= 2) && names.length <= 6 && names.length === args.length);
+      check((!buffer || names.length >= 2) && names.length <= 6);
+      argc = names.length;
       header = true;
       continue;
     }
@@ -125,6 +145,24 @@ export function evaluate(src: string, args: string[]): bigint | string {
         available = t.length === 4 && t[1] === names[1] && t[2] === '>=' && !names.includes(t[3]) ? number(t[3]) : 0n;
     }
     const expr = t.slice(ctrl ? 1 : 2);
+    if (!ctrl && expr.length >= 4 && expr[0] === 'call') {
+      name(h);
+      const target = units.findIndex((u) => u.label === expr[1]);
+      check(t[1] === '=' && target >= 0 && expr[2] === '(' && expr[expr.length - 1] === ')');
+      const n = units[target].argc;
+      check(expr.length === 4 + Math.max(0, 2 * n - 1));
+      const ids: number[] = [];
+      for (let j = 0; j < n; j++) {
+        const id = names.indexOf(expr[3 + 2 * j]);
+        check(id >= 0 && (!j || expr[2 + 2 * j] === ','));
+        ids.push(id);
+      }
+      if (!names.includes(h)) names.push(h);
+      calls = true;
+      slots = Math.max(slots, names.length);
+      code.push({ op: 'call', d: names.indexOf(h), target, ids, a: 0n, b: 0n });
+      continue;
+    }
     check(expr.length === 1 || expr.length === 3);
     let a = value(expr[0]);
     const start = code.length;
@@ -150,10 +188,17 @@ export function evaluate(src: string, args: string[]): bigint | string {
       check(t[1] === '=');
       if (!names.includes(h)) names.push(h);
       check(names.length <= 32);
+      slots = Math.max(slots, names.length);
       code.push({ op, d: names.indexOf(h), a, b });
     }
   }
-  check(done && code.length <= 256);
+  check(done && code.length <= 256 && (!calls || slots <= 12));
+  check(!module || (!buffer && !mapped && !units.some((u) => u.label === label)));
+  return { label, argc, code, buffer, mapped, transform };
+}
+function execute(code: Inst[], args: string[], units: Unit[]) {
+  const { buffer, mapped, transform } = units[units.length - 1];
+  const frames: { r: bigint[]; code: Inst[]; pc: number; d: number }[] = [];
   if (mapped) {
     const n = number(args[2]);
     for (const h of args.slice(0, 2))
@@ -175,7 +220,7 @@ export function evaluate(src: string, args: string[]): bigint | string {
     for (let j = 2; j < hex.length; j += 2) data.push(parseInt(hex.slice(j, j + 2), 16));
     args = ['0', ...args.slice(1)];
   }
-  const r = args.map(number);
+  let r = args.map(number);
   function get(v: Value) {
     return typeof v === 'number' ? r[v] : v;
   }
@@ -209,7 +254,20 @@ export function evaluate(src: string, args: string[]): bigint | string {
       if (!a) pc = i.d;
       continue;
     }
-    if (i.op === 'return') return a;
+    if (i.op === 'call') {
+      frames.push({ r, code, pc, d: i.d });
+      code = units[i.target!].code;
+      r = i.ids!.map((id) => r[id]);
+      pc = 0;
+      continue;
+    }
+    if (i.op === 'return') {
+      const frame = frames.pop();
+      if (!frame) return a;
+      ({ r, code, pc } = frame);
+      r[frame.d] = a;
+      continue;
+    }
     r[i.d] = alu(i.op, a, b) & mask;
   }
   throw new Error('execution limit');

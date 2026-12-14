@@ -248,6 +248,35 @@ for args in [
     add(mapped("map d=s"), args, valid=True)
 
 
+# Closed modules. Cross-check argument shuffles, snapshot semantics, nesting and shared fuel.
+calls = Path("benchmarks/meaning/calls")
+add((calls / "lcm.meaning").read_text(), (35, 4), 420)
+add((calls / "murmur.meaning").read_text(), (0, 0), 0)
+add((calls / "splitmix.meaning").read_text(), (0, 0), 0xE220A8397B1DCDAF)
+add((calls / "abi.meaning").read_text(), (1, 2, 3, 4, 5, 6), 15277541)
+add((calls / "xxh8.meaning").read_text(), (0, 0), 3803688792395291579)
+module = "module\nmeaning one() -> u64\nreturn 1\nend\n---\n"
+main = "meaning run() -> u64\nx = call one()\nreturn x\nend\n"
+add(module + main, (), 1)
+for bad in ("run()", "unknown()", "one(x)", "one(1)", "one(,)", "one(", "one() + 1"):
+    add(module + main.replace("one()", bad))
+add(module + main.replace("run", "one"))
+add(module + main.replace("return x", "".join(f"v{k} = x\n" for k in range(12)) + "return x"))
+add(module + (examples / "gcd.meaning").read_text().replace("a: u64", "a: bytes"))
+add(module + main.replace("return x", "while x != 0\nx = call one()\nend\nreturn x"), valid=True)
+
+
+def chain(n):
+    return module + "---\n".join(
+        f"meaning f{i}() -> u64\nx = call {('one' if i==0 else 'f'+str(i-1))}()\nreturn x\nend\n"
+        for i in range(n)
+    )
+
+
+add(chain(15), (), 1)
+add(chain(16))
+
+
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, timeout=180)
 

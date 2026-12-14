@@ -46,7 +46,9 @@ def number(t):
     return n
 
 
-def parse(source):
+def parse(source, units=None):
+    slots = 0
+    calls = False
     require(len(source) <= 65536 and "\0" not in source and source.isascii())
     code = []
     blocks = []
@@ -71,6 +73,7 @@ def parse(source):
                 and t[-3:-1] == [")", "->"]
                 and t[-1] in ("u64", "bytes")
             )
+            label = t[1]
             params = t[3:-3]
             require(not params or len(params) % 4 == 3)
             mapped = t[-1] == "bytes"
@@ -164,6 +167,18 @@ def parse(source):
                     else 0
                 )
         expr = t[1 if control else 2 :]
+        if not control and len(expr) >= 4 and expr[0] == "call":
+            require(units is not None and expr[1] in units and name(h) and t[1] == "=")
+            n, _ = units[expr[1]]
+            require(expr[2] == "(" and expr[-1] == ")" and len(expr) == 4 + max(0, 2 * n - 1))
+            require(all(x == "," for x in expr[4:-1:2]))
+            ids = [names.index(x) for x in expr[3:-1:2]]
+            if h not in names:
+                names.append(h)
+            slots = max(slots, len(names))
+            calls = True
+            code.append(["call", names.index(h), expr[1], ids])
+            continue
         require(len(expr) in (1, 3))
 
         def value(x):
@@ -192,13 +207,25 @@ def parse(source):
             if h not in names:
                 names.append(h)
             require(len(names) <= 32)
+            slots = max(slots, len(names))
             code.append([op, names.index(h), a, b])
     require(done and len(code) <= 256)
+    if units is not None:
+        require(not buffer and label not in units and (not calls or slots <= 12))
+        units[label] = (argc, code)
     return argc, code, buffer
 
 
 def evaluate(source, args, output=None):
-    argc, code, buffer = parse(source)
+    units = {}
+    frames = []
+    if source.startswith("module\n"):
+        require(len(source) <= 65536)
+        for text in source[7:].split("\n---\n"):
+            require(len(units) < 16)
+            argc, code, buffer = parse(text, units)
+    else:
+        argc, code, buffer = parse(source)
     require(argc == len(args))
     if code[0][0] == "map":
         n = number(args[2])
@@ -228,6 +255,13 @@ def evaluate(source, args, output=None):
     for _ in range(100000):
         op, d, *values = code[pc]
         pc += 1
+        if op == "call":
+            frames.append((r, code, pc, d))
+            label, ids = values
+            code = units[label][1]
+            r = [r[j] for j in ids] + [0] * (33 - len(ids))
+            pc = 0
+            continue
         if op == "jump":
             pc = d
             continue
@@ -246,6 +280,10 @@ def evaluate(source, args, output=None):
             continue
         a, b = map(get, values)
         if op == "return":
+            if frames:
+                r, code, pc, d = frames.pop()
+                r[d] = a
+                continue
             if output is not None:
                 output[:] = data
             return a

@@ -36,3 +36,17 @@ HELPER U gcd(U a, U b) {
 }
 HELPER U pair(U a, U b) { return a ? a / gcd(a, b) * b : 0; }
 U lcm(U a, U b) { return pair(pair(a, b), 60); }
+
+HELPER U lane(U x) {
+  x *= 14029467366897019727UL;
+  return ((x << 31) | (x >> 33)) * 11400714785074694791UL;
+}
+HELPER U avalanche(U h) {
+  h = (h ^ (h >> 33)) * 14029467366897019727UL;
+  h = (h ^ (h >> 29)) * 1609587929392839161UL;
+  return h ^ (h >> 32);
+}
+U xxh8(U word, U seed) {
+  U h = (seed + 2870177450012600261UL + 8) ^ lane(word);
+  return avalanche(((h << 27) | (h >> 37)) * 11400714785074694791UL + 9650029242287828579UL);
+}

@@ -1,5 +1,6 @@
 """Run from repo root with a quiet CPU. Interpreter timings include parsing."""
 
+import argparse
 from pathlib import Path
 import subprocess as sp
 from statistics import median
@@ -18,6 +19,12 @@ inputs = {
     "mix": [0, 1],
     "pressure": [5, 4, 10, 3, 2, 7],
 }
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--calls", action="store_true")
+directory = Path("examples/meaning")
+if parser.parse_args().calls:
+    directory = Path("benchmarks/meaning/calls")
+    inputs = {"splitmix": [123, 5], "murmur": [7, 13], "lcm": [35, 4], "xxh8": [123, 456]}
 loops = 10000
 
 
@@ -45,11 +52,13 @@ int main(int argc,char**argv){
   if(argc<4)return 1;
   uint64_t expected=strtoull(argv[3],NULL,10);
   char*src=m_read(argv[1]);
+  char mapped[65539];
+  if(!src)return 1;
   int n=atoi(argv[2]);
   struct timespec start,end;clock_gettime(CLOCK_MONOTONIC,&start);
   for(int i=0;i<n;i++){
     uint64_t v;
-    if(m_eval(src,argc-4,(const char*const*)(argv+4),&v)||v!=expected)return 1;
+    if(m_eval(src,argc-4,(const char*const*)(argv+4),&v,mapped)||v!=expected)return 1;
   }
   clock_gettime(CLOCK_MONOTONIC,&end);
   printf("%.2f\\n",((end.tv_sec-start.tv_sec)*1e9+(end.tv_nsec-start.tv_nsec))/n);
@@ -61,9 +70,9 @@ fn main(){
  let a:Vec<_>=std::env::args().collect();
  let src=std::fs::read_to_string(&a[1]).unwrap();
  let n=a[2].parse::<usize>().unwrap();
- let expected=a[3].parse::<u64>().unwrap();
+ let expected=a[3].as_str();
  let t=std::time::Instant::now();
- for _ in 0..n{assert_eq!(meaning::run(&src,&a[4..]),Some(expected));}
+ for _ in 0..n{assert_eq!(meaning::run(&src,&a[4..]).as_deref(),Some(expected));}
  println!("{}",t.elapsed().as_nanos()/n as u128);
 }
 """)
@@ -84,7 +93,7 @@ console.log(Number(process.hrtime.bigint()-t)/n);
     for lang in ["c", "cpp", "rust", "python", "ts"]:
         for name, values in inputs.items():
             args = list(map(str, values))
-            path = Path("examples/meaning", name + ".meaning")
+            path = directory / (name + ".meaning")
             src = path.read_text()
             expected = evaluate(src, args)
             if lang == "python":

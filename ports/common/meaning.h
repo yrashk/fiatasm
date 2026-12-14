@@ -32,7 +32,8 @@ enum MOp {
   M_LOAD,
   M_STORE,
   M_ADVANCE,
-  M_MAP
+  M_MAP,
+  M_CALL
 };
 typedef struct {
   int id;
@@ -49,9 +50,17 @@ typedef struct {
   MInsn code[M_CODE];
   /* Target-independent facts shared by all emissions of this parsed function. */
   unsigned char incoming[M_CODE], last[M_VARS + 1];
-  int divides, straight, literal_rhs;
+  int divides, straight, literal_rhs, calls;
   uint64_t factors;
 } MProgram;
+enum { M_FUNCTIONS = 16, M_CALL_SLOTS = 12 };
+typedef struct {
+  int count;
+  MProgram unit[M_FUNCTIONS];
+} MModule;
+/* Calls pack up to six one-byte slot indices in a.n, arity in a.id and target in b.id. */
+static inline int m_arg(const MInsn *i, int k) { return (int)((i->a.n >> (8 * k)) & 255); }
+
 typedef struct {
   int start, patch, scope, loop, otherwise;
 } MBlock;
@@ -128,6 +137,8 @@ static inline int m_value(const MScope *s, MToken t, MValue *v) {
 }
 static inline int m_tokens(const char **src, MToken *t) {
   const char *p = *src;
+  while (*p == ' ')
+    p++;
   int n = 0;
   while (*p && *p != '\n') {
     char c = *p++;
@@ -153,6 +164,8 @@ static inline int m_tokens(const char **src, MToken *t) {
       return -1;
     t[n].p = start;
     t[n++].len = l;
+    if (*p == ' ')
+      p++;
   }
   if (p - *src > M_LINE)
     return -1;
@@ -200,7 +213,8 @@ static inline int m_operator(MToken t) {
   return M_COPY;
 }
 /* Return the failing line, or zero. A local introduced inside a block dies at its end. */
-static inline int m_parse(const char *src, MProgram *f) {
+static inline int m_parse_one(const char *src, MProgram *f, const MModule *prev) {
+  f->calls = 0;
   MScope s;
   s.count = s.depth = 0;
   f->name[0] = 0;
@@ -341,7 +355,28 @@ static inline int m_parse(const char *src, MProgram *f) {
         return line;
     }
     int k = cond || ret ? 1 : 2;
-    if (i->op != M_LOAD) {
+    if (prev && !ret && !cond && n >= 6 && M_IS(t[2], "call") && M_IS(t[4], "(") &&
+        M_IS(t[n - 1], ")")) {
+      int u = 0;
+      while (u < prev->count && (strlen(prev->unit[u].name) != t[3].len ||
+                                 memcmp(prev->unit[u].name, t[3].p, t[3].len)))
+        u++;
+      if (u == prev->count)
+        return line;
+      int arity = prev->unit[u].argc;
+      if (n != (arity ? 5 + 2 * arity : 6))
+        return line;
+      for (int k = 0; k < arity; k++) {
+        int v = m_lookup(&s, t[5 + 2 * k]);
+        if (v < 0 || (k && !M_IS(t[4 + 2 * k], ",")))
+          return line;
+        i->a.n |= (uint64_t)v << (8 * k);
+      }
+      i->a.id = arity;
+      i->b.id = u;
+      i->op = M_CALL;
+      f->calls = 1;
+    } else if (i->op != M_LOAD) {
       if ((n != k + 1 && n != k + 3) || !m_value(&s, t[k], &i->a))
         return line;
       i->op = M_COPY;
@@ -398,7 +433,7 @@ static inline int m_parse(const char *src, MProgram *f) {
     return line + 1;
   memset(f->incoming, 0, (size_t)f->len);
   memset(f->last, 0, sizeof f->last);
-  f->straight = 1;
+  f->straight = !f->calls;
   f->divides = f->literal_rhs = 0;
   f->factors = 0;
   for (int j = 0; j < f->len; j++) {
@@ -429,6 +464,34 @@ static inline int m_parse(const char *src, MProgram *f) {
   return 0;
 }
 #undef M_IS
+static inline int m_parse(const char *src, MProgram *f) { return m_parse_one(src, f, NULL); }
+/* Borrow writable source during parsing only. Restore the delimiter even on error. */
+static inline int m_parse_module(char *src, MModule *m) {
+  m->count = 0;
+  if (strncmp(src, "module\n", 7) || strlen(src) > 65536)
+    return 1;
+  src += 7;
+  for (;;) {
+    if (m->count == M_FUNCTIONS)
+      return 1;
+    char *end = strstr(src, "\n---\n");
+    if (end)
+      *end = 0;
+    MProgram *f = &m->unit[m->count];
+    int err = m_parse_one(src, f, m);
+    if (end)
+      *end = '\n';
+    if (err || f->buffer || (f->calls && f->slots > M_CALL_SLOTS))
+      return 1;
+    for (int j = 0; j < m->count; j++)
+      if (!strcmp(m->unit[j].name, f->name))
+        return 1;
+    m->count++;
+    if (!end)
+      return 0;
+    src = end + 5;
+  }
+}
 static inline char *m_read(const char *path) {
   FILE *f = fopen(path, "rb");
   if (!f)
@@ -447,70 +510,21 @@ static inline char *m_read(const char *path) {
 }
 /* A bounded executable oracle. Count IR records, including branch tests. */
 static inline uint64_t m_get(MValue v, const uint64_t *r) { return v.id < 0 ? v.n : r[v.id]; }
-static inline int m_eval(const char *src, int argc, const char *const *argv, uint64_t *result,
-                         char *mapped) {
-  MProgram f;
-  if (m_parse(src, &f) || argc != f.argc)
-    return 1;
-  uint64_t r[M_VARS + 1] = {0};
-
-  unsigned char data[32768];
+static inline int m_execute(const MProgram *f, const MProgram *all, uint64_t *r,
+                            unsigned char *data, uint64_t *result, int *fuel) {
   size_t pos = 0;
-  for (int j = f.buffer; j < f.argc; j++) {
-    MValue v;
-    if (strlen(argv[j]) > 63 || !m_number(argv[j], strlen(argv[j]), &v))
-      return 1;
-    r[j] = v.n;
-  }
-  if (f.buffer == 2) {
-    if (r[2] > sizeof data)
-      return 1;
-    const char *digits = "0123456789abcdef";
-    for (int k = 0; k < 2; k++) {
-      const char *h = argv[k];
-      if (strncmp(h, "0x", 2) || strlen(h + 2) != 2 * r[2])
-        return 1;
-      for (size_t j = 0; j < r[2]; j++) {
-        char pair[] = {'0', 'x', h[2 + 2 * j], h[3 + 2 * j], 0};
-        MValue v;
-        if (!m_number(pair, 4, &v))
-          return 1;
-        unsigned char b = (unsigned char)v.n;
-        if (!k) {
-          data[j] = b;
-          continue;
-        }
-        int op = f.code[0].a.id;
-        if (op == M_XOR)
-          b ^= data[j];
-        if (op == M_AND)
-          b &= data[j];
-        if (op == M_OR)
-          b |= data[j];
-        mapped[2 + 2 * j] = digits[b >> 4];
-        mapped[3 + 2 * j] = digits[b & 15];
-      }
-    }
-    mapped[0] = '0';
-    mapped[1] = 'x';
-    mapped[2 + 2 * r[2]] = 0;
-    return 0;
-  }
-  if (f.buffer) {
-    const char *hex = argv[0];
-    if (r[1] > sizeof data || strncmp(hex, "0x", 2) || strlen(hex + 2) != 2 * r[1])
-      return 1;
-    for (size_t j = 0; j < r[1]; j++) {
-      char pair[] = {'0', 'x', hex[2 + 2 * j], hex[3 + 2 * j], 0};
-      MValue v;
-      if (!m_number(pair, 4, &v))
-        return 1;
-      data[j] = (unsigned char)v.n;
-    }
-  }
   int pc = 0;
-  for (int fuel = 100000; fuel; fuel--) {
-    const MInsn *i = f.code + pc++;
+  while (*fuel > 0) {
+    (*fuel)--;
+    const MInsn *i = f->code + pc++;
+    if (i->op == M_CALL) {
+      uint64_t args[M_VARS + 1] = {0};
+      for (int j = 0; j < i->a.id; j++)
+        args[j] = r[m_arg(i, j)];
+      if (m_execute(all + i->b.id, all, args, NULL, &r[i->dst], fuel))
+        return 1;
+      continue;
+    }
     if (i->op == M_ADVANCE) {
       if (i->a.n > r[1])
         return 1;
@@ -602,6 +616,86 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
     r[i->dst] = v;
   }
   return 1;
+}
+static inline int m_eval(char *src, int argc, const char *const *argv, uint64_t *result,
+                         char *mapped) {
+  int fuel = 100000;
+  if (!strncmp(src, "module\n", 7)) {
+    MModule m;
+    if (m_parse_module(src, &m))
+      return 1;
+    MProgram *entry = &m.unit[m.count - 1];
+    if (argc != entry->argc)
+      return 1;
+    uint64_t args[M_VARS + 1] = {0};
+    for (int j = 0; j < argc; j++) {
+      MValue v;
+      if (strlen(argv[j]) > 63 || !m_number(argv[j], strlen(argv[j]), &v))
+        return 1;
+      args[j] = v.n;
+    }
+    return m_execute(entry, m.unit, args, NULL, result, &fuel);
+  }
+  MProgram f;
+  if (m_parse(src, &f) || argc != f.argc)
+    return 1;
+  uint64_t r[M_VARS + 1] = {0};
+
+  unsigned char data[32768];
+
+  for (int j = f.buffer; j < f.argc; j++) {
+    MValue v;
+    if (strlen(argv[j]) > 63 || !m_number(argv[j], strlen(argv[j]), &v))
+      return 1;
+    r[j] = v.n;
+  }
+  if (f.buffer == 2) {
+    if (r[2] > sizeof data)
+      return 1;
+    const char *digits = "0123456789abcdef";
+    for (int k = 0; k < 2; k++) {
+      const char *h = argv[k];
+      if (strncmp(h, "0x", 2) || strlen(h + 2) != 2 * r[2])
+        return 1;
+      for (size_t j = 0; j < r[2]; j++) {
+        char pair[] = {'0', 'x', h[2 + 2 * j], h[3 + 2 * j], 0};
+        MValue v;
+        if (!m_number(pair, 4, &v))
+          return 1;
+        unsigned char b = (unsigned char)v.n;
+        if (!k) {
+          data[j] = b;
+          continue;
+        }
+        int op = f.code[0].a.id;
+        if (op == M_XOR)
+          b ^= data[j];
+        if (op == M_AND)
+          b &= data[j];
+        if (op == M_OR)
+          b |= data[j];
+        mapped[2 + 2 * j] = digits[b >> 4];
+        mapped[3 + 2 * j] = digits[b & 15];
+      }
+    }
+    mapped[0] = '0';
+    mapped[1] = 'x';
+    mapped[2 + 2 * r[2]] = 0;
+    return 0;
+  }
+  if (f.buffer) {
+    const char *hex = argv[0];
+    if (r[1] > sizeof data || strncmp(hex, "0x", 2) || strlen(hex + 2) != 2 * r[1])
+      return 1;
+    for (size_t j = 0; j < r[1]; j++) {
+      char pair[] = {'0', 'x', hex[2 + 2 * j], hex[3 + 2 * j], 0};
+      MValue v;
+      if (!m_number(pair, 4, &v))
+        return 1;
+      data[j] = (unsigned char)v.n;
+    }
+  }
+  return m_execute(&f, NULL, r, data, result, &fuel);
 }
 static inline int m_command(int argc, const char *const *argv) {
   char *src = argc ? m_read(argv[0]) : NULL;

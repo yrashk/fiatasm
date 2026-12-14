@@ -1,0 +1,33 @@
+module
+meaning lane(x: u64) -> u64
+    x = x * 14029467366897019727
+    a = x << 31
+    b = x >> 33
+    x = a | b
+    return x * 11400714785074694791
+end
+---
+meaning avalanche(h: u64) -> u64
+    t = h >> 33
+    h = h ^ t
+    h = h * 14029467366897019727
+    t = h >> 29
+    h = h ^ t
+    h = h * 1609587929392839161
+    t = h >> 32
+    return h ^ t
+end
+---
+meaning xxh8(word: u64, seed: u64) -> u64
+    h = seed + 2870177450012600261
+    h = h + 8
+    x = call lane(word)
+    h = h ^ x
+    a = h << 27
+    b = h >> 37
+    h = a | b
+    h = h * 11400714785074694791
+    h = h + 9650029242287828579
+    h = call avalanche(h)
+    return h
+end

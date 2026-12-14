@@ -1,4 +1,4 @@
-/* Integer leaf lowering. All homes survive every edge. ABI glue, branches,
+/* Integer function lowering. All homes survive every edge. ABI glue, branches,
  * comparisons and exceptional cases follow lib/{x64,a64,rv64}.fi.
  * The ALU rows are selected by fiatm synth before distribution. */
 #include "function.h"
@@ -124,9 +124,12 @@ static void adjust(Emit *e, int enter) {
     return;
   if (e->t == MX) {
     byte(e, 0x48);
-    byte(e, 0x81);
+    byte(e, n < 128 ? 0x83 : 0x81);
     byte(e, enter ? 0xec : 0xc4);
-    word(e, n);
+    if (n < 128)
+      byte(e, n);
+    else
+      word(e, n);
   } else if (e->t == MA)
     word(e, (enter ? 0xd10003ffu : 0x910003ffu) | (n << 10));
   else
@@ -137,9 +140,12 @@ static void stack(Emit *e, int id, int r, int store) {
   if (e->t == MX) {
     byte(e, 0x48 | ((r >> 3) << 2));
     byte(e, store ? 0x89 : 0x8b);
-    byte(e, 0x84 | ((r & 7) << 3));
+    byte(e, (off < 128 ? 0x44 : 0x84) | ((r & 7) << 3));
     byte(e, 0x24);
-    word(e, off);
+    if (off < 128)
+      byte(e, off);
+    else
+      word(e, off);
   } else if (e->t == MA)
     word(e, (store ? 0xf90003e0u : 0xf94003e0u) | (off << 7) | r);
   else if (store)
@@ -423,7 +429,8 @@ static inline Jump encode_branch(Emit *e, const MInsn *i, int j, const int *offs
       int bound = 0;
       for (int k = 1; k < i->dst - j && bound <= 127; k++) {
         int code = i[k].op;
-        bound += code == M_JMP    ? (e->buffer && i[k].dst < j + k ? 24 : 5)
+        bound += code == M_CALL   ? 128
+                 : code == M_JMP  ? (e->buffer && i[k].dst < j + k ? 24 : 5)
                  : code == M_COPY ? 18
                                   : 56;
       }
@@ -1275,8 +1282,87 @@ static const MapLayout maps[3][4][2][2] = {
 #include "function_maps.h"
 };
 
-size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *trace,
-                      enum MRank mode) {
+typedef struct {
+  Byte *start[M_FUNCTIONS];
+  struct {
+    Byte *p;
+    int id;
+  } fix[M_FUNCTIONS * M_CODE];
+  int count;
+} Links;
+
+/* Calls use fixed homes. At joins conservatively preserve the entire bank.
+ * On a linear path, kill definitions before adding uses, including a = call f(a). */
+static void call_live(const MProgram *f, unsigned *after) {
+  unsigned live = 0;
+  for (int k = f->len - 1; k >= 0; k--) {
+    const MInsn *i = f->code + k;
+    if (i->op == M_JZ || i->op == M_JMP) {
+      for (int j = 0; j < f->len; j++)
+        after[j] = ~0u;
+      return;
+    }
+    if (i->op == M_CALL) {
+      live &= ~(1u << i->dst);
+      after[k] = live;
+      for (int j = 0; j < i->a.id; j++)
+        live |= 1u << m_arg(i, j);
+    } else {
+      if (i->op <= M_COPY && i->dst < M_VARS)
+        live &= ~(1u << i->dst);
+      if (i->a.id >= 0 && i->a.id < M_VARS)
+        live |= 1u << i->a.id;
+      if (i->op < M_COPY && i->b.id >= 0)
+        live |= 1u << i->b.id;
+    }
+  }
+}
+static int arg_reg(enum MTarget t, int k) {
+  static const int sysv[] = {7, 6, 2, 1, 8, 9};
+  return t == MX ? sysv[k] : t == MA ? k : 10 + k;
+}
+/* Snapshot only sources overwritten by an earlier argument move. This also handles
+ * cycles, repeated operands, spilled arguments and rdx reserved by division. */
+static void emit_call(Emit *e, const MInsn *i, Links *links, int base, int homes, unsigned live) {
+  live &= ~(1u << i->dst);
+  unsigned save = live, written = 0, reload = 0;
+  for (int k = 0; k < i->a.id; k++) {
+    int v = m_arg(i, k);
+    int src = home(e, v), dst = arg_reg(e->t, k);
+    if (src == dst)
+      continue;
+    if (src >= 0 && (written & (1u << src))) {
+      save |= 1u << v;
+      reload |= 1u << k;
+    }
+    written |= 1u << dst;
+  }
+  for (int v = 0; v < homes; v++)
+    if (save & (1u << v))
+      stack(e, base + v, home(e, v), 1);
+  for (int k = 0; k < i->a.id; k++) {
+    int v = m_arg(i, k), r = arg_reg(e->t, k);
+    if (v >= homes || (reload & (1u << k)))
+      stack(e, v < homes ? base + v : v, r, 0);
+    else
+      mov(e, r, home(e, v));
+  }
+  if (e->t == MX)
+    byte(e, 0xe8);
+  links->fix[links->count].p = e->p;
+  links->fix[links->count++].id = i->b.id;
+  e->p += 4;
+  int result = e->t == MR ? 10 : 0, d = home(e, i->dst);
+  if (d < 0)
+    stack(e, i->dst, result, 1);
+  else
+    mov(e, d, result);
+  for (int v = 0; v < homes; v++)
+    if (live & (1u << v))
+      stack(e, base + v, home(e, v), 0);
+}
+static size_t emit_body(const MProgram *f, enum MTarget target, Byte *out, FILE *trace,
+                        enum MRank mode, Links *links) {
   if (f->buffer == 2) {
     const MInsn *i = f->code;
     int op = i->a.id == M_COPY ? 0 : i->a.id - M_AND + 1;
@@ -1292,16 +1378,24 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
   e.t = target;
   e.buffer = f->buffer;
   allocate(&e, f);
+  int base = 6 + e.frame / 8, homes = target == MX && f->slots > 6 ? 6 : f->slots;
+  int ra = target == MA ? 30 : 1;
+  if (f->calls) {
+    /* SysV enters with rsp = 8 mod 16. Other ABIs need a saved link. */
+    e.frame += ((homes * 8 + 8 + 15) & ~15) - (target == MX ? 8 : 0);
+  }
   int offset[M_CODE], nj = 0;
   Jump jumps[M_CODE];
   const Byte *incoming = f->incoming;
   int divides = f->divides, straight = f->straight,
-      choices = (f->factors & models[target].factors) != 0;
+      choices = !f->calls && (f->factors & models[target].factors) != 0;
   if (target == MX && !divides)
     for (int v = 0; v < f->slots; v++)
       if (e.regs[v] == 11)
         e.regs[v] = 2;
   unsigned live[M_CODE + 1];
+  if (f->calls)
+    call_live(f, live);
   e.nsaved = e.nhot = 0;
   if (f->buffer)
     buffer_plan(&e, f, live, divides, incoming);
@@ -1337,6 +1431,8 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
   if (target == MX)
     save_regs(&e, 0);
   adjust(&e, 1);
+  if (f->calls && target != MX)
+    stack(&e, base + homes, ra, 1);
   if (target == MR)
     save_regs(&e, 0);
   for (int k = 0; k < e.nhot; k++)
@@ -1348,8 +1444,9 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
     offset[j] = (int)(e.p - out);
     if (trace) {
       static const char *const op[] = {
-          "+", "-",  "*", "&",  "|",    "^",  "/",    "%",      "<<",   ">>",    "==",     "!=",
-          "<", "<=", ">", ">=", "copy", "jz", "jump", "return", "load", "store", "advance"};
+          "+",    "-",      "*",    "&",     "|",       "^",   "/",   "%",    "<<",
+          ">>",   "==",     "!=",   "<",     "<=",      ">",   ">=",  "copy", "jz",
+          "jump", "return", "load", "store", "advance", "map", "call"};
       fprintf(trace, "%04x line %d record %d %s", (unsigned)offset[j], i->line, j, op[i->op]);
       if (i->op == M_LOAD || i->op == M_STORE)
         fprintf(trace, " %d byte(s) at +%u", i->a.id, (unsigned)i->a.n);
@@ -1360,6 +1457,10 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
       fputc('\n', trace);
     }
 
+    if (i->op == M_CALL) {
+      emit_call(&e, i, links, base, homes, live[j]);
+      continue;
+    }
     int len = f->len - j, r = -1, skip;
     if (i->op == M_AND && len >= 6 && len <= 8 && mode != MF_SIZE && !f->buffer && !e.frame &&
         !divides && (skip = reduce_loop(&e, f, j, trace))) {
@@ -1413,6 +1514,8 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
       mov(&e, target == MR ? 10 : 0, r);
       if (target == MR)
         save_regs(&e, 1);
+      if (f->calls && target != MX)
+        stack(&e, base + homes, ra, 0);
       adjust(&e, 0);
       if (target == MX)
         save_regs(&e, 1);
@@ -1433,6 +1536,34 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
   for (int k = 0; k < nj; k++)
     patch(&e, jumps[k], offset);
   return size;
+}
+size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *trace,
+                      enum MRank mode) {
+  return f->calls ? 0 : emit_body(f, target, out, trace, mode, NULL);
+}
+size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
+                      enum MRank mode) {
+  Links links;
+  links.count = 0;
+  size_t n = 0;
+  /* Reverse definition order gives an entry at offset zero and forward-only
+   * displacements. Even a full module fits the shortest reach (RV JAL). */
+  for (int k = m->count - 1; k >= 0; k--) {
+    links.start[k] = out + n;
+    n += emit_body(&m->unit[k], target, out + n, trace, mode, &links);
+  }
+  for (int k = 0; k < links.count; k++) {
+    Emit e;
+    e.p = links.fix[k].p;
+    uint32_t d = (uint32_t)(links.start[links.fix[k].id] - e.p);
+    if (target == MX)
+      word(&e, d - 4);
+    else if (target == MA)
+      word(&e, 0x94000000u | (d >> 2));
+    else
+      word(&e, 0xef | ((d & 0x7fe) << 20) | ((d & 0x800) << 9) | (d & 0xff000));
+  }
+  return n;
 }
 int fm_function_main(int argc, char **argv) {
   int trace = 0, ranked = 0;
@@ -1476,14 +1607,17 @@ int fm_function_main(int argc, char **argv) {
     return 1;
   }
   MProgram f;
-  int err = m_parse(src, &f);
+  MModule m;
+  int module = !strncmp(src, "module\n", 7);
+  int err = module ? m_parse_module(src, &m) : m_parse(src, &f);
   free(src);
   if (err) {
     fprintf(stderr, "%s:%d: invalid meaning statement, scope or program limit\n", argv[1], err);
     return 1;
   }
-  Byte out[M_BYTES];
-  size_t n = fm_emit_ranked(&f, target, out, trace ? stderr : NULL, mode);
+  Byte out[M_MODULE_BYTES];
+  size_t n = module ? fm_emit_module(&m, target, out, trace ? stderr : NULL, mode)
+                    : fm_emit_ranked(&f, target, out, trace ? stderr : NULL, mode);
   if (!path) {
     for (size_t j = 0; j < n; j++)
       printf("%02x", out[j]);

@@ -17,6 +17,7 @@ enum Inst<'a> {
     Test(Value, usize),
     Jump(usize),
     Return(Value),
+    Call(usize, usize, Vec<usize>),
     Load(usize, usize, usize),
     Store(Value, usize, usize),
     Advance(usize),
@@ -80,7 +81,11 @@ fn tokens(mut s: &str) -> Option<Vec<&str>> {
     }
     Some(v)
 }
-fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
+type Unit<'a> = (&'a str, usize, Vec<Inst<'a>>, bool);
+fn parse<'a>(src: &'a str, prev: &[Unit<'a>]) -> Option<Unit<'a>> {
+    let mut label = None;
+    let mut calls = false;
+    let mut slots = 0;
     use Inst::*;
     if !src.is_ascii() || src.contains('\0') || src.len() > 65536 {
         return None;
@@ -108,6 +113,7 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
             if !name(id) || (!params.is_empty() && params.len() % 4 != 3) {
                 return None;
             }
+            label = Some(*id);
             mapped = *result == "bytes";
             if mapped && params.len() != 11 || !mapped && *result != "u64" {
                 return None;
@@ -253,6 +259,31 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
                     };
             }
         }
+        if !ctrl && !buffer && expr.len() >= 4 && expr[0] == "call" {
+            if !name(h) || t[1] != "=" || expr[2] != "(" || *expr.last()? != ")" {
+                return None;
+            }
+            let target = prev.iter().position(|u| u.0 == expr[1])?;
+            let n = prev[target].1;
+            if expr.len() != 4 + (2 * n).saturating_sub(1) {
+                return None;
+            }
+            let mut ids = Vec::new();
+            for j in 0..n {
+                if j > 0 && expr[2 + 2 * j] != "," {
+                    return None;
+                }
+                ids.push(names.iter().position(|s| *s == expr[3 + 2 * j])?);
+            }
+            let d = names.iter().position(|s| *s == h).unwrap_or_else(|| {
+                names.push(h);
+                names.len() - 1
+            });
+            slots = slots.max(d + 1);
+            calls = true;
+            code.push(Call(d, target, ids));
+            continue;
+        }
         let mut a = value(expr.first()?)?;
         let (op, b) = match expr {
             [_] => ("copy", Value::Immediate(0)),
@@ -290,17 +321,41 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
             if d >= 32 {
                 return None;
             }
+            slots = slots.max(d + 1);
             code.push(Set(op, d, a, b))
         }
     }
     if !done || code.len() > 256 {
         return None;
     }
-    Some((argc?, code, buffer))
+    if calls && slots > 12 {
+        return None;
+    }
+    Some((label?, argc?, code, buffer))
 }
 pub fn run(src: &str, args: &[String]) -> Option<String> {
     use Inst::*;
-    let (argc, code, buffer) = parse(src)?;
+    if src.len() > 65536 {
+        return None;
+    }
+    let mut all = Vec::new();
+    if let Some(body) = src.strip_prefix("module\n") {
+        for text in body.split("\n---\n") {
+            if all.len() == 16 {
+                return None;
+            }
+            let u = parse(text, &all)?;
+            if u.3 || all.iter().any(|v| v.0 == u.0) {
+                return None;
+            }
+            all.push(u);
+        }
+    } else {
+        all.push(parse(src, &[])?);
+    }
+    let &(_, argc, ref entry, buffer) = all.last()?;
+    let mut code = entry;
+    let mut frames = Vec::new();
     if argc != args.len() {
         return None;
     }
@@ -368,7 +423,27 @@ pub fn run(src: &str, args: &[String]) -> Option<String> {
                 .get_mut(pos + off..pos + off + w)?
                 .copy_from_slice(&v.get(&r).to_le_bytes()[..w]),
             Map(_) => return None,
-            Return(v) => return Some(v.get(&r).to_string()),
+            Call(d, target, ref ids) => {
+                let mut next = [0; 33];
+                for (k, &id) in ids.iter().enumerate() {
+                    next[k] = r[id];
+                }
+                frames.push((code, r, pc, d));
+                code = &all[target].2;
+                r = next;
+                pc = 0;
+            }
+            Return(v) => {
+                let x = v.get(&r);
+                if let Some((caller, saved, resume, d)) = frames.pop() {
+                    code = caller;
+                    r = saved;
+                    pc = resume;
+                    r[d] = x;
+                } else {
+                    return Some(x.to_string());
+                }
+            }
             Jump(d) => pc = d,
             Test(v, d) => {
                 if v.get(&r) == 0 {
