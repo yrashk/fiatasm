@@ -24,10 +24,29 @@ Term term(const string &s) {
     return {Literal, stoll(s)};
 }
 struct Rule {
-    int id;
+    int id, cost, tied;
     vector<Term> prefix;
 };
-using Grammar = array<vector<Rule>, Count>;
+// Dispatch on both operand heads. A register pattern can match any
+// non-literal subtree. Bucket collisions always go through exact matching.
+constexpr int width = Count + 16;
+using Grammar = array<vector<Rule>, Count * width * width>;
+int tag(Term t) {
+    return t.op == Literal ? Count + ((uint64_t(t.k) * 0x9e3779b97f4a7c15ULL) >> 60) : t.op;
+}
+int bucket(int root, int x, int y) { return (root * width + x) * width + y; }
+void indexRule(Grammar &g, const Rule &rule) {
+    auto &v = rule.prefix;
+    size_t j = 1;
+    for (int slots = 1; slots;)
+        slots += v[j++].op >= Add ? 1 : -1;
+    auto accepts = [](Term t, int k) { return t.op == Leaf ? k < Count : tag(t) == k; };
+    for (int x = 0; x < width; x++)
+        if (accepts(v[1], x))
+            for (int y = 0; y < width; y++)
+                if (accepts(v[j], y))
+                    g[bucket(v[0].op, x, y)].push_back(rule);
+}
 struct Ref {
     int id = -1;
     int64_t k = 0;
@@ -45,13 +64,17 @@ struct Plan {
     }
 };
 
-bool match(const Block &b, const Plan *plans, Ref r, const Term *&t, Plan &score) {
+bool match(const Block &b, const Plan *plans, Ref r, const Term *&t, Plan &score, int &tied) {
     auto pat = *t++;
     if (pat.op == Literal)
         return r.id == -2 && r.k == pat.k;
     if (pat.op == Leaf) {
         if (r.id == -2)
             return false;
+        // A destructive read of a live-through value may need a copy.
+        if ((tied & 1) && r.id == -1)
+            score.saved -= 2;
+        tied >>= 1;
         if (r.id >= 0) {
             score.saved += plans[r.id].saved;
             score.covered += plans[r.id].covered;
@@ -60,10 +83,10 @@ bool match(const Block &b, const Plan *plans, Ref r, const Term *&t, Plan &score
     }
     if (r.id < 0 || b[r.id].op != pat.op)
         return false;
-    ++score.saved;
+    score.saved += 4;
     ++score.covered;
     auto &n = b[r.id];
-    return match(b, plans, n.a, t, score) && match(b, plans, n.b, t, score);
+    return match(b, plans, n.a, t, score, tied) && match(b, plans, n.b, t, score, tied);
 }
 int cover(const Grammar &g, const Block &b, Plan *p) {
     int checksum = 0;
@@ -75,10 +98,14 @@ int cover(const Grammar &g, const Block &b, Plan *p) {
                 best.saved += p[child.id].saved;
                 best.covered += p[child.id].covered;
             }
-        for (auto &rule : g[n.op]) {
+        auto head = [&](Ref v) {
+            return v.id >= 0 ? b[v.id].op : v.id == -2 ? tag({Literal, v.k}) : int(Leaf);
+        };
+        for (auto &rule : g[bucket(n.op, head(n.a), head(n.b))]) {
             auto t = rule.prefix.data();
-            Plan candidate{-1, 0, rule.id};
-            if (match(b, p, {i}, t, candidate) && candidate.better(best))
+            Plan candidate{-rule.cost, 0, rule.id};
+            int tied = rule.tied;
+            if (match(b, p, {i}, t, candidate, tied) && candidate.better(best))
                 best = candidate;
         }
         p[i] = best;
@@ -93,7 +120,13 @@ int main() try {
     int id = 0;
     while (getline(cin, line) && !line.empty()) {
         istringstream ss(line);
-        Rule rule{id++, {}};
+        Rule rule{id++, 4, 0, {}};
+        if (ss.peek() == '!') {
+            ss.get();
+            if (!(ss >> rule.cost >> rule.tied) || rule.cost < 0 || rule.cost > 100 || rule.tied < 0 ||
+                rule.tied > 7)
+                throw runtime_error("bad cost");
+        }
         int slots = 1;
         for (string tok; ss >> tok;) {
             if (slots == 0)
@@ -102,12 +135,12 @@ int main() try {
             slots += t.op >= Add ? 1 : -1;
             rule.prefix.push_back(t);
         }
-        if (slots || rule.prefix.size() < 3 || rule.prefix.size() > 7)
+        if (slots || rule.prefix.size() < 3 || rule.prefix.size() > 11)
             throw runtime_error("bad rule");
-        g[rule.prefix.front().op].push_back(move(rule));
+        indexRule(g, rule);
     }
     vector<Block> blocks;
-    size_t width = 0;
+    size_t maxNodes = 0;
     while (getline(cin, line)) {
         istringstream ss(line);
         Block b;
@@ -131,12 +164,12 @@ int main() try {
                 throw runtime_error("bad node");
             b.push_back({kind, ref(), ref()});
         }
-        width = max(width, b.size());
+        maxNodes = max(maxNodes, b.size());
         blocks.push_back(move(b));
     }
     if (blocks.empty())
         return 0;
-    vector<Plan> p(width);
+    vector<Plan> p(maxNodes);
     for (auto &b : blocks) {
         cover(g, b, p.data());
         for (size_t i = 0; i < b.size(); i++)

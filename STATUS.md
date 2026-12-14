@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Multi-instruction selection](spikes/select/alloc/multi/README.md) (#150) discovers and checks two- and three-instruction sequences for i64 trees. It leaves uncovered operations to LLVM.
+
 The [allocation experiment](spikes/select/alloc/README.md) (#150) learns register templates for arithmetic and bitwise trees. It compares code after LLVM register allocation on three targets.
 
 [Selection by meaning](spikes/select/README.md) (#150) now has a block experiment for RV64, A64 and x64. It handles adjacent i64 shifts and bitwise operations with literal operands. LLVM handles the rest.

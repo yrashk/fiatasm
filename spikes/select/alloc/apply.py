@@ -25,6 +25,7 @@ def template(arch, asm, tie, n):
         else:
             slots["%"+name] = slot
             slots["%e"+name[1:]] = "${%d:k}" % j
+            slots[("%al", "%dil", "%sil", "%dl")[j]] = "${%d:b}" % j
     if arch == "x64":
         asm = asm.partition("#")[0].replace("$", "$$").rstrip()
     seen = set()

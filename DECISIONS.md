@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Keep [multi-instruction selection](spikes/select/alloc/multi/README.md) experimental (#150). Charging for live operands reduced the number of selected sites from 1,237 to 198. Native throughput did not improve consistently. Require wider coverage and evidence from hot paths before enabling it by default.
+
 - 2026-12-14. Leave physical registers to LLVM in the [template experiment](spikes/select/alloc/README.md) (#150). Keeping the same templates and removing fixed registers reduced text size on all three targets. Revisit inline assembly if it blocks better combinations.
 
 - 2026-12-14. Keep the block selector in `spikes/select` (#150). Composing results from `fiatm synth` covered more i64 operations. Four- and five-instruction windows disappeared when direct synthesis saw the same literals. Compare allocated code before making this a backend.
