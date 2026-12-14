@@ -1,0 +1,25 @@
+module
+meaning gcd(a: u64, b: u64) -> u64
+    while b != 0
+        t = a % b
+        a = b
+        b = t
+    end
+    return a
+end
+---
+meaning pair(a: u64, b: u64) -> u64
+    if a == 0
+        return 0
+    end
+    d = call gcd(a, b)
+    a = a / d
+    return a * b
+end
+---
+meaning lcm(a: u64, b: u64) -> u64
+    t = call pair(a, b)
+    k = 60
+    returnval = call pair(t, k)
+    return returnval
+end
