@@ -134,14 +134,15 @@ AUDIT_LIBS = [
 
 
 def audit_annotations():
-    """Verify @cost annotations are well-formed and report costed vs undetermined counts."""
-    cost_re = re.compile(r'^\s*@cost\s+(\S+)\s*(?:;.*)?$')
+    """Verify @cost annotations are well-formed and report costed, multi-uop, and undetermined counts."""
+    cost_re = re.compile(r'^\s*@cost\s+(\S+)(?:\s+uops=(\S+))?\s*(?:;.*)?$')
     rule_re = re.compile(r'^\s*rule\s+([a-zA-Z0-9_.]+)\b')
     summary = {}
     for name, rel in AUDIT_LIBS:
         path = os.path.join(ROOT, rel)
         pending = None
         costed = 0
+        multi_uop = 0
         undetermined = 0
         by_head = {}
         with open(path) as f:
@@ -150,11 +151,23 @@ def audit_annotations():
                 if not s or s.startswith(';'):
                     continue
                 if s.startswith('@'):
-                    m = cost_re.match(s)
-                    if m:
-                        if not m.group(1).isdigit() or int(m.group(1)) <= 0:
-                            raise ValueError(f'{rel}:{lineno}: invalid @cost value: {m.group(1)}')
-                        pending = int(m.group(1))
+                    if s.startswith('@cost'):
+                        m = cost_re.match(s)
+                        if not m:
+                            raise ValueError(f'{rel}:{lineno}: malformed @cost: {s}')
+                        lat_s, uops_s = m.group(1), m.group(2)
+                        if not lat_s.isdigit():
+                            raise ValueError(f'{rel}:{lineno}: invalid @cost latency: {lat_s}')
+                        lat = int(lat_s)
+                        if uops_s is not None:
+                            if not uops_s.isdigit() or int(uops_s) <= 0:
+                                raise ValueError(f'{rel}:{lineno}: invalid @cost uops: {uops_s}')
+                            uops = int(uops_s)
+                        else:
+                            if lat <= 0:
+                                raise ValueError(f'{rel}:{lineno}: @cost 0 requires explicit uops=U')
+                            uops = 1
+                        pending = (lat, uops)
                     continue
                 m = rule_re.match(s)
                 if m:
@@ -162,12 +175,14 @@ def audit_annotations():
                     if not any(head.startswith(p) for p in ('x.', 'a.', 'rv.', 'l.')) and 'assert 0' not in s:
                         if pending is not None:
                             costed += 1
+                            if pending[1] > 1:
+                                multi_uop += 1
                             by_head.setdefault(head, set()).add(pending)
                         else:
                             undetermined += 1
                 pending = None
         summary[name] = (costed, undetermined, by_head)
-        print(f'cost-audit {name:8s}: {costed:3d} costed, {undetermined:3d} undetermined')
+        print(f'cost-audit {name:8s}: {costed:3d} costed ({multi_uop:3d} multi-uop), {undetermined:3d} undetermined')
     return summary
 
 
@@ -283,6 +298,121 @@ int main(void) {{
     return results
 
 
+NATIVE_TP_PROBES = {
+    'x64': [
+        # 4 independent chains per iteration -> measures throughput (uops / port width), not serial latency
+        ('add_tp',  'add r8, rdi\nadd r9, rdi\nadd r10, rdi\nadd r11, rdi', 4, 1),
+        ('imul_tp', 'imul r8, rdi\nimul r9, rdi\nimul r10, rdi\nimul r11, rdi', 4, 1),
+        ('xchg_tp', 'xchg r8, r9\nxchg r10, r11\nxchg r8, r9\nxchg r10, r11', 4, 3),
+    ],
+    'a64': [
+        ('add_tp',  'add x3, x3, x1\nadd x4, x4, x1\nadd x5, x5, x1\nadd x6, x6, x1', 4, 1),
+        ('mul_tp',  'mul x3, x3, x1\nmul x4, x4, x1\nmul x5, x5, x1\nmul x6, x6, x1', 4, 1),
+    ],
+}
+
+
+def measure_native_throughput(arch, lat_results, iters=2_000_000):
+    """Run 4-way independent loops to validate throughput vs serial latency on native hardware."""
+    probes = NATIVE_TP_PROBES.get(arch)
+    if not probes:
+        return {}
+    unroll = 2  # 2 * 4 = 8 ops per loop iteration
+    results = {}
+    with tempfile.TemporaryDirectory() as td:
+        for name, stmt, ops_per_stmt, exp_uops in probes:
+            raw = assemble_bytes(LIBS[arch], '\n'.join([stmt] * unroll))
+            byte_list = ', '.join(f'0x{b:02x}' for b in raw)
+            if arch == 'x64':
+                asm_fn = f'''
+__attribute__((noinline)) uint64_t bench(uint64_t a, uint64_t b, uint64_t n) {{
+    uint64_t out;
+    __asm__ volatile(
+        "mov %[a], %%r8\\n\\t"
+        "mov %[a], %%r9\\n\\t"
+        "mov %[a], %%r10\\n\\t"
+        "mov %[a], %%r11\\n\\t"
+        "mov %[b], %%rdi\\n\\t"
+        "mov %[n], %%rcx\\n\\t"
+        "1:\\n\\t"
+        ".byte {byte_list}\\n\\t"
+        "dec %%rcx\\n\\t"
+        "jnz 1b\\n\\t"
+        "xor %%r9, %%r8\\n\\t"
+        "xor %%r10, %%r8\\n\\t"
+        "xor %%r11, %%r8\\n\\t"
+        "mov %%r8, %[out]\\n\\t"
+        : [out] "=r"(out)
+        : [a] "r"(a), [b] "r"(b), [n] "r"(n)
+        : "r8", "r9", "r10", "r11", "rdi", "rcx", "cc"
+    );
+    return out;
+}}
+'''
+            else:  # a64
+                asm_fn = f'''
+__attribute__((noinline)) uint64_t bench(uint64_t a, uint64_t b, uint64_t n) {{
+    register uint64_t x3 __asm__("x3") = a;
+    register uint64_t x4 __asm__("x4") = a ^ 1;
+    register uint64_t x5 __asm__("x5") = a ^ 2;
+    register uint64_t x6 __asm__("x6") = a ^ 3;
+    register uint64_t x1 __asm__("x1") = b;
+    register uint64_t x2 __asm__("x2") = n;
+    __asm__ volatile(
+        "1:\\n\\t"
+        ".byte {byte_list}\\n\\t"
+        "subs x2, x2, #1\\n\\t"
+        "b.ne 1b\\n\\t"
+        : "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6), "+r"(x2)
+        : "r"(x1)
+        : "cc"
+    );
+    return x3 ^ x4 ^ x5 ^ x6;
+}}
+'''
+            c_src = os.path.join(td, f'{name}.c')
+            bin_path = os.path.join(td, name)
+            total_ops = iters * unroll * ops_per_stmt
+            with open(c_src, 'w') as f:
+                f.write('#include <stdint.h>\n#include <stdio.h>\n#include <time.h>\n' + asm_fn + f'''
+int main(void) {{
+    struct timespec t0, t1;
+    uint64_t n = {iters}ULL;
+    volatile uint64_t sink = bench(0x123456789abcdef1ULL, 3ULL, 10000ULL);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    sink ^= bench(0x123456789abcdef1ULL, 3ULL, n);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double ns = ((double)(t1.tv_sec - t0.tv_sec) * 1e9 + (double)(t1.tv_nsec - t0.tv_nsec)) / (double){total_ops}ULL;
+    printf("%.4f %llu\\n", ns, (unsigned long long)sink);
+    return 0;
+}}
+''')
+            subprocess.run(['cc', '-O2', c_src, '-o', bin_path], check=True)
+            samples = []
+            for _ in range(3):
+                out = subprocess.check_output([bin_path], text=True).strip()
+                samples.append(float(out.split()[0]))
+            med = statistics.median(samples)
+            results[name] = (exp_uops, med)
+            print(f'cost-tp     {arch}: {name:7s} uops={exp_uops:2d}  measured={med:.3f} ns/op')
+
+    # Verify CPU-universal throughput ordering: 4-way parallel mul is faster than serial mul latency,
+    # and on x64 4-wide ALU add_tp is faster than 1/cycle imul_tp (Intel and AMD Zen).
+    mul_key = 'imul' if arch == 'x64' else 'mul'
+    tp_key = f'{mul_key}_tp'
+    if mul_key in lat_results and tp_key in results:
+        lat_ns = lat_results[mul_key][1]
+        tp_ns = results[tp_key][1]
+        if not (tp_ns < lat_ns):
+            raise AssertionError(f'native {arch}: parallel {mul_key} ({tp_ns:.3f} ns/op) >= serial {mul_key} ({lat_ns:.3f} ns/op)')
+        print(f'cost-tp     {arch}: throughput < latency PASS ({mul_key} parallel {tp_ns:.3f} < serial {lat_ns:.3f} ns/op)')
+    if arch == 'x64' and 'add_tp' in results and 'imul_tp' in results:
+        if not (results['add_tp'][1] < results['imul_tp'][1]):
+            raise AssertionError(f'native x64: add_tp ({results["add_tp"][1]:.3f}) >= imul_tp ({results["imul_tp"][1]:.3f})')
+        print(f'cost-tp     x64: port-width monotonicity PASS (add_tp {results["add_tp"][1]:.3f} < imul_tp {results["imul_tp"][1]:.3f} ns/op)')
+    return results
+
+
 def check_mca():
     mca = shutil.which('llvm-mca-18') or shutil.which('llvm-mca')
     if not mca:
@@ -290,16 +420,21 @@ def check_mca():
         return
     for arch, (flags, hdr, probes) in MCA_PROBES.items():
         lats = {1: [], 3: [], 20: []}
+        uops_by_name = {}
         for name, asm, exp_cost in probes:
             p = subprocess.run([mca, *flags, '-iterations=1'], input=hdr + asm + '\n',
                                text=True, capture_output=True, check=True)
             m = re.search(r'^\s*(\d+)\s+(\d+)\s+([\d.]+)', p.stdout, re.M)
             if not m:
                 raise RuntimeError(f'llvm-mca parse failed for {arch} {asm}')
+            uops = int(m.group(1))
             lat = int(m.group(2))
             lats[exp_cost].append(lat)
+            uops_by_name[name] = uops
         if not (max(lats[1]) <= min(lats[3]) and max(lats[3]) < min(lats[20])):
             raise AssertionError(f'llvm-mca {arch}: non-monotonic tiers {lats}')
+        if arch == 'x64' and not (uops_by_name['add'] < uops_by_name['div']):
+            raise AssertionError(f'llvm-mca x64: expected add uops < div uops, got {uops_by_name}')
         print(f'cost-mca {arch}: PASS (tier1={min(lats[1])}..{max(lats[1])}, tier3={min(lats[3])}..{max(lats[3])}, tier20={min(lats[20])}..{max(lats[20])} cycles)')
 
 
@@ -307,7 +442,8 @@ def main():
     audit_annotations()
     arch = host_arch()
     if arch:
-        measure_native(arch)
+        lat_results = measure_native(arch)
+        measure_native_throughput(arch, lat_results)
     check_mca()
     print('costcheck: ALL GREEN')
 

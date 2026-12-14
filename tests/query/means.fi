@@ -13,7 +13,7 @@ means d = a - b - c + -a * ~b / !c % 3
 rule mix d:reg, a, b
 @cost 1
 | a > 0 => emit 1, a
-@cost 3
+@cost 3 uops=2
 | 1 => emit 1, 0
 end
 means

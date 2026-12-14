@@ -206,8 +206,15 @@ def normalize_cost(arch, head, lat):
     return min(20, lat)
 
 
+def format_cost(lat, uops):
+    uops = max(1, uops)
+    if uops > 1 or lat == 0:
+        return f'@cost {lat} uops={uops}'
+    return f'@cost {lat}'
+
+
 def mca_batch(mca_bin, mca_flags, asm_list):
-    """Query llvm-mca in one batched invocation using # LLVM-MCA-BEGIN/END regions (fast!)."""
+    """Query llvm-mca in one batched invocation using # LLVM-MCA-BEGIN/END regions -> list of (lat, uops) or None."""
     regions = []
     valid_idx = []
     for i, asm in enumerate(asm_list):
@@ -234,7 +241,7 @@ def mca_batch(mca_bin, mca_flags, asm_list):
                 if cur is not None:
                     m1 = re.match(r'^\s*(\d+)\s+(\d+)\s+([\d.]+)', ln)
                     if m1:
-                        out[cur] = int(m1.group(2))
+                        out[cur] = (int(m1.group(2)), max(1, int(m1.group(1))))
                         cur = None
         else:
             # Bisect / run individually for this chunk so one bad instruction doesn't drop the chunk
@@ -245,7 +252,7 @@ def mca_batch(mca_bin, mca_flags, asm_list):
                     continue
                 m1 = re.search(r'^\s*(\d+)\s+(\d+)\s+([\d.]+)', r.stdout, re.M)
                 if m1:
-                    out[idx] = int(m1.group(2))
+                    out[idx] = (int(m1.group(2)), max(1, int(m1.group(1))))
     return out
 
 
@@ -266,28 +273,34 @@ def annotate_arch(arch, write=True):
                 if hx:
                     hexes[i] = hx
     asms = disasm_all(mc_bin, cfg['mc_flags'], hexes)
-    lats = mca_batch(mca_bin, cfg['mca_flags'], asms)
+    metrics = mca_batch(mca_bin, cfg['mca_flags'], asms)
 
     cost_by_line = {}
-    for (ridx, head, _), lat in zip(rules, lats):
-        if lat is None:
+    multi_uop = 0
+    for (ridx, head, _), met in zip(rules, metrics):
+        if met is None:
             continue
+        lat, uops = met
         c = normalize_cost(arch, head, lat)
         if c is not None:
-            cost_by_line[ridx] = c
+            cost_by_line[ridx] = (c, uops)
+            if uops > 1:
+                multi_uop += 1
 
     if write:
         out = []
         for idx, ln in enumerate(lines):
             if idx in cost_by_line:
+                c, uops = cost_by_line[idx]
+                tag = format_cost(c, uops)
                 if out and out[-1].startswith('@cost '):
-                    out[-1] = f'@cost {cost_by_line[idx]}'
+                    out[-1] = tag
                 else:
-                    out.append(f'@cost {cost_by_line[idx]}')
+                    out.append(tag)
             out.append(ln)
         pathlib.Path(gen_path).write_text('\n'.join(out) + '\n')
 
-    print(f'{arch}: {len(cost_by_line)}/{len(rules)} candidate rules annotated (from {cfg["gen"]})')
+    print(f'{arch}: {len(cost_by_line)}/{len(rules)} candidate rules annotated ({multi_uop} multi-uop) (from {cfg["gen"]})')
 
 
 def main():
