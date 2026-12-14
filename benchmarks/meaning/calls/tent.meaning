@@ -1,0 +1,18 @@
+module
+meaning iterate(x:u64) -> u64
+    if x < 128
+        return x + x
+    end
+    t = 255 - x
+    return t + t
+end
+---
+meaning tent(x:u64, n:u64) -> u64
+    x = x & 255
+    n = n & 15
+    while n
+        x = call iterate(x)
+        n = n - 1
+    end
+    return x
+end

@@ -68,3 +68,25 @@ U collatz(U n, U count) {
     n = step(n);
   return n;
 }
+
+HELPER U advance_crc(U x) { return (x >> 1) ^ ((x & 1) ? 40961 : 0); }
+U crcsteps(U x, U n) {
+  for (U i = n & 31; i; i--)
+    x = advance_crc(x);
+  return x;
+}
+
+HELPER U iterate(U x) { return x < 128 ? 2 * x : 2 * (255 - x); }
+U tent(U x, U n) {
+  x &= 255;
+  for (U i = n & 15; i; i--)
+    x = iterate(x);
+  return x;
+}
+
+HELPER U double_byte(U x) { return (x << 1) ^ ((x & 128) ? 27 : 0); }
+U xtime(U x, U n) {
+  for (U i = n & 7; i; i--)
+    x = double_byte(x);
+  return x & 255;
+}

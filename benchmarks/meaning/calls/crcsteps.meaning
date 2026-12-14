@@ -1,0 +1,18 @@
+module
+meaning advance_crc(x:u64) -> u64
+    low = x & 1
+    if low
+        x = x >> 1
+        return x ^ 40961
+    end
+    return x >> 1
+end
+---
+meaning crcsteps(x:u64, n:u64) -> u64
+    n = n & 31
+    while n
+        x = call advance_crc(x)
+        n = n - 1
+    end
+    return x
+end

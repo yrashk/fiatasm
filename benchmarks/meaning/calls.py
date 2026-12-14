@@ -31,6 +31,9 @@ names = {
     "fnv4": ["update"],
     "cantor": ["pair32", "triangular"],
     "collatz": ["step"],
+    "crcsteps": ["advance_crc"],
+    "tent": ["iterate"],
+    "xtime": ["double_byte"],
 }
 writer = csv.writer(sys.stdout)
 writer.writerow(
@@ -160,4 +163,4 @@ with tempfile.TemporaryDirectory() as tmp:
             samples = values[i * args.trials * 3 : (i + 1) * args.trials * 3]
             times = [round(median(samples[j::3]) / 32768, 3) if samples else "" for j in range(3)]
             writer.writerow([args.policy, target, "qemu" if runner else "native", *row, *times])
-        print(target, "9 x 1024 call checks passed", file=sys.stderr)
+        print(target, "12 x 1024 call checks passed", file=sys.stderr)
