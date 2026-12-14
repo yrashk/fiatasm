@@ -10,6 +10,11 @@ from check import evaluate
 
 def verify(arch, db, table):
     atoms, rules = read(arch, db, table)
+    execute(arch, [(key, emit(arch, atoms, program, "%result", ["%a","%b","%c"]))
+                   for key, program in rules])
+
+
+def execute(arch, rules):
     t = TRIPLE[arch]
     rng = random.Random(587)
     mask = (1 << 64)-1
@@ -22,10 +27,10 @@ def verify(arch, db, table):
     ir = [f'target triple = "{t}-unknown-linux-gnu"']
     test = [".globl _start", "_start: "+entry[arch], ".section .rodata", ".balign 8",
             ".globl rows", "rows:"]
-    for index, (key, program) in enumerate(rules):
+    for index, (key, body) in enumerate(rules):
         name = f"f{index}"
         ir.extend([f"define i64 @{name}(i64 %a, i64 %b, i64 %c) {{",
-                   emit(arch, atoms, program, "%result", ["%a","%b","%c"]),
+                   body,
                    "ret i64 %result", "}"])
         for x,y,z in cases:
             expected = evaluate(key,[x,y,z])

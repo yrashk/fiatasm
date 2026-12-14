@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Immediate and DAG experiment](spikes/select/alloc/dag/README.md) (#150) covers 22,259 numbered i64 operations with late constant binding. Warm planning averages 107–180 ns per eligible block. Checking new constants still costs 0.42–1.38 seconds per target on the benchmark corpus.
+
 [Multi-instruction selection](spikes/select/alloc/multi/README.md) (#150) discovers and checks two- and three-instruction sequences for i64 trees. It leaves uncovered operations to LLVM.
 
 The [allocation experiment](spikes/select/alloc/README.md) (#150) learns register templates for arithmetic and bitwise trees. It compares code after LLVM register allocation on three targets.

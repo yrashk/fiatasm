@@ -77,7 +77,7 @@ def spec(key, regs):
     return visit()
 
 
-def learn(arch, files):
+def learn(arch, files, keys=None):
     d, *src = REGS[arch].split()
     lib = f"lib/{arch}.fi"
 
@@ -98,7 +98,7 @@ def learn(arch, files):
             return key, tie, stmt
 
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        found = [v for v in pool.map(solve, list(patterns(files))) if v]
+        found = [v for v in pool.map(solve, list(patterns(files) if keys is None else keys)) if v]
     data = "".join(f"0 \t{s}\n" for _, _, s in found)
     replies = subprocess.check_output(["build/fiat", "--probe", lib], input=data, text=True)
     for (key, tie, stmt), line in zip(found, replies.split("READY\n")[1].splitlines(), strict=True):

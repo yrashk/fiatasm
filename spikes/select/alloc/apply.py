@@ -46,7 +46,7 @@ def template(arch, asm, tie, n):
     return result
 
 
-def load(arch, db):
+def load(arch, db, materializers=False):
     rows = [line.split(maxsplit=4) for line in Path(db).read_text().splitlines()]
     args = ["llvm-mc", "--disassemble", "--triple="+TRIPLE[arch]]
     if arch == "rv64":
@@ -56,11 +56,16 @@ def load(arch, db):
     if p.stderr:
         raise ValueError(p.stderr)
     code = [s.strip() for s in p.stdout.splitlines() if s.strip() and s.strip() != ".text"]
-    for (target, key, tie, _, _), asm in zip(rows, code, strict=True):
+    instructions = iter(code)
+    for target, key, tie, raw, _ in rows:
+        count = len(raw)//8 if materializers and arch != "x64" else 1
         if target != arch:
             raise ValueError("wrong database")
         terms = key.split(",")
-        yield terms, int(tie), template(arch, asm, int(tie), terms.count("r"))
+        body = [template(arch, next(instructions), int(tie), terms.count("r")) for _ in range(count)]
+        yield terms, int(tie), r"\0A\09".join(body)
+    if next(instructions, None) is not None:
+        raise ValueError("unexpected extra instructions")
 
 
 def encode(nodes):
