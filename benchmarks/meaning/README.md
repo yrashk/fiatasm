@@ -10,6 +10,126 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R22. Bounded inlining
+
+The [optimizer](../../docs/FUNCTIONS.md#call-optimization) treats the
+entry and its transitive scalar helpers as one candidate. No source
+annotation or benchmark identifier guides expansion. R21's four kernels
+are unchanged. Three more were committed in `e81a9ab` before optimizer
+work. FNV-1a consumes four bytes through a repeated helper. Cantor pairing
+uses nested helpers with inputs restricted to 31 bits. A bounded Collatz
+loop calls a branching helper. All seven run against ordinary freestanding
+Clang `-O2` and the same C source with helper inlining disabled.
+
+### Reproduction
+
+Use the R21 revision `7d89321` in a separate checkout. The driver builds
+the R21 batch compiler and checks it against the R21 CLI when given
+`--baseline`. Without this option, `direct` disables both optimizations
+in the current build. The other policies use the current implementation.
+Run the following from the repository root. Pick an available CPU.
+
+```sh
+git worktree add --detach ../r21 7d89321
+make -C ../r21 build/fiatm
+make build/fiatm
+python3 benchmarks/meaning/calls_fuzz.py
+taskset -c 4 python3 benchmarks/meaning/calls.py --policy direct --baseline ../r21 --trials 15 --repeat 6000
+for policy in allocate inline both size
+do
+    taskset -c 4 python3 benchmarks/meaning/calls.py --policy "$policy" --trials 15 --repeat 6000
+done
+taskset -c 4 python3 benchmarks/meaning/paired.py ../r21 --speed-only --repeat 8000
+```
+
+Measurements used the [R21 host and methodology](#r21-direct-scalar-calls)
+with three runs in different policy orders. Each timing below uses the
+median of three per-program medians. Each run takes five batches of 6,000
+compilations per module and 15 execution trials of 32,768 calls per
+implementation. Runtime ratios divide each program's median by its
+contemporaneous Clang median, then take the geometric mean. A fresh R21
+comparison matters because host load and linked code layout changed.
+Other checks ran concurrently. The compiler used a pinned logical CPU.
+Small differences are noisy, especially under emulation.
+
+### Runtime results
+
+Each cell gives Fiat / Clang followed by Fiat / Clang with helper
+inlining disabled. Only x64 ran natively. QEMU 10.0.13 timings include
+translation overhead and cannot predict hardware performance.
+
+| Four R21 programs | x64 | AArch64 QEMU | RV64IM QEMU |
+|---|---:|---:|---:|
+| R21 | 2.012 / 1.239 | 1.618 / 1.091 | 1.723 / 0.782 |
+| Allocation only | 2.029 / 1.242 | 1.583 / 1.022 | 1.695 / 0.744 |
+| Inlining only | 1.173 / 0.736 | 1.038 / 0.688 | 1.030 / 0.457 |
+| Both, speed | 1.051 / 0.633 | 0.955 / 0.671 | 1.056 / 0.470 |
+| Both, size | 1.052 / 0.645 | 1.261 / 0.968 | 1.445 / 0.636 |
+
+| Three held-out programs | x64 | AArch64 QEMU | RV64IM QEMU |
+|---|---:|---:|---:|
+| R21 | 4.496 / 1.650 | 2.275 / 1.199 | 2.608 / 0.739 |
+| Allocation only | 4.521 / 1.693 | 2.328 / 1.220 | 2.493 / 0.699 |
+| Inlining only | 1.883 / 0.699 | 1.405 / 0.761 | 1.436 / 0.402 |
+| Both, speed | 1.949 / 0.623 | 1.427 / 0.795 | 1.386 / 0.381 |
+| Both, size | 1.950 / 0.603 | 1.975 / 1.056 | 2.071 / 0.581 |
+
+Inlining eliminated the largest part of the native gap. The combination
+met the 1.10× goal on the original suite. Allocation alone gave no clear
+runtime gain. The combined allocator reduced original x64 code from
+608 bytes with inlining alone to 530 by reusing dying inputs across
+former call boundaries. Across the held-out set, adding allocation to
+inlining gave smaller code but no consistent runtime gain.
+
+| Native x64 ns/call | R21 | Both, speed | Clang | Clang noinline |
+|---|---:|---:|---:|---:|
+| SplitMix64 pair | 6.355 | 2.621 | 2.372 | 5.858 |
+| Murmur finalization | 6.914 | 2.438 | 2.378 | 6.026 |
+| Nested LCM | 311.755 | 318.092 | 271.768 | 301.034 |
+| XXH64 eight bytes | 4.687 | 2.411 | 2.621 | 2.867 |
+| FNV-1a four bytes | 11.718 | 2.021 | 1.686 | 6.760 |
+| Cantor pairing | 5.018 | 1.345 | 1.345 | 3.461 |
+| Bounded Collatz | 34.540 | 34.666 | 5.614 | 16.645 |
+
+LCM and Collatz retain calls. The latter takes 6.17× ordinary Clang,
+including a substantial gap to the noinline control. A useful next
+experiment is a bounded branch-aware expansion with a loop-carried
+value, measuring branch layout and unrolling separately. The original
+four-program result does not generalize to arbitrary control flow.
+
+### Compilation and size
+
+Speed-mode times in ns are warm process medians. Text includes parsing,
+allocation, emission and linking. The original scalar columns use the
+median of three paired suite medians across 17 functions. All 20 scalar
+and ranking cases on each ISA retained identical bytes in every run.
+Module columns use the four R21 programs and count entire images.
+
+| Target | Scalar emit | Scalar text | Module emit | Module text | Held-out module text |
+|---|---:|---:|---:|---:|---:|
+| x64 | 47.6 | 420.6 | 562.8 | 1,871 | 1,480 |
+| AArch64 | 44.8 | 407.7 | 471.3 | 1,830 | 1,369 |
+| RV64IM | 48.1 | 413.4 | 513.5 | 1,964 | 1,288 |
+
+The medians met the 100 ns scalar emission, 500 ns scalar text and
+2 µs module text goals. Individual programs can exceed those budgets.
+Size mode measures two layouts and took 2.20–2.26 µs per original module.
+
+| Total bytes | R21 | Both, speed | Both, size | Clang |
+|---|---:|---:|---:|---:|
+| x64 original | 641 | 530 | 530 | 555 |
+| AArch64 original | 752 | 692 | 680 | 444 |
+| RV64IM original | 1,104 | 1,156 | 1,032 | 436 |
+| x64 held-out | 327 | 220 | 211 | 220 |
+| AArch64 held-out | 316 | 244 | 236 | 120 |
+| RV64IM held-out | 348 | 312 | 268 | 168 |
+
+Size mode beat R21 on all three ISAs. Speed mode grew original RV64IM
+code by 52 bytes as expanding repeated helpers duplicated wide literal
+construction. The size comparison avoids that trade when requested.
+The compact encodings still trail Clang on both RISC targets.
+
+
 ## R21. Direct scalar calls
 
 The [module language](../../docs/FUNCTIONS.md#direct-scalar-calls) gives

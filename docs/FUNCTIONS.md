@@ -218,7 +218,7 @@ file metadata. The trace reports offsets relative to each function.
   variadic or buffer calls are supported. Every caller is limited to 12
   simultaneous named bindings including parameters. Leaves retain 32.
   Record and block limits apply per function. Unused definitions are
-  validated and emitted too.
+  validated but omitted from the linked image.
 
 | Linux ABI | Arguments in order | Result | Internal call |
 |---|---|---|---|
@@ -231,8 +231,9 @@ three maintain 16-byte stack alignment at the call site. On x64 the
 return address accounts for eight bytes on entry. On AArch64 and RV64IM
 non-leaves save the link register once and restore it on each return.
 Fixed homes use volatile registers and stack slots. Linear callers use
-backward liveness. Callers with branches conservatively preserve all
-register homes except the result destination. Argument moves snapshot
+backward liveness. At control-flow joins, take the union of successor live sets and
+iterate backwards to a fixed point. If sixteen passes do not suffice,
+preserve every register home except the result destination. Argument moves snapshot
 sources that an earlier move would overwrite. Stack homes survive calls.
 
 The reference tool resolves names while parsing, emits bodies in reverse
@@ -248,6 +249,53 @@ synchronization. Only load code from trusted sources.
 The call lowering and linker are handwritten and differentially tested.
 Existing proofs of individual selection rules do not verify the ABI,
 whole module or termination. See the [measurements](../benchmarks/meaning/README.md#r21-direct-scalar-calls).
+
+### Call optimization
+
+After validating the entire module, the emitter tries one bounded
+expansion of the entry and its transitive calls. This pass operates on
+parsed records. It never executes the input, invokes a solver or matches
+function names. A successful expansion feeds the existing scalar
+selector. The interpreter always runs the original definitions.
+
+- Bind each parameter to the current value of its argument. Copying a
+  name shares a value. Every computed assignment creates a new value,
+  including writes to parameters. A return hands one value back to the
+  caller. Repeated arguments and overwriting an input are safe.
+- Stop at 64 visited records across all invocations or 32 values including
+  entry parameters. Only straight-line copies, integer add, subtract,
+  multiply, bitwise operations and literal shifts qualify. If any node
+  needs control flow, division, remainder or comparison, keep direct calls.
+- Scan the resulting live intervals once. Prefer the left operand's
+  register when that value dies at the instruction. Otherwise choose the
+  first free home. If six x64 or thirteen AArch64 or RV64IM homes do
+  not suffice, keep calls. No scalar leaf gets a new spill from expansion
+  under the default policy.
+- For speed, latency, throughput and balanced modes, charge each expanded
+  operation its target latency plus micro-op count from the existing
+  generated cost model. Shifts and copies use their corresponding rows.
+  Add two units per peak home beyond four. Admit the expansion at or below
+  `32 + 16 * min(eliminated_calls, 4)`. The fixed allowance represents
+  removing a frame and the variable allowance credits calls. These are
+  heuristic weights, not hardware cycle estimates. The local selector
+  still applies the requested ranking mode.
+- Size mode skips the work threshold and compares both actual encodings.
+  Balanced mode allows an admitted expansion to grow by up to one eighth
+  of direct size. Other modes emit only their chosen layout. A trace for
+  an expanded entry starts with the call count and weighted work. Record
+  lines refer to the original defining functions.
+
+The bounded expansion is all-or-nothing. In the direct layout, start at
+the entry and mark callees while emitting in reverse order. This skips
+unreferenced helpers without a second graph walk. A reachable branch's
+calls count even if its condition always evaluates to zero. For a final
+call followed only by an unshared return of its result, leave that value
+in the ABI result register. This retains the call and ordinary epilogue.
+
+The [policy comparison](../benchmarks/meaning/README.md#r22-bounded-inlining)
+uses the internal C switches `MF_INLINE` and `MF_ALLOCATE`. The latter
+enables interval preferences after expansion and improved call saves
+and return placement in direct code. The public command uses both.
 
 ## Byte buffers
 

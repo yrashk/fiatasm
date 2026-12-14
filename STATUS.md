@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Bounded call expansion](docs/FUNCTIONS.md#call-optimization) (#150) uses target costs, live intervals and actual encoded sizes. The [R22 comparison](benchmarks/meaning/README.md#r22-bounded-inlining) measures all four policy combinations. Native x64 speed mode took 1.051× Clang on the original four kernels and 1.949× on three held-out programs. Branching helpers inside loops remain a gap.
+
 [Direct scalar calls](docs/FUNCTIONS.md#direct-scalar-calls) (#150) work in closed modules on x64, AArch64 and RV64IM. The interpreter and five ports share the syntax and execution limits. The C tool emits a linked code image. [R21 measurements](benchmarks/meaning/README.md#r21-direct-scalar-calls) cover nested calls, live values, argument permutations, long displacements and four kernels. External and buffer calls remain open.
 
 [Two-buffer maps](docs/FUNCTIONS.md#two-buffer-maps) (#150) implement copy, overlap-safe move and bitwise updates over equal-length byte ranges. The reference and all five host interpreters support the new return form. [Native x64 measurements](benchmarks/meaning/README.md#r20-two-buffer-maps) cover 415 size and address combinations against freestanding Clang loops. Independent lengths and arbitrary pointer arithmetic remain unsupported.
