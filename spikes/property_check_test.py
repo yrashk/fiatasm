@@ -225,6 +225,12 @@ def main():
         short_shift = 'rule ushl o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E204400'
         plant(directory, 'a64-simd.run_ushl_v8b_reg_128', short_shift,
               short_shift.replace('2E20', '6E20'), 'plain: lanes')
+        half_add = 'rule fadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E401400'
+        plant(directory, 'a64-simd.run_fadd_v8h_neon_128', half_add,
+              half_add.replace('4E40','4EC0'), 'plain: lanes')
+        pred_zip = 'rule zip1 o0:ps, o1:ps, o2:ps => emit 4, 0x05A04000'
+        plant(directory, 'a64-simd.run_zip1_ps_ps_256', pred_zip,
+              pred_zip.replace('4000','4400'), 'plain: lanes')
         rv_compare = 'rule vmslt.vv d:vreg, s2:vreg, s1:vreg => emit 4, 0x6E000057'
         plant(directory, 'rv64-vec.run_vmslt_vv_128', rv_compare,
               rv_compare.replace('6E00','6A00'), 'plain: lanes')
