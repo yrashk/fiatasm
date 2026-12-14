@@ -416,6 +416,7 @@ functioncheck: build/fiat build/fiatm
 	python3 benchmarks/meaning/systems.py --trials 0 --repeat 0
 	python3 benchmarks/meaning/systems.py --trials 0 --repeat 0 --rank size
 	python3 benchmarks/meaning/calls.py --trials 0 --repeat 1
+	python3 benchmarks/meaning/calls.py --trials 0 --repeat 1 --policy size
 costcheck: build/fiat
 	python3 tools/cost_check.py
 .PHONY: prove-lowering prove-sequences prove-models synthcheck costcheck

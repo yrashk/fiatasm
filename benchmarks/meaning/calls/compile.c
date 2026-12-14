@@ -1,22 +1,35 @@
 #include "function.h"
 #include <time.h>
 int main(int argc, char **argv) {
-  if (argc != 5)
+  if (argc != 6)
     return 1;
   int t = atoi(argv[1]), n = atoi(argv[2]);
+  int policy = atoi(argv[5]);
+  if (policy < 0 || policy > 4)
+    return 1;
+  unsigned flags = policy == 4 ? 3 : policy;
+  enum MRank rank = policy == 4 ? MF_SIZE : MF_SPEED;
   char *src = m_read(argv[3]);
   MModule m;
   unsigned char out[M_MODULE_BYTES];
   if (!src || t < 0 || t > 2 || n < 1 || m_parse_module(src, &m))
     return 1;
-  size_t bytes = fm_emit_module(&m, t, out, NULL, MF_SPEED);
+  size_t bytes = fm_emit_module_opts(&m, t, out, NULL, rank, flags);
+  static unsigned char check[M_MODULE_BYTES];
+  FILE *log = tmpfile();
+  if (!log || fm_emit_module_opts(&m, t, check, log, rank, flags) != bytes ||
+      memcmp(out, check, bytes))
+    return 1;
+  fclose(log);
+  if (rank == MF_SIZE && bytes > fm_emit_module_opts(&m, t, check, NULL, rank, 0))
+    return 1;
   clock_t start = clock();
   for (int k = 0; k < n; k++)
-    if (fm_emit_module(&m, t, out, NULL, MF_SPEED) != bytes)
+    if (fm_emit_module_opts(&m, t, out, NULL, rank, flags) != bytes)
       return 1;
   clock_t mid = clock();
   for (int k = 0; k < n; k++)
-    if (m_parse_module(src, &m) || fm_emit_module(&m, t, out, NULL, MF_SPEED) != bytes)
+    if (m_parse_module(src, &m) || fm_emit_module_opts(&m, t, out, NULL, rank, flags) != bytes)
       return 1;
   clock_t end = clock();
   free(src);

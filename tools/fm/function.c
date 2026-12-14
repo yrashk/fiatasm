@@ -1289,15 +1289,58 @@ typedef struct {
     int id;
   } fix[M_FUNCTIONS * M_CODE];
   int count;
+  unsigned options;
+  const int *colors;
 } Links;
+/* Exact backwards may-liveness for a closed scalar CFG. A loop may need
+ * several passes. On budget exhaustion retain R21's conservative saves. */
+static void cfg_live(const MProgram *f, unsigned *after) {
+  unsigned before[M_CODE + 1];
+  memset(before, 0, (f->len + 1) * sizeof *before);
+  for (int round = 0; round < 16; round++) {
+    int changed = 0;
+    for (int j = f->len - 1; j >= 0; j--) {
+      const MInsn *i = f->code + j;
+      unsigned live = before[j + 1];
+      if (i->op == M_RET)
+        live = variable(i->a.id);
+      else if (i->op == M_JMP)
+        live = before[i->dst];
+      else if (i->op == M_JZ)
+        live |= before[i->dst] | variable(i->a.id);
+      else {
+        live &= ~variable(i->dst);
+        if (i->op == M_CALL) {
+          after[j] = live;
+          for (int k = 0; k < i->a.id; k++)
+            live |= variable(m_arg(i, k));
+        } else {
+          live |= variable(i->a.id);
+          if (i->op < M_COPY)
+            live |= variable(i->b.id);
+        }
+      }
+      changed |= before[j] != live;
+      before[j] = live;
+    }
+    if (!changed)
+      return;
+  }
+  for (int j = 0; j < f->len; j++)
+    after[j] = ~0u;
+}
 
 /* Calls use fixed homes. At joins conservatively preserve the entire bank.
  * On a linear path, kill definitions before adding uses, including a = call f(a). */
-static void call_live(const MProgram *f, unsigned *after) {
+static void call_live(const MProgram *f, unsigned *after, unsigned options) {
   unsigned live = 0;
   for (int k = f->len - 1; k >= 0; k--) {
     const MInsn *i = f->code + k;
     if (i->op == M_JZ || i->op == M_JMP) {
+      if (options & MF_ALLOCATE) {
+        cfg_live(f, after);
+        return;
+      }
       for (int j = 0; j < f->len; j++)
         after[j] = ~0u;
       return;
@@ -1323,7 +1366,8 @@ static int arg_reg(enum MTarget t, int k) {
 }
 /* Snapshot only sources overwritten by an earlier argument move. This also handles
  * cycles, repeated operands, spilled arguments and rdx reserved by division. */
-static void emit_call(Emit *e, const MInsn *i, Links *links, int base, int homes, unsigned live) {
+static void emit_call(Emit *e, const MInsn *i, Links *links, int base, int homes, unsigned live,
+                      int tail) {
   live &= ~(1u << i->dst);
   unsigned save = live, written = 0, reload = 0;
   for (int k = 0; k < i->a.id; k++) {
@@ -1353,7 +1397,9 @@ static void emit_call(Emit *e, const MInsn *i, Links *links, int base, int homes
   links->fix[links->count++].id = i->b.id;
   e->p += 4;
   int result = e->t == MR ? 10 : 0, d = home(e, i->dst);
-  if (d < 0)
+  if (tail)
+    e->regs[i->dst] = result;
+  else if (d < 0)
     stack(e, i->dst, result, 1);
   else
     mov(e, d, result);
@@ -1377,7 +1423,12 @@ static size_t emit_body(const MProgram *f, enum MTarget target, Byte *out, FILE 
   e.base = e.p = out;
   e.t = target;
   e.buffer = f->buffer;
-  allocate(&e, f);
+  if (links && links->colors) {
+    e.frame = 0;
+    memcpy(e.regs, links->colors, f->slots * sizeof(int));
+    e.regs[M_VARS] = target == MX ? 0 : target == MA ? 8 : 5;
+  } else
+    allocate(&e, f);
   int base = 6 + e.frame / 8, homes = target == MX && f->slots > 6 ? 6 : f->slots;
   int ra = target == MA ? 30 : 1;
   if (f->calls) {
@@ -1395,7 +1446,7 @@ static size_t emit_body(const MProgram *f, enum MTarget target, Byte *out, FILE 
         e.regs[v] = 2;
   unsigned live[M_CODE + 1];
   if (f->calls)
-    call_live(f, live);
+    call_live(f, live, links->options);
   e.nsaved = e.nhot = 0;
   if (f->buffer)
     buffer_plan(&e, f, live, divides, incoming);
@@ -1458,7 +1509,9 @@ static size_t emit_body(const MProgram *f, enum MTarget target, Byte *out, FILE 
     }
 
     if (i->op == M_CALL) {
-      emit_call(&e, i, links, base, homes, live[j]);
+      int tail = (links->options & MF_ALLOCATE) && j + 2 == f->len && !incoming[j + 1] &&
+                 i[1].op == M_RET && i[1].a.id == i->dst;
+      emit_call(&e, i, links, base, homes, tail ? 0 : live[j], tail);
       continue;
     }
     int len = f->len - j, r = -1, skip;
@@ -1541,16 +1594,155 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
                       enum MRank mode) {
   return f->calls ? 0 : emit_body(f, target, out, trace, mode, NULL);
 }
-size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
-                      enum MRank mode) {
+/* Expand only complete, bounded straight-line call trees. The slot map
+ * snapshots argument values, including aliases. Every write gets a fresh
+ * definition, so a helper can never mutate its caller's binding. */
+typedef struct {
+  MProgram flat;
+  const MModule *module;
+  const Model *model;
+  int visited, calls, work;
+} Expansion;
+static int expand_unit(Expansion *x, int id, int *map) {
+  const MProgram *src = x->module->unit + id;
+  MProgram *f = &x->flat;
+  for (int j = 0; j < src->len; j++) {
+    const MInsn *i = src->code + j;
+    if (++x->visited > 64)
+      return -1;
+    if (i->op == M_CALL) {
+      int args[M_VARS + 1];
+      for (int k = 0; k < i->a.id; k++)
+        args[k] = map[m_arg(i, k)];
+      x->calls++;
+      int result = expand_unit(x, i->b.id, args);
+      if (result < 0)
+        return -1;
+      map[i->dst] = result;
+      continue;
+    }
+    int op = i->op;
+    if (op == M_RET && j + 1 != src->len)
+      return -1;
+    if ((op == M_RET || op == M_COPY) && i->a.id >= 0) {
+      int a = map[i->a.id];
+      if (op == M_RET)
+        return a;
+      map[i->dst] = a;
+      continue;
+    }
+    if (op == M_RET)
+      op = M_COPY;
+    if (f->slots >= M_VARS || (op > M_XOR && op != M_SHL && op != M_SHR && op != M_COPY))
+      return -1;
+    MInsn *o = &f->code[f->len];
+    *o = *i;
+    o->op = op;
+    o->dst = f->slots++;
+    if (o->a.id >= 0) {
+      o->a.id = map[o->a.id];
+      f->last[o->a.id] = (Byte)f->len;
+    }
+    if (op != M_COPY) {
+      if (o->b.id >= 0) {
+        o->b.id = map[o->b.id];
+        f->last[o->b.id] = (Byte)f->len;
+      } else {
+        f->literal_rhs = 1;
+        if (op == M_MUL && o->a.id >= 0 && o->b.n < 64)
+          f->factors |= UINT64_C(1) << o->b.n;
+      }
+    }
+    Weight w = x->model->op[op <= M_XOR ? op : op == M_COPY ? 7 : 6];
+    x->work += w.latency + w.uops;
+    f->last[o->dst] = (Byte)f->len++;
+    if (i->op == M_RET)
+      return o->dst;
+    map[i->dst] = o->dst;
+  }
+  return -1;
+}
+
+/* Color the expanded live intervals across former call boundaries. Reuse
+ * a dying left input on destructive machines. The same scan bounds pressure
+ * for both policies. Only the allocation policy installs these colors. */
+static int color_flat(const MProgram *f, enum MTarget target, int *colors) {
+  int cap = target == MX ? 6 : 13, until[13] = {0};
+  static const int extra[2][7] = {{6, 7, 11, 12, 13, 14, 15}, {16, 17, 7, 28, 29, 30, 31}};
+  int slot[M_VARS];
+  for (int k = 0; k < f->argc; k++) {
+    slot[k] = k;
+    colors[k] = arg_reg(target, k);
+    until[k] = f->last[k];
+  }
+  int peak = f->argc;
+  for (int j = 0; j < f->len - 1; j++) {
+    const MInsn *i = &f->code[j];
+    int a = i->a.id, d = i->dst;
+    int k = (a >= 0 && f->last[a] == j) ? slot[a] : 0;
+    while (k < cap && until[k] > j)
+      k++;
+    if (k == cap)
+      return -1;
+    slot[d] = k;
+    colors[d] = k < 6 ? arg_reg(target, k) : extra[target - MA][k - 6];
+    until[k] = f->last[d];
+    if (k >= peak)
+      peak = k + 1;
+  }
+  return peak;
+}
+static int flatten(Expansion *x, const MModule *m, enum MTarget target, enum MRank mode,
+                   int *colors) {
+  const MProgram *entry = &m->unit[m->count - 1];
+  if (!entry->calls)
+    return 0;
+  MProgram *f = &x->flat;
+  x->module = m;
+  x->model = &models[target];
+  x->work = x->calls = x->visited = 0;
+  f->len = f->calls = f->buffer = f->divides = f->literal_rhs = 0;
+  f->straight = 1;
+  f->factors = 0;
+  f->argc = f->slots = entry->argc;
+  int map[M_VARS + 1];
+  for (int k = 0; k < f->argc; k++) {
+    map[k] = k;
+    f->last[k] = 0;
+  }
+  int result = expand_unit(x, m->count - 1, map);
+  if (result < 0)
+    return 0;
+  f->last[result] = (Byte)f->len;
+  f->code[f->len++] =
+      (MInsn){.op = M_RET, .a = {result, 0}, .line = entry->code[entry->len - 1].line};
+  memset(f->incoming, 0, (size_t)f->len);
+  memcpy(f->name, entry->name, strlen(entry->name) + 1);
+  int pressure = color_flat(f, target, colors);
+  /* Budget in latency + uop units. Credit one frame and at most four
+   * eliminated calls. Charge extra for using more than four homes. */
+  int credit = 32 + 16 * (x->calls < 4 ? x->calls : 4);
+  int cost = x->work + 2 * (pressure > 4 ? pressure - 4 : 0);
+  return pressure >= 0 && (mode == MF_SIZE || cost <= credit);
+}
+static size_t direct_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
+                            enum MRank mode, unsigned options) {
   Links links;
   links.count = 0;
+  links.options = options;
+  links.colors = NULL;
+  unsigned needed = 1u << (m->count - 1);
   size_t n = 0;
   /* Reverse definition order gives an entry at offset zero and forward-only
    * displacements. Even a full module fits the shortest reach (RV JAL). */
   for (int k = m->count - 1; k >= 0; k--) {
+    if (!(needed & (1u << k)))
+      continue;
+    int first = links.count;
     links.start[k] = out + n;
     n += emit_body(&m->unit[k], target, out + n, trace, mode, &links);
+    for (int j = first; j < links.count; j++)
+      needed |= 1u << links.fix[j].id;
   }
   for (int k = 0; k < links.count; k++) {
     Emit e;
@@ -1564,6 +1756,36 @@ size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *tr
       word(&e, 0xef | ((d & 0x7fe) << 20) | ((d & 0x800) << 9) | (d & 0xff000));
   }
   return n;
+}
+
+size_t fm_emit_module_opts(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
+                           enum MRank mode, unsigned options) {
+  Expansion x;
+  int colors[M_VARS];
+  if ((options & MF_INLINE) && flatten(&x, m, target, mode, colors)) {
+    Links links;
+    links.colors = (options & MF_ALLOCATE) ? colors : NULL;
+    links.options = options;
+    if (mode == MF_SIZE || mode == MF_BALANCED) {
+      Byte small[M_BYTES];
+      size_t candidate = emit_body(&x.flat, target, small, NULL, mode, &links);
+      size_t direct = direct_module(m, target, out, NULL, mode, options);
+      if (candidate > direct + (mode == MF_BALANCED ? direct / 8 : 0))
+        return trace ? direct_module(m, target, out, trace, mode, options) : direct;
+      if (!trace) {
+        memcpy(out, small, candidate);
+        return candidate;
+      }
+    }
+    if (trace)
+      fprintf(trace, "inline %d calls, weighted work %d\n", x.calls, x.work);
+    return emit_body(&x.flat, target, out, trace, mode, &links);
+  }
+  return direct_module(m, target, out, trace, mode, options);
+}
+size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
+                      enum MRank mode) {
+  return fm_emit_module_opts(m, target, out, trace, mode, MF_INLINE | MF_ALLOCATE);
 }
 int fm_function_main(int argc, char **argv) {
   int trace = 0, ranked = 0;

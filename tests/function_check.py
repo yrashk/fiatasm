@@ -266,6 +266,27 @@ add(module + (examples / "gcd.meaning").read_text().replace("a: u64", "a: bytes"
 add(module + main.replace("return x", "while x != 0\nx = call one()\nend\nreturn x"), valid=True)
 
 
+# A helper may overwrite aliased parameters. Its caller keeps both originals.
+snapshot = """module
+meaning combine(a:u64,b:u64) -> u64
+a = a + 1
+b = a ^ b
+return b
+end
+---
+meaning run(x:u64) -> u64
+t = call combine(x,x)
+return t + x
+end
+"""
+add(snapshot, (7,), 22)
+add(snapshot.replace("return b", "return 7"), (7,), 14)
+add(snapshot.replace("a = a + 1", "a = a / 0"), (7,), mask)
+add((calls / "fnv4.meaning").read_text(), (0, 0), 0)
+add((calls / "cantor.meaning").read_text(), (4, 5), 50)
+add((calls / "collatz.meaning").read_text(), (7, 4), 17)
+
+
 def chain(n):
     return module + "---\n".join(
         f"meaning f{i}() -> u64\nx = call {('one' if i==0 else 'f'+str(i-1))}()\nreturn x\nend\n"
@@ -310,6 +331,32 @@ with tempfile.TemporaryDirectory() as td:
                     ):
                         raise SystemExit(f"non-deterministic emission {cmd}")
         print(f"{host}: {len(cases)} function cases passed", flush=True)
+
+    # Check expansion, dead definitions, bounded fallback and size selection.
+    for target in ("x64", "a64", "rv64im"):
+
+        def module_code(text, mode="speed"):
+            source.write_text(text)
+            result = run(
+                ["build/fiatm", "synth", "--target", target, source, "--rank", mode, "--trace"]
+            )
+            if result.returncode:
+                raise SystemExit(result)
+            return bytes.fromhex(result.stdout.decode()), result.stderr
+
+        raw, trace = module_code(snapshot)
+        assert b"inline 1 calls" in trace and b"frame 0" in trace
+        dead = "meaning unused() -> u64\nreturn 123\nend\n---\n"
+        assert module_code(snapshot.replace("module\n", "module\n" + dead))[0] == raw
+        branch = (calls / "collatz.meaning").read_text()
+        raw, trace = module_code(branch)
+        assert b"inline " not in trace and b" call\n" in trace
+        assert module_code(branch.replace("module\n", "module\n" + dead))[0] == raw
+        assert b"inline " not in module_code(snapshot.replace("a = a + 1\n", "a = a + 1\n" * 70))[1]
+        assert b"inline 2 calls" in module_code((calls / "cantor.meaning").read_text())[1]
+        for name in ("splitmix", "murmur", "xxh8", "fnv4"):
+            text = (calls / (name + ".meaning")).read_text()
+            assert len(module_code(text, "size")[0]) <= len(module_code(text)[0])
 
     # Check that the optimized paths fire, and that the nearby misses stay
     # on the ordinary emitter. Differential execution is in functioncheck.

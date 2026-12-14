@@ -13,7 +13,13 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--trials", type=int, default=9)
 parser.add_argument("--repeat", type=int, default=10000)
+policies = ["direct", "inline", "allocate", "both", "size"]
+parser.add_argument("--policy", choices=policies, default="both")
+parser.add_argument("--baseline", type=Path, help="build direct mode using this R21 checkout")
 args = parser.parse_args()
+if args.baseline and args.policy != "direct":
+    parser.error("--baseline requires --policy direct")
+policy = policies.index(args.policy)
 if args.trials < 0 or args.repeat < 1:
     parser.error("invalid count")
 here = Path(__file__).resolve().parent / "calls"
@@ -28,7 +34,7 @@ names = {
 }
 writer = csv.writer(sys.stdout)
 writer.writerow(
-    "isa execution kernel functions emit_ns text_ns bytes clang_bytes keep_bytes runtime_ns clang_ns keep_ns".split()
+    "policy isa execution kernel functions emit_ns text_ns bytes clang_bytes keep_bytes runtime_ns clang_ns keep_ns".split()
 )
 
 
@@ -54,13 +60,15 @@ def distant_calls():
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
     (d / "far.meaning").write_text(distant_calls())
+    root = args.baseline or Path(".")
+    flags = [] if args.baseline else [str(policy)]
     run(
         "clang",
         "-O3",
         "-std=c99",
-        "-Itools/fm",
-        here / "compile.c",
-        "tools/fm/function.c",
+        "-I" + str(root / "tools/fm"),
+        root / "benchmarks/meaning/calls/compile.c",
+        root / "tools/fm/function.c",
         "-o",
         d / "batch",
     )
@@ -92,11 +100,15 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in [*names, "abi", "far"]:
             path = (d if name == "far" else here) / (name + ".meaning")
             out = d / name
-            raw = bytes.fromhex(
-                sp.check_output(["build/fiatm", "synth", "--target", target, path], text=True)
-            )
-            if name == "far" and len(raw) < 4096:
-                raise ValueError("insufficient call distance")
+            raw = None
+            if policy >= 3 or args.baseline:
+                cli = (args.baseline or Path(".")) / "build/fiatm"
+                rank = "size" if args.policy == "size" else "speed"
+                raw = bytes.fromhex(
+                    sp.check_output(
+                        [cli, "synth", "--target", target, path, "--rank", rank], text=True
+                    )
+                )
             repeat = args.repeat if name in names else 1
             rows = []
             for _ in range(5 if repeat > 1 else 1):
@@ -105,11 +117,15 @@ with tempfile.TemporaryDirectory() as tmp:
                         map(
                             float,
                             sp.check_output(
-                                [d / "batch", str(idx), str(repeat), path, out]
+                                [d / "batch", str(idx), str(repeat), path, out, *flags]
                             ).split(),
                         )
                     )
                 )
+                if raw is None:
+                    raw = out.read_bytes()
+                if name == "far" and len(raw) < 4096:
+                    raise ValueError("insufficient call distance")
                 if raw != out.read_bytes():
                     raise ValueError("CLI mismatch")
             asm += [".balign 32", f".global gen_{name}", f"gen_{name}:", f'.incbin "{out}"']
@@ -143,5 +159,5 @@ with tempfile.TemporaryDirectory() as tmp:
         for i, row in enumerate(results):
             samples = values[i * args.trials * 3 : (i + 1) * args.trials * 3]
             times = [round(median(samples[j::3]) / 32768, 3) if samples else "" for j in range(3)]
-            writer.writerow([target, "qemu" if runner else "native", *row, *times])
+            writer.writerow([args.policy, target, "qemu" if runner else "native", *row, *times])
         print(target, "9 x 1024 call checks passed", file=sys.stderr)

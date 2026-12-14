@@ -136,6 +136,13 @@ static inline int m_value(const MScope *s, MToken t, MValue *v) {
   return v->id >= 0;
 }
 static inline int m_tokens(const char **src, MToken *t) {
+  /* ASCII identifier and numeral continuations. Keep bytes 128..255
+   * zero so the outer scanner can reject a non-ASCII byte. */
+  static const char word[256] =
+      "................................"  /* 0..31 */
+      "................xxxxxxxxxx......"  /* digits */
+      ".xxxxxxxxxxxxxxxxxxxxxxxxxx....x"  /* A-Z and underscore */
+      ".xxxxxxxxxxxxxxxxxxxxxxxxxx....."; /* a-z */
   const char *p = *src;
   while (*p == ' ')
     p++;
@@ -153,8 +160,8 @@ static inline int m_tokens(const char **src, MToken *t) {
     if (n == 32 || (unsigned char)c > 127)
       return -1;
     const char *start = p - 1;
-    if (m_alpha(c) || m_digit(c)) {
-      while (m_alpha(*p) || m_digit(*p))
+    if (word[(unsigned char)c] == 'x') {
+      while (word[(unsigned char)*p] == 'x')
         p++;
     } else if ((*p == '=' && (c == '!' || c == '<' || c == '>' || c == '=')) ||
                (c == '-' && *p == '>') || ((c == '<' || c == '>') && *p == c))
