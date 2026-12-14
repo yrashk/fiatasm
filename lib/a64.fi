@@ -316,7 +316,7 @@ end
 @when mov x0, x1
 @ensure x0 == old(x1)
 @ensure x1 == old(x1)
-@cost 1
+@cost 0 uops=1
 rule mov d:reg, s:reg => a.rrr 0xAA000000, d, 31, s
 means d = s
 

@@ -95,11 +95,16 @@ def main():
     if r.returncode == 0:
         fails.append(('x64 clobber-none xor must refuse', f'unexpectedly succeeded: {r.stdout!r}'))
 
-    # Cost vs size ranking: x64 `rax = rdi + rsi` -> cost mode picks 2-cycle mov+add (cost 2), size mode picks 4-byte SIB lea (cost 3)
-    rcost = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'cost'))
+    # Latency vs throughput vs size ranking on x64 `rax = rdi + rsi`:
+    #   mov+add has lat=1 (mov=0 + add=1), uops=2, 6B
+    #   SIB lea has lat=3, uops=1, 4B
+    rlat = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'latency'))
+    rtp = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'throughput'))
     rsize = run_synth('lib/x64.fi', 'rax = rdi + rsi', ('--max', '2', '--rank', 'size'))
-    if rcost.returncode != 0 or len(rcost.stdout.strip().splitlines()) != 2:
-        fails.append(('x64 rank=cost beats slow-lea', f'rc={rcost.returncode} out={rcost.stdout!r}'))
+    if rlat.returncode != 0 or len(rlat.stdout.strip().splitlines()) != 2:
+        fails.append(('x64 rank=latency beats slow-lea', f'rc={rlat.returncode} out={rlat.stdout!r}'))
+    if rtp.returncode != 0 or not rtp.stdout.strip().startswith('lea '):
+        fails.append(('x64 rank=throughput picks 1-uop lea', f'rc={rtp.returncode} out={rtp.stdout!r}'))
     if rsize.returncode != 0 or not rsize.stdout.strip().startswith('lea '):
         fails.append(('x64 rank=size picks 4B lea', f'rc={rsize.returncode} out={rsize.stdout!r}'))
 
@@ -128,9 +133,9 @@ def main():
         if rs.returncode != 0 or rs.stdout.index('fast_uncosted') > rs.stdout.index('costed_op'):
             fails.append(('size ignores undetermined', f'rc={rs.returncode} out={rs.stdout!r}'))
 
-    # `--emit-rule` produces a valid Fiat rule with @cost and @proven that assembles when invoked
+    # `--emit-rule` produces a valid Fiat rule with @cost <lat> uops=<U> and @proven that assembles when invoked
     r = run_synth('lib/x64.fi', 'rax = rdi ^ rsi', ('--max', '2', '--emit-rule', 'synth_xor3'))
-    if r.returncode != 0 or '@cost 2' not in r.stdout or '@proven' not in r.stdout or 'rule synth_xor3' not in r.stdout:
+    if r.returncode != 0 or '@cost 1 uops=2' not in r.stdout or '@proven' not in r.stdout or 'rule synth_xor3' not in r.stdout:
         fails.append(('emit-rule format', f'rc={r.returncode} out={r.stdout!r}'))
     else:
         raw, err = assemble_seq('lib/x64.fi', r.stdout + '\nsynth_xor3\n')
@@ -143,13 +148,13 @@ def main():
     if r1.returncode != 0 or r1.stdout != r2.stdout:
         fails.append(('determinism', f'{r1.stdout!r} != {r2.stdout!r}'))
 
-    total = len(POSITIVE_CASES) + 7
+    total = len(POSITIVE_CASES) + 8
     if fails:
         for name, why in fails:
             print(f'FAIL {name}: {why}', file=sys.stderr)
         print(f'synthcheck: {total - len(fails)}/{total} passed', file=sys.stderr)
         sys.exit(1)
-    print(f'synthcheck: {total}/{total} passed (rv64, a64, x64 Tier 1 + Tier 2, @cost vs size, frame conditions, emit-rule, determinism)')
+    print(f'synthcheck: {total}/{total} passed (rv64, a64, x64 Tier 1 + Tier 2, latency/throughput/size, frame conditions, emit-rule, determinism)')
 
 
 if __name__ == '__main__':

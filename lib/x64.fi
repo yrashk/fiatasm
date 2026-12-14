@@ -278,7 +278,7 @@ means d = v
 @when mov rdi, rsi
 @ensure rdi == old(rsi)
 @ensure rsi == old(rsi)
-@cost 1
+@cost 0 uops=1
 rule mov d:reg, s:reg => x.rr 0x89, s, d
 means d = s
 
@@ -1338,7 +1338,7 @@ end
 @assume rsi == 0
 @when div rsi
 @trap divide
-@cost 20
+@cost 20 uops=32
 rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)
 means
     if (s == 0) | !ult(rdx, s)
@@ -2073,7 +2073,7 @@ end
 @when xchg rdi, rsi
 @ensure rdi == old(rsi)
 @ensure rsi == old(rdi)
-@cost 2
+@cost 2 uops=3
 rule xchg d:reg, s:reg
 | d == 0 & s != 0
     emit 1, 0x48|(s>>3), 0x90|(s&7)
@@ -2094,7 +2094,7 @@ end
 @ensure mem1 == old(rax)
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
-@cost 10
+@cost 10 uops=8
 rule xchg [b:reg + o], s:reg
     x.require_imm o
     x.rm 0x48, 0x87, s, b, o

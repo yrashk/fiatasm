@@ -434,7 +434,7 @@ rule sub3@ad39ef1b tests/query/means.fi:10
   note @cost 2
 rule mix@26542be0 tests/query/means.fi:13
   note arm 0 @cost 1
-  note arm 1 @cost 3
+  note arm 1 @cost 3 uops = 2
 
 === notes-x64-clobbers
 program lib/x64.fi
