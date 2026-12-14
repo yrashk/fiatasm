@@ -50,3 +50,21 @@ U xxh8(U word, U seed) {
   U h = (seed + 2870177450012600261UL + 8) ^ lane(word);
   return avalanche(((h << 27) | (h >> 37)) * 11400714785074694791UL + 9650029242287828579UL);
 }
+
+HELPER U update(U h, U x) { return (h ^ (x & 255)) * 1099511628211UL; }
+U fnv4(U h, U word) {
+  for (int i = 0; i < 4; i++)
+    h = update(h, word >> (8 * i));
+  return h;
+}
+
+HELPER U triangular(U n) { return (n * (n + 1)) >> 1; }
+HELPER U pair32(U x, U y) { return triangular(x + y) + y; }
+U cantor(U x, U y) { return pair32(x & 2147483647, y & 2147483647); }
+
+HELPER U step(U n) { return (n & 1) ? 3 * n + 1 : n >> 1; }
+U collatz(U n, U count) {
+  for (U i = count & 15; i; i--)
+    n = step(n);
+  return n;
+}

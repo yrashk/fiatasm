@@ -1,0 +1,19 @@
+module
+meaning triangular(n:u64) -> u64
+    t = n + 1
+    t = n * t
+    return t >> 1
+end
+---
+meaning pair32(x:u64,y:u64) -> u64
+    n = x + y
+    n = call triangular(n)
+    return n + y
+end
+---
+meaning cantor(x:u64,y:u64) -> u64
+    x = x & 2147483647
+    y = y & 2147483647
+    t = call pair32(x,y)
+    return t
+end

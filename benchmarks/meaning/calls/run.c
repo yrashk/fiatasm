@@ -6,12 +6,18 @@ ROW(splitmix);
 ROW(murmur);
 ROW(lcm);
 ROW(xxh8);
+ROW(fnv4);
+ROW(cantor);
+ROW(collatz);
 extern U gen_far(U);
 extern U gen_abi(U, U, U, U, U, U);
 static Fn rows[][3] = {{gen_splitmix, splitmix, keep_splitmix},
                        {gen_murmur, murmur, keep_murmur},
                        {gen_lcm, lcm, keep_lcm},
-                       {gen_xxh8, xxh8, keep_xxh8}};
+                       {gen_xxh8, xxh8, keep_xxh8},
+                       {gen_fnv4, fnv4, keep_fnv4},
+                       {gen_cantor, cantor, keep_cantor},
+                       {gen_collatz, collatz, keep_collatz}};
 static U weight(U a, U b, U c, U d, U e, U f) {
   return ((((a * 3 + b) * 3 + c) * 3 + d) * 3 + e) * 3 + f;
 }
@@ -29,7 +35,7 @@ int main(void) {
     if (result != a + b)
       return 10;
   }
-  for (int k = 0; k < 4; k++) {
+  for (unsigned k = 0; k < sizeof rows / sizeof rows[0]; k++) {
     for (int i = 0; i < 1024; i++) {
       U want = rows[k][1](x[i], y[i]);
       if (rows[k][0](x[i], y[i]) != want || rows[k][2](x[i], y[i]) != want)
