@@ -54,7 +54,7 @@ jobs:
         if: matrix.suite == 'synth'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends z3 llvm-18 clang-18 lld-18 qemu-user-static
+          sudo apt-get install -y -qq --no-install-recommends z3 llvm-18 clang-18 lld-18 qemu-user qemu-user-static
       - name: Install solvers and emulators
         if: matrix.suite != 'core' && matrix.suite != 'synth'
         run: |
