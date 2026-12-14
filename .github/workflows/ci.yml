@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, proofs, models, ssa, means, ports, properties-1, properties-2, properties-3]
+        suite: [core, proofs, models, ssa, means, ports, synth, properties-1, properties-2, properties-3]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -50,8 +50,13 @@ jobs:
           sudo apt-get install -y -qq gcc make python3 python3-pip nodejs qemu-user-static gcc-aarch64-linux-gnu z3
           sudo apt-get install -y -qq --no-install-recommends llvm-18 spirv-tools
           python3 -m pip install --break-system-packages -q unicorn z3-solver nvidia-cuda-tileiras nvidia-cuda-nvcc nvidia-nvvm
+      - name: Install synth and cost tools
+        if: matrix.suite == 'synth'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends z3 llvm-18
       - name: Install solvers and emulators
-        if: matrix.suite != 'core'
+        if: matrix.suite != 'core' && matrix.suite != 'synth'
         run: |
           sudo apt-get update -qq
           packages=(z3)
@@ -76,6 +81,7 @@ jobs:
       # Learned decoder tables (docs/SIMULATOR.md 2.1). Each file is keyed inside by the library text and the fiat
       # binary, so an older cache only saves what still matches; the rest is learned again.
       - name: Restore the decoder cache
+        if: matrix.suite != 'synth'
         uses: actions/cache/restore@v4
         id: decoder
         with:
@@ -89,6 +95,7 @@ jobs:
         run: |
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
           case "$SUITE" in
+            synth) make synthcheck costcheck ;;
             proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
             properties-*) make -j3 propertycheck-positive PROPERTY_REPORT="build/$SUITE.jsonl" PROPERTY_SHARD="${SUITE#properties-}/3" ;;
             *) make -j3 --output-sync=target "check-$SUITE" ;;
@@ -217,6 +224,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run native check suite
         run: make check
+      - name: Validate AArch64 @cost on Apple silicon
+        run: make costcheck
 
   # Base rootfs for fiatasm.org/try/ (ghcr.io/yrashk/fiatasm-playground-base:<tag>).
   # Rebuilt only when its content-hash tag changes; non-blocking for core CI.

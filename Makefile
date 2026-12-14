@@ -397,7 +397,9 @@ wave6: build/fiat build/fiatm
 	python3 spikes/lsp_check.py
 synthcheck: build/fiat build/fiatm
 	python3 tests/synth_check.py
-.PHONY: prove-lowering prove-sequences prove-models synthcheck
+costcheck: build/fiat
+	python3 tools/cost_check.py
+.PHONY: prove-lowering prove-sequences prove-models synthcheck costcheck
 wave7: prove-lowering prove-sequences prove-models
 prove-lowering: build/fiat build/fiatm
 	python3 spikes/prove_check.py

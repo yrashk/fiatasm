@@ -8,6 +8,7 @@
  *   --regs R1,R2        extra registers to include in operand pool
  *   --imm K1,K2         extra immediate constants to include in operand pool
  *   --limit N           number of proven solutions to report (default 1)
+ *   --rank cost|size    ranking objective (default: cost; absent @cost is undetermined)
  *   --rlimit N          deterministic Z3 rlimit per proof (default 500000)
  *   --no-prove          skip Z3 equivalence proof (concrete filtering only)
  *   --no-asm            skip `fiat --probe` encodability check
@@ -29,7 +30,7 @@
  *      testing a length-d extension runs only ONE fm_exec on state 0. Survivors are verified on
  *      all tests, probed for encodability, and proved with Z3 (feeding SAT counterexamples back
  *      into the test suite). */
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 #include "synth.h"
 #include "sim.h"
 #include "smt.h"
@@ -308,6 +309,7 @@ typedef struct {
   uint32_t rmask, wmask;        /* bitmasks over tracked[] */
   uint32_t srmask, swmask;      /* bitmasks over tracked_scals[] */
   int writes_mem;
+  int cost;                /* -1 = undetermined (absent @cost), > 0 = declared @cost */
   int asm_state;           /* 0 = unchecked, 1 = ok, -1 = rejected */
   int asm_bytes;
 } Cand;
@@ -317,13 +319,14 @@ typedef struct {
   int len;
   Snap st[FP_STATES];
   u64 fp;
-  int cost;
+  int cost;                /* -1 = undetermined, > 0 = sum of @cost */
 } Node;
 
 typedef struct {
   int seq[MAX_SEQ];
   int len;
   int bytes;
+  int cost;                /* -1 = undetermined, > 0 = sum of @cost */
   char *joined;
 } Sol;
 
@@ -376,7 +379,7 @@ typedef struct {
   /* Options & probe */
   Probe probe;
   fm_smt_frame frame;
-  int max_len, limit, no_prove, no_asm, stats;
+  int max_len, limit, collect_limit, rank_size, no_prove, no_asm, stats;
   const char *emit_rule;
 
   /* Stats */
@@ -755,6 +758,7 @@ static void try_add_cand(Synth *S, const char *stmt) {
   c->rmask = rmask; c->wmask = wmask;
   c->srmask = srmask; c->swmask = swmask;
   c->writes_mem = wr.writes_mem;
+  c->cost = (m->rule && m->rule->cost > 0) ? m->rule->cost : -1;
 }
 
 typedef struct {
@@ -881,13 +885,35 @@ static int verify_and_record(Synth *S, const int *seq, int len) {
     S->capsols = S->capsols ? 2 * S->capsols : 8;
     S->sols = xrealloc(S->sols, sizeof *S->sols * (size_t)S->capsols);
   }
+  int total_cost = 0;
+  for (int i = 0; i < len; i++) {
+    int cc = S->cands[seq[i]].cost;
+    if (cc < 0) { total_cost = -1; break; }
+    total_cost += cc;
+  }
   Sol *sol = &S->sols[S->nsols++];
   memcpy(sol->seq, seq, sizeof *seq * (size_t)len);
-  sol->len = len; sol->bytes = total_bytes; sol->joined = joined;
+  sol->len = len; sol->bytes = total_bytes; sol->cost = total_cost; sol->joined = joined;
   return 1;
 }
 
 /* ---- fingerprinting & observational-equivalence hash table */
+
+static int seq_cost(const Synth *S, const int *seq, int len) {
+  int total = 0;
+  for (int i = 0; i < len; i++) {
+    int c = S->cands[seq[i]].cost;
+    if (c < 0) return -1;
+    total += c;
+  }
+  return total;
+}
+
+static int cost_better(int a, int b) {
+  if (a > 0 && b < 0) return 1;
+  if (a > 0 && b > 0) return a < b;
+  return 0;
+}
 
 static u64 snap_fp(const Synth *S, const Snap *st) {
   u64 h = 14695981039346656037ull;
@@ -923,24 +949,37 @@ static void layer_free(Layer *L) {
   free(L->nodes); free(L->ht);
   memset(L, 0, sizeof *L);
 }
-static int layer_has(const Synth *S, const Layer *L, u64 fp, const Snap *st) {
+static int layer_find(const Synth *S, const Layer *L, u64 fp, const Snap *st) {
   size_t i = (size_t)fp & (L->htcap - 1);
   while (L->ht[i] >= 0) {
     const Node *nd = &L->nodes[L->ht[i]];
-    if (nd->fp == fp && snap_vec_eq(S, nd->st, st)) return 1;
+    if (nd->fp == fp && snap_vec_eq(S, nd->st, st)) return L->ht[i];
     i = (i + 1) & (L->htcap - 1);
   }
-  return 0;
+  return -1;
+}
+static int layer_has(const Synth *S, const Layer *L, u64 fp, const Snap *st) {
+  return layer_find(S, L, fp, st) >= 0;
 }
 static int layer_add(const Synth *S, Layer *L, const int *seq, int len, const Snap *st, u64 fp) {
+  int cost = len ? seq_cost(S, seq, len) : 0;
+  int existing = layer_find(S, L, fp, st);
+  if (existing >= 0) {
+    /* Replace representative if this sequence has a strictly better known @cost. */
+    if (!S->rank_size && cost_better(cost, L->nodes[existing].cost)) {
+      memcpy(L->nodes[existing].seq, seq, sizeof *seq * (size_t)len);
+      L->nodes[existing].len = len;
+      L->nodes[existing].cost = cost;
+    }
+    return 0;
+  }
   if (L->n >= MAX_CLASSES) return 0;
-  if (layer_has(S, L, fp, st)) return 0;
   if (L->n == L->cap) { L->cap = L->cap ? 2 * L->cap : 256; L->nodes = xrealloc(L->nodes, sizeof *L->nodes * (size_t)L->cap); }
   int idx = L->n++;
   Node *nd = &L->nodes[idx];
   memset(nd, 0, sizeof *nd);
   memcpy(nd->seq, seq, sizeof *seq * (size_t)len);
-  nd->len = len; nd->fp = fp;
+  nd->len = len; nd->fp = fp; nd->cost = cost;
   for (int t = 0; t < FP_STATES; t++) {
     nd->st[t] = st[t];
     nd->st[t].mem.v = NULL; nd->st[t].mem.n = nd->st[t].mem.cap = 0;
@@ -967,7 +1006,7 @@ static void search_tier1(Synth *S) {
     if (ok) {
       int seq[1] = {ci};
       verify_and_record(S, seq, 1);
-      if (S->nsols >= S->limit) break;
+      if (S->nsols >= S->collect_limit) break;
     }
   }
   free(out.mem.v);
@@ -999,18 +1038,18 @@ static void search_tier2(Synth *S) {
   if (S->stats) fprintf(stderr, "synth: depth 1 classes = %d (from %d cands)\n", layers[1].n, S->ncands);
 
   Snap out; memset(&out, 0, sizeof out);
-  for (int depth = 2; depth <= S->max_len && S->nsols < S->limit; depth++) {
+  for (int depth = 2; depth <= S->max_len && S->nsols < S->collect_limit; depth++) {
     Layer *prev = &layers[depth - 1];
     int build_next = (depth < S->max_len);
     if (build_next) layer_init(&layers[depth], 16384);
 
-    for (int pi = 0; pi < prev->n && S->nsols < S->limit; pi++) {
+    for (int pi = 0; pi < prev->n && S->nsols < S->collect_limit; pi++) {
       const Node *nd = &prev->nodes[pi];
       uint32_t prev_w = S->cands[nd->seq[nd->len - 1]].wmask;
       uint32_t prev_sw = S->cands[nd->seq[nd->len - 1]].swmask;
       int prev_wm = S->cands[nd->seq[nd->len - 1]].writes_mem;
 
-      for (int ci = 0; ci < S->ncands && S->nsols < S->limit; ci++) {
+      for (int ci = 0; ci < S->ncands && S->nsols < S->collect_limit; ci++) {
         const Cand *c = &S->cands[ci];
         /* Dataflow pruning: next insn must consume something produced by prev's last insn. */
         if (!((c->rmask & prev_w) || (c->srmask & prev_sw) || prev_wm)) continue;
@@ -1035,7 +1074,7 @@ static void search_tier2(Synth *S) {
             }
             if (ok) {
               verify_and_record(S, seq, depth);
-              if (S->nsols >= S->limit) break;
+              if (S->nsols >= S->collect_limit) break;
             }
           }
         }
@@ -1063,6 +1102,7 @@ static void search_tier2(Synth *S) {
     }
     if (build_next && S->stats)
       fprintf(stderr, "synth: depth %d classes = %d\n", depth, layers[depth].n);
+    if (S->nsols >= S->limit) break;
   }
 
   free(out.mem.v);
@@ -1070,10 +1110,20 @@ static void search_tier2(Synth *S) {
   for (int d = 0; d < MAX_SEQ; d++) if (layers[d].ht) layer_free(&layers[d]);
 }
 
-static int cmp_sol(const void *a, const void *b) {
+static int cmp_sol_cost(const void *a, const void *b) {
   const Sol *x = a, *y = b;
-  if (x->len != y->len) return x->len - y->len;
+  int xk = x->cost > 0, yk = y->cost > 0;
+  if (xk != yk) return yk - xk; /* known @cost strictly beats undetermined */
+  if (xk && x->cost != y->cost) return x->cost - y->cost;
   if (x->bytes != y->bytes) return x->bytes - y->bytes;
+  if (x->len != y->len) return x->len - y->len;
+  return strcmp(x->joined, y->joined);
+}
+
+static int cmp_sol_size(const void *a, const void *b) {
+  const Sol *x = a, *y = b;
+  if (x->bytes != y->bytes) return x->bytes - y->bytes;
+  if (x->len != y->len) return x->len - y->len;
   return strcmp(x->joined, y->joined);
 }
 
@@ -1162,6 +1212,7 @@ static void usage(void) {
     "  --regs R,...      extra registers in operand pool\n"
     "  --imm K,...       extra immediates in operand pool\n"
     "  --limit N         max solutions to report (default 1)\n"
+    "  --rank cost|size  ranking objective (default: cost; absent @cost is undetermined)\n"
     "  --rlimit N        Z3 rlimit per proof (default 500000)\n"
     "  --no-prove        skip Z3 proof (concrete only)\n"
     "  --no-asm          skip fiat --probe encodability check\n"
@@ -1190,6 +1241,12 @@ int fm_synth_main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--regs") && i + 1 < argc) { regs_arg = argv[++i]; }
     else if (!strcmp(argv[i], "--imm") && i + 1 < argc) { imm_arg = argv[++i]; }
     else if (!strcmp(argv[i], "--limit") && i + 1 < argc) { S.limit = atoi(argv[++i]); }
+    else if (!strcmp(argv[i], "--rank") && i + 1 < argc) {
+      const char *rk = argv[++i];
+      if (!strcmp(rk, "cost")) S.rank_size = 0;
+      else if (!strcmp(rk, "size")) S.rank_size = 1;
+      else { fprintf(stderr, "synth: unknown --rank '%s' (expected cost or size)\n", rk); return 2; }
+    }
     else if (!strcmp(argv[i], "--rlimit") && i + 1 < argc) { S.frame.rlimit = strtoull(argv[++i], NULL, 0); }
     else if (!strcmp(argv[i], "--no-prove")) { S.no_prove = 1; }
     else if (!strcmp(argv[i], "--no-asm")) { S.no_asm = 1; }
@@ -1203,6 +1260,7 @@ int fm_synth_main(int argc, char **argv) {
   if (S.max_len < 1) S.max_len = 1;
   if (S.max_len > 3) S.max_len = 3;
   if (S.limit < 1) S.limit = 1;
+  S.collect_limit = S.limit > 8 ? S.limit : 8;
 
   char *owned_spec = NULL;
   if (file_arg) {
@@ -1272,13 +1330,22 @@ int fm_synth_main(int argc, char **argv) {
   build_tests(&S);
   build_candidates(&S);
 
-  if (S.stats)
-    fprintf(stderr, "synth: %d tracked regs, %d imms, %d candidate insns\n", S.ntracked, S.nimms, S.ncands);
+  if (S.stats) {
+    int costed = 0;
+    for (int i = 0; i < S.ncands; i++) if (S.cands[i].cost > 0) costed++;
+    fprintf(stderr, "synth: %d tracked regs, %d imms, %d candidate insns (%d costed, %d undetermined)\n",
+            S.ntracked, S.nimms, S.ncands, costed, S.ncands - costed);
+  }
 
   search_tier1(&S);
-  if (S.nsols < S.limit && S.max_len >= 2) search_tier2(&S);
+  int best_t1_cost = -1;
+  for (int i = 0; i < S.nsols; i++)
+    if (S.sols[i].cost > 0 && (best_t1_cost < 0 || S.sols[i].cost < best_t1_cost)) best_t1_cost = S.sols[i].cost;
+  /* Run Tier 2 if Tier 1 found too few solutions, OR in cost mode if Tier 1's best cost > 2 (a 2-insn cost=2 may beat it). */
+  int need_t2 = S.nsols < S.limit || (!S.rank_size && S.nsols > 0 && (best_t1_cost < 0 || best_t1_cost > 2));
+  if (need_t2 && S.max_len >= 2) search_tier2(&S);
 
-  qsort(S.sols, (size_t)S.nsols, sizeof *S.sols, cmp_sol);
+  qsort(S.sols, (size_t)S.nsols, sizeof *S.sols, S.rank_size ? cmp_sol_size : cmp_sol_cost);
 
   if (S.stats) {
     fprintf(stderr, "synth: evals=%llu probes=%d smt=%llu cegis_cex=%llu sols=%d\n",
@@ -1291,6 +1358,7 @@ int fm_synth_main(int argc, char **argv) {
     fprintf(stderr, "synth: no sequence found (max=%d, candidates=%d)\n", S.max_len, S.ncands);
   } else if (S.emit_rule) {
     const Sol *best = &S.sols[0];
+    if (best->cost > 0) printf("@cost %d\n", best->cost);
     if (!S.no_prove) printf("@proven \"fiatm synth\"\n");
     printf("rule %s\n", S.emit_rule);
     for (int i = 0; i < best->len; i++) printf("  %s\n", S.cands[best->seq[i]].text);
@@ -1299,7 +1367,12 @@ int fm_synth_main(int argc, char **argv) {
     int show = S.nsols < S.limit ? S.nsols : S.limit;
     for (int i = 0; i < show; i++) {
       const Sol *sol = &S.sols[i];
-      if (show > 1) printf("; solution %d (%d insn, %d bytes%s)\n", i + 1, sol->len, sol->bytes, S.no_prove ? "" : ", proven");
+      if (show > 1) {
+        if (sol->cost > 0)
+          printf("; solution %d (%d insn, %d bytes, cost=%d%s)\n", i + 1, sol->len, sol->bytes, sol->cost, S.no_prove ? "" : ", proven");
+        else
+          printf("; solution %d (%d insn, %d bytes, cost=undetermined%s)\n", i + 1, sol->len, sol->bytes, S.no_prove ? "" : ", proven");
+      }
       for (int k = 0; k < sol->len; k++) printf("%s\n", S.cands[sol->seq[k]].text);
     }
   }

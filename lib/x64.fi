@@ -259,6 +259,7 @@ rule x.sse pfx, op2, d, s => emit 1, pfx, 0x40|((d>>3)<<2)|(s>>3), 0x0F, op2, 0x
 @given rax
 @when mov rax, 9223372036854775801
 @ensure rax == 9223372036854775801
+@cost 1
 rule mov d:reg, v
 | fits(32, v)
     x.require_imm v
@@ -277,6 +278,7 @@ means d = v
 @when mov rdi, rsi
 @ensure rdi == old(rsi)
 @ensure rsi == old(rsi)
+@cost 1
 rule mov d:reg, s:reg => x.rr 0x89, s, d
 means d = s
 
@@ -301,6 +303,7 @@ means d = s
 @assume rcx == 0
 @when mov rax, [rcx + 0]
 @trap segv
+@cost 5
 rule mov d:reg, [b:reg + o]
     x.require_imm o
     x.rm 0x48, 0x8B, d, b, o
@@ -328,6 +331,7 @@ means d = load(8, b + o)
 @assume rcx == 0
 @when mov [rcx + 0], rax
 @trap segv
+@cost 1
 rule mov [b:reg + o], s:reg
     x.require_imm o
     x.rm 0x48, 0x89, s, b, o
@@ -345,6 +349,7 @@ means store(8, b + o, s)
 @ensure rdx == old(rdx)
 @ensure rax == old(mem1)
 @ensure mem1 == old(mem1)
+@cost 5
 rule mov d:reg, [b:reg + i:reg * s + o]
     x.require_imm s
     x.require_imm o
@@ -362,6 +367,7 @@ means d = load(8, b + i * s + o)
 @ensure r8 == old(r8)
 @ensure rdx == old(rdx)
 @ensure mem1 == old(rax)
+@cost 1
 rule mov [b:reg + i:reg * s + o], sreg:reg
     x.require_imm s
     x.require_imm o
@@ -377,6 +383,7 @@ means store(8, b + i * s + o, sreg)
 @when mov rax, [rip + mem1]
 @ensure rax == old(mem1)
 @ensure mem1 == old(mem1)
+@cost 5
 rule mov d:reg, ["rip" + t]
     x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative load displacement must fit signed 32 bits"
@@ -392,6 +399,7 @@ means d = load(8, t)
 @given rax
 @when mov [rip + mem1], rax
 @ensure mem1 == old(rax)
+@cost 1
 rule mov ["rip" + t], s:reg
     x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative store displacement must fit signed 32 bits"
@@ -406,6 +414,7 @@ means store(8, t, s)
 @given rax
 @when mov eax, 2147483641
 @ensure rax == 2147483641
+@cost 1
 rule mov d:reg32, v
 | 1
     x.require_imm v
@@ -424,6 +433,7 @@ means d = v
 @when mov edi, esi
 @ensure rdi == (old(rsi) & 4294967295)
 @ensure rsi == old(rsi)
+@cost 1
 rule mov d:reg32, s:reg32 => x.rr32 0x89, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: 8B /r (32-bit)"
@@ -442,6 +452,7 @@ means d = s
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@cost 5
 rule mov d:reg32, [b:reg + o]
     x.require_imm o
     x.rm 0x40, 0x8B, d, b, o
@@ -463,6 +474,7 @@ means d = load(4, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@cost 1
 rule mov [b:reg + o], s:reg32
     x.require_imm o
     x.rm 0x40, 0x89, s, b, o
@@ -475,6 +487,7 @@ means store(4, b + o, s)
 @given rax
 @when mov ax, 32761
 @ensure rax == 32761 | (old(rax) & -65536)
+@cost 1
 rule mov d:reg16, v
     x.require_imm v
     emit 1, 0x66, 0x40|(d>>3), 0xB8|(d&7)
@@ -487,6 +500,7 @@ means d = v
 @when mov di, si
 @ensure rdi == (old(rdi) & -65536) | (old(rsi) & 65535)
 @ensure rsi == old(rsi)
+@cost 1
 rule mov d:reg16, s:reg16 => emit 1, 0x66, 0x40|((s>>3)<<2)|(d>>3), 0x89, 0xC0|((s&7)<<3)|(d&7)
 means d = s
 @from "Intel SDM vol 2B, MOV: 66 8B /r"
@@ -505,6 +519,7 @@ means d = s
 @ensure rax == (old(rax) & 0xffffffffffff0000) | (old(mem1) & 0xffff)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@cost 5
 rule mov d:reg16, [b:reg + o]
     x.require_imm o
     emit 1, 0x66
@@ -527,6 +542,7 @@ means d = load(2, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffffffff0000) | (old(rax) & 0xffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@cost 1
 rule mov [b:reg + o], s:reg16
     x.require_imm o
     emit 1, 0x66
@@ -540,6 +556,7 @@ means store(2, b + o, s)
 @given rax
 @when mov al, 121
 @ensure rax == 121 | (old(rax) & -256)
+@cost 1
 rule mov d:reg8, v
     x.require_imm v
     emit 1, 0x40|(d>>3), 0xB0|(d&7), v
@@ -551,6 +568,7 @@ means d = v
 @when mov dil, sil
 @ensure rdi == (old(rdi) & -256) | (old(rsi) & 255)
 @ensure rsi == old(rsi)
+@cost 1
 rule mov d:reg8, s:reg8 => x.rr32 0x88, s, d
 means d = s
 @from "Intel SDM vol 2B, MOV: REX 8A /r"
@@ -569,6 +587,7 @@ means d = s
 @ensure rax == (old(rax) & 0xffffffffffffff00) | (old(mem1) & 0xff)
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@cost 5
 rule mov d:reg8, [b:reg + o]
     x.require_imm o
     x.rm 0x40, 0x8A, d, b, o
@@ -590,6 +609,7 @@ means d = load(1, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@cost 1
 rule mov [b:reg + o], s:reg8
     x.require_imm o
     x.rm 0x40, 0x88, s, b, o
@@ -627,6 +647,7 @@ rule mov d:reg8, s:reg32 => assert 0, "mov operand size mismatch"
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@cost 5
 rule mov4 d:reg, [b:reg + o]
     x.require_imm o
     x.rm 0x40, 0x8B, d, b, o
@@ -649,6 +670,7 @@ means d = load(4, b + o)
 @ensure mem1 == (old(mem1) & 0xffffffff00000000) | (old(rax) & 0xffffffff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@cost 1
 rule mov4 [b:reg + o], s:reg
     x.require_imm o
     x.rm 0x40, 0x89, s, b, o
@@ -671,6 +693,7 @@ means store(4, b + o, s)
 @ensure mem1 == (old(mem1) & 0xffffffffffffff00) | (old(rax) & 0xff)
 @ensure rax == old(rax)
 @ensure rcx == old(rcx)
+@cost 1
 rule mov1 [b:reg + o], s:reg
     x.require_imm o
     x.rm 0x40, 0x88, s, b, o
@@ -693,6 +716,7 @@ means store(1, b + o, s)
 @ensure rax == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure rcx == old(rcx)
+@cost 5
 rule movzx1 d:reg, [b:reg + o]
     x.require_imm o
     emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xB6
@@ -707,6 +731,7 @@ means d = load(1, b + o)
 @when movzx rdi, sil
 @ensure rdi == old(rsi) & 255
 @ensure rsi == old(rsi)
+@cost 1
 rule movzx d:reg, s:reg8  => x.0frr 0xB6, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B7 /r"
@@ -715,6 +740,7 @@ means d = s
 @when movzx rdi, si
 @ensure rdi == old(rsi) & 65535
 @ensure rsi == old(rsi)
+@cost 1
 rule movzx d:reg, s:reg16 => x.0frr 0xB7, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BE /r"
@@ -723,6 +749,7 @@ means d = s
 @when movsx rdi, sil
 @ensure rdi == asr(old(rsi) << 56, 56)
 @ensure rsi == old(rsi)
+@cost 1
 rule movsx d:reg, s:reg8  => x.0frr 0xBE, d, s
 means d = sext(8, s)
 @from "Intel SDM vol 2B, MOVSX: REX.W 0F BF /r"
@@ -731,6 +758,7 @@ means d = sext(8, s)
 @when movsx rdi, si
 @ensure rdi == asr(old(rsi) << 48, 48)
 @ensure rsi == old(rsi)
+@cost 1
 rule movsx d:reg, s:reg16 => x.0frr 0xBF, d, s
 means d = sext(16, s)
 @from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
@@ -739,6 +767,7 @@ means d = sext(16, s)
 @when movsx rdi, esi
 @ensure rdi == asr(old(rsi) << 32, 32)
 @ensure rsi == old(rsi)
+@cost 1
 rule movsx d:reg, s:reg32 => x.rr 0x63, d, s
 means d = sext(32, s)
 
@@ -749,6 +778,7 @@ means d = sext(32, s)
 @relative rax
 @when lea rax, origin - 259
 @ensure rax == -259
+@cost 1
 rule lea d:reg, t
     x.require_imm t
     assert fits(32, t - $ - 7), "RIP-relative address displacement must fit signed 32 bits"
@@ -763,6 +793,7 @@ means d = t
 @given rax, r8
 @when lea rax, [r8 + 128]
 @ensure rax == old(r8) + 128
+@cost 1
 rule lea d:reg, [b:reg + o]
     x.require_imm o
     x.rm 0x48, 0x8D, d, b, o
@@ -776,6 +807,7 @@ means d = b + o
 @given rax, r8, r9
 @when lea rax, [r8 + r9 * scale + 128]
 @ensure rax == old(r8) + old(r9) * scale + 128
+@cost 3
 rule lea d:reg, [b:reg + i:reg * s + o]
     x.require_imm s
     x.require_imm o
@@ -790,6 +822,7 @@ means d = b + i * s + o
 @given rdi
 @when add rdi, (-129)
 @ensure rdi == old(rdi) + -129
+@cost 1
 rule add d:reg, v
     x.require_imm v
     x.imm 0, 0x01, d, v
@@ -814,6 +847,7 @@ end
 @given rdi
 @when or rdi, (-129)
 @ensure rdi == old(rdi) | -129
+@cost 1
 rule or  d:reg, v
     x.require_imm v
     x.imm 1, 0x09, d, v
@@ -838,6 +872,7 @@ end
 @given rdi
 @when and rdi, (-129)
 @ensure rdi == old(rdi) & -129
+@cost 1
 rule and d:reg, v
     x.require_imm v
     x.imm 4, 0x21, d, v
@@ -862,6 +897,7 @@ end
 @given rdi
 @when sub rdi, (-129)
 @ensure rdi == old(rdi) - -129
+@cost 1
 rule sub d:reg, v
     x.require_imm v
     x.imm 5, 0x29, d, v
@@ -886,6 +922,7 @@ end
 @given rdi
 @when xor rdi, (-129)
 @ensure rdi == old(rdi) ^ -129
+@cost 1
 rule xor d:reg, v
     x.require_imm v
     x.imm 6, 0x31, d, v
@@ -911,6 +948,7 @@ end
 @when cmp rax, 127
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ 127) & 0xffffffffffffffff, 0, 1))
+@cost 1
 rule cmp d:reg, v
     x.require_imm v
     x.imm 7, 0x39, d, v
@@ -954,6 +992,7 @@ end
 @given dst, rhs
 @when add dst, rhs
 @ensure dst == (old(dst) + old(rhs))
+@cost 1
 rule add d:reg, s:reg => x.rr 0x01, s, d
 means
     a = d
@@ -979,6 +1018,7 @@ end
 @given dst, rhs
 @when or dst, rhs
 @ensure dst == (old(dst) | old(rhs))
+@cost 1
 rule or  d:reg, s:reg => x.rr 0x09, s, d
 means
     a = d
@@ -1004,6 +1044,7 @@ end
 @given dst, rhs
 @when and dst, rhs
 @ensure dst == (old(dst) & old(rhs))
+@cost 1
 rule and d:reg, s:reg => x.rr 0x21, s, d
 means
     a = d
@@ -1029,6 +1070,7 @@ end
 @given dst, rhs
 @when sub dst, rhs
 @ensure dst == (old(dst) - old(rhs))
+@cost 1
 rule sub d:reg, s:reg => x.rr 0x29, s, d
 means
     a = d
@@ -1054,6 +1096,7 @@ end
 @given dst, rhs
 @when xor dst, rhs
 @ensure dst == (old(dst) ^ old(rhs))
+@cost 1
 rule xor d:reg, s:reg => x.rr 0x31, s, d
 means
     a = d
@@ -1082,6 +1125,7 @@ end
 @ensure rax == (old(rax) & -256) | slt(old(rax), old(rcx))
 @ensure rdx == (old(rdx) & -256) | sltu(old(rax), old(rcx))
 @ensure r8 == old(rax)
+@cost 1
 rule cmp d:reg, s:reg => x.rr 0x39, s, d
 means
     a = d
@@ -1102,6 +1146,7 @@ end
 @when add edi, esi
 @ensure rdi == (old(rdi) + old(rsi)) & 0xffffffff
 @ensure rsi == old(rsi)
+@cost 1
 rule add d:reg32, s:reg32 => x.rr32 0x01, s, d
 means
     a = d
@@ -1121,6 +1166,7 @@ end
 @when or edi, esi
 @ensure rdi == (old(rdi) | old(rsi)) & 0xffffffff
 @ensure rsi == old(rsi)
+@cost 1
 rule or  d:reg32, s:reg32 => x.rr32 0x09, s, d
 means
     a = d
@@ -1140,6 +1186,7 @@ end
 @when and edi, esi
 @ensure rdi == (old(rdi) & old(rsi)) & 0xffffffff
 @ensure rsi == old(rsi)
+@cost 1
 rule and d:reg32, s:reg32 => x.rr32 0x21, s, d
 means
     a = d
@@ -1159,6 +1206,7 @@ end
 @when sub edi, esi
 @ensure rdi == (old(rdi) - old(rsi)) & 0xffffffff
 @ensure rsi == old(rsi)
+@cost 1
 rule sub d:reg32, s:reg32 => x.rr32 0x29, s, d
 means
     a = d
@@ -1178,6 +1226,7 @@ end
 @when xor edi, esi
 @ensure rdi == (old(rdi) ^ old(rsi)) & 0xffffffff
 @ensure rsi == old(rsi)
+@cost 1
 rule xor d:reg32, s:reg32
 | 1
     x.rr32 0x31, s, d
@@ -1203,6 +1252,7 @@ end
 @when cmp eax, ecx
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) ^ old(rcx)) & 0xffffffff, 0, 1))
+@cost 1
 rule cmp d:reg32, s:reg32 => x.rr32 0x39, s, d
 means
     a = d
@@ -1228,6 +1278,7 @@ end
 @given dst, rhs
 @when imul dst, rhs
 @ensure dst == (old(dst) * old(rhs))
+@cost 3
 rule imul d:reg, s:reg => emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)
 means
     r = d * s
@@ -1248,6 +1299,7 @@ end
 @when imul rdi, rsi, (-129)
 @ensure rdi == old(rsi) * -129
 @ensure rsi == old(rsi)
+@cost 3
 rule imul d:reg, s:reg, v
 | fits(8, v)
     x.require_imm v
@@ -1286,6 +1338,7 @@ end
 @assume rsi == 0
 @when div rsi
 @trap divide
+@cost 20
 rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)
 means
     if (s == 0) | !ult(rdx, s)
@@ -1308,6 +1361,7 @@ end
 @given rdi
 @when neg rdi
 @ensure rdi == -old(rdi)
+@cost 1
 rule neg d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD8|(d&7)
 means
     a = d
@@ -1325,6 +1379,7 @@ end
 @given rdi
 @when not rdi
 @ensure rdi == old(rdi) ^ -1
+@cost 1
 rule not d:reg => emit 1, 0x48|(d>>3), 0xF7, 0xD0|(d&7)
 means d = ~d
 @from "Intel SDM vol 2B, TEST: REX.W F7 /0 id"
@@ -1333,6 +1388,7 @@ means d = ~d
 @when test rax, 127
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) & 127) & 0xffffffffffffffff, 0, 1))
+@cost 1
 rule test d:reg, v
     x.require_imm v
     assert fits(32, v), "test immediate must fit 32 signed bits"
@@ -1354,6 +1410,7 @@ end
 @when test rax, rcx
 @when sete dl
 @ensure rdx == (old(rdx) & -256) | (select((old(rax) & old(rcx)) & 0xffffffffffffffff, 0, 1))
+@cost 1
 rule test d:reg, s:reg => x.rr 0x85, s, d
 means
     r = d & s
@@ -1370,6 +1427,7 @@ end
 @given rdi
 @when shl rdi, 63
 @ensure rdi == old(rdi) << 63
+@cost 1
 rule shl d:reg, n
     x.require_imm n
     emit 1, 0x48|(d>>3), 0xC1, 0xE0|(d&7), n
@@ -1396,6 +1454,7 @@ end
 @given rdi
 @when shr rdi, 63
 @ensure rdi == old(rdi) >> 63
+@cost 1
 rule shr d:reg, n
     x.require_imm n
     emit 1, 0x48|(d>>3), 0xC1, 0xE8|(d&7), n
@@ -1422,6 +1481,7 @@ end
 @given rdi
 @when sar rdi, 63
 @ensure rdi == asr(old(rdi), 63)
+@cost 1
 rule sar d:reg, n
     x.require_imm n
     emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n
@@ -1448,6 +1508,7 @@ end
 @given rdi
 @when rol rdi, 63
 @ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
+@cost 1
 rule rol d:reg, n
     x.require_imm n
     emit 1, 0x48|(d>>3), 0xC1, 0xC0|(d&7), n
@@ -1470,6 +1531,7 @@ end
 @given rdi
 @when ror rdi, 1
 @ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
+@cost 1
 rule ror d:reg, n
     x.require_imm n
     emit 1, 0x48|(d>>3), 0xC1, 0xC8|(d&7), n
@@ -1493,6 +1555,7 @@ end
 @when shl rdi, cl
 @ensure rdi == old(rdi) << (old(rcx) & 63)
 @ensure rcx == old(rcx)
+@cost 1
 rule shl d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE0|(d&7)
 means
     c = rcx & 63
@@ -1517,6 +1580,7 @@ end
 @when shr rdi, cl
 @ensure rdi == old(rdi) >> (old(rcx) & 63)
 @ensure rcx == old(rcx)
+@cost 1
 rule shr d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xE8|(d&7)
 means
     c = rcx & 63
@@ -1541,6 +1605,7 @@ end
 @when sar rdi, cl
 @ensure rdi == asr(old(rdi), (old(rcx) & 63))
 @ensure rcx == old(rcx)
+@cost 1
 rule sar d:reg, "cl" => emit 1, 0x48|(d>>3), 0xD3, 0xF8|(d&7)
 means
     c = rcx & 63
@@ -1567,6 +1632,7 @@ end
 @when bt rax, rcx
 @when setb dl
 @ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & 1)
+@cost 1
 rule bt  d:reg, s:reg => x.0frr 0xA3, s, d
 means
     k = s & 63
@@ -1582,6 +1648,7 @@ end
 @when bts rdi, rsi
 @ensure rdi == old(rdi) | ((1 << (old(rsi) & 63)))
 @ensure rsi == old(rsi)
+@cost 1
 rule bts d:reg, s:reg => x.0frr 0xAB, s, d
 means
     k = s & 63
@@ -1598,6 +1665,7 @@ end
 @when btr rdi, rsi
 @ensure rdi == old(rdi) & ((1 << (old(rsi) & 63)) ^ -1)
 @ensure rsi == old(rsi)
+@cost 1
 rule btr d:reg, s:reg => x.0frr 0xB3, s, d
 means
     k = s & 63
@@ -1614,6 +1682,7 @@ end
 @when btc rdi, rsi
 @ensure rdi == old(rdi) ^ ((1 << (old(rsi) & 63)))
 @ensure rsi == old(rsi)
+@cost 1
 rule btc d:reg, s:reg => x.0frr 0xBB, s, d
 means
     k = s & 63
@@ -1631,6 +1700,7 @@ end
 @when bsf rdi, rsi
 @ensure rdi == ctz(old(rsi))
 @ensure rsi == old(rsi)
+@cost 3
 rule bsf d:reg, s:reg => x.0frr 0xBC, d, s
 means
     if s == 0
@@ -1653,6 +1723,7 @@ end
 @when bsr rdi, rsi
 @ensure rdi == 63 - clz(old(rsi))
 @ensure rsi == old(rsi)
+@cost 3
 rule bsr d:reg, s:reg => x.0frr 0xBD, d, s
 means
     if s == 0
@@ -1674,6 +1745,7 @@ end
 @when popcnt rdi, rsi
 @ensure rdi == popcount(old(rsi))
 @ensure rsi == old(rsi)
+@cost 3
 rule popcnt d:reg, s:reg => emit 1, 0xF3, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xB8, 0xC0|((d&7)<<3)|(s&7)
 means
     zf = s == 0
@@ -1696,6 +1768,7 @@ rule x.cmov cc, d, s => x.0frr 0x40|cc, d, s
 @when cmovb rdi, rsi
 @ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovb  d:reg, s:reg => x.cmov 2, d, s
 means
     if cf
@@ -1709,6 +1782,7 @@ end
 @when cmovae rdi, rsi
 @ensure rdi == select((1 - sltu(old(rdi), old(rsi))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovae d:reg, s:reg => x.cmov 3, d, s
 means
     if cf == 0
@@ -1722,6 +1796,7 @@ end
 @when cmove rdi, rsi
 @ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmove  d:reg, s:reg => x.cmov 4, d, s
 means
     if zf
@@ -1735,6 +1810,7 @@ end
 @when cmovne rdi, rsi
 @ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovne d:reg, s:reg => x.cmov 5, d, s
 means
     if zf == 0
@@ -1748,6 +1824,7 @@ end
 @when cmovbe rdi, rsi
 @ensure rdi == select((1 - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovbe d:reg, s:reg => x.cmov 6, d, s
 means
     if (cf | zf) != 0
@@ -1761,6 +1838,7 @@ end
 @when cmova rdi, rsi
 @ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmova  d:reg, s:reg => x.cmov 7, d, s
 means
     if (cf | zf) == 0
@@ -1774,6 +1852,7 @@ end
 @when cmovl rdi, rsi
 @ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovl  d:reg, s:reg => x.cmov 12, d, s
 means
     if sf != of
@@ -1787,6 +1866,7 @@ end
 @when cmovge rdi, rsi
 @ensure rdi == select((1 - slt(old(rdi), old(rsi))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovge d:reg, s:reg => x.cmov 13, d, s
 means
     if sf == of
@@ -1800,6 +1880,7 @@ end
 @when cmovle rdi, rsi
 @ensure rdi == select((1 - slt(old(rsi), old(rdi))), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovle d:reg, s:reg => x.cmov 14, d, s
 means
     if (zf != 0) | (sf != of)
@@ -1813,6 +1894,7 @@ end
 @when cmovg rdi, rsi
 @ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule cmovg  d:reg, s:reg => x.cmov 15, d, s
 means
     if (zf == 0) & (sf == of)
@@ -1829,6 +1911,7 @@ rule x.setcc cc, d => emit 1, 0x40|(d>>3), 0x0F, 0x90|cc, 0xC0|(d&7)
 @when setb dil
 @ensure rdi == (old(rdi) & -256) | sltu(old(rdi), old(rsi))
 @ensure rsi == old(rsi)
+@cost 1
 rule setb  d:reg8 => x.setcc 2, d
 means
     if cf
@@ -1844,6 +1927,7 @@ end
 @when setae dil
 @ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)))
 @ensure rsi == old(rsi)
+@cost 1
 rule setae d:reg8 => x.setcc 3, d
 means
     if cf == 0
@@ -1859,6 +1943,7 @@ end
 @when sete dil
 @ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))
 @ensure rsi == old(rsi)
+@cost 1
 rule sete  d:reg8 => x.setcc 4, d
 means
     if zf
@@ -1874,6 +1959,7 @@ end
 @when setne dil
 @ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))))
 @ensure rsi == old(rsi)
+@cost 1
 rule setne d:reg8 => x.setcc 5, d
 means
     if zf == 0
@@ -1889,6 +1975,7 @@ end
 @when setbe dil
 @ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), old(rdi)))
 @ensure rsi == old(rsi)
+@cost 1
 rule setbe d:reg8 => x.setcc 6, d
 means
     if (cf | zf) != 0
@@ -1904,6 +1991,7 @@ end
 @when seta dil
 @ensure rdi == (old(rdi) & -256) | sltu(old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule seta  d:reg8 => x.setcc 7, d
 means
     if (cf | zf) == 0
@@ -1919,6 +2007,7 @@ end
 @when setl dil
 @ensure rdi == (old(rdi) & -256) | slt(old(rdi), old(rsi))
 @ensure rsi == old(rsi)
+@cost 1
 rule setl  d:reg8 => x.setcc 12, d
 means
     if sf != of
@@ -1934,6 +2023,7 @@ end
 @when setge dil
 @ensure rdi == (old(rdi) & -256) | (1 - slt(old(rdi), old(rsi)))
 @ensure rsi == old(rsi)
+@cost 1
 rule setge d:reg8 => x.setcc 13, d
 means
     if sf == of
@@ -1949,6 +2039,7 @@ end
 @when setle dil
 @ensure rdi == (old(rdi) & -256) | (1 - slt(old(rsi), old(rdi)))
 @ensure rsi == old(rsi)
+@cost 1
 rule setle d:reg8 => x.setcc 14, d
 means
     if (zf != 0) | (sf != of)
@@ -1964,6 +2055,7 @@ end
 @when setg dil
 @ensure rdi == (old(rdi) & -256) | slt(old(rsi), old(rdi))
 @ensure rsi == old(rsi)
+@cost 1
 rule setg  d:reg8 => x.setcc 15, d
 means
     if (zf == 0) & (sf == of)
@@ -1981,6 +2073,7 @@ end
 @when xchg rdi, rsi
 @ensure rdi == old(rsi)
 @ensure rsi == old(rdi)
+@cost 2
 rule xchg d:reg, s:reg
 | d == 0 & s != 0
     emit 1, 0x48|(s>>3), 0x90|(s&7)
@@ -2001,6 +2094,7 @@ end
 @ensure mem1 == old(rax)
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
+@cost 10
 rule xchg [b:reg + o], s:reg
     x.require_imm o
     x.rm 0x48, 0x87, s, b, o
@@ -2020,6 +2114,7 @@ end
 @ensure mem1 == select(old(rax) ^ old(mem1), old(mem1), old(rcx))
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
+@cost 10
 rule lock.cmpxchg [b:reg + o], s:reg
     x.require_imm o
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xB1
@@ -2051,6 +2146,7 @@ end
 @ensure mem1 == old(mem1) + old(rax)
 @ensure rax == old(mem1)
 @ensure rcx == old(rcx)
+@cost 10
 rule lock.xadd [b:reg + o], s:reg
     x.require_imm o
     emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0xC1
@@ -2076,6 +2172,7 @@ end
 @encoding 0faef0
 @when mfence
 @ensure rax == old(rax)
+@cost 3
 rule mfence => emit 1, 0x0F, 0xAE, 0xF0
 means pc = pc.next
 @from "Intel SDM vol 2A, LFENCE: 0F AE E8"
@@ -2084,6 +2181,7 @@ means pc = pc.next
 @encoding 0faee8
 @when lfence
 @ensure rax == old(rax)
+@cost 2
 rule lfence => emit 1, 0x0F, 0xAE, 0xE8
 means pc = pc.next
 @from "Intel SDM vol 2B, SFENCE: 0F AE F8"
@@ -2092,6 +2190,7 @@ means pc = pc.next
 @encoding 0faef8
 @when sfence
 @ensure rax == old(rax)
+@cost 2
 rule sfence => emit 1, 0x0F, 0xAE, 0xF8
 means pc = pc.next
 
@@ -2106,6 +2205,7 @@ means pc = pc.next
 @when movq r8, xmm15
 @ensure r8 == old(r9)
 @ensure r9 == old(r9)
+@cost 1
 rule movsd d:xmm, s:xmm => x.sse 0xF2, 0x10, d, s
 means d = s
 @from "Intel SDM vol 2B, MOVSD: F2 0F 10 /r (load)"
@@ -2117,6 +2217,7 @@ means d = s
 @when movq rax, xmm15
 @ensure rax == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
+@cost 5
 rule movsd d:xmm, [b:reg + o]
     x.require_imm o
     emit 1, 0xF2, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
@@ -2133,6 +2234,7 @@ end
 @when movq xmm15, rax
 @when movsd [rdx + 8], xmm15
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(rax) & 0xffffffffffffffff)
+@cost 1
 rule movsd [b:reg + o], s:xmm
     x.require_imm o
     emit 1, 0xF2, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
@@ -2148,6 +2250,7 @@ means store(8, b + o, s)
 @when movq r8, xmm15
 @ensure r8 == (old(r8) & 0xffffffff00000000) | (old(r9) & 0xffffffff)
 @ensure r9 == old(r9)
+@cost 1
 rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s
 means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @from "Intel SDM vol 2B, MOVSS: F3 0F 10 /r (load)"
@@ -2159,6 +2262,7 @@ means d = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)
 @when movq rax, xmm15
 @ensure rax == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
+@cost 5
 rule movss d:xmm, [b:reg + o]
     x.require_imm o
     emit 1, 0xF3, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10
@@ -2175,6 +2279,7 @@ end
 @when movq xmm15, rax
 @when movss [rdx + 8], xmm15
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(rax) & 0xffffffff)
+@cost 1
 rule movss [b:reg + o], s:xmm
     x.require_imm o
     emit 1, 0xF3, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11
@@ -2188,6 +2293,7 @@ means store(4, b + o, s)
 @when movq r8, xmm15
 @ensure r8 == old(r9)
 @ensure r9 == old(r9)
+@cost 1
 rule movq d:xmm, s:reg => emit 1, 0x66, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x6E, 0xC0|((d&7)<<3)|(s&7)
 means
     d = s
@@ -2200,6 +2306,7 @@ end
 @when movq r8, xmm15
 @ensure r8 == old(r9)
 @ensure r9 == old(r9)
+@cost 2
 rule movq d:reg, s:xmm => emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC0|((s&7)<<3)|(d&7)
 means d = s
 
@@ -2211,6 +2318,7 @@ means d = s
 @when addsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
+@cost 4
 rule addsd  d:xmm, s:xmm => x.sse 0xF2, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2238,6 +2346,7 @@ end
 @when subsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
+@cost 4
 rule subsd  d:xmm, s:xmm => x.sse 0xF2, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2265,6 +2374,7 @@ end
 @when mulsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
+@cost 4
 rule mulsd  d:xmm, s:xmm => x.sse 0xF2, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2292,6 +2402,7 @@ end
 @when divsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
+@cost 15
 rule divsd  d:xmm, s:xmm => x.sse 0xF2, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2319,6 +2430,7 @@ end
 @when sqrtsd xmm1, xmm1
 @when movq rax, xmm1
 @ensure fp_canon(64, rax) == fp_sqrt(64, 0, old(rax))
+@cost 15
 rule sqrtsd d:xmm, s:xmm => x.sse 0xF2, 0x51, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2342,6 +2454,7 @@ end
 @when minsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure rax == fp_x86_min(64, 0, old(rax), old(rcx))
+@cost 4
 rule minsd  d:xmm, s:xmm => x.sse 0xF2, 0x5D, d, s
 means
     if flt(64, d, s)
@@ -2361,6 +2474,7 @@ end
 @when maxsd xmm1, xmm2
 @when movq rax, xmm1
 @ensure rax == fp_x86_max(64, 0, old(rax), old(rcx))
+@cost 4
 rule maxsd  d:xmm, s:xmm => x.sse 0xF2, 0x5F, d, s
 means
     if flt(64, s, d)
@@ -2381,6 +2495,7 @@ end
 @when addss xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
 rule addss  d:xmm, s:xmm => x.sse 0xF3, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2410,6 +2525,7 @@ end
 @when subss xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
 rule subss  d:xmm, s:xmm => x.sse 0xF3, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2439,6 +2555,7 @@ end
 @when mulss xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
 rule mulss  d:xmm, s:xmm => x.sse 0xF3, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2468,6 +2585,7 @@ end
 @when divss xmm1, xmm2
 @when movq rax, xmm1
 @ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 10
 rule divss  d:xmm, s:xmm => x.sse 0xF3, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2497,6 +2615,7 @@ end
 @when sqrtss xmm1, xmm1
 @when movq rax, xmm1
 @ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | (old(rax) & 0xffffffff00000000)
+@cost 10
 rule sqrtss d:xmm, s:xmm => x.sse 0xF3, 0x51, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2529,6 +2648,7 @@ end
 @when movhps [rdx], xmm1
 @ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), old(mem2))
 @ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
+@cost 4
 rule addpd d:xmm, s:xmm => x.sse 0x66, 0x58, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2579,6 +2699,7 @@ end
 @when movhps [rdx], xmm1
 @ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), old(mem2))
 @ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
+@cost 4
 rule subpd d:xmm, s:xmm => x.sse 0x66, 0x5C, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2629,6 +2750,7 @@ end
 @when movhps [rdx], xmm1
 @ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), old(mem2))
 @ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
+@cost 4
 rule mulpd d:xmm, s:xmm => x.sse 0x66, 0x59, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2679,6 +2801,7 @@ end
 @when movhps [rdx], xmm1
 @ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), old(mem2))
 @ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
+@cost 15
 rule divpd d:xmm, s:xmm => x.sse 0x66, 0x5E, d, s
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2724,6 +2847,7 @@ end
 @when movq r8, xmm15
 @ensure r8 == old(r8) & old(r9)
 @ensure r9 == old(r9)
+@cost 1
 rule andpd d:xmm, s:xmm => x.sse 0x66, 0x54, d, s
 means
     d = d & s
@@ -2738,6 +2862,7 @@ end
 @when movq r8, xmm15
 @ensure r8 == old(r8) | old(r9)
 @ensure r9 == old(r9)
+@cost 1
 rule orpd  d:xmm, s:xmm => x.sse 0x66, 0x56, d, s
 means
     d = d | s
@@ -2752,6 +2877,7 @@ end
 @when movq r8, xmm15
 @ensure r8 == old(r8) ^ old(r9)
 @ensure r9 == old(r9)
+@cost 1
 rule xorpd d:xmm, s:xmm => x.sse 0x66, 0x57, d, s
 means
     d = d ^ s
@@ -2766,6 +2892,7 @@ end
 @when ucomisd xmm1, xmm2
 @when setp dl
 @ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, old(rax), old(rcx))
+@cost 2
 rule ucomisd d:xmm, s:xmm => x.sse 0x66, 0x2E, d, s
 means
     a = d
@@ -2793,6 +2920,7 @@ end
 @when ucomiss xmm1, xmm2
 @when setp dl
 @ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, old(rax), old(rcx))
+@cost 2
 rule ucomiss d:xmm, s:xmm => emit 1, 0x40|((d>>3)<<2)|(s>>3), 0x0F, 0x2E, 0xC0|((d&7)<<3)|(s&7)
 means
     a = d & 0xFFFFFFFF
@@ -2818,6 +2946,7 @@ end
 @when cvtsi2sd xmm1, rax
 @when movq rax, xmm1
 @ensure rax == fp_from_int(64, 0, 64, 1, old(rax))
+@cost 5
 rule cvtsi2sd  d:xmm, s:reg => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2A, 0xC0|((d&7)<<3)|(s&7)
 means
     rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
@@ -2831,6 +2960,7 @@ end
 @when movq xmm1, rax
 @when cvttsd2si rax, xmm1
 @ensure rax == fp_to_x64(64, 1, 64, 1, old(rax))
+@cost 5
 rule cvttsd2si d:reg, s:xmm => emit 1, 0xF2, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x2C, 0xC0|((d&7)<<3)|(s&7)
 means
     e = fexc(f2i(64, s, 64, 1, 1))
@@ -2851,6 +2981,7 @@ end
 @encoding 90
 @when nop
 @ensure rax == old(rax)
+@cost 1
 rule nop => emit 1, 0x90
 means pc = pc.next
 @from "Intel SDM vol 2B, UD2: 0F 0B"
@@ -2866,6 +2997,7 @@ means trap "illegal"
 @given rax, rdx
 @when cdq
 @ensure rdx == asr(old(rax) << 32, 63) & 0xffffffff
+@cost 1
 rule cdq => emit 1, 0x99
 means edx = sext(32, eax) >> 63
 @from "Intel SDM vol 2A, CQO: REX.W 99"
@@ -2873,6 +3005,7 @@ means edx = sext(32, eax) >> 63
 @given rax, rdx
 @when cqo
 @ensure rdx == asr(old(rax), 63)
+@cost 1
 rule cqo => emit 1, 0x48, 0x99
 means rdx = rax >> 63
 
@@ -2883,6 +3016,7 @@ means rdx = rax >> 63
 @when push rax
 @ensure mem1 == old(rax)
 @ensure rsp == old(rsp) - 8
+@cost 2
 rule push r:reg => emit 1, 0x40|(r>>3), 0x50|(r&7)
 means
     v = r
@@ -2897,6 +3031,7 @@ end
 @when pop rax
 @ensure rax == old(mem1)
 @ensure rsp == old(rsp) + 8
+@cost 5
 rule pop  r:reg => emit 1, 0x40|(r>>3), 0x58|(r&7)
 means
     v = load(8, rsp)
@@ -2910,6 +3045,7 @@ end
 @exit always
 @when jmp.short taken
 @ensure taken == 1
+@cost 1
 rule jmp.short t
     x.require_imm t
     assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"
@@ -2922,6 +3058,7 @@ means pc = t
 @exit always
 @when jmp.near taken
 @ensure taken == 1
+@cost 1
 rule jmp.near t
     x.require_imm t
     assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"
@@ -2936,6 +3073,7 @@ means pc = t
 @exit always
 @when jmp taken
 @ensure taken == 1
+@cost 1
 rule jmp t
 | fits(8, t - $ - 2)
     x.require_imm t
@@ -2953,6 +3091,7 @@ means pc = t
 @ensure size == 5
 @ensure byte(0) == 0xe8
 @ensure word(1) == old(n) ^ 0x80000000
+@cost 1
 rule call t
     x.require_imm t
     assert fits(32, t - $ - 5), "call displacement must fit signed 32 bits"
@@ -2976,6 +3115,7 @@ end
 @ensure byte(0) == 0x40 | ((old(n) >> 3) & 1)
 @ensure byte(1) == 0xff
 @ensure byte(2) == 0xd0 | (old(n) & 7)
+@cost 1
 rule call r:reg => emit 1, 0x40|(r>>3), 0xFF, 0xD0|(r&7)
 means
     n = r
@@ -2994,6 +3134,7 @@ end
 @ensure byte(1) == 0xff
 @ensure byte(2) == 0x91
 @ensure word(3) == old(n) + 128
+@cost 5
 rule call [b:reg + o]
     x.require_imm o
     emit 1, 0x40|(b>>3), 0xFF
@@ -3012,6 +3153,7 @@ end
 @when ret
 @ensure size == 1
 @ensure little == 0xc3
+@cost 5
 rule ret => emit 1, 0xC3
 means
     n = load(8, rsp)
@@ -3034,6 +3176,7 @@ means trap "syscall"
 @when cmp rax, rcx
 @when jo taken
 @ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)
+@cost 1
 rule jo  t
     x.require_imm t
     x.jcc 0, t
@@ -3050,6 +3193,7 @@ end
 @when cmp rax, rcx
 @when jno taken
 @ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1
+@cost 1
 rule jno t
     x.require_imm t
     x.jcc 1, t
@@ -3066,6 +3210,7 @@ end
 @when cmp rax, rcx
 @when jb taken
 @ensure taken == sltu(old(rax), old(rcx))
+@cost 1
 rule jb  t
     x.require_imm t
     x.jcc 2, t
@@ -3082,6 +3227,7 @@ end
 @when cmp rax, rcx
 @when jae taken
 @ensure taken == sltu(old(rax), old(rcx)) ^ 1
+@cost 1
 rule jae t
     x.require_imm t
     x.jcc 3, t
@@ -3098,6 +3244,7 @@ end
 @when cmp rax, rcx
 @when je taken
 @ensure taken == select((old(rax) - old(rcx)), 0, 1)
+@cost 1
 rule je  t
     x.require_imm t
     x.jcc 4, t
@@ -3114,6 +3261,7 @@ end
 @when cmp rax, rcx
 @when jne taken
 @ensure taken == select((old(rax) - old(rcx)), 0, 1) ^ 1
+@cost 1
 rule jne t
     x.require_imm t
     x.jcc 5, t
@@ -3130,6 +3278,7 @@ end
 @when cmp rax, rcx
 @when jbe taken
 @ensure taken == (1 ^ sltu(old(rcx), old(rax)))
+@cost 1
 rule jbe t
     x.require_imm t
     x.jcc 6, t
@@ -3146,6 +3295,7 @@ end
 @when cmp rax, rcx
 @when ja taken
 @ensure taken == (1 ^ sltu(old(rcx), old(rax))) ^ 1
+@cost 1
 rule ja  t
     x.require_imm t
     x.jcc 7, t
@@ -3162,6 +3312,7 @@ end
 @when cmp rax, rcx
 @when js taken
 @ensure taken == ((old(rax) - old(rcx)) >> 63)
+@cost 1
 rule js  t
     x.require_imm t
     x.jcc 8, t
@@ -3178,6 +3329,7 @@ end
 @when cmp rax, rcx
 @when jns taken
 @ensure taken == ((old(rax) - old(rcx)) >> 63) ^ 1
+@cost 1
 rule jns t
     x.require_imm t
     x.jcc 9, t
@@ -3194,6 +3346,7 @@ end
 @when cmp rax, rcx
 @when jp taken
 @ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1))
+@cost 1
 rule jp  t
     x.require_imm t
     x.jcc 10, t
@@ -3210,6 +3363,7 @@ end
 @when cmp rax, rcx
 @when jnp taken
 @ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1
+@cost 1
 rule jnp t
     x.require_imm t
     x.jcc 11, t
@@ -3226,6 +3380,7 @@ end
 @when cmp rax, rcx
 @when jl taken
 @ensure taken == slt(old(rax), old(rcx))
+@cost 1
 rule jl  t
     x.require_imm t
     x.jcc 12, t
@@ -3242,6 +3397,7 @@ end
 @when cmp rax, rcx
 @when jge taken
 @ensure taken == slt(old(rax), old(rcx)) ^ 1
+@cost 1
 rule jge t
     x.require_imm t
     x.jcc 13, t
@@ -3258,6 +3414,7 @@ end
 @when cmp rax, rcx
 @when jle taken
 @ensure taken == (1 ^ slt(old(rcx), old(rax)))
+@cost 1
 rule jle t
     x.require_imm t
     x.jcc 14, t
@@ -3274,6 +3431,7 @@ end
 @when cmp rax, rcx
 @when jg taken
 @ensure taken == (1 ^ slt(old(rcx), old(rax))) ^ 1
+@cost 1
 rule jg  t
     x.require_imm t
     x.jcc 15, t
