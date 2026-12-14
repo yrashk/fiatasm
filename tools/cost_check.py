@@ -49,9 +49,10 @@ NATIVE_PROBES = {
         # 3-component SIB lea is 3 cycles on Intel (Slow LEA) and 1 cycle on AMD Zen; report without asserting cross-vendor tier
         ('lea_s',  'lea rax, [rax + rdi * 1 + 0]', 0),
         ('imul',   'imul rax, rdi',     3),
-        ('bsf',    'bsf rax, rax',      3),
-        ('bsr',    'bsr rax, rax',      3),
-        ('popcnt', 'popcnt rax, rax',   3),
+        # bsf/bsr/popcnt are 3 cycles on Intel (Skylake/Ice Lake) and 1 cycle on AMD Zen 4; report without asserting cross-vendor tier
+        ('bsf',    'bsf rax, rax',      0),
+        ('bsr',    'bsr rax, rax',      0),
+        ('popcnt', 'popcnt rax, rax',   0),
         # div rdi divides rdx:rax by rdi -> keep rdx=0 before each div
         ('div',    'xor rdx, rdx\ndiv rdi', 20),
     ],
