@@ -403,7 +403,8 @@ synthcheck: build/fiat build/fiatm
 functioncheck: build/fiat build/fiatm
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; \
 	  python3 tools/function_patterns.py > "$$tmp"; cmp "$$tmp" tools/fm/function_patterns.h; \
-	  python3 tools/function_folds.py > "$$tmp"; cmp "$$tmp" tools/fm/function_folds.h
+	  python3 tools/function_folds.py > "$$tmp"; cmp "$$tmp" tools/fm/function_folds.h; \
+	  python3 tools/function_regions.py > "$$tmp"; cmp "$$tmp" tools/fm/function_regions.h
 	python3 benchmarks/meaning/run.py --count 1000 --repeat 0
 costcheck: build/fiat
 	python3 tools/cost_check.py

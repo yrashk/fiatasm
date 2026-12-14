@@ -127,11 +127,11 @@ independently. Native emission lives in the C99 `fiatm` tool.
   parsed records, parsing plus selection, aggregate Clang process time,
   code bytes and median execution time. It uses freestanding Linux
   executables, one seeded input per generated function and 1,024 inputs
-  for each of five hand-written C comparisons. Timings include harness
+  for each of 17 hand-written C comparisons. Timings include harness
   dispatch. QEMU times only describe those emulator runs. Clang process
   time includes startup and is not an in-process compiler comparison.
 - `python3 benchmarks/meaning/ports.py` compares in-process parse and
-  evaluation with complete CLI time for the same five examples. Install the five host
+  evaluation with complete CLI time for the original five examples. Install the five host
   toolchains first. Timing never decides a test outcome or code choice.
 
 ## Where selection comes from
@@ -181,3 +181,45 @@ function exceeds its register bank, a last-use scan lets an output take a
 dying input's home. The compiler reserves scratch registers so a spill,
 a tied operand and an implicit division result cannot overwrite live
 arguments. Branch distances fit by construction under the record limit.
+
+## Register selection and fusion
+
+Run `make functioncheck` after changing the integer libraries. It regenerates
+`tools/fm/function_regions.h` with `tools/function_regions.py` and compares
+the result byte for byte. The generator inspects register writes in the
+bound meanings. It checks the supported register field layouts against Fiat
+encodings and asks Z3 for a counterexample to each proposed result.
+
+- For a two-way choice, compose a comparison with a conditional write.
+  Try both comparison orders and match the merged result against the six
+  source predicates. On x64 a move preserves flags and sets the false
+  value before the conditional write. AArch64 reads both alternatives.
+  RV64IM keeps branches.
+- For AArch64 four-register writes, try both orders of a two-operation
+  expression over the same operators. The selected rows implement
+  `a*b+c`, `c+a*b` and `c-a*b`. The result must be returned directly.
+- For x64 unary immediate forms, extract candidate shift counts from the
+  symbolic result and compare with the OR of two shifts of the same input.
+  The 63 matches each have their own checked count pair. The compiler
+  requires a straight line and both intermediate values to be dead after
+  the OR. A later read before redefinition prevents the fold.
+
+Conditional selection covers terminal register copies, returns, diamonds
+and a nested early return. The emitter checks branch targets and counts
+incoming edges before skipping records. It never speculates an arm
+containing division or a loop. In a nested choice the earlier return has
+priority even when the two predicates are simultaneously true.
+
+On x64 a value consumed immediately on the left can stay in the accumulator
+if there is no competing use. A register-only straight line may borrow the
+second scratch register. Allocation retries with that register reserved
+if any spill would require it. Without division the third argument can stay
+in its ABI register. On frameless straight lines without division the
+compiler can retain repeated right-hand literals in unused caller-saved
+registers. These choices preserve the original meaning language. The
+offline proofs do not cover liveness, the allocator or complete functions.
+
+Use `--trace` with `examples/meaning/clamp.meaning` on x64 or
+`examples/meaning/msub.meaning` on AArch64 to see selected regions.
+An unmatched shape uses the ordinary emitter. The compiler leaves
+countdown loops intact.

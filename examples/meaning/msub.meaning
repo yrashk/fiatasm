@@ -1,0 +1,4 @@
+meaning msub(a: u64, b: u64, c: u64) -> u64
+    t = a * b
+    return c - t
+end

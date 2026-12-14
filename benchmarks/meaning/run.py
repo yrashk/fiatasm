@@ -8,7 +8,25 @@ sys.path.insert(0, "ports/python")
 from fiat.function import evaluate
 
 here = Path("benchmarks/meaning")
-examples = dict(gcd=2, clamp=3, mix=2, sum=2, pressure=6)
+examples = dict(
+    gcd=2,
+    clamp=3,
+    mix=2,
+    sum=2,
+    pressure=6,
+    minimum=2,
+    maximum=2,
+    choose=4,
+    pick=4,
+    mac=3,
+    msub=3,
+    unfused=3,
+    sum63=2,
+    subtract=2,
+    stride=3,
+    toggle=3,
+    fallback=2,
+)
 parser = argparse.ArgumentParser()
 parser.add_argument("--count", type=int, default=1000)
 parser.add_argument("--repeat", type=int, default=100000)
@@ -59,7 +77,10 @@ def write_driver():
         params = ",".join(["U"] * n)
         args = ",".join(f"p[{j}]" for j in range(n))
         decl.append(f"extern U ref_{name}({params}),gen_{name}({params});")
-        calls.append(f"case {i}:return side?ref_{name}({args}):gen_{name}({args});")
+        # Both sides must execute the same dispatch. A ternary between direct
+        # calls gave one side an extra taken branch in the timed loop.
+        decl.append(f"static U (*const pair_{name}[2])({params})={{gen_{name},ref_{name}}};")
+        calls.append(f"case {i}:return pair_{name}[side]({args});")
     decl.append(
         "static U call(int i,int side,const U*p){switch(i){"
         + "".join(calls)
@@ -75,7 +96,12 @@ def assembly(lengths, sizes):
         for i, n in enumerate(seq):
             label = "gen_" + list(examples)[i] if name == "gen" else f"t{i}"
             lines.extend(
-                [".balign 4", ".global " + label, label + ":", f'.incbin "{td/name}",{offset},{n}']
+                [
+                    ".balign 32" if name == "gen" else ".balign 4",
+                    ".global " + label,
+                    label + ":",
+                    f'.incbin "{td/name}",{offset},{n}',
+                ]
             )
             offset += n
     lines.extend(
@@ -146,9 +172,25 @@ with tempfile.TemporaryDirectory() as tmp:
             params + "if 1\nif 0\nreturn 1\nend\nelse\nreturn 2\nend\nreturn 3\nend",
         ]
     )
+    # Alias the physical inputs, exercise high registers and every count.
+    for op in ("==", "!=", "<", "<=", ">", ">="):
+        for yes, no in [("f", "a"), ("e", "e"), ("d", "f")]:
+            corpus.append(params + f"if f {op} e\nf={yes}\nelse\nf={no}\nend\nreturn f\nend")
+    for expr in ["a+b", "b+a", "b-a", "a-a", "a+a", "a-b"]:
+        corpus.append(params + f"a=b*a\nreturn {expr}\nend")
+    for k in range(65):
+        for suffix in ["return f", "return f + d", "return f ^ e"]:
+            corpus.append(params + f"d=f<<{k}\ne=f>>{64-k}\nf=d|e\n{suffix}\nend")
+    for k in range(64):
+        for op, r in [("+", "f"), ("-", "f"), ("+", "d"), ("-", "d"), ("^", "d")]:
+            # A prefix changes the shape, so set the argument in the vector below.
+            corpus.append(params + f"f=f&63\nwhile f\ne=e{op}{r}\nf=f-1\nend\nreturn e\nend")
+    counts_start = len(corpus) - 320
     with (td / "vectors").open("wb") as f:
-        for s in corpus:
+        for ix, s in enumerate(corpus):
             args = [rand() for _ in range(6)]
+            if ix >= counts_start:
+                args[5] = (ix - counts_start) // 5
             f.write(struct.pack("<7Q", *args, evaluate(s, list(map(str, args)))))
     sources = [Path("examples/meaning", name + ".meaning").read_text() for name in examples]
     for idx, (arch, triple) in enumerate(
@@ -158,7 +200,7 @@ with tempfile.TemporaryDirectory() as tmp:
         rows = [row.split() for row in batch(sources, opts.repeat, "gen")]
         sizes = [int(row[0]) for row in rows]
         # R11 baseline. Each target must retain a net size improvement.
-        if sum(sizes) >= (334, 208, 216)[idx]:
+        if sum(sizes[:5]) >= (334, 208, 216)[idx]:
             raise SystemExit(f"{arch} no aggregate improvement on R11: {sizes}")
         for name in examples:
             out = subprocess.check_output(

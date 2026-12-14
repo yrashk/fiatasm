@@ -24,3 +24,50 @@ U ref_pressure(U a, U b, U c, U d, U e, U f) {
   U p = a + b, q = c - d, r = e ^ f, s = p * q, t = s + r, u = t & b;
   return (d ? u / d : ~0UL) + c;
 }
+U ref_minimum(U a, U b) { return a < b ? a : b; }
+U ref_maximum(U a, U b) { return a > b ? a : b; }
+U ref_choose(U a, U b, U c, U d) { return a == b ? c : d; }
+U ref_pick(U a, U b, U c, U d) { return a <= b ? c : d; }
+U ref_mac(U a, U b, U c) { return (a * b) + c; }
+U ref_msub(U a, U b, U c) { return c - (a * b); }
+U ref_unfused(U a, U b, U c) { return (a * b) - c; }
+U ref_sum63(U x, U n) {
+  n &= 63;
+  while (n) {
+    x += n;
+    n--;
+  }
+  return x;
+}
+U ref_subtract(U x, U n) {
+  n &= 63;
+  while (n) {
+    x -= n;
+    n--;
+  }
+  return x;
+}
+U ref_stride(U x, U n, U y) {
+  n &= 63;
+  while (n) {
+    x += y;
+    n--;
+  }
+  return x;
+}
+U ref_toggle(U x, U n, U y) {
+  n &= 63;
+  while (n) {
+    x ^= y;
+    n--;
+  }
+  return x;
+}
+U ref_fallback(U x, U n) {
+  n &= 63;
+  while (n) {
+    x *= n;
+    n--;
+  }
+  return x;
+}

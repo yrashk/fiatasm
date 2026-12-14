@@ -27,6 +27,9 @@ typedef struct {
   enum MTarget t;
   int frame;
   int regs[M_VARS + 1];
+  const MInsn *end;
+  unsigned free_regs, cached;
+  uint64_t constants[12];
 } Emit;
 static void byte(Emit *e, unsigned v) { *e->p++ = (Byte)v; }
 static void word(Emit *e, uint32_t v) {
@@ -52,7 +55,7 @@ static int home(Emit *e, int i) { return e->regs[i]; }
 /* Fixed homes across control-flow edges. For straight-line functions reuse
  * dying inputs. The emitter reads both operands before committing a result. */
 static void allocate(Emit *e, const MProgram *f) {
-  static const int bank[3][13] = {{7, 6, 11, 1, 8, 9},
+  static const int bank[3][13] = {{7, 6, 11, 1, 8, 9, 10},
                                   {0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15},
                                   {10, 11, 12, 13, 14, 15, 16, 17, 7, 28, 29, 30, 31}};
   int cap = e->t == MX ? 6 : 13;
@@ -60,12 +63,17 @@ static void allocate(Emit *e, const MProgram *f) {
   for (int i = 0; i < f->slots; i++)
     e->regs[i] = i < cap ? bank[e->t][i] : -1;
   int spills = f->slots > cap ? f->slots - cap : 0;
-  if (spills) {
+  if (spills || (e->t == MX && f->slots > f->argc)) {
+    /* With no literal RHS and no spills, r10 is never needed by source().
+     * If the enlarged bank overflows, retry with the scratch reserved. */
+    int borrow = e->t == MX && spills;
     int last[M_VARS + 1] = {0}, until[13] = {0};
     for (int j = 0; j < f->len; j++) {
       const MInsn *i = &f->code[j];
       if (i->op == M_JZ || i->op == M_JMP)
         goto finish;
+      if (i->op < M_COPY && i->b.id < 0)
+        borrow = 0;
       if (i->op != M_RET)
         last[i->dst] = j;
       if (i->a.id >= 0)
@@ -73,6 +81,9 @@ static void allocate(Emit *e, const MProgram *f) {
       if (i->op < M_COPY && i->b.id >= 0)
         last[i->b.id] = j;
     }
+  retry:
+    for (int k = 0; k < 13; k++)
+      until[k] = 0;
     for (int i = 0; i < f->argc; i++)
       until[i] = last[i];
     int next = f->argc;
@@ -81,10 +92,22 @@ static void allocate(Emit *e, const MProgram *f) {
       const MInsn *i = &f->code[j];
       if (i->op >= M_JZ || i->dst != next)
         continue;
+      /* Coalesce a single-use producer with the implicit accumulator.
+       * Require the next read on the left, never across an intervening
+       * instruction, definition, or a competing read on the right. */
+      if (e->t == MX && last[next] == j + 1 && j + 1 < f->len && i[1].a.id == next &&
+          (i[1].op >= M_COPY || i[1].b.id != next)) {
+        e->regs[next++] = 0;
+        continue;
+      }
       int k = 0;
-      while (k < cap && until[k] > j)
+      while (k < cap + borrow && until[k] > j)
         k++;
-      if (k == cap) {
+      if (k == cap + borrow && borrow) {
+        borrow = 0;
+        goto retry;
+      }
+      if (k == cap + borrow) {
         e->regs[next] = -1;
         spills = 1;
       } else {
@@ -239,9 +262,9 @@ static void shift(Emit *e, int d, int a, int left, uint64_t k) {
     return;
   }
   if (e->t == MX) {
-    byte(e, 0x48);
+    byte(e, 0x48 | (d >> 3));
     byte(e, 0xc1);
-    byte(e, left ? 0xe0 : 0xe8);
+    byte(e, (left ? 0xe0 : 0xe8) | (d & 7));
     byte(e, k);
   } else if (e->t == MA)
     word(e,
@@ -268,6 +291,35 @@ static int fold_immediate(Emit *e, const MInsn *i, int d, int a, FILE *trace) {
   word(e, bits);
   return 1;
 }
+/* Only enabled on straight-line x64 functions with no frame or divide.
+ * Keep repeated RHS literals in otherwise unused volatile registers.
+ * The ordinary RHS scratch holds the last miss until the next miss. */
+static int rhs_literal(Emit *e, const MInsn *i) {
+  uint64_t n = i->b.n;
+  for (unsigned bits = e->cached; bits; bits &= bits - 1) {
+    int r = 0;
+    while (!(bits & (1u << r)))
+      r++;
+    if (e->constants[r] == n)
+      return r;
+  }
+  int r = 10;
+  if (e->free_regs) {
+    for (const MInsn *p = i + 1; p < e->end; p++) {
+      if (p->op > M_XOR || p->b.id >= 0 || p->b.n != n)
+        continue;
+      r = 11;
+      while (!(e->free_regs & (1u << r)))
+        r--;
+      e->free_regs ^= 1u << r;
+      break;
+    }
+  }
+  literal(e, r, n);
+  e->constants[r] = n;
+  e->cached |= 1u << r;
+  return r;
+}
 static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
   int tmp = home(e, M_VARS), dst = home(e, i->dst), d = e->t == MX || dst < 0 ? tmp : dst;
   int a = source(e, i->a, tmp), op = i->op;
@@ -277,7 +329,8 @@ static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
     if (e->t == MX) {
       /* Do not destroy a dying right input until it has been read. The
        * register assignment, rather than the source name, determines ties. */
-      if (op <= M_XOR && dst >= 0 && (i->b.id < 0 || home(e, i->b.id) != dst || a == dst)) {
+      if ((op <= M_XOR || op == M_SHL || op == M_SHR) && dst >= 0 &&
+          (i->b.id < 0 || home(e, i->b.id) != dst || a == dst)) {
         d = dst;
         if (trace)
           fprintf(trace, "  tied destination register %d\n", d);
@@ -288,7 +341,11 @@ static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
     if (op == M_SHL || op == M_SHR)
       shift(e, d, a, op == M_SHL, i->b.n);
     else if (!fold_immediate(e, i, d, a, trace)) {
-      int b = source(e, i->b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
+      int b = e->end && i->b.id < 0 ? rhs_literal(e, i)
+                                    : source(e, i->b,
+                                             e->t == MX   ? 10
+                                             : e->t == MA ? 9
+                                                          : 6);
       if (op <= M_XOR) {
         const Pattern *p = &patterns[e->t][op];
         uint32_t bits = p->base;
@@ -436,6 +493,123 @@ static void patch(Emit *e, Jump jump, const int *offset) {
     break;
   }
 }
+typedef struct {
+  uint32_t base;
+  Byte swap;
+} Select;
+typedef struct {
+  uint32_t base;
+  Byte inner, outer, right;
+} Fusion;
+typedef struct {
+  uint32_t base;
+  Byte right;
+} ShiftPair;
+#include "function_regions.h"
+
+static int reg(Emit *e, int id) { return id < 0 ? -1 : home(e, id); }
+static int comparable(Emit *e, const MInsn *i) {
+  return predicate(i) && reg(e, i->a.id) >= 0 && reg(e, i->b.id) >= 0;
+}
+/* yes and both comparison inputs must survive until the comparison.
+ * The scratch register is disjoint from all named homes. */
+static void select_value(Emit *e, const MInsn *i, int yes, int no) {
+  const Select *p = &selects[e->t][i->op - M_EQ];
+  int a = home(e, p->swap ? i->b.id : i->a.id), b = home(e, p->swap ? i->a.id : i->b.id),
+      d = home(e, M_VARS);
+  if (e->t == MX) {
+    rr(e, 0x39, a, b);
+    mov(e, d, no);
+    word(e, p->base | (yes >> 3) | ((uint32_t)(yes & 7) << 24));
+  } else {
+    word(e, 0xeb00001fu | (a << 5) | (b << 16));
+    word(e, p->base | d | (yes << 5) | (no << 16));
+  }
+}
+/* Only speculate copies of registers. Work backwards from a final return,
+ * so the overwritten home is dead and an earlier return retains priority. */
+static int selection(Emit *e, const MInsn *i, int len, int j, const Byte *in) {
+  if (e->t == MR || len < 4 || len > 8 || !comparable(e, i))
+    return 0;
+  int nested = len == 8, first = -1;
+  if (nested) {
+    if (i[1].dst != j + 4 || i[2].op != M_RET || (first = reg(e, i[2].a.id)) < 0 || i[3].op != M_JMP ||
+        i[3].dst != j + 7 || in[1] || in[2] || in[3] || in[4] != 1 || !comparable(e, i + 4))
+      return 0;
+    i += 4;
+    in += 4;
+    j += 4;
+    len -= 4;
+  }
+  if (in[1] || in[2] || i[len - 1].op != M_RET)
+    return 0;
+  int yes = reg(e, i[2].a.id), no = reg(e, i[len - 1].a.id);
+  if (len == 4) {
+    if (i[1].dst != j + 3 || in[3] != 1 + nested)
+      return 0;
+    if (i[2].op != M_RET && !(i[2].op == M_COPY && i[2].dst == i[3].a.id))
+      return 0;
+  } else if (len == 6) {
+    if (i[1].dst != j + 4 || i[2].op != M_COPY || i[3].op != M_JMP || i[3].dst != j + 5 ||
+        i[4].op != M_COPY || i[4].dst != i[2].dst || i[5].a.id != i[2].dst || in[3] || in[4] != 1 ||
+        in[5] != 1)
+      return 0;
+    no = reg(e, i[4].a.id);
+  } else
+    return 0;
+  if (yes < 0 || no < 0)
+    return 0;
+  select_value(e, i, yes, no);
+  if (nested)
+    select_value(e, i - 4, first, home(e, M_VARS));
+  return 1;
+}
+static int fusion(Emit *e, const MInsn *i, int len, const Byte *in) {
+  if (e->t != MA || len != 3 || in[1] || in[2] || i[0].op > M_XOR || i[1].op > M_XOR ||
+      i[2].op != M_RET || i[2].a.id != i[1].dst)
+    return 0;
+  int a = reg(e, i->a.id), b = reg(e, i->b.id);
+  if (a < 0 || b < 0)
+    return 0;
+  for (size_t k = 0; k < sizeof fusions / sizeof *fusions; k++) {
+    const Fusion *p = &fusions[k];
+    if (i->op != p->inner || i[1].op != p->outer)
+      continue;
+    int used = p->right ? i[1].b.id : i[1].a.id, c = p->right ? i[1].a.id : i[1].b.id;
+    if (used != i->dst || c == used || reg(e, c) < 0)
+      continue;
+    word(e, p->base | (a << 5) | (b << 16) | (home(e, c) << 10)); /* return in x0 */
+    return 1;
+  }
+  return 0;
+}
+/* Straight-line only. The intermediate is dead if a definition precedes
+ * every later read. A definition in the OR itself also kills the shift. */
+static int dead_after(const MInsn *i, int len, int v) {
+  if (i->dst == v)
+    return 1;
+  for (int k = 1; k < len; k++) {
+    if (i[k].a.id == v || (i[k].op < M_COPY && i[k].b.id == v))
+      return 0;
+    if (i[k].op != M_RET && i[k].dst == v)
+      return 1;
+  }
+  return 1;
+}
+static int paired(Emit *e, const MInsn *i, int len) {
+  if (len < 4 || i[1].op != M_SHR || i[2].op != M_OR || i[0].a.id != i[1].a.id ||
+      i[0].dst == i[1].a.id || i[0].dst == i[1].dst || i[2].a.id != i[0].dst || i[2].b.id != i[1].dst ||
+      i[0].b.n >= 64)
+    return 0;
+  const ShiftPair *p = &pairs[i[0].b.n];
+  int a = reg(e, i[0].a.id), d = home(e, i[2].dst);
+  if (!p->base || p->right != i[1].b.n || a < 0 || d < 0 || !dead_after(i + 2, len - 2, i[0].dst) ||
+      !dead_after(i + 2, len - 2, i[1].dst))
+    return 0;
+  mov(e, d, a);
+  word(e, p->base | (d >> 3) | ((d & 7) << 16));
+  return 1;
+}
 size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE *trace) {
   Emit e;
   e.base = e.p = out;
@@ -444,10 +618,26 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
   int offset[M_CODE], nj = 0;
   Jump jumps[M_CODE];
   Byte incoming[M_CODE] = {0};
+  int divides = 0, straight = 1;
   for (int j = 0; j < f->len; j++) {
     const MInsn *i = &f->code[j];
-    if (i->op == M_JMP || i->op == M_JZ)
-      incoming[i->dst] = 1;
+    divides |= i->op == M_DIV || i->op == M_REM;
+    if (i->op == M_JMP || i->op == M_JZ) {
+      incoming[i->dst]++;
+      straight = 0;
+    }
+  }
+  if (target == MX && !divides)
+    for (int v = 0; v < f->slots; v++)
+      if (e.regs[v] == 11)
+        e.regs[v] = 2;
+  e.end = NULL;
+  if (target == MX && straight && !divides && !e.frame && f->len >= 4) {
+    e.free_regs = (1u << 11) | (1u << 9) | (1u << 8) | (1u << 7) | (1u << 6) | (1u << 2) | (1u << 1);
+    e.cached = 0;
+    for (int v = 0; v < f->slots; v++)
+      e.free_regs &= ~(1u << e.regs[v]);
+    e.end = f->code + f->len;
   }
   if (trace) {
     fprintf(trace, "%s args %d frame %d bytes\n", f->name, f->argc, e.frame);
@@ -460,7 +650,7 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
     }
   }
   adjust(&e, 1);
-  if (target == MX && f->argc >= 3)
+  if (target == MX && divides && f->argc >= 3)
     mov(&e, 11, 2); /* reserve rdx for div */
   for (int j = 0; j < f->len; j++) {
     const MInsn *i = f->code + j;
@@ -473,15 +663,34 @@ size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE 
         fprintf(trace, " -> %s%d", i->op >= M_JZ ? "record " : "v", i->dst);
       fputc('\n', trace);
     }
-    if (predicate(i))
+
+    int len = f->len - j, r = -1;
+    if (i->op == M_SHL && straight && target == MX && paired(&e, i, len)) {
+      if (trace)
+        fprintf(trace, "  fused paired shifts\n");
+      j += 2;
       continue;
+    }
+    if (fusion(&e, i, len, incoming + j)) {
+      if (trace)
+        fprintf(trace, "  fused arithmetic\n");
+      r = 0;
+    } else if (selection(&e, i, len, j, incoming + j)) {
+      if (trace)
+        fprintf(trace, "  conditional selection\n");
+      r = home(&e, M_VARS);
+    } else if (predicate(i))
+      continue;
+    if (r >= 0)
+      j = f->len - 1;
     if (i->op == M_JMP && j && i[-1].op == M_RET && !incoming[j]) {
       if (trace)
         fprintf(trace, "  unreachable jump after return\n");
       continue;
     }
-    if (i->op == M_RET) {
-      int r = source(&e, i->a, home(&e, M_VARS));
+    if (r >= 0 || i->op == M_RET) {
+      if (r < 0)
+        r = source(&e, i->a, home(&e, M_VARS));
       mov(&e, target == MR ? 10 : 0, r);
       adjust(&e, 0);
       if (target == MX)

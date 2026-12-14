@@ -21,6 +21,19 @@ for name, args, result in [
     ("gcd", (0, 0), 0),
     ("gcd", (mask, 0), mask),
     ("sum", (mask, 3), 5),
+    ("clamp", (4, 5, 1), 5),
+    ("minimum", (mask, 0), 0),
+    ("maximum", (mask, 0), mask),
+    ("choose", (mask, mask, 9, 0), 9),
+    ("pick", (0, mask, 9, 0), 9),
+    ("mac", (mask, 2, 2), 0),
+    ("msub", (mask, 2, 2), 4),
+    ("unfused", (mask, 2, 2), mask - 3),
+    ("sum63", (mask, mask), 2015),
+    ("subtract", (0, mask), (-2016) & mask),
+    ("stride", (0, mask, mask), (-63) & mask),
+    ("toggle", (1, 62, mask), 1),
+    ("fallback", (3, 4), 72),
     ("clamp", (4, 5, 9), 5),
     ("clamp", (7, 5, 9), 7),
     ("clamp", (11, 5, 9), 9),
@@ -153,3 +166,27 @@ with tempfile.TemporaryDirectory() as td:
                     ):
                         raise SystemExit(f"non-deterministic emission {cmd}")
         print(f"{host}: {len(cases)} function cases passed", flush=True)
+
+    # Check that the optimized paths fire, and that the nearby misses stay
+    # on the ordinary emitter. Differential execution is in functioncheck.
+    for target in ("x64", "a64", "rv64im"):
+        for name, marker, enabled in [
+            ("clamp", "conditional selection", target != "rv64im"),
+            ("pick", "conditional selection", target != "rv64im"),
+            ("mac", "fused arithmetic", target == "a64"),
+            ("msub", "fused arithmetic", target == "a64"),
+            ("unfused", "fused arithmetic", False),
+            ("pressure", "frame 0 bytes", True),
+            ("sum", "record 4 jump", True),
+        ]:
+            path = examples / (name + ".meaning")
+            r = run(["build/fiatm", "synth", "--target", target, path, "--trace"])
+            if r.returncode or (marker in r.stderr.decode()) != enabled:
+                raise SystemExit(f"{target} {name} expected {marker}={enabled}: {r}")
+            if name == "clamp" and target == "x64" and len(bytes.fromhex(r.stdout.decode())) > 18:
+                raise SystemExit("x64 nested select grew")
+    for result, enabled in [("d", True), ("a", False), ("b", False)]:
+        source.write_text(program(f"a=x<<7\nb=x>>57\nd=a|b\nreturn {result}"))
+        r = run(["build/fiatm", "synth", "--target", "x64", source, "--trace"])
+        if r.returncode or (b"fused paired shifts" in r.stderr) != enabled:
+            raise SystemExit(f"paired shifts with live {result}: {r}")
