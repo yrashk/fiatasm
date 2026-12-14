@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Implement Tier 1 and Tier 2 instruction synthesis from meanings in C (`fiatm synth`, `tools/fm/smt.{h,c}`, `tools/fm/synth.{h,c}`, `#150`): concrete VM filtering with varied clobbered scalars, bottom-up observational-equivalence deduplication with cached intermediate states (depth 1–3), lazy `fiat --probe` encodability checks, and deterministic `rlimit`-bounded Z3 CEGIS proofs over a bidirectional pipe. Keeps synthesis offline outside the core assembler, establishes a fast C foundation and oracle before language ports or a C++20 Tier 3 engine. Revisit solver transport (linked Bitwuzla/Z3 C API) if CEGIS call counts dominate.
+
 - 2026-12-14. Track Lira control blocks in ghost memory in `lib/flow.fi`. A shape balances only its own opener, so nested comparisons with different suffixes can share an `endif` only with extra bookkeeping. Each block gets a distinct index for forward targets through `last()`. Revisit if shapes gain groups of equivalent openers.
 
 - 2026-12-13. Reject bare register tokens inside numeric rule bodies after overload selection (#144). A blanket ban in the matcher would also reject valid register forms and change the language across ports. Keep negative checks at the assembly boundary (#226). Revisit if the core gains a portable numeric operand class.

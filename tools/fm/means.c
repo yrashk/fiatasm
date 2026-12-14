@@ -1166,6 +1166,64 @@ fm_body *fm_bind(fm_lib *L, fm_meaning *m, fm_found *f, const fm_label *labels, 
   return &r->body;
 }
 
+fm_body *fm_parse_and_bind(fm_lib *L, const char *text, const fm_label *labels, int nlabels) {
+  g_err[0] = 0;
+  Bound *r = xmalloc(sizeof *r);
+  Region *was = g_rg; g_rg = &r->rg;
+  Line *lines = NULL; int nl = 0, cap = 0;
+  int ln = 0;
+  const char *p = text;
+  while (*p) {
+    ln++;
+    const char *e = strchr(p, '\n');
+    size_t len = e ? (size_t)(e - p) : strlen(p);
+    char *buf = tmalloc(len + 1);
+    memcpy(buf, p, len); buf[len] = 0;
+    char wbuf[64]; snprintf(wbuf, sizeof wbuf, "<spec>:%d", ln);
+    const char *where = I(wbuf);
+    fm_tok *t = NULL;
+    int nt = lex(buf, &t, where);
+    if (nt < 0) { g_rg = was; fm_body_free(&r->body); return NULL; }
+    if (nt > 0) {
+      if (nl == cap) { cap = cap ? 2 * cap : 16; lines = trealloc(lines, sizeof *lines * (size_t)cap); }
+      lines[nl].t = t; lines[nl].n = nt; lines[nl].where = where; nl++;
+    }
+    p = e ? e + 1 : p + len;
+  }
+  if (nl == 0) { err("<spec>: empty meaning"); g_rg = was; fm_body_free(&r->body); return NULL; }
+  /* Append a sentinel `end` unless wrapped in `means ... end`. */
+  int start = 0;
+  if (lines[0].n == 1 && is_word(&lines[0].t[0], "means")) {
+    start = 1;
+  } else {
+    if (lines[0].n > 1 && is_word(&lines[0].t[0], "means")) {
+      lines[0].t++; lines[0].n--;
+    }
+    if (nl == cap) { cap = cap ? 2 * cap : 16; lines = trealloc(lines, sizeof *lines * (size_t)cap); }
+    fm_tok *et = tmalloc(sizeof *et); et->k = 'w'; et->s = I("end");
+    lines[nl].t = et; lines[nl].n = 1; lines[nl].where = I("<spec>:end"); nl++;
+  }
+  fm_meaning m; memset(&m, 0, sizeof m);
+  m.where = I("<spec>");
+  int at = start;
+  if (!parse_block(lines, nl, start, m.where, &m.body, &at)) {
+    g_rg = was; fm_body_free(&r->body); return NULL;
+  }
+  if (at + 1 < nl) {
+    err("%s: unexpected trailing statement after end", lines[at + 1].where);
+    g_rg = was; fm_body_free(&r->body); return NULL;
+  }
+  fm_found empty; memset(&empty, 0, sizeof empty);
+  Bx B; memset(&B, 0, sizeof B);
+  B.L = L; B.m = &m; B.f = &empty; B.labels = labels; B.nlabels = nlabels;
+  fm_body out = {0};
+  int ok = stmts(&B, &m.body, &out);
+  if (ok) r->body = ends_at_trap(out);
+  g_rg = was;
+  if (!ok) { fm_body_free(&r->body); return NULL; }
+  return &r->body;
+}
+
 void fm_body_free(fm_body *b) {
   if (!b) return;
   Bound *r = (Bound *)b;

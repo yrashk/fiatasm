@@ -84,6 +84,8 @@ fm_meaning *fm_find(fm_lib *, const char *stmt, int portable, fm_found *out);
 typedef struct { const char *name; u64 v; } fm_label;
 /* Bind: NULL on error (message in fm_error()). */
 fm_body *fm_bind(fm_lib *, fm_meaning *, fm_found *, const fm_label *labels, int nlabels);
+/* Parse a meaning body (one or more SPEC 15 statements, newline-separated) and bind against L. */
+fm_body *fm_parse_and_bind(fm_lib *, const char *text, const fm_label *labels, int nlabels);
 void fm_body_free(fm_body *);   /* frees one fm_bind result whole (NULL is fine); nothing else may be passed */
 const char *fm_error(void);
 
