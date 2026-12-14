@@ -1,0 +1,6 @@
+meaning mix(x: u64, y: u64) -> u64
+    a = x >> 29
+    b = a ^ y
+    c = b * 0x9e3779b97f4a7c15
+    return c + x
+end

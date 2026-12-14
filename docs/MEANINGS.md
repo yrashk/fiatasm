@@ -1,5 +1,7 @@
 # Meanings and How They Are Checked
 
+See [whole-function meanings](FUNCTIONS.md) for the standalone `.meaning` language and `fiatm synth --target`.
+
 A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. Fiat's cores skip meanings, so they never change a byte. Tools read them: a simulator runs programs on them, a prover proves Lira lowerings and optimizations from them, and a lifter turns machine code back into Lira with them. [`SPEC.md`](../SPEC.md) §15 is the normative language; this guide explains the idea and, mostly, how we know the meanings are right.
 
 ## 1. What a meaning looks like

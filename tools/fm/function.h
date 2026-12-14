@@ -1,0 +1,10 @@
+#ifndef FM_FUNCTION_H
+#define FM_FUNCTION_H
+#include "../../ports/common/meaning.h"
+enum MTarget { MX, MA, MR };
+/* Longest expansion is two eleven-word RV literals, a branch or ALU op and a spill. */
+enum { M_BYTES = 128 * M_CODE + 32 };
+/* Input must be an unmodified successful m_parse result. out holds M_BYTES. */
+size_t fm_emit_function(const MProgram *f, enum MTarget target, unsigned char *out, FILE *trace);
+int fm_function_main(int argc, char **argv);
+#endif

@@ -1206,6 +1206,7 @@ static void add_clobber_cb(const char *name, void *ud) {
 static void usage(void) {
   fprintf(stderr,
     "usage: fiatm synth LIB[,LIB...] [MEANING] [OPTIONS]\n"
+    "       fiatm synth --target x64|a64|rv64im FILE [--trace] [-o RAW]\n"
     "  --max N           max sequence length (1..3, default 2)\n"
     "  --scratch R,...   registers allowed to be clobbered\n"
     "  --clobber S,...   scalars allowed to be clobbered (default: flags; or none)\n"

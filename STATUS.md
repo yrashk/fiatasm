@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Whole-function synthesis](docs/FUNCTIONS.md) (#150) compiles bounded-source unsigned integer leaves with branches and loops through `fiatm synth --target`. All five host ports interpret the language. The reference and ports passed 82 shared cases. On x64, AArch64 and RV64IM, emitted functions passed 10,000 seeded programs, four boundary programs and 5,120 comparisons with Clang per ISA. The [benchmark](benchmarks/meaning/run.py) covers five named examples. Calls, user memory and whole-function proofs remain open.
+
 [Direct register allocation](spikes/select/alloc/fused/README.md) (#150) emitted all 8,953 i64 slices at 291–339 ns per slice on first traversal, including allocation. Functions still write every SSA slot. The [next experiments](spikes/select/alloc/fused/ROADMAP.md) start with the whole-function ABI.
 
 [First-use emission](spikes/select/alloc/emit/README.md) (#150) emits executable i64 slices for all 22,259 R8 operations. Size, cost and hybrid modes average 127–193 ns/block on first traversal. LLVM allocation is measured separately. Cost-only selection added 448 bytes on x64 compared with the unpriced control.

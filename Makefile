@@ -225,6 +225,7 @@ encodercheck: fiat0
 	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
 portcheck: fiat0 build/fiatm
+	python3 tests/function_check.py $(PORTS)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for t in x64 a64 rv64; do $(F) src/fiat-$$t.fi "$$dir/c-$$t"; done; \
 	for p in $(PORTS); do \
@@ -330,8 +331,8 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c
-build/fiatm: $(FM_SRC) tools/fm/*.h
+FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c tools/fm/function.c
+build/fiatm: $(FM_SRC) tools/fm/*.h ports/common/meaning.h
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
 LIBFIAT_ARCH ?= x64
@@ -397,6 +398,12 @@ wave6: build/fiat build/fiatm
 	python3 spikes/lsp_check.py
 synthcheck: build/fiat build/fiatm
 	python3 tests/synth_check.py
+	python3 tests/function_check.py
+.PHONY: functioncheck
+functioncheck: build/fiat build/fiatm
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; \
+	  python3 tools/function_patterns.py > "$$tmp"; cmp "$$tmp" tools/fm/function_patterns.h
+	python3 benchmarks/meaning/run.py --count 1000 --repeat 0
 costcheck: build/fiat
 	python3 tools/cost_check.py
 .PHONY: prove-lowering prove-sequences prove-models synthcheck costcheck

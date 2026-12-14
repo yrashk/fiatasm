@@ -54,7 +54,7 @@ jobs:
         if: matrix.suite == 'synth'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends z3 llvm-18
+          sudo apt-get install -y -qq --no-install-recommends z3 llvm-18 clang-18 lld-18 qemu-user-static
       - name: Install solvers and emulators
         if: matrix.suite != 'core' && matrix.suite != 'synth'
         run: |
@@ -95,7 +95,7 @@ jobs:
         run: |
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
           case "$SUITE" in
-            synth) make synthcheck costcheck ;;
+            synth) PATH="/usr/lib/llvm-18/bin:$PATH" make synthcheck costcheck functioncheck ;;
             proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
             properties-*) make -j3 propertycheck-positive PROPERTY_REPORT="build/$SUITE.jsonl" PROPERTY_SHARD="${SUITE#properties-}/3" ;;
             *) make -j3 --output-sync=target "check-$SUITE" ;;

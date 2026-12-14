@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Give [function meanings](docs/FUNCTIONS.md) a separate input mode (#150). This lets the tools compile or interpret loops without changing instruction proofs or the bootstrap lexer. Keep emission in C99 and regenerate register patterns from the target libraries offline. A fixed home for every temporary cost 180 bytes on the six-argument x64 example. Reusing dying inputs cut it to 117. Revisit allocation across edges when edge copies and their costs can be checked on a larger corpus.
+
 - 2026-12-14. Keep the [direct allocator](spikes/select/alloc/fused/README.md) experimental (#150). Register retention reduced code size on three ISAs. Selecting around live ties saved only 96 additional bytes across the x64 corpus. Revisit after removing mandatory stores for block-local intermediates.
 
 - 2026-12-14. Retain three [experimental selection objectives](spikes/select/alloc/emit/README.md) (#150). Pricing a live destructive input removed 117 of 120 extra x64 moves. Keep the comparison opt-in until more targets expose competing choices and native workloads show a repeatable benefit.

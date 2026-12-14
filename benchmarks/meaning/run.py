@@ -1,0 +1,203 @@
+"""Compare emitted functions with an independent Python evaluator and Clang -O2 on Linux."""
+
+import argparse, os, random, shutil, struct, subprocess, sys, tempfile, platform, time
+from pathlib import Path
+from statistics import median
+
+sys.path.insert(0, "ports/python")
+from fiat.function import evaluate
+
+here = Path("benchmarks/meaning")
+examples = dict(gcd=2, clamp=3, mix=2, sum=2, pressure=6)
+parser = argparse.ArgumentParser()
+parser.add_argument("--count", type=int, default=1000)
+parser.add_argument("--repeat", type=int, default=100000)
+opts = parser.parse_args()
+rng = random.Random(150)
+
+
+def rand():
+    return rng.choice([0, 1, 2048, 2**63, 2**64 - 1, rng.getrandbits(64), rng.getrandbits(64)])
+
+
+def generated(k):
+    names = list("abcdef")
+    lines = ["meaning f(" + ",".join(x + ":u64" for x in names) + ")->u64"]
+
+    def val():
+        return rng.choice(names) if rng.randrange(3) else str(rand())
+
+    for i in range(1 + k % 26):
+        op = rng.choice("+ - * & | ^ / % << >> == != < <= > >=".split())
+        b = str(rng.choice([0, 1, 31, 32, 63, 64, 65, rand()])) if op in ("<<", ">>") else val()
+        d = f"t{i}"
+        lines.append(f"{d}={val()} {op} {b}")
+        names.append(d)
+        if k % 3 and i == k % 4:
+            lines.extend([f"if {val()} < {val()}", f"{d}={d}+a", "else", f"{d}={d}^b", "end"])
+        elif k % 3 and i == 6:
+            lines.extend(["f=f&3", "while f", f"{d}={d}+c", "f=f-1", "end"])
+    lines.extend([f"return {d}", "end"])
+    return "\n".join(lines)
+
+
+def batch(src, n, name):
+    data = "".join(s.strip().replace("\n", "@") + "\n" for s in src)
+    return subprocess.check_output(
+        [td / "compile", str(idx), str(n), td / name], text=True, input=data
+    ).splitlines()
+
+
+def run(*cmd):
+    subprocess.run(cmd, check=True)
+
+
+def write_driver():
+    decl = ["#define N " + str(len(examples))]
+    calls = []
+    for i, (name, n) in enumerate(examples.items()):
+        params = ",".join(["U"] * n)
+        args = ",".join(f"p[{j}]" for j in range(n))
+        decl.append(f"extern U ref_{name}({params}),gen_{name}({params});")
+        calls.append(f"case {i}:return side?ref_{name}({args}):gen_{name}({args});")
+    decl.append(
+        "static U call(int i,int side,const U*p){switch(i){"
+        + "".join(calls)
+        + "default:return 0;}}"
+    )
+    (td / "decl.h").write_text("\n".join(decl) + "\n")
+
+
+def assembly(lengths, sizes):
+    lines = [".text"]
+    for name, seq in [("gen", sizes), ("test", lengths)]:
+        offset = 0
+        for i, n in enumerate(seq):
+            label = "gen_" + list(examples)[i] if name == "gen" else f"t{i}"
+            lines.extend(
+                [".balign 4", ".global " + label, label + ":", f'.incbin "{td/name}",{offset},{n}']
+            )
+            offset += n
+    lines.extend(
+        [
+            ".section .rodata",
+            ".balign 8",
+            ".global functions,count,vectors",
+            "count:",
+            f".quad {len(lengths)}",
+            "functions:",
+        ]
+    )
+    lines.extend(f".quad t{i}" for i in range(len(lengths)))
+    lines.extend(["vectors:", f'.incbin "{td}/vectors"'])
+    (td / "code.s").write_text("\n".join(lines) + "\n")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    td = Path(tmp)
+    run(
+        os.environ.get("CC", "cc"),
+        "-O2",
+        "-std=c99",
+        "-Itools/fm",
+        here / "compile.c",
+        "tools/fm/function.c",
+        "-o",
+        td / "compile",
+    )
+    write_driver()
+    corpus = [generated(i) for i in range(opts.count)]
+    # Exercise forward displacements beyond RV branch range and a full frame on an early exit.
+    params = "meaning edge(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64)->u64\n"
+    corpus.extend(
+        [
+            params
+            + "if 0\n"
+            + "a=0x123456789abcdef0+0x76543210abcdef01\n" * 240
+            + "end\nreturn a\nend",
+            params
+            + "".join(f"v{i}=a+{i}\n" for i in range(26))
+            + "if 1\nreturn v25\nend\nreturn b\nend",
+            params + "while a\nreturn 17\nend\nreturn 19\nend",
+            params + "a=b/a\nb=c%b\nc=a+b\nreturn c\nend",
+        ]
+    )
+    with (td / "vectors").open("wb") as f:
+        for s in corpus:
+            args = [rand() for _ in range(6)]
+            f.write(struct.pack("<7Q", *args, evaluate(s, list(map(str, args)))))
+    sources = [Path("examples/meaning", name + ".meaning").read_text() for name in examples]
+    for idx, (arch, triple) in enumerate(
+        [("x64", "x86_64"), ("a64", "aarch64"), ("rv64im", "riscv64")]
+    ):
+        lengths = list(map(int, batch(corpus, 0, "test")))
+        rows = [row.split() for row in batch(sources, opts.repeat, "gen")]
+        sizes = [int(row[0]) for row in rows]
+        for name in examples:
+            out = subprocess.check_output(
+                ["build/fiatm", "synth", "--target", arch, f"examples/meaning/{name}.meaning"]
+            )
+            off = sum(sizes[: list(examples).index(name)])
+            assert (
+                bytes.fromhex(out.decode())
+                == (td / "gen").read_bytes()[off : off + sizes[list(examples).index(name)]]
+            )
+        assembly(lengths, sizes)
+        cc = [
+            "clang",
+            "--target=" + triple + "-linux-gnu",
+            "-O2",
+            "-ffreestanding",
+            "-fno-stack-protector",
+            "-fno-pic",
+            "-c",
+        ]
+        if idx == 2:
+            cc += ["-march=rv64im", "-mabi=lp64", "-mno-relax"]
+        run(*cc, "-I", td, here / "run.c", "-o", td / "run.o")
+        start = time.perf_counter()
+        run(*cc, here / "reference.c", "-o", td / "ref.o")
+        elapsed = (time.perf_counter() - start) * 1000
+        run(*cc, "-Qunused-arguments", td / "code.s", "-o", td / "code.o")
+        run(
+            "ld.lld",
+            "-static",
+            "--no-relax",
+            td / "code.o",
+            td / "ref.o",
+            td / "run.o",
+            "-o",
+            td / "run",
+        )
+        syms = subprocess.check_output(["llvm-nm", "-S", td / "ref.o"], text=True)
+        llvm = {t[3]: int(t[1], 16) for line in syms.splitlines() if len(t := line.split()) == 4}
+        runner = []
+        if triple != platform.machine():
+            runner = [shutil.which("qemu-" + triple) or "qemu-" + triple + "-static"]
+        r = subprocess.run([*runner, td / "run"], capture_output=True, text=True, timeout=120)
+        values = list(map(int, r.stdout.split()))
+        if r.returncode or len(values) != 14 * len(examples):
+            if len(values) == 3 and values[0] < len(corpus):
+                print(corpus[values[0]])
+            raise SystemExit(f"{arch} failed {r.returncode} {r.stdout} {r.stderr}")
+        print(
+            arch,
+            len(corpus),
+            "generated and boundary cases and",
+            1024 * len(examples),
+            "Clang comparisons passed. clang process ms",
+            round(elapsed, 2),
+        )
+        print("name emit_ns parse_emit_ns bytes clang_bytes ns/call clang_ns/call")
+        if not opts.repeat:
+            continue
+        for j, name in enumerate(examples):
+            samples = values[j * 14 : j * 14 + 14]
+            print(
+                name,
+                *rows[j][1:],
+                sizes[j],
+                llvm["ref_" + name],
+                *[round(median(samples[k::2]) / 65536, 2) for k in range(2)],
+                flush=True,
+            )
