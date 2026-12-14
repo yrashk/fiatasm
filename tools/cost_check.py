@@ -46,7 +46,8 @@ NATIVE_PROBES = {
         ('rol',    'rol rax, 3',        1),
         ('ror',    'ror rax, 3',        1),
         ('lea_d',  'lea rax, [rax + 1]', 1),
-        ('lea_s',  'lea rax, [rax + rdi * 1 + 0]', 3),
+        # 3-component SIB lea is 3 cycles on Intel (Slow LEA) and 1 cycle on AMD Zen; report without asserting cross-vendor tier
+        ('lea_s',  'lea rax, [rax + rdi * 1 + 0]', 0),
         ('imul',   'imul rax, rdi',     3),
         ('bsf',    'bsf rax, rax',      3),
         ('bsr',    'bsr rax, rax',      3),
