@@ -31,7 +31,8 @@ enum MOp {
   M_RET,
   M_LOAD,
   M_STORE,
-  M_ADVANCE
+  M_ADVANCE,
+  M_MAP
 };
 typedef struct {
   int id;
@@ -217,15 +218,21 @@ static inline int m_parse(const char *src, MProgram *f) {
       return line;
     if (!*f->name) {
       if (n < 6 || !M_IS(t[0], "meaning") || !m_name(t[1]) || !M_IS(t[2], "(") ||
-          !M_IS(t[n - 3], ")") || !M_IS(t[n - 2], "->") || !M_IS(t[n - 1], "u64"))
+          !M_IS(t[n - 3], ")") || !M_IS(t[n - 2], "->") ||
+          (!M_IS(t[n - 1], "u64") && !M_IS(t[n - 1], "bytes")))
         return line;
       memcpy(f->name, t[1].p, t[1].len);
       f->name[t[1].len] = 0;
       f->buffer = n >= 9 && M_IS(t[5], "bytes");
+      if (M_IS(t[n - 1], "bytes")) {
+        if (n != 17 || !f->buffer)
+          return line;
+        f->buffer = 2;
+      }
       for (int i = 3; i < n - 3; i += 4) {
         if (s.count >= M_ARGS || i + 2 >= n - 3 || !m_name(t[i]) || m_lookup(&s, t[i]) >= 0 ||
             !M_IS(t[i + 1], ":") ||
-            !(i == 3 && f->buffer ? M_IS(t[i + 2], "bytes") : M_IS(t[i + 2], "u64")) ||
+            !(i < 3 + 4 * f->buffer ? M_IS(t[i + 2], "bytes") : M_IS(t[i + 2], "u64")) ||
             (i + 3 != n - 3 && (!M_IS(t[i + 3], ",") || i + 4 == n - 3)))
           return line;
         s.names[s.count++] = t[i];
@@ -263,6 +270,21 @@ static inline int m_parse(const char *src, MProgram *f) {
     MInsn *i = &f->code[at];
     memset(i, 0, sizeof *i);
     i->line = line;
+    if (f->buffer == 2) {
+      int disjoint = (n == 5 || n == 7) && M_IS(t[n - 1], "disjoint");
+      n -= disjoint;
+      if (at || (n != 4 && n != 6) || !M_IS(t[0], "map") || !m_same(t[1], s.names[0]) ||
+          !M_IS(t[2], "=") || !m_same(t[n - 1], s.names[1]))
+        return line;
+      int op = n == 4 ? M_COPY : m_operator(t[4]);
+      if (n == 6 && (!m_same(t[3], s.names[0]) || op < M_AND || op > M_XOR))
+        return line;
+      i->op = M_MAP;
+      i->a.id = op;
+      i->b.id = disjoint;
+      returned = 1;
+      continue;
+    }
     if (n == 1 && M_IS(t[0], "else")) {
       available = 0;
       if (!s.depth)
@@ -425,7 +447,8 @@ static inline char *m_read(const char *path) {
 }
 /* A bounded executable oracle. Count IR records, including branch tests. */
 static inline uint64_t m_get(MValue v, const uint64_t *r) { return v.id < 0 ? v.n : r[v.id]; }
-static inline int m_eval(const char *src, int argc, const char *const *argv, uint64_t *result) {
+static inline int m_eval(const char *src, int argc, const char *const *argv, uint64_t *result,
+                         char *mapped) {
   MProgram f;
   if (m_parse(src, &f) || argc != f.argc)
     return 1;
@@ -438,6 +461,40 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
     if (strlen(argv[j]) > 63 || !m_number(argv[j], strlen(argv[j]), &v))
       return 1;
     r[j] = v.n;
+  }
+  if (f.buffer == 2) {
+    if (r[2] > sizeof data)
+      return 1;
+    const char *digits = "0123456789abcdef";
+    for (int k = 0; k < 2; k++) {
+      const char *h = argv[k];
+      if (strncmp(h, "0x", 2) || strlen(h + 2) != 2 * r[2])
+        return 1;
+      for (size_t j = 0; j < r[2]; j++) {
+        char pair[] = {'0', 'x', h[2 + 2 * j], h[3 + 2 * j], 0};
+        MValue v;
+        if (!m_number(pair, 4, &v))
+          return 1;
+        unsigned char b = (unsigned char)v.n;
+        if (!k) {
+          data[j] = b;
+          continue;
+        }
+        int op = f.code[0].a.id;
+        if (op == M_XOR)
+          b ^= data[j];
+        if (op == M_AND)
+          b &= data[j];
+        if (op == M_OR)
+          b |= data[j];
+        mapped[2 + 2 * j] = digits[b >> 4];
+        mapped[3 + 2 * j] = digits[b & 15];
+      }
+    }
+    mapped[0] = '0';
+    mapped[1] = 'x';
+    mapped[2 + 2 * r[2]] = 0;
+    return 0;
   }
   if (f.buffer) {
     const char *hex = argv[0];
@@ -548,10 +605,14 @@ static inline int m_eval(const char *src, int argc, const char *const *argv, uin
 }
 static inline int m_command(int argc, const char *const *argv) {
   char *src = argc ? m_read(argv[0]) : NULL;
-  uint64_t result;
-  int rc = !src || m_eval(src, argc - 1, argv + 1, &result);
+  uint64_t result = 0;
+  char mapped[65539];
+  mapped[0] = 0;
+  int rc = !src || m_eval(src, argc - 1, argv + 1, &result, mapped);
   free(src);
-  if (!rc)
+  if (!rc && mapped[0])
+    puts(mapped);
+  else if (!rc)
     printf("%llu\n", (unsigned long long)result);
   if (rc)
     fprintf(stderr, "invalid meaning program, arguments or execution limit\n");

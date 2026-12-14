@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Two-buffer maps](docs/FUNCTIONS.md#two-buffer-maps) (#150) implement copy, overlap-safe move and bitwise updates over equal-length byte ranges. The reference and all five host interpreters support the new return form. [Native x64 measurements](benchmarks/meaning/README.md#r20-two-buffer-maps) cover 415 size and address combinations against freestanding Clang loops. Independent lengths and arbitrary pointer arithmetic remain unsupported.
+
 [Ordered updates](docs/FUNCTIONS.md#ordered-coupled-updates) (#150) now handle eight coupled recurrences on three targets. The [fresh 24-program suite](benchmarks/meaning/README.md#r19-ordered-recurrence-discovery) improved from 3.068× to 1.256× Clang time on x64. The 1.05× target remains open on that set.
 
 [Partitioned updates](docs/FUNCTIONS.md#partitioning-two-updates) (#150) use a generated table of legal exchanges. Nine of 16 held-out loops changed on all targets. [Measured native x64 runtime](benchmarks/meaning/README.md#r18-learning-which-loop-updates-can-be-separated) fell from 2.255× to 1.081× Clang on the 24 held-out programs, missing 1.05×.
@@ -112,7 +114,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 [Function ranking](docs/FUNCTIONS.md#ranking-a-function) (#150) uses generated latency and micro-op weights after allocation. The first alternatives cover small constant multiplications. The [measurements](benchmarks/meaning/README.md) include code size, emission time and native runtime limitations.
 
-[Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. Multiple ranges and general pointer arithmetic remain unsupported.
+[Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. The scalar cursor form still supports a single range.
 
 [Register selection and fusion](docs/FUNCTIONS.md#register-selection-and-fusion) (#150) adds terminal conditional choices on x64 and AArch64, AArch64 arithmetic fusion and paired x64 shifts. The [benchmark](benchmarks/meaning/README.md) executes 17 functions per target plus a native fixed-key XXH64 comparison. The x64 pressure example no longer spills. Loop elimination and general memory-using functions remain outside this selector.
 

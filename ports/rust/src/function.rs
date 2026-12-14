@@ -20,6 +20,7 @@ enum Inst<'a> {
     Load(usize, usize, usize),
     Store(Value, usize, usize),
     Advance(usize),
+    Map(u8),
 }
 fn number(s: &str) -> Option<u64> {
     if s.len() > 63 {
@@ -86,6 +87,7 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
     }
     let mut code = Vec::new();
     let mut buffer = false;
+    let mut mapped = false;
     let mut available = 0;
     let mut names = Vec::new();
     let mut blocks = Vec::new();
@@ -100,10 +102,14 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
         }
         let h = t[0];
         if argc.is_none() {
-            let ["meaning", id, "(", params @ .., ")", "->", "u64"] = t.as_slice() else {
+            let ["meaning", id, "(", params @ .., ")", "->", result] = t.as_slice() else {
                 return None;
             };
             if !name(id) || (!params.is_empty() && params.len() % 4 != 3) {
+                return None;
+            }
+            mapped = *result == "bytes";
+            if mapped && params.len() != 11 || !mapped && *result != "u64" {
                 return None;
             }
             buffer = params.get(2) == Some(&"bytes");
@@ -113,7 +119,7 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
                     || part[1..3]
                         != [
                             ":",
-                            if buffer && names.is_empty() {
+                            if (buffer && names.is_empty()) || (mapped && names.len() < 2) {
                                 "bytes"
                             } else {
                                 "u64"
@@ -140,6 +146,28 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
         }
         if returned {
             return None;
+        }
+        if mapped {
+            let body = if matches!(t.len(), 5 | 7) {
+                t.strip_suffix(&["disjoint"])?
+            } else {
+                &t
+            };
+            let op = match body {
+                ["map", d, "=", s] if *d == names[0] && *s == names[1] => b'=',
+                ["map", d, "=", a, op, s]
+                    if *d == names[0]
+                        && d == a
+                        && *s == names[1]
+                        && matches!(*op, "^" | "&" | "|") =>
+                {
+                    op.as_bytes()[0]
+                }
+                _ => return None,
+            };
+            code.push(Map(op));
+            returned = true;
+            continue;
         }
         if t == ["end"] || t == ["else"] {
             available = 0;
@@ -270,11 +298,38 @@ fn parse(src: &str) -> Option<(usize, Vec<Inst<'_>>, bool)> {
     }
     Some((argc?, code, buffer))
 }
-pub fn run(src: &str, args: &[String]) -> Option<u64> {
+pub fn run(src: &str, args: &[String]) -> Option<String> {
     use Inst::*;
     let (argc, code, buffer) = parse(src)?;
     if argc != args.len() {
         return None;
+    }
+    if let [Map(op)] = code.as_slice() {
+        use std::fmt::Write;
+        let n = number(&args[2])?;
+        if n > 32768 {
+            return None;
+        }
+        let d = args[0].strip_prefix("0x")?;
+        let s = args[1].strip_prefix("0x")?;
+        for h in [d, s] {
+            if h.len() != 2 * n as usize || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+        }
+        let mut out = String::from("0x");
+        for j in (0..s.len()).step_by(2) {
+            let a = u8::from_str_radix(&d[j..j + 2], 16).ok()?;
+            let b = u8::from_str_radix(&s[j..j + 2], 16).ok()?;
+            let v = match *op {
+                b'^' => a ^ b,
+                b'&' => a & b,
+                b'|' => a | b,
+                _ => b,
+            };
+            write!(out, "{v:02x}").ok()?;
+        }
+        return Some(out);
     }
     let mut r = [0u64; 33];
     let mut data = Vec::new();
@@ -312,7 +367,8 @@ pub fn run(src: &str, args: &[String]) -> Option<u64> {
             Store(v, off, w) => data
                 .get_mut(pos + off..pos + off + w)?
                 .copy_from_slice(&v.get(&r).to_le_bytes()[..w]),
-            Return(v) => return Some(v.get(&r)),
+            Map(_) => return None,
+            Return(v) => return Some(v.get(&r).to_string()),
             Jump(d) => pc = d,
             Test(v, d) => {
                 if v.get(&r) == 0 {

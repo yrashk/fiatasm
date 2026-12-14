@@ -10,6 +10,145 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R20. Two-buffer maps
+
+The [cases](systems_cases.h) and [freestanding C references](systems_ref.c)
+were frozen in `e58db11` before selector changes. This measures byte loops
+compiled with Clang 19 -O2, with builtins and libc calls disabled. It does
+not measure optimized system libc. Copy has a restrict contract. Move and
+parity preserve snapshot semantics even for overlapping inputs. The
+[language guide](../../docs/FUNCTIONS.md#two-buffer-maps) describes the
+ABI, proof boundaries and caller obligations.
+
+R19 (`e89feb6`) rejected all three functions on all targets. R20 emitted
+all nine combinations. The offline generator checks memory dependencies
+and traversal orders, then instantiates complete ABI-specific loops.
+Regenerating and checking against the existing memory and ALU tables
+took 17.3 s on one CPU. The generated header is 34,453 bytes and the
+48 machine bodies total 7,875 bytes before descriptors and padding.
+Online emission is a lookup and byte copy for this restricted grammar.
+
+### Native systems results
+
+On the Xeon Platinum 8573C VM each row below gives the geometric mean
+of native x64 time divided by Clang time. Smaller is faster. Each case
+uses the median of four process ratios. Each process alternates which
+side runs first across seven timed batches and uses the median time
+per side. Buffers are hot. Initialization is outside the timed region.
+The total weights each legal length/layout/kernel combination equally.
+
+| Kernel | Cases | Ratio |
+|---|---:|---:|
+| Copy | 73 | 1.065× |
+| Move | 171 | 0.921× |
+| XOR parity | 171 | 0.571× |
+| All | 415 | 0.776× |
+
+| Relationship | Cases | Ratio |
+|---|---:|---:|
+| Empty | 27 | 1.430× |
+| Disjoint, nonempty | 192 | 0.985× |
+| Same start, nonempty | 36 | 0.408× |
+| Overlap, destination below source | 80 | 0.620× |
+| Overlap, destination above source | 80 | 0.595× |
+
+The aggregate passed 1.05×. Copy alone missed it. The largest
+improvements were on overlapping data. The byte tail is expensive at
+seven bytes. The following ratios aggregate legal layouts by length.
+
+| Bytes | Copy | Move | Parity |
+|---:|---:|---:|---:|
+| 0 | 1.70× | 1.35× | 1.28× |
+| 1 | 1.31× | 1.05× | 0.83× |
+| 3 | 1.24× | 1.10× | 0.91× |
+| 7 | 1.21× | 1.83× | 1.37× |
+| 8 | 0.89× | 0.79× | 0.99× |
+| 9 | 0.87× | 0.78× | 0.84× |
+| 15 | 0.92× | 1.25× | 1.07× |
+| 16 | 0.89× | 0.73× | 0.93× |
+| 17 | 0.85× | 0.74× | 0.77× |
+| 31 | 1.13× | 1.19× | 0.84× |
+| 32 | 0.96× | 0.82× | 0.61× |
+| 33 | 0.70× | 0.73× | 0.44× |
+| 63 | 1.05× | 1.00× | 0.47× |
+| 64 | 0.67× | 0.80× | 0.36× |
+| 65 | 0.56× | 0.75× | 0.34× |
+| 255 | 0.87× | 0.86× | 0.26× |
+| 256 | 0.84× | 0.69× | 0.21× |
+| 1024 | 1.09× | 0.79× | 0.20× |
+| 4096 | 1.18× | 0.86× | 0.21× |
+
+### Compilation and size
+
+Warm median CPU ns per function using Clang 19 -O3 for the host.
+Text includes validation through machine bytes in memory. Emission
+starts at parsed records. Each process takes the median of four batches
+of 10,000 calls. These are medians across four processes. Bytes are
+R20 / Clang -O2. RV64IM has a substantial size penalty in speed mode.
+Cross-target execution uses QEMU for correctness only.
+
+| ISA | Kernel | Text | Emission | Bytes |
+|---|---|---:|---:|---:|
+| x64 | Copy | 183.4 | 4.7 | 125 / 145 |
+| x64 | Move | 170.3 | 7.4 | 262 / 596 |
+| x64 | Parity | 182.7 | 7.9 | 348 / 647 |
+| AArch64 | Copy | 188.1 | 6.4 | 140 / 168 |
+| AArch64 | Move | 174.5 | 7.8 | 292 / 388 |
+| AArch64 | Parity | 183.9 | 7.5 | 388 / 476 |
+| RV64IM | Copy | 177.9 | 6.4 | 128 / 36 |
+| RV64IM | Move | 173.5 | 7.4 | 264 / 88 |
+| RV64IM | Parity | 183.9 | 10.0 | 360 / 104 |
+
+### Existing workloads
+
+All 68 scalar functions and both streaming kernels compiled. Speed
+mode produced identical scalar and streaming bytes across versions. Native time
+relative to Clang used the same paired methodology as R19. The
+streaming measurement increased by 2.3% relative to its R19 ratio.
+Only the original suite includes sum.
+
+| Workload | R19 | R20 |
+|---|---:|---:|
+| Original 20 | 1.012× | 1.022× |
+| Original excluding sum | 1.021× | 1.031× |
+| R18 held-out 24 | 1.093× | 1.094× |
+| R19 coupled 24 | 1.263× | 1.225× |
+| XXH64 and xor_words | 1.019× | 1.042× |
+
+Each cell below gives R19 / R20 in warm CPU ns using four alternating
+pairs of 6,000 calls. Both original targets held. The RV64IM coupled
+set was just above 500 ns in R20.
+
+| Suite | ISA | Text | Emission |
+|---|---|---:|---:|
+| Original | x64 | 384.0 / 375.4 | 42.9 / 40.2 |
+| Original | AArch64 | 377.0 / 368.2 | 35.5 / 35.1 |
+| Original | RV64IM | 386.2 / 378.9 | 43.5 / 43.0 |
+| R18 | x64 | 480.7 / 482.4 | 63.8 / 62.8 |
+| R18 | AArch64 | 472.1 / 460.9 | 52.9 / 51.6 |
+| R18 | RV64IM | 465.9 / 457.0 | 52.6 / 52.0 |
+| R19 | x64 | 510.8 / 498.0 | 75.5 / 72.9 |
+| R19 | AArch64 | 499.1 / 490.6 | 61.2 / 62.5 |
+| R19 | RV64IM | 499.2 / 500.2 | 64.3 / 58.9 |
+
+### Reproduction
+
+Build `build/fiatm` in both checkouts and run from R20. Pin timed runs
+to one CPU. Repeat systems.py four times. Alternate the buffer command
+between checkouts for four pairs. Each systems CSV records the two
+pointers as offsets into one object, the length, both times and ratio.
+
+```sh
+make functioncheck
+python3 benchmarks/meaning/systems.py --trials 7 --repeat 10000
+for suite in original heldout coupled
+do
+  python3 benchmarks/meaning/paired.py ../r19 --suite "$suite" --repeat 6000 --speed-only
+done
+python3 benchmarks/meaning/runtime_pairs.py ../r19 > runtime.csv
+python3 benchmarks/meaning/buffers.py --count 300 --repeat 500 --trials 7
+```
+
 ## R19. Ordered recurrence discovery
 
 The [new synthetic corpus](coupled.py) was frozen in `33af595` on

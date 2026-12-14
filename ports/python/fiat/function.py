@@ -68,15 +68,19 @@ def parse(source):
                 and h == "meaning"
                 and name(t[1])
                 and t[2] == "("
-                and t[-3:] == [")", "->", "u64"]
+                and t[-3:-1] == [")", "->"]
+                and t[-1] in ("u64", "bytes")
             )
             params = t[3:-3]
             require(not params or len(params) % 4 == 3)
+            mapped = t[-1] == "bytes"
+            require(not mapped or len(params) == 11)
             buffer = len(params) >= 3 and params[2] == "bytes"
             for j in range(0, len(params), 4):
                 require(
                     name(params[j]) not in names
-                    and params[j + 1 : j + 3] == [":", "bytes" if buffer and not j else "u64"]
+                    and params[j + 1 : j + 3]
+                    == [":", "bytes" if (buffer and not j) or (mapped and j < 8) else "u64"]
                     and (not j or params[j - 1] == ",")
                 )
                 names.append(params[j])
@@ -88,6 +92,22 @@ def parse(source):
             done = True
             continue
         require(not returned)
+        if mapped:
+            if len(t) in (5, 7) and t[-1] == "disjoint":
+                t.pop()
+            d, s, _ = names
+            require(
+                t == ["map", d, "=", s]
+                or (
+                    len(t) == 6
+                    and t[:4] == ["map", d, "=", d]
+                    and t[4] in ("^", "&", "|")
+                    and t[5] == s
+                )
+            )
+            code.append(["map", t[4] if len(t) == 6 else "="])
+            returned = True
+            continue
         if t in (["end"], ["else"]):
             available = 0
             require(blocks)
@@ -180,6 +200,16 @@ def parse(source):
 def evaluate(source, args, output=None):
     argc, code, buffer = parse(source)
     require(argc == len(args))
+    if code[0][0] == "map":
+        n = number(args[2])
+        for h in args[:2]:
+            require(n <= 32768 and len(h) == 2 + 2 * n and re.fullmatch("0x[0-9a-fA-F]*", h))
+        d, s = (bytes.fromhex(h[2:]) for h in args[:2])
+        op = code[0][1]
+        data = s if op == "=" else bytes(OPS[op](a, b) for a, b in zip(d, s))
+        if output is not None:
+            output[:] = data
+        return "0x" + data.hex()
     data = bytearray()
     pos = 0
     if buffer:

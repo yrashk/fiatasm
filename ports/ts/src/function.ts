@@ -15,7 +15,9 @@ function name(s: string) {
 type Value = number | bigint;
 type Inst = { op: string; d: number; a: Value; b: Value };
 type Block = { kind: string; start: number; patch: number; count: number };
-export function evaluate(src: string, args: string[]): bigint {
+export function evaluate(src: string, args: string[]): bigint | string {
+  let mapped = false,
+    transform = '=';
   check(src.length <= 65536 && !/[^\x01-\x7f]/.test(src));
   const code: Inst[] = [],
     names: string[] = [],
@@ -36,7 +38,14 @@ export function evaluate(src: string, args: string[]): bigint {
     check(!done && t.length <= 32 && t.every((x) => x.length <= 63));
     const h = t[0];
     if (!header) {
-      check(t.length >= 6 && h === 'meaning' && t[2] === '(' && t.slice(-3).join(' ') === ') -> u64');
+      mapped = t[t.length - 1] === 'bytes';
+      check(!mapped || t.length === 17);
+      check(
+        t.length >= 6 &&
+          h === 'meaning' &&
+          t[2] === '(' &&
+          t.slice(-3).join(' ') === (mapped ? ') -> bytes' : ') -> u64'),
+      );
       name(t[1]);
       const p = t.slice(3, -3);
       check(!p.length || p.length % 4 === 3);
@@ -46,7 +55,7 @@ export function evaluate(src: string, args: string[]): bigint {
         check(
           !names.includes(p[i]) &&
             p[i + 1] === ':' &&
-            p[i + 2] === (buffer && !i ? 'bytes' : 'u64') &&
+            p[i + 2] === ((buffer && !i) || (mapped && i < 8) ? 'bytes' : 'u64') &&
             (!i || p[i - 1] === ','),
         );
         names.push(p[i]);
@@ -61,6 +70,14 @@ export function evaluate(src: string, args: string[]): bigint {
       continue;
     }
     check(!returned);
+    if (mapped) {
+      if ((t.length === 5 || t.length === 7) && t[t.length - 1] === 'disjoint') t.pop();
+      check(h === 'map' && t[1] === names[0] && t[2] === '=' && t[t.length - 1] === names[1]);
+      check(t.length === 4 || (t.length === 6 && t[3] === names[0] && ['&', '|', '^'].includes(t[4])));
+      if (t.length === 6) transform = t[4];
+      returned = true;
+      continue;
+    }
     if (t.length === 1 && (h === 'end' || h === 'else')) {
       available = 0n;
       const block = blocks.pop();
@@ -137,6 +154,19 @@ export function evaluate(src: string, args: string[]): bigint {
     }
   }
   check(done && code.length <= 256);
+  if (mapped) {
+    const n = number(args[2]);
+    for (const h of args.slice(0, 2))
+      check(n <= 32768n && BigInt(h.length) === 2n + 2n * n && /^0x[a-fA-F0-9]*$/.test(h));
+    let result = '0x';
+    for (let j = 2; j < args[0].length; j += 2) {
+      const a = parseInt(args[0].slice(j, j + 2), 16),
+        b = parseInt(args[1].slice(j, j + 2), 16);
+      const value = transform === '^' ? a ^ b : transform === '&' ? a & b : transform === '|' ? a | b : b;
+      result += value.toString(16).padStart(2, '0');
+    }
+    return result;
+  }
   let pos = 0;
   const data: number[] = [];
   if (buffer) {

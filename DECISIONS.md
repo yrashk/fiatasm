@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Map two equal-length ranges](docs/FUNCTIONS.md#two-buffer-maps) (#150). Snapshot semantics make overlapping results unambiguous. Prove local byte effects and traversal choices offline, then emit complete layouts by table lookup. Keep byte-only size layouts because unrolling costs space on RV64IM. Revisit independent cursors when their bounds and alias contracts can be checked across ports.
+
 - 2026-12-14. [Search for ordered components](docs/FUNCTIONS.md#ordered-coupled-updates) (#150). Stable partitioning loses update order when one accumulator reads the other. Probe isolated inputs, synthesize short terms and check their joint recurrence symbolically. Keep the restricted search offline. Revisit the decomposition for feedback loops or a producer that reads the counter.
 
 - 2026-12-14. [Learn legal partitions](docs/FUNCTIONS.md#partitioning-two-updates) (#150). Symbolic exchanges let the existing reductions handle two writes, including some shared destinations, without growing the online search. Keep size mode conservative because partitioning grew the held-out binaries. Revisit the grammar when coupled updates can be synthesized and independently checked.

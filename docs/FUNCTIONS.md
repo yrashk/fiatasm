@@ -125,6 +125,8 @@ Here brackets denote optional parts and braces denote repetition.
 ```text
 function   = "meaning" name "(" [parameter {"," parameter}] ")" "->" "u64"
              {statement} "return" expr "end"
+           | "meaning" name "(" name ": bytes," name ": bytes," name ": u64)" "->" "bytes"
+             "map" name "=" [name ("&" | "|" | "^")] name ["disjoint"] "end"
 parameter  = name ":" ("u64" | "bytes")
 statement  = name "=" expr
            | name "=" ("load8" | "load32" | "load64") name literal
@@ -189,7 +191,7 @@ meaning update(p: bytes, n: u64, key: u64) -> u64
 end
 ```
 
-A function may declare exactly one `bytes` argument. It must be the first
+A scalar-returning function may declare at most one `bytes` argument. It must be the first
 parameter and must be followed by a `u64` length. The pair represents a
 cursor and a remaining byte count. The cursor is opaque. It cannot appear
 in arithmetic, comparisons, assignments, stored data or returns. Only
@@ -202,7 +204,7 @@ ordinary expressions. Extra parameters remain ordinary `u64` values.
   1, 4 or 8 bytes of a scalar or literal, least significant byte first.
   The byte displacement from the current cursor is a literal 0, 8, 16 or 24.
   Accesses can overlap. Each read observes preceding writes in program
-  order. There is no second buffer, alias qualifier or implicit copy.
+  order. For two ranges use a [map](#two-buffer-maps).
 - `advance p K` moves the cursor forward by a literal 1 through 32
   and subtracts K from the count. Each memory operation and each advance
   consumes one interpreter record.
@@ -266,6 +268,88 @@ describes the cases. These checks cover concrete executions. The parser's
 bound analysis, encoder field substitution, register allocation, grouping
 and ABI preservation remain outside the local SMT proofs.
 
+## Two-buffer maps
+
+A separate function form maps two equally sized byte ranges. The first
+range is the destination and the second is the source. The third
+argument bounds both. Parameter names are arbitrary and distinct.
+
+```text
+meaning parity(d: bytes, s: bytes, n: u64) -> bytes
+    map d = d ^ s
+end
+```
+
+The one statement names the returned destination. For each byte index
+from zero through n minus one, its right side reads the original bytes
+of both ranges, even if the ranges overlap. Only destination bytes
+change. Source addresses inside the destination see those changes after
+the call. Zero length performs no memory access. Supported forms are
+
+| Statement | Effect |
+|---|---|
+| `map d = s` | Overlap-safe copy, as in [move](../examples/meaning/move.meaning) |
+| `map d = s disjoint` | Copy with a non-overlap precondition, as in [copy](../examples/meaning/copy.meaning) |
+| `map d = d ^ s` | XOR into the destination, as in [parity](../examples/meaning/parity.meaning) |
+| `map d = d & s` or `map d = d \| s` | Combine corresponding bytes with AND or OR |
+
+An optional final `disjoint` on any form promises non-overlapping
+ranges. The compiler omits the direction test in that case. Violating
+the promise is outside the contract. Byte maps do not allow other
+statements, arbitrary pointer arithmetic or independent lengths.
+
+The native ABI is `unsigned char *f(unsigned char *d, const unsigned char *s, uint64_t n)`.
+The caller supplies readable source bytes, writable destination bytes
+and, for binary operations, readable destination bytes. Both ranges
+must lie in ordinary memory with non-wrapping one-past addresses.
+The machine returns the original destination pointer. Speed layouts
+require support for unaligned 64-bit accesses. Use `--rank size` for
+byte-only access on strict-alignment machines.
+
+The interpreter takes two initial snapshots as exact-length hexadecimal
+strings plus a numeric count up to 32,768. It prints the destination
+as lowercase hex with the prefix `0x`. This interface describes values,
+so it cannot check pointer identity or the non-overlap promise. The
+native harness exercises actual aliases and checks the returned pointer.
+
+```sh
+build/fiatm eval-meaning examples/meaning/parity.meaning 0x1234 0x2244 2
+build/fiatm synth --target x64 examples/meaning/move.meaning --trace
+```
+
+The first command prints `0x3070`. The C and C++ ports share the
+reference parser. Python, Rust and TypeScript interpret the same form
+independently.
+
+### Selecting a map
+
+[The generator](../tools/function_maps.py) tries source-only and
+two-load components with the discovered register and memory families.
+It symbolically executes actual Fiat meanings, comparing the final
+array to bytewise snapshot stores on an arbitrary initial memory.
+Wrong widths, operations or register effects fail the check. These
+queries identify the old-destination dependency and legal chunk widths.
+
+A second search tries both directions for each address relation.
+Z3 checks for a destination write at i equal to a future source read
+at j under the length and non-wrap preconditions. The accepted orders
+are forward for d at or below s, backward for d above s, and forward
+for promised disjoint ranges. Within a chunk all loads precede its
+store. The largest contiguous set of verified word displacements
+yields four word operations per 32-byte iteration, then an 8-byte
+loop and a byte tail. Size mode uses only the byte loop. All other
+rank modes share the wider layout.
+
+The operation grammar, ABI homes, branch and induction templates,
+address relations and candidate widths are supplied. No function
+name participates in selection. The compiler indexes a generated
+layout by target, operation, alias promise and rank class and copies
+its bytes. Offline checks compare the assembled local components and
+the complete emitted byte sequence. The SMT proofs cover local
+memory effects and order safety. Bounds checks in loop control,
+ABI glue and execution of the complete function are tested
+differentially. See the [systems measurements](../benchmarks/meaning/README.md#r20-two-buffer-maps).
+
 ## Implementations and checks
 
 All five host commands accept `--eval-meaning FILE [ARG ...]`. For example,
@@ -278,7 +362,7 @@ ports/rust/fiat-rust --eval-meaning examples/meaning/gcd.meaning 1071 462
 ports/ts/fiat-ts --eval-meaning examples/meaning/gcd.meaning 1071 462
 ```
 
-They print an unsigned decimal value on success and exit 1 on a rejected
+They print an unsigned decimal scalar or hexadecimal map result and exit 1 on a rejected
 program, argument list or execution. C and C++ share the reference parser
 and interpreter. Rust, Python and TypeScript implement the contract
 independently. Native emission lives in the C99 `fiatm` tool.

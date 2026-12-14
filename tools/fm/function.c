@@ -1266,8 +1266,27 @@ static size_t leaf(Emit *e, const MProgram *f, const Byte *use, enum MRank mode)
 size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE *trace) {
   return fm_emit_ranked(f, target, out, trace, MF_SPEED);
 }
+/* The checked layouts include the argument moves, loop edges and ABI return. */
+typedef struct {
+  unsigned short size;
+  const char *bytes;
+} MapLayout;
+static const MapLayout maps[3][4][2][2] = {
+#include "function_maps.h"
+};
+
 size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *trace,
                       enum MRank mode) {
+  if (f->buffer == 2) {
+    const MInsn *i = f->code;
+    int op = i->a.id == M_COPY ? 0 : i->a.id - M_AND + 1;
+    const MapLayout *m = &maps[target][op][i->b.id][mode == MF_SIZE];
+    if (trace)
+      fprintf(trace, "%s map %d %s %u bytes\n", f->name, op, i->b.id ? "disjoint" : "snapshot",
+              (unsigned)m->size);
+    memcpy(out, m->bytes, m->size);
+    return m->size;
+  }
   Emit e;
   e.base = e.p = out;
   e.t = target;

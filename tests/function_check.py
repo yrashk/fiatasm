@@ -202,6 +202,52 @@ for params in ["p:bytes", "n:u64,p:bytes", "p:bytes,n:bytes"]:
     add(program("return 0", params), ["0x", 0])
 
 
+def mapped(body, params="d:bytes,s:bytes,n:u64"):
+    return f"meaning m({params})->bytes\n{body}\nend\n"
+
+
+inputs = ["0x12FF00", "0xAB017f", 3]
+add(mapped("map d=disjoint", "d:bytes,disjoint:bytes,n:u64"), inputs, "0xab017f")
+for expr, expected in [
+    ("s", "0xab017f"),
+    ("d^s", "0xb9fe7f"),
+    ("d&s", "0x020100"),
+    ("d|s", "0xbbff7f"),
+]:
+    for suffix in ("", " disjoint"):
+        add(mapped("map d=" + expr + suffix), inputs, expected)
+add(mapped("map d=s"), ["0x", "0x", 0], "0x")
+for bad in [
+    "map s=d",
+    "map d=d",
+    "map d=d+s",
+    "map d=s^d",
+    "map d=d^d",
+    "map d=s\nmap d=s",
+    "map d=s\nreturn d",
+    "map d=s foo",
+    "disjoint",
+    "map d=s disjoint disjoint",
+]:
+    add(mapped(bad), inputs)
+for params in [
+    "d:bytes,s:u64,n:u64",
+    "d:bytes,s:bytes",
+    "d:u64,s:bytes,n:u64",
+    "d:bytes,s:bytes,n:bytes",
+    "d:bytes,d:bytes,n:u64",
+]:
+    add(mapped("map d=s", params), inputs)
+for args in [
+    ["0x1", "0xff", 1],
+    ["0x11", "0xGG", 1],
+    ["0x00", "0x", 1],
+    ["0xff", "0x11", 2],
+    ["0x", "0x", 32769],
+]:
+    add(mapped("map d=s"), args, valid=True)
+
+
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, timeout=180)
 
