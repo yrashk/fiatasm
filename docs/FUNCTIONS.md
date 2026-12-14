@@ -480,3 +480,55 @@ binary ALU operation before returning. A live counter, unsupported
 dependency or missing encoding keeps the ordinary loop. The two-update
 search space and the stable partition strategy are supplied by the
 implementation. The grammar's legal combinations are discovered.
+
+### Ordered coupled updates
+
+When a consumer reads a producer that changes in the same iteration,
+swapping updates across iterations can change the result. For example,
+with `n=1` the loop below adds the original `y` to `x`. Reversing the
+two assignments adds the updated `y`.
+
+```text
+meaning chain(x:u64,n:u64,y:u64,z:u64)->u64
+    n=n&63
+    while n
+        x=x+y
+        y=y+z
+        n=n-1
+    end
+    return x
+end
+```
+
+[The offline search](../tools/function_coupled.py) takes candidate
+operators from the existing training vocabulary. It runs both orders
+on isolated unit inputs, recording the response of each output as a
+function of the count. A breadth-first search indexes small temporary
+programs by these responses. It starts at the count, applies up to
+three steps, combines with an input and updates an accumulator. Search
+supplies no closed form for either order.
+
+The supplied decomposition tries three components, updating x from y,
+then x from z, then y from z. This is a substantive restriction on
+discovery. It favors separable responses. Keeping one candidate per
+sample vector can also lose solutions. The generator tests mixed
+inputs, then asks Z3 for a counterexample to the zero-trip case and
+the one-step recurrence for both outputs at each count through 63.
+Initial values of x, y and z are symbolic 64-bit words. The eight
+accepted programs cover addition and subtraction in both orders.
+
+The selector checks the alias relation, operator pair, order, region
+boundaries and live counter. The producer must read an invariant distinct
+from both destinations and the counter. A direct return that cannot
+observe the producer omits its final update. A join keeps both results.
+Size mode keeps the loop. Unmatched pairs continue through the existing
+partition or ordinary emission paths. Look for `coupled old` or
+`coupled new` in `--trace` to identify the version read by the consumer.
+
+The component checks compose Fiat instruction meanings for representative
+ABI registers. They check preserved inputs and private scratch use.
+`make functioncheck` compares emitted body bytes for both a projection
+and a join to the concatenated checked components on all three targets.
+These local proofs rely on the existing region matcher, register
+allocation, mask and return lowering. Differential tests cover those
+parts of the compiler.

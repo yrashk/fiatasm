@@ -294,6 +294,31 @@ with tempfile.TemporaryDirectory() as td:
                 )
                 if r.returncode or (b"partition " in r.stderr) != (enabled and mode == "speed"):
                     raise SystemExit(f"partition {target} {mode} {first} {second} {result}: {r}")
+        for first, second, result, marker in [
+            ("x=x+y", "y=y+z", "x", b"coupled old producer live 0"),
+            ("y=y-z", "x=x+y", "x^y", b"coupled new producer live 1"),
+            ("x=x-y", "y=y+z", "y", b"coupled old producer live 1"),
+            ("x=x+y", "y=y+x", "x", None),
+            ("x=x+y", "y=y+n", "x", None),
+            ("x=x+y", "y=y+y", "x", None),
+            ("x=x^y", "y=y+z", "x", None),
+            ("x=x+y", "y=y+z", "n+x", None),
+        ]:
+            source.write_text(
+                program(
+                    f"n=n&31\nwhile n\n{first}\n{second}\nn=n-1\nend\nreturn {result}",
+                    "x:u64,n:u64,y:u64,z:u64",
+                )
+            )
+            for mode in ("size", "speed"):
+                r = run(
+                    ["build/fiatm", "synth", "--target", target, source, "--rank", mode, "--trace"]
+                )
+                expected = marker if mode == "speed" else None
+                if r.returncode or (
+                    expected not in r.stderr if expected else b"coupled " in r.stderr
+                ):
+                    raise SystemExit(f"coupled {target} {mode} {first} {second} {result}: {r}")
     for result, enabled in [("d", True), ("a", False), ("b", False)]:
         source.write_text(program(f"a=x<<7\nb=x>>57\nd=a|b\nreturn {result}"))
         r = run(["build/fiatm", "synth", "--target", "x64", source, "--trace"])

@@ -121,7 +121,7 @@ end
                 raise ValueError((arch, path.read_text(), raw, body.hex()))
 
 
-def verify_native(arch, programs, second=False):
+def verify_native(arch, programs, second=False, homes=None):
     """Compose the actual ISA meanings on representative, distinct ABI homes."""
 
     rows = re.findall(r"}, /\* (.*?) \*/", Path("tools/fm/function_patterns.h").read_text())
@@ -134,6 +134,10 @@ def verify_native(arch, programs, second=False):
     if second:
         ids = ((1, 6, 8, 0), (3, 1, 4, 8), (13, 11, 14, 5))[index]
     regs = ("rcx", "rsi", "r8", "rax") if second else ("rdi", "rsi", "rdx", "rax")
+    if homes is not None:
+        bank = ((7, 6, 2, 1), (0, 1, 2, 3), (10, 11, 12, 13))[index]
+        ids = (bank[homes[0]], bank[1], bank[homes[1]], ids[3])
+        regs = tuple("rax rcx rdx rbx rsp rbp rsi rdi".split()[i] for i in ids) if x86 else ()
     x, n, y, t = regs if x86 else tuple(f"x{i}" for i in ids)
 
     def reg(op, d, a, b):
@@ -151,7 +155,9 @@ def verify_native(arch, programs, second=False):
         for code, rhs in steps:
             if rhs == ONE:
                 # Restrict proof to the immediate families used by the emitter.
-                if arm and code == 3:
+                if code == 1:
+                    seq.append((f"add {t}, -1", f"sub {t}, {a}, 1", f"addi {t}, {a}, -1")[index])
+                elif arm and code == 3:
                     seq.append(f"ubfm w{ids[3]}, w{a[1:]}, 0, 0")
                 else:
                     name = {

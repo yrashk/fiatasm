@@ -21,13 +21,13 @@ writer.writerow("suite side pair function bytes clang_bytes ns clang_ns".split()
 results = {}
 for i in range(1, args.pairs + 1):
     for side in (i % 2, 1 - i % 2):
-        for group, count in (("orig", 20), ("held", 24)):
+        for group, count in (("orig", 20), ("held", 24), ("coupled", 24)):
             if args.logs:
                 output = (args.logs / f"{group}-{side}-{i}").read_text()
             else:
                 cmd = [sys.executable, driver, "--count", "0", "--repeat", "500", "--native-x64"]
-                if group == "held":
-                    cmd.append("--heldout")
+                if group != "orig":
+                    cmd.append("--heldout" if group == "held" else "--coupled")
                 output = subprocess.check_output(
                     cmd, cwd=Path(".") if side else args.baseline, text=True
                 )

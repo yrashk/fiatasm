@@ -15,16 +15,22 @@ parser.add_argument("--opt", default="-O3")
 parser.add_argument("--repeat", type=int, default=10000)
 parser.add_argument("--pairs", type=int, default=4)
 parser.add_argument("--speed-only", action="store_true")
+parser.add_argument("--suite", choices=["original", "heldout", "coupled"], default="original")
 args = parser.parse_args()
 if min(args.pairs, args.repeat) < 1:
     parser.error("expected positive counts")
 
-names = """gcd clamp mix sum pressure minimum maximum choose pick mac msub unfused
+if args.suite == "original":
+    names = """gcd clamp mix sum pressure minimum maximum choose pick mac msub unfused
 sum63 subtract stride toggle fallback scale parallel rolling""".split()
-data = "".join(
-    Path(f"examples/meaning/{n}.meaning").read_text().strip().replace("\n", "@") + "\n"
-    for n in names
-)
+    sources = [Path(f"examples/meaning/{n}.meaning").read_text() for n in names]
+else:
+    if args.suite == "heldout":
+        from heldout import corpus
+    else:
+        from coupled import corpus
+    names, sources, _ = zip(*corpus())
+data = "".join(src.strip().replace("\n", "@") + "\n" for src in sources)
 modes = ["speed", "size", "balanced", "latency", "throughput"]
 writer = csv.writer(sys.stdout)
 writer.writerow(
@@ -80,11 +86,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 writer.writerow(
                     [mode, arch, name, *times, len(baseline[0]), len(new[0]), int(baseline == new)]
                 )
-            for label, subset in [
-                ("original", summary[:17]),
-                ("ranking", summary[17:]),
-                ("all", summary),
-            ]:
+            subsets = (
+                [
+                    ("original", summary[:17]),
+                    ("ranking", summary[17:]),
+                ]
+                if args.suite == "original"
+                else []
+            )
+            for label, subset in [*subsets, ("all", summary)]:
                 print(
                     mode,
                     arch,

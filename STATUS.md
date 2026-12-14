@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Ordered updates](docs/FUNCTIONS.md#ordered-coupled-updates) (#150) now handle eight coupled recurrences on three targets. The [fresh 24-program suite](benchmarks/meaning/README.md#r19-ordered-recurrence-discovery) improved from 3.068× to 1.256× Clang time on x64. The 1.05× target remains open on that set.
+
 [Partitioned updates](docs/FUNCTIONS.md#partitioning-two-updates) (#150) use a generated table of legal exchanges. Nine of 16 held-out loops changed on all targets. [Measured native x64 runtime](benchmarks/meaning/README.md#r18-learning-which-loop-updates-can-be-separated) fell from 2.255× to 1.081× Clang on the 24 held-out programs, missing 1.05×.
 
 [Bounded reductions](docs/FUNCTIONS.md#bounded-reductions) (#150) replace five types of terminal countdown loops. The [20-function measurements](benchmarks/meaning/README.md#r17-text-to-bytes-and-bounded-reductions) include parsing. Median warm compilation took 426–463 ns per scalar function across the three targets. Large streaming functions still take microseconds.

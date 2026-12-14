@@ -36,7 +36,9 @@ parser.add_argument("--repeat", type=int, default=100000)
 modes = ["speed", "size", "balanced", "latency", "throughput"]
 parser.add_argument("--rank", choices=modes, default="speed")
 parser.add_argument("--partitions", action="store_true")
-parser.add_argument("--heldout", action="store_true")
+suite = parser.add_mutually_exclusive_group()
+suite.add_argument("--heldout", action="store_true")
+suite.add_argument("--coupled", action="store_true")
 parser.add_argument("--native-x64", action="store_true")
 opts = parser.parse_args()
 rng = random.Random(150)
@@ -211,6 +213,16 @@ with tempfile.TemporaryDirectory() as tmp:
                         params
                         + f"f=f&63\nwhile f\na=a{left}{x}\n{y}={y}{right}{z}\nf=f-1\nend\nreturn {result}\nend"
                     )
+        # Exercise both update orders and all signs with high register homes.
+        for count in range(64):
+            for left in "+-":
+                for right in "+-":
+                    x, y = f"e=e{left}d", f"d=d{right}c"
+                    for first, second in [(x, y), (y, x)]:
+                        corpus.append(
+                            params
+                            + f"f={count}\nf=f&63\nwhile f\n{first}\n{second}\nf=f-1\nend\nreturn e^d\nend"
+                        )
     for k in range(64):
         for op, r in [("+", "f"), ("-", "f"), ("+", "d"), ("-", "d"), ("^", "d")]:
             # A prefix changes the shape, so set the argument in the vector below.
@@ -224,8 +236,11 @@ with tempfile.TemporaryDirectory() as tmp:
             f.write(struct.pack("<7Q", *args, evaluate(s, list(map(str, args)))))
     directory = Path("examples/meaning")
     reference = here / "reference.c"
-    if opts.heldout:
-        from heldout import corpus as heldout
+    if opts.heldout or opts.coupled:
+        if opts.coupled:
+            from coupled import corpus as heldout
+        else:
+            from heldout import corpus as heldout
 
         directory = td
         reference = td / "held.c"
@@ -247,7 +262,7 @@ with tempfile.TemporaryDirectory() as tmp:
         rows = [row.split() for row in batch(sources, opts.repeat, "gen")]
         sizes = [int(row[0]) for row in rows]
         # R11 baseline. Each target must retain a net size improvement.
-        if not opts.heldout and sum(sizes[:5]) >= (334, 208, 216)[idx]:
+        if not (opts.heldout or opts.coupled) and sum(sizes[:5]) >= (334, 208, 216)[idx]:
             raise SystemExit(f"{arch} no aggregate improvement on R11: {sizes}")
         for name in examples:
             out = subprocess.check_output(

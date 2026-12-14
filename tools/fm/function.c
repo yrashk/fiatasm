@@ -1077,7 +1077,7 @@ typedef struct {
   Byte len, last;
   struct {
     Byte op, rhs;
-  } step[3];
+  } step[4];
 } Reduction;
 static const Reduction reductions[2][6] = {
 #include "function_recurrences.h"
@@ -1086,12 +1086,14 @@ static const Byte partitions[12][12] = {
 #include "function_grammar.h"
 };
 
-static int emit_reduction(Emit *e, int n, const MInsn *u, FILE *trace) {
-  int y = u->b.id;
-  const Reduction *p = &reductions[y != n][u->op];
+static const Reduction coupled[2][6][6][3] = {
+#include "function_coupled.h"
+};
+
+static int emit_reduction(Emit *e, int n, int dst, int y, const Reduction *p) {
   if (!p->len)
     return 0;
-  int counter = home(e, n), acc = home(e, u->dst), t = home(e, M_VARS);
+  int counter = home(e, n), acc = home(e, dst), t = home(e, M_VARS);
   if (e->t == MX)
     mov(e, t, counter);
   int a = e->t == MX ? t : counter;
@@ -1109,9 +1111,6 @@ static int emit_reduction(Emit *e, int n, const MInsn *u, FILE *trace) {
     a = t;
   }
   alu(e, p->last, acc, acc, a);
-  if (trace)
-    fprintf(trace, "  reduction op %d source %s steps %d\n", u->op,
-            y == n ? "counter" : "invariant", p->len);
   return 1;
 }
 
@@ -1142,22 +1141,49 @@ static int reduce_loop(Emit *e, const MProgram *f, int j, FILE *trace) {
     if (u[k].op > M_XOR || u[k].a.id != x || x >= M_VARS || x == n || y < 0 || y == x)
       return 0;
   }
+  const Reduction *chain = NULL;
+  int before = 0;
   if (exit == 6) {
     int l = u[0].op + 6 * (u[0].b.id != n), r = u[1].op + 6 * (u[1].b.id != n);
     unsigned alias =
         (u[0].dst == u[1].dst) | ((u[0].b.id == u[1].dst) << 1) | ((u[1].b.id == u[0].dst) << 2);
-    if (!(partitions[l][r] & (1u << alias)))
+    if (alias == 2 || alias == 4) {
+      // One directed edge. The producer must read a loop invariant.
+      before = alias == 4;
+      if (u[!before].b.id == n)
+        return 0;
+      chain = coupled[before][u[before].op][u[!before].op];
+      if (!chain[0].len)
+        return 0;
+    } else if (!(partitions[l][r] & (1u << alias)))
       return 0;
-    if (trace)
+    else if (trace)
       fprintf(trace, "  partition %d %d alias %u\n", l, r, alias);
   }
   Byte *start = e->p;
   if (!fold_immediate(e, i, home(e, n), home(e, n), NULL))
     return 0;
-  for (int k = 0; k < exit - 4; k++)
-    if (!emit_reduction(e, n, u + k, trace)) {
+  if (chain) {
+    int x = u[before].dst, y = u[!before].dst, z = u[!before].b.id;
+    int live = len - exit == 2 || i[exit].a.id == y;
+    if (!emit_reduction(e, n, x, y, chain) || !emit_reduction(e, n, x, z, chain + 1) ||
+        (live && !emit_reduction(e, n, y, z, chain + 2))) {
       e->p = start;
       return 0;
+    }
+    if (trace)
+      fprintf(trace, "  coupled %s producer live %d\n", before ? "new" : "old", live);
+  } else
+    for (int k = 0; k < exit - 4; k++) {
+      int y = u[k].b.id;
+      const Reduction *p = &reductions[y != n][u[k].op];
+      if (!emit_reduction(e, n, u[k].dst, y, p)) {
+        e->p = start;
+        return 0;
+      }
+      if (trace)
+        fprintf(trace, "  reduction op %d source %s steps %d\n", u[k].op,
+                y == n ? "counter" : "invariant", p->len);
     }
   return exit - 1;
 }

@@ -10,6 +10,99 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R19. Ordered recurrence discovery
+
+The [new synthetic corpus](coupled.py) was frozen in `33af595` on
+R18 (`78c4686`) before changing the selector. Six pairs contrast
+the consumer reading the old or new producer value. Cases 12–17
+exercise feedback, mixed operations, counter dependence and a live
+counter. Cases 18–23 are controls. Offline discovery reads only
+the training examples. The [proof and search description](../../docs/FUNCTIONS.md#ordered-coupled-updates)
+explains the supplied three-component search space and its limits.
+
+All 68 programs compiled on each target. In speed mode the new
+transformation fired on the first 12 of 24 fresh cases and on
+`held9` from the older 24. No other bodies changed. Size mode
+preserved every baseline body. This is coverage of a synthetic
+family, with no claim of prevalence in applications.
+
+### Native x64 runtime
+
+Each entry is elapsed time divided by Clang 19 -O2 time. Lower is
+faster. Take the median of four alternating pairs per function and
+the geometric mean across functions. Each scalar process uses seven
+samples of 65,536 calls per side. Streaming uses 24 length/kernel
+pairs across XXH64 and xor_words. The VM reported a Xeon Platinum
+8573C. The original and streaming suites produced identical machine
+bytes across versions, so differences there illustrate timing noise.
+
+| Set | R18 | R19 |
+|---|---:|---:|
+| Original 20 | 1.026× | 0.994× |
+| Original excluding sum | 1.040× | 1.005× |
+| R18 held-out 24 | 1.091× | 1.088× |
+| R19 fresh 24 | 3.068× | 1.256× |
+| Fresh ordered cases 0–11 | 4.959× | 0.813× |
+| Fresh negative cases 12–17 | 2.994× | 2.865× |
+| Fresh controls 18–23 | 1.203× | 1.315× |
+| Streaming | 1.046× | 1.018× |
+
+The original suite met the 1.05× target. The fresh suite missed it.
+The slowest fresh ratios were the live-counter exit and a producer
+that reads the countdown variable. Both keep the original loop.
+Only the original suite contains sum.
+
+### Compilation and size
+
+Host Clang 19 -O3, speed mode, one pinned CPU, four alternating pairs
+of 6,000 calls. Take the median per function then the median across
+functions. Times are warm CPU ns per function, R18 / R19. Text includes
+parsing through final bytes in memory. Emission starts with parsed
+records. The final column totals encoded bytes for R18 / R19 / Clang
+-O2. AArch64 and RV64IM execution under QEMU checks correctness only.
+
+| Suite | ISA | Text | Emission | Bytes |
+|---|---|---:|---:|---:|
+| Original | x64 | 413.5 / 436.0 | 46.0 / 53.2 | 424 / 424 / 804 |
+| Original | AArch64 | 451.0 / 422.0 | 39.0 / 36.9 | 428 / 428 / 596 |
+| Original | RV64IM | 429.2 / 412.9 | 50.7 / 51.9 | 484 / 484 / 552 |
+| R18 held-out | x64 | 526.0 / 566.8 | 69.5 / 73.2 | 670 / 681 / 1950 |
+| R18 held-out | AArch64 | 558.0 / 564.0 | 62.1 / 58.3 | 692 / 700 / 1420 |
+| R18 held-out | RV64IM | 553.3 / 538.1 | 58.7 / 58.5 | 692 / 700 / 952 |
+| R19 fresh | x64 | 567.0 / 570.5 | 74.1 / 81.5 | 715 / 927 / 1803 |
+| R19 fresh | AArch64 | 556.8 / 562.4 | 66.0 / 73.5 | 764 / 924 / 1304 |
+| R19 fresh | RV64IM | 561.8 / 542.4 | 69.8 / 68.8 | 772 / 932 / 1464 |
+
+The original suite met both compilation goals. Direct emission stayed
+below 100 ns on all three sets. Parsing pushed both held-out sets
+above 500 ns. Removing loops increased fresh code size by 212 bytes
+on x64 and 160 on each other target.
+
+### Reproduction
+
+Build `build/fiatm` in both checkouts. Run these commands from R19
+with the R18 checkout in `../r18`. Pin timing commands to the same CPU.
+Omit `--speed-only` to check repeated bytes for every rank mode.
+For cross-version comparisons run the same R19 driver from each
+checkout. The runtime CSV uses 0 for R18 and 1 for R19.
+
+```sh
+make functioncheck
+python3 benchmarks/meaning/run.py --heldout --count 0 --repeat 500
+python3 benchmarks/meaning/run.py --coupled --count 0 --repeat 500
+for suite in original heldout coupled
+do
+  python3 benchmarks/meaning/paired.py ../r18 --suite "$suite" --repeat 6000 --speed-only
+done
+python3 benchmarks/meaning/runtime_pairs.py ../r18 > runtime.csv
+python3 benchmarks/meaning/buffers.py --count 300 --repeat 500 --trials 7
+```
+
+Alternate the last command between checkouts for four pairs.
+The scalar checks compare 1,024 inputs per function with Clang.
+The generated tests include all eight ordered families across
+the 64 trip counts. Neither search nor SMT runs during compilation.
+
 ## R18. Learning which loop updates can be separated
 
 The evaluation set was frozen in `943b66d` before selector changes.

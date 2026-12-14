@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Search for ordered components](docs/FUNCTIONS.md#ordered-coupled-updates) (#150). Stable partitioning loses update order when one accumulator reads the other. Probe isolated inputs, synthesize short terms and check their joint recurrence symbolically. Keep the restricted search offline. Revisit the decomposition for feedback loops or a producer that reads the counter.
+
 - 2026-12-14. [Learn legal partitions](docs/FUNCTIONS.md#partitioning-two-updates) (#150). Symbolic exchanges let the existing reductions handle two writes, including some shared destinations, without growing the online search. Keep size mode conservative because partitioning grew the held-out binaries. Revisit the grammar when coupled updates can be synthesized and independently checked.
 
 - 2026-12-14. [Discover bounded reductions offline](docs/FUNCTIONS.md#bounded-reductions) (#150). The scalar execution gap was concentrated in a few short loops. Check each finite recurrence and target composition before emitting a small table. Scan text as borrowed slices to keep parsing within the compilation budget. Revisit the search grammar when more loops need multiple accumulators or wider bounds.
