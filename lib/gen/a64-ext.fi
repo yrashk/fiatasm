@@ -2042,7 +2042,7 @@ end
 @ensure x0 == old(mem1) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapur t:wreg, [n:reg] => emit 4, 0x99400000 | t | (n << 5)
 means
     a = n
@@ -2062,7 +2062,7 @@ end
 @ensure x0 == old(mem1) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapur t:reg, [n:reg] => emit 4, 0xD9400000 | t | (n << 5)
 means
     a = n
@@ -2082,7 +2082,7 @@ end
 @ensure x0 == old(mem1) & 0xff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapurb t:wreg, [n:reg] => emit 4, 0x19400000 | t | (n << 5)
 means
     a = n
@@ -2099,7 +2099,7 @@ end
 @ensure x0 == old(mem1) & 0xffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapurh t:wreg, [n:reg] => emit 4, 0x59400000 | t | (n << 5)
 means
     a = n
@@ -2119,7 +2119,7 @@ end
 @ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapursb t:wreg, [n:reg] => emit 4, 0x19C00000 | t | (n << 5)
 means
     a = n
@@ -2136,7 +2136,7 @@ end
 @ensure x0 == asr(old(mem1) << 56, 56) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapursb t:reg, [n:reg] => emit 4, 0x19800000 | t | (n << 5)
 means
     a = n
@@ -2153,7 +2153,7 @@ end
 @ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapursh t:wreg, [n:reg] => emit 4, 0x59C00000 | t | (n << 5)
 means
     a = n
@@ -2173,7 +2173,7 @@ end
 @ensure x0 == asr(old(mem1) << 48, 48) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapursh t:reg, [n:reg] => emit 4, 0x59800000 | t | (n << 5)
 means
     a = n
@@ -2193,7 +2193,7 @@ end
 @ensure x0 == asr(old(mem1) << 32, 32) & 0xffffffffffffffff
 @ensure mem1 == old(mem1)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule ldapursw t:reg, [n:reg] => emit 4, 0x99800000 | t | (n << 5)
 means
     a = n
@@ -2291,7 +2291,7 @@ end
 @ensure x1 == (old(mem1) >> 32)
 @ensure mem1 == old(mem1)
 @ensure x4 == old(x4)
-@cost 4
+@cost 4 uops=2
 rule ldaxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F8000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -2321,7 +2321,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure mem2 == old(mem2)
 @ensure x4 == old(x4)
-@cost 4
+@cost 4 uops=2
 rule ldaxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F8000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -3140,7 +3140,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure mem2 == old(mem2)
 @ensure x4 == old(x4)
-@cost 4
+@cost 4 uops=2
 rule ldnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8400000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -3164,7 +3164,7 @@ end
 @ensure x1 == asr(old(mem1), 32)
 @ensure mem1 == old(mem1)
 @ensure x4 == old(x4)
-@cost 5
+@cost 5 uops=2
 rule ldpsw t1:reg, t2:reg, [n:reg] => emit 4, 0x69400000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -5450,7 +5450,7 @@ end
 @ensure x1 == (old(mem1) >> 32)
 @ensure mem1 == old(mem1)
 @ensure x4 == old(x4)
-@cost 4
+@cost 4 uops=2
 rule ldxp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x887F0000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -5480,7 +5480,7 @@ end
 @ensure mem1 == old(mem1)
 @ensure mem2 == old(mem2)
 @ensure x4 == old(x4)
-@cost 4
+@cost 4 uops=2
 rule ldxp t1:reg, t2:reg, [n:reg] => emit 4, 0xC87F0000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6069,7 +6069,7 @@ means d = mulh(n, m)
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlr t:wreg, [n:reg] => emit 4, 0x889FFC00 | t | (n << 5)
 means
     a = n
@@ -6089,7 +6089,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlr t:reg, [n:reg] => emit 4, 0xC89FFC00 | t | (n << 5)
 means
     a = n
@@ -6109,7 +6109,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlrb t:wreg, [n:reg] => emit 4, 0x089FFC00 | t | (n << 5)
 means
     a = n
@@ -6126,7 +6126,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlrh t:wreg, [n:reg] => emit 4, 0x489FFC00 | t | (n << 5)
 means
     a = n
@@ -6146,7 +6146,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlur t:wreg, [n:reg] => emit 4, 0x99000000 | t | (n << 5)
 means
     a = n
@@ -6166,7 +6166,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlur t:reg, [n:reg] => emit 4, 0xD9000000 | t | (n << 5)
 means
     a = n
@@ -6186,7 +6186,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlurb t:wreg, [n:reg] => emit 4, 0x19000000 | t | (n << 5)
 means
     a = n
@@ -6203,7 +6203,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stlurh t:wreg, [n:reg] => emit 4, 0x59000000 | t | (n << 5)
 means
     a = n
@@ -6226,7 +6226,7 @@ end
 @ensure x1 == (old(mem1) >> 32)
 @ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
 @ensure x4 == old(x4)
-@cost 5
+@cost 5 uops=3
 rule stlxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6257,7 +6257,7 @@ end
 @ensure mem1 == old(x2)
 @ensure mem2 == old(x3)
 @ensure x4 == old(x4)
-@cost 5
+@cost 5 uops=3
 rule stlxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8208000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6285,7 +6285,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xffffffff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
-@cost 5
+@cost 5 uops=3
 rule stlxr s:wreg, t:wreg, [n:reg] => emit 4, 0x8800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -6312,7 +6312,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
-@cost 5
+@cost 5 uops=3
 rule stlxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x0800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -6336,7 +6336,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xffff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
-@cost 5
+@cost 5 uops=3
 rule stlxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x4800FC00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -6363,7 +6363,7 @@ end
 @ensure x1 == old(x1)
 @ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
 @ensure x4 == old(x4)
-@cost 1
+@cost 1 uops=3
 rule stnp t1:wreg, t2:wreg, [n:reg] => emit 4, 0x28000000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6383,7 +6383,7 @@ end
 @ensure mem1 == old(x2)
 @ensure mem2 == old(x3)
 @ensure x4 == old(x4)
-@cost 1
+@cost 1 uops=3
 rule stnp t1:reg, t2:reg, [n:reg] => emit 4, 0xA8000000 | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6401,7 +6401,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sttr t:wreg, [n:reg] => emit 4, 0xB8000800 | t | (n << 5)
 means
     a = n
@@ -6418,7 +6418,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sttr t:reg, [n:reg] => emit 4, 0xF8000800 | t | (n << 5)
 means
     a = n
@@ -6435,7 +6435,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sttrb t:wreg, [n:reg] => emit 4, 0x38000800 | t | (n << 5)
 means
     a = n
@@ -6452,7 +6452,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sttrh t:wreg, [n:reg] => emit 4, 0x78000800 | t | (n << 5)
 means
     a = n
@@ -6469,7 +6469,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stur t:wreg, [n:reg] => emit 4, 0xB8000000 | t | (n << 5)
 means
     a = n
@@ -6486,7 +6486,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffffffffffff)) | (old(x0) & 0xffffffffffffffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule stur t:reg, [n:reg] => emit 4, 0xF8000000 | t | (n << 5)
 means
     a = n
@@ -6503,7 +6503,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sturb t:wreg, [n:reg] => emit 4, 0x38000000 | t | (n << 5)
 means
     a = n
@@ -6520,7 +6520,7 @@ end
 @ensure x0 == old(x0)
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
 @ensure x2 == old(x2)
-@cost 1
+@cost 1 uops=2
 rule sturh t:wreg, [n:reg] => emit 4, 0x78000000 | t | (n << 5)
 means
     a = n
@@ -6540,7 +6540,7 @@ end
 @ensure x1 == (old(mem1) >> 32)
 @ensure mem1 == (old(x2) & 0xffffffff) | (old(x3) << 32)
 @ensure x4 == old(x4)
-@cost 5
+@cost 5 uops=3
 rule stxp s:wreg, t1:wreg, t2:wreg, [n:reg] => emit 4, 0x88200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6571,7 +6571,7 @@ end
 @ensure mem1 == old(x2)
 @ensure mem2 == old(x3)
 @ensure x4 == old(x4)
-@cost 5
+@cost 5 uops=3
 rule stxp s:wreg, t1:reg, t2:reg, [n:reg] => emit 4, 0xC8200000 | (s << 16) | t1 | (t2 << 10) | (n << 5)
 means
     a = n
@@ -6599,7 +6599,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xffffffff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | (old(x0) & 0xffffffff)
-@cost 5
+@cost 5 uops=3
 rule stxr s:wreg, t:wreg, [n:reg] => emit 4, 0x88007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -6626,7 +6626,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xff)) | (old(x0) & 0xff)
-@cost 5
+@cost 5 uops=3
 rule stxrb s:wreg, t:wreg, [n:reg] => emit 4, 0x08007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -6650,7 +6650,7 @@ end
 @ensure x1 == 0
 @ensure x3 == old(mem1) & 0xffff
 @ensure mem1 == (old(mem1) & (-1 ^ 0xffff)) | (old(x0) & 0xffff)
-@cost 5
+@cost 5 uops=3
 rule stxrh s:wreg, t:wreg, [n:reg] => emit 4, 0x48007C00 | (s << 16) | t | (n << 5)
 means
     a = n
@@ -7468,7 +7468,7 @@ end
 @when fmov d17, x0
 @when fcvtas w0, f17
 @ensure x0 == fp_to_arm(32, 4, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtas d:wreg, n:sreg => emit 4, 0x1E240000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7483,7 +7483,7 @@ end
 @when fmov d17, x0
 @when fcvtas x0, f17
 @ensure x0 == fp_to_arm(32, 4, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtas d:reg, n:sreg => emit 4, 0x9E240000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7498,7 +7498,7 @@ end
 @when fmov d17, x0
 @when fcvtas w0, d17
 @ensure x0 == fp_to_arm(64, 4, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtas d:wreg, n:freg => emit 4, 0x1E640000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7513,7 +7513,7 @@ end
 @when fmov d17, x0
 @when fcvtas x0, d17
 @ensure x0 == fp_to_arm(64, 4, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtas d:reg, n:freg => emit 4, 0x9E640000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7528,7 +7528,7 @@ end
 @when fmov d17, x0
 @when fcvtau w0, f17
 @ensure x0 == fp_to_arm(32, 4, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtau d:wreg, n:sreg => emit 4, 0x1E250000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7543,7 +7543,7 @@ end
 @when fmov d17, x0
 @when fcvtau x0, f17
 @ensure x0 == fp_to_arm(32, 4, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtau d:reg, n:sreg => emit 4, 0x9E250000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7558,7 +7558,7 @@ end
 @when fmov d17, x0
 @when fcvtau w0, d17
 @ensure x0 == fp_to_arm(64, 4, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtau d:wreg, n:freg => emit 4, 0x1E650000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7573,7 +7573,7 @@ end
 @when fmov d17, x0
 @when fcvtau x0, d17
 @ensure x0 == fp_to_arm(64, 4, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtau d:reg, n:freg => emit 4, 0x9E650000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7588,7 +7588,7 @@ end
 @when fmov d17, x0
 @when fcvtms w0, f17
 @ensure x0 == fp_to_arm(32, 2, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtms d:wreg, n:sreg => emit 4, 0x1E300000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7603,7 +7603,7 @@ end
 @when fmov d17, x0
 @when fcvtms x0, f17
 @ensure x0 == fp_to_arm(32, 2, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtms d:reg, n:sreg => emit 4, 0x9E300000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7618,7 +7618,7 @@ end
 @when fmov d17, x0
 @when fcvtms w0, d17
 @ensure x0 == fp_to_arm(64, 2, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtms d:wreg, n:freg => emit 4, 0x1E700000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7633,7 +7633,7 @@ end
 @when fmov d17, x0
 @when fcvtms x0, d17
 @ensure x0 == fp_to_arm(64, 2, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtms d:reg, n:freg => emit 4, 0x9E700000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7648,7 +7648,7 @@ end
 @when fmov d17, x0
 @when fcvtmu w0, f17
 @ensure x0 == fp_to_arm(32, 2, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtmu d:wreg, n:sreg => emit 4, 0x1E310000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7663,7 +7663,7 @@ end
 @when fmov d17, x0
 @when fcvtmu x0, f17
 @ensure x0 == fp_to_arm(32, 2, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtmu d:reg, n:sreg => emit 4, 0x9E310000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7678,7 +7678,7 @@ end
 @when fmov d17, x0
 @when fcvtmu w0, d17
 @ensure x0 == fp_to_arm(64, 2, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtmu d:wreg, n:freg => emit 4, 0x1E710000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7693,7 +7693,7 @@ end
 @when fmov d17, x0
 @when fcvtmu x0, d17
 @ensure x0 == fp_to_arm(64, 2, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtmu d:reg, n:freg => emit 4, 0x9E710000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7708,7 +7708,7 @@ end
 @when fmov d17, x0
 @when fcvtns w0, f17
 @ensure x0 == fp_to_arm(32, 0, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtns d:wreg, n:sreg => emit 4, 0x1E200000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7723,7 +7723,7 @@ end
 @when fmov d17, x0
 @when fcvtns x0, f17
 @ensure x0 == fp_to_arm(32, 0, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtns d:reg, n:sreg => emit 4, 0x9E200000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7738,7 +7738,7 @@ end
 @when fmov d17, x0
 @when fcvtns w0, d17
 @ensure x0 == fp_to_arm(64, 0, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtns d:wreg, n:freg => emit 4, 0x1E600000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7753,7 +7753,7 @@ end
 @when fmov d17, x0
 @when fcvtns x0, d17
 @ensure x0 == fp_to_arm(64, 0, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtns d:reg, n:freg => emit 4, 0x9E600000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7768,7 +7768,7 @@ end
 @when fmov d17, x0
 @when fcvtnu w0, f17
 @ensure x0 == fp_to_arm(32, 0, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtnu d:wreg, n:sreg => emit 4, 0x1E210000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7783,7 +7783,7 @@ end
 @when fmov d17, x0
 @when fcvtnu x0, f17
 @ensure x0 == fp_to_arm(32, 0, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtnu d:reg, n:sreg => emit 4, 0x9E210000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7798,7 +7798,7 @@ end
 @when fmov d17, x0
 @when fcvtnu w0, d17
 @ensure x0 == fp_to_arm(64, 0, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtnu d:wreg, n:freg => emit 4, 0x1E610000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7813,7 +7813,7 @@ end
 @when fmov d17, x0
 @when fcvtnu x0, d17
 @ensure x0 == fp_to_arm(64, 0, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtnu d:reg, n:freg => emit 4, 0x9E610000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7828,7 +7828,7 @@ end
 @when fmov d17, x0
 @when fcvtps w0, f17
 @ensure x0 == fp_to_arm(32, 3, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtps d:wreg, n:sreg => emit 4, 0x1E280000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7843,7 +7843,7 @@ end
 @when fmov d17, x0
 @when fcvtps x0, f17
 @ensure x0 == fp_to_arm(32, 3, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtps d:reg, n:sreg => emit 4, 0x9E280000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7858,7 +7858,7 @@ end
 @when fmov d17, x0
 @when fcvtps w0, d17
 @ensure x0 == fp_to_arm(64, 3, 32, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtps d:wreg, n:freg => emit 4, 0x1E680000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7873,7 +7873,7 @@ end
 @when fmov d17, x0
 @when fcvtps x0, d17
 @ensure x0 == fp_to_arm(64, 3, 64, 1, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtps d:reg, n:freg => emit 4, 0x9E680000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7888,7 +7888,7 @@ end
 @when fmov d17, x0
 @when fcvtpu w0, f17
 @ensure x0 == fp_to_arm(32, 3, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtpu d:wreg, n:sreg => emit 4, 0x1E290000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7903,7 +7903,7 @@ end
 @when fmov d17, x0
 @when fcvtpu x0, f17
 @ensure x0 == fp_to_arm(32, 3, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtpu d:reg, n:sreg => emit 4, 0x9E290000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7918,7 +7918,7 @@ end
 @when fmov d17, x0
 @when fcvtpu w0, d17
 @ensure x0 == fp_to_arm(64, 3, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtpu d:wreg, n:freg => emit 4, 0x1E690000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7933,7 +7933,7 @@ end
 @when fmov d17, x0
 @when fcvtpu x0, d17
 @ensure x0 == fp_to_arm(64, 3, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtpu d:reg, n:freg => emit 4, 0x9E690000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7948,7 +7948,7 @@ end
 @when fmov d17, x0
 @when fcvtzu w0, f17
 @ensure x0 == fp_to_arm(32, 1, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtzu d:wreg, n:sreg => emit 4, 0x1E390000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7963,7 +7963,7 @@ end
 @when fmov d17, x0
 @when fcvtzu x0, f17
 @ensure x0 == fp_to_arm(32, 1, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtzu d:reg, n:sreg => emit 4, 0x9E390000 | d | (n << 5)
 means
     if fisnan(32, n)
@@ -7978,7 +7978,7 @@ end
 @when fmov d17, x0
 @when fcvtzu w0, d17
 @ensure x0 == fp_to_arm(64, 1, 32, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtzu d:wreg, n:freg => emit 4, 0x1E790000 | d | (n << 5)
 means
     if fisnan(64, n)
@@ -7993,7 +7993,7 @@ end
 @when fmov d17, x0
 @when fcvtzu x0, d17
 @ensure x0 == fp_to_arm(64, 1, 64, 0, old(x0))
-@cost 4
+@cost 4 uops=2
 rule fcvtzu d:reg, n:freg => emit 4, 0x9E790000 | d | (n << 5)
 means
     if fisnan(64, n)

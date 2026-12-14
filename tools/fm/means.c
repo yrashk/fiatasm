@@ -618,13 +618,22 @@ static int load(fm_lib *L, const char *path0) {
     if (n) { Line l = {t, n, I(where)}; PUSH(lines, nl, cap, l); }
   }
   free(buf); fclose(f);
-  int i = 0; fm_rule *last = NULL; int pending_cost = -1;
+  int i = 0; fm_rule *last = NULL; int pending_cost = -1, pending_uops = -1;
   while (i < nl) {
     Line *l = &lines[i];
     fm_tok *h = &l->t[0];
     if (is_op(h, "@")) {
-      if (l->n == 3 && is_word(&l->t[1], "cost") && l->t[2].k == 'n' && l->t[2].n > 0)
-        pending_cost = (int)l->t[2].n;
+      if (l->n >= 3 && is_word(&l->t[1], "cost") && l->t[2].k == 'n') {
+        int lat = (int)l->t[2].n;
+        int uops = 1;
+        int ok_cost = (l->n == 3 && lat > 0);
+        if (l->n == 6 && is_word(&l->t[3], "uops") && is_op(&l->t[4], "=") &&
+            l->t[5].k == 'n' && l->t[5].n > 0) {
+          uops = (int)l->t[5].n;
+          ok_cost = 1;
+        }
+        if (ok_cost) { pending_cost = lat; pending_uops = uops; }
+      }
       i++; continue;
     }
     int label = l->n == 2 && is_op(&l->t[1], ":");
@@ -642,21 +651,21 @@ static int load(fm_lib *L, const char *path0) {
       }
       int ok = load(L, inc); free(inc);
       if (!ok) return 0;
-      last = NULL; pending_cost = -1;
+      last = NULL; pending_cost = -1; pending_uops = -1;
     } else if (is_word(h, "let") && l->n >= 4) {
-      let_(L, l); last = NULL; pending_cost = -1;
+      let_(L, l); last = NULL; pending_cost = -1; pending_uops = -1;
     } else if (h->k == 'w' && (!strcmp(h->s, "state") || !strcmp(h->s, "slice")) && !label) {
       if (!state_(L, l)) return 0;
-      pending_cost = -1;
+      pending_cost = -1; pending_uops = -1;
     } else if (is_word(h, "means") && !label) {
       i = L->names_only ? means_(L, lines, nl, i, NULL, 0) : means_(L, lines, nl, i, last, 1);
       if (i < 0) return 0;
-      last = NULL; pending_cost = -1;
+      last = NULL; pending_cost = -1; pending_uops = -1;
     } else if (is_word(h, "rule") && L->names_only) {
       if (l->n == 1 || arrow < 0) i = skip(lines, nl, i);
-      last = NULL; pending_cost = -1;
+      last = NULL; pending_cost = -1; pending_uops = -1;
     } else if (is_word(h, "rule")) {
-      if (l->n == 1) { i = skip(lines, nl, i); last = NULL; pending_cost = -1; }
+      if (l->n == 1) { i = skip(lines, nl, i); last = NULL; pending_cost = -1; pending_uops = -1; }
       else {
         int a = arrow >= 0 ? arrow : l->n;
         fm_rule *r = xmalloc(sizeof *r);
@@ -664,12 +673,13 @@ static int load(fm_lib *L, const char *path0) {
         if (l->t[1].k == 'n') { char tmp[32]; snprintf(tmp, sizeof tmp, "%llu", (unsigned long long)l->t[1].n); r->head = I(tmp); }
         r->pat = pattern(r->toks, r->ntoks);
         r->cost = pending_cost;
-        pending_cost = -1;
+        r->uops = pending_uops;
+        pending_cost = -1; pending_uops = -1;
         PUSH(L->rules, L->nrules, L->caprules, r);
         last = r;
         if (arrow < 0) i = skip(lines, nl, i);
       }
-    } else { last = NULL; pending_cost = -1; }
+    } else { last = NULL; pending_cost = -1; pending_uops = -1; }
     i++;
   }
   return 1;

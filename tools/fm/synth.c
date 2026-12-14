@@ -309,7 +309,8 @@ typedef struct {
   uint32_t rmask, wmask;        /* bitmasks over tracked[] */
   uint32_t srmask, swmask;      /* bitmasks over tracked_scals[] */
   int writes_mem;
-  int cost;                /* -1 = undetermined (absent @cost), > 0 = declared @cost */
+  int cost;                /* -1 = undetermined (absent @cost), >= 0 = declared @cost (latency) */
+  int uops;                /* -1 = undetermined, > 0 = declared uops (default 1) */
   int asm_state;           /* 0 = unchecked, 1 = ok, -1 = rejected */
   int asm_bytes;
 } Cand;
@@ -319,14 +320,16 @@ typedef struct {
   int len;
   Snap st[FP_STATES];
   u64 fp;
-  int cost;                /* -1 = undetermined, > 0 = sum of @cost */
+  int cost;                /* -1 = undetermined, >= 0 = sum of @cost (latency) */
+  int uops;                /* -1 = undetermined, > 0 = sum of uops */
 } Node;
 
 typedef struct {
   int seq[MAX_SEQ];
   int len;
   int bytes;
-  int cost;                /* -1 = undetermined, > 0 = sum of @cost */
+  int cost;                /* -1 = undetermined, >= 0 = sum of @cost (latency) */
+  int uops;                /* -1 = undetermined, > 0 = sum of uops */
   char *joined;
 } Sol;
 
@@ -379,7 +382,7 @@ typedef struct {
   /* Options & probe */
   Probe probe;
   fm_smt_frame frame;
-  int max_len, limit, collect_limit, rank_size, no_prove, no_asm, stats;
+  int max_len, limit, collect_limit, rank_mode, no_prove, no_asm, stats;
   const char *emit_rule;
 
   /* Stats */
@@ -758,7 +761,8 @@ static void try_add_cand(Synth *S, const char *stmt) {
   c->rmask = rmask; c->wmask = wmask;
   c->srmask = srmask; c->swmask = swmask;
   c->writes_mem = wr.writes_mem;
-  c->cost = (m->rule && m->rule->cost > 0) ? m->rule->cost : -1;
+  c->cost = (m->rule && m->rule->cost >= 0) ? m->rule->cost : -1;
+  c->uops = (m->rule && m->rule->uops > 0) ? m->rule->uops : -1;
 }
 
 typedef struct {
@@ -885,19 +889,26 @@ static int verify_and_record(Synth *S, const int *seq, int len) {
     S->capsols = S->capsols ? 2 * S->capsols : 8;
     S->sols = xrealloc(S->sols, sizeof *S->sols * (size_t)S->capsols);
   }
-  int total_cost = 0;
+  int total_cost = 0, total_uops = 0;
   for (int i = 0; i < len; i++) {
     int cc = S->cands[seq[i]].cost;
     if (cc < 0) { total_cost = -1; break; }
     total_cost += cc;
   }
+  for (int i = 0; i < len; i++) {
+    int uu = S->cands[seq[i]].uops;
+    if (uu < 0) { total_uops = -1; break; }
+    total_uops += uu;
+  }
   Sol *sol = &S->sols[S->nsols++];
   memcpy(sol->seq, seq, sizeof *seq * (size_t)len);
-  sol->len = len; sol->bytes = total_bytes; sol->cost = total_cost; sol->joined = joined;
+  sol->len = len; sol->bytes = total_bytes; sol->cost = total_cost; sol->uops = total_uops; sol->joined = joined;
   return 1;
 }
 
 /* ---- fingerprinting & observational-equivalence hash table */
+
+enum { RANK_LATENCY = 0, RANK_THROUGHPUT = 1, RANK_SIZE = 2 };
 
 static int seq_cost(const Synth *S, const int *seq, int len) {
   int total = 0;
@@ -909,9 +920,33 @@ static int seq_cost(const Synth *S, const int *seq, int len) {
   return total;
 }
 
-static int cost_better(int a, int b) {
-  if (a > 0 && b < 0) return 1;
-  if (a > 0 && b > 0) return a < b;
+static int seq_uops(const Synth *S, const int *seq, int len) {
+  int total = 0;
+  for (int i = 0; i < len; i++) {
+    int u = S->cands[seq[i]].uops;
+    if (u < 0) return -1;
+    total += u;
+  }
+  return total;
+}
+
+static int node_better(int rank_mode, int ca, int ua, int cb, int ub) {
+  if (rank_mode == RANK_THROUGHPUT) {
+    int ka = ua > 0, kb = ub > 0;
+    if (ka != kb) return ka > kb;
+    if (ka && ua != ub) return ua < ub;
+    int lka = ca >= 0, lkb = cb >= 0;
+    if (lka != lkb) return lka > lkb;
+    if (lka && ca != cb) return ca < cb;
+    return 0;
+  }
+  /* RANK_LATENCY (default) */
+  int ka = ca >= 0, kb = cb >= 0;
+  if (ka != kb) return ka > kb;
+  if (ka && ca != cb) return ca < cb;
+  int uka = ua > 0, ukb = ub > 0;
+  if (uka != ukb) return uka > ukb;
+  if (uka && ua != ub) return ua < ub;
   return 0;
 }
 
@@ -963,13 +998,16 @@ static int layer_has(const Synth *S, const Layer *L, u64 fp, const Snap *st) {
 }
 static int layer_add(const Synth *S, Layer *L, const int *seq, int len, const Snap *st, u64 fp) {
   int cost = len ? seq_cost(S, seq, len) : 0;
+  int uops = len ? seq_uops(S, seq, len) : 0;
   int existing = layer_find(S, L, fp, st);
   if (existing >= 0) {
-    /* Replace representative if this sequence has a strictly better known @cost. */
-    if (!S->rank_size && cost_better(cost, L->nodes[existing].cost)) {
+    /* Replace representative if this sequence has a strictly better known @cost/uops. */
+    if (S->rank_mode != RANK_SIZE &&
+        node_better(S->rank_mode, cost, uops, L->nodes[existing].cost, L->nodes[existing].uops)) {
       memcpy(L->nodes[existing].seq, seq, sizeof *seq * (size_t)len);
       L->nodes[existing].len = len;
       L->nodes[existing].cost = cost;
+      L->nodes[existing].uops = uops;
     }
     return 0;
   }
@@ -979,7 +1017,7 @@ static int layer_add(const Synth *S, Layer *L, const int *seq, int len, const Sn
   Node *nd = &L->nodes[idx];
   memset(nd, 0, sizeof *nd);
   memcpy(nd->seq, seq, sizeof *seq * (size_t)len);
-  nd->len = len; nd->fp = fp; nd->cost = cost;
+  nd->len = len; nd->fp = fp; nd->cost = cost; nd->uops = uops;
   for (int t = 0; t < FP_STATES; t++) {
     nd->st[t] = st[t];
     nd->st[t].mem.v = NULL; nd->st[t].mem.n = nd->st[t].mem.cap = 0;
@@ -1110,10 +1148,26 @@ static void search_tier2(Synth *S) {
   for (int d = 0; d < MAX_SEQ; d++) if (layers[d].ht) layer_free(&layers[d]);
 }
 
-static int cmp_sol_cost(const void *a, const void *b) {
+static int cmp_sol_latency(const void *a, const void *b) {
   const Sol *x = a, *y = b;
-  int xk = x->cost > 0, yk = y->cost > 0;
+  int xk = x->cost >= 0, yk = y->cost >= 0;
   if (xk != yk) return yk - xk; /* known @cost strictly beats undetermined */
+  if (xk && x->cost != y->cost) return x->cost - y->cost;
+  int xu = x->uops > 0, yu = y->uops > 0;
+  if (xu != yu) return yu - xu;
+  if (xu && x->uops != y->uops) return x->uops - y->uops;
+  if (x->bytes != y->bytes) return x->bytes - y->bytes;
+  if (x->len != y->len) return x->len - y->len;
+  return strcmp(x->joined, y->joined);
+}
+
+static int cmp_sol_throughput(const void *a, const void *b) {
+  const Sol *x = a, *y = b;
+  int xu = x->uops > 0, yu = y->uops > 0;
+  if (xu != yu) return yu - xu; /* known uops strictly beats undetermined */
+  if (xu && x->uops != y->uops) return x->uops - y->uops;
+  int xk = x->cost >= 0, yk = y->cost >= 0;
+  if (xk != yk) return yk - xk;
   if (xk && x->cost != y->cost) return x->cost - y->cost;
   if (x->bytes != y->bytes) return x->bytes - y->bytes;
   if (x->len != y->len) return x->len - y->len;
@@ -1212,7 +1266,7 @@ static void usage(void) {
     "  --regs R,...      extra registers in operand pool\n"
     "  --imm K,...       extra immediates in operand pool\n"
     "  --limit N         max solutions to report (default 1)\n"
-    "  --rank cost|size  ranking objective (default: cost; absent @cost is undetermined)\n"
+    "  --rank MODE       ranking: latency (or cost), throughput, or size (default: latency)\n"
     "  --rlimit N        Z3 rlimit per proof (default 500000)\n"
     "  --no-prove        skip Z3 proof (concrete only)\n"
     "  --no-asm          skip fiat --probe encodability check\n"
@@ -1243,9 +1297,10 @@ int fm_synth_main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--limit") && i + 1 < argc) { S.limit = atoi(argv[++i]); }
     else if (!strcmp(argv[i], "--rank") && i + 1 < argc) {
       const char *rk = argv[++i];
-      if (!strcmp(rk, "cost")) S.rank_size = 0;
-      else if (!strcmp(rk, "size")) S.rank_size = 1;
-      else { fprintf(stderr, "synth: unknown --rank '%s' (expected cost or size)\n", rk); return 2; }
+      if (!strcmp(rk, "cost") || !strcmp(rk, "latency")) S.rank_mode = RANK_LATENCY;
+      else if (!strcmp(rk, "throughput")) S.rank_mode = RANK_THROUGHPUT;
+      else if (!strcmp(rk, "size")) S.rank_mode = RANK_SIZE;
+      else { fprintf(stderr, "synth: unknown --rank '%s' (expected latency, throughput, cost, or size)\n", rk); return 2; }
     }
     else if (!strcmp(argv[i], "--rlimit") && i + 1 < argc) { S.frame.rlimit = strtoull(argv[++i], NULL, 0); }
     else if (!strcmp(argv[i], "--no-prove")) { S.no_prove = 1; }
@@ -1332,20 +1387,26 @@ int fm_synth_main(int argc, char **argv) {
 
   if (S.stats) {
     int costed = 0;
-    for (int i = 0; i < S.ncands; i++) if (S.cands[i].cost > 0) costed++;
+    for (int i = 0; i < S.ncands; i++) if (S.cands[i].cost >= 0) costed++;
     fprintf(stderr, "synth: %d tracked regs, %d imms, %d candidate insns (%d costed, %d undetermined)\n",
             S.ntracked, S.nimms, S.ncands, costed, S.ncands - costed);
   }
 
   search_tier1(&S);
-  int best_t1_cost = -1;
-  for (int i = 0; i < S.nsols; i++)
-    if (S.sols[i].cost > 0 && (best_t1_cost < 0 || S.sols[i].cost < best_t1_cost)) best_t1_cost = S.sols[i].cost;
-  /* Run Tier 2 if Tier 1 found too few solutions, OR in cost mode if Tier 1's best cost > 2 (a 2-insn cost=2 may beat it). */
-  int need_t2 = S.nsols < S.limit || (!S.rank_size && S.nsols > 0 && (best_t1_cost < 0 || best_t1_cost > 2));
+  int best_t1_cost = -1, best_t1_uops = -1;
+  for (int i = 0; i < S.nsols; i++) {
+    if (S.sols[i].cost >= 0 && (best_t1_cost < 0 || S.sols[i].cost < best_t1_cost)) best_t1_cost = S.sols[i].cost;
+    if (S.sols[i].uops > 0 && (best_t1_uops < 0 || S.sols[i].uops < best_t1_uops)) best_t1_uops = S.sols[i].uops;
+  }
+  /* Run Tier 2 if Tier 1 found too few solutions, OR if a 2-insn sequence could beat Tier 1's best cost/uops. */
+  int need_t2 = S.nsols < S.limit ||
+                (S.rank_mode == RANK_LATENCY && S.nsols > 0 && (best_t1_cost < 0 || best_t1_cost > 1)) ||
+                (S.rank_mode == RANK_THROUGHPUT && S.nsols > 0 && (best_t1_uops < 0 || best_t1_uops > 2));
   if (need_t2 && S.max_len >= 2) search_tier2(&S);
 
-  qsort(S.sols, (size_t)S.nsols, sizeof *S.sols, S.rank_size ? cmp_sol_size : cmp_sol_cost);
+  qsort(S.sols, (size_t)S.nsols, sizeof *S.sols,
+        S.rank_mode == RANK_SIZE ? cmp_sol_size :
+        (S.rank_mode == RANK_THROUGHPUT ? cmp_sol_throughput : cmp_sol_latency));
 
   if (S.stats) {
     fprintf(stderr, "synth: evals=%llu probes=%d smt=%llu cegis_cex=%llu sols=%d\n",
@@ -1358,7 +1419,12 @@ int fm_synth_main(int argc, char **argv) {
     fprintf(stderr, "synth: no sequence found (max=%d, candidates=%d)\n", S.max_len, S.ncands);
   } else if (S.emit_rule) {
     const Sol *best = &S.sols[0];
-    if (best->cost > 0) printf("@cost %d\n", best->cost);
+    if (best->cost >= 0) {
+      if (best->uops > 1 || (best->cost == 0 && best->uops > 0))
+        printf("@cost %d uops=%d\n", best->cost, best->uops);
+      else
+        printf("@cost %d\n", best->cost);
+    }
     if (!S.no_prove) printf("@proven \"fiatm synth\"\n");
     printf("rule %s\n", S.emit_rule);
     for (int i = 0; i < best->len; i++) printf("  %s\n", S.cands[best->seq[i]].text);
@@ -1368,8 +1434,9 @@ int fm_synth_main(int argc, char **argv) {
     for (int i = 0; i < show; i++) {
       const Sol *sol = &S.sols[i];
       if (show > 1) {
-        if (sol->cost > 0)
-          printf("; solution %d (%d insn, %d bytes, cost=%d%s)\n", i + 1, sol->len, sol->bytes, sol->cost, S.no_prove ? "" : ", proven");
+        if (sol->cost >= 0)
+          printf("; solution %d (%d insn, %d bytes, cost=%d, uops=%d%s)\n",
+                 i + 1, sol->len, sol->bytes, sol->cost, sol->uops, S.no_prove ? "" : ", proven");
         else
           printf("; solution %d (%d insn, %d bytes, cost=undetermined%s)\n", i + 1, sol->len, sol->bytes, S.no_prove ? "" : ", proven");
       }
