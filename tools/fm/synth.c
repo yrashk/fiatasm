@@ -29,6 +29,7 @@
  *      testing a length-d extension runs only ONE fm_exec on state 0. Survivors are verified on
  *      all tests, probed for encodability, and proved with Z3 (feeding SAT counterexamples back
  *      into the test suite). */
+#define _XOPEN_SOURCE 700
 #define _POSIX_C_SOURCE 200809L
 #include "synth.h"
 #include "sim.h"
