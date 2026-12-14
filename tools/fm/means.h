@@ -49,6 +49,7 @@ typedef struct fm_meaning {
 struct fm_rule {
   fm_tok *toks; int ntoks; const char *where, *file, *head;
   fm_pat pat; fm_meaning *meaning;
+  int cost;  /* -1 = undetermined (absent @cost), > 0 = declared @cost N */
 };
 
 typedef struct { const char *name, *cls; u64 v; } fm_reg;

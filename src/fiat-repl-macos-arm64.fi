@@ -7,6 +7,14 @@
 
 ghost repl_build[0] = 1
 include "../lib/lira-a64.fi"
+@says "REPL embeds native ISA libraries in __TEXT, so repl_state in __DATA can exceed adr +-1 MiB"
+rule lea d:reg, t
+| fits(21, t - $)
+    adr d, t
+|
+    adrp d, t
+    add.lo12 d, d, t
+end
 include "../lib/std.fi"
 include "../lib/macho.fi"
 include "repl-state.fi"
