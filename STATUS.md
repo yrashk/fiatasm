@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Direct register allocation](spikes/select/alloc/fused/README.md) (#150) emitted all 8,953 i64 slices at 291–339 ns per slice on first traversal, including allocation. Functions still write every SSA slot. The [next experiments](spikes/select/alloc/fused/ROADMAP.md) start with the whole-function ABI.
+
 [First-use emission](spikes/select/alloc/emit/README.md) (#150) emits executable i64 slices for all 22,259 R8 operations. Size, cost and hybrid modes average 127–193 ns/block on first traversal. LLVM allocation is measured separately. Cost-only selection added 448 bytes on x64 compared with the unpriced control.
 
 [Immediate and DAG experiment](spikes/select/alloc/dag/README.md) (#150) covers 22,259 numbered i64 operations with late constant binding. Warm planning averages 107–180 ns per eligible block. Checking new constants still costs 0.42–1.38 seconds per target on the benchmark corpus.

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. Keep the [direct allocator](spikes/select/alloc/fused/README.md) experimental (#150). Register retention reduced code size on three ISAs. Selecting around live ties saved only 96 additional bytes across the x64 corpus. Revisit after removing mandatory stores for block-local intermediates.
+
 - 2026-12-14. Retain three [experimental selection objectives](spikes/select/alloc/emit/README.md) (#150). Pricing a live destructive input removed 117 of 120 extra x64 moves. Keep the comparison opt-in until more targets expose competing choices and native workloads show a repeatable benefit.
 
 - 2026-12-14. Keep [late binding](spikes/select/alloc/dag/README.md) offline (#150). Sharing reduces text size on all three targets relative to unshared selection, but the first-use cost dominates planning. Revisit after checking parameter families once and measuring native emission on unseen constants.
