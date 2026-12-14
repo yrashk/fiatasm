@@ -14,6 +14,10 @@ int main(int argc, char **argv) {
   char source[65537];
   unsigned char code[M_BYTES];
   MProgram f;
+  /* Compare compact and traced emission outside the timing loop. */
+  FILE *log = tmpfile();
+  if (!log)
+    return 1;
   while (fgets(source, sizeof source, stdin)) {
     size_t len = strlen(source);
     for (size_t i = 0; i < len; i++)
@@ -22,6 +26,13 @@ int main(int argc, char **argv) {
     if (m_parse(source, &f))
       return 1;
     size_t bytes = fm_emit_ranked(&f, (enum MTarget)target, code, NULL, (enum MRank)mode);
+    unsigned char traced[M_BYTES];
+    rewind(log);
+    size_t check = fm_emit_ranked(&f, (enum MTarget)target, traced, log, (enum MRank)mode);
+    if (check != bytes || memcmp(traced, code, bytes)) {
+      fprintf(stderr, "trace changed emitted bytes for %s\n", source);
+      return 1;
+    }
     if (fwrite(code, 1, bytes, out) != bytes)
       return 1;
     printf("%zu", bytes);
@@ -42,5 +53,6 @@ int main(int argc, char **argv) {
     }
     putchar('\n');
   }
+  fclose(log);
   return fclose(out) != 0;
 }

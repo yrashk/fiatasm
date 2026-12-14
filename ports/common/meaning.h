@@ -46,6 +46,10 @@ typedef struct {
   char name[64];
   int argc, slots, len, buffer;
   MInsn code[M_CODE];
+  /* Target-independent facts shared by all emissions of this parsed function. */
+  unsigned char incoming[M_CODE], last[M_VARS + 1];
+  int divides, straight, literal_rhs;
+  uint64_t factors;
 } MProgram;
 typedef struct {
   int start, patch, scope, loop, otherwise;
@@ -312,7 +316,39 @@ static inline int m_parse(const char *src, MProgram *f) {
       }
     }
   }
-  return done ? 0 : line + 1;
+  if (!done)
+    return line + 1;
+  memset(f->incoming, 0, (size_t)f->len);
+  memset(f->last, 0, sizeof f->last);
+  f->straight = 1;
+  f->divides = f->literal_rhs = 0;
+  f->factors = 0;
+  for (int j = 0; j < f->len; j++) {
+    const MInsn *i = f->code + j;
+    if (i->op == M_JMP || i->op == M_JZ) {
+      if (i->dst >= f->len)
+        return i->line;
+      f->incoming[i->dst]++;
+      f->straight = 0;
+    }
+    if (i->op > M_RET)
+      continue;
+    if (i->op <= M_COPY)
+      f->last[i->dst] = (unsigned char)j;
+    if (i->a.id >= 0)
+      f->last[i->a.id] = (unsigned char)j;
+    if (i->op < M_COPY) {
+      f->divides |= i->op == M_DIV || i->op == M_REM;
+      if (i->b.id >= 0)
+        f->last[i->b.id] = (unsigned char)j;
+      else {
+        f->literal_rhs = 1;
+        if (i->op == M_MUL && i->b.n < 64 && i->a.id >= 0)
+          f->factors |= UINT64_C(1) << i->b.n;
+      }
+    }
+  }
+  return 0;
 }
 static inline char *m_read(const char *path) {
   FILE *f = fopen(path, "rb");

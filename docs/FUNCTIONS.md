@@ -58,22 +58,18 @@ The first two commands compile the same multiply by five. Size picks a
 five-byte indexed address calculation. Speed picks a shift and an add
 because the current x64 library charges three cycles for that indexed
 form. In `parallel` another multiply chain determines the estimated finish
-time. A tied four-byte multiply then wins on bytes. Each trace shows the
-path length, work, change in bytes, and acceptance of each alternative.
-A later accepted candidate supersedes an earlier one.
+time. A tied four-byte multiply then wins on bytes.
 
-| `--rank` | Objective to minimize |
+| `--rank` | Local objective |
 |---|---|
-| `speed` (default) | `max(4 * path, work)` |
-| `size` | Encoded bytes of the choices under consideration |
-| `balanced` | Twice the speed score plus bytes |
-| `latency` or `cost` | Estimated critical path |
-| `throughput` | Estimated micro-op count |
+| `speed` (default) | Latency on the critical path, micro-ops elsewhere |
+| `size` | Encoded bytes |
+| `balanced` | Bytes plus eight times latency on the critical path, bytes plus twice the micro-ops elsewhere |
+| `latency` or `cost` | Instruction sequence latency |
+| `throughput` | Micro-op count |
 
-Ties prefer fewer bytes, then less work, then a shorter path. The speed
-estimate assumes four micro-ops per cycle. Balanced values one cycle at
-eight bytes when latency dominates. These are portable heuristics.
-Size and balanced also omit the extra grouped x64 cursor loop.
+Ties prefer fewer bytes, then less work, then lower latency. Size and
+balanced also omit the extra grouped x64 cursor loop.
 
 [The generator](../tools/function_costs.py) enumerates shifts and shifted
 adds with optional register operations, and indexed x64 addresses. It
@@ -81,25 +77,43 @@ observes concrete outputs, then checks the candidate result against
 64-bit multiplication in Z3. The input library supplies the semantics
 and `@cost` weights. The generator retains one chain per matched constant
 from 2 through 63 and a separate indexed alternative where available.
-It checks the register layouts against Fiat probes. The ABI allows
-condition flags to change. The proof covers the local value expression.
-Allocation, register substitution, control flow and final bytes still
-rely on differential tests.
+It checks register layouts against Fiat probes. The ABI allows condition
+flags to change. The proof covers the local value expression. Allocation,
+register substitution, control flow and final bytes rely on differential
+tests.
 
-The C emitter looks up alternatives after assigning registers. It skips
-spilled operands and unsafe scratch aliases. It greedily re-scores at
-most eight eligible sites in source order. Remaining sites use ordinary
-lowering. Functions without matches bypass scoring. There is no online
-solver, assembler or profiling step.
+Offline ranking includes the copies needed for a destructive destination
+and one independent literal setup operation for a small register multiply
+on AArch64 and RV64IM. Each target, multiplier and destination tie has a
+packed row of two-bit choices. Traces show the record, tie, rank index and
+choice. Indices 0 through 4 follow the table above. Indices 5 and 6 are
+the independent cases for speed and balanced.
 
-The estimate propagates register ready times, scans forward arms in
-source order and replays each backward edge once to approximate loop
-dependencies. It counts the bytes of each choice once. It includes tied
-copies and small literal setup at those sites. Other arithmetic uses
-register-form weights, shifts share the left-shift weight, and comparisons,
-loads and divides use unit estimates. Branches, stores, spill traffic,
-flag dependencies and execution ports have no separate model. The score
-does not predict exact cycles or guarantee a globally optimal function.
+Parsing records predecessor counts, last uses and operand facts once
+per function. This analysis is included in parse-plus-emit measurements.
+Each emission still allocates registers, selects instructions, writes
+bytes and fixes branches. It skips spilled operands and unsafe scratch
+aliases. The first 32 eligible records get a bit each, in source order.
+Remaining records use ordinary lowering. Unmatched functions skip planning.
+
+Only speed and balanced compute arrival times. One forward scan propagates
+the later operand time plus operation latency. Equal arrivals intersect
+the two masks because shortening just one arm cannot shorten the join.
+The trace reports the final path length, work and mask. When estimated
+work reaches four micro-ops per critical-path cycle, all choices use the
+independent objective. A backward edge replays its body once, without
+recursively unrolling nested loops. There is no per-candidate traversal.
+
+This is a static approximation. It uses the original graph, scans forward
+arms in source order and does not update downstream slack after selection.
+Shifts share the left-shift weight. Comparisons, loads and divides use
+unit estimates. Branches, stores, spill traffic, flag dependencies and
+execution ports have no separate model.
+
+Scalar functions of at most 32 records with register homes and no division
+use a compact emission loop. The traced path always uses the general loop.
+The batch harness compares both outputs before timing. No emitted bytes
+are cached across calls.
 
 ## Language contract
 

@@ -17,6 +17,53 @@ def cost(lib, stmt):
     return int(m[1]), int(m[2] or 1)
 
 
+def preferences(arch, costs, best, indexed):
+    """Pack two bits per objective, once for each allocation and path class."""
+    print(f"    0x{sum(1<<n for n in best):x}ULL,")
+    print("    {")
+    for n, ((lat, work, op, *rest), _) in sorted(best.items()):
+        row = []
+        for tied in [False, True]:
+            x86 = arch == "x64"
+            copies = int(x86 and not tied)
+            ml, mu = costs[7]
+            base = (
+                costs[2][0] + copies * ml,
+                costs[2][1] + (1 if not x86 else copies * mu),
+                4 + 3 * copies if x86 else 8,
+            )
+            if x86 and tied and op >= 0:
+                copies = 2
+            chain = (
+                lat + copies * ml,
+                work + copies * mu,
+                4 + 3 * copies + ((3 if x86 else 4) if op >= 0 else 0),
+            )
+            candidates = [base, chain]
+            if n in indexed and not tied:
+                candidates.append((*indexed[n], 5))
+
+            def rank(idx):
+                latency, uops, size = candidates[idx]
+                # Critical, size, balanced critical, latency, throughput,
+                # independent (path hidden), balanced independent.
+                values = [
+                    4 * latency,
+                    size,
+                    8 * latency + size,
+                    latency,
+                    uops,
+                    uops,
+                    2 * uops + size,
+                ]
+                return [(v, size, uops, latency, idx) for v in values]
+
+            choices = [min(opts)[-1] for opts in zip(*map(rank, range(len(candidates))))]
+            row.append(sum(choice << (2 * k) for k, choice in enumerate(choices)))
+        print(f"      [{n}] = {{0x{row[0]:x},0x{row[1]:x}}},")
+    print("    },")
+
+
 def generate(arch):
     lib = means.Lib(f"lib/{arch}.fi")
     x86 = arch == "x64"
@@ -129,6 +176,7 @@ def generate(arch):
     for n, ((lat, uops, op, kind, k, bits), seq) in sorted(best.items()):
         print(f"      [{n}] = {{{lat},{uops},{k},{op+1},0x{bits:x}u}}, /* {'; '.join(seq)} */")
     print("    },")
+    indexed = {}
     if x86:
         # Search the legal SIB family with both indices bound to the input.
         # Verify all usable register encodings, including r12 as index.
@@ -165,11 +213,12 @@ def generate(arch):
             n = vm.R["reg"][dst]
             term = st.term(st.get("reg", dst))
             if n in best and equivalent([(term, f"(bvmul init_r{src} {means.bv(n)})")])[0]:
-                lat, uops = cost(lib, stmt)
+                lat, uops = indexed[n] = cost(lib, stmt)
                 print(f"      [{n}] = {{{lat},{uops},0,0,0x{base:x}u}}, /* {stmt} */")
         print("    },")
     else:
         print("    {{0}},")
+    preferences(arch, costs, best, indexed)
     print("  },")
 
 

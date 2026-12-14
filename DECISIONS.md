@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Precompute rank choices](docs/FUNCTIONS.md#ranking-a-function) (#150). Disabling rescoring alone left most scalar functions unchanged. Share last-use and edge information across targets, propagate critical-site masks once, and use compact emission for register-resident leaves. Keep the traced emitter as a byte oracle. Revisit fixed path classification if correlated rewrites on independent paths cause measured regressions.
+
 - 2026-12-14. [Rank after allocation](docs/FUNCTIONS.md#ranking-a-function) (#150). An isolated latency estimate missed copies and independent work. Compare bounded alternatives using ready times and micro-ops from the existing cost annotations. The x64 rolling loop still loses to Clang. Revisit the four-wide assumption and copy penalty with native dependency-chain measurements.
 
 - 2026-12-14. Extend `@cost N` backward-compatibly to `@cost <lat> [uops=<U>]` (`#150`), keeping bare `@cost N` as shorthand for `lat=N, uops=1` and allowing `@cost 0 uops=1` for rename-eliminated `mov` on x86-64/AArch64. `tools/annotate_costs.py` extracts `#uOps` alongside `Latency` from `llvm-mca` (253 multi-uop rules across `lib/x64.fi` and `lib/gen/{x64,a64}-ext.fi`), `fiatm synth` supports `--rank latency|throughput|size` (with `cost` alias for `latency`), `tools/cost_check.py` adds 4-way independent native throughput loops (`imul` parallel `0.424 ns` < serial `1.362 ns`; 1-uop `add` `0.156 ns` < 3-uop `xchg` `0.429 ns`), and `tests/query/cases.txt` verifies byte-identical `notes @cost` handling across all five ports. Revisit per-instruction port pressure or pair-fusion rules only if real-kernel profiling shows scalar `(lat, uops)` is insufficient.

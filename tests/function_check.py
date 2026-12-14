@@ -279,3 +279,19 @@ with tempfile.TemporaryDirectory() as td:
         run(["build/fiatm", "synth", "--target", "x64", source, "--rank", "invalid"]).returncode
         == 2
     )
+
+    # Both arms arrive together. Shortening only one cannot shorten their join.
+    source.write_text(program("a=x*5\nb=y*5\nreturn a+b", "x:u64,y:u64"))
+    cmd = ["build/fiatm", "synth", "--target", "x64", source, "--trace", "--rank"]
+    equal = run([*cmd, "speed"])
+    assert not equal.returncode and b"critical mask 00000000" in equal.stderr
+    assert equal.stderr.count(b"use chain") == 0
+    for mode in ("size", "latency", "throughput"):
+        direct = run([*cmd, mode])
+        assert not direct.returncode and b"critical mask" not in direct.stderr
+    # A fixed-width mask must handle the final bit, then fall back safely.
+    source.write_text(program("x=x*5\n" * 33 + "return x"))
+    many = run([*cmd, "speed"])
+    assert not many.returncode and b"critical mask ffffffff" in many.stderr
+    assert b"budget exhausted at record 32" in many.stderr
+    assert many.stderr.count(b"use chain") == 32

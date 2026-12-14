@@ -10,6 +10,82 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R16. Bounded ranking and scalar emission
+
+The same 20 scalar programs were compiled with R15 (`52077d7`) and
+R16 on a Xeon Platinum 8573C Linux VM. The paired harness alternates
+which checkout runs first. For each function it takes the median of
+four batches of 6,000 calls, then the median across functions. It
+checks repeated output for byte stability. The new batch driver also
+compares traced and untraced bytes outside the timed loop.
+
+```sh
+git worktree add --detach ../r15 52077d7
+taskset -c 4 python3 benchmarks/meaning/paired.py ../r15 --repeat 6000 >paired.csv
+taskset -c 4 python3 benchmarks/meaning/paired.py ../r15 --repeat 6000 --cc cc --opt=-O2 --speed-only >gcc.csv
+```
+
+Use a CPU available to your process. The following medians are in ns
+for the default speed objective. Each pair is R15 → R16. Both emitter
+builds in the first table used Clang 19 -O3. Parsing includes the new
+target-independent analysis. Emission includes register allocation,
+selection, branch patching and writing the bytes on every iteration.
+
+| Target | Original 17 | Three ranking cases | All 20 | Parse + emit |
+|---|---:|---:|---:|---:|
+| x64 | 128.5 → 56.5 | 248.0 → 89.6 | 133.1 → 56.6 | 1112.1 → 907.9 |
+| a64 | 107.7 → 45.1 | 121.2 → 64.8 | 112.8 → 49.3 | 1060.1 → 899.8 |
+| rv64im | 106.8 → 41.5 | 165.5 → 76.5 | 111.5 → 48.2 | 1000.1 → 980.2 |
+
+GCC 14 -O2 also met the 100 ns target across the 20 functions. Its
+medians were 132.3 → 59.5, 111.1 → 82.2 and 107.4 → 60.0 ns respectively.
+For just the three ranking cases GCC took 129.7, 118.0 and 114.2 ns.
+Individual functions can still exceed 100 ns. Front-end work accounts
+for most of the elapsed time when compiling from text.
+
+### Where time went
+
+In a separate Clang -O3 experiment, bypassing the R15 planner took the
+three ranking cases from 226 to 158 ns on x64, 125 to 88 on a64 and
+279 to 173 on rv64im. This also changed the selected code. The all-20
+medians with planning disabled were 138, 96 and 137 ns. The original
+17 rarely enter the planner. Forcing R16 through general emission took
+111, 92 and 129 ns across the 20. Restoring compact emission took 60,
+50 and 76 ns in the same experiment. Each experiment used four batches
+of 30,000 emissions. These are comparisons of builds, not additive
+cycle costs. Machine load and compiler layout affect the measurements.
+
+### Generated code
+
+The execution harness used Clang -O2 as a reference. Run
+`benchmarks/meaning/run.py --count 300 --repeat 100 --rank MODE` with
+Python on each checkout for runtime and size. Use the paired harness
+above for compiler timings. Times below are geometric means of native
+x64 execution time divided by Clang's time. AArch64 and RV64IM ran
+under QEMU for correctness. Byte counts are sums for the 20 functions.
+
+| Mode | x64 bytes | a64 bytes | rv64im bytes | x64 scalar time | x64 buffer time |
+|---|---:|---:|---:|---:|---:|
+| speed | 416 | 440 | 496 | 1.590× | 1.000× |
+| size | 402 | 440 | 496 | 1.642× | 1.043× |
+| balanced | 407 | 440 | 496 | 1.538× | 1.104× |
+| latency | 425 | 440 | 496 | 1.677× | 1.060× |
+| throughput | 402 | 440 | 496 | 1.883× | 1.008× |
+| Clang | 804 | 596 | 552 | 1.000× | 1.000× |
+
+Speed mode without `sum` still took 1.544× on x64. Seven of 300
+scalar outputs changed relative to R15. The RV64IM `parallel` choice
+changed in every mode. On x64, balanced `rolling` lost nine bytes and
+latency `parallel` gained nine. Speed mode x64 bytes were identical.
+
+All 30 buffer outputs matched R15 exactly. The buffer command used
+`buffers.py --count 200 --trials 7 --repeat 100 --rank MODE`. The three
+speed runs measured 0.975×, 1.032× and 1.000×. The table uses their
+median. Other modes have one run each. Identical bytes can yield
+different timings. At 4096 bytes, XXH64 took about 348 ns on both
+compilers, while XOR took 109 ns versus Clang's 90 ns. The main benefit
+of R16 is compiler speed.
+
 ## R15. Ranking after register allocation
 
 The scalar harness now includes [scale](../../examples/meaning/scale.meaning),

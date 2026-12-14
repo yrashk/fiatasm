@@ -35,14 +35,20 @@ typedef struct {
   int hotreg[4];
 } Emit;
 static void byte(Emit *e, unsigned v) { *e->p++ = (Byte)v; }
-static void word(Emit *e, uint32_t v) {
-  for (int j = 0; j < 4; j++, v >>= 8)
-    byte(e, v);
+static inline void word(Emit *e, uint32_t v) {
+  Byte *out = e->p;
+  out[0] = (Byte)v;
+  out[1] = (Byte)(v >> 8);
+  out[2] = (Byte)(v >> 16);
+  out[3] = (Byte)(v >> 24);
+  e->p = out + 4;
 }
-static void rr(Emit *e, unsigned op, int d, int s) {
-  byte(e, 0x48 | (s >> 3) << 2 | (d >> 3));
-  byte(e, op);
-  byte(e, 0xc0 | (s & 7) << 3 | (d & 7));
+static inline void rr(Emit *e, unsigned op, int d, int s) {
+  Byte *p = e->p;
+  p[0] = 0x48 | (s >> 3) << 2 | (d >> 3);
+  p[1] = op;
+  p[2] = 0xc0 | (s & 7) << 3 | (d & 7);
+  e->p = p + 3;
 }
 static void mov(Emit *e, int d, int s) {
   if (d == s)
@@ -63,27 +69,16 @@ static void allocate(Emit *e, const MProgram *f) {
                                   {10, 11, 12, 13, 14, 15, 16, 17, 7, 28, 29, 30, 31}};
   int cap = e->t == MX ? 6 : 13;
   e->regs[M_VARS] = e->t == MX ? 0 : e->t == MA ? 8 : 5;
-  for (int i = 0; i < f->slots; i++)
-    e->regs[i] = i < cap ? bank[e->t][i] : -1;
+  memcpy(e->regs, bank[e->t], (size_t)cap * sizeof(int));
+  for (int i = cap; i < f->slots; i++)
+    e->regs[i] = -1;
   int spills = f->slots > cap ? f->slots - cap : 0;
-  if (!f->buffer && (spills || (e->t == MX && f->slots > f->argc))) {
+  if (f->straight && !f->buffer && (spills || (e->t == MX && f->slots > f->argc))) {
     /* With no literal RHS and no spills, r10 is never needed by source().
      * If the enlarged bank overflows, retry with the scratch reserved. */
-    int borrow = e->t == MX && spills;
-    int last[M_VARS + 1] = {0}, until[13] = {0};
-    for (int j = 0; j < f->len; j++) {
-      const MInsn *i = &f->code[j];
-      if (i->op == M_JZ || i->op == M_JMP)
-        goto finish;
-      if (i->op < M_COPY && i->b.id < 0)
-        borrow = 0;
-      if (i->op != M_RET)
-        last[i->dst] = j;
-      if (i->a.id >= 0)
-        last[i->a.id] = j;
-      if (i->op < M_COPY && i->b.id >= 0)
-        last[i->b.id] = j;
-    }
+    int borrow = e->t == MX && spills && !f->literal_rhs;
+    const Byte *last = f->last;
+    int until[13];
   retry:
     for (int k = 0; k < 13; k++)
       until[k] = 0;
@@ -120,7 +115,6 @@ static void allocate(Emit *e, const MProgram *f) {
       next++;
     }
   }
-finish:
   /* Stack slots use lexical indices so spilled homes are stable at joins. */
   e->frame = spills ? ((f->slots - 6) * 8 + 15) & ~15 : 0;
 }
@@ -275,7 +269,7 @@ static void shift(Emit *e, int d, int a, int left, uint64_t k) {
   else
     word(e, (left ? 0x1013 : 0x5013) | (k << 20) | (a << 15) | (d << 7));
 }
-static int fold_immediate(Emit *e, const MInsn *i, int d, int a, FILE *trace) {
+static inline int fold_immediate(Emit *e, const MInsn *i, int d, int a, FILE *trace) {
   if (i->op > M_XOR || i->b.id >= 0 || i->b.n >= 64)
     return 0;
   unsigned k = (unsigned)i->b.n;
@@ -333,6 +327,22 @@ static int rhs(Emit *e, const MInsn *i) {
   }
   return source(e, i->b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
 }
+static inline void alu(Emit *e, int op, int d, int a, int b) {
+  const Pattern *p = &patterns[e->t][op];
+  uint32_t bits = p->base;
+  if (e->t == MX) {
+    bits |= ((uint32_t)(d & 7) << p->dst) | ((uint32_t)(d >> 3) << p->lhs);
+    bits |= ((uint32_t)(b & 7) << p->rhs) | ((uint32_t)(b >> 3) << p->extension);
+    if (p->width == 3) {
+      byte(e, bits);
+      byte(e, bits >> 8);
+      byte(e, bits >> 16);
+    } else
+      word(e, bits);
+  } else {
+    word(e, bits | ((uint32_t)d << p->dst) | ((uint32_t)a << p->lhs) | ((uint32_t)b << p->rhs));
+  }
+}
 static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
   int tmp = home(e, M_VARS), dst = home(e, i->dst), d = e->t == MX || dst < 0 ? tmp : dst;
   int a = source(e, i->a, tmp), op = i->op;
@@ -356,17 +366,7 @@ static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
     else if (!fold_immediate(e, i, d, a, trace)) {
       int b = rhs(e, i);
       if (op <= M_XOR) {
-        const Pattern *p = &patterns[e->t][op];
-        uint32_t bits = p->base;
-        if (e->t == MX) {
-          bits |= ((uint32_t)(d & 7) << p->dst) | ((uint32_t)(d >> 3) << p->lhs);
-          bits |= ((uint32_t)(b & 7) << p->rhs) | ((uint32_t)(b >> 3) << p->extension);
-          for (int j = 0; j < p->width; j++, bits >>= 8)
-            byte(e, bits);
-        } else {
-          word(e,
-               bits | ((uint32_t)d << p->dst) | ((uint32_t)a << p->lhs) | ((uint32_t)b << p->rhs));
-        }
+        alu(e, op, d, a, b);
       } else if (op == M_DIV || op == M_REM)
         divide(e, d, a, b, op == M_REM, nonzero);
       else
@@ -405,32 +405,8 @@ typedef struct {
   enum Fixup kind;
   uint32_t bits;
 } Jump;
-static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trace) {
-  int cond = i->op == M_JZ;
-  int op = M_NE, a = 0, b = 0, test = 1, imm = 0;
-  Edge edge = {0, 0};
-  if (cond) {
-    MValue value = i->a;
-    if (value.id == M_VARS && predicate(i - 1)) {
-      op = i[-1].op;
-      value = i[-1].a;
-      test = zero_test(i - 1);
-      imm = !test && i[-1].b.id < 0 && i[-1].b.n <= 127 && e->t != MR;
-      if (imm)
-        b = (int)i[-1].b.n;
-      else if (!test)
-        b = source(e, i[-1].b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
-      if (trace)
-        fprintf(trace, "  fused comparison with false edge\n");
-    }
-    a = source(e, value, home(e, M_VARS));
-    edge = false_edge[e->t][op - M_EQ];
-    if (edge.swap) {
-      int temp = a;
-      a = b;
-      b = temp;
-    }
-  }
+static inline Jump encode_branch(Emit *e, const MInsn *i, int j, const int *offset, int cond,
+                                 int op, int a, int b, int test, int imm, Edge edge) {
   Jump jump = {0, i->dst, REL32, 0};
   if (e->t == MX) {
     if (imm) {
@@ -487,6 +463,34 @@ static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trac
   jump.where = (int)(e->p - e->base);
   e->p += jump.kind == REL8 ? 1 : 4;
   return jump;
+}
+static Jump branch(Emit *e, const MInsn *i, int j, const int *offset, FILE *trace) {
+  int cond = i->op == M_JZ;
+  int op = M_NE, a = 0, b = 0, test = 1, imm = 0;
+  Edge edge = {0, 0};
+  if (cond) {
+    MValue value = i->a;
+    if (value.id == M_VARS && predicate(i - 1)) {
+      op = i[-1].op;
+      value = i[-1].a;
+      test = zero_test(i - 1);
+      imm = !test && i[-1].b.id < 0 && i[-1].b.n <= 127 && e->t != MR;
+      if (imm)
+        b = (int)i[-1].b.n;
+      else if (!test)
+        b = source(e, i[-1].b, e->t == MX ? 10 : e->t == MA ? 9 : 6);
+      if (trace)
+        fprintf(trace, "  fused comparison with false edge\n");
+    }
+    a = source(e, value, home(e, M_VARS));
+    edge = false_edge[e->t][op - M_EQ];
+    if (edge.swap) {
+      int temp = a;
+      a = b;
+      b = temp;
+    }
+  }
+  return encode_branch(e, i, j, offset, cond, op, a, b, test, imm, edge);
 }
 static void patch(Emit *e, Jump jump, const int *offset) {
   uint32_t d = (uint32_t)(offset[jump.dest] - jump.where);
@@ -935,6 +939,8 @@ typedef struct {
 typedef struct {
   Weight op[8];
   Cover mul[64], lea[10];
+  uint64_t factors;
+  uint16_t rank[64][2]; /* two bits per objective, indexed by factor and register tie */
 } Model;
 static const Model models[] = {
 #include "function_costs.h"
@@ -973,17 +979,22 @@ static void expand(Emit *e, const MInsn *i, const Cover *c) {
   }
 }
 
+/* Track the alternatives common to all longest dependency chains.
+ * At equal arrival times shortening only one arm cannot shorten the join.
+ * Loop replay propagates carried values once, independently of site count. */
 typedef struct {
-  int path, work, bytes;
-} Score;
-static int greater(int a, int b) { return a > b ? a : b; }
-/* Static dataflow estimate, never a legality check. Replay one extra
- * iteration per backedge with the previous ready times. Count bytes
- * only once. Forward arms are conservatively scanned in source order. */
-static Score score(Emit *e, const MProgram *f, const Byte *use) {
-  int ready[M_VARS + 1] = {0}, limit = -1;
-  Score s = {0};
-  const Weight *w = models[e->t].op;
+  unsigned time;
+  uint32_t sites;
+} Arrival;
+static Arrival join(Arrival a, Arrival b) {
+  if (a.time == b.time)
+    a.sites &= b.sites;
+  return a.time >= b.time ? a : b;
+}
+static uint32_t critical(const Model *m, const MProgram *f, const Byte *index, FILE *trace) {
+  Arrival ready[M_VARS + 1] = {{0}}, end = {0}, zero = {0};
+  int limit = -1;
+  unsigned work = 0;
   for (int j = 0; j < f->len; j++) {
     const MInsn *i = f->code + j;
     if (i->op == M_JMP && i->dst < j && limit < 0) {
@@ -997,98 +1008,136 @@ static Score score(Emit *e, const MProgram *f, const Byte *use) {
       continue;
     int a = i->op == M_LOAD ? 0 : i->a.id;
     int b = i->op < M_COPY ? i->b.id : -1;
-    int start = greater(a < 0 ? 0 : ready[a], b < 0 ? 0 : ready[b]);
-    Weight wt = i->op <= M_XOR                     ? w[i->op]
-                : i->op == M_COPY                  ? w[7]
-                : i->op == M_SHL || i->op == M_SHR ? w[6]
-                                                   : (Weight){1, 1};
-    const Cover *c = alternative(e, i);
-    if (c) {
-      int tie = home(e, a) == home(e, i->dst);
-      int bytes;
-      if (use[j] == 2) {
-        const Cover *lea = &models[MX].lea[i->b.n];
-        wt = (Weight){lea->latency, lea->uops};
-        bytes = 5;
-      } else if (use[j]) {
-        int copies = e->t == MX ? (tie ? (c->tail ? 2 : 0) : 1) : 0;
-        wt.latency = c->latency + copies * w[7].latency;
-        wt.uops = c->uops + copies * w[7].uops;
-        bytes = 4 + (c->tail ? patterns[e->t][c->tail - 1].width : 0) + 3 * copies;
-      } else if (e->t == MX) {
-        bytes = 4 + (tie ? 0 : 3);
-        if (!tie) {
-          wt.uops += w[7].uops;
-          wt.latency += w[7].latency;
-        }
-      } else {
-        /* One independent small literal followed by a register multiply. */
-        start = greater(start, 1);
-        wt.uops++;
-        bytes = 8;
-      }
-      if (limit < 0)
-        s.bytes += bytes;
-    }
-    ready[i->dst] = start + wt.latency;
-    s.path = greater(s.path, ready[i->dst]);
-    s.work += wt.uops;
+    Arrival v = a < 0 ? zero : ready[a];
+    if (b >= 0)
+      v = join(v, ready[b]);
+    Weight w = i->op <= M_XOR                     ? m->op[i->op]
+               : i->op == M_COPY                  ? m->op[7]
+               : i->op == M_SHL || i->op == M_SHR ? m->op[6]
+                                                  : (Weight){1, 1};
+    if (index[j])
+      v.sites |= UINT32_C(1) << (index[j] - 1);
+    v.time += w.latency;
+    work += w.uops;
+    ready[i->dst] = v;
+    end = join(end, v);
   }
-  return s;
-}
-static int objective(Score s, enum MRank mode) {
-  int speed = greater(4 * s.path, s.work);
-  switch (mode) {
-  case MF_SIZE:
-    return s.bytes;
-  case MF_LATENCY:
-    return s.path;
-  case MF_THROUGHPUT:
-    return s.work;
-  case MF_BALANCED:
-    return 2 * speed + s.bytes;
-  default:
-    return speed;
-  }
+  if (trace)
+    fprintf(trace, "  path %u work %u critical mask %08x\n", end.time, work, end.sites);
+  return 4 * end.time > work ? end.sites : 0;
 }
 static void plan(Emit *e, const MProgram *f, enum MRank mode, Byte *use, FILE *trace) {
+  const Model *m = &models[e->t];
+  Byte sites[32];
+  int count = 0;
   memset(use, 0, (size_t)f->len);
-  Score now = score(e, f, use);
-  int budget = 8;
   for (int j = 0; j < f->len; j++) {
-    const MInsn *i = f->code + j;
-    const Cover *c = alternative(e, i);
-    if (!c)
+    if (!alternative(e, f->code + j))
       continue;
-    /* Bound the number of rescans, including adversarial programs. */
-    if (!budget--) {
+    if (count == 32) {
       if (trace)
-        fprintf(trace, "  cover search budget exhausted at record %d\n", j);
+        fprintf(trace, "  cover budget exhausted at record %d\n", j);
       break;
     }
-    int sib = e->t == MX && i->b.n < 10 && models[MX].lea[i->b.n].seed &&
-              home(e, i->a.id) != home(e, i->dst);
-    for (int option = 1; option <= 1 + sib; option++) {
-      Byte saved_choice = use[j];
-      use[j] = option;
-      Score next = score(e, f, use);
-      int diff = objective(next, mode) - objective(now, mode);
-      int take =
-          diff < 0 ||
-          (!diff && (next.bytes < now.bytes ||
-                     (next.bytes == now.bytes &&
-                      (next.work < now.work || (next.work == now.work && next.path < now.path)))));
-      if (trace)
-        fprintf(trace, "  record %d path %d->%d work %d->%d bytes %+d %s %s shift=%d tail=%d\n", j,
-                now.path, next.path, now.work, next.work, next.bytes - now.bytes,
-                take ? "use" : "skip", option == 2 ? "lea" : "chain", option == 2 ? 0 : c->shift,
-                option == 2 ? 0 : c->tail);
-      if (take)
-        now = next;
-      else
-        use[j] = saved_choice;
+    sites[count] = j;
+    use[j] = ++count;
+  }
+  uint32_t path =
+      count && (mode == MF_SPEED || mode == MF_BALANCED) ? critical(m, f, use, trace) : 0;
+  for (int k = 0; k < count; k++) {
+    int j = sites[k];
+    const MInsn *i = f->code + j;
+    int tied = home(e, i->a.id) == home(e, i->dst);
+    int rank = mode;
+    if (!((path >> k) & 1)) {
+      if (mode == MF_SPEED)
+        rank = 5;
+      if (mode == MF_BALANCED)
+        rank = 6;
+    }
+    use[j] = (m->rank[i->b.n][tied] >> (rank * 2)) & 3;
+    if (trace)
+      fprintf(trace, "  record %d tied %d rank %d %s\n", j, tied, rank,
+              use[j] == 2 ? "use lea"
+              : use[j]    ? "use chain"
+                          : "skip chain");
+  }
+}
+
+static inline void ret_insn(Emit *e) {
+  if (e->t == MX)
+    byte(e, 0xc3);
+  else
+    word(e, e->t == MA ? 0xd65f03c0u : 0x8067);
+}
+/* Leaf functions with register homes need no prologue, frame, memory
+ * planner or spill handling. Keep the scratch and encoding rules shared. */
+static size_t leaf(Emit *e, const MProgram *f, const Byte *use) {
+  int offsets[32], nj = 0;
+  Jump jumps[32];
+  const Byte *in = f->incoming;
+  int n = f->len;
+  for (int j = 0; j < n; j++) {
+    const MInsn *i = f->code + j;
+    int op = i->op;
+    if (in[j])
+      offsets[j] = (int)(e->p - e->base);
+    int r = -1;
+    if (op <= M_XOR) {
+      if (e->t == MA && n - j == 3 && fusion(e, i, 3, in + j)) {
+        r = 0;
+      } else if (use && use[j]) {
+        expand(e, i, use[j] == 2 ? &models[MX].lea[i->b.n] : alternative(e, i));
+        continue;
+      } else if (i->a.id >= 0) {
+        int a = home(e, i->a.id), d = home(e, i->dst);
+        if (i->b.id >= 0) {
+          int b = home(e, i->b.id);
+          if (e->t != MX || b != d || a == d) {
+            if (e->t == MX && a != d)
+              mov(e, d, a);
+            alu(e, op, d, a, b);
+            continue;
+          }
+        } else if ((e->t != MX || a == d) && fold_immediate(e, i, d, a, NULL))
+          continue;
+      }
+    } else if (op == M_JZ || op == M_JMP) {
+      if (op == M_JMP) {
+        if (!j || i[-1].op != M_RET || in[j])
+          jumps[nj++] = encode_branch(e, i, j, offsets, 0, M_NE, 0, 0, 1, 0, (Edge){0, 0});
+      } else if (i->a.id >= 0 && i->a.id != M_VARS) {
+        Edge edge = false_edge[e->t][M_NE - M_EQ];
+        int a = home(e, i->a.id);
+        jumps[nj++] = encode_branch(e, i, j, offsets, 1, M_NE, edge.swap ? 0 : a, edge.swap ? a : 0,
+                                    1, 0, edge);
+      } else
+        jumps[nj++] = branch(e, i, j, offsets, NULL);
+      continue;
+    } else if (op == M_RET) {
+      r = source(e, i->a, home(e, M_VARS));
+    } else if (predicate(i)) {
+      if (!selection(e, i, n - j, j, in + j))
+        continue;
+      r = home(e, M_VARS);
+    } else if (op == M_SHL && e->t == MX && f->straight && n - j >= 4 &&
+               paired(e, i, n - j, NULL, 0)) {
+      j += 2;
+      continue;
+    }
+    if (r < 0) {
+      expression(e, i, 0, NULL);
+    } else {
+      mov(e, e->t == MR ? 10 : 0, r);
+      ret_insn(e);
+      if (op != M_RET)
+        break;
     }
   }
+  size_t size = (size_t)(e->p - e->base);
+  for (int k = 0; k < nj; k++)
+    patch(e, jumps[k], offsets);
+  return size;
 }
 
 size_t fm_emit_function(const MProgram *f, enum MTarget target, Byte *out, FILE *trace) {
@@ -1103,17 +1152,9 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
   allocate(&e, f);
   int offset[M_CODE], nj = 0;
   Jump jumps[M_CODE];
-  Byte incoming[M_CODE] = {0};
-  int divides = 0, straight = 1, choices = 0;
-  for (int j = 0; j < f->len; j++) {
-    const MInsn *i = &f->code[j];
-    choices |= i->op == M_MUL && i->b.id < 0 && i->b.n < 64 && models[target].mul[i->b.n].shift;
-    divides |= i->op == M_DIV || i->op == M_REM;
-    if (i->op == M_JMP || i->op == M_JZ) {
-      incoming[i->dst]++;
-      straight = 0;
-    }
-  }
+  const Byte *incoming = f->incoming;
+  int divides = f->divides, straight = f->straight,
+      choices = (f->factors & models[target].factors) != 0;
   if (target == MX && !divides)
     for (int v = 0; v < f->slots; v++)
       if (e.regs[v] == 11)
@@ -1134,6 +1175,8 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
       e.free_regs &= ~(1u << e.regs[v]);
     e.end = f->code + f->len;
   }
+  if (!trace && !f->buffer && !e.frame && !divides && f->len <= 32)
+    return leaf(&e, f, choices ? use : NULL);
   if (trace) {
     fprintf(trace, "%s args %d frame %d bytes\n", f->name, f->argc, e.frame + 8 * e.nsaved);
     if (f->buffer)
@@ -1226,10 +1269,7 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
       adjust(&e, 0);
       if (target == MX)
         save_regs(&e, 1);
-      if (target == MX)
-        byte(&e, 0xc3);
-      else
-        word(&e, target == MA ? 0xd65f03c0u : 0x8067);
+      ret_insn(&e);
     } else if (i->op == M_JZ || i->op == M_JMP) {
       jumps[nj++] = branch(&e, i, j, offset, trace);
     } else {

@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Bounded ranking](benchmarks/meaning/README.md#r16-bounded-ranking-and-scalar-emission) (#150) selects verified alternatives using precomputed rank tables and a dependency scan. Median emission from parsed input fell below 100 ns for each target on the 20-function suite. Compiling from text and native scalar runtime remain separate costs.
+
 [Function ranking](docs/FUNCTIONS.md#ranking-a-function) (#150) uses generated latency and micro-op weights after allocation. The first alternatives cover small constant multiplications. The [measurements](benchmarks/meaning/README.md) include code size, emission time and native runtime limitations.
 
 [Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. Multiple ranges and general pointer arithmetic remain unsupported.
