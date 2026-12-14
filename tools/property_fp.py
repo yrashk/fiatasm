@@ -12,13 +12,13 @@ MASK = (1 << 64) - 1
 
 
 def number(w, bits):
-    return struct.unpack('<f' if w == 32 else '<d', (bits & ((1 << w)-1)).to_bytes(w//8, 'little'))[0]
+    return struct.unpack({16:'<e',32:'<f',64:'<d'}[w], (bits & ((1 << w)-1)).to_bytes(w//8, 'little'))[0]
 
 
 def canonical(w, bits):
     if not math.isnan(number(w, bits)):
         return bits
-    return ((bits >> w) << w) | (0x7fc00000 if w == 32 else 0x7ff8000000000000)
+    return ((bits >> w) << w) | ({16:0x7e00,32:0x7fc00000,64:0x7ff8000000000000}[w])
 
 
 def as_bits(w, term):
@@ -31,8 +31,8 @@ def as_bits(w, term):
 @lru_cache(maxsize=4096)
 def evaluate(op, w, *args):
     import z3
-    if w not in (32, 64):
-        raise ValueError('expected binary32 or binary64')
+    if w not in (16, 32, 64):
+        raise ValueError('expected binary16, binary32 or binary64')
     if op == 'canon':
         return canonical(w, args[0])
     if op == 'class':
@@ -40,25 +40,25 @@ def evaluate(op, w, *args):
         x = number(w, bits)
         sign = bits >> (w-1)
         if math.isnan(x):
-            return 512 if bits & (1 << (22 if w == 32 else 51)) else 256
+            return 512 if bits & (1 << ({16:9,32:22,64:51}[w])) else 256
         if math.isinf(x):
             return 1 if sign else 128
         if not x:
             return 8 if sign else 16
-        if abs(x) < 2.0 ** (-126 if w == 32 else -1022):
+        if abs(x) < 2.0 ** ({16:-14,32:-126,64:-1022}[w]):
             return 4 if sign else 32
         return 2 if sign else 64
 
     mode, *values = args
     rm = (z3.RNE, z3.RTZ, z3.RTN, z3.RTP, z3.RNA)[mode]()
-    sort = z3.Float32() if w == 32 else z3.Float64()
+    sort = {16:z3.Float16,32:z3.Float32,64:z3.Float64}[w]()
     if op == 'from_int':
         bits, signed, v = values
         convert = z3.fpSignedToFP if signed else z3.fpUnsignedToFP
         return as_bits(w, convert(rm, z3.BitVecVal(v, bits), sort))
     if op == 'convert':
         src, v = values
-        src_sort = z3.Float32() if src == 32 else z3.Float64()
+        src_sort = {16:z3.Float16,32:z3.Float32,64:z3.Float64}[src]()
         return as_bits(w, z3.fpToFP(rm, z3.fpBVToFP(z3.BitVecVal(v, src), src_sort), sort))
 
     if op.startswith('to_'):
@@ -147,6 +147,6 @@ def matches(op, w, expected, actual):
     if op.startswith('to_') or op in ('abs','neg','copysign','x86min','x86max'):
         return actual == expected
     if math.isnan(number(w,expected)):
-        quiet = 1 << (22 if w==32 else 51)
+        quiet = 1 << ({16:9,32:22,64:51}[w])
         return math.isnan(number(w,actual)) and bool(actual & quiet)
     return actual == expected

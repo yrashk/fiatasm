@@ -254,7 +254,7 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 
 | ISA | Public encoding forms with a property | Forms with an execution property |
 | --- | ---: | ---: |
-| AArch64 | 3,453 | 1,612 |
+| AArch64 | 3,453 | 1,952 |
 | x64 | 1,280 | 541 |
 | RV64 | 643 | 642 |
 | SPIR-V | 495 | 46 |
@@ -262,7 +262,7 @@ The full run checks the [ISA manifests](isa/) before distributing work. It count
 | eBPF | 139 | 138 |
 | Tile IR | 120 | 0 |
 | AIR | 54 | 0 |
-| Total | 6,645 | 3,262 |
+| Total | 6,645 | 3,602 |
 
 A trace hit establishes which definition the example exercised. Read the target and assertions to see what it checked. An encoding check can catch a wrong opcode even if the machine state looks right. It cannot establish the effect of an instruction on a register, memory or a device.
 
@@ -272,12 +272,12 @@ This Linux run used the default case count. A variant fixes an operand assignmen
 
 | Check | Count |
 | --- | ---: |
-| Property variants | 10,738 |
-| Generated and fixed cases | 329,418 |
+| Property variants | 11,312 |
+| Generated and fixed cases | 347,786 |
 | Z3 checks of rule meanings | 1,971 |
 | Z3 checks of vector models | 786 |
 | Optimizer variants | 188 |
-| Detected output mutations | 68,735 |
+| Detected output mutations | 72,488 |
 | Lira lowering cases proved | 71,215 |
 
 The audit caught every output mutation it tried in this run. A mutation counts once per variant, field and tactic. See [the proof inventory](../STATUS.md#lira-lowering-verification) for assumptions and operand coverage.
@@ -373,6 +373,27 @@ The first two words fill Z1, starting at the low end. The next two fill Z2. Each
 python3 tools/property_check.py --property a64-simd.run_add_zs_merge_128 --replay 4294967295,0,4294967297,0,1
 ```
 
+### Check an SVE predicate
+
+```fi
+@property run_cmpeq_wide_pb_128 svepred
+@given a0, a1, b0, b1, pred
+@when cmpeq p1.b, p0.z, z1.b, z2.d
+@ensure lanes("pred_cmpeq_wide", 8)
+```
+
+Each active byte of Z1 is sign-extended and compared with the 64-bit word of Z2 covering that byte. Try this example with only byte eight enabled. Its value is 255, which becomes −1 when sign-extended. The second word of Z2 is also −1. Only bit eight of P1 should be set.
+
+```sh
+python3 tools/property_check.py --property a64-simd.run_cmpeq_wide_pb_128 --replay 0,255,0,18446744073709551615,256
+```
+
+The fixture expands every P1 bit into a byte for comparison. This catches unexpected writes between element starts. For predicate logic and permutations, P2 and P3 take the low bits of the two inputs. Loop tests use their low words in W11 and W12 or X11 and X12. Descending loops start at the high end of P1. These checks observe the predicate result only. They leave condition flags and floating-point status unchecked.
+
+The binary16 arithmetic checks use concrete Z3 IEEE operations at the default rounding mode or the mode named by the instruction. Fixed inputs include signed zeros, subnormals, infinities and both kinds of NaN. Arithmetic accepts any quiet NaN payload where the reference produces NaN. Sign operations compare exact bits.
+
+### Check RVV vectors
+
 The RV64 `rvpack` fixture sets up independent vectors. The `a` words initialize the destination v1. The `b` words supply v2 and the `c` words supply v3 or its low scalar in x13 or f13. The low bits of `mask` initialize v0. The runner clamps `vl` to the selected capacity and requests undisturbed tails. Each model runs at 128 and 256 bits. Widening and narrowing use fractional LMUL so the wider side fits in one register.
 
 The checker compares all destination bits for normal writes. For mask results it expands the active bits of v4 to whole lanes and ignores architecturally unspecified mask tails. Fixed-point tests set vxrm to round to nearest with ties up. Floating-point arithmetic uses the default nearest-even mode. Unordered sums use exact small integers and a seed of one so every allowed reduction order agrees. Z3 evaluates concrete IEEE results here. These cases do not count as symbolic proofs.
@@ -393,6 +414,7 @@ Fiat supplies the instruction bytes. Clang assembles the surrounding guest. QEMU
 | Target | Execution fixture |
 | --- | --- |
 | `neon` | 128-bit destination |
+| `svepred` | All bits of P1 at vector lengths of 128 and 256 bits |
 | `sve`, `merge` | 128 and 256 bits, with a generated predicate for merging forms |
 | `sse`, `avx` | XMM or YMM at the instruction width |
 | `rvv`, `rvx`, `rvi` | Vector, scalar or immediate second operand. VLEN 128 uses eight-bit elements. VLEN 256 uses 32-bit elements. |

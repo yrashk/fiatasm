@@ -1,11 +1,12 @@
 """Select instructions with independent, executable packed-lane contracts."""
 import re
 import property_rvv
+import property_arm
 
 
 def contract(key, target, size, stmt, op, width):
     names = [f'{side}{i}' for side in 'ab' for i in range(size//64)]
-    if target == 'merge':
+    if target in ('merge','svepred'):
         names.append('pred')
     if target.startswith('rv'):
         names.append('vl')
@@ -273,7 +274,7 @@ def floating(arch, op, types):
         stmt = f'{op} {t}1, ' + (f'{t}1, ' if three else '') + f'{t}2'
         return contract(op,'avx' if vex else 'sse',128 if t=='xmm' else 256,
                         stmt,'fp_'+model,32 if fmt=='s' else 64)
-    if t not in ('v2s','v4s','v2d','zs','zd'):
+    if t not in ('v2s','v4s','v2d','zs','zd','v4h','v8h','zh'):
         return []
     pred = types[1:2] == ['pm']
     regs = types[2:] if pred else types[1:]
@@ -295,7 +296,7 @@ def floating(arch, op, types):
     stmt = f'{op} {a}, ' + ('p0.m, ' if pred else '') + (a+', ' if len(regs)==2 else '') + b
     model = ('src_' if len(regs)==1 else '') + models[op]
     return [line for size in ([128] if target=='neon' else [128,256])
-            for line in contract(f'{op}_{t}_{target}',target,size,stmt,arm_model(t,'fp_'+model),32 if t[-1]=='s' else 64)]
+            for line in contract(f'{op}_{t}_{target}',target,size,stmt,arm_model(t,'fp_'+model),property_arm.WIDTH[t[-1]])]
 
 
 def wasm_float(op):
@@ -326,7 +327,7 @@ def attach(text, arch):
                 extra = resize(op, types)
                 if extra:
                     out.extend(s+'\n' for s in extra)
-                props = arm(op, types)
+                props = arm(op, types) or property_arm.comparisons(op, types, contract)
             elif arch == 'rv64':
                 props = riscv(op)
             else:

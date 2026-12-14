@@ -4,6 +4,7 @@ import functools
 import re
 import property_vm
 import property_fp
+import property_arm
 import property_rvv
 import shutil
 import struct
@@ -11,8 +12,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+PREDICATED = {'merge', 'svepred'}
 VM = {'wasm-vm', 'ebpf-vm', 'vulkan'}
-TARGETS = VM | {'neon', 'sve', 'merge', 'sse', 'avx', 'rvv', 'rvx', 'rvi', 'rvpack'}
+TARGETS = VM | PREDICATED | {'neon', 'sve', 'sse', 'avx', 'rvv', 'rvx', 'rvi', 'rvpack'}
 MASK = (1 << 64) - 1
 
 
@@ -192,6 +194,17 @@ def lanes(target, op, w, before, after, dest=1):
         y = [y[0]] * len(x)
     if target == 'rvi':
         y = [7] * len(x)
+    if target == 'svepred':
+        a,b = ([before[t+str(i)] for i in range(len(after))] for t in 'ab')
+        kind, name = op.split('_',1)
+        oracle = {'pred':property_arm.predicate, 'bits':property_arm.predicate_bits}[kind]
+        expected = oracle(name,w,a,b,before['pred'])
+        return all(v == (255 if expected & (1<<i) else 0)
+                   for i,v in enumerate(split_result(after,8)))
+    if op.startswith('mask_'):
+        name = op[5:].removesuffix('_zero')
+        return all(v == (mask if property_arm.floating(name,w,a,0 if op.endswith('_zero') else b) else 0)
+                   for a,b,v in zip(x,y,split_result(after,w)))
     if op.startswith('fp_'):
         model = op[3:]
         source_only = model.startswith('src_')
@@ -253,16 +266,20 @@ def fixture(target, size, w, count, instruction, dest=1, model=None):
         store = [f'{move} [rsp], {reg}1', 'mov eax,1', 'mov edi,1', 'mov rsi,rsp',
                  f'mov edx,{size}', 'syscall', f'add r8,{2*size}']
         exit_code = ['mov eax,60', 'xor edi,edi', 'syscall']
-    elif target in ('neon', 'sve', 'merge'):
+    elif target in ('neon', 'sve', 'merge', 'svepred'):
         arch, machine, flags = 'aarch64', 183, ['-march=armv9-a+sve2']
         init = ['sub sp,sp,64', f'mov x9,{TABLE}']
         if target == 'neon':
             load, save = ['ldp q1,q2,[x9]', 'mvn v3.16b,v1.16b'], f'str q{dest},[sp]'
         else:
             load, save = ['ldr z1,[x9]', 'ldr z2,[x9,#1,mul vl]'], 'str z1,[sp]'
-            if target == 'merge':
+            if target in PREDICATED:
                 load += [f'add x10,x9,{2*size}', 'ldr p0,[x10]']
-        step = 2*size + (8 if target == 'merge' else 0)
+            if target == 'svepred':
+                load += ['ldr p1,[x10]', 'ldr p2,[x9]', f'add x11,x9,{size}',
+                         'ldr p3,[x11]', 'ldr x12,[x11]', 'ldr x11,[x9]']
+                save = 'mov z1.b,p1/z,#-1\nstr z1,[sp]'
+        step = 2*size + (8 if target in PREDICATED else 0)
         store = [save, 'mov x0,1', 'mov x1,sp', f'mov x2,{size}', 'mov x8,64', 'svc 0',
                  f'add x9,x9,{step}']
         exit_code = ['mov x0,0', 'mov x8,93', 'svc 0']
@@ -292,7 +309,7 @@ def fixture(target, size, w, count, instruction, dest=1, model=None):
     ident = b'\x7fELF\x02\x01\x01' + bytes(9)
     header = struct.pack('<16sHHIQQQIHHHHHH', ident, 2, machine, 1, BASE+4096, 64, 0,
                          0, 64, 56, 1, 0, 0, 0)
-    length = TABLE-BASE + count*(2*size + (8 if target == 'merge' or target.startswith('rv') else 0))
+    length = TABLE-BASE + count*(2*size + (8 if target in PREDICATED or target.startswith('rv') else 0))
     if target == 'rvpack':
         length = TABLE-BASE + count*(3*size+16)
     segment = struct.pack('<IIQQQQQQ', 1, 5, 0, BASE, BASE, length, length, 4096)
@@ -300,7 +317,7 @@ def fixture(target, size, w, count, instruction, dest=1, model=None):
     if len(binary) > TABLE-BASE:
         raise ValueError('fixture overlaps data')
     cpu = 'max'
-    if target in ('merge', 'sve'):
+    if target in ('merge', 'sve', 'svepred'):
         cpu += f',sve-max-vq={size//16}'
     if arch == 'riscv64':
         cpu = f'rv64,v=true,vlen={size*8},vext_spec=v1.0'
@@ -317,7 +334,7 @@ def execute(p, code, rows):
         return property_vm.wasm(code, p.ensure[0].args[0].value, w, rows)
     if target == 'ebpf-vm':
         return [(code,property_vm.bpf_step(code,*row)) for row in rows]
-    size = 4*(len(rows[0])-int(target == 'merge' or target.startswith('rv')))
+    size = 4*(len(rows[0])-int(target in PREDICATED or target.startswith('rv')))
     model = None
     if target == 'rvpack':
         model = property_rvv.MODELS[p.ensure[0].args[0].value]
@@ -358,9 +375,13 @@ def validate(p):
                                 for size, width in zip((16,32),model.widths)):
             raise ValueError('invalid RVV model, width or inputs')
         return
+    if p.target == 'svepred':
+        kind, _, name = e.args[0].value.partition('_')
+        if name not in {'pred':property_arm.PRED, 'bits':property_arm.BITS}.get(kind, {}):
+            raise ValueError('unknown SVE predicate model')
     words = len(p.inputs)//2
     names = [f'{prefix}{i}' for prefix in 'ab' for i in range(words)]
-    if p.target == 'merge':
+    if p.target in PREDICATED:
         names.append('pred')
     if p.target.startswith('rv'):
         names.append('vl')
@@ -409,7 +430,21 @@ def boundaries(p):
     n = len(p.inputs)//2
     a = [MASK, 0x807fff01807fff01] * (n//2)
     b = [1, 0xff01807fff01807f] * (n//2)
-    if p.target == 'merge':
+    if p.target in ('neon','merge','sve','svepred') and p.ensure[0].args[1].value == 16:
+        # Binary16 signed zeros, subnormals, infinities, signaling and quiet NaNs.
+        if any(tag in p.ensure[0].args[0].value for tag in ('fp_', 'mask_', 'pred_f')):
+            x = [0x800000013c007c00, 0x7c017e00fc007bff]*(n//2)
+            y = [0x000003ffbc003800, 0x40003c00fc00fbff]*(n//2)
+            pred = [MASK] if p.target in PREDICATED else []
+            yield (*x,*y,*pred)
+            yield (*y,*x,*pred)
+    if p.target == 'svepred':
+        yield (*([0,255]*(n//2)), *([0,MASK]*(n//2)), 256)
+        yield (*([MASK]*n), *([MASK]*n), MASK)
+        yield (*([1]*n), *([3]*n), MASK)
+        yield (*([3]*n), *([1]*n), MASK)
+        yield (*([0x12345678]*n), *([0xabcd4567]*n), 0x5a5a5a5a)
+    if p.target in PREDICATED:
         for pred in (0, MASK, 0x55555555, 0xff00ff):
             yield (*a, *b, pred)
     elif p.target.startswith('rv'):
