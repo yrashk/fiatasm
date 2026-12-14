@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Partitioned updates](docs/FUNCTIONS.md#partitioning-two-updates) (#150) use a generated table of legal exchanges. Nine of 16 held-out loops changed on all targets. [Measured native x64 runtime](benchmarks/meaning/README.md#r18-learning-which-loop-updates-can-be-separated) fell from 2.255× to 1.081× Clang on the 24 held-out programs, missing 1.05×.
+
 [Bounded reductions](docs/FUNCTIONS.md#bounded-reductions) (#150) replace five types of terminal countdown loops. The [20-function measurements](benchmarks/meaning/README.md#r17-text-to-bytes-and-bounded-reductions) include parsing. Median warm compilation took 426–463 ns per scalar function across the three targets. Large streaming functions still take microseconds.
 
 [Bounded ranking](benchmarks/meaning/README.md#r16-bounded-ranking-and-scalar-emission) (#150) selects verified alternatives using precomputed rank tables and a dependency scan. Median emission from parsed input fell below 100 ns for each target on the 20-function suite. Compiling from text and native scalar runtime remain separate costs.

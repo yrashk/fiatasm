@@ -1070,7 +1070,7 @@ static inline void ret_insn(Emit *e) {
   else
     word(e, e->t == MA ? 0xd65f03c0u : 0x8067);
 }
-/* A terminal masked countdown has no live-out except its accumulator.
+/* A terminal masked countdown has one or two updates.
  * Require unique internal entries and distinct accumulator/counter homes.
  * The independent operand, if any, must remain invariant. */
 typedef struct {
@@ -1082,23 +1082,16 @@ typedef struct {
 static const Reduction reductions[2][6] = {
 #include "function_recurrences.h"
 };
-static int reduce_loop(Emit *e, const MProgram *f, int j, FILE *trace) {
-  const MInsn *i = f->code + j;
-  const Byte *in = f->incoming + j;
-  int n = i->dst, x = i[2].dst, y = i[2].b.id;
-  if (i->a.id != n || i->b.id >= 0 || i->b.n >= 64 || n >= M_VARS || i[1].op != M_JZ ||
-      i[1].a.id != n || i[1].dst != j + 5 || i[2].op > M_XOR || i[2].a.id != x || x >= M_VARS ||
-      x == n || y < 0 || y == x || i[3].op != M_SUB || i[3].dst != n || i[3].a.id != n ||
-      i[3].b.id >= 0 || i[3].b.n != 1 || i[4].op != M_JMP || i[4].dst != j + 1 ||
-      i[5].op != M_RET || i[5].a.id != x || in[1] != 1 || in[2] || in[3] || in[4])
-    return 0;
-  const Reduction *p = &reductions[y != n][i[2].op];
+static const Byte partitions[12][12] = {
+#include "function_grammar.h"
+};
+
+static int emit_reduction(Emit *e, int n, const MInsn *u, FILE *trace) {
+  int y = u->b.id;
+  const Reduction *p = &reductions[y != n][u->op];
   if (!p->len)
     return 0;
-  int counter = home(e, n), acc = home(e, x), t = home(e, M_VARS);
-  Byte *start = e->p;
-  if (!fold_immediate(e, i, counter, counter, NULL))
-    return 0;
+  int counter = home(e, n), acc = home(e, u->dst), t = home(e, M_VARS);
   if (e->t == MX)
     mov(e, t, counter);
   int a = e->t == MX ? t : counter;
@@ -1109,7 +1102,6 @@ static int reduce_loop(Emit *e, const MProgram *f, int j, FILE *trace) {
     else if (rhs == 3) {
       MInsn one = {op, 0, {0, 0}, {-1, 1}, 0};
       if (!fold_immediate(e, &one, t, a, NULL)) {
-        e->p = start;
         return 0;
       }
     } else
@@ -1118,9 +1110,56 @@ static int reduce_loop(Emit *e, const MProgram *f, int j, FILE *trace) {
   }
   alu(e, p->last, acc, acc, a);
   if (trace)
-    fprintf(trace, "  reduction op %d source %s mask %u steps %d\n", i[2].op,
-            y == n ? "counter" : "invariant", (unsigned)i->b.n, p->len);
+    fprintf(trace, "  reduction op %d source %s steps %d\n", u->op,
+            y == n ? "counter" : "invariant", p->len);
   return 1;
+}
+
+/* Return the number of additional records consumed. Keep the exit and
+ * its return/join in the ordinary emitter. The original counter is dead. */
+static int reduce_loop(Emit *e, const MProgram *f, int j, FILE *trace) {
+  const MInsn *i = f->code + j;
+  const Byte *in = f->incoming + j;
+  int len = f->len - j, n = i->dst;
+  if (i->a.id != n || i->b.id >= 0 || i->b.n >= 64 || n >= M_VARS || i[1].op != M_JZ ||
+      i[1].a.id != n || in[1] != 1)
+    return 0;
+  int exit = i[1].dst - j;
+  if ((exit != 5 && exit != 6) || exit >= len || len - exit > 2)
+    return 0;
+  const MInsn *dec = i + exit - 2;
+  if (dec->op != M_SUB || dec->dst != n || dec->a.id != n || dec->b.id >= 0 || dec->b.n != 1 ||
+      dec[1].op != M_JMP || dec[1].dst != j + 1 || i[len - 1].op != M_RET || i[len - 1].a.id == n)
+    return 0;
+  if (len - exit == 2 && (i[exit].op > M_XOR || i[exit].a.id == n || i[exit].b.id == n))
+    return 0;
+  for (int k = 2; k < exit; k++)
+    if (in[k])
+      return 0;
+  const MInsn *u = i + 2;
+  for (int k = 0; k < exit - 4; k++) {
+    int x = u[k].dst, y = u[k].b.id;
+    if (u[k].op > M_XOR || u[k].a.id != x || x >= M_VARS || x == n || y < 0 || y == x)
+      return 0;
+  }
+  if (exit == 6) {
+    int l = u[0].op + 6 * (u[0].b.id != n), r = u[1].op + 6 * (u[1].b.id != n);
+    unsigned alias =
+        (u[0].dst == u[1].dst) | ((u[0].b.id == u[1].dst) << 1) | ((u[1].b.id == u[0].dst) << 2);
+    if (!(partitions[l][r] & (1u << alias)))
+      return 0;
+    if (trace)
+      fprintf(trace, "  partition %d %d alias %u\n", l, r, alias);
+  }
+  Byte *start = e->p;
+  if (!fold_immediate(e, i, home(e, n), home(e, n), NULL))
+    return 0;
+  for (int k = 0; k < exit - 4; k++)
+    if (!emit_reduction(e, n, u + k, trace)) {
+      e->p = start;
+      return 0;
+    }
+  return exit - 1;
 }
 
 /* Leaf functions with register homes need no prologue, frame, memory
@@ -1135,10 +1174,11 @@ static size_t leaf(Emit *e, const MProgram *f, const Byte *use, enum MRank mode)
     int op = i->op;
     if (in[j])
       offsets[j] = (int)(e->p - e->base);
-    int r = -1;
+    int r = -1, skip;
     if (op <= M_XOR) {
-      if (op == M_AND && n - j == 6 && mode != MF_SIZE && reduce_loop(e, f, j, NULL)) {
-        j += 4;
+      if (op == M_AND && n - j >= 6 && n - j <= 8 && mode != MF_SIZE &&
+          (skip = reduce_loop(e, f, j, NULL))) {
+        j += skip;
         continue;
       }
       if (e->t == MA && n - j == 3 && fusion(e, i, 3, in + j)) {
@@ -1275,10 +1315,10 @@ size_t fm_emit_ranked(const MProgram *f, enum MTarget target, Byte *out, FILE *t
       fputc('\n', trace);
     }
 
-    int len = f->len - j, r = -1;
-    if (i->op == M_AND && len == 6 && mode != MF_SIZE && !f->buffer && !e.frame && !divides &&
-        reduce_loop(&e, f, j, trace)) {
-      j += 4;
+    int len = f->len - j, r = -1, skip;
+    if (i->op == M_AND && len >= 6 && len <= 8 && mode != MF_SIZE && !f->buffer && !e.frame &&
+        !divides && (skip = reduce_loop(&e, f, j, trace))) {
+      j += skip;
       continue;
     }
     if (f->buffer && i->op == M_JMP && i->dst < j &&

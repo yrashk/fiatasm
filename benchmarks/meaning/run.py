@@ -7,7 +7,7 @@ from statistics import median
 sys.path.insert(0, "ports/python")
 from fiat.function import evaluate
 
-here = Path("benchmarks/meaning")
+here = Path(__file__).resolve().parent
 examples = dict(
     gcd=2,
     clamp=3,
@@ -35,6 +35,9 @@ parser.add_argument("--count", type=int, default=1000)
 parser.add_argument("--repeat", type=int, default=100000)
 modes = ["speed", "size", "balanced", "latency", "throughput"]
 parser.add_argument("--rank", choices=modes, default="speed")
+parser.add_argument("--partitions", action="store_true")
+parser.add_argument("--heldout", action="store_true")
+parser.add_argument("--native-x64", action="store_true")
 opts = parser.parse_args()
 rng = random.Random(150)
 
@@ -191,6 +194,23 @@ with tempfile.TemporaryDirectory() as tmp:
     for k in range(64):
         for expr in [f"f=f*{k}", f"f=a*{k}", f"t=f*{k}\nf=t+f", f"t=f+a\nf=t*{k}"]:
             corpus.append(params + expr + "\nreturn f\nend")
+    if opts.partitions:
+        # Cover every opcode pair on disjoint and shared destinations,
+        # read-after-write in both directions, and a live counter exit.
+        for left in "+-*&|^":
+            for right in "+-*&|^":
+                for x, y, z, result in [
+                    ("b", "d", "e", "a^d"),
+                    ("b", "a", "e", "a"),
+                    ("d", "d", "e", "a^d"),
+                    ("b", "d", "a", "a^d"),
+                    ("f", "d", "f", "a^d"),
+                    ("b", "d", "e", "f"),
+                ]:
+                    corpus.append(
+                        params
+                        + f"f=f&63\nwhile f\na=a{left}{x}\n{y}={y}{right}{z}\nf=f-1\nend\nreturn {result}\nend"
+                    )
     for k in range(64):
         for op, r in [("+", "f"), ("-", "f"), ("+", "d"), ("-", "d"), ("^", "d")]:
             # A prefix changes the shape, so set the argument in the vector below.
@@ -202,15 +222,32 @@ with tempfile.TemporaryDirectory() as tmp:
             if ix >= counts_start:
                 args[5] = (ix - counts_start) // 5
             f.write(struct.pack("<7Q", *args, evaluate(s, list(map(str, args)))))
-    sources = [Path("examples/meaning", name + ".meaning").read_text() for name in examples]
+    directory = Path("examples/meaning")
+    reference = here / "reference.c"
+    if opts.heldout:
+        from heldout import corpus as heldout
+
+        directory = td
+        reference = td / "held.c"
+        examples = {}
+        with reference.open("w") as out:
+            print("typedef unsigned long U;", file=out)
+            for name, src, c in heldout():
+                examples[name] = 5
+                (td / (name + ".meaning")).write_text(src)
+                print(c, file=out)
+        write_driver()
+    sources = [(directory / (name + ".meaning")).read_text() for name in examples]
     for idx, (arch, triple) in enumerate(
         [("x64", "x86_64"), ("a64", "aarch64"), ("rv64im", "riscv64")]
     ):
+        if opts.native_x64 and idx:
+            break
         lengths = list(map(int, batch(corpus, 0, "test")))
         rows = [row.split() for row in batch(sources, opts.repeat, "gen")]
         sizes = [int(row[0]) for row in rows]
         # R11 baseline. Each target must retain a net size improvement.
-        if sum(sizes[:5]) >= (334, 208, 216)[idx]:
+        if not opts.heldout and sum(sizes[:5]) >= (334, 208, 216)[idx]:
             raise SystemExit(f"{arch} no aggregate improvement on R11: {sizes}")
         for name in examples:
             out = subprocess.check_output(
@@ -219,7 +256,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     "synth",
                     "--target",
                     arch,
-                    f"examples/meaning/{name}.meaning",
+                    directory / (name + ".meaning"),
                     "--rank",
                     opts.rank,
                 ]
@@ -243,7 +280,7 @@ with tempfile.TemporaryDirectory() as tmp:
             cc += ["-march=rv64im", "-mabi=lp64", "-mno-relax"]
         run(*cc, "-I", td, here / "run.c", "-o", td / "run.o")
         start = time.perf_counter()
-        run(*cc, here / "reference.c", "-o", td / "ref.o")
+        run(*cc, reference, "-o", td / "ref.o")
         elapsed = (time.perf_counter() - start) * 1000
         run(*cc, "-Qunused-arguments", td / "code.s", "-o", td / "code.o")
         run(

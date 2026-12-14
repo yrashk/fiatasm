@@ -435,3 +435,48 @@ The C and C++ parser reads tokens as slices of the caller's text. The
 parsed program owns its name and records. Callers may release the text
 after parsing. The language and the other ports' parser contracts are
 unchanged.
+
+### Partitioning two updates
+
+A bounded loop can contain two updates followed by the decrement.
+For example, the selector can replace both updates in this function.
+
+```text
+meaning pair(a:u64,n:u64,b:u64,k:u64)->u64
+    n=n&31
+    while n
+        a=a+n
+        b=b^k
+        n=n-1
+    end
+    return a+b
+end
+```
+
+[The grammar generator](../tools/function_grammar.py) reads scalar loops
+in `examples/meaning` through the Python port. It abstracts register
+names into update operators and operand roles, recombines those roles,
+and keeps terminals for which the recurrence search finds a proved
+implementation. The held-out programs are excluded.
+
+For each ordered pair A,B the generator asks Z3 whether B at one
+iteration can exchange places with A at another, preserving both
+destinations for arbitrary 64-bit initial values and operands. It varies
+destination equality and both directions of cross-reads. Distinct
+symbolic inputs include equal input values. Starting with zero iterations,
+an extra AB pair can be inserted into the partitioned sequence by
+moving A across all preceding Bs. The exchange proof justifies each
+move. Order within each group stays fixed, including the countdown
+values. Each group then uses its own checked recurrence. This gives
+25 separate-destination and 17 shared-destination productions.
+For example, two additions to one accumulator can be separated.
+An addition and an XOR on the same accumulator generally cannot.
+
+`make functioncheck` rechecks the table and compares emitted bodies
+with concatenated verified components under representative register
+assignments on all three targets. Use `--trace` to see the partition
+and the selected reductions. A terminal join can use one ordinary
+binary ALU operation before returning. A live counter, unsupported
+dependency or missing encoding keeps the ordinary loop. The two-update
+search space and the stable partition strategy are supplied by the
+implementation. The grammar's legal combinations are discovered.

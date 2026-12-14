@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-14. [Learn legal partitions](docs/FUNCTIONS.md#partitioning-two-updates) (#150). Symbolic exchanges let the existing reductions handle two writes, including some shared destinations, without growing the online search. Keep size mode conservative because partitioning grew the held-out binaries. Revisit the grammar when coupled updates can be synthesized and independently checked.
+
 - 2026-12-14. [Discover bounded reductions offline](docs/FUNCTIONS.md#bounded-reductions) (#150). The scalar execution gap was concentrated in a few short loops. Check each finite recurrence and target composition before emitting a small table. Scan text as borrowed slices to keep parsing within the compilation budget. Revisit the search grammar when more loops need multiple accumulators or wider bounds.
 
 - 2026-12-14. [Precompute rank choices](docs/FUNCTIONS.md#ranking-a-function) (#150). Disabling rescoring alone left most scalar functions unchanged. Share last-use and edge information across targets, propagate critical-site masks once, and use compact emission for register-resident leaves. Keep the traced emitter as a byte oracle. Revisit fixed path classification if correlated rewrites on independent paths cause measured regressions.

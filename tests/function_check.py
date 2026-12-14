@@ -273,6 +273,27 @@ with tempfile.TemporaryDirectory() as td:
             r = run(["build/fiatm", "synth", "--target", target, source, "--trace"])
             if r.returncode or b"reduction op" in r.stderr:
                 raise SystemExit(f"unsafe reduction {target} {new}: {r}")
+        for first, second, result, enabled in [
+            ("x=x+y", "z=z-n", "x^z", True),
+            ("x=x+y", "x=x-n", "x", True),
+            ("x=x+y", "x=x^n", "x", False),
+            ("x=x^y", "x=x+z", "x", False),
+            ("x=x+z", "z=z+y", "x", False),
+            ("x=x+y", "z=z+x", "z", False),
+            ("x=x+y", "z=z-n", "x+n", False),
+        ]:
+            source.write_text(
+                program(
+                    f"n=n&31\nwhile n\n{first}\n{second}\nn=n-1\nend\nreturn {result}",
+                    "x:u64,n:u64,y:u64,z:u64",
+                )
+            )
+            for mode in ("size", "speed"):
+                r = run(
+                    ["build/fiatm", "synth", "--target", target, source, "--rank", mode, "--trace"]
+                )
+                if r.returncode or (b"partition " in r.stderr) != (enabled and mode == "speed"):
+                    raise SystemExit(f"partition {target} {mode} {first} {second} {result}: {r}")
     for result, enabled in [("d", True), ("a", False), ("b", False)]:
         source.write_text(program(f"a=x<<7\nb=x>>57\nd=a|b\nreturn {result}"))
         r = run(["build/fiatm", "synth", "--target", "x64", source, "--trace"])

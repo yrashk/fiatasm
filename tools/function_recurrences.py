@@ -121,7 +121,7 @@ end
                 raise ValueError((arch, path.read_text(), raw, body.hex()))
 
 
-def verify_native(arch, programs):
+def verify_native(arch, programs, second=False):
     """Compose the actual ISA meanings on representative, distinct ABI homes."""
 
     rows = re.findall(r"}, /\* (.*?) \*/", Path("tools/fm/function_patterns.h").read_text())
@@ -131,7 +131,10 @@ def verify_native(arch, programs):
     x86 = arch == "x64"
     arm = arch == "a64"
     ids = ((7, 6, 2, 0), (0, 1, 2, 8), (10, 11, 12, 5))[index]
-    x, n, y, t = ("rdi", "rsi", "rdx", "rax") if x86 else tuple(f"x{i}" for i in ids)
+    if second:
+        ids = ((1, 6, 8, 0), (3, 1, 4, 8), (13, 11, 14, 5))[index]
+    regs = ("rcx", "rsi", "r8", "rax") if second else ("rdi", "rsi", "rdx", "rax")
+    x, n, y, t = regs if x86 else tuple(f"x{i}" for i in ids)
 
     def reg(op, d, a, b):
         name = alu[op].split()[0]

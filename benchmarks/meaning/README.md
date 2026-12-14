@@ -10,6 +10,73 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R18. Learning which loop updates can be separated
+
+The evaluation set was frozen in `943b66d` before selector changes.
+It contains 16 synthetic two-update loops and eight straight-line
+controls. It measures generalization within this family. It cannot
+establish application-wide performance. The generator only reads
+training examples from `examples/meaning`.
+
+On a Xeon Platinum 8573C VM, native x64 runtime relative to Clang 19
+-O2 was measured in four alternating pairs. Each function uses the
+median ratio across pairs, with seven samples of 65,536 calls per side
+per process. The table gives geometric means. Smaller is faster.
+
+| Programs | R17 | R18 |
+|---|---:|---:|
+| Original 20 | 1.016× | 1.026× |
+| Original excluding sum | 1.025× | 1.034× |
+| Held-out 24 | 2.255× | 1.081× |
+| Nine transformed loops | 4.448× | 0.627× |
+| Seven remaining loops | 2.422× | 2.592× |
+| Eight straight-line controls | 0.986× | 0.927× |
+| XXH64 and xor_words, 24 length/kernel pairs | 1.045× | 1.024× |
+
+All functions compiled. Nine of 16 held-out loops used a partition on
+each target. These were six independent accumulators and three shared
+destinations. None did in R17. The other seven have cross-reads,
+noncommuting updates or unsupported multiplication recurrences.
+The held-out mean missed 1.05×. All original scalar functions, the
+15 unchanged held-out bodies and both streaming kernels were byte
+identical across versions. Their timing variation illustrates noise.
+One streaming pair gave 1.013× and 1.059× before aggregation.
+
+Warm median CPU ns per original scalar function with Clang 19 -O3 as
+host compiler, speed mode. Each cell gives R17 / R18. Text includes
+parsing through machine bytes in memory. The table uses the same
+four-pair method as R17. The last two columns give total function
+bytes in R17 / R18 / Clang -O2 order.
+
+| Target | Text | Emission | Original bytes | Held-out bytes |
+|---|---:|---:|---:|---:|
+| x64 | 440.7 / 432.1 | 53.5 / 49.7 | 424 / 424 / 804 | 611 / 670 / 1950 |
+| AArch64 | 412.1 / 440.7 | 42.2 / 45.1 | 428 / 428 / 596 | 660 / 692 / 1420 |
+| RV64IM | 465.6 / 445.4 | 47.8 / 48.6 | 484 / 484 / 552 | 660 / 692 / 952 |
+
+Both compilation thresholds held. Straight-line replacements cost
+59 additional bytes on x64 and 32 on each other ISA. Size mode keeps
+the loops. AArch64 and RV64IM execution under QEMU checks correctness.
+
+To reproduce, use a separate R17 checkout at `0693822`, build
+`build/fiatm` in each tree, and run from R18. Pin timed runs to one
+CPU. The runtime CSV uses side 0 for the baseline and 1 for R18.
+
+```sh
+make functioncheck
+python3 benchmarks/meaning/paired.py ../r17 --repeat 6000
+python3 benchmarks/meaning/runtime_pairs.py ../r17 > runtime.csv
+python3 benchmarks/meaning/run.py --heldout --count 0 --repeat 500
+(cd ../r17 && python3 ../r18/benchmarks/meaning/run.py --heldout --count 0 --repeat 500)
+python3 benchmarks/meaning/buffers.py --count 300 --repeat 500 --trials 7
+```
+
+For streaming, alternate the last command between checkouts four
+times, taking the median ratio per length and kernel. The two scalar
+sets use separate dispatchers. Each held-out function is compared
+against Clang on 1,024 inputs per target. See the [partition
+checks](../../docs/FUNCTIONS.md#partitioning-two-updates) for proof scope.
+
 ## R17. Text to bytes and bounded reductions
 
 On the same Xeon Platinum 8573C VM, compare against the published R16
