@@ -1,0 +1,92 @@
+"""Exercise the optional LLVM 23 object backend without third-party source trees."""
+
+from pathlib import Path
+import platform
+import shutil
+import subprocess as sp
+import tempfile
+
+IR = """
+@table = internal constant [3 x i64] [i64 17, i64 23, i64 29]
+@entry = internal global ptr @combine
+define internal i64 @combine(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, i64 %i) {
+  %q = sdiv i64 %a, %b
+  %r = srem i64 %a, %b
+  %t = xor i64 %q, %r
+  %u = add i64 %t, %i
+  ret i64 %u
+}
+define i64 @probe(i64 %x, i64 %y, ptr %out, i64 %n) {
+start:
+  %p = getelementptr [3 x i64], ptr @table, i64 0, i64 %n
+  %k = load i64, ptr %p
+  %f = load ptr, ptr @entry
+  %v = call i64 %f(i64 %x, i64 %y, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 %k)
+  store i64 %v, ptr %out
+  br label %loop
+loop:
+  %a = phi i64 [ %x, %start ], [ %b, %again ]
+  %b = phi i64 [ %y, %start ], [ %a, %again ]
+  %count = phi i64 [ %n, %start ], [ %next, %again ]
+  %done = icmp eq i64 %count, 0
+  br i1 %done, label %exit, label %again
+again:
+  %next = sub i64 %count, 1
+  br label %loop
+exit:
+  ret i64 %a
+}
+"""
+DRIVER = """
+typedef unsigned long U;
+#include "linux.h"
+extern U probe(long,long,U*,U);
+int main(void) {
+  const U table[3] = {17,23,29};
+  for(int i=0;i<4096;i++) {
+    long x = i < 4 ? (-9223372036854775807L-1) : (long)random64();
+    long y = i < 4 ? i+1 : (long)random64();
+    if(!y || y==-1)y=3;
+    U got=0, n=i%3;
+    U v=probe(x,y,&got,n);
+    if(got!=(((U)(x/y)^(U)(x%y))+table[n]) || v!=(U)(n&1?y:x))return 1;
+  }
+  return 0;
+}
+"""
+
+
+def check(cpu, root):
+    triple = cpu + "-unknown-linux-gnu"
+    cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
+    (root / "main.c").write_text(DRIVER)
+    sp.check_call(
+        [*cc, "-Ibenchmarks/meaning", "-O2", "-c", root / "main.c", "-o", root / "main.o"]
+    )
+    # Use the same target data layout as Clang.
+    meta = sp.check_output([*cc, "-S", "-emit-llvm", "-xc", "-", "-o", "-"], input="", text=True)
+    header = "".join(s + "\n" for s in meta.splitlines() if s.startswith("target "))
+    for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
+        sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
+        obj = root / ("probe.o" if legal else "bad.o")
+        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "probe.bc", obj])
+        if legal:
+            result.check_returncode()
+        else:
+            assert result.returncode == 1 and not obj.exists()
+    sp.check_call(
+        ["ld.lld", "-static", "--no-relax", root / "main.o", root / "probe.o", "-o", root / "test"]
+    )
+    runner = (
+        []
+        if cpu == platform.machine()
+        else [shutil.which("qemu-" + cpu) or "qemu-" + cpu + "-static"]
+    )
+    sp.check_call([*runner, root / "test"], timeout=30)
+    print(cpu, "4096 object checks passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        for cpu in ("x86_64", "aarch64", "riscv64"):
+            check(cpu, Path(tmp))

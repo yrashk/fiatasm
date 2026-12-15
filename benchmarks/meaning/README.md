@@ -1631,3 +1631,80 @@ The Rust host here used Debian rustc 1.85.1 with the
 library. The standalone Rust timing harness runs on stable 1.85.1.
 Use a Rust release with stable `is_multiple_of` (1.87 or newer) for
 ordinary port builds.
+
+## R34 scalar ELF objects
+
+Run from the repository root with LLVM 23.1.8, LLD, Linux cross sysroots
+and QEMU user emulation. Supply unmodified source trees for
+[LZ4 v1.10.0](https://github.com/lz4/lz4/tree/v1.10.0) and
+[zlib v1.3.1](https://github.com/madler/zlib/tree/v1.3.1).
+
+```sh
+make llvm-object-check
+python3 benchmarks/meaning/codec.py /path/to/lz4 /path/to/zlib --cross /path/to/cross/usr
+```
+
+The cross prefix contains `aarch64-linux-gnu`, `riscv64-linux-gnu` and
+`lib/gcc-cross`. Use `--cpus x86_64` for the native run alone.
+
+Each build uses 14 translation units. LZ4 supplies `lib/lz4.c` and
+`tests/decompress-partial.c`. Zlib supplies 11 core sources and
+`test/example.c`. The test uses its upstream `Z_SOLO` option to skip gzip
+file I/O. Both upstream programs, including their entry points, go through
+the [object backend](../../docs/LLVM.md#compile-a-scalar-module-to-elf).
+The LZ4 frame and HC libraries and zlib gzip file API are outside the run.
+
+The harness compares upstream program output with Clang and checks
+compressed bytes and recovered data for 14 lengths from zero to 65,536
+bytes on zero-filled, pseudorandom and patterned inputs. It also compares
+CRC32 values. The separate timing driver is compiled by Clang for both
+sides. It calls the linked codec objects directly. Static libc supplies
+external functions. No system LZ4 or zlib library is linked.
+
+For Fiat, Clang emits target-specific scalar bitcode with `-O2
+-fno-vectorize -fno-slp-vectorize`. The reference runtime and sizes use
+ordinary Clang `-O2` from C. For a separate compile-time comparison, both
+backends read the same optimized scalar bitcode. Clang uses `-Xclang
+-disable-llvm-passes` to skip a second IR optimization pass. Times include
+process startup and object assembly, exclude linking and cover all 14
+modules in sequence. Each compile time is a single wall-clock observation
+on a shared host. Text sizes sum the library objects' `.text*` sections
+without either test driver.
+
+### Recorded run
+
+All six upstream executions matched the corresponding Clang stdout. The
+84 compression/decompression cases and three checksums per target produced
+the same serialized result for both compilers across all three targets
+(SHA-256 `86309f6d55bae3ecd30b4e378aa885b9ecfa441448e02b0d4a25232402e1fd0a`).
+
+| Target | IR instructions | DAG recipes emitted | Scalar C → BC (ms) | Fiat BC → object (ms) | Clang BC → object (ms) | Clang C → object (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 31,195 | 10,424 | 3,271 | 1,126 | 2,137 | 5,185 |
+| AArch64 | 28,022 | 9,482 | 2,561 | 2,618 | 1,842 | 4,480 |
+| RV64 | 26,978 | 8,928 | 2,525 | 1,323 | 2,581 | 4,742 |
+
+Recipe counts are invocations, including multiple recipes for some
+comparisons. Other instructions use explicit templates, register moves
+or edge copies. There is no per-function fallback to Clang.
+
+The timing input is 64 KiB of repeating bytes with pseudorandom changes
+every 53 bytes. Each result is the median of five batches of 64 native
+or eight emulated round trips, including the byte comparison. The
+AArch64 and RV64 runs use QEMU user 10.0.13. They measure emulator CPU
+time and cannot establish hardware performance.
+
+| Target | Codec | Fiat text bytes | Clang text bytes | Fiat µs | Clang µs | Fiat / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | LZ4 | 401,585 | 74,920 | 230.75 | 46.36 | 4.98× |
+| x86-64 | zlib | 386,056 | 54,718 | 7,620.84 | 1,521.42 | 5.01× |
+| AArch64 | LZ4 | 276,040 | 58,428 | 1,367.63 | 345.00 | 3.96× |
+| AArch64 | zlib | 336,128 | 51,696 | 40,391.25 | 9,138.50 | 4.42× |
+| RV64 | LZ4 | 304,440 | 63,068 | 1,325.00 | 482.38 | 2.75× |
+| RV64 | zlib | 331,588 | 38,612 | 43,507.50 | 5,432.63 | 8.01× |
+
+The first stack-only emitter used 530,828 and 536,459 text bytes on
+x86-64. Reusing locations and simplifying phi copies reduced both.
+Each arithmetic recipe still moves operands through fixed ABI registers.
+The backend also expands comparisons into integer results before testing
+branches. Those are candidates for profiling and removal.

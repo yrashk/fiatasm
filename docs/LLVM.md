@@ -2,7 +2,7 @@
 
 Fiat reads and writes raw LLVM bitcode. The [ISA catalog](isa/llvm.json)
 counts serialized instructions. A wire rule encodes one record. A typed rule
-also has an executable `means` clause. The native importer accepts a subset
+also has an executable `means` clause. The expression importer accepts a subset
 of those rules.
 
 ## Assemble a function
@@ -68,7 +68,7 @@ PY
 ```
 
 These profiles define individual steps. They do not implement an LLVM
-runtime or validate arbitrary modules. The native importer below rejects
+runtime or validate arbitrary modules. The expression importer below rejects
 steps it cannot lower.
 
 | Family | Operand and execution contract |
@@ -128,6 +128,57 @@ and, or, xor, shl, lshr, ashr, udiv and urem with a final return. It rejects
 other statements including memory, calls and control flow. The existing
 [graph limits](FUNCTIONS.md#compiling-register-results-across-isas) apply.
 Python and LLVM process startup are outside the native selector timings.
+
+## Compile a scalar module to ELF
+
+The optional C++20 tool reads a verified Linux bitcode module and writes a
+relocatable object. Put the matching LLVM tools on PATH, including
+`llvm-config`, `llvm-mc`, Clang and LLD. Install the LLVM development
+headers and shared library. The object tests run with LLVM 23.1.8 and the
+LLVM 18 reader used by Linux CI. Use the newer reader for newer bitcode.
+
+```sh
+make build/llvm-object
+clang -O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c mix.c -o mix.bc
+build/llvm-object tools/llvm_covers.json mix.bc mix.o
+llvm-objdump -dr mix.o
+make llvm-object-check
+```
+
+Use a target-specific Clang triple and sysroot when compiling C for a
+different machine. The module data layout determines field offsets. Link
+the output with the matching Linux C ABI and static runtime. This path
+supports x86-64 System V, AArch64 and RV64 Linux LP64D. The RISC-V test
+uses an LP64D sysroot and integer code with compressed instructions off.
+
+The reader uses LLVM's bitcode and verification APIs. Arithmetic uses
+Fiat's portable graph table, including the eleven generated mappings in
+`tools/llvm_covers.json`. Signed division and remainder compose unsigned
+division, sign masks and wrapping arithmetic. Graph recipes take arguments
+in ABI registers and return the result in the ABI result register. The
+compiler strips the final return after checking it. Comparisons and
+selected intrinsics also use graph recipes. Register moves, addresses,
+loads, stores, transfers and ABI glue use explicit target templates.
+LLVM MC assembles those templates and resolves symbols and relocations.
+No function falls back to LLVM instruction selection.
+
+The allocator walks backward from uses to definitions, accounting for
+phi inputs on incoming edges. It assigns conservative intervals to saved
+registers and reusable spill slots. Phi moves read a snapshot when a write
+would destroy a later input. Globals can hold pointers to other symbols,
+including function pointers. Supported calls pass integer and pointer
+arguments in registers and on the stack. The benchmark links libc for
+allocation, byte copies, I/O and other external functions.
+
+Use this backend on the tested scalar C subset. It assumes defined
+executions, integral pointers, static stack allocations aligned to at most
+16 bytes, ordinary Linux calling conventions and non-PIC code. It has no
+general lowering for poison, custom calling conventions, exception
+handling, TLS, volatile or atomic memory, vector operations or floating
+point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
+opcodes, but the verifier cannot check every profile assumption for you.
+The [codec benchmark](../benchmarks/meaning/README.md#r34-scalar-elf-objects)
+checks complete upstream programs and measures the costs of these choices.
 
 ## Regenerate and test
 

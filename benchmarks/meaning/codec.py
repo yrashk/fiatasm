@@ -1,0 +1,132 @@
+"""Build and execute upstream LZ4 and zlib examples and benchmark their libraries."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import platform
+import shutil
+from statistics import median
+import subprocess as sp
+import tempfile
+import time
+
+
+def run(*cmd):
+    return sp.check_output(cmd, timeout=120)
+
+
+def text_bytes(objects):
+    lines = run("llvm-size", "--format=sysv", *objects).decode().splitlines()
+    return sum(int(line.split()[1]) for line in lines if line.startswith(".text"))
+
+
+def bench(cpu, root, opts):
+    target = cpu + "-linux-gnu"
+    cc = ["clang", "--target=" + target, "-O2", "-I" + str(opts.lz4 / "lib"), "-I" + str(opts.zlib)]
+    runner = []
+    if cpu != platform.machine():
+        runner = [shutil.which("qemu-" + cpu) or "qemu-" + cpu + "-static"]
+        if opts.cross:
+            cc += ["--sysroot=" + str(opts.cross / target), "--gcc-toolchain=" + str(opts.cross)]
+    sources = [opts.lz4 / "lib/lz4.c"] + [
+        opts.zlib / (name + ".c")
+        for name in "adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil".split()
+    ]
+    examples = [opts.lz4 / "tests/decompress-partial.c", opts.zlib / "test/example.c"]
+    paths = {}
+    frontend = time.perf_counter()
+    for source in sources + examples:
+        bc = root / (source.stem + ".bc")
+        flags = ["-DZ_SOLO"] if source == examples[1] else []
+        run(
+            *cc,
+            *flags,
+            "-fno-vectorize",
+            "-fno-slp-vectorize",
+            "-emit-llvm",
+            "-c",
+            source,
+            "-o",
+            bc
+        )
+        paths[source] = (bc, flags)
+    print(cpu, "C to scalar BC ms", round(1000 * (time.perf_counter() - frontend)), flush=True)
+    samples = {}
+    binaries = {}
+    expected = None
+    for kind in ("clang", "fiat"):
+        objects = []
+        start = time.perf_counter()
+        for source in sources + examples:
+            bc, flags = paths[source]
+            obj = root / (source.stem + "-" + kind + ".o")
+            if kind == "fiat":
+                run("build/llvm-object", "tools/llvm_covers.json", bc, obj)
+            else:
+                run(*cc, *flags, "-c", source, "-o", obj)
+            objects.append(obj)
+        elapsed = time.perf_counter() - start
+        lib = objects[:-2]
+        link = [*cc, "-static", "-fuse-ld=lld"]
+        results = []
+        for i, example in enumerate(objects[-2:]):
+            exe = root / ("upstream" + str(i))
+            run(*link, example, *(lib[1:] if i else lib[:1]), "-o", exe)
+            results.append(run(*runner, exe))
+        exe = root / kind
+        run(*link, "benchmarks/meaning/codec.c", *lib, "-o", exe)
+        binaries[kind] = exe
+        results.append(run(*runner, exe))
+        if expected is None:
+            expected = results
+        elif results != expected:
+            raise RuntimeError("upstream stdout or compressed streams differ")
+        print(
+            cpu,
+            kind,
+            "14 modules",
+            round(elapsed * 1000),
+            "ms",
+            "codec text bytes",
+            text_bytes(lib[:1]),
+            text_bytes(lib[1:]),
+            hashlib.sha256(results[-1]).hexdigest(),
+            flush=True,
+        )
+        samples[kind] = []
+    # Compare the backends on identical scalar BC as a separate measurement.
+    start = time.perf_counter()
+    for bc, _ in paths.values():
+        run(*cc[:3], "-Xclang", "-disable-llvm-passes", "-c", bc, "-o", root / "baseline.o")
+    print(
+        cpu, "clang scalar BC to object ms", round(1000 * (time.perf_counter() - start)), flush=True
+    )
+    for trial in range(5):
+        for kind in (["clang", "fiat"] if trial % 2 == 0 else ["fiat", "clang"]):
+            times = run(*runner, binaries[kind], str(8 if runner else 64))
+            samples[kind].append(list(map(float, times.split())))
+    for i, name in enumerate(("lz4", "zlib")):
+        clang, fiat = [median(row[i] for row in samples[k]) for k in ("clang", "fiat")]
+        print(
+            cpu,
+            name,
+            "us/roundtrip clang",
+            clang,
+            "fiat",
+            fiat,
+            "ratio",
+            round(fiat / clang, 3),
+            flush=True,
+        )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lz4", type=Path)
+    parser.add_argument("zlib", type=Path)
+    parser.add_argument("--cross", type=Path, help="cross GCC prefix with <target>/lib")
+    parser.add_argument("--cpus", nargs="+", default=["x86_64", "aarch64", "riscv64"])
+    opts = parser.parse_args()
+    with tempfile.TemporaryDirectory() as d:
+        for cpu in opts.cpus:
+            bench(cpu, Path(d), opts)

@@ -493,3 +493,12 @@ build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 .PHONY: all fiat0 smoke check lint portcheck portperf encodercheck regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
+
+# Optional whole-module compiler. Keep LLVM out of the bootstrap.
+LLVM_CONFIG ?= llvm-config
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions -O2 -Iports/c/include $< \
+	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
+.PHONY: llvm-object-check
+llvm-object-check: build/llvm-object
+	python3 spikes/llvm_object_check.py
