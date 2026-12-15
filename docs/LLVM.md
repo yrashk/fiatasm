@@ -148,7 +148,8 @@ make llvm-object-check
 To amortize process startup, pass more independent input/output pairs
 after the first pair. Use distinct output paths and keep them separate
 from all inputs. Threaded LLVM builds compile up to two modules at once.
-Each has a private LLVM context and symbol tables. The command writes
+Each has a private LLVM context and symbol tables. Either worker can
+take the next module in a window of eight results. The command writes
 files in argument order through the last success before the first error.
 
 Use a target-specific Clang triple and sysroot when compiling C for a
@@ -206,7 +207,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r38-loop-and-memory-rewrites)
+The [codec benchmark](../benchmarks/meaning/README.md#r39-memory-operands)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Discover strength reductions
@@ -282,6 +283,38 @@ It tracks the base through the last use on each path. On x86-64 it can
 also combine an adjacent single-use load, comparison and branch into
 a memory comparison and branch. The emitted object tests exercise the
 guards with overlapping writes, descending indices and zero-trip loops.
+
+## Select memory operands
+
+`tools/llvm_strength.py` composes LLVM integer meanings with a
+little-endian byte-array read. It tries both operand orders against
+six register/memory primitives. Z3 checks the low 32 bits and all 64
+bits. Eleven orders work. For example, subtraction accepts a memory
+subtrahend only. The generator also searches shifts for byte strides
+0 through 8 and checks which bytes a narrow store can take directly
+from the original value.
+
+`build/llvm-object` consults those results at two points.
+
+* Before allocation, x86-64 can delay a simple 32- or 64-bit load to
+  the adjacent arithmetic instruction if that instruction is its only
+  user. The memory width stays the same. After allocation, an operand
+  in a spill slot can supply the memory input directly. Other cases
+  keep the register lowering.
+* The address planner checks the shift and displacement against the
+  target. AArch64 accepts an unscaled index or one scaled by the
+  access size, with no displacement. Two uses can share an indexed
+  address within six instructions of its definition in the same
+  block, with no intervening call. Both must be legal. RV64 keeps its
+  separate index calculation. All three targets can fold a single-use
+  truncation into a byte, halfword or word store.
+
+The allocator counts the incoming stores a spilled phi would need.
+It caps the span penalty for phis at 32 positions. On x86-64 a simple
+scaled LEA also leaves both auxiliary registers available. These are
+allocation heuristics. The proofs cover the value identities. The
+test suite checks the handwritten encodings and allocator decisions
+by executing both operand orders and a 32-argument pressure test.
 
 ## Regenerate and test
 

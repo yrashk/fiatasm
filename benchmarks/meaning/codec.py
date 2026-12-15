@@ -54,31 +54,33 @@ def bench(cpu, root, opts):
     samples = {}
     binaries = {}
     expected = None
-    for kind in ("clang", "fiat"):
+    jobs = []
+    kinds = ["clang", "fiat"]
+    if opts.previous:
+        kinds.append("previous")
+    for kind in kinds:
         objects = []
         start = time.perf_counter()
         for source in sources + examples:
             bc, flags = paths[source]
             obj = root / (source.stem + "-" + kind + ".o")
-            if kind == "fiat":
-                run("build/llvm-object", "tools/llvm_covers.json", bc, obj)
+            if kind != "clang":
+                run(
+                    opts.previous if kind == "previous" else "build/llvm-object",
+                    "tools/llvm_covers.json",
+                    bc,
+                    obj,
+                )
             else:
                 run(*cc, *flags, "-c", source, "-o", obj)
             objects.append(obj)
         elapsed = time.perf_counter() - start
-        if kind == "fiat":
+        if kind != "clang":
             batch = []
             for (bc, _), obj in zip(paths.values(), objects):
                 batch.extend([bc, obj.with_suffix(".batch.o")])
-            durations = []
-            for _ in range(5):
-                start = time.perf_counter()
-                run("build/llvm-object", "tools/llvm_covers.json", *batch)
-                durations.append(1000 * (time.perf_counter() - start))
-            print(cpu, "fiat median batch BC to object ms", round(median(durations), 1))
-            for obj in objects:
-                if obj.read_bytes() != obj.with_suffix(".batch.o").read_bytes():
-                    raise RuntimeError("batch and individual objects differ")
+            compiler = opts.previous if kind == "previous" else "build/llvm-object"
+            jobs.append((kind, compiler, batch, objects))
         lib = objects[:-2]
         link = [*cc, "-static", "-fuse-ld=lld"]
         results = []
@@ -107,6 +109,19 @@ def bench(cpu, root, opts):
             flush=True,
         )
         samples[kind] = []
+    # Alternate batch order on identical bitcode and compare each compiler
+    # against its own individual objects.
+    durations = {name: [] for name, _, _, _ in jobs}
+    for trial in range(5):
+        for name, compiler, args, _ in (jobs if trial % 2 == 0 else reversed(jobs)):
+            start = time.perf_counter()
+            run(compiler, "tools/llvm_covers.json", *args)
+            durations[name].append(1000 * (time.perf_counter() - start))
+    for name, _, args, objects in jobs:
+        print(cpu, name, "median batch BC to object ms", round(median(durations[name]), 1))
+        for obj, path in zip(objects, args[1::2]):
+            if obj.read_bytes() != path.read_bytes():
+                raise RuntimeError("batch and individual objects differ")
     # Compare the backends on identical scalar BC as a separate measurement.
     start = time.perf_counter()
     for bc, _ in paths.values():
@@ -115,11 +130,14 @@ def bench(cpu, root, opts):
         cpu, "clang scalar BC to object ms", round(1000 * (time.perf_counter() - start)), flush=True
     )
     for trial in range(5):
-        for kind in (["clang", "fiat"] if trial % 2 == 0 else ["fiat", "clang"]):
+        for kind in (kinds if trial % 2 == 0 else reversed(kinds)):
             times = run(*runner, binaries[kind], str(8 if runner else 64))
             samples[kind].append(list(map(float, times.split())))
     for i, name in enumerate(("lz4", "zlib")):
         clang, fiat = [median(row[i] for row in samples[k]) for k in ("clang", "fiat")]
+        if opts.previous:
+            old = median(row[i] for row in samples["previous"])
+            print(cpu, name, "previous us", old, "current / previous", round(fiat / old, 3))
         print(
             cpu,
             name,
@@ -138,6 +156,7 @@ if __name__ == "__main__":
     parser.add_argument("lz4", type=Path)
     parser.add_argument("zlib", type=Path)
     parser.add_argument("--cross", type=Path, help="cross GCC prefix with <target>/lib")
+    parser.add_argument("--previous", type=Path, help="also compare a prior llvm-object executable")
     parser.add_argument("--cpus", nargs="+", default=["x86_64", "aarch64", "riscv64"])
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory() as d:

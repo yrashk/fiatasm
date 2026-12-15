@@ -1916,3 +1916,75 @@ forwarded 45 stores. After `opt -passes=mem2reg` both counts fell to zero.
 Both objects matched Clang -O2 for lengths 0 through 1023 and every 17
 bytes from 1024 through 131072. The paired run measures all changes
 together and cannot isolate the effect of any one rewrite.
+
+## R39 memory operands
+
+Use the [R34 setup](#r34-scalar-elf-objects). Build `build/llvm-object`
+at R38 (`bed612c`) and keep a copy at `build/llvm-object38`. Rebuild
+at R39, then run
+
+```sh
+python3 benchmarks/meaning/codec.py /path/to/lz4 /path/to/zlib --cross /path/to/cross/usr --previous build/llvm-object38
+```
+
+The harness reverses the order on alternate trials and reports medians
+over five runs. Each batch compiles the same 14 scalar bitcode modules
+with two workers. Both versions must reproduce their own individual
+objects and match Clang on upstream stdout and serialized streams.
+Runtime uses 64 native or eight emulated round trips per trial. The
+Clang runtime baseline uses C at -O2.
+
+### Native profile
+
+A separate x86-64 run requested program counter samples every millisecond of
+CPU time with SIGPROF. Link the same driver and libraries statically,
+then time one codec at a time on the driver's final input. Over 32,000
+LZ4 rounds, R38 recorded 355 samples in `LZ4_compress_fast_extState`
+and 202 in `LZ4_decompress_safe`. Clang recorded 264 and 86. We saw
+stack traffic in the compressor and scalar copies in the decoder.
+Over 1,200 zlib rounds, `longest_match` accounted for 353 R38 samples
+and 261 Clang samples. R38 reloaded a byte comparison operand from a
+spill slot on the match path. Clang used an indexed memory comparison.
+R39 kept that operand in a register. The counts cover whole functions,
+so they cannot isolate the cost of a particular copy or spill.
+
+### Paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R38 batch ms | R39 batch ms | R38 text bytes | R39 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 82.5 | 73.4 | 113,539 / 114,200 | 110,339 / 113,055 | 74,920 / 54,718 |
+| AArch64 | 75.7 | 56.6 | 89,912 / 98,044 | 88,184 / 95,932 | 58,428 / 51,696 |
+| RV64 | 70.8 | 48.5 | 134,644 / 120,568 | 132,244 / 119,252 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R38 | R39 | Clang | R39 / R38 | R39 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 74.969 | 70.484 | 47.547 | 0.94× | 1.482× |
+| x86-64 | zlib | 1698.422 | 1717.891 | 1284.281 | 1.011× | 1.338× |
+| AArch64 (QEMU) | lz4 | 402.75 | 528.875 | 414.0 | 1.313× | 1.277× |
+| AArch64 (QEMU) | zlib | 9151.25 | 12718.25 | 7770.75 | 1.39× | 1.637× |
+| RV64 (QEMU) | lz4 | 329.25 | 264.375 | 406.625 | 0.803× | 0.65× |
+| RV64 (QEMU) | zlib | 5644.625 | 6536.75 | 3790.25 | 1.158× | 1.725× |
+
+All 42 R39 objects matched their individual builds. Both versions
+matched the R34 stream hash and Clang's upstream output on every target.
+R39 met the 100 ms batch target with a window of eight results and
+two workers. This changes scheduling as well as selection. The timings
+cannot isolate selector cost.
+
+Across the 14 modules, x86-64 combined 118 adjacent loads and 240
+spill reads with arithmetic. The planner selected 579 indexed addresses
+on x86-64 (including forms already available in R38) and 476 on AArch64.
+It folded 272, 274 and 278 narrowing stores in target order.
+
+Both native codecs missed 1.20× Clang. Native LZ4 took 6% less time
+than R38. Native zlib took 1.1% longer. A separate run with the same
+code generation before the scheduler change measured 3.5% less time
+for zlib, so the measurements do not establish a native zlib win.
+Both AArch64 codecs and RV64 zlib regressed under QEMU. See the
+[layout experiment](#rv64-layout-sensitivity) before extrapolating
+these results to hardware.

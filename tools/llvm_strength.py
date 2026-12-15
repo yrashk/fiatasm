@@ -188,6 +188,57 @@ def shared_memory():
             raise ValueError("no reusable byte source")
 
 
+def memory_forms(expr):
+    # Compare a typed byte-array read followed by an LLVM operation to
+    # each register/memory primitive, in both operand orders.
+    lib = dag.means.Lib("lib/llvm.fi")
+    mem = z3.Array("bytes", z3.BitVecSort(64), z3.BitVecSort(8))
+    base, idx = z3.BitVecs("base idx", 64)
+    read = z3.Concat(*[mem[base + j] for j in reversed(range(8))])
+    primitives = [
+        operator.add,
+        operator.sub,
+        operator.mul,
+        operator.and_,
+        operator.or_,
+        operator.xor,
+    ]
+    print("static constexpr MemoryRule memoryRules[] = {")
+    for name in ("add", "sub", "mul", "and", "or", "xor"):
+        valid, meaning = defined(lib, name)
+        if not prove(z3.Not(valid)):
+            raise ValueError(name)
+        for side, args in enumerate(((read, dag.X), (dag.X, read))):
+            expected = dag.apply(meaning, *args)
+            for k, op in enumerate(primitives):
+                trial = op(dag.X, read)
+                if all(
+                    prove(z3.Extract(w - 1, 0, expected) != z3.Extract(w - 1, 0, trial), "QF_ABV")
+                    for w in (32, 64)
+                ):
+                    print(f'  {{"{name}", {side}, {k}}},')
+                    break
+    print("};")
+    # Enumerate index shifts for byte strides. A target separately checks
+    # that the shift is legal for the access width.
+    print("static constexpr int byteShifts[] = {")
+    for stride in range(9):
+        addr = dag.apply(expr["add"], base, dag.apply(expr["mul"], idx, dag.val(stride)))
+        matches = [s for s in range(4) if prove(addr != base + (idx << s))]
+        print(f"  {matches[0] if matches else -1},")
+    print("};")
+    # Which source can supply every written byte of a narrowing store?
+    mask = 0
+    for w in (8, 16, 32):
+        narrow = z3.ZeroExt(64 - w, z3.Extract(w - 1, 0, dag.X))
+        if all(
+            prove(z3.Extract(j + 7, j, narrow) != z3.Extract(j + 7, j, dag.X))
+            for j in range(0, w, 8)
+        ):
+            mask |= 1 << w
+    print(f"static constexpr uint64_t directStores = {mask}ULL;")
+
+
 def generate():
     expr = meanings()
     forms = list(address(expr))
@@ -198,6 +249,7 @@ def generate():
         "static constexpr unsigned residualFirst = %d, residualLast = %d;"
         % (ALU[first_op], ALU[last_op])
     )
+    memory_forms(expr)
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

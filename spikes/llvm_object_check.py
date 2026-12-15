@@ -291,6 +291,58 @@ DRIVER = DRIVER.replace(
 )
 
 
+# Test both operand orders, including a subtraction that must stay separate.
+for bits, ctype in [(32, "unsigned"), (64, "U")]:
+    for op, token in zip("add sub mul and or xor".split(), "+-*&|^"):
+        for side in range(2):
+            name = f"mem_{bits}_{op}_{side}"
+            lhs, rhs = ("%v", "%x") if side == 0 else ("%x", "%v")
+            a, b = ("m", "y0") if side == 0 else ("y0", "m")
+            IR += f"""
+define i{bits} @{name}(ptr %p, i64 %i, i{bits} %x) {{
+  %addr = getelementptr i{bits}, ptr %p, i64 %i
+  %v = load i{bits}, ptr %addr
+  %r = {op} i{bits} {lhs}, {rhs}
+  ret i{bits} %r
+}}
+"""
+            DRIVER = DRIVER.replace(
+                "    U base=(U)buf;",
+                f"""
+    {{
+      extern {ctype} {name}({ctype}*,U,{ctype});
+      {ctype} cells[3]={{a,b,~a}},m=cells[n],y0=b;
+      if({name}(cells,n,y0)!=({a}{token}{b}))return 12;
+    }}
+    U base=(U)buf;""",
+            )
+
+# More live arguments than any register bank. Use one scaled address for
+# a load and a narrowing store while the remaining arguments are live.
+params = ", ".join(f"i64 %x{j}" for j in range(30))
+IR += f"""
+define i64 @pressure({params}, ptr %p, i64 %idx) {{
+  %a = getelementptr i16, ptr %p, i64 %idx
+  %val = load i16, ptr %a
+  %lo = trunc i64 %x0 to i16
+  store i16 %lo, ptr %a
+  %s0 = zext i16 %val to i64
+"""
+for j in range(1, 30):
+    IR += f"  %s{j} = add i64 %s{j-1}, %x{j}\n"
+IR += "  ret i64 %s29\n}\n"
+DRIVER = DRIVER.replace(
+    "    U base=(U)buf;",
+    f"""
+    extern U pressure({"U," * 30}unsigned short*,U);
+    unsigned short cells[3]={{a,b,~a}};
+    U sum=cells[n]+29*b+435;
+    if(pressure(a,{",".join(f"b+{j}" for j in range(1,30))},cells,n)!=sum ||
+       cells[n]!=(unsigned short)a)return 13;
+    U base=(U)buf;""",
+)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -318,14 +370,24 @@ def check(cpu, root):
                 "invariant loads",
                 "split bases",
                 "shared bases",
+                "narrow stores",
             ):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
             if cpu == "x86_64":
+                for kind in ("load ops", "spill ops"):
+                    assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 assert "1 memory compares" in result.stderr, result.stderr
+            if cpu != "riscv64":
+                assert re.search(r"[1-9]\d* indexed", result.stderr), result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)
             assert first == obj.read_bytes() == second.read_bytes()
+            # Cross the eight-result window with one more job.
+            paths = [root / f"window-{j}.o" for j in range(9)]
+            batch = [arg for path in paths for arg in (cmd[2], path)]
+            sp.check_call([*cmd[:2], *batch], env=env, stderr=sp.DEVNULL)
+            assert all(path.read_bytes() == first for path in paths)
             # Failed siblings never publish a partial or later object.
             missing = root / "missing.bc"
             output = root / "after.o"

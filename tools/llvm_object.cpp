@@ -1,6 +1,7 @@
 // Scalar BC to relocatable ELF. LLVM reads and verifies the module. Fiat
 // selects integer recipes. Native writes register forms and ELF relocations.
 #include "fiat/dag.h"
+#include <atomic>
 #include <cstring>
 #include <future>
 #include <llvm/ADT/DenseSet.h>
@@ -65,6 +66,10 @@ struct Split {
 struct Recurrence {
   StringLiteral opcode;
   unsigned combine, update;
+};
+struct MemoryRule {
+  StringLiteral opcode;
+  unsigned side, primitive;
 };
 struct Reduction {
   unsigned width;
@@ -345,10 +350,78 @@ struct Emitter : Native {
     get(v, scratch, sign);
     return scratch;
   }
-  unsigned sharedBases = 0;
+  unsigned sharedBases = 0, indexed = 0, narrowStores = 0, loadOps = 0,
+           spillOps = 0;
+  static bool directStore(const Instruction *i) {
+    if (!isa<TruncInst>(i) || !i->hasOneUse() || !i->getType()->isIntegerTy())
+      return false;
+    auto *st = dyn_cast<StoreInst>(*i->user_begin());
+    unsigned w = i->getType()->getIntegerBitWidth();
+    return st && st->isSimple() && w < 64 && (directStores & (1ULL << w));
+  }
+  // Two nearby consumers can share the addressing mode without extending
+  // the base and index across a call or a block boundary.
+  bool localPair(GetElementPtrInst &g) {
+    if (!g.hasNUses(2))
+      return false;
+    unsigned budget = 6, left = 2;
+    for (auto *i = g.getNextNode(); i && budget--; i = i->getNextNode()) {
+      if (isa<CallBase>(i))
+        return false;
+      if ((isa<LoadInst>(i) && i->getOperand(0) == &g) ||
+          (isa<StoreInst>(i) && i->getOperand(1) == &g))
+        if (!--left)
+          return true;
+    }
+    return false;
+  }
+  // A plain scaled address emits one LEA. Neither auxiliary register
+  // needs to be kept free across it.
+  bool plainScaled(const GetElementPtrInst &g) const {
+    if (g.getNumIndices() != 1 || isa<Constant>(g.getOperand(1)) ||
+        indices.contains(g.getOperand(1)) ||
+        !g.getSourceElementType()->isSized())
+      return false;
+    auto stride = dl.getTypeAllocSize(g.getSourceElementType());
+    return !stride.isScalable() && stride.getFixedValue() <= 8 &&
+           byteShifts[stride.getFixedValue()] >= 0;
+  }
   void foldAddress(GetElementPtrInst &g) {
     if (g.use_empty())
       return;
+    if ((x || a) && !g.hasAllConstantIndices() &&
+        (g.hasOneUse() || localPair(g))) {
+#if LLVM_VERSION_MAJOR >= 23
+      SmallMapVector<Value *, APInt, 4> terms;
+#else
+      MapVector<Value *, APInt> terms;
+#endif
+      APInt off(64, 0);
+      if (!g.collectOffset(dl, 64, terms, off))
+        return;
+      simplify(terms, off);
+      if (terms.size() != 1 || !off.isSignedIntN(32))
+        return;
+      auto &[idx, scale] = terms.front();
+      if (scale.ugt(8) || (!g.hasOneUse() && indices.contains(idx)))
+        return;
+      int shift = byteShifts[scale.getZExtValue()];
+      if (shift < 0)
+        return;
+      for (auto &use : g.uses()) {
+        auto *u = use.getUser();
+        Type *t = nullptr;
+        if (isa<LoadInst>(u))
+          t = u->getType();
+        if (isa<StoreInst>(u) && use.getOperandNo() == 1)
+          t = u->getOperand(0)->getType();
+        if (!t || (a && (off != 0 || (shift && width(t) != (8u << shift)))))
+          return;
+      }
+      foldedOffsets[&g] = {int(off.getSExtValue()), idx, shift};
+      ++indexed;
+      return;
+    }
     if (!g.hasOneUse()) {
       // One displacement, several consumers. Every access must be
       // encodable, and the GEP must never escape as a stored value.
@@ -386,23 +459,8 @@ struct Emitter : Native {
     APInt off(64, 0);
     if (!t)
       return;
-    if (x && !g.hasAllConstantIndices()) {
-#if LLVM_VERSION_MAJOR >= 23
-      SmallMapVector<Value *, APInt, 4> terms;
-#else
-      MapVector<Value *, APInt> terms;
-#endif
-      if (!g.collectOffset(dl, 64, terms, off))
-        return;
-      simplify(terms, off);
-      if (terms.size() == 1 && off.isSignedIntN(32)) {
-        auto &[idx, scale] = terms.front();
-        if (scale.isPowerOf2() && scale.ule(8))
-          foldedOffsets[&g] = {int(off.getSExtValue()), idx,
-                               int(scale.logBase2())};
-      }
+    if (!g.hasAllConstantIndices())
       return;
-    }
     if (!g.accumulateConstantOffset(dl, off) || !off.isSignedIntN(32))
       return;
     int n = off.getSExtValue(), size = (width(t) + 7) / 8;
@@ -425,6 +483,65 @@ struct Emitter : Native {
            c->getNextNode() == *c->user_begin() &&
            StringRef(c->getNextNode()->getOpcodeName()) == "br";
   }
+  // Delay a simple read only to its immediate, sole user. A second
+  // opportunity arises after allocation when an operand lives on stack.
+  const MemoryRule *loadRule(const Instruction *i) const {
+    auto *l = dyn_cast<LoadInst>(i);
+    if (!x || !l || !l->isSimple() || !l->hasOneUse() ||
+        !(l->getType()->isIntegerTy(32) || l->getType()->isIntegerTy(64)))
+      return nullptr;
+    auto *u = dyn_cast<BinaryOperator>(l->getNextNode());
+    if (!u || u != *l->user_begin() || indices.contains(u))
+      return nullptr;
+    for (auto &rule : memoryRules)
+      if (u->getOperand(rule.side) == l && rule.opcode == u->getOpcodeName() &&
+          !isa<ConstantInt>(u->getOperand(1 - rule.side)))
+        return &rule;
+    return nullptr;
+  }
+  void arithmeticMemory(unsigned op, unsigned w, int reg, int base, int disp,
+                        int index = -1, int scale = 0) {
+    static constexpr unsigned opcode[] = {0x03, 0x2b, 0xaf, 0x23, 0x0b, 0x33};
+    rex(reg, base, w == 64, false, std::max(0, index));
+    if (op == 2)
+      byte(0x0f);
+    byte(opcode[op]);
+    mem(reg, base, disp, index, scale);
+  }
+  bool memoryOperand(Instruction &i, unsigned w, int out) {
+    if (!x || (w != 32 && w != 64))
+      return false;
+    if (auto *rule = i.getPrevNode() ? loadRule(i.getPrevNode()) : nullptr) {
+      auto *load = cast<LoadInst>(i.getPrevNode());
+      V ptr = load->getPointerOperand();
+      Address mode{};
+      if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
+        mode = it->second;
+        ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
+      }
+      get(i.getOperand(1 - rule->side), out);
+      int base = read(ptr, args[0]);
+      int index = mode.index ? indexReg(mode.index, args[1]) : -1;
+      arithmeticMemory(rule->primitive, w, out, base, mode.disp, index,
+                       mode.scale);
+      ++loadOps;
+      return true;
+    }
+    for (unsigned side : {1u, 0u}) {
+      auto it = slot.find(i.getOperand(side));
+      if (it == slot.end() || it->second < 0 ||
+          isa<ConstantInt>(i.getOperand(1 - side)))
+        continue;
+      for (auto &rule : memoryRules)
+        if (rule.side == side && rule.opcode == i.getOpcodeName()) {
+          get(i.getOperand(1 - side), out);
+          arithmeticMemory(rule.primitive, w, out, sp, it->second);
+          ++spillOps;
+          return true;
+        }
+    }
+    return false;
+  }
   unsigned memoryTests = 0;
   void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
     Address mode{};
@@ -433,8 +550,15 @@ struct Emitter : Native {
       ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
     }
     int base = read(ptr, args[0]);
-    int index = mode.index ? indexReg(mode.index, ret) : -1;
-    if (compareOpcode) {
+    int index = mode.index ? indexReg(mode.index, a ? tmp : ret) : -1;
+    if (a && index >= 0) {
+      unsigned size = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : 3;
+      require(!mode.disp && (!mode.scale || unsigned(mode.scale) == size) &&
+                  (w <= 8 || w == 16 || w == 32 || w == 64),
+              "unsupported indexed access");
+      word(0x38206800u | (size << 30) | (store ? 0 : 0x400000) | (index << 16) |
+           (mode.scale ? 0x1000 : 0) | (base << 5) | reg);
+    } else if (compareOpcode) {
       if (w == 16)
         byte(0x66);
       rex(reg, base, w == 64, w == 8 && reg >= 4, std::max(0, index));
@@ -446,7 +570,9 @@ struct Emitter : Native {
   }
   bool fold(const Instruction *i) {
     if (x && isa<LoadInst>(i))
-      return cmpLoad(i);
+      return cmpLoad(i) || loadRule(i);
+    if (isa<TruncInst>(i))
+      return directStore(i);
     if (isa<GetElementPtrInst>(i))
       return foldedOffsets.contains(i);
     if (isa<BinaryOperator, ZExtInst>(i))
@@ -777,8 +903,10 @@ struct Emitter : Native {
       while (k < 6 && keys[k] != key)
         ++k;
       if (k < 6) {
-        int l = read(v(0), args[0]);
         out = dest(&i, ret);
+        if (memoryOperand(i, w, out))
+          return home(&i, out, true);
+        int l = read(v(0), args[0]);
         auto *literal = dyn_cast<ConstantInt>(v(1));
         if (!literal ||
             !alu(k, out, l, 0, true, literal->getZExtValue(), w == 32))
@@ -920,7 +1048,12 @@ struct Emitter : Native {
       memory(false, w, out, v(0));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
       require(s->isSimple(), "ordered store");
-      memory(true, width(v(0)->getType()), read(v(0), args[1]), v(1));
+      V data = v(0);
+      if (auto *t = dyn_cast<TruncInst>(data); t && directStore(t)) {
+        data = t->getOperand(0);
+        ++narrowStores;
+      }
+      memory(true, width(v(0)->getType()), read(data, args[1]), v(1));
     } else if (isa<AllocaInst>(i))
       offset(ret, sp, storage.at(&i));
     else if (auto *c = dyn_cast<CallInst>(&i)) {
@@ -1090,7 +1223,8 @@ struct Emitter : Native {
           barriers.push_back(point);
         if (x) {
           // Non-folded GEPs may need both scratch registers.
-          if (isa<GetElementPtrInst>(i) && !fold(&i)) {
+          if (auto *g = dyn_cast<GetElementPtrInst>(&i);
+              g && !fold(g) && !plainScaled(*g)) {
             fixed.push_back({point, tmp});
             fixed.push_back({point, addr});
           }
@@ -1163,6 +1297,16 @@ struct Emitter : Native {
       unsigned span = 0;
       for (auto seg : iv.live)
         span += seg.end - seg.start + 1;
+      // A spilled phi also writes its home on each incoming edge.
+      // Count those stores at the edge's loop weight. Cap the length
+      // penalty for phis so long-lived loop state can compete with
+      // short temporaries that already have memory forms.
+      if (auto *phi = dyn_cast<PHINode>(iv.val)) {
+        for (auto *pred : phi->blocks())
+          weight +=
+              1u << (2 * std::min(depth[pos.lookup(pred->getTerminator())], 3));
+        span = std::min(span, 32u);
+      }
       iv.priority = weight * 1024 / (3 + span);
     }
     SmallVector<Range *> ranking;
@@ -1377,25 +1521,42 @@ int main(int argc, char **argv) try {
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.sharedBases << " shared bases, " << e.loops.splitBases
-        << " split bases\n";
+        << " split bases, " << e.indexed << " indexed, " << e.narrowStores
+        << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
+        << " spill ops\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {
     out.object.write(argv[i + 1]);
     errs() << out.report;
   };
-  // Independent input pairs have private contexts. Keep at most two
-  // objects in flight and commit files and diagnostics in command order.
-  for (int i = 2; i < argc; i += 2) {
-    if (LLVM_ENABLE_THREADS && i + 2 < argc) {
-      auto first = std::async(std::launch::async, compile, i);
-      auto second = std::async(std::launch::deferred, compile, i + 2);
-      second.wait();
-      publish(i, first.get());
-      publish(i + 2, second.get());
-      i += 2;
-    } else
+  // Bound retained results while letting either worker pick up the next
+  // module. Deferred futures retain errors until ordered publication.
+  for (int i = 2; i < argc;) {
+    int count = LLVM_ENABLE_THREADS ? std::min(8, (argc - i) / 2) : 1;
+    if (count == 1) {
       publish(i, compile(i));
+      i += 2;
+      continue;
+    }
+    std::future<Output> jobs[8];
+    for (int j = 0; j < count; ++j)
+      jobs[j] = std::async(std::launch::deferred, compile, i + 2 * j);
+    std::atomic<int> next{0};
+    auto work = [&] {
+      for (;;) {
+        int j = next.fetch_add(1, std::memory_order_relaxed);
+        if (j >= count)
+          return;
+        jobs[j].wait();
+      }
+    };
+    auto worker = std::async(std::launch::async, work);
+    work();
+    worker.get();
+    for (int j = 0; j < count; ++j)
+      publish(i + 2 * j, jobs[j].get());
+    i += count * 2;
   }
   return 0;
 } catch (const std::exception &err) {

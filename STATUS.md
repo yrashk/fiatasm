@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R39 memory operands](docs/LLVM.md#select-memory-operands) (#150) selects 11 proved operand orders and shares a bounded batch queue between two workers. [Codec medians](benchmarks/meaning/README.md#r39-memory-operands) were 48.5–73.4 ms per batch. Both native codecs missed the 1.20× Clang target. Native LZ4 took 6% less time than R38 and zlib took 1.1% longer.
+
 [R38 loop and memory rewrites](docs/LLVM.md#reuse-addresses-and-memory) (#150) run before scalar ELF allocation. [Paired native medians](benchmarks/meaning/README.md#r38-loop-and-memory-rewrites) fell 2.7% on LZ4 and 1.6% on zlib. Both still exceed 1.30× Clang. RV64 missed the 100 ms batch target.
 
 [R37 strength reduction](docs/LLVM.md#discover-strength-reductions) (#150) generates 109 unsigned quotient programs and four index forms offline. [Codec measurements](benchmarks/meaning/README.md#r37-constant-division-and-addresses) show sub-100 ms median batches with two concurrent modules. The paired native run improved LZ4 by 32% and slowed zlib by 1.7%. Both missed the 1.30× Clang runtime target.
