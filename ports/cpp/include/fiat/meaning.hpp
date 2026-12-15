@@ -1,8 +1,9 @@
 // Owning C++20 syntax tree for whole functions. See docs/MEANING_API.md.
 #pragma once
-#include "../../../c/include/fiat/meaning.h"
+#include "../../../c/include/fiat/compile.h"
 #include <concepts>
-#include <deque>
+#include <initializer_list>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -136,11 +137,27 @@ struct Program {
     functions.push_back(std::move(f));
     return *this;
   }
+  size_t compile(fp_target target, std::span<unsigned char> out) const {
+    return visit([&](fp_m_program p) { return fp_compile(p, target, out.data(), out.size()); });
+  }
+  bool prepare(MModule &out) const {
+    return visit([&](fp_m_program p) { return fp_prepare(p, &out) != 0; });
+  }
   std::string source() const {
+    std::string text(65537, '\0');
+    size_t n = visit([&](fp_m_program p) { return fp_m_source(p, text.data(), text.size()); });
+    if (!n)
+      throw std::invalid_argument("invalid meaning program");
+    text.resize(n);
+    return text;
+  }
+
+private:
+  template <class F> auto visit(F fn) const -> decltype(fn(fp_m_program{})) {
     if (functions.empty() || functions.size() > M_FUNCTIONS)
       throw std::invalid_argument("invalid function count");
     Storage storage;
-    std::vector<fp_m_function> units(functions.size());
+    fp_m_function units[M_FUNCTIONS];
     for (size_t i = 0; i < functions.size(); ++i) {
       const auto &f = functions[i];
       auto &u = units[i];
@@ -153,13 +170,10 @@ struct Program {
       u.body = storage.view(f.body.statements, 0);
       u.returns_bytes = f.result == Type::bytes;
     }
-    std::string text(65537, '\0');
-    size_t n = fp_m_source({units.data(), units.size()}, text.data(), text.size());
-    if (!n)
-      throw std::invalid_argument("invalid meaning program");
-    text.resize(n);
-    return text;
+    return fn({units, functions.size()});
   }
+
+public:
   std::string evaluate(const std::vector<std::string> &args) const {
     auto text = source();
     if (args.size() > M_ARGS)
@@ -185,15 +199,22 @@ private:
       return {str(*s), 0};
     return {nullptr, std::get<uint64_t>(a.value)};
   }
-  // Deque growth keeps every borrowed block alive until rendering finishes.
+  // Small blocks stay on stack. Moving a vector preserves its elements.
   struct Storage {
-    std::deque<std::vector<fp_m_statement>> blocks;
+    fp_m_statement small[4];
+    size_t used = 0;
+    std::vector<std::vector<fp_m_statement>> blocks;
     fp_m_block view(const std::vector<Statement> &nodes, unsigned depth) {
       if (nodes.empty())
         return {};
       if (depth > M_DEPTH)
         throw std::invalid_argument("nesting limit");
-      auto &out = blocks.emplace_back(nodes.size());
+      fp_m_statement *out;
+      if (nodes.size() <= 4 - used) {
+        out = small + used;
+        used += nodes.size();
+      } else
+        out = blocks.emplace_back(nodes.size()).data();
       for (size_t i = 0; i < nodes.size(); ++i) {
         const auto &s = nodes[i];
         auto &t = out[i];
@@ -213,8 +234,61 @@ private:
         t.body = view(s.body, depth + 1);
         t.otherwise = view(s.otherwise, depth + 1);
       }
-      return {out.data(), out.size()};
+      return {out, nodes.size()};
     }
   };
 };
+// Allocation-free scalar front end for short straight-line functions.
+// Names and operator strings are borrowed until prepare or compile returns.
+namespace borrowed {
+struct Atom {
+  fp_m_atom raw;
+  constexpr Atom(const char *s) : raw{s ? s : "", 0} {}
+  template <std::integral T> constexpr Atom(T n) : raw{nullptr, static_cast<uint64_t>(n)} {
+    if constexpr (std::signed_integral<T>)
+      if (n < 0)
+        throw std::invalid_argument("negative u64");
+  }
+};
+constexpr fp_m_expr bin(Atom a, const char *op, Atom b) { return {a.raw, op ? op : "", b.raw}; }
+constexpr fp_m_expr copy(Atom a) { return {a.raw, nullptr, {}}; }
+
+template <size_t Capacity> class Scalar {
+  static_assert(Capacity > 0 && Capacity <= M_CODE);
+  fp_m_function f{};
+  fp_m_statement code[Capacity]{};
+  size_t used = 0;
+  Scalar &append(fp_m_kind kind, const char *target, fp_m_expr value) {
+    if (used == Capacity)
+      throw std::length_error("statement capacity");
+    auto &s = code[used++];
+    s = {};
+    s.kind = kind;
+    s.target = target;
+    s.value = value;
+    return *this;
+  }
+
+public:
+  Scalar(const char *name, std::initializer_list<const char *> params) {
+    if (params.size() > M_ARGS)
+      throw std::invalid_argument("too many parameters");
+    f.name = name;
+    for (auto p : params)
+      f.params[f.argc++] = {p, 0};
+  }
+  Scalar &assign(const char *d, fp_m_expr value) { return append(FP_M_ASSIGN, d, value); }
+  Scalar &ret(fp_m_expr value) { return append(FP_M_RETURN, nullptr, value); }
+  bool prepare(MModule &out) const {
+    auto unit = f;
+    unit.body = {code, used};
+    return fp_prepare({&unit, 1}, &out) != 0;
+  }
+  size_t compile(fp_target target, std::span<unsigned char> out) const {
+    auto unit = f;
+    unit.body = {code, used};
+    return fp_compile({&unit, 1}, target, out.data(), out.size());
+  }
+};
+} // namespace borrowed
 } // namespace fiat::meaning

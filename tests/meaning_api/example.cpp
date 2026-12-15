@@ -1,12 +1,33 @@
+#include <cassert>
 #include <fiat/engine.hpp>
 #include <fiat/meaning.hpp>
-#include <cassert>
 #include <iostream>
 using namespace fiat::meaning;
 void show(const Program &p, const std::vector<std::string> &args) {
+#ifdef FP_COMPILE
+  static unsigned char code[FP_MODULE_BYTES];
+  for (auto t : {FP_X64, FP_A64, FP_RV64IM}) {
+    auto n = p.compile(t, code);
+    assert(n);
+    for (size_t j = 0; j < n; j++)
+      printf("%02x", code[j]);
+    puts("");
+  }
+#endif
   std::cout << p.source() << "=" << p.evaluate(args) << "\n";
 }
 int main() {
+#ifdef FP_COMPILE
+  unsigned char a[FP_SCALAR_BYTES], b[FP_SCALAR_BYTES];
+  auto fast = borrowed::Scalar<2>("mix", {"x"});
+  fast.assign("x", borrowed::bin("x", "*", 9)).ret(borrowed::bin("x", "+", 11));
+  Program full;
+  full.add({"mix", {"x"}, Block{}.assign("x", bin("x", "*", 9)).ret(bin("x", "+", 11))});
+  for (auto target : {FP_X64, FP_A64, FP_RV64IM}) {
+    auto n = fast.compile(target, a);
+    assert(n && full.compile(target, b) == n && !memcmp(a, b, n));
+  }
+#endif
   Meaning step{
       "step",
       {"x"},

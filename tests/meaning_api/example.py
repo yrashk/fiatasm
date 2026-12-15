@@ -2,6 +2,14 @@ from fiat.meaning import Block, Expr, Function, Program
 
 
 def show(p, *args):
+    import os
+
+    if os.getenv("FP_COMPILE"):
+        from fiat.meaning import Compiler
+
+        compiler = Compiler("build/libmeaning.so")
+        for target in ("x64", "a64", "rv64im"):
+            print(p.compile(target, compiler).hex())
     print(p.source(), end="")
     print("=" + str(p.evaluate(*args)))
 

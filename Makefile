@@ -224,6 +224,21 @@ encodercheck: fiat0
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$db"; \
 	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
+# Optional in-process backend. The language interpreters remain standalone.
+MEANING_SRC = tools/fm/function.c tools/fm/compile.c tools/fm/records.c
+MEANING_DEPS = $(MEANING_SRC) tools/fm/*.h ports/common/meaning.h ports/c/include/fiat/compile.h ports/c/include/fiat/meaning.h
+NODE_INCLUDE ?= /usr/include/node
+build/libmeaning.so: $(MEANING_DEPS)
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O3 -fPIC -shared $(MEANING_SRC) -o $@
+build/meaning.node: $(MEANING_DEPS) ports/ts/compile.c
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O3 -fPIC -shared -I$(NODE_INCLUDE) $(MEANING_SRC) ports/ts/compile.c -o $@
+.PHONY: meaning-compile-check
+meaning-compile-check: build/fiatm build/libmeaning.so build/meaning.node
+	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include tests/meaning_api/lower.c -Lbuild -lmeaning -o build/meaning-lower
+	LD_LIBRARY_PATH=build:$$LD_LIBRARY_PATH build/meaning-lower
+	FP_COMPILE=1 python3 tests/meaning_api_check.py ports/c/fiat-c ports/cpp/fiat-cpp ports/python/fiat-py ports/rust/fiat-rust ports/ts/fiat-ts
 .PHONY: meaning-api-check
 meaning-api-check: build/fiatm
 	python3 tests/meaning_api_check.py $(PORTS)

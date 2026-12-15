@@ -1,8 +1,18 @@
-#include <fiat/fiat.h>
-#include <fiat/meaning.h>
 #include <assert.h>
+#include <fiat/compile.h>
+#include <fiat/fiat.h>
 
 static void show(fp_m_program p, int argc, const char *const *args) {
+#ifdef FP_COMPILE
+  static unsigned char code[FP_MODULE_BYTES];
+  for (int t = 0; t < 3; t++) {
+    size_t n = fp_compile(p, (enum fp_target)t, code, sizeof code);
+    assert(n);
+    for (size_t j = 0; j < n; j++)
+      printf("%02x", code[j]);
+    puts("");
+  }
+#endif
   char text[65537], out[128];
   assert(fp_m_source(p, text, sizeof text));
   assert(fp_m_evaluate(p, argc, args, out, sizeof out));

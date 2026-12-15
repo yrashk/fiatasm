@@ -287,3 +287,174 @@ impl<'a> Program<'a> {
         )
     }
 }
+
+/// Target of the optional native meaning compiler.
+#[derive(Clone, Copy)]
+#[repr(i32)]
+pub enum Target {
+    /// System V AMD64.
+    X64,
+    /// AArch64.
+    A64,
+    /// RV64IM.
+    Rv64im,
+}
+
+struct Records(Vec<u8>);
+impl Records {
+    fn string(&mut self, s: &str) -> Option<()> {
+        if s.len() > 63 || s.as_bytes().contains(&0) {
+            return None;
+        }
+        self.0.extend_from_slice(s.as_bytes());
+        self.0.push(0);
+        Some(())
+    }
+    fn atom(&mut self, a: Atom) -> Option<()> {
+        match a {
+            Atom::Name(n) => {
+                self.0.push(1);
+                self.string(id(n)?)?;
+            }
+            Atom::Literal(n) => {
+                self.0.push(0);
+                self.0.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+        Some(())
+    }
+    fn expr(&mut self, e: Expr) -> Option<()> {
+        match e {
+            Expr::Value(v) => {
+                self.atom(v)?;
+                self.0.push(0);
+            }
+            Expr::Binary(a, op, b) => {
+                self.atom(a)?;
+                self.0.push(1);
+                self.string(op)?;
+                self.atom(b)?;
+            }
+        }
+        Some(())
+    }
+    fn block(&mut self, b: &Block, depth: usize) -> Option<()> {
+        use Statement::*;
+        if depth > 32 || b.statements.len() > 256 {
+            return None;
+        }
+        self.0
+            .extend_from_slice(&(b.statements.len() as u16).to_le_bytes());
+        for s in &b.statements {
+            match s {
+                Assign(d, e) => {
+                    self.0.push(0);
+                    self.string(d)?;
+                    self.expr(*e)?;
+                }
+                Return(e) => {
+                    self.0.push(1);
+                    self.expr(*e)?;
+                }
+                If(e, y, n) => {
+                    self.0.push(2);
+                    self.expr(*e)?;
+                    self.block(y, depth + 1)?;
+                    if let Some(no) = n {
+                        self.block(no, depth + 1)?;
+                    } else {
+                        self.0.extend([0, 0]);
+                    }
+                }
+                While(e, body) => {
+                    self.0.push(3);
+                    self.expr(*e)?;
+                    self.block(body, depth + 1)?;
+                }
+                Call(d, f, args) => {
+                    self.0.push(4);
+                    self.string(d)?;
+                    self.string(f)?;
+                    self.0.push(args.len().try_into().ok()?);
+                    for arg in args {
+                        self.string(arg)?;
+                    }
+                }
+                Load(d, w, p, o) => {
+                    self.0.push(5);
+                    self.string(d)?;
+                    self.string(p)?;
+                    self.0.push(*w);
+                    self.0.extend(o.to_le_bytes());
+                }
+                Store(w, p, o, v) => {
+                    self.0.push(6);
+                    self.string(p)?;
+                    self.0.push(*w);
+                    self.0.extend(o.to_le_bytes());
+                    self.atom(*v)?;
+                }
+                Advance(p, n) => {
+                    self.0.push(7);
+                    self.string(p)?;
+                    self.0.extend(n.to_le_bytes());
+                }
+                Map(d, s, op, disjoint) => {
+                    self.0.push(8);
+                    self.string(d)?;
+                    self.string(s)?;
+                    self.string(op)?;
+                    self.0.push(*disjoint as u8);
+                }
+            }
+            if self.0.len() > 1048576 {
+                return None;
+            }
+        }
+        Some(())
+    }
+}
+impl Program<'_> {
+    /// Link libmeaning when using this method. Returns the initialized prefix of out.
+    pub fn compile<'b>(&self, target: Target, out: &'b mut [u8]) -> Option<&'b [u8]> {
+        unsafe extern "C" {
+            fn fp_compile_records(
+                data: *const u8,
+                n: usize,
+                t: i32,
+                out: *mut u8,
+                cap: usize,
+            ) -> usize;
+        }
+        if !(1..=16).contains(&self.functions.len()) {
+            return None;
+        }
+        let mut r = Records(Vec::with_capacity(128));
+        r.0.extend([1, self.functions.len() as u8]);
+        for f in &self.functions {
+            r.string(f.name)?;
+            r.0.push(f.params.len().try_into().ok()?);
+            for (n, t) in &f.params {
+                r.string(n)?;
+                r.0.push(matches!(t, Type::Bytes) as u8);
+            }
+            r.0.push(matches!(f.result, Type::Bytes) as u8);
+            r.block(&f.body, 0)?;
+        }
+        // SAFETY: distinct live slices, explicit capacities, no retained pointers.
+        let n = unsafe {
+            fp_compile_records(
+                r.0.as_ptr(),
+                r.0.len(),
+                target as i32,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
+        if n == 0 {
+            None
+        } else {
+            out.get(..n)
+        }
+    }
+}

@@ -184,6 +184,133 @@ export class Program {
     parseProgram(src);
     return src;
   }
+  compile(target: 'x64' | 'a64' | 'rv64im', backend: (data: Uint8Array, target: number) => Uint8Array) {
+    const arch = ['x64', 'a64', 'rv64im'].indexOf(target);
+    check(arch >= 0 && this.functions.length >= 1 && this.functions.length <= 16);
+    const out = [1, this.functions.length];
+    function string(s: string) {
+      check(s.length <= 63);
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        check(c > 0 && c < 128);
+        out.push(c);
+      }
+      out.push(0);
+    }
+    function number(n: bigint) {
+      check(typeof n === 'bigint' && n >= 0n && n < 1n << 64n);
+      for (let i = 0; i < 8; i++) {
+        out.push(Number(n & 255n));
+        n >>= 8n;
+      }
+    }
+    function put(a: Atom) {
+      if (typeof a === 'string') {
+        out.push(1);
+        string(id(a));
+      } else {
+        out.push(0);
+        number(a);
+      }
+    }
+    function expression(e: Expr) {
+      if (typeof e === 'object') {
+        check(operators.includes(e.op));
+        put(e.left);
+        out.push(1);
+        string(e.op);
+        put(e.right);
+      } else {
+        put(e);
+        out.push(0);
+      }
+    }
+    function block(b: Block, depth: number) {
+      const n = b.statements.length;
+      check(depth <= 32 && n <= 256);
+      out.push(n & 255, n >> 8);
+      for (const s of b.statements) {
+        switch (s.kind) {
+          case 'assign':
+            out.push(0);
+            string(id(s.target));
+            expression(s.value);
+            break;
+          case 'return':
+            out.push(1);
+            expression(s.value);
+            break;
+          case 'if':
+            out.push(2);
+            expression(s.condition);
+            block(s.body, depth + 1);
+            block(s.otherwise ?? new Block(), depth + 1);
+            break;
+          case 'while':
+            out.push(3);
+            expression(s.condition);
+            block(s.body, depth + 1);
+            break;
+          case 'call':
+            check(s.args.length <= 6);
+            out.push(4);
+            string(id(s.target));
+            string(id(s.callee));
+            out.push(s.args.length);
+            for (const a of s.args) string(id(a));
+            break;
+          case 'load':
+            check([8, 32, 64].includes(s.width));
+            out.push(5);
+            string(id(s.target));
+            string(id(s.pointer));
+            out.push(s.width);
+            number(s.offset);
+            break;
+          case 'store':
+            check([8, 32, 64].includes(s.width));
+            out.push(6);
+            string(id(s.pointer));
+            out.push(s.width);
+            number(s.offset);
+            put(s.value);
+            break;
+          case 'advance':
+            out.push(7);
+            string(id(s.pointer));
+            number(s.amount);
+            break;
+          case 'map':
+            out.push(8);
+            string(id(s.target));
+            string(id(s.source));
+            string(s.op);
+            out.push(s.disjoint ? 1 : 0);
+            break;
+          default:
+            throw new Error('unknown statement');
+        }
+        check(out.length <= 1048576);
+      }
+    }
+    for (const f of this.functions) {
+      string(id(f.name));
+      check(f.params.length <= 6);
+      out.push(f.params.length);
+      for (const p of f.params) {
+        if (typeof p === 'string') {
+          string(id(p));
+          out.push(0);
+        } else {
+          string(id(p[0]));
+          out.push(typeName(p[1]) === 'bytes' ? 1 : 0);
+        }
+      }
+      out.push(typeName(f.result) === 'bytes' ? 1 : 0);
+      block(f.body, 0);
+    }
+    return backend(Uint8Array.from(out), arch);
+  }
   evaluate(...args: Atom[]) {
     return evaluate(this.source(), args.map(String));
   }

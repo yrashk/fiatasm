@@ -155,10 +155,79 @@ NUL. The largest map result requires 65,539 bytes including the NUL.
 
 The structured nodes belong to the builder. There is no shared
 reverse parser from existing source to those editable nodes.
-Rendering and parsing still cost time. For machine code, write the
-rendered source to a file and use [fiatm synth](FUNCTIONS.md).
+For machine code use [direct compilation](#direct-machine-code) or pass
+rendered source to [fiatm synth](FUNCTIONS.md).
 Instruction-level `.fi` meaning inspection uses [the simulator](SIMULATE.md).
 
 Run `make meaning-api-check` to compare the enabled builders with each
 other and the reference. This also compiles the four examples for x64,
 AArch64 and RV64IM. The same check runs under `make portcheck`.
+
+## Direct machine code
+
+The optional Linux backend accepts a builder tree and returns machine bytes
+in speed mode. No meaning source, temporary file, assembler, subprocess or
+solver is involved in a compile call. The entry point is at byte zero.
+Follow the [function ABI and buffer preconditions](FUNCTIONS.md).
+The caller owns code placement, executable permissions and instruction
+cache synchronization. The library never runs the output.
+
+Build with `make build/libmeaning.so`. Link native callers with
+`-Lbuild -lmeaning` and put the absolute build directory on the loader
+path. Build the Node adapter with `make build/meaning.node`. Set
+`NODE_INCLUDE` to the directory containing `node_api.h` if the headers
+are outside `/usr/include/node`. The interpreters and source builders
+still work without either library.
+
+| Host | Compile a previously constructed program |
+|---|---|
+| C99 | Include `<fiat/compile.h>` and call `fp_compile(p, FP_X64, out, sizeof out)` |
+| C++20 | `p.compile(FP_A64, out)` takes a writable span or byte array |
+| Rust | `p.compile(Target::Rv64im, &mut out)` returns an optional slice. With rustc use `-Lbuild -Clink-arg=-lmeaning` |
+| Python | Import `Compiler` from `fiat.meaning`, initialize `cc = Compiler("build/libmeaning.so")` once, then call `p.compile("x64", cc)` |
+| TypeScript | Load the Node adapter once with `createRequire(import.meta.url)("./build/meaning.node")` relative to a root-level module. Pass the returned function to `p.compile("a64", emit)` |
+
+Target names are `x64`, `a64` and `rv64im`. C and C++ return the number
+of bytes written, zero for invalid input or insufficient space. C++ can
+also throw for invalid structure. Rust returns `None` on failure. Python
+and TypeScript return byte sequences or raise exceptions. Reserve at least
+`FP_SCALAR_BYTES` (32,800) for one function or `FP_MODULE_BYTES` (524,800)
+for a module. These conservative bounds let the encoder write without
+checking capacity for each instruction. Supply separate, non-overlapping
+storage for inputs, prepared programs and output.
+
+For repeated emission in C use `fp_prepare(p, &m)` once, then
+`fp_emit(&m, FP_X64, out, sizeof out)`. C++ exposes `p.prepare(m)` too.
+Only pass an unmodified `MModule` from successful preparation. It owns
+the lowered data and survives edits to the builder. Prepare again to see
+those edits. Allocate this large value outside a small thread stack.
+The layout is internal to a build. Rebuild the library with the headers.
+
+For short scalar functions the C++ borrowed builder avoids vector and
+string allocations. Keep names and operator strings alive until compile
+or prepare returns. The template argument bounds the statement count.
+The owning builder supports the whole language.
+
+```cpp
+namespace b = fiat::meaning::borrowed;
+unsigned char out[FP_SCALAR_BYTES];
+auto n = b::Scalar<2>("mix", {"x"})
+    .assign("x", b::bin("x", "*", 9))
+    .ret(b::bin("x", "+", 11))
+    .compile(FP_X64, out);
+```
+
+C and C++ pass tree views directly. Rust, Python and TypeScript pass
+versioned binary records to the same C backend. Records carry typed
+operands and nested statements. The decoder bounds record lengths and
+allocates space for large trees. The compiler validates names, scopes,
+backward calls, operation shapes and buffer guards before selecting
+instructions. Structural limits match the IR. Source-specific limits such
+as the 1,024-byte line length apply only to text. Bindings cap the binary
+representation at 1 MiB. The records are private to the bindings.
+
+Run `make meaning-compile-check` on Linux with all five toolchains,
+Node 24 and headers, Clang, LLD and QEMU user emulators. It compares
+the emitted bytes with the CLI, executes the results on three targets
+and includes an eight-byte XXH64 kernel constructed in Python.
+See [builder measurements](../benchmarks/meaning/README.md#r26-direct-compilation).

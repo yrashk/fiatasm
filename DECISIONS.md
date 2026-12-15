@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Lower host trees into the function IR](docs/MEANING_API.md#direct-machine-code) (#150). Share final analysis, allocation and emission with the text path. A separate typed frontend avoids tokenization and keeps text parsing available as an independent test oracle. Bindings exchange bounded records to keep native structure layouts private. Revisit the record transport if profiling points to conversion costs in a production caller.
+
 - 2026-12-15. [Expose structured builders in all five ports](docs/MEANING_API.md) (#150). Keep named operands and nested statements available to callers before lowering. Rendering through the existing parsers preserves the language checks and gives the ports a common comparison format. Revisit the text boundary when measuring in-process compilation of constructed trees.
 
 - 2026-12-15. [Induce small conditional-step rules offline](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150). Searching expression chains against the target meanings finds signed operands and contractions without adding a matcher per identity. A separate two-step check finds updates that stabilize. Keep register positions bounded so the generated code can select an encoding directly. Revisit larger graphs after measuring missed covers and regeneration cost.

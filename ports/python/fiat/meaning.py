@@ -162,3 +162,114 @@ class Program:
 
     def evaluate(self, *args):
         return evaluate(self.source(), [str(a) for a in args])
+
+    def compile(self, target, backend):
+        """Compile with a reusable Compiler instance, returning machine bytes."""
+        return backend(self, target)
+
+
+class Compiler:
+    def __init__(self, path):
+        import ctypes as c
+        import threading
+
+        self._lock = threading.Lock()
+
+        self._emit = c.CDLL(str(path)).fp_compile_records
+        self._emit.argtypes = [c.c_char_p, c.c_size_t, c.c_int, c.c_void_p, c.c_size_t]
+        self._emit.restype = c.c_size_t
+        self._out = c.create_string_buffer(16 * (128 * 256 + 32))
+
+    def __call__(self, program, target):
+        data = _records(program)
+        arch = ("x64", "a64", "rv64im").index(target)
+        with self._lock:
+            n = self._emit(data, len(data), arch, self._out, len(self._out))
+            require(n)
+            return self._out[:n]
+
+
+def _records(program):
+    require(1 <= len(program.functions) <= 16)
+    out = bytearray([1, len(program.functions)])
+
+    def string(s):
+        require(isinstance(s, str) and "\0" not in s and len(s) <= 63)
+        out.extend(s.encode("ascii"))
+        out.append(0)
+
+    def number(n):
+        require(type(n) is int and 0 <= n <= MASK)
+        out.extend(n.to_bytes(8, "little"))
+
+    def atom(a):
+        out.append(isinstance(a, str))
+        if isinstance(a, str):
+            string(name(a))
+        else:
+            number(a)
+
+    def block(b, depth):
+        require(depth <= 32 and len(b.statements) <= 256)
+        out.extend(len(b.statements).to_bytes(2, "little"))
+        for s in b.statements:
+            k = s.kind
+            out.append(
+                (
+                    "assign",
+                    "return",
+                    "if",
+                    "while",
+                    "call",
+                    "load",
+                    "store",
+                    "advance",
+                    "map",
+                ).index(k)
+            )
+            if k not in ("return", "if", "while"):
+                string(name(s.target))
+            if k in ("assign", "return", "if", "while"):
+                e = s.value
+                binary = isinstance(e, Expr)
+                atom(e.left if binary else e)
+                out.append(binary)
+                if binary:
+                    require(e.op in OPS)
+                    string(e.op)
+                    atom(e.right)
+                if k in ("if", "while"):
+                    block(s.body, depth + 1)
+                    if k == "if":
+                        block(s.otherwise or Block(), depth + 1)
+                    else:
+                        require(s.otherwise is None)
+            elif k == "call":
+                string(name(s.source))
+                out.append(len(s.args))
+                for arg in s.args:
+                    string(name(arg))
+            elif k == "map":
+                string(name(s.source))
+                string(s.op)
+                out.append(bool(s.disjoint))
+            else:
+                if k == "load":
+                    string(name(s.source))
+                if k != "advance":
+                    out.append(s.width)
+                number(s.offset)
+                if k == "store":
+                    atom(s.value)
+            require(len(out) <= 1048576)
+
+    for f in program.functions:
+        string(name(f.name))
+        out.append(len(f.params))
+        for p in f.params:
+            label, kind = (p, "u64") if isinstance(p, str) else p
+            string(name(label))
+            out.append(("u64", "bytes").index(kind))
+        out.append(("u64", "bytes").index(f.result))
+        block(f.body, 0)
+    return bytes(out)

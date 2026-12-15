@@ -1,5 +1,11 @@
 import { Program, Meaning, Block, bin, type Atom } from '../../ports/ts/src/meaning.ts';
+import { createRequire } from 'node:module';
 function show(p: Program, ...args: Atom[]) {
+  if (process.env.FP_COMPILE) {
+    const emit = createRequire(import.meta.url)('../../build/meaning.node');
+    for (const target of ['x64', 'a64', 'rv64im'] as const)
+      console.log(Buffer.from(p.compile(target, emit)).toString('hex'));
+  }
   console.log(p.source() + '=' + p.evaluate(...args));
 }
 const yes = new Block().assign('x', 6n);

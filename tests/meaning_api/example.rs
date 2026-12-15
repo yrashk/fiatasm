@@ -1,5 +1,15 @@
 use fiat::meaning::*;
 fn show(p: Program, args: &[&str]) {
+    #[cfg(fp_compile)]
+    {
+        let mut buf = vec![0; 16 * (128 * 256 + 32)];
+        for t in [Target::X64, Target::A64, Target::Rv64im] {
+            for b in p.compile(t, &mut buf).unwrap() {
+                print!("{b:02x}");
+            }
+            println!();
+        }
+    }
     println!("{}={}", p.source().unwrap(), p.evaluate(args).unwrap());
 }
 fn main() {

@@ -617,6 +617,8 @@ differentially. See the [systems measurements](../benchmarks/meaning/README.md#r
 
 [Native builders](MEANING_API.md) in all five ports construct editable
 functions, compose helper calls and validate the resulting source in memory.
+They also support [direct compilation](MEANING_API.md#direct-machine-code)
+to machine bytes using the optional native backend.
 
 All five host commands accept `--eval-meaning FILE [ARG ...]`. For example,
 

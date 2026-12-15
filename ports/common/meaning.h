@@ -219,6 +219,40 @@ static inline int m_operator(MToken t) {
   }
   return M_COPY;
 }
+/* Shared final analysis for text and typed frontends. */
+static inline int m_finish(MProgram *f) {
+  memset(f->incoming, 0, (size_t)f->len);
+  memset(f->last, 0, sizeof f->last);
+  f->straight = !f->calls;
+  f->divides = f->literal_rhs = 0;
+  f->factors = 0;
+  for (int j = 0; j < f->len; j++) {
+    const MInsn *i = f->code + j;
+    if (i->op == M_JMP || i->op == M_JZ) {
+      if (i->dst >= f->len)
+        return i->line;
+      f->incoming[i->dst]++;
+      f->straight = 0;
+    }
+    if (i->op > M_RET)
+      continue;
+    if (i->op <= M_COPY)
+      f->last[i->dst] = (unsigned char)j;
+    if (i->a.id >= 0)
+      f->last[i->a.id] = (unsigned char)j;
+    if (i->op < M_COPY) {
+      f->divides |= i->op == M_DIV || i->op == M_REM;
+      if (i->b.id >= 0)
+        f->last[i->b.id] = (unsigned char)j;
+      else {
+        f->literal_rhs = 1;
+        if (i->op == M_MUL && i->b.n < 64 && i->a.id >= 0)
+          f->factors |= UINT64_C(1) << i->b.n;
+      }
+    }
+  }
+  return 0;
+}
 /* Return the failing line, or zero. A local introduced inside a block dies at its end. */
 static inline int m_parse_one(const char *src, MProgram *f, const MModule *prev) {
   f->calls = 0;
@@ -438,37 +472,7 @@ static inline int m_parse_one(const char *src, MProgram *f, const MModule *prev)
   }
   if (!done)
     return line + 1;
-  memset(f->incoming, 0, (size_t)f->len);
-  memset(f->last, 0, sizeof f->last);
-  f->straight = !f->calls;
-  f->divides = f->literal_rhs = 0;
-  f->factors = 0;
-  for (int j = 0; j < f->len; j++) {
-    const MInsn *i = f->code + j;
-    if (i->op == M_JMP || i->op == M_JZ) {
-      if (i->dst >= f->len)
-        return i->line;
-      f->incoming[i->dst]++;
-      f->straight = 0;
-    }
-    if (i->op > M_RET)
-      continue;
-    if (i->op <= M_COPY)
-      f->last[i->dst] = (unsigned char)j;
-    if (i->a.id >= 0)
-      f->last[i->a.id] = (unsigned char)j;
-    if (i->op < M_COPY) {
-      f->divides |= i->op == M_DIV || i->op == M_REM;
-      if (i->b.id >= 0)
-        f->last[i->b.id] = (unsigned char)j;
-      else {
-        f->literal_rhs = 1;
-        if (i->op == M_MUL && i->b.n < 64 && i->a.id >= 0)
-          f->factors |= UINT64_C(1) << i->b.n;
-      }
-    }
-  }
-  return 0;
+  return m_finish(f);
 }
 #undef M_IS
 static inline int m_parse(const char *src, MProgram *f) { return m_parse_one(src, f, NULL); }
