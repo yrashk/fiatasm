@@ -224,7 +224,10 @@ encodercheck: fiat0
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$db"; \
 	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
-portcheck: fiat0 build/fiatm
+.PHONY: meaning-api-check
+meaning-api-check: build/fiatm
+	python3 tests/meaning_api_check.py $(PORTS)
+portcheck: fiat0 build/fiatm meaning-api-check
 	python3 tests/function_check.py $(PORTS)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for t in x64 a64 rv64; do $(F) src/fiat-$$t.fi "$$dir/c-$$t"; done; \

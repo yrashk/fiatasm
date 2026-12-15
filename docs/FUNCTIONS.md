@@ -615,6 +615,9 @@ differentially. See the [systems measurements](../benchmarks/meaning/README.md#r
 
 ## Implementations and checks
 
+[Native builders](MEANING_API.md) in all five ports construct editable
+functions, compose helper calls and validate the resulting source in memory.
+
 All five host commands accept `--eval-meaning FILE [ARG ...]`. For example,
 
 ```sh

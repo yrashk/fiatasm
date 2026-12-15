@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Expose structured builders in all five ports](docs/MEANING_API.md) (#150). Keep named operands and nested statements available to callers before lowering. Rendering through the existing parsers preserves the language checks and gives the ports a common comparison format. Revisit the text boundary when measuring in-process compilation of constructed trees.
+
 - 2026-12-15. [Induce small conditional-step rules offline](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150). Searching expression chains against the target meanings finds signed operands and contractions without adding a matcher per identity. A separate two-step check finds updates that stabilize. Keep register positions bounded so the generated code can select an encoding directly. Revisit larger graphs after measuring missed covers and regeneration cost.
 
 - 2026-12-15. [Factor pure countdown steps before pairing them](docs/FUNCTIONS.md#factoring-a-recurrence) (#150). Factoring cuts repeated work even when the trip count is too small to repay a second copy of the body. Keep a single copy for unknown bounds and size mode. Revisit the two-copy limit after measuring longer loops and their instruction footprint.

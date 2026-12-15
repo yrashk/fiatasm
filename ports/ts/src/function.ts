@@ -16,7 +16,7 @@ type Value = number | bigint;
 type Inst = { op: string; d: number; a: Value; b: Value; target?: number; ids?: number[] };
 type Block = { kind: string; start: number; patch: number; count: number };
 type Unit = { label: string; argc: number; code: Inst[]; buffer: boolean; mapped: boolean; transform: string };
-export function evaluate(src: string, args: string[]): bigint | string {
+export function parseProgram(src: string): Unit[] {
   check(src.length <= 65536);
   const units: Unit[] = [];
   if (src.startsWith('module\n')) {
@@ -25,6 +25,10 @@ export function evaluate(src: string, args: string[]): bigint | string {
       units.push(parse(text, units, true));
     }
   } else units.push(parse(src, units, false));
+  return units;
+}
+export function evaluate(src: string, args: string[]): bigint | string {
+  const units = parseProgram(src);
   const entry = units[units.length - 1];
   check(entry.argc === args.length);
   return execute(entry.code, args, units);

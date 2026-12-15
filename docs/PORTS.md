@@ -6,6 +6,7 @@ This guide has two parts: **using a port** and **building or changing a port**.
 
 - `docs/MODEL.md` – the canonical model dump and rule identity.
 - `docs/CODEGEN.md` – generating host code from `.fi`.
+- [Construct and inspect meaning programs](MEANING_API.md) in all five host languages.
 - [Whole-function meanings](FUNCTIONS.md) and the shared `--eval-meaning` command.
 
 ---

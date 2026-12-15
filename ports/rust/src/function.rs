@@ -1,4 +1,4 @@
-// Standalone meaning interpreter. See docs/FUNCTIONS.md.
+//! Standalone meaning interpreter. See docs/FUNCTIONS.md.
 #[derive(Clone, Copy)]
 enum Value {
     Reg(usize),
@@ -333,8 +333,7 @@ fn parse<'a>(src: &'a str, prev: &[Unit<'a>]) -> Option<Unit<'a>> {
     }
     Some((label?, argc?, code, buffer))
 }
-pub fn run(src: &str, args: &[String]) -> Option<String> {
-    use Inst::*;
+fn parse_program(src: &str) -> Option<Vec<Unit<'_>>> {
     if src.len() > 65536 {
         return None;
     }
@@ -353,6 +352,18 @@ pub fn run(src: &str, args: &[String]) -> Option<String> {
     } else {
         all.push(parse(src, &[])?);
     }
+    Some(all)
+}
+
+/// Check a standalone function or module without running it.
+pub fn valid(src: &str) -> bool {
+    parse_program(src).is_some()
+}
+
+/// Evaluate text with CLI argument spelling. Invalid input or exhausted fuel returns None.
+pub fn run(src: &str, args: &[String]) -> Option<String> {
+    use Inst::*;
+    let all = parse_program(src)?;
     let &(_, argc, ref entry, buffer) = all.last()?;
     let mut code = entry;
     let mut frames = Vec::new();
@@ -489,6 +500,7 @@ pub fn run(src: &str, args: &[String]) -> Option<String> {
     }
     None
 }
+/// Run the --eval-meaning CLI on a path followed by arguments.
 pub fn main(args: &[String]) -> i32 {
     if let Some(v) = args
         .first()

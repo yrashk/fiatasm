@@ -18,8 +18,6 @@ enum Mode {
     Query(Vec<u8>),
 }
 
-mod function;
-
 fn main() {
     fiat::genrun::on_big_stack(run)
 }
@@ -28,7 +26,7 @@ fn run() -> i32 {
     let argv = fiat::genrun::args();
     if argv.len() > 1 && argv[1] == b"--eval-meaning" {
         let args: Vec<_> = argv[2..].iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-        return function::main(&args);
+        return fiat::function::main(&args);
     }
     if argv.len() > 1 && argv[1] == b"--meanings" {
         let rest: Vec<String> = argv[2..].iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
