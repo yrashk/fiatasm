@@ -30,6 +30,9 @@ def llvm_coverage(repo: Path) -> str:
     wire = [r for r in rules if r['head'].startswith('llvm.inst.')]
     typed = {}
     for r in rules:
+        if r.get('resolved'):
+            name = r['head'].removeprefix('llvm.inst.')
+            typed[name] = [dict(head='llvm.' + name, line=r['line'], resolved=r['resolved'])]
         if r.get('meaning'):
             key, = manifest['mnemonic_aliases'][r['head']]
             typed.setdefault(key, []).append(r)
@@ -39,7 +42,7 @@ def llvm_coverage(repo: Path) -> str:
         ref = re.search(r'LangRef.md#L(\d+)', r['from'])[1]
         url = f'{REPO_URL}/blob/master/third_party/isa-specs/llvm/LangRef.md#L{ref}'
         meanings = ' '.join(
-            f'<a href="../../rules/?lib={rel}&amp;line={t["line"]}">{escape(t["head"][5:])}</a>'
+            f'<a href="../../rules/?lib={rel}&amp;line={t["line"]}">{escape(t["head"][5:])}{" (resolved)" if "resolved" in t else ""}</a>'
             for t in typed.get(name, [])
         )
         rows.append(
@@ -51,7 +54,9 @@ def llvm_coverage(repo: Path) -> str:
 <h2>LLVM bitcode support</h2>
 <p>Each of the {len(wire)} record forms costs one virtual instruction. The
 <a href="../../guides/llvm/">LLVM guide</a> gives operand restrictions.
-Fiat has executable meanings for {len(typed)} instruction IDs. The native importer
+Fiat has a meaning for at least one profile of each of {len(typed)} instruction IDs.
+Resolved meanings require decoded inputs. Calls and exception handling need a runtime.
+The native importer
 accepts {len(covers)} binary operations and a final return.</p>
 <details open><summary>Encoding, semantics and native support by instruction</summary>
 <div style="overflow-x:auto"><table>

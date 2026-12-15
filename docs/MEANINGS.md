@@ -27,6 +27,8 @@ Portable Lira statements have meanings too, in `lib/lira-means.fi`, so `add r0, 
 
 Coverage today: RV64IM with F/D/A/Zb*; AArch64 integer, scalar FP and the generated ARMv8.0–8.7 rules; x86-64 integer, flags, SSE2 scalar and packed FP, MXCSR, plus the generated scalar extensions (BMI1/2, CRC32, `cmpxchg`, ...). SIMD files (`a64-simd`, VEX/AVX) have none yet.
 
+The [LLVM library](LLVM.md#resolved-meanings) covers 67 core instruction IDs under explicit operand and runtime assumptions. Run `make llvmcheck` to check the typed and resolved forms.
+
 ## 2. Why meanings live next to rules
 
 Before meanings, each tool that needed instruction semantics had its own copy: the prover had a hand-written CPU model per ISA, the lifter had regexes, a translator would have had a third. Each copy could be wrong in its own way, and nothing checked that they agreed with each other or with the rules.

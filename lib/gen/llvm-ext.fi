@@ -50,21 +50,65 @@ end
 
 @from "LLVM Language Reference, add Instruction and LLVMBitCodes.h BINOP_ADD"
 @cost 1
+@property llvm_add bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.add v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 0) == 1
 rule llvm.add d:reg, a:reg, b:reg => llvm.binary d, a, b, 0
 means d = a + b
 
 @from "LLVM Language Reference, sub Instruction and LLVMBitCodes.h BINOP_SUB"
 @cost 1
+@property llvm_sub bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.sub v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 1) == 1
 rule llvm.sub d:reg, a:reg, b:reg => llvm.binary d, a, b, 1
 means d = a - b
 
 @from "LLVM Language Reference, mul Instruction and LLVMBitCodes.h BINOP_MUL"
 @cost 1
+@property llvm_mul bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.mul v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 2) == 1
 rule llvm.mul d:reg, a:reg, b:reg => llvm.binary d, a, b, 2
 means d = a * b
 
 @from "LLVM Language Reference, udiv Instruction and LLVMBitCodes.h BINOP_UDIV"
 @cost 1
+@property llvm_udiv bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.udiv v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 3) == 1
 rule llvm.udiv d:reg, a:reg, b:reg => llvm.binary d, a, b, 3
 means
     if b == 0
@@ -76,6 +120,17 @@ end
 
 @from "LLVM Language Reference, sdiv Instruction and LLVMBitCodes.h BINOP_SDIV"
 @cost 1
+@property llvm_sdiv bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.sdiv v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 4) == 1
 rule llvm.sdiv d:reg, a:reg, b:reg => llvm.binary d, a, b, 4
 means
     if (b == 0) | ((a == 0x8000000000000000) & (b == -1))
@@ -87,6 +142,17 @@ end
 
 @from "LLVM Language Reference, urem Instruction and LLVMBitCodes.h BINOP_UREM"
 @cost 1
+@property llvm_urem bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.urem v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 5) == 1
 rule llvm.urem d:reg, a:reg, b:reg => llvm.binary d, a, b, 5
 means
     if b == 0
@@ -98,6 +164,17 @@ end
 
 @from "LLVM Language Reference, srem Instruction and LLVMBitCodes.h BINOP_SREM"
 @cost 1
+@property llvm_srem bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.srem v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 6) == 1
 rule llvm.srem d:reg, a:reg, b:reg => llvm.binary d, a, b, 6
 means
     if (b == 0) | ((a == 0x8000000000000000) & (b == -1))
@@ -109,6 +186,17 @@ end
 
 @from "LLVM Language Reference, shl Instruction and LLVMBitCodes.h BINOP_SHL"
 @cost 1
+@property llvm_shl bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.shl v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 7) == 1
 rule llvm.shl d:reg, a:reg, b:reg => llvm.binary d, a, b, 7
 means
     if !ult(b, 64)
@@ -120,6 +208,17 @@ end
 
 @from "LLVM Language Reference, lshr Instruction and LLVMBitCodes.h BINOP_LSHR"
 @cost 1
+@property llvm_lshr bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.lshr v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 8) == 1
 rule llvm.lshr d:reg, a:reg, b:reg => llvm.binary d, a, b, 8
 means
     if !ult(b, 64)
@@ -131,6 +230,17 @@ end
 
 @from "LLVM Language Reference, ashr Instruction and LLVMBitCodes.h BINOP_ASHR"
 @cost 1
+@property llvm_ashr bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.ashr v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 9) == 1
 rule llvm.ashr d:reg, a:reg, b:reg => llvm.binary d, a, b, 9
 means
     if !ult(b, 64)
@@ -142,21 +252,65 @@ end
 
 @from "LLVM Language Reference, and Instruction and LLVMBitCodes.h BINOP_AND"
 @cost 1
+@property llvm_and bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.and v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 10) == 1
 rule llvm.and d:reg, a:reg, b:reg => llvm.binary d, a, b, 10
 means d = a & b
 
 @from "LLVM Language Reference, or Instruction and LLVMBitCodes.h BINOP_OR"
 @cost 1
+@property llvm_or bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.or v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 11) == 1
 rule llvm.or d:reg, a:reg, b:reg => llvm.binary d, a, b, 11
 means d = a | b
 
 @from "LLVM Language Reference, xor Instruction and LLVMBitCodes.h BINOP_XOR"
 @cost 1
+@property llvm_xor bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.xor v2, v0, v1
+@when air.bc.align
+@ensure air_records(2, 3, 2, 1, 12) == 1
 rule llvm.xor d:reg, a:reg, b:reg => llvm.binary d, a, b, 12
 means d = a ^ b
 
 @from "LLVM Language Reference, trunc Instruction and LLVMBitCodes.h FUNC_CODE_INST_CAST"
 @cost 1
+@property llvm_trunc bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.trunc v2, v0
+@when air.bc.align
+@ensure air_records(3, 3, 2, 3, 0) == 1
 rule llvm.trunc d:reg, a:reg
     assert (d == llvm.next) & (d >= 2) & (a < d) & (llvm_type[a] == 64), "bad trunc operand"
     air.bc.rec 3, d-a, 3, 0
@@ -167,6 +321,17 @@ means d = zext(32, a)
 
 @from "LLVM Language Reference, zext Instruction and LLVMBitCodes.h FUNC_CODE_INST_CAST"
 @cost 1
+@property llvm_zext bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 32
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.zext v2, v0
+@when air.bc.align
+@ensure air_records(3, 3, 2, 0, 1) == 1
 rule llvm.zext d:reg, a:reg
     assert (d == llvm.next) & (d >= 2) & (a < d) & (llvm_type[a] == 32), "bad zext operand"
     air.bc.rec 3, d-a, 0, 1
@@ -177,6 +342,17 @@ means d = zext(32, a)
 
 @from "LLVM Language Reference, sext Instruction and LLVMBitCodes.h FUNC_CODE_INST_CAST"
 @cost 1
+@property llvm_sext bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 32
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.sext v2, v0
+@when air.bc.align
+@ensure air_records(3, 3, 2, 0, 2) == 1
 rule llvm.sext d:reg, a:reg
     assert (d == llvm.next) & (d >= 2) & (a < d) & (llvm_type[a] == 32), "bad sext operand"
     air.bc.rec 3, d-a, 0, 2
@@ -187,6 +363,17 @@ means d = sext(32, a)
 
 @from "LLVM Language Reference, freeze Instruction and LLVMBitCodes.h FUNC_CODE_INST_FREEZE"
 @cost 1
+@property llvm_freeze bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.freeze v2, v0
+@when air.bc.align
+@ensure air_records(58, 1, 2) == 1
 rule llvm.freeze d:reg, a:reg
     assert (d == llvm.next) & (d >= 2) & (a < d) & (llvm_type[a] == 64), "bad freeze operand"
     air.bc.rec 58, d-a
@@ -197,6 +384,17 @@ means d = a
 
 @from "LLVM InstrTypes.h ICMP_EQ, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_eq bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.eq v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 32) == 1
 rule llvm.icmp.eq d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 32
@@ -207,6 +405,17 @@ means d = a == b
 
 @from "LLVM InstrTypes.h ICMP_NE, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_ne bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.ne v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 33) == 1
 rule llvm.icmp.ne d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 33
@@ -217,6 +426,17 @@ means d = a != b
 
 @from "LLVM InstrTypes.h ICMP_UGT, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_ugt bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.ugt v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 34) == 1
 rule llvm.icmp.ugt d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 34
@@ -227,6 +447,17 @@ means d = ult(b, a)
 
 @from "LLVM InstrTypes.h ICMP_UGE, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_uge bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.uge v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 35) == 1
 rule llvm.icmp.uge d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 35
@@ -237,6 +468,17 @@ means d = ule(b, a)
 
 @from "LLVM InstrTypes.h ICMP_ULT, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_ult bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.ult v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 36) == 1
 rule llvm.icmp.ult d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 36
@@ -247,6 +489,17 @@ means d = ult(a, b)
 
 @from "LLVM InstrTypes.h ICMP_ULE, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_ule bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.ule v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 37) == 1
 rule llvm.icmp.ule d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 37
@@ -257,6 +510,17 @@ means d = ule(a, b)
 
 @from "LLVM InstrTypes.h ICMP_SGT, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_sgt bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.sgt v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 38) == 1
 rule llvm.icmp.sgt d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 38
@@ -267,6 +531,17 @@ means d = b < a
 
 @from "LLVM InstrTypes.h ICMP_SGE, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_sge bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.sge v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 39) == 1
 rule llvm.icmp.sge d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 39
@@ -277,6 +552,17 @@ means d = b <= a
 
 @from "LLVM InstrTypes.h ICMP_SLT, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_slt bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.slt v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 40) == 1
 rule llvm.icmp.slt d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 40
@@ -287,6 +573,17 @@ means d = a < b
 
 @from "LLVM InstrTypes.h ICMP_SLE, LLVMBitCodes.h FUNC_CODE_INST_CMP2"
 @cost 1
+@property llvm_icmp_sle bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.icmp.sle v2, v0, v1
+@when air.bc.align
+@ensure air_records(28, 3, 2, 1, 41) == 1
 rule llvm.icmp.sle d:reg, a:reg, b:reg
     llvm.inputs d, a, b
     air.bc.rec 28, d-a, d-b, 41
@@ -297,6 +594,17 @@ means d = a <= b
 
 @from "LLVM Language Reference, select Instruction and LLVMBitCodes.h FUNC_CODE_INST_VSELECT"
 @cost 1
+@property llvm_select bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 3
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.select v3, v2, v0, v1
+@when air.bc.align
+@ensure air_records(29, 3, 3, 2, 1) == 1
 rule llvm.select d:reg, c:reg, a:reg, b:reg
     llvm.inputs d, a, b
     assert (c < d) & (llvm_type[c] == 1), "expected i1 condition"
@@ -314,6 +622,17 @@ end
 
 @from "LLVM Language Reference, ret Instruction and LLVMBitCodes.h FUNC_CODE_INST_RET"
 @cost 1
+@property llvm_ret bytes
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm.next = 2
+@when ghost llvm_type[0] = 64
+@when ghost llvm_type[1] = 64
+@when ghost llvm_type[2] = 1
+@when llvm.ret v0
+@when air.bc.align
+@ensure air_records(10, 1, 2) == 1
 rule llvm.ret a:reg
     assert (a < llvm.next) & (llvm_type[a] == 64), "bad return"
     air.bc.rec 10, llvm.next - a
@@ -323,268 +642,1766 @@ means result = a
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_RET, LangRef.md#L9988"
 @cost 1
+@property llvm_inst_ret bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.ret 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(10, 1, old(n)) == 1
 rule llvm.inst.ret n => llvm.record 10, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BR, LangRef.md#L10038"
 @cost 1
+@property llvm_inst_uncondbr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.uncondbr n
+@when air.bc.align
+@ensure air_records(11, 1, old(n)) == 1
 rule llvm.inst.uncondbr dest => air.bc.rec 11, dest
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BR, LangRef.md#L10038"
 @cost 1
+@property llvm_inst_condbr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.condbr n, n, n
+@when air.bc.align
+@ensure air_records(11, 3, old(n), old(n), old(n)) == 1
 rule llvm.inst.condbr yes, no, cond => air.bc.rec 11, yes, no, cond
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_SWITCH, LangRef.md#L10083"
 @cost 1
+@property llvm_inst_switch bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.switch 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(12, 1, old(n)) == 1
 rule llvm.inst.switch n => llvm.record 12, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_INDIRECTBR, LangRef.md#L10140"
 @cost 1
+@property llvm_inst_indirectbr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.indirectbr 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(31, 1, old(n)) == 1
 rule llvm.inst.indirectbr n => llvm.record 31, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_INVOKE, LangRef.md#L10186"
 @cost 1
+@property llvm_inst_invoke bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.invoke 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(13, 1, old(n)) == 1
 rule llvm.inst.invoke n => llvm.record 13, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_RESUME, LangRef.md#L10393"
 @cost 1
+@property llvm_inst_resume bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.resume 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(39, 1, old(n)) == 1
 rule llvm.inst.resume n => llvm.record 39, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_UNREACHABLE, LangRef.md#L10562"
 @cost 1
+@property llvm_inst_unreachable bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.unreachable 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(15, 1, old(n)) == 1
 rule llvm.inst.unreachable n => llvm.record 15, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CLEANUPRET, LangRef.md#L10517"
 @cost 1
+@property llvm_inst_cleanupret bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.cleanupret 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(48, 1, old(n)) == 1
 rule llvm.inst.cleanupret n => llvm.record 48, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CATCHRET, LangRef.md#L10475"
 @cost 1
+@property llvm_inst_catchret bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.catchret 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(49, 1, old(n)) == 1
 rule llvm.inst.catchret n => llvm.record 49, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CATCHSWITCH, LangRef.md#L10426"
 @cost 1
+@property llvm_inst_catchswitch bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.catchswitch 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(52, 1, old(n)) == 1
 rule llvm.inst.catchswitch n => llvm.record 52, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CALLBR, LangRef.md#L10280"
 @cost 1
+@property llvm_inst_callbr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.callbr 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(57, 1, old(n)) == 1
 rule llvm.inst.callbr n => llvm.record 57, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_UNOP UNOP_FNEG, LangRef.md#L10592"
 @cost 1
+@property llvm_inst_fneg bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fneg n
+@when air.bc.align
+@ensure air_records(56, 2, old(n), 0) == 1
 rule llvm.inst.fneg src => air.bc.rec 56, src, 0
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_ADD, LangRef.md#L10639"
 @cost 1
+@property llvm_inst_add bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.add n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 0) == 1
 rule llvm.inst.add lhs, rhs => air.bc.rec 2, lhs, rhs, 0
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_ADD, LangRef.md#L10684"
 @cost 1
+@property llvm_inst_fadd bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fadd n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 0) == 1
 rule llvm.inst.fadd lhs, rhs => air.bc.rec 2, lhs, rhs, 0
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SUB, LangRef.md#L10717"
 @cost 1
+@property llvm_inst_sub bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.sub n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 1) == 1
 rule llvm.inst.sub lhs, rhs => air.bc.rec 2, lhs, rhs, 1
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SUB, LangRef.md#L10766"
 @cost 1
+@property llvm_inst_fsub bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fsub n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 1) == 1
 rule llvm.inst.fsub lhs, rhs => air.bc.rec 2, lhs, rhs, 1
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_MUL, LangRef.md#L10800"
 @cost 1
+@property llvm_inst_mul bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.mul n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 2) == 1
 rule llvm.inst.mul lhs, rhs => air.bc.rec 2, lhs, rhs, 2
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_MUL, LangRef.md#L10849"
 @cost 1
+@property llvm_inst_fmul bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fmul n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 2) == 1
 rule llvm.inst.fmul lhs, rhs => air.bc.rec 2, lhs, rhs, 2
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_UDIV, LangRef.md#L10882"
 @cost 1
+@property llvm_inst_udiv bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.udiv n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 3) == 1
 rule llvm.inst.udiv lhs, rhs => air.bc.rec 2, lhs, rhs, 3
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SDIV, LangRef.md#L10924"
 @cost 1
+@property llvm_inst_sdiv bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.sdiv n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 4) == 1
 rule llvm.inst.sdiv lhs, rhs => air.bc.rec 2, lhs, rhs, 4
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SDIV, LangRef.md#L10967"
 @cost 1
+@property llvm_inst_fdiv bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fdiv n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 4) == 1
 rule llvm.inst.fdiv lhs, rhs => air.bc.rec 2, lhs, rhs, 4
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_UREM, LangRef.md#L11000"
 @cost 1
+@property llvm_inst_urem bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.urem n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 5) == 1
 rule llvm.inst.urem lhs, rhs => air.bc.rec 2, lhs, rhs, 5
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SREM, LangRef.md#L11040"
 @cost 1
+@property llvm_inst_srem bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.srem n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 6) == 1
 rule llvm.inst.srem lhs, rhs => air.bc.rec 2, lhs, rhs, 6
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SREM, LangRef.md#L11093"
 @cost 1
+@property llvm_inst_frem bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.frem n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 6) == 1
 rule llvm.inst.frem lhs, rhs => air.bc.rec 2, lhs, rhs, 6
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_SHL, LangRef.md#L11146"
 @cost 1
+@property llvm_inst_shl bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.shl n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 7) == 1
 rule llvm.inst.shl lhs, rhs => air.bc.rec 2, lhs, rhs, 7
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_LSHR, LangRef.md#L11195"
 @cost 1
+@property llvm_inst_lshr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.lshr n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 8) == 1
 rule llvm.inst.lshr lhs, rhs => air.bc.rec 2, lhs, rhs, 8
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_ASHR, LangRef.md#L11239"
 @cost 1
+@property llvm_inst_ashr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.ashr n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 9) == 1
 rule llvm.inst.ashr lhs, rhs => air.bc.rec 2, lhs, rhs, 9
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_AND, LangRef.md#L11284"
 @cost 1
+@property llvm_inst_and bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.and n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 10) == 1
 rule llvm.inst.and lhs, rhs => air.bc.rec 2, lhs, rhs, 10
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_OR, LangRef.md#L11324"
 @cost 1
+@property llvm_inst_or bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.or n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 11) == 1
 rule llvm.inst.or lhs, rhs => air.bc.rec 2, lhs, rhs, 11
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_BINOP BINOP_XOR, LangRef.md#L11371"
 @cost 1
+@property llvm_inst_xor bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.xor n, n
+@when air.bc.align
+@ensure air_records(2, 3, old(n), old(n), 12) == 1
 rule llvm.inst.xor lhs, rhs => air.bc.rec 2, lhs, rhs, 12
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_ALLOCA, LangRef.md#L11652"
 @cost 1
+@property llvm_inst_alloca bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.alloca 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(19, 1, old(n)) == 1
 rule llvm.inst.alloca n => llvm.record 19, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_LOAD, LangRef.md#L11730"
 @cost 1
+@property llvm_inst_load bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.load 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(20, 1, old(n)) == 1
 rule llvm.inst.load n => llvm.record 20, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_STORE, LangRef.md#L11863"
 @cost 1
+@property llvm_inst_store bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.store 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(44, 1, old(n)) == 1
 rule llvm.inst.store n => llvm.record 44, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_GEP, LangRef.md#L12198"
 @cost 1
+@property llvm_inst_getelementptr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.getelementptr 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(43, 1, old(n)) == 1
 rule llvm.inst.getelementptr n => llvm.record 43, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_FENCE, LangRef.md#L11949"
 @cost 1
+@property llvm_inst_fence bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.fence 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(36, 1, old(n)) == 1
 rule llvm.inst.fence n => llvm.record 36, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CMPXCHG, LangRef.md#L12004"
 @cost 1
+@property llvm_inst_cmpxchg bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.cmpxchg 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(46, 1, old(n)) == 1
 rule llvm.inst.cmpxchg n => llvm.record 46, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_ATOMICRMW, LangRef.md#L12091"
 @cost 1
+@property llvm_inst_atomicrmw bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.atomicrmw 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(59, 1, old(n)) == 1
 rule llvm.inst.atomicrmw n => llvm.record 59, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_TRUNC, LangRef.md#L12461"
 @cost 1
+@property llvm_inst_trunc bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.trunc n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 0) == 1
 rule llvm.inst.trunc src, ty => air.bc.rec 3, src, ty, 0
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_ZEXT, LangRef.md#L12507"
 @cost 1
+@property llvm_inst_zext bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.zext n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 1) == 1
 rule llvm.inst.zext src, ty => air.bc.rec 3, src, ty, 1
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_SEXT, LangRef.md#L12553"
 @cost 1
+@property llvm_inst_sext bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.sext n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 2) == 1
 rule llvm.inst.sext src, ty => air.bc.rec 3, src, ty, 2
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_FPTOUI, LangRef.md#L12676"
 @cost 1
+@property llvm_inst_fptoui bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fptoui n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 3) == 1
 rule llvm.inst.fptoui src, ty => air.bc.rec 3, src, ty, 3
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_FPTOSI, LangRef.md#L12711"
 @cost 1
+@property llvm_inst_fptosi bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fptosi n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 4) == 1
 rule llvm.inst.fptosi src, ty => air.bc.rec 3, src, ty, 4
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_UITOFP, LangRef.md#L12748"
 @cost 1
+@property llvm_inst_uitofp bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.uitofp n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 5) == 1
 rule llvm.inst.uitofp src, ty => air.bc.rec 3, src, ty, 5
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_SITOFP, LangRef.md#L12799"
 @cost 1
+@property llvm_inst_sitofp bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.sitofp n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 6) == 1
 rule llvm.inst.sitofp src, ty => air.bc.rec 3, src, ty, 6
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_FPTRUNC, LangRef.md#L12590"
 @cost 1
+@property llvm_inst_fptrunc bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fptrunc n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 7) == 1
 rule llvm.inst.fptrunc src, ty => air.bc.rec 3, src, ty, 7
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_FPEXT, LangRef.md#L12635"
 @cost 1
+@property llvm_inst_fpext bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.fpext n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 8) == 1
 rule llvm.inst.fpext src, ty => air.bc.rec 3, src, ty, 8
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_PTRTOINT, LangRef.md#L12839"
 @cost 1
+@property llvm_inst_ptrtoint bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.ptrtoint n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 9) == 1
 rule llvm.inst.ptrtoint src, ty => air.bc.rec 3, src, ty, 9
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_PTRTOADDR, LangRef.md#L12882"
 @cost 1
+@property llvm_inst_ptrtoaddr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.ptrtoaddr n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 13) == 1
 rule llvm.inst.ptrtoaddr src, ty => air.bc.rec 3, src, ty, 13
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_INTTOPTR, LangRef.md#L12928"
 @cost 1
+@property llvm_inst_inttoptr bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.inttoptr n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 10) == 1
 rule llvm.inst.inttoptr src, ty => air.bc.rec 3, src, ty, 10
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_BITCAST, LangRef.md#L12985"
 @cost 1
+@property llvm_inst_bitcast bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.bitcast n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 11) == 1
 rule llvm.inst.bitcast src, ty => air.bc.rec 3, src, ty, 11
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CAST CAST_ADDRSPACECAST, LangRef.md#L13076"
 @cost 1
+@property llvm_inst_addrspacecast bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when llvm.inst.addrspacecast n, n
+@when air.bc.align
+@ensure air_records(3, 3, old(n), old(n), 12) == 1
 rule llvm.inst.addrspacecast src, ty => air.bc.rec 3, src, ty, 12
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CLEANUPPAD, LangRef.md#L13898"
 @cost 1
+@property llvm_inst_cleanuppad bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.cleanuppad 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(51, 1, old(n)) == 1
 rule llvm.inst.cleanuppad n => llvm.record 51, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CATCHPAD, LangRef.md#L13835"
 @cost 1
+@property llvm_inst_catchpad bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.catchpad 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(50, 1, old(n)) == 1
 rule llvm.inst.catchpad n => llvm.record 50, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CMP2, LangRef.md#L13135"
 @cost 1
+@property llvm_inst_icmp bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.icmp 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(28, 1, old(n)) == 1
 rule llvm.inst.icmp n => llvm.record 28, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CMP2, LangRef.md#L13227"
 @cost 1
+@property llvm_inst_fcmp bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.fcmp 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(28, 1, old(n)) == 1
 rule llvm.inst.fcmp n => llvm.record 28, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_PHI, LangRef.md#L13332"
 @cost 1
+@property llvm_inst_phi bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.phi 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(16, 1, old(n)) == 1
 rule llvm.inst.phi n => llvm.record 16, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_CALL, LangRef.md#L13503"
 @cost 1
+@property llvm_inst_call bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.call 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(34, 1, old(n)) == 1
 rule llvm.inst.call n => llvm.record 34, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_VSELECT, LangRef.md#L13385"
 @cost 1
+@property llvm_inst_select bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.select 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(29, 1, old(n)) == 1
 rule llvm.inst.select n => llvm.record 29, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_VAARG, LangRef.md#L13713"
 @cost 1
+@property llvm_inst_vaarg bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.vaarg 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(23, 1, old(n)) == 1
 rule llvm.inst.vaarg n => llvm.record 23, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_EXTRACTELT, LangRef.md#L11422"
 @cost 1
+@property llvm_inst_extractelement bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.extractelement 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(6, 1, old(n)) == 1
 rule llvm.inst.extractelement n => llvm.record 6, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_INSERTELT, LangRef.md#L11460"
 @cost 1
+@property llvm_inst_insertelement bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.insertelement 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(7, 1, old(n)) == 1
 rule llvm.inst.insertelement n => llvm.record 7, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_SHUFFLEVEC, LangRef.md#L11500"
 @cost 1
+@property llvm_inst_shufflevector bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.shufflevector 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(8, 1, old(n)) == 1
 rule llvm.inst.shufflevector n => llvm.record 8, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_EXTRACTVAL, LangRef.md#L11564"
 @cost 1
+@property llvm_inst_extractvalue bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.extractvalue 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(26, 1, old(n)) == 1
 rule llvm.inst.extractvalue n => llvm.record 26, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_INSERTVAL, LangRef.md#L11604"
 @cost 1
+@property llvm_inst_insertvalue bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.insertvalue 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(27, 1, old(n)) == 1
 rule llvm.inst.insertvalue n => llvm.record 27, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_LANDINGPAD, LangRef.md#L13757"
 @cost 1
+@property llvm_inst_landingpad bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.landingpad 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(47, 1, old(n)) == 1
 rule llvm.inst.landingpad n => llvm.record 47, n
 
 @from "LLVMBitCodes.h FUNC_CODE_INST_FREEZE, LangRef.md#L13436"
 @cost 1
+@property llvm_inst_freeze bytes
+@given n:u8
+@when ghost air_bc[0] = 0
+@when ghost air_bc[1] = 0
+@when ghost air_bc[3] = $
+@when ghost llvm_record[0] = 0
+@when llvm.inst.freeze 1
+@when llvm.operand n
+@when air.bc.align
+@ensure air_records(58, 1, old(n)) == 1
 rule llvm.inst.freeze n => llvm.record 58, n
+
+; State at the boundary of a basic block, activation, or ordered memory event.
+state incoming, blockid, stackptr, ordering, serial : 64
+state argument, continuation, unwindto, exception, selector, pad, parentpad : 64
+state throwing, caught : 1
+
+@from "LLVM LangRef.md#L12839, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.ptrtoint d:reg, a:reg =>
+    d = a
+end
+
+@from "LLVM LangRef.md#L12882, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.ptrtoaddr d:reg, a:reg =>
+    d = a
+end
+
+@from "LLVM LangRef.md#L12928, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.inttoptr d:reg, a:reg =>
+    d = a
+end
+
+@from "LLVM LangRef.md#L12985, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.bitcast d:reg, a:reg =>
+    d = a
+end
+
+@from "LLVM LangRef.md#L13076, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.addrspacecast d:reg, a:reg =>
+    d = a
+end
+
+@from "LLVM LangRef.md#L10592, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fneg d:reg, a:reg =>
+    d = a ^ 0x8000000000000000
+end
+
+@from "LLVM LangRef.md#L10684, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fadd d:reg, a:reg, b:reg =>
+    d = fadd(64, a, b, 0)
+end
+
+@from "LLVM LangRef.md#L10766, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fsub d:reg, a:reg, b:reg =>
+    d = fsub(64, a, b, 0)
+end
+
+@from "LLVM LangRef.md#L10849, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fmul d:reg, a:reg, b:reg =>
+    d = fmul(64, a, b, 0)
+end
+
+@from "LLVM LangRef.md#L10967, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fdiv d:reg, a:reg, b:reg =>
+    d = fdiv(64, a, b, 0)
+end
+
+@from "LLVM LangRef.md#L11093, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.frem d:reg, a:reg, b:reg =>
+    ax = a & 0x7fffffffffffffff
+    bx = b & 0x7fffffffffffffff
+    if (ax >= 0x7ff0000000000000) | (bx > 0x7ff0000000000000) | (bx == 0)
+        d = 0x7ff8000000000000
+    else
+        if ax < bx
+            d = a
+        else
+            ea = ax >> 52
+            eb = bx >> 52
+            ma = (ax & 0xfffffffffffff) | ((ea != 0) << 52)
+            mb = (bx & 0xfffffffffffff) | ((eb != 0) << 52)
+            ea = ea + (ea == 0)
+            eb = eb + (eb == 0)
+            delta = ea - eb
+            rem = urem(ma, mb)
+            power = urem(2, mb)
+            if delta & 1
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 2
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 4
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 8
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 16
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 32
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 64
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 128
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 256
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 512
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            if delta & 1024
+                rem = urem128(mulhu(rem, power), rem * power, mb)
+            end
+            power = urem128(mulhu(power, power), power * power, mb)
+            signbit = a & 0x8000000000000000
+            if rem == 0
+                d = signbit
+            else
+                shift = clz(rem) - 11
+                if shift >= eb
+                    d = signbit | (rem << (eb - 1))
+                else
+                    d = signbit | (((eb - shift - 1) << 52) + (rem << shift))
+                end
+            end
+        end
+    end
+end
+
+@from "LLVM LangRef.md#L12590, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fptrunc d:reg, a:reg =>
+    d = f2f(32, 64, a, 0)
+end
+
+@from "LLVM LangRef.md#L12635, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fpext d:reg, a:reg =>
+    d = f2f(64, 32, a, 0)
+end
+
+@from "LLVM LangRef.md#L12748, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.uitofp d:reg, a:reg =>
+    d = i2f(64, a, 64, 0, 0)
+end
+
+@from "LLVM LangRef.md#L12676, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fptoui d:reg, a:reg =>
+    if fexc(f2i(64, a, 64, 0, 1)) & 16
+        d = undefined
+    else
+        d = f2i(64, a, 64, 0, 1)
+    end
+end
+
+@from "LLVM LangRef.md#L12799, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.sitofp d:reg, a:reg =>
+    d = i2f(64, a, 64, 1, 0)
+end
+
+@from "LLVM LangRef.md#L12711, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fptosi d:reg, a:reg =>
+    if fexc(f2i(64, a, 64, 1, 1)) & 16
+        d = undefined
+    else
+        d = f2i(64, a, 64, 1, 1)
+    end
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.false d:reg, a:reg, b:reg =>
+    d = 0
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.oeq d:reg, a:reg, b:reg =>
+    d = feq(64, a, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ogt d:reg, a:reg, b:reg =>
+    d = flt(64, b, a)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.oge d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, b, a)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.olt d:reg, a:reg, b:reg =>
+    d = flt(64, a, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ole d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, a, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.one d:reg, a:reg, b:reg =>
+    d = flt(64, b, a) | flt(64, a, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ord d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, b, a) | flt(64, a, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.uno d:reg, a:reg, b:reg =>
+    d = fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ueq d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ugt d:reg, a:reg, b:reg =>
+    d = flt(64, b, a) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.uge d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, b, a) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ult d:reg, a:reg, b:reg =>
+    d = flt(64, a, b) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.ule d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, a, b) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.une d:reg, a:reg, b:reg =>
+    d = flt(64, b, a) | flt(64, a, b) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L13227, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fcmp.true d:reg, a:reg, b:reg =>
+    d = feq(64, a, b) | flt(64, b, a) | flt(64, a, b) | fisnan(64, a) | fisnan(64, b)
+end
+
+@from "LLVM LangRef.md#L11422, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.extractelement d:reg, a:reg, lane:reg =>
+    if ult(lane, 2)
+        d = zext(32, lshr(a, lane << 5))
+    else
+        d = undefined
+    end
+end
+
+@from "LLVM LangRef.md#L11460, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.insertelement d:reg, a:reg, b:reg, lane:reg =>
+    if ult(lane, 2)
+        shift = lane << 5
+        d = (a & ~(0xffffffff << shift)) | (zext(32, b) << shift)
+    else
+        d = undefined
+    end
+end
+
+@from "LLVM LangRef.md#L11564, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.extractvalue d:reg, a:reg, lane =>
+    if ult(lane, 2)
+        d = zext(32, lshr(a, lane << 5))
+    else
+        d = undefined
+    end
+end
+
+@from "LLVM LangRef.md#L11604, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.insertvalue d:reg, a:reg, b:reg, lane =>
+    if ult(lane, 2)
+        shift = lane << 5
+        d = (a & ~(0xffffffff << shift)) | (zext(32, b) << shift)
+    else
+        d = undefined
+    end
+end
+
+@from "LLVM LangRef.md#L11500, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.shufflevector d:reg, a:reg, b:reg, lo, hi =>
+    if ult(lo, 4) & ult(hi, 4)
+        x = a
+        y = a
+        if lo >= 2
+            x = b
+        end
+        if hi >= 2
+            y = b
+        end
+        d = zext(32, lshr(x, (lo & 1) << 5)) | (lshr(y, (hi & 1) << 5) << 32)
+    else
+        d = undefined
+    end
+end
+
+@from "LLVM LangRef.md#L11652, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.alloca d:reg, count:reg, stride, alignment =>
+    stackptr = (stackptr - count * stride) & -alignment
+    d = stackptr
+end
+
+@from "LLVM LangRef.md#L12198, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.getelementptr d:reg, base:reg, index:reg, stride, offset =>
+    d = base + index * stride + offset
+end
+
+@from "LLVM LangRef.md#L11730, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.load d:reg, addr:reg =>
+    d = load(8, addr)
+end
+
+@from "LLVM LangRef.md#L11863, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.store addr:reg, a:reg =>
+    store(8, addr, a)
+end
+
+@from "LLVM LangRef.md#L11730, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.load.i8 d:reg, addr:reg =>
+    d = load(1, addr)
+end
+
+@from "LLVM LangRef.md#L11863, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.store.i8 addr:reg, a:reg =>
+    store(1, addr, a)
+end
+
+@from "LLVM LangRef.md#L11730, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.load.i16 d:reg, addr:reg =>
+    d = load(2, addr)
+end
+
+@from "LLVM LangRef.md#L11863, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.store.i16 addr:reg, a:reg =>
+    store(2, addr, a)
+end
+
+@from "LLVM LangRef.md#L11730, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.load.i32 d:reg, addr:reg =>
+    d = load(4, addr)
+end
+
+@from "LLVM LangRef.md#L11863, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.store.i32 addr:reg, a:reg =>
+    store(4, addr, a)
+end
+
+@from "LLVM LangRef.md#L13713, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.vaarg d:reg, listptr:reg =>
+    cursor = load(8, listptr)
+    store(8, listptr, cursor + 8)
+    d = load(8, cursor)
+end
+
+@from "LLVM LangRef.md#L11949, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.fence order =>
+    ordering = order
+    serial = serial + 1
+end
+
+@from "LLVM LangRef.md#L12004, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.cmpxchg d:reg, ok:reg, addr:reg, expected:reg, desired:reg, success, failure =>
+    oldval = load(8, addr)
+    matched = oldval == expected
+    if matched
+        store(8, addr, desired)
+        ordering = success
+    else
+        ordering = failure
+    end
+    serial = serial + 1
+    d = oldval
+    ok = matched
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.xchg d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.add d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = oldval + a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.sub d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = oldval - a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.and d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = oldval & a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.nand d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = ~(oldval & a)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.or d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = oldval | a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.xor d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = oldval ^ a
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.max d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if oldval > a
+        newval = oldval
+    else
+        newval = a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.min d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if oldval < a
+        newval = oldval
+    else
+        newval = a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.umax d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if ult(a, oldval)
+        newval = oldval
+    else
+        newval = a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.umin d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if ult(oldval, a)
+        newval = oldval
+    else
+        newval = a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fadd d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fadd(64, oldval, a, 0)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fsub d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fsub(64, oldval, a, 0)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fmax d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fmax(64, oldval, a)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fmin d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fmin(64, oldval, a)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.uinc_wrap d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if ult(oldval, a)
+        newval = oldval + 1
+    else
+        newval = 0
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.udec_wrap d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if (oldval == 0) | ult(a, oldval)
+        newval = a
+    else
+        newval = oldval - 1
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.usub_cond d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if ult(oldval, a)
+        newval = oldval
+    else
+        newval = oldval - a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.usub_sat d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if ult(oldval, a)
+        newval = 0
+    else
+        newval = oldval - a
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fmaximum d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if fisnan(64, oldval) | fisnan(64, a)
+        newval = 0x7ff8000000000000
+    else
+        newval = fmax(64, oldval, a)
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fminimum d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    if fisnan(64, oldval) | fisnan(64, a)
+        newval = 0x7ff8000000000000
+    else
+        newval = fmin(64, oldval, a)
+    end
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fmaximumnum d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fmax(64, oldval, a)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L12091, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.atomicrmw.fminimumnum d:reg, addr:reg, a:reg, order =>
+    oldval = load(8, addr)
+    newval = fmin(64, oldval, a)
+    store(8, addr, newval)
+    ordering = order
+    serial = serial + 1
+    d = oldval
+end
+
+@from "LLVM LangRef.md#L10038, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.uncondbr dest =>
+    incoming = blockid
+    blockid = dest
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L10038, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.condbr c:reg, yes, no =>
+    incoming = blockid
+    if c
+        blockid = yes
+    else
+        blockid = no
+    end
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L10083, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.switch a:reg, key, match, fallback =>
+    incoming = blockid
+    if a == key
+        blockid = match
+    else
+        blockid = fallback
+    end
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L10140, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.indirectbr target:reg, first, second =>
+    incoming = blockid
+    if (target != first) & (target != second)
+        trap "invalid indirect branch"
+    end
+    blockid = target
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L13332, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.phi d:reg, first, a:reg, second, b:reg =>
+    if incoming == first
+        d = a
+    else
+        if incoming != second
+            trap "missing phi predecessor"
+        end
+        d = b
+    end
+end
+
+@from "LLVM LangRef.md#L10562, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.unreachable =>
+    trap "LLVM unreachable"
+end
+
+@from "LLVM LangRef.md#L13503, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.call target:reg, a:reg =>
+    argument = a
+    continuation = pc.next
+    pc = target
+end
+
+@from "LLVM LangRef.md#L10186, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.invoke target:reg, a:reg, normal, exceptional =>
+    argument = a
+    continuation = normal
+    unwindto = exceptional
+    incoming = blockid
+    pc = target
+end
+
+@from "LLVM LangRef.md#L10280, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.callbr exitid:reg, normal, alternate =>
+    incoming = blockid
+    if exitid == 0
+        blockid = normal
+    else
+        if exitid != 1
+            trap "invalid callbr exit"
+        end
+        blockid = alternate
+    end
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L13757, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.landingpad d:reg, kind:reg =>
+    d = exception
+    kind = selector
+    throwing = 0
+end
+
+@from "LLVM LangRef.md#L10393, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.resume obj:reg, kind:reg =>
+    exception = obj
+    selector = kind
+    throwing = 1
+    pc = unwindto
+end
+
+@from "LLVM LangRef.md#L10426, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.catchswitch d:reg, token, handler, fallback =>
+    incoming = blockid
+    if caught
+        d = token
+        blockid = handler
+    else
+        blockid = fallback
+    end
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L13835, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.catchpad d:reg, token, parent =>
+    parentpad = parent
+    pad = token
+    d = token
+    throwing = 0
+end
+
+@from "LLVM LangRef.md#L10475, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.catchret token:reg, dest =>
+    incoming = blockid
+    if token != pad
+        trap "invalid funclet token"
+    end
+    pad = parentpad
+    throwing = 0
+    blockid = dest
+    pc = blockid
+end
+
+@from "LLVM LangRef.md#L13898, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.cleanuppad d:reg, token, parent =>
+    parentpad = parent
+    pad = token
+    d = token
+    throwing = 1
+end
+
+@from "LLVM LangRef.md#L10517, resolved profile in docs/LLVM.md"
+@cost 1
+means llvm.cleanupret token:reg, dest =>
+    incoming = blockid
+    if token != pad
+        trap "invalid funclet token"
+    end
+    pad = parentpad
+    throwing = 1
+    blockid = dest
+    pc = blockid
+end

@@ -38,6 +38,54 @@ the local model yields `undefined`. This loses LLVM’s distinction between
 poison and undefined behavior. Never use these equations to move an
 operation across a guard, prove poison propagation or freeze poison.
 
+## Resolved meanings
+
+The catalog contains 67 serializable instruction IDs in LLVM 23.1.8.
+It covers 66 LangRef headings because LLVM splits `br` into two IDs.
+Intrinsics use call records. Types, metadata, attributes, constants and
+abbreviations have their own records outside this count.
+
+Every ID has an executable Fiat meaning for at least one operand profile.
+The generator checks the ID set against Instruction.def. Of the 119
+patterns, 29 attach to typed assembly rules. The other 90 are standalone
+`means` declarations for decoded operations, like the portable Lira
+meanings. A raw relative value ID cannot stand in for an SSA value.
+Resolve types, references, block addresses and layout before binding a
+meaning. For example, after resolving the operands of a 64-bit load,
+run this from the repository root.
+
+```sh
+PYTHONPATH=tools python3 - <<'PY'
+import means
+lib = means.Lib("lib/llvm.fi")
+m = means.Machine(lib, fill=0)
+m.R["reg"][0] = 16
+m.mem.store(8, 16, 42)
+ir = lib.bind(*lib.find("llvm.load v2, v0"))
+m.run(ir, 100, 1)
+assert m.R["reg"][2] == 42
+PY
+```
+
+These profiles define individual steps. They do not implement an LLVM
+runtime or validate arbitrary modules. The native importer below rejects
+steps it cannot lower.
+
+| Family | Operand and execution contract |
+|---|---|
+| Integer | Defined, unflagged i64 operands. An i1 is 0 or 1. Narrow values occupy the low bits. Use fresh SSA destinations. |
+| Floating point | Binary64 bits, round to nearest with ties to even. All 16 fcmp predicates. Fptrunc and fpext convert between binary64 and binary32. Float-to-integer converts toward zero and yields undefined on invalid conversion. Arithmetic uses canonical NaNs. Fneg flips the sign bit. No fast-math flags or constrained intrinsics. |
+| Vectors and aggregates | Two i32 lanes or two packed i32 fields, low lane first. Shuffle takes two mask indices in 0 through 3. No scalable vectors, padding or per-lane poison. |
+| Addresses | Flat integral 64-bit pointers with valid lifetimes, little-endian memory and valid alignment. Casts preserve bits between equivalent address spaces. GEP takes a signed index, byte stride and field offset supplied by the layout engine. Alloca moves a descending stack pointer with power-of-two alignment. The driver reserves fresh storage and restores the frame on exit. |
+| Memory and atomics | Loads and stores of 8, 16, 32 and 64 bits. A single-thread trace orders fences, strong cmpxchg and all 23 atomicrmw operations with a serial counter and ordering code. Cmpxchg returns the old word and a success bit. The model cannot justify concurrent reordering, weak spurious failure, volatile I/O or races. |
+| Control flow | Block IDs are executable addresses. Branches save the incoming ID. Switch handles one case and a default. Indirectbr checks two destinations. Phi reads one of two predecessor values. Supply a snapshot for simultaneous phis. Unreachable traps diagnostically. |
+| Calls | One word of argument and one word of result. Call and invoke transfer control to the callee, saving continuation and unwind state as appropriate. Ret publishes the result. The driver manages frames, return dispatch and callee effects. Callbr consumes the exit index from the external operation. Vaarg uses a cursor over eight-byte slots. |
+| Exceptions | The driver supplies the exception object, selector, personality match and funclet tokens. Landingpad and resume transfer exception state. Catchswitch dispatches one handler. Catchpad and cleanuppad enter a funclet. Catchret and cleanupret check the token and leave it. Nested activations require the driver to save and restore parent state. |
+
+The runtime inputs above are preconditions. In particular, an operation that
+uses an unresolved external call or an unknown memory layout cannot be
+certified by evaluating a local equation alone.
+
 ## Inspect an existing module
 
 ```sh

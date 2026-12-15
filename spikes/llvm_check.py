@@ -15,6 +15,7 @@ import llvm_spec as spec
 import llvm_covers
 import llvm_lower
 import means
+import llvm_semantics_check
 
 LIB = ROOT / "lib/llvm.fi"
 U = ctypes.c_uint64
@@ -63,6 +64,10 @@ def check(d):
     assert llvm_covers.mine() == llvm_lower.COVERS
     assert len(llvm_lower.COVERS) == 11
     lib = means.Lib(str(LIB))
+    llvm_semantics_check.check(lib)
+    assert {m.head.split(".")[1] for m in lib.meanings()} == {
+        name for _, name in spec.instructions(defs)
+    }
     paths = []
     cases = []
     for i, name in enumerate(names):

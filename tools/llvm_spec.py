@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import re
+import llvm_semantics
 
 VERSION = "llvmorg-23.1.8"
 BASE = f"https://raw.githubusercontent.com/llvm/llvm-project/{VERSION}/llvm"
@@ -94,6 +95,65 @@ def references(text):
         if m:
             refs[m[1].replace("va_arg", "vaarg")] = line
     return refs
+
+
+def properties(lines, forms, types, codes):
+    """Compare fields with the independent VBR6 property oracle."""
+    ids = {k: int(v) for k, v in re.findall(r"\b(\w+)\s*=\s*(\d+)", codes)}
+    preds = dict(re.findall(r"\bICMP_(\w+)\s*=\s*(\d+)", types))
+    wire = {name: (head, body) for name, head, body, _ in forms}
+    output = []
+    for line in lines:
+        if line.startswith("rule llvm.") and output[-1] == "@cost 1":
+            mnemonic = line.split()[1]
+            name = mnemonic[5:]
+            setup = ["ghost air_bc[0] = 0", "ghost air_bc[1] = 0", "ghost air_bc[3] = $"]
+            given = []
+            if name.startswith("inst."):
+                head, body = wire[name[5:]]
+                given = ["@given n:u8"]
+                if body.startswith("llvm.record"):
+                    opcode = body.split(",")[0].split()[1]
+                    setup += ["ghost llvm_record[0] = 0", mnemonic + " 1", "llvm.operand n"]
+                    fields = [opcode, "1", "old(n)"]
+                else:
+                    parts = body.split(" ", 1)[1].split(", ")
+                    args = head.split(" ", 1)[1].split(", ")
+                    setup += [mnemonic + " " + ", ".join(["n"] * len(args))]
+                    fields = [parts[0], str(len(parts) - 1)] + [
+                        "old(n)" if a in args else a for a in parts[1:]
+                    ]
+            else:
+                setup += [
+                    "ghost llvm.next = " + ("3" if name == "select" else "2"),
+                    "ghost llvm_type[0] = " + ("32" if name in ("zext", "sext") else "64"),
+                    "ghost llvm_type[1] = 64",
+                    "ghost llvm_type[2] = 1",
+                ]
+                args = "v2, v0, v1"
+                if name in EXPRESSIONS:
+                    kind, values = "BINOP", [2, 1, ids["BINOP_" + name.upper()]]
+                elif name.startswith("icmp."):
+                    kind, values = "CMP2", [2, 1, preds[name[5:].upper()]]
+                elif name == "select":
+                    args, kind, values = "v3, v2, v0, v1", "VSELECT", [3, 2, 1]
+                elif name == "ret":
+                    args, kind, values = "v0", "RET", [2]
+                elif name == "freeze":
+                    args, kind, values = "v2, v0", "FREEZE", [2]
+                else:
+                    args, kind, values = (
+                        "v2, v0",
+                        "CAST",
+                        [2, 3 if name == "trunc" else 0, ids["CAST_" + name.upper()]],
+                    )
+                fields = list(map(str, [ids["FUNC_CODE_INST_" + kind], len(values), *values]))
+                setup += [mnemonic + " " + args]
+            output += [f"@property {mnemonic.replace('.','_')} bytes", *given]
+            output += ["@when " + s for s in setup + ["air.bc.align"]]
+            output += [f"@ensure air_records({', '.join(fields)}) == 1"]
+        output.append(line)
+    return output
 
 
 def generate(defs, codes, types, langref):
@@ -248,6 +308,9 @@ def generate(defs, codes, types, langref):
                 "",
             ]
         )
+    lines = properties(lines, forms, types, codes)
+    covered = {s.split(".")[0] for s in tests} | {"ret"}
+    lines += llvm_semantics.standalone(types, codes, refs, {n for n, *_ in forms} - covered)
     return "\n".join(lines), len(forms), len(forms) + len(tests) + 1, tests + ["ret"]
 
 
@@ -258,7 +321,7 @@ def manifest():
     return dict(
         schema_version=2,
         isa="llvm",
-        name="LLVM bitcode (i64 SSA)",
+        name="LLVM bitcode (23.1.8)",
         status="implemented",
         kind="target",
         library="lib/llvm.fi",
@@ -282,7 +345,7 @@ def manifest():
             extractor="tools/extract_isa_spec.py llvm",
             revision=VERSION,
             upstream="https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/include/llvm/IR",
-            notes="Instruction.def catalog. All serialized instructions have wire forms. Typed meanings cover unflagged i64 binary records, integer comparisons, select, freeze, i32 casts and return.",
+            notes="Instruction.def catalog. All serialized instructions have wire forms. Each ID has an executable profile on resolved operands. See docs/LLVM.md for restrictions.",
         ),
         oracle=dict(
             tool="llvm-dis and opt",

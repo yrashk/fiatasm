@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "isa": "llvm",
-  "name": "LLVM bitcode (i64 SSA)",
+  "name": "LLVM bitcode (23.1.8)",
   "status": "implemented",
   "kind": "target",
   "library": "lib/llvm.fi",
@@ -315,7 +315,7 @@
     "extractor": "tools/extract_isa_spec.py llvm",
     "revision": "llvmorg-23.1.8",
     "upstream": "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/include/llvm/IR",
-    "notes": "Instruction.def catalog. All serialized instructions have wire forms. Typed meanings cover unflagged i64 binary records, integer comparisons, select, freeze, i32 casts and return."
+    "notes": "Instruction.def catalog. All serialized instructions have wire forms. Each ID has an executable profile on resolved operands. See docs/LLVM.md for restrictions."
   },
   "oracle": {
     "tool": "llvm-dis and opt",

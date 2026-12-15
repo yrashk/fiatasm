@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Bind LLVM operations after resolving operands](docs/LLVM.md#resolved-meanings) (#150). A bitcode reference can denote an SSA result, a constant or a block. Use standalone meanings for resolved effects, as in Lira. Revisit the call and exception contracts when the importer owns activation records.
+
 - 2026-12-15. [Separate LLVM bitcode records from executable meanings](docs/LLVM.md) (#150). LLVM shares wire codes across types and keeps attributes in separate blocks. Track typed rules and portable graph covers separately. Keep the AIR pin stable when LLVM changes.
 
 - 2026-12-15. [Check guarded register results](docs/FUNCTIONS.md#discovery-and-verification) (#150). A partial bit scan or divide can implement a total operation when the exceptional input takes a separate path. Search short zero tests and constant or identity results. Revisit the guard grammar for signed overflow and more than one exceptional case.

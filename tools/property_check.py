@@ -1264,7 +1264,7 @@ def bytes_only(p, rows):
     args = ', '.join(r.split(':')[0] for r in p.inputs)
     # Native extensions need their parent library's register declarations.
     source = p.path
-    if source.stem in {a + '-ext' for a in (*QEMU, 'wasm', 'ebpf', 'tileir')}:
+    if source.stem in {a + '-ext' for a in (*QEMU, 'wasm', 'ebpf', 'tileir', 'llvm')}:
         source = p.libdir / (source.stem.removesuffix('-ext') + '.fi')
     lines = [f'include "{p.libdir}/air.fi"'] if source.stem == 'air-ext' else []
     lines += [f'include "{source}"', f'rule property.run {args}', *p.when, 'end']

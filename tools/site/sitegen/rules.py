@@ -233,6 +233,16 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
         pending_at = {}
         i += 1
 
+    # Standalone SSA equations operate on resolved operands. Group them
+    # under the corresponding wire rule without counting extra encodings.
+    if isa == 'llvm':
+        wire = {r['head'][10:]: r for r in rules if r['head'].startswith('llvm.inst.')}
+        for number, line in enumerate(lines):
+            match = re.match(r'^means llvm\.(\w+)(?:\.\w+)? .*=>$', line)
+            if match:
+                end = lines.index('end', number + 1)
+                wire[match[1]].setdefault('resolved', []).append(
+                    '\n'.join(lines[number:end + 1]))
     return rules, reg_classes
 
 

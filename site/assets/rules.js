@@ -69,7 +69,7 @@
     if (state.flags.has('guard') && !r.is_guard) return false;
     if (state.q) {
       const needle = state.q.toLowerCase();
-      const hay = `${r.head} ${r.pattern} ${r.file} ${r.layer || ''} ${r.from || ''} ${r.says || ''} ${r.proven || ''} ${r.tested || ''} ${(r.properties || []).join(' ')} ${r.body_text || ''}`.toLowerCase();
+      const hay = `${r.head} ${r.pattern} ${r.file} ${r.layer || ''} ${r.from || ''} ${r.says || ''} ${r.proven || ''} ${r.tested || ''} ${(r.properties || []).join(' ')} ${r.body_text || ''} ${(r.resolved || []).join(' ')}`.toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     return true;
@@ -91,6 +91,7 @@
       badges.push(`<a class="badge" href="../properties/?p=${encodeURIComponent(r.file.split('/').pop().slice(0,-3) + '.' + property)}">@property ${esc(property)}</a>`);
     }
     if (r.cost) badges.push(`<span class="badge">@cost ${esc(r.cost)}</span>`);
+    if (r.resolved) badges.push('<span class="badge badge-ok">resolved meanings</span>');
     if (r.meaning) badges.push('<span class="badge badge-ok">means</span>');
     if (r.from) badges.push(`<span class="badge badge-gold">@from ${esc(r.from)}</span>`);
 
@@ -109,6 +110,7 @@
         </div>
         ${saysHtml}
         ${bodyHtml}
+        ${r.resolved ? `<details open><summary>Resolved operands · <a href="../guides/llvm/#resolved-meanings">execution profile</a></summary>${r.resolved.map(m => `<pre class="rule-body"><code>${esc(m)}</code></pre>`).join('')}</details>` : ''}
         ${r.meaning ? `<pre class="rule-body"><code>${esc(r.meaning)}</code></pre>` : ''}
       </div>
     `;

@@ -102,7 +102,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[LLVM 23.1.8 bitcode](docs/LLVM.md) (#150) has generated record forms for all 67 serialized instruction IDs. R32 checks 29 typed rules, 11 portable binary covers and byte-exact module round-trips with `make llvmcheck`. A record form alone does not establish executable semantics.
+[LLVM 23.1.8 bitcode](docs/LLVM.md) (#150) has generated record forms for all 67 serialized instruction IDs. R32 checks 29 typed rules, 11 portable binary covers and byte-exact module round-trips with `make llvmcheck`. R33 adds [resolved meanings](docs/LLVM.md#resolved-meanings) for the remaining 47 IDs. Each ID has at least one execution profile. Full LLVM type, memory and runtime semantics remain outside this profile.
 
 [Register result graphs](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150) compile through `fiatm synth --dag` and the C library. [R31](benchmarks/meaning/README.md#r31-guarded-results) found a common result binding on all three targets for 215 of 231 extracted forms (937 in the integer inventory). Seventeen families accept late-bound immediates. Flags, memory and traps remain outside the graph contract.
 
