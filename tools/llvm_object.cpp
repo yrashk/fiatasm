@@ -2,6 +2,7 @@
 // selects integer recipes. Native writes register forms and ELF relocations.
 #include "fiat/dag.h"
 #include <cstring>
+#include <future>
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/SmallPtrSet.h>
@@ -46,6 +47,35 @@ static string symbol(const GlobalValue *g) {
   return n;
 }
 #include "llvm_native.h"
+namespace {
+enum class Field { Zero, One, Literal, Negative, Power };
+struct IndexRule {
+  StringLiteral opcode;
+  Field scale, disp;
+};
+struct Reduction {
+  unsigned width;
+  uint64_t divisor;
+  unsigned op;
+  uint64_t parameter;
+  unsigned shift;
+};
+#include "llvm_strength.h"
+
+const Reduction *reduction(const Instruction &i) {
+  auto *literal = dyn_cast<ConstantInt>(i.getOperand(1));
+  if (!literal)
+    return nullptr;
+  auto key = std::pair{width(i.getType()), literal->getZExtValue()};
+  auto it = std::lower_bound(
+      std::begin(reductions), std::end(reductions), key,
+      [](auto &r, auto k) { return std::pair{r.width, r.divisor} < k; });
+  return it != std::end(reductions) && it->width == key.first &&
+                 it->divisor == key.second
+             ? it
+             : nullptr;
+}
+} // namespace
 struct Emitter : Native {
   const DataLayout &dl;
   fp_target target;
@@ -68,7 +98,118 @@ struct Emitter : Native {
   int frame;
   DenseMap<V, V> remainder;
   SmallPtrSet<V, 16> paired;
-  unsigned pairs = 0;
+  unsigned pairs = 0, reduced = 0, addresses = 0, copies = 0;
+  struct Index {
+    V source;
+    uint64_t scale, disp;
+  };
+  DenseMap<V, Index> indices;
+  // Only rewrite single-use i64 indices. Any narrower operation could
+  // wrap before GEP extends it. Narrow homes already have zero high bits.
+  void planIndex(GetElementPtrInst &g) {
+    if (g.getNumIndices() != 1 || !g.getSourceElementType()->isSized())
+      return;
+    auto *i = dyn_cast<Instruction>(g.getOperand(1));
+    if (!i || !i->hasOneUse() || !i->getType()->isIntegerTy(64))
+      return;
+    if (isa<ZExtInst>(i)) {
+      indices[i] = {i->getOperand(0), 1, 0};
+      return;
+    }
+    if (!isa<BinaryOperator>(i))
+      return;
+    auto *lit = dyn_cast<ConstantInt>(i->getOperand(1));
+    if (!lit)
+      return;
+    uint64_t n = lit->getZExtValue();
+    auto field = [&](Field f) -> uint64_t {
+      switch (f) {
+      case Field::One:
+        return 1;
+      case Field::Literal:
+        return n;
+      case Field::Negative:
+        return -n;
+      case Field::Power:
+        return uint64_t(1) << (n & 63);
+      default:
+        return 0;
+      }
+    };
+    for (auto &rule : indexRules)
+      if (rule.opcode == i->getOpcodeName()) {
+        if (rule.scale == Field::Power && n >= 64)
+          return;
+        auto scale = field(rule.scale);
+        if (!std::has_single_bit(scale))
+          return;
+        indices[i] = {i->getOperand(0), scale, field(rule.disp)};
+        return;
+      }
+  }
+  // Rewrite a term of the byte offset using the proved coefficient pair.
+  template <class Terms> void simplify(Terms &terms, APInt &off) {
+    if (terms.size() != 1)
+      return;
+    auto &[idx, scale] = terms.front();
+    auto it = indices.find(idx);
+    if (it == indices.end())
+      return;
+    auto v = it->second;
+    off += scale * v.disp;
+    scale *= v.scale;
+  }
+  int indexReg(V index, int scratch) {
+    if (auto it = indices.find(index); it != indices.end())
+      return read(it->second.source, scratch);
+    return read(index, scratch, true);
+  }
+  void strength(Instruction &i, const Reduction &rule, bool rem) {
+    // Keep the dividend live for the residual, including when it is spilled.
+    int input = read(i.getOperand(0), x ? args[0] : tmp);
+    int k = args[1], q = ret;
+    if (rule.shift >= 64) {
+      require(rule.op == 2, "unsupported high-half form");
+      imm(k, rule.parameter);
+      if (x) {
+        mov(ret, input);
+        rex(0, k);
+        byte(0xf7);
+        mod(4, k); // unsigned RDX:RAX
+        shift(q, 2, rule.shift - 64, 1);
+      } else {
+        word(a ? 0x9bc07c00 | (k << 16) | (input << 5) | q
+               : 0x02003033 | (k << 20) | (input << 15) | (q << 7));
+        shift(q, q, rule.shift - 64, 1);
+      }
+    } else {
+      if (rule.op == 0 && !rule.parameter)
+        mov(q, input);
+      else if (x && rule.op == 2 && isInt<32>(int64_t(rule.parameter))) {
+        rex(q, input);
+        byte(0x69);
+        mod(q, input);
+        word(rule.parameter);
+      } else {
+        imm(k, rule.parameter);
+        alu(rule.op, q, input, k);
+      }
+      shift(q, q, rule.shift, 1);
+    }
+    V other = remainder.lookup(&i);
+    if (rem || other) {
+      int result = x ? 2 : tmp;
+      imm(k, rule.divisor);
+      alu(residualFirst, k, k, q);
+      alu(residualLast, result, input, k);
+      home(rem ? &i : other, result, true);
+      if (other)
+        ++pairs;
+    }
+    if (!rem)
+      home(&i, q, true);
+    reduced += 1 + bool(other);
+  }
   size_t recipes = 0, ops = 0, fused = 0, patterns = 0;
   Emitter(Module &m, const json::Object &table) : dl(m.getDataLayout()) {
     auto arch = Triple(m.getTargetTriple()).getArch();
@@ -208,8 +349,10 @@ struct Emitter : Native {
 #else
       MapVector<Value *, APInt> terms;
 #endif
-      if (g.collectOffset(dl, 64, terms, off) && terms.size() == 1 &&
-          off.isSignedIntN(32)) {
+      if (!g.collectOffset(dl, 64, terms, off))
+        return;
+      simplify(terms, off);
+      if (terms.size() == 1 && off.isSignedIntN(32)) {
         auto &[idx, scale] = terms.front();
         if (scale.isPowerOf2() && scale.ule(8))
           foldedOffsets[&g] = {int(off.getSExtValue()), idx,
@@ -231,12 +374,16 @@ struct Emitter : Native {
       ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
     }
     int base = read(ptr, args[0]);
-    int index = mode.index ? read(mode.index, ret, true) : -1;
+    int index = mode.index ? indexReg(mode.index, ret) : -1;
     access(store, w, reg, base, mode.disp, index, mode.scale);
   }
   bool fold(const Instruction *i) {
-    if (foldedOffsets.contains(i))
-      return true;
+    if (isa<GetElementPtrInst>(i))
+      return foldedOffsets.contains(i);
+    if (isa<BinaryOperator, ZExtInst>(i))
+      return indices.contains(i);
+    if (!isa<ICmpInst, SelectInst>(i))
+      return false;
     if (!i->hasOneUse())
       return false;
     auto *user = cast<Instruction>(*i->user_begin());
@@ -386,6 +533,31 @@ struct Emitter : Native {
     }
     if (!fall)
       jump(label.at(to));
+  }
+  // A short, nonvolatile memcpy has disjoint or identical ranges.
+  // Cover the exact region with scalar accesses. Descending widths also
+  // ensure every displacement fits the scaled AArch64 memory form.
+  bool shortCopy(CallInst &c) const {
+    if (c.getIntrinsicID() != Intrinsic::memcpy || c.hasOperandBundles())
+      return false;
+    auto *n = dyn_cast<ConstantInt>(c.getArgOperand(2));
+    auto *vol = dyn_cast<ConstantInt>(c.getArgOperand(3));
+    return n && n->getValue().ule(32) && vol && vol->isZero();
+  }
+  void copyBytes(CallInst &c) {
+    ++copies;
+    unsigned n = cast<ConstantInt>(c.getArgOperand(2))->getZExtValue();
+    if (!n)
+      return;
+    int dst = read(c.getArgOperand(0), args[0]);
+    int src = read(c.getArgOperand(1), args[1]);
+    int value = x ? ret : tmp;
+    for (unsigned off = 0; off < n;) {
+      unsigned size = std::min(8u, std::bit_floor(n - off));
+      access(false, 8 * size, value, src, off);
+      access(true, 8 * size, value, dst, off);
+      off += size;
+    }
   }
   bool registerIntrinsic(CallInst &c) const {
     if (r)
@@ -563,6 +735,8 @@ struct Emitter : Native {
       } else if (op == "udiv" || op == "urem") {
         // LLVM excludes division by zero. Both inputs are zero extended.
         bool rem = op == "urem";
+        if (auto *rule = reduction(i))
+          return strength(i, *rule, rem);
         if (x) {
           get(v(0), ret);
           int b = read(v(1), args[1]);
@@ -600,15 +774,31 @@ struct Emitter : Native {
 #endif
       APInt off(64, 0);
       require(g->collectOffset(dl, 64, terms, off), "unsupported gep");
+      simplify(terms, off);
       out = dest(&i, ret);
       int base = read(g->getPointerOperand(), args[0]);
       if (x && terms.size() == 1 && off.isSignedIntN(32) &&
           terms.front().second.isPowerOf2() && terms.front().second.ule(8)) {
-        int index = read(terms.front().first, args[1], true);
+        int index = indexReg(terms.front().first, args[1]);
         rex(out, base, true, false, index);
         byte(0x8d);
         mem(out, base, off.getSExtValue(), index,
             terms.front().second.logBase2());
+        return home(&i, out, true);
+      }
+      if (!x && terms.size() == 1 && off == 0 &&
+          terms.front().second.isPowerOf2()) {
+        int index = indexReg(terms.front().first, args[1]);
+        unsigned n = terms.front().second.logBase2();
+        if (a)
+          word(0x8b000000 | (index << 16) | (n << 10) | (base << 5) | out);
+        else {
+          if (n) {
+            shift(tmp, index, n, 0);
+            index = tmp;
+          }
+          alu(0, out, base, index);
+        }
         return home(&i, out, true);
       }
       if (off == 0)
@@ -620,7 +810,7 @@ struct Emitter : Native {
         alu(0, out, base, tmp);
       }
       for (auto &[index, scale] : terms) {
-        int s = read(index, args[1], true);
+        int s = indexReg(index, args[1]);
         if (scale != 1) {
           if (scale.isPowerOf2())
             shift(tmp, s, scale.logBase2(), 0);
@@ -657,6 +847,8 @@ struct Emitter : Native {
     } else if (isa<AllocaInst>(i))
       offset(ret, sp, storage.at(&i));
     else if (auto *c = dyn_cast<CallInst>(&i)) {
+      if (shortCopy(*c))
+        return copyBytes(*c);
       if (registerIntrinsic(*c)) {
         out = dest(&i, ret);
         emitIntrinsic(*c, out);
@@ -771,7 +963,7 @@ struct Emitter : Native {
   // on incoming edges and all phi results start together at block entry.
   // Track live segments separately so a call or a loop in an unrelated
   // block cannot force a spill. Endpoints interfere, including all phis.
-  void allocate(Function &f, int &bytes) {
+  void allocate(Function &f, int &bytes, unsigned count) {
     struct Segment {
       int start, end;
     };
@@ -788,6 +980,10 @@ struct Emitter : Native {
     remainder.clear();
     paired.clear();
     foldedOffsets.clear();
+    ranges.reserve(count);
+    pos.reserve(count + f.size());
+    slot.reserve(count);
+    addresses += indices.size();
     for (auto &arg : f.args())
       ranges.push_back({&arg, {{0, 0}}});
     for (auto &bb : f) {
@@ -798,18 +994,20 @@ struct Emitter : Native {
         pos[&i] = point;
         if (auto *g = dyn_cast<GetElementPtrInst>(&i))
           foldAddress(*g);
-        if (x && i.getOpcode() == Instruction::UDiv)
+        if (i.getOpcode() == Instruction::UDiv && (x || reduction(i)))
           quotient = &i;
         if (quotient && i.getOpcode() == Instruction::URem &&
             quotient->getOperand(0) == i.getOperand(0) &&
             quotient->getOperand(1) == i.getOperand(1)) {
-          // Reserve both result homes at the quotient, including unused results.
+          // Reserve both result homes at the quotient, including unused
+          // results.
           point = pos.lookup(quotient);
           remainder[quotient] = &i;
           paired.insert(&i);
           quotient = nullptr;
         }
-        if ((isa<CallInst>(i) && !registerIntrinsic(cast<CallInst>(i))) ||
+        if ((isa<CallInst>(i) && !shortCopy(cast<CallInst>(i)) &&
+             !registerIntrinsic(cast<CallInst>(i))) ||
             i.getOpcode() == Instruction::SDiv ||
             i.getOpcode() == Instruction::SRem)
           barriers.push_back(point);
@@ -883,6 +1081,7 @@ struct Emitter : Native {
       iv.priority = weight * 1024 / (3 + span);
     }
     SmallVector<Range *> ranking;
+    ranking.reserve(ranges.size());
     for (auto &iv : ranges)
       ranking.push_back(&iv);
     std::stable_sort(ranking.begin(), ranking.end(), [](auto *l, auto *r) {
@@ -981,15 +1180,20 @@ struct Emitter : Native {
     storage.clear();
     label.clear();
     int bytes = 0;
+    unsigned count = f.arg_size();
+    indices.clear();
     for (auto &bb : f) {
       label[&bb] = fresh();
       for (auto &i : bb) {
+        ++count;
+        if (auto *g = dyn_cast<GetElementPtrInst>(&i))
+          planIndex(*g);
         if (auto *c = dyn_cast<CallInst>(&i))
           bytes = std::max(bytes, 8 * (int(c->arg_size()) - int(args.size())));
       }
     }
 
-    allocate(f, bytes);
+    allocate(f, bytes, count);
     for (auto &bb : f)
       for (auto &i : bb)
         if (!i.getType()->isVoidTy()) {
@@ -1058,7 +1262,13 @@ int main(int argc, char **argv) try {
   auto parsed = json::parse((*db)->getBuffer());
   if (!parsed)
     throw std::runtime_error(toString(parsed.takeError()));
-  for (int i = 2; i < argc; i += 2) {
+  const auto *table = parsed->getAsObject();
+  require(table != nullptr, "expected a cover table");
+  struct Output {
+    Object object;
+    string report;
+  };
+  auto compile = [&](int i) -> Output {
     LLVMContext ctx;
     auto file = MemoryBuffer::getFile(argv[i]);
     require(bool(file), "cannot read bitcode");
@@ -1066,15 +1276,35 @@ int main(int argc, char **argv) try {
     if (!module)
       throw std::runtime_error(toString(module.takeError()));
     auto &m = **module;
-    require(!verifyModule(m, &errs()), "invalid module");
-    require(parsed->getAsObject() != nullptr, "expected a cover table");
-    Emitter e(m, *parsed->getAsObject());
+    string report;
+    raw_string_ostream log(report);
+    if (verifyModule(m, &log))
+      throw std::runtime_error("invalid module " + report);
+    Emitter e(m, *table);
     e.emit(m);
-    e.write(argv[i + 1]);
-    errs() << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
-           << " DAG recipes, " << e.patterns << " register patterns, "
-           << e.fused << " fused branches, " << e.pairs
-           << " paired divisions\n";
+    log << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
+        << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
+        << " fused branches, " << e.pairs << " paired divisions, " << e.reduced
+        << " reductions, " << e.addresses << " simplified indices, " << e.copies
+        << " inline copies\n";
+    return {std::move(static_cast<Object &>(e)), std::move(report)};
+  };
+  auto publish = [&](int i, Output out) {
+    out.object.write(argv[i + 1]);
+    errs() << out.report;
+  };
+  // Independent input pairs have private contexts. Keep at most two
+  // objects in flight and commit files and diagnostics in command order.
+  for (int i = 2; i < argc; i += 2) {
+    if (LLVM_ENABLE_THREADS && i + 2 < argc) {
+      auto first = std::async(std::launch::async, compile, i);
+      auto second = std::async(std::launch::deferred, compile, i + 2);
+      second.wait();
+      publish(i, first.get());
+      publish(i + 2, second.get());
+      i += 2;
+    } else
+      publish(i, compile(i));
   }
   return 0;
 } catch (const std::exception &err) {

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess as sp
 import tempfile
@@ -108,6 +109,84 @@ no:
     )
 
 
+# Exercise every generated row, including high-half products, and an
+# unseen divisor that must continue to use the ordinary lowering.
+forms = re.findall(r"\{(\d+), (\d+)ULL,", Path("tools/llvm_strength.h").read_text())
+assert forms
+checks = []
+for width, divisor in forms + [("64", "997")]:
+    name = f"div_{width}_{divisor}"
+    ty = "i" + width
+    start = "%a = trunc i64 %input to " + ty if width != "64" else "%a = add i64 %input, 0"
+    extend = "zext " + ty + " %{} to i64" if width != "64" else "add i64 %{}, 0"
+    IR += f"""
+define i64 @{name}(i64 %input, ptr %out) {{
+  {start}
+  %q = udiv {ty} %a, {divisor}
+  %wide = {extend.format("q")}
+  %r = urem {ty} %a, {divisor}
+  %rest = {extend.format("r")}
+  store i64 %rest, ptr %out
+  ret i64 %wide
+}}
+"""
+    checks.append(f"""
+    extern U {name}(U,U*);
+    if(!verify({name},{divisor},~0UL >> (64-{width}))) return 5;
+""")
+IR += """
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+define void @copy31(ptr %dst, ptr %src) {
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 31, i1 false)
+  ret void
+}
+define i64 @address(ptr %base,i64 %x) {
+  %a = add i64 %x, 7
+  %b = sub i64 %x, 9
+  %c = mul i64 %x, 4
+  %d = shl i64 %x, 1
+  %p = getelementptr i32, ptr %base, i64 %a
+  %q = getelementptr i8, ptr %base, i64 %b
+  %r = getelementptr i16, ptr %base, i64 %c
+  %s = getelementptr i64, ptr %base, i64 %d
+  %v0 = ptrtoint ptr %p to i64
+  %v1 = ptrtoint ptr %q to i64
+  %v2 = ptrtoint ptr %r to i64
+  %v3 = ptrtoint ptr %s to i64
+  %m = xor i64 %v0,%v1
+  %n = xor i64 %v2,%v3
+  %z = xor i64 %m,%n
+  ret i64 %z
+}
+"""
+DRIVER = DRIVER.replace(
+    "int main(void) {",
+    """
+extern U address(U*,U);
+extern void copy31(unsigned char*, unsigned char*);
+static int verify(U (*fn)(U,U*),U d,U mask){
+  U inputs[]={0,1,d-1,d,d+1,mask-1,mask,mask-mask%d,mask-mask%d-1};
+  for(unsigned i=0;i<512;i++){
+    U x=(i<9?inputs[i]:i<265?i-9:random64())&mask,r=0;
+    if(fn(x,&r)!=x/d || r!=x%d)return 0;
+  }
+  return 1;
+}
+int main(void) {
+  unsigned char src[34], dst[34];
+  for(int i=0;i<34;i++){src[i]=(unsigned char)(i+1);dst[i]=0;}
+  copy31(dst+1,src+2);
+  for(int i=0;i<34;i++)if(dst[i]!=(i>0 && i<=31?i+2:0))return 7;
+""" + "".join(checks),
+).replace(
+    "    U v=probe",
+    """
+    U base=(U)buf;
+    if(address(buf,a)!=((base+4*(a+7))^(base+a-9)^(base+8*a)^(base+16*a)))return 6;
+    U v=probe""",
+)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -123,13 +202,24 @@ def check(cpu, root):
         obj = root / ("probe.o" if legal else "bad.o")
         cmd = ["build/llvm-object", "tools/llvm_covers.json", root / "probe.bc", obj]
         env = dict(os.environ, PATH="")
-        result = sp.run(cmd, env=env)
+        result = sp.run(cmd, env=env, stderr=sp.PIPE, text=True)
         if legal:
-            result.check_returncode()
+            assert result.returncode == 0, result.stderr
+            assert f" {2*len(forms)} reductions," in result.stderr, result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)
             assert first == obj.read_bytes() == second.read_bytes()
+            # Failed siblings never publish a partial or later object.
+            missing = root / "missing.bc"
+            output = root / "after.o"
+            prefix = root / "prefix.o"
+            failed = sp.run([*cmd[:3], prefix, missing, output], env=env, capture_output=True)
+            assert failed.returncode == 1 and prefix.read_bytes() == first and not output.exists()
+            failed = sp.run(
+                [*cmd[:2], missing, output, cmd[2], output], env=env, capture_output=True
+            )
+            assert failed.returncode == 1 and not output.exists()
         else:
             assert result.returncode == 1 and not obj.exists()
     sp.check_call(

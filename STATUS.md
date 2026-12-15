@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R37 strength reduction](docs/LLVM.md#discover-strength-reductions) (#150) generates 109 unsigned quotient programs and four index forms offline. [Codec measurements](benchmarks/meaning/README.md#r37-constant-division-and-addresses) show sub-100 ms median batches with two concurrent modules. The paired native run improved LZ4 by 32% and slowed zlib by 1.7%. Both missed the 1.30× Clang runtime target.
+
 [R36 scalar ELF emission](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150) uses block-level liveness, weighted register allocation and parallel phi moves. [LZ4 and zlib measurements](benchmarks/meaning/README.md#r36-loop-aware-allocation) cover x86-64, AArch64 and RV64. All three targets compiled the 14-module batch in under 100 ms at the median. Both native codecs missed the 1.30× Clang runtime target.
 
 [LLVM 23.1.8 bitcode](docs/LLVM.md) (#150) has generated record forms for all 67 serialized instruction IDs. R32 checks 29 typed rules, 11 portable binary covers and byte-exact module round-trips with `make llvmcheck`. R33 adds [resolved meanings](docs/LLVM.md#resolved-meanings) for the remaining 47 IDs. Each ID has at least one execution profile. Full LLVM type, memory and runtime semantics remain outside this profile.

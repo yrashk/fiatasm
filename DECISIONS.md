@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Search for constant and address reductions offline](docs/LLVM.md#discover-strength-reductions) (#150). Keep input literals, search grammar and proof obligations separate. The ELF compiler looks up proved expressions and keeps its general lowering for misses. Expand the grammar if unsupported divisors show up in profiles.
+
 - 2026-12-15. [Allocate by live segment in the LLVM reader](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). A single interval spanning unrelated blocks excluded volatile registers at calls the value never crossed. Use per-instruction register masks and backward edges as a loop hint. Revisit the masks for large functions if occupied-range scans dominate compile time.
 
 - 2026-12-15. [Emit scalar objects in process](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). Share generated register forms and unsigned conditions with `fiatm`. Write ELF64 with Linux ABI structures to avoid an assembler subprocess. Revisit the separate writer if `lib/elf-obj.fi` gains data relocations, local symbols, RV64 flags and an in-process interface for native buffers.

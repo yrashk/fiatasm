@@ -1806,3 +1806,73 @@ In the slowest layout for each version, `longest_match` straddles a
 4 KiB page boundary. Moving all functions together cannot isolate which
 one caused the change. The benchmark retains the original layout.
 These timings describe QEMU and need confirmation on RV64 hardware.
+
+## R37 constant division and addresses
+
+Run the [R34 command](#r34-scalar-elf-objects) with the same upstream
+sources and scalar bitcode flags. [Offline discovery](../../docs/LLVM.md#discover-strength-reductions)
+uses the unsigned literal divisors observed in this corpus as well as
+1 through 32. This is a training corpus for divisor selection. The
+compiler has no function-name or codec-specific rules. It discovered
+109 width/divisor programs and four parameterized index forms.
+
+All 42 individual objects matched their batch outputs byte for byte.
+The upstream programs and serialized codec results matched Clang on
+all three targets with the same SHA-256 as R34. The batch column is
+the median of five runs with **two concurrent modules**, including
+startup, verification and object writing. The separate columns use one
+process per module sequentially on identical bitcode. Frontend and
+linker times are excluded.
+
+| Target | Replaced divisions and remainders | Simplified indices | Inlined copies | Fiat batch ms | Fiat separate ms | Clang separate ms |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 191 | 442 | 54 | 76.0 | 387 | 1,639 |
+| AArch64 | 130 | 417 | 9 | 98.7 | 272 | 1,750 |
+| RV64 | 130 | 452 | 9 | 79.3 | 250 | 1,887 |
+
+Counts include both drivers. Simplified indices include bypassed zero
+extensions. On x86-64 LZ4 alone contributed 186 replacements, including
+60 quotient/remainder pairs. The table misses some literal divisors,
+including 64-bit division by 65,521. Serial batch timings varied above
+100 ms on this shared host. R36 used serial batches.
+
+### Runtime versus Clang
+
+The ordinary driver uses five alternating batches, 64 round trips on
+native x86-64 and eight under QEMU. The reference is Clang 23.1.8
+`-O2` from C. Text sizes exclude drivers.
+
+| Target | Codec | Fiat text bytes | Clang text bytes | Fiat µs | Clang µs | Fiat / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | LZ4 | 114,355 | 74,920 | 71.47 | 44.00 | 1.62× |
+| x86-64 | zlib | 122,529 | 54,718 | 1,871.02 | 1,329.14 | 1.41× |
+| AArch64 (QEMU) | LZ4 | 89,992 | 58,428 | 395.38 | 411.75 | 0.96× |
+| AArch64 (QEMU) | zlib | 105,572 | 51,696 | 10,153.88 | 8,006.88 | 1.27× |
+| RV64 (QEMU) | LZ4 | 134,708 | 63,068 | 494.50 | 444.88 | 1.11× |
+| RV64 (QEMU) | zlib | 126,816 | 38,612 | 9,169.50 | 4,646.88 | 1.97× |
+
+Both native workloads missed 1.30×. A separate LZ4-only SIGPROF run
+before inlining short copies sampled libc memcpy in 88 of 506 samples.
+The final compiler inlined 54 short copies in that module. Changes to
+allocation and layout also affect runtime, so these timings cannot
+attribute the gain to division alone.
+
+### Paired comparison with R36
+
+To control for host variation, link the same 12 library modules from
+R36 (`5dbccbd`) and R37 separately with the same driver and run five
+alternating batches of 256 native or 16 emulated round trips. Both
+versions produced the same serialized results. Median µs per round trip
+follow.
+
+| Target | R36 LZ4 | R37 LZ4 | R36 zlib | R37 zlib |
+|---|---:|---:|---:|---:|
+| x86-64 | 119.03 | 80.94 | 2,212.73 | 2,249.32 |
+| AArch64 (QEMU) | 734.38 | 438.38 | 9,371.25 | 9,626.88 |
+| RV64 (QEMU) | 485.56 | 318.38 | 17,084.31 | 6,657.38 |
+
+The native LZ4 median improved by 32%. Native zlib took 1.7% longer
+in this comparison. Its R36 profile pointed to pointer reloads and
+intermediate addresses in `longest_match`. This pass only simplifies
+single-use indices. The [R36 layout experiment](#rv64-layout-sensitivity)
+shows why the QEMU results cannot establish hardware speedups.

@@ -145,9 +145,11 @@ llvm-objdump -dr mix.o
 make llvm-object-check
 ```
 
-To amortize process startup, pass more input/output pairs after the first
-pair. Each module gets a fresh LLVM context and separate symbol tables.
-The command stops at the first error. Earlier outputs remain on disk.
+To amortize process startup, pass more independent input/output pairs
+after the first pair. Use distinct output paths and keep them separate
+from all inputs. Threaded LLVM builds compile up to two modules at once.
+Each has a private LLVM context and symbol tables. The command writes
+files in argument order through the last success before the first error.
 
 Use a target-specific Clang triple and sysroot when compiling C for a
 different machine. The module data layout determines field offsets. Link
@@ -170,7 +172,11 @@ use fixed-register graph recipes.
 
 On x86-64 the backend can fold a scaled index plus displacement into
 a memory operand. On x86-64 and AArch64 it can also place min, max and
-nonzero trailing-zero counts in allocated registers.
+nonzero trailing-zero counts in allocated registers. Short nonvolatile
+`llvm.memcpy` calls of at most 32 bytes use scalar accesses covering
+exactly the requested bytes. The Linux targets must support unaligned
+accesses for unaligned inputs. Variable-length copies and `memmove`
+continue to call the C library.
 
 The compiler writes Linux ELF64 objects in process. It patches local
 branches and emits relocations for the linker. No assembler or LLVM code
@@ -200,8 +206,51 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r36-loop-aware-allocation)
+The [codec benchmark](../benchmarks/meaning/README.md#r37-constant-division-and-addresses)
 checks complete upstream programs and measures the costs of these choices.
+
+## Discover strength reductions
+
+`tools/llvm_strength.py` reads the generated LLVM meanings and checks
+the unsigned primitives and their guards against Z3 bitvectors. The
+search space is explicit. For division it enumerates widened add or
+multiply with an unknown operand, followed by a logical right shift.
+It probes the meaning near output transitions and binary-searches the
+parameter of each monotone candidate. No multiplier or reciprocal
+formula is supplied. The search may miss a valid sequence.
+
+For each surviving candidate, the generator asks Z3 for an input on
+which the quotient differs. The solver uses linear integer arithmetic
+with constant factors and divisors. Both operands are unsigned and fit
+in the source width, so a double-width intermediate is exact. The
+generator rejects low-half products that could overflow 64 bits and
+uses the high half for shifts of 64 or more. Only an unsatisfiable
+counterexample query admits a row. A separate bitvector search derives
+the remainder expression using the original operands and quotient.
+The proofs cover the value expressions. Execution tests cover register
+placement and emitted bytes.
+
+For addresses the generator enumerates scale and displacement fields
+and proves equalities modulo 2^64 for all defined inputs. The reader
+combines a matching single-use i64 index with the byte stride of a
+one-index GEP. It can also read a zero-extended index directly from
+its narrow home. Narrow arithmetic retains its original wrapping point.
+
+The generated header covers widths 8, 16, 32 and 64 for a bounded
+divisor set. The set includes 1 through 32 plus the positive literals
+in `tools/llvm_divisors.txt`, collected from scalar codec bitcode.
+Unmatched operations keep the existing lowering. To extend the set,
+scan additional modules, merge the resulting literals into that file
+and regenerate from the repository root.
+
+```sh
+python3 tools/llvm_strength.py --scan *.bc
+python3 tools/llvm_strength.py > tools/llvm_strength.h
+make llvmcheck llvm-object-check
+```
+
+The generator requires the same meaning reader and Z3 environment as
+`llvmcheck`. Compilation uses the checked-in table and runs no solver.
 
 ## Regenerate and test
 
