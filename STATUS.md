@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R47 local register reuse](docs/LLVM.md#reuse-registers-inside-loop-blocks) (#150) derives legal x86-64 operand ties offline and reuses registers for short intervals inside loops. [Codec traces](benchmarks/meaning/README.md#r47-local-register-reuse) show fewer copies, with no consistent native speedup over R46.
+
 [R46 loop residency](docs/LLVM.md#split-a-live-range-around-a-dependent-load) (#150) keeps selected x86-64 inputs in RAX across loop iterations. The [codec results](benchmarks/meaning/README.md#r46-loop-residency) include the remaining stack traffic. Other ISAs retain their existing allocation policy.
 
 [R45 scalar code generation](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150) adds constant-count funnel shifts and x86-64 operand forms. All seven bzip2 1.0.8 library modules build with `BZ_NO_STDIO`. [Measurements](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) cover three codecs. Stack traffic and bzip2 code size remain high. Native AArch64 timing is open.

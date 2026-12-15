@@ -2658,3 +2658,65 @@ The x86-64 bzip2 library occupied 199,513 text bytes against 62,868.
 
 QEMU ratios describe the emulator. Native measurements on both
 cross-target architectures remain open.
+
+## R47 local register reuse
+
+Repeat the [R45 commands](#r45-scalar-code-generation-and-bzip2) with
+`773bd1b` as `--previous build/llvm-object46`. Only x86-64 uses the
+[new allocation pass](../../docs/LLVM.md#reuse-registers-inside-loop-blocks).
+
+### Register traffic
+
+The allocator changed 407 operand assignments in LZ4 and 47 in
+`deflate.c`. Four LZ4 casts wrote early to the next destination while
+keeping a stack copy. The table counts executed instructions from a
+one-round QEMU x86-64 trace. It covers the entire LZ4 function including
+the inlined compressor, and the hottest backward interval in zlib.
+
+| Region | Version | Instructions | GPR copies | Stack references | Taken branches |
+|---|---|---:|---:|---:|---:|
+| LZ4_compress_fast_extState | R46 | 693,474 | 152,956 | 88,554 | 43,318 |
+| LZ4_compress_fast_extState | R47 | 652,026 | 113,270 | 84,426 | 43,318 |
+| longest_match | R46 | 16,455,056 | 812,178 | 676,878 | 945,522 |
+| longest_match | R47 | 15,913,484 | 270,606 | 676,878 | 945,522 |
+
+The zlib latch now masks the index and loads the next index into the
+same register. The stack comparison remains. For 100 repetitions of
+the latch, `llvm-mca -mcpu=emeraldrapids -iterations=100` estimated
+710 cycles, down from 910. The model covers only that fragment.
+
+### Native x86-64 round trips
+
+Median microseconds, using the [R46 repeat protocol](#r46-loop-residency)
+on CPU 2 for nine trials of 256 round trips in alternating order.
+
+| Run | Codec | R46 | R47 | Clang -O2 | R47 / Clang |
+|---|---|---:|---:|---:|---:|
+| Standard | LZ4 | 72.828 | 56.172 | 47.625 | 1.179× |
+| Pinned repeat | LZ4 | 53.879 | 55.758 | 48.359 | 1.153× |
+| Standard | zlib | 1498.016 | 1501.609 | 1253.469 | 1.198× |
+| Pinned repeat | zlib | 1399.598 | 1393.691 | 1245.129 | 1.119× |
+
+LZ4 met the 1.20× target in both runs, though R46 was faster on the
+repeat. Zlib missed 1.10× in both. Neither codec showed a repeatable
+speedup over R46. Native text shrank from 98,995 to 97,587 bytes for
+LZ4 and from 104,068 to 103,424 for zlib. Bzip2 sample2 took 47,111 µs
+against Clang's 30,129 µs, with 198,415 versus 62,868 text bytes.
+
+### Compilation and cross-target execution
+
+Median milliseconds from scalar bitcode to ELF on x86-64. The repeat
+alternates 11 trials per compiler for the 14 LZ4 and zlib modules.
+Bzip2 has seven separate modules.
+
+| Output | Standard R46 / R47 | Repeat R46 / R47 | bzip2 R47 |
+|---|---:|---:|---:|
+| x86-64 | 53.9 / 63.5 | 62.7 / 64.0 | 41.0 |
+| AArch64 | 56.6 / 59.1 | 58.8 / 56.2 | 46.2 |
+| RV64 | 62.5 / 56.8 | 66.4 / 59.8 | 44.4 |
+
+All 63 objects matched between individual and batch compilation.
+Upstream stream and round-trip checks passed. Under QEMU the AArch64
+ratios to Clang were 1.487× for LZ4, 1.083× for zlib and 1.908× for
+bzip2. RV64 gave 0.968×, 1.885× and 3.540× respectively. These
+measure emulator performance only.

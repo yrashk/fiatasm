@@ -416,6 +416,37 @@ The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
 show how to distinguish a shorter dependency chain from a drop in
 total instructions.
 
+### Reuse registers inside loop blocks
+
+A destructive instruction can overwrite an input on its last read.
+For each of six x86-64 binary forms, `tools/llvm_strength.py` tries
+both operand orders against the LLVM meaning. It requires a single
+defined, nontrapping path and checks that the other 15 GPRs survive.
+Z3 accepts either side for add, multiply, AND, OR and XOR. Subtraction
+can overwrite only the left input. Separate masks record the valid
+immediate counts for logical shifts in either direction.
+
+The offline check uses representative distinct 64-bit registers and
+assumes dead flags. It proves the operand identities. The emitter handles
+physical register names, 32-bit writes and liveness. The pressure test
+in `spikes/llvm_object_check.py` checks the resulting code.
+
+After global allocation, the x86-64 emitter looks for a single live
+segment spanning at most 16 allocator positions within a loop block.
+The input must die at the read and the register must stay available
+through the last use of the result. The pass preserves existing copy
+pairs, respects fixed register reservations and skips folded reads
+that might still need the address. Casts and indexed loads can continue
+the chain when they read the input before writing the result. Old
+reservations remain in place, so the pass can miss opportunities.
+
+A spilled cast can also write directly to the next binary operation's
+destination if that register is free early enough. With one use the
+spill disappears. With more uses the cast still writes its stack slot.
+Only the adjacent consumer can use the additional register copy.
+The [codec measurements](../benchmarks/meaning/README.md#r47-local-register-reuse)
+show how often this helped.
+
 ### Price dependencies before spilling
 
 The offline generator binds two pairs of x86-64 moves from

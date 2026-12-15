@@ -404,6 +404,60 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
+def local_forms():
+    # Try tying the result to each input. Preserve every other GPR.
+    # Use a distinct source and destination, then abstract their names.
+    from function_folds import run
+
+    native = dag.means.Lib("lib/x64.fi")
+    llvm = dag.means.Lib("lib/llvm.fi")
+    regs = {f"init_r{i}": z3.BitVec(f"gpr{i}", 64) for i in range(16)}
+    x, y = regs["init_r3"], regs["init_r0"]
+
+    def result(stmt):
+        paths = run(native, stmt)
+        if len(paths) != 1:
+            return None
+        ((guard, state, _, trap),) = paths
+        if guard or trap or state.undef_when:
+            return None
+        for i in range(16):
+            value = state.term(state.get("reg", i))
+            if i != 3 and value != f"init_r{i}":
+                return None
+        dst = state.term(state.get("reg", 3))
+        return z3.parse_smt2_string(f"(assert (= {dst} init_r3))", decls=regs)[0].arg(0)
+
+    forms = [result(f"{op} rbx, rax") for op in ("add", "sub", "imul", "and", "or", "xor")]
+    print("static constexpr unsigned localTies(unsigned opcode) {")
+    print("  switch (opcode) {")
+    for name, value in zip(("add", "sub", "mul", "and", "or", "xor"), forms, strict=True):
+        valid, meaning = defined(llvm, name)
+        mask = 0
+        for side, inputs in enumerate(((x, y), (y, x))):
+            if value is not None and prove(
+                z3.Or(z3.Not(valid), value != dag.apply(meaning, *inputs))
+            ):
+                mask |= 1 << side
+        print(f"  case Instruction::{name.title()}: return {mask};")
+    print("  default: return 0;")
+    print("  }")
+    print("}")
+    # Exclude any count whose native form disagrees with the defined
+    # LLVM result. i32 inputs arrive zero extended in their GPR homes.
+    for name, op in (("lshr", "shr"), ("shl", "shl")):
+        valid, meaning = defined(llvm, name)
+        mask = 0
+        for n in range(64):
+            value = result(f"{op} rbx, {n}")
+            if value is None:
+                continue
+            expected = dag.apply(meaning, x, dag.val(n))
+            if prove(z3.Or(z3.Not(z3.substitute(valid, (dag.Y, dag.val(n)))), value != expected)):
+                mask |= 1 << n
+        print(f"static constexpr uint64_t {name}Ties = 0x{mask:x}ULL;")
+
+
 def resident_forms():
     # Can one reload serve arbitrarily many iterations? Match a consumer
     # for arbitrary live data and prove it preserves the cached operand.
@@ -533,6 +587,7 @@ def generate():
     loop_forms(expr)
     memory_forms(expr)
     resident_forms()
+    local_forms()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

@@ -114,7 +114,9 @@ struct Emitter : Native {
     int stackSlot, regIndex;
   };
   DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
-  unsigned promoted = 0;
+  DenseMap<V, int> early;
+  unsigned earlyWrites = 0;
+  unsigned promoted = 0, localReuses = 0, localSpills = 0;
   BasicBlock *following = nullptr;
   Loop *loopFor(const BasicBlock *bb) {
     // Functions without phis skip loop analysis.
@@ -1115,19 +1117,24 @@ struct Emitter : Native {
           rex(out, l, w == 64);
           byte(0x8d);
           mem(out, l, int32_t(k == negLeaOp ? -n : n));
-        } else if (!literal || !alu(k, out, l, 0, true, n, w == 32))
-          alu(k, out, l, read(v(1), args[1]), false, 0, w == 32);
+        } else if (!literal || !alu(k, out, l, 0, true, n, w == 32)) {
+          int rhs = read(v(1), args[1]);
+          if (x && out == rhs && (localTies(i.getOpcode()) & 2))
+            std::swap(l, rhs);
+          alu(k, out, l, rhs, false, 0, w == 32);
+        }
         ++patterns;
         if (x && w == 32)
           return home(&i, out, true);
       } else if ((op == "shl" || op == "ashr" || op == "lshr") &&
                  isa<ConstantInt>(v(1))) {
         out = dest(&i, ret);
+        bool narrow = x && w == 32 && op != "ashr";
         shift(out, read(v(0), args[0], op == "ashr"),
               cast<ConstantInt>(v(1))->getZExtValue() & 63,
-              op == "shl"    ? 0
-              : op == "lshr" ? 1
-                             : 2);
+              op == "shl" ? 0 : op == "lshr" ? 1 : 2, narrow);
+        if (narrow)
+          return home(&i, out, true);
       } else if (i.isShift()) {
         out = dest(&i, ret);
         int l = read(v(0), args[0], op == "ashr");
@@ -1249,6 +1256,9 @@ struct Emitter : Native {
                    IntToPtrInst>(i) ||
                StringRef(i.getOpcodeName()) == "ptrtoaddr") {
       out = dest(&i, ret);
+      if (out == ret && !early.empty())
+        if (int home = early.lookup(&i))
+          out = saved[-1 - home];
       if (x && isa<TruncInst>(i) && w == 32 && dest(v(0), -1) >= 0) {
         int src = dest(v(0), -1);
         rex(src, out, false);
@@ -1778,6 +1788,114 @@ struct Emitter : Native {
       }
       if (reg < callee)
         used = std::max(used, reg + 1);
+    }
+    early.clear();
+    // Local recoloring after the global ranking. Reuse the register of
+    // an input whose final read is the first instruction of this region.
+    // Keep old reservations conservative. Never cross a block boundary.
+    if (x && !loops.info.empty()) {
+      unsigned recovered = 0;
+      for (auto &iv : ranges) {
+        auto seg = iv.live.front();
+        if (iv.live.size() != 1 || !depth[seg.start] || seg.end - seg.start > 16)
+          continue;
+        auto *i = cast<Instruction>(iv.val);
+        int point = pos.lookup(i);
+        auto reuse = [&](V src) {
+          auto it = slot.find(src);
+          if (it == slot.end() || it->second >= 0)
+            return false;
+          int home = it->second;
+          if (slot.lookup(i) == home)
+            return true;
+          auto *from = byValue.lookup(src);
+          if (!from || !llvm::any_of(from->live, [&](auto part) {
+                return part.end == point;
+              }))
+            return false;
+          if (auto *pair = mate.lookup(i); pair && slot.contains(pair->val) &&
+              slot.lookup(pair->val) == slot.lookup(i))
+            return false;
+          unsigned bit = 1u << (-1 - home);
+          for (int j = point + 1; j <= seg.end; ++j)
+            if (occupied[j] & bit)
+              return false;
+          for (int j = point + 1; j <= seg.end; ++j)
+            occupied[j] |= bit;
+          recovered += !slot.contains(i);
+          slot[i] = home;
+          ++localReuses;
+          return true;
+        };
+        if (auto *op = dyn_cast<BinaryOperator>(i)) {
+          if (!i->getType()->isIntegerTy(32) && !i->getType()->isIntegerTy(64))
+            continue;
+          auto *l = op->getOperand(0), *r = op->getOperand(1);
+          if (auto *n = dyn_cast<ConstantInt>(r)) {
+            uint64_t mask = i->getOpcode() == Instruction::LShr ? lshrTies
+                            : i->getOpcode() == Instruction::Shl ? shlTies
+                                                                : 0;
+            if (n->getZExtValue() < 64 && (mask >> n->getZExtValue() & 1))
+              reuse(l);
+            continue;
+          }
+          // A folded read may still need the base and index after the
+          // destination has been written.
+          if ((isa<LoadInst>(l) && fold(cast<Instruction>(l))) ||
+              (isa<LoadInst>(r) && fold(cast<Instruction>(r))))
+            continue;
+          unsigned sides = localTies(op->getOpcode());
+          if ((sides & 1) && reuse(l))
+            continue;
+          if (sides & 2)
+            reuse(r);
+        } else if (isa<ZExtInst, TruncInst, PtrToIntInst, IntToPtrInst>(i))
+          reuse(i->getOperand(0));
+        else if (auto *ld = dyn_cast<LoadInst>(i)) {
+          V idx = foldedOffsets.lookup(ld->getPointerOperand()).index;
+          if (idx) {
+            if (auto it = indices.find(idx); it != indices.end())
+              idx = it->second.source;
+            reuse(idx);
+          }
+        }
+      }
+      // A cast can have cold uses outside the loop as well. Keep its
+      // stack home, but also put it in the next consumer's destination
+      // when the register is free at the cast's write position.
+      for (auto *iv : spills) {
+        auto *cast = dyn_cast<CastInst>(iv->val);
+        int start = iv->live.front().start;
+        if (!cast || slot.contains(cast) || !depth[start] || !lateWrite(*cast))
+          continue;
+        auto *op = dyn_cast_or_null<BinaryOperator>(cast->getNextNode());
+        if (!op || !slot.contains(op) || lateWrite(*op) ||
+            pos.lookup(op) != start + 1)
+          continue;
+        unsigned side = op->getOperand(0) == cast ? 0 : 1;
+        if (op->getOperand(side) != cast ||
+            !(localTies(op->getOpcode()) & (1u << side)) ||
+            !(op->getType()->isIntegerTy(32) || op->getType()->isIntegerTy(64)))
+          continue;
+        auto *other = op->getOperand(1 - side);
+        if (auto *ld = dyn_cast<LoadInst>(other); ld && fold(ld))
+          continue;
+        int home = slot.lookup(op);
+        unsigned bit = 1u << (-1 - home);
+        if (occupied[start] & bit)
+          continue;
+        occupied[start] |= bit;
+        if (cast->hasOneUse()) {
+          slot[cast] = home;
+          ++recovered;
+        } else {
+          early[cast] = home;
+          ++earlyWrites;
+        }
+      }
+      if (recovered)
+        std::erase_if(spills, [&](auto *iv) { return slot.contains(iv->val); });
+      localSpills += recovered;
     }
     // Color spill slots separately, using conservative interval hulls.
     SmallVector<std::pair<int, Range *>> ordered;
@@ -2548,7 +2666,17 @@ struct Emitter : Native {
           if (auto q = reloads.find(&bb); q != reloads.end())
             for (auto p : q->second)
               stack(saved[p.regIndex], p.stackSlot);
-        instruction(i);
+        // Expose a second home only to the adjacent consumer. Later uses
+        // and deferred edge copies must read the original stack slot.
+        auto *prev = early.empty() ? nullptr : i.getPrevNode();
+        int reg = prev ? early.lookup(prev) : 0;
+        if (reg) {
+          int old = location(prev);
+          slot[prev] = reg;
+          instruction(i);
+          slot[prev] = old;
+        } else
+          instruction(i);
       }
       cached = nullptr;
       if (it != reloads.end())
@@ -2669,7 +2797,9 @@ int main(int argc, char **argv) try {
         << " first differences, " << e.vectorSpills << " vector homes, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
-        << e.residentUses << " resident uses\n";
+        << e.residentUses << " resident uses, " << e.localReuses << " local ties, "
+        << e.localSpills << " local spill recoveries, " << e.earlyWrites
+        << " early writes\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

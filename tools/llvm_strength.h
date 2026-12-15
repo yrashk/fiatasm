@@ -70,6 +70,19 @@ static constexpr MemoryRule residentRules[] = {
   {"xor", 0, 5},
   {"xor", 1, 5},
 };
+static constexpr unsigned localTies(unsigned opcode) {
+  switch (opcode) {
+  case Instruction::Add: return 3;
+  case Instruction::Sub: return 1;
+  case Instruction::Mul: return 3;
+  case Instruction::And: return 3;
+  case Instruction::Or: return 3;
+  case Instruction::Xor: return 3;
+  default: return 0;
+  }
+}
+static constexpr uint64_t lshrTies = 0xffffffffffffffffULL;
+static constexpr uint64_t shlTies = 0xffffffffffffffffULL;
 static constexpr IndexRule indexRules[] = {
   {"add", Field::One, Field::Literal},
   {"sub", Field::One, Field::Negative},

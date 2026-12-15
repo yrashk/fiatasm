@@ -758,6 +758,48 @@ int main(void) {{
   }}""",
     )
 
+# Each truncated value feeds the next subtraction and a later sum.
+# Register pressure forces a second home for some of the casts.
+IR += f"""
+define i64 @shortregions({params}) noimplicitfloat {{
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [0,%entry], [%next,%loop]
+  %r0 = phi i32 [7,%entry], [%r60,%loop]
+"""
+for j in range(30):
+    IR += f"""  %c{j} = trunc i64 %x{j} to i32
+  %d{j} = sub i32 %c{j}, %r{j}
+  %s{j} = lshr i32 %d{j}, {j+1}
+  %r{j+1} = xor i32 %r{j}, %s{j}
+"""
+for j in range(30):
+    IR += f"  %r{31+j} = add i32 %r{30+j}, %c{j}\n"
+IR += """  %next = add i32 %i, 1
+  %again = icmp ult i32 %next, 11
+  br i1 %again, label %loop, label %exit
+exit:
+  %out = zext i32 %r60 to i64
+  ret i64 %out
+}
+"""
+DRIVER = DRIVER.replace(
+    "int main(void) {",
+    f"""extern U shortregions({", ".join(["U"]*30)});
+int main(void) {{
+  {{
+    U inputs[30];
+    for(unsigned j=0;j<30;j++) inputs[j]=0xfedcba9876543210UL*(1+j)+j;
+    unsigned v=7;
+    for(int i=0;i<11;i++) {{
+      for(unsigned j=0;j<30;j++) v^=((unsigned)inputs[j]-v)>>(j+1);
+      for(unsigned j=0;j<30;j++) v+=(unsigned)inputs[j];
+    }}
+    if(shortregions({",".join(f"inputs[{j}]" for j in range(30))})!=v)return 98;
+  }}""",
+)
+
 # More invariant inputs than GPRs. Force high XMM encodings and check
 # every reloaded value through a loop-carried sum.
 IR += f"""
@@ -906,6 +948,8 @@ def check(cpu, root):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
             if cpu == "x86_64":
                 for kind in ("load ops", "spill ops", "promotions", "residues", "vector homes"):
+                    assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
+                for kind in ("local ties", "local spill recoveries", "early writes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 assert " 1 resident splits, 1 resident uses" in result.stderr, result.stderr
                 assert " 16 vector homes" in result.stderr, result.stderr

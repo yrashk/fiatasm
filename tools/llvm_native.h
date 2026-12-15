@@ -187,12 +187,12 @@ struct Native : Object {
     access(store, 64, reg, base, n);
   }
   // mode 0/1/2: left, logical right, arithmetic right.
-  void shift(int d, int s, unsigned n, int mode) {
+  void shift(int d, int s, unsigned n, int mode, bool narrow = false) {
     if (!n)
       return mov(d, s);
     if (x) {
       mov(d, s);
-      rex(0, d);
+      rex(0, d, !narrow);
       byte(0xc1);
       mod(mode == 2 ? 7 : 4 + mode, d);
       byte(n);
