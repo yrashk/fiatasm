@@ -2283,3 +2283,87 @@ with the additional read permission met 1.10× Clang in this pinned run.
 The default and page builds use identical LZ4 objects. Changes between
 those LZ4 timings reflect placement or noise. Neither LZ4 result
 establishes a consistent speedup over R41.
+
+## R43 loop bounds and register pressure
+
+Repeat the [R39 command](#r39-memory-operands) with
+`--previous build/llvm-object42` built from R42 (`4a74190`).
+Use the default memory contract throughout. R43 applies the existing
+word comparisons to [bounded pointer recurrences](../../docs/LLVM.md#bound-a-loop-scan).
+The execution suite covers constant and guarded limits, a local buffer,
+overlapping inputs, different strides, counter wrap and a shorter second
+input ending at a protected page. Three new loops qualify on each ISA.
+
+None of the 14 codec modules supplied the necessary evidence for
+a new widened scan. In zlib's `longest_match`, the window pointer
+comes from a structure field. The loop's counter bounds traversal
+but gives no allocation size. R43 keeps the scalar reads there.
+The x86-64 changes below come from allocation and memory operands.
+
+### R43 paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R42 batch ms | R43 batch ms | R42 text bytes | R43 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 55.3 | 58.4 | 103,203 / 108,146 | 101,875 / 107,996 | 74,920 / 54,718 |
+| AArch64 | 65.4 | 56.6 | 83,800 / 90,752 | 83,800 / 90,752 | 58,428 / 51,696 |
+| RV64 | 63.4 | 74.8 | 128,388 / 114,660 | 128,388 / 114,660 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R42 | R43 | Clang | R43 / R42 | R43 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 53.156 | 54.719 | 43.719 | 1.029× | 1.252× |
+| x86-64 | zlib | 1421.062 | 1522.453 | 1229.406 | 1.071× | 1.238× |
+| AArch64 (QEMU) | lz4 | 463.0 | 488.25 | 359.5 | 1.055× | 1.358× |
+| AArch64 (QEMU) | zlib | 8495.875 | 8993.25 | 7163.25 | 1.059× | 1.255× |
+| RV64 (QEMU) | lz4 | 447.375 | 501.125 | 396.25 | 1.12× | 1.265× |
+| RV64 (QEMU) | zlib | 7959.0 | 8553.25 | 4379.0 | 1.075× | 1.953× |
+
+All three median bitcode-to-ELF batches met 100 ms. All 42 objects
+matched individual compilation, and both compilers matched Clang's
+upstream output and serialized streams. The timings exclude the
+frontend and linker. QEMU timings leave hardware performance open.
+The x86-64 libraries shrank by 1,328 and 150 bytes respectively.
+Neither cross target changed text size.
+
+### Stack traffic and native runtime
+
+Repeat the [R40 trace](#r40-loop-allocation-and-layout). The hottest
+backward edge in `longest_match` was taken 277,532 times in both
+builds. Stack accesses count explicit RSP-relative operands. The
+register move column includes transfers between XMM and GPRs.
+
+| Region | Build | Instructions | Stack accesses | Register moves |
+|---|---|---:|---:|---:|
+| longest_match | R42 | 18,031,804 | 1,344,230 | 1,422,218 |
+| longest_match | R43 | 17,751,496 | 667,352 | 2,099,096 |
+| LZ4 scan | R42 | 75,868 | 8,156 | 0 |
+| LZ4 scan | R43 | 67,712 | 8,156 | 0 |
+
+The allocator replaced 676,878 dynamic stack reads with register
+transfers in the zlib region, a 50.4% drop in stack accesses. Folding
+a comparison against a stack home removed a further 280,308
+instructions while still reading the stack. The full LZ4 compression
+function went from 762,988 to 726,506 instructions.
+
+Two CPU 2 runs used nine trials of 256 round trips each, alternating
+forward and reverse order. Medians are in µs. The repeat included
+an experimental fourth executable.
+
+| Run | Codec | R42 | R43 | Clang | R43 / Clang |
+|---|---|---:|---:|---:|---:|
+| First | LZ4 | 64.156 | 57.719 | 44.121 | 1.308× |
+| First | zlib | 1,525.578 | 1,576.473 | 1,316.824 | 1.197× |
+| Repeat | LZ4 | 62.570 | 61.922 | 44.641 | 1.387× |
+| Repeat | zlib | 1,509.801 | 1,538.133 | 1,305.098 | 1.179× |
+
+Neither codec met 1.10× Clang. LZ4 changed direction between the
+short and pinned runs. Zlib took 3.3% and 1.9% longer than R42
+in the pinned runs. Reducing stack traffic alone did not pay for
+the transfers. An experimental latch checked the first exit before
+updating the counter and reused the update's zero flag. It removed
+838,148 more instructions from the region but took 1,580.059 µs
+on zlib in the repeat. R43 omits that change.

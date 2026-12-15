@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Check both read extents at the last possible iteration](docs/LLVM.md#bound-a-loop-scan) (#150). A loop limit bounds the distance traveled. Each pointer still needs independent evidence of readable storage. Keep the scalar path when the compiler lacks that evidence. Revisit argument and allocation tracking when callers supply more precise extents.
+
 - 2026-12-15. [Separate word equality from read permission](docs/LLVM.md#compare-byte-sequences) (#150). Prove that success skips a byte prefix and keep the original mismatches. Require full read bounds by default. Keep speculative page reads opt-in because a readable page can contain unrelated objects. Revisit loop coverage when the compiler can infer bounds on both recurrences.
 
 - 2026-12-15. [Choose loop tests and register pairs together](docs/LLVM.md#decompose-loop-tests) (#150). Comparing an updated counter can end the old value's lifetime before the write. Search offline for a sufficient inductive range and check the inputs during compilation. Reserve a shared register only when both live ranges fit without interference. Revisit the pairing policy if additional spills outweigh the saved edge copies.

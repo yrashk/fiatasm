@@ -561,12 +561,85 @@ for length in (2, 4, 7, 8):
     IR += scan_ir(f"safe{length}", length, "dereferenceable(8)")
 IR += scan_ir("bounded", 8) + scan_ir("writes", 8, "dereferenceable(8)", effect=True)
 IR += scan_ir("scanloop", 8, loop=True) + scan_ir("scanptr", 8, loop=True)
+# The last full iteration starts at byte 17. The guarded variant
+# admits a runtime limit only on its unique bounded entry edge.
+bounded_loop = scan_ir("proved", 8, "dereferenceable(25)", loop=True)
+IR += bounded_loop
+IR += (
+    bounded_loop.replace("@proved", "@dynamic")
+    .replace("%q) {", "%q, i64 noundef %limit) {")
+    .replace(
+        "entry:",
+        """entry:
+%fits = icmp ule i64 %limit, 24
+br i1 %fits, label %pre, label %fail
+fail:
+ret i64 99
+pre:""",
+    )
+    .replace(",%entry]", ",%pre]")
+    .replace("%next, 24", "%next, %limit")
+)
+IR += bounded_loop.replace("@proved", "@shorter").replace(
+    "dereferenceable(25) %q", "dereferenceable(18) %q"
+)
+IR += bounded_loop.replace("@proved", "@wrapscan").replace("[0,%entry]", "[-8,%entry]")
+IR += bounded_loop.replace("@proved", "@skew").replace("ptr %b, i64 8", "ptr %b, i64 9")
+# More invariant inputs than GPRs. Force high XMM encodings and check
+# every reloaded value through a loop-carried sum.
+IR += f"""
+define i64 @bank({params}) {{
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %v0 = phi i64 [0,%entry],[%v30,%loop]
+"""
+for j in range(30):
+    IR += f"""  %low{j} = trunc i64 %x{j} to i32
+  %ext{j} = zext i32 %low{j} to i64
+  %t{j} = icmp ult i64 %ext{j}, %i
+  %b{j} = zext i1 %t{j} to i64
+  %v{j+1} = add i64 %v{j}, %b{j}
+"""
+IR += """  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, 32
+  br i1 %again, label %loop, label %done
+done:
+  ret i64 %v30
+}
+"""
+# Check the same ABI pressure case when using XMM is forbidden.
+bank_body = IR[IR.index("define i64 @bank(") :]
+IR += bank_body.replace("@bank(", "@integerbank(").replace(") {", ") noimplicitfloat {")
+# The local buffer has a known extent. Initialize the first byte to
+# differ and check that the scalar mismatch path reports that lane.
+IR += (
+    bounded_loop.replace("@proved", "@localbuf")
+    .replace("ptr dereferenceable(25) %p, ", "")
+    .replace(
+        "entry:",
+        """entry:
+%p = alloca i8, i64 25, align 8
+%first = getelementptr i8, ptr %p, i64 1
+store i8 77, ptr %first""",
+    )
+)
+DRIVER = DRIVER.replace(
+    "int main(void) {",
+    f"""extern U bank({", ".join(["U"]*30)});
+extern U integerbank({", ".join(["U"]*30)});
+int main(void) {{
+  if(integerbank({", ".join(str(j) for j in range(30))})!=495)return 40;
+  if(bank({", ".join(str(j) for j in range(30))})!=495)return 39;""",
+)
 DRIVER = DRIVER.replace(
     "int main(void) {",
     """
 typedef unsigned char B;
 extern U safe2(B*,B*),safe4(B*,B*),safe7(B*,B*),safe8(B*,B*);
 extern U bounded(B*,B*), writes(B*,B*), scanloop(B*,B*), scanptr(B*,B*);
+extern U localbuf(B*), proved(B*,B*), dynamic(B*,B*,U), shorter(B*,B*);
 static B pages[131072] __attribute__((aligned(65536)));
 int main(void) {
 #ifdef __x86_64__
@@ -585,11 +658,20 @@ int main(void) {
          safe7(p+offset,q+offset)!=(j<7?j:7) ||
          safe8(p+offset,q+offset)!=(j<8?j:8) ||
          bounded(p+offset,q+offset)!=(j<8?j:8)) return 31;
+      if(proved(p+offset,q+offset)!=(j<1?23:j-1) || proved(p,p)!=23 ||
+         dynamic(p+offset,q+offset,24)!=(j<1?23:j-1) ||
+         dynamic(p+offset,q+offset,25)!=99 ||
+         dynamic(p,p,9)!=15 || dynamic(p,p,0)!=7)return 37;
       if(scanptr(p+offset,q+offset)!=(j<1?23:j-1) ||
          scanptr(q+offset,p+offset)!=(j<1?23:j-1))return 36;
       if(scanloop(p+offset,q+offset)!=(j<1?23:j-1))return 32;
     }
   }
+  if(localbuf(p)!=0)return 41;
+  B *last=pages+65536-18;
+  for(int k=0;k<18;k++)last[k]=p[k];
+  last[17]^=1;
+  if(shorter(p,last)!=16)return 38;
   if(writes(p,p)!=8 || p[0]!=99)return 33;
   for(int j=1;j<8;j++){
     B *edge=pages+65536-j;
@@ -637,12 +719,13 @@ def check(cpu, root):
             ):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
             if cpu == "x86_64":
-                for kind in ("load ops", "spill ops", "promotions", "residues"):
+                for kind in ("load ops", "spill ops", "promotions", "residues", "vector homes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
+                assert " 16 vector homes" in result.stderr, result.stderr
                 assert re.search(r"[1-9]\d* memory compares", result.stderr), result.stderr
             if cpu != "riscv64":
                 assert re.search(r"[1-9]\d* indexed", result.stderr), result.stderr
-            assert " 4 wide, 0 guarded" in result.stderr, result.stderr
+            assert " 7 wide, 0 guarded, 3 scan latches" in result.stderr, result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)
@@ -675,7 +758,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
     report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
-    assert " 7 wide, 3 guarded, 2 scan latches" in report, report
+    assert " 13 wide, 6 guarded, 7 scan latches" in report, report
     if cpu == "x86_64":
         assert "1 first differences" in report, report
     sp.check_call(

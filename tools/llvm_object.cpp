@@ -194,6 +194,9 @@ struct Emitter : Native {
   };
   DenseMap<V, Address> foldedOffsets;
   DenseMap<V, int> slot;
+  bool hasCalls = false;
+  int vectorBase = 0;
+  unsigned vectorSpills = 0;
   int location(V v) const {
     auto it = slot.find(v);
     require(it != slot.end(), "missing allocation");
@@ -620,7 +623,7 @@ struct Emitter : Native {
     }
     for (unsigned side : {1u, 0u}) {
       auto it = slot.find(i.getOperand(side));
-      if (it == slot.end() || it->second < 0 ||
+      if (it == slot.end() || it->second < 0 || it->second >= vectorBase ||
           isa<ConstantInt>(i.getOperand(1 - side)))
         continue;
       for (auto &rule : memoryRules)
@@ -718,20 +721,42 @@ struct Emitter : Native {
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
-    int u = lm || rm ? 0 : read(l, args[0], p >= 6);
+    // An unsigned or equality comparison can use the canonical
+    // 64-bit stack home directly. Never read a vector home as memory.
+    int disp = -1;
+    bool lhs = false;
+    if (x && p < 6 && !lm && !rm && b && !isa<Constant>(b)) {
+      auto spilled = [&](V value) {
+        auto it = slot.find(value);
+        return it != slot.end() && it->second >= 0 && it->second < vectorBase
+                   ? it->second
+                   : -1;
+      };
+      disp = spilled(b);
+      if (disp < 0) {
+        disp = spilled(l);
+        lhs = disp >= 0;
+      }
+    }
+    int u = lm || rm || lhs ? 0 : read(l, args[0], p >= 6);
     auto *lit = dyn_cast_or_null<ConstantInt>(b);
     int64_t n = lit ? (p >= 6 ? lit->getSExtValue() : lit->getZExtValue()) : 0;
     bool immediate = lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
                              (r && n == 0));
-    int v = b && !immediate && !lm && !rm ? read(b, args[1], p >= 6) : 0;
+    int v = b && !immediate && !lm && !rm && (disp < 0 || lhs)
+                ? read(b, args[1], p >= 6)
+                : 0;
     int cc;
     if (p < 6) {
       // Complement the generated false edge for LLVM's true successor.
       static constexpr unsigned index[] = {0, 1, 4, 5, 2, 3};
       int swap;
       cc = fm_false_edge(machine(), index[p], &swap) ^ 1;
-      if (swap)
+      if (swap) {
         std::swap(u, v);
+        if (disp >= 0)
+          lhs = !lhs;
+      }
     } else {
       static constexpr int signedCC[][4] = {
           {15, 13, 12, 14}, {12, 10, 11, 13}, {4, 5, 4, 5}};
@@ -745,6 +770,12 @@ struct Emitter : Native {
         int reg = read(lm ? b : l, args[1]);
         memory(false, width(load->getType()), reg, load->getPointerOperand(),
                lm ? 0x38 : 0x3a);
+      } else if (disp >= 0) {
+        int reg = lhs ? v : u;
+        rex(reg, sp);
+        byte(lhs ? 0x39 : 0x3b);
+        mem(reg, sp, disp);
+        ++spillOps;
       } else if (x && immediate) {
         rex(0, u);
         byte(isInt<8>(n) ? 0x83 : 0x81);
@@ -1309,6 +1340,8 @@ struct Emitter : Native {
     DenseMap<V, int> pos;
     int next = 1;
     std::vector<int> barriers{0};
+    bool leaf = true;
+    hasCalls = false;
     SmallVector<std::pair<int, int>> fixed;
     remainder.clear();
     paired.clear();
@@ -1339,9 +1372,13 @@ struct Emitter : Native {
           paired.insert(&i);
           quotient = nullptr;
         }
-        if ((isa<CallInst>(i) && !shortCopy(cast<CallInst>(i)) &&
-             !registerIntrinsic(cast<CallInst>(i))) ||
-            i.getOpcode() == Instruction::SDiv ||
+        auto *call = dyn_cast<CallInst>(&i);
+        hasCalls |= isa<CallBase>(i);
+        bool barrier = call && !shortCopy(*call) && !registerIntrinsic(*call);
+        // Unsigned saturating subtract expands into scalar GPR recipes.
+        if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
+          leaf = false;
+        if (barrier || i.getOpcode() == Instruction::SDiv ||
             i.getOpcode() == Instruction::SRem)
           barriers.push_back(point);
         if (x) {
@@ -1617,13 +1654,56 @@ struct Emitter : Native {
           break;
       }
     }
+    // In scalar SysV leaf functions a loop-invariant spill can live
+    // in an unused XMM register. Keep stack operands that already
+    // fold into arithmetic. Preheader promotions use stack homes.
+    // Give these homes distinct parallel-copy identities beyond the
+    // last spill slot, even when interval coloring reused a slot.
+    vectorBase = bytes + 8 * until.size();
+    unsigned id = 0;
+    if (x && leaf && !loops.info.empty() &&
+        !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
+        (!f.hasFnAttribute("target-features") ||
+         !f.getFnAttribute("target-features")
+              .getValueAsString()
+              .contains("-sse"))) {
+      for (auto *iv : spills) {
+        V v = iv->val;
+        if (auto *i = dyn_cast<Instruction>(v); i && loopFor(i->getParent()))
+          continue;
+        bool hot = false, foldable = false;
+        for (auto *user : v->users()) {
+          auto *i = cast<Instruction>(user);
+          hot |= loopFor(i->getParent()) != nullptr;
+          foldable |= isa<BinaryOperator>(i);
+          if (auto *cmp = dyn_cast<ICmpInst>(i))
+            foldable |= !cmp->isSigned();
+        }
+        if (!hot || foldable || llvm::any_of(reloads, [&](auto &entry) {
+              return llvm::any_of(entry.second,
+                                  [&](auto p) { return p.value == v; });
+            }))
+          continue;
+        slot[v] = vectorBase + id;
+        ++vectorSpills;
+        if (++id == 16)
+          break;
+      }
+    }
     bytes += 8 * until.size();
     saveBase = bytes;
     bytes += 8 * used;
   }
   void home(V v, int reg, bool write = false) {
     int n = location(v);
-    if (n >= 0)
+    if (n >= vectorBase) {
+      int xmm = n - vectorBase;
+      byte(0x66);
+      rex(xmm, reg);
+      byte(0x0f);
+      byte(write ? 0x6e : 0x7e);
+      mod(xmm, reg);
+    } else if (n >= 0)
       stack(reg, n, write);
     else if (write)
       mov(saved[-1 - n], reg);
@@ -1919,6 +1999,104 @@ struct Emitter : Native {
     }
     return br->getSuccessor(cmp->getPredicate() == CmpInst::ICMP_NE);
   }
+  // A taken latch edge implies next < bound. Compute the largest
+  // reachable counter, including the unconditional first iteration.
+  // Return bytes remaining at the worst header visit for one operand.
+  uint64_t readable(BasicBlock *header, V base) {
+    if (header == &header->getParent()->getEntryBlock()) {
+      auto *arg = dyn_cast<Argument>(base);
+      return arg ? arg->getDereferenceableBytes() : 0;
+    }
+    auto *loop = loopFor(header);
+    auto *pre = loop->getLoopPreheader(), *latch = loop->getLoopLatch();
+    if (!pre || !latch)
+      return 0;
+    auto *br = latch->getTerminator();
+    if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2 ||
+        br->getSuccessor(0) != header || br->getSuccessor(1) == header)
+      return 0;
+    V guard = br->getOperand(0);
+    if (auto *s = dyn_cast<SelectInst>(guard)) {
+      auto *no = dyn_cast<ConstantInt>(s->getFalseValue());
+      if (!no || !no->isZero())
+        return 0;
+      guard = s->getTrueValue();
+    }
+    auto *cmp = dyn_cast<ICmpInst>(guard);
+    if (!cmp || cmp->getPredicate() != CmpInst::ICMP_ULT ||
+        !cmp->getOperand(0)->getType()->isIntegerTy(64))
+      return 0;
+    auto *next = dyn_cast<BinaryOperator>(cmp->getOperand(0));
+    if (!next || next->getOpcode() != Instruction::Add ||
+        next->getParent() != latch)
+      return 0;
+    auto *iv = dyn_cast<PHINode>(next->getOperand(0));
+    auto *step = dyn_cast<ConstantInt>(next->getOperand(1));
+    if (!iv || iv->getParent() != header || iv->getNumIncomingValues() != 2 ||
+        iv->getIncomingValueForBlock(latch) != next || !step ||
+        step->isZero() || step->isNegative())
+      return 0;
+    auto *seed = dyn_cast<ConstantInt>(iv->getIncomingValueForBlock(pre));
+    if (!seed)
+      return 0;
+    auto *bound = dyn_cast<ConstantInt>(cmp->getOperand(1));
+    if (!bound) {
+      // A unique incoming edge to the preheader dominates the loop.
+      auto *arg = dyn_cast<Argument>(cmp->getOperand(1));
+      auto *pred = pre->getSinglePredecessor();
+      if (!arg || !arg->hasAttribute(Attribute::NoUndef) || !pred)
+        return 0;
+      auto *test = pred->getTerminator();
+      if (StringRef(test->getOpcodeName()) != "br" ||
+          test->getNumSuccessors() != 2 || test->getSuccessor(0) != pre)
+        return 0;
+      auto *check = dyn_cast<ICmpInst>(test->getOperand(0));
+      if (!check || check->getPredicate() != CmpInst::ICMP_ULE ||
+          check->getOperand(0) != arg)
+        return 0;
+      bound = dyn_cast<ConstantInt>(check->getOperand(1));
+      if (!bound)
+        return 0;
+    }
+    uint64_t begin = seed->getZExtValue(), stride = step->getZExtValue(),
+             limit = bound->getZExtValue();
+    uint64_t distance =
+        limit > begin ? ((limit - begin - 1) / stride) * stride : 0;
+    if (begin + distance > UINT64_MAX - stride)
+      return 0;
+    auto *ptr = dyn_cast<PHINode>(base);
+    if (!ptr || ptr->getParent() != header || ptr->getNumIncomingValues() != 2)
+      return 0;
+    auto *inc =
+        dyn_cast<GetElementPtrInst>(ptr->getIncomingValueForBlock(latch));
+    APInt delta(64, 0);
+    if (!inc || inc->getPointerOperand() != ptr ||
+        !inc->hasAllConstantIndices() ||
+        !inc->accumulateConstantOffset(dl, delta) || delta != stride)
+      return 0;
+    V origin = ptr->getIncomingValueForBlock(pre);
+    APInt offset(64, 0);
+    if (auto *g = dyn_cast<GetElementPtrInst>(origin)) {
+      if (!g->hasAllConstantIndices() ||
+          !g->accumulateConstantOffset(dl, offset) || offset.isNegative())
+        return 0;
+      origin = g->getPointerOperand();
+    }
+    uint64_t size = 0;
+    if (auto *arg = dyn_cast<Argument>(origin))
+      size = arg->getDereferenceableBytes();
+    if (auto *a = dyn_cast<AllocaInst>(origin); a && a->isStaticAlloca()) {
+      auto n = a->getAllocationSize(dl);
+      if (n && !n->isScalable())
+        size = n->getFixedValue();
+    }
+    if (size < distance || size - distance <= offset.getZExtValue())
+      return 0;
+    // Do not carry entry facts across frees or lifetime changes.
+    if (hasCalls)
+      return 0;
+    return size - distance - offset.getZExtValue();
+  }
   void scan(BasicBlock *start) {
     Lane first;
     auto *bb = start;
@@ -1943,15 +2121,15 @@ struct Emitter : Native {
       after[++count] = next;
       bb = next;
     }
+    if (count < 2)
+      return;
+    uint64_t left = readable(start, first.base[0]),
+             right = readable(start, first.base[1]);
     for (auto rule : scanRules) {
       if (rule.lanes > count)
         continue;
-      bool safe = start == &start->getParent()->getEntryBlock();
-      for (int j = 0; j < 2; ++j) {
-        auto *arg = dyn_cast<Argument>(first.base[j]);
-        safe &= arg &&
-                arg->getDereferenceableBytes() >= first.offset[j] + rule.bytes;
-      }
+      bool safe = left >= first.offset[0] + rule.bytes &&
+                  right >= first.offset[1] + rule.bytes;
       if (!safe && (!pageReads || rule.lanes < 4))
         continue;
       probe(start, first.base[0], first.base[1], first.offset[0],
@@ -2042,8 +2220,7 @@ struct Emitter : Native {
           slot[p.value] = -1 - p.regIndex;
       if (dl.getIndexSizeInBits(0) == 64 &&
           (&bb == &f.getEntryBlock() ||
-           (pageReads && loop && loop->isInnermost() &&
-            loop->getHeader() == &bb)))
+           (loop && loop->isInnermost() && loop->getHeader() == &bb)))
         scan(&bb);
       for (auto &i : bb) {
         if (i.isTerminator())
@@ -2138,7 +2315,7 @@ int main(int argc, char **argv) try {
         << " latch tests, " << e.loops.sharedSteps << " shared steps, "
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
-        << " first differences\n";
+        << " first differences, " << e.vectorSpills << " vector homes\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

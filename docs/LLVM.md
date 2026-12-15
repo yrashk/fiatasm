@@ -340,6 +340,24 @@ and moves remaining taken-edge copies out of line. x86-64 loop headers
 start on 16-byte boundaries. This is a static heuristic. The compiler
 does not consume profiles or recognize codec names.
 
+### Keep loop inputs in spare registers
+
+On SysV x86-64 the scalar backend can move up to sixteen spilled values
+into otherwise unused XMM registers with MOVQ. A candidate must be
+defined outside loops and used in a loop. Keep the stack home if an
+arithmetic, equality or unsigned comparison can use a memory operand,
+or if a preheader already reloads the value. Each XMM location has a
+distinct identity during parallel copies. The original frame allocation
+remains conservative.
+
+Skip this allocation for functions that can call out, request
+`noimplicitfloat` or explicitly disable SSE. It relies on scalar recipes
+leaving XMM registers untouched. A future vector backend must account
+for interference with those recipes. A transfer to a GPR still costs an
+instruction. The x86-64 emitter can also compare a canonical stack
+value directly with a register on either side of an unsigned or equality
+test. Signed comparisons keep the existing sign extension.
+
 ## Decompose loop tests
 
 `tools/llvm_strength.py` reads the LLVM select, comparison and arithmetic
@@ -395,11 +413,41 @@ By default both arguments need `dereferenceable(N)` at function entry
 covering the entire word including any offset. RV64 checks natural
 alignment before issuing the loads.
 
+### Bound a loop scan
+
+An innermost loop may also use a word test under the default memory
+contract. The compiler checks each input independently. It accepts a
+static alloca or a `dereferenceable(N)` argument with an optional
+nonnegative constant starting offset. It rejects functions with calls,
+including lifetime intrinsics, so entry facts survive to the scan.
+
+The loop needs a unique preheader and latch. The true backedge must
+imply an unsigned `next < limit` test on a 64-bit counter. The limit
+can be constant or a `noundef` argument checked against a constant
+upper bound on the unique incoming edge to the preheader. Both pointer
+phis must advance by the counter's positive constant step in bytes.
+
+For initial counter `a`, step `s` and limit upper bound `b`, the
+largest byte displacement is zero if `b <= a`. Otherwise it is
+`((b - a - 1) / s) * s` with unsigned integer division. The first
+iteration executes even for a zero limit. Reject the proof if the next
+increment could wrap. Subtract the displacement and initial offset
+from each extent before choosing a word. Include the entire word,
+even when only a prefix of its bytes matters. A smaller proved prefix
+can still qualify. The scalar path remains available for short inputs,
+mismatches and failed alignment checks.
+
+For example, a scan starting at offset one with a counter running
+through 0, 8 and 16 needs 25 readable bytes on each side for eight-byte
+loads. A limit of 24 by itself provides no evidence of readable storage.
+The [R43 results](../benchmarks/meaning/README.md#r43-loop-bounds-and-register-pressure)
+show the consequences for zlib.
+
 ### Optional page reads
 
 `build/llvm-object --page-reads tools/llvm_covers.json input.bc output.o`
 also tries runs of at least four comparisons at entry or an innermost
-loop header without that bounds proof. **This changes the memory
+loop header when the bounds proof fails. **This changes the memory
 contract.** For either first byte the caller must permit ordinary
 speculative reads anywhere in its aligned 4 KiB region, including
 past the logical end of the object. Use only with stable mappings and
