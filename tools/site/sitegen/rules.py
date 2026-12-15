@@ -15,6 +15,7 @@ NATIVE_ISAS = {
     'lib/wasm.fi': 'wasm',
     'lib/ebpf.fi': 'ebpf',
     'lib/air.fi': 'air',
+    'lib/llvm.fi': 'llvm',
     'lib/spirv.fi': 'spirv',
     'lib/tileir.fi': 'tileir',
 }
@@ -172,6 +173,19 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                         body_lines.append(lines[i])
                         i += 1
 
+            # A means clause follows its encoding. Keep its source separate
+            # from the assembly preview, including nested if blocks.
+            meaning = ''
+            if i < n and re.match(r'^means(?:\s|$)', lines[i]):
+                start = i
+                i += 1
+                if lines[start].strip() == 'means':
+                    while i < n and lines[i].rstrip() != 'end':
+                        i += 1
+                    if i < n:
+                        i += 1
+                meaning = '\n'.join(lines[start:i])
+
             # Dedent body preview (cap at 14 lines for clean browsing)
             non_empty = [bl for bl in body_lines if bl.strip()]
             if non_empty:
@@ -208,6 +222,8 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                 **({'properties': [v.split()[0] for v in pending_at['property'] if v]}
                    if 'property' in pending_at else {}),
                 'todo': ' '.join(pending_at.get('todo', [])),
+                **({'cost': pending_at['cost'][-1]} if pending_at.get('cost') else {}),
+                **({'meaning': meaning} if meaning else {}),
                 'body_text': full_body[:400],
                 'body_html': highlight_code(preview, 'fi') if preview else '',
             })

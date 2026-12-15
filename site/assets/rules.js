@@ -90,6 +90,8 @@
     for (const property of r.properties || []) {
       badges.push(`<a class="badge" href="../properties/?p=${encodeURIComponent(r.file.split('/').pop().slice(0,-3) + '.' + property)}">@property ${esc(property)}</a>`);
     }
+    if (r.cost) badges.push(`<span class="badge">@cost ${esc(r.cost)}</span>`);
+    if (r.meaning) badges.push('<span class="badge badge-ok">means</span>');
     if (r.from) badges.push(`<span class="badge badge-gold">@from ${esc(r.from)}</span>`);
 
     const ghLink = `${repoUrl}/blob/master/${r.file}#L${r.line}`;
@@ -107,6 +109,7 @@
         </div>
         ${saysHtml}
         ${bodyHtml}
+        ${r.meaning ? `<pre class="rule-body"><code>${esc(r.meaning)}</code></pre>` : ''}
       </div>
     `;
   }

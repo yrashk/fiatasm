@@ -326,7 +326,7 @@ lint:
 	python3 tools/lint.py
 	python3 tools/isa_coverage.py --check
 regen-isa:
-	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm tileir
+	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm tileir llvm
 	python3 tools/gen_isa_rules.py --all
 update-isa-specs:
 	python3 tools/update_isa_specs.py --all --regen
@@ -338,6 +338,9 @@ isa: build/fiat0 build/fiat build/fiatm
 	python3 spikes/isa_diff.py
 	python3 spikes/operand_roundtrip.py
 	python3 spikes/gen_isa_diff.py
+.PHONY: llvmcheck
+llvmcheck: build/fiat0 build/fiat build/fiatm
+	python3 spikes/llvm_check.py
 aircheck: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) $(if $(AIR_LLVM_BIN),--llvm-bin "$(AIR_LLVM_BIN)")
 air-metal: build/fiat0 $(HOST_FIAT)

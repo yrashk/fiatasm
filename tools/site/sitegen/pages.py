@@ -245,7 +245,7 @@ def home_page(metrics: dict, isa_rows: list[dict]) -> Page:
   <div class="card layer-card-2">
     <p class="kicker">LAYER 02 // NATIVE ISA RULES</p>
     <h3><code>lib/&lt;isa&gt;.fi</code></h3>
-    <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>spirv</code> and <code>tileir</code>. Native encoding rules cite the manual with <code>@from</code>. Where encodings vary in length, <code>|</code> ratchets let shorter forms try first.</p>
+    <p><code>x64</code>, <code>a64</code>, <code>rv64</code>, <code>wasm</code>, <code>ebpf</code>, <code>air</code>, <code>llvm</code>, <code>spirv</code> and <code>tileir</code>. Native encoding rules cite the manual with <code>@from</code>. Where encodings vary in length, <code>|</code> ratchets let shorter forms try first.</p>
     <a class="badge" href="isa/">Inspect ISA Coverage &rarr;</a>
   </div>
   <div class="card layer-card-3">
@@ -687,6 +687,7 @@ def verify_page(metrics: dict, repo: Path) -> Page:
     <dl>
       <div><dt>WebAssembly</dt><dd>Node.js loads and runs the generated modules. The tests compare program output with expected results.</dd><dd><code>make wasm</code></dd></div>
       <div><dt>eBPF</dt><dd>A virtual machine runs the instructions from Fiat’s ELF object and checks the result.</dd><dd><code>make wave3</code></dd></div>
+      <div><dt>LLVM bitcode</dt><dd>LLVM checks the typed modules. Fiat compares their meanings with compiled functions and round-trips Clang bitcode.</dd><dd><code>make llvmcheck</code></dd></div>
       <div><dt>Metal AIR</dt><dd>LLVM 18 runs integer kernel operations on the host CPU. On a Mac with Metal, <code>make air-gpu</code> also runs kernels on the GPU.</dd><dd><code>make aircheck</code></dd></div>
       <div><dt>SPIR-V</dt><dd><code>spirv-val</code> validates the module. A Vulkan CPU driver then runs the shader and returns the result for comparison.</dd><dd><code>make propertycheck</code></dd></div>
       <div><dt>Tile IR</dt><dd>NVIDIA’s <code>tileiras</code> compiles the generated kernels into GPU binaries in CI.</dd><dd><code>make tileircheck</code></dd></div>

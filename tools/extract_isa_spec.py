@@ -29,6 +29,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import tileir_spec
+import llvm_spec
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISA_DIR = os.path.join(ROOT, 'docs', 'isa')
@@ -945,6 +946,7 @@ EXTRACTORS = {
     'spirv': extract_spirv,
     'tileir': extract_tileir,
     'air': extract_air,
+    'llvm': llvm_spec.manifest,
 }
 
 

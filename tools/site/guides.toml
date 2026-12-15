@@ -74,6 +74,12 @@ title = 'A Simulator Made of Rules and Meanings'
 summary = 'Running RV64, AArch64 and x86-64 Linux binaries with no hand-written decoder or semantics, and the self-build that checks it.'
 
 [[guide]]
+slug = 'llvm'
+path = 'docs/LLVM.md'
+title = 'LLVM bitcode'
+summary = 'Assemble SSA functions, inspect bitcode fields and lower supported integer expressions to three CPUs.'
+
+[[guide]]
 slug = 'tileir'
 path = 'docs/TILEIR.md'
 title = 'CUDA Tile IR Bytecode'

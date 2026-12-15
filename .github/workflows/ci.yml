@@ -103,7 +103,7 @@ jobs:
             synth)
               export PATH="/usr/lib/llvm-18/bin:$PATH"
               make synthcheck costcheck functioncheck meaning-compile-check NODE_INCLUDE="$(dirname "$(command -v node)")/../include/node"
-              PYTHONPATH="$RUNNER_TEMP/dag-python" make meaning-dag-check
+              PYTHONPATH="$RUNNER_TEMP/dag-python" make meaning-dag-check llvmcheck
               ;;
             proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
             properties-*) make -j3 propertycheck-positive PROPERTY_REPORT="build/$SUITE.jsonl" PROPERTY_SHARD="${SUITE#properties-}/3" ;;

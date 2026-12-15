@@ -18,6 +18,47 @@ def load_isa_coverage(repo: Path) -> list[dict]:
     return json.loads(out)
 
 
+def llvm_coverage(repo: Path) -> str:
+    """Group typed rules by the wire instruction they implement."""
+    from .rules import parse_lib_file
+    import re
+
+    rel = 'lib/gen/llvm-ext.fi'
+    rules, _ = parse_lib_file(repo / rel, rel)
+    manifest = json.loads((repo / 'docs/isa/llvm.json').read_text())
+    covers = json.loads((repo / 'tools/llvm_covers.json').read_text())
+    wire = [r for r in rules if r['head'].startswith('llvm.inst.')]
+    typed = {}
+    for r in rules:
+        if r.get('meaning'):
+            key, = manifest['mnemonic_aliases'][r['head']]
+            typed.setdefault(key, []).append(r)
+    rows = []
+    for r in sorted(wire, key=lambda r: r['head']):
+        name = r['head'].removeprefix('llvm.inst.')
+        ref = re.search(r'LangRef.md#L(\d+)', r['from'])[1]
+        url = f'{REPO_URL}/blob/master/third_party/isa-specs/llvm/LangRef.md#L{ref}'
+        meanings = ' '.join(
+            f'<a href="../../rules/?lib={rel}&amp;line={t["line"]}">{escape(t["head"][5:])}</a>'
+            for t in typed.get(name, [])
+        )
+        rows.append(
+            f'<tr><td><a href="../../rules/?lib={rel}&amp;line={r["line"]}">{escape(name)}</a></td>'
+            f'<td>{escape(r["cost"])}</td><td><a href="{url}">LangRef</a></td>'
+            f'<td>{meanings or "—"}</td><td>{"yes" if name in covers else "—"}</td></tr>'
+        )
+    return f"""
+<h2>LLVM bitcode support</h2>
+<p>Each of the {len(wire)} record forms costs one virtual instruction. The
+<a href="../../guides/llvm/">LLVM guide</a> gives operand restrictions.
+Fiat has executable meanings for {len(typed)} instruction IDs. The native importer
+accepts {len(covers)} binary operations and a final return.</p>
+<details open><summary>Encoding, semantics and native support by instruction</summary>
+<div style="overflow-x:auto"><table>
+<thead><tr><th>Record</th><th>Cost</th><th>Definition</th><th>Fiat meanings</th><th>Binary cover</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div></details>"""
+
+
 def build_isa_pages(repo: Path, rows: list[dict]) -> list[Page]:
     pages: list[Page] = []
 
@@ -183,6 +224,7 @@ python3 tools/isa_coverage.py --detail air</code></pre>
 </div>
 
 <nav class="isa-nav" aria-label="Architectures">{siblings}</nav>
+{llvm_coverage(repo) if isa_id == "llvm" else ""}
 <details class="isa-details"><summary>Verification, registers and manuals</summary>
 <div class="card-grid">
   <div class="card">
