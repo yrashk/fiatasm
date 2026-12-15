@@ -1,0 +1,37 @@
+/* Warm C API throughput for a shared, mixed-source DAG. */
+#include <fiat/dag.h>
+#include <stdio.h>
+#include <time.h>
+
+int main(void) {
+  static unsigned char out[FP_DAG_BYTES];
+  const char *const keys[] = {"rv64.andn.reg.reg.reg", "x64.add.reg.reg",
+                              "a64.asrv.reg.reg.reg",  "rv64.mul.reg.reg.reg",
+                              "a64.eor.reg.reg.reg",   "rv64.sll.reg.reg.reg",
+                              "x64.sub.reg.reg",       "rv64.or.reg.reg.reg"};
+  fp_dag_node nodes[8] = {{0, 0, 1, 0}, {0, 3, 2, 0}, {0, 4, 1, 0}, {0, 5, 3, 0},
+                          {0, 6, 4, 0}, {0, 7, 0, 0}, {0, 8, 6, 0}, {0, 9, 5, 0}};
+  for (int i = 0; i < 8; i++)
+    nodes[i].op = fp_dag_find(keys[i]);
+  puts("target,nodes,lookup,round,ns,bytes");
+  for (int round = 0; round < 10; round++)
+    for (int t = 0; t < 3; t++)
+      for (int n = 1; n <= 8; n *= 2)
+        for (int lookup = 0; lookup < 2; lookup++) {
+          size_t total = 0;
+          int repeat = 50000;
+          clock_t before = clock();
+          for (int j = 0; j < repeat; j++) {
+            if (lookup)
+              for (int k = 0; k < n; k++)
+                nodes[k].op = fp_dag_find(keys[k]);
+            size_t size = fp_dag_emit(nodes, n, (enum fp_target)t, out, sizeof out);
+            if (!size)
+              return 1;
+            total += size;
+          }
+          double ns = (double)(clock() - before) * 1e9 / CLOCKS_PER_SEC / repeat;
+          if (round)
+            printf("%d,%d,%d,%d,%.2f,%zu\n", t, n, lookup, round, ns, total / repeat);
+        }
+}

@@ -10,6 +10,119 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R27. Register result graphs
+
+[Graph syntax, C interface and proof limits](../../docs/FUNCTIONS.md#compiling-register-results-across-isas).
+
+The generator read all 1,187 meanings attached to the three loaded
+libraries. The inventory excludes rules without meanings. It includes
+floating point, system, memory and control flow forms. For a narrower
+count we kept all 937 forms whose typed register captures use only the
+integer file or its slices, including forms with no register captures.
+This conservative denominator retains unsupported cases. It includes
+system operations and excludes mixed register classes.
+
+### Coverage
+
+Each row counts source forms. The three target columns count a form
+once if any sampled binding of its result compiled there. The last
+column requires the same binding to work on all three targets. Aliases
+remain distinct. This measures the availability of register results,
+not the fraction of machine instructions that can be emulated.
+
+| Source | All meanings | Integer filter | Extracted | x64 | AArch64 | RV64IM | All three |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| x64 | 306 | 262 | 79 | 61 | 47 | 36 | 35 |
+| AArch64 | 611 | 503 | 64 | 39 | 51 | 27 | 25 |
+| RV64 | 270 | 172 | 88 | 51 | 44 | 58 | 38 |
+| Total | 1187 | 937 | 231 | 151 | 142 | 121 | 98 |
+
+At least one target could produce a result for 182 forms. All three
+could do so for 98 (10.5% of the integer filter). Counting individual
+bindings instead gives 471 extracted values. Of these, 357 compiled on
+x64, 251 on AArch64, 278 on RV64IM and 197 on all three. The generator
+tried -1, 0, 1, 7, 31, 32 and 63 for a single immediate capture and
+kept legal instances. A hit for one immediate says nothing about the
+remaining range. Unsupported results include 64-bit population count,
+several rotations and operations with more than two inputs.
+
+[The comparison script](dag.py) checked the same instances against the
+16 binary operators in R26, copies, both input orders, repeated inputs
+and the same literal sample. Right and left shifts require constant
+counts in R26. We found 179 matches to one R26 expression. Of the 197
+portable R27 results, 68 fell outside that sample. The union has 247
+instances. This comparison leaves out multi-statement R26 programs and
+other constants. R27 has no automatic fallback to the R26 grammar.
+
+### What the search discovered
+
+| Requested result | x64 | AArch64 | RV64IM |
+|---|---|---|---|
+| RV64 signed less than | cmp, setl, and 1 | cmp, cset.lt | slt |
+| RV64 AND-NOT | swap inputs, and, xor | bic | swap inputs, and, xor |
+| AArch64 count trailing zeros | unavailable | rbit, clz | unavailable |
+| Low word with high bits cleared | mov eax, eax | lsl 32, lsr 32 | slli 32, srli 32 |
+
+The target profiles are handwritten subsets. In particular they exclude
+optional BMI and RISC-V bit manipulation instructions. The flag search
+chooses from compare/test writers and conditional-set readers. The
+source keys, argument dependencies, operand permutations and value
+matches come from the loaded meanings. The fixed scratch binding is
+checked against a distinct-register binding before selection. Proofs
+cover local results under that convention. The search makes no
+optimality claim. The solver limit is 250,000 resource units per check.
+
+### Warm host time
+
+The [C benchmark](dag.c) emits prefixes of a mixed-source graph with
+shared values. Its first four nodes are [shared.dag](../../examples/meaning/shared.dag).
+The table shows median process CPU nanoseconds across nine samples of
+50,000 calls after one warmup. GCC 14.2 at -O3, Linux on a Xeon Platinum
+8573C, one pinned logical CPU. The final timing column resolves all
+eight keys by name on every call. Other timing columns reuse the IDs.
+All include validation, last-use analysis, register assignment and
+emission. They exclude input construction, CLI startup, text parsing,
+executable memory setup and running the result.
+
+| Target | 1 node | 2 nodes | 4 nodes | 8 nodes | 8 with lookup | 8-node bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| x64 | 49 | 58 | 84 | 156 | 455 | 68 |
+| AArch64 | 57 | 63 | 92 | 155 | 385 | 92 |
+| RV64IM | 95 | 110 | 141 | 211 | 441 | 96 |
+
+The emitter reuses the accumulator for consecutive nodes and keeps
+shared results in four other caller-saved registers before spilling.
+Before forwarding the accumulator, the same eight-node graphs occupied
+98, 132 and 136 bytes respectively. Runtime against LLVM was not measured
+in this round. Register assignment and the fixed scratch pair leave
+extra moves in the generated code.
+
+### Reproduction
+
+Use the R26 Linux cross tools, Python with z3-solver 5.5.0.0 and the
+repository root. The CSV records the source binding, register input
+order, selected sequences and rejection reasons for unsupported forms.
+
+```sh
+make meaning-dag-check
+python3 tools/function_dag.py --csv build/dag.csv > build/dag.h
+cmp build/dag.h tools/fm/function_dag.h
+python3 benchmarks/meaning/dag.py
+cc -std=c99 -O3 -Iports/c/include benchmarks/meaning/dag.c -Lbuild -lmeaning -o build/dag-bench
+LD_LIBRARY_PATH=build taskset -c 2 build/dag-bench
+```
+
+One local regeneration took 38 seconds and produced a 73,926-byte C
+header. Changing the Python hash seed reproduced the header and CSV
+byte for byte. The solver and search run only during regeneration.
+
+The [execution check](../../tests/meaning_dag_check.py) compares native
+x64 and QEMU AArch64 and RV64IM with the concrete Fiat VM. Each
+target runs every advertised result, 24 mixed graphs and three
+pressure cases up to 64 nodes, each on 16 inputs. The run passed
+6,144, 4,448 and 4,880 comparisons respectively. This oracle shares
+the instruction specifications with the generator.
+
 ## R26. Direct compilation
 
 [API and ownership](../../docs/MEANING_API.md#direct-machine-code).

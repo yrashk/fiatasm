@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Index register results by the source ISA pattern](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150). This keeps the source vocabulary tied to the loaded libraries and lets a graph use operations from different ISAs. Keep this narrow value contract separate from the architectural frame and the structured language. Revisit once the selector can represent multiple outputs and explicit flag dependencies.
+
 - 2026-12-15. [Lower host trees into the function IR](docs/MEANING_API.md#direct-machine-code) (#150). Share final analysis, allocation and emission with the text path. A separate typed frontend avoids tokenization and keeps text parsing available as an independent test oracle. Bindings exchange bounded records to keep native structure layouts private. Revisit the record transport if profiling points to conversion costs in a production caller.
 
 - 2026-12-15. [Expose structured builders in all five ports](docs/MEANING_API.md) (#150). Keep named operands and nested statements available to callers before lowering. Rendering through the existing parsers preserves the language checks and gives the ports a common comparison format. Revisit the text boundary when measuring in-process compilation of constructed trees.

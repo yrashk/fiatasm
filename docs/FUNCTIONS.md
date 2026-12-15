@@ -613,6 +613,85 @@ memory effects and order safety. Bounds checks in loop control,
 ABI glue and execution of the complete function are tested
 differentially. See the [systems measurements](../benchmarks/meaning/README.md#r20-two-buffer-maps).
 
+## Compiling register results across ISAs
+
+Use `fiatm synth --dag` for a straight-line graph whose operations come
+from ISA meanings. Each node computes the bits written to one general
+register. For example, [shared.dag](../examples/meaning/shared.dag)
+uses three instruction libraries in one graph.
+
+```text
+rv64.andn.reg.reg.reg 0 1
+x64.add.reg.reg 3 2
+a64.asrv.reg.reg.reg 4 1
+rv64.mul.reg.reg.reg 5 3
+```
+
+Inputs 0, 1 and 2 are the three unsigned 64-bit arguments in the target
+ABI. The first line defines value 3 as argument 0 AND the complement
+of argument 1. Both the addition and the final multiplication read it.
+The shift uses AArch64's arithmetic right shift with a masked count.
+The last value is the return value. To compile the graph, run
+
+```sh
+build/fiatm synth --dag --list
+build/fiatm synth --dag x64 examples/meaning/shared.dag
+build/fiatm synth --dag a64 examples/meaning/shared.dag
+build/fiatm synth --dag rv64im examples/meaning/shared.dag
+```
+
+The list gives the key, input count and target sequence lengths in
+x64, AArch64, RV64IM order. Zero means no verified value implementation
+on that target. The lengths exclude register moves, spills and return.
+Keys retain the source mnemonic and operand classes. A number in a
+key fixes an immediate. Inputs follow the order of the register
+captures that the result reads. This includes the old destination for
+a destructive operation or merge. An implicit CL input comes last.
+The result follows the source's signedness and partial-write rules.
+For example, `rv64.addw.reg.reg.reg` sign extends its low word.
+
+One line defines one value. Use `const 0xff` or `const 255` for a literal.
+Use earlier value numbers for inputs. Blank lines do not consume a
+number. The limit is 64 nodes and 255 bytes per line. The command
+writes hex and rejects invalid references and unsupported operations.
+
+The C interface is in [fiat/dag.h](../ports/c/include/fiat/dag.h).
+Link [libmeaning](MEANING_API.md#direct-machine-code) and use
+`fp_dag_find` to resolve names once per build. A negative ID means
+an unknown key, ID zero constructs a literal. Initialize unused fields
+to zero. `fp_dag_emit` takes an array in definition order, a target
+and a separate buffer of at least `FP_DAG_BYTES`. It returns the number
+of bytes written or zero on failure. IDs are local to a build.
+
+The graph uses the same ABI helpers as the function compiler. Its
+input is separate from the structured function grammar. It discards
+condition flags at each node boundary. It cannot represent traps,
+memory effects, branches or multiple outputs. For a contract on
+architectural state use `fiatm synth LIB MEANING`.
+
+### Discovery and verification
+
+[The generator](../tools/function_dag.py) reads the bound Fiat rules.
+It probes distinct registers, collects dependencies from the symbolic
+result and checks a second binding in a scratch register pair. It
+excludes paths with other register writes, external effects, implicit
+state dependencies or undefined results. A guarded division is eligible
+only if the path and a zero divisor are jointly unsatisfiable. The
+integer flag state can change within a sequence.
+
+The offline search tries operand permutations, single components, pairs
+that keep the second input alive and flag producers followed by a
+conditional result and an optional unary operation. Concrete signatures
+filter candidates. Acceptance requires identical simplified bitvectors
+or an unsatisfiable disequality in Z3. Unknown rejects the candidate.
+Fiat probes supply the bytes. The local proofs rely on the library
+meanings. They do not establish encoder correctness, correctness of
+register allocation or equivalence of a whole machine-code function.
+
+The target instruction profiles, graph shape limits, scratch convention
+and immediate sample are explicit policy in the generator. No solver
+runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r27-register-result-graphs).
+
 ## Implementations and checks
 
 [Native builders](MEANING_API.md) in all five ports construct editable
