@@ -29,6 +29,9 @@ int main(int argc, char **argv) {
   } else if (argc == 2 && !strcmp(argv[1], "count")) {
     keys[0] = "rv64.clz.reg.reg";
     keys[5] = "rv64.cpop.reg.reg";
+  } else if (argc == 2 && !strcmp(argv[1], "divide")) {
+    keys[0] = "rv64.divu.reg.reg.reg";
+    keys[5] = "rv64.remu.reg.reg.reg";
   } else if (argc != 1)
     return 2;
   for (int i = 0; i < 8; i++)

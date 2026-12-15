@@ -10,6 +10,52 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R31. Guarded results
+
+The fixed inventory now has 455 portable bindings out of 471, up from
+452. That covers 215 of 231 extracted forms and 215 of 937 forms in
+the broader inventory. The three additions are RV64 divu and remu and
+AArch64 udiv. Their zero-divisor results are all ones, the dividend
+and zero respectively. On x64 the guard skips the trapping divide.
+The [proof boundary](../../docs/FUNCTIONS.md#discovery-and-verification)
+excludes stack glue. The fixed x64 library has no one-operand multiply
+that writes the high product. High multiplication and signed division
+remain gaps, along with word division, carryless products and orc.b.
+
+The search tries compact masked shifts first, then retries with guards
+when needed. It can bind small immediates inside recipes and search
+compare/select pairs. Its explicit zero-test grammar includes bit scans.
+The x64 count graph shrank from 1,059 to 397 bytes. AArch64 went from
+520 to 488 and RV64IM from 1,276 to 1,152. Those are still large
+sequences, especially for population count.
+
+### Direct machine code versus Clang
+
+Run `python3 benchmarks/meaning/dag_runtime.py` from the repository root.
+The [harness](dag_runtime.c) compares every graph with Clang -O2 on
+1,024 input triples before timing. It alternates the order of two
+indirect calls over the same inputs, including zeros. The ratio divides
+median DAG CPU time by median Clang CPU time over nine timed rounds of
+262,144 calls each. Sizes exclude alignment. Only x64 ran natively.
+The other two ratios describe QEMU user-mode execution on the host.
+
+| Target | Graph | Clang bytes | DAG bytes | Time ratio | Emit ns | With lookup ns |
+|---|---|---:|---:|---:|---:|---:|
+| x64 | count | 135 | 397 | 2.239 | 217 | 419 |
+| x64 | select | 41 | 73 | 1.282 | 157 | 354 |
+| x64 | divide | 95 | 103 | 0.942 | 168 | 355 |
+| a64 | count | 48 | 488 | 0.619 | 179 | 415 |
+| a64 | select | 44 | 100 | 1.040 | 185 | 428 |
+| a64 | divide | 56 | 116 | 0.905 | 181 | 373 |
+| rv64im | count | 316 | 1152 | 1.059 | 184 | 480 |
+| rv64im | select | 48 | 236 | 0.912 | 707 | 854 |
+| rv64im | divide | 52 | 92 | 0.946 | 169 | 364 |
+
+The last columns use the [R30 method](#r30-predicates-and-reductions)
+with `select`, `count` and the new `divide` argument. Clang compiles
+the reference functions and test harness. Fiat emits the comparison
+functions directly. These small graphs do not measure application speed.
+
 ## R30. Predicates and reductions
 
 R30 found portable register results for 212 of the 231 extracted

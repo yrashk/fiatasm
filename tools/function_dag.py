@@ -49,7 +49,7 @@ class Op:
     tree: object = None
 
 
-def flag_pairs(arch):
+def flag_pairs(arch, selects=False):
     """Join flag-only writers with flag readers, without a condition-code map."""
     if arch == "rv64":
         return
@@ -61,7 +61,13 @@ def flag_pairs(arch):
         caps = [p[2] for p in m.pat if p[0] == "cap"]
         if m.head in ("cmp", "test", "tst") and caps in (["reg", "reg"], ["reg32", "reg32"]):
             writers.append(f"{m.head} {regs[caps[0],dst]}, {regs[caps[1],src]}")
-        if m.head.startswith(("set", "cset.")) and caps in (["reg8"], ["reg"]):
+        if selects:
+            left, right = regs["reg", dst], regs["reg", src]
+            if m.head.startswith("cmov") and caps == ["reg"] * 2:
+                readers.append(f"{m.head} {left}, {right}")
+            if m.head.startswith("csel.") and caps == ["reg"] * 3:
+                readers.append(f"{m.head} {left}, {left}, {right}")
+        elif m.head.startswith(("set", "cset.")) and caps in (["reg8"], ["reg"]):
             readers.append(f"{m.head} {regs[caps[0],dst]}")
     data = encode(arch, writers + readers)
     for a, b in itertools.product(writers, readers):
@@ -141,11 +147,11 @@ def term(expr, inputs, simplify=True):
     return z3.simplify(t) if simplify else t
 
 
-def prove(a, b):
+def prove(a, b, limit=250000):
     if a.eq(b):
         return True
     s = z3.SolverFor("QF_BV")
-    s.set(rlimit=250000)
+    s.set(rlimit=limit)
     s.add(a != b)
     return s.check() == z3.unsat
 
@@ -597,7 +603,152 @@ def choose_selector(match):
     raise ValueError("no portable selector")
 
 
-def compose(ops, covers):
+def compact_selects(ops, arch, table):
+    # Compare the tied-destination candidates against uncovered results.
+    if arch == "rv64":
+        return
+    want = defaultdict(list)
+    for op in ops:
+        if op.arity == 2 and not op.domain and op.key not in table:
+            want[signature(op.term)].append(op)
+    for item in flag_pairs(arch, selects=True):
+        for src in want[signature(item.term)]:
+            if src.key not in table and prove(src.term, item.term, limit=2000000):
+                table[src.key] = ([item], 0)
+
+
+def guarded(ops, arch, table):
+    """Try short nonzero arms with a bypass or a constant on the zero arm.
+    Fiat probes assemble each instruction at PC zero, so branch operands
+    are distances from the branch itself. Check both paths after layout.
+    """
+    lib = means.Lib("lib/" + arch + ".fi")
+    dst, src = REGS[arch][:2]
+    wanted = defaultdict(list)
+    for op in ops:
+        if not op.domain and op.key not in table:
+            wanted[op.arity, signature(op.term)].append(op)
+
+    def candidates():
+        if arch == "x64":
+            for scan in ("bsf", "bsr"):
+                for tail in ([], ["xor rax, 63"], ["not rax"]):
+                    yield 1, [f"{scan} rax, rax", *tail]
+            for tail in ([], ["mov rax, rdx"]):
+                yield 2, ["push rdx", "xor rdx, rdx", "div rcx", *tail, "pop rdx"]
+        elif arch == "a64":
+            yield 2, ["udiv x9, x9, x10"]
+            yield 2, ["udiv x15, x9, x10", "msub x9, x15, x10, x9"]
+        else:
+            yield 2, ["divu x5, x5, x6"]
+
+    arms = list(candidates())
+    const, branch, jump = {
+        "x64": ("mov rax, {}", "jne {}", "jmp {}"),
+        "a64": ("mov x9, {}", "cbnz x10, {}", "b {}"),
+        "rv64": ("addi x5, x0, {}", "bne x6, x0, {}", "jal x0, {}"),
+    }[arch]
+    defaults = [[], *[[const.format(k)] for k in (0, -1, 64)]]
+    lines = {s for _, arm in arms for s in arm} | {s for arm in defaults for s in arm}
+    if arch == "x64":
+        lines.update(["test rax, rax", "test rcx, rcx"])
+    size = 2 if arch == "x64" else 4
+    lines.update(fmt.format(k) for fmt in (branch, jump) for k in range(size, 25, size))
+    # x64 instructions can also end on odd addresses.
+    if arch == "x64":
+        lines.update(fmt.format(k) for fmt in (branch, jump) for k in range(3, 25, 2))
+    codes = encode(arch, sorted(lines))
+
+    def length(seq):
+        return sum(len(codes[s]) for s in seq)
+
+    def run(seq, state, guard=None):
+        paths = [(guard, state)]
+        for line in seq:
+            new = []
+            for pred, st in paths:
+                for cond, after, pc, trap in st.run(lib.bind(*lib.find(line)), 0, len(codes[line])):
+                    path = cond or pred
+                    if cond and pred:
+                        path = f"(and {pred} {cond})"
+                    if path and safe_path(path, ["true"]):
+                        continue
+                    if trap or after.undef_when and not safe_path(path, after.undef_when):
+                        raise ValueError
+                    new.append((path, after, pc))
+            if len(new) != 1:
+                raise ValueError
+            pred, state, pc = new[0]
+            if pc != len(codes[line]):
+                raise ValueError
+            paths = [(pred, state)]
+        return paths[0][1]
+
+    for arity, normal in arms:
+        prefix = []
+        if arch == "x64":
+            reg = "rax" if arity == 1 else "rcx"
+            prefix = [f"test {reg}, {reg}"]
+        # Push/pop preserve the ABI's third argument around the implicit
+        # register pair. Like the graph spill helpers this is trusted glue.
+        save = normal[0] == "push rdx"
+        body = normal[1:-1] if save else normal
+        for default in defaults:
+            skip = [jump.format(size + length(normal))]
+            distance = size + length(default + skip)
+            test = branch.format(distance)
+            seq = prefix + [test] + default + skip + normal
+            if length(seq) > 24 or len(codes[test]) != size or (skip and length(skip) != size):
+                continue
+            st = run(prefix, means.Smt(lib))
+            branches = st.run(lib.bind(*lib.find(test)), 0, size)
+            if len(branches) != 2:
+                continue
+            jump_paths = means.Smt(lib).run(lib.bind(*lib.find(skip[0])), 0, size)
+            if (
+                len(jump_paths) != 1
+                or jump_paths[0][2] != size + length(normal)
+                or jump_paths[0][3]
+            ):
+                raise ValueError(skip)
+            expr = None
+            for guard, state, pc, trap in branches:
+                if trap or not guard or pc not in (size, distance):
+                    raise ValueError(test)
+                active = pc == distance
+                result = run(body if active else default, state, guard)
+                allowed = {dst, src}
+                if save:
+                    allowed.add(2)
+                if arch == "a64":
+                    allowed.add(15)
+                if result.mem != "init_mem" or set(result.scalars) - FLAGS:
+                    raise ValueError(seq)
+                for (file, r), value in result.regs.items():
+                    if (file != "reg" or r not in allowed) and value != f"init_r{r}":
+                        raise ValueError(seq)
+                value = result.term(result.get("reg", dst))
+                if result.undef_when:
+                    value = re.sub(r"undef_\d+", means.bv(0), value)
+                expr = value if expr is None else means.ite(guard, value, expr)
+            out = term(expr, [dst, src][:arity])
+            for op in wanted[arity, signature(out)]:
+                raw = b"".join(codes[s] for s in seq)
+
+                # Simplify the two exhaustive divisor cases before bit blasting.
+                def split(v, zero):
+                    return z3.simplify(
+                        z3.substitute(v, (z3.simplify(Y == val(0)), z3.BoolVal(zero)))
+                    )
+
+                if op.key not in table and all(
+                    prove(split(out, z), split(op.term, z)) for z in (False, True)
+                ):
+                    item = Op("", -1, arch, arity, out, " / ".join(seq), raw, True, "", (), 0)
+                    table[op.key] = ([item], 0)
+
+
+def compose(ops, covers, fields):
     """Tile the unfolded source term with shared, already proved results."""
     shared = [o for o in ops if not o.domain and all(o.key in c for c in covers)]
     shared.sort(key=lambda o: sum(len(p.raw) for c in covers for p in c[o.key][0]))
@@ -612,6 +763,14 @@ def compose(ops, covers):
             memo[expr, arity] = next((o for o in hits if prove(o.term, expr)), None)
         return memo[expr, arity]
 
+    # Index immediate covers only when all targets have checked direct bytes.
+    immediate = defaultdict(list)
+    for op in ops:
+        if not op.domain:
+            continue
+        for k in sorted(set.intersection(*(set(fields.get((op.key, t), {})) for t in range(3)))):
+            v = apply(op.term, X, val(k))
+            immediate[signature(v)].append((op, k, v))
     select = choose_selector(match)
     results = {}
     for src in ops:
@@ -624,7 +783,11 @@ def compose(ops, covers):
         def add(op, a=0, b=0, literal=0):
             if len(nodes) >= 96:
                 raise ValueError
-            expr = apply(op.term, values[a], values[b]) if op else val(literal)
+            expr = (
+                apply(op.term, values[a], val(literal) if op.domain else values[b])
+                if op
+                else val(literal)
+            )
             nodes.append((op, a, b, literal))
             values.append(expr)
             return len(values) - 1
@@ -685,14 +848,21 @@ def compose(ops, covers):
                 f = e.decl()
                 left, right = e.children()
                 if z3.is_bv_value(right):
-                    op = match(f(X, right), 1)
+                    goal = f(X, right)
+                    for family, k, v in immediate.get(signature(goal), []):
+                        if prove(v, goal):
+                            out = add(family, lower(left), literal=k & MASK)
+                            known[e] = out
+                            return out
+                    op = match(goal, 1)
                     if op:
                         out = add(op, lower(left))
                         known[e] = out
                         return out
                 op = match(f(X, Y), 2)
                 if (
-                    not op
+                    guard_shifts
+                    and not op
                     and e.decl().kind() in (z3.Z3_OP_BSHL, z3.Z3_OP_BLSHR)
                     and not z3.is_bv_value(right)
                 ):
@@ -714,12 +884,19 @@ def compose(ops, covers):
             known[e] = out
             return out
 
-        try:
-            last = lower(src.tree)
-            if nodes and last == len(values) - 1 and prove(values[last], src.term):
-                results[src.key] = nodes
-        except ValueError:
-            pass
+        # Masked shifts can be correct in context even when a subterm
+        # differs. Ask for the larger guarded version only on failure.
+        for guard_shifts in (False, True):
+            nodes.clear()
+            values[:] = [X, Y]
+            known = {X: 0, Y: 1}
+            try:
+                last = lower(src.tree)
+                if nodes and last == len(values) - 1 and prove(values[last], src.term):
+                    results[src.key] = nodes
+                    break
+            except ValueError:
+                break
     return results
 
 
@@ -830,7 +1007,11 @@ def report(ops, inv, covers, recipes, path):
                                 else (
                                     "graph: "
                                     + " / ".join(
-                                        f"{node.key}({a},{b})" if node else f"const({k})"
+                                        (
+                                            f"{node.key}({a},{k if node.domain else b})"
+                                            if node
+                                            else f"const({k})"
+                                        )
                                         for node, a, b, k in recipes[o.key]
                                     )
                                     if o.key in recipes
@@ -901,8 +1082,12 @@ if __name__ == "__main__":
             if o.native and o.arity == 1 and o.key.rsplit(".", 1)[-1].isdigit()
         ]
         covers.append(search(ops, a, extra))
-    recipes = compose(ops, covers)
     fields = direct_fields(ops, covers)
+    for a, table in zip(ARCH, covers):
+        guarded(ops, a, table)
+    recipes = compose(ops, covers, fields)
+    for a, table in zip(ARCH, covers):
+        compact_selects(ops, a, table)
     if args.csv:
         report(ops, inv, covers, recipes, args.csv)
     buf = io.StringIO()

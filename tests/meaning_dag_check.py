@@ -38,7 +38,7 @@ for i, (row, op) in enumerate(zip(rows, ops), 1):
     entries[name] = (i, list(map(int, steps)))
 # Keep the fixed inventory separate from the added parameterized keys.
 portable = [o for o in ops if all(entries[o.key][1])]
-assert len({o.index for o in portable if not o.domain}) >= 208
+assert len({o.index for o in portable if not o.domain}) >= 215
 assert sum(bool(o.domain) for o in portable) >= 17
 libs = {a: means.Lib(f"lib/{a}.fi") for a in ARCH}
 mask = (1 << 64) - 1
@@ -93,6 +93,9 @@ def check(idx, arch, cpu, d):
     assert entries["rv64.andn.reg.reg.reg"][1][idx] == (2, 1, 2)[idx]
     assert entries["rv64.slt.reg.reg.reg"][1][idx] == (3, 2, 1)[idx]
     assert entries["a64.ctz.reg.reg"][1][1] == 2
+    if idx != 2:
+        for name in ("rv64.max.reg.reg.reg", "a64.umin.reg.reg.reg"):
+            assert entries[name][1][idx] == 2
     path = d / "check.dag"
     cli = ["build/fiatm", "synth", "--dag", target, path]
     for invalid in [
@@ -117,6 +120,10 @@ def check(idx, arch, cpu, d):
     # Keep more than four values live, then use all of them. Shared inputs
     # and nontrivial constants exercise register reuse and stack addressing.
     add = next(o for o in pool if o.key == "rv64.add.reg.reg.reg")
+    # Keep the third incoming argument live across the implicit x64 pair.
+    for key in ("rv64.divu.reg.reg.reg", "a64.udiv.reg.reg.reg", "rv64.remu.reg.reg.reg"):
+        division = next(o for o in pool if o.key == key)
+        tests.append([(division, 0, 1), (add, 3, 2)])
     for size in [5, 26, 32]:
         tests.append(
             [(None, rng.getrandbits(64), 0) for _ in range(size)]

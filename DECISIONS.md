@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Check guarded register results](docs/FUNCTIONS.md#discovery-and-verification) (#150). A partial bit scan or divide can implement a total operation when the exceptional input takes a separate path. Search short zero tests and constant or identity results. Revisit the guard grammar for signed overflow and more than one exceptional case.
+
 - 2026-12-15. [Allocate long register recipes offline](docs/FUNCTIONS.md#discovery-and-verification) (#150). Expanding two counts during emission pushed an eight-node graph over two microseconds. Emit long sequences inline from the generated table. Revisit the 20-node cutoff when we have runtime and code-size profiles for mixed workloads.
 
 - 2026-12-15. [Compose register results before allocation](docs/FUNCTIONS.md#discovery-and-verification) (#150). Reuse proved leaves so a target can keep a shorter cover when it has one. Enumerate small immediate encodings and keep the register fallback for wider fields. Revisit the lookup window if larger constants dominate code size.

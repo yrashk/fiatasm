@@ -765,9 +765,18 @@ these bytes inline. This reduces compilation time and can increase
 code size. Fragment allocation and binary execution are tested against
 the Fiat VM. The bitvector proof covers the expression before allocation.
 
+The search also tries short guarded sequences. It obtains branch
+displacements from the encoded lengths, checks the zero and nonzero
+arms with the Fiat symbolic interpreter and rejects reachable traps.
+On x64 it saves and restores the third argument around unsigned
+division. The stack save and restore are ABI glue and require writable
+stack space, just like spills. AArch64 can borrow caller-saved x15 for
+a quotient. These branches live inside a result implementation.
+The graph input remains straight-line.
+
 The target instruction profiles, graph shape limits, scratch convention
 and immediate sample are explicit policy in the generator. No solver
-runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r30-predicates-and-reductions).
+runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r31-guarded-results).
 
 ## Implementations and checks
 
