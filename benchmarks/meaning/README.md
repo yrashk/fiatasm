@@ -2563,3 +2563,98 @@ batch. All compilation ran on x86-64.
 R45 missed the 100 ms target on two targets in each run. Even the
 unchanged R44 compiler varied widely. Compare paired runs before
 attributing differences across rounds to the compiler.
+
+## R46 loop residency
+
+Repeat the [R45 commands](#r45-scalar-code-generation-and-bzip2) with
+`ecf2696` as `--previous build/llvm-object45`. The [split](../../docs/LLVM.md#split-a-live-range-around-a-dependent-load)
+uses the x86-64 result register. The AArch64 and RV64 runs check that
+the other allocation paths still work.
+
+### Where the two reloads went
+
+The compiler found a load feeding a header phi through the loop latch
+in zlib's `longest_match`. Giving both inputs high global priority
+put the table base and mask in registers, but displaced a pointer
+used in several byte comparisons. The final allocator gives the
+pointer input to the normal register pool. It reloads the integer
+mask once into RAX on entry to the outer loop. The stack slot stays
+valid. Here is the measured x86-64 sequence in AT&T syntax.
+
+```asm
+# R45
+mov     %r12,%r8
+and     0x30(%rsp),%r8d
+mov     0x28(%rsp),%rdi
+movzwl  (%rdi,%r8,2),%r8d
+
+# R46
+mov     %r13,%r8
+and     %eax,%r8d
+movzwl  (%rcx,%r8,2),%r8d
+```
+
+The table uses the [R40 trace method](#r40-loop-allocation-and-layout)
+and the [R45 LLVM-MCA settings](#what-the-traces-showed). The counts
+cover the hottest backedge interval. Simulated cycles cover 100
+repetitions of just the final block from the copy above through the
+backward jump.
+
+| Build | Instructions | Stack accesses | Register moves | Simulated cycles |
+|---|---:|---:|---:|---:|
+| R45 | 16,725,840 | 1,227,970 | 812,178 | 1,210 |
+| R46 | 16,455,056 | 676,878 | 812,178 | 910 |
+| Clang | 14,582,564 | 125,784 | 586,068 | 705 |
+
+Each removed access executed 280,308 times. A new load on the
+less frequent update path executed 9,524 times, giving a net
+reduction of 551,092 accesses (44.9%). The exit comparison still
+reads the stack. LZ4's x86-64 object was byte-identical to R45.
+Zlib text fell from 104,103 to 104,068 bytes.
+
+### Native execution
+
+Median µs per round trip on the x86-64 host. The standard run used
+five trials of 64 repetitions. The longer run pinned the process to
+CPU 2 for nine trials of 256, alternating R45, R46, Clang with the
+reverse order. Both used the same driver and input generator.
+
+| Run | Codec | R45 | R46 | Clang -O2 | R46 / Clang |
+|---|---|---:|---:|---:|---:|
+| Standard | LZ4 | 73.156 | 82.875 | 55.656 | 1.489× |
+| Standard | zlib | 2,061.359 | 2,216.547 | 1,791.531 | 1.237× |
+| Pinned | LZ4 | 82.105 | 81.562 | 62.465 | 1.306× |
+| Pinned | zlib | 2,098.910 | 2,043.488 | 1,857.801 | 1.100× |
+
+Pinned zlib used 2.6% less time, but the shorter run moved in the
+opposite direction. LZ4 missed 1.20× and the zlib result near 1.10×
+did not repeat. On this host the trace shows a shorter dependency
+chain more clearly than the timers show an end-to-end speedup.
+
+### Compilation and cross-target execution
+
+The 14-module times are median milliseconds from scalar bitcode to
+ELF, excluding the C frontend and linker. The repeat alternates both
+compilers for 11 trials on the same inputs. The seven bzip2 library
+modules run separately. Compilation ran on x86-64 in every row.
+
+| Output | Standard R45 / R46 | Repeat R45 / R46 | bzip2 R46 |
+|---|---:|---:|---:|
+| x86-64 | 100.2 / 98.1 | 86.6 / 92.7 | 67.7 |
+| AArch64 | 111.2 / 117.7 | 82.5 / 114.3 | 87.7 |
+| RV64 | 86.7 / 80.8 | 71.2 / 71.8 | 50.3 |
+
+AArch64 missed the 100 ms goal in both runs. Individual and batched
+compilation agreed byte for byte on 63 objects. All upstream outputs,
+compressed streams and round trips matched. Bzip2 used one split in
+`bzlib.c`. Native sample2 took 58,204 µs against Clang's 41,726 µs.
+The x86-64 bzip2 library occupied 199,513 text bytes against 62,868.
+
+| Execution | LZ4 / Clang | zlib / Clang | bzip2 / Clang |
+|---|---:|---:|---:|
+| x86-64 native, standard | 1.489× | 1.237× | 1.395× |
+| AArch64 QEMU | 1.644× | 1.159× | 2.000× |
+| RV64 QEMU | 1.085× | 1.931× | 3.601× |
+
+QEMU ratios describe the emulator. Native measurements on both
+cross-target architectures remain open.

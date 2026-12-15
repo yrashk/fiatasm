@@ -716,6 +716,48 @@ ret i64 %s18
 }
 """
 
+# Carry a table load back through a chain of loop-invariant operands.
+# The second loop needs RAX for division. Its entries are all nonzero.
+for name, step in (("depwalk", "xor"), ("dividewalk", "udiv")):
+    IR += f"""
+define i64 @{name}(ptr %table, {", ".join(f"i64 %a{k}" for k in range(18))}) {{
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %x0 = phi i64 [11, %entry], [%value, %loop]
+"""
+    for k in range(18):
+        op = step if k == 0 else "xor"
+        IR += f"  %x{k+1} = {op} i64 %x{k}, %a{k}\n"
+    IR += """
+  %index = and i64 %x18, 63
+  %addr = getelementptr i64, ptr %table, i64 %index
+  %value = load i64, ptr %addr
+  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, 49
+  br i1 %again, label %loop, label %exit
+exit:
+  %answer = xor i64 %value, %a17
+  ret i64 %answer
+}
+"""
+    DRIVER = DRIVER.replace(
+        "int main(void) {",
+        f"""extern U {name}(U*{",U"*18});
+int main(void) {{
+  {{
+    U cells[64], v=11;
+    for(U j=0;j<64;j++) cells[j]=j*7+1;
+    for(U j=0;j<49;j++) {{
+      v {"^" if step == "xor" else "/"}= 3;
+      for(U k=1;k<18;k++) v^=3+k*13;
+      v=cells[v&63];
+    }}
+    if({name}(cells,{",".join(str(3+k*13) for k in range(18))})!=(v^(3+17*13)))return 97;
+  }}""",
+    )
+
 # More invariant inputs than GPRs. Force high XMM encodings and check
 # every reloaded value through a loop-carried sum.
 IR += f"""
@@ -865,6 +907,7 @@ def check(cpu, root):
             if cpu == "x86_64":
                 for kind in ("load ops", "spill ops", "promotions", "residues", "vector homes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
+                assert " 1 resident splits, 1 resident uses" in result.stderr, result.stderr
                 assert " 16 vector homes" in result.stderr, result.stderr
                 assert re.search(r"[1-9]\d* rebuilt addresses", result.stderr), result.stderr
                 assert re.search(r"[1-9]\d* memory compares", result.stderr), result.stderr
@@ -905,6 +948,7 @@ def check(cpu, root):
     extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
     report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
     assert " 18 wide, 9 guarded, 8 scan latches" in report, report
+    assert " 0 resident splits, 0 resident uses" in report, report
     if cpu == "x86_64":
         assert "1 first differences" in report, report
     sp.check_call(

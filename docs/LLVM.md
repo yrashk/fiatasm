@@ -380,6 +380,42 @@ test. Signed i32 comparisons can use the low word of the same slot.
 Other signed widths retain sign extension. An x86-64 sign extension
 from an 8-, 16- or 32-bit register can write the destination directly.
 
+### Split a live range around a dependent load
+
+On x86-64 the compiler follows each header phi's latch input backwards
+through the block that returns to the header. It stops at another phi,
+a call, or a definition in a different block. Each loop gets at most
+64 visits. Once the walk reaches a load it scores that load and the
+operations producing its address with the generated load, address
+and ALU costs. Invariant pointers receive their highest path cost
+in the allocator's priority scale. An integer input to a matching
+consumer can instead keep its stack slot and occupy RAX inside the loop.
+
+The generator in `tools/llvm_strength.py` runs the Fiat meanings of a
+stack reload into RAX and six register operations. For arbitrary data
+and stack contents it asks Z3 whether the operation can change RAX
+or disagree with an LLVM operation in either operand order. Eleven
+orders pass. A subtraction can take the cached value on the right.
+The register result can also be projected to 32 bits for these
+operations. The proof covers the value and its preservation across
+one consumer. The allocator checks intervening instructions separately.
+
+After allocation, choose the highest-scored eligible stack input.
+Check every block including nested loops. Require register destinations
+for all materialized results, including phis. Reject calls, division,
+unfolded comparisons and selects, and memory indices that need RAX
+as scratch. A containing loop has first choice. On the preheader
+edge, finish the parallel copies before filling RAX. The stack home
+remains authoritative for other users, edge copies and exits. This
+reuses an SSA value and never repeats or moves a source memory read.
+
+Wide probes also need RAX. A split excludes probes in its region,
+and `--page-reads` disables these splits. The object report counts
+`resident splits` (preheader fills) and `resident uses` (static consumers).
+The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
+show how to distinguish a shorter dependency chain from a drop in
+total instructions.
+
 ### Price dependencies before spilling
 
 The offline generator binds two pairs of x86-64 moves from

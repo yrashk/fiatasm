@@ -604,6 +604,16 @@ struct Emitter : Native {
     byte(opcode[op]);
     mem(reg, base, disp, index, scale);
   }
+  static const MemoryRule *residentRule(const Instruction &i, unsigned side) {
+    if (!isa<BinaryOperator>(i) || (!i.getType()->isIntegerTy(32) &&
+                                    !i.getType()->isIntegerTy(64)) ||
+        isa<Constant>(i.getOperand(1 - side)))
+      return nullptr;
+    for (auto &rule : residentRules)
+      if (rule.side == side && rule.opcode == i.getOpcodeName())
+        return &rule;
+    return nullptr;
+  }
   bool memoryOperand(Instruction &i, unsigned w, int out) {
     if (!x || (w != 32 && w != 64))
       return false;
@@ -628,6 +638,15 @@ struct Emitter : Native {
       return true;
     }
     for (unsigned side : {1u, 0u}) {
+      if (i.getOperand(side) == cached) {
+        if (auto *rule = residentRule(i, side)) {
+          get(i.getOperand(1 - side), out);
+          require(alu(rule->primitive, out, out, ret, false, 0, w == 32),
+                  "missing resident form");
+          ++residentUses;
+          return true;
+        }
+      }
       auto it = slot.find(i.getOperand(side));
       if (it == slot.end() || it->second < 0 || it->second >= vectorBase ||
           isa<ConstantInt>(i.getOperand(1 - side)))
@@ -897,6 +916,10 @@ struct Emitter : Native {
       *it = pending.back();
       pending.pop_back();
     }
+    // Fill after the preheader's parallel copy. All header phis write
+    // registers, so they cannot overwrite this stack home.
+    if (auto it = fill.find(from); it != fill.end())
+      stack(ret, it->second);
     if (!fall)
       jump(label.at(to));
   }
@@ -1360,6 +1383,94 @@ struct Emitter : Native {
     if (size > pos)
       init.append(size - pos, 0);
   }
+  // Follow a loop-carried value backwards through one iteration. Charge
+  // only invariant leaves feeding a read on the recurrence, stopping at
+  // phi nodes, calls, and unrelated blocks.
+  struct Input {
+    Loop *loop;
+    V value;
+    unsigned cost;
+  };
+  void recurrenceInputs(SmallVectorImpl<Input> &inputs) {
+    if (!x || loops.info.empty())
+      return;
+    for (auto *loop : loops.info.getLoopsInPreorder()) {
+      auto *latch = loop->getLoopLatch();
+      if (!latch || !loop->getLoopPreheader())
+        continue;
+      SmallVector<std::pair<V, unsigned>, 16> work;
+      for (auto &phi : loop->getHeader()->phis()) {
+        if (work.size() == 64)
+          break;
+        work.push_back({phi.getIncomingValueForBlock(latch), 0});
+      }
+      for (unsigned budget = 64; budget && !work.empty(); --budget) {
+        auto [v, path] = work.pop_back_val();
+        if (isa<Constant>(v))
+          continue;
+        if (loop->isLoopInvariant(v)) {
+          if (path)
+            inputs.push_back({loop, v, path});
+          continue;
+        }
+        auto *i = cast<Instruction>(v);
+        if (i->getParent() != latch || isa<PHINode, CallBase>(i))
+          continue;
+        if (isa<LoadInst>(i))
+          path += loadCost;
+        else if (path)
+          path += isa<GetElementPtrInst>(i) ? addressCost : aluCost;
+        for (auto &operand : i->operands()) {
+          auto *src = operand.get();
+          if (path && loop->isLoopInvariant(src) && !src->getType()->isPointerTy() &&
+              !residentRule(*i, operand.getOperandNo()))
+            continue;
+          work.push_back({src, path});
+        }
+      }
+    }
+  }
+  // RAX is normally reserved for scratch results. A closed scalar loop
+  // with every output already in a GPR can lend it to an immutable input.
+  // Keep the canonical stack slot for exits and deferred phi copies.
+  DenseMap<BasicBlock *, V> resident;
+  DenseMap<BasicBlock *, int> fill;
+  V cached = nullptr;
+  unsigned splits = 0, residentUses = 0;
+  bool spareResult(Loop *loop) {
+    for (auto *bb : loop->blocks()) {
+      if (resident.contains(bb))
+        return false;
+      for (auto &i : *bb) {
+        if (isa<LoadInst, StoreInst>(i)) {
+          // Indexed memory can need RAX for a reload or sign extension.
+          V ptr = i.getOperand(isa<StoreInst>(i) ? 1 : 0);
+          V index = foldedOffsets.lookup(ptr).index;
+          if (index) {
+            auto it = indices.find(index);
+            if (it != indices.end())
+              index = it->second.source;
+            else if (width(index->getType()) != 64)
+              return false;
+            if (dest(index, -1) < 0)
+              return false;
+          }
+        }
+        if (fold(&i))
+          continue;
+        if (!i.getType()->isVoidTy() && dest(&i, -1) < 0)
+          return false;
+        if (isa<BinaryOperator>(i)) {
+          if (i.isIntDivRem())
+            return false;
+        } else if (!isa<PHINode, GetElementPtrInst, CastInst, LoadInst,
+                        StoreInst, FreezeInst>(i) &&
+                   StringRef(i.getOpcodeName()) != "br")
+          return false;
+      }
+    }
+    return true;
+  }
   DenseMap<V, unsigned> dependencyCosts(Function &f) {
     // Propagate latency from dependent reads and branch conditions
     // through the scalar SSA operands. Stop at loop boundaries and phis.
@@ -1480,6 +1591,12 @@ struct Emitter : Native {
       std::fill(depth.begin() + pos[&bb],
                 depth.begin() + pos[bb.getTerminator()] + 1, d);
     }
+    SmallVector<Input, 8> inputs;
+    recurrenceInputs(inputs);
+    DenseMap<V, unsigned> paths;
+    for (auto [loop, v, cost] : inputs)
+      if (v->getType()->isPointerTy())
+        paths[v] = std::max(paths.lookup(v), cost);
     std::vector<V> owner(next);
     std::vector<unsigned> index(next);
     for (auto &iv : ranges) {
@@ -1541,6 +1658,8 @@ struct Emitter : Native {
         span = std::min(span, 8u);
       }
       iv.priority = weight * 1024 / (3 + span);
+      if (!paths.empty() && iv.val->getType()->isPointerTy())
+        iv.priority += 1024 * paths.lookup(iv.val);
     }
     SmallVector<Range *> ranking;
     ranking.reserve(ranges.size());
@@ -1787,6 +1906,38 @@ struct Emitter : Native {
           break;
       }
     }
+    fill.clear();
+    resident.clear();
+    // Inputs are grouped in loop preorder. Match the longest dependent
+    // path first, with operand traversal order breaking ties. A scalar
+    // recipe can read RAX until the loop exits. Wide probes also need it.
+    if (!pageReads && !spills.empty()) {
+      for (size_t j = 0; j < inputs.size();) {
+        auto *loop = inputs[j].loop;
+        auto *pre = loop->getLoopPreheader();
+        V best = nullptr;
+        unsigned top = 0;
+        do {
+          const auto &input = inputs[j++];
+          auto v = input.value;
+          auto cost = input.cost;
+          if (v->getType()->isPointerTy())
+            continue;
+          auto it = slot.find(v);
+          if (cost <= top || it == slot.end() || it->second < 0 ||
+              it->second >= vectorBase || rebuild.contains(v))
+            continue;
+          best = v;
+          top = cost;
+        } while (j < inputs.size() && inputs[j].loop == loop);
+        if (best && spareResult(loop)) {
+          fill[pre] = location(best);
+          for (auto *bb : loop->blocks())
+            resident[bb] = best;
+          ++splits;
+        }
+      }
+    }
     bytes += 8 * until.size();
     saveBase = bytes;
     bytes += 8 * used;
@@ -1875,8 +2026,8 @@ struct Emitter : Native {
   ICmpInst *tailTest(BasicBlock *bb, V p, V q, unsigned aoff, unsigned boff,
                      ScanRule rule) {
     auto *loop = loopFor(bb);
-    if (reloads.contains(bb) || !loop || loop->getLoopLatch() != bb ||
-        rule.lanes + 1 != rule.bytes)
+    if (reloads.contains(bb) || fill.contains(bb) || !loop ||
+        loop->getLoopLatch() != bb || rule.lanes + 1 != rule.bytes)
       return nullptr;
     auto *br = bb->getTerminator();
     if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2 ||
@@ -1925,7 +2076,7 @@ struct Emitter : Native {
       auto pred = cast<ICmpInst>(br->getOperand(0))->getPredicate();
       auto *out = br->getSuccessor(pred == CmpInst::ICMP_EQ);
       if (out->getSinglePredecessor() != bb || out->size() != 2 ||
-          reloads.contains(out))
+          reloads.contains(out) || fill.contains(out))
         return nullptr;
       auto *g = dyn_cast<GetElementPtrInst>(&out->front());
       auto *join = out->getSingleSuccessor();
@@ -2274,7 +2425,7 @@ struct Emitter : Native {
     for (; count < 8;) {
       Lane cur;
       auto *next = lane(bb, cur);
-      if (reloads.contains(bb) || !next || next == start ||
+      if (reloads.contains(bb) || fill.contains(bb) || !next || next == start ||
           !next->phis().empty() || next->getSinglePredecessor() != bb)
         break;
       if (count == 0)
@@ -2387,7 +2538,8 @@ struct Emitter : Native {
       if (it != reloads.end())
         for (auto p : it->second)
           slot[p.value] = -1 - p.regIndex;
-      if (dl.getIndexSizeInBits(0) == 64 &&
+      cached = resident.lookup(&bb);
+      if (!cached && dl.getIndexSizeInBits(0) == 64 &&
           (&bb == &f.getEntryBlock() ||
            (loop && loop->isInnermost() && loop->getHeader() == &bb)))
         scan(&bb);
@@ -2398,6 +2550,7 @@ struct Emitter : Native {
               stack(saved[p.regIndex], p.stackSlot);
         instruction(i);
       }
+      cached = nullptr;
       if (it != reloads.end())
         for (auto p : it->second)
           slot[p.value] = p.stackSlot;
@@ -2515,7 +2668,8 @@ int main(int argc, char **argv) try {
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
-        << " rebuilt addresses\n";
+        << " rebuilt addresses, " << e.splits << " resident splits, "
+        << e.residentUses << " resident uses\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

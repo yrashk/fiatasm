@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Split stack inputs at loop entry](docs/LLVM.md#split-a-live-range-around-a-dependent-load) (#150). Giving every input of a dependent load higher global priority displaced a repeatedly used pointer in zlib. Favor bases in ordinary allocation and borrow RAX for one scalar where the entire loop permits it. Leave its stack slot valid. Revisit this restriction if shorter regions can cover scratch uses without adding reloads on hot edges.
+
 - 2026-12-15. [Select arithmetic at its result width](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150). The LZ4 scan already executed fewer instructions than Clang's. Traces instead showed redundant extensions and copies around the loops. Match LEA and IMUL to LLVM meanings offline and check the actual operand range during emission. [The zlib latch](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) still reloads invariant operands. Revisit allocation when a change shortens that dependency chain without introducing other hot spills.
 
 - 2026-12-15. [Combine bounds at direct calls](docs/LLVM.md#infer-bounds-from-callers) (#150). Require a closed set of callers and use the weakest guarantee. Stop at a loaded pointer until there is evidence for the target allocation. [Use dependency costs for spill placement](docs/LLVM.md#price-dependencies-before-spilling). Reconsider changing GPR priority when a broader benchmark rewards it consistently.

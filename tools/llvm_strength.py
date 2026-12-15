@@ -404,6 +404,45 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
+def resident_forms():
+    # Can one reload serve arbitrarily many iterations? Match a consumer
+    # for arbitrary live data and prove it preserves the cached operand.
+    from function_folds import run
+
+    native = dag.means.Lib("lib/x64.fi")
+    llvm = dag.means.Lib("lib/llvm.fi")
+    mem = z3.Array("stack", z3.BitVecSort(64), z3.BitVecSort(8))
+    sp, data = dag.Y, dag.X
+    decls = dict(init_mem=mem, init_r4=sp, init_r3=data)
+    read = z3.Concat(*[mem[sp + 8 + j] for j in reversed(range(8))])
+    candidates = []
+    for k, mnemonic in enumerate(("add", "sub", "imul", "and", "or", "xor")):
+        state = None
+        for stmt in ("mov rax, [rsp + 8]", f"{mnemonic} rbx, rax"):
+            ((guard, state, _, trap),) = run(native, stmt, state)
+            if guard or trap or state.undef_when:
+                raise ValueError(stmt)
+
+        def reg(n):
+            value = state.term(state.get("reg", n))
+            return z3.parse_smt2_string(f"(assert (= {value} init_r3))", decls=decls)[0].arg(0)
+
+        if prove(reg(0) != read, "QF_ABV"):
+            candidates.append((k, reg(3)))
+    print("static constexpr MemoryRule residentRules[] = {")
+    for name in ("add", "sub", "mul", "and", "or", "xor"):
+        guard, meaning = defined(llvm, name)
+        if not prove(z3.Not(guard)):
+            raise ValueError(name)
+        for side, args in enumerate(((read, data), (data, read))):
+            expected = dag.apply(meaning, *args)
+            for k, result in candidates:
+                if prove(result != expected, "QF_ABV"):
+                    print(f'  {{"{name}", {side}, {k}}},')
+                    break
+    print("};")
+
+
 def home_costs(expr):
     from function_costs import cost
     from function_folds import run
@@ -493,6 +532,7 @@ def generate():
     scan_forms()
     loop_forms(expr)
     memory_forms(expr)
+    resident_forms()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

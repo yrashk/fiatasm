@@ -57,6 +57,19 @@ static constexpr int byteShifts[] = {
   3,
 };
 static constexpr uint64_t directStores = 4295033088ULL;
+static constexpr MemoryRule residentRules[] = {
+  {"add", 0, 0},
+  {"add", 1, 0},
+  {"sub", 1, 1},
+  {"mul", 0, 2},
+  {"mul", 1, 2},
+  {"and", 0, 3},
+  {"and", 1, 3},
+  {"or", 0, 4},
+  {"or", 1, 4},
+  {"xor", 0, 5},
+  {"xor", 1, 5},
+};
 static constexpr IndexRule indexRules[] = {
   {"add", Field::One, Field::Literal},
   {"sub", Field::One, Field::Negative},
