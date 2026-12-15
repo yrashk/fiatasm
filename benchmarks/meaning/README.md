@@ -10,6 +10,57 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R25. Induced rules
+
+[Search bounds and proof limits](../../docs/FUNCTIONS.md#discovering-rules-for-conditional-steps).
+The new cases in `6cda130` predate the generator. On x64 drift uses a
+negative displacement, stridepick combines a multiply and subtract
+into one indexed address, and foldbits combines two XORs. The generator
+does not read the corpus. At least one rule fired in 6/16 modules on
+x64, 4/16 on AArch64 and 9/16 on RV64IM. Among the three new programs
+the counts were 3, 2 and 3 respectively. None of the 16 exercised the
+fixed-point shortcut. A separate test with a conditional OR reduced
+a bounded countdown from 99 to 38 bytes on x64.
+
+Each cell reports runtime relative to ordinary Clang -O2 and total
+Fiat bytes. The leaf policy admits one operation per cover. The chain
+policy admits two operations and the recurrence shortcut. Both retain
+R24 fallback. Only x64 ran natively.
+
+| Suite and target | R24 | Leaf | Chain | Combined | Clang bytes |
+|---|---:|---:|---:|---:|---:|
+| R24 x64 | 1.217 / 226 | 1.258 / 196 | 1.225 / 226 | 1.312 / 196 | 554 |
+| Fresh x64 | 1.380 / 257 | 1.238 / 224 | 1.098 / 220 | 1.033 / 193 | 652 |
+| R24 AArch64 QEMU | 1.100 / 204 | 1.017 / 192 | 1.083 / 204 | 1.071 / 192 | 244 |
+| Fresh AArch64 QEMU | 0.994 / 224 | 0.945 / 212 | 0.934 / 224 | 0.955 / 212 | 304 |
+| R24 RV64IM QEMU | 1.136 / 236 | 1.161 / 224 | 1.152 / 236 | 1.193 / 224 | 128 |
+| Fresh RV64IM QEMU | 1.200 / 288 | 1.192 / 272 | 1.175 / 276 | 1.217 / 264 | 148 |
+
+The native R24 suite missed 1.10×. Bounce improved from 15.500 to
+13.894 ns, still behind Clang at 9.066 ns. Zig went from 3.129 to
+4.172 ns despite shrinking from 59 to 47 bytes. The combined and
+leaf policies emit the same code for these three kernels. Differences
+between those timings indicate measurement noise. The original four,
+R22 and R23 suites ran at 1.059×, 0.975× and 0.966× on x64.
+
+| Median warm CPU ns | Scalar emit / parse + emit | Original modules | R24 loops | Fresh loops |
+|---|---:|---:|---:|---:|
+| x64 | 45 / 406 | 544 / 1888 | 133 / 1043 | 152 / 992 |
+| AArch64 | 40 / 396 | 456 / 1778 | 180 / 982 | 200 / 1070 |
+| RV64IM | 44 / 419 | 525 / 1824 | 161 / 989 | 184 / 1047 |
+
+One offline generation took 32.1 s elapsed and produced a 12,164-byte
+C header with 56 guarded instruction matches, 14 encoding families
+and 34 stable updates. No solver runs during compilation.
+
+Use the [R24 protocol](#r24-factoring-and-pairing) with baseline
+`47263fd`, replacing `factor` with `leaf` and `pair` with `chain`.
+Each program ran in three policy orders with 11 runtime trials and
+five batches of 5,000 compilations per round. Aggregate the medians
+per program across rounds and take the geometric mean of the ratios.
+The compiler ran on a pinned Xeon Platinum 8573C logical CPU alongside
+other checks. Clang was 19.1.7. QEMU 10.0.13 timings include emulation.
+
 ## R24. Factoring and pairing
 
 [Rules, cost heuristic and proof limits](../../docs/FUNCTIONS.md#factoring-a-recurrence).

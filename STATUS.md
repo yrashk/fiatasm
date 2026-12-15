@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[Induced rules](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150) cover literal chains and conditional steps that stabilize after one update. [R25](benchmarks/meaning/README.md#r25-induced-rules) measured 1.033× Clang on three new x64 programs and 1.312× on the R24 holdouts. Zig regressed despite a shorter encoding.
+
 [Recurrence factoring](docs/FUNCTIONS.md#factoring-a-recurrence) (#150) moves a conditional inside a shared operation and can pair steps in bounded loops. [R24](benchmarks/meaning/README.md#r24-factoring-and-pairing) measured 1.046× Clang on three earlier x64 loops and 1.298× on three fresh loops. The largest new gap is bounce.
 
 [Pure helper inlining](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150) covers unary diamonds and independent countdowns. The [R23 measurements](benchmarks/meaning/README.md#r23-pure-helpers-in-loops) put native x64 at 1.015× Clang on the R22 holdouts and 1.366× on three new loops. General CFG inlining remains open.
