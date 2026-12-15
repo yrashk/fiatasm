@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R45 scalar code generation](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150) adds constant-count funnel shifts and x86-64 operand forms. All seven bzip2 1.0.8 library modules build with `BZ_NO_STDIO`. [Measurements](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) cover three codecs. Stack traffic and bzip2 code size remain high. Native AArch64 timing is open.
+
 [R44 caller bounds](docs/LLVM.md#infer-bounds-from-callers) (#150) propagates readable extents to local helpers for up to four call edges. The x86-64 allocator scores dependencies before choosing XMM or stack storage. [Results](benchmarks/meaning/README.md#r44-caller-bounds-and-spill-costs) include the GPR priority experiment.
 
 [R43 loop bounds and register pressure](docs/LLVM.md#bound-a-loop-scan) (#150) checks both pointer recurrences against known extents. On x86-64 the allocator can keep invariant spills in spare XMM registers and compare stack operands directly. [Codec measurements](benchmarks/meaning/README.md#r43-loop-bounds-and-register-pressure) cover the default contract.

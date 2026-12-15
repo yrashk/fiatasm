@@ -382,6 +382,11 @@ struct Emitter : Native {
     else if (auto *c = dyn_cast<Constant>(v)) {
       address(reg, ref(c));
     } else {
+      if (x && sign && (w == 8 || w == 16 || w == 32)) {
+        int src = dest(v, -1);
+        if (src >= 0)
+          return signExtend(reg, src, w);
+      }
       home(v, reg);
       if (sign)
         extend(reg, w, true);
@@ -722,11 +727,13 @@ struct Emitter : Native {
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
-    // An unsigned or equality comparison can use the canonical
-    // 64-bit stack home directly. Never read a vector home as memory.
+    // Compare i32 in its own width, including signed predicates. The low
+    // word of a little-endian spill is the same operand as a register.
+    bool word32 = x && l->getType()->isIntegerTy(32);
+    bool signedRead = p >= 6 && !word32;
     int disp = -1;
     bool lhs = false;
-    if (x && p < 6 && !lm && !rm && b && !isa<Constant>(b)) {
+    if (x && !signedRead && !lm && !rm && b && !isa<Constant>(b)) {
       auto spilled = [&](V value) {
         auto it = slot.find(value);
         return it != slot.end() && it->second >= 0 && it->second < vectorBase
@@ -739,13 +746,15 @@ struct Emitter : Native {
         lhs = disp >= 0;
       }
     }
-    int u = lm || rm || lhs ? 0 : read(l, args[0], p >= 6);
+    int u = lm || rm || lhs ? 0 : read(l, args[0], signedRead);
     auto *lit = dyn_cast_or_null<ConstantInt>(b);
-    int64_t n = lit ? (p >= 6 ? lit->getSExtValue() : lit->getZExtValue()) : 0;
+    int64_t n = lit ? (p >= 6 || word32 ? lit->getSExtValue()
+                                        : lit->getZExtValue())
+                    : 0;
     bool immediate = lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
                              (r && n == 0));
     int v = b && !immediate && !lm && !rm && (disp < 0 || lhs)
-                ? read(b, args[1], p >= 6)
+                ? read(b, args[1], signedRead)
                 : 0;
     int cc;
     if (p < 6) {
@@ -773,12 +782,12 @@ struct Emitter : Native {
                lm ? 0x38 : 0x3a);
       } else if (disp >= 0) {
         int reg = lhs ? v : u;
-        rex(reg, sp);
+        rex(reg, sp, !word32);
         byte(lhs ? 0x39 : 0x3b);
         mem(reg, sp, disp);
         ++spillOps;
       } else if (x && immediate) {
-        rex(0, u);
+        rex(0, u, !word32);
         byte(isInt<8>(n) ? 0x83 : 0x81);
         mod(7, u);
         if (isInt<8>(n))
@@ -788,7 +797,7 @@ struct Emitter : Native {
       } else if (a && immediate)
         word(0xf100001f | (u << 5) | (n << 10));
       else if (x) {
-        rex(b ? v : u, u);
+        rex(b ? v : u, u, !word32);
         byte(b ? 0x39 : 0x85);
         mod(b ? v : u, u);
       } else
@@ -1062,10 +1071,28 @@ struct Emitter : Native {
           return home(&i, out, true);
         int l = read(v(0), args[0]);
         auto *literal = dyn_cast<ConstantInt>(v(1));
-        if (!literal || !alu(k, out, l, 0, true,
-                             x && w == 32 ? uint64_t(literal->getSExtValue())
-                                          : literal->getZExtValue(),
-                             w == 32))
+        uint64_t n = literal ? literal->getZExtValue() : 0;
+        if (literal && x && w == 32)
+          n = literal->getSExtValue();
+        // LEA writes a fresh result without first copying the input.
+        // A 32-bit destination keeps exactly the low word of the sum.
+        bool native = x && (w == 32 || w == 64);
+        if (native && literal && k == imulOp && isInt<32>(int64_t(n))) {
+          rex(out, l, w == 64);
+          byte(0x69);
+          mod(out, l);
+          word(n);
+        } else if (native && k == leaOp && !literal && out != l) {
+          int index = read(v(1), args[1]);
+          rex(out, l, w == 64, false, index);
+          byte(0x8d);
+          mem(out, l, 0, index);
+        } else if (native && literal && (k == leaOp || k == negLeaOp) &&
+                   isInt<32>(int64_t(k == negLeaOp ? -n : n))) {
+          rex(out, l, w == 64);
+          byte(0x8d);
+          mem(out, l, int32_t(k == negLeaOp ? -n : n));
+        } else if (!literal || !alu(k, out, l, 0, true, n, w == 32))
           alu(k, out, l, read(v(1), args[1]), false, 0, w == 32);
         ++patterns;
         if (x && w == 32)
@@ -1199,6 +1226,13 @@ struct Emitter : Native {
                    IntToPtrInst>(i) ||
                StringRef(i.getOpcodeName()) == "ptrtoaddr") {
       out = dest(&i, ret);
+      if (x && isa<TruncInst>(i) && w == 32 && dest(v(0), -1) >= 0) {
+        int src = dest(v(0), -1);
+        rex(src, out, false);
+        byte(0x89);
+        mod(src, out);
+        return home(&i, out, true);
+      }
       get(v(0), out, isa<SExtInst>(i));
     } else if (auto *l = dyn_cast<LoadInst>(&i)) {
       require(l->isSimple(), "ordered load");
@@ -2392,6 +2426,34 @@ struct Emitter : Native {
         finish(s);
       }
 
+    // Expand before computing loop and live-range information. LLVM
+    // reduces the count modulo the lane width. A zero count returns
+    // the high lane and must never create a shift by the full width.
+    for (auto &decl : m) {
+      if (decl.getIntrinsicID() != Intrinsic::fshl ||
+          !decl.getReturnType()->isIntegerTy())
+        continue;
+      unsigned bits = decl.getReturnType()->getIntegerBitWidth();
+      for (auto *user : make_early_inc_range(decl.users())) {
+        auto *call = dyn_cast<CallInst>(user);
+        if (!call || call->getCalledFunction() != &decl || bits > 64 ||
+            call->hasOperandBundles())
+          continue;
+        auto *count = dyn_cast<ConstantInt>(call->getArgOperand(2));
+        if (!count)
+          continue;
+        unsigned n = count->getZExtValue() % bits;
+        Value *result = call->getArgOperand(0);
+        if (n) {
+          IRBuilder<NoFolder> b(call);
+          auto *hi = b.CreateShl(result, n);
+          auto *lo = b.CreateLShr(call->getArgOperand(1), bits - n);
+          result = b.CreateOr(hi, lo);
+        }
+        call->replaceAllUsesWith(result);
+        call->eraseFromParent();
+      }
+    }
     infer(m);
     for (auto &f : m)
       if (!f.isDeclaration())

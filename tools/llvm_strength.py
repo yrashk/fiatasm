@@ -404,7 +404,7 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
-def home_costs():
+def home_costs(expr):
     from function_costs import cost
     from function_folds import run
 
@@ -442,22 +442,36 @@ def home_costs():
             return a
         if a == ("k", 8) and b == ("k", 16):
             return lib.reg("rcx")
-        if isinstance(a, tuple) and isinstance(b, tuple):
-            return tuple(lift(x, y) for x, y in zip(a, b, strict=True))
+        if isinstance(a, (tuple, list)) and type(a) is type(b):
+            return type(a)(lift(x, y) for x, y in zip(a, b, strict=True))
         raise ValueError((a, b))
 
-    stmt = "lea rbx, [rax + 8]"
-    simple = latency(stmt)
-    (a,) = lib.bind(*lib.find(stmt))
-    (b,) = lib.bind(*lib.find("lea rbx, [rax + 16]"))
-    ((guard, state, _, trap),) = dag.means.Smt(lib).run([lift(a, b)], 0, 4)
-    value = state.term(state.get("reg", 3))
+    # Lift the two encodings to symbolic operands, then match the
+    # destination against LLVM arithmetic with either sign of the literal.
+    # Flags are dead here. The emitter projects the result to i32 or i64.
     decls["init_r1"] = dag.Y
-    mismatch = z3.parse_smt2_string(
-        f"(assert (distinct {value} (bvadd init_r0 init_r1)))", decls=decls
-    )
-    if guard or trap or state.undef_when or not prove(mismatch[0]):
-        raise ValueError("address calculation")
+
+    def match(pattern, negate=False):
+        a = lib.bind(*lib.find(pattern.format(8)))
+        b = lib.bind(*lib.find(pattern.format(16)))
+        ((guard, state, _, trap),) = dag.means.Smt(lib).run(lift(a, b), 0, 4)
+        if guard or trap or state.undef_when:
+            raise ValueError(pattern)
+        value = state.term(state.get("reg", 3))
+        term = z3.parse_smt2_string(f"(assert (= {value} init_r0))", decls=decls)[0].arg(0)
+        if negate:
+            term = z3.substitute(term, (dag.Y, -dag.Y))
+        for name, index in ALU.items():
+            if prove(term != expr[name]):
+                return index
+        raise ValueError(pattern)
+
+    lea = "lea rbx, [rax + {}]"
+    simple = latency(lea.format(8))
+    direct = match(lea)
+    inverse = match(lea, True)
+    product = match("imul rbx, rax, {}")
+    print(f"static constexpr unsigned leaOp = {direct}, negLeaOp = {inverse}, imulOp = {product};")
     print(f"static constexpr unsigned simpleAddressCost = {simple};")
     address = latency("lea rax, [rbx + rcx * 8 + 8]")
     alu = latency("add rax, rbx")
@@ -475,7 +489,7 @@ def generate():
         "static constexpr unsigned residualFirst = %d, residualLast = %d;"
         % (ALU[first_op], ALU[last_op])
     )
-    home_costs()
+    home_costs(expr)
     scan_forms()
     loop_forms(expr)
     memory_forms(expr)

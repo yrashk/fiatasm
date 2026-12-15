@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Select arithmetic at its result width](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150). The LZ4 scan already executed fewer instructions than Clang's. Traces instead showed redundant extensions and copies around the loops. Match LEA and IMUL to LLVM meanings offline and check the actual operand range during emission. [The zlib latch](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) still reloads invariant operands. Revisit allocation when a change shortens that dependency chain without introducing other hot spills.
+
 - 2026-12-15. [Combine bounds at direct calls](docs/LLVM.md#infer-bounds-from-callers) (#150). Require a closed set of callers and use the weakest guarantee. Stop at a loaded pointer until there is evidence for the target allocation. [Use dependency costs for spill placement](docs/LLVM.md#price-dependencies-before-spilling). Reconsider changing GPR priority when a broader benchmark rewards it consistently.
 
 - 2026-12-15. [Check both read extents at the last possible iteration](docs/LLVM.md#bound-a-loop-scan) (#150). A loop limit bounds the distance traveled. Each pointer still needs independent evidence of readable storage. Keep the scalar path when the compiler lacks that evidence. Revisit argument and allocation tracking when callers supply more precise extents.

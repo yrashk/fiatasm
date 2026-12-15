@@ -210,6 +210,26 @@ opcodes, but the verifier cannot check every profile assumption for you.
 The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
 
+## Lower scalar funnel shifts and x86 operands
+
+Before loop analysis, the object backend expands a scalar `llvm.fshl`
+with a constant count. For a lane of width `w` up to 64 bits, reduce
+the count modulo `w`. Zero returns the first operand. Otherwise shift
+the first operand left by the reduced count and the second right
+logically by its complement in `w`, then OR the results. Neither shift
+can reach the lane width. Variable counts and vectors remain unsupported.
+
+For x86-64 arithmetic the offline generator binds two displacements
+or multipliers in `lib/x64.fi` and replaces the changing operand with
+a symbolic register. Z3 checks the destination against LLVM arithmetic
+for both signs of the LEA displacement and for an IMUL multiplier.
+Only the destination is live. The native emitter checks the signed
+32-bit immediate range. A separate register can receive a sum via
+LEA without a destructive copy. An i32 result keeps the low word,
+which is independent of the high input bits for these operations.
+The solver checks the value identity. Execution tests check the
+encodings, register assignments and narrow writes.
+
 ## Discover strength reductions
 
 `tools/llvm_strength.py` reads the generated LLVM meanings and checks
@@ -356,7 +376,9 @@ leaving XMM registers untouched. A future vector backend must account
 for interference with those recipes. A transfer to a GPR still costs an
 instruction. The x86-64 emitter can also compare a canonical stack
 value directly with a register on either side of an unsigned or equality
-test. Signed comparisons keep the existing sign extension.
+test. Signed i32 comparisons can use the low word of the same slot.
+Other signed widths retain sign extension. An x86-64 sign extension
+from an 8-, 16- or 32-bit register can write the destination directly.
 
 ### Price dependencies before spilling
 

@@ -203,6 +203,16 @@ struct Native : Object {
       word((mode ? 0x5013 : 0x1013) | (mode == 2 ? 0x40000000 : 0) | (n << 20) |
            (s << 15) | (d << 7));
   }
+  void signExtend(int dst, int src, unsigned w) {
+    rex(dst, src, true);
+    if (w == 32)
+      byte(0x63);
+    else {
+      byte(15);
+      byte(0xbe + (w == 16));
+    }
+    mod(dst, src);
+  }
   void extend(int reg, unsigned w, bool sign = false) {
     if (w == 64)
       return;
@@ -210,12 +220,14 @@ struct Native : Object {
       word((sign ? 0x93400000 : 0xd3400000) | ((w - 1) << 10) | (reg << 5) |
            reg);
     else if (x && (w == 32 || w == 16 || w == 8)) {
-      rex(reg, reg, sign, w == 8 && reg >= 4);
+      if (sign)
+        return signExtend(reg, reg, w);
+      rex(reg, reg, false, w == 8 && reg >= 4);
       if (w == 32)
-        byte(sign ? 0x63 : 0x89);
+        byte(0x89);
       else {
         byte(15);
-        byte((sign ? 0xbe : 0xb6) + (w == 16));
+        byte(0xb6 + (w == 16));
       }
       mod(reg, reg);
     } else {

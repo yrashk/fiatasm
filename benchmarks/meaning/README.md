@@ -2452,3 +2452,114 @@ transfer latency.
 | R43 | 17,751,496 | 667,352 | 2,099,096 |
 | Spill policy only | 17,751,496 | 1,227,970 | 1,538,478 |
 | R44 | 17,858,232 | 1,227,970 | 1,431,742 |
+
+## R45 scalar code generation and bzip2
+
+Save the R44 (`85fb2e4`) executable alongside the new one in `build/`.
+Use LLVM 23.1.8, Linux cross sysroots and the [same LZ4 and zlib
+sources as R44](#r44-caller-bounds-and-spill-costs). Run from the root.
+
+```sh
+python3 benchmarks/meaning/codec.py /path/to/lz4 /path/to/zlib \
+    --cross /path/to/cross/usr --previous build/llvm-object44
+python3 benchmarks/meaning/bzip.py /path/to/bzip2-1.0.8 --cross /path/to/cross/usr
+```
+
+The [bzip2 release](https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz)
+has SHA-256 `ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269`.
+Both builds use the upstream `BZ_NO_STDIO` option to omit floating-point
+diagnostics and `-fno-pic` for static linking. Fiat compiles scalar
+bitcode from all seven unmodified library sources. Clang compiles the
+same sources at `-O2` with vectorization enabled and builds the common
+driver. The test compares each compressed stream to the bundled
+`sample1.bz2`, `sample2.bz2` and `sample3.bz2` at levels 1, 2 and 3
+respectively. Every round trip checks the decompressed bytes. Timings
+cover sample2 at level 2, including allocation and byte comparison,
+excluding file I/O. Take the median of five alternating runs of eight
+trips natively or two under QEMU.
+
+### What the traces showed
+
+Repeat the [R40 trace](#r40-loop-allocation-and-layout) on x86-64.
+The zlib rows cover the interval of the busiest backedge in
+`longest_match`. LZ4 rows cover all of `LZ4_compress_fast_extState`,
+including the inlined generic compressor. Counts estimate executed
+instructions from translated blocks. Stack accesses use RSP and
+exclude LEA. Moves include register-to-register MOV and MOVQ.
+
+| Region | Build | Instructions | Stack accesses | Register moves | Taken jumps |
+|---|---|---:|---:|---:|---:|
+| zlib | R44 | 17,858,232 | 1,227,970 | 1,431,742 | 945,522 |
+| zlib | R45 | 16,725,840 | 1,227,970 | 812,178 | 945,522 |
+| zlib | Clang | 14,582,564 | 125,784 | 586,068 | 1,026,336 |
+| LZ4 | R44 | 726,506 | 88,554 | 169,572 | 43,318 |
+| LZ4 | R45 | 693,474 | 88,554 | 152,956 | 43,318 |
+| LZ4 | Clang | 521,664 | 14,192 | 70,856 | 34,918 |
+
+The inner LZ4 word scan alone executed 67,712 instructions in both
+Fiat builds and 94,648 in Clang. Fiat compared the end pointer against
+a stack operand. Clang kept it in a register. In the zlib latch,
+Fiat reloaded the mask and table base before an indexed halfword load.
+Clang held both in registers. All three builds compared individual
+bytes in the unrolled zlib scan.
+
+For each latch, take the instructions from the mask AND (including
+Fiat's preceding copy) through the final backward branch. Feed the
+fallthrough path to `llvm-mca -mcpu=emeraldrapids -iterations=100`.
+Replace numeric branch targets with symbolic destinations. R44, R45
+and Clang took 1,210, 1,210 and 705 simulated cycles respectively.
+R45 removed one modeled µop per iteration while leaving the load
+dependency intact. The model omits actual branch outcomes and cache
+misses. It cannot apportion the whole-program runtime gap.
+
+### R45 paired results
+
+All 42 original objects and 21 bzip2 objects matched their separate
+builds byte for byte. Upstream examples, serialized output and all
+three bzip2 samples matched. The x86-64 host ran the cross-target
+binaries under QEMU. Only the x86-64 row measures native runtime.
+
+| Target | LZ4 / Clang | zlib / Clang | bzip2 / Clang | bzip2 text Fiat / Clang (bytes) |
+|---|---:|---:|---:|---:|
+| x86-64 | 1.177× | 1.213× | 1.377× | 199,773 / 62,868 |
+| AArch64 (QEMU) | 2.246× | 1.514× | 1.577× | 90,392 / 48,276 |
+| RV64 (QEMU) | 1.591× | 2.905× | 3.206× | 117,492 / 36,010 |
+
+Native x86-64 text fell from 101,875 to 98,995 bytes for LZ4 and
+107,996 to 104,103 for zlib. Clang took 74,920 and 54,718 bytes.
+The two other targets retained their R44 text sizes. The bzip2
+library still takes more than three times Clang's text on x86-64 and
+RV64. R44 rejected its funnel shifts.
+
+The standard native run measured 129.125 µs for LZ4 and 3,538.719 µs
+for zlib. R44 took 167.203 and 3,818.219 µs. On this shared host,
+the difference varied substantially. A separate run pinned to CPU 2
+used nine trials of 256 round trips, reversing order on alternate
+trials. The intermediate build used narrow compares and copies with
+the old arithmetic forms plus inverse small immediates.
+
+| Native median µs | R44 | Intermediate | R45 | Clang |
+|---|---:|---:|---:|---:|
+| LZ4 | 68.473 | 63.953 | 68.516 | 64.449 |
+| zlib | 1,944.262 | 1,927.328 | 1,900.598 | 1,527.977 |
+
+The pinned LZ4 result was effectively flat against R44. Both runs
+missed the zlib goal of 1.10×. The standard and pinned LZ4 medians
+met 1.20×, but Clang's pinned LZ4 trials alone ranged from 41 to
+98 µs. These timings do not establish a repeatable LZ4 speedup.
+
+Compilation times below are median wall milliseconds per bitcode to
+ELF batch, excluding the C frontend and linker. The repeat used 11
+alternating trials per compiler on the same 14 modules, measured
+separately from execution. The seven bzip2 modules form a separate
+batch. All compilation ran on x86-64.
+
+| Output | Standard R44 / R45 | Repeat R44 / R45 | bzip2 R45 |
+|---|---:|---:|---:|
+| x86-64 | 461.3 / 292.3 | 168.8 / 104.2 | 88.9 |
+| AArch64 | 97.4 / 80.2 | 102.7 / 101.2 | 64.8 |
+| RV64 | 147.7 / 191.7 | 98.1 / 94.1 | 69.3 |
+
+R45 missed the 100 ms target on two targets in each run. Even the
+unchanged R44 compiler varied widely. Compare paired runs before
+attributing differences across rounds to the compiler.

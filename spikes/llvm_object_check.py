@@ -9,6 +9,34 @@ import subprocess as sp
 import tempfile
 
 IR = """
+define i64 @narrow(i64 %x, i64 %y) {
+  %a = trunc i64 %x to i32
+  %b = trunc i64 %y to i32
+  %c = mul i32 %a, -2147483648
+  %d = add i32 %c, %b
+  %e = sub i32 %d, 129
+  %f = icmp slt i32 %e, -17
+  %g = sext i32 %e to i64
+  %h = mul i64 %x, -129
+  %i = sub i64 %h, -2147483648
+  %r = select i1 %f, i64 %g, i64 %i
+  ret i64 %r
+}
+declare i16 @llvm.fshl.i16(i16, i16, i16)
+declare i32 @llvm.fshl.i32(i32, i32, i32)
+define i64 @funnel(i64 %x, i64 %y) {
+  %a = trunc i64 %x to i16
+  %b = trunc i64 %y to i16
+  %c = call i16 @llvm.fshl.i16(i16 %a, i16 %b, i16 24)
+  %d = call i16 @llvm.fshl.i16(i16 %c, i16 %b, i16 16)
+  %e = sext i16 %d to i64
+  %f = trunc i64 %y to i32
+  %g = call i32 @llvm.fshl.i32(i32 %f, i32 %f, i32 1)
+  %h = sext i32 %g to i64
+  %r = add i64 %e, %h
+  ret i64 %r
+}
+
 @table = internal constant [3 x i64] [i64 17, i64 23, i64 29]
 @entry = internal global ptr @combine
 define internal i64 @combine(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h, i64 %i) {
@@ -62,6 +90,8 @@ exit:
 DRIVER = """
 typedef unsigned long U;
 #include "linux.h"
+extern U narrow(U,U);
+extern U funnel(U,U);
 extern U pair(U,U,U,U*,U);
 extern U probe(long,long,U*,U);
 int main(void) {
@@ -72,6 +102,11 @@ int main(void) {
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
     U k=i%64, a=x, b=y, buf[3]={0};
+    long diff = (int)(a*0x80000000UL+b-129);
+    if(narrow(a,b)!=(diff < -17 ? (U)diff : a*(-129UL)+0x80000000UL))return 96;
+    U splice = (short)((a<<8)|((b>>8)&255));
+    U rotate = (int)((b<<1)|((b>>31)&1));
+    if(funnel(a,b)!=splice+rotate)return 95;
     U expected=a<b || k==7 ? (((a/b)<<k)+(x>>k))^((a%b)>>k) : a/b;
     if(pair(a,b,k,buf,n)!=expected || buf[n]!=a%b)return 4;
     U v=probe(x,y,&got,n);
