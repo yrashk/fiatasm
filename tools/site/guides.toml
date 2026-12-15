@@ -56,6 +56,12 @@ title = 'Compiling a Meaning Function'
 summary = 'Write a function with branches and loops, evaluate it in any host port and compile it for x86-64, AArch64 or RV64IM.'
 
 [[guide]]
+slug = 'meaning-api'
+path = 'docs/MEANING_API.md'
+title = 'Building Meaning Programs'
+summary = 'Construct, inspect and compile functions in C, C++, Rust, Python and TypeScript.'
+
+[[guide]]
 slug = 'meanings'
 path = 'docs/MEANINGS.md'
 title = 'Meanings and How They Are Checked'
