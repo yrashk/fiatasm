@@ -24,6 +24,8 @@ policies = [
     "r22",
     "factor",
     "pair",
+    "leaf",
+    "chain",
 ]
 parser.add_argument("--policy", choices=policies, default="both")
 parser.add_argument(

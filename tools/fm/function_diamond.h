@@ -5,6 +5,8 @@
 enum { D_LIMIT = 5 };
 typedef struct {
   MInsn code[D_LIMIT];
+  unsigned induce;
+  FILE *log;
   int len, split, join, pred, yes, no, work;
 } Diamond;
 
@@ -82,9 +84,72 @@ static int diamond_dead(const Diamond *d, int from, int id) {
   }
   return 1;
 }
+/* Every generated row has ten encodings: the two ABI input slots
+ * crossed with the five non-aliasing destination homes above. */
+typedef struct {
+  Byte width, size, shift;
+  uint64_t base[10][2];
+} Induced;
+#include "function_induce.h"
+
+static int induced_cover(Emit *e, const Diamond *d, int k, int end) {
+  const MInsn *i = d->code + k;
+  if (!d->induce || i->a.id != 0 || i->op > M_SHR || i->b.id >= 0)
+    return 0;
+  int row = -1, n = 1;
+  uint64_t value;
+  if ((d->induce & MF_CHAIN) && k + 1 < end && i[1].op <= M_SHR && i[1].a.id == i->dst &&
+      i[1].b.id < 0 && i->dst != d->pred && diamond_dead(d, k + 2, i->dst)) {
+    row = induced_match(e->t, i->op, i[1].op, i->b.n, i[1].b.n, &value);
+    if (row >= 0)
+      n = 2;
+  }
+  if (row < 0 && (d->induce & MF_LEAF))
+    row = induced_match(e->t, i->op, M_COPY, i->b.n, 0, &value);
+  if (row < 0)
+    return 0;
+  const Induced *r = encodings + row;
+  int dst = i[n - 1].dst;
+  int slot = 5 * (home(e, 0) == arg_reg(e->t, 1)) + dst - 1;
+  if (d->log)
+    fprintf(d->log, "  induced row %d nodes %d slot %d\n", row, n, slot);
+  if (r->width == 32) {
+    int wide = value + 128 > 255;
+    uint64_t bits = r->base[slot][wide];
+    for (int j = 1; j < r->size; j++, bits >>= 8)
+      byte(e, bits);
+    if (wide)
+      word(e, (uint32_t)value);
+    else
+      byte(e, (Byte)value);
+  } else {
+    word(e, (uint32_t)(r->base[slot][0] | (value << r->shift)));
+  }
+  return n;
+}
+
+/* Which representative did the generated composition table prove?
+ * Only a literal test and a single conditional update of the carried
+ * input qualify. The arms may be interchanged. */
+static int iteration_class(const Diamond *d) {
+  const MInsn *p = d->code, *u = p + 1;
+  if (d->len != 2 || d->split != 1 || d->pred != 1 || p->op < M_EQ || p->op > M_GE ||
+      p->a.id != 0 || p->b.id >= 0 || u->a.id != 0 || u->b.id >= 0 || u->op > M_SHR)
+    return 0;
+  int flip = d->join == 1;
+  if (d->yes != (flip ? 0 : 2) || d->no != (flip ? 2 : 0))
+    return 0;
+  return iteration[p->op - M_EQ][u->op][flip];
+}
+
 static void diamond_ops(Emit *e, const Diamond *d, int begin, int end) {
   for (int k = begin; k < end; k++) {
     const MInsn *i = d->code + k;
+    int used = induced_cover(e, d, k, end);
+    if (used) {
+      k += used - 1;
+      continue;
+    }
     /* Extend a discovered LEA cover by a signed displacement only when
      * the multiply has no other consumer. */
     if (e->t == MX && i->op == M_MUL && i->a.id >= 0 && i->b.id < 0 && i->b.n < 10 &&
@@ -320,6 +385,11 @@ static size_t loop_candidate(const MModule *m, enum MTarget t, Byte *out, FILE *
   const MInsn *call = once ? first : h + 1;
   if (!diamond_plan(&d, &m->unit[call->b.id], t))
     return 0;
+  d.induce = flags & (MF_LEAF | MF_CHAIN);
+  d.log = trace;
+  int stable = !once && (flags & MF_CHAIN) && iteration_class(&d) == 2;
+  if (stable && trace)
+    fprintf(trace, "  stable after first step\n");
   int select = (flags & MF_SELECT) && d.work <= 16 && (mode != MF_SIZE || t != MR);
   int latch = (flags & MF_LATCH) != 0;
   if (trace)
@@ -346,7 +416,7 @@ static size_t loop_candidate(const MModule *m, enum MTarget t, Byte *out, FILE *
   }
   Factor plan;
   plan.kind = select && (flags & MF_FACTOR) ? factor_plan(&d, &plan) : 0;
-  int pair = latch && select && (flags & MF_PAIR) && mode != MF_SIZE &&
+  int pair = !stable && latch && select && (flags & MF_PAIR) && mode != MF_SIZE &&
              ((flags & MF_FORCE_PAIR) || prefer_pair(first, j, count, &models[t], d.work));
   if (trace)
     fprintf(trace, "  factor %d lanes %d\n", plan.kind, 1 + pair);
@@ -367,27 +437,29 @@ static size_t loop_candidate(const MModule *m, enum MTarget t, Byte *out, FILE *
     memcpy(e.p, body, size);
     e.p += size;
   }
-  if (latch && t == MX) {
-    byte(&e, 0x48);
-    byte(&e, 0xff);
-    byte(&e, 0xc8 | c);
-    if (e.p - body + 2 <= 128) {
-      byte(&e, 0x75);
-      byte(&e, (Byte)(body - e.p - 1));
+  if (!stable) {
+    if (latch && t == MX) {
+      byte(&e, 0x48);
+      byte(&e, 0xff);
+      byte(&e, 0xc8 | c);
+      if (e.p - body + 2 <= 128) {
+        byte(&e, 0x75);
+        byte(&e, (Byte)(body - e.p - 1));
+      } else {
+        byte(&e, 0x0f);
+        byte(&e, 0x85);
+        Jump back = {(int)(e.p - out), 0, REL32, 0};
+        e.p += 4;
+        bind_local(&e, back, body);
+      }
     } else {
-      byte(&e, 0x0f);
-      byte(&e, 0x85);
-      Jump back = {(int)(e.p - out), 0, REL32, 0};
-      e.p += 4;
-      bind_local(&e, back, body);
+      e.regs[6] = c;
+      MInsn dec = h[2];
+      dec.dst = dec.a.id = 6;
+      expression(&e, &dec, 0, NULL);
+      Jump back = local_edge(&e, latch, c, 1);
+      bind_local(&e, back, latch ? body : head);
     }
-  } else {
-    e.regs[6] = c;
-    MInsn dec = h[2];
-    dec.dst = dec.a.id = 6;
-    expression(&e, &dec, 0, NULL);
-    Jump back = local_edge(&e, latch, c, 1);
-    bind_local(&e, back, latch ? body : head);
   }
   bind_local(&e, exit, e.p);
   if (len == 6) {

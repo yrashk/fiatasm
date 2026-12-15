@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Induce small conditional-step rules offline](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150). Searching expression chains against the target meanings finds signed operands and contractions without adding a matcher per identity. A separate two-step check finds updates that stabilize. Keep register positions bounded so the generated code can select an encoding directly. Revisit larger graphs after measuring missed covers and regeneration cost.
+
 - 2026-12-15. [Factor pure countdown steps before pairing them](docs/FUNCTIONS.md#factoring-a-recurrence) (#150). Factoring cuts repeated work even when the trip count is too small to repay a second copy of the body. Keep a single copy for unknown bounds and size mode. Revisit the two-copy limit after measuring longer loops and their instruction footprint.
 
 - 2026-12-14. [Trace pure helpers at countdown edges](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150). A bounded pair of traces preserves argument snapshots and lets the selector budget speculative work without allocating a general CFG. Keep the entry guard to preserve zero trips. Revisit larger regions and unrolling after measuring the additional code bytes against the new loop corpus.

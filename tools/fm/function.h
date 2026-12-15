@@ -18,7 +18,9 @@ enum {
   MF_LATCH = 16,
   MF_FACTOR = 32,
   MF_PAIR = 64,
-  MF_FORCE_PAIR = 128
+  MF_FORCE_PAIR = 128,
+  MF_LEAF = 256,
+  MF_CHAIN = 512
 };
 size_t fm_emit_module_opts(const MModule *m, enum MTarget target, unsigned char *out, FILE *trace,
                            enum MRank mode, unsigned options);

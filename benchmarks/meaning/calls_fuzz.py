@@ -165,6 +165,58 @@ def factored(r, n):
     return "\n".join(lines) + "\n", 2
 
 
+def induced(r, n):
+    k = r.choice(
+        [
+            0,
+            1,
+            127,
+            128,
+            129,
+            2047,
+            2048,
+            4095,
+            4096,
+            2**31 - 1,
+            2**31,
+            2**31 + 1,
+            2**64 - 1,
+            r.getrandbits(64),
+        ]
+    )
+    j = r.choice([1, 2, 3, 4, 5, 9, 15, 63, 64, 65, 2**64 - 1])
+    cmp = r.choice(["==", "!=", "<", "<=", ">", ">="])
+    op = r.choice(["+", "-", "&", "|", "^", "<<", ">>"])
+    if n < 3:
+        arm = [f"return x {op} {k}"]
+        other = ["return x"]
+    else:
+        arm = [f"t = x {r.choice(['*','<<','+','-','^','&','|'])} {j}", f"return t {op} {k}"]
+        other = [f"return x {r.choice(['+','-'])} {k}"]
+    if r.randrange(2):
+        arm, other = other, arm
+    args = r.choice(["x:u64,n:u64", "n:u64,x:u64"])
+    lines = [
+        "module",
+        "meaning step(x:u64) -> u64",
+        f"if x {cmp} {r.choice([0,1,127,512])}",
+        *arm,
+        "end",
+        *other,
+        "end",
+        "---",
+        f"meaning run({args}) -> u64",
+        "n = n & 31",
+        "while n",
+        "x = call step(x)",
+        "n = n - 1",
+        "end",
+        "return x",
+        "end",
+    ]
+    return "\n".join(lines) + "\n", 2
+
+
 def check(generator, count):
     r = random.Random(21)
     ranks = ["size", "speed", "balanced", "latency", "throughput"]
@@ -242,3 +294,4 @@ if __name__ == "__main__":
     check(branching, 70)
     check(diamond, 210)
     check(factored, 210)
+    check(induced, 245)

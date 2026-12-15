@@ -388,6 +388,53 @@ and the single-step latch. The proof covers the abstract transitions
 and count arithmetic. The C matcher, cost policy, branch patching and
 complete machine code still rely on differential tests.
 
+### Discovering rules for conditional steps
+
+The offline generator `tools/function_induce.py` has no benchmark inputs.
+It enumerates unary chains of one or two operations over the carried
+state and literal operands. Each of eight operations can occupy either
+position. The search tries arbitrary literal pairs and specializes the
+first literal to values from 1 through 9. That gives 648 source
+expressions per ISA. The inventory of instruction templates and the
+bounds on expression depth and register positions are handwritten.
+
+The generator runs the bound Fiat meanings on six input tuples and
+indexes the observations by result. It searches immediate bindings
+including negation, arithmetic and bitwise combinations in both
+orders. For each collision Z3 checks a 64-bit equality between the
+source and the parameterized target term. Only an unsatisfiable
+counterexample query admits a row. Cost annotations order the matches
+by latency, micro-ops and short encoding length. Regenerate and compare
+the header with `make functioncheck`.
+
+Encoding checks cover both argument positions and five distinct result
+homes. Fiat supplies the bytes for zero, single bits, signed boundaries
+and other probes. The generator infers a contiguous field, checks its
+width and shift, and keeps separate x64 bases for disp8 and disp32.
+It lifts a literal in the bound symbolic result to a parameter and
+checks that substitution at other literals in both length classes.
+This validates the interpolation by sampling. The SMT proof covers the
+lifted value formula. It does not prove the assembler or the encoder
+for every possible operand. Flags are private to the generated step.
+A condition using flags is materialized before the arms or tested
+again just before selection.
+
+The generated matcher uses the target and operator codes as a key.
+It accepts a two-node chain only when the intermediate is dead after
+its consumer and is neither predicate nor returned value. Failure
+leaves the earlier selector available. With `--trace` the row, node
+count and register slot identify an applied cover.
+
+A second search enumerates 84 unary updates with a literal comparison,
+a literal update and a pass-through arm. It considers both arm orders
+and all scalar arithmetic and logic operators except multiply, division
+and remainder. Concrete counterexamples reject candidates early.
+For 34 cases Z3 establishes `step(step(x)) == step(x)` for all inputs
+and both literals. Positive counts then need one step by induction.
+The original zero-trip guard remains. The trace prints
+`stable after first step` for this case. Nonlinear multiplication is
+excluded here because symbolic composition made regeneration slow.
+
 ## Byte buffers
 
 [XXH64](../examples/meaning/xxh64.meaning) accepts a byte range and seed.

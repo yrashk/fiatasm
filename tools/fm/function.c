@@ -1808,7 +1808,7 @@ size_t fm_emit_module_opts(const MModule *m, enum MTarget target, Byte *out, FIL
 size_t fm_emit_module(const MModule *m, enum MTarget target, Byte *out, FILE *trace,
                       enum MRank mode) {
   return fm_emit_module_opts(m, target, out, trace, mode,
-                             MF_INLINE | MF_ALLOCATE | MF_DIAMOND | MF_SELECT | MF_LATCH | MF_FACTOR | MF_PAIR);
+                             MF_INLINE | MF_ALLOCATE | MF_DIAMOND | MF_SELECT | MF_LATCH | MF_FACTOR | MF_PAIR | MF_LEAF | MF_CHAIN);
 }
 int fm_function_main(int argc, char **argv) {
   int trace = 0, ranked = 0;

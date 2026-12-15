@@ -5,20 +5,23 @@ int main(int argc, char **argv) {
     return 1;
   int t = atoi(argv[1]), n = atoi(argv[2]);
   int policy = atoi(argv[5]);
-  if (policy < 0 || policy > 9)
+  if (policy < 0 || policy > 11)
     return 1;
   unsigned prior = MF_INLINE | MF_ALLOCATE;
   unsigned all = prior | MF_DIAMOND | MF_SELECT | MF_LATCH;
+  unsigned r24 = all | MF_FACTOR | MF_PAIR;
   unsigned variants[] = {0,
                          MF_INLINE,
                          MF_ALLOCATE,
-                         all | MF_FACTOR | MF_PAIR,
-                         all | MF_FACTOR | MF_PAIR,
+                         r24 | MF_LEAF | MF_CHAIN,
+                         r24 | MF_LEAF | MF_CHAIN,
                          prior | MF_DIAMOND,
                          prior | MF_DIAMOND | MF_SELECT,
                          prior,
                          all | MF_FACTOR,
-                         all | MF_PAIR | MF_FORCE_PAIR};
+                         all | MF_PAIR | MF_FORCE_PAIR,
+                         r24 | MF_LEAF,
+                         r24 | MF_CHAIN};
   unsigned flags = variants[policy];
   enum MRank rank = policy == 4 ? MF_SIZE : MF_SPEED;
   char *src = m_read(argv[3]);

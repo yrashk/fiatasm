@@ -306,6 +306,23 @@ for name, x, n, result in [
     add((calls / (name + ".meaning")).read_text(), (x, n), result)
 
 
+for name, x, n, want in [
+    ("drift", 3000, 1, 611),
+    ("stridepick", 7, 1, (-298) & mask),
+    ("foldbits", 65536, 1, 65536 ^ 1365 ^ 255),
+]:
+    add((calls / (name + ".meaning")).read_text(), (x, n), want)
+
+stable = (
+    (calls / "zig.meaning")
+    .read_text()
+    .replace("x < 37", "x == 37")
+    .replace("return x >> 1", "return x")
+)
+for n in range(8):
+    add(stable, (37, n), 128 if n else 37)
+
+
 def chain(n):
     return module + "---\n".join(
         f"meaning f{i}() -> u64\nx = call {('one' if i==0 else 'f'+str(i-1))}()\nreturn x\nend\n"
@@ -382,6 +399,17 @@ with tempfile.TemporaryDirectory() as td:
                 b"inline diamond select latch"
                 in module_code((calls / (name + ".meaning")).read_text())[1]
             )
+        assert b"stable after first step" in module_code(stable)[1]
+        assert b"stable after first step" not in module_code(stable.replace("==", "!="))[1]
+        if target == "x64":
+            for name, width in [("drift", 1), ("stridepick", 2), ("foldbits", 2)]:
+                assert (
+                    f"nodes {width}".encode()
+                    in module_code((calls / (name + ".meaning")).read_text())[1]
+                )
+            for k in [127, 128, 129, 2**31 - 1, 2**31, 2**31 + 1, mask]:
+                source_text = stable.replace("x + 91", f"x - {k}")
+                assert (b"induced row" in module_code(source_text)[1]) == (k <= 2**31 or k == mask)
         for name, kind, lanes in [
             ("crcsteps", 1, 2),
             ("xtime", 1, 1),
