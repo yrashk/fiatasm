@@ -10,6 +10,65 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R30. Predicates and reductions
+
+R30 found portable register results for 212 of the 231 extracted
+forms (91.8%). The same 212 forms account for 22.6% of the wider
+937-form inventory. At least one target implements 227 extracted
+forms. The [R29 counting rule](#r29-composing-register-results)
+still applies. All 399 previously portable fixed bindings remain
+available. Another 53 bring the total to 452 of 471.
+
+The new results include signed and unsigned min/max, absolute value,
+leading and trailing zero counts, population count and bit extraction.
+The generator searches for a selector by its truth table. The
+[reduction and ordered-test transformations](../../docs/FUNCTIONS.md#discovery-and-verification)
+are explicit algorithms over expression structure. A final bitvector
+check rejects a proposed implementation unless the result agrees with
+the original meaning. The 19 remaining forms include division and
+remainder, high products, carryless multiplication and RV64 orc.b.
+
+### Eight-node emission
+
+The [same C harness](dag.c) adds two workloads. `select` uses signed
+maximum and unsigned minimum. `count` uses leading zero count and
+population count. Use the build commands in the R27 reproduction
+section and pass the workload name to the executable. The table shows
+median CPU time per graph over nine rounds of 50,000 calls on a pinned
+CPU after warmup. The lookup column includes resolving all eight keys.
+Both columns exclude input construction, text parsing, process startup
+and execution of the generated function.
+
+| Graph | Target | IDs (ns) | Lookup (ns) | Bytes |
+|---|---|---:|---:|---:|
+| Fixed | x64 | 156 | 334 | 68 |
+| Fixed | AArch64 | 179 | 345 | 92 |
+| Fixed | RV64IM | 151 | 327 | 96 |
+| Mixed | x64 | 182 | 406 | 72 |
+| Mixed | AArch64 | 189 | 349 | 96 |
+| Mixed | RV64IM | 192 | 346 | 88 |
+| Composed | x64 | 623 | 852 | 240 |
+| Composed | AArch64 | 632 | 822 | 272 |
+| Composed | RV64IM | 591 | 860 | 272 |
+| Select | x64 | 561 | 775 | 213 |
+| Select | AArch64 | 611 | 711 | 244 |
+| Select | RV64IM | 532 | 747 | 236 |
+| Count | x64 | 174 | 319 | 1059 |
+| Count | AArch64 | 162 | 314 | 520 |
+| Count | RV64IM | 175 | 342 | 1276 |
+
+Preallocating long sequences reduces emission time at a cost in bytes.
+The count graph alone occupies 1,059, 520 and 1,276 bytes across the three targets,
+respectively. Also, the variable-shift guard can expand a rotate
+even when a cheaper composition would work. The generated C header
+grew from 155,203 to 299,954 bytes. Runtime against LLVM was not
+measured in this round.
+
+The VM comparisons passed on native x64 (24,848), QEMU AArch64
+(24,944) and QEMU RV64IM (25,056). The tests include 64-node chains
+of word counts, shared values and invalid field rejection. Two hash
+seeds reproduced the same inventory and generated header.
+
 ## R29. Composing register results
 
 The generator now keeps the unfolded bitvector expression as well as

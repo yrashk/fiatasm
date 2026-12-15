@@ -742,13 +742,32 @@ as assumptions in the equivalence check.
 For uncovered values the generator walks the unfolded bitvector term.
 It matches subexpressions to results already available on all targets,
 shares repeated subexpressions and checks the whole composition against
-the original result. It stops at 16 nodes per recipe. The emitter
-expands a recipe only where a target lacks a shorter cover. Allocation
-then sees the temporary values and the original graph together.
+the original result. It stops at 96 nodes per recipe. The emitter
+uses recipes only where a target lacks a shorter cover.
+
+For conditional values, the search enumerates Boolean functions of
+a mask and two data bits to find a selector. It lowers comparisons
+through portable register results. For shifts where a count can exceed
+63 it tries a guarded version to preserve the IR's zero result.
+Two structural transformations propose parallel pairwise reduction
+of uniform bit lanes and balanced search through ordered bit tests.
+These are explicit search strategies. No opcode name selects them.
+Every successful composition must pass the same equivalence check.
+
+For recipes under 20 nodes, allocation sees the temporary values and
+the original graph together. Expansions over 256 total nodes use a
+heap buffer. For longer recipes, regeneration compiles
+[`dag_fragments.c`](../tools/fm/dag_fragments.c) with the host C
+compiler. The helper runs the graph allocator once on each recipe.
+The resulting straight-line code saves and restores the registers it
+borrows and leaves the result in the accumulator. The emitter copies
+these bytes inline. This reduces compilation time and can increase
+code size. Fragment allocation and binary execution are tested against
+the Fiat VM. The bitvector proof covers the expression before allocation.
 
 The target instruction profiles, graph shape limits, scratch convention
 and immediate sample are explicit policy in the generator. No solver
-runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r29-composing-register-results).
+runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r30-predicates-and-reductions).
 
 ## Implementations and checks
 

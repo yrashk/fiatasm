@@ -14,8 +14,22 @@ typedef struct {
   int arity, domain;
   DagCover cover[3];
 } DagOp;
+typedef struct {
+  unsigned short length;
+  const Byte *bytes;
+} DagFragment;
+#ifdef DAG_INPUT
+#include DAG_INPUT
+#else
 #include "function_dag.h"
+#endif
 enum { DAG_COUNT = sizeof dag_ops / sizeof *dag_ops };
+#ifdef DAG_INPUT
+static const DagFragment dag_fragments[DAG_COUNT][3] = {0};
+#endif
+static int dag_inline(int id, enum fp_target target) {
+  return id && !dag_fragments[id - 1][target].length ? dag_ops[id - 1].cover[target].count : 0;
+}
 int fp_dag_find(const char *key) {
   if (!key)
     return -1;
@@ -61,14 +75,13 @@ static void dag_get(Emit *e, int h, int reg) {
   else
     stack(e, 5 - h, reg, 0);
 }
-enum { DAG_PARTS = 16, DAG_LIMIT = FP_DAG_MAX * DAG_PARTS };
+enum { DAG_PARTS = FP_DAG_PARTS, DAG_LIMIT = FP_DAG_MAX * DAG_PARTS };
 /* Recipes refer only to leaves with covers on every target. Expand
  * once before computing liveness so shared local values have one home. */
-static size_t dag_flat(const fp_dag_node *, int, enum fp_target, Byte *, size_t);
+static size_t dag_flat(const fp_dag_node *, int, enum fp_target, Byte *, size_t, int);
 
-static size_t dag_expand(const fp_dag_node *nodes, int count, enum fp_target target, Byte *out,
-                         size_t cap) {
-  fp_dag_node flat[DAG_LIMIT];
+static size_t dag_unroll(fp_dag_node *flat, const fp_dag_node *nodes, int count,
+                         enum fp_target target, Byte *out, size_t cap) {
   unsigned map[FP_DAG_MAX + 3] = {0, 1, 2};
   int n = 0;
   for (int i = 0; i < count; i++) {
@@ -82,7 +95,7 @@ static size_t dag_expand(const fp_dag_node *nodes, int count, enum fp_target tar
         return 0;
       v.a = map[v.a];
       v.b = op->arity == 2 ? map[v.b] : 0;
-      if (c->count) {
+      if (dag_inline(v.op, target)) {
         unsigned local[DAG_PARTS + 2] = {v.a, v.b};
         for (int k = 0; k < c->count; k++) {
           fp_dag_node part = dag_parts[c->offset + k];
@@ -98,7 +111,31 @@ static size_t dag_expand(const fp_dag_node *nodes, int count, enum fp_target tar
     map[i + 3] = n + 3;
     flat[n++] = v;
   }
-  return dag_flat(flat, n, target, out, cap);
+  return dag_flat(flat, n, target, out, cap, 0);
+}
+
+/* Keep short graphs on the stack. Only large expansions need a heap buffer. */
+static size_t dag_expand(const fp_dag_node *nodes, int count, enum fp_target target, Byte *out,
+                         size_t cap) {
+  fp_dag_node local[256];
+  int need = 0;
+  for (int i = 0; i < count; i++) {
+    int id = nodes[i].op;
+    if (id < 0 || id > DAG_COUNT)
+      return 0;
+    int parts = dag_inline(id, target);
+    if (parts > DAG_PARTS)
+      return 0;
+    need += parts ? parts : 1;
+  }
+  if (need <= 256)
+    return dag_unroll(local, nodes, count, target, out, cap);
+  fp_dag_node *flat = (fp_dag_node *)malloc(sizeof(*flat) * need);
+  if (!flat)
+    return 0;
+  size_t size = dag_unroll(flat, nodes, count, target, out, cap);
+  free(flat);
+  return size;
 }
 
 size_t fp_dag_emit(const fp_dag_node *nodes, size_t count, enum fp_target target,
@@ -106,17 +143,18 @@ size_t fp_dag_emit(const fp_dag_node *nodes, size_t count, enum fp_target target
   if (!nodes || !count || count > FP_DAG_MAX || (unsigned)target > FP_RV64IM || !out ||
       cap < FP_DAG_BYTES)
     return 0;
-  return dag_flat(nodes, (int)count, target, out, cap);
+  return dag_flat(nodes, (int)count, target, out, cap, 0);
 }
 
 static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, Byte *out,
-                       size_t cap) {
+                       size_t cap, int fragment) {
   /* Scratch pair used in the offline proofs. The four homes preserve
    * shared results across destructive operations and argument reloads. */
   static const int bank[][6] = {
       {0, 1, 8, 9, 10, 11}, {9, 10, 11, 12, 13, 14}, {5, 6, 7, 28, 29, 30}};
   const int *r = bank[target];
-  int last[DAG_LIMIT + 3], home_id[DAG_LIMIT + 3], free_at[4] = {0};
+  int16_t last[DAG_LIMIT + 3], home_id[DAG_LIMIT + 3];
+  int free_at[4] = {0};
   memset(last, 0, (n + 3) * sizeof(*last));
   int spills = 0, slots[FP_DAG_MAX + DAG_PARTS];
   for (int i = 0; i < n; i++) {
@@ -125,7 +163,7 @@ static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, B
       continue;
     if (v.op < 1 || v.op > DAG_COUNT)
       return 0;
-    if (dag_ops[v.op - 1].cover[target].count)
+    if (dag_inline(v.op, target))
       return dag_expand(nodes, n, target, out, cap);
     int arity = dag_ops[v.op - 1].arity, domain = dag_ops[v.op - 1].domain;
     if (!dag_ops[v.op - 1].cover[target].steps || v.a >= (unsigned)i + 3 ||
@@ -136,7 +174,7 @@ static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, B
       last[v.b] = i + 1;
   }
   for (int i = 0; i < 3; i++)
-    home_id[i] = arg_reg((enum MTarget)target, i);
+    home_id[i] = fragment ? -1 - i : arg_reg((enum MTarget)target, i);
   for (int i = 0; i < n - 1; i++) {
     /* A result consumed only by its successor stays in the accumulator. */
     if (last[i + 3] <= i + 2) {
@@ -155,14 +193,25 @@ static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, B
       if (slot == spills)
         spills++;
       slots[slot] = last[i + 3];
-      home_id[i + 3] = -1 - slot;
+      home_id[i + 3] = -1 - slot - (fragment ? 6 : 0);
     } else {
       home_id[i + 3] = r[k + 2];
       free_at[k] = last[i + 3];
     }
   }
+  if (fragment)
+    spills += 6;
   Emit e = {.p = out, .base = out, .t = (enum MTarget)target, .frame = (8 * spills + 15) & ~15};
   adjust(&e, 1);
+  /* A fragment receives the two scratch registers. It borrows only
+   * the homes it allocated and restores them before returning inline. */
+  if (fragment) {
+    for (int i = 0; i < fragment; i++)
+      stack(&e, 6 + i, r[i], 1);
+    for (int i = 0; i < 4; i++)
+      if (free_at[i])
+        stack(&e, 8 + i, r[i + 2], 1);
+  }
   for (int i = 0; i < n; i++) {
     /* One constant or cover with loads and a spill, plus the epilogue. */
     if ((size_t)(e.p - out) + 96 > cap)
@@ -199,6 +248,13 @@ static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, B
         if (!i || lhs != (unsigned)i + 2)
           dag_get(&e, home_id[lhs], r[0]);
       }
+      if (c->count) {
+        const DagFragment *part = &dag_fragments[v.op - 1][target];
+        length = part->length;
+        if (!length || (size_t)(e.p - out) + length + 96 > cap)
+          return 0;
+        data = part->bytes;
+      }
       memcpy(e.p, data, length);
       e.p += length;
     }
@@ -209,6 +265,13 @@ static size_t dag_flat(const fp_dag_node *nodes, int n, enum fp_target target, B
       else
         mov(&e, h, r[0]);
     }
+  }
+  if (fragment) {
+    for (int i = 0; i < 4; i++)
+      if (free_at[i])
+        stack(&e, 8 + i, r[i + 2], 0);
+    adjust(&e, 0);
+    return (size_t)(e.p - out);
   }
   adjust(&e, 0);
   mov(&e, target == FP_RV64IM ? 10 : 0, r[0]);
@@ -286,12 +349,13 @@ int fm_dag_main(int argc, char **argv) {
   if (ferror(f) || !n)
     goto bad;
   fclose(f);
-  Byte code[FP_DAG_EXPANDED_BYTES];
-  size_t len = fp_dag_emit(nodes, n, target, code, sizeof code);
-  if (!len)
-    return 1;
+  Byte *code = (Byte *)malloc(FP_DAG_EXPANDED_BYTES);
+  size_t len = fp_dag_emit(nodes, n, target, code, FP_DAG_EXPANDED_BYTES);
   for (size_t i = 0; i < len; i++)
     printf("%02x", code[i]);
+  free(code);
+  if (!len)
+    return 1;
   puts("");
   return 0;
 bad:

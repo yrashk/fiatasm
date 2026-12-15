@@ -102,7 +102,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[Register result graphs](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150) compile through `fiatm synth --dag` and the C library. [R29](benchmarks/meaning/README.md#r29-composing-register-results) found a common result binding on all three targets for 171 of 231 extracted forms (937 in the integer inventory). Seventeen families accept late-bound immediates. Flags, memory and traps remain outside the graph contract.
+[Register result graphs](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150) compile through `fiatm synth --dag` and the C library. [R30](benchmarks/meaning/README.md#r30-predicates-and-reductions) found a common result binding on all three targets for 212 of 231 extracted forms (937 in the integer inventory). Seventeen families accept late-bound immediates. Flags, memory and traps remain outside the graph contract.
 
 [Native meaning builders](docs/MEANING_API.md) (#150) let callers compose and inspect programs in C, C++, Python, Rust and TypeScript. All five can [compile in process](docs/MEANING_API.md#direct-machine-code) through the optional C backend. Evaluation still goes through the text interpreter.
 

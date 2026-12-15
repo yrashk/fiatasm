@@ -11,7 +11,8 @@ extern "C" {
 enum {
   FP_DAG_MAX = 64,
   FP_DAG_BYTES = 64 * FP_DAG_MAX + 64,
-  FP_DAG_EXPANDED_BYTES = 64 * 16 * FP_DAG_MAX + 128
+  FP_DAG_PARTS = 96,
+  FP_DAG_EXPANDED_BYTES = 64 * FP_DAG_PARTS * FP_DAG_MAX + 128
 };
 typedef struct {
   int op;

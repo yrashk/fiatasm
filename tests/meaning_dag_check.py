@@ -38,7 +38,7 @@ for i, (row, op) in enumerate(zip(rows, ops), 1):
     entries[name] = (i, list(map(int, steps)))
 # Keep the fixed inventory separate from the added parameterized keys.
 portable = [o for o in ops if all(entries[o.key][1])]
-assert len({o.index for o in portable if not o.domain}) >= 162
+assert len({o.index for o in portable if not o.domain}) >= 208
 assert sum(bool(o.domain) for o in portable) >= 17
 libs = {a: means.Lib(f"lib/{a}.fi") for a in ARCH}
 mask = (1 << 64) - 1
@@ -106,7 +106,7 @@ def check(idx, arch, cpu, d):
         "rv64.addi.reg.reg.imm 0 2048",
         "rv64.slli.reg.reg.imm 0 64",
         "const 1\n" * 65,
-        "rv64.cpop.reg.reg 0",
+        "rv64.clmul.reg.reg.reg 0 1",
     ]:
         path.write_text(invalid + "\n")
         failed = sp.run(cli, capture_output=True)
@@ -123,6 +123,16 @@ def check(idx, arch, cpu, d):
             + [(add, 2 if j == 0 else 2 + size + j, 3 + j) for j in range(size)]
         )
     rotate = next(o for o in pool if o.key == "rv64.rol.reg.reg.reg")
+    for key in (
+        "rv64.min.reg.reg.reg",
+        "rv64.cpop.reg.reg",
+        "rv64.clz.reg.reg",
+        "rv64.ctz.reg.reg",
+        "x64.bzhi.reg.reg.reg",
+    ):
+        assert entries[key][1][idx]
+    count = next(o for o in pool if o.key == "rv64.clzw.reg.reg")
+    tests.append([(count, 2 + i, 0) for i in range(64)])
     tests.append([(rotate, 2 + i, 1) for i in range(64)])
     for _ in range(24):
         tests.append(
@@ -130,7 +140,7 @@ def check(idx, arch, cpu, d):
         )
     asm = [".text"]
     outputs = []
-    code = c.create_string_buffer(64 * 16 * 64 + 128)
+    code = c.create_string_buffer(64 * 96 * 64 + 128)
     # A direct shift should use fewer bytes than materializing a register count.
     small = Node(entries["rv64.slli.reg.reg.imm"][0], 0, 0, 13)
     size = emit(c.byref(small), 1, idx, code, len(code))

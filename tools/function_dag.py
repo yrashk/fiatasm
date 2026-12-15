@@ -1,6 +1,11 @@
 """Mine register projections and short instruction covers from bound Fiat meanings."""
 
 import argparse
+import contextlib
+import io
+import subprocess
+import tempfile
+from pathlib import Path
 import csv
 import itertools
 from collections import Counter, defaultdict
@@ -493,6 +498,105 @@ def direct_fields(ops, covers):
     return result
 
 
+def reduction(e):
+    """Recognize a fold of uniform one-bit lanes, then pair adjacent
+    lanes in parallel. The final proof checks carries and grouping."""
+    if e.decl().kind() not in (z3.Z3_OP_BADD, z3.Z3_OP_BAND, z3.Z3_OP_BOR, z3.Z3_OP_BXOR):
+        return
+    f = e.decl()
+    todo = [e]
+    leaves = []
+    while todo:
+        node = todo.pop()
+        if node.decl() == f:
+            todo.extend(node.children())
+        elif node.decl().kind() == z3.Z3_OP_ZERO_EXT and node.arg(0).size() == 1:
+            leaves.append(node.arg(0))
+        else:
+            return
+    if len(leaves) != 64:
+        return
+    if any(x.decl().kind() != z3.Z3_OP_EXTRACT for x in leaves):
+        return
+    if sorted(x.params()[0] for x in leaves) != list(range(64)):
+        return
+    v = leaves[0].arg(0)
+    if any(not x.arg(0).eq(v) for x in leaves):
+        return
+    width = 1
+    while width < 64:
+        mask = val(sum(((1 << width) - 1) << i for i in range(0, 64, 2 * width)))
+        v = f(v & mask, z3.LShR(v, width) & mask)
+        width *= 2
+    return v
+
+
+def priority(e):
+    """Try a balanced decision tree for a chain of single-bit tests.
+    The order and result labels come from the source, never the mnemonic."""
+    bits = []
+    while z3.is_app_of(e, z3.Z3_OP_ITE):
+        pred, yes, e = e.children()
+        if not z3.is_eq(pred) or not yes.eq(val(len(bits))):
+            return
+        x, one = pred.children()
+        if x.decl().kind() != z3.Z3_OP_EXTRACT or x.size() != 1 or not one.eq(z3.BitVecVal(1, 1)):
+            return
+        if bits and not x.arg(0).eq(v):
+            return
+        v = x.arg(0)
+        bits.append(x.params()[0])
+    if len(bits) != 64 or not e.eq(val(64)):
+        return
+    reverse = bits[0] == 63
+    if bits != sorted(range(64), reverse=reverse):
+        return
+    # Skip the first half only when it has no true bit. Carry a single
+    # selected subproblem into the next level, sharing the decision.
+    offset = val(0)
+    for w in (32, 16, 8, 4, 2, 1):
+        lo = v & val((1 << w) - 1)
+        hi = z3.LShR(v, w)
+        first = hi if reverse else lo
+        empty = z3.If(z3.ULT(first, val(1)), val(1), val(0))
+        delta = empty << val(w.bit_length() - 1)
+        offset = offset + delta
+        v = z3.LShR(v, val(w) - delta if reverse else delta) & val((1 << w) - 1)
+    return offset + (v ^ val(1))
+
+
+def choose_selector(match):
+    """Enumerate the 256 Boolean functions of a mask and two data bits."""
+    leaves = {0xF0: X, 0xCC: Y, 0xAA: z3.BitVec("other", 64)}
+    expressions = dict(leaves)
+    costs = dict.fromkeys(leaves, 0)
+    ops = [
+        (kind, fn)
+        for kind, fn in (
+            (lambda x, y: x & y, int.__and__),
+            (lambda x, y: x | y, int.__or__),
+            (lambda x, y: x ^ y, int.__xor__),
+        )
+        if match(kind(X, Y), 2)
+    ]
+    goal = sum(1 << i for i in range(8) if (i >> 1 if i & 4 else i) & 1)
+    for cost in range(1, 5):
+        for a, b in itertools.product(list(expressions), repeat=2):
+            if costs[a] + costs[b] + 1 != cost:
+                continue
+            for op, evaluate in ops:
+                k = evaluate(a, b)
+                if k in expressions:
+                    continue
+                expressions[k] = op(expressions[a], expressions[b])
+                costs[k] = cost
+                if k == goal:
+                    return lambda m, t, f: z3.substitute(
+                        expressions[k], (X, m), (Y, t), (leaves[0xAA], f)
+                    )
+    raise ValueError("no portable selector")
+
+
 def compose(ops, covers):
     """Tile the unfolded source term with shared, already proved results."""
     shared = [o for o in ops if not o.domain and all(o.key in c for c in covers)]
@@ -508,6 +612,7 @@ def compose(ops, covers):
             memo[expr, arity] = next((o for o in hits if prove(o.term, expr)), None)
         return memo[expr, arity]
 
+    select = choose_selector(match)
     results = {}
     for src in ops:
         if src.domain or all(src.key in c for c in covers):
@@ -517,7 +622,7 @@ def compose(ops, covers):
         known = {X: 0, Y: 1}
 
         def add(op, a=0, b=0, literal=0):
-            if len(nodes) >= 16:
+            if len(nodes) >= 96:
                 raise ValueError
             expr = apply(op.term, values[a], values[b]) if op else val(literal)
             nodes.append((op, a, b, literal))
@@ -531,6 +636,34 @@ def compose(ops, covers):
                 raise ValueError
             if z3.is_bv_value(e):
                 out = add(None, literal=e.as_long())
+            elif z3.is_app_of(e, z3.Z3_OP_ITE):
+                tree = priority(e)
+                if tree is not None:
+                    out = lower(tree)
+                else:
+                    test, yes, no = e.children()
+                    if (
+                        test.decl().kind() in (z3.Z3_OP_SLT, z3.Z3_OP_ULT)
+                        and yes.eq(val(1))
+                        and no.eq(val(0))
+                    ):
+                        op = match(z3.If(test.decl()(X, Y), val(1), val(0)), 2)
+                        if not op:
+                            raise ValueError
+                        out = add(op, lower(test.arg(0)), lower(test.arg(1)))
+                    else:
+                        if z3.is_not(test):
+                            test = test.arg(0)
+                            yes, no = no, yes
+                        if z3.is_distinct(test) and test.arg(1).eq(val(0)):
+                            bit = z3.If(z3.ULT(val(0), test.arg(0)), val(1), val(0))
+                        elif z3.is_eq(test) and test.arg(1).eq(val(0)):
+                            bit = z3.If(z3.ULT(test.arg(0), val(1)), val(1), val(0))
+                        else:
+                            raise ValueError
+                        out = lower(select(-bit, yes, no))
+            elif (fold := reduction(e)) is not None:
+                out = lower(fold)
             elif e.num_args() == 1:
                 child = e.arg(0)
                 if child.decl().kind() == z3.Z3_OP_EXTRACT:
@@ -558,6 +691,17 @@ def compose(ops, covers):
                         known[e] = out
                         return out
                 op = match(f(X, Y), 2)
+                if (
+                    not op
+                    and e.decl().kind() in (z3.Z3_OP_BSHL, z3.Z3_OP_BLSHR)
+                    and not z3.is_bv_value(right)
+                ):
+                    # Check whether the count can reach the IR's zero case.
+                    if not prove(z3.ULT(right, val(64)), z3.BoolVal(True)):
+                        valid = z3.If(z3.ULT(right, val(64)), val(1), val(0))
+                        out = lower(select(-valid, f(left, right & val(63)), val(0)))
+                        known[e] = out
+                        return out
                 if not op:
                     # Targets may ignore high count bits. Accept the guess
                     # only after checking the whole expression below.
@@ -722,6 +866,28 @@ def report(ops, inv, covers, recipes, path):
             )
 
 
+def with_fragments(source):
+    """Run the same C allocator offline for long, closed recipes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "input.h"
+        path.write_text(source)
+        exe = Path(tmp) / "fragments"
+        subprocess.run(
+            [
+                "cc",
+                "-std=c99",
+                f'-DDAG_INPUT="{path}"',
+                "tools/fm/dag_fragments.c",
+                "tools/fm/compile.c",
+                "tools/fm/records.c",
+                "-o",
+                exe,
+            ],
+            check=True,
+        )
+        return source + subprocess.check_output([exe], text=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv")
@@ -739,4 +905,7 @@ if __name__ == "__main__":
     fields = direct_fields(ops, covers)
     if args.csv:
         report(ops, inv, covers, recipes, args.csv)
-    header(ops, covers, recipes, fields)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        header(ops, covers, recipes, fields)
+    sys.stdout.write(with_fragments(buf.getvalue()))
