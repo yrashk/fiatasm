@@ -40,6 +40,7 @@ class Op:
     source: str
     inputs: tuple
     size: int
+    domain: int = 0
 
 
 def flag_pairs(arch):
@@ -144,7 +145,7 @@ def prove(a, b):
     return s.check() == z3.unsat
 
 
-def library(arch, inventory):
+def library(arch, inventory, values=VALUES):
     lib = means.Lib("lib/" + arch + ".fi")
     regs = {(c, i): n for n, (c, i) in lib.regs.items()}
     classes = {"reg"} | {k for k, v in lib.slices.items() if v[0] == "reg"}
@@ -176,7 +177,7 @@ def library(arch, inventory):
                 for t in m.pat
             )
 
-        for imm in VALUES if None in caps else [None]:
+        for imm in values if None in caps else [None]:
             try:
                 line = render(ids, imm)
                 expr = project(lib, line, m, 4, ids[0])
@@ -232,9 +233,82 @@ def source_regs(arch):
     return (8, 9, 10, 11) if arch == "x64" else REGS[arch]
 
 
+# Source encoding constraints only. Negative widths denote signed fields.
+# No target opcode or decomposition appears in this table.
+DOMAINS = {
+    "rv64": {
+        **dict.fromkeys("addi slti sltiu xori ori andi addiw".split(), -12),
+        **dict.fromkeys("slli srli srai".split(), 6),
+        **dict.fromkeys("slliw srliw sraiw".split(), 5),
+    },
+    "x64": {"imul": -32},
+}
+
+
+def families(ops):
+    """Keep the immediate symbolic before the usual binder folds constants."""
+    anchors = {o.key: o for o in ops}
+    for arch, domains in DOMAINS.items():
+        lib = means.Lib("lib/" + arch + ".fi")
+        for m in lib.meanings():
+            caps = [t for t in m.pat if t[0] == "cap"]
+            if m.head not in domains or [t[2] for t in caps] != ["reg", "reg", None]:
+                continue
+            prefix = f"{arch}.{m.head}.reg.reg."
+            base = anchors[prefix + "7"]
+            assert lib.find(base.source)[0] is m
+            dst, src, imm = [t[1] for t in caps]
+            # Straight-line assignments only. The two symbolic inputs take
+            # the places of the source register and the untyped capture.
+            env = {src: ("k", "x"), imm: ("k", "y")}
+            state = means.Smt(lib)
+
+            def bind(e):
+                if isinstance(e, list):
+                    return list(map(bind, e))
+                if not isinstance(e, tuple):
+                    return e
+                if e[0] == "v":
+                    return env[e[1]]
+                return tuple(map(bind, e))
+
+            for stmt in m.body:
+                assert stmt[0] == "set"
+                _, name, rhs = stmt
+                if name in FLAGS:
+                    continue
+                assert name == dst or name not in lib.regs
+                env[name] = ("k", state.eval(bind(rhs), 0, {}))
+            assert not state.undef_when
+            expr = state.term(env[dst][1])
+            term = z3.parse_smt2_string(f"(assert (= x {expr}))", decls={"x": X, "y": Y})[0].arg(1)
+            width = domains[m.head]
+            if width > 0:
+                term = apply(term, X, Y & val((1 << width) - 1))
+            for k in VALUES:
+                sample = anchors.get(prefix + str(k))
+                if sample:
+                    assert prove(apply(term, X, val(k)), sample.term)
+            yield Op(
+                prefix + "imm",
+                base.index,
+                arch,
+                2,
+                z3.simplify(term),
+                "",
+                b"",
+                False,
+                base.source.rsplit(" ", 1)[0] + " {}",
+                base.inputs,
+                base.size,
+                width,
+            )
+
+
 def discover():
     inv = []
     ops = sorted((o for a in ARCH for o in library(a, inv)), key=lambda o: o.key)
+    ops = sorted(ops + list(families(ops)), key=lambda o: o.key)
     assert len({o.key for o in ops}) == len(ops)
     for o in ops:
         inv[o.index][2] = "projected"
@@ -270,7 +344,7 @@ def signature(term):
     return tuple(eval_at(term, val(x), val(y)) for x, y in SAMPLES)
 
 
-def search(ops, target):
+def search(ops, target, extra):
     want = defaultdict(list)
     for op in ops:
         want[signature(op.term)].append(op)
@@ -286,7 +360,7 @@ def search(ops, target):
 
     # Only accumulator forms are components. Y survives both instructions.
     candidates = sorted(
-        (o for o in ops if o.arch == target and o.native), key=lambda o: (len(o.raw), o.key)
+        (o for o in ops + extra if o.arch == target and o.native), key=lambda o: (len(o.raw), o.key)
     )
     for o in candidates:
         admit(o.term, [o], 0)
@@ -311,13 +385,70 @@ def search(ops, target):
                 expr = apply(g.term, f.term, Y)
                 if eval_at(expr, a, b) in missing:
                     admit(expr, [f, g], 0)
+    # Grow a small grammar of unary compositions sharing a field.
+    # Try them on either side of a register operation. Filter by the
+    # first sample before building the symbolic term.
+    groups = defaultdict(list)
+    for op in candidates:
+        k = op.key.rsplit(".", 1)[-1]
+        if op.arity == 1 and k.isdigit() and int(k) >= 8:
+            groups[k].append(op)
+    binary = [o for o in candidates if o.arity == 2]
+    missing = {k[0] for k, v in want.items() if any(o.key not in found for o in v)}
+    seen = set()
+    for group in groups.values():
+        for g, h in itertools.product(group, repeat=2):
+            suffix = z3.simplify(apply(h.term, g.term, Y))
+            if suffix.eq(X) or suffix in seen:
+                continue
+            seen.add(suffix)
+            for f in binary:
+                for parts, expr in [
+                    ([f, g, h], apply(suffix, f.term, Y)),
+                    ([g, h, f], apply(f.term, suffix, Y)),
+                ]:
+                    if eval_at(expr, a, b) in missing:
+                        admit(expr, parts, 0)
+    # For unresolved fields, reuse discovered unary projections around
+    # a binary instruction. Restrict BOTH terms to the legal input domain.
+    pending = [o for o in ops if o.domain > 0 and o.key not in found]
+    if pending:
+        projections = {signature(X): (X, [])}
+        for op in ops:
+            if op.arity != 1 or op.key not in found:
+                continue
+            parts, flip = found[op.key]
+            if flip or len(parts) > 2:
+                continue
+            sig = signature(op.term)
+            if sig not in projections and prove(apply(op.term, op.term, Y), op.term):
+                projections[sig] = (op.term, parts)
+        for src in pending:
+            field = Y & val((1 << src.domain) - 1)
+            goal = signature(src.term)
+            choices = []
+            for before, left in projections.values():
+                for f in binary:
+                    mid = apply(f.term, before, field)
+                    sample = val(eval_at(mid, a, b))
+                    for after, right in projections.values():
+                        if eval_at(after, sample, b) != goal[0]:
+                            continue
+                        parts = left + [f] + right
+                        size = sum(len(p.raw) for p in parts)
+                        if size <= 24:
+                            choices.append((size, parts, apply(after, mid, Y)))
+            for _, parts, expr in sorted(choices, key=lambda c: c[0]):
+                if signature(expr) == goal and prove(expr, src.term):
+                    found[src.key] = (parts, 0)
+                    break
     return found
 
 
 def header(ops, covers):
     print("/* Generated by tools/function_dag.py. Indexed by source key, then target. */")
     for o in ops:
-        print('  {"%s", %d, {' % (o.key, o.arity))
+        print('  {"%s", %d, %d, {' % (o.key, 1 if o.domain else o.arity, o.domain))
         for table in covers:
             if o.key not in table:
                 print("    {0,0,0,{0}},")
@@ -399,7 +530,14 @@ if __name__ == "__main__":
     parser.add_argument("--csv")
     args = parser.parse_args()
     ops, inv = discover()
-    covers = [search(ops, a) for a in ARCH]
+    covers = []
+    for a in ARCH:
+        extra = [
+            o
+            for o in library(a, [], [2, 3, 8, 16, 48, 56])
+            if o.native and o.arity == 1 and o.key.rsplit(".", 1)[-1].isdigit()
+        ]
+        covers.append(search(ops, a, extra))
     if args.csv:
         report(ops, inv, covers, args.csv)
     header(ops, covers)

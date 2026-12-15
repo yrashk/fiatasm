@@ -15,6 +15,9 @@ typedef struct {
 int fp_dag_find(const char *key);
 const char *fp_dag_name(int op);
 int fp_dag_arity(int op);
+/* Nonzero for a unary .imm family. Set literal to the sign- or
+ * zero-extended field. Negative widths are signed, positive unsigned. */
+int fp_dag_domain(int op);
 int fp_dag_steps(int op, enum fp_target target);
 size_t fp_dag_emit(const fp_dag_node *nodes, size_t count, enum fp_target target,
                    unsigned char *out, size_t capacity);

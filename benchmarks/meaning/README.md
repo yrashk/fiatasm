@@ -10,6 +10,73 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R28. Late-bound integer fields
+
+R28 kept the [R27 inventory](#r27-register-result-graphs) and its 471
+fixed bindings. A form counts once if the same binding works on all
+three targets. The new [parameterized keys](../../docs/FUNCTIONS.md#late-bound-immediates)
+are excluded from these counts.
+
+| Portable results | R27 | R28 |
+|---|---:|---:|
+| Fixed bindings | 197 / 471 | 226 / 471 |
+| Extracted forms | 98 / 231 | 126 / 231 |
+| Integer inventory | 98 / 937 | 126 / 937 |
+
+All 197 portable bindings still compile. The deeper search found 28
+more forms, including RV64 word arithmetic and x64 partial-register
+extensions. The graph covers 54.5% of the extracted forms and 13.4%
+of the integer inventory. A result on any one target exists for 187
+forms. These counts describe register values only.
+
+All 14 selected immediate families compile on all three targets. The
+first search missed three RV64 word shifts on x64 and AArch64. Treating
+a five-bit count as a full register allowed the solver to choose 32,
+which the source encoding excludes. Restricting both expressions to
+the field and composing previously proved results recovered all three.
+
+For example, the search implemented RV64 `srliw` on AArch64 by clearing
+the upper word, shifting right and sign extending the low word. It chose
+an arithmetic shift. The first two instructions guarantee a clear sign
+bit, so that choice works even for a logical source shift. Here `x10`
+holds the count.
+
+```text
+lsl x9, x9, 32
+lsr x9, x9, 32
+asrv x9, x9, x10
+lsl x9, x9, 32
+asr x9, x9, 32
+```
+
+One local offline run took 142 seconds and generated an 82,762-byte
+header. The source field widths and target profiles are manual.
+Operand order and instruction sequences come from search. No solver
+runs during emission.
+
+The table uses the R27 warm C harness. Run the same benchmark with
+`imm` as its argument to replace four nodes with late-bound fields.
+Times are medians in nanoseconds for eight nodes. They include allocation
+and emission. The lookup columns resolve the eight names on each call.
+Input construction, text parsing, startup and execution are excluded.
+
+| Target | Fixed IDs | Fixed lookup | Mixed IDs | Mixed lookup | Mixed bytes |
+|---|---:|---:|---:|---:|---:|
+| x64 | 265 | 669 | 275 | 765 | 90 |
+| AArch64 | 289 | 740 | 248 | 688 | 104 |
+| RV64IM | 298 | 746 | 280 | 693 | 96 |
+
+With concurrent regeneration and site checks, ID medians ranged from
+292 to 377 ns. Name resolution brought the slowest median to 1,071 ns.
+Resolve names once when compiling many graphs.
+
+The execution check ran 7,696 x64, 6,160 AArch64 and 6,848 RV64IM
+comparisons against the Fiat VM. It sampled boundary and interior
+values for each family and rejected values immediately outside each
+range. The equivalence checks apply to register results. Constant
+materialization, register allocation and binary encodings still rely on
+execution tests. We did not measure runtime against LLVM in this round.
+
 ## R27. Register result graphs
 
 [Graph syntax, C interface and proof limits](../../docs/FUNCTIONS.md#compiling-register-results-across-isas).

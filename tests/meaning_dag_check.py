@@ -1,6 +1,7 @@
 """Compile every advertised projection and execute on native Linux or QEMU."""
 
 import ctypes as c
+from dataclasses import replace
 import platform
 import random
 import shutil
@@ -28,8 +29,17 @@ assert len(rows) == len(ops)
 entries = {}
 for i, (row, op) in enumerate(zip(rows, ops), 1):
     name, arity, *steps = row.split()
-    assert name == op.key and int(arity) == op.arity and backend.fp_dag_find(name.encode()) == i
+    assert (
+        name == op.key
+        and int(arity) == (1 if op.domain else op.arity)
+        and backend.fp_dag_find(name.encode()) == i
+    )
+    assert backend.fp_dag_domain(i) == op.domain
     entries[name] = (i, list(map(int, steps)))
+# Keep the fixed inventory separate from the added parameterized keys.
+portable = [o for o in ops if all(entries[o.key][1])]
+assert len({o.index for o in portable if not o.domain}) >= 126
+assert sum(bool(o.domain) for o in portable) >= 14
 libs = {a: means.Lib(f"lib/{a}.fi") for a in ARCH}
 mask = (1 << 64) - 1
 rng = random.Random(27)
@@ -58,7 +68,22 @@ def reference(op, x, y):
 
 
 def check(idx, arch, cpu, d):
-    pool = [o for o in ops if entries[o.key][1][idx]]
+    pool = []
+    bound = []
+    for o in ops:
+        if not entries[o.key][1][idx]:
+            continue
+        if not o.domain:
+            pool.append(o)
+            continue
+        lo = -(1 << (-o.domain - 1)) if o.domain < 0 else 0
+        hi = lo + (1 << abs(o.domain)) - 1
+        for k in (lo - 1, hi + 1):
+            bad = Node(entries[o.key][0], 0, 0, k)
+            assert not emit(c.byref(bad), 1, idx, c.create_string_buffer(4160), 4160)
+        for k in sorted({lo, lo + 1, 0, 13, hi - 1, hi, rng.randint(lo, hi)}):
+            bound.append(replace(o, arity=1, source=o.source.format(k)))
+    assert len(bound) >= 50
     assert pool
     target = ("x64", "a64", "rv64im")[idx]
     # These gates would fail if cross-ISA search degenerated to direct forms.
@@ -73,6 +98,10 @@ def check(idx, arch, cpu, d):
         "rv64.add.reg.reg.reg 0 3",
         "rv64.add.reg.reg.reg 0",
         "unknown 1",
+        "rv64.addi.reg.reg.imm 0",
+        "rv64.addi.reg.reg.imm 0 -2049",
+        "rv64.addi.reg.reg.imm 0 2048",
+        "rv64.slli.reg.reg.imm 0 64",
         "const 1\n" * 65,
         "rv64.cpop.reg.reg 0",
     ]:
@@ -80,6 +109,8 @@ def check(idx, arch, cpu, d):
         failed = sp.run(cli, capture_output=True)
         assert failed.returncode == 1 and not failed.stdout
     tests = [[(o, 0, 1)] for o in pool]
+    tests.extend([(o, 0, 1)] for o in bound)
+    pool += bound
     # Keep more than four values live, then use all of them. Shared inputs
     # and nontrivial constants exercise register reuse and stack addressing.
     add = next(o for o in pool if o.key == "rv64.add.reg.reg.reg")
@@ -100,16 +131,26 @@ def check(idx, arch, cpu, d):
         assert not emit(c.byref(bad), 1, idx, code, len(code))
     for j, program in enumerate(tests):
         nodes = (Node * len(program))(
-            *(Node(entries[o.key][0], a, b) if o else Node(0, 0, 0, a) for o, a, b in program)
+            *(
+                (
+                    Node(entries[o.key][0], a, b, int(o.source.split()[-1]) if o.domain else 0)
+                    if o
+                    else Node(0, 0, 0, a)
+                )
+                for o, a, b in program
+            )
         )
         n = emit(nodes, len(nodes), idx, code, len(code))
         assert 0 < n <= len(code)
         raw = code.raw[:n]
-        if j >= len(pool):
+        if j >= len(pool) - len(bound):
             path.write_text(
                 "".join(
                     (
-                        f"{o.key} {a}" + (f" {b}" if o.arity == 2 else "") + "\n"
+                        f"{o.key} {a}"
+                        + (f" {o.source.split()[-1]}" if o.domain else "")
+                        + (f" {b}" if o.arity == 2 else "")
+                        + "\n"
                         if o
                         else f"const {a}\n"
                     )

@@ -663,6 +663,36 @@ to zero. `fp_dag_emit` takes an array in definition order, a target
 and a separate buffer of at least `FP_DAG_BYTES`. It returns the number
 of bytes written or zero on failure. IDs are local to a build.
 
+### Late-bound immediates
+
+A key ending in `.imm` takes one value number and one literal.
+For example, [immediate.dag](../examples/meaning/immediate.dag) uses a
+negative offset, an integer multiplier and a word shift.
+
+```text
+rv64.addi.reg.reg.imm 0 -1234
+x64.imul.reg.reg.imm 3 0x12345
+rv64.srliw.reg.reg.imm 4 13
+rv64.add.reg.reg.reg 3 5
+```
+
+In C, set `a` to the input number, `b` to zero and `literal` to the
+64-bit value. `fp_dag_domain(id)` gives the field width, negative for
+a signed field and zero for an ordinary key. Sign extend signed values.
+The CLI accepts decimal and hexadecimal values, including a leading
+minus for signed fields. Both interfaces reject out-of-range values.
+
+| Source family | Range |
+|---|---|
+| RV64 addi, slti, sltiu, xori, ori, andi, addiw | −2048 to 2047 |
+| RV64 slli, srli, srai | 0 to 63 |
+| RV64 slliw, srliw, sraiw | 0 to 31 |
+| x64 imul | −2147483648 to 2147483647 |
+
+The emitter loads the constant into a scratch register. The reported
+sequence length excludes that load. Fixed numeric keys can still use
+shorter immediate encodings.
+
 The graph uses the same ABI helpers as the function compiler. Its
 input is separate from the structured function grammar. It discards
 condition flags at each node boundary. It cannot represent traps,
@@ -687,6 +717,16 @@ or an unsatisfiable disequality in Z3. Unknown rejects the candidate.
 Fiat probes supply the bytes. The local proofs rely on the library
 meanings. They do not establish encoder correctness, correctness of
 register allocation or equivalence of a whole machine-code function.
+
+For the listed families the generator reads the assignment expressions
+before constant folding. It treats the immediate as a second symbolic
+input and checks the result against ordinary bindings at sampled values.
+The source ranges come from the encoding rules and are recorded by hand.
+The search can compose two operations with the same immediate before or
+after a register operation. For narrow fields it also tries previously
+verified unary results on both sides of a register operation and checks
+the composition across the legal field. It never inserts sampled values
+as assumptions in the equivalence check.
 
 The target instruction profiles, graph shape limits, scratch convention
 and immediate sample are explicit policy in the generator. No solver

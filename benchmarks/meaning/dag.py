@@ -36,13 +36,18 @@ counts = defaultdict(list)
 for op, line in zip(ops, lines, strict=True):
     key, arity, *steps = line.split()
     assert key == op.key
+    if op.domain:
+        counts["parameterized"].append(op)
+        if all(map(int, steps)):
+            counts["portable families"].append(op)
+        continue
     hit = any(prove(op.term, expr) for expr in baseline[signature(op.term)])
     all_three = all(map(int, steps))
     counts["R26 single expression" if hit else "outside sample"].append(op)
     if all_three:
-        counts["R27 all targets"].append(op)
+        counts["fixed all targets"].append(op)
     if all_three and not hit:
-        counts["R27 additional"].append(op)
+        counts["fixed additional"].append(op)
     if all_three or hit:
         counts["union"].append(op)
 print(len(inv), "source forms", len(ops), "source instances")

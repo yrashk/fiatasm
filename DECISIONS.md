@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Bind immediate fields at emission](docs/FUNCTIONS.md#late-bound-immediates) (#150). Sampling missed valid constants and a table per value would grow with the field range. Prove a register sequence once, then validate the field and load the constant at emission. Revisit direct field packing when we can verify the target encoder over the same domain.
+
 - 2026-12-15. [Index register results by the source ISA pattern](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150). This keeps the source vocabulary tied to the loaded libraries and lets a graph use operations from different ISAs. Keep this narrow value contract separate from the architectural frame and the structured language. Revisit once the selector can represent multiple outputs and explicit flag dependencies.
 
 - 2026-12-15. [Lower host trees into the function IR](docs/MEANING_API.md#direct-machine-code) (#150). Share final analysis, allocation and emission with the text path. A separate typed frontend avoids tokenization and keeps text parsing available as an independent test oracle. Bindings exchange bounded records to keep native structure layouts private. Revisit the record transport if profiling points to conversion costs in a production caller.

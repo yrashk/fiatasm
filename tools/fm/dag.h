@@ -5,7 +5,7 @@ typedef struct {
 } DagCover;
 static const struct {
   const char *name;
-  int arity;
+  int arity, domain;
   DagCover cover[3];
 } dag_ops[] = {
 #include "function_dag.h"
@@ -39,6 +39,14 @@ int fp_dag_arity(int op) {
     return 0;
   return op > 0 && op <= DAG_COUNT ? dag_ops[op - 1].arity : -1;
 }
+int fp_dag_domain(int op) { return op > 0 && op <= DAG_COUNT ? dag_ops[op - 1].domain : 0; }
+static int dag_fits(int domain, uint64_t bits) {
+  if (domain < 0) {
+    domain = -domain;
+    bits += UINT64_C(1) << (domain - 1);
+  }
+  return bits < (UINT64_C(1) << domain);
+}
 int fp_dag_steps(int op, enum fp_target t) {
   if ((unsigned)t > FP_RV64IM || op < 1 || op > DAG_COUNT)
     return 0;
@@ -64,12 +72,15 @@ size_t fp_dag_emit(const fp_dag_node *nodes, size_t count, enum fp_target target
   int spills = 0, n = (int)count;
   for (int i = 0; i < n; i++) {
     fp_dag_node v = nodes[i];
-    int arity = fp_dag_arity(v.op);
-    if (arity < 0 || (arity && (!fp_dag_steps(v.op, target) || v.a >= (unsigned)i + 3)) ||
-        (arity == 2 && v.b >= (unsigned)i + 3))
+    if (!v.op)
+      continue;
+    if (v.op < 1 || v.op > DAG_COUNT)
       return 0;
-    if (arity)
-      last[v.a] = i + 1;
+    int arity = dag_ops[v.op - 1].arity, domain = dag_ops[v.op - 1].domain;
+    if (!dag_ops[v.op - 1].cover[target].steps || v.a >= (unsigned)i + 3 ||
+        (arity == 2 && v.b >= (unsigned)i + 3) || (domain && !dag_fits(domain, v.literal)))
+      return 0;
+    last[v.a] = i + 1;
     if (arity == 2)
       last[v.b] = i + 1;
   }
@@ -104,9 +115,15 @@ size_t fp_dag_emit(const fp_dag_node *nodes, size_t count, enum fp_target target
         unsigned rhs = c->flip ? v.a : v.b;
         dag_get(&e, rhs == (unsigned)i + 2 && i ? r[0] : home_id[rhs], r[1]);
       }
-      unsigned lhs = c->flip ? v.b : v.a;
-      if (!i || lhs != (unsigned)i + 2)
-        dag_get(&e, home_id[lhs], r[0]);
+      if (dag_ops[v.op - 1].domain) {
+        /* A flipped constant would destroy a forwarded input. Move first. */
+        dag_get(&e, i && v.a == (unsigned)i + 2 ? r[0] : home_id[v.a], r[c->flip]);
+        literal(&e, r[1 - c->flip], v.literal);
+      } else {
+        unsigned lhs = c->flip ? v.b : v.a;
+        if (!i || lhs != (unsigned)i + 2)
+          dag_get(&e, home_id[lhs], r[0]);
+      }
       memcpy(e.p, c->data, c->length);
       e.p += c->length;
     }
@@ -129,6 +146,15 @@ static int dag_num(const char *arg, uint64_t *value) {
     return 0;
   *value = v.n;
   return 1;
+}
+static int dag_immediate(int domain, const char *arg, uint64_t *value) {
+  if (domain < 0 && arg && arg[0] == '-') {
+    if (!dag_num(arg + 1, value) || *value > (UINT64_C(1) << (-domain - 1)))
+      return 0;
+    *value = 0 - *value;
+  } else if (!dag_num(arg, value))
+    return 0;
+  return dag_fits(domain, *value);
 }
 int fm_dag_main(int argc, char **argv) {
   if (argc == 1 && !strcmp(*argv, "--list")) {
@@ -173,12 +199,14 @@ int fm_dag_main(int argc, char **argv) {
     if (!name)
       continue;
     int op = fp_dag_find(name), arity = fp_dag_arity(op);
-    uint64_t a, b = 0;
+    uint64_t a, b = 0, imm = 0;
+    int domain = fp_dag_domain(op);
     if (n == FP_DAG_MAX || arity < 0 || !dag_num(strtok(NULL, ws), &a) ||
-        (arity == 2 && !dag_num(strtok(NULL, ws), &b)) || strtok(NULL, ws) ||
+        (arity == 2 && !dag_num(strtok(NULL, ws), &b)) ||
+        (domain && !dag_immediate(domain, strtok(NULL, ws), &imm)) || strtok(NULL, ws) ||
         (arity && (a >= (unsigned)n + 3 || b >= (unsigned)n + 3 || !fp_dag_steps(op, target))))
       goto bad;
-    nodes[n++] = (fp_dag_node){op, (unsigned)a, (unsigned)b, a};
+    nodes[n++] = (fp_dag_node){op, (unsigned)a, (unsigned)b, domain ? imm : a};
   }
   if (ferror(f) || !n)
     goto bad;
