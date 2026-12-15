@@ -2367,3 +2367,88 @@ the transfers. An experimental latch checked the first exit before
 updating the counter and reused the update's zero flag. It removed
 838,148 more instructions from the region but took 1,580.059 µs
 on zlib in the repeat. R43 omits that change.
+
+## R44 caller bounds and spill costs
+
+Use R43 (`94f6e8d`) as `--previous build/llvm-object43` in the
+[R39 command](#r39-memory-operands) with the default memory contract.
+The execution suite now checks eight [inferred parameter bounds](../../docs/LLVM.md#infer-bounds-from-callers)
+on each target. The compiler widens a scan through two direct calls
+and a constant displacement, plus a scan with call-site attributes.
+A second caller guaranteeing only one byte prevents widening against
+that input. A protected page follows its last readable byte. Separate
+tests cover an intervening call and an escaping function address.
+
+Neither call to zlib's `longest_match` supplies a window extent.
+They pass a state pointer and an integer. The callee loads the window
+pointer from the state. Even an extent on the state would leave
+the window's size unknown. The compiler retains the scalar scan.
+
+### R44 paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R43 batch ms | R44 batch ms | R43 text bytes | R44 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 67.7 | 66.6 | 101,875 / 107,996 | 101,875 / 107,996 | 74,920 / 54,718 |
+| AArch64 | 58.0 | 62.1 | 83,800 / 90,752 | 83,800 / 90,752 | 58,428 / 51,696 |
+| RV64 | 64.2 | 75.0 | 128,388 / 114,660 | 128,388 / 114,660 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R43 | R44 | Clang | R44 / R43 | R44 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 68.734 | 61.359 | 45.281 | 0.893× | 1.355× |
+| x86-64 | zlib | 1446.188 | 1435.672 | 1287.156 | 0.993× | 1.115× |
+| AArch64 (QEMU) | lz4 | 677.25 | 542.625 | 349.25 | 0.801× | 1.554× |
+| AArch64 (QEMU) | zlib | 8641.625 | 8594.25 | 7308.0 | 0.995× | 1.176× |
+| RV64 (QEMU) | lz4 | 617.125 | 502.5 | 447.375 | 0.814× | 1.123× |
+| RV64 (QEMU) | zlib | 9244.125 | 9940.375 | 4446.25 | 1.075× | 2.236× |
+
+The 14-module batches stayed under 100 ms including startup, verification
+and file I/O. The C frontend and linker ran separately. All 42 objects
+matched individual compilation byte for byte. The upstream checks and
+serialized streams agreed with Clang. The three targets reported zero
+inherited bounds on this corpus. The new positive cases come from the
+execution suite. The x86-64 allocator rebuilt one address in deflate.
+Cross-target timings measure emulation only.
+
+### Spill placement and address reuse
+
+The first experiment added a downstream latency bonus to the priority
+of every live range in x86-64 loops. In a CPU 2 run of nine trials of
+256 round trips each, the bonus took 56.695 µs for LZ4 and 1,502.031 µs
+for zlib. Using [dependency costs](../../docs/LLVM.md#price-dependencies-before-spilling)
+only to choose between XMM and stack homes took 54.418 and 1,479.910
+µs in the same run. R44 keeps the original GPR priorities.
+
+Repeat that protocol with the final compiler and an intermediate build
+with only the spill policy changed. Alternate forward and reverse
+order. Medians below are µs per round trip. The release compiler
+reproduced the measured R44 binary byte for byte.
+
+| Codec | R42 | R43 | Spill policy only | R44 | Clang | R44 / Clang |
+|---|---:|---:|---:|---:|---:|---:|
+| LZ4 | 58.641 | 53.961 | 54.281 | 62.758 | 46.062 | 1.362× |
+| zlib | 1,449.371 | 1,513.609 | 1,477.664 | 1,452.852 | 1,260.289 | 1.153× |
+
+Native zlib took 4.0% less time than R43 here and 0.7% less in the
+short run. The pinned median was within 0.3% of R42. The LZ4 object
+was byte-identical to R43 and its timing changed direction across
+runs. The data do not establish a speedup for LZ4. Both codecs missed
+the 1.10× target.
+
+In the [R40 trace](#r40-loop-allocation-and-layout), the hottest
+backward edge in `longest_match` was taken 277,532 times in each build.
+R44 moved two address inputs back to the stack. A third input was a
+constant offset from a still-live GPR. Rebuilding it with LEA at the
+join replaced 106,736 XMM transfers. A one-byte alignment NOP executed
+on those same entries. This experiment does not isolate hardware
+transfer latency.
+
+| Build | Instructions | Stack accesses | Register moves including MOVQ |
+|---|---:|---:|---:|
+| R43 | 17,751,496 | 667,352 | 2,099,096 |
+| Spill policy only | 17,751,496 | 1,227,970 | 1,538,478 |
+| R44 | 17,858,232 | 1,227,970 | 1,431,742 |

@@ -358,6 +358,38 @@ instruction. The x86-64 emitter can also compare a canonical stack
 value directly with a register on either side of an unsigned or equality
 test. Signed comparisons keep the existing sign extension.
 
+### Price dependencies before spilling
+
+The offline generator binds two pairs of x86-64 moves from
+`lib/x64.fi`. It symbolically executes a store followed by a load
+and a GPR-to-XMM transfer followed by its inverse. Z3 checks each
+pair recovers every input bit with the allocated slot or XMM register
+reserved. The generated table uses the corresponding `@cost` weights.
+The stack pair costs 1 + 5 and the XMM pair costs 1 + 2. These weights
+describe a model. Actual transfer latency varies with the processor.
+
+After ordinary GPR allocation, eligible x86-64 leaf functions with
+spills get one backward walk per loop block. Loads and conditional
+branches seed a score. Propagate the largest downstream cost through
+SSA operands, charging representative ALU and indexed address costs.
+Calls and phis end a chain. This bounded heuristic can miss dependencies
+across blocks. It does not attempt instruction scheduling.
+
+Keep a candidate on the stack when its XMM round trip plus that score
+reaches the stack round-trip cost. An independent reload may overlap
+other work. Existing folded memory operands and preheader reloads
+keep their original homes.
+
+A remaining candidate can be a single-use constant address feeding a
+loop phi. The generator lifts two LEA displacements to a symbolic
+operand and proves the resulting base-plus-offset formula. Recompute
+the address on the incoming edge when the displacement fits signed
+32 bits and LEA costs less than both transfers together. Both base
+and destination need GPRs. The base must be live across the join so
+parallel copies cannot overwrite it. The emitter omits the original
+calculation. The [R44 benchmark](../benchmarks/meaning/README.md#r44-caller-bounds-and-spill-costs)
+also measures a policy that changed GPR priorities.
+
 ## Decompose loop tests
 
 `tools/llvm_strength.py` reads the LLVM select, comparison and arithmetic
@@ -412,6 +444,29 @@ and a single incoming edge with no phis at each skipped destination.
 By default both arguments need `dereferenceable(N)` at function entry
 covering the entire word including any offset. RV64 checks natural
 alignment before issuing the loads.
+
+### Infer bounds from callers
+
+Before rewriting any function, the ELF compiler considers each
+pointer parameter of a private or internal definition. Every use of
+the function must be a direct call through the same function type.
+An address stored in a global, for example, disqualifies the function.
+
+A call can supply its own `dereferenceable(N)` guarantee. At the first
+call in the entry block, the compiler can also use a static alloca or
+an argument with a known extent. It subtracts one nonnegative constant
+GEP displacement after checking that it fits. An earlier call, even a
+lifetime intrinsic, blocks propagation from entry. A pointer loaded
+from a structure needs separate evidence about the pointee.
+
+The compiler takes the minimum across sites, keeping any stronger
+guarantee in the definition. It publishes changes simultaneously in
+up to four rounds, so module order cannot affect the depth limit.
+Unknown bounds contribute zero. The `inherited bounds` counter counts
+strengthened parameters. A scan still needs proof for both inputs.
+For example, a caller can supply 28 bytes on the first side and 25
+on the second. A helper advancing the first pointer by three leaves
+25 bytes on both sides for the next callee.
 
 ### Bound a loop scan
 

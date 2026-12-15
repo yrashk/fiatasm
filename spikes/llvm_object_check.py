@@ -557,6 +557,52 @@ def scan_ir(name, count, proof="", loop=False, effect=False):
     return "\n".join(out + ["}", ""])
 
 
+# Interprocedural scans have no extent annotations of their own.
+def private_scan(name, loop=False):
+    return scan_ir(name, 8, loop=loop).replace("define i64", "define internal i64")
+
+
+IR += (
+    private_scan("via", True)
+    + private_scan("mixed")
+    + private_scan("aftercall")
+    + private_scan("onsite")
+    + private_scan("escaped")
+)
+IR += """
+@escape = global ptr @escaped
+define i64 @escape_caller(ptr dereferenceable(8) %a, ptr dereferenceable(8) %b) {
+  %v = call i64 @escaped(ptr %a, ptr %b)
+  ret i64 %v
+}
+define internal i64 @relay(ptr %a, ptr %b) {
+  %start = getelementptr i8, ptr %a, i64 3
+  %v = call i64 @via(ptr %start, ptr %b)
+  ret i64 %v
+}
+define i64 @caller(ptr dereferenceable(28) %a, ptr dereferenceable(25) %b) {
+  %v = call i64 @relay(ptr %a, ptr %b)
+  ret i64 %v
+}
+define i64 @longcaller(ptr dereferenceable(8) %a, ptr dereferenceable(8) %b) {
+  %v = call i64 @mixed(ptr %a, ptr %b)
+  ret i64 %v
+}
+define i64 @shortcaller(ptr dereferenceable(8) %a, ptr dereferenceable(1) %b) {
+  %v = call i64 @mixed(ptr %a, ptr %b)
+  ret i64 %v
+}
+define i64 @invalidated(ptr dereferenceable(8) %a, ptr dereferenceable(8) %b) {
+  %ignore = call i64 @barrier(i64 0)
+  %v = call i64 @aftercall(ptr %a, ptr %b)
+  ret i64 %v
+}
+define i64 @site(ptr %a, ptr %b) {
+  %v = call i64 @onsite(ptr dereferenceable(8) %a, ptr dereferenceable(8) %b)
+  ret i64 %v
+}
+"""
+
 for length in (2, 4, 7, 8):
     IR += scan_ir(f"safe{length}", length, "dereferenceable(8)")
 IR += scan_ir("bounded", 8) + scan_ir("writes", 8, "dereferenceable(8)", effect=True)
@@ -585,6 +631,56 @@ IR += bounded_loop.replace("@proved", "@shorter").replace(
 )
 IR += bounded_loop.replace("@proved", "@wrapscan").replace("[0,%entry]", "[-8,%entry]")
 IR += bounded_loop.replace("@proved", "@skew").replace("ptr %b, i64 8", "ptr %b, i64 9")
+# Pressure at a join. Pointers start at constant offsets, while their
+# common base must remain available in the loop.
+IR += """define i64 @addresses(ptr %input) {
+entry:
+  br label %pre
+pre:
+  %base = phi ptr [%input,%entry]
+"""
+for j in range(18):
+    IR += f"%start{j} = getelementptr i8, ptr %base, i64 {j-9}\n"
+IR += "br label %loop\nloop:\n%i = phi i64 [0,%pre],[%next,%loop]\n"
+for j in range(18):
+    IR += f"%p{j} = phi ptr [%start{j},%pre],[%base,%loop]\n"
+IR += "%s0 = phi i64 [0,%pre],[%s18,%loop]\n"
+for j in range(18):
+    IR += f"""%x{j} = load i8, ptr %p{j}
+%y{j} = zext i8 %x{j} to i64
+%s{j+1} = add i64 %s{j}, %y{j}
+"""
+IR += """%next = add i64 %i, 1
+%more = icmp ult i64 %next, 2
+br i1 %more, label %loop, label %exit
+exit:
+ret i64 %s18
+}
+"""
+
+# Spilled inputs feeding dependent reads must not add to bank's 16
+# XMM homes. A write keeps the reads inside the loop.
+IR += "define i64 @loads(" + ", ".join(f"ptr %p{j}" for j in range(18)) + """) {
+entry:
+br label %loop
+loop:
+%i = phi i64 [0,%entry],[%next,%loop]
+%s0 = phi i64 [0,%entry],[%s18,%loop]
+"""
+for j in range(18):
+    IR += f"""%x{j} = load i8, ptr %p{j}
+%y{j} = zext i8 %x{j} to i64
+%s{j+1} = add i64 %s{j}, %y{j}
+"""
+IR += """store i8 0, ptr %p0
+%next = add i64 %i, 1
+%more = icmp ult i64 %next, 2
+br i1 %more, label %loop, label %exit
+exit:
+ret i64 %s18
+}
+"""
+
 # More invariant inputs than GPRs. Force high XMM encodings and check
 # every reloaded value through a loop-carried sum.
 IR += f"""
@@ -640,6 +736,9 @@ typedef unsigned char B;
 extern U safe2(B*,B*),safe4(B*,B*),safe7(B*,B*),safe8(B*,B*);
 extern U bounded(B*,B*), writes(B*,B*), scanloop(B*,B*), scanptr(B*,B*);
 extern U localbuf(B*), proved(B*,B*), dynamic(B*,B*,U), shorter(B*,B*);
+extern U caller(B*,B*), longcaller(B*,B*), shortcaller(B*,B*), invalidated(B*,B*), site(B*,B*);
+extern U addresses(B*);
+extern U loads(B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*,B*);
 static B pages[131072] __attribute__((aligned(65536)));
 int main(void) {
 #ifdef __x86_64__
@@ -649,6 +748,9 @@ int main(void) {
 #endif
   if(invoke(protect,(long)(pages+65536),65536,0))return 30;
   B *p=pages, *q=pages+128;
+  for(int j=0;j<18;j++)p[j]=j+1;
+  if(addresses(p+9)!=351)return 44;
+  if(loads(p+0,p+1,p+2,p+3,p+4,p+5,p+6,p+7,p+8,p+9,p+10,p+11,p+12,p+13,p+14,p+15,p+16,p+17)!=341)return 45;
   for(int offset=0;offset<8;offset++){
     for(int j=0;j<=24;j++){
       for(int k=0;k<32;k++) p[k]=q[k]=k+1;
@@ -667,6 +769,12 @@ int main(void) {
       if(scanloop(p+offset,q+offset)!=(j<1?23:j-1))return 32;
     }
   }
+  for(int j=1;j<=25;j++){
+    for(int k=0;k<26;k++)p[k+3]=q[k]=k;
+    q[j]^=128;
+    if(caller(p,q)!=(j<25?j-1:23) || site(p+3,q)!=(j<8?j:8) ||
+       invalidated(p+3,q)!=(j<8?j:8) || longcaller(p+3,q)!=(j<8?j:8))return 42;
+  }
   if(localbuf(p)!=0)return 41;
   B *last=pages+65536-18;
   for(int k=0;k<18;k++)last[k]=p[k];
@@ -677,6 +785,7 @@ int main(void) {
     B *edge=pages+65536-j;
     for(int k=0;k<j;k++) edge[k]=q[k]=k;
     edge[j-1]^=1;
+    if(shortcaller(q,edge)!=j-1)return 43;
     if(bounded(edge,q)!=j-1 || bounded(q,edge)!=j-1 ||
        scanloop(edge-1,q-1)!=j-1)return 34;
   }
@@ -722,10 +831,12 @@ def check(cpu, root):
                 for kind in ("load ops", "spill ops", "promotions", "residues", "vector homes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 assert " 16 vector homes" in result.stderr, result.stderr
+                assert re.search(r"[1-9]\d* rebuilt addresses", result.stderr), result.stderr
                 assert re.search(r"[1-9]\d* memory compares", result.stderr), result.stderr
             if cpu != "riscv64":
                 assert re.search(r"[1-9]\d* indexed", result.stderr), result.stderr
-            assert " 7 wide, 0 guarded, 3 scan latches" in result.stderr, result.stderr
+            assert " 9 wide, 0 guarded, 4 scan latches" in result.stderr, result.stderr
+            assert " 8 inherited bounds" in result.stderr, result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)
@@ -758,7 +869,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
     report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
-    assert " 13 wide, 6 guarded, 7 scan latches" in report, report
+    assert " 18 wide, 9 guarded, 8 scan latches" in report, report
     if cpu == "x86_64":
         assert "1 first differences" in report, report
     sp.check_call(

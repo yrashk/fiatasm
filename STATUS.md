@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R44 caller bounds](docs/LLVM.md#infer-bounds-from-callers) (#150) propagates readable extents to local helpers for up to four call edges. The x86-64 allocator scores dependencies before choosing XMM or stack storage. [Results](benchmarks/meaning/README.md#r44-caller-bounds-and-spill-costs) include the GPR priority experiment.
+
 [R43 loop bounds and register pressure](docs/LLVM.md#bound-a-loop-scan) (#150) checks both pointer recurrences against known extents. On x86-64 the allocator can keep invariant spills in spare XMM registers and compare stack operands directly. [Codec measurements](benchmarks/meaning/README.md#r43-loop-bounds-and-register-pressure) cover the default contract.
 
 [R42 wide comparisons](docs/LLVM.md#compare-byte-sequences) (#150) uses generated word tests for bounded byte sequences and reuses x86-64 mismatch arithmetic. Widening loops without object bounds requires the explicit `--page-reads` memory contract. [Codec results](benchmarks/meaning/README.md#r42-wide-comparisons) separate the two modes.

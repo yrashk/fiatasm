@@ -196,7 +196,8 @@ struct Emitter : Native {
   DenseMap<V, int> slot;
   bool hasCalls = false;
   int vectorBase = 0;
-  unsigned vectorSpills = 0;
+  unsigned vectorSpills = 0, rebuilt = 0;
+  DenseMap<V, std::pair<int, int>> rebuild;
   int location(V v) const {
     auto it = slot.find(v);
     require(it != slot.end(), "missing allocation");
@@ -1127,6 +1128,8 @@ struct Emitter : Native {
         recipe(key);
       }
     } else if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
+      if (rebuild.contains(g))
+        return;
 #if LLVM_VERSION_MAJOR >= 23
       SmallMapVector<Value *, APInt, 4> terms;
 #else
@@ -1322,6 +1325,37 @@ struct Emitter : Native {
     }
     if (size > pos)
       init.append(size - pos, 0);
+  }
+  DenseMap<V, unsigned> dependencyCosts(Function &f) {
+    // Propagate latency from dependent reads and branch conditions
+    // through the scalar SSA operands. Stop at loop boundaries and phis.
+    DenseMap<V, unsigned> delay;
+    for (auto &bb : f) {
+      if (!loopFor(&bb))
+        continue;
+      for (auto &i : reverse(bb)) {
+        unsigned path = delay.lookup(&i);
+        if (isa<PHINode>(i) || isa<CallBase>(i))
+          continue;
+        if (isa<LoadInst>(i))
+          path += loadCost;
+        else if (i.isTerminator() && i.getNumSuccessors() == 2)
+          path = 1;
+        else if (!path)
+          continue;
+        else if (isa<GetElementPtrInst>(i))
+          path += addressCost;
+        else if (isa<BinaryOperator, ICmpInst>(i))
+          path += aluCost;
+        for (auto &op : i.operands()) {
+          if (isa<Constant, BasicBlock>(op.get()))
+            continue;
+          auto &d = delay[op.get()];
+          d = std::max(d, path);
+        }
+      }
+    }
+    return delay;
   }
   // Walk backwards from each use to its definition. Phi operands are used
   // on incoming edges and all phi results start together at block entry.
@@ -1659,14 +1693,16 @@ struct Emitter : Native {
     // fold into arithmetic. Preheader promotions use stack homes.
     // Give these homes distinct parallel-copy identities beyond the
     // last spill slot, even when interval coloring reused a slot.
+    rebuild.clear();
     vectorBase = bytes + 8 * until.size();
     unsigned id = 0;
-    if (x && leaf && !loops.info.empty() &&
+    if (x && leaf && !spills.empty() && !loops.info.empty() &&
         !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
         (!f.hasFnAttribute("target-features") ||
          !f.getFnAttribute("target-features")
               .getValueAsString()
               .contains("-sse"))) {
+      auto delay = dependencyCosts(f);
       for (auto *iv : spills) {
         V v = iv->val;
         if (auto *i = dyn_cast<Instruction>(v); i && loopFor(i->getParent()))
@@ -1679,11 +1715,38 @@ struct Emitter : Native {
           if (auto *cmp = dyn_cast<ICmpInst>(i))
             foldable |= !cmp->isSigned();
         }
+        // A stack load can issue independently. Charge the dependent
+        // suffix against the nominal advantage of a vector round trip.
+        if (transferCost + delay.lookup(v) >= stackCost)
+          continue;
         if (!hot || foldable || llvm::any_of(reloads, [&](auto &entry) {
               return llvm::any_of(entry.second,
                                   [&](auto p) { return p.value == v; });
             }))
           continue;
+        // A one-use constant address feeding a header phi can be
+        // rebuilt on that edge if its base is live through the join.
+        // No parallel copy may then overwrite the base register.
+        if (auto *g = dyn_cast<GetElementPtrInst>(v);
+            g && g->hasOneUse() && g->hasAllConstantIndices() &&
+            !g->getPointerAddressSpace() && dl.getIndexSizeInBits(0) == 64 &&
+            simpleAddressCost < transferCost) {
+          auto *phi = dyn_cast<PHINode>(*g->user_begin());
+          V base = g->getPointerOperand();
+          auto *range = byValue.lookup(base);
+          APInt disp(64, 0);
+          if (phi && dest(phi, -1) >= 0 && range && dest(base, -1) >= 0 &&
+              (!isa<Instruction>(base) ||
+               cast<Instruction>(base)->getParent() != phi->getParent()) &&
+              g->accumulateConstantOffset(dl, disp) && disp.isSignedIntN(32) &&
+              llvm::any_of(range->live, [&](auto seg) {
+                return seg.start == pos.lookup(phi->getParent());
+              })) {
+            rebuild[g] = {dest(base, -1), int(disp.getSExtValue())};
+            ++rebuilt;
+            continue;
+          }
+        }
         slot[v] = vectorBase + id;
         ++vectorSpills;
         if (++id == 16)
@@ -1696,6 +1759,10 @@ struct Emitter : Native {
   }
   void home(V v, int reg, bool write = false) {
     int n = location(v);
+    if (!write && n >= 0 && !rebuild.empty()) {
+      if (auto it = rebuild.find(v); it != rebuild.end())
+        return offset(reg, it->second.first, it->second.second);
+    }
     if (n >= vectorBase) {
       int xmm = n - vectorBase;
       byte(0x66);
@@ -1999,13 +2066,88 @@ struct Emitter : Native {
     }
     return br->getSuccessor(cmp->getPredicate() == CmpInst::ICMP_NE);
   }
+  // Infer lower bounds on readable bytes at entry, before any caller
+  // has been rewritten. Only direct, closed sets of calls qualify.
+  DenseMap<V, uint64_t> inherited;
+  uint64_t extent(V v) const {
+    if (auto *a = dyn_cast<Argument>(v))
+      return std::max(a->getDereferenceableBytes(), inherited.lookup(a));
+    if (auto *a = dyn_cast<AllocaInst>(v); a && a->isStaticAlloca()) {
+      auto size = a->getAllocationSize(dl);
+      if (size && !size->isScalable())
+        return size->getFixedValue();
+    }
+    return 0;
+  }
+  uint64_t actual(CallInst &call, unsigned index) const {
+    uint64_t known = call.getParamDereferenceableBytes(index);
+    // Keep entry facts only up to the first call, including lifetime
+    // intrinsics. Later sites can still supply their own attributes.
+    auto *bb = call.getParent();
+    if (bb != &call.getFunction()->getEntryBlock())
+      return known;
+    V v = call.getArgOperand(index);
+    APInt offset(64, 0);
+    if (auto *g = dyn_cast<GetElementPtrInst>(v)) {
+      if (g->getPointerAddressSpace() || !g->hasAllConstantIndices() ||
+          !g->accumulateConstantOffset(dl, offset) || offset.isNegative())
+        return known;
+      v = g->getPointerOperand();
+    }
+    uint64_t n = extent(v);
+    if (n <= offset.getZExtValue())
+      return known;
+    for (auto &i : *bb) {
+      if (&i == &call)
+        break;
+      if (isa<CallBase>(i))
+        return known;
+    }
+    return std::max(known, n - offset.getZExtValue());
+  }
+  void infer(Module &m) {
+    if (dl.getIndexSizeInBits(0) != 64)
+      return;
+    SmallVector<Argument *, 16> pending;
+    for (auto &f : m)
+      if (f.hasLocalLinkage() && !f.isDeclaration() && !f.use_empty())
+        for (auto &a : f.args())
+          if (a.getType()->isPointerTy() &&
+              !a.getType()->getPointerAddressSpace())
+            pending.push_back(&a);
+    // Simultaneous rounds make the depth budget independent of function
+    // order. Unknown, escaping or recursive inputs cannot seed a proof.
+    for (unsigned round = 0; round < 4; ++round) {
+      SmallVector<std::pair<V, uint64_t>, 16> changes;
+      for (auto *a : pending) {
+        auto *f = a->getParent();
+        uint64_t common = UINT64_MAX;
+        for (auto &u : f->uses()) {
+          auto *call = dyn_cast<CallInst>(u.getUser());
+          if (!call || !call->isCallee(&u) ||
+              call->getFunctionType() != f->getFunctionType()) {
+            common = 0;
+            break;
+          }
+          common = std::min(common, actual(*call, a->getArgNo()));
+          if (!common)
+            break;
+        }
+        if (common > extent(a))
+          changes.push_back({a, common});
+      }
+      if (changes.empty())
+        break;
+      for (auto [arg, n] : changes)
+        inherited[arg] = n;
+    }
+  }
   // A taken latch edge implies next < bound. Compute the largest
   // reachable counter, including the unconditional first iteration.
   // Return bytes remaining at the worst header visit for one operand.
   uint64_t readable(BasicBlock *header, V base) {
     if (header == &header->getParent()->getEntryBlock()) {
-      auto *arg = dyn_cast<Argument>(base);
-      return arg ? arg->getDereferenceableBytes() : 0;
+      return extent(base);
     }
     auto *loop = loopFor(header);
     auto *pre = loop->getLoopPreheader(), *latch = loop->getLoopLatch();
@@ -2082,14 +2224,7 @@ struct Emitter : Native {
         return 0;
       origin = g->getPointerOperand();
     }
-    uint64_t size = 0;
-    if (auto *arg = dyn_cast<Argument>(origin))
-      size = arg->getDereferenceableBytes();
-    if (auto *a = dyn_cast<AllocaInst>(origin); a && a->isStaticAlloca()) {
-      auto n = a->getAllocationSize(dl);
-      if (n && !n->isScalable())
-        size = n->getFixedValue();
-    }
+    uint64_t size = extent(origin);
     if (size < distance || size - distance <= offset.getZExtValue())
       return 0;
     // Do not carry entry facts across frees or lifetime changes.
@@ -2257,6 +2392,7 @@ struct Emitter : Native {
         finish(s);
       }
 
+    infer(m);
     for (auto &f : m)
       if (!f.isDeclaration())
         function(f);
@@ -2315,7 +2451,9 @@ int main(int argc, char **argv) try {
         << " latch tests, " << e.loops.sharedSteps << " shared steps, "
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
-        << " first differences, " << e.vectorSpills << " vector homes\n";
+        << " first differences, " << e.vectorSpills << " vector homes, "
+        << e.inherited.size() << " inherited bounds, " << e.rebuilt
+        << " rebuilt addresses\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

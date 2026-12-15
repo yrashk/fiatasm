@@ -404,6 +404,67 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
+def home_costs():
+    from function_costs import cost
+    from function_folds import run
+
+    lib = dag.means.Lib("lib/x64.fi")
+    decls = {
+        "init_r0": dag.X,
+        "init_r4": dag.Y,
+        "init_mem": z3.Array("stack", z3.BitVecSort(64), z3.BitVecSort(8)),
+    }
+
+    def latency(stmt):
+        return cost(lib, stmt)[0]
+
+    # Admit transfer pairs only if the second operation recovers every
+    # source bit. Allocation owns the scratch register or stack slot.
+    def pair(write, read):
+        state = None
+        for stmt in (write, read):
+            ((guard, state, _, trap),) = run(lib, stmt, state)
+            if guard or trap or state.undef_when:
+                raise ValueError(stmt)
+        result = state.term(state.get("reg", 3))
+        wrong = z3.parse_smt2_string(f"(assert (distinct {result} init_r0))", decls=decls)
+        if not prove(wrong[0], "QF_ABV"):
+            raise ValueError((write, read))
+        return latency(write), latency(read)
+
+    store, load = pair("mov [rsp + 8], rax", "mov rbx, [rsp + 8]")
+    put, take = pair("movq xmm1, rax", "movq rbx, xmm1")
+
+    # Lift the varying displacement to a symbolic operand. Reject
+    # different bindings or changes outside that operand.
+    def lift(a, b):
+        if a == b:
+            return a
+        if a == ("k", 8) and b == ("k", 16):
+            return lib.reg("rcx")
+        if isinstance(a, tuple) and isinstance(b, tuple):
+            return tuple(lift(x, y) for x, y in zip(a, b, strict=True))
+        raise ValueError((a, b))
+
+    stmt = "lea rbx, [rax + 8]"
+    simple = latency(stmt)
+    (a,) = lib.bind(*lib.find(stmt))
+    (b,) = lib.bind(*lib.find("lea rbx, [rax + 16]"))
+    ((guard, state, _, trap),) = dag.means.Smt(lib).run([lift(a, b)], 0, 4)
+    value = state.term(state.get("reg", 3))
+    decls["init_r1"] = dag.Y
+    mismatch = z3.parse_smt2_string(
+        f"(assert (distinct {value} (bvadd init_r0 init_r1)))", decls=decls
+    )
+    if guard or trap or state.undef_when or not prove(mismatch[0]):
+        raise ValueError("address calculation")
+    print(f"static constexpr unsigned simpleAddressCost = {simple};")
+    address = latency("lea rax, [rbx + rcx * 8 + 8]")
+    alu = latency("add rax, rbx")
+    print(f"static constexpr unsigned loadCost = {load}, addressCost = {address}, aluCost = {alu};")
+    print(f"static constexpr unsigned stackCost = {store+load}, transferCost = {put+take};")
+
+
 def generate():
     expr = meanings()
     forms = list(address(expr))
@@ -414,6 +475,7 @@ def generate():
         "static constexpr unsigned residualFirst = %d, residualLast = %d;"
         % (ALU[first_op], ALU[last_op])
     )
+    home_costs()
     scan_forms()
     loop_forms(expr)
     memory_forms(expr)

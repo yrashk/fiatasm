@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Combine bounds at direct calls](docs/LLVM.md#infer-bounds-from-callers) (#150). Require a closed set of callers and use the weakest guarantee. Stop at a loaded pointer until there is evidence for the target allocation. [Use dependency costs for spill placement](docs/LLVM.md#price-dependencies-before-spilling). Reconsider changing GPR priority when a broader benchmark rewards it consistently.
+
 - 2026-12-15. [Check both read extents at the last possible iteration](docs/LLVM.md#bound-a-loop-scan) (#150). A loop limit bounds the distance traveled. Each pointer still needs independent evidence of readable storage. Keep the scalar path when the compiler lacks that evidence. Revisit argument and allocation tracking when callers supply more precise extents.
 
 - 2026-12-15. [Separate word equality from read permission](docs/LLVM.md#compare-byte-sequences) (#150). Prove that success skips a byte prefix and keep the original mismatches. Require full read bounds by default. Keep speculative page reads opt-in because a readable page can contain unrelated objects. Revisit loop coverage when the compiler can infer bounds on both recurrences.
