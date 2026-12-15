@@ -1,5 +1,6 @@
 """Exercise the optional LLVM 23 object backend without third-party source trees."""
 
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -56,6 +57,33 @@ int main(void) {
 """
 
 
+# Delay the branch across a clobbering call. Its operands must stay live.
+PREDICATES = "eq ne ugt uge ult ule sgt sge slt sle".split()
+IR += "declare i64 @barrier(i64)\n"
+DRIVER += "long barrier(long x) { return x+7; }\n"
+for pred, op in zip(PREDICATES, ["==", "!=", ">", ">=", "<", "<="] + [">", ">=", "<", "<="]):
+    IR += f"""
+define i64 @test_{pred}(i32 %a, i32 %b, i64 %seed) {{
+  %cond = icmp {pred} i32 %a, %b
+  %v = call i64 @barrier(i64 %seed)
+  br i1 %cond, label %yes, label %no
+yes:
+  %t = add i64 %v, 1
+  ret i64 %t
+no:
+  ret i64 %v
+}}
+"""
+    ty = "int" if pred.startswith("s") else "unsigned"
+    DRIVER = DRIVER.replace(
+        "    U got=",
+        f"""    extern U test_{pred}(int,int,U);
+    if(test_{pred}(x,y,i)!=i+7+(({ty})x {op} ({ty})y))return 2;
+    if(test_{pred}(x,x,i)!=i+7+({int('=' in op and op != '!=')}))return 3;
+    U got=""",
+    )
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -69,9 +97,15 @@ def check(cpu, root):
     for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")
-        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "probe.bc", obj])
+        cmd = ["build/llvm-object", "tools/llvm_covers.json", root / "probe.bc", obj]
+        env = dict(os.environ, PATH="")
+        result = sp.run(cmd, env=env)
         if legal:
             result.check_returncode()
+            first = obj.read_bytes()
+            second = root / "again.o"
+            sp.check_call([*cmd, root / "probe.bc", second], env=env)
+            assert first == obj.read_bytes() == second.read_bytes()
         else:
             assert result.returncode == 1 and not obj.exists()
     sp.check_call(

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Emit scalar objects in process](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). Share generated register forms and unsigned conditions with `fiatm`. Write ELF64 with Linux ABI structures to avoid an assembler subprocess. Revisit the separate writer if `lib/elf-obj.fi` gains data relocations, local symbols, RV64 flags and an in-process interface for native buffers.
+
 - 2026-12-15. [Use an optional LLVM reader and object assembler](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). The field listing preserves bits but lacks SSA references and layout information. Use LLVM for those inputs and ELF relocations. Keep instruction selection and allocation in Fiat. Revisit MC when direct emission can reproduce cross-module relocations. A dedicated stack slot per value inflated codec code size, so reuse intervals and keep live values in saved registers.
 
 - 2026-12-15. [Bind LLVM operations after resolving operands](docs/LLVM.md#resolved-meanings) (#150). A bitcode reference can denote an SSA result, a constant or a block. Use standalone meanings for resolved effects, as in Lira. Revisit the call and exception contracts when the importer owns activation records.

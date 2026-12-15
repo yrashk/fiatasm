@@ -102,7 +102,7 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[R34 scalar ELF emission](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150) compiles the LZ4 block codec and zlib core plus two upstream programs on Linux x86-64, AArch64 and RISC-V. [Measurements](benchmarks/meaning/README.md#r34-scalar-elf-objects) include Clang comparisons. LLVM MC still handles assembly and relocations. The codec programs run slower than Clang's output.
+[R35 scalar ELF emission](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150) compiles LZ4, zlib core and two upstream programs on Linux x86-64, AArch64 and RV64. Common arithmetic uses allocated registers and single-use comparisons feed branches. The compiler writes relocatable objects directly. [Codec measurements](benchmarks/meaning/README.md#r35-direct-elf-emission) compare compile time, size and runtime with Clang. Some recipes still require fixed registers.
 
 [LLVM 23.1.8 bitcode](docs/LLVM.md) (#150) has generated record forms for all 67 serialized instruction IDs. R32 checks 29 typed rules, 11 portable binary covers and byte-exact module round-trips with `make llvmcheck`. R33 adds [resolved meanings](docs/LLVM.md#resolved-meanings) for the remaining 47 IDs. Each ID has at least one execution profile. Full LLVM type, memory and runtime semantics remain outside this profile.
 

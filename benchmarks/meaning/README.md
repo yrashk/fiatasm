@@ -1708,3 +1708,41 @@ x86-64. Reusing locations and simplifying phi copies reduced both.
 Each arithmetic recipe still moves operands through fixed ABI registers.
 The backend also expands comparisons into integer results before testing
 branches. Those are candidates for profiling and removal.
+
+## R35 direct ELF emission
+
+The [R34 command and corpus](#r34-scalar-elf-objects) also measure batch
+compilation. Each batch reads the same 14 scalar modules in one process.
+The harness checks that all 42 objects match their individual builds
+byte for byte. Both upstream programs and every compressed stream,
+decoded buffer and CRC matched the Clang reference on all three targets.
+The serialized result has the same SHA-256 as R34.
+
+| Target | Register or immediate forms | Fused branches | Fixed-register recipes | Fiat batch ms | Fiat separate ms | Clang separate ms |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 3,494 | 2,617 | 592 | 98 | 305 | 1949 |
+| AArch64 | 3,294 | 2,289 | 514 | 98 | 330 | 1969 |
+| RV64 | 3,074 | 2,202 | 488 | 88 | 374 | 2099 |
+
+Counts cover all 14 modules per target. The register column counts
+binary IR operations lowered through the generated ALU tables. The
+recipe column counts calls to the graph emitter. The separate-process
+columns compare identical BC inputs with one invocation per module,
+including startup, verification and object writing. Neither includes
+the Clang frontend or linking. The batch column measures the extra
+benefit of starting the Fiat tool once. Each is a single wall-clock run.
+
+| Target | Codec | Fiat text bytes | Clang text bytes | Fiat µs | Clang µs | Fiat / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 160,773 | 74,920 | 125.34 | 60.19 | 2.08× |
+| x86-64 | zlib | 169,037 | 54,718 | 2,522.92 | 1,416.28 | 1.78× |
+| AArch64 | lz4 | 116,328 | 58,428 | 748.00 | 390.62 | 1.92× |
+| AArch64 | zlib | 144,168 | 51,696 | 10,659.88 | 9,891.12 | 1.08× |
+| RV64 | lz4 | 153,524 | 63,068 | 484.12 | 457.38 | 1.06× |
+| RV64 | zlib | 158,400 | 38,612 | 8,292.12 | 4,314.88 | 1.92× |
+
+Runtime uses the R34 five-batch median against Clang `-O2` from C.
+Only x86-64 runs natively. QEMU times on AArch64 and RV64 can vary
+substantially with host load. The codec binaries are still larger than
+Clang's. Remaining costs include spills, parallel phi copies and
+fixed-register recipes for variable shifts, division and intrinsics.

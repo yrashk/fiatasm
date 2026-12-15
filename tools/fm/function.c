@@ -2,6 +2,7 @@
  * comparisons and exceptional cases follow lib/{x64,a64,rv64}.fi.
  * The ALU rows are selected by fiatm synth before distribution. */
 #include "function.h"
+#include "register_forms.h"
 typedef struct {
   uint32_t base;
   unsigned char width, dst, lhs, rhs, extension;
@@ -348,6 +349,22 @@ static inline void alu(Emit *e, int op, int d, int a, int b) {
   } else {
     word(e, bits | ((uint32_t)d << p->dst) | ((uint32_t)a << p->lhs) | ((uint32_t)b << p->rhs));
   }
+}
+unsigned fm_register_form(unsigned target, unsigned op, int d, int lhs, int rhs,
+                          int literal, uint64_t value, unsigned char *out) {
+  Emit e = {.p = out, .t = (enum MTarget)target};
+  if (literal) {
+    MInsn i = {.op = (int)op, .b = {.id = -1, .n = value}};
+    if (!fold_immediate(&e, &i, d, lhs, NULL))
+      return 0;
+  } else
+    alu(&e, op, d, lhs, rhs);
+  return (unsigned)(e.p - out);
+}
+unsigned fm_false_edge(unsigned target, unsigned index, int *swap) {
+  Edge edge = false_edge[target][index];
+  *swap = edge.swap;
+  return edge.condition;
 }
 static void expression(Emit *e, const MInsn *i, int nonzero, FILE *trace) {
   int tmp = home(e, M_VARS), dst = home(e, i->dst), d = e->t == MX || dst < 0 ? tmp : dst;

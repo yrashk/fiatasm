@@ -1,5 +1,5 @@
 // Scalar BC to relocatable ELF. LLVM reads and verifies the module. Fiat
-// selects integer recipes. The MC assembler resolves labels and relocations.
+// selects integer recipes. Native writes register forms and ELF relocations.
 #include "fiat/dag.h"
 #include <cstring>
 #include <llvm/ADT/DenseSet.h>
@@ -13,14 +13,10 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Verifier.h>
-#include <llvm/Support/FileSystem.h>
-#include <llvm/Support/FileUtilities.h>
 #include <llvm/Support/JSON.h>
 #include <llvm/Support/MemoryBuffer.h>
-#include <llvm/Support/Program.h>
 #include <llvm/TargetParser/Triple.h>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -47,19 +43,17 @@ static string symbol(const GlobalValue *g) {
           "unsupported symbol");
   return n;
 }
-struct Emitter {
+#include "llvm_native.h"
+struct Emitter : Native {
   const DataLayout &dl;
   fp_target target;
-  bool x, a, r;
-  string sp, ret, tmp, addr;
-  std::vector<string> args, saved;
-  unsigned used, saveBase;
+  unsigned used, saveBase, callee;
+  std::unordered_map<V, int> foldedOffsets;
   std::unordered_map<V, int> slot, storage;
-  std::unordered_map<V, string> label;
+  std::unordered_map<V, unsigned> label;
   std::map<string, string> covers, cache;
-  std::ostringstream out;
-  int seq = 0, frame, phiBase;
-  size_t recipes = 0, ops = 0;
+  int frame, phiBase;
+  size_t recipes = 0, ops = 0, fused = 0, patterns = 0;
   Emitter(Module &m, const json::Object &table) : dl(m.getDataLayout()) {
     auto arch = Triple(m.getTargetTriple()).getArch();
     x = arch == Triple::x86_64;
@@ -69,129 +63,56 @@ struct Emitter {
                 Triple(m.getTargetTriple()).isOSLinux(),
             "requires 64-bit little-endian Linux");
     target = x ? FP_X64 : a ? FP_A64 : FP_RV64IM;
-    sp = x ? "%rsp" : "sp";
-    ret = x ? "%rax" : a ? "x0" : "a0";
-    tmp = x ? "%r10" : a ? "x14" : "t4";
-    addr = x ? "%r11" : a ? "x15" : "t5";
-    if (x)
-      args = {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"};
-    else
-      for (int i = 0; i < 8; ++i)
-        args.push_back(string(a ? "x" : "a") + to_string(i));
-    if (x)
-      saved = {"%rbx", "%rbp", "%r12", "%r13", "%r14", "%r15"};
-    else
+    sp = x ? 4 : a ? 31 : 2;
+    ret = x ? 0 : a ? 0 : 10;
+    tmp = x ? 10 : a ? 14 : 29;
+    addr = x ? 11 : a ? 15 : 30;
+    if (x) {
+      args = {7, 6, 2, 1, 8, 9};
+      saved = {3, 5, 12, 13, 14, 15};
+    } else {
+      for (int k = 0; k < 8; k++)
+        args.push_back(a ? k : k + 10);
       for (int k = 0; k < (a ? 10 : 12); k++)
-        saved.push_back(a ? "x" + to_string(k + 19) : "s" + to_string(k));
+        saved.push_back(a ? k + 19 : k < 2 ? k + 8 : k + 16);
+    }
+    callee = saved.size();
+    // Exclude both recipe inputs, the result and the two address temporaries.
+    if (x)
+      saved.insert(saved.end(), {8, 9, 1, 2});
+    else if (a)
+      saved.insert(saved.end(),
+                   {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17});
+    else
+      saved.insert(saved.end(), {12, 13, 14, 15, 16, 17, 5, 6, 7, 28, 31});
     for (auto &kv : table) {
       auto key = kv.second.getAsString();
       require(key && fp_dag_arity(fp_dag_find(key->str().c_str())) == 2,
               "invalid binary cover");
       covers[kv.first.str()] = key->str();
     }
-    if (r)
-      line(".option norvc");
   }
-  void line(const string &s) { out << s << '\n'; }
-  string fresh() { return ".Lfiat" + to_string(seq++); }
-  void mov(string d, string s) {
-    if (d == s)
-      return;
-    line(x ? "movq " + s + ", " + d : (a ? "mov " : "mv ") + d + ", " + s);
-  }
-  void imm(string d, int64_t v) {
-    if (!a) {
-      line(x ? string(isInt<32>(v) ? "movq $" : "movabsq $") + to_string(v) +
-                   ", " + d
-             : "li " + d + ", " + to_string(v));
-      return;
-    }
-    for (int i = 0; i < 64; i += 16) {
-      unsigned part = (uint64_t(v) >> i) & 65535;
-      if (!i || part)
-        line(string(i ? "movk " : "movz ") + d + ", #" + to_string(part) +
-             ", lsl #" + to_string(i));
-    }
-  }
-  void plus(string d, string s) {
-    line(x ? "addq " + s + ", " + d : "add " + d + ", " + d + ", " + s);
-  }
-  void offset(string d, string base, int n) {
-    if (x)
-      line("leaq " + to_string(n) + "(" + base + "), " + d);
-    else if (r && n >= -2048 && n < 2048)
-      line("addi " + d + ", " + base + ", " + to_string(n));
-    else if (a && std::abs(n) < 4096)
-      line(string(n < 0 ? "sub " : "add ") + d + ", " + base + ", #" +
-           to_string(std::abs(n)));
-    else {
-      imm(addr, n);
-      line("add " + d + ", " + base + ", " + addr);
-    }
-  }
-  void stack(string reg, int n, bool store = false) {
-    if (x) {
-      string loc = to_string(n) + "(%rsp)";
-      line("movq " + (store ? reg + ", " + loc : loc + ", " + reg));
-      return;
-    }
-    string base = sp;
-    if (n >= (a ? 32768 : 2048)) {
-      offset(addr, sp, n);
-      base = addr;
-      n = 0;
-    }
-    string loc = a ? "[" + base + ", #" + to_string(n) + "]"
-                   : to_string(n) + "(" + base + ")";
-    line(string(a ? (store ? "str " : "ldr ") : (store ? "sd " : "ld ")) + reg +
-         ", " + loc);
-  }
-  void extend(string reg, unsigned w, bool sign = false) {
-    if (w == 64)
-      return;
-    string n = to_string(64 - w);
-    if (x && reg == "%rax" && w == 32) {
-      line(sign ? "movslq %eax, %rax" : "movl %eax, %eax");
-      return;
-    }
-    if (x) {
-      line("shlq $" + n + ", " + reg);
-      line(string(sign ? "sarq $" : "shrq $") + n + ", " + reg);
-    } else if (a)
-      line(string(sign ? "sbfx " : "ubfx ") + reg + ", " + reg + ", #0, #" +
-           to_string(w));
-    else {
-      line("slli " + reg + ", " + reg + ", " + n);
-      line(string(sign ? "srai " : "srli ") + reg + ", " + reg + ", " + n);
-    }
-  }
-  string ref(const Constant *c) {
+  Ref ref(const Constant *c) {
     if (auto *g = dyn_cast<GlobalValue>(c))
-      return symbol(g);
+      return {symbol(g)};
     if (auto *gep = dyn_cast<GEPOperator>(c)) {
       APInt off(64, 0);
       require(gep->accumulateConstantOffset(dl, off),
               "nonconstant initializer");
-      return ref(cast<Constant>(gep->getPointerOperand())) + "+" +
-             to_string(off.getSExtValue());
+      auto v = ref(cast<Constant>(gep->getPointerOperand()));
+      v.addend = uint64_t(v.addend) + off.getZExtValue();
+      return v;
     }
     throw std::runtime_error("unsupported constant expression");
   }
-  void get(V v, string reg, bool sign = false) {
+  void get(V v, int reg, bool sign = false) {
     auto w = width(v->getType());
     if (auto *i = dyn_cast<ConstantInt>(v))
       imm(reg, sign ? i->getSExtValue() : i->getZExtValue());
     else if (isa<ConstantPointerNull, UndefValue>(v))
       imm(reg, 0);
     else if (auto *c = dyn_cast<Constant>(v)) {
-      string s = ref(c);
-      if (x)
-        line("leaq " + s + "(%rip), " + reg);
-      else if (a) {
-        line("adrp " + reg + ", " + s);
-        line("add " + reg + ", " + reg + ", :lo12:" + s);
-      } else
-        line("lla " + reg + ", " + s);
+      address(reg, ref(c));
     } else {
       home(v, reg);
       if (sign)
@@ -233,28 +154,122 @@ struct Emitter {
       require(size > end.size() &&
                   !memcmp(data + size - end.size(), end.data(), end.size()),
               "no inline cover: " + key);
-      bytes = ".byte ";
-      for (size_t i = 0; i < size - end.size(); ++i)
-        bytes += (i ? "," : "") + to_string(data[i]);
+      bytes.assign(reinterpret_cast<char *>(data), size - end.size());
     }
-    line(bytes);
+    code += bytes;
     ++recipes;
   }
-  void jump(string l) { line((x ? "jmp " : a ? "b " : "j ") + l); }
-  void branch(string reg, string dest) {
-    if (x) {
-      line("testq " + reg + ", " + reg);
-      line("jnz " + dest);
-    } else if (a)
-      line("cbnz " + reg + ", " + dest);
-    else {
-      string skip = fresh();
-      line("beqz " + reg + ", " + skip);
-      jump(dest);
-      line(skip + ":");
+  int dest(V v, int fallback) {
+    auto it = slot.find(v);
+    return it != slot.end() && it->second < 0 ? saved[-1 - it->second]
+                                              : fallback;
+  }
+  int read(V v, int scratch, bool sign = false) {
+    if (!sign || width(v->getType()) == 64) {
+      int reg = dest(v, -1);
+      if (reg >= 0)
+        return reg;
+    }
+    get(v, scratch, sign);
+    return scratch;
+  }
+  void foldAddress(GetElementPtrInst &g) {
+    if (!g.hasOneUse())
+      return;
+    auto *user = *g.user_begin();
+    Type *t = nullptr;
+    if (auto *l = dyn_cast<LoadInst>(user))
+      t = l->getType();
+    if (auto *st = dyn_cast<StoreInst>(user);
+        st && st->getPointerOperand() == &g)
+      t = st->getValueOperand()->getType();
+    APInt off(64, 0);
+    if (!t || !g.accumulateConstantOffset(dl, off) || !off.isSignedIntN(32))
+      return;
+    int n = off.getSExtValue(), size = (width(t) + 7) / 8;
+    if (x || (r && isInt<12>(n)) ||
+        (a && n >= 0 && n % size == 0 && n / size < 4096))
+      foldedOffsets[&g] = n;
+  }
+  void memory(bool store, unsigned w, int reg, V ptr) {
+    int disp = 0;
+    if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
+      disp = it->second;
+      ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
+    }
+    access(store, w, reg, read(ptr, args[0]), disp);
+  }
+  bool fold(const Instruction *i) {
+    if (foldedOffsets.contains(i))
+      return true;
+    if (!isa<ICmpInst>(i) || !i->hasOneUse())
+      return false;
+    return StringRef(cast<Instruction>(*i->user_begin())->getOpcodeName()) ==
+           "br";
+  }
+  // LLVM predicate order: eq,ne,ugt,uge,ult,ule,sgt,sge,slt,sle.
+  void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1) {
+    unsigned p = pred - CmpInst::ICMP_EQ;
+    require(p < 10, "invalid predicate");
+    int u = read(l, args[0], p >= 6);
+    int v = b ? read(b, args[1], p >= 6) : 0;
+    int cc;
+    if (p < 6) {
+      // Complement the generated false edge for LLVM's true successor.
+      static constexpr unsigned index[] = {0, 1, 4, 5, 2, 3};
+      int swap;
+      cc = fm_false_edge(machine(), index[p], &swap) ^ 1;
+      if (swap)
+        std::swap(u, v);
+    } else {
+      static constexpr int signedCC[][4] = {
+          {15, 13, 12, 14}, {12, 10, 11, 13}, {4, 5, 4, 5}};
+      cc = signedCC[machine()][p - 6];
+      if (r && (p == 6 || p == 9))
+        std::swap(u, v);
+    }
+    if (x || a) {
+      if (x) {
+        rex(b ? v : u, u);
+        byte(b ? 0x39 : 0x85);
+        mod(b ? v : u, u);
+      } else
+        word(0xeb00001f | (u << 5) | ((b ? v : 31) << 16));
+
+      if (targetLabel >= 0)
+        jump(targetLabel, cc);
+      else if (x) {
+        byte(15);
+        byte(0x90 | cc);
+        byte(0xc0);
+        extend(ret, 8);
+      } else
+        word(0x9a9f07e0 | ((cc ^ 1) << 12));
+    } else {
+
+      if (targetLabel >= 0) {
+        word(0x463 | ((cc ^ 1) << 12) | (u << 15) | (v << 20));
+        jump(targetLabel);
+      } else if (p < 2) {
+        alu(5, ret, u, v);
+        word((p ? 0x3033 | (ret << 20) : 0x103013 | (ret << 15)) | (ret << 7));
+      } else {
+        word(0x33 | ((p >= 6 ? 2 : 3) << 12) | (ret << 7) | (u << 15) |
+             (v << 20));
+        if (cc & 1)
+          word(0x104013 | (ret << 15) | (ret << 7));
+      }
     }
   }
-  void edge(BasicBlock *from, BasicBlock *to) {
+  void condition(V value, unsigned id, bool invert = false) {
+    if (auto *c = dyn_cast<ICmpInst>(value); c && fold(c)) {
+      ++fused;
+      compare(invert ? c->getInversePredicate() : c->getPredicate(),
+              c->getOperand(0), c->getOperand(1), id);
+    } else
+      compare(invert ? CmpInst::ICMP_EQ : CmpInst::ICMP_NE, value, nullptr, id);
+  }
+  void edge(BasicBlock *from, BasicBlock *to, bool fall = false) {
     // Avoid staging an entire edge unless a destination overlaps a
     // different source. The cyclic case always reads the old snapshot.
     SmallDenseSet<int, 8> writes;
@@ -270,10 +285,12 @@ struct Emitter {
         V source = p.getIncomingValueForBlock(from);
         if (slot.contains(source) && slot.at(source) == slot.at(&p))
           continue;
-        get(source, ret);
-        home(&p, ret, true);
+        int d = dest(&p, ret);
+        get(source, d);
+        home(&p, d, true);
       }
-      jump(label.at(to));
+      if (!fall)
+        jump(label.at(to));
       return;
     }
     int n = phiBase;
@@ -288,42 +305,8 @@ struct Emitter {
       home(&p, ret, true);
       n += 8;
     }
-    jump(label.at(to));
-  }
-  void cmp(string pred, V l, V b) {
-    bool sign = pred[0] == 's';
-    bool swap = pred.ends_with("gt") || pred.ends_with("le");
-    bool inv = pred.ends_with("ge") || pred.ends_with("le") || pred == "eq";
-    get(swap ? b : l, args[0], sign);
-    get(swap ? l : b, args[1], sign);
-    if (pred == "eq" || pred == "ne") {
-      recipe(covers.at("xor"));
-      mov(args[1], ret);
-      imm(args[0], 0);
-    }
-    recipe(sign ? "rv64.slt.reg.reg.reg" : "rv64.sltu.reg.reg.reg");
-    if (inv)
-      line(x ? "xorq $1, %rax" : a ? "eor x0, x0, #1" : "xori a0, a0, 1");
-  }
-  void access(bool store, unsigned w) {
-    unsigned i = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : w == 64 ? 3 : 4;
-    require(i < 4, "unsupported memory width");
-    if (x) {
-      static const string src[] = {"%sil", "%si", "%esi", "%rsi"},
-                          op[] = {"movb", "movw", "movl", "movq"},
-                          load[] = {"movzbq (%rdi), %rax",
-                                    "movzwq (%rdi), %rax", "movl (%rdi), %eax",
-                                    "movq (%rdi), %rax"};
-      line(store ? op[i] + " " + src[i] + ", (%rdi)" : load[i]);
-    } else if (a) {
-      static const string suf[] = {"b", "h", "", ""};
-      line(string(store ? "str" : "ldr") + suf[i] + (i == 3 ? " x" : " w") +
-           (store ? "1" : "0") + ", [x0]");
-    } else {
-      static const string st[] = {"sb", "sh", "sw", "sd"},
-                          ld[] = {"lbu", "lhu", "lwu", "ld"};
-      line(store ? st[i] + " a1, 0(a0)" : ld[i] + " a0, 0(a0)");
-    }
+    if (!fall)
+      jump(label.at(to));
   }
   void call(CallInst &c) {
     auto *f = c.getCalledFunction();
@@ -374,13 +357,13 @@ struct Emitter {
     require(!c.isInlineAsm() && !c.isMustTailCall() && !c.hasOperandBundles(),
             "unsupported call contract");
     if (x && c.getFunctionType()->isVarArg())
-      line("xorl %eax, %eax");
+      imm(ret, 0);
     for (unsigned i = 0; i < n; ++i) {
       require(!c.paramHasAttr(i, Attribute::ByVal) &&
                   !c.paramHasAttr(i, Attribute::StructRet),
               "aggregate call");
       V v = c.getArgOperand(i);
-      string reg = i < args.size() ? args[i] : tmp;
+      int reg = i < args.size() ? args[i] : tmp;
       get(v, reg,
           c.paramHasAttr(i, Attribute::SExt) ||
               (r && v->getType()->isIntegerTy(32)));
@@ -388,10 +371,10 @@ struct Emitter {
         stack(reg, 8 * (i - args.size()), true);
     }
     if (f)
-      line((a ? "bl " : "call ") + name);
+      direct(name);
     else {
       get(c.getCalledOperand(), tmp);
-      line((x ? "call *" : a ? "blr " : "jalr ") + tmp);
+      indirect();
     }
   }
   void instruction(Instruction &i) {
@@ -399,15 +382,40 @@ struct Emitter {
     auto v = [&](int k) { return i.getOperand(k); };
     unsigned w = i.getType()->isVoidTy() ? 0 : width(i.getType());
     auto *bb = i.getParent();
-    if (isa<PHINode>(i))
+    if (isa<PHINode>(i) || fold(&i))
       return;
+    int out = ret;
     if (isa<BinaryOperator>(i)) {
       string op = i.getOpcodeName();
       bool signedDiv = op == "sdiv" || op == "srem";
-      get(v(0), args[0], signedDiv || op == "ashr");
-      get(v(1), args[1], signedDiv);
-      require(signedDiv || covers.contains(op), "unsupported binary " + op);
-      recipe(signedDiv ? op : covers.at(op));
+      const string &key = signedDiv ? op : covers.at(op);
+      static constexpr StringLiteral keys[] = {
+          "rv64.add.reg.reg.reg", "rv64.sub.reg.reg.reg",
+          "rv64.mul.reg.reg.reg", "rv64.and.reg.reg.reg",
+          "rv64.or.reg.reg.reg",  "rv64.xor.reg.reg.reg"};
+      unsigned k = 0;
+      while (k < 6 && keys[k] != key)
+        ++k;
+      if (k < 6) {
+        int l = read(v(0), args[0]);
+        out = dest(&i, ret);
+        auto *literal = dyn_cast<ConstantInt>(v(1));
+        if (!literal || !alu(k, out, l, 0, true, literal->getZExtValue()))
+          alu(k, out, l, read(v(1), args[1]));
+        ++patterns;
+      } else if ((op == "shl" || op == "ashr" || op == "lshr") &&
+                 isa<ConstantInt>(v(1))) {
+        out = dest(&i, ret);
+        shift(out, read(v(0), args[0], op == "ashr"),
+              cast<ConstantInt>(v(1))->getZExtValue() & 63,
+              op == "shl"    ? 0
+              : op == "lshr" ? 1
+                             : 2);
+      } else {
+        get(v(0), args[0], signedDiv || op == "ashr");
+        get(v(1), args[1], signedDiv);
+        recipe(key);
+      }
     } else if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
 #if LLVM_VERSION_MAJOR >= 23
       SmallMapVector<Value *, APInt, 4> terms;
@@ -416,72 +424,84 @@ struct Emitter {
 #endif
       APInt off(64, 0);
       require(g->collectOffset(dl, 64, terms, off), "unsupported gep");
-      get(g->getPointerOperand(), ret);
-      if (off != 0) {
+      out = dest(&i, ret);
+      int base = read(g->getPointerOperand(), args[0]);
+      if (off == 0)
+        mov(out, base);
+      else if (off.isSignedIntN(32))
+        offset(out, base, off.getSExtValue());
+      else {
         imm(tmp, off.getSExtValue());
-        plus(ret, tmp);
+        alu(0, out, base, tmp);
       }
       for (auto &[index, scale] : terms) {
-        stack(ret, phiBase, true);
-        get(index, args[0], true);
+        int s = read(index, args[1], true);
         if (scale != 1) {
-          imm(args[1], scale.getSExtValue());
-          recipe(covers.at("mul"));
-        } else
-          mov(ret, args[0]);
-        stack(tmp, phiBase);
-        plus(ret, tmp);
+          if (scale.isPowerOf2())
+            shift(tmp, s, scale.logBase2(), 0);
+          else {
+            imm(addr, scale.getSExtValue());
+            alu(2, tmp, s, addr);
+          }
+          s = tmp;
+        }
+        alu(0, out, out, s);
       }
     } else if (auto *ci = dyn_cast<ICmpInst>(&i)) {
-      cmp(CmpInst::getPredicateName(ci->getPredicate()).str(), v(0), v(1));
+      compare(ci->getPredicate(), v(0), v(1));
     } else if (isa<SelectInst>(i)) {
-      string yes = fresh(), end = fresh();
-      get(v(0), ret);
-      branch(ret, yes);
+      unsigned yes = fresh(), end = fresh();
+      condition(v(0), yes);
       get(v(2), ret);
       jump(end);
-      line(yes + ":");
+      bind(yes);
       get(v(1), ret);
-      line(end + ":");
+      bind(end);
     } else if (isa<FreezeInst, TruncInst, SExtInst, ZExtInst, PtrToIntInst,
                    IntToPtrInst>(i) ||
                StringRef(i.getOpcodeName()) == "ptrtoaddr") {
-      get(v(0), ret, isa<SExtInst>(i));
+      out = dest(&i, ret);
+      get(v(0), out, isa<SExtInst>(i));
     } else if (auto *l = dyn_cast<LoadInst>(&i)) {
       require(l->isSimple(), "ordered load");
-      get(v(0), args[0]);
-      access(false, w);
+      out = dest(&i, ret);
+      memory(false, w, out, v(0));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
       require(s->isSimple(), "ordered store");
-      get(v(1), args[0]);
-      get(v(0), args[1]);
-      access(true, width(v(0)->getType()));
+      memory(true, width(v(0)->getType()), read(v(0), args[1]), v(1));
     } else if (isa<AllocaInst>(i))
       offset(ret, sp, storage.at(&i));
     else if (auto *c = dyn_cast<CallInst>(&i))
       call(*c);
 #if LLVM_VERSION_MAJOR >= 23
     else if (auto *b = dyn_cast<UncondBrInst>(&i))
-      edge(bb, b->getSuccessor(0));
+      edge(bb, b->getSuccessor(0), bb->getNextNode() == b->getSuccessor(0));
     else if (auto *b = dyn_cast<CondBrInst>(&i)) {
 #else
     else if (auto *b = dyn_cast<BranchInst>(&i)) {
       if (b->isUnconditional())
-        return edge(bb, b->getSuccessor(0));
+        return edge(bb, b->getSuccessor(0),
+                    bb->getNextNode() == b->getSuccessor(0));
 #endif
-      string yes = fresh();
-      get(b->getCondition(), ret);
-      branch(ret, yes);
-      edge(bb, b->getSuccessor(1));
-      line(yes + ":");
-      edge(bb, b->getSuccessor(0));
+      auto *yes = b->getSuccessor(0), *no = b->getSuccessor(1);
+      bool invert = (yes == bb->getNextNode() || !yes->phis().empty()) &&
+                    no->phis().empty();
+      if (invert)
+        std::swap(yes, no);
+      bool stub = !yes->phis().empty();
+      unsigned id = stub ? fresh() : label.at(yes);
+      condition(b->getCondition(), id, invert);
+      edge(bb, no, !stub && no == bb->getNextNode());
+      if (stub) {
+        bind(id);
+        edge(bb, yes, yes == bb->getNextNode());
+      }
     } else if (auto *s = dyn_cast<SwitchInst>(&i)) {
       for (auto c : s->cases()) {
-        string skip = fresh();
-        cmp("ne", s->getCondition(), c.getCaseValue());
-        branch(ret, skip);
+        unsigned skip = fresh();
+        compare(CmpInst::ICMP_NE, s->getCondition(), c.getCaseValue(), skip);
         edge(bb, c.getCaseSuccessor());
-        line(skip + ":");
+        bind(skip);
       }
       edge(bb, s->getDefaultDest());
     } else if (auto *e = dyn_cast<ReturnInst>(&i)) {
@@ -490,49 +510,54 @@ struct Emitter {
             i.getFunction()->hasRetAttribute(Attribute::SExt) ||
                 (r && value->getType()->isIntegerTy(32)));
       if (!x)
-        stack(a ? "x30" : "ra", frame - 8);
+        stack(a ? 30 : 1, frame - 8);
       preserve(false);
       offset(sp, sp, frame);
-      line("ret");
-    } else if (isa<UnreachableInst>(i))
-      line(x ? "ud2" : a ? "brk #0" : "ebreak");
-    else
+      if (x)
+        byte(0xc3);
+      else
+        word(a ? 0xd65f03c0 : 0x8067);
+    } else if (isa<UnreachableInst>(i)) {
+      if (x) {
+        byte(15);
+        byte(11);
+      } else
+        word(a ? 0xd4200000 : 0x100073);
+    } else
       throw std::runtime_error(string("unsupported ") + i.getOpcodeName());
     if (w) {
       if (!isa<ICmpInst, SelectInst, ZExtInst, FreezeInst>(i) &&
           !(isa<LoadInst>(i) && w >= 8))
-        extend(ret, w);
-      home(&i, ret, true);
+        extend(out, w);
+      home(&i, out, true);
     }
   }
   void global(const GlobalValue &g, int align) {
     string s = symbol(&g);
     require(g.hasLocalLinkage() || g.hasExternalLinkage(),
             "unsupported linkage " + s);
-    if (!g.hasLocalLinkage())
-      line(".globl " + s);
-    line(".balign " + to_string(align));
-    line(".type " + s + (isa<Function>(g) ? ",%function" : ",%object"));
-    line(s + ":");
+    define(s, g.hasLocalLinkage(), isa<Function>(g), align);
   }
   void data(const Constant *c) {
     auto *t = c->getType();
     uint64_t size = dl.getTypeAllocSize(t);
     if (c->isNullValue() || isa<UndefValue>(c)) {
-      line(".zero " + to_string(size));
+      init.append(size, 0);
       return;
     }
     if (auto *n = dyn_cast<ConstantInt>(c)) {
       require(t->getIntegerBitWidth() <= 64, "wide initializer");
-      line(string(size == 1   ? ".byte "
-                  : size == 2 ? ".short "
-                  : size == 4 ? ".long "
-                              : ".quad ") +
-           to_string(n->getZExtValue()));
+      uint64_t bits = n->getZExtValue();
+      require(size <= 8, "large scalar");
+      init.append(reinterpret_cast<char *>(&bits), size);
       return;
     }
     if (t->isPointerTy()) {
-      line(".quad " + ref(c));
+      relocate(x   ? R_X86_64_64
+               : a ? R_AARCH64_ABS64
+                   : R_RISCV_64,
+               ref(c), true);
+      init.append(8, 0);
       return;
     }
     require(t->isArrayTy() || t->isStructTy(), "unsupported initializer");
@@ -545,12 +570,12 @@ struct Emitter {
           st ? dl.getStructLayout(st)->getElementOffset(k).getFixedValue()
              : pos;
       if (loc > pos)
-        line(".zero " + to_string(loc - pos));
+        init.append(loc - pos, 0);
       data(value);
       pos = loc + dl.getTypeAllocSize(value->getType());
     }
     if (size > pos)
-      line(".zero " + to_string(size - pos));
+      init.append(size - pos, 0);
   }
   // Walk backwards from each use to its definition. Phi operands are used
   // on incoming edges and all phi results start together at block entry.
@@ -564,6 +589,8 @@ struct Emitter {
     std::vector<Interval> ranges;
     std::unordered_map<V, int> pos;
     int next = 1;
+    std::vector<int> barriers{0};
+    foldedOffsets.clear();
     for (auto &arg : f.args())
       ranges.push_back({&arg, 0, 0});
     for (auto &bb : f) {
@@ -571,7 +598,14 @@ struct Emitter {
       for (auto &i : bb) {
         int point = isa<PHINode>(i) ? pos[&bb] : next++;
         pos[&i] = point;
-        if (!i.getType()->isVoidTy())
+        if (auto *g = dyn_cast<GetElementPtrInst>(&i))
+          foldAddress(*g);
+        if (isa<CallInst>(i) || i.getOpcode() == Instruction::UDiv ||
+            i.getOpcode() == Instruction::SDiv ||
+            i.getOpcode() == Instruction::URem ||
+            i.getOpcode() == Instruction::SRem || i.isShift())
+          barriers.push_back(point);
+        if (!i.getType()->isVoidTy() && !fold(&i))
           ranges.push_back({&i, point, point});
       }
     }
@@ -590,6 +624,8 @@ struct Emitter {
       };
       for (auto &u : iv.val->uses()) {
         auto *user = cast<Instruction>(u.getUser());
+        if (fold(user))
+          user = cast<Instruction>(*user->user_begin());
         if (auto *p = dyn_cast<PHINode>(user)) {
           auto *pred = p->getIncomingBlock(u);
           visit(pred, pos.at(pred->getTerminator()));
@@ -604,23 +640,52 @@ struct Emitter {
     }
     std::stable_sort(ranges.begin(), ranges.end(),
                      [](auto &l, auto &r) { return l.begin < r.begin; });
-    std::vector<int> until;
+    // A volatile register is available only inside a call/recipe-free interval.
+    // Keep the shorter-lived value when all eligible registers are occupied.
+    std::vector<Interval *> active(saved.size(), nullptr);
+    std::vector<int> spills;
+    used = 0;
     for (auto &iv : ranges) {
+      auto it = std::lower_bound(barriers.begin(), barriers.end(), iv.begin);
+      bool local = it == barriers.end() || *it > iv.end;
+      unsigned limit = local ? saved.size() : callee;
+      unsigned best = limit;
+      int far = iv.end;
+      for (unsigned j = 0; j < limit; ++j) {
+        unsigned k = local ? (callee + j) % limit : j;
+        if (!active[k] || active[k]->end < iv.begin) {
+          best = k;
+          break;
+        }
+        if (active[k]->end > far) {
+          best = k;
+          far = active[k]->end;
+        }
+      }
+      Interval *spill = &iv;
+      if (best < limit) {
+        spill = active[best];
+        active[best] = &iv;
+        if (best < callee)
+          used = std::max(used, best + 1);
+        slot[iv.val] = -1 - int(best);
+        if (!spill || spill->end < iv.begin)
+          continue;
+      }
+      // An evicted interval can start earlier than the current scan point.
       unsigned k = 0;
-      while (k < until.size() && until[k] >= iv.begin)
+      while (k < spills.size() && spills[k] >= spill->begin)
         ++k;
-      if (k == until.size())
-        until.push_back(0);
-      until[k] = iv.end;
-      slot[iv.val] =
-          k < saved.size() ? -1 - int(k) : bytes + 8 * int(k - saved.size());
+      if (k == spills.size())
+        spills.push_back(0);
+      spills[k] = spill->end;
+      slot[spill->val] = bytes + 8 * k;
     }
-    used = std::min(saved.size(), until.size());
-    bytes += 8 * (until.size() - used);
+    bytes += 8 * spills.size();
     saveBase = bytes;
     bytes += 8 * used;
   }
-  void home(V v, string reg, bool write = false) {
+  void home(V v, int reg, bool write = false) {
     int n = slot.at(v);
     if (n >= 0)
       stack(reg, n, write);
@@ -673,7 +738,7 @@ struct Emitter {
     offset(sp, sp, -frame);
     preserve(true);
     if (!x)
-      stack(a ? "x30" : "ra", frame - 8, true);
+      stack(a ? 30 : 1, frame - 8, true);
     for (auto &arg : f.args()) {
       unsigned k = arg.getArgNo();
       require(!arg.hasByValAttr() && !arg.hasStructRetAttr(),
@@ -686,18 +751,18 @@ struct Emitter {
       home(&arg, ret, true);
     }
     for (auto &bb : f) {
-      line(label.at(&bb) + ":");
+      bind(label.at(&bb));
       for (auto &i : bb)
         instruction(i);
     }
     string s = symbol(&f);
-    line(".size " + s + ", .-" + s);
+    finish(s);
   }
   void emit(Module &m) {
     require(m.alias_empty() && m.ifunc_empty() &&
                 m.getModuleInlineAsm().empty(),
             "unsupported module extensions");
-    line(".data");
+
     for (auto &g : m.globals())
       if (g.hasInitializer()) {
         require(!g.isThreadLocal() && !g.hasSection(), "unsupported global");
@@ -705,57 +770,41 @@ struct Emitter {
                            dl.getABITypeAlign(g.getValueType()).value()));
         data(g.getInitializer());
         string s = symbol(&g);
-        line(".size " + s + ", .-" + s);
+        finish(s);
       }
-    line(".text");
+
     for (auto &f : m)
       if (!f.isDeclaration())
         function(f);
-    line(".section .note.GNU-stack,\"\",%progbits");
+    resolve();
   }
 };
 int main(int argc, char **argv) try {
-  require(argc == 4,
-          "usage: llvm-object tools/llvm_covers.json input.bc output.o");
-  LLVMContext ctx;
+  require(argc >= 4 && argc % 2 == 0,
+          "usage: llvm-object tools/llvm_covers.json input.bc output.o "
+          "[input.bc output.o ...]");
   auto db = MemoryBuffer::getFile(argv[1]);
   require(bool(db), "cannot read covers");
   auto parsed = json::parse((*db)->getBuffer());
   if (!parsed)
     throw std::runtime_error(toString(parsed.takeError()));
-  auto file = MemoryBuffer::getFile(argv[2]);
-  require(bool(file), "cannot read bitcode");
-  auto module = parseBitcodeFile((*file)->getMemBufferRef(), ctx);
-  if (!module)
-    throw std::runtime_error(toString(module.takeError()));
-  auto &m = **module;
-  require(!verifyModule(m, &errs()), "invalid module");
-  require(parsed->getAsObject() != nullptr, "expected a cover table");
-  Emitter e(m, *parsed->getAsObject());
-  e.emit(m);
-  SmallString<128> path;
-  int fd;
-  require(!sys::fs::createTemporaryFile("fiat", "s", fd, path),
-          "temporary file");
-  FileRemover cleanup(path);
-  {
-    raw_fd_ostream stream(fd, true);
-    stream << e.out.str();
-    stream.flush();
-    require(!stream.has_error(), "write failed");
+  for (int i = 2; i < argc; i += 2) {
+    LLVMContext ctx;
+    auto file = MemoryBuffer::getFile(argv[i]);
+    require(bool(file), "cannot read bitcode");
+    auto module = parseBitcodeFile((*file)->getMemBufferRef(), ctx);
+    if (!module)
+      throw std::runtime_error(toString(module.takeError()));
+    auto &m = **module;
+    require(!verifyModule(m, &errs()), "invalid module");
+    require(parsed->getAsObject() != nullptr, "expected a cover table");
+    Emitter e(m, *parsed->getAsObject());
+    e.emit(m);
+    e.write(argv[i + 1]);
+    errs() << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
+           << " DAG recipes, " << e.patterns << " register patterns, "
+           << e.fused << " fused branches\n";
   }
-  auto mc = sys::findProgramByName("llvm-mc");
-  require(bool(mc), "llvm-mc missing");
-  string triple = "-triple=" + Triple(m.getTargetTriple()).str();
-  SmallVector<StringRef> cmd = {*mc,  triple,  "-filetype=obj",
-                                "-o", argv[3], path};
-  if (e.r) {
-    cmd.push_back("-mattr=+m,+a,+f,+d");
-    cmd.push_back("-target-abi=lp64d");
-  }
-  require(sys::ExecuteAndWait(*mc, cmd) == 0, "assembly failed");
-  errs() << argv[2] << ": " << e.ops << " IR instructions, " << e.recipes
-         << " DAG recipes\n";
   return 0;
 } catch (const std::exception &err) {
   errs() << "llvm-object: " << err.what() << "\n";

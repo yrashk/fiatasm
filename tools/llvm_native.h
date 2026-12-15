@@ -1,0 +1,261 @@
+// Register encodings and local control transfers for the ELF backend.
+#pragma once
+#include "fm/register_forms.h"
+#include "llvm_elf.h"
+struct Native : Object {
+  int sp, ret, tmp, addr;
+  std::vector<int> args, saved;
+  std::vector<size_t> locations;
+  struct Fix {
+    size_t pos;
+    unsigned id;
+    uint32_t opcode;
+  };
+  std::vector<Fix> fixes;
+  unsigned fresh() {
+    locations.push_back(SIZE_MAX);
+    return locations.size() - 1;
+  }
+  void bind(unsigned id) { locations.at(id) = code.size(); }
+  void jump(unsigned id, int cc = -1) {
+    if (x) {
+      if (cc < 0)
+        byte(0xe9);
+      else {
+        byte(15);
+        byte(0x80 + cc);
+      }
+    }
+    fixes.push_back({code.size(), id,
+                     x        ? 0u
+                     : r      ? 0x6fu
+                     : cc < 0 ? 0x14000000u
+                              : 0x54000000u | unsigned(cc)});
+    word(0);
+  }
+  void resolve() {
+    for (auto [pos, id, op] : fixes) {
+      require(locations.at(id) != SIZE_MAX, "unbound branch");
+      int64_t delta = int64_t(locations[id]) - int64_t(pos);
+      uint32_t v = delta;
+      if (x) {
+        require(isInt<32>(delta - 4), "long x64 branch");
+        v -= 4;
+      } else if (a) {
+        bool cond = op >> 30;
+        require(delta % 4 == 0 && (cond ? isInt<21>(delta) : isInt<28>(delta)),
+                "long arm branch");
+        v = op | (cond ? ((v >> 2) & 0x7ffff) << 5 : (v >> 2) & 0x3ffffff);
+      } else {
+        require(delta % 4 == 0 && isInt<21>(delta), "long rv branch");
+        v = op | ((v & 0x100000) << 11) | ((v & 0x7fe) << 20) |
+            ((v & 0x800) << 9) | (v & 0xff000);
+      }
+      memcpy(&code[pos], &v, 4);
+    }
+  }
+  void rex(int reg, int base, bool wide = true, bool force = false) {
+    unsigned b = 0x40 | (wide ? 8 : 0) | ((reg >> 3) << 2) | (base >> 3);
+    if (b != 0x40 || force)
+      byte(b);
+  }
+  void mod(int reg, int rm) { byte(0xc0 | ((reg & 7) << 3) | (rm & 7)); }
+  void mem(int reg, int base, int n) {
+    int mode = !n && (base & 7) != 5 ? 0 : isInt<8>(n) ? 1 : 2;
+    byte((mode << 6) | ((reg & 7) << 3) | (base & 7));
+    if ((base & 7) == 4)
+      byte(0x24);
+    if (mode == 1)
+      byte(n);
+    if (mode == 2)
+      word(n);
+  }
+  void mov(int d, int s) {
+    if (d == s)
+      return;
+    if (x) {
+      rex(s, d);
+      byte(0x89);
+      mod(s, d);
+    } else
+      word(a ? 0xaa0003e0 | (s << 16) | d : 0x13 | (s << 15) | (d << 7));
+  }
+  void imm(int d, int64_t n) {
+    uint64_t v = n;
+    if (x) {
+      if (v > UINT32_MAX && isInt<32>(n)) {
+        rex(0, d);
+        byte(0xc7);
+        mod(0, d);
+        word(v);
+        return;
+      }
+      rex(0, d, v > UINT32_MAX);
+      byte(0xb8 + (d & 7));
+      word(v);
+      if (v > UINT32_MAX)
+        word(v >> 32);
+    } else if (a) {
+      for (int k = 0; k < 4; k++, v >>= 16)
+        if (!k || (v & 65535))
+          word((k ? 0xf2800000 : 0xd2800000) | (k << 21) | ((v & 65535) << 5) |
+               d);
+    } else {
+      bool more = !isInt<12>(n);
+      if (more) {
+        imm(d, (n >> 12) + ((v >> 11) & 1));
+        word(0xc01013 | (d << 15) | (d << 7));
+      }
+      if (!more || (v & 4095))
+        word(0x13 | (v << 20) | ((more ? d : 0) << 15) | (d << 7));
+    }
+  }
+  unsigned machine() const { return x ? 0 : a ? 1 : 2; }
+  bool alu(unsigned op, int d, int lhs, int rhs, bool literal = false,
+           uint64_t value = 0) {
+    unsigned char bytes[4];
+    unsigned len =
+        fm_register_form(machine(), op, d, lhs, rhs, literal, value, bytes);
+    if (!len)
+      return false;
+    if (x) {
+      require(literal || d != rhs || lhs == d, "destructive operand overlap");
+      mov(d, lhs);
+    }
+    code.append(reinterpret_cast<const char *>(bytes), len);
+    return true;
+  }
+  void offset(int d, int base, int n) {
+    if (x) {
+      rex(d, base);
+      byte(0x8d);
+      mem(d, base, n);
+    } else if (a && n > -4096 && n < 4096)
+      word((n < 0 ? 0xd1000000 : 0x91000000) | (std::abs(n) << 10) |
+           (base << 5) | d);
+    else if (r && isInt<12>(n))
+      word(0x13 | (unsigned(n) << 20) | (base << 15) | (d << 7));
+    else {
+      imm(addr, n);
+      if (a && base == sp)
+        word(0x8b206000 | (addr << 16) | (base << 5) | d);
+      else
+        alu(0, d, base, addr);
+    }
+  }
+  void access(bool store, unsigned w, int reg, int base, int n = 0) {
+    unsigned i = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : w == 64 ? 3 : 4;
+    require(i < 4, "unsupported memory width");
+    if (x) {
+      if (store && i == 1)
+        byte(0x66);
+      rex(reg, base, i == 3, store && !i && reg >= 4);
+      if (!store && i < 2) {
+        byte(15);
+        byte(0xb6 + i);
+      } else
+        byte(store ? (i ? 0x89 : 0x88) : 0x8b);
+      mem(reg, base, n);
+    } else if (a)
+      word(0x39000000 | (i << 30) | (store ? 0 : 0x400000) | ((n >> i) << 10) |
+           (base << 5) | reg);
+    else if (store)
+      word(0x23 | ((n & 31) << 7) | (i << 12) | (base << 15) | (reg << 20) |
+           (unsigned(n >> 5) << 25));
+    else
+      word(3 | (reg << 7) | ((i == 3 ? 3 : i + 4) << 12) | (base << 15) |
+           (unsigned(n) << 20));
+  }
+  void stack(int reg, int n, bool store = false) {
+    int base = sp;
+    if (!x && n >= (a ? 32768 : 2048)) {
+      require(reg != addr, "stack scratch overlap");
+      offset(addr, sp, n);
+      base = addr;
+      n = 0;
+    }
+    access(store, 64, reg, base, n);
+  }
+  // mode 0/1/2: left, logical right, arithmetic right.
+  void shift(int d, int s, unsigned n, int mode) {
+    if (!n)
+      return mov(d, s);
+    if (x) {
+      mov(d, s);
+      rex(0, d);
+      byte(0xc1);
+      mod(mode == 2 ? 7 : 4 + mode, d);
+      byte(n);
+    } else if (a)
+      word((mode == 2 ? 0x93400000 : 0xd3400000) | ((mode ? n : 64 - n) << 16) |
+           ((mode ? 63 : 63 - n) << 10) | (s << 5) | d);
+    else
+      word((mode ? 0x5013 : 0x1013) | (mode == 2 ? 0x40000000 : 0) | (n << 20) |
+           (s << 15) | (d << 7));
+  }
+  void extend(int reg, unsigned w, bool sign = false) {
+    if (w == 64)
+      return;
+    if (a)
+      word((sign ? 0x93400000 : 0xd3400000) | ((w - 1) << 10) | (reg << 5) |
+           reg);
+    else if (x && (w == 32 || w == 16 || w == 8)) {
+      rex(reg, reg, sign, w == 8 && reg >= 4);
+      if (w == 32)
+        byte(sign ? 0x63 : 0x89);
+      else {
+        byte(15);
+        byte((sign ? 0xbe : 0xb6) + (w == 16));
+      }
+      mod(reg, reg);
+    } else {
+      shift(reg, reg, 64 - w, 0);
+      shift(reg, reg, 64 - w, sign ? 2 : 1);
+    }
+  }
+  void address(int d, Ref ref) {
+    if (x) {
+      rex(d, 0);
+      byte(0x8d);
+      byte(((d & 7) << 3) | 5);
+      ref.addend = uint64_t(ref.addend) - 4;
+      relocate(R_X86_64_PC32, ref);
+      word(0);
+    } else if (a) {
+      relocate(R_AARCH64_ADR_PREL_PG_HI21, ref);
+      word(0x90000000 | d);
+      relocate(R_AARCH64_ADD_ABS_LO12_NC, ref);
+      word(0x91000000 | (d << 5) | d);
+    } else {
+      string site = ".Lfiat" + to_string(code.size());
+      define(site, true, true, 1);
+      symbols.at(site).st_info = ELF64_ST_INFO(STB_LOCAL, STT_NOTYPE);
+      relocate(R_RISCV_PCREL_HI20, ref);
+      word(0x17 | (d << 7));
+      relocate(R_RISCV_PCREL_LO12_I, {site});
+      word(0x13 | (d << 15) | (d << 7));
+    }
+  }
+  void direct(const string &name) {
+    if (x) {
+      byte(0xe8);
+      relocate(R_X86_64_PLT32, {name, -4});
+      word(0);
+    } else if (a) {
+      relocate(R_AARCH64_CALL26, {name});
+      word(0x94000000);
+    } else {
+      relocate(R_RISCV_CALL_PLT, {name});
+      word(0x97);
+      word(0x80e7);
+    }
+  }
+  void indirect() {
+    if (x) {
+      rex(0, tmp, false);
+      byte(0xff);
+      mod(2, tmp);
+    } else
+      word(a ? 0xd63f0000 | (tmp << 5) : 0xe7 | (tmp << 15));
+  }
+};

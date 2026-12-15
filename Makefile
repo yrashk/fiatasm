@@ -496,7 +496,7 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
-build/llvm-object: tools/llvm_object.cpp build/libmeaning.so
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/fm/register_forms.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
 .PHONY: llvm-object-check

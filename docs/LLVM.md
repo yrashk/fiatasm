@@ -133,7 +133,7 @@ Python and LLVM process startup are outside the native selector timings.
 
 The optional C++20 tool reads a verified Linux bitcode module and writes a
 relocatable object. Put the matching LLVM tools on PATH, including
-`llvm-config`, `llvm-mc`, Clang and LLD. Install the LLVM development
+`llvm-config`, Clang and LLD. Install the LLVM development
 headers and shared library. The object tests run with LLVM 23.1.8 and the
 LLVM 18 reader used by Linux CI. Use the newer reader for newer bitcode.
 
@@ -145,26 +145,40 @@ llvm-objdump -dr mix.o
 make llvm-object-check
 ```
 
+To amortize process startup, pass more input/output pairs after the first
+pair. Each module gets a fresh LLVM context and separate symbol tables.
+The command stops at the first error. Earlier outputs remain on disk.
+
 Use a target-specific Clang triple and sysroot when compiling C for a
 different machine. The module data layout determines field offsets. Link
 the output with the matching Linux C ABI and static runtime. This path
 supports x86-64 System V, AArch64 and RV64 Linux LP64D. The RISC-V test
 uses an LP64D sysroot and integer code with compressed instructions off.
 
-The reader uses LLVM's bitcode and verification APIs. Arithmetic uses
-Fiat's portable graph table, including the eleven generated mappings in
-`tools/llvm_covers.json`. Signed division and remainder compose unsigned
-division, sign masks and wrapping arithmetic. Graph recipes take arguments
-in ABI registers and return the result in the ABI result register. The
-compiler strips the final return after checking it. Comparisons and
-selected intrinsics also use graph recipes. Register moves, addresses,
-loads, stores, transfers and ABI glue use explicit target templates.
-LLVM MC assembles those templates and resolves symbols and relocations.
-No function falls back to LLVM instruction selection.
+LLVM reads and verifies the module. Fiat selects code using the eleven
+portable covers in `tools/llvm_covers.json`. Add, subtract, multiply, AND,
+OR and XOR use the generated register and small-immediate forms from
+`fiatm`. A single-use integer comparison can feed a branch directly.
+Equality and unsigned branches reuse the generated false-edge table.
+Signed conditions, constant shifts, memory, addresses and ABI transfers
+use explicit target encodings. Variable shifts, division, remainder and
+some intrinsics still use graph recipes with fixed argument and result
+registers. Signed division uses unsigned magnitudes and sign restoration.
+
+The compiler writes Linux ELF64 objects in process. It patches local
+branches and emits relocations for the linker. No assembler or LLVM code
+generator runs. The existing [Fiat object library](../lib/elf-obj.fi)
+serves assembly programs with text and text relocations. The bitcode
+backend also needs writable data, data relocations, local symbols and
+RV64 LP64D flags. Its native writer uses Linux `<elf.h>` on little-endian
+hosts. Out-of-range local branches fail compilation.
 
 The allocator walks backward from uses to definitions, accounting for
-phi inputs on incoming edges. It assigns conservative intervals to saved
-registers and reusable spill slots. Phi moves read a snapshot when a write
+phi inputs on incoming edges. Folded comparisons and constant address
+offsets keep their inputs live through the consuming instruction.
+Intervals that avoid calls and recipe barriers can use volatile registers.
+The allocator also uses saved registers and reusable spill slots.
+Phi moves read a snapshot when a write
 would destroy a later input. Globals can hold pointers to other symbols,
 including function pointers. Supported calls pass integer and pointer
 arguments in registers and on the stack. The benchmark links libc for
@@ -177,7 +191,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r34-scalar-elf-objects)
+The [codec benchmark](../benchmarks/meaning/README.md#r35-direct-elf-emission)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Regenerate and test
