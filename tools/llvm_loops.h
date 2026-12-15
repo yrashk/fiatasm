@@ -178,7 +178,9 @@ struct LoopRewrites {
     }
     return false;
   }
+  LoopInfo info;
   void optimize(Function &f) {
+    info.releaseMemory();
     bool hasPhi = false;
     SmallVector<Cell, 8> known;
     for (auto &bb : f) {
@@ -191,8 +193,8 @@ struct LoopRewrites {
     if (!hasPhi)
       return;
     DominatorTree dt(f);
-    LoopInfo loops(dt);
-    auto order = loops.getLoopsInPreorder();
+    info.analyze(dt);
+    auto order = info.getLoopsInPreorder();
     for (auto *loop : reverse(order)) {
       auto *pre = loop->getLoopPreheader();
       if (!pre)

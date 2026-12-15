@@ -98,6 +98,82 @@ const Reduction *reduction(const Instruction &i) {
 struct Emitter : Native {
   const DataLayout &dl;
   LoopRewrites loops{dl};
+  struct Promotion {
+    V value;
+    int stackSlot, regIndex;
+  };
+  DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
+  unsigned promoted = 0;
+  BasicBlock *following = nullptr;
+  Loop *loopFor(const BasicBlock *bb) {
+    // Functions without phis skip loop analysis.
+    return loops.info.empty() ? nullptr : loops.info.getLoopFor(bb);
+  }
+  struct Stub {
+    BasicBlock *from, *to;
+    unsigned id;
+  };
+  SmallVector<Stub, 16> stubs;
+  bool copiesNeeded(BasicBlock *from, BasicBlock *to) {
+    for (auto &p : to->phis()) {
+      auto it = slot.find(p.getIncomingValueForBlock(from));
+      if (it == slot.end() || it->second != location(&p))
+        return true;
+    }
+    return false;
+  }
+  // Form traces without changing the CFG used for liveness. Stay inside a
+  // loop, prefer a private successor, then preserve the original order.
+  SmallVector<BasicBlock *, 32> layout(Function &f) {
+    SmallVector<BasicBlock *, 32> order;
+    SmallPtrSet<BasicBlock *, 32> seen;
+    for (auto &start : f) {
+      auto *bb = &start;
+      while (bb && seen.insert(bb).second) {
+        order.push_back(bb);
+        auto *loop = loopFor(bb);
+        if (!loop)
+          break;
+        BasicBlock *best = nullptr;
+        int score = -1;
+        for (auto *succ : successors(bb)) {
+          if (seen.contains(succ) || !loop->contains(succ))
+            continue;
+          int rank = (succ->getSinglePredecessor() ? 2 : 0) +
+                     (succ == bb->getNextNode());
+          if (rank > score) {
+            score = rank;
+            best = succ;
+          }
+        }
+        bb = best;
+      }
+    }
+    return order;
+  }
+  // These forms read all sources before writing the destination. Give
+  // them a separate write position so a dying input can donate its home.
+  bool lateWrite(const Instruction &i) {
+    // A literal RHS cannot alias the destructive x86 destination.
+    if (x && isa<BinaryOperator>(i) && isa<ConstantInt>(i.getOperand(1)))
+      switch (i.getOpcode()) {
+      case Instruction::Add:
+      case Instruction::Sub:
+      case Instruction::Mul:
+      case Instruction::And:
+      case Instruction::Or:
+      case Instruction::Xor:
+        return true;
+      }
+    if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
+      APInt off(64, 0);
+      return x && (plainScaled(*g) || (g->hasAllConstantIndices() &&
+                                       g->accumulateConstantOffset(dl, off) &&
+                                       off.isSignedIntN(32)));
+    }
+    return isa<LoadInst, TruncInst, ZExtInst, SExtInst, PtrToIntInst,
+               IntToPtrInst, FreezeInst>(i);
+  }
   fp_target target;
   unsigned used, saveBase, callee;
   struct Address {
@@ -908,8 +984,10 @@ struct Emitter : Native {
           return home(&i, out, true);
         int l = read(v(0), args[0]);
         auto *literal = dyn_cast<ConstantInt>(v(1));
-        if (!literal ||
-            !alu(k, out, l, 0, true, literal->getZExtValue(), w == 32))
+        if (!literal || !alu(k, out, l, 0, true,
+                             x && w == 32 ? uint64_t(literal->getSExtValue())
+                                          : literal->getZExtValue(),
+                             w == 32))
           alu(k, out, l, read(v(1), args[1]), false, 0, w == 32);
         ++patterns;
         if (x && w == 32)
@@ -1067,27 +1145,26 @@ struct Emitter : Native {
     }
 #if LLVM_VERSION_MAJOR >= 23
     else if (auto *b = dyn_cast<UncondBrInst>(&i))
-      edge(bb, b->getSuccessor(0), bb->getNextNode() == b->getSuccessor(0));
+      edge(bb, b->getSuccessor(0), following == b->getSuccessor(0));
     else if (auto *b = dyn_cast<CondBrInst>(&i)) {
 #else
     else if (auto *b = dyn_cast<BranchInst>(&i)) {
       if (b->isUnconditional())
-        return edge(bb, b->getSuccessor(0),
-                    bb->getNextNode() == b->getSuccessor(0));
+        return edge(bb, b->getSuccessor(0), following == b->getSuccessor(0));
 #endif
       auto *yes = b->getSuccessor(0), *no = b->getSuccessor(1);
-      bool invert = (yes == bb->getNextNode() || !yes->phis().empty()) &&
-                    no->phis().empty();
+      bool invert =
+          yes == following ||
+          (no != following && copiesNeeded(bb, yes) && !copiesNeeded(bb, no));
       if (invert)
         std::swap(yes, no);
-      bool stub = !yes->phis().empty();
-      unsigned id = stub ? fresh() : label.at(yes);
-      condition(b->getCondition(), id, invert);
-      edge(bb, no, !stub && no == bb->getNextNode());
-      if (stub) {
-        bind(id);
-        edge(bb, yes, yes == bb->getNextNode());
+      unsigned id = label.at(yes);
+      if (copiesNeeded(bb, yes)) {
+        id = fresh();
+        stubs.push_back({bb, yes, id});
       }
+      condition(b->getCondition(), id, invert);
+      edge(bb, no, no == following);
     } else if (auto *s = dyn_cast<SwitchInst>(&i)) {
       for (auto c : s->cases()) {
         unsigned skip = fresh();
@@ -1224,7 +1301,7 @@ struct Emitter : Native {
         if (x) {
           // Non-folded GEPs may need both scratch registers.
           if (auto *g = dyn_cast<GetElementPtrInst>(&i);
-              g && !fold(g) && !plainScaled(*g)) {
+              g && !fold(g) && !lateWrite(*g)) {
             fixed.push_back({point, tmp});
             fixed.push_back({point, addr});
           }
@@ -1234,21 +1311,24 @@ struct Emitter : Native {
           if (i.isShift() && !isa<ConstantInt>(i.getOperand(1)))
             fixed.push_back({point, 1});
         }
-        if (!i.getType()->isVoidTy() && !fold(&i))
+        if (!i.getType()->isVoidTy() && !fold(&i)) {
+          if (lateWrite(i))
+            point = next++;
           ranges.push_back({&i, {{point, point}}});
+        }
       }
     }
-    // A backwards edge is a cheap loop weighting hint only. Correctness
-    // and caller-save exclusions come from CFG liveness.
-    std::vector<int> depth(next + 1);
-    for (auto &bb : f)
-      for (auto *succ : successors(&bb))
-        if (pos[succ] <= pos[&bb]) {
-          depth[pos[succ]]++;
-          depth[pos[bb.getTerminator()] + 1]--;
-        }
-    for (int k = 1; k < next; k++)
-      depth[k] += depth[k - 1];
+    // Use natural loops, so a cold exit between a header and latch
+    // doesn't compete with loop-carried values at the same weight.
+    std::vector<int> depth(next);
+    std::vector<BasicBlock *> ownerBlock(next);
+    for (auto &bb : f) {
+      int d = loops.info.empty() ? 0 : loops.info.getLoopDepth(&bb);
+      std::fill(ownerBlock.begin() + pos[&bb],
+                ownerBlock.begin() + pos[bb.getTerminator()] + 1, &bb);
+      std::fill(depth.begin() + pos[&bb],
+                depth.begin() + pos[bb.getTerminator()] + 1, d);
+    }
     std::vector<V> owner(next);
     std::vector<unsigned> index(next);
     for (auto &iv : ranges) {
@@ -1305,7 +1385,9 @@ struct Emitter : Native {
         for (auto *pred : phi->blocks())
           weight +=
               1u << (2 * std::min(depth[pos.lookup(pred->getTerminator())], 3));
-        span = std::min(span, 32u);
+        // Charge at most eight positions to keep backedge copies
+        // competitive with short temporaries in the loop body.
+        span = std::min(span, 8u);
       }
       iv.priority = weight * 1024 / (3 + span);
     }
@@ -1338,18 +1420,28 @@ struct Emitter : Native {
         spills.push_back(&iv);
         continue;
       }
-      unsigned affinity = 0;
+      unsigned affinity = 0, backedge = 0;
       auto prefer = [&](V v) {
         auto it = slot.find(v);
         if (it != slot.end())
           affinity |= 1u << (-1 - it->second);
       };
-      if (auto *p = dyn_cast<PHINode>(iv.val))
-        for (auto &src : p->incoming_values())
+      if (auto *p = dyn_cast<PHINode>(iv.val)) {
+        auto *loop = loopFor(p->getParent());
+        for (unsigned j = 0; j < p->getNumIncomingValues(); ++j) {
+          V src = p->getIncomingValue(j);
           prefer(src);
+          if (loop && loop->getHeader() == p->getParent() &&
+              loop->contains(p->getIncomingBlock(j)) && slot.contains(src))
+            backedge |= 1u << (-1 - slot.lookup(src));
+        }
+      } else if (auto *i = dyn_cast<Instruction>(iv.val); i && lateWrite(*i))
+        prefer(i->getOperand(0));
       for (auto *user : iv.val->users())
         if (isa<PHINode>(user))
           prefer(user);
+      if (available & backedge)
+        available &= backedge;
       if (available & affinity)
         available &= affinity;
       if (available & ~preserved)
@@ -1382,6 +1474,47 @@ struct Emitter : Native {
       for (auto seg : iv->live)
         until[k] = std::max(until[k], seg.end);
       slot[iv->val] = bytes + 8 * k;
+    }
+    // Split an invariant's stack live range at an innermost preheader.
+    // Its original stack home remains canonical on every exit. Require a
+    // free register through entry, all calls, fixed operands and backedges.
+    reloads.clear();
+    for (auto *loop : loops.info.getLoopsInPreorder()) {
+      auto *pre = loop->getLoopPreheader();
+      if (!pre || !loop->isInnermost() || spills.empty())
+        continue;
+      unsigned free = all & ~occupied[pos[pre->getTerminator()]];
+      for (auto *bb : loop->blocks())
+        for (int k = pos[bb]; free && k <= pos[bb->getTerminator()]; ++k)
+          free &= ~occupied[k];
+      if (!free)
+        continue;
+      for (auto *iv : spills) {
+        if (!loop->isLoopInvariant(iv->val))
+          continue;
+        bool live = false, inside = false;
+        for (auto seg : iv->live) {
+          if (seg.start <= pos[pre->getTerminator()] &&
+              seg.end >= pos[pre->getTerminator()])
+            live = true;
+          if (loop->contains(ownerBlock[seg.start]))
+            inside = true;
+        }
+        if (!live || !inside ||
+            !llvm::any_of(iv->val->users(), [&](const User *u) {
+              return loop->contains(cast<Instruction>(u));
+            }))
+          continue;
+        unsigned reg =
+            std::countr_zero(free & ~preserved ? free & ~preserved : free);
+        free &= ~(1u << reg);
+        if (reg < callee)
+          used = std::max(used, reg + 1);
+        reloads[pre].push_back({iv->val, location(iv->val), int(reg)});
+        ++promoted;
+        if (!free)
+          break;
+      }
     }
     bytes += 8 * until.size();
     saveBase = bytes;
@@ -1454,10 +1587,48 @@ struct Emitter : Native {
       extend(ret, width(arg.getType()));
       home(&arg, ret, true);
     }
-    for (auto &bb : f) {
+    auto order = layout(f);
+    stubs.clear();
+    for (unsigned j = 0; j < order.size(); ++j) {
+      auto &bb = *order[j];
+      following = j + 1 < order.size() ? order[j + 1] : nullptr;
+      if (x && !loops.info.empty() && loops.info.isLoopHeader(&bb)) {
+        // Padding executes only on entry. Keep the backedge at the first
+        // instruction of the loop.
+        unsigned pad = (-code.size()) & 15;
+        while (pad >= 3) {
+          byte(0x0f);
+          byte(0x1f);
+          byte(0);
+          pad -= 3;
+        }
+        if (pad == 2)
+          byte(0x66);
+        if (pad)
+          byte(0x90);
+      }
       bind(label.at(&bb));
-      for (auto &i : bb)
+      auto *loop = loopFor(&bb);
+      auto it = reloads.find(loop ? loop->getLoopPreheader() : nullptr);
+      if (it != reloads.end())
+        for (auto p : it->second)
+          slot[p.value] = -1 - p.regIndex;
+      for (auto &i : bb) {
+        if (i.isTerminator())
+          if (auto q = reloads.find(&bb); q != reloads.end())
+            for (auto p : q->second)
+              stack(saved[p.regIndex], p.stackSlot);
         instruction(i);
+      }
+      if (it != reloads.end())
+        for (auto p : it->second)
+          slot[p.value] = p.stackSlot;
+    }
+    // Deferred copies can use the original stack homes. Promotion only
+    // caches immutable inputs, so the homes still hold the same values.
+    for (auto stub : stubs) {
+      bind(stub.id);
+      edge(stub.from, stub.to);
     }
     string s = symbol(&f);
     finish(s);
@@ -1523,7 +1694,7 @@ int main(int argc, char **argv) try {
         << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
-        << " spill ops\n";
+        << " spill ops, " << e.promoted << " promotions\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

@@ -191,7 +191,7 @@ The allocator walks backward from uses to definitions, accounting for
 phi inputs on incoming edges. Folded comparisons and constant address
 offsets keep their inputs live through the consuming instruction.
 The allocator records live segments per block. It ranks values by
-weighted uses per live span, with extra weight inside backward edges.
+weighted uses per live span, with extra weight in nested natural loops.
 The weighting only affects preference. Liveness and clobber masks decide
 which registers are legal. Phi sources and destinations prefer a shared
 register. At each edge, moves that preserve all pending inputs go first.
@@ -207,7 +207,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r39-memory-operands)
+The [codec benchmark](../benchmarks/meaning/README.md#r40-loop-allocation-and-layout)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Discover strength reductions
@@ -310,11 +310,35 @@ from the original value.
   truncation into a byte, halfword or word store.
 
 The allocator counts the incoming stores a spilled phi would need.
-It caps the span penalty for phis at 32 positions. On x86-64 a simple
+It caps the span penalty for phis at eight positions. On x86-64 a simple
 scaled LEA also leaves both auxiliary registers available. These are
 allocation heuristics. The proofs cover the value identities. The
 test suite checks the handwritten encodings and allocator decisions
 by executing both operand orders and a 32-argument pressure test.
+
+## Allocate and lay out loops
+
+The ELF compiler reuses the natural loops identified before allocation.
+It weights uses and phi inputs by nesting depth and favors an available
+register already used by the incoming backedge value. Loads, scalar
+casts and selected x86-64 address calculations and immediate operations
+get a separate write position. This allows reuse of a source register
+after its last read. Interfering values still need separate locations.
+
+The x86-64 pool has twelve registers, including RBX, RBP and R12–R15.
+RAX, RDI and RSI serve as result and input temporaries. RSP holds the
+stack pointer. Calls exclude volatile registers from crossing values.
+If an innermost loop has a preheader and a register free through entry
+and every loop block, the preheader can reload a spilled invariant once.
+The stack copy stays valid on exit. This split applies to immutable
+inputs only.
+
+Layout follows an unplaced successor within the loop, preferring
+single-predecessor blocks and then source order. The emitter inverts
+conditions for fallthrough, omits edge copies when the locations agree
+and moves remaining taken-edge copies out of line. x86-64 loop headers
+start on 16-byte boundaries. This is a static heuristic. The compiler
+does not consume profiles or recognize codec names.
 
 ## Regenerate and test
 

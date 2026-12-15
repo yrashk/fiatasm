@@ -343,6 +343,38 @@ DRIVER = DRIVER.replace(
 )
 
 
+# Twelve live inputs cross a call. Keep each original stack home usable
+# after the loop, even when the loop reads a register copy.
+IR += f"""
+define i64 @carry({", ".join(f"i64 %x{j}" for j in range(12))}, i64 %n) {{
+entry:
+  %seed = call i64 @barrier(i64 0)
+  br label %loop
+exit:
+  %result = xor i64 %v12, %x11
+  ret i64 %result
+loop:
+  %count = phi i64 [%n,%entry], [%dec,%loop]
+  %v0 = phi i64 [%seed,%entry], [%v12,%loop]
+"""
+for j in range(12):
+    IR += f"  %v{j+1} = add i64 %v{j}, %x{j}\n"
+IR += """
+  %dec = sub i64 %count, 1
+  %done = icmp eq i64 %dec, 0
+  br i1 %done, label %exit, label %loop
+}
+"""
+DRIVER = DRIVER.replace(
+    "    U base=(U)buf;",
+    f"""
+    extern U carry({"U,"*12}U);
+    if(carry({",".join(f"a+{j}" for j in range(12))},n+1)!=
+       ((7+(n+1)*(12*a+66))^(a+11)))return 14;
+    U base=(U)buf;""",
+)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -374,7 +406,7 @@ def check(cpu, root):
             ):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
             if cpu == "x86_64":
-                for kind in ("load ops", "spill ops"):
+                for kind in ("load ops", "spill ops", "promotions"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 assert "1 memory compares" in result.stderr, result.stderr
             if cpu != "riscv64":

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Separate loop layout from allocation order](docs/LLVM.md#allocate-and-lay-out-loops) (#150). Use natural loop membership for spill weights and place likely fallthroughs after computing live ranges. Keep original stack homes for invariants so exit paths and deferred edge copies can still read them. Revisit static successor ranking with measured branch frequencies.
+
 - 2026-12-15. [Select memory operands around allocation](docs/LLVM.md#select-memory-operands) (#150). A sole adjacent consumer can absorb a simple read without crossing a possible write. Only allocation reveals which remaining operands live in spill slots. Reuse the same proved operand orders at both points. Widen the window only with alias checks and evidence from profiles.
 
 - 2026-12-15. [Use bounded memory reuse and pointer recurrences](docs/LLVM.md#reuse-addresses-and-memory) (#150). Prove local identities offline. Check loop structure and alias guards on the input before allocating registers. Drop memory facts at joins to avoid running a fixed-point analysis. Reconsider that limit if profiles show redundant loads across joins.

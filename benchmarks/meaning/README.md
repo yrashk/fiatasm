@@ -1988,3 +1988,92 @@ for zlib, so the measurements do not establish a native zlib win.
 Both AArch64 codecs and RV64 zlib regressed under QEMU. See the
 [layout experiment](#rv64-layout-sensitivity) before extrapolating
 these results to hardware.
+
+## R40 loop allocation and layout
+
+Repeat the [R39 command](#r39-memory-operands) using R39 (`dd45cc6`)
+as `--previous build/llvm-object39`. Both versions reproduced all 42
+individual objects in batch mode and matched Clang on serialized bytes
+and upstream output. All R40 batch medians stayed under 100 ms, though
+compilation slowed on each target. All six text sizes shrank.
+
+### Which instructions executed?
+
+The generic LZ4 compressor was inlined in both builds. We traced
+`LZ4_compress_fast_extState` and zlib's `longest_match` in statically
+linked x86-64 programs. The R39 disassembly already saved RBX, RBP
+and R12–R15. We measured the effect of [allocation and layout](../../docs/LLVM.md#allocate-and-lay-out-loops)
+together.
+
+Use `nm -S` for the two symbol ranges and GNU `objdump -d --no-show-raw-insn --disassemble=NAME`
+for the listings. Run `qemu-x86_64 -d exec,nochain -dfilter START+SIZE,START+SIZE -D trace ./codec 1`
+with those hexadecimal ranges. The driver executes a warmup and one
+round trip per codec. Count successive guest block addresses and match
+each block to the disassembly through its control transfer. Count a
+direct jump as taken when the next address equals its target.
+
+Each row covers the inclusive address interval from the target of
+the most frequently taken backward jump through that jump. The intervals
+can include nested loops and exclude out-of-line code. The backward
+jump executed 277,532 taken transfers in zlib and 8,156 in LZ4 for all
+three builds. Stack counts include explicit RSP-based memory accesses
+except LEA and NOP. They approximate spill traffic. Copies count plain
+register-to-register MOV instructions, including self moves.
+
+| Region | Build | Stack accesses | Copies | Taken jumps |
+|---|---|---:|---:|---:|
+| longest_match | R39 | 3,297,074 | 5,645,932 | 1,781,798 |
+| longest_match | R40 | 1,881,062 | 3,962,394 | 1,222,714 |
+| longest_match | Clang | 125,784 | 586,068 | 1,026,336 |
+| LZ4 scan | R39 | 8,156 | 23,392 | 28,008 |
+| LZ4 scan | R40 | 8,156 | 0 | 11,696 |
+| LZ4 scan | Clang | 0 | 0 | 11,698 |
+
+R40 updates both LZ4 scan pointers in place. The loop still reloads
+its bound. Across the entire compressor, R40 and R39 each executed
+83,730 stack accesses. The narrower loop result cannot predict the
+runtime of an entire compression and decompression round trip.
+
+### R40 paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R39 batch ms | R40 batch ms | R39 text bytes | R40 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 52.5 | 57.1 | 110,339 / 113,055 | 106,195 / 110,749 | 74,920 / 54,718 |
+| AArch64 | 62.5 | 68.6 | 88,184 / 95,932 | 85,688 / 92,652 | 58,428 / 51,696 |
+| RV64 | 63.4 | 91.6 | 132,244 / 119,252 | 129,780 / 116,048 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R39 | R40 | Clang | R40 / R39 | R40 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 82.188 | 94.328 | 59.906 | 1.148× | 1.575× |
+| x86-64 | zlib | 2265.484 | 2066.078 | 1805.938 | 0.912× | 1.144× |
+| AArch64 (QEMU) | lz4 | 389.125 | 496.75 | 361.75 | 1.277× | 1.373× |
+| AArch64 (QEMU) | zlib | 12506.125 | 10692.625 | 9145.125 | 0.855× | 1.169× |
+| RV64 (QEMU) | lz4 | 248.25 | 764.875 | 460.625 | 3.081× | 1.661× |
+| RV64 (QEMU) | zlib | 6621.75 | 6280.625 | 4046.625 | 0.948× | 1.552× |
+
+### Longer native run and layout sensitivity
+
+We also ran the three x86-64 trace executables directly on CPU 2 with
+`taskset -c 2`, alternating R39, R40 and Clang with the reverse order.
+Medians of nine trials of 256 round trips each follow in µs.
+
+| Codec | R39 | R40 | Clang | R40 / Clang |
+|---|---:|---:|---:|---:|
+| LZ4 | 73.875 | 59.355 | 44.230 | 1.342× |
+| zlib | 1,746.633 | 1,611.551 | 1,299.195 | 1.240× |
+
+The longer run improved by 19.7% on LZ4 and 7.7% on zlib. Both missed
+1.10× Clang. The short run disagreed on LZ4. The trace executables
+link the library objects in filename order, so placement as well as
+CPU affinity and trial length differed.
+
+The default RV64 QEMU LZ4 run regressed by 3.08×. Repeating the
+[R36 prefix experiment](#rv64-layout-sensitivity) with 32 round trips
+at 0, 1,024, 2,048 and 3,072 bytes gave 224, 909, 635 and 355 µs
+for R39 and 585, 411, 497 and 707 µs for R40. The ordering reversed
+twice. Hardware measurements are needed to judge the target impact.
