@@ -325,6 +325,85 @@ def loop_forms(expr):
     print("};")
 
 
+def scan_forms():
+    # Search for a single word test whose success skips a prefix of
+    # byte tests. A false negative only repeats the scalar path.
+    lib = dag.means.Lib("lib/llvm.fi")
+
+    def get(name):
+        valid, value = defined(lib, name)
+        if not prove(z3.Not(valid)):
+            raise ValueError(name)
+        return value
+
+    eq = get("icmp.eq")
+    mem = z3.Array("bytes", z3.BitVecSort(64), z3.BitVecSort(8))
+    x, y = dag.X, dag.Y
+    # Which existing mismatch computations can also supply the equal test?
+    print("static constexpr unsigned residues[] = {")
+    for name in ("add", "sub", "and", "or", "xor", "mul"):
+        diff = get(name)
+        if all(
+            prove((dag.apply(eq, x & m, y & m) != 0) != ((diff & m) == 0))
+            for m in ((1 << 32) - 1, (1 << 64) - 1)
+        ):
+            print(f"  Instruction::{name.title()},")
+    print("};")
+
+    def read(p, n):
+        word = mem[p]
+        for j in range(1, n):
+            word = z3.Concat(mem[p + j], word)
+        return z3.ZeroExt(64 - 8 * n, word)
+
+    def same(a, b):
+        return dag.apply(eq, a, b) != 0
+
+    print("static constexpr ScanRule scanRules[] = {")
+    for lanes in range(8, 1, -1):
+        goal = z3.And(*[same(read(x + j, 1), read(y + j, 1)) for j in range(lanes)])
+        for width in (2, 4, 8):
+            wide = same(read(x, width), read(y, width))
+            if not prove(z3.And(wide, z3.Not(goal)), "QF_ABV"):
+                continue
+            # Find a cheap sufficient guard for both accesses to stay
+            # inside their respective 4 KiB granules.
+            for name in ("xor", "and", "or"):
+                combined = dag.apply(get(name), x, y)
+                mask = dag.val(4095)
+                guard = z3.ULE(combined & mask, 4096 - width)
+                safe = z3.And(*[(p >> 12) == ((p + width - 1) >> 12) for p in (x, y)])
+                exact = z3.And(*[z3.ULE(p & mask, 4096 - width) for p in (x, y)])
+                if prove(z3.And(guard, z3.Not(safe))) and prove(exact != safe):
+                    print(f"  {{{lanes}, {width}, Instruction::{name.title()}}},")
+                    break
+            else:
+                raise ValueError("missing page guard")
+            break
+    print("};")
+
+    # On nonzero words BSF returns the least set bit. Search for a
+    # binary operation and shift recovering the first unequal byte.
+    first = dag.val(8)
+    for i in reversed(range(8)):
+        first = z3.If(
+            z3.Extract(8 * i + 7, 8 * i, x) == z3.Extract(8 * i + 7, 8 * i, y), first, dag.val(i)
+        )
+    for name in ("sub", "xor", "or", "and", "add"):
+        diff = get(name)
+        bit = dag.val(64)
+        for i in reversed(range(64)):
+            bit = z3.If(z3.Extract(i, i, diff) == 1, dag.val(i), bit)
+        for shift in range(7):
+            bad = z3.And(x != y, z3.Or(diff == 0, z3.LShR(bit, shift) != first))
+            if prove(z3.Or(z3.And(x == y, diff != 0), bad), limit=1000000):
+                print(
+                    f"static constexpr unsigned mismatchShift = {shift}, mismatchOp = Instruction::{name.title()};"
+                )
+                return
+    raise ValueError("no first mismatch plan")
+
+
 def generate():
     expr = meanings()
     forms = list(address(expr))
@@ -335,6 +414,7 @@ def generate():
         "static constexpr unsigned residualFirst = %d, residualLast = %d;"
         % (ALU[first_op], ALU[last_op])
     )
+    scan_forms()
     loop_forms(expr)
     memory_forms(expr)
     print("static constexpr IndexRule indexRules[] = {")

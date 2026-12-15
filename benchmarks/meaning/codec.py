@@ -47,7 +47,7 @@ def bench(cpu, root, opts):
             "-c",
             source,
             "-o",
-            bc
+            bc,
         )
         paths[source] = (bc, flags)
     print(cpu, "C to scalar BC ms", round(1000 * (time.perf_counter() - frontend)), flush=True)
@@ -59,6 +59,7 @@ def bench(cpu, root, opts):
     if opts.previous:
         kinds.append("previous")
     for kind in kinds:
+        options = ["--page-reads"] if kind == "fiat" and opts.page_reads else []
         objects = []
         start = time.perf_counter()
         for source in sources + examples:
@@ -67,6 +68,7 @@ def bench(cpu, root, opts):
             if kind != "clang":
                 run(
                     opts.previous if kind == "previous" else "build/llvm-object",
+                    *options,
                     "tools/llvm_covers.json",
                     bc,
                     obj,
@@ -80,7 +82,7 @@ def bench(cpu, root, opts):
             for (bc, _), obj in zip(paths.values(), objects):
                 batch.extend([bc, obj.with_suffix(".batch.o")])
             compiler = opts.previous if kind == "previous" else "build/llvm-object"
-            jobs.append((kind, compiler, batch, objects))
+            jobs.append((kind, [compiler, *options], batch, objects))
         lib = objects[:-2]
         link = [*cc, "-static", "-fuse-ld=lld"]
         results = []
@@ -115,7 +117,7 @@ def bench(cpu, root, opts):
     for trial in range(5):
         for name, compiler, args, _ in (jobs if trial % 2 == 0 else reversed(jobs)):
             start = time.perf_counter()
-            run(compiler, "tools/llvm_covers.json", *args)
+            run(*compiler, "tools/llvm_covers.json", *args)
             durations[name].append(1000 * (time.perf_counter() - start))
     for name, _, args, objects in jobs:
         print(cpu, name, "median batch BC to object ms", round(median(durations[name]), 1))
@@ -156,6 +158,11 @@ if __name__ == "__main__":
     parser.add_argument("lz4", type=Path)
     parser.add_argument("zlib", type=Path)
     parser.add_argument("--cross", type=Path, help="cross GCC prefix with <target>/lib")
+    parser.add_argument(
+        "--page-reads",
+        action="store_true",
+        help="allow speculative same-page reads for the current backend",
+    )
     parser.add_argument("--previous", type=Path, help="also compare a prior llvm-object executable")
     parser.add_argument("--cpus", nargs="+", default=["x86_64", "aarch64", "riscv64"])
     opts = parser.parse_args()

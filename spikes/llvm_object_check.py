@@ -471,6 +471,137 @@ exit:
     )
 
 
+for bits, ty in [(32, "unsigned"), (64, "U")]:
+    for op, sign in [("xor", "^"), ("sub", "-")]:
+        name = f"delta{bits}{op}"
+        pred, targets = (
+            ("eq", "%same, label %diff") if op == "sub" else ("ne", "%diff, label %same")
+        )
+        IR += f"""
+define i{bits} @{name}(ptr %p, ptr %q){{
+  %a = load i{bits}, ptr %p
+  %b = load i{bits}, ptr %q
+  %c = icmp {pred} i{bits} %b, %a
+  br i1 %c, label {targets}
+diff:
+  %d = {op} i{bits} %a, %b
+  ret i{bits} %d
+same:
+  ret i{bits} 0
+}}
+"""
+        DRIVER = DRIVER.replace(
+            "    U base=(U)buf;",
+            f"""
+    {{
+       extern {ty} {name}({ty}*,{ty}*);
+       {ty} l=x,r=y;
+       if({name}(&l,&r)!=(l{sign}r) || {name}(&l,&l)!=0)return 35;
+    }}
+    U base=(U)buf;""",
+        )
+
+
+def scan_ir(name, count, proof="", loop=False, effect=False):
+    out = [f"define i64 @{name}(ptr {proof} %p, ptr {proof} %q) {{", "entry:"]
+    if loop:
+        out += [
+            "br label %l0",
+            "l0:",
+            "%a = phi ptr [%p,%entry],[%a7,%l7]",
+            "%b = phi ptr [%q,%entry],[%b7,%l7]",
+            "%i = phi i64 [0,%entry],[%next,%l7]",
+        ]
+    for j in range(count):
+        if j:
+            out.append(f"l{j}:")
+        for v, p in (("a", "p"), ("b", "q")):
+            out += [
+                f"%{v}{j} = getelementptr i8, ptr %{v if loop else p}, i64 {j+int(loop)}",
+                f"%{v}v{j} = load i8, ptr %{v}{j}",
+            ]
+        if effect and not j:
+            out.append("store i8 99, ptr %p")
+        out.append(f"%c{j} = icmp eq i8 %av{j}, %bv{j}")
+        if loop and j == 7:
+            out += [
+                "%next = add i64 %i, 8",
+                "%more = icmp ult i64 %next, 24",
+                "%go = select i1 %c7, i1 %more, i1 false",
+                "br i1 %go, label %l0, label %exit",
+            ]
+        else:
+            out.append(f"br i1 %c{j}, label %l{j+1}, label %exit{j}")
+    if loop:
+        out += ["exit:", "%end = sub i64 %next, 1", "ret i64 %end"]
+    else:
+        out += [f"l{count}:", f"ret i64 {count}"]
+    for j in range(count - int(loop)):
+        out.append(f"exit{j}:")
+        if name == "scanptr":
+            out += [f"%hit{j} = getelementptr i8, ptr %a, i64 {j+1}", "br label %join"]
+        elif loop:
+            out += [f"%at{j} = add i64 %i, {j}", f"ret i64 %at{j}"]
+        else:
+            out.append(f"ret i64 {j}")
+    if name == "scanptr":
+        out += [
+            "join:",
+            "%hit = phi ptr " + ", ".join(f"[%hit{j},%exit{j}]" for j in range(7)),
+            "%address = ptrtoint ptr %hit to i64",
+            "%base = ptrtoint ptr %p to i64",
+            "%distance = sub i64 %address, %base",
+            "%index = sub i64 %distance, 1",
+            "ret i64 %index",
+        ]
+    return "\n".join(out + ["}", ""])
+
+
+for length in (2, 4, 7, 8):
+    IR += scan_ir(f"safe{length}", length, "dereferenceable(8)")
+IR += scan_ir("bounded", 8) + scan_ir("writes", 8, "dereferenceable(8)", effect=True)
+IR += scan_ir("scanloop", 8, loop=True) + scan_ir("scanptr", 8, loop=True)
+DRIVER = DRIVER.replace(
+    "int main(void) {",
+    """
+typedef unsigned char B;
+extern U safe2(B*,B*),safe4(B*,B*),safe7(B*,B*),safe8(B*,B*);
+extern U bounded(B*,B*), writes(B*,B*), scanloop(B*,B*), scanptr(B*,B*);
+static B pages[131072] __attribute__((aligned(65536)));
+int main(void) {
+#ifdef __x86_64__
+  long protect=10;
+#else
+  long protect=226;
+#endif
+  if(invoke(protect,(long)(pages+65536),65536,0))return 30;
+  B *p=pages, *q=pages+128;
+  for(int offset=0;offset<8;offset++){
+    for(int j=0;j<=24;j++){
+      for(int k=0;k<32;k++) p[k]=q[k]=k+1;
+      q[offset+j]^=1;
+      if(safe2(p+offset,q+offset)!=(j<2?j:2) ||
+         safe4(p+offset,q+offset)!=(j<4?j:4) ||
+         safe7(p+offset,q+offset)!=(j<7?j:7) ||
+         safe8(p+offset,q+offset)!=(j<8?j:8) ||
+         bounded(p+offset,q+offset)!=(j<8?j:8)) return 31;
+      if(scanptr(p+offset,q+offset)!=(j<1?23:j-1) ||
+         scanptr(q+offset,p+offset)!=(j<1?23:j-1))return 36;
+      if(scanloop(p+offset,q+offset)!=(j<1?23:j-1))return 32;
+    }
+  }
+  if(writes(p,p)!=8 || p[0]!=99)return 33;
+  for(int j=1;j<8;j++){
+    B *edge=pages+65536-j;
+    for(int k=0;k<j;k++) edge[k]=q[k]=k;
+    edge[j-1]^=1;
+    if(bounded(edge,q)!=j-1 || bounded(q,edge)!=j-1 ||
+       scanloop(edge-1,q-1)!=j-1)return 34;
+  }
+""",
+)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -506,11 +637,12 @@ def check(cpu, root):
             ):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
             if cpu == "x86_64":
-                for kind in ("load ops", "spill ops", "promotions"):
+                for kind in ("load ops", "spill ops", "promotions", "residues"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
-                assert "1 memory compares" in result.stderr, result.stderr
+                assert re.search(r"[1-9]\d* memory compares", result.stderr), result.stderr
             if cpu != "riscv64":
                 assert re.search(r"[1-9]\d* indexed", result.stderr), result.stderr
+            assert " 4 wide, 0 guarded" in result.stderr, result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)
@@ -541,7 +673,16 @@ def check(cpu, root):
         else [shutil.which("qemu-" + cpu) or "qemu-" + cpu + "-static"]
     )
     sp.check_call([*runner, root / "test"], timeout=30)
-    print(cpu, "4096 object checks passed")
+    extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
+    report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
+    assert " 7 wide, 3 guarded, 2 scan latches" in report, report
+    if cpu == "x86_64":
+        assert "1 first differences" in report, report
+    sp.check_call(
+        ["ld.lld", "-static", "--no-relax", root / "main.o", root / "probe.o", "-o", root / "test"]
+    )
+    sp.check_call([*runner, root / "test"], timeout=30)
+    print(cpu, "4096 object checks passed in both memory modes")
 
 
 if __name__ == "__main__":

@@ -377,6 +377,74 @@ tests check the compiler's matching, allocation and target encodings.
 The [R41 measurements](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 show where this matters on the codecs.
 
+## Compare byte sequences
+
+The offline search tries word widths of 2, 4 and 8 bytes for chains of
+two to eight byte comparisons. It uses the equality meaning from
+`lib/llvm.fi` and one symbolic byte array for both inputs, including
+overlapping addresses. For each prefix, Z3 must rule out equal words
+with any unequal byte in the prefix. Seven comparisons can therefore
+use an eight-byte test. If only the eighth bytes differ, execution
+repeats the scalar tests. Scalar replay preserves distinct
+early exits.
+
+The compiler matches adjacent constant offsets on two register bases
+after allocation. It requires simple loads, local single-use results
+and a single incoming edge with no phis at each skipped destination.
+By default both arguments need `dereferenceable(N)` at function entry
+covering the entire word including any offset. RV64 checks natural
+alignment before issuing the loads.
+
+### Optional page reads
+
+`build/llvm-object --page-reads tools/llvm_covers.json input.bc output.o`
+also tries runs of at least four comparisons at entry or an innermost
+loop header without that bounds proof. **This changes the memory
+contract.** For either first byte the caller must permit ordinary
+speculative reads anywhere in its aligned 4 KiB region, including
+past the logical end of the object. Use only with stable mappings and
+lifetimes, ordinary RAM and no conflicting writes. Exclude MMIO,
+finer protection boundaries, memory tags and instrumentation that
+observes extra reads. A page check alone cannot establish object bounds.
+
+The generator tries binary operators on the two addresses and proves
+that the low 12 bits of their OR give a sufficient upper bound for
+the page test. AArch64 uses this combined check. On x86-64
+the compiler checks both effective addresses separately to avoid
+rejecting safe pairs. Natural alignment
+implies containment on RV64. A failed guard runs the scalar code.
+
+If a spare byte covers the final equality in a loop latch, the fast
+path can perform the original pointer and counter updates and branch
+on the remaining limit alone. The matcher requires a unique latch,
+the same next byte on each side and a Boolean select that exits on
+mismatch. The compiler retains the allocated locations and edge copies.
+
+### Compute the first mismatch
+
+For unequal 64-bit words the generator tries binary operations, a
+least-set-bit scan and shifts. Z3 checks the result against the first
+unequal pair of bytes and checks zero on equal inputs. It finds
+`ctz(left - right) >> 3` with wrapping subtraction. The x86-64
+emitter executes BSF only on a nonzero result. This shortcut needs
+seven early exits that each compute the corresponding pointer on
+the first input and feed a single common phi. A mismatch in the
+eighth byte still executes the original latch. Other shapes retain
+the scalar fallback.
+
+### Reuse the mismatch result
+
+For two adjacent 32- or 64-bit reads, the generator also searches
+arithmetic meanings for a result that is zero exactly on equality.
+It finds subtraction and XOR. When the mismatch successor starts
+with that operation, x86-64 can compute it once, fold the second load
+and branch on its zero flag. This works in both modes without extra
+reads. The compiler drops poison-generating flags on the moved operation.
+
+These proofs check the value and guard formulas within a fixed search
+grammar. The CFG matcher and machine code are execution-tested.
+See the [R42 codec results](../benchmarks/meaning/README.md#r42-wide-comparisons).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

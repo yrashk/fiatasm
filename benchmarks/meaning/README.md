@@ -2166,3 +2166,120 @@ RV64 QEMU regressed on both codecs in the standard run. In the
 prefix, R41 LZ4 was faster at 0 bytes and slower at 1,024, 2,048 and
 3,072 bytes. R41 zlib was slower at the first two placements and faster
 at the last two. These measurements leave hardware performance open.
+
+## R42 wide comparisons
+
+Repeat the [R39 command](#r39-memory-operands) with
+`--previous build/llvm-object41` built from R41 (`21a067e`).
+Repeat once more with `--page-reads` for the current compiler only.
+Read the [memory contract](../../docs/LLVM.md#optional-page-reads)
+before using that option. Both runs check each batch against the
+individual objects, run the upstream examples and compare serialized
+streams against Clang. Timings include startup, verification and I/O.
+The 100 ms target covers bitcode to ELF for 14 modules. It excludes
+the C frontend and linking.
+
+### What the compiler found
+
+The generator chose seven prefix tests covering two to eight bytes.
+No codec entry point gave the compiler enough information to widen
+these reads by default. On x86-64 the compiler instead reused 64
+mismatch computations in LZ4. In the R40 trace setup, the whole
+`LZ4_compress_fast_extState` function executed 762,988 instructions,
+down from 786,886 in R41. Clang executed 521,664. The R42 library
+lost 336 bytes of text.
+
+Each target found one guarded loop in zlib's `deflate.c` when given
+permission to read beyond object bounds within a page. The first
+seven equalities guard distinct exits. An eighth equality combines
+with the counter limit in the latch. The emitted fast path performs
+one word comparison, updates the pointers and counter and tests the
+limit. No solver runs during compilation.
+
+### R42 paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R41 batch ms | R42 batch ms | R41 text bytes | R42 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 54.4 | 62.7 | 103,539 / 108,146 | 103,203 / 108,146 | 74,920 / 54,718 |
+| AArch64 | 47.2 | 49.8 | 83,800 / 90,752 | 83,800 / 90,752 | 58,428 / 51,696 |
+| RV64 | 46.2 | 54.7 | 128,388 / 114,660 | 128,388 / 114,660 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R41 | R42 | Clang | R42 / R41 | R42 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 53.391 | 54.766 | 41.141 | 1.026× | 1.331× |
+| x86-64 | zlib | 1292.922 | 1271.047 | 1107.078 | 0.983× | 1.148× |
+| AArch64 (QEMU) | lz4 | 424.75 | 433.375 | 355.875 | 1.02× | 1.218× |
+| AArch64 (QEMU) | zlib | 7815.25 | 7756.375 | 6910.5 | 0.992× | 1.122× |
+| RV64 (QEMU) | lz4 | 420.125 | 426.625 | 417.5 | 1.015× | 1.022× |
+| RV64 (QEMU) | zlib | 7710.5 | 7459.625 | 3754.5 | 0.967× | 1.987× |
+
+### Optional page reads
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R41 batch ms | Page batch ms | R41 text bytes | Page text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 55.5 | 55.3 | 103,539 / 108,146 | 103,203 / 108,260 | 74,920 / 54,718 |
+| AArch64 | 48.9 | 48.8 | 83,800 / 90,752 | 83,800 / 90,832 | 58,428 / 51,696 |
+| RV64 | 68.9 | 61.5 | 128,388 / 114,660 | 128,388 / 114,748 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R41 | Page | Clang | Page / R41 | Page / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 53.406 | 50.891 | 41.781 | 0.953× | 1.218× |
+| x86-64 | zlib | 1480.438 | 1280.297 | 1251.281 | 0.865× | 1.023× |
+| AArch64 (QEMU) | lz4 | 479.75 | 436.0 | 375.75 | 0.909× | 1.16× |
+| AArch64 (QEMU) | zlib | 7793.375 | 6685.5 | 7395.875 | 0.858× | 0.904× |
+| RV64 (QEMU) | lz4 | 449.75 | 486.625 | 402.625 | 1.082× | 1.209× |
+| RV64 (QEMU) | zlib | 7862.0 | 8215.5 | 3945.5 | 1.045× | 2.082× |
+
+The six 14-module batches stayed below 100 ms. Both modes reproduced
+all 42 individual objects and matched Clang's outputs. The default
+batch was measured before adding the optional first-difference path.
+The final compiler reproduced the pinned default x86-64 LZ4 and
+deflate objects byte for byte. On QEMU, page mode zlib ran faster
+than Clang on AArch64 and took over twice as long on RV64. Native
+cross-target performance remains unmeasured.
+
+### Pinned native comparison
+
+Alternate forward and reverse order on CPU 2, nine trials of 256
+round trips per executable. These are medians in µs, using the
+[R40 link order](#longer-native-run-and-layout-sensitivity).
+The combined guard column is an experiment with one conservative
+OR check for both addresses. The final x86-64 page mode checks the two
+effective addresses separately.
+
+| Codec | R41 | Default | Combined guard | Page | Clang | Default / Clang | Page / Clang |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| LZ4 | 58.113 | 57.027 | 59.145 | 55.363 | 41.926 | 1.360× | 1.320× |
+| zlib | 1,341.602 | 1,328.059 | 1,519.172 | 1,202.523 | 1,144.387 | 1.160× | 1.051× |
+
+Of 383,928 inner-loop probes in the x86-64 trace of `longest_match`,
+the combined guard sent 29,510 to the byte chain. Separate checks
+sent 1,362. The final code skipped the chain on 276,176 equal words.
+Of 106,390 mismatches, the first-difference rule computed 95,922
+exit pointers directly. The remaining 10,468 differed in byte eight
+and used the original latch.
+
+| Hottest backward jump region | Instructions | Branches | Stack accesses |
+|---|---:|---:|---:|
+| R41 and default | 18,031,804 | 4,535,972 | 1,344,230 |
+| Combined guard | 14,021,908 | 3,000,480 | 1,344,230 |
+| Page | 14,697,868 | 3,230,598 | 1,344,230 |
+| Clang | 14,582,564 | 4,341,114 | 125,784 |
+
+The two checks cost more instructions but took 20.8% less time on
+zlib than the combined guard. The trace measures guest control flow,
+not hardware mispredictions. Stack traffic remains high. Only zlib
+with the additional read permission met 1.10× Clang in this pinned run.
+The default and page builds use identical LZ4 objects. Changes between
+those LZ4 timings reflect placement or noise. Neither LZ4 result
+establishes a consistent speedup over R41.

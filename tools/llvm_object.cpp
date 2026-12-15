@@ -67,6 +67,10 @@ struct Recurrence {
   StringLiteral opcode;
   unsigned combine, update;
 };
+struct ScanRule {
+  unsigned lanes, bytes;
+  Instruction::BinaryOps combine;
+};
 struct BranchPlan {
   bool early, result, flip;
 };
@@ -602,7 +606,11 @@ struct Emitter : Native {
         mode = it->second;
         ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
       }
-      get(i.getOperand(1 - rule->side), out);
+      auto *lhs = i.getOperand(1 - rule->side);
+      if (combinedLoads.contains(lhs))
+        memory(false, w, out, cast<LoadInst>(lhs)->getPointerOperand());
+      else
+        get(lhs, out);
       int base = read(ptr, args[0]);
       int index = mode.index ? indexReg(mode.index, args[1]) : -1;
       arithmeticMemory(rule->primitive, w, out, base, mode.disp, index,
@@ -682,7 +690,7 @@ struct Emitter : Native {
   }
   bool fold(const Instruction *i) {
     if (x && isa<LoadInst>(i))
-      return cmpLoad(i) || loadRule(i);
+      return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i);
     if (isa<TruncInst>(i))
       return directStore(i);
     if (isa<GetElementPtrInst>(i))
@@ -794,6 +802,9 @@ struct Emitter : Native {
     }
     if (auto *c = dyn_cast<ICmpInst>(value); c && fold(c)) {
       ++fused;
+      if (flagTests.contains(c))
+        return jump(
+            id, ((c->getPredicate() == CmpInst::ICMP_EQ) != invert) ? 4 : 5);
       compare(invert ? c->getInversePredicate() : c->getPredicate(),
               c->getOperand(0), c->getOperand(1), id);
     } else
@@ -1623,12 +1634,338 @@ struct Emitter : Native {
     for (unsigned i = 0; i < used; i++)
       stack(saved[i], saveBase + 8 * i, write);
   }
+  unsigned reused = 0;
+  SmallPtrSet<V, 16> combinedLoads, flagTests;
+  void combineComparisons(Function &f) {
+    combinedLoads.clear();
+    flagTests.clear();
+    if (!x)
+      return;
+    for (auto &bb : f) {
+      auto *br = bb.getTerminator();
+      if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2)
+        continue;
+      auto *cmp = dyn_cast<ICmpInst>(br->getOperand(0));
+      if (!cmp || !cmp->isEquality() || !cmp->hasOneUse() ||
+          cmp->getNextNode() != br)
+        continue;
+      auto *right = dyn_cast_or_null<LoadInst>(cmp->getPrevNode());
+      auto *left =
+          right ? dyn_cast_or_null<LoadInst>(right->getPrevNode()) : nullptr;
+      if (!left || !left->isSimple() || !right->isSimple() ||
+          !left->hasNUses(2) || !right->hasNUses(2) ||
+          !(left->getType()->isIntegerTy(32) ||
+            left->getType()->isIntegerTy(64)))
+        continue;
+      auto matches = [&](Instruction *i) {
+        return (i->getOperand(0) == left && i->getOperand(1) == right) ||
+               (i->getOperand(0) == right && i->getOperand(1) == left);
+      };
+      if (!matches(cmp))
+        continue;
+      auto *miss = br->getSuccessor(cmp->getPredicate() == CmpInst::ICMP_EQ);
+      if (miss->getSinglePredecessor() != &bb || miss == &bb)
+        continue;
+      auto *op = dyn_cast<BinaryOperator>(&*miss->getFirstNonPHIIt());
+      if (!op || !matches(op) || !llvm::is_contained(residues, op->getOpcode()))
+        continue;
+      unsigned side = op->getOperand(0) == right ? 0 : 1;
+      if (!llvm::any_of(memoryRules, [&](auto rule) {
+            return rule.side == side && rule.opcode == op->getOpcodeName();
+          }))
+        continue;
+      // Compute the original mismatch result once. Its zero flag also
+      // answers the branch. Both reads stay in the same order and width.
+      op->dropPoisonGeneratingFlags();
+      op->moveBefore(bb, cmp->getIterator());
+      IRBuilder<NoFolder> b(cmp);
+      auto *test = b.CreateICmp(cmp->getPredicate(), op,
+                                ConstantInt::get(op->getType(), 0));
+      cmp->replaceAllUsesWith(test);
+      cmp->eraseFromParent();
+      combinedLoads.insert(left);
+      flagTests.insert(test);
+      ++reused;
+    }
+  }
+  unsigned scanLatches = 0;
+  // Can the word also discharge the last equality in a counted loop?
+  // Reuse only the original register allocation and original update order.
+  ICmpInst *tailTest(BasicBlock *bb, V p, V q, unsigned aoff, unsigned boff,
+                     ScanRule rule) {
+    auto *loop = loopFor(bb);
+    if (reloads.contains(bb) || !loop || loop->getLoopLatch() != bb ||
+        rule.lanes + 1 != rule.bytes)
+      return nullptr;
+    auto *br = bb->getTerminator();
+    if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2 ||
+        br->getSuccessor(0) != loop->getHeader())
+      return nullptr;
+    auto *s = dyn_cast<SelectInst>(br->getOperand(0));
+    if (!s || s->getParent() != bb || !decision(s))
+      return nullptr;
+    auto *zero = dyn_cast<ConstantInt>(s->getFalseValue());
+    auto *cmp = dyn_cast<ICmpInst>(s->getCondition());
+    auto *limit = dyn_cast<ICmpInst>(s->getTrueValue());
+    if (!zero || !zero->isZero() || !cmp ||
+        cmp->getPredicate() != CmpInst::ICMP_EQ || cmp->getParent() != bb ||
+        !cmp->hasOneUse() || !limit || limit->getParent() != bb ||
+        !limit->hasOneUse() || !fold(limit))
+      return nullptr;
+    for (int j = 0; j < 2; ++j) {
+      auto *l = dyn_cast<LoadInst>(cmp->getOperand(j));
+      if (!l || l->getParent() != bb || !l->isSimple() ||
+          !l->getType()->isIntegerTy(8) || !l->hasOneUse())
+        return nullptr;
+      auto *g = dyn_cast<GetElementPtrInst>(l->getPointerOperand());
+      APInt n(64, 0);
+      if (!g || g->getParent() != bb || g->getPointerOperand() != (j ? q : p) ||
+          !g->hasAllConstantIndices() || !g->accumulateConstantOffset(dl, n) ||
+          n != (j ? boff : aoff) + rule.lanes)
+        return nullptr;
+    }
+    for (auto &i : *bb) {
+      if (&i == br || &i == s || &i == cmp || &i == limit ||
+          &i == cmp->getOperand(0) || &i == cmp->getOperand(1))
+        continue;
+      if (!isa<GetElementPtrInst>(i) && i.getOpcode() != Instruction::Add &&
+          i.getOpcode() != Instruction::Sub)
+        return nullptr;
+    }
+    return limit;
+  }
+  unsigned firstDiffs = 0;
+  // All early exits must feed a single pointer phi at a common join.
+  // Keep the latch for a mismatch outside this prefix.
+  PHINode *exitPointer(BasicBlock *bb, V p, unsigned off, unsigned lanes) {
+    PHINode *result = nullptr;
+    for (unsigned j = 0; j < lanes; ++j) {
+      auto *br = bb->getTerminator();
+      auto pred = cast<ICmpInst>(br->getOperand(0))->getPredicate();
+      auto *out = br->getSuccessor(pred == CmpInst::ICMP_EQ);
+      if (out->getSinglePredecessor() != bb || out->size() != 2 ||
+          reloads.contains(out))
+        return nullptr;
+      auto *g = dyn_cast<GetElementPtrInst>(&out->front());
+      auto *join = out->getSingleSuccessor();
+      APInt n(64, 0);
+      if (!g || !g->hasOneUse() || g->getPointerOperand() != p ||
+          !g->hasAllConstantIndices() || !g->accumulateConstantOffset(dl, n) ||
+          n != off + j || !join || !llvm::hasSingleElement(join->phis()))
+        return nullptr;
+      auto *phi = &*join->phis().begin();
+      if (phi->getIncomingValueForBlock(out) != g || (result && result != phi))
+        return nullptr;
+      result = phi;
+      bb = br->getSuccessor(pred == CmpInst::ICMP_NE);
+    }
+    return result;
+  }
+  // The fast edge skips only local temporaries. A failed probe falls
+  // through to the original chain, which identifies the first mismatch.
+  void probe(BasicBlock *start, V p, V q, unsigned aoff, unsigned boff,
+             ScanRule rule, bool safe, BasicBlock *targetBlock) {
+    auto *limit = tailTest(targetBlock, p, q, aoff, boff, rule);
+    unsigned targetLabel = label.at(targetBlock);
+    unsigned n = rule.bytes;
+    int u = dest(p, -1), v = dest(q, -1);
+    if (u < 0 || v < 0 || rule.combine != Instruction::Or)
+      return;
+    auto *result = x && limit && n == 8
+                       ? exitPointer(start, p, aoff, rule.lanes)
+                       : nullptr;
+    unsigned slow = fresh(), mismatch = result ? fresh() : slow;
+    // RV64 uses naturally aligned loads only. Alignment also implies
+    // containment within one page because the sizes divide 4096.
+    if (!x) {
+      offset(args[0], u, aoff);
+      offset(args[1], v, boff);
+      u = args[0];
+      v = args[1];
+      aoff = boff = 0;
+    }
+    if (r) {
+      require(alu(4, tmp, u, v), "scan pointer union");
+      word(0x7013 | (tmp << 7) | (tmp << 15) | ((n - 1) << 20)); // andi
+      word(0x463 | (tmp << 15)); // beq tmp, zero, +8
+      jump(slow);
+    } else if (!safe) {
+      // Check each address on x86. Combining the offsets rejects too
+      // many pairs close to neither boundary in the codec trace.
+      if (x) {
+        for (auto [reg, disp] : {std::pair{u, aoff}, std::pair{v, boff}}) {
+          offset(ret, reg, disp);
+          byte(0x25);
+          word(4095);
+          byte(0x3d);
+          word(4096 - n);
+          jump(slow, 7);
+        }
+      } else {
+        require(alu(4, tmp, u, v), "scan pointer union");
+        extend(tmp, 12);
+        word(0xf100001f | ((4096 - n) << 10) | (tmp << 5));
+        jump(slow, 8); // hi
+      }
+    }
+    if (x) {
+      access(false, n * 8, ret, u, aoff);
+      if (n == 2)
+        byte(0x66);
+      rex(ret, v, n == 8);
+      static_assert(mismatchOp == Instruction::Sub ||
+                    mismatchOp == Instruction::Xor);
+      byte(result ? (mismatchOp == Instruction::Sub ? 0x2b : 0x33) : 0x3b);
+      mem(ret, v, boff);
+      jump(limit ? mismatch : targetLabel, limit ? 5 : 4);
+    } else {
+      access(false, n * 8, tmp, u);
+      access(false, n * 8, addr, v);
+      if (a) {
+        word(0xeb00001f | (tmp << 5) | (addr << 16));
+        jump(limit ? slow : targetLabel, limit ? 1 : 0);
+      } else {
+        word((limit ? 0x463 : 0x1463) | (tmp << 15) | (addr << 20));
+        jump(limit ? slow : targetLabel);
+      }
+    }
+    if (limit) {
+      auto *br = targetBlock->getTerminator();
+      for (auto &i : *targetBlock)
+        if (isa<BinaryOperator, GetElementPtrInst>(i)) {
+          instruction(i);
+          --ops;
+        }
+      if (copiesNeeded(targetBlock, br->getSuccessor(0))) {
+        unsigned exit = fresh();
+        condition(limit, exit, true);
+        edge(targetBlock, br->getSuccessor(0));
+        bind(exit);
+      } else
+        condition(limit, label.at(br->getSuccessor(0)));
+      edge(targetBlock, br->getSuccessor(1));
+      ++scanLatches;
+    }
+    if (result) {
+      bind(mismatch);
+      rex(ret, ret);
+      byte(15);
+      byte(0xbc);
+      mod(ret, ret); // bsf, nonzero
+      shift(ret, ret, mismatchShift, 1);
+      byte(0x83);
+      mod(7, ret);
+      byte(rule.lanes);
+      jump(targetLabel, 3); // last byte still needs latch updates
+      rex(ret, u, true, false, ret);
+      byte(0x8d);
+      mem(ret, u, aoff, ret);
+      home(result, ret, true);
+      jump(label.at(result->getParent()));
+      ++firstDiffs;
+    }
+    bind(slow);
+    ++wide;
+    guarded += !safe;
+  }
+  bool pageReads = false;
+  unsigned wide = 0, guarded = 0;
+  struct Lane {
+    Value *base[2];
+    uint64_t offset[2];
+  };
+  // Accept just two ordinary byte reads and their local address calculations.
+  // No other definition may escape a block bypassed by the word test.
+  BasicBlock *lane(BasicBlock *bb, Lane &out) {
+    auto *br = bb->getTerminator();
+    if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2)
+      return nullptr;
+    auto *cmp = dyn_cast<ICmpInst>(br->getOperand(0));
+    if (!cmp || cmp->getParent() != bb || !cmp->isEquality() ||
+        !cmp->hasOneUse())
+      return nullptr;
+    for (int j = 0; j < 2; ++j) {
+      auto *l = dyn_cast<LoadInst>(cmp->getOperand(j));
+      if (!l || l->getParent() != bb || !l->isSimple() ||
+          !l->getType()->isIntegerTy(8) || !l->hasOneUse() ||
+          l->getPointerAddressSpace())
+        return nullptr;
+      auto *ptr = l->getPointerOperand();
+      out.offset[j] = 0;
+      if (auto *g = dyn_cast<GetElementPtrInst>(ptr);
+          g && g->getParent() == bb) {
+        APInt n(64, 0);
+        if (!g->hasAllConstantIndices() ||
+            !g->accumulateConstantOffset(dl, n) || !g->hasOneUse() ||
+            n.ugt(4095))
+          return nullptr;
+        out.offset[j] = n.getZExtValue();
+        ptr = g->getPointerOperand();
+      }
+      out.base[j] = ptr;
+    }
+    for (auto &i : *bb) {
+      if (&i == br || &i == cmp || isa<PHINode>(i))
+        continue;
+      if (isa<LoadInst>(i) && i.hasOneUse() && *i.user_begin() == cmp)
+        continue;
+      if (isa<GetElementPtrInst>(i) && i.hasOneUse()) {
+        auto *l = dyn_cast<LoadInst>(*i.user_begin());
+        if (l && l->getParent() == bb && l->hasOneUse() &&
+            *l->user_begin() == cmp)
+          continue;
+      }
+      return nullptr;
+    }
+    return br->getSuccessor(cmp->getPredicate() == CmpInst::ICMP_NE);
+  }
+  void scan(BasicBlock *start) {
+    Lane first;
+    auto *bb = start;
+    BasicBlock *after[9] = {};
+    unsigned count = 0;
+    for (; count < 8;) {
+      Lane cur;
+      auto *next = lane(bb, cur);
+      if (reloads.contains(bb) || !next || next == start ||
+          !next->phis().empty() || next->getSinglePredecessor() != bb)
+        break;
+      if (count == 0)
+        first = cur;
+      else {
+        bool same = true;
+        for (int j = 0; j < 2; ++j)
+          same &= cur.base[j] == first.base[j] &&
+                  cur.offset[j] == first.offset[j] + count;
+        if (!same)
+          break;
+      }
+      after[++count] = next;
+      bb = next;
+    }
+    for (auto rule : scanRules) {
+      if (rule.lanes > count)
+        continue;
+      bool safe = start == &start->getParent()->getEntryBlock();
+      for (int j = 0; j < 2; ++j) {
+        auto *arg = dyn_cast<Argument>(first.base[j]);
+        safe &= arg &&
+                arg->getDereferenceableBytes() >= first.offset[j] + rule.bytes;
+      }
+      if (!safe && (!pageReads || rule.lanes < 4))
+        continue;
+      probe(start, first.base[0], first.base[1], first.offset[0],
+            first.offset[1], rule, safe, after[rule.lanes]);
+      break;
+    }
+  }
   void function(Function &f) {
     require(!f.isVarArg() && (f.getCallingConv() == CallingConv::C ||
                               (f.hasLocalLinkage() &&
                                f.getCallingConv() == CallingConv::Fast)),
             "unsupported function ABI");
     loops.optimize(f);
+    combineComparisons(f);
     slot.clear();
     storage.clear();
     label.clear();
@@ -1703,6 +2040,11 @@ struct Emitter : Native {
       if (it != reloads.end())
         for (auto p : it->second)
           slot[p.value] = -1 - p.regIndex;
+      if (dl.getIndexSizeInBits(0) == 64 &&
+          (&bb == &f.getEntryBlock() ||
+           (pageReads && loop && loop->isInnermost() &&
+            loop->getHeader() == &bb)))
+        scan(&bb);
       for (auto &i : bb) {
         if (i.isTerminator())
           if (auto q = reloads.find(&bb); q != reloads.end())
@@ -1745,8 +2087,14 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
+  if (pageReads) {
+    ++argv;
+    --argc;
+  }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object tools/llvm_covers.json input.bc output.o "
+          "usage: llvm-object [--page-reads] tools/llvm_covers.json input.bc "
+          "output.o "
           "[input.bc output.o ...]");
   auto db = MemoryBuffer::getFile(argv[1]);
   require(bool(db), "cannot read covers");
@@ -1772,6 +2120,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.pageReads = pageReads;
     e.emit(m);
     log << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
@@ -1786,7 +2135,10 @@ int main(int argc, char **argv) try {
         << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
         << " coalesced, " << e.decisions << " decisions, " << e.loops.latches
-        << " latch tests, " << e.loops.sharedSteps << " shared steps\n";
+        << " latch tests, " << e.loops.sharedSteps << " shared steps, "
+        << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
+        << " scan latches, " << e.reused << " residues, " << e.firstDiffs
+        << " first differences\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {
