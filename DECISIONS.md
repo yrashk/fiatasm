@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Pair inputs on short feedback paths](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150). A 32-operation window changed allocation enough to lose the spill recovery in the register pressure test. A limit of 16 keeps that case intact. Skip serial inputs because both native Adler-32 runs slowed down after regrouping the second sum. Revisit the limit with a pressure estimate and repeatable native measurements.
+
 - 2026-12-15. [Keep a stack copy for later uses](docs/LLVM.md#reuse-registers-inside-loop-blocks) (#150). Restricting early writes to single-use casts missed an LZ4 value that also feeds two outgoing phi edges. Let the next consumer use its destination early and preserve the stack value for both exits. Revisit longer regions when measured reload savings justify tracking extra copies across edges.
 
 - 2026-12-15. [Split stack inputs at loop entry](docs/LLVM.md#split-a-live-range-around-a-dependent-load) (#150). Giving every input of a dependent load higher global priority displaced a repeatedly used pointer in zlib. Favor bases in ordinary allocation and borrow RAX for one scalar where the entire loop permits it. Leave its stack slot valid. Revisit this restriction if shorter regions can cover scratch uses without adding reloads on hot edges.

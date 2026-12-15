@@ -2580,7 +2580,7 @@ struct Emitter : Native {
                               (f.hasLocalLinkage() &&
                                f.getCallingConv() == CallingConv::Fast)),
             "unsupported function ABI");
-    loops.optimize(f);
+    loops.optimize(f, x);
     combineComparisons(f);
     slot.clear();
     storage.clear();
@@ -2783,7 +2783,8 @@ int main(int argc, char **argv) try {
         << " fused branches, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies
         << " inline copies, " << e.loops.hoists << " hoists, " << e.loops.recurs
-        << " recurrences, " << e.loops.shared << " shared loads, "
+        << " recurrences, " << e.loops.pairs << " feedback pairs, "
+        << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.sharedBases << " shared bases, " << e.loops.splitBases

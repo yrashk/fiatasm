@@ -758,6 +758,79 @@ int main(void) {{
   }}""",
     )
 
+# A four-link sum, an odd XOR chain and a short high-latency product.
+# Skip subtraction, the sum of serial differences and a shared intermediate.
+FEEDBACK = """
+define i64 @feedback(i64 %a, i64 %b, i64 %c, i64 %d) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [0, %entry], [%next, %loop]
+  %s = phi i64 [%a, %entry], [%s4, %loop]
+  %t = phi i64 [0, %entry], [%t4, %loop]
+  %x = phi i32 [17, %entry], [%x5, %loop]
+  %p = phi i64 [%b, %entry], [%p2, %loop]
+  %q = phi i64 [%c, %entry], [%q4, %loop]
+  %r = phi i64 [%d, %entry], [%r4, %loop]
+  %s1 = add i64 %s, %a
+  %s2 = add i64 %b, %s1
+  %s3 = add i64 %s2, %c
+  %s4 = add i64 %d, %s3
+  %lo = trunc i64 %s4 to i32
+  %x1 = xor i32 %x, %lo
+  %x2 = xor i32 %i, %x1
+  %x3 = xor i32 %x2, %lo
+  %x4 = xor i32 %x3, %i
+  %x5 = xor i32 %lo, %x4
+  %p1 = mul i64 %a, %p
+  %p2 = mul i64 %p1, %b
+  %q1 = sub i64 %q, %a
+  %q2 = sub i64 %b, %q1
+  %q3 = sub i64 %q2, %c
+  %q4 = sub i64 %d, %q3
+  %t1 = add i64 %t, %q1
+  %t2 = add i64 %t1, %q2
+  %t3 = add i64 %t2, %q3
+  %t4 = add i64 %t3, %q4
+  %r1 = add i64 %r, %a
+  %r2 = add i64 %r1, %b
+  %r3 = add i64 %r2, %c
+  %r4 = add i64 %r3, %d
+  %next = add i32 %i, 1
+  %again = icmp ult i32 %next, 7
+  br i1 %again, label %loop, label %exit
+exit:
+  %ext = zext i32 %x5 to i64
+  %u = add i64 %s4, %ext
+  %v = xor i64 %u, %p2
+  %w = add i64 %v, %q4
+  %last = xor i64 %w, %r2
+  %out = add i64 %last, %t4
+  ret i64 %out
+}
+"""
+IR += FEEDBACK
+DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
+DRIVER = DRIVER.replace(
+    "U got=0, n=i%3;",
+    """U got=0, n=i%3;
+    {
+      U a=x,b=y,c=a*b,d=a^b,s=a,p=b,q=c,r=d,mid=0,t=0;
+      unsigned h=17;
+      for(int j=0;j<7;j++) {
+        s+=a+b+c+d;
+        h^=(unsigned)s;
+        p*=a*b;
+        U q1=q-a,q2=b-q1,q3=q2-c;
+        q=d-q3;
+        t+=q1+q2+q3+q;
+        mid=r+a+b;
+        r=mid+c+d;
+      }
+      if(feedback(a,b,c,d)!=(((((s+h)^p)+q)^mid)+t))return 99;
+    }""",
+)
+
 # Each truncated value feeds the next subtraction and a later sum.
 # Register pressure forces a second home for some of the casts.
 IR += f"""
@@ -922,6 +995,14 @@ def check(cpu, root):
     # Use the same target data layout as Clang.
     meta = sp.check_output([*cc, "-S", "-emit-llvm", "-xc", "-", "-o", "-"], input="", text=True)
     header = "".join(s + "\n" for s in meta.splitlines() if s.startswith("target "))
+    # Count just this fixture so unrelated allocation tests can change.
+    sp.run(["llvm-as", "-o", root / "feedback.bc"], input=header + FEEDBACK, text=True, check=True)
+    sample = sp.run(
+        ["build/llvm-object", "tools/llvm_covers.json", root / "feedback.bc", root / "feedback.o"],
+        stderr=sp.PIPE, text=True, check=True,
+    )
+    expected = 5 if cpu == "x86_64" else 0
+    assert f" {expected} feedback pairs," in sample.stderr, sample.stderr
     for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")

@@ -404,6 +404,37 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
+def feedback_forms():
+    # The first and second operand can both carry the previous iteration.
+    # A one-use chain may be regrouped only if both orientations agree.
+    from function_costs import cost
+
+    lib = dag.means.Lib("lib/llvm.fi")
+    native = dag.means.Lib("lib/x64.fi")
+    print("static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {")
+    print("  switch (opcode) {")
+    for name in ("add", "sub", "mul", "and", "or", "xor"):
+        guard, expr = defined(lib, name)
+        if not prove(z3.Not(guard)):
+            continue
+        valid = []
+        for bits in (32, 64):
+            def op(a, b):
+                result = dag.apply(expr, z3.ZeroExt(64 - bits, a), z3.ZeroExt(64 - bits, b))
+                return z3.Extract(bits - 1, 0, result)
+
+            x, y, z = z3.BitVecs("prev left right", bits)
+            if prove(z3.Or(op(x, y) != op(y, x), op(op(x, y), z) != op(x, op(y, z)))):
+                valid.append(f"bits == {bits}")
+        if valid:
+            mnemonic = "imul" if name == "mul" else name
+            latency = cost(native, f"{mnemonic} rbx, rax")[0]
+            print(f"  case Instruction::{name.title()}: return ({' || '.join(valid)}) ? {latency} : 0;")
+    print("  default: return 0;")
+    print("  }")
+    print("}")
+
+
 def local_forms():
     # Try tying the result to each input. Preserve every other GPR.
     # Use a distinct source and destination, then abstract their names.
@@ -588,6 +619,7 @@ def generate():
     memory_forms(expr)
     resident_forms()
     local_forms()
+    feedback_forms()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

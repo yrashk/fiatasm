@@ -256,7 +256,79 @@ struct LoopRewrites {
     return false;
   }
   LoopInfo info;
-  void optimize(Function &f) {
+  unsigned pairs = 0;
+  // Factor independent inputs out of the path from a header phi back
+  // to itself. Keep each partial result live for one instruction only.
+  void shorten(PHINode &phi, BasicBlock *latch) {
+    if (!phi.getType()->isIntegerTy())
+      return;
+    auto *root = dyn_cast<BinaryOperator>(phi.getIncomingValueForBlock(latch));
+    if (!root || root->getParent() != latch)
+      return;
+    unsigned opcode = root->getOpcode();
+    unsigned cost = feedbackCost(opcode, phi.getType()->getIntegerBitWidth());
+    if (!cost)
+      return;
+    struct Link {
+      BinaryOperator *op;
+      Value *input;
+    };
+    SmallVector<Link, 16> chain;
+    auto *cur = root;
+    for (;;) {
+      if (chain.size() == 16)
+        return;
+      Value *a = cur->getOperand(0), *b = cur->getOperand(1);
+      auto link = [&](Value *v) {
+        auto *op = dyn_cast<BinaryOperator>(v);
+        return op && op->getParent() == latch && op->getOpcode() == opcode &&
+               op->hasOneUse();
+      };
+      if (b == &phi || (a != &phi && !link(a)))
+        std::swap(a, b);
+      if (isa<Constant>(b) || b == &phi)
+        return;
+      chain.push_back({cur, b});
+      if (a == &phi)
+        break;
+      if (!link(a))
+        return;
+      cur = cast<BinaryOperator>(a);
+    }
+    // Require at least two cycles off the recurrence at register cost.
+    if (chain.size() / 2 * cost < 2)
+      return;
+    // If every input consumes the preceding input, a parallel chain
+    // still sets the pace. Pairing adds a step after the last input.
+    bool serial = true;
+    for (unsigned j = 1; j < chain.size(); ++j) {
+      auto *input = dyn_cast<Instruction>(chain[j - 1].input);
+      if (!input || input->getParent() != latch ||
+          !llvm::is_contained(input->operands(), chain[j].input)) {
+        serial = false;
+        break;
+      }
+    }
+    if (serial)
+      return;
+    Value *acc = &phi;
+    for (unsigned j = chain.size(); j >= 2; j -= 2) {
+      auto [left, a] = chain[j - 1];
+      auto [right, b] = chain[j - 2];
+      left->moveBefore(*latch, right->getIterator());
+      // Regrouping changes intermediate overflows and disjointness.
+      left->dropPoisonGeneratingFlags();
+      right->dropPoisonGeneratingFlags();
+      left->setOperand(0, a);
+      left->setOperand(1, b);
+      right->setOperand(0, acc);
+      right->setOperand(1, left);
+      acc = right;
+      ++pairs;
+    }
+  }
+
+  void optimize(Function &f, bool schedule) {
     info.releaseMemory();
     bool hasPhi = false;
     SmallVector<Cell, 8> known;
@@ -301,6 +373,9 @@ struct LoopRewrites {
         g->eraseFromParent();
       dead.clear();
       adjustLatch(*loop, pre, latch);
+      if (schedule && latch)
+        for (auto &phi : loop->getHeader()->phis())
+          shorten(phi, latch);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.
       if (clean)

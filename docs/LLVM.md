@@ -416,6 +416,42 @@ The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
 show how to distinguish a shorter dependency chain from a drop in
 total instructions.
 
+### Shorten loop-carried arithmetic
+
+The x86-64 emitter looks for a header phi whose next value comes
+from a chain of up to 16 binary operations in the latch. It walks
+backwards from that value. Each intermediate must have exactly one
+use. A constant input, an ambiguous path that fails to reach the phi
+or a change of opcode stops the rewrite.
+
+For example, four successive updates of `s` with `a`, `b`, `c` and
+`d` can become the following schedule when the operation allows it.
+
+```text
+p = a + b
+s = s + p
+q = c + d
+s = s + q
+```
+
+Only two additions now depend directly on the previous sum. Each
+temporary lives until the next instruction. An odd final update stays
+in place. The pass moves only arithmetic, leaving memory accesses in
+their original order. It drops poison-generating flags because the
+new intermediate values can overflow even on defined inputs.
+
+Offline, `tools/llvm_strength.py` reads the LLVM meanings of six
+integer operations. It asks Z3 to check totality, commutativity and
+associativity for the low 32 and full 64 bits. Five operations pass.
+Subtraction fails. The generated table prices each accepted operation
+using the corresponding x86-64 register form's `@cost`. The scheduler
+requires at least two cycles of estimated savings along the feedback
+path. If each successive input directly uses its predecessor in
+the latch, another serial chain remains. The scheduler skips that
+case. It does not model indirect dependencies, ports or spills.
+The [Adler-32 measurements](../benchmarks/meaning/README.md#r48-loop-carried-arithmetic)
+show why that distinction matters.
+
 ### Reuse registers inside loop blocks
 
 A destructive instruction can overwrite an input on its last read.

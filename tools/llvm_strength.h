@@ -83,6 +83,16 @@ static constexpr unsigned localTies(unsigned opcode) {
 }
 static constexpr uint64_t lshrTies = 0xffffffffffffffffULL;
 static constexpr uint64_t shlTies = 0xffffffffffffffffULL;
+static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {
+  switch (opcode) {
+  case Instruction::Add: return (bits == 32 || bits == 64) ? 1 : 0;
+  case Instruction::Mul: return (bits == 32 || bits == 64) ? 3 : 0;
+  case Instruction::And: return (bits == 32 || bits == 64) ? 1 : 0;
+  case Instruction::Or: return (bits == 32 || bits == 64) ? 1 : 0;
+  case Instruction::Xor: return (bits == 32 || bits == 64) ? 1 : 0;
+  default: return 0;
+  }
+}
 static constexpr IndexRule indexRules[] = {
   {"add", Field::One, Field::Literal},
   {"sub", Field::One, Field::Negative},

@@ -2720,3 +2720,103 @@ Upstream stream and round-trip checks passed. Under QEMU the AArch64
 ratios to Clang were 1.487× for LZ4, 1.083× for zlib and 1.908× for
 bzip2. RV64 gave 0.968×, 1.885× and 3.540× respectively. These
 measure emulator performance only.
+
+## R48 loop-carried arithmetic
+
+Repeat the [R45 commands](#r45-scalar-code-generation-and-bzip2) with
+`ac80327` as `--previous build/llvm-object47`. The [new schedule](../../docs/LLVM.md#shorten-loop-carried-arithmetic)
+targets x86-64. The final version leaves all 42 LZ4 and zlib objects
+byte-identical to R47 across the three targets.
+
+### Rejected schedule for Adler-32
+
+Before adding the serial-input check, the scheduler found 16 regrouped pairs across the module. In the
+16-byte loop in `adler32_z`, the second running sum depended on
+eight successive updates. The first running sum still needs 16.
+For the loop from its first byte load through the backedge,
+`llvm-mca -mcpu=emeraldrapids -iterations=100` estimated 3,310 cycles
+for R47 and 2,410 for the trial. Both had 5,300 instructions and 5,200 µops.
+
+To time just this module, run from the repository root with ZLIB set
+to the upstream source directory. Each driver checks the checksum
+`9b439071` and reports microseconds per 64 KiB call.
+
+```sh
+clang -O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c "$ZLIB/adler32.c" -o build/adler.bc
+build/llvm-object47 tools/llvm_covers.json build/adler.bc build/old.o
+build/llvm-object tools/llvm_covers.json build/adler.bc build/new.o
+clang -O2 -c build/adler.bc -o build/clang.o
+for v in old new clang
+do
+    clang -O2 benchmarks/meaning/adler.c build/$v.o -o build/adler-$v
+    taskset -c 2 build/adler-$v
+done
+```
+
+Each median below uses 11 trials alternating the order of all three
+executables. The first and second runs used the same generated code.
+
+| Trial | R47 | Without serial-input check | Clang -O2 |
+|---|---:|---:|---:|
+| First | 30.670 | 31.350 | 29.271 |
+| Repeat | 29.223 | 29.992 | 27.860 |
+
+The smaller loop lost 2.2% and 2.6% on this machine. R48 skips the
+rewrite when successive inputs directly depend on one another. To
+reproduce the rejected trial in a separate build, omit the `if (serial)`
+return in `LoopRewrites::shorten` and rebuild `build/llvm-object`.
+
+### Independent inputs
+
+The [product microbenchmark](product.c) multiplies 4,096 odd integers
+modulo 2^64. Clang's scalar frontend unrolled the loop eight times.
+The scheduler found four pairs. This tests an isolated dependency
+chain. It tells us little about compression throughput.
+
+```sh
+src=benchmarks/meaning/product.c
+clang -O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c "$src" -o build/product.bc
+build/llvm-object47 tools/llvm_covers.json build/product.bc build/old.o
+build/llvm-object tools/llvm_covers.json build/product.bc build/new.o
+clang -O2 -c build/product.bc -o build/clang.o
+clang -O2 -c "$src" -o build/direct.o
+for v in old new clang direct
+do
+    clang -O2 -DDRIVER "$src" build/$v.o -o build/product-$v
+    taskset -c 2 build/product-$v
+done
+```
+
+Median nanoseconds per call, 32,768 calls per trial, 11 trials in
+alternating order. The driver checks the result in each process.
+Each row times the two Fiat executables and one Clang executable.
+
+| Clang input | R47 | R48 | Clang -O2 |
+|---|---:|---:|---:|
+| Same scalar bitcode | 5,438 | 2,835 | 5,373 |
+| Direct C | 4,902 | 2,407 | 4,865 |
+
+### Codec checks
+
+Median milliseconds from scalar bitcode to ELF, 11 alternating trials
+of 14 modules on x86-64. The C frontend and linker run separately.
+
+| Output | R47 | R48 |
+|---|---:|---:|
+| x86-64 | 60.3 | 67.8 |
+| AArch64 | 57.4 | 55.7 |
+| RV64 | 65.7 | 64.7 |
+
+The [pinned repeat](#r46-loop-residency) used nine alternating trials
+of 256 round trips. The two Fiat executables matched byte for byte.
+Their varying timings illustrate the noise in this measurement.
+
+| Native microseconds | R47 | R48 | Clang -O2 | R48 / Clang |
+|---|---:|---:|---:|---:|
+| LZ4 | 58.195 | 58.195 | 44.629 | 1.304× |
+| zlib | 1,477.574 | 1,515.672 | 1,329.461 | 1.140× |
+
+The upstream examples and stream checks passed on native x86-64 and
+under QEMU for AArch64 and RV64. The seven bzip2 modules had no
+eligible pairs even before the serial-input check. Native sample2
+took 48,004 µs against 35,119 µs for Clang. No codec speedup here.
