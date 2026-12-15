@@ -13,7 +13,18 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--trials", type=int, default=9)
 parser.add_argument("--repeat", type=int, default=10000)
-policies = ["direct", "inline", "allocate", "both", "size", "branch", "select", "r22"]
+policies = [
+    "direct",
+    "inline",
+    "allocate",
+    "both",
+    "size",
+    "branch",
+    "select",
+    "r22",
+    "factor",
+    "pair",
+]
 parser.add_argument("--policy", choices=policies, default="both")
 parser.add_argument(
     "--baseline", type=Path, help="build the baseline CLI and timing driver from this checkout"

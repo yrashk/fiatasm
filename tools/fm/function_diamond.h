@@ -115,7 +115,7 @@ static void bind_local(Emit *e, Jump j, Byte *target) {
   patch(e, j, &offset);
   e->p = end;
 }
-static void diamond_body(Emit *e, const Diamond *d, int select) {
+static void diamond_body(Emit *e, const Diamond *d, int select, int result) {
   int state = home(e, 0), p = home(e, d->pred), y = home(e, d->yes), n = home(e, d->no);
   const MInsn *test = d->code;
   int flags = select && e->t == MX && d->split == 1 && d->pred == 1 && test->a.id == 0 &&
@@ -151,25 +151,133 @@ static void diamond_body(Emit *e, const Diamond *d, int select) {
     } else
       rr(e, 0x85, p, p);
     /* A tied true arm must keep the input until CMOV consumes it. */
-    int invert = y == state, src = invert ? n : y;
-    mov(e, state, invert ? y : n);
+    int invert = y == result, src = invert ? n : y;
+    mov(e, result, invert ? y : n);
     static const int inverse[] = {M_NE, M_EQ, M_GE, M_GT, M_LE, M_LT};
     int op = cmp ? test->op : M_NE;
     if (invert)
       op = inverse[op - M_EQ];
     const Select *s = &selects[MX][op - M_EQ];
-    word(e, s->base | (src >> 3) | ((uint32_t)(src & 7) << 24) | ((uint32_t)state << 27));
+    word(e, s->base | (src >> 3) | ((uint32_t)(src & 7) << 24) | ((uint32_t)result << 27));
   } else if (e->t == MA) {
     word(e, 0xf100001fu | (p << 5));
-    word(e, selects[MA][M_NE - M_EQ].base | state | (y << 5) | (n << 16));
+    word(e, selects[MA][M_NE - M_EQ].base | result | (y << 5) | (n << 16));
   } else {
     /* mask = -(0 <u predicate). Choose between two full-width values. */
     word(e, 0x3033 | (p << 20) | (5 << 7));
     alu(e, M_SUB, 5, 0, 5);
     alu(e, M_XOR, 6, y, n);
     alu(e, M_AND, 6, 6, 5);
-    alu(e, M_XOR, state, n, 6);
+    alu(e, M_XOR, result, n, 6);
   }
+}
+
+/* A split with one definition on one side and two on the other.
+ * Each arm is an expression tree over the original state and literals.
+ * Match values, never variable names. The table indexes equalities
+ * discharged by function_factor.py for arbitrary subterms. */
+enum { F_CONSTANT = 1, F_LITERAL = 2, F_TIED = 4 };
+static const struct {
+  int forms, neutral;
+} factor_rules[M_SHR + 1] = {
+#include "function_factor.h"
+};
+typedef struct {
+  Diamond inner;
+  MInsn after;
+  int kind;
+  uint64_t yes, no;
+} Factor;
+
+static int factor_op(const MInsn *i) { return i->op <= M_XOR || i->op == M_SHL || i->op == M_SHR; }
+static int factor_plan(const Diamond *d, Factor *f) {
+  if (d->split != 1 || d->pred != 1 || d->len != 4 || (d->join != 2 && d->join != 3) ||
+      d->yes != d->join || d->no != 4)
+    return 0;
+  int first = d->join == 3;
+  const MInsn *a = d->code + (first ? 1 : 2), *b = a + 1, *s = d->code + (first ? 3 : 1);
+  if (!factor_op(a) || !factor_op(b) || !factor_op(s) || a->a.id > 0 || a->b.id > 0 ||
+      b->a.id != a->dst || s->a.id != 0)
+    return 0;
+  int forms = factor_rules[b->op].forms;
+  int same = a->op == s->op && a->a.id == 0 && a->b.id == s->b.id &&
+             (a->b.id == 0 || (a->b.id < 0 && a->b.n == s->b.n));
+  f->inner = *d;
+  f->after = *b;
+  f->after.dst = f->after.a.id = 0;
+  if (same && b->op <= M_XOR && b->b.id < 0 && (forms & F_CONSTANT)) {
+    uint64_t neutral = (uint64_t)factor_rules[b->op].neutral;
+    f->yes = first ? b->b.n : neutral;
+    f->no = first ? neutral : b->b.n;
+    f->inner.join = f->inner.len = 1;
+    f->inner.yes = 4;
+    f->inner.no = 5;
+    f->after = *a;
+    f->after.dst = 0;
+    return F_CONSTANT;
+  }
+  if (b->op != s->op)
+    return 0;
+  int tied = b->b.id == a->dst && s->b.id == 0;
+  int literal = b->b.id < 0 && s->b.id < 0 && b->b.n == s->b.n;
+  if (!(forms & (tied ? F_TIED : literal ? F_LITERAL : 0)))
+    return 0;
+  f->inner.code[1] = *a;
+  f->inner.code[1].dst = 2;
+  f->inner.yes = first ? 2 : 0;
+  f->inner.no = first ? 0 : 2;
+  f->inner.join = first ? 2 : 1;
+  f->inner.len = 2;
+  if (tied)
+    f->after.b.id = 0;
+  return tied ? F_TIED : F_LITERAL;
+}
+
+static void factor_body(Emit *e, const Diamond *d, const Factor *f, int select) {
+  int a = home(e, 0), tmp = home(e, 1);
+  if (!f->kind) {
+    diamond_body(e, d, select, a);
+    return;
+  }
+  diamond_body(e, &f->inner, 1, f->kind == F_CONSTANT ? tmp : a);
+  expression(e, &f->after, 0, NULL);
+  if (f->kind == F_CONSTANT)
+    alu(e, d->code[d->join == 3 ? 2 : 3].op, a, a, tmp);
+}
+
+/* ceil(n/2) without overflow. Odd counts enter slot two on the first
+ * trip only. The original zero guard dominates both entry points. */
+static Jump pair_entry(Emit *e, int c) {
+  int odd = home(e, 1);
+  if (e->t == MX) {
+    mov(e, odd, c);
+    byte(e, 0x48);
+    byte(e, 0x83);
+    byte(e, 0xe0 | odd);
+    byte(e, 1);
+  } else if (e->t == MA)
+    word(e, 0x92400000u | (c << 5) | odd);
+  else
+    word(e, 0x107013 | (c << 15) | (odd << 7));
+  shift(e, c, c, 0, PAIR_SHIFT);
+  alu(e, PAIR_OP, c, c, odd);
+  return local_edge(e, 1, odd, 1);
+}
+
+/* Compare the expected saved latches with setup and footprint.
+ * The mean of a masked uniform count is mask/2. Each pair saves one
+ * decrement and one branch. Cap the estimate for unknown
+ * data distributions and decline unbounded or sparse masks. */
+static int prefer_pair(const MInsn *start, int n, int count, const Model *model, int work) {
+  uint64_t mask = UINT64_MAX;
+  for (int k = 0; k < n; k++)
+    if (start[k].dst == count)
+      mask &= start[k].b.n;
+  if (mask == UINT64_MAX || (mask & (mask + 1)))
+    return 0;
+  unsigned saved = (unsigned)(mask > 63 ? 63 : mask) / 4;
+  unsigned setup = model->op[M_AND].uops + model->op[6].uops + model->op[PAIR_OP].uops + 3;
+  return saved * (model->op[M_SUB].uops + 1) > setup + (unsigned)work / 4;
 }
 
 /* Recognize the edges and data dependencies of a terminal countdown.
@@ -231,15 +339,34 @@ static size_t loop_candidate(const MModule *m, enum MTarget t, Byte *out, FILE *
   for (int k = 1; k <= D_LIMIT; k++)
     e.regs[k] = t == MX ? (int[]){0, 2, 1, 8, 9, 11}[k] : arg_reg(t, 0) + 1 + k;
   if (once) {
-    diamond_body(&e, &d, select);
+    diamond_body(&e, &d, select, a);
     mov(&e, t == MR ? 10 : 0, a);
     ret_insn(&e);
     return (size_t)(e.p - out);
   }
+  Factor plan;
+  plan.kind = select && (flags & MF_FACTOR) ? factor_plan(&d, &plan) : 0;
+  int pair = latch && select && (flags & MF_PAIR) && mode != MF_SIZE &&
+             ((flags & MF_FORCE_PAIR) || prefer_pair(first, j, count, &models[t], d.work));
+  if (trace)
+    fprintf(trace, "  factor %d lanes %d\n", plan.kind, 1 + pair);
+  if (plan.kind == F_CONSTANT) {
+    literal(&e, home(&e, 4), plan.yes);
+    literal(&e, home(&e, 5), plan.no);
+  }
   Byte *head = e.p;
   Jump exit = local_edge(&e, 1, c, 0);
+  Jump skip = {0};
+  if (pair)
+    skip = pair_entry(&e, c);
   Byte *body = e.p;
-  diamond_body(&e, &d, select);
+  factor_body(&e, &d, &plan, select);
+  if (pair) {
+    bind_local(&e, skip, e.p);
+    size_t size = (size_t)(e.p - body);
+    memcpy(e.p, body, size);
+    e.p += size;
+  }
   if (latch && t == MX) {
     byte(&e, 0x48);
     byte(&e, 0xff);

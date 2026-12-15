@@ -10,6 +10,85 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R24. Factoring and pairing
+
+[Rules, cost heuristic and proof limits](../../docs/FUNCTIONS.md#factoring-a-recurrence).
+The three holdouts frozen in `3f1629b` cover a conditional scramble,
+a threshold adjustment followed by a shift and a step with unrelated
+arms. Together with the earlier loops they exercise seven pure helpers.
+All three targets factored five of seven and paired two. CRC and bounce
+used two copies. Collatz and zig kept their original single steps.
+
+### Runtime and size
+
+Each cell gives the geometric mean runtime ratio to ordinary Clang
+-O2 followed by total Fiat bytes. The baseline runs the R23 compiler
+at `2abb3c7`. The pair control forces two copies without factoring.
+The default enables factoring and lets the cost heuristic choose one
+or two copies. Only x64 ran natively.
+
+| Suite and target | R23 | Factor only | Forced pair | Default | Clang bytes |
+|---|---:|---:|---:|---:|---:|
+| CRC, tent, xtime · x64 | 1.425 / 207 | 1.101 / 198 | 1.188 / 391 | 1.046 / 239 | 570 |
+| Same · AArch64 QEMU | 0.991 / 172 | 0.986 / 168 | 0.957 / 316 | 0.973 / 204 | 280 |
+| Same · RV64IM QEMU | 1.048 / 208 | 0.934 / 208 | 0.993 / 388 | 0.966 / 256 | 152 |
+| Fresh · x64 | 1.715 / 188 | 1.376 / 172 | 1.542 / 379 | 1.298 / 226 | 554 |
+| Fresh · AArch64 QEMU | 1.030 / 160 | 1.023 / 156 | 0.985 / 308 | 1.027 / 204 | 244 |
+| Fresh · RV64IM QEMU | 1.196 / 184 | 1.159 / 180 | 1.133 / 356 | 1.132 / 236 | 128 |
+
+The earlier R23 measurement on CRC, tent and xtime was 1.366×.
+This comparison reruns the baseline with the expanded harness.
+On native x64 the new policy took 13.767 ns for CRC, 5.732 ns for
+tent and 3.700 ns for xtime. Clang took 13.566, 5.259 and 3.573 ns.
+The largest new gap was bounce at 14.514 ns versus 8.692 ns.
+The default still uses 104 more bytes than Clang on the three older
+RV64IM loops. QEMU timings include translation overhead.
+
+The original four and R22 holdouts kept the same bytes in the
+default policy. Their respective runtime ratios were 1.037 and 0.949
+on x64, 1.084 and 0.978 on AArch64, and 1.011 and 0.888 on RV64IM.
+Differences on unchanged code illustrate timing noise.
+
+### Warm compilation
+
+Median CPU ns for emission / parsing plus emission. The last column
+gives parsing plus emission for the original four modules in a separate
+seven-round comparison. Each round alternated R23 and R24 in batches
+of 20,000 compilations and checked byte identity.
+
+| Target | Scalar | Original modules | CRC, tent, xtime | Fresh | Separate R23 → R24 |
+|---|---:|---:|---:|---:|---:|
+| x64 | 50 / 398 | 569 / 1964 | 148 / 1040 | 130 / 1017 | 1877 → 1893 |
+| AArch64 | 39 / 393 | 439 / 2028 | 179 / 1083 | 158 / 1001 | 1810 → 1847 |
+| RV64IM | 48 / 402 | 557 / 1868 | 162 / 1023 | 158 / 1032 | 1897 → 1915 |
+
+AArch64 exceeded the 2 µs target in the main measurement. All targets
+cleared it in the separate comparison. All 20 scalar and ranking cases
+kept their bytes. The scalar column uses the first 17 cases.
+
+### Reproduction
+
+Use the [R23 environment](#r23-pure-helpers-in-loops). Pin one logical
+CPU. Other checks ran concurrently. Run the four policies in three
+orders (baseline, factor, pair, default then reverse then pair, baseline,
+default, factor). Each run takes the median of five compilation batches
+and 11 runtime trials of 32,768 calls. Reduce each program and
+implementation to its median across runs before computing ratios.
+The `direct` CSV label with `--baseline` denotes the old default.
+
+```sh
+git worktree add --detach ../r23-base 2abb3c7
+make -C ../r23-base build/fiatm
+make build/fiatm
+python3 benchmarks/meaning/calls_fuzz.py
+taskset -c 4 python3 benchmarks/meaning/calls.py --policy direct --baseline ../r23-base --trials 11 --repeat 5000
+for policy in factor pair both
+do
+    taskset -c 4 python3 benchmarks/meaning/calls.py --policy "$policy" --trials 11 --repeat 5000
+done
+taskset -c 4 python3 benchmarks/meaning/paired.py ../r23-base --speed-only --repeat 8000
+```
+
 ## R23. Pure helpers in loops
 
 [Eligibility and verification](../../docs/FUNCTIONS.md#pure-helpers-and-countdown-loops).

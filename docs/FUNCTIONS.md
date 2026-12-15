@@ -336,6 +336,58 @@ for every nonnegative disp8 bias. These are local checks. The region
 grammar, register assignment, predicate lowering, branch relocation
 and whole-loop transformation are handwritten and differentially tested.
 
+### Factoring a recurrence
+
+For a pure countdown, `--trace` reports `factor` and `lanes`. The first
+number describes where the selector moved the choice. Zero keeps the
+original step. The second number counts copies of the step in the loop.
+
+| Factor | Matched data flow | Choice in the new step |
+|---|---|---|
+| 1 | Both arms compute the same value. One applies a binary operation with a literal. | Select the literal or a neutral operand. Compute the shared value once. |
+| 2 | Both arms end in the same operation with the same literal. | Select the left input before the operation. |
+| 4 | Both arms end in the same operation with two equal inputs. | Select one value and use it for both operands. |
+
+The current matcher accepts one predicate definition, one arm with a
+single definition and one with two. Either arm may come first. It checks
+operand identities and literal equality. Factor 1 keeps both constants
+in registers across iterations and requires a register form of the
+operation. These restrictions keep the input, predicate and constants
+in distinct homes. Other shapes can still use the original selection.
+
+`tools/function_factor.py` tries five placements or constant choices for
+each of three input shapes and eight bitvector operators. It checks both
+predicate outcomes with Z3 for arbitrary 64-bit leaves. The predicate
+only enters these formulas as a zero test. This lets the generator
+substitute zero and one without restricting the values carried by the
+leaves. Regeneration takes place in `make functioncheck`. Compilation
+reads the generated table and runs no solver.
+
+#### Pairing consecutive steps
+
+The zero-trip guard stays in front of the loop. Odd counts start at
+the second copy. The search tries 24 expressions for the new count
+and finds `(n >> 1) + (n & 1)`. For nonzero n the count lies in
+[1, 2^63]. After the first visit, twice the number of remaining pairs
+equals the remaining scalar steps. The product fits in 64 bits. Each
+subsequent visit executes two steps in order and consumes one pair.
+Only branchless bodies qualify, so copying the bytes preserves the
+sequence without relocating interior jumps.
+
+The compiler estimates saved decrements and branches from a contiguous
+low-bit mask on the count. It assumes uniform inputs and caps the mask
+at 63 for costing. Compare `floor(mask / 4) * (sub_uops + 1)` against
+the target micro-op counts for AND, shift and count combination plus
+three setup units and a quarter of the original step's work rounded
+down. Pair only for a strict win. Unknown or sparse masks keep one
+copy. Size mode always keeps one copy. This heuristic cannot predict
+input distributions or branch misses.
+
+The ISA checks cover the emitted count setup for both argument orders
+and the single-step latch. The proof covers the abstract transitions
+and count arithmetic. The C matcher, cost policy, branch patching and
+complete machine code still rely on differential tests.
+
 ## Byte buffers
 
 [XXH64](../examples/meaning/xxh64.meaning) accepts a byte range and seed.

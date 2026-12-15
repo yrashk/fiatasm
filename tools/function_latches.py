@@ -59,7 +59,34 @@ def discover(arch, lib, r, num):
     return min(pair for i, pair in enumerate(pairs) if all(valid[4 * i : 4 * i + 4]))
 
 
-def check(arch, idx, step, edge):
+def setup(arch, lib, r, num):
+    """Check the actual pair prologue using both ABI counter positions."""
+    if arch == "x64":
+        tmp = 2
+        lines = [f"mov rdx, {r}", "and rdx, 1", f"shr {r}, 1", f"add {r}, rdx"]
+    elif arch == "a64":
+        tmp = 2
+        lines = [f"and.imm x2,{r},1,0,0", f"lsr {r},{r},1", f"add {r},{r},x2"]
+    else:
+        tmp = 12
+        lines = [f"andi x12,{r},1", f"srli {r},{r},1", f"add {r},{r},x12"]
+    enc = encode(arch, lines)
+    s = None
+    for stmt in lines:
+        size = len(enc[stmt])
+        [(cond, s, pc, trap)] = run(lib, stmt, s, size)
+        if cond or pc != size or trap or s.mem != "init_mem" or s.undef_when:
+            raise ValueError(stmt)
+        if set(s.regs) - {("reg", num), ("reg", tmp)} or (s.scalars and arch != "x64"):
+            raise ValueError(stmt)
+    odd = f"(bvand init_r{num} {ONE})"
+    trips = f"(bvadd (bvlshr init_r{num} {ONE}) {odd})"
+    if not all(equivalent([(s.term(s.get("reg", num)), trips), (s.term(s.get("reg", tmp)), odd)])):
+        raise ValueError(lines)
+    return b"".join(enc[line] for line in lines)
+
+
+def check(arch, idx, step, edge, prelude):
     args = ["v:u64"] * 2
     args[idx] = "n:u64"
     source = f"""module
@@ -82,9 +109,12 @@ end
         path = Path(tmp) / "test.meaning"
         path.write_text(source)
         target = "rv64im" if arch == "rv64" else arch
-        code = bytes.fromhex(
-            subprocess.check_output(["build/fiatm", "synth", "--target", target, path], text=True)
-        )
+        cmd = ["build/fiatm", "synth", "--target", target, path]
+        code = bytes.fromhex(subprocess.check_output(cmd, text=True))
+        path.write_text(source.replace("while n", "n = n & 63\n    while n"))
+        paired = bytes.fromhex(subprocess.check_output(cmd, text=True))
+        if paired.count(prelude) != 1:
+            raise ValueError((arch, idx, paired.hex(), prelude.hex()))
     # No prologue. Skip the zero-trip guard, then locate the backedge
     # just before the ABI result move (omitted when already in place).
     body = 9 if arch == "x64" else 4
@@ -104,4 +134,4 @@ if __name__ == "__main__":
         lib = means.Lib(f"lib/{arch}.fi")
         for idx, (r, num) in enumerate(regs):
             _, step, edge = discover(arch, lib, r, num)
-            check(arch, idx, step, edge)
+            check(arch, idx, step, edge, setup(arch, lib, r, num))

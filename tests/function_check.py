@@ -294,6 +294,18 @@ add((calls / "collatz.meaning").read_text(), (mask, 0), mask)
 add((calls / "collatz.meaning").read_text(), (mask, 1), mask - 1)
 
 
+for name, x, n, result in [
+    ("scramble", 8, 1, 37),
+    ("bounce", 1025, 1, 128),
+    ("zig", 36, 1, 127),
+    ("crcsteps", 1, 2, 61441),
+    ("crcsteps", 0, 31, 0),
+    ("bounce", 1024, 0, 1024),
+    ("tent", 128, 2, 2),
+]:
+    add((calls / (name + ".meaning")).read_text(), (x, n), result)
+
+
 def chain(n):
     return module + "---\n".join(
         f"meaning f{i}() -> u64\nx = call {('one' if i==0 else 'f'+str(i-1))}()\nreturn x\nend\n"
@@ -370,6 +382,20 @@ with tempfile.TemporaryDirectory() as td:
                 b"inline diamond select latch"
                 in module_code((calls / (name + ".meaning")).read_text())[1]
             )
+        for name, kind, lanes in [
+            ("crcsteps", 1, 2),
+            ("xtime", 1, 1),
+            ("tent", 4, 1),
+            ("scramble", 1, 1),
+            ("bounce", 2, 2),
+            ("zig", 0, 1),
+        ]:
+            text = (calls / (name + ".meaning")).read_text()
+            assert f"factor {kind} lanes {lanes}".encode() in module_code(text)[1]
+            assert b"lanes 2" not in module_code(text, "size")[1]
+        crc = (calls / "crcsteps.meaning").read_text()
+        assert b"factor 0" in module_code(crc.replace("return x >> 1", "return x >> 2"))[1]
+        assert b"lanes 1" in module_code(crc.replace("n & 31", "n & 29"))[1]
         assert module_code(branch.replace("module\n", "module\n" + dead))[0] == raw
         assert b"inline " not in module_code(snapshot.replace("a = a + 1\n", "a = a + 1\n" * 70))[1]
         assert b"inline 2 calls" in module_code((calls / "cantor.meaning").read_text())[1]

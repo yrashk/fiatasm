@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Factor pure countdown steps before pairing them](docs/FUNCTIONS.md#factoring-a-recurrence) (#150). Factoring cuts repeated work even when the trip count is too small to repay a second copy of the body. Keep a single copy for unknown bounds and size mode. Revisit the two-copy limit after measuring longer loops and their instruction footprint.
+
 - 2026-12-14. [Trace pure helpers at countdown edges](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150). A bounded pair of traces preserves argument snapshots and lets the selector budget speculative work without allocating a general CFG. Keep the entry guard to preserve zero trips. Revisit larger regions and unrolling after measuring the additional code bytes against the new loop corpus.
 
 - 2026-12-14. [Bound expansion by work, register pressure and size](docs/FUNCTIONS.md#call-optimization) (#150). Fresh value identities preserve argument snapshots through nested calls. Whole-tree admission keeps the speed path to one emission and gives a deterministic fallback for expensive or branching callees. Size mode can afford both layouts. Revisit partial expansion with data on mixed control flow, especially calls inside loops.

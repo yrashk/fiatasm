@@ -127,6 +127,44 @@ def diamond(r, n):
     return "\n".join(lines) + "\n", arity
 
 
+def factored(r, n):
+    """Exercise both orders of each split, plus nearly equal operands."""
+    k = r.choice([0, 1, 63, 64, 2**64 - 1, r.getrandbits(64)])
+    op = r.choice(["+", "-", "*", "^", "|", "&"])
+    shift = r.choice([0, 1, 5, 63, 64, 65])
+    common = f"x >> {shift}"
+    if n < 3:
+        long = [f"t = {common}", f"return t {op} {k}"]
+        short = ["return " + (common if n != 2 else f"x >> {shift+1}")]
+    else:
+        last = r.choice([f"{op} {k}", f"<< {shift}", f">> {shift}"])
+        long = [f"t = {k} - x", f"return t {last}" if n < 5 else f"return t {op} t"]
+        short = [f"return x {last}" if n < 5 else f"return x {op} x"]
+    if r.randrange(2):
+        long, short = short, long
+    cond = r.choice(["x < 7", "x >= 128", "x != 0", "x > 4294967296"])
+    args = r.choice(["x:u64,n:u64", "n:u64,x:u64"])
+    lines = [
+        "module",
+        "meaning step(x:u64) -> u64",
+        "if " + cond,
+        *long,
+        "end",
+        *short,
+        "end",
+        "---",
+        f"meaning run({args}) -> u64",
+        "n = n & " + str(r.choice([7, 31, 63, 45])),
+        "while n",
+        "x = call step(x)",
+        "n = n - 1",
+        "end",
+        "return x",
+        "end",
+    ]
+    return "\n".join(lines) + "\n", 2
+
+
 def check(generator, count):
     r = random.Random(21)
     ranks = ["size", "speed", "balanced", "latency", "throughput"]
@@ -203,3 +241,4 @@ if __name__ == "__main__":
     check(straight, 210)
     check(branching, 70)
     check(diamond, 210)
+    check(factored, 210)
