@@ -111,3 +111,24 @@ U zig(U x, U n) {
     x = zig_step(x);
   return x;
 }
+HELPER U drift_step(U x) { return (x >= 3000 ? x - 1777 : x) >> 1; }
+U drift(U x, U n) {
+  n &= 31;
+  while (n--)
+    x = drift_step(x);
+  return x;
+}
+HELPER U stridepick_step(U x) { return x < 256 ? x * 5 - 333 : x + 783; }
+U stridepick(U x, U n) {
+  n &= 15;
+  while (n--)
+    x = stridepick_step(x);
+  return x;
+}
+HELPER U foldbits_step(U x) { return x > 65535 ? (x ^ 1365) ^ 255 : x >> 3; }
+U foldbits(U x, U n) {
+  n &= 7;
+  while (n--)
+    x = foldbits_step(x);
+  return x;
+}

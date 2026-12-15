@@ -50,6 +50,9 @@ names = {
     "scramble": ["scramble_step"],
     "bounce": ["bounce_step"],
     "zig": ["zig_step"],
+    "drift": ["drift_step"],
+    "stridepick": ["stridepick_step"],
+    "foldbits": ["foldbits_step"],
 }
 writer = csv.writer(sys.stdout)
 writer.writerow(
