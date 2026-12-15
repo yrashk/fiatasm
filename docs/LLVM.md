@@ -206,7 +206,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r37-constant-division-and-addresses)
+The [codec benchmark](../benchmarks/meaning/README.md#r38-loop-and-memory-rewrites)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Discover strength reductions
@@ -251,6 +251,37 @@ make llvmcheck llvm-object-check
 
 The generator requires the same meaning reader and Z3 environment as
 `llvmcheck`. Compilation uses the checked-in table and runs no solver.
+
+## Reuse addresses and memory
+
+Before register allocation, `tools/llvm_loops.h` uses LLVM dominance
+and natural loop information. It leaves the control-flow graph intact.
+The offline generator searches combinations of add, subtract and
+multiply from LLVM meanings. It checks whether updating the index and
+then computing the address gives the same 64-bit result as updating the
+previous address. It also tries moving either index operand into the
+base. Z3 found two updates and three ways to split an index. These
+proofs cover the identities. The compiler checks applicability separately.
+
+* Process inner loops first. Require a preheader to move an invariant
+  address or part of a single-use index out of the loop. A two-input
+  i64 header phi with a constant latch step can become a pointer phi.
+  Keep the index when other uses need it. Skip an extra pointer for
+  a single-use address with a stride of eight bytes or less in that case.
+* Move invariant reads only from the unconditionally entered header
+  of a loop without writes, calls, fences or non-simple loads.
+* Track eight recent integer accesses along consecutive blocks with
+  a single predecessor. Reuse exact matches. The generator checks which
+  byte survives a store at an equal or distinct address using SMT arrays.
+  Across a store, retain only provably disjoint ranges on the same base.
+  Unknown aliases and partial overlaps invalidate earlier values.
+  Calls, fences and unsupported memory accesses clear the table.
+
+The emitter can fold a shared constant offset if every use accepts it.
+It tracks the base through the last use on each path. On x86-64 it can
+also combine an adjacent single-use load, comparison and branch into
+a memory comparison and branch. The emitted object tests exercise the
+guards with overlapping writes, descending indices and zero-trip loops.
 
 ## Regenerate and test
 

@@ -6,13 +6,17 @@
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/Dominators.h>
+#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/NoFolder.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/JSON.h>
@@ -53,6 +57,15 @@ struct IndexRule {
   StringLiteral opcode;
   Field scale, disp;
 };
+enum class Source { Old, Stored };
+struct Split {
+  StringLiteral opcode;
+  unsigned side, op;
+};
+struct Recurrence {
+  StringLiteral opcode;
+  unsigned combine, update;
+};
 struct Reduction {
   unsigned width;
   uint64_t divisor;
@@ -76,8 +89,10 @@ const Reduction *reduction(const Instruction &i) {
              : nullptr;
 }
 } // namespace
+#include "llvm_loops.h"
 struct Emitter : Native {
   const DataLayout &dl;
+  LoopRewrites loops{dl};
   fp_target target;
   unsigned used, saveBase, callee;
   struct Address {
@@ -330,9 +345,37 @@ struct Emitter : Native {
     get(v, scratch, sign);
     return scratch;
   }
+  unsigned sharedBases = 0;
   void foldAddress(GetElementPtrInst &g) {
-    if (!g.hasOneUse())
+    if (g.use_empty())
       return;
+    if (!g.hasOneUse()) {
+      // One displacement, several consumers. Every access must be
+      // encodable, and the GEP must never escape as a stored value.
+      APInt off(64, 0);
+      if (!g.hasAllConstantIndices() || !g.accumulateConstantOffset(dl, off) ||
+          !off.isSignedIntN(32))
+        return;
+      int n = off.getSExtValue();
+      if (r && !isInt<12>(n))
+        return;
+      for (auto &use : g.uses()) {
+        Type *t = nullptr;
+        if (auto *l = dyn_cast<LoadInst>(use.getUser()))
+          t = l->getType();
+        if (auto *s = dyn_cast<StoreInst>(use.getUser());
+            s && use.getOperandNo() == 1)
+          t = s->getValueOperand()->getType();
+        if (!t)
+          return;
+        unsigned size = (width(t) + 7) / 8;
+        if (a && (n < 0 || n % size || n / size >= 4096))
+          return;
+      }
+      ++sharedBases;
+      foldedOffsets[&g] = {n};
+      return;
+    }
     auto *user = *g.user_begin();
     Type *t = nullptr;
     if (auto *l = dyn_cast<LoadInst>(user))
@@ -367,7 +410,23 @@ struct Emitter : Native {
         (a && n >= 0 && n % size == 0 && n / size < 4096))
       foldedOffsets[&g] = {n};
   }
-  void memory(bool store, unsigned w, int reg, V ptr) {
+  // Delay only an adjacent simple load, compare and branch. No other
+  // memory operation or path can intervene before the memory comparison.
+  static bool cmpLoad(const Instruction *i) {
+    auto *l = dyn_cast<LoadInst>(i);
+    if (!l || !l->isSimple() || !l->hasOneUse())
+      return false;
+    Type *t = l->getType();
+    if (!t->isIntegerTy(8) && !t->isIntegerTy(16) && !t->isIntegerTy(32) &&
+        !t->isIntegerTy(64))
+      return false;
+    auto *c = dyn_cast<ICmpInst>(l->getNextNode());
+    return c && *l->user_begin() == c && c->hasOneUse() &&
+           c->getNextNode() == *c->user_begin() &&
+           StringRef(c->getNextNode()->getOpcodeName()) == "br";
+  }
+  unsigned memoryTests = 0;
+  void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
     Address mode{};
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
       mode = it->second;
@@ -375,9 +434,19 @@ struct Emitter : Native {
     }
     int base = read(ptr, args[0]);
     int index = mode.index ? indexReg(mode.index, ret) : -1;
-    access(store, w, reg, base, mode.disp, index, mode.scale);
+    if (compareOpcode) {
+      if (w == 16)
+        byte(0x66);
+      rex(reg, base, w == 64, w == 8 && reg >= 4, std::max(0, index));
+      byte(compareOpcode + (w != 8));
+      mem(reg, base, mode.disp, index, mode.scale);
+      ++memoryTests;
+    } else
+      access(store, w, reg, base, mode.disp, index, mode.scale);
   }
   bool fold(const Instruction *i) {
+    if (x && isa<LoadInst>(i))
+      return cmpLoad(i);
     if (isa<GetElementPtrInst>(i))
       return foldedOffsets.contains(i);
     if (isa<BinaryOperator, ZExtInst>(i))
@@ -402,12 +471,15 @@ struct Emitter : Native {
   void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1) {
     unsigned p = pred - CmpInst::ICMP_EQ;
     require(p < 10, "invalid predicate");
-    int u = read(l, args[0], p >= 6);
+    auto *left = dyn_cast<LoadInst>(l);
+    auto *right = dyn_cast_or_null<LoadInst>(b);
+    bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
+    int u = lm || rm ? 0 : read(l, args[0], p >= 6);
     auto *lit = dyn_cast_or_null<ConstantInt>(b);
     int64_t n = lit ? (p >= 6 ? lit->getSExtValue() : lit->getZExtValue()) : 0;
     bool immediate = lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
                              (r && n == 0));
-    int v = b && !immediate ? read(b, args[1], p >= 6) : 0;
+    int v = b && !immediate && !lm && !rm ? read(b, args[1], p >= 6) : 0;
     int cc;
     if (p < 6) {
       // Complement the generated false edge for LLVM's true successor.
@@ -424,7 +496,12 @@ struct Emitter : Native {
         std::swap(u, v);
     }
     if (x || a) {
-      if (x && immediate) {
+      if (lm || rm) {
+        auto *load = lm ? left : right;
+        int reg = read(lm ? b : l, args[1]);
+        memory(false, width(load->getType()), reg, load->getPointerOperand(),
+               lm ? 0x38 : 0x3a);
+      } else if (x && immediate) {
         rex(0, u);
         byte(isInt<8>(n) ? 0x83 : 0x81);
         mod(7, u);
@@ -1060,7 +1137,7 @@ struct Emitter : Native {
         }
       };
       unsigned weight = 0;
-      for (auto &u : iv.val->uses()) {
+      auto consume = [&](const Use &u) {
         auto *user = cast<Instruction>(u.getUser());
         while (fold(user))
           user = cast<Instruction>(*user->user_begin());
@@ -1069,6 +1146,14 @@ struct Emitter : Native {
         int end = pos.lookup(user);
         weight += 1u << (2 * std::min(depth[end], 3));
         visit(user->getParent(), end);
+      };
+      for (auto &u : iv.val->uses()) {
+        auto *g = dyn_cast<GetElementPtrInst>(u.getUser());
+        if (g && foldedOffsets.contains(g) && !g->hasOneUse()) {
+          for (auto &access : g->uses())
+            consume(access);
+        } else
+          consume(u);
       }
       while (!work.empty()) {
         auto *bb = work.pop_back_val();
@@ -1176,6 +1261,7 @@ struct Emitter : Native {
                               (f.hasLocalLinkage() &&
                                f.getCallingConv() == CallingConv::Fast)),
             "unsupported function ABI");
+    loops.optimize(f);
     slot.clear();
     storage.clear();
     label.clear();
@@ -1286,7 +1372,12 @@ int main(int argc, char **argv) try {
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies
-        << " inline copies\n";
+        << " inline copies, " << e.loops.hoists << " hoists, " << e.loops.recurs
+        << " recurrences, " << e.loops.shared << " shared loads, "
+        << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
+        << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.sharedBases << " shared bases, " << e.loops.splitBases
+        << " split bases\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

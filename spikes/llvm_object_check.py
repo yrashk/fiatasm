@@ -187,6 +187,110 @@ int main(void) {
 )
 
 
+IR += """
+define i64 @walk(ptr %p, i64 %n, i64 %stride) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %body]
+  %left = phi i64 [%n, %entry], [%dec, %body]
+  %sum = phi i64 [0, %entry], [%total, %body]
+  %fixed = getelementptr i64, ptr %p, i64 %stride
+  %bias = load i64, ptr %fixed
+  %stop = icmp eq i64 %left, 0
+  br i1 %stop, label %exit, label %body
+body:
+  %index = add i64 %stride, %i
+  %a = getelementptr i64, ptr %p, i64 %index
+  %v = load i64, ptr %a
+  %t = add i64 %v, %bias
+  %total = add i64 %sum, %t
+  %next = add i64 %i, 2
+  %dec = sub i64 %left, 1
+  br label %loop
+exit:
+  ret i64 %sum
+}
+define i64 @reverse_walk(ptr %p, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [6, %entry], [%next, %body]
+  %left = phi i64 [%n, %entry], [%dec, %body]
+  %sum = phi i64 [0, %entry], [%total, %body]
+  %stop = icmp eq i64 %left, 0
+  br i1 %stop, label %exit, label %body
+body:
+  %a = getelementptr i64, ptr %p, i64 %i
+  %v = load i64, ptr %a
+  %total = add i64 %sum, %v
+  %next = sub i64 %i, 2
+  %dec = sub i64 %left, 1
+  br label %loop
+exit:
+  ret i64 %sum
+}
+define i64 @memory(ptr %p, ptr %q, i64 %x) {
+  %a = load i64, ptr %p, align 1
+  %adj = getelementptr i8, ptr %p, i64 8
+  store i64 %x, ptr %adj, align 1
+  br label %readback
+readback:
+  %b = load i64, ptr %p, align 1
+  %c = load i64, ptr %adj, align 1
+  store i64 7, ptr %q, align 1
+  %d = load i64, ptr %p, align 1
+  %e = load i64, ptr %adj, align 1
+  %ab = add i64 %a, %b
+  %abc = add i64 %ab, %c
+  %abcd = add i64 %abc, %d
+  %result = add i64 %abcd, %e
+  ret i64 %result
+}
+define i64 @changing(ptr %p, ptr %q) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry], [%next,%loop]
+  %v = load i64, ptr %p
+  %next = add i64 %i, 1
+  store i64 %next, ptr %q
+  %stop = icmp eq i64 %next, 4
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i64 %v
+}
+define i64 @test_byte(ptr %p, i64 %i, i8 %v) {
+  %a = getelementptr i8, ptr %p, i64 %i
+  %b = load i8, ptr %a
+  %lt = icmp slt i8 %v, %b
+  br i1 %lt, label %yes, label %no
+yes:
+  ret i64 1
+no:
+  ret i64 0
+}
+"""
+DRIVER = DRIVER.replace(
+    "    U base=(U)buf;",
+    """
+    extern U walk(U*,U,U), reverse_walk(U*,U), memory(U*,void*,U);
+    extern U changing(U*,U*);
+    extern U test_byte(void*,U,signed char);
+    U data[8]={a,b,11,13,17,19,23,29};
+    U f=0,r=0;
+    for(U j=0;j<=4;j++){
+      if(walk(data,j,1)!=f || reverse_walk(j?data:0,j)!=r)return 8;
+      if(j<4){f+=data[j*2+1]+b;r+=data[6-j*2];}
+    }
+    if(test_byte(data,i%8,b)!=((signed char)b<((signed char*)data)[i%8]))return 9;
+    U gotmem=memory(data,((unsigned char*)data)+(i%3)*4,b);
+    if(gotmem!=a+a+b+data[0]+data[1])return 10;
+    if(changing(data,data)!=3 || changing(data,data+1)!=4)return 11;
+    U base=(U)buf;""",
+)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -206,6 +310,18 @@ def check(cpu, root):
         if legal:
             assert result.returncode == 0, result.stderr
             assert f" {2*len(forms)} reductions," in result.stderr, result.stderr
+            for kind in (
+                "hoists",
+                "recurrences",
+                "shared loads",
+                "forwarded",
+                "invariant loads",
+                "split bases",
+                "shared bases",
+            ):
+                assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
+            if cpu == "x86_64":
+                assert "1 memory compares" in result.stderr, result.stderr
             first = obj.read_bytes()
             second = root / "again.o"
             sp.check_call([*cmd, root / "probe.bc", second], env=env)

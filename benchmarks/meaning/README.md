@@ -1876,3 +1876,43 @@ in this comparison. Its R36 profile pointed to pointer reloads and
 intermediate addresses in `longest_match`. This pass only simplifies
 single-use indices. The [R36 layout experiment](#rv64-layout-sensitivity)
 shows why the QEMU results cannot establish hardware speedups.
+
+## R38 loop and memory rewrites
+
+Repeat the [R34 command](#r34-scalar-elf-objects) with the R37 settings.
+All 42 individual objects matched batch output. The upstream checks and
+serialized streams matched Clang on every target. The batch median covers
+five runs of 14 scalar bitcode modules with two workers. The Clang column
+times separate invocations on the same bitcode. Runtime compares against
+Clang -O2 from C. Text sizes and runtime ratios list LZ4 first, then zlib.
+
+| Target | Fiat batch ms | Clang separate ms | Fiat text bytes | Clang text bytes | Fiat / Clang time |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 81.9 | 2,128 | 113,539 / 114,200 | 74,920 / 54,718 | 1.755× / 1.356× |
+| AArch64 (QEMU execution) | 75.8 | 1,699 | 89,912 / 98,044 | 58,428 / 51,696 | 1.053× / 1.033× |
+| RV64 (QEMU execution) | 122.6 | 1,861 | 134,644 / 120,568 | 63,068 / 38,612 | 0.721× / 1.421× |
+
+For a paired comparison, repeat the [R37 protocol](#paired-comparison-with-r36)
+with R37 (`0253f62`) and R38. Both emitted identical serialized results.
+Median µs per round trip follow.
+
+| Target | R37 LZ4 | R38 LZ4 | R37 zlib | R38 zlib |
+|---|---:|---:|---:|---:|
+| x86-64 | 70.31 | 68.40 | 1,771.14 | 1,743.66 |
+| AArch64 (QEMU) | 428.19 | 507.81 | 9,025.94 | 8,526.69 |
+| RV64 (QEMU) | 345.38 | 276.38 | 6,996.63 | 7,172.31 |
+
+Native medians fell 2.7% and 1.6%. Both missed the 1.30× target.
+RV64 exceeded 100 ms per batch. Emulated results vary with layout,
+including regressions on AArch64 LZ4 and RV64 zlib.
+
+Across the 14 modules in table order, the [pass](../../docs/LLVM.md#reuse-addresses-and-memory)
+hoisted one address per target, introduced 7/6/6 pointer recurrences and
+folded 488/460/379 shared bases. x86-64 folded 309 memory comparisons.
+The optimized inputs had no eligible split bases, invariant reads,
+repeated loads or store forwarding. A separate native check on zlib
+`adler32.c` at `-O0 -Xclang -disable-O0-optnone` reused seven loads and
+forwarded 45 stores. After `opt -passes=mem2reg` both counts fell to zero.
+Both objects matched Clang -O2 for lengths 0 through 1023 and every 17
+bytes from 1024 through 131072. The paired run measures all changes
+together and cannot isolate the effect of any one rewrite.

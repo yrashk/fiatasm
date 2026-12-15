@@ -6,6 +6,16 @@ static constexpr IndexRule indexRules[] = {
   {"mul", Field::Literal, Field::Zero},
   {"shl", Field::Power, Field::Zero},
 };
+static constexpr Recurrence recurrences[] = {
+  {"add", 2, 0},
+  {"sub", 2, 1},
+};
+static constexpr Source sameByte = Source::Stored, separateByte = Source::Old;
+static constexpr Split splits[] = {
+  {"add", 0, 0},
+  {"add", 1, 0},
+  {"sub", 1, 1},
+};
 static constexpr Reduction reductions[] = {
   {8, 1ULL, 0, 0ULL, 0},
   {8, 2ULL, 0, 0ULL, 1},

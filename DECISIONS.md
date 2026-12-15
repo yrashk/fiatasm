@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Use bounded memory reuse and pointer recurrences](docs/LLVM.md#reuse-addresses-and-memory) (#150). Prove local identities offline. Check loop structure and alias guards on the input before allocating registers. Drop memory facts at joins to avoid running a fixed-point analysis. Reconsider that limit if profiles show redundant loads across joins.
+
 - 2026-12-15. [Search for constant and address reductions offline](docs/LLVM.md#discover-strength-reductions) (#150). Keep input literals, search grammar and proof obligations separate. The ELF compiler looks up proved expressions and keeps its general lowering for misses. Expand the grammar if unsupported divisors show up in profiles.
 
 - 2026-12-15. [Allocate by live segment in the LLVM reader](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). A single interval spanning unrelated blocks excluded volatile registers at calls the value never crossed. Use per-instruction register masks and backward edges as a loop hint. Revisit the masks for large functions if occupied-range scans dominate compile time.
