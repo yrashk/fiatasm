@@ -402,6 +402,12 @@ with tempfile.TemporaryDirectory() as td:
         assert b"stable after first step" in module_code(stable)[1]
         assert b"stable after first step" not in module_code(stable.replace("==", "!="))[1]
         if target == "x64":
+            short = (calls / "zig.meaning").read_text()
+            for bound in (1, 5, 7, 8, 15):
+                bounded = short.replace("n & 7", f"n & {bound}")
+                trace = module_code(bounded)[1]
+                assert (b"bounded copies" in trace) == (bound <= 7)
+                assert b"bounded copies" not in module_code(bounded, "size")[1]
             for name, width in [("drift", 1), ("stridepick", 2), ("foldbits", 2)]:
                 assert (
                     f"nodes {width}".encode()

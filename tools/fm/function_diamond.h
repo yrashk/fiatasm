@@ -210,9 +210,13 @@ static void diamond_body(Emit *e, const Diamond *d, int select, int result) {
       byte(e, test->b.n);
     } else if (cmp) {
       byte(e, 0x48);
-      byte(e, 0x81);
+      int small = test->b.n <= 127;
+      byte(e, small ? 0x83 : 0x81);
       byte(e, 0xf8 | state);
-      word(e, (uint32_t)test->b.n);
+      if (small)
+        byte(e, test->b.n);
+      else
+        word(e, (uint32_t)test->b.n);
     } else
       rr(e, 0x85, p, p);
     /* A tied true arm must keep the input until CMOV consumes it. */
@@ -437,7 +441,34 @@ static size_t loop_candidate(const MModule *m, enum MTarget t, Byte *out, FILE *
     memcpy(e.p, body, size);
     e.p += size;
   }
-  if (!stable) {
+  /* Once the counter is masked, the kth copy is needed iff count > k.
+   * Select bodies have no control transfers and preserve the counter. */
+  uint64_t bound = UINT64_MAX;
+  if (t == MX && select && latch && !stable && !pair && mode == MF_SPEED && (flags & MF_CHAIN))
+    for (int k = 0; k < j; k++)
+      if (first[k].dst == count)
+        bound &= first[k].b.n;
+  size_t width = (size_t)(e.p - body);
+  if (bound <= 7 && width * bound <= 224) {
+    Jump done[7];
+    for (int k = 1; k < (int)bound; k++) {
+      byte(&e, 0x83);
+      byte(&e, 0xf8 | c);
+      byte(&e, k);
+      int near = (bound - k) * (width + 5) - 5 <= 127;
+      if (!near)
+        byte(&e, 0x0f);
+      byte(&e, near ? 0x74 : 0x84);
+      done[k] = (Jump){(int)(e.p - out), 0, near ? REL8 : REL32, 0};
+      e.p += near ? 1 : 4;
+      memcpy(e.p, body, width);
+      e.p += width;
+    }
+    for (int k = 1; k < (int)bound; k++)
+      bind_local(&e, done[k], e.p);
+    if (trace)
+      fprintf(trace, "  bounded copies %d\n", (int)bound);
+  } else if (!stable) {
     if (latch && t == MX) {
       byte(&e, 0x48);
       byte(&e, 0xff);
