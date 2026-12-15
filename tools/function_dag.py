@@ -41,6 +41,7 @@ class Op:
     inputs: tuple
     size: int
     domain: int = 0
+    tree: object = None
 
 
 def flag_pairs(arch):
@@ -127,13 +128,12 @@ def project(lib, line, m, size, d, state=None):
     return result
 
 
-def term(expr, inputs):
+def term(expr, inputs, simplify=True):
     decls = {f"init_r{r}": v for r, v in zip(inputs, [X, Y])}
     if set(re.findall(r"init_\w+", expr)) - decls.keys():
         raise ValueError("implicit input")
-    return z3.simplify(
-        z3.parse_smt2_string(f"(assert (= x {expr}))", decls=dict(decls, x=X))[0].arg(1)
-    )
+    t = z3.parse_smt2_string(f"(assert (= x {expr}))", decls=dict(decls, x=X))[0].arg(1)
+    return z3.simplify(t) if simplify else t
 
 
 def prove(a, b):
@@ -187,7 +187,7 @@ def library(arch, inventory, values=VALUES):
                 if not 1 <= len(used) <= 2 or expr == f"init_r{ids[0]}":
                     row[2] = "arity or no result"
                     continue
-                op = term(expr, used)
+                op = term(expr, used, False)
                 tied = [REGS[arch][used.index(r)] if r in used else REGS[arch][0] for r in ids]
                 tied[0] = REGS[arch][0]
                 stmt = render(tied, imm)
@@ -218,13 +218,14 @@ def library(arch, inventory, values=VALUES):
             i,
             arch,
             n,
-            op,
+            z3.simplify(op),
             stmt,
             raw,
             m.head in BASE[arch].split() and (arch == "x64" or len(raw) == 4),
             line,
             inputs,
             len(codes[line]),
+            tree=op,
         )
 
 
@@ -233,26 +234,38 @@ def source_regs(arch):
     return (8, 9, 10, 11) if arch == "x64" else REGS[arch]
 
 
-# Source encoding constraints only. Negative widths denote signed fields.
-# No target opcode or decomposition appears in this table.
-DOMAINS = {
-    "rv64": {
-        **dict.fromkeys("addi slti sltiu xori ori andi addiw".split(), -12),
-        **dict.fromkeys("slli srli srai".split(), 6),
-        **dict.fromkeys("slliw srliw sraiw".split(), 5),
-    },
-    "x64": {"imul": -32},
-}
+def field_widths(ops):
+    # Recognize contiguous power-of-two ranges around zero. Keep the
+    # source shape restriction separate from the inferred field size.
+    result = {}
+    for arch in ARCH:
+        anchors = [o for o in ops if o.arch == arch and o.key.endswith(".reg.reg.7")]
+        probes = [-1, 0] + [k for w in range(1, 34) for k in (2**w - 1, 2**w, -(2**w), -(2**w) - 1)]
+        lines = {o.key: o.source.rsplit(" ", 1)[0] + " {}" for o in anchors}
+        legal = encode(arch, sorted({s.format(k) for s in lines.values() for k in probes}))
+        fields = {}
+        for key, fmt in lines.items():
+            allowed = {k for k in probes if fmt.format(k) in legal}
+            for w in range(1, 33):
+                for width, lo, hi in ((w, 0, 2**w), (-w, -(2 ** (w - 1)), 2 ** (w - 1))):
+                    if allowed == {k for k in probes if lo <= k < hi}:
+                        fields[key.rsplit(".reg.reg.", 1)[0].split(".", 1)[1]] = width
+        result[arch] = fields
+    return result
 
 
 def families(ops):
     """Keep the immediate symbolic before the usual binder folds constants."""
     anchors = {o.key: o for o in ops}
-    for arch, domains in DOMAINS.items():
+    for arch, domains in field_widths(ops).items():
         lib = means.Lib("lib/" + arch + ".fi")
         for m in lib.meanings():
             caps = [t for t in m.pat if t[0] == "cap"]
             if m.head not in domains or [t[2] for t in caps] != ["reg", "reg", None]:
+                continue
+            if m.head not in BASE[arch].split():
+                continue
+            if any(stmt[0] != "set" for stmt in m.body):
                 continue
             prefix = f"{arch}.{m.head}.reg.reg."
             base = anchors[prefix + "7"]
@@ -445,31 +458,207 @@ def search(ops, target, extra):
     return found
 
 
-def header(ops, covers):
+def direct_fields(ops, covers):
+    """Instantiate the successful fixed cover at every small legal field."""
+    result = {}
+    for t, arch in enumerate(ARCH):
+        lib = means.Lib("lib/" + arch + ".fi")
+        jobs = {}
+        for op in ops:
+            if not op.domain:
+                continue
+            anchor = covers[t].get(op.key[:-3] + "7")
+            if not anchor or anchor[1]:
+                continue
+            asm = " / ".join(p.asm for p in anchor[0])
+            if not asm.endswith(" , 7") or "/" in asm:
+                continue
+            width = min(abs(op.domain), 6)
+            start = -(1 << (width - 1)) if op.domain < 0 else 0
+            for k in range(start, start + (1 << width)):
+                jobs[op.key, k] = (op, asm[:-1] + str(k))
+        codes = encode(arch, sorted({line for op, line in jobs.values()}))
+        for (key, k), (op, line) in jobs.items():
+            if line not in codes or len(codes[line]) > 8:
+                continue
+            try:
+                m = lib.find(line)
+                if not m or m[0].head not in BASE[arch].split():
+                    continue
+                expr = project(lib, line, m[0], len(codes[line]), REGS[arch][0])
+                if prove(term(expr, REGS[arch][:1]), apply(op.term, X, val(k))):
+                    result.setdefault((key, t), {})[k] = codes[line]
+            except (ValueError, KeyError):
+                pass
+    return result
+
+
+def compose(ops, covers):
+    """Tile the unfolded source term with shared, already proved results."""
+    shared = [o for o in ops if not o.domain and all(o.key in c for c in covers)]
+    shared.sort(key=lambda o: sum(len(p.raw) for c in covers for p in c[o.key][0]))
+    index = defaultdict(list)
+    for o in shared:
+        index[o.arity, signature(o.term)].append(o)
+    memo = {}
+
+    def match(expr, arity):
+        if (expr, arity) not in memo:
+            hits = index[arity, signature(expr)]
+            memo[expr, arity] = next((o for o in hits if prove(o.term, expr)), None)
+        return memo[expr, arity]
+
+    results = {}
+    for src in ops:
+        if src.domain or all(src.key in c for c in covers):
+            continue
+        nodes = []
+        values = [X, Y]
+        known = {X: 0, Y: 1}
+
+        def add(op, a=0, b=0, literal=0):
+            if len(nodes) >= 16:
+                raise ValueError
+            expr = apply(op.term, values[a], values[b]) if op else val(literal)
+            nodes.append((op, a, b, literal))
+            values.append(expr)
+            return len(values) - 1
+
+        def lower(e):
+            if e in known:
+                return known[e]
+            if not z3.is_bv(e) or e.size() != 64:
+                raise ValueError
+            if z3.is_bv_value(e):
+                out = add(None, literal=e.as_long())
+            elif e.num_args() == 1:
+                child = e.arg(0)
+                if child.decl().kind() == z3.Z3_OP_EXTRACT:
+                    child = child.arg(0)
+                if child.size() != 64:
+                    raise ValueError
+                op = match(z3.substitute(e, (child, X)), 1)
+                if not op:
+                    raise ValueError
+                out = add(op, lower(child))
+            elif e.num_args() > 2 and all(z3.is_bv(c) and c.size() == 64 for c in e.children()):
+                op = match(e.decl()(X, Y), 2)
+                if not op:
+                    raise ValueError
+                out = lower(e.arg(0))
+                for child in e.children()[1:]:
+                    out = add(op, out, lower(child))
+            elif e.num_args() == 2 and all(z3.is_bv(c) and c.size() == 64 for c in e.children()):
+                f = e.decl()
+                left, right = e.children()
+                if z3.is_bv_value(right):
+                    op = match(f(X, right), 1)
+                    if op:
+                        out = add(op, lower(left))
+                        known[e] = out
+                        return out
+                op = match(f(X, Y), 2)
+                if not op:
+                    # Targets may ignore high count bits. Accept the guess
+                    # only after checking the whole expression below.
+                    op = match(f(X, Y & val(63)), 2)
+                if not op:
+                    raise ValueError
+                out = add(op, lower(left), lower(right))
+            else:
+                raise ValueError
+            known[e] = out
+            return out
+
+        try:
+            last = lower(src.tree)
+            if nodes and last == len(values) - 1 and prove(values[last], src.term):
+                results[src.key] = nodes
+        except ValueError:
+            pass
+    return results
+
+
+def name_index(keys):
+    """Generate a sparse linear-probing index. IDs remain in source order."""
+    size = 1 << (3 * len(keys)).bit_length()
+    slots = [0] * size
+    for i, key in enumerate(keys, 1):
+        h = 0
+        for byte in key.encode("ascii"):
+            h = (h * 33 + byte) % size
+        while slots[h]:
+            h = (h + 1) % size
+        slots[h] = i
+    print("static const unsigned short dag_names[] = {")
+    for start in range(0, size, 16):
+        print("  " + ",".join(map(str, slots[start : start + 16])) + ",")
+    print("};")
+
+
+def header(ops, covers, recipes, fields):
     print("/* Generated by tools/function_dag.py. Indexed by source key, then target. */")
+    ids = {o.key: i for i, o in enumerate(ops, 1)}
+    offsets = {}
+    offset = 0
+    print("static const fp_dag_node dag_parts[] = {")
+    for key, nodes in recipes.items():
+        offsets[key] = offset
+        for op, a, b, k in nodes:
+            print("  {%d,%d,%d,UINT64_C(%d)}," % (ids[op.key] if op else 0, a, b, k))
+        offset += len(nodes)
+    print("};")
+    print("static const DagSmall dag_small[][64] = {")
+    layouts = {}
+    field_ids = {}
+    for key, field in fields.items():
+        row = tuple(field.get(i, field.get(i - 64, b"")) for i in range(64))
+        if row not in layouts:
+            layouts[row] = len(layouts) + 1
+            print("  {")
+            for i, data in enumerate(row):
+                if data:
+                    print("    [%d]={%d,{%s}}," % (i, len(data), ",".join(map(str, data))))
+            print("  },")
+        field_ids[key] = layouts[row]
+    print("};")
+    print("static const DagOp dag_ops[] = {")
     for o in ops:
         print('  {"%s", %d, %d, {' % (o.key, 1 if o.domain else o.arity, o.domain))
-        for table in covers:
+        for t, table in enumerate(covers):
+            if o.key not in table and o.key in recipes:
+                nodes = recipes[o.key]
+                count = sum(
+                    sum(1 + p.asm.count(" / ") for p in table[node.key][0])
+                    for node, *_ in nodes
+                    if node
+                )
+                assert 0 < count < 256 and offsets[o.key] < 65536
+                print("    {0,0,%d,{0},0,%d,%d}," % (count, offsets[o.key], len(nodes)))
+                continue
             if o.key not in table:
-                print("    {0,0,0,{0}},")
+                print("    {0},")
                 continue
             parts, flip = table[o.key]
             data = b"".join(p.raw for p in parts)
             assert 0 < len(data) <= 24
             print(
-                "    {%d,%d,%d,{%s}}, /* %s */"
+                "    {%d,%d,%d,{%s},%d,0,0}, /* %s */"
                 % (
                     len(data),
                     flip,
                     sum(1 + p.asm.count(" / ") for p in parts),
                     ",".join(map(str, data)),
+                    field_ids.get((o.key, t), 0),
                     " / ".join(p.asm for p in parts),
                 )
             )
         print("  }},")
+    print("};")
+    name_index([o.key for o in ops])
 
 
-def report(ops, inv, covers, path):
+def report(ops, inv, covers, recipes, path):
     with open(path, "w", newline="") as file:
         w = csv.writer(file, lineterminator="\n")
         w.writerow(
@@ -494,7 +683,15 @@ def report(ops, inv, covers, path):
                                 ("swap: " if table[o.key][1] else "")
                                 + " / ".join(p.asm for p in table[o.key][0])
                                 if o.key in table
-                                else ""
+                                else (
+                                    "graph: "
+                                    + " / ".join(
+                                        f"{node.key}({a},{b})" if node else f"const({k})"
+                                        for node, a, b, k in recipes[o.key]
+                                    )
+                                    if o.key in recipes
+                                    else ""
+                                )
                             )
                             for table in covers
                         ],
@@ -538,6 +735,8 @@ if __name__ == "__main__":
             if o.native and o.arity == 1 and o.key.rsplit(".", 1)[-1].isdigit()
         ]
         covers.append(search(ops, a, extra))
+    recipes = compose(ops, covers)
+    fields = direct_fields(ops, covers)
     if args.csv:
-        report(ops, inv, covers, args.csv)
-    header(ops, covers)
+        report(ops, inv, covers, recipes, args.csv)
+    header(ops, covers, recipes, fields)

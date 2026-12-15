@@ -38,8 +38,8 @@ for i, (row, op) in enumerate(zip(rows, ops), 1):
     entries[name] = (i, list(map(int, steps)))
 # Keep the fixed inventory separate from the added parameterized keys.
 portable = [o for o in ops if all(entries[o.key][1])]
-assert len({o.index for o in portable if not o.domain}) >= 126
-assert sum(bool(o.domain) for o in portable) >= 14
+assert len({o.index for o in portable if not o.domain}) >= 162
+assert sum(bool(o.domain) for o in portable) >= 17
 libs = {a: means.Lib(f"lib/{a}.fi") for a in ARCH}
 mask = (1 << 64) - 1
 rng = random.Random(27)
@@ -81,7 +81,10 @@ def check(idx, arch, cpu, d):
         for k in (lo - 1, hi + 1):
             bad = Node(entries[o.key][0], 0, 0, k)
             assert not emit(c.byref(bad), 1, idx, c.create_string_buffer(4160), 4160)
-        for k in sorted({lo, lo + 1, 0, 13, hi - 1, hi, rng.randint(lo, hi)}):
+        boundaries = {-33, -32, -31, 31, 32, 33, 63, 64}
+        probes = {lo, lo + 1, 0, 13, hi - 1, hi, rng.randint(lo, hi)}
+        probes.update(range(max(-32, lo), min(hi + 1, 32 if lo < 0 else 64)))
+        for k in sorted(probes | {k for k in boundaries if lo <= k <= hi}):
             bound.append(replace(o, arity=1, source=o.source.format(k)))
     assert len(bound) >= 50
     assert pool
@@ -119,13 +122,20 @@ def check(idx, arch, cpu, d):
             [(None, rng.getrandbits(64), 0) for _ in range(size)]
             + [(add, 2 if j == 0 else 2 + size + j, 3 + j) for j in range(size)]
         )
+    rotate = next(o for o in pool if o.key == "rv64.rol.reg.reg.reg")
+    tests.append([(rotate, 2 + i, 1) for i in range(64)])
     for _ in range(24):
         tests.append(
             [(rng.choice(pool), rng.randrange(i + 3), rng.randrange(i + 3)) for i in range(12)]
         )
     asm = [".text"]
     outputs = []
-    code = c.create_string_buffer(4160)
+    code = c.create_string_buffer(64 * 16 * 64 + 128)
+    # A direct shift should use fewer bytes than materializing a register count.
+    small = Node(entries["rv64.slli.reg.reg.imm"][0], 0, 0, 13)
+    size = emit(c.byref(small), 1, idx, code, len(code))
+    fixed = Node(entries["rv64.slli.reg.reg.7"][0], 0, 0, 0)
+    assert size == emit(c.byref(fixed), 1, idx, code, len(code)) > 0
     assert not emit(None, 0, idx, code, len(code))
     for bad in [Node(-1, 0, 0), Node(entries[add.key][0], 3, 0), Node(entries[add.key][0], 1, 3)]:
         assert not emit(c.byref(bad), 1, idx, code, len(code))
@@ -143,7 +153,9 @@ def check(idx, arch, cpu, d):
         n = emit(nodes, len(nodes), idx, code, len(code))
         assert 0 < n <= len(code)
         raw = code.raw[:n]
-        if j >= len(pool) - len(bound):
+        # Exercise every field through the C entry point. Sample the CLI
+        # for single nodes and compare every composed input byte for byte.
+        if j >= len(pool) or (j >= len(pool) - len(bound) and j % 17 == 0):
             path.write_text(
                 "".join(
                     (

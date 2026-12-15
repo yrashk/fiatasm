@@ -20,6 +20,9 @@ int main(int argc, char **argv) {
     nodes[2].literal = 17;
     nodes[3].literal = 0x12345;
     nodes[5].literal = 11;
+  } else if (argc == 2 && !strcmp(argv[1], "composed")) {
+    keys[0] = "rv64.rol.reg.reg.reg";
+    keys[5] = "rv64.sh2add.uw.reg.reg.reg";
   } else if (argc != 1)
     return 2;
   for (int i = 0; i < 8; i++)

@@ -662,6 +662,9 @@ an unknown key, ID zero constructs a literal. Initialize unused fields
 to zero. `fp_dag_emit` takes an array in definition order, a target
 and a separate buffer of at least `FP_DAG_BYTES`. It returns the number
 of bytes written or zero on failure. IDs are local to a build.
+A graph that expands into several operations per node may need a
+larger buffer. Use `FP_DAG_EXPANDED_BYTES` for the worst case. Discard
+the contents on failure.
 
 ### Late-bound immediates
 
@@ -685,13 +688,17 @@ minus for signed fields. Both interfaces reject out-of-range values.
 | Source family | Range |
 |---|---|
 | RV64 addi, slti, sltiu, xori, ori, andi, addiw | −2048 to 2047 |
+| AArch64 lsl, lsr, asr | 0 to 63 |
 | RV64 slli, srli, srai | 0 to 63 |
 | RV64 slliw, srliw, sraiw | 0 to 31 |
 | x64 imul | −2147483648 to 2147483647 |
 
-The emitter loads the constant into a scratch register. The reported
-sequence length excludes that load. Fixed numeric keys can still use
-shorter immediate encodings.
+The generator tries direct encodings for unsigned fields up to 63
+and signed values from −32 to 31, subject to the source range. Each
+entry needs both bytes from Fiat and a matching register result.
+When no entry exists the emitter loads the constant into a scratch
+register. The reported length counts operations in the general
+sequence, excluding loads of constants, moves and spills.
 
 The graph uses the same ABI helpers as the function compiler. Its
 input is separate from the structured function grammar. It discards
@@ -721,16 +728,27 @@ register allocation or equivalence of a whole machine-code function.
 For the listed families the generator reads the assignment expressions
 before constant folding. It treats the immediate as a second symbolic
 input and checks the result against ordinary bindings at sampled values.
-The source ranges come from the encoding rules and are recorded by hand.
+The generator probes either side of positive and negative powers of
+two. It accepts a signed or unsigned range only if every probe agrees.
+This infers bounds for contiguous fields. It cannot establish that
+there are no holes between probes. The graph specifies the register
+value over that range and does not promise a source encoding.
 The search can compose two operations with the same immediate before or
 after a register operation. For narrow fields it also tries previously
 verified unary results on both sides of a register operation and checks
 the composition across the legal field. It never inserts sampled values
 as assumptions in the equivalence check.
 
+For uncovered values the generator walks the unfolded bitvector term.
+It matches subexpressions to results already available on all targets,
+shares repeated subexpressions and checks the whole composition against
+the original result. It stops at 16 nodes per recipe. The emitter
+expands a recipe only where a target lacks a shorter cover. Allocation
+then sees the temporary values and the original graph together.
+
 The target instruction profiles, graph shape limits, scratch convention
 and immediate sample are explicit policy in the generator. No solver
-runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r27-register-result-graphs).
+runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md#r29-composing-register-results).
 
 ## Implementations and checks
 

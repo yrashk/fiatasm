@@ -10,6 +10,68 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R29. Composing register results
+
+The generator now keeps the unfolded bitvector expression as well as
+its simplified result. When a target lacks a direct cover, the search
+can reuse smaller results already available on all three targets. It
+computes repeated subexpressions once per recipe, then checks the
+composition against the source meaning. For example, RV64 rotate-left
+uses a masked count in both arms. The emitter assigns that count a
+home until its last use.
+
+We kept the [R27 inventory](#r27-register-result-graphs) and the R28
+bindings. A form counts once if at least one fixed binding works on
+all targets. The new parameterized keys are excluded.
+
+| Portable register results | R28 | R29 |
+|---|---:|---:|
+| Fixed bindings | 226 / 471 | 399 / 471 |
+| Extracted forms | 126 / 231 | 171 / 231 |
+| Integer inventory | 126 / 937 | 171 / 937 |
+
+The generator inferred the ranges of 17 fields from Fiat probes,
+including three AArch64 shifts. See [the bounds and their limits](../../docs/FUNCTIONS.md#late-bound-immediates).
+The small-field table tries the one-instruction cover found for 7 at
+each value in the lookup window. Each entry needs its own successful
+encoding and equivalence check. The same table can serve several
+source operations. Larger fields use the R28 register sequence.
+
+### Eight-node emission
+
+Use the [R28 harness](#r28-late-bound-integer-fields) with no argument
+for the fixed graph, `imm` for four late-bound constants or `composed`
+to replace two nodes with RV64 rotate-left and sh2add.uw. The latter
+forces expansion on all targets. The numbers are median process CPU
+nanoseconds per graph over nine rounds of 50,000 calls after warmup,
+on one pinned logical CPU. Lookup resolves eight names on every call.
+The ID path reuses those resolutions. Neither includes parsing,
+startup, executable memory setup or execution.
+
+| Graph | Target | IDs (ns) | Lookup (ns) | Bytes |
+|---|---|---:|---:|---:|
+| Fixed | x64 | 172 | 399 | 68 |
+| Fixed | AArch64 | 155 | 348 | 92 |
+| Fixed | RV64IM | 198 | 447 | 96 |
+| Mixed | x64 | 173 | 357 | 72 |
+| Mixed | AArch64 | 184 | 345 | 96 |
+| Mixed | RV64IM | 154 | 370 | 88 |
+| Composed | x64 | 474 | 636 | 152 |
+| Composed | AArch64 | 427 | 703 | 184 |
+| Composed | RV64IM | 467 | 655 | 184 |
+
+The mixed graph occupied 90, 104 and 96 bytes in R28. Two shifts now
+use direct encodings. The offset and multiplier still need registers.
+The composition test measures the cost of extra instructions and
+temporaries. We did not benchmark runtime against LLVM in this round.
+
+The execution check compared 24,048 native x64, 24,288 QEMU AArch64
+and 24,384 QEMU RV64IM results with the Fiat VM. It exercised every
+small-field entry, out-of-range rejection and chains of 64 rotates.
+Changing the Python hash seed reproduced the inventory and generated
+tables byte for byte. The C header occupies 155,203 bytes. The name
+index uses linear probing and compares the full key on each hit.
+
 ## R28. Late-bound integer fields
 
 R28 kept the [R27 inventory](#r27-register-result-graphs) and its 471

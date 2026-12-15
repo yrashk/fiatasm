@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Compose register results before allocation](docs/FUNCTIONS.md#discovery-and-verification) (#150). Reuse proved leaves so a target can keep a shorter cover when it has one. Enumerate small immediate encodings and keep the register fallback for wider fields. Revisit the lookup window if larger constants dominate code size.
+
 - 2026-12-15. [Bind immediate fields at emission](docs/FUNCTIONS.md#late-bound-immediates) (#150). Sampling missed valid constants and a table per value would grow with the field range. Prove a register sequence once, then validate the field and load the constant at emission. Revisit direct field packing when we can verify the target encoder over the same domain.
 
 - 2026-12-15. [Index register results by the source ISA pattern](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150). This keeps the source vocabulary tied to the loaded libraries and lets a graph use operations from different ISAs. Keep this narrow value contract separate from the architectural frame and the structured language. Revisit once the selector can represent multiple outputs and explicit flag dependencies.
