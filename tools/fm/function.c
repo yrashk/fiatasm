@@ -1885,3 +1885,4 @@ usage:
                   "speed|size|balanced|latency|throughput] [--trace] [-o RAW]\n");
   return 2;
 }
+#include "dag.h"

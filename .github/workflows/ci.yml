@@ -59,6 +59,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends z3 llvm-18 clang-18 lld-18 qemu-user qemu-user-static
+          python3 -m pip install --break-system-packages --target "$RUNNER_TEMP/dag-python" z3-solver==5.5.0.0
       - name: Install solvers and emulators
         if: matrix.suite != 'core' && matrix.suite != 'synth'
         run: |
@@ -99,7 +100,11 @@ jobs:
         run: |
           mkdir -p build/fiatm-cache && touch build/fiatm-cache.start
           case "$SUITE" in
-            synth) PATH="/usr/lib/llvm-18/bin:$PATH" make synthcheck costcheck functioncheck meaning-compile-check NODE_INCLUDE="$(dirname "$(command -v node)")/../include/node" ;;
+            synth)
+              export PATH="/usr/lib/llvm-18/bin:$PATH"
+              make synthcheck costcheck functioncheck meaning-compile-check NODE_INCLUDE="$(dirname "$(command -v node)")/../include/node"
+              PYTHONPATH="$RUNNER_TEMP/dag-python" make meaning-dag-check
+              ;;
             proofs) make -j3 --output-sync=target prove-lowering propertycheck-negative ;;
             properties-*) make -j3 propertycheck-positive PROPERTY_REPORT="build/$SUITE.jsonl" PROPERTY_SHARD="${SUITE#properties-}/3" ;;
             *) make -j3 --output-sync=target "check-$SUITE" ;;

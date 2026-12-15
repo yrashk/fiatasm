@@ -226,7 +226,7 @@ encodercheck: fiat0
 	done
 # Optional in-process backend. The language interpreters remain standalone.
 MEANING_SRC = tools/fm/function.c tools/fm/compile.c tools/fm/records.c
-MEANING_DEPS = $(MEANING_SRC) tools/fm/*.h ports/common/meaning.h ports/c/include/fiat/compile.h ports/c/include/fiat/meaning.h
+MEANING_DEPS = $(MEANING_SRC) tools/fm/*.h ports/common/meaning.h ports/c/include/fiat/compile.h ports/c/include/fiat/meaning.h ports/c/include/fiat/dag.h
 NODE_INCLUDE ?= /usr/include/node
 build/libmeaning.so: $(MEANING_DEPS)
 	@mkdir -p build
@@ -234,6 +234,11 @@ build/libmeaning.so: $(MEANING_DEPS)
 build/meaning.node: $(MEANING_DEPS) ports/ts/compile.c
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -O3 -fPIC -shared -I$(NODE_INCLUDE) $(MEANING_SRC) ports/ts/compile.c -o $@
+.PHONY: meaning-dag-check
+meaning-dag-check: build/fiat build/fiatm build/libmeaning.so
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; \
+	  python3 tools/function_dag.py > "$$tmp"; cmp "$$tmp" tools/fm/function_dag.h
+	python3 tests/meaning_dag_check.py
 .PHONY: meaning-compile-check
 meaning-compile-check: build/fiatm build/libmeaning.so build/meaning.node
 	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include tests/meaning_api/lower.c -Lbuild -lmeaning -o build/meaning-lower
@@ -350,7 +355,7 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c tools/fm/function.c
-build/fiatm: $(FM_SRC) tools/fm/*.h ports/common/meaning.h
+build/fiatm: $(FM_SRC) $(MEANING_DEPS)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
 LIBFIAT_ARCH ?= x64

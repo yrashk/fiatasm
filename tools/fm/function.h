@@ -27,5 +27,6 @@ size_t fm_emit_module_opts(const MModule *m, enum MTarget target, unsigned char 
 /* Unmodified m_parse_module result. Entry at byte zero, out holds M_MODULE_BYTES. */
 size_t fm_emit_module(const MModule *m, enum MTarget target, unsigned char *out, FILE *trace,
                       enum MRank mode);
+int fm_dag_main(int argc, char **argv);
 int fm_function_main(int argc, char **argv);
 #endif

@@ -69,6 +69,7 @@ int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "dis")) return fm_dis_main(argc - 1, argv + 1);
   if (argc >= 2 && !strcmp(argv[1], "serve")) return fm_serve_main(argc - 2, argv + 2);
   if (argc >= 2 && !strcmp(argv[1], "lift")) return fm_lift_main(argc - 2, argv + 2);
+  if (argc >= 3 && !strcmp(argv[1], "synth") && !strcmp(argv[2], "--dag")) return fm_dag_main(argc - 3, argv + 3);
   if (argc >= 3 && !strcmp(argv[1], "synth") && !strcmp(argv[2], "--target")) return fm_function_main(argc - 3, argv + 3);
   if (argc >= 2 && !strcmp(argv[1], "synth")) return fm_synth_main(argc - 2, argv + 2);
   if (argc >= 2 && !strcmp(argv[1], "means")) return means_main(argc - 2, argv + 2);
