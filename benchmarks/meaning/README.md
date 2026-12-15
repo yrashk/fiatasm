@@ -10,6 +10,96 @@ python3 benchmarks/meaning/run.py --count 10000 --repeat 250000
 python3 benchmarks/meaning/ports.py
 ```
 
+## R26. Direct compilation
+
+[API and ownership](../../docs/MEANING_API.md#direct-machine-code).
+All five hosts compiled the same module, maximum literal, guarded
+buffer and disjoint map to byte-identical code on all three targets.
+The direct check also constructs the three-function, eight-byte XXH64
+kernel in Python and compares it with the existing text fixture.
+Execution checks use 1,024 deterministic inputs per target, native x64
+and QEMU for the two cross targets. These are differential checks.
+The new frontend and loop expansion have no whole-program SMT proof.
+
+### Builder costs
+
+Warm nanoseconds per function for `x = x * 9; return x + k`. The prepared
+path reuses the validated IR, including its liveness metadata. The tree
+path validates and lowers an existing host tree. Both use k = 11.
+Fresh construction varies k over 0 through 127 and includes building
+the host objects and producing the bytes. Borrowed C++ uses a fixed
+two-statement capacity. The other C++ measurements use owning trees.
+
+| Host | Path | x64 | AArch64 | RV64IM |
+|---|---|---:|---:|---:|
+| C | prepared | 87.2 | 76.5 | 70.8 |
+| C | tree | 187.0 | 180.7 | 172.5 |
+| C | fresh | 187.9 | 181.1 | 173.3 |
+| C++ | prepared | 83.4 | 71.6 | 76.6 |
+| C++ | tree | 251.3 | 247.5 | 236.3 |
+| C++ | fresh | 676.4 | 664.6 | 657.9 |
+| C++ | borrowed | 191.7 | 185.0 | 181.8 |
+| Rust | tree | 362.3 | 345.9 | 346.5 |
+| Rust | fresh | 455.7 | 456.5 | 446.3 |
+| TypeScript | tree | 3267.6 | 3289.5 | 3214.0 |
+| TypeScript | fresh | 3680.6 | 3476.8 | 3475.4 |
+| Python | tree | 15547.9 | 14834.7 | 15268.5 |
+| Python | fresh | 19409.0 | 18934.6 | 18805.6 |
+
+Each entry is the median of three serial runs on one pinned logical CPU
+(Xeon Platinum 8573C). Each run discards a warmup and takes nine samples.
+C, C++ and Rust use 100,000 calls per sample, Python and Node use 10,000.
+C and C++ measure process CPU time. Other ports use elapsed time. The
+library and adapters are loaded before timing. Measurements exclude
+linking, executable memory setup and running the compiled code. Timing
+varied under concurrent load. The scalar results do not bound the cost
+of a module or a long block.
+
+The native library and callers used Clang 19.1.7 at -O3. Other hosts were
+Rust 1.85.1, Python 3.12.14 and Node 24.22.3. Rust used rustc directly
+with the existing crate's unsigned_is_multiple_of feature enabled.
+With a current Rust toolchain and Node headers installed, run
+
+```sh
+make CC=clang meaning-compile-check
+CC=clang CXX=clang++ taskset -c 3 sh benchmarks/meaning/builders.sh
+taskset -c 3 python3 benchmarks/meaning/calls.py --trials 13 --repeat 8000
+python3 benchmarks/meaning/calls_fuzz.py
+```
+
+### Machine code and runtime
+
+The existing calls harness measures the shared emitter against Clang
+-O2. Take the median within each run, the median of the three paired
+runtime ratios for each function, then the geometric mean across
+functions. Values above one are slower. The last column sums function
+bytes across the 16 kernels for Fiat and Clang respectively. Emulated
+ratios describe this QEMU workload only.
+
+| Execution | Original four | R22 | R23 | R24 | R25 | All 16 | Bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Native x64 | 1.043 | 0.977 | 0.960 | 1.150 | 1.140 | 1.049 | 1851 / 2551 |
+| QEMU AArch64 | 1.108 | 0.967 | 0.916 | 1.021 | 0.946 | 0.993 | 1508 / 1392 |
+| QEMU RV64IM | 1.033 | 0.986 | 0.894 | 1.222 | 1.160 | 1.045 | 2180 / 1032 |
+
+On x64 the R25 selector took 4.161 ns on zig against 3.218 ns for
+Clang in a single local control run. The new median paired ratio was
+0.996. Zig grew from 47 to 209 bytes against Clang's 195. The speed
+policy can duplicate a straight-line select body when a mask bounds
+the countdown by seven and the repeated bodies occupy at most 224
+bytes before branches. The zero guard stays in place. After k updates
+an equality test exits exactly when the original count is k. The body
+preserves that count. This applies to sparse masks too. Smaller signed
+compare literals and short forward jumps reduce the expansion.
+Size mode retains the compact loop.
+
+The expansion thresholds are hand-set. The compiler still uses the
+induced rules for each step. This experiment does not identify a
+specific microarchitectural cause for the earlier slowdown. The
+native overall ratio met 1.10, but two individual suites missed.
+Bounce measured 1.401 and stridepick 1.323. The eight-byte XXH64
+case measured 0.926 and used 131 bytes against 135 for Clang.
+
 ## R25. Induced rules
 
 [Search bounds and proof limits](../../docs/FUNCTIONS.md#discovering-rules-for-conditional-steps).
