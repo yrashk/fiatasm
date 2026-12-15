@@ -1903,3 +1903,34 @@ usage:
   return 2;
 }
 #include "dag.h"
+
+/* Use the register layout of the proven variable-shift cover. Reject any
+ * change to its operand convention instead of silently patching new bytes. */
+unsigned fm_shift_form(unsigned target, int op, int d, int lhs, int rhs, unsigned char *out) {
+  if (target > MR || op <= 0 || op > DAG_COUNT)
+    return 0;
+  const DagCover *p = &dag_ops[op - 1].cover[target];
+  if (p->steps != 1 || p->flip)
+    return 0;
+  if (target == MX) {
+    if (d != lhs || rhs != 1 || p->length != 3 || p->data[0] != 0x48 ||
+        p->data[1] != 0xd3 || (p->data[2] & 0xc7) != 0xc0)
+      return 0;
+    out[0] = p->data[0] | (d >> 3);
+    out[1] = p->data[1];
+    out[2] = p->data[2] | (d & 7);
+    return 3;
+  }
+  const Pattern *layout = &patterns[target][M_ADD];
+  unsigned a = target == MA ? 9 : 5, b = a + 1;
+  uint32_t mask = (31u << layout->dst) | (31u << layout->lhs) | (31u << layout->rhs);
+  uint32_t bits;
+  memcpy(&bits, p->data, sizeof bits);
+  if (p->length != 4 || (bits & mask) != ((a << layout->dst) | (a << layout->lhs) |
+                                          (b << layout->rhs)))
+    return 0;
+  bits = (bits & ~mask) | ((unsigned)d << layout->dst) | ((unsigned)lhs << layout->lhs) |
+         ((unsigned)rhs << layout->rhs);
+  memcpy(out, &bits, sizeof bits);
+  return 4;
+}

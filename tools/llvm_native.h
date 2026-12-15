@@ -54,17 +54,24 @@ struct Native : Object {
       memcpy(&code[pos], &v, 4);
     }
   }
-  void rex(int reg, int base, bool wide = true, bool force = false) {
-    unsigned b = 0x40 | (wide ? 8 : 0) | ((reg >> 3) << 2) | (base >> 3);
+  void rex(int reg, int base, bool wide = true, bool force = false,
+           int index = 0) {
+    unsigned b = 0x40 | (wide ? 8 : 0) | ((reg >> 3) << 2) | (base >> 3) |
+                 ((index >> 3) << 1);
     if (b != 0x40 || force)
       byte(b);
   }
   void mod(int reg, int rm) { byte(0xc0 | ((reg & 7) << 3) | (rm & 7)); }
-  void mem(int reg, int base, int n) {
+  void mem(int reg, int base, int n, int index = -1, int scale = 0) {
     int mode = !n && (base & 7) != 5 ? 0 : isInt<8>(n) ? 1 : 2;
-    byte((mode << 6) | ((reg & 7) << 3) | (base & 7));
-    if ((base & 7) == 4)
-      byte(0x24);
+    if (index >= 0) {
+      byte((mode << 6) | ((reg & 7) << 3) | 4);
+      byte((scale << 6) | ((index & 7) << 3) | (base & 7));
+    } else {
+      byte((mode << 6) | ((reg & 7) << 3) | (base & 7));
+      if ((base & 7) == 4)
+        byte(0x24);
+    }
     if (mode == 1)
       byte(n);
     if (mode == 2)
@@ -112,7 +119,7 @@ struct Native : Object {
   }
   unsigned machine() const { return x ? 0 : a ? 1 : 2; }
   bool alu(unsigned op, int d, int lhs, int rhs, bool literal = false,
-           uint64_t value = 0) {
+           uint64_t value = 0, bool narrow = false) {
     unsigned char bytes[4];
     unsigned len =
         fm_register_form(machine(), op, d, lhs, rhs, literal, value, bytes);
@@ -121,6 +128,8 @@ struct Native : Object {
     if (x) {
       require(literal || d != rhs || lhs == d, "destructive operand overlap");
       mov(d, lhs);
+      if (narrow)
+        bytes[0] &= ~8; // 32-bit writes clear the high half.
     }
     code.append(reinterpret_cast<const char *>(bytes), len);
     return true;
@@ -143,19 +152,20 @@ struct Native : Object {
         alu(0, d, base, addr);
     }
   }
-  void access(bool store, unsigned w, int reg, int base, int n = 0) {
+  void access(bool store, unsigned w, int reg, int base, int n = 0,
+              int index = -1, int scale = 0) {
     unsigned i = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : w == 64 ? 3 : 4;
     require(i < 4, "unsupported memory width");
     if (x) {
       if (store && i == 1)
         byte(0x66);
-      rex(reg, base, i == 3, store && !i && reg >= 4);
+      rex(reg, base, i == 3, store && !i && reg >= 4, std::max(0, index));
       if (!store && i < 2) {
         byte(15);
         byte(0xb6 + i);
       } else
         byte(store ? (i ? 0x89 : 0x88) : 0x8b);
-      mem(reg, base, n);
+      mem(reg, base, n, index, scale);
     } else if (a)
       word(0x39000000 | (i << 30) | (store ? 0 : 0x400000) | ((n >> i) << 10) |
            (base << 5) | reg);

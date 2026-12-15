@@ -161,9 +161,16 @@ OR and XOR use the generated register and small-immediate forms from
 `fiatm`. A single-use integer comparison can feed a branch directly.
 Equality and unsigned branches reuse the generated false-edge table.
 Signed conditions, constant shifts, memory, addresses and ABI transfers
-use explicit target encodings. Variable shifts, division, remainder and
-some intrinsics still use graph recipes with fixed argument and result
-registers. Signed division uses unsigned magnitudes and sign restoration.
+use explicit target encodings. Variable shifts rebind the registers of
+one-instruction DAG covers. x86-64 reserves CL at the shift and RDX at
+unsigned division. LLVM excludes division by zero on defined executions.
+A matching unsigned remainder later in the same block can reuse the
+second result of x86-64 DIV. Signed division and some intrinsics still
+use fixed-register graph recipes.
+
+On x86-64 the backend can fold a scaled index plus displacement into
+a memory operand. On x86-64 and AArch64 it can also place min, max and
+nonzero trailing-zero counts in allocated registers.
 
 The compiler writes Linux ELF64 objects in process. It patches local
 branches and emits relocations for the linker. No assembler or LLVM code
@@ -176,10 +183,12 @@ hosts. Out-of-range local branches fail compilation.
 The allocator walks backward from uses to definitions, accounting for
 phi inputs on incoming edges. Folded comparisons and constant address
 offsets keep their inputs live through the consuming instruction.
-Intervals that avoid calls and recipe barriers can use volatile registers.
-The allocator also uses saved registers and reusable spill slots.
-Phi moves read a snapshot when a write
-would destroy a later input. Globals can hold pointers to other symbols,
+The allocator records live segments per block. It ranks values by
+weighted uses per live span, with extra weight inside backward edges.
+The weighting only affects preference. Liveness and clobber masks decide
+which registers are legal. Phi sources and destinations prefer a shared
+register. At each edge, moves that preserve all pending inputs go first.
+One reserved register breaks cycles. Globals can hold pointers to other symbols,
 including function pointers. Supported calls pass integer and pointer
 arguments in registers and on the stack. The benchmark links libc for
 allocation, byte copies, I/O and other external functions.
@@ -191,7 +200,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r35-direct-elf-emission)
+The [codec benchmark](../benchmarks/meaning/README.md#r36-loop-aware-allocation)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Regenerate and test

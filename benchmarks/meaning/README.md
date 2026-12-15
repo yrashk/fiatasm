@@ -1746,3 +1746,63 @@ Only x86-64 runs natively. QEMU times on AArch64 and RV64 can vary
 substantially with host load. The codec binaries are still larger than
 Clang's. Remaining costs include spills, parallel phi copies and
 fixed-register recipes for variable shifts, division and intrinsics.
+
+## R36 loop-aware allocation
+
+Use the [R34 command and corpus](#r34-scalar-elf-objects). The batch time
+now reports the median of five invocations per target, each compiling
+all 14 modules. The separate-process measurements still use one run per
+module. The 42 individual objects matched the final batch byte for byte.
+Both upstream programs, compressed streams, decoded data and checksums
+matched the reference on each target, with the same SHA-256 as R34.
+
+| Target | Fixed-register recipes R35 → R36 | Fused branches | Fiat batch ms | Fiat separate ms | Clang separate ms | Combined codec text R35 → R36 |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 592 → 36 | 2,688 | 86.9 | 273 | 1,755 | 329,810 → 236,975 |
+| AArch64 | 514 → 16 | 2,342 | 79.2 | 276 | 1,756 | 260,496 → 202,772 |
+| RV64 | 488 → 158 | 2,251 | 94.5 | 400 | 1,925 | 311,924 → 264,616 |
+
+The recipe count measures calls to the graph emitter. Physical register
+constraints still apply to other instructions. For example, 60 pairs of
+unsigned divisions and remainders share x86-64 DIV results in LZ4.
+The total text column excludes drivers and counts bytes.
+
+| Target | Codec | Fiat text bytes | Clang text bytes | Fiat µs | Clang µs | Fiat / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | LZ4 | 113,827 | 74,920 | 104.77 | 49.38 | 2.12× |
+| x86-64 | zlib | 123,148 | 54,718 | 2,000.25 | 1,296.38 | 1.54× |
+| AArch64 (QEMU) | LZ4 | 92,792 | 58,428 | 660.75 | 493.25 | 1.34× |
+| AArch64 (QEMU) | zlib | 109,980 | 51,696 | 12,894.38 | 8,451.12 | 1.53× |
+| RV64 (QEMU) | LZ4 | 134,868 | 63,068 | 460.50 | 437.00 | 1.05× |
+| RV64 (QEMU) | zlib | 129,748 | 38,612 | 12,757.25 | 4,409.88 | 2.89× |
+
+Both native codecs missed 1.30×. The R35 and R36 runs used different
+host sessions. The Clang baseline also changed. In a separate native
+profiling pass, a 1 ms SIGPROF timer sampled instruction pointers during
+1,500 rounds per codec. The hottest function in each binary was zlib's
+`longest_match` (546 samples on R35, 434 on R36, 350 on Clang).
+The samples locate hot code but do not measure cycle savings. Its inner
+loop still reloads a base pointer and materializes intermediate addresses.
+LZ4 spends time in both compression and decompression. Its constant
+divisors still use hardware division. The profiling runs took 115, 100
+and 52 µs per LZ4 round trip respectively, and 2,463, 1,916 and 1,434 µs
+for zlib. The table above uses the ordinary uninstrumented driver.
+
+### RV64 layout sensitivity
+
+The default QEMU zlib result regressed. Relinking the same objects with
+a separate empty text prefix of 0, 1,024, 2,048 or 3,072 zero bytes before
+the driver changed the result considerably. Each cell below is one batch
+of 16 round trips. The driver and library objects were unchanged.
+
+| Prefix bytes | R35 zlib µs | R36 zlib µs |
+|---:|---:|---:|
+| 0 | 7,157 | 15,064 |
+| 1,024 | 8,861 | 6,236 |
+| 2,048 | 7,220 | 6,660 |
+| 3,072 | 18,325 | 5,474 |
+
+In the slowest layout for each version, `longest_match` straddles a
+4 KiB page boundary. Moving all functions together cannot isolate which
+one caused the change. The benchmark retains the original layout.
+These timings describe QEMU and need confirmation on RV64 hardware.

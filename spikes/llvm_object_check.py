@@ -17,6 +17,26 @@ define internal i64 @combine(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64
   %u = add i64 %t, %i
   ret i64 %u
 }
+define i64 @pair(i64 %x, i64 %y, i64 %k, ptr %buf, i64 %n) {
+  %q = udiv i64 %x, %y
+  %a = shl i64 %q, %k
+  %b = ashr i64 %x, %k
+  %r = urem i64 %x, %y
+  %c = lshr i64 %r, %k
+  %idx = trunc i64 %n to i32
+  %ptr = getelementptr i64, ptr %buf, i32 %idx
+  store i64 %r, ptr %ptr
+  %u = add i64 %a, %b
+  %v = xor i64 %u, %c
+  %lt = icmp ult i64 %x, %y
+  %eq = icmp eq i64 %k, 7
+  %test = select i1 %lt, i1 true, i1 %eq
+  br i1 %test, label %yes, label %no
+yes:
+  ret i64 %v
+no:
+  ret i64 %q
+}
 define i64 @probe(i64 %x, i64 %y, ptr %out, i64 %n) {
 start:
   %p = getelementptr [3 x i64], ptr @table, i64 0, i64 %n
@@ -41,6 +61,7 @@ exit:
 DRIVER = """
 typedef unsigned long U;
 #include "linux.h"
+extern U pair(U,U,U,U*,U);
 extern U probe(long,long,U*,U);
 int main(void) {
   const U table[3] = {17,23,29};
@@ -49,6 +70,9 @@ int main(void) {
     long y = i < 4 ? i+1 : (long)random64();
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
+    U k=i%64, a=x, b=y, buf[3]={0};
+    U expected=a<b || k==7 ? (((a/b)<<k)+(x>>k))^((a%b)>>k) : a/b;
+    if(pair(a,b,k,buf,n)!=expected || buf[n]!=a%b)return 4;
     U v=probe(x,y,&got,n);
     if(got!=(((U)(x/y)^(U)(x%y))+table[n]) || v!=(U)(n&1?y:x))return 1;
   }

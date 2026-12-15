@@ -70,9 +70,12 @@ def bench(cpu, root, opts):
             batch = []
             for (bc, _), obj in zip(paths.values(), objects):
                 batch.extend([bc, obj.with_suffix(".batch.o")])
-            start = time.perf_counter()
-            run("build/llvm-object", "tools/llvm_covers.json", *batch)
-            print(cpu, "fiat batch BC to object ms", round(1000 * (time.perf_counter() - start)))
+            durations = []
+            for _ in range(5):
+                start = time.perf_counter()
+                run("build/llvm-object", "tools/llvm_covers.json", *batch)
+                durations.append(1000 * (time.perf_counter() - start))
+            print(cpu, "fiat median batch BC to object ms", round(median(durations), 1))
             for obj in objects:
                 if obj.read_bytes() != obj.with_suffix(".batch.o").read_bytes():
                     raise RuntimeError("batch and individual objects differ")

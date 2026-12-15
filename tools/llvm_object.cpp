@@ -10,6 +10,7 @@
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Verifier.h>
@@ -18,14 +19,15 @@
 #include <llvm/TargetParser/Triple.h>
 #include <map>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 using namespace llvm;
 using std::string, std::to_string;
 using V = const Value *;
-static void require(bool ok, const string &why) {
+static void require(bool ok, std::string_view why) {
   if (!ok)
-    throw std::runtime_error(why);
+    throw std::runtime_error(string(why));
 }
 static unsigned width(Type *t) {
   if (t->isPointerTy() && !t->getPointerAddressSpace())
@@ -48,11 +50,25 @@ struct Emitter : Native {
   const DataLayout &dl;
   fp_target target;
   unsigned used, saveBase, callee;
-  std::unordered_map<V, int> foldedOffsets;
-  std::unordered_map<V, int> slot, storage;
+  struct Address {
+    int disp;
+    V index = nullptr;
+    int scale = 0;
+  };
+  DenseMap<V, Address> foldedOffsets;
+  DenseMap<V, int> slot;
+  int location(V v) const {
+    auto it = slot.find(v);
+    require(it != slot.end(), "missing allocation");
+    return it->second;
+  }
+  std::unordered_map<V, int> storage;
   std::unordered_map<V, unsigned> label;
   std::map<string, string> covers, cache;
-  int frame, phiBase;
+  int frame;
+  DenseMap<V, V> remainder;
+  SmallPtrSet<V, 16> paired;
+  unsigned pairs = 0;
   size_t recipes = 0, ops = 0, fused = 0, patterns = 0;
   Emitter(Module &m, const json::Object &table) : dl(m.getDataLayout()) {
     auto arch = Triple(m.getTargetTriple()).getArch();
@@ -77,9 +93,9 @@ struct Emitter : Native {
         saved.push_back(a ? k + 19 : k < 2 ? k + 8 : k + 16);
     }
     callee = saved.size();
-    // Exclude both recipe inputs, the result and the two address temporaries.
+    // Exclude both recipe inputs, the result and non-x64 address temporaries.
     if (x)
-      saved.insert(saved.end(), {8, 9, 1, 2});
+      saved.insert(saved.end(), {8, 9, 1, 2, 10, 11});
     else if (a)
       saved.insert(saved.end(),
                    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17});
@@ -184,25 +200,53 @@ struct Emitter : Native {
         st && st->getPointerOperand() == &g)
       t = st->getValueOperand()->getType();
     APInt off(64, 0);
-    if (!t || !g.accumulateConstantOffset(dl, off) || !off.isSignedIntN(32))
+    if (!t)
+      return;
+    if (x && !g.hasAllConstantIndices()) {
+#if LLVM_VERSION_MAJOR >= 23
+      SmallMapVector<Value *, APInt, 4> terms;
+#else
+      MapVector<Value *, APInt> terms;
+#endif
+      if (g.collectOffset(dl, 64, terms, off) && terms.size() == 1 &&
+          off.isSignedIntN(32)) {
+        auto &[idx, scale] = terms.front();
+        if (scale.isPowerOf2() && scale.ule(8))
+          foldedOffsets[&g] = {int(off.getSExtValue()), idx,
+                               int(scale.logBase2())};
+      }
+      return;
+    }
+    if (!g.accumulateConstantOffset(dl, off) || !off.isSignedIntN(32))
       return;
     int n = off.getSExtValue(), size = (width(t) + 7) / 8;
     if (x || (r && isInt<12>(n)) ||
         (a && n >= 0 && n % size == 0 && n / size < 4096))
-      foldedOffsets[&g] = n;
+      foldedOffsets[&g] = {n};
   }
   void memory(bool store, unsigned w, int reg, V ptr) {
-    int disp = 0;
+    Address mode{};
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
-      disp = it->second;
+      mode = it->second;
       ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
     }
-    access(store, w, reg, read(ptr, args[0]), disp);
+    int base = read(ptr, args[0]);
+    int index = mode.index ? read(mode.index, ret, true) : -1;
+    access(store, w, reg, base, mode.disp, index, mode.scale);
   }
   bool fold(const Instruction *i) {
     if (foldedOffsets.contains(i))
       return true;
-    if (!isa<ICmpInst>(i) || !i->hasOneUse())
+    if (!i->hasOneUse())
+      return false;
+    auto *user = cast<Instruction>(*i->user_begin());
+    if (auto *sel = dyn_cast<SelectInst>(i))
+      return i->getType()->isIntegerTy(1) &&
+             isa<ConstantInt>(sel->getTrueValue()) &&
+             StringRef(user->getOpcodeName()) == "br";
+    if (isa<ICmpInst>(i) && isa<SelectInst>(user) && fold(user))
+      return true;
+    if (!isa<ICmpInst>(i))
       return false;
     return StringRef(cast<Instruction>(*i->user_begin())->getOpcodeName()) ==
            "br";
@@ -212,7 +256,11 @@ struct Emitter : Native {
     unsigned p = pred - CmpInst::ICMP_EQ;
     require(p < 10, "invalid predicate");
     int u = read(l, args[0], p >= 6);
-    int v = b ? read(b, args[1], p >= 6) : 0;
+    auto *lit = dyn_cast_or_null<ConstantInt>(b);
+    int64_t n = lit ? (p >= 6 ? lit->getSExtValue() : lit->getZExtValue()) : 0;
+    bool immediate = lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
+                             (r && n == 0));
+    int v = b && !immediate ? read(b, args[1], p >= 6) : 0;
     int cc;
     if (p < 6) {
       // Complement the generated false edge for LLVM's true successor.
@@ -229,7 +277,17 @@ struct Emitter : Native {
         std::swap(u, v);
     }
     if (x || a) {
-      if (x) {
+      if (x && immediate) {
+        rex(0, u);
+        byte(isInt<8>(n) ? 0x83 : 0x81);
+        mod(7, u);
+        if (isInt<8>(n))
+          byte(n);
+        else
+          word(n);
+      } else if (a && immediate)
+        word(0xf100001f | (u << 5) | (n << 10));
+      else if (x) {
         rex(b ? v : u, u);
         byte(b ? 0x39 : 0x85);
         mod(b ? v : u, u);
@@ -262,6 +320,17 @@ struct Emitter : Native {
     }
   }
   void condition(V value, unsigned id, bool invert = false) {
+    // A boolean select with a literal true arm short-circuits. Only
+    // evaluate the other predicate on the original false path.
+    if (auto *s = dyn_cast<SelectInst>(value); s && fold(s)) {
+      bool take = cast<ConstantInt>(s->getTrueValue())->isOne() != invert;
+      unsigned skip = take ? id : fresh();
+      condition(s->getCondition(), skip);
+      condition(s->getFalseValue(), id, invert);
+      if (!take)
+        bind(skip);
+      return;
+    }
     if (auto *c = dyn_cast<ICmpInst>(value); c && fold(c)) {
       ++fused;
       compare(invert ? c->getInversePredicate() : c->getPredicate(),
@@ -270,43 +339,105 @@ struct Emitter : Native {
       compare(invert ? CmpInst::ICMP_EQ : CmpInst::ICMP_NE, value, nullptr, id);
   }
   void edge(BasicBlock *from, BasicBlock *to, bool fall = false) {
-    // Avoid staging an entire edge unless a destination overlaps a
-    // different source. The cyclic case always reads the old snapshot.
-    SmallDenseSet<int, 8> writes;
-    bool parallel = false;
+    // Parallel copy. A destination is safe as soon as no pending copy
+    // reads its old value. Break cycles with the reserved temporary.
+    struct Copy {
+      V dst, src;
+      int location;
+    };
+    SmallVector<Copy, 8> pending;
+    SmallDenseMap<int, unsigned, 8> readers;
     for (auto &p : to->phis()) {
-      V source = p.getIncomingValueForBlock(from);
-      if (slot.contains(source) && writes.contains(slot.at(source)))
-        parallel = true;
-      writes.insert(slot.at(&p));
-    }
-    if (!parallel) {
-      for (auto &p : to->phis()) {
-        V source = p.getIncomingValueForBlock(from);
-        if (slot.contains(source) && slot.at(source) == slot.at(&p))
+      V src = p.getIncomingValueForBlock(from);
+      auto it = slot.find(src);
+      if (it != slot.end()) {
+        if (it->second == location(&p))
           continue;
-        int d = dest(&p, ret);
-        get(source, d);
-        home(&p, d, true);
+        ++readers[it->second];
       }
-      if (!fall)
-        jump(label.at(to));
-      return;
+      pending.push_back({&p, src, location(&p)});
     }
-    int n = phiBase;
-    for (auto &p : to->phis()) {
-      get(p.getIncomingValueForBlock(from), ret);
-      stack(ret, n, true);
-      n += 8;
-    }
-    n = phiBase;
-    for (auto &p : to->phis()) {
-      stack(ret, n);
-      home(&p, ret, true);
-      n += 8;
+    while (!pending.empty()) {
+      auto it =
+          std::find_if(pending.begin(), pending.end(), [&](const Copy &c) {
+            return !readers.lookup(c.location);
+          });
+      if (it == pending.end()) {
+        // Remaining moves are disjoint cycles, each with one reader.
+        auto &c = pending.back();
+        home(c.src, x ? args[0] : tmp);
+        --readers[location(c.src)];
+        c.src = nullptr;
+        continue;
+      }
+      if (!it->src)
+        home(it->dst, x ? args[0] : tmp, true);
+      else {
+        int d = dest(it->dst, -1);
+        if (d >= 0)
+          get(it->src, d);
+        else
+          home(it->dst, read(it->src, ret), true);
+        if (slot.contains(it->src))
+          --readers[location(it->src)];
+      }
+      *it = pending.back();
+      pending.pop_back();
     }
     if (!fall)
       jump(label.at(to));
+  }
+  bool registerIntrinsic(CallInst &c) const {
+    if (r)
+      return false;
+    switch (c.getIntrinsicID()) {
+    case Intrinsic::umin:
+    case Intrinsic::umax:
+    case Intrinsic::smin:
+    case Intrinsic::smax:
+      return true;
+    case Intrinsic::cttz:
+      return c.getType()->isIntegerTy(64) &&
+             cast<ConstantInt>(c.getArgOperand(1))->isOne();
+    default:
+      return false;
+    }
+  }
+  void emitIntrinsic(CallInst &c, int d) {
+    unsigned id = c.getIntrinsicID();
+    bool sign = id == Intrinsic::smin || id == Intrinsic::smax;
+    int l = read(c.getArgOperand(0), args[0], sign);
+    if (id == Intrinsic::cttz) {
+      // is_zero_poison permits the nonzero path of the CTZ cover.
+      if (x) {
+        rex(d, l);
+        byte(15);
+        byte(0xbc);
+        mod(d, l);
+      } else {
+        word(0xdac00000 | (l << 5) | d);
+        word(0xdac01000 | (d << 5) | d);
+      }
+      return;
+    }
+    int b = read(c.getArgOperand(1), args[1], sign);
+    bool min = id == Intrinsic::umin || id == Intrinsic::smin;
+    int swap;
+    int cc = sign ? (min ? (x ? 13 : 10) : (x ? 12 : 11))
+                  : fm_false_edge(machine(), min ? 2 : 5, &swap);
+    if (x) {
+      mov(d, l);
+      rex(b, l);
+      byte(0x39);
+      mod(b, l);
+      rex(d, b);
+      byte(15);
+      byte(0x40 | cc);
+      mod(d, b);
+    } else {
+      word(0xeb00001f | (l << 5) | (b << 16));
+      word(0x9a800000 | (l << 16) | (cc << 12) | (b << 5) | d);
+    }
   }
   void call(CallInst &c) {
     auto *f = c.getCalledFunction();
@@ -382,7 +513,7 @@ struct Emitter : Native {
     auto v = [&](int k) { return i.getOperand(k); };
     unsigned w = i.getType()->isVoidTy() ? 0 : width(i.getType());
     auto *bb = i.getParent();
-    if (isa<PHINode>(i) || fold(&i))
+    if (isa<PHINode>(i) || paired.contains(&i) || fold(&i))
       return;
     int out = ret;
     if (isa<BinaryOperator>(i)) {
@@ -400,9 +531,12 @@ struct Emitter : Native {
         int l = read(v(0), args[0]);
         out = dest(&i, ret);
         auto *literal = dyn_cast<ConstantInt>(v(1));
-        if (!literal || !alu(k, out, l, 0, true, literal->getZExtValue()))
-          alu(k, out, l, read(v(1), args[1]));
+        if (!literal ||
+            !alu(k, out, l, 0, true, literal->getZExtValue(), w == 32))
+          alu(k, out, l, read(v(1), args[1]), false, 0, w == 32);
         ++patterns;
+        if (x && w == 32)
+          return home(&i, out, true);
       } else if ((op == "shl" || op == "ashr" || op == "lshr") &&
                  isa<ConstantInt>(v(1))) {
         out = dest(&i, ret);
@@ -411,6 +545,48 @@ struct Emitter : Native {
               op == "shl"    ? 0
               : op == "lshr" ? 1
                              : 2);
+      } else if (i.isShift()) {
+        out = dest(&i, ret);
+        int l = read(v(0), args[0], op == "ashr");
+        int b = read(v(1), args[1]);
+        if (x) {
+          mov(1, b);
+          mov(out, l);
+          l = out;
+          b = 1;
+        }
+        unsigned char bytes[4];
+        unsigned len = fm_shift_form(machine(), fp_dag_find(key.c_str()), out,
+                                     l, b, bytes);
+        require(len, "missing register shift");
+        code.append(reinterpret_cast<char *>(bytes), len);
+      } else if (op == "udiv" || op == "urem") {
+        // LLVM excludes division by zero. Both inputs are zero extended.
+        bool rem = op == "urem";
+        if (x) {
+          get(v(0), ret);
+          int b = read(v(1), args[1]);
+          byte(0x31);
+          byte(0xd2);
+          rex(0, b, w > 32);
+          byte(0xf7);
+          mod(6, b);
+          if (auto *other = remainder.lookup(&i)) {
+            home(other, 2, true);
+            ++pairs;
+          }
+          return home(&i, rem ? 2 : ret, true);
+        }
+        int l = read(v(0), args[0]), b = read(v(1), args[1]);
+        out = dest(&i, ret);
+        if (a) {
+          word(0x9ac00800 | (b << 16) | (l << 5) | out);
+          if (rem)
+            word(0x9b008000 | (b << 16) | (l << 10) | (out << 5) | out);
+        } else
+          word((rem ? 0x02007033 : 0x02005033) | (b << 20) | (l << 15) |
+               (out << 7));
+        return home(&i, out, true);
       } else {
         get(v(0), args[0], signedDiv || op == "ashr");
         get(v(1), args[1], signedDiv);
@@ -426,6 +602,15 @@ struct Emitter : Native {
       require(g->collectOffset(dl, 64, terms, off), "unsupported gep");
       out = dest(&i, ret);
       int base = read(g->getPointerOperand(), args[0]);
+      if (x && terms.size() == 1 && off.isSignedIntN(32) &&
+          terms.front().second.isPowerOf2() && terms.front().second.ule(8)) {
+        int index = read(terms.front().first, args[1], true);
+        rex(out, base, true, false, index);
+        byte(0x8d);
+        mem(out, base, off.getSExtValue(), index,
+            terms.front().second.logBase2());
+        return home(&i, out, true);
+      }
       if (off == 0)
         mov(out, base);
       else if (off.isSignedIntN(32))
@@ -471,8 +656,13 @@ struct Emitter : Native {
       memory(true, width(v(0)->getType()), read(v(0), args[1]), v(1));
     } else if (isa<AllocaInst>(i))
       offset(ret, sp, storage.at(&i));
-    else if (auto *c = dyn_cast<CallInst>(&i))
-      call(*c);
+    else if (auto *c = dyn_cast<CallInst>(&i)) {
+      if (registerIntrinsic(*c)) {
+        out = dest(&i, ret);
+        emitIntrinsic(*c, out);
+      } else
+        call(*c);
+    }
 #if LLVM_VERSION_MAJOR >= 23
     else if (auto *b = dyn_cast<UncondBrInst>(&i))
       edge(bb, b->getSuccessor(0), bb->getNextNode() == b->getSuccessor(0));
@@ -579,114 +769,198 @@ struct Emitter : Native {
   }
   // Walk backwards from each use to its definition. Phi operands are used
   // on incoming edges and all phi results start together at block entry.
-  // Taking the hull of the live segments is conservative for loops and
-  // out-of-order blocks. Equal endpoints interfere.
+  // Track live segments separately so a call or a loop in an unrelated
+  // block cannot force a spill. Endpoints interfere, including all phis.
   void allocate(Function &f, int &bytes) {
-    struct Interval {
-      V val;
-      int begin, end;
+    struct Segment {
+      int start, end;
     };
-    std::vector<Interval> ranges;
-    std::unordered_map<V, int> pos;
+    struct Range {
+      V val;
+      SmallVector<Segment, 4> live;
+      unsigned priority = 0;
+    };
+    std::vector<Range> ranges;
+    DenseMap<V, int> pos;
     int next = 1;
     std::vector<int> barriers{0};
+    SmallVector<std::pair<int, int>> fixed;
+    remainder.clear();
+    paired.clear();
     foldedOffsets.clear();
     for (auto &arg : f.args())
-      ranges.push_back({&arg, 0, 0});
+      ranges.push_back({&arg, {{0, 0}}});
     for (auto &bb : f) {
       pos[&bb] = next++;
+      Instruction *quotient = nullptr;
       for (auto &i : bb) {
         int point = isa<PHINode>(i) ? pos[&bb] : next++;
         pos[&i] = point;
         if (auto *g = dyn_cast<GetElementPtrInst>(&i))
           foldAddress(*g);
-        if (isa<CallInst>(i) || i.getOpcode() == Instruction::UDiv ||
+        if (x && i.getOpcode() == Instruction::UDiv)
+          quotient = &i;
+        if (quotient && i.getOpcode() == Instruction::URem &&
+            quotient->getOperand(0) == i.getOperand(0) &&
+            quotient->getOperand(1) == i.getOperand(1)) {
+          // Reserve both result homes at the quotient, including unused results.
+          point = pos.lookup(quotient);
+          remainder[quotient] = &i;
+          paired.insert(&i);
+          quotient = nullptr;
+        }
+        if ((isa<CallInst>(i) && !registerIntrinsic(cast<CallInst>(i))) ||
             i.getOpcode() == Instruction::SDiv ||
-            i.getOpcode() == Instruction::URem ||
-            i.getOpcode() == Instruction::SRem || i.isShift())
+            i.getOpcode() == Instruction::SRem)
           barriers.push_back(point);
+        if (x) {
+          // Non-folded GEPs may need both scratch registers.
+          if (isa<GetElementPtrInst>(i) && !fold(&i)) {
+            fixed.push_back({point, tmp});
+            fixed.push_back({point, addr});
+          }
+          if (i.getOpcode() == Instruction::UDiv ||
+              i.getOpcode() == Instruction::URem)
+            fixed.push_back({point, 2});
+          if (i.isShift() && !isa<ConstantInt>(i.getOperand(1)))
+            fixed.push_back({point, 1});
+        }
         if (!i.getType()->isVoidTy() && !fold(&i))
-          ranges.push_back({&i, point, point});
+          ranges.push_back({&i, {{point, point}}});
       }
     }
+    // A backwards edge is a cheap loop weighting hint only. Correctness
+    // and caller-save exclusions come from CFG liveness.
+    std::vector<int> depth(next + 1);
+    for (auto &bb : f)
+      for (auto *succ : successors(&bb))
+        if (pos[succ] <= pos[&bb]) {
+          depth[pos[succ]]++;
+          depth[pos[bb.getTerminator()] + 1]--;
+        }
+    for (int k = 1; k < next; k++)
+      depth[k] += depth[k - 1];
+    std::vector<V> owner(next);
+    std::vector<unsigned> index(next);
     for (auto &iv : ranges) {
       auto *def = isa<Argument>(iv.val)
                       ? &f.getEntryBlock()
                       : cast<Instruction>(iv.val)->getParent();
-      SmallPtrSet<const BasicBlock *, 16> seen;
-      SmallVector<const BasicBlock *> work;
+      SmallVector<const BasicBlock *, 16> work;
       auto visit = [&](const BasicBlock *bb, int end) {
-        iv.end = std::max(iv.end, end);
-        if (bb != def && seen.insert(bb).second) {
-          iv.begin = std::min(iv.begin, pos.at(bb));
+        int b = pos.lookup(bb);
+        if (bb == def)
+          iv.live.front().end = std::max(iv.live.front().end, end);
+        else if (owner[b] == iv.val) {
+          auto &seg = iv.live[index[b]];
+          seg.end = std::max(seg.end, end);
+        } else {
+          owner[b] = iv.val;
+          index[b] = iv.live.size();
+          iv.live.push_back({b, end});
           work.push_back(bb);
         }
       };
+      unsigned weight = 0;
       for (auto &u : iv.val->uses()) {
         auto *user = cast<Instruction>(u.getUser());
-        if (fold(user))
+        while (fold(user))
           user = cast<Instruction>(*user->user_begin());
-        if (auto *p = dyn_cast<PHINode>(user)) {
-          auto *pred = p->getIncomingBlock(u);
-          visit(pred, pos.at(pred->getTerminator()));
-        } else
-          visit(user->getParent(), pos.at(user));
+        if (auto *p = dyn_cast<PHINode>(user))
+          user = p->getIncomingBlock(u)->getTerminator();
+        int end = pos.lookup(user);
+        weight += 1u << (2 * std::min(depth[end], 3));
+        visit(user->getParent(), end);
       }
       while (!work.empty()) {
         auto *bb = work.pop_back_val();
         for (auto *pred : predecessors(bb))
-          visit(pred, pos.at(pred->getTerminator()));
+          visit(pred, pos.lookup(pred->getTerminator()));
       }
+      unsigned span = 0;
+      for (auto seg : iv.live)
+        span += seg.end - seg.start + 1;
+      iv.priority = weight * 1024 / (3 + span);
     }
-    std::stable_sort(ranges.begin(), ranges.end(),
-                     [](auto &l, auto &r) { return l.begin < r.begin; });
-    // A volatile register is available only inside a call/recipe-free interval.
-    // Keep the shorter-lived value when all eligible registers are occupied.
-    std::vector<Interval *> active(saved.size(), nullptr);
-    std::vector<int> spills;
+    SmallVector<Range *> ranking;
+    for (auto &iv : ranges)
+      ranking.push_back(&iv);
+    std::stable_sort(ranking.begin(), ranking.end(), [](auto *l, auto *r) {
+      return l->priority > r->priority;
+    });
+    unsigned preserved = (1u << callee) - 1, all = (1u << saved.size()) - 1;
+    std::vector<unsigned> occupied(next);
+    for (int point : barriers)
+      occupied[point] = all ^ preserved;
+    for (auto [point, reg] : fixed)
+      occupied[point] |=
+          1u << (std::find(saved.begin(), saved.end(), reg) - saved.begin());
     used = 0;
-    for (auto &iv : ranges) {
-      auto it = std::lower_bound(barriers.begin(), barriers.end(), iv.begin);
-      bool local = it == barriers.end() || *it > iv.end;
-      unsigned limit = local ? saved.size() : callee;
-      unsigned best = limit;
-      int far = iv.end;
-      for (unsigned j = 0; j < limit; ++j) {
-        unsigned k = local ? (callee + j) % limit : j;
-        if (!active[k] || active[k]->end < iv.begin) {
-          best = k;
+    std::vector<Range *> spills;
+    for (auto *range : ranking) {
+      auto &iv = *range;
+      unsigned available = all;
+      for (auto seg : iv.live) {
+        for (int k = seg.start; k <= seg.end && available; k++)
+          available &= ~occupied[k];
+        if (!available)
           break;
-        }
-        if (active[k]->end > far) {
-          best = k;
-          far = active[k]->end;
-        }
       }
-      Interval *spill = &iv;
-      if (best < limit) {
-        spill = active[best];
-        active[best] = &iv;
-        if (best < callee)
-          used = std::max(used, best + 1);
-        slot[iv.val] = -1 - int(best);
-        if (!spill || spill->end < iv.begin)
-          continue;
+      if (!available) {
+        spills.push_back(&iv);
+        continue;
       }
-      // An evicted interval can start earlier than the current scan point.
-      unsigned k = 0;
-      while (k < spills.size() && spills[k] >= spill->begin)
-        ++k;
-      if (k == spills.size())
-        spills.push_back(0);
-      spills[k] = spill->end;
-      slot[spill->val] = bytes + 8 * k;
+      unsigned affinity = 0;
+      auto prefer = [&](V v) {
+        auto it = slot.find(v);
+        if (it != slot.end())
+          affinity |= 1u << (-1 - it->second);
+      };
+      if (auto *p = dyn_cast<PHINode>(iv.val))
+        for (auto &src : p->incoming_values())
+          prefer(src);
+      for (auto *user : iv.val->users())
+        if (isa<PHINode>(user))
+          prefer(user);
+      if (available & affinity)
+        available &= affinity;
+      if (available & ~preserved)
+        available &= ~preserved;
+      unsigned reg = std::countr_zero(available);
+      for (auto seg : iv.live)
+        for (int k = seg.start; k <= seg.end; k++)
+          occupied[k] |= 1u << reg;
+      slot[iv.val] = -1 - int(reg);
+      if (reg < callee)
+        used = std::max(used, reg + 1);
     }
-    bytes += 8 * spills.size();
+    // Color spill slots separately, using conservative interval hulls.
+    SmallVector<std::pair<int, Range *>> ordered;
+    for (auto *iv : spills) {
+      int first = next;
+      for (auto seg : iv->live)
+        first = std::min(first, seg.start);
+      ordered.push_back({first, iv});
+    }
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](auto l, auto r) { return l.first < r.first; });
+    SmallVector<int> until;
+    for (auto [first, iv] : ordered) {
+      unsigned k = 0;
+      while (k < until.size() && until[k] >= first)
+        ++k;
+      if (k == until.size())
+        until.push_back(0);
+      for (auto seg : iv->live)
+        until[k] = std::max(until[k], seg.end);
+      slot[iv->val] = bytes + 8 * k;
+    }
+    bytes += 8 * until.size();
     saveBase = bytes;
     bytes += 8 * used;
   }
   void home(V v, int reg, bool write = false) {
-    int n = slot.at(v);
+    int n = location(v);
     if (n >= 0)
       stack(reg, n, write);
     else if (write)
@@ -706,19 +980,15 @@ struct Emitter : Native {
     slot.clear();
     storage.clear();
     label.clear();
-    int bytes = 0, phis = 1;
+    int bytes = 0;
     for (auto &bb : f) {
       label[&bb] = fresh();
-      int n = 0;
       for (auto &i : bb) {
         if (auto *c = dyn_cast<CallInst>(&i))
           bytes = std::max(bytes, 8 * (int(c->arg_size()) - int(args.size())));
-        n += isa<PHINode>(i);
       }
-      phis = std::max(phis, n);
     }
-    phiBase = bytes;
-    bytes += 8 * phis;
+
     allocate(f, bytes);
     for (auto &bb : f)
       for (auto &i : bb)
@@ -803,7 +1073,8 @@ int main(int argc, char **argv) try {
     e.write(argv[i + 1]);
     errs() << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
            << " DAG recipes, " << e.patterns << " register patterns, "
-           << e.fused << " fused branches\n";
+           << e.fused << " fused branches, " << e.pairs
+           << " paired divisions\n";
   }
   return 0;
 } catch (const std::exception &err) {
