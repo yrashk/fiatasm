@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R49 interacting recurrences](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) uses solver-checked block summaries and a register pressure estimate on x86-64, AArch64 and RV64. The [codec report](benchmarks/meaning/README.md#r49-interacting-recurrences) separates Adler-32 from whole zlib round trips.
+
 [R48 loop-carried arithmetic](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150) uses proven operand regroupings and x86-64 costs to shorten accumulator dependencies. The [codec report](benchmarks/meaning/README.md#r48-loop-carried-arithmetic) includes an isolated Adler-32 benchmark.
 
 [R47 local register reuse](docs/LLVM.md#reuse-registers-inside-loop-blocks) (#150) derives legal x86-64 operand ties offline and reuses registers for short intervals inside loops. [Codec traces](benchmarks/meaning/README.md#r47-local-register-reuse) show fewer copies, with no consistent native speedup over R46.

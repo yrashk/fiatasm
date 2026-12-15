@@ -809,6 +809,63 @@ exit:
   ret i64 %out
 }
 """
+# Both output phis escape. An exposed intermediate and a loop with
+# too many live arguments must retain their original schedules.
+for name, op, lanes in [
+    ("sums", "add", 4),
+    ("bits", "or", 8),
+    ("parities", "xor", 4),
+    ("masks", "and", 8),
+    ("longsum", "add", 16),
+    ("exposed", "add", 4),
+    ("crowded", "add", 16),
+]:
+    count = lanes if name == "crowded" else 2
+    args = ", ".join(f"i64 %v{i}" for i in range(count))
+    FEEDBACK += f"""
+define i64 @{name}(i64 %n, {args}) {{
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %s0 = phi i64 [13, %entry], [%s{lanes}, %loop]
+  %t0 = phi i64 [37, %entry], [%t{lanes}, %loop]
+"""
+    for j in range(lanes):
+        FEEDBACK += f"""  %s{j+1} = {op} i64 %s{j}, %v{j%count}
+  %t{j+1} = {op} i64 %s{j+1}, %t{j}
+"""
+    FEEDBACK += f"""  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, %n
+  br i1 %again, label %loop, label %exit
+exit:
+  %prod = mul i64 %s{lanes}, 17
+  %mix = xor i64 %t{lanes}, %prod
+  %out = add i64 %mix, {"%s1" if name == "exposed" else "0"}
+  ret i64 %out
+}}
+"""
+    assign = {"add": "+=", "or": "|=", "and": "&=", "xor": "^="}[op]
+    DRIVER = DRIVER.replace(
+        "int main(void) {",
+        f"extern U {name}(U{',U'*count});\nint main(void) {{",
+    ).replace(
+        "U got=0, n=i%3;",
+        f"""U got=0, n=i%3;
+    {{
+      U v[{count}],s=13,t=37,first=0,rounds=1+i%7;
+      for(int k=0;k<{count};k++) v[k]=(U)x+(U)y*k;
+      for(U r=0;r<rounds;r++)
+        for(int k=0;k<{lanes};k++) {{
+          s{assign}v[k%{count}];
+          t{assign}s;
+          if(!k)first=s;
+        }}
+      if({name}(rounds,{','.join(f'v[{j}]' for j in range(count))})
+         !=((s*17)^t)+{"first" if name == "exposed" else "0"})return 100;
+    }}""",
+    )
+
 IR += FEEDBACK
 DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
 DRIVER = DRIVER.replace(
@@ -1003,6 +1060,7 @@ def check(cpu, root):
     )
     expected = 5 if cpu == "x86_64" else 0
     assert f" {expected} feedback pairs," in sample.stderr, sample.stderr
+    assert " 5 coupled blocks, 1 pressure skips," in sample.stderr, sample.stderr
     for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")

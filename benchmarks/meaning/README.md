@@ -2820,3 +2820,87 @@ The upstream examples and stream checks passed on native x86-64 and
 under QEMU for AArch64 and RV64. The seven bzip2 modules had no
 eligible pairs even before the serial-input check. Native sample2
 took 48,004 µs against 35,119 µs for Clang. No codec speedup here.
+
+## R49 interacting recurrences
+
+Repeat the [R45 commands](#r45-scalar-code-generation-and-bzip2) with
+`6297e2b` as `--previous build/llvm-object48`. For checksums use the
+[R48 driver](#rejected-schedule-for-adler-32) with the same substitution.
+All native timings below are medians on this x86-64 host.
+
+### Adler-32
+
+The [offline search](../../docs/LLVM.md#combine-interacting-loop-recurrences)
+found 12 merge plans. The compiler used two in upstream `adler32.c`
+on each target. A first attempt merged every pair of inputs using a
+subtraction and scaled LEA. It took 38.106 µs against R48's 26.165 µs.
+Improving register reuse removed 64 text bytes from that attempt,
+but a second run still took 48.551 µs against 32.651 µs for R48.
+
+The selected schedule computes local sums for the entire unrolled
+block before combining them with the incoming state. Each row covers
+11 trials alternating the order of all three binaries, pinned to CPU 2.
+The driver times 4,096 calls on 64 KiB and checks `9b439071`.
+
+| Microseconds per call | R48 | R49 | Clang -O2 |
+|---|---:|---:|---:|
+| Initial | 27.568 | 17.691 | 26.857 |
+| Repeat | 27.263 | 16.640 | 26.140 |
+| Final | 29.270 | 18.009 | 29.111 |
+
+Only `adler32.o` changed among the 12 native library objects.
+Its text grew from 2,554 to 2,602 bytes. Across all three targets
+the final compiler reproduced the 42 objects used in the codec run
+after the miner gained AND and XOR plans.
+
+### Round trips
+
+The standard [codec driver](codec.c) uses zlib level 6. The pinned
+repeat uses nine alternating trials of 256 round trips on CPU 2.
+The timing differences between the two Fiat builds on LZ4 illustrate
+the variability of these measurements. Their LZ4 objects are identical.
+
+| Native microseconds | R48 | R49 | Clang -O2 | R49 / Clang |
+|---|---:|---:|---:|---:|
+| LZ4 standard | 57.016 | 63.594 | 48.641 | 1.307× |
+| LZ4 pinned | 51.078 | 56.484 | 43.254 | 1.306× |
+| zlib standard | 1,366.156 | 1,371.094 | 1,246.922 | 1.100× |
+| zlib pinned | 1,389.016 | 1,381.176 | 1,267.848 | 1.089× |
+
+The faster checksum barely moved the level 6 result. To measure a
+case with less compression work, change only the last argument of
+`compress2` in the driver from 6 to 0. Link separately with each
+compiler's library objects from the same scalar bitcode. Compare
+the output streams before timing. The first run used 11 alternating
+trials of 1,024 round trips. Timings varied widely, so the repeat
+used 2,048 round trips and all six execution orders twice.
+
+| Level 0 microseconds | R48 | R49 | Clang -O2 | R49 / Clang |
+|---|---:|---:|---:|---:|
+| First | 188.757 | 155.005 | 189.509 | 0.818× |
+| Repeat | 108.080 | 80.838 | 105.060 | 0.769× |
+
+Level 0 stores blocks without compression. The speedup applies to
+that workload. LZ4 and the zlib match search still need separate work.
+
+### Compilation and cross-target checks
+
+Median milliseconds on x86-64 from scalar bitcode to ELF for all
+14 modules. The final repeat alternated compilers over 11 trials.
+The seven bzip2 library modules ran separately. The C frontend and
+linker are excluded.
+
+| Output | Standard R48 / R49 | Final repeat R48 / R49 | bzip2 R49 |
+|---|---:|---:|---:|
+| x86-64 | 60.7 / 55.3 | 80.0 / 86.1 | 50.5 |
+| AArch64 | 47.7 / 48.1 | 68.4 / 61.0 | 45.8 |
+| RV64 | 69.0 / 49.1 | 64.8 / 64.3 | 55.3 |
+
+Upstream examples, stream comparisons and round trips passed.
+Bzip2 had no matches. Native sample2 took 48,621 µs against Clang's
+34,977 µs. The following ratios measure QEMU execution only.
+
+| Target | LZ4 / Clang | zlib level 6 / Clang | bzip2 / Clang |
+|---|---:|---:|---:|
+| AArch64 | 1.129× | 1.095× | 1.637× |
+| RV64 | 1.143× | 2.040× | 3.486× |

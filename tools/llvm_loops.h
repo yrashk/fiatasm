@@ -256,23 +256,124 @@ struct LoopRewrites {
     return false;
   }
   LoopInfo info;
+  struct Link {
+    BinaryOperator *op;
+    Value *input;
+  };
+  unsigned coupled = 0, congested = 0;
+
+  // Recover a second chain feeding each update of the first. The links
+  // run backwards, from the latch outputs to the two header phis.
+  void couple(PHINode &phi, BasicBlock *bb, ArrayRef<Link> chain, unsigned regs) {
+    if (phi.getParent() != bb || !phi.getType()->isIntegerTy(64) ||
+        chain.size() % 2)
+      return;
+    unsigned opcode = chain.front().op->getOpcode();
+    auto *plan = llvm::find_if(coupledPlans, [&](auto &p) {
+      return p.source == opcode && p.count == chain.size();
+    });
+    if (plan == std::end(coupledPlans))
+      return;
+    Value *seed = nullptr;
+    PHINode *base = nullptr;
+    for (unsigned i = 0; i < chain.size(); ++i) {
+      auto *op = dyn_cast<BinaryOperator>(chain[i].input);
+      if (!op || op->getParent() != bb || op->getOpcode() != opcode ||
+          (i && !op->hasNUses(2)))
+        return;
+      Value *a = op->getOperand(0), *b = op->getOperand(1);
+      if (i + 1 < chain.size()) {
+        if (b == chain[i + 1].input)
+          std::swap(a, b);
+        if (a != chain[i + 1].input)
+          return;
+      } else {
+        if (!isa<PHINode>(a))
+          std::swap(a, b);
+        base = dyn_cast<PHINode>(a);
+        if (!base || base == &phi || base->getParent() != bb ||
+            base->getIncomingValueForBlock(bb) != chain.front().input)
+          return;
+      }
+      if (!isa<ZExtInst, Argument>(b))
+        return;
+      seed = b;
+    }
+    // A use before the merge still needs the original prefix.
+    for (auto *u : chain.front().input->users())
+      if (u != base && u != chain.front().op &&
+          cast<Instruction>(u)->getParent() == bb)
+        return;
+    // Reserve four slots for the two local sums, the shifted carry
+    // and a merge temporary. Count distinct boundary values once.
+    SmallPtrSet<Value *, 16> live;
+    for (auto &i : *bb) {
+      if (isa<PHINode>(i)) {
+        live.insert(&i);
+        continue;
+      }
+      if (isa<CallBase>(i))
+        return;
+      for (Value *v : i.operands())
+        if (isa<Argument>(v) || (isa<Instruction>(v) &&
+                                 cast<Instruction>(v)->getParent() != bb))
+          live.insert(v);
+      for (auto *u : i.users())
+        if (cast<Instruction>(u)->getParent() != bb)
+          live.insert(&i);
+    }
+    if (live.size() + 4 > regs) {
+      ++congested;
+      return;
+    }
+
+    // Start the local computation with the first input as both seeds.
+    auto *first = cast<Instruction>(chain.back().input);
+    auto *last = cast<Instruction>(chain.front().input);
+    auto *root = chain.front().op;
+    first->replaceAllUsesWith(seed);
+    chain.back().op->replaceAllUsesWith(seed);
+    first->eraseFromParent();
+    chain.back().op->eraseFromParent();
+    for (auto item : chain.drop_back()) {
+      item.op->dropPoisonGeneratingFlags();
+      cast<Instruction>(item.input)->dropPoisonGeneratingFlags();
+    }
+    IRBuilder<NoFolder> builder(root->getNextNode());
+    auto build = [&](unsigned op, Value *l, Value *r) {
+      return builder.CreateBinOp(static_cast<Instruction::BinaryOps>(op), l, r);
+    };
+    auto *u = build(plan->first, base, last);
+    Value *index = base;
+    if (plan->shift)
+      index = builder.CreateShl(index, plan->shift);
+    Value *incoming = plan->mix ? build(plan->mix, &phi, index) : &phi;
+    auto *w = build(plan->finish, incoming, root);
+    last->replaceUsesWithIf(u, [&](Use &use) {
+      return use.getUser() != u && use.getUser() != root;
+    });
+    root->replaceUsesWithIf(w, [&](Use &use) { return use.getUser() != w; });
+    ++coupled;
+  }
+
   unsigned pairs = 0;
   // Factor independent inputs out of the path from a header phi back
   // to itself. Keep each partial result live for one instruction only.
-  void shorten(PHINode &phi, BasicBlock *latch) {
+  void shorten(PHINode &phi, BasicBlock *latch, unsigned regs,
+               bool pairSchedule) {
     if (!phi.getType()->isIntegerTy())
       return;
     auto *root = dyn_cast<BinaryOperator>(phi.getIncomingValueForBlock(latch));
     if (!root || root->getParent() != latch)
       return;
     unsigned opcode = root->getOpcode();
+    if (!pairSchedule &&
+        (!phi.getType()->isIntegerTy(64) || phi.getParent() != latch ||
+         !llvm::any_of(coupledPlans, [&](auto &p) { return p.source == opcode; })))
+      return;
     unsigned cost = feedbackCost(opcode, phi.getType()->getIntegerBitWidth());
     if (!cost)
       return;
-    struct Link {
-      BinaryOperator *op;
-      Value *input;
-    };
     SmallVector<Link, 16> chain;
     auto *cur = root;
     for (;;) {
@@ -295,8 +396,8 @@ struct LoopRewrites {
         return;
       cur = cast<BinaryOperator>(a);
     }
-    // Require at least two cycles off the recurrence at register cost.
-    if (chain.size() / 2 * cost < 2)
+    // Only the independent pair schedule uses x86 register costs.
+    if (chain.size() < 2)
       return;
     // If every input consumes the preceding input, a parallel chain
     // still sets the pace. Pairing adds a step after the last input.
@@ -309,7 +410,11 @@ struct LoopRewrites {
         break;
       }
     }
-    if (serial)
+    if (serial) {
+      couple(phi, latch, chain, regs);
+      return;
+    }
+    if (!pairSchedule || chain.size() / 2 * cost < 2)
       return;
     Value *acc = &phi;
     for (unsigned j = chain.size(); j >= 2; j -= 2) {
@@ -328,7 +433,7 @@ struct LoopRewrites {
     }
   }
 
-  void optimize(Function &f, bool schedule) {
+  void optimize(Function &f, unsigned regs, bool pairSchedule) {
     info.releaseMemory();
     bool hasPhi = false;
     SmallVector<Cell, 8> known;
@@ -373,9 +478,9 @@ struct LoopRewrites {
         g->eraseFromParent();
       dead.clear();
       adjustLatch(*loop, pre, latch);
-      if (schedule && latch)
+      if (latch)
         for (auto &phi : loop->getHeader()->phis())
-          shorten(phi, latch);
+          shorten(phi, latch, regs, pairSchedule);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.
       if (clean)

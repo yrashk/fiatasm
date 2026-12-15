@@ -404,6 +404,64 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
+def coupled_forms():
+    """Search for a merge of the incoming state and a locally seeded block."""
+    from itertools import product
+
+    lib = dag.means.Lib("lib/llvm.fi")
+    forms = {}
+    for name in ("add", "sub", "xor", "and", "or"):
+        guard, expr = defined(lib, name)
+        if prove(z3.Not(guard)):
+            forms[name] = expr
+    guard, shl = defined(lib, "shl")
+    if not prove(z3.Or(guard != z3.ULT(dag.Y, 64), z3.And(guard, shl != dag.X << dag.Y))):
+        raise ValueError("shift semantics")
+
+    def search(source, expr):
+        a, b = z3.BitVecs("a b", 64)
+        probes = [(a, dag.val(13)), (b, dag.val(37))]
+
+        def matches(candidate, target):
+            bad = candidate != target
+            return z3.is_false(z3.simplify(z3.substitute(bad, *probes))) and prove(bad)
+
+        # Inputs are arbitrary bitvectors. They may repeat or depend on
+        # the entering state. Never assume any particular neutral element.
+        x, y = a, b
+        for j in range(1, 17):
+            v = z3.BitVec(f"v{j}", 64)
+            probes.append((v, dag.val(23 * j + 1)))
+            x = dag.apply(expr, x, v)
+            y = dag.apply(expr, y, x)
+            if j == 1:
+                u = w = v
+            else:
+                u = dag.apply(expr, u, v)
+                w = dag.apply(expr, w, u)
+            if j not in (4, 8, 16):
+                continue
+            first = next((p for p in forms if matches(dag.apply(forms[p], a, u), x)), None)
+            if not first:
+                continue
+            # Try passing b straight through before spending another op.
+            choices = [(None, 0), *product(forms, range(5))]
+            for (mix, shift), finish in product(choices, forms):
+                incoming = dag.apply(forms[mix], b, a << shift) if mix else b
+                if matches(dag.apply(forms[finish], incoming, w), y):
+                    names = (first, mix, finish)
+                    ops = ", ".join("Instruction::" + n.title() if n else "0" for n in names)
+                    print(f"  {{Instruction::{source.title()}, {j}, {ops}, {shift}}},")
+                    break
+
+    print("struct Coupled { unsigned source, count, first, mix, finish, shift; };")
+    print("static constexpr Coupled coupledPlans[] = {")
+    for source, expr in forms.items():
+        if prove(expr != dag.apply(expr, dag.Y, dag.X)):
+            search(source, expr)
+    print("};")
+
+
 def feedback_forms():
     # The first and second operand can both carry the previous iteration.
     # A one-use chain may be regrouped only if both orientations agree.
@@ -620,6 +678,7 @@ def generate():
     resident_forms()
     local_forms()
     feedback_forms()
+    coupled_forms()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

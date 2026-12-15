@@ -416,6 +416,58 @@ The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
 show how to distinguish a shorter dependency chain from a drop in
 total instructions.
 
+### Combine interacting loop recurrences
+
+Two header phis may carry state across iterations. Consider an
+unrolled loop that repeats these updates for each input `v`.
+
+```text
+a = op(a, v)
+b = op(b, a)
+```
+
+The second update reads the new value of `a`. Changing the order of
+updates to `b` alone leaves the dependency through `a` intact.
+
+The offline search in `tools/llvm_strength.py` runs the LLVM meanings
+on symbolic inputs twice. One run starts with arbitrary incoming
+values. The other starts both local accumulators at the first input
+and processes the remaining inputs. The search tries binary operations
+and short shifts to merge the incoming values with the two local
+results. Concrete probes discard mismatches. Z3 checks both output
+identities over arbitrary 64-bit inputs before the generator emits
+a plan.
+
+For instance, the search finds the following merge for 16 additions.
+Here `u` and `w` are the two locally computed results.
+
+```text
+next_a = a + u
+next_b = (b + (a << 4)) + w
+```
+
+The shift comes from enumeration. For XOR the search finds that
+`next_b` needs only `b` and `w`. The generated table covers add, XOR,
+AND and OR for 4, 8 and 16 inputs. The source shape and merge grammar
+are fixed. No solver runs during compilation.
+
+Before allocation, the emitter checks both chains in a single-block
+loop. Data inputs must be arguments or zero extensions. It rejects
+an exposed intermediate, a call or a mismatch in the backedges.
+It leaves loads in place and drops overflow and disjointness flags
+on regrouped arithmetic. The two final values feed both the next
+iteration and the exits.
+
+The pressure estimate counts distinct phis, values used from outside
+the block and results used outside it. It reserves four more registers
+for partial results and the merge, then compares the estimate with
+the target's allocatable register count. It can miss interference
+inside the block. Normal allocation still handles spills.
+
+See the [R49 measurements](../benchmarks/meaning/README.md#r49-interacting-recurrences)
+for the rejected pairwise schedule and the difference between
+checksum and compression timings.
+
 ### Shorten loop-carried arithmetic
 
 The x86-64 emitter looks for a header phi whose next value comes
