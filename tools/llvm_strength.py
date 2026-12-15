@@ -25,9 +25,9 @@ OPS = {
 }
 
 
-def prove(bad, logic="QF_BV"):
+def prove(bad, logic="QF_BV", limit=100000):
     s = z3.SolverFor(logic)
-    s.set(rlimit=100000)
+    s.set(rlimit=limit)
     s.add(bad)
     return s.check() == z3.unsat
 
@@ -239,6 +239,92 @@ def memory_forms(expr):
     print(f"static constexpr uint64_t directStores = {mask}ULL;")
 
 
+def loop_forms(expr):
+    lib = dag.means.Lib("lib/llvm.fi")
+    x, y = dag.X, dag.Y
+    z = z3.BitVec("z", 64)
+    decls = dict(init_r0=x, init_r1=y, init_r2=z)
+    select = lib.bind(*lib.find("llvm.select v3, v0, v1, v2"))
+    paths = []
+    for guard, state, pc, trap in dag.means.Smt(lib).run(select, 0, 1):
+        assert pc == 1 and not trap and not state.undef_when
+        term = state.term(state.get("reg", 3))
+        paths.append(
+            z3.parse_smt2_string(
+                f"(assert (and {guard} (distinct {term} #x0000000000000000)))", decls=decls
+            )[0]
+        )
+    # A terminal test jumps to an outcome or continues with a second
+    # predicate. Keep the select guard first to mask unchosen poison.
+    print("static constexpr BranchPlan branchPlans[] = {")
+    for side in (0, 1):
+        for bit in (0, 1):
+            a, b = (dag.val(bit), y) if side == 0 else (y, dag.val(bit))
+            expected = z3.substitute(z3.Or(*paths), (y, a), (z, b))
+            found = []
+            for early in (0, 1):
+                for result in (0, 1):
+                    for flip in (0, 1):
+                        trial = z3.If((x != 0) == bool(early), bool(result), (y != 0) != bool(flip))
+                        if prove(trial != expected):
+                            found.append((early, result, flip))
+            assert len(found) == 1 and found[0][0] == 1 - side
+            print("  {%d, %d, %d}," % found[0])
+    print("};")
+
+    # Search for a comparison of the updated counter that frees the old
+    # register before the latch branch. Discover a sufficient inductive
+    # range, including the final update when the branch exits.
+    step = z
+    print("static constexpr LatchPlan latchPlans[] = {")
+    for pred in ("ult", "ule", "ugt", "uge", "eq", "ne"):
+        valid, cmp = defined(lib, "icmp." + pred)
+        if not prove(z3.Not(valid)):
+            raise ValueError(pred)
+        for name in ("add", "sub"):
+            nxt = dag.apply(expr[name], x, step)
+            for adjust in ALU:
+                bound = dag.apply(expr[adjust], y, step)
+                test = dag.apply(cmp, nxt, bound)
+                if any(
+                    z3.is_true(
+                        z3.simplify(
+                            z3.substitute(
+                                cmp != test, (x, dag.val(i)), (y, dag.val(j)), (z, dag.val(k))
+                            )
+                        )
+                    )
+                    for i in range(3)
+                    for j in range(3)
+                    for k in (1, 2)
+                ):
+                    continue
+                for bits in (64, 63, 62):
+
+                    def fits(v, n):
+                        return z3.BoolVal(True) if n == 64 else z3.ULT(v, dag.val(1 << n))
+
+                    # Base case: the seed fits bits. Step case: a taken
+                    # backedge must preserve the chosen invariant.
+                    ok = False
+                    for inv in range(bits, 65):
+                        bad = z3.And(
+                            fits(y, bits),
+                            fits(step, bits),
+                            fits(x, inv),
+                            z3.Or(cmp != test, z3.And(cmp != 0, z3.Not(fits(nxt, inv)))),
+                        )
+                        if prove(bad, limit=2000000):
+                            print(
+                                f"  {{CmpInst::ICMP_{pred.upper()}, Instruction::{name.title()}, {ALU[adjust]}, {bits}}},"
+                            )
+                            ok = True
+                            break
+                    if ok:
+                        break
+    print("};")
+
+
 def generate():
     expr = meanings()
     forms = list(address(expr))
@@ -249,6 +335,7 @@ def generate():
         "static constexpr unsigned residualFirst = %d, residualLast = %d;"
         % (ALU[first_op], ALU[last_op])
     )
+    loop_forms(expr)
     memory_forms(expr)
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:

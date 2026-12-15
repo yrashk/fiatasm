@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Choose loop tests and register pairs together](docs/LLVM.md#decompose-loop-tests) (#150). Comparing an updated counter can end the old value's lifetime before the write. Search offline for a sufficient inductive range and check the inputs during compilation. Reserve a shared register only when both live ranges fit without interference. Revisit the pairing policy if additional spills outweigh the saved edge copies.
+
 - 2026-12-15. [Separate loop layout from allocation order](docs/LLVM.md#allocate-and-lay-out-loops) (#150). Use natural loop membership for spill weights and place likely fallthroughs after computing live ranges. Keep original stack homes for invariants so exit paths and deferred edge copies can still read them. Revisit static successor ranking with measured branch frequencies.
 
 - 2026-12-15. [Select memory operands around allocation](docs/LLVM.md#select-memory-operands) (#150). A sole adjacent consumer can absorb a simple read without crossing a possible write. Only allocation reveals which remaining operands live in spill slots. Reuse the same proved operand orders at both points. Widen the window only with alias checks and evidence from profiles.

@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R41 loop tests and register pairs](docs/LLVM.md#decompose-loop-tests) (#150) generates four Boolean branch plans and six guarded counter tests. [Codec results](benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs) show 52.9–71.9 ms batches. Pinned native LZ4 and zlib improved by 5.2% and 7.1% over R40. Both missed 1.10× Clang and both regressed under RV64 QEMU.
+
 [R40 loop allocation and layout](docs/LLVM.md#allocate-and-lay-out-loops) (#150) reduces stack traffic and taken branches in two [traced loop regions](benchmarks/meaning/README.md#r40-loop-allocation-and-layout). All three batch medians stayed below 100 ms. The longer pinned native run took 1.34× Clang on LZ4 and 1.24× on zlib. The short run showed an LZ4 regression on all targets.
 
 [R39 memory operands](docs/LLVM.md#select-memory-operands) (#150) selects 11 proved operand orders and shares a bounded batch queue between two workers. [Codec medians](benchmarks/meaning/README.md#r39-memory-operands) were 48.5–73.4 ms per batch. Both native codecs missed the 1.20× Clang target. Native LZ4 took 6% less time than R38 and zlib took 1.1% longer.

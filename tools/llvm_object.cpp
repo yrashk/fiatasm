@@ -67,6 +67,13 @@ struct Recurrence {
   StringLiteral opcode;
   unsigned combine, update;
 };
+struct BranchPlan {
+  bool early, result, flip;
+};
+struct LatchPlan {
+  CmpInst::Predicate predicate;
+  unsigned opcode, adjust, bits;
+};
 struct MemoryRule {
   StringLiteral opcode;
   unsigned side, primitive;
@@ -644,6 +651,35 @@ struct Emitter : Native {
     } else
       access(store, w, reg, base, mode.disp, index, mode.scale);
   }
+  unsigned decisions = 0, coalesced = 0;
+  // Estimate the extra inputs kept live by delaying single-use comparisons.
+  // Each comparison and the select also release a temporary.
+  const BranchPlan *decision(const SelectInst *s) {
+    if (!s->getType()->isIntegerTy(1) || !s->hasOneUse())
+      return nullptr;
+    auto *user = cast<Instruction>(*s->user_begin());
+    if (StringRef(user->getOpcodeName()) != "br")
+      return nullptr;
+    for (unsigned side = 0; side < 2; ++side) {
+      auto *lit = dyn_cast<ConstantInt>(s->getOperand(1 + side));
+      if (!lit)
+        continue;
+      int extra = -1;
+      for (auto *v : {s->getCondition(), V(s->getOperand(2 - side))}) {
+        auto *cmp = dyn_cast<ICmpInst>(v);
+        if (!cmp || !cmp->hasOneUse())
+          continue;
+        --extra;
+        for (auto &op : cmp->operands())
+          if (!isa<Constant>(op) && op->hasOneUse())
+            ++extra;
+      }
+      if (extra > 0 && s->getNextNode() != user)
+        return nullptr;
+      return &branchPlans[side * 2 + lit->isOne()];
+    }
+    return nullptr;
+  }
   bool fold(const Instruction *i) {
     if (x && isa<LoadInst>(i))
       return cmpLoad(i) || loadRule(i);
@@ -659,9 +695,7 @@ struct Emitter : Native {
       return false;
     auto *user = cast<Instruction>(*i->user_begin());
     if (auto *sel = dyn_cast<SelectInst>(i))
-      return i->getType()->isIntegerTy(1) &&
-             isa<ConstantInt>(sel->getTrueValue()) &&
-             StringRef(user->getOpcodeName()) == "br";
+      return decision(sel) != nullptr;
     if (isa<ICmpInst>(i) && isa<SelectInst>(user) && fold(user))
       return true;
     if (!isa<ICmpInst>(i))
@@ -746,16 +780,17 @@ struct Emitter : Native {
     }
   }
   void condition(V value, unsigned id, bool invert = false) {
-    // A boolean select with a literal true arm short-circuits. Only
-    // evaluate the other predicate on the original false path.
-    if (auto *s = dyn_cast<SelectInst>(value); s && fold(s)) {
-      bool take = cast<ConstantInt>(s->getTrueValue())->isOne() != invert;
-      unsigned skip = take ? id : fresh();
-      condition(s->getCondition(), skip);
-      condition(s->getFalseValue(), id, invert);
-      if (!take)
-        bind(skip);
-      return;
+    if (auto *s = dyn_cast<SelectInst>(value)) {
+      if (auto *plan = decision(s)) {
+        ++decisions;
+        bool take = plan->result != invert;
+        unsigned skip = take ? id : fresh();
+        condition(s->getCondition(), skip, !plan->early);
+        condition(s->getOperand(plan->early ? 2 : 1), id, invert != plan->flip);
+        if (!take)
+          bind(skip);
+        return;
+      }
     }
     if (auto *c = dyn_cast<ICmpInst>(value); c && fold(c)) {
       ++fused;
@@ -1405,10 +1440,38 @@ struct Emitter : Native {
     for (auto [point, reg] : fixed)
       occupied[point] |=
           1u << (std::find(saved.begin(), saved.end(), reg) - saved.begin());
+    // Pair a header phi with its latch definition before a short-lived
+    // temporary gets the only register usable on both sides of the edge.
+    DenseMap<V, Range *> byValue;
+    DenseMap<V, Range *> mate;
+    if (!loops.info.empty()) {
+      byValue.reserve(ranges.size());
+      for (auto &iv : ranges)
+        byValue[iv.val] = &iv;
+      for (auto *loop : loops.info.getLoopsInPreorder()) {
+        auto *latch = loop->getLoopLatch();
+        if (!latch)
+          continue;
+        for (auto &phi : loop->getHeader()->phis()) {
+          auto *src =
+              dyn_cast<Instruction>(phi.getIncomingValueForBlock(latch));
+          if (!src || src == &phi || !loop->contains(src) ||
+              mate.contains(src) || mate.contains(&phi))
+            continue;
+          if (auto *other = byValue.lookup(src)) {
+            mate[&phi] = other;
+            mate[src] = byValue.lookup(&phi);
+          }
+        }
+      }
+    }
+    std::vector<Range *> marked(mate.empty() ? 0 : next);
     used = 0;
     std::vector<Range *> spills;
     for (auto *range : ranking) {
       auto &iv = *range;
+      if (slot.contains(iv.val))
+        continue;
       unsigned available = all;
       for (auto seg : iv.live) {
         for (int k = seg.start; k <= seg.end && available; k++)
@@ -1417,9 +1480,29 @@ struct Emitter : Native {
           break;
       }
       if (!available) {
+        if (auto *other = mate.lookup(iv.val))
+          mate.erase(other->val);
         spills.push_back(&iv);
         continue;
       }
+      Range *pair = mate.lookup(iv.val);
+      if (pair && !slot.contains(pair->val)) {
+        unsigned common = available;
+        for (auto seg : iv.live)
+          for (int k = seg.start; k <= seg.end; ++k)
+            marked[k] = range;
+        for (auto seg : pair->live) {
+          for (int k = seg.start; common && k <= seg.end; ++k)
+            common = marked[k] == range ? 0 : common & ~occupied[k];
+          if (!common)
+            break;
+        }
+        if (common)
+          available = common;
+        else
+          pair = nullptr;
+      } else
+        pair = nullptr;
       unsigned affinity = 0, backedge = 0;
       auto prefer = [&](V v) {
         auto it = slot.find(v);
@@ -1451,6 +1534,13 @@ struct Emitter : Native {
         for (int k = seg.start; k <= seg.end; k++)
           occupied[k] |= 1u << reg;
       slot[iv.val] = -1 - int(reg);
+      if (pair) {
+        for (auto seg : pair->live)
+          for (int k = seg.start; k <= seg.end; ++k)
+            occupied[k] |= 1u << reg;
+        slot[pair->val] = slot[iv.val];
+        ++coalesced;
+      }
       if (reg < callee)
         used = std::max(used, reg + 1);
     }
@@ -1694,7 +1784,9 @@ int main(int argc, char **argv) try {
         << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
-        << " spill ops, " << e.promoted << " promotions\n";
+        << " spill ops, " << e.promoted << " promotions, " << e.coalesced
+        << " coalesced, " << e.decisions << " decisions, " << e.loops.latches
+        << " latch tests, " << e.loops.sharedSteps << " shared steps\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

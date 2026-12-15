@@ -126,6 +126,69 @@ struct LoopRewrites {
     }
     return g;
   }
+  SmallVector<GetElementPtrInst *, 8> dead;
+  unsigned latches = 0, sharedSteps = 0;
+  // A taken backedge must imply the test in the generated induction
+  // proof. Restrict the rewrite to a unique entry and unique latch.
+  void adjustLatch(Loop &loop, BasicBlock *pre, BasicBlock *latch) {
+    if (!latch)
+      return;
+    auto *br = latch->getTerminator();
+    if (StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2 ||
+        br->getSuccessor(0) != loop.getHeader() ||
+        br->getSuccessor(1) == loop.getHeader())
+      return;
+    Value *guard = br->getOperand(0);
+    if (auto *sel = dyn_cast<SelectInst>(guard)) {
+      if (!sel->hasOneUse())
+        return;
+      auto zero = [](Value *v) {
+        auto *c = dyn_cast<ConstantInt>(v);
+        return c && c->isZero();
+      };
+      if (zero(sel->getFalseValue()))
+        guard = sel->getTrueValue();
+      else if (zero(sel->getTrueValue()))
+        guard = sel->getFalseValue();
+      else
+        return;
+    }
+    auto *cmp = dyn_cast<ICmpInst>(guard);
+    if (!cmp || !cmp->hasOneUse() || cmp->getParent() != latch)
+      return;
+    auto *iv = dyn_cast<PHINode>(cmp->getOperand(0));
+    auto *bound = dyn_cast<ConstantInt>(cmp->getOperand(1));
+    if (!iv || !bound || !iv->getType()->isIntegerTy(64) ||
+        iv->getParent() != loop.getHeader() || iv->getNumIncomingValues() != 2)
+      return;
+    auto *seed = dyn_cast<ConstantInt>(iv->getIncomingValueForBlock(pre));
+    auto *step = dyn_cast<BinaryOperator>(iv->getIncomingValueForBlock(latch));
+    if (!seed || !step || step->getParent() != latch ||
+        step->getOperand(0) != iv || !step->comesBefore(cmp))
+      return;
+    auto *amount = dyn_cast<ConstantInt>(step->getOperand(1));
+    if (!amount)
+      return;
+    for (auto rule : latchPlans) {
+      if (cmp->getPredicate() != rule.predicate ||
+          step->getOpcode() != rule.opcode ||
+          seed->getValue().getActiveBits() > rule.bits ||
+          bound->getValue().getActiveBits() > rule.bits ||
+          amount->getValue().getActiveBits() > rule.bits)
+        continue;
+      auto n = arithmetic(rule.adjust, bound->getZExtValue(),
+                          amount->getZExtValue());
+      // A previously unobserved final update must be wrapping even when
+      // the source marked a dead overflow as poison.
+      step->dropPoisonGeneratingFlags();
+      IRBuilder<NoFolder> b(cmp);
+      cmp->replaceAllUsesWith(
+          b.CreateICmp(rule.predicate, step, b.getInt64(n)));
+      cmp->eraseFromParent();
+      ++latches;
+      return;
+    }
+  }
   bool induction(GetElementPtrInst &g, Loop &loop, BasicBlock *pre,
                  BasicBlock *latch) {
     if (!latch || g.getNumIndices() != 1 ||
@@ -166,6 +229,20 @@ struct LoopRewrites {
       auto *next = back.CreateGEP(back.getInt8Ty(), ptr, back.getInt64(delta));
       ptr->addIncoming(start, pre);
       ptr->addIncoming(next, latch);
+      // Reuse the same proven address update for a latch access to
+      // base[step(iv)]. Avoid keeping a second base/index pair live.
+      for (auto *u : step->users()) {
+        auto *other = dyn_cast<GetElementPtrInst>(u);
+        if (other && other->getParent() == latch &&
+            other->getNumIndices() == 1 &&
+            other->getPointerOperand() == g.getPointerOperand() &&
+            other->getSourceElementType() == g.getSourceElementType() &&
+            !other->use_empty()) {
+          other->replaceAllUsesWith(next);
+          dead.push_back(other);
+          ++sharedSteps;
+        }
+      }
       g.replaceAllUsesWith(ptr);
       g.eraseFromParent();
       if (replaces) {
@@ -220,6 +297,10 @@ struct LoopRewrites {
         } else
           induction(*split(g, *loop, pre), *loop, pre, latch);
       }
+      for (auto *g : dead)
+        g->eraseFromParent();
+      dead.clear();
+      adjustLatch(*loop, pre, latch);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.
       if (clean)

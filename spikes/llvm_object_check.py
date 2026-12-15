@@ -375,6 +375,102 @@ DRIVER = DRIVER.replace(
 )
 
 
+# Both outcomes and operand orders of a short-circuit latch.
+for side in (0, 1):
+    for bit in (0, 1):
+        name = f"choice{side}{bit}"
+        arms = f"{bit}, i1 %b" if side == 0 else f"%b, i1 {bit}"
+        IR += f"""
+define i64 @{name}(i64 %x,i64 %y) {{
+entry:
+  %a = icmp ult i64 %x, %y
+  %b = icmp slt i64 %x, %y
+  %s = select i1 %a, i1 {arms}
+  br i1 %s, label %yes, label %no
+no:
+  ret i64 0
+yes:
+  ret i64 1
+}}
+"""
+        DRIVER = DRIVER.replace(
+            "    U base=(U)buf;",
+            f"""
+    extern U {name}(U,U);
+    if({name}(a,b)!=((a<b)=={1-side}?{bit}:(x<y)))return 15;
+    U base=(U)buf;""",
+        )
+
+IR += """
+define i64 @advance(ptr %p, i64 %x) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry], [%next,%loop]
+  %prev = phi i64 [%x,%entry], [%result,%loop]
+  %addr = getelementptr i64, ptr %p, i64 %i
+  %a = load i64, ptr %addr
+  %adj = getelementptr i64, ptr %addr, i64 1
+  %b = load i64, ptr %adj
+  %next = add i64 %i, 2
+  %end = getelementptr i64, ptr %p, i64 %next
+  %c = load i64, ptr %end
+  %ab = add i64 %a, %b
+  %abc = add i64 %ab, %c
+  %result = add i64 %prev, %abc
+  %ok = icmp ne i64 %a, 0
+  %limit = icmp ult i64 %i, 4
+  %more = select i1 %ok, i1 %limit, i1 false
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i64 %result
+}
+"""
+DRIVER = DRIVER.replace(
+    "    U base=(U)buf;",
+    """
+    extern U advance(U*,U);
+    U values[]={a,b,11,12,13,14,15};
+    if(advance(values,b)!=b+a+b+11+(a?11+12+13+13+14+15:0))return 16;
+    values[0]=0;
+    if(advance(values,b)!=b+b+11)return 17;
+    U base=(U)buf;""",
+)
+# Unsigned comparisons that would be wrong after an unchecked wrap,
+# plus exact equality and inequality across the modular boundary.
+for j, (pred, op, seed, step, bound, want) in enumerate(
+    (
+        ("ult", "add", -1, 1, 1, 0),
+        ("ule", "add", 0, 2, 4, 8),
+        ("ult", "add", 0, 2, 4, 6),
+        ("eq", "add", -1, 1, -1, 1),
+        ("ne", "add", -1, 1, 0, 1),
+        ("eq", "sub", 0, 1, 0, -2),
+        ("ne", "sub", 0, 1, -1, -2),
+    )
+):
+    IR += f"""
+define i64 @boundary{j}() {{
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [{seed},%entry], [%next,%loop]
+  %next = {op} i64 %i, {step}
+  %more = icmp {pred} i64 %i, {bound}
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i64 %next
+}}
+"""
+    DRIVER = DRIVER.replace(
+        "    U base=(U)buf;",
+        f"""
+    extern U boundary{j}(void);
+    if(boundary{j}()!=(U)({want}))return 18;
+    U base=(U)buf;""",
+    )
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -402,6 +498,10 @@ def check(cpu, root):
                 "invariant loads",
                 "split bases",
                 "shared bases",
+                "coalesced",
+                "decisions",
+                "latch tests",
+                "shared steps",
                 "narrow stores",
             ):
                 assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr

@@ -2077,3 +2077,92 @@ The default RV64 QEMU LZ4 run regressed by 3.08×. Repeating the
 at 0, 1,024, 2,048 and 3,072 bytes gave 224, 909, 635 and 355 µs
 for R39 and 585, 411, 497 and 707 µs for R40. The ordering reversed
 twice. Hardware measurements are needed to judge the target impact.
+
+## R41 loop tests and register pairs
+
+Repeat the [R39 command](#r39-memory-operands) with `--previous build/llvm-object40`
+from R40 (`72eb1c3`). The [offline generator](../../docs/LLVM.md#decompose-loop-tests)
+found four branch plans and six counter test rules. The compiler decides
+which values can share registers using live segments. No rule refers to
+a codec or function name.
+
+### What changed inside the loop?
+
+In `longest_match`, the old latch tested a counter against 250 after
+computing its next value. R41 compares the updated counter against
+258. It uses the same updated pointer for the next byte access and
+the next iteration. The byte comparison can branch straight to the
+exit. The backedge needs no copies in this inner loop.
+
+Following the [R40 tracing protocol](#which-instructions-executed),
+the busiest backward jumps were taken 277,532 times in zlib and 8,156
+times in LZ4 for each build. Counts below cover the same kind of address
+interval as in R40. They come from x86-64 QEMU traces. Timing uses
+separate runs.
+
+| Region | Build | Instructions | Stack accesses | Register copies | Taken jumps |
+|---|---|---:|---:|---:|---:|
+| longest_match | R40 | 23,357,110 | 1,881,062 | 3,962,394 | 1,222,714 |
+| longest_match | R41 | 18,031,804 | 1,344,230 | 1,422,218 | 945,522 |
+| longest_match | Clang | 14,582,564 | 125,784 | 586,068 | 1,026,336 |
+| LZ4 scan | R40 and R41 | 87,564 | 8,156 | 0 | 11,696 |
+| LZ4 scan | Clang | 94,648 | 0 | 0 | 11,698 |
+
+The zlib region executed 23% fewer instructions. Across the entire
+LZ4 compressor register copies fell from 203,160 to 175,578, but stack
+accesses rose from 83,730 to 88,554.
+
+### R41 paired results
+
+Each pair of text sizes lists LZ4 then zlib. Compilation ran on x86-64
+for all targets. QEMU only ran the resulting cross-target executables.
+
+| Target | R40 batch ms | R41 batch ms | R40 text bytes | R41 text bytes | Clang text bytes |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 102.9 | 63.1 | 106,195 / 110,749 | 103,539 / 108,146 | 74,920 / 54,718 |
+| AArch64 | 62.6 | 52.9 | 85,688 / 92,652 | 83,800 / 90,752 | 58,428 / 51,696 |
+| RV64 | 64.6 | 71.9 | 129,780 / 116,048 | 128,388 / 114,660 | 63,068 / 38,612 |
+
+Median µs per round trip follow. Smaller ratios are faster.
+
+| Target | Codec | R40 | R41 | Clang | R41 / R40 | R41 / Clang |
+|---|---|---:|---:|---:|---:|---:|
+| x86-64 | lz4 | 59.344 | 56.062 | 45.406 | 0.945× | 1.235× |
+| x86-64 | zlib | 1564.438 | 1403.859 | 1231.875 | 0.897× | 1.14× |
+| AArch64 (QEMU) | lz4 | 557.625 | 555.375 | 346.625 | 0.996× | 1.602× |
+| AArch64 (QEMU) | zlib | 8490.25 | 8312.625 | 7501.375 | 0.979× | 1.108× |
+| RV64 (QEMU) | lz4 | 638.875 | 815.375 | 437.5 | 1.276× | 1.864× |
+| RV64 (QEMU) | zlib | 6078.625 | 9662.0 | 4426.75 | 1.59× | 2.183× |
+
+Both compilers reproduced their 42 individual objects byte for byte
+and matched Clang's upstream output and serialized streams. All six
+text sizes shrank. All R41 batches met 100 ms. These are host timings
+including file I/O, startup and verification. The unusually slow R40
+x86-64 batch in this run makes the change in compilation speed uncertain.
+
+Across 14 modules, R41 jointly allocated 787, 349 and 345 loop-carried
+pairs in target order. These totals include pairs that R40 could
+already have coalesced. The emitter applied 102, 83 and 74 Boolean
+branch plans. Each target reused two updated addresses and rewrote
+two loop tests.
+
+### Pinned native follow-up
+
+Repeat the [R40 longer run](#longer-native-run-and-layout-sensitivity)
+on CPU 2. Medians below cover nine trials of 256 round trips in µs.
+The pinned executables use filename link order, which also changes
+placement relative to the short benchmark.
+
+| Codec | R40 | R41 | Clang | R41 / Clang |
+|---|---:|---:|---:|---:|
+| LZ4 | 61.211 | 58.008 | 41.938 | 1.383× |
+| zlib | 1,510.926 | 1,404.270 | 1,226.383 | 1.145× |
+
+Native LZ4 took 5.2% less time and zlib took 7.1% less. Neither reached
+1.10× Clang. Both short and long runs agreed on the direction.
+
+RV64 QEMU regressed on both codecs in the standard run. In the
+[R36 layout experiment](#rv64-layout-sensitivity) with 32 rounds per
+prefix, R41 LZ4 was faster at 0 bytes and slower at 1,024, 2,048 and
+3,072 bytes. R41 zlib was slower at the first two placements and faster
+at the last two. These measurements leave hardware performance open.

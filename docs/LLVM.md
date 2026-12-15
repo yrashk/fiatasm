@@ -207,7 +207,7 @@ general lowering for poison, custom calling conventions, exception
 handling, TLS, volatile or atomic memory, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
-The [codec benchmark](../benchmarks/meaning/README.md#r40-loop-allocation-and-layout)
+The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
 
 ## Discover strength reductions
@@ -339,6 +339,43 @@ conditions for fallthrough, omits edge copies when the locations agree
 and moves remaining taken-edge copies out of line. x86-64 loop headers
 start on 16-byte boundaries. This is a static heuristic. The compiler
 does not consume profiles or recognize codec names.
+
+## Decompose loop tests
+
+`tools/llvm_strength.py` reads the LLVM select, comparison and arithmetic
+meanings. It searches a fixed grammar offline. The ELF compiler uses
+the resulting tables in `tools/llvm_strength.h` without running Z3.
+
+* For a Boolean select with one literal arm, enumerate the first test,
+  its immediate outcome and the polarity of the remaining predicate.
+  Preserve the guard order so an unchosen poison value cannot control
+  the branch. The emitter counts single-use inputs that delayed
+  comparisons would keep live and temporaries they remove. If the
+  count grows across a gap before the branch, keep the ordinary select.
+* For a two-input i64 loop counter, try comparing its next value
+  against a transformed constant. Search for an invariant containing
+  the initial value. For each candidate, prove that the old and new tests
+  agree throughout the range and that a true test preserves the range.
+  A taken backedge must imply the test. The compiler requires a unique
+  preheader and latch, a constant seed, step and limit, and the update
+  before the comparison. Drop overflow flags on the now observable
+  final update. Equality and inequality support full-width add and
+  subtract. The discovered unsigned less-than and less-or-equal forms
+  accept addition when all three constants fit 62 unsigned bits.
+* Reuse a pointer recurrence for a latch access indexed by that same
+  counter update. The base, element type and single index must agree.
+
+The allocator tries to give a loop-header phi and its incoming latch
+definition the same register. It checks every live segment for overlap
+and intersects the available register masks, including call and fixed
+register exclusions. If this fails, allocate independently and retain
+the edge copies. The reported coalescing count measures pairs assigned
+together. R40 already eliminated some copies by preference alone.
+
+The proofs cover local value identities within these guards. Execution
+tests check the compiler's matching, allocation and target encodings.
+The [R41 measurements](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
+show where this matters on the codecs.
 
 ## Regenerate and test
 
