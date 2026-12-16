@@ -4586,3 +4586,63 @@ Each repeated build matched its backend's reference object byte for
 byte. All three targets matched the SQL reference with ordinary and
 skewed branch profiles. Narrow extension elimination applies to every
 target. The new memory forms and two-step index folds apply to x86-64.
+
+## R74 SQLite allocation controls
+
+Run on Linux x86-64 with LLVM 23, LLD, Valgrind and Python Capstone 5.
+Use the SQLite amalgamation directory and the Clang profile runtime
+archive from the training setup.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-allocation
+python3 benchmarks/meaning/sqlite.py "$SQLITE" --standalone --cpus x86_64 \
+  --train "$PROFILE_RUNTIME" --allocation-study
+```
+
+The harness ranks functions common to both traces by Fiat's exclusive
+Callgrind instruction count. It decodes executed PCs to avoid counting
+inline data and checks the instrumented Fiat object byte for byte
+against production. All variants must match Clang's SQL output and
+integrity check. The PBQP variants change assignment only in the ten
+selected functions. Frequency ranking applies throughout the profiled
+module. See [the cost model](../../docs/LLVM.md#compare-register-assignments).
+
+SQLite 3.46.1, one held-out database, summed over those ten functions.
+Copies count 64-bit register MOVs. Spill moves count plain 64-bit MOVs
+to or from a fixed RSP offset inside Fiat's private spill area. Clang
+doesn't supply that frame map.
+
+| Backend | Instructions | Spill moves | Copies | LEA |
+|---|---:|---:|---:|---:|
+| Fiat R73 | 53,672,259 | 10,009,926 | 6,821,900 | 4,907,789 |
+| PBQP | 57,639,430 | 8,798,724 | 11,627,900 | 4,895,242 |
+| PBQP with phi affinity | 52,916,481 | 8,800,108 | 6,934,677 | 4,895,692 |
+| Fiat frequency | 52,388,470 | 8,495,189 | 6,862,706 | 4,879,220 |
+| Profiled Clang | 32,183,218 | — | 1,867,516 | 1,470,532 |
+
+The idealized column in the report deletes every counted spill move
+at zero cost. That leaves 43,662,333 instructions, 1.36× Clang.
+It removes 10.4% of the full trace (95,878,275 instructions).
+The remaining 986,103 accesses to spill slots include folded operands.
+LEAs can implement arithmetic as well as addresses. These counts alone
+cannot establish which computations are redundant or predict cycles.
+
+Two native runs each rotated the five binaries through 45 trials of
+12 databases. Numbers below are median paired time ratios to R73.
+The last column gives one integrated run's backend time on identical
+trained bitcode, excluding training, linking and tracing.
+
+| Backend | First run | Repeat | Backend ms |
+|---|---:|---:|---:|
+| Fiat R73 | 1.000 | 1.000 | 965 |
+| PBQP | 1.037 | 0.982 | 5,017 |
+| PBQP with phi affinity | 1.017 | 1.030 | 4,833 |
+| Fiat frequency | 1.003 | 0.987 | 857 |
+| Profiled Clang | 0.716 | 0.694 | 11,147 |
+
+The interquartile range of each experimental ratio included 1 in both
+runs. Fiat took 1.40× and 1.44× Clang's time. Charging for transfers at
+joins saved 4.69 million copies over plain PBQP with almost identical
+spill counts. Fiat's existing join preferences already avoided most of
+those copies. The next question is where the remaining 4.95 million
+extra copies originate, especially at fixed operands and call boundaries.

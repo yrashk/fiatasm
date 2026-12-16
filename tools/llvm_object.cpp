@@ -60,6 +60,9 @@ static string symbol(const GlobalValue *g) {
           "unsupported symbol");
   return n;
 }
+#ifdef FIAT_PBQP_BENCH
+#include "../benchmarks/meaning/sqlite_pbqp.h"
+#endif
 #include "llvm_native.h"
 namespace {
 enum class Field { Zero, One, Literal, Negative, Power };
@@ -2338,6 +2341,10 @@ struct Emitter : Native {
       // access. Cap the length penalty for shared bases too.
       if (iv.val->getType()->isPointerTy() && !iv.val->hasOneUse())
         span = std::min(span, 32u);
+#ifdef FIAT_PBQP_BENCH
+      if (!heat.empty() && std::getenv("FIAT_BENCH_FREQUENCY"))
+        span = 0;
+#endif
       iv.priority = weight * 1024 / (3 + span);
       // Every iteration executes the dispatch before just one of its
       // cases. Give header computations credit for that fan-out. Phis
@@ -2423,6 +2430,13 @@ struct Emitter : Native {
     std::vector<Range *> marked(mate.empty() ? 0 : next);
     used = 0;
     std::vector<Range *> spills;
+#ifdef FIAT_PBQP_BENCH
+    if (x && allocation_bench::selected(f)) {
+      allocation_bench::color(f, ranges, occupied, all, callee, used, slot,
+                              spills, edgeHeat);
+      ranking.clear();
+    }
+#endif
     for (auto *range : ranking) {
       auto &iv = *range;
       if (slot.contains(iv.val))
@@ -3101,6 +3115,9 @@ struct Emitter : Native {
         }
       }
     }
+#ifdef FIAT_PBQP_BENCH
+    errs() << "frame " << f.getName() << " " << bytes << " " << bytes + 8 * until.size() << "\n";
+#endif
     bytes += 8 * until.size();
     saveBase = bytes;
     if (!x)

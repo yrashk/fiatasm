@@ -506,6 +506,10 @@ LLVM_CONFIG ?= llvm-config
 build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_compact.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
+# Optional x86-64 allocation experiment. Only this binary links CodeGen.
+build/llvm-allocation: tools/llvm_object.cpp benchmarks/meaning/sqlite_pbqp.h build/llvm-object
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include -DFIAT_PBQP_BENCH $< \
+	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis native codegen) -o $@
 .PHONY: llvm-object-check
 llvm-object-check: build/llvm-object
 	python3 spikes/llvm_object_check.py

@@ -218,6 +218,11 @@ def bench(opts, cpu, root):
             not result.startswith(b"4096|8390656|row-00001|row-04096\n")):
         raise ValueError(f"{cpu}: SQL output or integrity mismatch")
     print(cpu, "matched", hashlib.sha256(result).hexdigest(), flush=True)
+    if opts.allocation_study:
+        from sqlite_allocation import study
+
+        for label in study(root, cc, opts.source, result):
+            outputs[label] = result
     if opts.cachegrind:
         for label in links:
             cache_profile(root / label, result)
@@ -235,6 +240,8 @@ def bench(opts, cpu, root):
         trials, repeats = (22, 24) if opts.standalone else (12, 12)
         if opts.baseline:
             trials = 24
+        if opts.allocation_study:
+            trials, repeats = 45, 12
         for i in range(trials):
             offset = i % len(labels)
             for k in labels[offset:] + labels[:offset]:
@@ -245,6 +252,11 @@ def bench(opts, cpu, root):
                     raise ValueError(f"{k}: repeated SQL output mismatch")
         print(cpu, "median ms/database", {k: round(median(v), 3) for k, v in samples.items()}, flush=True)
 
+        if opts.allocation_study:
+            for label in labels:
+                for ref in ("standalone", "unsplit"):
+                    ratios = [a / b for a, b in zip(samples[label], samples[ref])]
+                    print(label, "/", ref, [round(v, 4) for v in quantiles(ratios)])
         if opts.baseline:
             for ref in ("baseline", "unsplit"):
                 ratios = [a / b for a, b in zip(samples["standalone"], samples[ref])]
@@ -269,7 +281,11 @@ if __name__ == "__main__":
                         help="simulate instruction caches for native x86-64 executables")
     parser.add_argument("--swaps", type=Path, metavar="CSV",
                         help="measure native x86-64 function substitutions and save raw trials")
+    parser.add_argument("--allocation-study", action="store_true",
+                        help="profile Fiat and experimental PBQP controls on trained SQLite")
     args = parser.parse_args()
+    if args.allocation_study and not args.train:
+        parser.error("--allocation-study requires --train")
     if (args.swaps or args.cachegrind or args.train) and (
             not args.standalone or list(args.cpus) != ["x86_64"] or platform.machine() != "x86_64"):
         parser.error("profiling requires --standalone --cpus x86_64 on x86-64")

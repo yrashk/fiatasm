@@ -1402,6 +1402,29 @@ remain subject to execution tests. The object report counts these
 choices as `signed loads`, `signed spills`, `memory masks`, `clean results`
 and `composed indices`.
 
+## Compare register assignments
+
+The [SQLite allocation study](../benchmarks/meaning/README.md#r74-sqlite-allocation-controls)
+uses a separate executable, `build/llvm-allocation`. The usual
+`build/llvm-object` uses Fiat's register allocator and emitter. Its LLVM
+dependencies for bitcode input and analysis stay the same.
+
+The experiment substitutes LLVM 23's PBQP solver for the greedy
+assignment step in ten functions. Fiat supplies the ranges, fixed
+registers, call restrictions and spill priorities. Each node can spill or
+take a register free throughout its live segments. Overlapping ranges
+pay infinite cost for sharing a register. The affinity variant adds
+128 times the sum of (1 + edge heat) for each phi pair assigned different
+registers or spilled, skipping pairs with a hard conflict edge. The
+adapter checks the solution against occupied registers before Fiat
+assigns spill slots and emits code. This tests a particular cost model
+on Fiat's ranges. Clang's own backend can also change the ranges and
+instructions.
+
+A separate Fiat-only control drops the live span penalty in functions
+with profile data. It retains the header bonuses and join preferences.
+Neither experimental path is compiled into the usual tool.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

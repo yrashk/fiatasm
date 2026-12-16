@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R74 allocator controls](docs/LLVM.md#compare-register-assignments) (#150)
+found that ranking by use frequency saved 1.51 million spill moves
+in ten SQLite functions. [Native trials](benchmarks/meaning/README.md#r74-sqlite-allocation-controls)
+showed no repeatable speedup. Production keeps the R73 allocator.
+
 [R73 memory operand selection](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150)
 reduced SQLite interpreter instructions by 4.4% and module text by
 1.9%. The [native trials](benchmarks/meaning/README.md#r73-memory-operands-and-narrow-results)

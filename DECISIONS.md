@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Keep allocator substitutions in a separate benchmark](docs/LLVM.md#compare-register-assignments) (#150). Cutting spills increased copies at joins. Charging for those copies recovered most of the extra moves, but neither that change nor frequency ranking consistently improved SQLite runtime. Revisit the ranking if native trials show a repeatable gain within the compile budget.
+
 - 2026-12-16. [Preserve read width and placement when folding memory operands](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150). Value equality over a total byte array cannot exclude a fault on an extra byte. Check the read width separately. Emit a signed load at the original read and share its result with the cast. Delay a mask test only through an adjacent single-use chain.
 
 - 2026-12-16. [Share the homes of forwarded dispatch state](docs/LLVM.md#share-dispatch-loop-state) (#150). SQLite and Clang both use a single main opcode jump. Duplicating Fiat's dispatch reduced simulated indirect misses but increased simulated instruction misses. Native results did not justify the extra code. Reconsider duplication if hardware profiles show a repeatable gain over shared homes alone.
