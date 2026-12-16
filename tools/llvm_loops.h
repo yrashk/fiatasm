@@ -489,6 +489,164 @@ struct LoopRewrites {
     }
   }
 
+  unsigned scheduled = 0, pressureWins = 0;
+  static constexpr unsigned windowLimit = 16;
+  // Compare source order with two stable topological orders. Keep all
+  // operands, flags and users. Simple loads keep their relative order.
+  static IssueCost timing(Instruction &i) {
+    if (auto *l = dyn_cast<LoadInst>(&i))
+      return l->isSimple() ? IssueCost{loadCost, 1} : IssueCost{};
+    if (isa<GetElementPtrInst>(i))
+      return {simpleAddressCost, 1};
+    if (isa<ZExtInst, SExtInst, TruncInst>(i))
+      return {aluCost, 1};
+    if (i.isShift() && !isa<ConstantInt>(i.getOperand(1)))
+      return {};
+    return issueCost(i.getOpcode());
+  }
+
+  void schedule(ArrayRef<Instruction *> ops) {
+    unsigned n = ops.size();
+    if (n < 5)
+      return;
+    struct Node {
+      unsigned deps, users, height, prior, uses;
+      IssueCost cost;
+      bool escapes;
+    } node[windowLimit]{};
+    unsigned loads = 0;
+    for (unsigned i = 0; i < n; ++i) {
+      node[i].cost = timing(*ops[i]);
+      if (isa<LoadInst>(ops[i])) {
+        node[i].prior = loads;
+        loads |= 1u << i;
+      }
+      for (unsigned j = 0; j < i; ++j)
+        if (auto uses = llvm::count(ops[i]->operands(), ops[j])) {
+          node[j].uses += uses;
+          node[i].deps |= 1u << j;
+          node[j].users |= 1u << i;
+        }
+    }
+    for (unsigned i = n; i--;) {
+      node[i].height += node[i].cost.latency;
+      node[i].escapes = !ops[i]->hasNUses(node[i].uses);
+      for (unsigned j = 0; j < i; ++j)
+        if (node[i].deps & (1u << j))
+          node[j].height = std::max(node[j].height, node[i].height);
+    }
+    struct Plan {
+      unsigned order[windowLimit], peak, finish;
+    };
+    enum Order { Source, Critical, Pressure };
+    auto plan = [&](Order mode) {
+      Plan p{};
+      unsigned done = 0, live = 0, work = 0, multiplier = 0;
+      unsigned ready[windowLimit]{}, loadPort[2]{};
+      for (unsigned k = 0; k < n; ++k) {
+        std::pair<unsigned, unsigned> best{};
+        unsigned pick = k, after = 0;
+        for (unsigned i = 0; i < n; ++i) {
+          unsigned bit = 1u << i;
+          if ((done & bit) || ((node[i].deps | node[i].prior) & ~done))
+            continue;
+          unsigned next = live | bit;
+          for (unsigned d = node[i].deps; d; d &= d - 1) {
+            unsigned j = std::countr_zero(d);
+            if (!node[j].escapes && !(node[j].users & ~(done | bit)))
+              next &= ~(1u << j);
+          }
+          unsigned room = windowLimit - std::popcount(next);
+          auto rank = mode == Pressure ? std::pair{room, node[i].height}
+                                       : std::pair{node[i].height, room};
+          if (rank > best) {
+            best = rank;
+            pick = i;
+            after = next;
+          }
+          if (mode == Source)
+            break;
+        }
+        p.order[k] = pick;
+        done |= 1u << pick;
+        live = after;
+        p.peak = std::max(p.peak, unsigned(std::popcount(live)));
+        // Estimate earliest completion with four-wide dispatch and
+        // one pipelined integer multiplier. Independent work may issue
+        // while earlier operations wait for their inputs.
+        auto &op = node[pick];
+        unsigned start = std::max(work / 4, ready[pick]);
+        if (ops[pick]->getOpcode() == Instruction::Mul) {
+          start = std::max(start, multiplier);
+          multiplier = start + 1;
+        }
+        if (isa<LoadInst>(ops[pick])) {
+          auto &port = loadPort[loadPort[0] <= loadPort[1] ? 0 : 1];
+          start = std::max(start, port);
+          port = start + 1;
+        }
+        work += op.cost.uops;
+        unsigned end = start + op.cost.latency;
+        p.finish = std::max(p.finish, end);
+        for (unsigned u = op.users; u; u &= u - 1) {
+          auto &t = ready[std::countr_zero(u)];
+          t = std::max(t, end);
+        }
+      }
+      return p;
+    };
+    // Keep adjacent load/consumer pairs available to the memory
+    // operand selector, including pairs straddling the window.
+    auto preserves = [&](const Plan &p) {
+      if (!loads && !isa_and_nonnull<LoadInst>(ops.front()->getPrevNode()))
+        return true;
+      for (unsigned k = 0; k < n; ++k) {
+        unsigned i = p.order[k];
+        auto *prev = ops[i]->getPrevNode();
+        if (isa_and_nonnull<LoadInst>(prev) &&
+            (isa<LoadInst>(ops[i]) ||
+             llvm::is_contained(ops[i]->operands(), prev)) &&
+            (k ? p.order[k - 1] + 1 != i : i != 0))
+          return false;
+      }
+      return !isa<LoadInst>(ops.back()) || p.order[n - 1] == n - 1;
+    };
+    Plan source = plan(Source), best = source;
+    for (Order mode : {Critical, Pressure}) {
+      Plan candidate = plan(mode);
+      if (candidate.peak <= source.peak && candidate.finish <= source.finish &&
+          std::tie(candidate.finish, candidate.peak) <
+              std::tie(best.finish, best.peak) &&
+          preserves(candidate))
+        best = candidate;
+    }
+    if (best.peak == source.peak && best.finish == source.finish)
+      return;
+    auto *stop = ops.back()->getNextNode();
+    for (unsigned i = 0; i < n; ++i)
+      ops[best.order[i]]->moveBefore(*stop->getParent(), stop->getIterator());
+    ++scheduled;
+    pressureWins += best.peak < source.peak;
+  }
+
+  void scheduleLoop(Loop &loop) {
+    for (auto *bb : loop.blocks()) {
+      SmallVector<Instruction *, windowLimit> window;
+      for (auto &i : *bb) {
+        if (!timing(i).latency) {
+          schedule(window);
+          window.clear();
+          continue;
+        }
+        if (window.size() == windowLimit) {
+          schedule(window);
+          window.clear();
+        }
+        window.push_back(&i);
+      }
+    }
+  }
+
   void optimize(Function &f, unsigned regs, bool pairSchedule) {
     info.releaseMemory();
     bool hasPhi = false;
@@ -544,6 +702,8 @@ struct LoopRewrites {
       if (latch && pairSchedule && !splitState)
         for (auto &phi : loop->getHeader()->phis())
           shorten(phi, latch);
+      if (pairSchedule && !splitState && loop->isInnermost())
+        scheduleLoop(*loop);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.
       if (clean)

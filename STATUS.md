@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R52 loop scheduling](docs/LLVM.md#schedule-integer-operations-inside-loops) (#150) compares dependency and pressure priorities before x86-64 allocation. Six windows changed across three codec functions. The [measurements](benchmarks/meaning/README.md#r52-loop-scheduling) include a dictionary and stored-block driver.
+
 [R51 synchronized pointer advances](docs/LLVM.md#share-synchronized-pointer-advances) (#150) shares one update across two input streams on x86-64 and AArch64. Guard-page tests exercise early exits on all three targets. The [codec report](benchmarks/meaning/README.md#r51-synchronized-pointer-advances) separates the LZ4 loop trace from native timings.
 
 [R50 loop decomposition](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) discovers two to four interacting values in a single-block loop from generated arithmetic laws. It replaces R49's fixed shapes. The [timings](benchmarks/meaning/README.md#r50-loop-decomposition-grammar) include compression and decompression separately.

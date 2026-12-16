@@ -416,6 +416,38 @@ The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
 show how to distinguish a shorter dependency chain from a drop in
 total instructions.
 
+### Schedule integer operations inside loops
+
+On x86-64 the object backend compares three instruction orders before
+allocation. One keeps the input order. One starts the longest remaining
+dependency chain first. One first frees as many local results as it can.
+Each alternative uses the other priority to break ties, then source
+order. The scheduler visits innermost loops with a preheader and skips
+loops already split into coupled accumulators.
+
+Each window contains 5 to 16 instructions in one basic block. Integer
+arithmetic with a known cost, immediate shifts, casts, address calculations
+and simple loads can enter a window. All other operations end it. The
+scheduler keeps every SSA dependency and the order of all loads. It
+preserves adjacent loads and adjacent load/consumer pairs so the emitter
+can still fold a memory operand. Stores, volatile accesses, calls and
+branches stay in place. The pass changes only instruction order.
+
+`tools/llvm_strength.py` reads representative x86-64 latency and micro-op
+counts from `@cost`. The model assumes four micro-ops dispatched per
+cycle, two load ports and one pipelined integer multiplier. It estimates
+the earliest completion of each operation from dispatch, operand
+readiness and resource availability. It counts live results produced
+inside the window, keeping any result with outside users live through
+the end. This estimate omits incoming pressure, cache misses, competing
+work outside the window and allocation decisions.
+
+A candidate must improve estimated completion or peak live results
+without worsening either. Earlier completion wins, then lower peak.
+Source order wins an exact tie. The object log reports changed windows
+and how many lowered the estimated peak. AArch64 and RV64 keep the
+original order because the resource assumptions are specific to x86-64.
+
 ### Share synchronized pointer advances
 
 Consider a scan that reads two pointers, exits on mismatch and advances

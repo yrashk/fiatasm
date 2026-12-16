@@ -484,6 +484,18 @@ def feedback_forms():
 
     lib = dag.means.Lib("lib/llvm.fi")
     native = dag.means.Lib("lib/x64.fi")
+    # Cost representatives for the local x86 integer scheduler.
+    print("struct IssueCost { unsigned latency, uops; };")
+    print("static constexpr IssueCost issueCost(unsigned opcode) {")
+    print("  switch (opcode) {")
+    for name in ("Add", "Sub", "Mul", "And", "Or", "Xor", "Shl", "LShr", "AShr"):
+        mnemonic = {"Mul": "imul", "LShr": "shr", "AShr": "sar"}.get(name, name.lower())
+        arg = "3" if mnemonic in ("shl", "shr", "sar") else "rax"
+        latency, work = cost(native, f"{mnemonic} rbx, {arg}")
+        print(f"  case Instruction::{name}: return {{{latency}, {work}}};")
+    print("  default: return {};")
+    print("  }")
+    print("}")
     print("static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {")
     print("  switch (opcode) {")
     for name in ("add", "sub", "mul", "and", "or", "xor"):

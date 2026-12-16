@@ -954,6 +954,42 @@ DRIVER = DRIVER.replace(
     }""",
 )
 
+# The product starts behind four independent instructions. Its second
+# operand is produced locally and must stay ahead of the second multiply.
+SCHEDULE = """
+define i64 @schedule(i64 %a, i64 %b) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %v = phi i64 [%a, %entry], [%out, %loop]
+  %u = xor i64 %v, %b
+  %s = add i64 %u, %i
+  %r = or i64 %s, %b
+  %t = sub i64 %r, %a
+  %p = mul i64 %v, %a
+  %q = mul i64 %p, %u
+  %out = xor i64 %t, %q
+  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, 9
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i64 %out
+}
+"""
+# A late load supplies the loop test. Pulling it earlier would break
+# the load/compare fold. Keep the original order for this variant.
+SCHEDULE += SCHEDULE.replace("@schedule(", "@sentinel(ptr %base, ").replace(
+    "%again = icmp ult i64 %next, 9",
+    """%ptr = getelementptr i8, ptr %base, i64 %i
+  %flag = load i8, ptr %ptr
+  %again = icmp ne i8 %flag, 0""",
+)
+IR += SCHEDULE
+DRIVER = DRIVER.replace(
+    "int main(void) {",
+    "extern U schedule(U,U), sentinel(unsigned char*,U,U);\nint main(void) {",
+)
 IR += FEEDBACK
 DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
 DRIVER = DRIVER.replace(
@@ -961,6 +997,13 @@ DRIVER = DRIVER.replace(
     """U got=0, n=i%3;
     {
       U a=x,b=y,c=a*b,d=a^b,s=a,p=b,q=c,r=d,mid=0,t=0;
+      U v=a;
+      for(U j=0;j<9;j++) {
+        U u=v^b;
+        v=(((u+j)|b)-a)^(v*a*u);
+      }
+      unsigned char flags[9]={1,1,1,1,1,1,1,1,0};
+      if(schedule(a,b)!=v || sentinel(flags,a,b)!=v)return 106;
       unsigned h=17;
       for(int j=0;j<7;j++) {
         s+=a+b+c+d;
@@ -1228,6 +1271,15 @@ def check(cpu, root):
     # The mixed q/t graph in feedback fits the larger register files.
     blocks, skips = (7, 2) if cpu == "x86_64" else (8, 1)
     assert f" {blocks} coupled blocks, {skips} pressure skips," in sample.stderr, sample.stderr
+    sp.run(["llvm-as", "-o", root / "schedule.bc"], input=header + SCHEDULE, text=True, check=True)
+    sample = sp.run(
+        ["build/llvm-object", "tools/llvm_covers.json", root / "schedule.bc", root / "schedule.o"],
+        stderr=sp.PIPE, text=True, check=True,
+    )
+    expected = 1 if cpu == "x86_64" else 0
+    assert f" {expected} scheduled windows," in sample.stderr, sample.stderr
+    if cpu == "x86_64":
+        assert " 1 memory compares," in sample.stderr, sample.stderr
     sp.run(["llvm-as", "-o", root / "streams.bc"], input=header + STREAMS, text=True, check=True)
     sample = sp.run(
         ["build/llvm-object", "tools/llvm_covers.json", root / "streams.bc", root / "streams.o"],

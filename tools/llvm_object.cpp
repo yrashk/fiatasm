@@ -2,6 +2,7 @@
 // selects integer recipes. Native writes register forms and ELF relocations.
 #include "fiat/dag.h"
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <future>
 #include <llvm/ADT/DenseSet.h>
@@ -26,6 +27,7 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 using namespace llvm;
@@ -2889,7 +2891,8 @@ int main(int argc, char **argv) try {
         << " recurrences, " << e.loops.pairs << " feedback pairs, "
         << e.sharedStreams << " shared streams, " << e.loops.coupled
         << " coupled blocks, " << e.loops.congested
-        << " pressure skips, " << e.loops.shared << " shared loads, "
+        << " pressure skips, " << e.loops.scheduled << " scheduled windows, "
+        << e.loops.pressureWins << " lower peaks, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.sharedBases << " shared bases, " << e.loops.splitBases

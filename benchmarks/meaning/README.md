@@ -3090,3 +3090,88 @@ The direction reversed for both LZ4 phases in the longer run.
 Even the identical zlib objects produced widely different timings.
 The instruction saving is visible in the scan, but these measurements
 do not establish a repeatable native speedup.
+
+## R52 loop scheduling
+
+Repeat the [R45 codec command](#r45-scalar-code-generation-and-bzip2)
+with R51 (`9a79ea4`) as `--previous build/llvm-object51`. The
+[scheduler](../../docs/LLVM.md#schedule-integer-operations-inside-loops)
+uses x86-64 costs. AArch64 and RV64 serve as controls.
+
+### Schedule selection
+
+Arithmetic-only windows changed none of the twelve x86-64 library
+objects. Including simple loads, address arithmetic and casts changed
+21 windows. That experiment lost 35 folded loads and added 320 bytes
+to CRC-32. The final version models two load ports and preserves
+adjacent load pairs and their immediate consumers. It retains all 182
+folded arithmetic loads and all 32 synchronized pointer pairs.
+
+Comparing disassembled function bytes found just three changes.
+
+- Four windows in `deflate_stored` reduced estimated peak live results.
+  The function shrank by one byte. Alignment absorbed that byte.
+- Two windows across `LZ4_decompress_safe_withPrefix64k` and
+  `LZ4_decompress_safe_partial_usingDict` reduced estimated completion
+  time. LZ4 text fell from 97,667 to 97,635 bytes including alignment.
+
+### Compilation and controls
+
+Median milliseconds from scalar bitcode to ELF for all 14 modules.
+The standard run alternated five trials, the repeat eleven. Clang
+compiled the same bitcode once per module with LLVM passes disabled.
+Its total includes 14 process starts. All stream and example outputs
+matched, and batch and individual builds produced identical objects.
+
+| Target | Standard R51 / R52 | Repeat R51 / R52 | Clang total |
+|---|---:|---:|---:|
+| x86-64 | 62.4 / 74.9 | 75.9 / 71.3 | 1,731 |
+| AArch64 | 52.6 / 47.5 | 52.7 / 51.9 | 1,475 |
+| RV64 | 50.7 / 55.9 | 55.1 / 57.1 | 1,727 |
+
+The default driver misses the three changed functions. Its timings
+show the variation between runs. Values are native x86-64 medians
+in µs, pinned to one CPU. Round trips use nine alternating runs of
+256 calls. Individual phases use 12 runs of `256 --phases` in all six
+orders twice.
+
+| Operation | R51 | R52 | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 round trip | 53.207 | 52.512 | 43.848 |
+| zlib level 6 round trip | 1,370.219 | 1,366.996 | 1,261.016 |
+| LZ4 compress | 37.869 | 39.812 | 32.795 |
+| LZ4 decompress | 12.453 | 13.726 | 8.906 |
+| zlib compress | 1,253.713 | 1,288.478 | 1,146.796 |
+| zlib decompress | 69.112 | 72.453 | 67.281 |
+
+QEMU round-trip ratios versus Clang were 1.181× and 1.004× on
+AArch64 and 1.182× and 1.496× on RV64 for LZ4 and zlib respectively.
+These are emulator timings.
+
+### Dictionary and stored-block paths
+
+Link [schedules.c](schedules.c) in place of `codec.c` with each
+compiler's twelve library objects. The driver checks that decoding
+without the dictionary fails and compares output bytes for a contiguous
+prefix, partial prefix and partial external dictionary. It also runs
+zlib at level 0. All four checks passed on native x86-64 and under
+QEMU on AArch64 and RV64.
+
+Run the three linked drivers on one pinned x86-64 CPU with `2048`
+as the sole argument, then repeat with `4096`. Use each of the six
+orders twice per run. Columns below give median µs per operation for
+the two runs. Each driver prints the four rows in this order.
+
+| Operation | R51 | R52 | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 64 KiB prefix | 3.711 / 3.723 | 3.438 / 3.677 | 2.607 / 2.973 |
+| LZ4 partial prefix | 3.527 / 3.681 | 3.679 / 3.597 | 2.832 / 2.776 |
+| LZ4 partial external dictionary | 3.572 / 3.736 | 3.628 / 4.107 | 2.878 / 3.100 |
+| zlib level 0 round trip | 80.539 / 83.351 | 79.700 / 83.709 | 100.127 / 104.997 |
+
+The full prefix improved in seven of twelve paired trials in each
+run. The external dictionary median regressed in both runs, by 1.6%
+and 9.9%. The other two results changed direction. The local model
+retained the compilation budget but did not reliably predict native
+speedups. In particular, a shorter modeled path can still cost more
+after register assignment.

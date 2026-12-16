@@ -85,6 +85,21 @@ static constexpr unsigned localTies(unsigned opcode) {
 }
 static constexpr uint64_t lshrTies = 0xffffffffffffffffULL;
 static constexpr uint64_t shlTies = 0xffffffffffffffffULL;
+struct IssueCost { unsigned latency, uops; };
+static constexpr IssueCost issueCost(unsigned opcode) {
+  switch (opcode) {
+  case Instruction::Add: return {1, 1};
+  case Instruction::Sub: return {1, 1};
+  case Instruction::Mul: return {3, 1};
+  case Instruction::And: return {1, 1};
+  case Instruction::Or: return {1, 1};
+  case Instruction::Xor: return {1, 1};
+  case Instruction::Shl: return {1, 1};
+  case Instruction::LShr: return {1, 1};
+  case Instruction::AShr: return {1, 1};
+  default: return {};
+  }
+}
 static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {
   switch (opcode) {
   case Instruction::Add: return (bits == 32 || bits == 64) ? 1 : 0;
