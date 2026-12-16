@@ -1425,6 +1425,35 @@ A separate Fiat-only control drops the live span penalty in functions
 with profile data. It retains the header bonuses and join preferences.
 Neither experimental path is compiled into the usual tool.
 
+## Forward address and predicate operands
+
+On x86-64 a static stack object has a fixed address relative to RSP.
+When its only users are loads, stores, pointer calculations or calls,
+compare the generated simple address cost with the reload cost. If
+forming the address is cheaper, omit the pointer's register or spill
+home. The object keeps its own storage. Fold the frame offset into
+memory operands when the combined displacement fits signed 32 bits.
+Otherwise form the pointer in the consumer's input register. Integer
+aliases and phi operands retain the usual allocation.
+
+For one non-power-of-two index with a signed 32-bit scale and displacement,
+multiply the original index by the immediate in the reserved temporary.
+Add the base and displacement together. This keeps the base live until
+the final write. The short product uses the form checked by
+`tools/llvm_compact.py` against x64 meanings for all signed byte literals.
+Larger scales reuse the existing immediate multiply encoder.
+
+A constant logical shift may reuse its dying input when the generated
+tie mask allows the count. For a materialized integer comparison,
+both register and memory comparisons set AL and zero-extend it directly
+into the result register. The object log counts scaled products,
+frame operands and predicate homes.
+
+These are compiler rules using generated forms and costs. The compiler
+supplies frame stability, use restrictions and liveness. The
+[allocation study](../benchmarks/meaning/README.md#r75-operand-forwarding)
+measures the choices without adding a trace to the production build.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

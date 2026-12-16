@@ -423,6 +423,10 @@ struct Emitter : Native {
   bool lateWrite(const Instruction &i) {
     if (jointTie(i))
       return true;
+    if (x && i.isShift() && i.getOpcode() != Instruction::AShr &&
+        (i.getType()->isIntegerTy(32) || i.getType()->isIntegerTy(64)) &&
+        isa<ConstantInt>(i.getOperand(1)) && chainSides(cast<BinaryOperator>(&i)))
+      return true;
     // A literal RHS cannot alias the destructive x86 destination.
     if (x && isa<BinaryOperator>(i) && isa<ConstantInt>(i.getOperand(1)))
       switch (i.getOpcode()) {
@@ -672,6 +676,18 @@ struct Emitter : Native {
     throw std::runtime_error("unsupported constant expression");
   }
   unsigned signedLoads = 0, signedSpills = 0, cleanResults = 0, fusedIndices = 0;
+  unsigned scaledProducts = 0, frameOperands = 0, predicateHomes = 0;
+  void immediateProduct(int out, int src, int64_t n, bool wide) {
+    rex(out, src, wide);
+    bool small = isInt<8>(n);
+    byte(small ? product8 : 0x69);
+    mod(out, src);
+    if (small) {
+      byte(n);
+      ++products;
+    } else
+      word(n);
+  }
   void signedRead(unsigned width, int dst, int base, int disp, int index = -1,
                   int scale = 0) {
     auto op = signedReads[std::countr_zero(width / 8)];
@@ -681,8 +697,19 @@ struct Emitter : Native {
     byte(op & 255);
     mem(dst, base, disp, index, scale);
   }
+  // The native frame is fixed between the prologue and epilogue.
+  // Materialize escaping arguments at the call. Keep other pointer
+  // representations (notably integer aliases) on the usual path.
+  static bool frameAddress(const AllocaInst &al) {
+    return simpleAddressCost < reloadCost[0] && al.isStaticAlloca() &&
+           llvm::all_of(al.users(), [](auto *u) {
+             return isa<LoadInst, StoreInst, GetElementPtrInst, CallInst>(u);
+           });
+  }
   void get(V v, int reg, bool sign = false) {
     auto w = width(v->getType());
+    if (x && isa<AllocaInst>(v) && !slot.contains(v))
+      return offset(reg, sp, storage.at(v));
     if (auto *i = dyn_cast<ConstantInt>(v))
       imm(reg, sign ? i->getSExtValue() : i->getZExtValue());
     else if (auto *c = dyn_cast<ConstantFP>(v))
@@ -952,7 +979,7 @@ struct Emitter : Native {
         memory(false, w, out, cast<LoadInst>(lhs)->getPointerOperand());
       else
         get(lhs, out);
-      int base = read(ptr, args[0]);
+      int base = addressBase(ptr, mode);
       int index = mode.index ? indexReg(mode.index, args[1]) : -1;
       arithmeticMemory(rule->primitive, w, out, base, mode.disp, index,
                        mode.scale);
@@ -984,13 +1011,24 @@ struct Emitter : Native {
     return false;
   }
   unsigned memoryTests = 0;
+  int addressBase(V ptr, Address &mode) {
+    if (x && isa<AllocaInst>(ptr) && !slot.contains(ptr)) {
+      int64_t disp = int64_t(storage.at(ptr)) + mode.disp;
+      if (isInt<32>(disp)) {
+        ++frameOperands;
+        mode.disp = int(disp);
+        return sp;
+      }
+    }
+    return read(ptr, args[0]);
+  }
   std::tuple<Address, int, int> addressMode(V ptr) {
     Address mode{};
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
       mode = it->second;
       ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
     }
-    int base = read(ptr, args[0]);
+    int base = addressBase(ptr, mode);
     int index = mode.index ? indexReg(mode.index, a ? tmp : ret) : -1;
     if (!streams.empty())
       if (auto it = streams.find(ptr); it != streams.end())
@@ -1078,6 +1116,8 @@ struct Emitter : Native {
            (t->isIntegerTy(8) || t->isIntegerTy(16) || t->isIntegerTy(32));
   }
   bool fold(const Instruction *i) {
+    if (x && isa<AllocaInst>(i))
+      return frameAddress(*cast<AllocaInst>(i));
     if (x && isa<LoadInst>(i))
       return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i) ||
              maskRead(i->getNextNode()) == i;
@@ -1104,10 +1144,21 @@ struct Emitter : Native {
            "br";
   }
   unsigned literalLoads = 0, literalSpills = 0;
+  // SETcc writes only AL. Zero-extend straight into the allocated home.
+  void predicateResult(int cc, int result) {
+    byte(15);
+    byte(0x90 | cc);
+    byte(0xc0);
+    predicateHomes += result != ret;
+    rex(result, ret, false);
+    byte(0x0f);
+    byte(0xb6);
+    mod(result, ret);
+  }
   // LLVM compares the low w bits. The selected instruction reads exactly
   // that many bits and sign extends its byte immediate to the same width.
   bool memoryLiteral(unsigned pred, V value, V literal, const LoadInst *load,
-                     int target) {
+                     int target, int result) {
     auto *c = dyn_cast_or_null<ConstantInt>(literal);
     if (!c && !isa_and_nonnull<ConstantPointerNull>(literal))
       return false;
@@ -1139,22 +1190,19 @@ struct Emitter : Native {
     byte(c ? c->getSExtValue() : 0);
     if (target >= 0)
       jump(target, rule.cc[pred]);
-    else {
-      byte(15);
-      byte(0x90 | rule.cc[pred]);
-      byte(0xc0);
-      extend(ret, 8);
-    }
+    else
+      predicateResult(rule.cc[pred], result);
     return true;
   }
   // LLVM predicate order: eq,ne,ugt,uge,ult,ule,sgt,sge,slt,sle.
-  void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1) {
+  void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1,
+               int result = 0) {
     unsigned p = pred - CmpInst::ICMP_EQ;
     require(p < 10, "invalid predicate");
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
-    if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel))
+    if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel, result))
       return;
     // Compare i32 in its own width, including signed predicates. The low
     // word of a little-endian spill is the same operand as a register.
@@ -1239,12 +1287,9 @@ struct Emitter : Native {
 
       if (targetLabel >= 0)
         jump(targetLabel, cc);
-      else if (x) {
-        byte(15);
-        byte(0x90 | cc);
-        byte(0xc0);
-        extend(ret, 8);
-      } else
+      else if (x)
+        predicateResult(cc, result);
+      else
         word(0x9a9f07e0 | ((cc ^ 1) << 12));
     } else {
 
@@ -1662,15 +1707,7 @@ struct Emitter : Native {
           require(alu(k, out, out, l, false, 0, w == 32), "missing tied sum");
           ++jointForms;
         } else if (native && literal && k == imulOp && isInt<32>(int64_t(n))) {
-          rex(out, l, w == 64);
-          bool small = isInt<8>(int64_t(n));
-          byte(small ? product8 : 0x69);
-          mod(out, l);
-          if (small) {
-            byte(n);
-            ++products;
-          } else
-            word(n);
+          immediateProduct(out, l, n, w == 64);
         } else if (native && k == leaOp && !literal && out != l) {
           int index = read(v(1), args[1]);
           rex(out, l, w == 64, false, index);
@@ -1780,6 +1817,25 @@ struct Emitter : Native {
             terms.front().second.logBase2());
         return home(&i, out, true);
       }
+      // Forward a single scaled term to the address adder. The general
+      // GEP path already reserves tmp. Keep the base intact until the
+      // final instruction, even when the result shares its register.
+      if (x && terms.size() == 1 && off.isSignedIntN(32) &&
+          terms.front().second.isSignedIntN(32) &&
+          !terms.front().second.isPowerOf2()) {
+        auto &[idx, scale] = terms.front();
+        int src = indexReg(idx, args[1]);
+        ++scaledProducts;
+        immediateProduct(tmp, src, scale.getSExtValue(), true);
+        if (out == base && !off)
+          alu(leaOp, out, base, tmp);
+        else {
+          rex(out, base, true, false, tmp);
+          byte(0x8d);
+          mem(out, base, off.getSExtValue(), tmp);
+        }
+        return home(&i, out, true);
+      }
       if (!x && terms.size() == 1 && off == 0 &&
           terms.front().second.isPowerOf2()) {
         int index = indexReg(terms.front().first, args[1]);
@@ -1817,7 +1873,9 @@ struct Emitter : Native {
         alu(0, out, out, s);
       }
     } else if (auto *ci = dyn_cast<ICmpInst>(&i)) {
-      compare(ci->getPredicate(), v(0), v(1));
+      if (x)
+        out = dest(&i, ret);
+      compare(ci->getPredicate(), v(0), v(1), -1, out);
     } else if (isa<SelectInst>(i)) {
       unsigned yes = fresh(), end = fresh();
       condition(v(0), yes);
@@ -1861,9 +1919,11 @@ struct Emitter : Native {
         ++narrowStores;
       }
       memory(true, width(v(0)->getType()), read(data, args[1]), v(1));
-    } else if (isa<AllocaInst>(i))
-      offset(ret, sp, storage.at(&i));
-    else if (auto *c = dyn_cast<CallInst>(&i)) {
+    } else if (isa<AllocaInst>(i)) {
+      if (x)
+        out = dest(&i, ret);
+      offset(out, sp, storage.at(&i));
+    } else if (auto *c = dyn_cast<CallInst>(&i)) {
       if (auto n = maskCalls.lookup(c)) {
         out = dest(c, ret);
         emitMask(*c, n, out);
@@ -3760,6 +3820,19 @@ struct Emitter : Native {
       }
     }
     global(f, 16);
+#ifdef FIAT_PBQP_BENCH
+    const bool traceSites = allocation_bench::traced(f);
+    size_t origin = code.size();
+    SmallVector<std::pair<unsigned, const char *>, 32> sites;
+    auto mark = [&](const char *name) {
+      if (traceSites) {
+        unsigned label = fresh();
+        locations[label] = code.size();
+        sites.emplace_back(label, name);
+      }
+    };
+    mark("entry");
+#endif
     preserve(true);
     if (f.isVarArg())
       saveVarArgs(f);
@@ -3811,6 +3884,9 @@ struct Emitter : Native {
           if (auto q = reloads.find(&bb); q != reloads.end())
             for (auto p : q->second)
               stack(saved[p.regIndex], p.stackSlot);
+#ifdef FIAT_PBQP_BENCH
+        mark(i.getOpcodeName());
+#endif
         // Expose a second home only to the adjacent consumer. Later uses
         // and deferred edge copies must read the original stack slot.
         auto *prev = early.empty() ? nullptr : i.getPrevNode();
@@ -3833,11 +3909,18 @@ struct Emitter : Native {
     }
     // Deferred copies can use the original stack homes. Promotion only
     // caches immutable inputs, so the homes still hold the same values.
+#ifdef FIAT_PBQP_BENCH
+    mark("edge");
+#endif
     for (auto stub : stubs) {
       bind(stub.id);
       edge(stub.from, stub.to);
     }
     compact(begin);
+#ifdef FIAT_PBQP_BENCH
+    for (auto [label, name] : sites)
+      errs() << "site " << f.getName() << " " << locations[label] - origin << " " << name << "\n";
+#endif
     string s = symbol(&f);
     finish(s);
   }
@@ -4021,6 +4104,8 @@ int main(int argc, char **argv) try {
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "
         << e.clears << " clears, " << e.products << " short products, "
+        << e.scaledProducts << " scaled products, " << e.frameOperands
+        << " frame operands, " << e.predicateHomes << " predicate homes, "
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
         << e.maskBranches << " memory masks, " << e.signedLoads

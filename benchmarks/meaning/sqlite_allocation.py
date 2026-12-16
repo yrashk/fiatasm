@@ -1,6 +1,8 @@
 """Classify executed x86-64 instructions at Callgrind PCs, including inline tables."""
 
 import argparse
+from bisect import bisect_right
+import subprocess as sp
 from collections import Counter, defaultdict
 from pathlib import Path
 import struct
@@ -67,11 +69,22 @@ def classify(md, segments, counts, frame):
 
 def report(exe, trace, log, names):
     frames = {}
+    sites = defaultdict(dict)
     if log:
         for line in log.read_text().splitlines():
             if line.startswith("frame "):
                 _, name, begin, end = line.split()
                 frames[name] = int(begin), int(end)
+            elif line.startswith("site "):
+                _, name, offset, label = line.split()
+                # A folded operation can share an offset with its consumer.
+                sites[name][int(offset)] = label
+    if sites:
+        symbols = sp.check_output(["llvm-nm", "--defined-only", exe], text=True)
+        starts = {name: int(addr, 16) for addr, kind, name in
+                  (line.split() for line in symbols.splitlines() if len(line.split()) == 3)
+                  if kind in ("T", "t")}
+    by_op = defaultdict(Counter)
     counts = profile(trace)
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     md.detail = True
@@ -84,18 +97,38 @@ def report(exe, trace, log, names):
     for name in names:
         if name not in counts or (log and name not in frames):
             raise ValueError(f"missing function {name}")
-        c = classify(md, segments, counts[name], frames.get(name))
+        if sites:
+            # Markers are relative to the function after branch shortening.
+            offsets = sorted(sites[name])
+            if not offsets or offsets[0] != 0:
+                raise ValueError(f"missing entry marker for {name}")
+            groups = defaultdict(dict)
+            for pc, count in counts[name].items():
+                pos = bisect_right(offsets, pc - starts[name]) - 1
+                if pos < 0:
+                    raise ValueError(f"PC before {name}")
+                groups[sites[name][offsets[pos]]][pc] = count
+            c = Counter()
+            for op, group in groups.items():
+                part = classify(md, segments, group, frames[name])
+                by_op[op].update(part)
+                c.update(part)
+        else:
+            c = classify(md, segments, counts[name], frames.get(name))
         if log:
             c["idealized"] = c["instructions"] - c["spillLoads"] - c["spillStores"]
         print(name, *(c[k] for k in columns), sep=",")
         total.update(c)
     print("selected", *(total[k] for k in columns), sep=",")
+    if sites:
+        print("lowering,instructions,copies64,addresses")
+        for op, c in sorted(by_op.items()):
+            print(op, c["instructions"], c["copies64"], c["addresses"], sep=",")
 
 
 def study(root, cc, source, expected):
     """Run optional allocator controls on identical optimized bitcode."""
     import os
-    import subprocess as sp
     from time import perf_counter
 
     def trace(label):
@@ -118,7 +151,7 @@ def study(root, cc, source, expected):
     # Build the unmodified control first. Its object must match production
     # byte for byte before its private spill offsets can label the trace.
     controls = {
-        "control": {},
+        "control": {"FIAT_BENCH_SITES": targets},
         "pbqp": {"FIAT_PBQP": targets},
         "affinity": {"FIAT_PBQP": targets, "FIAT_PBQP_PHI": "1"},
         "frequency": {"FIAT_BENCH_FREQUENCY": "1"},

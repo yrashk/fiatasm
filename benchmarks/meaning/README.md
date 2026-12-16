@@ -4646,3 +4646,50 @@ joins saved 4.69 million copies over plain PBQP with almost identical
 spill counts. Fiat's existing join preferences already avoided most of
 those copies. The next question is where the remaining 4.95 million
 extra copies originate, especially at fixed operands and call boundaries.
+
+## R75 operand forwarding
+
+The R74 allocation study now reports the lowering responsible for each
+executed copy and LEA in the control. The benchmark records function
+offsets before emission of each IR instruction, remaps them when
+shortening branches and matches them to Callgrind PCs via `llvm-nm`.
+Folded operations count toward the consumer. Branches include inlined
+edge transfers. Deferred transfers have their own `edge` row.
+Markers leave the emitted object byte-identical to production.
+
+SQLite 3.46.1 on the same trained bitcode and ten functions as R74,
+one held-out database, native x86-64 binaries under Callgrind.
+
+| Metric | R74 | R75 |
+|---|---:|---:|
+| Instructions in ten functions | 53,672,259 | 50,513,395 |
+| 64-bit register copies | 6,821,900 | 5,478,584 |
+| Copies in pointer calculations | 848,210 | 34,242 |
+| Copies in integer comparisons | 318,887 | 0 |
+| Plain spill moves | 10,009,926 | 9,014,676 |
+| LEAs | 4,907,789 | 4,855,128 |
+| Instructions in full trace | 95,878,275 | 91,501,775 |
+| SQLite object text bytes | 1,479,155 | 1,434,707 |
+
+The scaled product alone cut 1,206,834 instructions in those functions
+while adding 406,984 LEAs. Folding frame addresses then cut LEAs in
+alloca lowering from 670,389 to 8,272. Calls now form 173,508 addresses
+at the use. Arithmetic adds still account for 1,083,711 LEAs.
+Compared with Clang, 3.61 million extra register copies and 3.38 million
+extra LEAs remain. The counts include useful work.
+
+Two runs rotated R74, R75 and profiled Clang for 45 trials of 12
+databases each on one pinned CPU. Median paired R75/R74 time ratios
+were 0.960 and 0.955. The middle halves of the samples spanned
+0.899–1.024 and 0.906–1.003. The medians favor R75, but the spread
+includes parity. R75 took 1.355× and 1.363× Clang's time. Nine
+alternating backend builds took a median 755 ms for R74 and 735 ms
+for R75, excluding training and linking. Each repeated object matched
+its own baseline byte for byte.
+
+The SQLite normal and stress runs matched across x86-64, AArch64 and
+RV64. Both cross-target object pairs matched R74 byte for byte.
+The three-target codec checks matched LZ4 and zlib output, seven Zstd
+frames per target and the 16/32/64-byte row cases. One native run
+measured LZ4 at 0.94× Clang time and zlib at 1.11×. The Zstd row cases
+took 1.30–1.68× Clang time. These are single-run checks.

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Forward address and predicate operands](docs/LLVM.md#forward-address-and-predicate-operands) (#150). A scaled address can use one extra LEA while saving several instructions. Count the whole lowering and check native time before ruling out such trades. Revisit frame rematerialization if repeated call arguments outweigh the saved loads and stores.
+
 - 2026-12-16. [Keep allocator substitutions in a separate benchmark](docs/LLVM.md#compare-register-assignments) (#150). Cutting spills increased copies at joins. Charging for those copies recovered most of the extra moves, but neither that change nor frequency ranking consistently improved SQLite runtime. Revisit the ranking if native trials show a repeatable gain within the compile budget.
 
 - 2026-12-16. [Preserve read width and placement when folding memory operands](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150). Value equality over a total byte array cannot exclude a fault on an extra byte. Check the read width separately. Emit a signed load at the original read and share its result with the cast. Delay a mask test only through an adjacent single-use chain.

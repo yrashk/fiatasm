@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R75 operand forwarding](docs/LLVM.md#forward-address-and-predicate-operands) (#150)
+cut 1.34 million register copies in SQLite's ten hottest matched
+functions. [Native SQLite trials](benchmarks/meaning/README.md#r75-operand-forwarding)
+took 1.36× profiled Clang's time. The x86-64 backend took 735 ms
+for the trained module.
+
 [R74 allocator controls](docs/LLVM.md#compare-register-assignments) (#150)
 found that ranking by use frequency saved 1.51 million spill moves
 in ten SQLite functions. [Native trials](benchmarks/meaning/README.md#r74-sqlite-allocation-controls)

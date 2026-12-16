@@ -12,10 +12,17 @@
 
 namespace allocation_bench {
 using namespace llvm;
-static bool selected(const Function &f) {
-  const char *list = std::getenv("FIAT_PBQP");
+static bool listed(const Function &f, const char *list) {
   return list && ("," + std::string(list) + ",").find(
                      "," + f.getName().str() + ",") != std::string::npos;
+}
+
+static bool selected(const Function &f) {
+  return listed(f, std::getenv("FIAT_PBQP"));
+}
+static bool traced(const Function &f) {
+  static const auto *names = std::getenv("FIAT_BENCH_SITES");
+  return listed(f, names);
 }
 
 static std::unique_ptr<TargetMachine> target() {

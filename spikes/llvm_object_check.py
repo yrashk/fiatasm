@@ -1973,6 +1973,29 @@ def memory_check(cc, runner, header, root):
                "U factors[]={" + ",".join(map(str, factors)) + "};",
                "for (U i=0; i<8; ++i) if (weighted(i,x)!=x*factors[i]) return 4;",
                "if (weighted(~0UL,x)) return 5;"]
+    # Non-SIB strides, signed indices, folded frame offsets and both
+    # forms of SETcc (register compare and literal memory compare).
+    for stride in (24, 257):
+        ir += [f"define i64 @scale{stride}(ptr %p, i64 %n, i64 %x) {{",
+               f"%q = getelementptr [{stride} x i8], ptr %p, i64 %n, i64 5",
+               "%a = ptrtoint ptr %q to i64",
+               "%b = ptrtoint ptr %p to i64",
+               "%diff = sub i64 %a, %b",
+               "%buf = alloca [3 x i64], align 8",
+               "%field = getelementptr i64, ptr %buf, i64 2",
+               "store i64 %x, ptr %field",
+               "%word = load i64, ptr %field",
+               "%lit = icmp eq i64 %word, 7",
+               "%reg = icmp ult i64 %x, %n",
+               "%u = zext i1 %lit to i64",
+               "%v = zext i1 %reg to i64",
+               "%shift = shl i64 %v, 4",
+               "%both = or i64 %shift, %u",
+               "%r = add i64 %diff, %both", "ret i64 %r", "}"]
+        driver += [f"extern U scale{stride}(U*,U,U);",
+                   "for (U k=0;k<32;++k) for(U n=0;n<16;++n){",
+                   f"if(scale{stride}(a,n-4,k)!=(n-4)*{stride}+5+(k==7)+16*(k<n-4))return 91;",
+                   "}"]
     driver += ["return 0; }"]
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
@@ -1981,6 +2004,8 @@ def memory_check(cc, runner, header, root):
     if "x86_64" in header:
         assert " 4 memory masks," in log and " 3 signed loads," in log, log
         assert " 3 composed indices," in log, log
+        for metric in ("scaled products", "frame operands", "predicate homes"):
+            assert re.search(r"[1-9]\d* " + metric, log), log
     assert re.search(r"[1-9]\d* dispatch homes", log), log
     assert re.search(r"[1-9]\d* edge loads", log), log
     if "x86_64" in header:
