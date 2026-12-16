@@ -448,6 +448,54 @@ Source order wins an exact tie. The object log reports changed windows
 and how many lowered the estimated peak. AArch64 and RV64 keep the
 original order because the resource assumptions are specific to x86-64.
 
+### Learn instruction and register choices together
+
+Run `build/llvm-object --joint=learned tools/llvm_covers.json input.bc output.o`
+to try joint selection on x86-64. The default stays unchanged. AArch64
+and RV64 ignore the policy. Choose one command-line mode per run.
+
+The backend groups 2 to 16 consecutive integer operations of one width
+inside a basic block. It stops at a memory operation, a change of width,
+a variable shift or another unsupported operation. Each eligible region
+gets one lookup before allocation. The key records four facts, starting
+at bit zero.
+
+- The values are 64 bits wide. Otherwise they are 32 bits wide.
+- The region has at least six operations.
+- A literal operation matches a generated scaled address.
+- A result has a use count other than one.
+
+Two bits in `tools/llvm_joint.h` choose the default or one of three
+alternatives. To compare all four, omit the option for the default
+and use the following modes for the others.
+
+| Mode | Change |
+|---|---|
+| `--joint=forms` | Try a scaled LEA with the same register in both address fields. Use a destructive add when the output already holds the right operand and exchanging inputs is legal. |
+| `--joint=ties` | Separate the final read from the destination write for eligible operations so a dying operand can donate its register. |
+| `--joint=both` | Apply both changes. The register assignment determines which forms fit. |
+
+`tools/llvm_strength.py` tries all four x86 index scales against shift
+and multiply literals from 0 through 63. Z3 checks the LLVM and Fiat
+meanings for arbitrary input bits. This recovered a left shift by one
+and multiplication by 2, 3, 5 and 9. The 32-bit form keeps the low
+word and clears the upper half. The tie policy uses the existing
+operand and shift masks. It excludes register pairs with direct load
+inputs because a folded memory access may still need its address.
+
+The trainer reads numeric SSA names in Clang text IR or uses
+`llvm-dis` for bitcode. It takes a backward slice from each eligible
+root in a block. Earlier definitions outside the slice become inputs.
+Only the extracted arithmetic executes. The harness drops overflow
+and exactness flags and tests the underlying wrapping operations.
+This checks values on defined inputs. It does not prove equivalence
+of the original functions or validate their memory behavior.
+
+The [R54 measurements](../benchmarks/meaning/README.md#r54-joint-selection-and-allocation)
+explain how to collect, replay and verify the choices. The frozen
+table uses integer comparisons and needs no timing or solver at
+compile time.
+
 ### Calibrate schedule selection offline
 
 The default is the [local scheduler](#schedule-integer-operations-inside-loops).

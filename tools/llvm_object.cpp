@@ -108,6 +108,7 @@ const Reduction *reduction(const Instruction &i) {
 }
 } // namespace
 #include "llvm_loops.h"
+#include "llvm_joint.h"
 struct Emitter : Native {
   const DataLayout &dl;
   LoopRewrites loops{dl};
@@ -257,9 +258,75 @@ struct Emitter : Native {
     }
     return order;
   }
+
+  // Offline variants vary the instruction and allocation independently.
+  // The learned mode chooses both before constructing live intervals.
+  enum Joint { Default, Forms, Ties, Both, Learned };
+  Joint joint = Default;
+  DenseMap<V, unsigned> jointOps;
+  unsigned jointRegions = 0, jointForms = 0, jointTies = 0;
+
+  void planJoint(Function &f) {
+    if (!x || joint == Default)
+      return;
+    jointOps.clear();
+    SmallVector<Instruction *, 16> group;
+    auto flush = [&] {
+      if (group.size() >= 2) {
+        unsigned key = group.front()->getType()->isIntegerTy(64) |
+                       (unsigned(group.size() >= 6) << 1);
+        for (auto *i : group) {
+          auto *n = dyn_cast<ConstantInt>(i->getOperand(1));
+          if (n && selfIndex(i->getOpcode(), n->getZExtValue()) >= 0)
+            key |= 4;
+          if (!i->hasOneUse())
+            key |= 8;
+        }
+        unsigned plan = joint == Learned ? (jointPlans >> (2 * key)) & 3
+                                         : unsigned(joint);
+        if (plan) {
+          ++jointRegions;
+          for (auto *i : group)
+            jointOps[i] = plan;
+        }
+      }
+      group.clear();
+    };
+    for (auto &bb : f) {
+      for (auto &i : bb) {
+        bool eligible = isa<BinaryOperator>(i) &&
+                        (i.getType()->isIntegerTy(32) ||
+                         i.getType()->isIntegerTy(64)) &&
+                        (localTies(i.getOpcode()) ||
+                         (i.isShift() && isa<ConstantInt>(i.getOperand(1))));
+        if (!eligible || group.size() == 16 ||
+            (!group.empty() && group.front()->getType() != i.getType()))
+          flush();
+        if (eligible)
+          group.push_back(&i);
+      }
+    }
+  }
+
+  bool jointTie(const Instruction &i) const {
+    if (jointOps.empty() || !(jointOps.lookup(&i) & Ties))
+      return false;
+    if (auto *n = dyn_cast<ConstantInt>(i.getOperand(1))) {
+      uint64_t mask = i.getOpcode() == Instruction::Shl ? shlTies
+                      : i.getOpcode() == Instruction::LShr ? lshrTies : 0;
+      return n->getZExtValue() < 64 && (mask >> n->getZExtValue() & 1);
+    }
+    // A delayed memory operand may need its address after the write.
+    return localTies(i.getOpcode()) == 3 &&
+           !isa<LoadInst, Constant>(i.getOperand(0)) &&
+           !isa<LoadInst, Constant>(i.getOperand(1));
+  }
+
   // These forms read all sources before writing the destination. Give
   // them a separate write position so a dying input can donate its home.
   bool lateWrite(const Instruction &i) {
+    if (jointTie(i))
+      return true;
     // A literal RHS cannot alias the destructive x86 destination.
     if (x && isa<BinaryOperator>(i) && isa<ConstantInt>(i.getOperand(1)))
       switch (i.getOpcode()) {
@@ -1194,6 +1261,21 @@ struct Emitter : Native {
       unsigned k = 0;
       while (k < 6 && keys[k] != key)
         ++k;
+      bool forms = !jointOps.empty() && (jointOps.lookup(&i) & Forms);
+      if (forms) {
+        if (auto *c = dyn_cast<ConstantInt>(v(1))) {
+          int scale = selfIndex(i.getOpcode(), c->getZExtValue());
+          if (scale >= 0) {
+            out = dest(&i, ret);
+            int base = read(v(0), args[0]);
+            rex(out, base, w == 64, false, base);
+            byte(0x8d);
+            mem(out, base, 0, base, scale);
+            ++jointForms;
+            return home(&i, out, true);
+          }
+        }
+      }
       if (k < 6) {
         out = dest(&i, ret);
         if (memoryOperand(i, w, out))
@@ -1206,7 +1288,11 @@ struct Emitter : Native {
         // LEA writes a fresh result without first copying the input.
         // A 32-bit destination keeps exactly the low word of the sum.
         bool native = x && (w == 32 || w == 64);
-        if (native && literal && k == imulOp && isInt<32>(int64_t(n))) {
+        if (forms && k == leaOp && out != l && !literal &&
+            dest(v(1), -1) == out && localTies(i.getOpcode()) == 3) {
+          require(alu(k, out, out, l, false, 0, w == 32), "missing tied sum");
+          ++jointForms;
+        } else if (native && literal && k == imulOp && isInt<32>(int64_t(n))) {
           rex(out, l, w == 64);
           byte(0x69);
           mod(out, l);
@@ -1867,8 +1953,14 @@ struct Emitter : Native {
               loop->contains(p->getIncomingBlock(j)) && slot.contains(src))
             backedge |= 1u << (-1 - slot.lookup(src));
         }
-      } else if (auto *i = dyn_cast<Instruction>(iv.val); i && lateWrite(*i))
+      } else if (auto *i = dyn_cast<Instruction>(iv.val); i && lateWrite(*i)) {
         prefer(i->getOperand(0));
+        if (jointTie(*i)) {
+          ++jointTies;
+          if (!isa<ConstantInt>(i->getOperand(1)))
+            prefer(i->getOperand(1));
+        }
+      }
       for (auto *user : iv.val->users())
         if (isa<PHINode>(user))
           prefer(user);
@@ -2686,6 +2778,7 @@ struct Emitter : Native {
             "unsupported function ABI");
     loops.optimize(f, saved.size(), x);
     combineComparisons(f);
+    planJoint(f);
     slot.clear();
     storage.clear();
     label.clear();
@@ -2852,13 +2945,26 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
-  if (pageReads || source || candidates || learned) {
+  Emitter::Joint joint = Emitter::Default;
+  if (argc > 1) {
+    StringRef option(argv[1]);
+    if (option == "--joint=forms")
+      joint = Emitter::Forms;
+    else if (option == "--joint=ties")
+      joint = Emitter::Ties;
+    else if (option == "--joint=both")
+      joint = Emitter::Both;
+    else if (option == "--joint=learned")
+      joint = Emitter::Learned;
+  }
+  if (pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--page-reads|--schedule-source|"
-          "--schedule-candidates|--schedule-learned] "
+          "--schedule-candidates|--schedule-learned|"
+          "--joint=forms|ties|both|learned] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -2887,6 +2993,7 @@ int main(int argc, char **argv) try {
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
     e.pageReads = pageReads;
+    e.joint = joint;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
@@ -2917,7 +3024,8 @@ int main(int argc, char **argv) try {
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.localReuses << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
-        << " early writes\n";
+        << " early writes, " << e.jointRegions << " joint regions, "
+        << e.jointForms << " joint forms, " << e.jointTies << " joint ties\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };
   auto publish = [&](int i, Output out) {

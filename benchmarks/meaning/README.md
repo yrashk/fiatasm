@@ -3264,3 +3264,136 @@ Nine alternating runs of 256 round trips took 52.555 / 53.316 /
 42.434 µs for LZ4 and 1,315.918 / 1,321.688 / 1,206.336 µs for
 zlib level 6 in R52, learned and Clang order. These results give
 little evidence for a general runtime win.
+
+## R54 joint selection and allocation
+
+The [joint policy](../../docs/LLVM.md#learn-instruction-and-register-choices-together)
+chooses an instruction form and a register reuse policy from one
+32-bit table. It is optional. The default emitted the same 42 codec
+objects as R53 (`74a4b4b`).
+
+### Training and independent validation
+
+Compile the sources below with Clang 23 on Linux x86-64 using
+`-O2 -fno-vectorize -fno-slp-vectorize -S -emit-llvm`. Save one
+`.ll` file per translation unit in the indicated directories. The
+collector also accepts equivalent `.bc` files.
+
+| Directory | Release | Translation units |
+|---|---|---|
+| zstd | Zstandard 1.5.7 | All C files in lib/compress and lib/decompress plus lib/common/entropy_common.c and lib/common/fse_decompress.c |
+| bzip2 | bzip2 1.0.8 | blocksort, bzlib, compress, crctable, decompress, huffman and randtable |
+| lua | Lua 5.4.7 | All 34 C files in src |
+| xxhash | xxHash 0.8.3 | xxhash.c |
+| sqlite | SQLite 3.46.1 | sqlite3.c amalgamation, validation only |
+
+The collector keeps up to 16 operations and five independent inputs
+per expression. It renames values in definition and first-use order,
+hashes width, operations and operands, and removes duplicate graphs.
+It drops any SQLite graph with a matching training digest. No LZ4
+or zlib data enters either set.
+
+Run from the repository root with `build/llvm-object`, clang, llvm-as,
+llvm-dis, llvm-objcopy, nm and objdump available. The native driver
+executes only the reconstructed integer expressions. Use an available
+CPU in place of 2 if needed.
+
+```sh
+taskset -c 2 python3 tools/llvm_joint.py --collect ir/{zstd,bzip2,lua,xxhash}/*.ll > train.txt
+taskset -c 2 python3 tools/llvm_joint.py --collect ir/sqlite/*.ll --exclude train.txt > validation.txt
+python3 tools/llvm_joint.py --training train.txt --evaluate validation.txt
+```
+
+To replay the [training](joint-training.txt) and
+[validation](joint-validation.txt) measurements and check that the
+online policy emits the selected variants, use the checked-in backend.
+
+```sh
+python3 tools/llvm_joint.py --evaluate benchmarks/meaning/joint-validation.txt
+python3 tools/llvm_joint.py --verify ir/{zstd,bzip2,lua,xxhash}/*.ll
+python3 tools/llvm_joint.py --verify ir/sqlite/*.ll --exclude benchmarks/meaning/joint-training.txt
+```
+
+Each row records a digest, a class and four groups of function bytes,
+explicit stack references, register copies and median nanoseconds.
+The harness tested each variant against Clang on 64 inputs and
+compared the final results of all four timed variants. It rotated
+and reversed order over eight trials of 8,192 dependent calls per
+variant. Timings include the driver and the five-argument call.
+The host reported Intel Xeon Platinum 8573C.
+
+Classes need at least 16 examples. Candidate times relative to the
+default are clipped to 0.8–1.2 before averaging. A candidate must
+save at least 0.5% on that score without increasing any aggregate
+static count. Among plans within half a percentage point of the best
+score, smaller byte count wins, then fewer stack references and copies.
+The default remains available. The mask trained on 1,190 expressions
+was `0x00cc0fee`.
+
+The table below gives geometric means of per-expression time ratios
+for the 635 unseen SQLite graphs. The learned row replays each selected
+variant. All 1,825 online function bodies matched the chosen machine
+code byte for byte.
+
+| Policy | Bytes | Stack references | Register copies | Time / default |
+|---|---:|---:|---:|---:|
+| Default | 76,068 | 6,350 | 10,133 | 1.00000 |
+| Forms | 75,955 | 6,350 | 10,103 | 0.99794 |
+| Ties | 74,890 | 6,350 | 9,808 | 0.98829 |
+| Both | 74,685 | 6,350 | 9,785 | 0.99738 |
+| Learned | 74,912 | 6,350 | 9,803 | 0.99015 |
+
+The small graphs never distinguished the plans on stack references.
+Register reuse alone gave the best time. Combining both choices for
+every graph gave the fewest bytes.
+
+### Full codec modules
+
+Use the [R45 codec command](#r45-scalar-code-generation-and-bzip2)
+with `--joint learned --previous build/llvm-object53`. The direct
+backend flag is `--joint=learned`. The standard run alternated five
+trials and the two repeats alternated eleven each. Times are median
+milliseconds for all 14 modules from scalar bitcode to ELF. Clang's
+total includes 14 process starts with LLVM passes disabled.
+
+| Target | Standard R53 / R54 | Repeat R53 / R54 | Second repeat R53 / R54 | Clang total |
+|---|---:|---:|---:|---:|
+| x86-64 | 79.2 / 70.4 | 61.8 / 62.2 | 88.8 / 99.7 | 1,976 |
+| AArch64 | 54.1 / 55.0 | 59.2 / 54.7 | 93.9 / 96.0 | 1,684 |
+| RV64 | 68.9 / 62.9 | 171.5 / 127.1 | 79.4 / 73.9 | 1,926 |
+
+The first RV64 repeat missed the 100 ms budget for both versions.
+The policy affected only x86-64. All AArch64 and RV64 objects matched
+R53. Upstream examples, stream comparisons and batch checks passed.
+QEMU ratios to Clang for LZ4 and zlib were 1.173× and 1.147× on
+AArch64 and 0.999× and 1.514× on RV64. These measure the emulator.
+
+Across the twelve x86-64 library objects, 459 regions received a
+non-default plan. The emitter used 45 alternative forms and considered
+516 extra register ties. Combined text fell from 201,107 to 200,302
+bytes. Native medians below are µs on one pinned CPU. Round trips
+used nine alternating trials of 256 calls. Separate phases used all
+six orders twice with `256 --phases`.
+
+| Operation | R53 | R54 learned | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 round trip | 56.250 | 63.586 | 54.266 |
+| zlib level 6 round trip | 1,551.680 | 1,578.746 | 1,433.414 |
+| LZ4 compress | 46.174 | 44.785 | 40.758 |
+| LZ4 decompress | 13.473 | 14.671 | 10.209 |
+| zlib compress | 1,569.824 | 1,613.975 | 1,404.778 |
+| zlib decompress | 91.606 | 77.121 | 77.179 |
+
+The [dictionary driver](#dictionary-and-stored-block-paths) gave
+the following medians for 2,048 / 4,096 calls.
+
+| Operation | R53 | R54 learned | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 64 KiB prefix | 4.732 / 6.159 | 4.230 / 5.123 | 3.277 / 4.522 |
+| LZ4 partial prefix | 4.284 / 5.829 | 4.869 / 5.960 | 3.848 / 4.232 |
+| LZ4 partial external dictionary | 4.409 / 5.777 | 5.265 / 5.208 | 3.763 / 4.762 |
+| zlib level 0 | 105.053 / 128.481 | 108.584 / 133.346 | 146.033 / 150.343 |
+
+The isolated expression gains did not carry over to codec round
+trips. The large variation across runs also limits conclusions
+about individual paths. The default stays unchanged.

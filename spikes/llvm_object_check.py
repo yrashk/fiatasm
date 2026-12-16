@@ -1008,6 +1008,22 @@ DRIVER = DRIVER.replace(
     "int main(void) {",
     "extern U schedule(U,U), sentinel(unsigned char*,U,U);\nint main(void) {",
 )
+IR += """
+define i64 @joint(i64 %a, i64 %b) {
+  %p = mul i64 %a, 9
+  %q = shl i64 %b, 1
+  %s = add i64 %q, %p
+  %t = xor i64 %s, %b
+  %x = trunc i64 %t to i32
+  %y = mul i32 %x, 5
+  %z = add i32 %y, %x
+  %w = mul i32 %z, 3
+  %ext = zext i32 %w to i64
+  %r = xor i64 %t, %ext
+  ret i64 %r
+}
+"""
+DRIVER = DRIVER.replace("int main(void) {", "extern U joint(U,U);\nint main(void) {")
 IR += FEEDBACK
 DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
 DRIVER = DRIVER.replace(
@@ -1015,6 +1031,8 @@ DRIVER = DRIVER.replace(
     """U got=0, n=i%3;
     {
       U a=x,b=y,c=a*b,d=a^b,s=a,p=b,q=c,r=d,mid=0,t=0;
+      U mix=(a*9+b*2)^b;
+      if(joint(a,b)!=(mix^(unsigned)(mix*18)))return 107;
       U v=a;
       for(U j=0;j<9;j++) {
         U u=v^b;
@@ -1392,6 +1410,19 @@ def check(cpu, root):
         else [shutil.which("qemu-" + cpu) or "qemu-" + cpu + "-static"]
     )
     sp.check_call([*runner, root / "test"], timeout=30)
+    for mode in ("forms", "ties", "both", "learned"):
+        joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]
+        log = sp.check_output(joint, env=env, stderr=sp.STDOUT, text=True)
+        if cpu != "x86_64":
+            assert obj.read_bytes() == first
+            continue
+        if mode != "ties":
+            assert re.search(r"[1-9]\d* joint forms", log), log
+        if mode != "forms":
+            assert re.search(r"[1-9]\d* joint ties", log), log
+        sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
+                       obj, "-o", root / "test"])
+        sp.check_call([*runner, root / "test"], timeout=30)
     extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
     report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
     assert " 18 wide, 9 guarded, 8 scan latches" in report, report

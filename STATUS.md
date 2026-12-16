@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R54 joint selection and allocation](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150) adds an opt-in x86-64 policy trained on 1,190 compiler-generated expressions. The [evaluation](benchmarks/meaning/README.md#r54-joint-selection-and-allocation) checks 635 held-out SQLite expressions and full codec modules.
+
 [R53 offline calibration](docs/LLVM.md#calibrate-schedule-selection-offline) (#150) adds an opt-in x86-64 schedule filter. The [held-out measurements](benchmarks/meaning/README.md#r53-offline-schedule-calibration) favored the default scheduler by 0.16% on generated loops.
 
 [R52 loop scheduling](docs/LLVM.md#schedule-integer-operations-inside-loops) (#150) compares dependency and pressure priorities before x86-64 allocation. Six windows changed across three codec functions. The [measurements](benchmarks/meaning/README.md#r52-loop-scheduling) include a dictionary and stored-block driver.

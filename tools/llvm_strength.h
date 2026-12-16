@@ -83,6 +83,14 @@ static constexpr unsigned localTies(unsigned opcode) {
   default: return 0;
   }
 }
+static constexpr int selfIndex(unsigned opcode, uint64_t n) {
+  if (opcode == Instruction::Shl && n == 1) return 0;
+  if (opcode == Instruction::Mul && n == 2) return 0;
+  if (opcode == Instruction::Mul && n == 3) return 1;
+  if (opcode == Instruction::Mul && n == 5) return 2;
+  if (opcode == Instruction::Mul && n == 9) return 3;
+  return -1;
+}
 static constexpr uint64_t lshrTies = 0xffffffffffffffffULL;
 static constexpr uint64_t shlTies = 0xffffffffffffffffULL;
 struct IssueCost { unsigned latency, uops; };

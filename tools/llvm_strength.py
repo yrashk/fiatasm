@@ -559,6 +559,22 @@ def local_forms():
     print("  default: return 0;")
     print("  }")
     print("}")
+    # Discover literal operations encodable by using one input for
+    # both address fields. Check the complete native result before
+    # projecting to the low word for a 32-bit destination.
+    print("static constexpr int selfIndex(unsigned opcode, uint64_t n) {")
+    for scale in range(4):
+        value = result(f"lea rbx, [rax + rax * {1 << scale} + 0]")
+        if value is None:
+            continue
+        for name in ("shl", "mul"):
+            valid, meaning = defined(llvm, name)
+            for n in range(64):
+                expected = dag.apply(meaning, y, dag.val(n))
+                if prove(z3.Or(z3.Not(dag.apply(valid, y, dag.val(n))), value != expected)):
+                    print(f"  if (opcode == Instruction::{name.title()} && n == {n}) return {scale};")
+    print("  return -1;")
+    print("}")
     # Exclude any count whose native form disagrees with the defined
     # LLVM result. i32 inputs arrive zero extended in their GPR homes.
     for name, op in (("lshr", "shr"), ("shl", "shl")):
