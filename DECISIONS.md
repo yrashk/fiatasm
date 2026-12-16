@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Generate local laws and walk the loop graph](docs/LLVM.md#combine-interacting-loop-recurrences) (#150). R49 needed an explicit input count and a fixed pair of updates. Recording contributions per node handles irregular fan-out and mixed signs without another family of loop templates. Counting both outgoing values and their incoming phis overestimated pressure. Charge once per state plus space for the local results. Revisit this estimate when interference or missed opportunities justify a liveness pass.
+
 - 2026-12-15. [Compute both local accumulators before merging](docs/LLVM.md#combine-interacting-loop-recurrences) (#150). Merging every two inputs slowed Adler-32 even after reducing copies. Seeding the whole unrolled block with its first input shortened both dependencies. Skip candidates that exceed the target register budget. Revisit the estimate if measured spills justify tracking exact live ranges before rewriting.
 
 - 2026-12-15. [Pair inputs on short feedback paths](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150). A 32-operation window changed allocation enough to lose the spill recovery in the register pressure test. A limit of 16 keeps that case intact. Skip serial inputs because both native Adler-32 runs slowed down after regrouping the second sum. Revisit the limit with a pressure estimate and repeatable native measurements.

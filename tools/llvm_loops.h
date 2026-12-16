@@ -262,58 +262,81 @@ struct LoopRewrites {
   };
   unsigned coupled = 0, congested = 0;
 
-  // Recover a second chain feeding each update of the first. The links
-  // run backwards, from the latch outputs to the two header phis.
-  void couple(PHINode &phi, BasicBlock *bb, ArrayRef<Link> chain, unsigned regs) {
-    if (phi.getParent() != bb || !phi.getType()->isIntegerTy(64) ||
-        chain.size() % 2)
-      return;
-    unsigned opcode = chain.front().op->getOpcode();
-    auto *plan = llvm::find_if(coupledPlans, [&](auto &p) {
-      return p.source == opcode && p.count == chain.size();
+  // Discover a connected set of feedback expressions from its outputs.
+  // Work only inside a single block. A leaf outside the grammar stays
+  // where it was computed. Intermediate results cannot escape.
+  bool decompose(PHINode &start, BasicBlock *bb, unsigned regs) {
+    if (!start.getType()->isIntegerTy(64))
+      return false;
+    auto *root = dyn_cast<BinaryOperator>(start.getIncomingValueForBlock(bb));
+    if (!root || root->getParent() != bb)
+      return false;
+    auto accepts = [](const SplitLaw &rule, unsigned op) {
+      return op == rule.join || op == rule.inverse;
+    };
+    auto *law = llvm::find_if(splitLaws, [&](auto &rule) {
+      return accepts(rule, root->getOpcode());
     });
-    if (plan == std::end(coupledPlans))
-      return;
-    Value *seed = nullptr;
-    PHINode *base = nullptr;
-    for (unsigned i = 0; i < chain.size(); ++i) {
-      auto *op = dyn_cast<BinaryOperator>(chain[i].input);
-      if (!op || op->getParent() != bb || op->getOpcode() != opcode ||
-          (i && !op->hasNUses(2)))
-        return;
-      Value *a = op->getOperand(0), *b = op->getOperand(1);
-      if (i + 1 < chain.size()) {
-        if (b == chain[i + 1].input)
-          std::swap(a, b);
-        if (a != chain[i + 1].input)
-          return;
-      } else {
-        if (!isa<PHINode>(a))
-          std::swap(a, b);
-        base = dyn_cast<PHINode>(a);
-        if (!base || base == &phi || base->getParent() != bb ||
-            base->getIncomingValueForBlock(bb) != chain.front().input)
-          return;
+    if (law == std::end(splitLaws))
+      return false;
+
+    constexpr unsigned limit = 4;
+    SmallVector<Value *, 16> work{&start};
+    SmallPtrSet<PHINode *, limit> states;
+    SmallPtrSet<BinaryOperator *, 32> nodes, outputs;
+    while (!work.empty()) {
+      auto *i = dyn_cast<Instruction>(work.pop_back_val());
+      if (!i || i->getParent() != bb)
+        continue;
+      if (auto *p = dyn_cast<PHINode>(i)) {
+        if (!states.insert(p).second)
+          continue;
+        auto *out = dyn_cast<BinaryOperator>(p->getIncomingValueForBlock(bb));
+        if (states.size() > limit || !out || out->getParent() != bb ||
+            !accepts(*law, out->getOpcode()) || !outputs.insert(out).second)
+          return false;
+        work.push_back(out);
+      } else if (auto *op = dyn_cast<BinaryOperator>(i);
+                 op && accepts(*law, op->getOpcode()) && nodes.insert(op).second) {
+        if (nodes.size() > 64)
+          return false;
+        work.push_back(op->getOperand(0));
+        work.push_back(op->getOperand(1));
       }
-      if (!isa<ZExtInst, Argument>(b))
-        return;
-      seed = b;
     }
-    // A use before the merge still needs the original prefix.
-    for (auto *u : chain.front().input->users())
-      if (u != base && u != chain.front().op &&
-          cast<Instruction>(u)->getParent() == bb)
-        return;
-    // Reserve four slots for the two local sums, the shifted carry
-    // and a merge temporary. Count distinct boundary values once.
+    if (states.size() < 2 || nodes.size() < 3 * states.size())
+      return false;
+    for (auto *op : nodes)
+      for (auto *u : op->users()) {
+        auto *user = cast<Instruction>(u);
+        if (auto *bin = dyn_cast<BinaryOperator>(user); bin && nodes.contains(bin))
+          continue;
+        if (!outputs.contains(op) ||
+            (user->getParent() == bb && !isa<PHINode>(user)))
+          return false;
+      }
+
+    // Each row describes how many copies of each incoming value occur
+    // in this expression. The offline laws justify collecting these
+    // terms separately from the local DAG, including repeated paths.
+    using Row = std::array<int, limit>;
+    SmallDenseMap<Value *, Row, 16> rows;
+    SmallVector<PHINode *, limit> inputs;
+    SmallVector<BinaryOperator *, 16> order;
     SmallPtrSet<Value *, 16> live;
     for (auto &i : *bb) {
-      if (isa<PHINode>(i)) {
-        live.insert(&i);
+      if (auto *p = dyn_cast<PHINode>(&i)) {
+        live.insert(p);
+        if (states.contains(p)) {
+          Row basis{};
+          basis[inputs.size()] = 1;
+          rows[p] = basis;
+          inputs.push_back(p);
+        }
         continue;
       }
       if (isa<CallBase>(i))
-        return;
+        return false;
       for (Value *v : i.operands())
         if (isa<Argument>(v) || (isa<Instruction>(v) &&
                                  cast<Instruction>(v)->getParent() != bb))
@@ -321,56 +344,93 @@ struct LoopRewrites {
       for (auto *u : i.users())
         if (cast<Instruction>(u)->getParent() != bb)
           live.insert(&i);
+      auto *op = dyn_cast<BinaryOperator>(&i);
+      if (!op || !nodes.contains(op))
+        continue;
+      order.push_back(op);
+      auto row = rows.lookup(op->getOperand(0));
+      auto rhs = rows.lookup(op->getOperand(1));
+      for (unsigned k = 0; k < inputs.size(); ++k) {
+        int n = row[k] + (op->getOpcode() == law->inverse ? -rhs[k] : rhs[k]);
+        if (n < -64 || n > 64)
+          return false;
+        row[k] = law->repeat == Repeat::Parity ? n % 2
+                 : law->repeat == Repeat::Once ? int(n != 0) : n;
+      }
+      rows[op] = row;
     }
-    if (live.size() + 4 > regs) {
+    // The new outputs replace the incoming states on the backedge.
+    // Charge for their local parts, a scale and a merge temporary.
+    for (auto *out : outputs)
+      live.erase(out);
+    if (live.size() + states.size() + 2 > regs) {
       ++congested;
-      return;
+      return false;
     }
 
-    // Start the local computation with the first input as both seeds.
-    auto *first = cast<Instruction>(chain.back().input);
-    auto *last = cast<Instruction>(chain.front().input);
-    auto *root = chain.front().op;
-    first->replaceAllUsesWith(seed);
-    chain.back().op->replaceAllUsesWith(seed);
-    first->eraseFromParent();
-    chain.back().op->eraseFromParent();
-    for (auto item : chain.drop_back()) {
-      item.op->dropPoisonGeneratingFlags();
-      cast<Instruction>(item.input)->dropPoisonGeneratingFlags();
+    // A null local value denotes the proven identity. Keep the original
+    // arithmetic in place and bypass identity operations where possible.
+    DenseMap<Value *, Value *> local;
+    for (auto *p : inputs)
+      local[p] = nullptr;
+    auto part = [&](Value *v) { return local.contains(v) ? local.lookup(v) : v; };
+    auto *unit = ConstantInt::get(start.getType(), law->unit);
+    for (auto *op : order) {
+      auto *l = part(op->getOperand(0)), *r = part(op->getOperand(1));
+      if (!r || (!l && op->getOpcode() == law->join)) {
+        local[op] = r ? r : l;
+        continue;
+      }
+      op->dropPoisonGeneratingFlags();
+      op->setOperand(0, l ? l : unit);
+      op->setOperand(1, r);
     }
-    IRBuilder<NoFolder> builder(root->getNextNode());
-    auto build = [&](unsigned op, Value *l, Value *r) {
-      return builder.CreateBinOp(static_cast<Instruction::BinaryOps>(op), l, r);
+    IRBuilder<NoFolder> builder(order.back()->getNextNode());
+    auto join = [&](Value *l, Value *r) -> Value * {
+      if (!l || !r)
+        return l ? l : r;
+      return builder.CreateBinOp(static_cast<Instruction::BinaryOps>(law->join), l, r);
     };
-    auto *u = build(plan->first, base, last);
-    Value *index = base;
-    if (plan->shift)
-      index = builder.CreateShl(index, plan->shift);
-    Value *incoming = plan->mix ? build(plan->mix, &phi, index) : &phi;
-    auto *w = build(plan->finish, incoming, root);
-    last->replaceUsesWithIf(u, [&](Use &use) {
-      return use.getUser() != u && use.getUser() != root;
-    });
-    root->replaceUsesWithIf(w, [&](Use &use) { return use.getUser() != w; });
+    for (auto *p : inputs) {
+      auto *out = cast<BinaryOperator>(p->getIncomingValueForBlock(bb));
+      auto row = rows.lookup(out);
+      Value *incoming = nullptr;
+      for (unsigned k = 0; k < inputs.size(); ++k) {
+        int n = row[k];
+        if (!n)
+          continue;
+        Value *v = inputs[k];
+        if (n > 1 && std::has_single_bit(unsigned(n)))
+          v = builder.CreateShl(v, std::countr_zero(unsigned(n)));
+        else if (n != 1)
+          v = builder.CreateMul(v, builder.getInt64(n));
+        incoming = join(incoming, v);
+      }
+      auto *result = join(incoming, part(out));
+      if (result == out)
+        continue;
+      out->replaceUsesWithIf(result ? result : unit, [&](Use &use) {
+        auto *user = cast<Instruction>(use.getUser());
+        return user->getParent() != bb || isa<PHINode>(user);
+      });
+    }
+    for (auto *op : reverse(order))
+      if (op->use_empty())
+        op->eraseFromParent();
     ++coupled;
+    return true;
   }
 
   unsigned pairs = 0;
   // Factor independent inputs out of the path from a header phi back
   // to itself. Keep each partial result live for one instruction only.
-  void shorten(PHINode &phi, BasicBlock *latch, unsigned regs,
-               bool pairSchedule) {
+  void shorten(PHINode &phi, BasicBlock *latch) {
     if (!phi.getType()->isIntegerTy())
       return;
     auto *root = dyn_cast<BinaryOperator>(phi.getIncomingValueForBlock(latch));
     if (!root || root->getParent() != latch)
       return;
     unsigned opcode = root->getOpcode();
-    if (!pairSchedule &&
-        (!phi.getType()->isIntegerTy(64) || phi.getParent() != latch ||
-         !llvm::any_of(coupledPlans, [&](auto &p) { return p.source == opcode; })))
-      return;
     unsigned cost = feedbackCost(opcode, phi.getType()->getIntegerBitWidth());
     if (!cost)
       return;
@@ -410,11 +470,7 @@ struct LoopRewrites {
         break;
       }
     }
-    if (serial) {
-      couple(phi, latch, chain, regs);
-      return;
-    }
-    if (!pairSchedule || chain.size() / 2 * cost < 2)
+    if (serial || chain.size() / 2 * cost < 2)
       return;
     Value *acc = &phi;
     for (unsigned j = chain.size(); j >= 2; j -= 2) {
@@ -478,9 +534,16 @@ struct LoopRewrites {
         g->eraseFromParent();
       dead.clear();
       adjustLatch(*loop, pre, latch);
-      if (latch)
+      bool splitState = false;
+      if (latch == loop->getHeader())
+        for (auto &phi : latch->phis())
+          if (decompose(phi, latch, regs)) {
+            splitState = true;
+            break;
+          }
+      if (latch && pairSchedule && !splitState)
         for (auto &phi : loop->getHeader()->phis())
-          shorten(phi, latch, regs, pairSchedule);
+          shorten(phi, latch);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.
       if (clean)

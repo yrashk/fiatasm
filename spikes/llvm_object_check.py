@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import platform
+import random
 import re
 import shutil
 import subprocess as sp
@@ -813,12 +814,13 @@ exit:
 # too many live arguments must retain their original schedules.
 for name, op, lanes in [
     ("sums", "add", 4),
+    ("oddinputs", "add", 7),
     ("bits", "or", 8),
     ("parities", "xor", 4),
     ("masks", "and", 8),
     ("longsum", "add", 16),
     ("exposed", "add", 4),
-    ("crowded", "add", 16),
+    ("crowded", "add", 24),
 ]:
     count = lanes if name == "crowded" else 2
     args = ", ".join(f"i64 %v{i}" for i in range(count))
@@ -865,6 +867,53 @@ exit:
          !=((s*17)^t)+{"first" if name == "exposed" else "0"})return 100;
     }}""",
     )
+
+# Nonuniform fan-out. The backedge for b has a negative multiplicity
+# of a. The last output needs both an intermediate and the new b.
+FEEDBACK += """
+define i64 @fanout(i64 %x, i64 %y, i64 %z) {
+entry:
+  br label %loop
+loop:
+  %c = phi i64 [%z,%entry], [%c4,%loop]
+  %a = phi i64 [%x,%entry], [%a1,%loop]
+  %b = phi i64 [%y,%entry], [%b3,%loop]
+  %i = phi i32 [0,%entry], [%next,%loop]
+  %v = zext i32 %i to i64
+  %a1 = add i64 %a, %v
+  %b1 = sub i64 %b, %a1
+  %b2 = sub i64 %b1, %a1
+  %b3 = sub i64 %b2, %a1
+  %c1 = add i64 %c, %b1
+  %c2 = add i64 %c1, %b3
+  %c3 = sub i64 %c2, %a1
+  %tmp = add i64 %v, %v
+  %c4 = add i64 %c3, %tmp
+  %next = add i32 %i, 1
+  %again = icmp ult i32 %next, 13
+  br i1 %again, label %loop, label %exit
+exit:
+  %mix = xor i64 %a1, %b3
+  %out = xor i64 %mix, %c4
+  ret i64 %out
+}
+"""
+DRIVER = DRIVER.replace(
+    "int main(void) {", "extern U fanout(U,U,U);\nint main(void) {"
+).replace(
+    "U got=0, n=i%3;",
+    """U got=0, n=i%3;
+    {
+      U a=x,b=y,c=a*b;
+      for(U j=0;j<13;j++) {
+        a+=j;
+        c+=b-a;
+        b-=3*a;
+        c+=b-a+2*j;
+      }
+      if(fanout(x,y,(U)x*(U)y)!=(a^b^c))return 101;
+    }""",
+)
 
 IR += FEEDBACK
 DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
@@ -1042,6 +1091,62 @@ int main(void) {
 )
 
 
+def recurrence_cases(count):
+    """Generate shared SSA graphs and evaluate them independently in Python."""
+    rng = random.Random(50)
+    ir, decls, checks = [], [], []
+    for i in range(count):
+        n = 2 + i % 3
+        family = [("add", "sub"), ("xor",), ("or",), ("and",), ("add", "sub")][i % 5]
+        initial = [rng.getrandbits(64) for _ in range(n)]
+        states = [f"%p{j}" for j in range(n)]
+        names = states + ["%v"]
+        ops, roots = [], []
+        for j in range(n):
+            prev = states[j]
+            for k in range(rng.randrange(4, 9)):
+                # Connect the states in a ring, then allow arbitrary fan-out.
+                a = prev
+                b = states[(j + 1) % n] if not k else rng.choice(names)
+                if rng.randrange(2):
+                    a, b = b, a
+                prev = f"%u{len(ops)}"
+                ops.append((prev, rng.choice(family), a, b))
+                names.append(prev)
+            roots.append(prev)
+        ir.extend([f"define i64 @graph{i}() {{", "entry: br label %loop", "loop:"])
+        for state, seed, root in zip(states, initial, roots, strict=True):
+            ir.append(f"  {state} = phi i64 [{seed},%entry],[{root},%loop]")
+        ir.extend(["  %i = phi i32 [1,%entry],[%next,%loop]", "  %v = zext i32 %i to i64"])
+        ir.extend(f"  {r} = {op} i64 {a}, {b}" for r, op, a, b in ops)
+        ir.extend([
+            "  %next = add i32 %i, 1",
+            "  %more = icmp ult i32 %next, 18",
+            "  br i1 %more, label %loop, label %exit",
+            "exit:",
+        ])
+        values = initial
+        for step in range(1, 18):
+            data = dict(zip(states, values, strict=True))
+            data["%v"] = step
+            for r, op, a, b in ops:
+                x, y = data[a], data[b]
+                data[r] = {"add": x+y, "sub": x-y, "xor": x^y, "and": x&y, "or": x|y}[op] % (1 << 64)
+            values = [data[r] for r in roots]
+        out, expected = roots[0], values[0]
+        for k in range(1, n):
+            ir.append(f"  %t{k} = mul i64 {out}, 53")
+            out = f"%out{k}"
+            ir.append(f"  {out} = xor i64 %t{k}, {roots[k]}")
+            expected = ((expected * 53) ^ values[k]) % (1 << 64)
+        ir.extend([f"  ret i64 {out}", "}"])
+        decls.append(f"extern U graph{i}(void);")
+        checks.append(f"if(graph{i}()!={expected}UL){{output({i});return 1;}}")
+    driver = ["typedef unsigned long U;", '#include "linux.h"', *decls, "int main(void){",
+              *checks, "return 0;}"]
+    return "\n".join(ir) + "\n", "\n".join(driver) + "\n"
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -1060,7 +1165,9 @@ def check(cpu, root):
     )
     expected = 5 if cpu == "x86_64" else 0
     assert f" {expected} feedback pairs," in sample.stderr, sample.stderr
-    assert " 5 coupled blocks, 1 pressure skips," in sample.stderr, sample.stderr
+    # The mixed q/t graph in feedback fits the larger register files.
+    blocks, skips = (7, 2) if cpu == "x86_64" else (8, 1)
+    assert f" {blocks} coupled blocks, {skips} pressure skips," in sample.stderr, sample.stderr
     for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")
@@ -1139,6 +1246,23 @@ def check(cpu, root):
     )
     sp.check_call([*runner, root / "test"], timeout=30)
     print(cpu, "4096 object checks passed in both memory modes")
+
+    # Keep the generated graph corpus out of the nine-object batch test.
+    count = 320
+    graphs, driver = recurrence_cases(count)
+    sp.run(["llvm-as", "-o", root / "graphs.bc"], input=header + graphs, text=True, check=True)
+    result = sp.run(
+        ["build/llvm-object", "tools/llvm_covers.json", root / "graphs.bc", root / "graphs.o"],
+        stderr=sp.PIPE, text=True, check=True,
+    )
+    assert f" {count} coupled blocks," in result.stderr, result.stderr
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-c", "-xc", "-", "-o", root / "oracle.o"],
+           input=driver, text=True, check=True)
+    sp.check_call(
+        ["ld.lld", "-static", "--no-relax", root / "oracle.o", root / "graphs.o", "-o", root / "test"]
+    )
+    sp.check_call([*runner, root / "test"], timeout=30)
+    print(cpu, count, "recurrence graphs matched Python")
 
 
 if __name__ == "__main__":

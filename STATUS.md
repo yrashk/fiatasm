@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R50 loop decomposition](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) discovers two to four interacting values in a single-block loop from generated arithmetic laws. It replaces R49's fixed shapes. The [timings](benchmarks/meaning/README.md#r50-loop-decomposition-grammar) include compression and decompression separately.
+
 [R49 interacting recurrences](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) uses solver-checked block summaries and a register pressure estimate on x86-64, AArch64 and RV64. The [codec report](benchmarks/meaning/README.md#r49-interacting-recurrences) separates Adler-32 from whole zlib round trips.
 
 [R48 loop-carried arithmetic](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150) uses proven operand regroupings and x86-64 costs to shorten accumulator dependencies. The [codec report](benchmarks/meaning/README.md#r48-loop-carried-arithmetic) includes an isolated Adler-32 benchmark.

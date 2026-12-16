@@ -2904,3 +2904,100 @@ Bzip2 had no matches. Native sample2 took 48,621 µs against Clang's
 |---|---:|---:|---:|
 | AArch64 | 1.129× | 1.095× | 1.637× |
 | RV64 | 1.143× | 2.040× | 3.486× |
+
+## R50 loop decomposition grammar
+
+Repeat the [R45 commands](#r45-scalar-code-generation-and-bzip2)
+with `fe2bdb8` as `--previous build/llvm-object49`. For Adler-32 use
+the [isolated driver](#rejected-schedule-for-adler-32) with the same
+substitution. The [new analysis](../../docs/LLVM.md#combine-interacting-loop-recurrences)
+recovers the two Adler-32 decompositions on each target. Comparing
+42 objects with R49 found changes only in the three Adler-32 objects.
+Total text size for each library stayed the same.
+
+### Graphs outside R49's vocabulary
+
+`make llvm-object-check` generates 320 graphs with two to four states,
+shared arithmetic and different operand orders. It checks that all
+320 triggered decomposition and compares the results of 17 iterations
+with Python integer arithmetic modulo 2^64. All passed on native x86-64
+and under QEMU on AArch64 and RV64 with LLVM 18 and 23. Separate
+fixtures cover seven inputs, negative counts, exposed intermediates
+and pressure rejection. The mixed add/subtract graph in `feedback`
+fits on AArch64 and RV64. The x86-64 register estimate rejects it.
+
+The [three-accumulator benchmark](moments.c) uses ordinary C and the
+scalar Clang frontend. Each executable checks every input length
+from 1 through 4,096 against a direct loop before timing 32,768 calls.
+The following commands build the three executables.
+
+```sh
+src=benchmarks/meaning/moments.c
+clang -O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c "$src" -o build/moments.bc
+build/llvm-object49 tools/llvm_covers.json build/moments.bc build/old.o
+build/llvm-object tools/llvm_covers.json build/moments.bc build/new.o
+clang -O2 -c build/moments.bc -o build/clang.o
+for v in old new clang
+do
+    clang -O2 -DDRIVER "$src" build/$v.o -o build/moments-$v
+    taskset -c 2 build/moments-$v
+done
+```
+
+The compiler found one group in the pointer loop. An indexed version
+using `data[i]` and `i < n` exceeded the pressure estimate on x86-64.
+The pointer version took 2,014 ns with R49, 1,978 ns with R50 and
+1,994 ns with Clang. These medians across all six execution orders
+twice are too close to claim a speedup.
+
+### Native x86-64 runtime
+
+Median microseconds on CPU 2. The [R49 protocol](#r49-interacting-recurrences)
+uses 11 alternating trials for Adler-32, 12 trials with all six orders
+twice for level 0, and nine alternating trials for the standard codecs.
+
+| Workload | R49 | R50 | Clang -O2 | R50 / Clang |
+|---|---:|---:|---:|---:|
+| Adler-32, 64 KiB | 15.425 | 15.518 | 24.798 | 0.626× |
+| zlib level 0 round trip | 76.296 | 76.460 | 94.801 | 0.807× |
+| zlib level 6 round trip | 1,234.488 | 1,237.441 | 1,117.484 | 1.107× |
+| LZ4 round trip | 51.656 | 51.047 | 42.426 | 1.203× |
+
+To separate directions, run the linked `codec.c` drivers with
+`256 --phases`. Each prints compression and decompression times on
+one line per library, LZ4 first. The driver checks restored bytes
+outside the timer. These measurements use all six orders twice.
+They are independent of the round-trip medians.
+
+| Operation | R49 | R50 | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 compress | 34.772 | 35.176 | 29.864 |
+| LZ4 decompress | 11.965 | 12.306 | 8.671 |
+| zlib level 6 compress | 1,133.883 | 1,135.781 | 1,027.117 |
+| zlib decompress | 64.037 | 62.861 | 59.676 |
+
+The grammar retains R49's checksum gain. It does not cover the
+multi-block match searches. The remaining zlib gap is concentrated
+in compression. Both directions contribute on LZ4.
+
+### Compilation and cross-target checks
+
+Median milliseconds from scalar bitcode to ELF on x86-64, excluding
+the C frontend and linker. The repeat alternated R49 and R50 for
+11 trials on the same 14 modules. Bzip2 ran separately on seven
+modules and had no decompositions.
+
+| Target | Standard R49 / R50 | Repeat R49 / R50 | bzip2 R50 |
+|---|---:|---:|---:|
+| x86-64 | 53.9 / 68.2 | 54.9 / 54.1 | 42.9 |
+| AArch64 | 50.8 / 48.7 | 50.3 / 51.4 | 37.8 |
+| RV64 | 55.8 / 61.5 | 52.1 / 62.6 | 34.5 |
+
+Upstream examples, stream comparisons and round trips passed.
+Native bzip2 sample2 took 38,765 µs against Clang's 27,874 µs.
+The following ratios measure the emulator only.
+
+| QEMU target | LZ4 / Clang | zlib level 6 / Clang | bzip2 / Clang |
+|---|---:|---:|---:|
+| AArch64 | 1.402× | 1.216× | 1.814× |
+| RV64 | 0.928× | 2.113× | 5.047× |

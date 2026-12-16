@@ -404,61 +404,59 @@ def scan_forms():
     raise ValueError("no first mismatch plan")
 
 
-def coupled_forms():
-    """Search for a merge of the incoming state and a locally seeded block."""
-    from itertools import product
-
+def loop_grammar():
+    """Learn local split laws. No loop body or example graph is an input."""
     lib = dag.means.Lib("lib/llvm.fi")
     forms = {}
-    for name in ("add", "sub", "xor", "and", "or"):
+    for name in ("add", "sub", "mul", "xor", "and", "or"):
         guard, expr = defined(lib, name)
         if prove(z3.Not(guard)):
             forms[name] = expr
-    guard, shl = defined(lib, "shl")
-    if not prove(z3.Or(guard != z3.ULT(dag.Y, 64), z3.And(guard, shl != dag.X << dag.Y))):
-        raise ValueError("shift semantics")
+    x, y, z, k = z3.BitVecs("x y z k", 64)
+    zero, one = dag.val(0), dag.val(1)
+    product = forms["mul"]
+    guard, shift = defined(lib, "shl")
+    # Check the counted representation and all strength reductions it uses.
+    scaled = dag.apply(product, x, k)
+    if not prove(scaled != x * k):
+        raise ValueError("product")
+    for n in range(7):
+        if not prove(z3.Or(z3.Not(z3.substitute(guard, (dag.Y, dag.val(n)))),
+                           dag.apply(shift, x, dag.val(n)) != x * (1 << n))):
+            raise ValueError("shift")
 
-    def search(source, expr):
-        a, b = z3.BitVecs("a b", 64)
-        probes = [(a, dag.val(13)), (b, dag.val(37))]
+    print("enum class Repeat { Once, Parity, Count };")
+    print("struct SplitLaw { unsigned join, inverse; uint64_t unit; Repeat repeat; };")
+    print("static constexpr SplitLaw splitLaws[] = {")
+    for name, expr in forms.items():
+        def join(a, b):
+            return dag.apply(expr, a, b)
 
-        def matches(candidate, target):
-            bad = candidate != target
-            return z3.is_false(z3.simplify(z3.substitute(bad, *probes))) and prove(bad)
+        if not prove(z3.Or(join(x, y) != join(y, x), join(join(x, y), z) != join(x, join(y, z)))):
+            continue
+        unit = next((v for v in (zero, one, dag.val(-1)) if prove(join(x, v) != x)), None)
+        if unit is None:
+            continue
+        if prove(join(x, x) != x):
+            repeat = "Once"
+        elif prove(join(x, x) != unit):
+            repeat = "Parity"
+        elif prove(z3.Or(unit != zero, join(scaled, x) != x * (k + 1))):
+            repeat = "Count"
+        else:
+            continue
 
-        # Inputs are arbitrary bitvectors. They may repeat or depend on
-        # the entering state. Never assume any particular neutral element.
-        x, y = a, b
-        for j in range(1, 17):
-            v = z3.BitVec(f"v{j}", 64)
-            probes.append((v, dag.val(23 * j + 1)))
-            x = dag.apply(expr, x, v)
-            y = dag.apply(expr, y, x)
-            if j == 1:
-                u = w = v
-            else:
-                u = dag.apply(expr, u, v)
-                w = dag.apply(expr, w, u)
-            if j not in (4, 8, 16):
+        # A second production can subtract contributions if the operation
+        # acts as the inverse on the right, for arbitrary operands.
+        inverse = "0"
+        for other, op in forms.items():
+            if name == other:
                 continue
-            first = next((p for p in forms if matches(dag.apply(forms[p], a, u), x)), None)
-            if not first:
-                continue
-            # Try passing b straight through before spending another op.
-            choices = [(None, 0), *product(forms, range(5))]
-            for (mix, shift), finish in product(choices, forms):
-                incoming = dag.apply(forms[mix], b, a << shift) if mix else b
-                if matches(dag.apply(forms[finish], incoming, w), y):
-                    names = (first, mix, finish)
-                    ops = ", ".join("Instruction::" + n.title() if n else "0" for n in names)
-                    print(f"  {{Instruction::{source.title()}, {j}, {ops}, {shift}}},")
-                    break
-
-    print("struct Coupled { unsigned source, count, first, mix, finish, shift; };")
-    print("static constexpr Coupled coupledPlans[] = {")
-    for source, expr in forms.items():
-        if prove(expr != dag.apply(expr, dag.Y, dag.X)):
-            search(source, expr)
+            neg = dag.apply(op, unit, y)
+            if prove(z3.Or(join(y, neg) != unit, dag.apply(op, x, y) != join(x, neg))):
+                inverse = "Instruction::" + other.title()
+                break
+        print(f"  {{Instruction::{name.title()}, {inverse}, {unit.as_long()}ULL, Repeat::{repeat}}},")
     print("};")
 
 
@@ -678,7 +676,7 @@ def generate():
     resident_forms()
     local_forms()
     feedback_forms()
-    coupled_forms()
+    loop_grammar()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:
         print(f'  {{"{name}", Field::{scale}, Field::{disp}}},')

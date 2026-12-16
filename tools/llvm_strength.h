@@ -93,20 +93,13 @@ static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {
   default: return 0;
   }
 }
-struct Coupled { unsigned source, count, first, mix, finish, shift; };
-static constexpr Coupled coupledPlans[] = {
-  {Instruction::Add, 4, Instruction::Add, Instruction::Add, Instruction::Add, 2},
-  {Instruction::Add, 8, Instruction::Add, Instruction::Add, Instruction::Add, 3},
-  {Instruction::Add, 16, Instruction::Add, Instruction::Add, Instruction::Add, 4},
-  {Instruction::Xor, 4, Instruction::Xor, 0, Instruction::Xor, 0},
-  {Instruction::Xor, 8, Instruction::Xor, 0, Instruction::Xor, 0},
-  {Instruction::Xor, 16, Instruction::Xor, 0, Instruction::Xor, 0},
-  {Instruction::And, 4, Instruction::And, Instruction::And, Instruction::And, 0},
-  {Instruction::And, 8, Instruction::And, Instruction::And, Instruction::And, 0},
-  {Instruction::And, 16, Instruction::And, Instruction::And, Instruction::And, 0},
-  {Instruction::Or, 4, Instruction::Or, Instruction::Or, Instruction::Or, 0},
-  {Instruction::Or, 8, Instruction::Or, Instruction::Or, Instruction::Or, 0},
-  {Instruction::Or, 16, Instruction::Or, Instruction::Or, Instruction::Or, 0},
+enum class Repeat { Once, Parity, Count };
+struct SplitLaw { unsigned join, inverse; uint64_t unit; Repeat repeat; };
+static constexpr SplitLaw splitLaws[] = {
+  {Instruction::Add, Instruction::Sub, 0ULL, Repeat::Count},
+  {Instruction::Xor, 0, 0ULL, Repeat::Parity},
+  {Instruction::And, 0, 18446744073709551615ULL, Repeat::Once},
+  {Instruction::Or, 0, 0ULL, Repeat::Once},
 };
 static constexpr IndexRule indexRules[] = {
   {"add", Field::One, Field::Literal},

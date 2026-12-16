@@ -34,6 +34,41 @@ static void roundtrip(int z, int n, int record) {
   }
 }
 
+// Time each direction on the same input as the round-trip benchmark.
+// Verify the output outside the timed region.
+static void phases(int z, int repeats) {
+  unsigned long length = 0;
+  clock_t start = clock();
+  for (int i = 0; i < repeats; ++i) {
+    if (z) {
+      length = sizeof compressed;
+      if (compress2(compressed, &length, input, N, 6) != Z_OK)
+        abort();
+    } else {
+      int size = LZ4_compress_default((char *)input, (char *)compressed, N,
+                                      sizeof compressed);
+      if (size <= 0)
+        abort();
+      length = size;
+    }
+  }
+  clock_t middle = clock();
+  for (int i = 0; i < repeats; ++i) {
+    if (z) {
+      unsigned long out = N;
+      if (uncompress(restored, &out, compressed, length) != Z_OK || out != N)
+        abort();
+    } else if (LZ4_decompress_safe((char *)compressed, (char *)restored,
+                                   (int)length, N) != N)
+      abort();
+  }
+  clock_t finish = clock();
+  if (memcmp(input, restored, N))
+    abort();
+  double scale = 1e6 / CLOCKS_PER_SEC / repeats;
+  printf("%.3f %.3f\n", scale * (middle - start), scale * (finish - middle));
+}
+
 int main(int argc, char **argv) {
   int repeats = argc > 1 ? atoi(argv[1]) : 0;
   uint32_t seed = 42;
@@ -57,6 +92,10 @@ int main(int argc, char **argv) {
   if (repeats)
     for (int z = 0; z < 2; z++) {
       roundtrip(z, N, 0);
+      if (argc == 3 && !strcmp(argv[2], "--phases")) {
+        phases(z, repeats);
+        continue;
+      }
       clock_t start = clock();
       for (int i = 0; i < repeats; i++)
         roundtrip(z, N, 0);

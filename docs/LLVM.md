@@ -418,55 +418,60 @@ total instructions.
 
 ### Combine interacting loop recurrences
 
-Two header phis may carry state across iterations. Consider an
-unrolled loop that repeats these updates for each input `v`.
+The compiler discovers a decomposition from the loop's actual SSA
+graph. It walks backwards from a header phi's incoming value on the
+backedge. Each additional phi reached during this walk contributes
+another input and another result to reconstruct. Shared subexpressions
+stay shared. There is no list of supported loop bodies or unroll counts.
 
-```text
-a = op(a, v)
-b = op(b, a)
-```
+Offline, `tools/llvm_strength.py` takes six binary operations from
+`lib/llvm.fi`. It searches for associative and commutative ways to
+combine independent contributions, tests candidate identities and
+looks for a second operation that cancels a contribution. Z3 must
+prove each law for arbitrary 64-bit inputs. The generated
+`splitLaws` table determines the grammar available to the graph walk.
 
-The second update reads the new value of `a`. Changing the order of
-updates to `b` alone leaves the dependency through `a` intact.
+| Combine | Identity | Repeated contribution | Other accepted operation |
+|---|---|---|---|
+| Add | 0 | Signed count | Subtract |
+| XOR | 0 | Parity | |
+| AND | All ones | Presence | |
+| OR | 0 | Presence | |
 
-The offline search in `tools/llvm_strength.py` runs the LLVM meanings
-on symbolic inputs twice. One run starts with arbitrary incoming
-values. The other starts both local accumulators at the first input
-and processes the remaining inputs. The search tries binary operations
-and short shifts to merge the incoming values with the two local
-results. Concrete probes discard mismatches. Z3 checks both output
-identities over arbitrary 64-bit inputs before the generator emits
-a plan.
+For example, a node in the addition grammar has a local value and a
+row of counts, one per incoming state. An incoming state starts with
+a unit row and zero local value. A data input starts with a zero row
+and keeps its value. Every add or subtract applies to both parts.
+The compiler can therefore run the local computation independently
+and combine it with the incoming state at the end. It uses a shift
+for a positive power of two and a multiply for other counts besides
+zero and one. The generator checks those operations against their
+meanings too.
 
-For instance, the search finds the following merge for 16 additions.
-Here `u` and `w` are the two locally computed results.
+In Adler-32, the second sum includes the first incoming sum once
+per byte. After 16 steps its row contains 16 copies of the first
+input and one copy of the second. The emitter rediscovers the
+shift by four in the [R49 schedule](../benchmarks/meaning/README.md#r49-interacting-recurrences).
+A seven-step loop uses the same analysis and produces a multiplier
+of seven.
 
-```text
-next_a = a + u
-next_b = (b + (a << 4)) + w
-```
+The search space has explicit limits. The generator supplies the
+kinds of laws to try and a small vocabulary of operations. The
+compiler accepts one connected group of two to four i64 states per
+single-block loop, at most 64 arithmetic nodes, and counts with
+magnitude at most 64. Each group needs at least three nodes per
+state. The pass leaves other operations such as loads in place and
+rejects calls, exposed intermediates and uses that would need the
+merged result earlier. It drops poison-generating flags on regrouped
+operations. The proofs cover the algebra. The graph rewrite and
+allocation are tested by execution.
 
-The shift comes from enumeration. For XOR the search finds that
-`next_b` needs only `b` and `w`. The generated table covers add, XOR,
-AND and OR for 4, 8 and 16 inputs. The source shape and merge grammar
-are fixed. No solver runs during compilation.
-
-Before allocation, the emitter checks both chains in a single-block
-loop. Data inputs must be arguments or zero extensions. It rejects
-an exposed intermediate, a call or a mismatch in the backedges.
-It leaves loads in place and drops overflow and disjointness flags
-on regrouped arithmetic. The two final values feed both the next
-iteration and the exits.
-
-The pressure estimate counts distinct phis, values used from outside
-the block and results used outside it. It reserves four more registers
-for partial results and the merge, then compares the estimate with
-the target's allocatable register count. It can miss interference
-inside the block. Normal allocation still handles spills.
-
-See the [R49 measurements](../benchmarks/meaning/README.md#r49-interacting-recurrences)
-for the rejected pairwise schedule and the difference between
-checksum and compression timings.
+The register estimate counts phis, distinct external inputs and
+other values used outside the loop. It counts the new outputs in
+place of their incoming phis, then allows one local result per
+state and two merge temporaries. The estimate can miss interference.
+Normal allocation still handles spills. The [R50 measurements](../benchmarks/meaning/README.md#r50-loop-decomposition-grammar)
+include a case where a change in loop indexing affects eligibility.
 
 ### Shorten loop-carried arithmetic
 
