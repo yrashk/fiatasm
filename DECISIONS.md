@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Reconcile spill registers on individual edges](docs/LLVM.md#split-spills-at-hot-joins) (#150). A common free register across every predecessor limited R70 to 35 carries on SQLite. Charge for each repair even on untrained paths. This kept 58 carries and reduced the number of edge loads from 104 to 76 in the R71 comparison. Revisit this policy if the extra branches cost more than the saved reads.
+
 - 2026-12-16. [Keep the stack home valid across hot joins](docs/LLVM.md#split-spills-at-hot-joins) (#150). Charge a fill on every incoming block, including cold paths. This avoids new edge stubs and leaves other exits unchanged. Revisit edge-specific fills if profiles show that missing common registers account for substantial reload traffic.
 
 - 2026-12-16. [Require profile metadata for hot and cold placement](docs/LLVM.md#separate-hot-and-cold-blocks) (#150). Static frequency estimates alone slowed SQLite. Measured branch weights on separate SQL improved native runtime even after giving R68 the same profiled bitcode. Use the existing loop policy without profiles. Revisit the default if static estimates improve held-out workloads. Keep the training cost separate from emission time.

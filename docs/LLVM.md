@@ -1303,30 +1303,43 @@ choices as `clears` and `short products`.
 
 ## Split spills at hot joins
 
-In profiled functions the allocator visits each spilled scalar's uses
-in descending block frequency. For a hot join it compares three plans.
-It can keep reading the stack, fill a register once at the join or carry
-the same register from every predecessor. The last plan needs a free
-register throughout each block, including calls and parallel copies.
-Even an edge with a training count of zero must supply the value.
+For a spilled scalar the allocator visits hot joins in descending
+frequency. It compares stack reads, one local reload and carrying a
+register across the join. It tries each free destination register at
+joins with two to eight predecessor edges. The destination must stay
+free through the block, including calls and fixed operands.
 
-For a block with frequency F and U eligible reads, a local fill scores
-`F * ((U - 1) * reloadCost - aluCost)`. The carry plan adds back the
-join's fill cost and adds each predecessor's local score. A predecessor
-with no reads pays for a reload on every visit, including visits that
-leave by another exit. One ALU operation per block estimates the cost of
-losing a memory fold. The cost inputs come from the existing Fiat
-meaning checks in `llvm_memory.py` and `llvm_strength.py`. The frequency
-model and choice of region are heuristics.
+An ordinary use in the join establishes liveness on every incoming edge.
+Each path can supply the destination in one of three ways.
 
-A carry must beat both zero and the local score. The search stops
-at eight predecessor edges. It excludes self edges, defining blocks,
-overlapping windows for the same value and PHI definitions. An ordinary
-use at the join establishes that the value is live through each eligible
-predecessor. The original private stack slot remains valid on all exits.
-The compiler reports carries as `join splits` and local fills as
-`join reloads`. The execution tests exercise both paths through a
-diamond and a variant with a call on one arm.
+* Keep a predecessor's existing register if it matches.
+* Copy a different register after the PHI copies.
+* Reload the canonical stack slot on that edge.
+
+The allocator can open a register window in a predecessor that reads
+the value. It can also reuse a window chosen for another join of the
+same value. It keeps the stack home valid and excludes PHI definitions.
+This is a greedy search over a value's uses. It does not recolor the
+whole function.
+
+For frequency F and U eligible reads a local window scores
+`F * ((U - 1) * reloadCost - aluCost)`. The ALU charge estimates a lost
+memory fold. Carrying adds back the join's local fill cost. Each new
+predecessor window contributes its own local score, including visits
+that take another exit. Edge repairs subtract the reload cost or one
+ALU cost for a move, weighted by the estimated edge frequency plus
+one for code size. Repeated switch destinations share a plan. The
+reload and ALU costs come from the Fiat meaning checks in
+`llvm_memory.py` and `llvm_strength.py`. The move estimate and region
+selection are heuristics.
+
+Even zero-count paths must supply the value. A repair forces edge code
+where a branch would otherwise jump straight to the join. Register
+sources must survive PHI writes and earlier repairs. Each later choice
+excludes earlier destinations from its sources, avoiding repair cycles.
+The compiler reports `join splits`, `join reloads`, `edge moves` and
+`edge loads`. Tests run both arms of a diamond with a call or a divide
+on one side.
 
 ## Regenerate and test
 

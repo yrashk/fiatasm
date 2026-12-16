@@ -4355,3 +4355,47 @@ correctness run we attached weights (0, 9999) to conditional branches
 without profiles. Those objects exercised both join strategies on each
 target and produced the same SQL output under native x86-64 and QEMU
 for AArch64 and RV64.
+
+## R71 Edge repairs
+
+Use the R69 training command with `--baseline build/llvm-r70` built
+from `b8c822d`. We reused the saved SQLite module, training profile
+and Clang executable from R70. Each native x86-64 trial rotated the
+starting executable on one pinned core and ran 12 databases per
+executable. We verified every output.
+
+| Trial set | R70 ms/db | R71 ms/db | Clang ms/db | Paired R71/R70 (quartiles) | Paired R71/Clang |
+|---|---:|---:|---:|---|---:|
+| 45 trials | 9.392 | 9.628 | 6.593 | 0.996 (0.932–1.056) | 1.406 |
+| 36 trials | 9.716 | 9.685 | 6.783 | 1.002 (0.965–1.036) | 1.433 |
+
+Times are medians. Pairing within each trial reduces the effect of
+changes in host speed. Neither set shows a clear runtime gain.
+
+| Policy | Carries | Local fills | Edge loads | Edge moves | Text bytes | Simulated data reads |
+|---|---:|---:|---:|---:|---:|---:|
+| R70 | 35 | 44 | 0 | 0 | 1,511,747 | 26,655,731 |
+| Edge frequency alone | 67 | 41 | 104 | 2 | 1,512,099 | 26,639,021 |
+| R71 including static cost | 58 | 42 | 76 | 0 | 1,511,939 | 26,650,107 |
+
+The static charge saved 160 bytes over the first version. R71 removed
+only 5,624 simulated reads (0.021%) compared with R70. Cachegrind's
+simulated instruction misses rose from 96,648 to 141,738 under the
+same 32 KiB configuration. These are simulation results. The x86-64
+divide regression exercises register moves even though the final
+SQLite build selected none.
+
+Median bitcode-to-object time in milliseconds over six alternating runs
+per compiler, including file I/O and excluding training and linking.
+
+| SQLite module | R70 | R71 |
+|---|---:|---:|
+| x86-64 profiled | 704.3 | 716.9 |
+| x86-64 ordinary | 666.1 | 671.5 |
+| AArch64 ordinary | 637.9 | 670.9 |
+| RV64 ordinary | 652.3 | 657.0 |
+
+All repeated objects matched their respective reference bytes. Ordinary
+objects also matched R70. The skewed branch weights from the R70 test
+exercised edge reloads on all three targets and a register move on
+x86-64. All six ordinary and skewed runs matched the SQL output.

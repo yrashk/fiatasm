@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R71 edge repairs](docs/LLVM.md#split-spills-at-hot-joins) (#150)
+allow each predecessor to supply its own register or reload on the
+incoming edge. [Profiled SQLite](benchmarks/meaning/README.md#r71-edge-repairs)
+used 58 carries, up from 35. Native runtime stayed within measurement
+variation of R70 at 1.41–1.43× equally profiled Clang.
+
 [R70 register residency at joins](docs/LLVM.md#split-spills-at-hot-joins) (#150)
 carried 35 spilled values through profiled SQLite joins and filled 44
 locally. The [native results](benchmarks/meaning/README.md#r70-register-residency-at-joins)

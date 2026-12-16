@@ -1838,7 +1838,7 @@ def memory_check(cc, runner, header, root):
                 total = f"%mix{j}"
     ir += [f"ret i64 {total}", "}"]
     driver = [TYPES, '#include "linux.h"', "void barrier(void) {}",
-              "extern U pair(U *, U);", "int main(void) { U a[32], s = 0;",
+              "extern U pair(U *, U);", "int main(void) { U a[33], s = 0;",
               "for (int j=0; j<32; ++j) { a[j]=j-16; s+=a[j]; }",
               "if (pair(a,0)!=s+9) return 3;",
               "for (int j=0; j<32; ++j) s=(s^a[j])+a[j];",
@@ -1857,6 +1857,19 @@ def memory_check(cc, runner, header, root):
         split.append(f"%end{j} = add i64 {total}, %v{j}")
         total = f"%end{j}"
     ir += split + [f"ret i64 {total}", "}", '!1 = !{!"branch_weights", i32 100, i32 0}']
+    # The x86 divide reserves fixed registers on just one arm.
+    # Keep the quotient observable without changing any input.
+    repair = split.copy()
+    repair[0] = repair[0].replace("@split(", "@repair(")
+    at = repair.index("xor:") + 1
+    repair[at:at] = ["%d = udiv i64 %v3, %v6",
+                     "%out = getelementptr i64, ptr %p, i64 32",
+                     "store volatile i64 %d, ptr %out"]
+    ir += repair + [f"ret i64 {total}", "}"]
+    driver += ["extern U repair(U *, U);", "U sum=0;",
+               "for (int j=0; j<32; ++j) sum+=a[j];", "a[32]=42;",
+               "if (repair(a,1)!=s+9+sum || a[32]!=a[3]/a[6]) return 8;",
+               "a[32]=42; if (repair(a,0)!=sum+9+sum || a[32]!=42) return 9;"]
     # A call on one arm clobbers the common register. Repeated
     # post-join reads can still share a single local fill.
     split[0] = split[0].replace("@split(", "@refill(")
@@ -1865,8 +1878,7 @@ def memory_check(cc, runner, header, root):
         split.append(f"%last{j} = add i64 {total}, %v{j}")
         total = f"%last{j}"
     ir += split + [f"ret i64 {total}", "}"]
-    driver += ["extern U split(U *, U), refill(U *, U);", "U sum=0;",
-               "for (int j=0; j<32; ++j) sum+=a[j];",
+    driver += ["extern U split(U *, U), refill(U *, U);",
                "if (split(a,0)!=sum+9+sum || split(a,1)!=s+9+sum) return 6;",
                "if (refill(a,0)!=sum+9+sum+sum || refill(a,1)!=s+9+sum+sum) return 7;"]
     for n in (8, 16, 32, 64):
@@ -1901,6 +1913,9 @@ def memory_check(cc, runner, header, root):
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
+    assert re.search(r"[1-9]\d* edge loads", log), log
+    if "x86_64" in header:
+        assert re.search(r"[1-9]\d* edge moves", log), log
     assert re.search(r"[1-9]\d* join splits", log), log
     assert re.search(r"[1-9]\d* join reloads", log), log
     assert re.search(r"[1-9]\d* carried spills", log), log

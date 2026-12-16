@@ -127,6 +127,11 @@ struct Emitter : Native {
   DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
   struct Window : Promotion { bool entry; };
   DenseMap<const BasicBlock *, SmallVector<Window, 2>> windows;
+  using Arc = std::pair<const BasicBlock *, const BasicBlock *>;
+  struct Repair { int src, dst, offset; };
+  DenseMap<Arc, SmallVector<Repair, 2>> repairs;
+  DenseMap<Arc, unsigned> edgeHeat;
+  unsigned edgeLoads = 0, edgeMoves = 0;
   unsigned carried = 0, joins = 0, joinReloads = 0;
   DenseMap<V, int> early;
   unsigned earlyWrites = 0;
@@ -232,6 +237,8 @@ struct Emitter : Native {
     return true;
   }
   bool copiesNeeded(BasicBlock *from, BasicBlock *to) {
+    if (!repairs.empty() && repairs.contains({from, to}))
+      return true;
     if (streamEdge(from, to, true, false) || streamEdge(from, to, false, false))
       return true;
     for (auto &p : to->phis()) {
@@ -271,6 +278,12 @@ struct Emitter : Native {
     // Match the 1..64 range of the default loop-depth estimate.
     for (auto *bb : heads) {
       heat[bb] = 1 + count(bb) / (peak / 64 + 1);
+      auto *term = bb->getTerminator();
+      for (unsigned i = 0; i < term->getNumSuccessors(); ++i) {
+        auto *to = term->getSuccessor(i);
+        if (to->hasNPredecessorsOrMore(2))
+          edgeHeat[{bb, to}] += prob.getEdgeProbability(bb, i).scale(heat.lookup(bb));
+      }
       if (bb != heads.front() && count(bb) < peak / 64)
         cold.insert(bb);
     }
@@ -304,6 +317,8 @@ struct Emitter : Native {
   SmallVector<BasicBlock *, 32> layout(Function &f) {
     cold.clear();
     heat.clear();
+    edgeHeat.clear();
+    repairs.clear();
     if (f.size() >= 8 && llvm::any_of(f, [](BasicBlock &bb) {
           return bb.getTerminator()->getMetadata(LLVMContext::MD_prof) != nullptr;
         }))
@@ -1250,6 +1265,14 @@ struct Emitter : Native {
     // registers, so they cannot overwrite this stack home.
     if (auto it = fill.find(from); it != fill.end())
       stack(ret, it->second);
+    if (!repairs.empty())
+      if (auto it = repairs.find({from, to}); it != repairs.end())
+        for (auto r : it->second) {
+          if (r.src < 0)
+            stack(saved[r.dst], r.offset);
+          else
+            mov(saved[r.dst], saved[r.src]);
+        }
     if (!fall)
       jump(label.at(to));
   }
@@ -2818,11 +2841,11 @@ struct Emitter : Native {
           if (!reads[bb]++)
             order.push_back(bb);
         }
-        // Compare a fill at the join with carrying a shared register
-        // from every predecessor. Charge the full predecessor frequency
-        // even when another successor takes most of its traffic.
+        // Price each possible join register against a single local fill.
+        // Opening a new window costs a fill on every predecessor visit.
+        // A repair runs only on the edge that needs it.
         if (!heat.empty()) {
-          SmallPtrSet<const BasicBlock *, 8> claimed;
+          SmallDenseMap<const BasicBlock *, int, 8> assigned;
           auto hot = order;
           std::stable_sort(hot.begin(), hot.end(), [&](auto *l, auto *r) {
             return heat.lookup(l) > heat.lookup(r);
@@ -2833,43 +2856,94 @@ struct Emitter : Native {
             if (count <= 1 || !reads.contains(bb) || !available ||
                 !bb->hasNPredecessorsOrMore(2))
               continue;
-            // A real use in bb implies liveness through all predecessors
-            // except a defining block. The stack home stays canonical.
-            // Budget one ALU operation per block for lost memory folds.
+            // A join use implies live-in on every edge. After the phi
+            // copies each path must supply the selected register, even
+            // when training never executed that edge.
             int64_t reload = reloadCost[machine()];
             int64_t local = count * ((reads.lookup(bb) - 1) * reload - aluCost);
-            int64_t carry = local + count * reload;
             SmallVector<const BasicBlock *, 8> incoming;
-            unsigned mask = available;
             for (auto *pre : predecessors(bb)) {
-              if (pre == bb || incoming.size() == 8 || claimed.contains(pre) ||
-                  (def && def->getParent() == pre) ||
-                  !(mask &= spare.lookup(pre))) {
-                mask = 0;
+              if (incoming.size() == 8) {
+                incoming.clear();
                 break;
               }
-              if (llvm::is_contained(incoming, pre))
-                continue;
-              incoming.push_back(pre);
-              int64_t reuse = int64_t(reads.lookup(pre)) - 1;
-              carry += heat.lookup(pre) * (reuse * reload - aluCost);
+              if (!llvm::is_contained(incoming, pre))
+                incoming.push_back(pre);
             }
-            bool across = mask && incoming.size() >= 2 && carry > 0 && carry > local;
-            if (!across) {
-              if (local <= 0)
-                continue;
-              mask = available;
-              incoming.clear();
-              ++joinReloads;
-            } else
-              ++joins;
-            int r = std::countr_zero(mask & ~preserved ? mask & ~preserved : mask);
-            incoming.push_back(bb);
-            for (auto *block : incoming) {
-              windows[block].push_back({{v, location(v), r}, !across || block != bb});
+            auto pick = [&](unsigned mask) {
+              return std::countr_zero(mask & ~preserved ? mask & ~preserved : mask);
+            };
+            // Only read sources that survive phi destinations and all
+            // earlier repairs. Later repairs run in insertion order.
+            unsigned intact = ~occupied[pos[bb]];
+            if (auto it = windows.find(bb); it != windows.end())
+              for (auto w : it->second)
+                intact &= ~(1u << w.regIndex);
+            int destReg = pick(available);
+            int64_t best = std::max<int64_t>(0, local);
+            SmallVector<int, 8> sources;
+            for (unsigned choices = available; incoming.size() >= 2 && choices;) {
+              int dst = pick(choices);
+              choices &= ~(1u << dst);
+              SmallVector<int, 8> plan;
+              int64_t score = local + count * reload;
+              for (auto *pre : incoming) {
+                // Charge at least one unit for the static repair code.
+                int64_t weight = 1 + edgeHeat.lookup({pre, bb});
+                int64_t gain = -weight * reload;
+                int src = -1;
+                auto known = assigned.find(pre);
+                if (known != assigned.end()) {
+                  if (intact & (1u << known->second)) {
+                    src = known->second;
+                    gain = src == dst ? 0 : -weight * aluCost;
+                  }
+                } else if (pre != bb && reads.contains(pre)) {
+                  unsigned free = spare.lookup(pre) & intact;
+                  if (free) {
+                    int r = free & (1u << dst) ? dst : pick(free);
+                    int64_t reuse = int64_t(reads.lookup(pre)) - 1;
+                    int64_t value = heat.lookup(pre) * (reuse * reload - aluCost);
+                    if (r != dst)
+                      value -= weight * aluCost;
+                    if (value > gain) {
+                      gain = value;
+                      src = r;
+                    }
+                  }
+                }
+                score += gain;
+                plan.push_back(src);
+              }
+              if (score > best && llvm::any_of(plan, [](int r) { return r >= 0; })) {
+                best = score;
+                sources = plan;
+                destReg = dst;
+              }
+            }
+            if (best <= 0)
+              continue;
+            auto assign = [&](const BasicBlock *block, int r, bool entry) {
+              windows[block].push_back({{v, location(v), r}, entry});
               spare[block] &= ~(1u << r);
-              claimed.insert(block);
+              assigned[block] = r;
               reads.erase(block);
+            };
+            assign(bb, destReg, sources.empty());
+            if (sources.empty()) {
+              ++joinReloads;
+              continue;
+            }
+            ++joins;
+            for (unsigned j = 0; j < sources.size(); ++j) {
+              auto *pre = incoming[j];
+              int src = sources[j];
+              if (src >= 0 && !assigned.contains(pre))
+                assign(pre, src, true);
+              if (src != destReg) {
+                repairs[{pre, bb}].push_back({src, destReg, location(v)});
+                ++(src < 0 ? edgeLoads : edgeMoves);
+              }
             }
           }
         }
@@ -3073,7 +3147,8 @@ struct Emitter : Native {
       APInt n(64, 0);
       if (!g || !g->hasOneUse() || g->getPointerOperand() != p ||
           !g->hasAllConstantIndices() || !g->accumulateConstantOffset(dl, n) ||
-          n != off + j || !join || !llvm::hasSingleElement(join->phis()))
+          n != off + j || !join || windows.contains(join) ||
+          !llvm::hasSingleElement(join->phis()))
         return nullptr;
       auto *phi = &*join->phis().begin();
       if (phi->getIncomingValueForBlock(out) != g || (result && result != phi))
@@ -3804,7 +3879,8 @@ int main(int argc, char **argv) try {
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
         << e.joins << " join splits, " << e.joinReloads
-        << " join reloads, " << e.carried << " carried spills, " << e.literalSpills
+        << " join reloads, " << e.edgeMoves << " edge moves, "
+        << e.edgeLoads << " edge loads, " << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
         << " coalesced, " << e.sharedHomes << " shared homes, "
