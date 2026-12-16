@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Measure mixed SQLite with two controls](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150). Splitting a module changes linkage and internal calling conventions. Compile the same partitions with Clang to isolate code generation and retain the original module as the application baseline.
+
 - 2026-12-16. [Reuse a result register across a chain](docs/LLVM.md#reuse-a-result-register-across-a-chain) (#150). A forward pass misses a free destination when a producer already shares its register with another instruction. Trace existing ties backwards within a block, preserving the final register and all prior reservations. Counting every matching input as a required tie missed immediate multiplies with independent destinations. Keep this pass opt-in because all three Zstandard row widths slowed in the four-build rotation. Revisit the default after measuring execution dependencies and code alignment.
 
 - 2026-12-15. [Let a count occupy its own shift reservation](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150). Excluding every value from RCX forced a copy even when the shift preserved that value. The offline check identifies the common register. Reserve it for a repeated count only if its entire live range fits. Revisit splitting at competing counts if the extra copies at region boundaries pay for themselves.

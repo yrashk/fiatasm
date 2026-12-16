@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R63 mixed SQLite](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150) runs
+SQLite 3.46.1 on x86-64, AArch64 and RV64. Fiat emits 92.7–93.0% of the
+functions. Clang supplies the rest, including the SQL interpreter. On
+x86-64 the mixed build took 5.67 s including partitioning against 10.74 s
+for Clang from bitcode. The longer native run took 1.35× Clang's time.
+
 [R62 destructive chains](docs/LLVM.md#reuse-a-result-register-across-a-chain) (#150) adds the opt-in `--joint=chains` mode. It assigns single-use producers to the final result register and loads missing operands directly there when safe. In the three [Zstandard matchers](benchmarks/meaning/README.md#r62-destructive-chains), register MOVQs fell from 299 to 236 with 276 stack references in both builds. Timings favor keeping the existing default.
 
 [R61 shift counts](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150) derives the x86-64 count register from shift meanings and allocates repeated counts there across compatible live ranges. The three [Zstandard matchers](benchmarks/meaning/README.md#r61-fixed-register-shift-counts) dropped from 1722 to 1673 instructions. Register MOVQs rose by one.

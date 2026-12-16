@@ -3894,3 +3894,57 @@ gave median R62/R61 emission time ratios of 1.038 and 1.004. Native
 x86-64 and QEMU AArch64 and RV64 matched Clang on seven compressed
 frames and all three row widths. Both decoders recovered the original
 seven payloads.
+
+## R63 mixed SQLite
+
+Use the unmodified [SQLite 3.46.1 amalgamation](https://www.sqlite.org/2024/sqlite-autoconf-3460100.tar.gz)
+with LLVM 23, Clang, LLD, static Linux libraries and qemu-user. The cross
+option expects target sysroots under the GCC installation prefix. For a
+native x86-64 run alone replace `--cross /usr` with `--cpus x86_64`.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+python3 benchmarks/meaning/sqlite.py ../sqlite-autoconf-3460100 --cross /usr --report build/sqlite-report
+```
+
+Clang builds scalar -O2 bitcode with threads and extension loading disabled.
+The script rewrites internal fastcc definitions and calls to the C ABI before
+llvm-extract separates the functions. Its text filter is specific to this
+build. It leaves floating point, variadic definitions, wide values,
+synchronization and selected intrinsics with Clang, along with global data.
+A failed Fiat compile stops the test. The TSV files show each decision.
+Fiat handles sqlite3_open, sqlite3_prepare_v2, sqlite3_exec and sqlite3BtreeInsert.
+Clang still handles sqlite3_step and sqlite3VdbeExec.
+
+The mixed executable links Fiat and Clang objects. The split control uses
+Clang for both partitions. The unsplit control keeps the original bitcode
+and calling conventions. Each runs 4,096 prepared inserts, commit and
+rollback, an index build, updates, a range join, grouped and sorted results,
+a floating average and an integrity check. All nine binaries produced
+identical output ending in `ok` (SHA-256
+`513f9d50fa7f0d1b8ef430605932faa37cb053f37adcae4f20910bfb46cbaee7`).
+This exercises one workload on an in-memory database.
+
+One pinned Linux x86-64 run, in milliseconds, including tool startup but
+excluding C frontend and linking. The selected columns cover identical
+functions. Add split preparation, Fiat and remainder for the mixed build.
+
+| Target | Fiat definitions | Split preparation | Fiat selected | Clang selected | Clang remainder | Clang unsplit |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 1373/1481 | 3172.5 | 541.5 | 8781.3 | 1957.9 | 10739.3 |
+| AArch64 | 1374/1479 | 4486.0 | 1010.5 | 11150.5 | 2463.1 | 10512.9 |
+| RV64 | 1385/1489 | 2993.8 | 485.8 | 8692.9 | 1896.5 | 10278.5 |
+
+On x86-64 the selected backend speedup was 16.2×. Including partitioning
+and the Clang remainder reduced it to 1.89×. Mixed object text totaled
+1,587,801 bytes against 918,280 unsplit. Median native ms/database were
+14.52 mixed, 10.06 split and 8.52 unsplit across 12 rotating trials of
+12 databases each. A longer run on another core (21 trials of 24) measured
+10.99, 8.04 and 8.09 respectively. The median paired mixed/unsplit ratio
+was 1.35× with an interquartile range of 1.23–1.44×. Use QEMU only for
+correctness here.
+
+A separate 1 ms CPU timer profile over 480 databases attributed 995 of
+1,579 samples to Fiat code, 421 to Clang SQLite and 163 elsewhere.
+sqlite3VdbeExec alone accounted for 330. Function coverage overstates
+how much of the execution time this experiment puts under Fiat.

@@ -204,11 +204,25 @@ Use this backend on the tested scalar C subset. It assumes defined
 executions, integral pointers, static stack allocations aligned to at most
 16 bytes, ordinary Linux calling conventions and non-PIC code. It has no
 general lowering for poison, custom calling conventions, exception
-handling, TLS, volatile or atomic memory, vector operations or floating
+handling, TLS, synchronization, vector operations or floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
 The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
+
+## Emit aligned scalar accesses
+
+For ordinary coherent Linux memory in address space zero, the emitter
+accepts naturally aligned volatile integer loads and stores and system-scope
+monotonic atomic loads and stores, including volatile atomics. Each uses one
+native access of 8, 16, 32 or 64 bits. The LLVM instructions retain their
+ordering markers so optimizations that require simple accesses skip them.
+Other atomic orderings, fences, read-modify-write operations and device
+memory remain outside this profile.
+
+The [SQLite benchmark](../benchmarks/meaning/README.md#r63-mixed-sqlite)
+exercises these access rules in a single-threaded build. Its output checks
+do not establish concurrent correctness.
 
 ## Lower SIMD byte masks
 
@@ -266,7 +280,7 @@ The object writer drops direct, unbundled `llvm.prefetch` calls before
 loop analysis. As each operand loses its last use, the writer can also
 discard a simple load, address calculation, binary operation, cast,
 integer comparison, select or freeze. The walk stops at any other
-producer. An ordered load still reaches the ordinary rejection path.
+producer. An ordered load survives for the normal access checks.
 A shared value survives as long as any remaining instruction reads it.
 
 A 64-bit scalar arriving in an argument register already has the required

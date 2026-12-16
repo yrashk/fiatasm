@@ -1265,6 +1265,22 @@ struct Emitter : Native {
       indirect();
     }
   }
+  // For ordinary coherent memory, each target emits one native access
+  // at these widths. Keep ordered instructions non-simple in LLVM so
+  // folds, load forwarding, hoisting and scan widening still exclude them.
+  template <class Access>
+  static bool scalarAccess(const Access &op, Type *type) {
+    if (op.isSimple())
+      return true;
+    if (op.getPointerAddressSpace() || !type->isIntegerTy() ||
+        (op.isAtomic() && (op.getOrdering() != AtomicOrdering::Monotonic ||
+                           op.getSyncScopeID() != SyncScope::System)))
+      return false;
+    unsigned bits = type->getIntegerBitWidth();
+    return (bits == 8 || bits == 16 || bits == 32 || bits == 64) &&
+           op.getAlign().value() >= bits / 8;
+  }
+
   void instruction(Instruction &i) {
     ++ops;
     auto v = [&](int k) { return i.getOperand(k); };
@@ -1519,11 +1535,11 @@ struct Emitter : Native {
       }
       get(v(0), out, isa<SExtInst>(i));
     } else if (auto *l = dyn_cast<LoadInst>(&i)) {
-      require(l->isSimple(), "ordered load");
+      require(scalarAccess(*l, l->getType()), "unsupported ordered load");
       out = dest(&i, ret);
       memory(false, w, out, v(0));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
-      require(s->isSimple(), "ordered store");
+      require(scalarAccess(*s, v(0)->getType()), "unsupported ordered store");
       V data = v(0);
       if (auto *t = dyn_cast<TruncInst>(data); t && directStore(t)) {
         data = t->getOperand(0);

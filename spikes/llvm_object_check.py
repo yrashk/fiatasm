@@ -115,7 +115,34 @@ exit:
   ret i64 %out
 }
 """
-IR = CAST_JOIN + SHIFT_COUNTS + CHAIN + """
+# Verify the value and the neighboring bytes after each access size.
+ORDERED = ""
+order_calls = ""
+for bits in (8, 16, 32, 64):
+    ty = f"i{bits}"
+    size = bits // 8
+    narrow = f"%v = trunc i64 %x to {ty}" if bits < 64 else "%v = add i64 %x, 0"
+    widen = f"%r = zext {ty} %b to i64" if bits < 64 else "%r = add i64 %b, 0"
+    ORDERED += f"""
+define i64 @ordered{bits}(ptr %p, i64 %x) {{
+  {narrow}
+  store volatile {ty} %v, ptr %p, align {size}
+  %a = load volatile {ty}, ptr %p, align {size}
+  %inc = add {ty} %a, 1
+  store atomic volatile {ty} %inc, ptr %p monotonic, align {size}
+  %b = load atomic {ty}, ptr %p monotonic, align {size}
+  {widen}
+  ret i64 %r
+}}
+"""
+    order_calls += f"""
+    {{
+      extern U ordered{bits}(U*,U);
+      U cell = ~0UL, mask = {2**bits-1}UL, value = (a+1)&mask;
+      if (ordered{bits}(&cell,a)!=value || cell!=(value|~mask)) return 116;
+    }}
+"""
+IR = ORDERED + CAST_JOIN + SHIFT_COUNTS + CHAIN + """
 define i64 @narrow(i64 %x, i64 %y) {
   %a = trunc i64 %x to i32
   %b = trunc i64 %y to i32
@@ -235,6 +262,7 @@ int main(void) {
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
     U k=i%64, a=x, b=y, buf[3]={0};
+""" + order_calls + """
     U acc = a;
     for (U j=0;j<=k;j++) {
       U bits = j^a;
@@ -1632,6 +1660,30 @@ done:
 """
 
 
+def ordered_check(header, root):
+    cases = [ORDERED,
+             ORDERED.replace("monotonic", "seq_cst"),
+             ORDERED.replace("%p monotonic, align 8", "%p monotonic, align 1"),
+             ORDERED.replace("%p monotonic", '%p syncscope("singlethread") monotonic'),
+             ORDERED.replace("load volatile i64, ptr %p, align 8",
+                             "load volatile i64, ptr %p, align 1"),
+             ORDERED.replace("load atomic i32, ptr %p monotonic",
+                             "load atomic i32, ptr %p acquire"),
+             ORDERED.replace("store atomic volatile i32 %inc, ptr %p monotonic",
+                             "store atomic volatile i32 %inc, ptr %p release")]
+    for j, case in enumerate(cases):
+        bc, obj = root / "ordered.bc", root / f"ordered{j}.o"
+        sp.run(["llvm-as", "-o", bc], input=header + case, text=True, check=True)
+        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
+                        capture_output=True, text=True)
+        if not j:
+            assert result.returncode == 0, result.stderr
+            assert " 0 shared loads, 0 forwarded," in result.stderr, result.stderr
+        else:
+            assert result.returncode == 1 and not obj.exists(), result.stderr
+            assert "unsupported ordered" in result.stderr, result.stderr
+
+
 def prefetch_check(header, root):
     # Two hints share a private chain. The index also feeds the return.
     prefix = """declare void @llvm.prefetch.p0(ptr, i32, i32, i32)
@@ -1771,6 +1823,7 @@ def check(cpu, root):
                      root / "chain.o"], capture_output=True, text=True, check=True)
     expected = " 1 chains, 2 chain values," if cpu == "x86_64" else " 0 chains, 0 chain values,"
     assert expected in report.stderr, report.stderr
+    ordered_check(header, root)
     prefetch_check(header, root)
     transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.
