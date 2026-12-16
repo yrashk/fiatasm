@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R67 dispatch allocation](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150)
+keeps SQLite's opcode and instruction counter in registers across dispatch.
+The [x86-64 trace](benchmarks/meaning/README.md#r67-sqlite-dispatch-profile)
+estimates 20.9% fewer stack accesses in sqlite3VdbeExec than R66.
+The interpreter still uses nearly three times as many as Clang.
+
 [R66 memory operands](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150)
 folds x86-64 comparisons against byte literals and keeps private spills
 in registers across pairs of blocks on all three targets. The

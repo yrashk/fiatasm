@@ -69,6 +69,41 @@ def timed(cmd):
     return (perf_counter() - start) * 1000
 
 
+def trace_dispatch(exe, expected):
+    """Estimate guest instruction counts from translated blocks, never host cycles."""
+    symbols = sp.check_output(["llvm-nm", "-S", exe], text=True)
+    start, size = next(line.split()[:2] for line in symbols.splitlines()
+                       if line.endswith(" sqlite3VdbeExec"))
+    cmd = ["qemu-x86_64", "-d", "in_asm,exec,nochain", "-dfilter",
+           f"0x{start}+0x{size}", exe, "1"]
+    blocks, visits = {}, Counter()
+    insn = re.compile(rb"0x([0-9a-f]+):\s+(?:[0-9a-f]{2} )+\s*([a-z]\w*)")
+    with tempfile.TemporaryFile() as out, sp.Popen(cmd, stdout=out, stderr=sp.PIPE) as proc:
+        block = None
+        for line in proc.stderr:
+            if line.startswith(b"Trace "):
+                visits[int(line.split(b"/", 2)[1], 16)] += 1
+            elif line.startswith(b"IN:"):
+                block = None
+            elif m := insn.match(line):
+                if block is None:
+                    block = Counter()
+                    blocks[int(m[1], 16)] = block
+                block["instructions"] += 1
+                if b"(%rsp" in line and not m[2].startswith((b"lea", b"nop")):
+                    block["stack"] += 1
+                if m[2].startswith(b"j"):
+                    block["jumps"] += 1
+        out.seek(0)
+        if proc.wait() or out.read() != expected or not visits:
+            raise ValueError(f"{exe.name}: incomplete QEMU trace or SQL mismatch")
+    totals = Counter()
+    for pc, count in visits.items():
+        for key, n in blocks[pc].items():
+            totals[key] += count * n
+    print(exe.name, "sqlite3VdbeExec", dict(totals), flush=True)
+
+
 def bench(opts, cpu, root):
     target = cpu + "-linux-gnu"
     native = cpu == platform.machine()
@@ -125,6 +160,9 @@ def bench(opts, cpu, root):
             not result.startswith(b"4096|8390656|row-00001|row-04096\n")):
         raise ValueError(f"{cpu}: SQL output or integrity mismatch")
     print(cpu, "matched", hashlib.sha256(result).hexdigest(), flush=True)
+    if opts.trace_dispatch and cpu == "x86_64":
+        for label in links:
+            trace_dispatch(root / label, result)
     if native:
         labels = list(outputs)
         samples = {k: [] for k in labels}
@@ -157,6 +195,8 @@ if __name__ == "__main__":
     mode.add_argument("--standalone", action="store_true", help="compile the entire binary64 module")
     mode.add_argument("--report", type=Path, help="write per-target function ownership tables")
     parser.add_argument("--baseline", type=Path, help="also compare an older standalone llvm-object")
+    parser.add_argument("--trace-dispatch", action="store_true",
+                        help="count x86-64 SQLite interpreter instructions under QEMU")
     args = parser.parse_args()
     if args.baseline and not args.standalone:
         parser.error("--baseline requires --standalone")

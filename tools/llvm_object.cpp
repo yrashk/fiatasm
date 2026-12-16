@@ -1384,12 +1384,18 @@ struct Emitter : Native {
     std::vector<unsigned> ids(hi - lo + 1, other);
     for (auto c : s.cases())
       ids[c.getCaseValue()->getZExtValue() - lo] = target(c.getCaseSuccessor());
-    get(s.getCondition(), args[0]);
+    // A zero-based x86 table can index directly with the original
+    // register. Rebasing needs a scratch because it changes the value.
+    int index = args[0];
+    if (x && !lo)
+      index = read(s.getCondition(), index);
+    else
+      get(s.getCondition(), index);
     if (lo) {
       imm(args[1], lo);
       require(alu(1, args[0], args[0], args[1]), "switch subtraction");
     }
-    dispatch(ids, other);
+    dispatch(ids, other, index);
     return true;
   }
   void instruction(Instruction &i) {
@@ -2135,7 +2141,18 @@ struct Emitter : Native {
         // competitive with short temporaries in the loop body.
         span = std::min(span, 8u);
       }
+      // Repeated address uses pay for a dependent reload on every
+      // access. Cap the length penalty for shared bases too.
+      if (iv.val->getType()->isPointerTy() && !iv.val->hasOneUse())
+        span = std::min(span, 32u);
       iv.priority = weight * 1024 / (3 + span);
+      // Every iteration executes the dispatch before just one of its
+      // cases. Give header computations credit for that fan-out. Phis
+      // already receive credit for their incoming edges above.
+      if (auto *op = dyn_cast<Instruction>(iv.val); op && !isa<PHINode>(op))
+        if (auto *sw = dyn_cast<SwitchInst>(def->getTerminator());
+            sw && sw->getNumCases() >= 8 && loops.info.isLoopHeader(def))
+          iv.priority += 1024 * sw->getNumCases();
       if (!paths.empty() && iv.val->getType()->isPointerTy())
         iv.priority += 1024 * paths.lookup(iv.val);
     }
@@ -2525,6 +2542,24 @@ struct Emitter : Native {
       for (auto seg : iv->live)
         until[k] = std::max(until[k], seg.end);
       slot[iv->val] = bytes + 8 * k;
+    }
+    // A signed byte displacement saves three bytes on x86. Rank entire
+    // slots after coloring so ranges sharing one slot move together.
+    if (x && bytes < 128 && bytes + 8 * until.size() > 128) {
+      SmallVector<unsigned> traffic(until.size()), order, offsets(until.size());
+      for (auto *iv : spills)
+        traffic[(location(iv->val) - bytes) / 8] += 1 + iv->val->getNumUses();
+      for (unsigned j = 0; j < until.size(); ++j)
+        order.push_back(j);
+      std::stable_sort(order.begin(), order.end(), [&](unsigned a, unsigned b) {
+        return traffic[a] > traffic[b];
+      });
+      for (unsigned j = 0; j < order.size(); ++j)
+        offsets[order[j]] = bytes + 8 * j;
+      for (auto *iv : spills) {
+        auto &n = slot[iv->val];
+        n = offsets[(n - bytes) / 8];
+      }
     }
     // Split an invariant's stack live range at an innermost preheader.
     // Its original stack home remains canonical on every exit. Require a
@@ -3285,6 +3320,7 @@ struct Emitter : Native {
   }
   bool usesFP = false;
   void function(Function &f) {
+    stackEnd = SIZE_MAX;
     auto begin = layoutStart();
     require(!f.isVarArg() || f.arg_size() <= args.size(),
             "too many fixed arguments");
@@ -3634,6 +3670,7 @@ int main(int argc, char **argv) try {
         << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "
+        << e.bypasses << " stack bypasses, "
         << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced

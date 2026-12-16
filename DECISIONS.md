@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Give dispatch computations credit for switch fan-out](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150). SQLite's interpreter spilled its opcode before every dispatch. Reusing the last stack value removed the reload but left the store. Giving both the key and the counter priority cut estimated interpreter stack accesses from 11.98 million to 9.48 million. Excluding the key left 11.14 million. Revisit the priority if switches with uneven case frequencies displace hotter state.
+
 - 2026-12-16. [Keep the stack home across a block pair](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150). A second register copy can save repeated loads without changing joins. Taking every available pair shrank x86-64 SQLite text but slowed the first trial. Requiring an unconditional edge eliminated every candidate in SQLite. Discount the second block when the edge branches and revisit the estimate with dynamic edge counts.
 
 - 2026-12-16. [Derive scalar arithmetic from bound meanings](docs/LLVM.md#derive-binary-fp-forms) (#150). Matching primitive names alone admitted a negated multiply. Check the entire wrapper symbolically, then run concrete edge cases. Keep the generated forms tied to two ABI lanes until a wider FP allocator needs more.

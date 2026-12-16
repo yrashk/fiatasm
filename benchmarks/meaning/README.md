@@ -4085,3 +4085,76 @@ uses one run on the same bitcode. Other jobs shared the host.
 Fiat compiled all 1,480 x86-64, 1,478 AArch64 and 1,488 RV64 definitions.
 All nine executables passed the integrity check and matched the R63 hash.
 AArch64 and RV64 ran under QEMU for correctness only.
+
+## R67 SQLite dispatch profile
+
+Use the R66 command with an R66 baseline and add `--trace-dispatch`.
+The x86-64 trace needs QEMU user mode with disassembly logging. It runs
+one database per executable, checks the SQL output and limits logging
+to the address range of `sqlite3VdbeExec`. The benchmark counts each
+translated block's instructions once per trace entry. Stack counts cover
+explicit RSP-relative memory operands, excluding LEA and NOP. Jumps
+include conditional and unconditional jumps. These estimates exclude
+callees and cannot measure cache misses, mispredictions or cycles.
+
+| x86-64 interpreter | Instructions | Stack accesses | Jumps |
+|---|---:|---:|---:|
+| R66 | 34,307,282 | 11,982,996 | 4,146,372 |
+| R67 before direct indexing | 32,910,760 | 9,480,382 | 4,140,660 |
+| R67 | 32,094,404 | 9,480,382 | 4,140,660 |
+| Clang | 18,371,907 | 3,263,037 | 3,520,965 |
+
+Native SIGPROF sampling over 600 databases found 710 of 2,390 R66 samples
+in this function and 351 of 1,482 for Clang. R66 wrote the opcode to
+the stack and immediately loaded it into the table index. The instruction
+counter also went through the stack. The hot sequence changed as follows,
+with targets abbreviated and unrelated instructions omitted.
+
+```asm
+# R66
+leaq   1(%r8), %rax
+movq   %rax, 0x238(%rsp)
+movzbl (%rbx), %eax
+movq   %rax, 0x240(%rsp)
+movq   0x240(%rsp), %rdi
+movl   $185, %esi
+cmpq   %rsi, %rdi
+jae    default
+
+# R67
+leaq   1(%r12), %r12
+movzbl (%rbx), %ebp
+cmpq   $185, %rbp
+jae    default
+
+# Clang
+incq   %r15
+movzbl (%rbp), %r13d
+cmpq   $184, %r13
+ja     default
+```
+
+Clang jumps through an absolute address table. Fiat still reads a
+signed offset, adds the table base and jumps through the result.
+The remaining gap includes nearly three times as many explicit stack
+accesses throughout the interpreter.
+
+The three binary64 builds compiled every definition. Each SQLite driver
+matched the R63 hash and passed the integrity check. Only x86-64 ran
+natively. AArch64 and RV64 ran under QEMU. Backend times are medians
+of six alternating runs per version on one core, including startup and
+object writing. Each version emitted identical bytes on every repeat.
+Other jobs shared the host.
+
+| Target | R66 text bytes | R67 text bytes | Clang text bytes | R66 ms | R67 ms |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 1,585,555 | 1,533,219 | 917,832 | 591 | 641 |
+| AArch64 | 1,592,840 | 1,577,848 | 892,300 | 675 | 599 |
+| RV64 LP64D | 1,856,704 | 1,845,216 | 725,246 | 629 | 625 |
+
+Native medians over 24 trials of 24 databases were 10.957 ms for R67,
+10.915 ms for R66 and 7.754 ms for Clang. Paired R67/R66 ratios had
+a median of 1.034 with an interquartile range of 0.891–1.121. Against
+Clang the median was 1.419 (1.319–1.598). An earlier four-way rotation
+gave 0.979 against R66 and 0.970 for the version without direct indexing.
+The trace and code size reductions did not establish a native speedup.

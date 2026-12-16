@@ -1811,7 +1811,8 @@ def memory_check(cc, runner, header, root):
     ir = [header, "declare void @barrier()", "define i64 @pair(ptr %p, i64 %flag) {"]
     for j in range(32):
         ir += [f"%p{j} = getelementptr i64, ptr %p, i64 {j}",
-               f"%v{j} = load volatile i64, ptr %p{j}"]
+               f"%v{j} = load volatile i64, ptr %p{j}",
+               f"store volatile i64 %v{j}, ptr %p{j}"]
     ir += ["call void @barrier()"]
     total = "0"
     for op in ("add", "xor", "test"):
@@ -1858,6 +1859,7 @@ def memory_check(cc, runner, header, root):
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
     assert re.search(r"[1-9]\d* carried spills", log), log
+    assert re.search(r"[1-9]\d* stack bypasses", log), log
     if "x86_64" in header:
         assert " 8 literal loads," in log and re.search(r"[1-9]\d* literal spills", log), log
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
@@ -1931,8 +1933,15 @@ define float @calculate(float %x, float %y) {
   ret float %d
 }
 """]
+    # The first table size requiring a positive imm32 bound on x86.
+    # Return the original key to catch destructive index updates.
+    ir += ["define i64 @wide_table(i64 %key) {",
+           "switch i64 %key, label %miss ["]
+    ir += [f"i64 {n}, label %hit" for n in range(128)]
+    ir += ["]", "hit: ret i64 %key", "miss: ret i64 -1", "}"]
     driver = TYPES + """
 #include "linux.h"
+extern U wide_table(U);
 extern int dispatch(U);
 extern unsigned relations(double, double);
 extern double magnitude(double);
@@ -1942,6 +1951,9 @@ extern float narrow(double);
 extern float calculate(float, float);
 typedef union { U bits; double d; } D;
 int main(void) {
+    for (U i=0; i<128; ++i)
+        if (wide_table(i) != i) return 95;
+    if (wide_table(128) != ~0UL || wide_table(1UL<<32) != ~0UL) return 96;
     int expected[] = {0,10,20,30,10,0,20,10,20,10,0};
     for (U i=0; i<11; ++i)
         if (dispatch(9+i) != expected[i]) return 90;

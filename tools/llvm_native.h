@@ -16,7 +16,13 @@ struct Native : Object {
     locations.push_back(SIZE_MAX);
     return locations.size() - 1;
   }
-  void bind(unsigned id) { locations.at(id) = code.size(); }
+  size_t stackEnd = SIZE_MAX;
+  int stackOffset = 0, stackReg = 0;
+  unsigned bypasses = 0;
+  void bind(unsigned id) {
+    stackEnd = SIZE_MAX;
+    locations.at(id) = code.size();
+  }
   void jump(unsigned id, int cc = -1) {
     if (x) {
       if (cc < 0)
@@ -40,18 +46,27 @@ struct Native : Object {
   std::vector<TableEntry> entries;
   // Input is a zero-extended index minus the lowest key. An unsigned
   // bound rejects both underflow and overflow before reading any entry.
-  void dispatch(ArrayRef<unsigned> ids, unsigned other) {
-    imm(args[1], ids.size());
+  void dispatch(ArrayRef<unsigned> ids, unsigned other, int index) {
+    if (!x)
+      imm(args[1], ids.size());
     if (x) {
-      byte(0x48);
-      byte(0x39);
-      byte(0xf7); // cmp rdi,rsi
+      // The table has at most 4096 entries. Compare the full index
+      // so negative and out-of-range keys still take the default edge.
+      rex(7, index);
+      byte(ids.size() <= 127 ? 0x83 : 0x81);
+      mod(7, index);
+      if (ids.size() <= 127)
+        byte(ids.size());
+      else
+        word(ids.size());
       jump(other, 3);
       byte(0x48);
       byte(0x8d);
       byte(0x35);
       word(9);          // lea rsi,[rip+9]
-      word(0xbe3c6348); // movsxd rdi,[rsi+rdi*4]
+      rex(args[0], args[1], true, false, index);
+      byte(0x63); // movsxd rdi,[rsi+index*4]
+      mem(args[0], args[1], 0, index, 2);
       byte(0x48);
       byte(0x01);
       byte(0xf7); // add rdi,rsi
@@ -293,6 +308,14 @@ struct Native : Object {
            (unsigned(n) << 20));
   }
   void stack(int reg, int n, bool store = false) {
+    // The immediately preceding stack access leaves its value in a GPR.
+    // Every intervening instruction changes code.size(). A label can admit
+    // another path without emitting bytes, so bind invalidates the fact.
+    if (!store && stackEnd == code.size() && stackOffset == n) {
+      ++bypasses;
+      return mov(reg, stackReg);
+    }
+    stackOffset = n;
     int base = sp;
     if (!x && n >= (a ? 32768 : 2048)) {
       require(reg != addr, "stack scratch overlap");
@@ -301,6 +324,8 @@ struct Native : Object {
       n = 0;
     }
     access(store, 64, reg, base, n);
+    stackReg = reg;
+    stackEnd = reg == sp || (r && !reg) ? SIZE_MAX : code.size();
   }
   // mode 0/1/2: left, logical right, arithmetic right.
   void shift(int d, int s, unsigned n, int mode, bool narrow = false) {

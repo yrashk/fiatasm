@@ -1236,6 +1236,35 @@ accepted pairs per value as `carried spills`. The x86-64 report also
 counts `literal loads` and `literal spills` within memory comparisons
 and spill operations respectively.
 
+### Keep dispatch inputs in registers
+
+A loop that starts with a large switch visits its header before every
+case. Counting uses at loop depth alone can give a temporary in one case
+the same weight as an update on every iteration. For eight or more cases,
+the allocator adds the case count to the priority of each header computation
+in units of one full-weight use. Phi nodes already get credit for incoming
+edges. The allocator also caps the live range penalty for reused pointers
+at 32 instruction positions. These are static estimates. Neither changes
+liveness, register reservations or the set of legal locations.
+
+On x86-64 a zero-based dense switch can use the key's register directly
+as a scaled index. Subtracting a nonzero lower bound still needs a copy.
+The emitter compares the full unsigned index with the table length
+before loading the signed relative offset. Tables of 128 entries or more
+need a positive 32-bit immediate since the CPU sign extends a byte.
+
+The emitter remembers the register and offset of the last full-width
+stack access. If the next access reads the same slot without any
+intervening code, it can copy the register or omit a self-copy. The
+original store stays in place. Binding a label invalidates the fact even
+when no bytes were emitted, since another path can reach that label.
+The object report counts these substitutions as `stack bypasses`.
+
+After coloring, x86-64 gives the most frequently referenced slots the
+lowest available offsets. Each displacement that moves from 32 bits to
+eight saves three bytes. Values that share a slot move together. The
+allocator leaves space for outgoing call arguments unchanged.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
