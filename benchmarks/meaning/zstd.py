@@ -1,0 +1,107 @@
+"""Compile the Zstandard library and both simple examples from unmodified C."""
+
+import argparse
+from pathlib import Path
+import platform
+import random
+from statistics import median
+import subprocess as sp
+import tempfile
+import time
+
+TARGETS = ("x86_64", "aarch64", "riscv64")
+# The upstream example discards decoded bytes. Use the same library objects
+# with a separate consumer to check every byte, even for empty input.
+READER = """
+#include <stdio.h>
+#include <stdlib.h>
+#include "zstd.h"
+int main(void) {
+    size_t cap = 2 << 20;
+    void *src = malloc(cap), *dst = malloc(cap);
+    if (!src || !dst) return 1;
+    size_t n = fread(src, 1, cap, stdin);
+    if (ferror(stdin) || !feof(stdin)) return 2;
+    size_t len = ZSTD_decompress(dst, cap, src, n);
+    if (ZSTD_isError(len)) return 3;
+    return fwrite(dst, 1, len, stdout) != len;
+}
+"""
+
+
+def build(opts, cpu, root):
+    z = opts.source
+    target = cpu + "-linux-gnu"
+    cc = ["clang", "--target=" + target, "-O2", "-static", "-fno-pic"]
+    if cpu != platform.machine() and opts.cross:
+        cc += ["--sysroot=" + str(opts.cross / target), "--gcc-toolchain=" + str(opts.cross)]
+    flags = ["-I" + str(z / "lib"), "-fno-vectorize", "-fno-slp-vectorize",
+             "-DZSTD_DISABLE_ASM=1", "-DZSTD_LEGACY_SUPPORT=0", "-DZSTD_TRACE=0",
+             "-DXXH_NAMESPACE=ZSTD_", "-DDYNAMIC_BMI2=0", "-DXXH_VECTOR=0",
+             "-DZSTD_NO_INTRINSICS", "-DXXH_NO_INLINE_HINTS"]
+    sources = [p for d in ("common", "compress", "decompress")
+               for p in sorted((z / "lib" / d).glob("*.c"))]
+    sources += [z / "examples" / ("simple_" + k + ".c") for k in ("compression", "decompression")]
+    if len(sources) != 28 or len({s.stem for s in sources}) != 28:
+        raise ValueError("expected the Zstandard 1.5.7 source layout")
+    modules = [root / (s.stem + ".bc") for s in sources]
+    for src, bc in zip(sources, modules):
+        sp.run([*cc, *flags, "-emit-llvm", "-c", src, "-o", bc], check=True)
+    reader = root / "reader.o"
+    sp.run([*cc, *flags, "-c", "-xc", "-", "-o", reader], input=READER, text=True, check=True)
+    for label in ("fiat", "clang"):
+        objects = [root / (label + bc.stem + ".o") for bc in modules]
+        if label == "fiat":
+            batch = [item for pair in zip(modules, objects) for item in pair]
+            times = []
+            for _ in range(5):
+                start = time.perf_counter()
+                run = sp.run(["build/llvm-object", "tools/llvm_covers.json", *batch],
+                             stderr=sp.PIPE, text=True)
+                if run.returncode:
+                    raise RuntimeError(run.stderr)
+                times.append(time.perf_counter() - start)
+            print(cpu, "28 objects ms", round(median(times) * 1000, 2), flush=True)
+        else:
+            for bc, obj in zip(modules, objects):
+                sp.run([*cc, "-Xclang", "-disable-llvm-passes", "-c", bc, "-o", obj], check=True)
+        for main, name in zip([*objects[-2:], reader], ("compress", "decompress", "reader")):
+            sp.run([*cc, "-fuse-ld=lld", *objects[:-2], main, "-o", root / (label + name)],
+                   check=True)
+
+
+def check(cpu, root):
+    runner = [] if cpu == platform.machine() else ["qemu-" + cpu]
+    rng = random.Random(56)
+    data = [b"", b"x", bytes(range(256)), rng.randbytes(131071),
+            b"abcdefgh" * 16384, rng.randbytes(65535) * 3, b"compress me! " * 80000]
+    src = root / "input"
+    compressed = root / "input.zst"
+    for raw in data:
+        src.write_bytes(raw)
+        frames = []
+        for label in ("clang", "fiat"):
+            compressed.unlink(missing_ok=True)
+            sp.check_output([*runner, root / (label + "compress"), src], timeout=30)
+            frames.append(compressed.read_bytes())
+        if frames[0] != frames[1]:
+            raise ValueError(f"{cpu} compressor mismatch on {len(raw)} bytes")
+        for label, frame in zip(("fiat", "clang"), frames):
+            compressed.write_bytes(frame)
+            sp.check_output([*runner, root / (label + "decompress"), compressed], timeout=30)
+            output = sp.check_output([*runner, root / (label + "reader")], input=frame, timeout=30)
+            if output != raw:
+                raise ValueError(f"{cpu} {label} decoder mismatch on {len(raw)} bytes")
+    print(cpu, len(data), "identical frames and cross-decoded payloads", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--cross", type=Path)
+    parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)
+    opts = parser.parse_args()
+    for cpu in opts.cpus:
+        with tempfile.TemporaryDirectory() as tmp:
+            build(opts, cpu, Path(tmp))
+            check(cpu, Path(tmp))

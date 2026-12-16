@@ -19,7 +19,7 @@ struct Object {
   std::map<string, Elf64_Sym> symbols;
   std::vector<Rel> rels;
   string code, init;
-  size_t alignment = 1;
+  size_t alignment = 1, textAlignment = 16;
   bool x, a, r;
   void byte(unsigned n) { code.push_back(char(n)); }
   void word(uint32_t n) { code.append(reinterpret_cast<const char *>(&n), 4); }
@@ -81,7 +81,7 @@ struct Object {
       if (size)
         bytes.append(static_cast<const char *>(p), size);
     };
-    section(Text, ".text", SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR, 16,
+    section(Text, ".text", SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR, textAlignment,
             code.data(), code.size());
     section(Data, ".data", SHT_PROGBITS, SHF_ALLOC | SHF_WRITE, alignment,
             init.data(), init.size());

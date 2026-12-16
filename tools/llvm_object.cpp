@@ -15,6 +15,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Dominators.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Module.h>
@@ -546,6 +547,11 @@ struct Emitter : Native {
       imm(reg, sign ? i->getSExtValue() : i->getZExtValue());
     else if (isa<ConstantPointerNull, UndefValue>(v))
       imm(reg, 0);
+    else if (auto *expr = dyn_cast<ConstantExpr>(v);
+             expr && expr->getOpcode() == Instruction::IntToPtr &&
+             isa<ConstantInt>(expr->getOperand(0)))
+      imm(reg, cast<ConstantInt>(expr->getOperand(0))
+                   ->getValue().zextOrTrunc(64).getZExtValue());
     else if (auto *c = dyn_cast<Constant>(v)) {
       address(reg, ref(c));
     } else {
@@ -1172,6 +1178,7 @@ struct Emitter : Native {
       word(0x9a800000 | (l << 16) | (cc << 12) | (b << 5) | d);
     }
   }
+#include "llvm_abi.h"
   void call(CallInst &c) {
     auto *f = c.getCalledFunction();
     string name = f ? symbol(f) : "";
@@ -1179,12 +1186,15 @@ struct Emitter : Native {
                 (f && f->hasLocalLinkage() &&
                  c.getCallingConv() == CallingConv::Fast),
             "unsupported calling convention");
+    if (c.isInlineAsm())
+      return assembly(c);
     if (f && f->isIntrinsic()) {
       auto is = [&](string stem) {
         return name.starts_with("llvm." + stem + ".");
       };
       // LLVM prefetch is a non-trapping hint with no observable result.
       if (is("lifetime") || name == "llvm.assume" ||
+          c.getIntrinsicID() == Intrinsic::experimental_noalias_scope_decl ||
           c.getIntrinsicID() == Intrinsic::prefetch)
         return;
       if (is("memcpy") || is("memset") || is("memmove")) {
@@ -1215,23 +1225,12 @@ struct Emitter : Native {
         return;
       }
     }
-    unsigned n = f && f->isIntrinsic() ? 3 : c.arg_size();
-    require(!c.isInlineAsm() && !c.isMustTailCall() && !c.hasOperandBundles(),
+
+    require(!c.isMustTailCall() && !c.hasOperandBundles(),
             "unsupported call contract");
     if (x && c.getFunctionType()->isVarArg())
       imm(ret, 0);
-    for (unsigned i = 0; i < n; ++i) {
-      require(!c.paramHasAttr(i, Attribute::ByVal) &&
-                  !c.paramHasAttr(i, Attribute::StructRet),
-              "aggregate call");
-      V v = c.getArgOperand(i);
-      int reg = i < args.size() ? args[i] : tmp;
-      get(v, reg,
-          c.paramHasAttr(i, Attribute::SExt) ||
-              (r && v->getType()->isIntegerTy(32)));
-      if (i >= args.size())
-        stack(reg, 8 * (i - args.size()), true);
-    }
+    outgoing(c, true);
     if (f)
       direct(name);
     else {
@@ -1242,6 +1241,33 @@ struct Emitter : Native {
   void instruction(Instruction &i) {
     ++ops;
     auto v = [&](int k) { return i.getOperand(k); };
+    if (auto *e = dyn_cast<ExtractValueInst>(&i)) {
+      if (auto *c = dyn_cast<CallInst>(v(0)); c && c->isInlineAsm())
+        home(c, ret);
+      else
+        lane(v(0), e->getIndices()[0], ret);
+      return home(&i, ret, true);
+    }
+    if (auto *ins = dyn_cast<InsertValueInst>(&i)) {
+      unsigned j = ins->getIndices()[0];
+      if (j)
+        get(v(1), ret);
+      else
+        lane(v(0), 1, ret);
+      stack(ret, highLane.lookup(&i), true);
+      if (j)
+        lane(v(0), 0, ret);
+      else
+        get(v(1), ret);
+      return home(&i, ret, true);
+    }
+    if (i.getType()->isAggregateType()) {
+      auto &c = cast<CallInst>(i);
+      call(c);
+      if (!c.isInlineAsm())
+        stack(x ? 2 : ret + 1, highLane.lookup(&i), true);
+      return home(&i, ret, true);
+    }
     unsigned w = i.getType()->isVoidTy() ? 0 : width(i.getType());
     auto *bb = i.getParent();
     if (isa<PHINode>(i) || paired.contains(&i) || fold(&i) ||
@@ -1509,7 +1535,13 @@ struct Emitter : Native {
       }
       edge(bb, s->getDefaultDest());
     } else if (auto *e = dyn_cast<ReturnInst>(&i)) {
-      if (V value = e->getReturnValue())
+      V value = e->getReturnValue();
+      if (returnBuffer >= 0)
+        stack(ret, returnBuffer);
+      else if (value && pairType(value->getType())) {
+        lane(value, 0, ret);
+        lane(value, 1, x ? 2 : ret + 1);
+      } else if (value)
         get(value, ret,
             i.getFunction()->hasRetAttribute(Attribute::SExt) ||
                 (r && value->getType()->isIntegerTy(32)));
@@ -2783,17 +2815,41 @@ struct Emitter : Native {
     int bytes = 0;
     unsigned count = f.arg_size();
     indices.clear();
+    SmallVector<V, 4> pairValues;
     for (auto &bb : f) {
       label[&bb] = fresh();
       for (auto &i : bb) {
         ++count;
+        if (i.getType()->isAggregateType() &&
+            !(isa<CallInst>(i) && cast<CallInst>(i).isInlineAsm())) {
+          require(isa<InsertValueInst, CallInst>(i) && pairType(i.getType()),
+                  "unsupported aggregate");
+          pairValues.push_back(&i);
+        }
         if (auto *g = dyn_cast<GetElementPtrInst>(&i))
           planIndex(*g);
         if (auto *c = dyn_cast<CallInst>(&i))
-          bytes = std::max(bytes, 8 * (int(c->arg_size()) - int(args.size())));
+          if (!c->isInlineAsm() && !c->getIntrinsicID())
+            bytes = std::max(bytes, outgoing(*c, false));
       }
     }
 
+    highLane.clear();
+    returnBuffer = -1;
+    for (auto &arg : f.args()) {
+      if (pairType(arg.getType())) {
+        highLane[&arg] = bytes;
+        bytes += 8;
+      }
+      if (x && arg.hasStructRetAttr()) {
+        returnBuffer = bytes;
+        bytes += 8;
+      }
+    }
+    for (V value : pairValues) {
+      highLane[value] = bytes;
+      bytes += 8;
+    }
     allocate(f, bytes, count);
     planStreams();
     for (auto &bb : f)
@@ -2815,17 +2871,7 @@ struct Emitter : Native {
     preserve(true);
     if (!x)
       stack(a ? 30 : 1, frame - 8, true);
-    for (auto &arg : f.args()) {
-      unsigned k = arg.getArgNo();
-      require(!arg.hasByValAttr() && !arg.hasStructRetAttr(),
-              "aggregate argument");
-      if (k < args.size())
-        mov(ret, args[k]);
-      else
-        stack(ret, frame + (x ? 8 : 0) + 8 * (k - args.size()));
-      extend(ret, width(arg.getType()));
-      home(&arg, ret, true);
-    }
+    incoming(f);
     auto order = layout(f);
     stubs.clear();
     for (unsigned j = 0; j < order.size(); ++j) {
@@ -2945,6 +2991,9 @@ struct Emitter : Native {
         call->eraseFromParent();
       }
     }
+    for (auto &f : m)
+      if (!f.isDeclaration())
+        splitCopies(f);
     infer(m);
     for (auto &f : m)
       if (!f.isDeclaration())

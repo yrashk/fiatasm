@@ -3464,7 +3464,7 @@ Fiat took 1.17–1.20 times Clang -O2 on seed 0 and 1.45–1.51 times on
 
 ### Zstd module coverage
 
-Zstandard 1.5.7 still cannot link as a complete Fiat build. For each
+At R55, Zstandard 1.5.7 could not link as a complete Fiat build. For each
 target, compile the 28 files below independently with the same Linux
 target and sysroot settings as CoreMark. Set `z` to the source root and
 `cpu` to x86_64, aarch64 or riscv64. In Bash, set `cross=()` for native
@@ -3493,3 +3493,50 @@ added one more. Of the 26 remaining rejections, 11 first failed the scalar
 integer or flat pointer check, nine hit aggregate arguments or calls,
 three hit call contracts and three hit constant expressions. A successful
 object here has no execution check.
+
+## R56 Zstandard
+
+Fiat emitted every object for the Zstandard 1.5.7 scalar library and
+its two simple file examples. The run included 26 library translation
+units from common, compress and decompress, plus the two upstream mains.
+It excludes the full command-line utility, dictionary training and legacy
+formats. No upstream C files changed.
+
+Run on Linux with Clang 23.1.8, LLD, static libc, cross GCC sysroots
+and QEMU user mode. Set the last argument to the toolchain prefix
+containing the cross sysroots. Use `--cpus x86_64` for x86-64 alone.
+
+```sh
+make build/llvm-object
+git clone --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git ../zstd
+python3 benchmarks/meaning/zstd.py ../zstd --cross /usr
+```
+
+The driver adds `ZSTD_NO_INTRINSICS` and `XXH_NO_INLINE_HINTS` to the
+[R55 flags](#zstd-module-coverage). The first disables explicit SIMD
+implementations. Disabling Clang's two automatic vectorizers alone leaves
+SIMD arithmetic in `zstd_lazy.c` on x86-64 and AArch64. Replaying the
+original R55 bitcode produced 82 of 84 objects, up from 58. The two
+remaining modules fail with `unsupported vector operation`.
+
+Clang generates scalar -O2 bitcode once per target. Fiat and Clang
+with repeated IR passes disabled each emit all 28 objects from it.
+Clang and LLD link the static executables. Each time below is the median
+of five new Fiat processes, including bitcode reads and object writes.
+It excludes C compilation, linking and execution.
+
+| Target | Runner | Objects | Batch ms | Payloads matched |
+|---|---|---:|---:|---:|
+| x86-64 | native | 28/28 | 195.25 | 7/7 |
+| AArch64 | QEMU | 28/28 | 210.72 | 7/7 |
+| RV64 | QEMU | 28/28 | 224.99 | 7/7 |
+
+The inputs range from empty to 1,040,000 bytes and include a single
+byte, all byte values, pseudorandom data, repeated blocks and a payload
+at the 128 KiB block boundary. The two upstream compressors must emit
+identical level-one frames. Each upstream decompressor runs on the other
+compiler's frames. Since it discards the output, a separate Clang-built
+reader links against each set of library objects and sends every decoded
+byte to the driver for comparison with the original. This checks the
+tested paths and inputs. It does not establish runtime parity, formal
+equivalence or coverage of every public API.

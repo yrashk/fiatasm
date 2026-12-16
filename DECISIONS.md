@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Track stack arguments separately from integer registers](docs/LLVM.md#pass-integer-aggregates-between-functions) (#150). A SysV byval copy occupies outgoing stack space while later integers can still use registers. AArch64 passes the result buffer in x8 and keeps x0 available. Check both call directions against Clang because identical mistakes in the two Fiat endpoints can survive a round trip. Revisit the two-lane representation when supporting general aggregate operations.
+
 - 2026-12-15. [Match scalar intrinsics against portable meanings](docs/LLVM.md#lower-scalar-llvm-intrinsics) (#150). Zstd exposed gaps in the direct emitter even though the instruction library already described the operations. Prove the lane equivalences when generating the backend. Keep whole-program CRC checks separate from module acceptance because an emitted object alone tells us little about ABI correctness.
 
 - 2026-12-15. [Compare forms and register ties as a pair](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150). A destructive addition depends on where the allocator puts both inputs. Train on the four allocated variants and check the selected bytes against the measured ones. Keep this policy optional because register reuse alone slightly beat the learned table on SQLite and the codec timings varied. Revisit with training data that includes surrounding live registers and memory operations.

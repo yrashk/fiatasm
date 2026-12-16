@@ -1351,6 +1351,106 @@ def recurrence_cases(count):
     return "\n".join(ir) + "\n", "\n".join(driver) + "\n"
 
 
+COPY = """
+define void @slide(ptr %p, i32 %n) {
+entry:
+  %q = getelementptr i32, ptr %p, i64 1
+  %flag = icmp eq i32 %n, 0
+  br i1 %flag, label %a, label %b
+a:
+  %x = load <5 x i32>, ptr %p, align 4
+  br label %done
+b:
+  %y = load <5 x i32>, ptr %q, align 4
+  br label %done
+done:
+  %v = phi <5 x i32> [ %x, %a ], [ %y, %b ]
+  store i32 99, ptr %p
+  store <5 x i32> %v, ptr %q, align 4
+  ret void
+}
+"""
+
+
+def transfer_check(header, root):
+    bc = root / "transfer.bc"
+    for i, ir in enumerate([
+        COPY,
+        COPY.replace("load <", "load volatile <"),
+        COPY.replace("store <", "store volatile <"),
+        'define void @unknown() { call void asm sideeffect "unknown", ""() ret void }',
+    ]):
+        obj = root / f"transfer{i}.o"
+        sp.run(["llvm-as", "-o", bc], input=header + ir, text=True, check=True)
+        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
+                        capture_output=True, text=True)
+        assert result.returncode == int(i != 0) and obj.exists() == (i == 0), result.stderr
+
+
+# Exercise both directions of the Linux C ABI. Clang emits byval on SysV
+# and uses x8 for the hidden result address on AArch64.
+TYPES = """
+typedef unsigned long U;
+typedef struct { U a,b,c; } Large;
+typedef struct { U a,b; } Pair;
+"""
+CALLEE = TYPES + """
+Large adjust(U n, Large v, U b, U c, U d, U e, U f, U g, U h, U i) {
+    v.a += n + c + f;
+    v.b ^= b + d + g;
+    v.c += e + h + i;
+    return v;
+}
+Pair bounds(U x, U y) { return (Pair){x + y, x ^ y}; }
+"""
+CALLER = TYPES + """
+extern Large adjust(U, Large, U, U, U, U, U, U, U, U);
+extern Pair bounds(U, U);
+U check(U n) {
+    Large v = { n, n + 1, n + 2 };
+    Large w = adjust(n, v, 2, 3, 4, 5, 6, 7, 8, 9);
+    Pair p = bounds(w.a, w.b);
+    return (p.a * 17 + p.b) ^ w.c ^ v.a;
+}
+"""
+ABI_MAIN = TYPES + """
+#include "linux.h"
+extern U check(U);
+extern void slide(unsigned *, unsigned);
+int main(void) {
+    for (unsigned n=0; n<2; ++n) {
+        unsigned a[6] = {1,2,3,4,5,6};
+        slide(a, n);
+        if (a[0] != 99) return 98;
+        for (unsigned j=1; j<=5; ++j)
+            if (a[j] != j+n) return 97;
+    }
+    for (int i=0; i<512; ++i) {
+        U n=random64(), a=n+n+9, b=(n+1)^13, c=n+24;
+        if (check(n) != (((a+b)*17 + (a^b)) ^ c ^ n)) return 99;
+    }
+    return 0;
+}
+"""
+
+
+def aggregate_check(cc, runner, root):
+    main = root / "abi-main.o"
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", main],
+           input=ABI_MAIN, text=True, check=True)
+    for source, name in [(CALLEE, "callee"), (CALLER, "caller")]:
+        bc = root / (name + ".bc")
+        sp.run([*cc, "-O2", "-fno-vectorize", "-fno-slp-vectorize", "-xc",
+                "-emit-llvm", "-c", "-", "-o", bc], input=source, text=True, check=True)
+        sp.check_call([*cc, "-O2", "-c", bc, "-o", root / (name + ".clang.o")])
+        sp.check_call(["build/llvm-object", "tools/llvm_covers.json", bc, root / (name + ".fiat.o")])
+    for caller, callee in [("clang", "fiat"), ("fiat", "clang")]:
+        sp.check_call(["ld.lld", "-static", "--no-relax", main, root / "transfer0.o",
+                       root / f"caller.{caller}.o",
+                       root / f"callee.{callee}.o", "-o", root / "abi"])
+        sp.check_call([*runner, root / "abi"], timeout=30)
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -1361,6 +1461,7 @@ def check(cpu, root):
     # Use the same target data layout as Clang.
     meta = sp.check_output([*cc, "-S", "-emit-llvm", "-xc", "-", "-o", "-"], input="", text=True)
     header = "".join(s + "\n" for s in meta.splitlines() if s.startswith("target "))
+    transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.
     sp.run(["llvm-as", "-o", root / "feedback.bc"], input=header + FEEDBACK, text=True, check=True)
     sample = sp.run(
@@ -1475,6 +1576,7 @@ def check(cpu, root):
         else [shutil.which("qemu-" + cpu) or "qemu-" + cpu + "-static"]
     )
     sp.check_call([*runner, root / "test"], timeout=30)
+    aggregate_check(cc, runner, root)
     for mode in ("forms", "ties", "both", "learned"):
         joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]
         log = sp.check_output(joint, env=env, stderr=sp.STDOUT, text=True)

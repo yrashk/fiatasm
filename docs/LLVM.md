@@ -210,6 +210,43 @@ opcodes, but the verifier cannot check every profile assumption for you.
 The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
 
+## Pass integer aggregates between functions
+
+The direct Linux object backend reads Clang's ABI attributes. For a leading
+`sret` pointer, AArch64 uses x8 and the first ordinary argument uses x0.
+RV64 and x86-64 use the first argument register for the pointer. SysV
+x86-64 also returns that pointer in RAX. Fiat saves it across nested calls.
+
+SysV `byval` parameters have a separate stack cursor. The caller copies
+exactly the allocation size and rounds the next offset up to eight bytes.
+The callee sees a pointer to the incoming copy. The implementation accepts
+nonempty fixed sizes up to 64 KiB with alignment at most eight. It rejects
+unsupported alignments and other targets' `byval` attributes.
+
+For `[2 x i64]` and `{ i64, i64 }` returns the allocator owns the first
+lane and a private stack slot holds the second. The emitter handles
+insertion, extraction and calls. AArch64 and RV64 can pass these values
+in two available integer registers. Clang splits the corresponding
+SysV arguments before this stage. General aggregate phis and partially
+stack-passed pairs remain unsupported.
+
+Clang may generate fixed vector transfers for struct copies even with
+loop and SLP vectorization off. The backend splits simple loads, phis
+and stores of up to 32 integer or flat pointer lanes, keeping reads at
+the original load site so overlapping copies preserve the original
+bytes. Arithmetic, volatile accesses and unknown vector uses fail.
+
+The emitter accepts a small set of inline assembly templates with exact
+constraints. These cover empty barriers, a tied integer identity and
+specific x86-64 alignment, nop, conditional move and CPUID forms. The
+three-output CPUID forms support only extraction of the second output.
+Other templates fail compilation. LLVM noalias scope declarations carry
+metadata and emit no instructions.
+
+The [Zstandard benchmark](../benchmarks/meaning/README.md#r56-zstandard)
+checks upstream binaries. `make llvm-object-check` also links Clang
+callers against Fiat callees and vice versa.
+
 ## Lower scalar funnel shifts and x86 operands
 
 Before loop analysis, the object backend expands a scalar `llvm.fshl`
@@ -217,7 +254,7 @@ with a constant count. For a lane of width `w` up to 64 bits, reduce
 the count modulo `w`. Zero returns the first operand. Otherwise shift
 the first operand left by the reduced count and the second right
 logically by its complement in `w`, then OR the results. Neither shift
-can reach the lane width. Variable counts and vectors remain unsupported.
+can reach the lane width. See [scalar intrinsics](#lower-scalar-llvm-intrinsics) for variable counts and right shifts.
 
 For x86-64 arithmetic the offline generator binds two displacements
 or multipliers in `lib/x64.fi` and replaces the changing operand with

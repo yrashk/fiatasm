@@ -102,7 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[R55 whole-program CoreMark](benchmarks/meaning/README.md#r55-whole-program-coremark) (#150) validates both standard seed sets on x86-64, AArch64 and RV64 with all six translation units emitted by Fiat. [Scalar intrinsic support](docs/LLVM.md#lower-scalar-llvm-intrinsics) raises Zstd object coverage to 58 of 84 target-module pairs. Whole Zstd still fails.
+[R56 Zstandard](benchmarks/meaning/README.md#r56-zstandard) (#150) compiles the scalar library and both simple examples on x86-64, AArch64 and RV64. All 21 input and target combinations matched Clang and cross-decoded byte for byte. [Aggregate ABI support](docs/LLVM.md#pass-integer-aggregates-between-functions) covers a limited Linux subset. The original R55 flags still expose unsupported SIMD arithmetic on two targets.
+
+[R55 whole-program CoreMark](benchmarks/meaning/README.md#r55-whole-program-coremark) (#150) validates both standard seed sets on x86-64, AArch64 and RV64 with all six translation units emitted by Fiat. [Scalar intrinsic support](docs/LLVM.md#lower-scalar-llvm-intrinsics) raises Zstd object coverage to 58 of 84 target-module pairs.
 
 [R54 joint selection and allocation](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150) adds an opt-in x86-64 policy trained on 1,190 compiler-generated expressions. The [evaluation](benchmarks/meaning/README.md#r54-joint-selection-and-allocation) checks 635 held-out SQLite expressions and full codec modules.
 
