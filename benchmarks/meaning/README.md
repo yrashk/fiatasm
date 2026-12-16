@@ -3948,3 +3948,49 @@ A separate 1 ms CPU timer profile over 480 databases attributed 995 of
 1,579 samples to Fiat code, 421 to Clang SQLite and 163 elsewhere.
 sqlite3VdbeExec alone accounted for 330. Function coverage overstates
 how much of the execution time this experiment puts under Fiat.
+
+## R64 standalone SQLite
+
+Use the R63 source tree and toolchain. The standalone run skips partitioning
+and sends the same complete bitcode file to Fiat and Clang.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+taskset -c 2 python3 benchmarks/meaning/sqlite.py ../sqlite-autoconf-3460100 --cross /usr --standalone
+```
+
+Choose an available core for taskset. Use `--cpus x86_64` for the native
+run alone. The script checks every defined text symbol in the bitcode
+against the ELF function table, including sqlite3_step and sqlite3VdbeExec.
+It then links the driver against one SQLite object per executable. Clang
+still builds the C driver and produces the input bitcode. LLD links the
+static Linux runtime. No Clang-generated SQLite object enters the Fiat link.
+
+The unmodified 3.46.1 amalgamation uses the R63 settings plus
+`-Xclang -mlong-double-64 -ffp-contract=off` on Clang 23. This makes
+long-double literals binary64 and disables contraction. Use this profile
+only when long double stays inside the module. The normal Linux long-double
+ABI uses a different representation. The two rounds have different inputs.
+
+One pinned x86-64 Linux run gave the following times in milliseconds.
+The frontend includes Clang -O2 optimization. Backend times include process
+startup and object writing. Both paths exclude the driver and link.
+
+| Target | Fiat functions | Frontend | Fiat backend | Clang backend | Backend speedup | Object text bytes, Fiat / Clang |
+|---|---:|---:|---:|---:|---:|---:|
+| x86-64 | 1480/1480 | 16927.9 | 722.4 | 12759.4 | 17.7× | 1775718 / 917832 |
+| AArch64 | 1478/1478 | 20177.4 | 889.0 | 12177.9 | 13.7× | 1630944 / 892300 |
+| RV64 LP64D | 1488/1488 | 16297.4 | 773.6 | 10248.1 | 13.2× | 1861760 / 725246 |
+
+All six binaries returned the R63 output hash and passed the integrity
+check. QEMU ran both cross targets. On native x86-64 the median across
+22 alternating trials of 24 databases per process was 13.07 ms per
+database for Fiat and 10.08 ms for Clang. Including the frontend, x86-64
+compilation took 17.65 s and 29.69 s respectively. Timings vary with host
+load. The upstream SQLite test suite remains untested.
+
+Before the switch change, sqlite3VdbeExec accounted for 1,066 of 1,632
+CPU timer samples. In a separate paired test on another core, dense
+jump tables reduced median time from 51.43 to 21.64 ms per database
+over 11 alternating trials of 16 databases. Compare those two numbers
+within that run.

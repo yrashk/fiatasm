@@ -156,7 +156,7 @@ Use a target-specific Clang triple and sysroot when compiling C for a
 different machine. The module data layout determines field offsets. Link
 the output with the matching Linux C ABI and static runtime. This path
 supports x86-64 System V, AArch64 and RV64 Linux LP64D. The RISC-V test
-uses an LP64D sysroot and integer code with compressed instructions off.
+uses an LP64D sysroot. Scalar floating point requires F and D.
 
 LLVM reads and verifies the module. Fiat selects code using the eleven
 portable covers in `tools/llvm_covers.json`. Add, subtract, multiply, AND,
@@ -196,25 +196,59 @@ The weighting only affects preference. Liveness and clobber masks decide
 which registers are legal. Phi sources and destinations prefer a shared
 register. At each edge, moves that preserve all pending inputs go first.
 One reserved register breaks cycles. Globals can hold pointers to other symbols,
-including function pointers. Supported calls pass integer and pointer
-arguments in registers and on the stack. The benchmark links libc for
+including function pointers. Calls pass integer and pointer
+arguments in registers and on the stack, and up to eight scalar floating
+arguments in registers. The benchmark links libc for
 allocation, byte copies, I/O and other external functions.
 
 Use this backend on the tested scalar C subset. It assumes defined
 executions, integral pointers, static stack allocations aligned to at most
 16 bytes, ordinary Linux calling conventions and non-PIC code. It has no
 general lowering for poison, custom calling conventions, exception
-handling, TLS, synchronization, vector operations or floating
+handling, TLS, synchronization, arbitrary vectors or strict floating
 point. It cannot compile arbitrary bitcode. The compiler rejects unsupported
 opcodes, but the verifier cannot check every profile assumption for you.
 The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
 
+## Lower scalar floating point and variadic calls
+
+The [standalone SQLite build](../benchmarks/meaning/README.md#r64-standalone-sqlite)
+passes a complete bitcode module to `llvm-object`. Scalar binary32 and
+binary64 values keep their bits in ordinary register or stack locations.
+The emitter transfers operands into temporary FP registers for arithmetic
+and uses the Linux FP argument and result registers at call boundaries.
+The transfer and arithmetic encodings in `tools/llvm_fp.h` are handwritten.
+The integer cover table does not select them.
+
+The profile assumes the default FP environment, round-to-nearest-even,
+gradual underflow and unobserved exception flags. It covers add, subtract,
+multiply, divide, all 16 comparisons, sign negation, absolute value,
+binary32/binary64 conversion and integer conversions through binary64.
+Sign operations preserve NaN payloads. Arithmetic follows the target's NaN
+behavior. `llvm.fmuladd` can round twice. `llvm.fma`, constrained operations,
+extended formats and arbitrary FP intrinsics remain unsupported.
+
+Variadic definitions require a fixed prefix of integers and flat pointers
+that fits the argument registers. The prologue saves unnamed arguments
+before assigning parameter locations. SysV uses AL for the vector count,
+AArch64 keeps separate general and vector register areas, and RV64 places
+unnamed double arguments in the integer sequence, contiguous with stack
+arguments. The test links callers and callees in both directions with
+Clang and also links two Fiat objects together.
+
+For switches with at least eight cases, at most 4,096 table entries and
+at least half the entries occupied, the emitter subtracts the lowest
+unsigned key and checks the index before reading a relative displacement.
+Holes use the default edge. Targets that need phi copies use edge stubs.
+Sparse switches keep the comparison chain.
+
 ## Emit aligned scalar accesses
 
 For ordinary coherent Linux memory in address space zero, the emitter
-accepts naturally aligned volatile integer loads and stores and system-scope
-monotonic atomic loads and stores, including volatile atomics. Each uses one
+accepts naturally aligned volatile loads and stores of integers, flat
+pointers, float and double. System-scope monotonic atomics, including
+volatile atomics, support integers and flat pointers. Each uses one
 native access of 8, 16, 32 or 64 bits. The LLVM instructions retain their
 ordering markers so optimizations that require simple accesses skip them.
 Other atomic orderings, fences, read-modify-write operations and device

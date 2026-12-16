@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R64 standalone SQLite](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150)
+emits every SQLite function from a binary64 build of 3.46.1 on x86-64,
+AArch64 and RV64 LP64D. The same in-memory SQL workload passed on each.
+On x86-64 the backend took 722 ms against Clang's 12.76 s. Native execution
+took 1.30× Clang's time and object text occupied 1.93× as many bytes.
+
 [R63 mixed SQLite](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150) runs
 SQLite 3.46.1 on x86-64, AArch64 and RV64. Fiat emits 92.7–93.0% of the
 functions. Clang supplies the rest, including the SQL interpreter. On

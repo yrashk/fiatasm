@@ -1705,11 +1705,9 @@ define i64 @probe(ptr %base, i64 %x) {
         sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
         result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
                         capture_output=True, text=True)
-        if j < 2:
-            assert result.returncode == 0, result.stderr
-            objects.append(obj.read_bytes())
-        else:
-            assert result.returncode == 1 and not obj.exists(), result.stderr
+        assert result.returncode == 0, result.stderr
+        objects.append(obj.read_bytes())
+    assert all(obj != objects[0] for obj in objects[2:]), "ordered load disappeared"
     assert objects[0] == objects[1], "dead prefetch computation survived"
 
 
@@ -1736,6 +1734,24 @@ typedef struct { U a,b,c; } Large;
 typedef struct { U a,b; } Pair;
 """
 CALLEE = TYPES + """
+double sumArgs(int count, ...) {
+    __builtin_va_list ap;
+    __builtin_va_start(ap, count);
+    double sum = 0;
+    for (int i=0; i<count; i++) {
+        U n = __builtin_va_arg(ap, U);
+        sum += n * __builtin_va_arg(ap, double);
+    }
+    __builtin_va_end(ap);
+    return sum;
+}
+double scalar(double x, U n, float y) {
+    volatile double z = x + (double)y;
+    return (z - 0.5) / (double)n;
+}
+U convert(double x) { return (U)x; }
+double unsignedFP(U x) { return (double)x; }
+float negate(float x) { return -x; }
 Large adjust(U n, Large v, U b, U c, U d, U e, U f, U g, U h, U i) {
     v.a += n + c + f;
     v.b ^= b + d + g;
@@ -1745,6 +1761,14 @@ Large adjust(U n, Large v, U b, U c, U d, U e, U f, U g, U h, U i) {
 Pair bounds(U x, U y) { return (Pair){x + y, x ^ y}; }
 """
 CALLER = TYPES + """
+extern double sumArgs(int, ...);
+extern double scalar(double, U, float);
+extern float negate(float);
+int fpCheck(void) {
+    return sumArgs(8, 1UL, 1., 2UL, 2., 3UL, 3., 4UL, 4.,
+                   5UL, 5., 6UL, 6., 7UL, 7., 8UL, 8.) == 204. &&
+           scalar(8., 2, 1.5f) == 4.5 && negate(1.5f) == -1.5f;
+}
 extern Large adjust(U, Large, U, U, U, U, U, U, U, U);
 extern Pair bounds(U, U);
 U check(U n) {
@@ -1757,8 +1781,12 @@ U check(U n) {
 ABI_MAIN = TYPES + """
 #include "linux.h"
 extern U check(U);
+extern int fpCheck(void);
+extern U convert(double);
+extern double unsignedFP(U);
 extern void slide(unsigned *, unsigned);
 int main(void) {
+    if (!fpCheck()) return 96;
     for (unsigned n=0; n<2; ++n) {
         unsigned a[6] = {1,2,3,4,5,6};
         slide(a, n);
@@ -1768,11 +1796,101 @@ int main(void) {
     }
     for (int i=0; i<512; ++i) {
         U n=random64(), a=n+n+9, b=(n+1)^13, c=n+24;
+        if (unsignedFP(n) != (double)n || convert((double)(n >> 12)) != (n >> 12)
+            || convert(0x1.8p63) != (3UL << 62)) return 95;
         if (check(n) != (((a+b)*17 + (a^b)) ^ c ^ n)) return 99;
     }
     return 0;
 }
 """
+
+
+def floating_check(cc, runner, header, root):
+    # LLVM predicate numbers are four-bit masks for unordered, less,
+    # greater and equal. Test every mask, including both NaN positions.
+    preds = "false oeq ogt oge olt ole one ord uno ueq ugt uge ult ule une true".split()
+    ir = [header, "define i32 @relations(double %x, double %y) {"]
+    total = "0"
+    for j, pred in enumerate(preds):
+        ir.extend([f"  %c{j} = fcmp {pred} double %x, %y",
+                   f"  %b{j} = select i1 %c{j}, i32 {1 << j}, i32 0",
+                   f"  %m{j} = or i32 {total}, %b{j}"])
+        total = f"%m{j}"
+    ir += [f"  ret i32 {total}", "}", """
+define i32 @dispatch(i64 %n) {
+entry:
+  switch i64 %n, label %default [
+    i64 10, label %a
+    i64 11, label %b
+    i64 12, label %join
+    i64 13, label %a
+    i64 15, label %b
+    i64 16, label %a
+    i64 17, label %b
+    i64 18, label %a
+  ]
+a:
+  br label %join
+b:
+  ret i32 20
+default:
+  ret i32 0
+join:
+  %result = phi i32 [10, %a], [30, %entry]
+  ret i32 %result
+}
+declare double @llvm.fabs.f64(double)
+define double @magnitude(double %x) {
+  %d = call double @llvm.fabs.f64(double %x)
+  ret double %d
+}
+define float @narrow(double %x) {
+  %f = fptrunc double %x to float
+  ret float %f
+}
+define float @calculate(float %x, float %y) {
+  %a = fmul float %x, %y
+  %b = fadd float %a, %y
+  %c = fsub float %b, %x
+  %d = fdiv float %c, %y
+  ret float %d
+}
+"""]
+    driver = TYPES + """
+#include "linux.h"
+extern int dispatch(U);
+extern unsigned relations(double, double);
+extern double magnitude(double);
+extern float narrow(double);
+extern float calculate(float, float);
+typedef union { U bits; double d; } D;
+int main(void) {
+    int expected[] = {0,10,20,30,10,0,20,10,20,10,0};
+    for (U i=0; i<11; ++i)
+        if (dispatch(9+i) != expected[i]) return 90;
+    if (dispatch(~0UL) != 0) return 91;
+    U inputs[] = {0, 1UL<<63, 1, (1UL<<63)+1, 0x7ff0000000000000UL,
+                  0xfff0000000000000UL, 0xfff80000000000abUL, 0x7ff0000000000001UL};
+    for (int i=0; i<8; i++) {
+        D x = {.bits=inputs[i]}, m = {.d=magnitude(x.d)};
+        if (m.bits != (x.bits & ~(1UL<<63))) return 92;
+        for (int j=0; j<8; j++) {
+            D y = {.bits=inputs[j]};
+            unsigned mask = i>=6 || j>=6 ? 0xff00 : x.d < y.d ? 0xf0f0 :
+                            x.d > y.d ? 0xcccc : 0xaaaa;
+            if (relations(x.d, y.d) != mask) return 93;
+        }
+    }
+    return narrow(0x1.000001p0) != 1.f || calculate(3.f, 2.f) != 2.5f;
+}
+"""
+    sp.run(["llvm-as", "-o", root / "fp.bc"], input="\n".join(ir), text=True, check=True)
+    sp.check_call(["build/llvm-object", "tools/llvm_covers.json", root / "fp.bc", root / "fp.o"])
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input=driver, text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "fp.o",
+                   "-o", root / "fp"])
+    sp.check_call([*runner, root / "fp"], timeout=30)
 
 
 def aggregate_check(cc, runner, root):
@@ -1785,7 +1903,7 @@ def aggregate_check(cc, runner, root):
                 "-emit-llvm", "-c", "-", "-o", bc], input=source, text=True, check=True)
         sp.check_call([*cc, "-O2", "-c", bc, "-o", root / (name + ".clang.o")])
         sp.check_call(["build/llvm-object", "tools/llvm_covers.json", bc, root / (name + ".fiat.o")])
-    for caller, callee in [("clang", "fiat"), ("fiat", "clang")]:
+    for caller, callee in [("clang", "fiat"), ("fiat", "clang"), ("fiat", "fiat")]:
         sp.check_call(["ld.lld", "-static", "--no-relax", main, root / "transfer0.o",
                        root / f"caller.{caller}.o",
                        root / f"callee.{callee}.o", "-o", root / "abi"])
@@ -1873,7 +1991,7 @@ def check(cpu, root):
     )
     expected = 0 if cpu == "riscv64" else 3
     assert f" {expected} shared streams," in sample.stderr, sample.stderr
-    for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
+    for legal, body in [(False, "define fp128 @fp(fp128 %x) { ret fp128 %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")
         cmd = ["build/llvm-object", "tools/llvm_covers.json", root / "probe.bc", obj]
@@ -1941,6 +2059,7 @@ def check(cpu, root):
     )
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
+    floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
     for mode in ("forms", "ties", "both", "learned", "chains"):
         joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]

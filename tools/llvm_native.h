@@ -33,7 +33,61 @@ struct Native : Object {
                               : 0x54000000u | unsigned(cc)});
     word(0);
   }
+  struct TableEntry {
+    size_t pos, base;
+    unsigned id;
+  };
+  std::vector<TableEntry> entries;
+  // Input is a zero-extended index minus the lowest key. An unsigned
+  // bound rejects both underflow and overflow before reading any entry.
+  void dispatch(ArrayRef<unsigned> ids, unsigned other) {
+    imm(args[1], ids.size());
+    if (x) {
+      byte(0x48);
+      byte(0x39);
+      byte(0xf7); // cmp rdi,rsi
+      jump(other, 3);
+      byte(0x48);
+      byte(0x8d);
+      byte(0x35);
+      word(9);          // lea rsi,[rip+9]
+      word(0xbe3c6348); // movsxd rdi,[rsi+rdi*4]
+      byte(0x48);
+      byte(0x01);
+      byte(0xf7); // add rdi,rsi
+      byte(0xff);
+      byte(0xe7); // jmp rdi
+    } else if (a) {
+      word(0xeb01001f); // cmp x0,x1
+      jump(other, 2);
+      word(0x10000081); // adr x1,.+16
+      word(0xb8a07820); // ldrsw x0,[x1,x0,lsl #2]
+      word(0x8b000020); // add x0,x1,x0
+      word(0xd61f0000); // br x0
+    } else {
+      word(0x00b56463); // bltu a0,a1,.+8
+      jump(other);
+      word(0x597);      // auipc a1,0
+      word(0x251513);   // slli a0,a0,2
+      word(0xb50533);   // add a0,a0,a1
+      word(0x01852503); // lw a0,24(a0)
+      word(0xb50533);   // add a0,a0,a1
+      word(0x50067);    // jr a0
+    }
+    size_t base = code.size() - (r ? 24 : 0);
+    for (auto id : ids) {
+      entries.push_back({code.size(), base, id});
+      word(0);
+    }
+  }
   void resolve() {
+    for (auto [pos, base, id] : entries) {
+      require(locations.at(id) != SIZE_MAX, "unbound switch target");
+      int64_t delta = int64_t(locations[id]) - int64_t(base);
+      require(isInt<32>(delta), "long switch displacement");
+      int32_t rel = delta;
+      memcpy(&code[pos], &rel, 4);
+    }
     for (auto [pos, id, op] : fixes) {
       require(locations.at(id) != SIZE_MAX, "unbound branch");
       int64_t delta = int64_t(locations[id]) - int64_t(pos);

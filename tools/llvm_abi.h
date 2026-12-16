@@ -36,12 +36,22 @@ int byvalSize(Type *t, MaybeAlign align) {
   return size.getFixedValue();
 }
 int outgoing(CallInst &c, bool emit) {
-  unsigned k = 0;
+  unsigned k = 0, floating = 0;
   int bytes = 0;
   // Lowered memcpy/memmove/memset omit the LLVM volatile flag.
   unsigned n = c.getIntrinsicID() ? 3 : c.arg_size();
   for (unsigned i = 0; i < n; ++i) {
     V v = c.getArgOperand(i);
+    // RISC-V passes unnamed floating arguments in the integer sequence.
+    if (fp(v->getType()) && !(r && i >= c.getFunctionType()->getNumParams())) {
+      require(floating < 8, "stack floating argument");
+      if (emit) {
+        get(v, tmp);
+        transferFP(floating, tmp, true, v->getType()->isDoubleTy());
+      }
+      ++floating;
+      continue;
+    }
     if (auto *t = c.getParamByValType(i)) {
       int size = byvalSize(t, c.getParamAlign(i));
       if (emit) {
@@ -84,12 +94,20 @@ int outgoing(CallInst &c, bool emit) {
         bytes += 8;
     }
   }
+  if (emit && x && c.getFunctionType()->isVarArg())
+    imm(ret, floating);
   return bytes;
 }
 void incoming(Function &f) {
   int off = frame + (x ? 8 : 0);
-  unsigned k = 0;
+  unsigned k = 0, floating = 0;
   for (auto &arg : f.args()) {
+    if (fp(arg.getType())) {
+      require(floating < 8, "stack floating argument");
+      transferFP(floating++, tmp, false, arg.getType()->isDoubleTy());
+      home(&arg, tmp, true);
+      continue;
+    }
     if (arg.hasStructRetAttr()) {
       require(!arg.getArgNo(), "misplaced sret");
       if (x)

@@ -40,11 +40,14 @@ static void require(bool ok, std::string_view why) {
     throw std::runtime_error(string(why));
 }
 static unsigned width(Type *t) {
+  if (t->isFloatTy() || t->isDoubleTy())
+    return t->isFloatTy() ? 32 : 64;
   if (t->isPointerTy() && !t->getPointerAddressSpace())
     return 64;
   if (t->isIntegerTy() && t->getIntegerBitWidth() <= 64)
     return t->getIntegerBitWidth();
-  throw std::runtime_error("expected scalar integer or flat pointer");
+  throw std::runtime_error(
+      "expected scalar integer, float, double or flat pointer");
 }
 static string symbol(const GlobalValue *g) {
   string n = g->getName().str();
@@ -513,6 +516,11 @@ struct Emitter : Native {
     require((x || a || r) && dl.isLittleEndian() && dl.getPointerSize() == 8 &&
                 Triple(m.getTargetTriple()).isOSLinux(),
             "requires 64-bit little-endian Linux");
+    if (r)
+      if (auto *abi = m.getModuleFlag("target-abi"))
+        require(isa<MDString>(abi) &&
+                    cast<MDString>(abi)->getString() == "lp64d",
+                "expected RISC-V lp64d");
     target = x ? FP_X64 : a ? FP_A64 : FP_RV64IM;
     sp = x ? 4 : a ? 31 : 2;
     ret = x ? 0 : a ? 0 : 10;
@@ -560,13 +568,17 @@ struct Emitter : Native {
     auto w = width(v->getType());
     if (auto *i = dyn_cast<ConstantInt>(v))
       imm(reg, sign ? i->getSExtValue() : i->getZExtValue());
+    else if (auto *c = dyn_cast<ConstantFP>(v))
+      imm(reg, c->getValueAPF().bitcastToAPInt().getZExtValue());
     else if (isa<ConstantPointerNull, UndefValue>(v))
       imm(reg, 0);
     else if (auto *expr = dyn_cast<ConstantExpr>(v);
              expr && expr->getOpcode() == Instruction::IntToPtr &&
              isa<ConstantInt>(expr->getOperand(0)))
       imm(reg, cast<ConstantInt>(expr->getOperand(0))
-                   ->getValue().zextOrTrunc(64).getZExtValue());
+                   ->getValue()
+                   .zextOrTrunc(64)
+                   .getZExtValue());
     else if (auto *c = dyn_cast<Constant>(v)) {
       address(reg, ref(c));
     } else {
@@ -1120,6 +1132,7 @@ struct Emitter : Native {
   // Keep them in the IR for lifetime and alias analysis.
   static bool noEmission(const CallInst &c) {
     switch (c.getIntrinsicID()) {
+    case Intrinsic::vaend:
     case Intrinsic::lifetime_start:
     case Intrinsic::lifetime_end:
     case Intrinsic::assume:
@@ -1207,8 +1220,9 @@ struct Emitter : Native {
       word(0x9a800000 | (l << 16) | (cc << 12) | (b << 5) | d);
     }
   }
-#include "llvm_vector.h"
 #include "llvm_abi.h"
+#include "llvm_fp.h"
+#include "llvm_vector.h"
   void call(CallInst &c) {
     auto *f = c.getCalledFunction();
     string name = f ? symbol(f) : "";
@@ -1224,6 +1238,8 @@ struct Emitter : Native {
       };
       if (noEmission(c))
         return;
+      if (c.getIntrinsicID() == Intrinsic::vastart)
+        return vaStart(c);
       if (is("memcpy") || is("memset") || is("memmove")) {
         require(cast<ConstantInt>(c.getArgOperand(3))->isZero(),
                 "volatile intrinsic");
@@ -1255,8 +1271,6 @@ struct Emitter : Native {
 
     require(!c.isMustTailCall() && !c.hasOperandBundles(),
             "unsupported call contract");
-    if (x && c.getFunctionType()->isVarArg())
-      imm(ret, 0);
     outgoing(c, true);
     if (f)
       direct(name);
@@ -1264,6 +1278,8 @@ struct Emitter : Native {
       get(c.getCalledOperand(), tmp);
       indirect();
     }
+    if (fp(c.getType()))
+      transferFP(0, ret, false, c.getType()->isDoubleTy());
   }
   // For ordinary coherent memory, each target emits one native access
   // at these widths. Keep ordered instructions non-simple in LLVM so
@@ -1272,15 +1288,51 @@ struct Emitter : Native {
   static bool scalarAccess(const Access &op, Type *type) {
     if (op.isSimple())
       return true;
-    if (op.getPointerAddressSpace() || !type->isIntegerTy() ||
+    if (!op.isAtomic() && !op.getPointerAddressSpace() && fp(type))
+      return op.getAlign().value() >= width(type) / 8;
+    if (op.getPointerAddressSpace() ||
+        !(type->isIntegerTy() || type->isPointerTy()) ||
         (op.isAtomic() && (op.getOrdering() != AtomicOrdering::Monotonic ||
                            op.getSyncScopeID() != SyncScope::System)))
       return false;
-    unsigned bits = type->getIntegerBitWidth();
+    unsigned bits = width(type);
     return (bits == 8 || bits == 16 || bits == 32 || bits == 64) &&
            op.getAlign().value() >= bits / 8;
   }
 
+  // A PC-relative table stays local to the function. Route cases through
+  // the same phi and loop-edge copies as conditional branches.
+  bool denseSwitch(SwitchInst &s) {
+    if (s.getNumCases() < 8 ||
+        s.getCondition()->getType()->getIntegerBitWidth() > 64)
+      return false;
+    uint64_t lo = UINT64_MAX, hi = 0;
+    for (auto c : s.cases()) {
+      auto n = c.getCaseValue()->getZExtValue();
+      lo = std::min(lo, n);
+      hi = std::max(hi, n);
+    }
+    if (hi - lo >= 4096 || hi - lo >= 2ULL * s.getNumCases())
+      return false;
+    auto target = [&](BasicBlock *to) {
+      if (!copiesNeeded(s.getParent(), to) && !fill.contains(s.getParent()))
+        return label.at(to);
+      unsigned id = fresh();
+      stubs.push_back({s.getParent(), to, id});
+      return id;
+    };
+    unsigned other = target(s.getDefaultDest());
+    std::vector<unsigned> ids(hi - lo + 1, other);
+    for (auto c : s.cases())
+      ids[c.getCaseValue()->getZExtValue() - lo] = target(c.getCaseSuccessor());
+    get(s.getCondition(), args[0]);
+    if (lo) {
+      imm(args[1], lo);
+      require(alu(1, args[0], args[0], args[1]), "switch subtraction");
+    }
+    dispatch(ids, other);
+    return true;
+  }
   void instruction(Instruction &i) {
     ++ops;
     auto v = [&](int k) { return i.getOperand(k); };
@@ -1317,7 +1369,11 @@ struct Emitter : Native {
         fold(&i) || (isa<GetElementPtrInst>(i) && streams.contains(&i)))
       return;
     int out = ret;
-    if (isa<BinaryOperator>(i)) {
+    if (isa<FCmpInst, FPExtInst, FPTruncInst, SIToFPInst, FPToSIInst>(i) ||
+        (isa<BinaryOperator>(i) && fp(i.getType()))) {
+      broadcast = nullptr;
+      scalarFP(i);
+    } else if (isa<BinaryOperator>(i)) {
       string op = i.getOpcodeName();
       bool signedDiv = op == "sdiv" || op == "srem";
       const string &key = signedDiv ? op : covers.at(op);
@@ -1519,8 +1575,8 @@ struct Emitter : Native {
       bind(yes);
       get(v(1), out);
       bind(end);
-    } else if (isa<FreezeInst, TruncInst, SExtInst, ZExtInst, PtrToIntInst,
-                   IntToPtrInst>(i) ||
+    } else if (isa<FreezeInst, BitCastInst, TruncInst, SExtInst, ZExtInst,
+                   PtrToIntInst, IntToPtrInst>(i) ||
                StringRef(i.getOpcodeName()) == "ptrtoaddr") {
       out = dest(&i, ret);
       if (out == ret && !early.empty())
@@ -1587,6 +1643,8 @@ struct Emitter : Native {
       condition(b->getCondition(), id, invert);
       edge(bb, no, no == following);
     } else if (auto *s = dyn_cast<SwitchInst>(&i)) {
+      if (denseSwitch(*s))
+        return;
       for (auto c : s->cases()) {
         unsigned skip = fresh();
         compare(CmpInst::ICMP_NE, s->getCondition(), c.getCaseValue(), skip);
@@ -1605,8 +1663,10 @@ struct Emitter : Native {
         get(value, ret,
             i.getFunction()->hasRetAttribute(Attribute::SExt) ||
                 (r && value->getType()->isIntegerTy(32)));
+      if (value && fp(value->getType()))
+        transferFP(0, ret, true, value->getType()->isDoubleTy());
       if (!x)
-        stack(a ? 30 : 1, frame - 8);
+        stack(a ? 30 : 1, linkSlot);
       preserve(false);
       offset(sp, sp, frame);
       if (x)
@@ -1641,11 +1701,28 @@ struct Emitter : Native {
       init.append(size, 0);
       return;
     }
+    if (auto *n = dyn_cast<ConstantFP>(c)) {
+      require(fp(t), "wide FP initializer");
+      uint64_t bits = n->getValueAPF().bitcastToAPInt().getZExtValue();
+      init.append(reinterpret_cast<char *>(&bits), size);
+      return;
+    }
     if (auto *n = dyn_cast<ConstantInt>(c)) {
       require(t->getIntegerBitWidth() <= 64, "wide initializer");
       uint64_t bits = n->getZExtValue();
       require(size <= 8, "large scalar");
       init.append(reinterpret_cast<char *>(&bits), size);
+      return;
+    }
+    if (auto *expr = dyn_cast<ConstantExpr>(c);
+        expr && expr->getOpcode() == Instruction::IntToPtr &&
+        isa<ConstantInt>(expr->getOperand(0))) {
+      require(width(t) == 64, "unsupported pointer initializer");
+      uint64_t bits = cast<ConstantInt>(expr->getOperand(0))
+                          ->getValue()
+                          .zextOrTrunc(64)
+                          .getZExtValue();
+      init.append(reinterpret_cast<char *>(&bits), 8);
       return;
     }
     if (t->isPointerTy()) {
@@ -2436,7 +2513,7 @@ struct Emitter : Native {
     rebuild.clear();
     vectorBase = bytes + 8 * until.size();
     // XMM0 is the loaded row and XMM1 holds the broadcast across masks.
-    unsigned freeXmm = 0xffffu & ~(usesMasks ? maskXmmWrites : 0u);
+    unsigned freeXmm = usesFP ? 0 : 0xffffu & ~(usesMasks ? maskXmmWrites : 0u);
     if (x && leaf && freeXmm && !spills.empty() && !loops.info.empty() &&
         !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
         (!f.hasFnAttribute("target-features") ||
@@ -3053,10 +3130,14 @@ struct Emitter : Native {
       break;
     }
   }
+  bool usesFP = false;
   void function(Function &f) {
-    require(!f.isVarArg() && (f.getCallingConv() == CallingConv::C ||
-                              (f.hasLocalLinkage() &&
-                               f.getCallingConv() == CallingConv::Fast)),
+    require(!f.isVarArg() || f.arg_size() <= args.size(),
+            "too many fixed arguments");
+    require(!f.hasFnAttribute(Attribute::StrictFP), "unsupported strict FP");
+
+    require((f.getCallingConv() == CallingConv::C ||
+             (f.hasLocalLinkage() && f.getCallingConv() == CallingConv::Fast)),
             "unsupported function ABI");
     loops.optimize(f, saved.size(), x);
     combineComparisons(f);
@@ -3065,6 +3146,9 @@ struct Emitter : Native {
     storage.clear();
     label.clear();
     int bytes = 0;
+    usesFP = fp(f.getReturnType());
+    for (auto &arg : f.args())
+      usesFP |= fp(arg.getType());
     unsigned count = f.arg_size();
     indices.clear();
     SmallVector<V, 4> pairValues;
@@ -3072,6 +3156,7 @@ struct Emitter : Native {
       label[&bb] = fresh();
       for (auto &i : bb) {
         ++count;
+        usesFP |= fp(i.getType()) || isa<FCmpInst, FPToSIInst>(i);
         if (i.getType()->isAggregateType() &&
             !(isa<CallInst>(i) && cast<CallInst>(i).isInlineAsm())) {
           require(isa<InsertValueInst, CallInst>(i) && pairType(i.getType()),
@@ -3086,6 +3171,8 @@ struct Emitter : Native {
       }
     }
 
+    if (usesFP || (f.isVarArg() && !r))
+      require(!f.hasFnAttribute(Attribute::NoImplicitFloat), "FP disabled");
     highLane.clear();
     returnBuffer = -1;
     for (auto &arg : f.args()) {
@@ -3118,11 +3205,18 @@ struct Emitter : Native {
           }
         }
     frame = alignTo(bytes + 8, 16) + (x ? 8 : 0);
+    linkSlot = frame - 8;
+    if (f.isVarArg()) {
+      vaBase = frame;
+      frame += r ? 64 : x ? 176 : 192;
+    }
     global(f, 16);
     offset(sp, sp, -frame);
     preserve(true);
     if (!x)
-      stack(a ? 30 : 1, frame - 8, true);
+      stack(a ? 30 : 1, linkSlot, true);
+    if (f.isVarArg())
+      saveVarArgs(f);
     incoming(f);
     auto order = layout(f);
     stubs.clear();
@@ -3277,8 +3371,10 @@ struct Emitter : Native {
       }
     }
     for (auto &f : m)
-      if (!f.isDeclaration())
+      if (!f.isDeclaration()) {
         splitCopies(f);
+        expandScalars(f);
+      }
     infer(m);
     for (auto &f : m)
       if (!f.isDeclaration())

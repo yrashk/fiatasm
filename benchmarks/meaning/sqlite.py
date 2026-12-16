@@ -1,4 +1,4 @@
-"""Compare mixed Fiat/Clang SQLite with split and unsplit Clang controls."""
+"""Compare whole-module or mixed SQLite emission with Clang."""
 
 import argparse
 from collections import Counter
@@ -52,6 +52,17 @@ def partition(root, cpu, report):
                 "-o", root / (label + ".bc")], check=True)
 
 
+def functions(path):
+    if path.suffix == ".o":
+        # RV64 relocation anchors are local text symbols of type NOTYPE.
+        table = sp.check_output(["llvm-readelf", "-Ws", path], text=True)
+        return {fields[7] for fields in map(str.split, table.splitlines())
+                if len(fields) >= 8 and fields[3] == "FUNC" and fields[6] != "UND"}
+    symbols = sp.check_output(["llvm-nm", "--defined-only", path], text=True)
+    return {line.split()[2] for line in symbols.splitlines()
+            if len(line.split()) == 3 and line.split()[1] in ("t", "T")}
+
+
 def timed(cmd):
     start = perf_counter()
     sp.run(cmd, check=True)
@@ -64,14 +75,23 @@ def bench(opts, cpu, root):
     cc = ["clang", "--target=" + target, "-O2", "-static", "-fno-pic"]
     if not native and opts.cross:
         cc += ["--sysroot=" + str(opts.cross / target), "--gcc-toolchain=" + str(opts.cross)]
-    timed([*cc, "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION",
+    # Use an identical binary64 frontend profile for both backends.
+    profile = ["-Xclang", "-mlong-double-64", "-ffp-contract=off"] if opts.standalone else []
+    frontend = timed([*cc, *profile, "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION",
            "-fno-vectorize", "-fno-slp-vectorize", "-emit-llvm", "-c",
            opts.source / "sqlite3.c", "-o", root / "full.bc"])
-    start = perf_counter()
-    partition(root, cpu, opts.report)
-    print(cpu, "partition ms", round(1000 * (perf_counter() - start), 1), flush=True)
-    for label in ["fiat", "other", "part", "full"]:
-        src = root / (("part" if label == "fiat" else label) + ".bc")
+    print(cpu, "frontend ms", round(frontend, 1), flush=True)
+    if opts.standalone:
+        sources = {"fiat": "full", "full": "full"}
+        links = {"standalone": ["fiat"], "unsplit": ["full"]}
+    else:
+        start = perf_counter()
+        partition(root, cpu, opts.report)
+        print(cpu, "partition ms", round(1000 * (perf_counter() - start), 1), flush=True)
+        sources = {"fiat": "part", "other": "other", "part": "part", "full": "full"}
+        links = {"mixed": ["fiat", "other"], "split": ["part", "other"], "unsplit": ["full"]}
+    for label, source in sources.items():
+        src = root / (source + ".bc")
         compiler = (["build/llvm-object", "tools/llvm_covers.json"] if label == "fiat"
                     else [*cc, "-Xclang", "-disable-llvm-passes", "-c"])
         obj = root / (label + ".o")
@@ -83,8 +103,13 @@ def bench(opts, cpu, root):
 
     runner = [] if native else ["qemu-" + cpu]
     outputs = {}
-    for label, files in [("mixed", ["fiat", "other"]), ("split", ["part", "other"]),
-                         ("unsplit", ["full"])]:
+    if opts.standalone:
+        expected = functions(root / "full.bc")
+        actual = functions(root / "fiat.o")
+        if not {"sqlite3_step", "sqlite3VdbeExec"} <= expected or expected != actual:
+            raise ValueError(f"{cpu}: SQLite symbol mismatch {expected ^ actual}")
+        print(cpu, len(actual), "Fiat definitions, no fallback", flush=True)
+    for label, files in links.items():
         exe = root / label
         sp.run([*cc, "-fuse-ld=lld", "-I" + str(opts.source), "benchmarks/meaning/sqlite.c",
                 *[root / (f + ".o") for f in files], "-o", exe], check=True)
@@ -97,14 +122,15 @@ def bench(opts, cpu, root):
     if native:
         labels = list(outputs)
         samples = {k: [] for k in labels}
-        for i in range(12):
+        trials, repeats = (22, 24) if opts.standalone else (12, 12)
+        for i in range(trials):
             for k in labels[i % 3:] + labels[:i % 3]:
                 start = perf_counter()
-                out = sp.check_output([root / k, "12"], timeout=90)
-                samples[k].append(1000 * (perf_counter() - start) / 12)
-                if out != result * 12:
+                out = sp.check_output([root / k, str(repeats)], timeout=90)
+                samples[k].append(1000 * (perf_counter() - start) / repeats)
+                if out != result * repeats:
                     raise ValueError(f"{k}: repeated SQL output mismatch")
-        print(cpu, "median ms/database", {k: round(median(v), 3) for k, v in samples.items()})
+        print(cpu, "median ms/database", {k: round(median(v), 3) for k, v in samples.items()}, flush=True)
 
 
 if __name__ == "__main__":
@@ -112,7 +138,9 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path, help="SQLite 3.46.1 amalgamation directory")
     parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)
     parser.add_argument("--cross", type=Path)
-    parser.add_argument("--report", type=Path, help="write per-target function ownership tables")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--standalone", action="store_true", help="compile the entire binary64 module")
+    mode.add_argument("--report", type=Path, help="write per-target function ownership tables")
     args = parser.parse_args()
     for cpu in args.cpus:
         with tempfile.TemporaryDirectory() as tmp:
