@@ -3175,3 +3175,92 @@ and 9.9%. The other two results changed direction. The local model
 retained the compilation budget but did not reliably predict native
 speedups. In particular, a shorter modeled path can still cost more
 after register assignment.
+
+## R53 offline schedule calibration
+
+The [learned filter](../../docs/LLVM.md#calibrate-schedule-selection-offline)
+is opt-in. R52 remains the default. It had a small advantage on the
+held-out generated loops. All 42 default codec objects matched R52
+byte for byte.
+
+### Training and validation
+
+The calibration host reported Intel Xeon Platinum 8573C. The trainer
+interleaves two to five integer chains with optional indexed reads.
+Each function has one loop and at most one schedule decision. It
+emits source and candidate objects with the same backend, prefixes
+their symbols and links both into one native driver. Each pair runs
+a 257-iteration warmup and ten timed trials of 32,768 iterations,
+alternating which binary runs first. Every pair must return equal
+values. This differential check can miss errors shared by both orders.
+
+The 2,048 training functions yielded 992 eligible windows. An
+exploratory run used seed 5301. After freezing the class thresholds
+and mask, seed 5302 yielded 769 eligible windows out of 1,536.
+The codec inputs did not enter training. To collect fresh samples
+on a pinned Linux x86-64 core and evaluate them, run from the root.
+
+```sh
+taskset -c 2 python3 tools/llvm_schedule.py --collect > train.txt
+taskset -c 2 python3 tools/llvm_schedule.py --collect --seed 5302 --count 1536 > validation.txt
+python3 tools/llvm_schedule.py --training train.txt --evaluate validation.txt
+```
+
+Native timings vary. To recover the checked-in mask and the reported
+validation result use the [training rows](schedule-training.txt) and
+[validation rows](schedule-validation.txt).
+
+```sh
+python3 tools/llvm_schedule.py
+python3 tools/llvm_schedule.py --evaluate benchmarks/meaning/schedule-validation.txt
+```
+
+The mask `0xf644` accepted 691 of 769 alternatives. Those 691 changed
+aggregate function size from 116,622 to 112,209 bytes, stack references
+from 6,728 to 5,672 and register copies from 10,967 to 11,296. Of the
+78 rejected alternatives, 60 were faster than source order. The
+geometric mean of the per-loop median time ratios was 0.93556 with
+all R52 candidates and 0.93705 with the learned filter. The latter
+replays the paired measurements with ratio 1 for rejected candidates.
+The difference is 0.16% in favor of R52.
+
+### Codec results
+
+Run the [R45 codec command](#r45-scalar-code-generation-and-bzip2)
+with `--schedule-learned --previous build/llvm-object52` using
+`9adf757` as the baseline. Medians below cover 14 scalar bitcode
+modules to ELF in milliseconds. The standard run alternated five
+trials, the repeat eleven. Clang ran once per module on the same
+bitcode with LLVM passes disabled, including 14 process starts.
+
+| Target | Standard R52 / learned | Repeat R52 / learned | Clang total |
+|---|---:|---:|---:|
+| x86-64 | 52.5 / 56.4 | 58.6 / 66.0 | 1,614 |
+| AArch64 | 59.2 / 61.4 | 53.5 / 56.6 | 1,780 |
+| RV64 | 60.0 / 56.7 | 55.4 / 56.1 | 1,779 |
+
+One x86-64 repeat reached 183.7 ms. The 100 ms target applies here
+to medians. Upstream examples, streams, individual and batch checks
+passed. On x86-64 the filter accepted the four deflate schedules.
+Both LZ4 windows belonged to class 5, absent from training. Keeping
+source order restored the R51 LZ4 object and added 32 bytes. All
+other objects matched R52.
+
+Repeat the [dictionary driver](#dictionary-and-stored-block-paths)
+with the learned objects. Native x86-64 medians in µs follow for
+2,048 and 4,096 repetitions, twelve runs per compiler at each length.
+
+| Operation | R52 | Learned | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 64 KiB prefix | 3.659 / 3.690 | 3.399 / 3.609 | 2.664 / 2.699 |
+| LZ4 partial prefix | 3.500 / 3.594 | 3.606 / 3.584 | 2.669 / 2.768 |
+| LZ4 partial external dictionary | 3.696 / 3.628 | 3.548 / 3.578 | 2.883 / 3.030 |
+| zlib level 0 | 79.611 / 83.570 | 83.737 / 81.327 | 101.027 / 102.791 |
+
+The full prefix and external dictionary medians improved in both
+runs. The partial prefix changed direction, as did the identical
+zlib objects. The default driver misses both changed functions.
+Nine alternating runs of 256 round trips took 52.555 / 53.316 /
+42.434 µs for LZ4 and 1,315.918 / 1,321.688 / 1,206.336 µs for
+zlib level 6 in R52, learned and Clang order. These results give
+little evidence for a general runtime win.

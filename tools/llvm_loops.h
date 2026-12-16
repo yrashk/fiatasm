@@ -1,5 +1,6 @@
 // Scalar IR rewrites before allocation. No change to edges or block order.
 #pragma once
+#include "llvm_schedule.h"
 struct LoopRewrites {
   const DataLayout &dl;
   unsigned hoists = 0, recurs = 0, shared = 0, forwarded = 0,
@@ -489,7 +490,10 @@ struct LoopRewrites {
     }
   }
 
-  unsigned scheduled = 0, pressureWins = 0;
+  unsigned scheduled = 0, pressureWins = 0, declined = 0;
+  unsigned functionIndex = 0;
+  raw_ostream *scheduleLog = nullptr;
+  bool sourceOrder = false, learned = false;
   static constexpr unsigned windowLimit = 16;
   // Compare source order with two stable topological orders. Keep all
   // operands, flags and users. Simple loads keep their relative order.
@@ -622,6 +626,22 @@ struct LoopRewrites {
     }
     if (best.peak == source.peak && best.finish == source.finish)
       return;
+    // The offline learner sees paired binaries. The online decision
+    // needs only facts already computed for this legal candidate.
+    if (learned || scheduleLog) {
+      bool mul = llvm::any_of(ops, [](Instruction *i) {
+        return i->getOpcode() == Instruction::Mul;
+      });
+      unsigned key = (loads != 0) | (unsigned(mul) << 1) |
+                     (unsigned(source.peak >= 4) << 2) |
+                     (unsigned(best.peak < source.peak) << 3);
+      if (scheduleLog)
+        *scheduleLog << "schedule " << functionIndex << " " << key << "\n";
+      else if (!(scheduleMask & (1u << key))) {
+        ++declined;
+        return;
+      }
+    }
     auto *stop = ops.back()->getNextNode();
     for (unsigned i = 0; i < n; ++i)
       ops[best.order[i]]->moveBefore(*stop->getParent(), stop->getIterator());
@@ -648,6 +668,7 @@ struct LoopRewrites {
   }
 
   void optimize(Function &f, unsigned regs, bool pairSchedule) {
+    ++functionIndex;
     info.releaseMemory();
     bool hasPhi = false;
     SmallVector<Cell, 8> known;
@@ -702,7 +723,7 @@ struct LoopRewrites {
       if (latch && pairSchedule && !splitState)
         for (auto &phi : loop->getHeader()->phis())
           shorten(phi, latch);
-      if (pairSchedule && !splitState && loop->isInnermost())
+      if (pairSchedule && !sourceOrder && !splitState && loop->isInnermost())
         scheduleLoop(*loop);
       // A preheader enters the header unconditionally. Never speculate a
       // body load on the zero-iteration path or across a possible write.

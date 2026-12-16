@@ -985,6 +985,24 @@ SCHEDULE += SCHEDULE.replace("@schedule(", "@sentinel(ptr %base, ").replace(
   %flag = load i8, ptr %ptr
   %again = icmp ne i8 %flag, 0""",
 )
+# A small pressure-only candidate in a class with insufficient speedup.
+LOW_GAIN = """
+define i64 @lowgain(i64 %a, i64 %b) {
+entry: br label %body
+body:
+  %i = phi i64 [0, %entry], [%next, %body]
+  %x = phi i64 [%a, %entry], [%out, %body]
+  %u = or i64 %x, %a
+  %v = xor i64 %x, %b
+  %w = sub i64 %x, %i
+  %r = sub i64 %w, %v
+  %out = add i64 %r, %u
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, 7
+  br i1 %more, label %body, label %exit
+exit: ret i64 %out
+}
+"""
 IR += SCHEDULE
 DRIVER = DRIVER.replace(
     "int main(void) {",
@@ -1280,6 +1298,26 @@ def check(cpu, root):
     assert f" {expected} scheduled windows," in sample.stderr, sample.stderr
     if cpu == "x86_64":
         assert " 1 memory compares," in sample.stderr, sample.stderr
+
+        # Compare actual object bytes for an accepted and a rejected window.
+        for ir, accepted in [(SCHEDULE, True), (LOW_GAIN, False)]:
+            bc = root / "calibration.bc"
+            sp.run(["llvm-as", "-o", bc], input=header + ir, text=True, check=True)
+            objects = {}
+            for policy in ("source", "candidates", "learned"):
+                obj = root / (policy + ".o")
+                log = sp.run(
+                    ["build/llvm-object", "--schedule-" + policy,
+                     "tools/llvm_covers.json", bc, obj],
+                    stderr=sp.PIPE, text=True, check=True,
+                ).stderr
+                if policy == "candidates":
+                    assert log.startswith("schedule 1 "), log
+                if policy == "learned":
+                    assert f" {int(not accepted)} declined schedules," in log, log
+                objects[policy] = obj.read_bytes()
+            assert objects["source"] != objects["candidates"]
+            assert objects["learned"] == objects["candidates" if accepted else "source"]
     sp.run(["llvm-as", "-o", root / "streams.bc"], input=header + STREAMS, text=True, check=True)
     sample = sp.run(
         ["build/llvm-object", "tools/llvm_covers.json", root / "streams.bc", root / "streams.o"],

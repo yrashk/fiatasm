@@ -2849,12 +2849,17 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
-  if (pageReads) {
+  bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
+  bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
+  bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  if (pageReads || source || candidates || learned) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--page-reads] tools/llvm_covers.json input.bc "
+          "usage: llvm-object [--page-reads|--schedule-source|"
+          "--schedule-candidates|--schedule-learned] "
+          "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
   auto db = MemoryBuffer::getFile(argv[1]);
@@ -2882,6 +2887,9 @@ int main(int argc, char **argv) try {
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
     e.pageReads = pageReads;
+    e.loops.sourceOrder = source;
+    e.loops.learned = learned;
+    e.loops.scheduleLog = candidates ? &log : nullptr;
     e.emit(m);
     log << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
@@ -2892,7 +2900,8 @@ int main(int argc, char **argv) try {
         << e.sharedStreams << " shared streams, " << e.loops.coupled
         << " coupled blocks, " << e.loops.congested
         << " pressure skips, " << e.loops.scheduled << " scheduled windows, "
-        << e.loops.pressureWins << " lower peaks, " << e.loops.shared << " shared loads, "
+        << e.loops.pressureWins << " lower peaks, " << e.loops.declined
+        << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.sharedBases << " shared bases, " << e.loops.splitBases

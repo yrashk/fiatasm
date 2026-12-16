@@ -448,6 +448,44 @@ Source order wins an exact tie. The object log reports changed windows
 and how many lowered the estimated peak. AArch64 and RV64 keep the
 original order because the resource assumptions are specific to x86-64.
 
+### Calibrate schedule selection offline
+
+The default is the [local scheduler](#schedule-integer-operations-inside-loops).
+Use `build/llvm-object --schedule-learned tools/llvm_covers.json input.bc output.o`
+to apply the experimental x86-64 profitability filter. It can decline a
+schedule that passed the usual dependency, pressure and adjacency checks.
+It cannot introduce a new order. AArch64 and RV64 are unchanged.
+
+The lookup key uses four bits, starting at the low bit. They indicate
+a load, a multiply, at least four simultaneously live local results in
+source order, and a reduction in that peak. The checked-in 16-bit mask
+selects classes. Unseen classes keep source order. There is no runtime
+profiling, disassembly or training.
+
+Two modes support calibration. `--schedule-source` disables just the
+local scheduler. `--schedule-candidates` applies the default policy and
+logs `schedule <function ordinal> <key>` for each changed window.
+Ordinals count definitions from one within a module. These options
+and `--page-reads` are mutually exclusive.
+
+On Linux x86-64, `tools/llvm_schedule.py --collect` generates its own
+loops and executes the two emitted versions. It needs the object backend,
+Clang, llvm-as, llvm-objcopy, nm and objdump. Each line records the loop
+ID, class, then function size in bytes, stack references and register
+copies for each binary, followed by the median candidate/source time
+ratio in parts per million. The counts include the prologue and epilogue.
+Stack references count explicit stack-pointer operands, so they include
+more than spills.
+
+A class needs 16 samples and a median reduction of at least 2%.
+Across that class, stack references may not increase, code growth
+may not exceed 5%, and extra register copies may average at most
+one per function. These thresholds are engineering choices. Native
+timings determine which classes pass. `make llvmcheck` regenerates
+the mask from the frozen measurements. See the
+[calibration report](../benchmarks/meaning/README.md#r53-offline-schedule-calibration)
+for training, validation and codec results.
+
 ### Share synchronized pointer advances
 
 Consider a scan that reads two pointers, exits on mismatch and advances

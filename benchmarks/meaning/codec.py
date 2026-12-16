@@ -60,6 +60,8 @@ def bench(cpu, root, opts):
         kinds.append("previous")
     for kind in kinds:
         options = ["--page-reads"] if kind == "fiat" and opts.page_reads else []
+        if kind == "fiat" and opts.schedule_learned:
+            options.append("--schedule-learned")
         objects = []
         start = time.perf_counter()
         for source in sources + examples:
@@ -158,7 +160,9 @@ if __name__ == "__main__":
     parser.add_argument("lz4", type=Path)
     parser.add_argument("zlib", type=Path)
     parser.add_argument("--cross", type=Path, help="cross GCC prefix with <target>/lib")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--schedule-learned", action="store_true", help="use calibrated x86 scheduling")
+    mode.add_argument(
         "--page-reads",
         action="store_true",
         help="allow speculative same-page reads for the current backend",
