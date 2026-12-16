@@ -1,5 +1,21 @@
-// Included inside Emitter. Keep scalar bits in ordinary SSA homes. FP
-// temporaries die at each instruction, including across calls.
+// Included inside Emitter. Scratch lanes follow the FP argument ABI.
+#include "llvm_fp_forms.h"
+V fpLanes[2]{};
+unsigned fpHits = 0, fpBypasses = 0;
+static bool fpOperation(const Instruction &i) {
+  return isa<FCmpInst, FPExtInst, FPTruncInst, SIToFPInst, FPToSIInst>(i) ||
+         (isa<BinaryOperator>(i) && fp(i.getType()));
+}
+// Omit the integer home only when the next instruction reads that exact
+// lane. Longer-lived values retain their home even on a scratch-lane hit.
+bool fpBypass(V v, unsigned lane, const Instruction *next) {
+  if (lane >= 2 || !next || !v->hasOneUse() ||
+      !(fpOperation(*next) || (!lane && isa<ReturnInst>(next))) ||
+      next->getNumOperands() <= lane || next->getOperand(lane) != v)
+    return false;
+  ++fpBypasses;
+  return true;
+}
 static bool fp(Type *t) { return t->isFloatTy() || t->isDoubleTy(); }
 void transferFP(int lane, int reg, bool toFP, bool wide = true) {
   if (x) {
@@ -20,9 +36,14 @@ void transferFP(int lane, int reg, bool toFP, bool wide = true) {
       extend(reg, 32);
   }
 }
-void scalarFP(Instruction &i) {
+bool scalarFP(Instruction &i) {
   auto input = [&](unsigned k) {
     auto *v = i.getOperand(k);
+    if (fpLanes[k] == v) {
+      ++fpHits;
+      return;
+    }
+    fpLanes[k] = v;
     get(v, ret);
     transferFP(k, ret, true, v->getType()->isDoubleTy());
   };
@@ -48,7 +69,7 @@ void scalarFP(Instruction &i) {
     else
       word(toFP ? 0xd2257553 : 0xc2251553);
     if (!toFP)
-      return;
+      return false;
   } else if (op == Instruction::FPExt || op == Instruction::FPTrunc) {
     require(fp(i.getOperand(0)->getType()) && fp(i.getType()),
             "unsupported floating width");
@@ -93,7 +114,7 @@ void scalarFP(Instruction &i) {
         word(0x1a9f07e0 | ((eq ? 1 : lt ? 5 : 8) << 12));
       } else
         word(0xa0b50553 | (wide << 25) | ((eq ? 2 : lt ? 1 : 0) << 12));
-      return;
+      return false;
     }
     unsigned k = op == Instruction::FAdd   ? 0
                  : op == Instruction::FSub ? 1
@@ -101,18 +122,13 @@ void scalarFP(Instruction &i) {
                  : op == Instruction::FDiv ? 3
                                            : 4;
     require(k < 4, "unsupported floating operation");
-    if (x) {
-      static constexpr uint8_t code[] = {0x58, 0x5c, 0x59, 0x5e};
-      byte(wide ? 0xf2 : 0xf3);
-      byte(15);
-      byte(code[k]);
-      byte(0xc1);
-    } else if (a)
-      word(0x1e210800 | (wide << 22) | ((k ^ 2) << 12));
-    else
-      word(0x00b57553 | (wide << 25) | (k << 27));
+    word(fpBinary[machine()][4 * wide + k]);
   }
+  fpLanes[0] = &i;
+  if (fpBypass(&i, 0, i.getNextNode()))
+    return true;
   transferFP(0, ret, false, wide);
+  return false;
 }
 
 // Expand before liveness so new temporaries participate in allocation.

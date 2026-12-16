@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Derive scalar arithmetic from bound meanings](docs/LLVM.md#derive-binary-fp-forms) (#150). Matching primitive names alone admitted a negated multiply. Check the entire wrapper symbolically, then run concrete edge cases. Keep the generated forms tied to two ABI lanes until a wider FP allocator needs more.
+- 2026-12-16. [Measure FP reuse separately from layout](benchmarks/meaning/README.md#r65-sqlite-comparison) (#150). Removing FP transfers alone saved 0.12% of x86-64 SQLite text. Compact callee saves and short branches accounted for most of the reduction. Revisit loop padding if branch shortening hurts hot loops.
 - 2026-12-16. [Emit a complete binary64 SQLite module](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150). SQLite's long-double literals still produced extended operations with only LONGDOUBLE_TYPE set to double. Use a binary64 frontend profile for both backends and keep the R63 mixed run for the default long-double ABI. Revisit this choice when the emitter supports x87 and binary128.
 - 2026-12-16. [Dispatch dense switches through relative tables](docs/LLVM.md#lower-scalar-floating-point-and-variadic-calls) (#150). The linear opcode chain put 65% of native SQLite samples in sqlite3VdbeExec. Tables cut median time by 58% in a paired test. Recheck the density threshold on other interpreters.
 - 2026-12-16. [Measure mixed SQLite with two controls](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150). Splitting a module changes linkage and internal calling conventions. Compile the same partitions with Clang to isolate code generation and retain the original module as the application baseline.

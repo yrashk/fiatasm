@@ -80,6 +80,63 @@ struct Native : Object {
       word(0);
     }
   }
+  // Shorten only branches that fit before other instructions shrink.
+  // Offsets in cuts refer to the original function. Every intervening
+  // cut can only reduce the distance between a branch and its target.
+  struct LayoutStart {
+    size_t label, fix, entry, rel;
+  };
+  LayoutStart layoutStart() const {
+    return {locations.size(), fixes.size(), entries.size(), rels.size()};
+  }
+  unsigned shortened = 0;
+  void compact(LayoutStart begin) {
+    if (!x)
+      return;
+    SmallVector<std::pair<size_t, size_t>, 32> cuts;
+    size_t removed = 0, cursor = 0;
+    for (size_t j = begin.fix; j < fixes.size(); ++j) {
+      auto &f = fixes[j];
+      auto to = locations.at(f.id);
+      require(to != SIZE_MAX, "unbound x64 branch");
+      size_t end = f.pos + 4;
+      unsigned op = uint8_t(code[f.pos - 1]);
+      bool cond = op != 0xe9;
+      size_t from = f.pos - (cond ? 2 : 1);
+      int64_t distance = int64_t(to) - int64_t(to < from ? from + 2 : end);
+      f.pos -= removed;
+      if (!isInt<8>(distance))
+        continue;
+      if (removed)
+        memmove(code.data() + cursor - removed, code.data() + cursor, from - cursor);
+      code[from - removed] = char(cond ? 0x70 + (op & 15) : 0xeb);
+      f.pos = from - removed + 1;
+      f.opcode = 1;
+      removed += end - from - 2;
+      cursor = end;
+      cuts.emplace_back(end, removed);
+      ++shortened;
+    }
+    if (!removed)
+      return;
+    memmove(code.data() + cursor - removed, code.data() + cursor, code.size() - cursor);
+    code.resize(code.size() - removed);
+    auto remap = [&](size_t &pos) {
+      auto it = std::upper_bound(cuts.begin(), cuts.end(), pos,
+                                 [](size_t p, auto cut) { return p < cut.first; });
+      if (it != cuts.begin())
+        pos -= std::prev(it)->second;
+    };
+    for (size_t i = begin.label; i < locations.size(); ++i)
+      if (locations[i] != SIZE_MAX)
+        remap(locations[i]);
+    for (size_t i = begin.rel; i < rels.size(); ++i)
+      remap(rels[i].offset);
+    for (size_t i = begin.entry; i < entries.size(); ++i) {
+      remap(entries[i].pos);
+      remap(entries[i].base);
+    }
+  }
   void resolve() {
     for (auto [pos, base, id] : entries) {
       require(locations.at(id) != SIZE_MAX, "unbound switch target");
@@ -93,6 +150,11 @@ struct Native : Object {
       int64_t delta = int64_t(locations[id]) - int64_t(pos);
       uint32_t v = delta;
       if (x) {
+        if (op) {
+          require(isInt<8>(delta - 1), "short x64 branch overflow");
+          code[pos] = char(delta - 1);
+          continue;
+        }
         require(isInt<32>(delta - 4), "long x64 branch");
         v -= 4;
       } else if (a) {

@@ -104,7 +104,12 @@ void incoming(Function &f) {
   for (auto &arg : f.args()) {
     if (fp(arg.getType())) {
       require(floating < 8, "stack floating argument");
-      transferFP(floating++, tmp, false, arg.getType()->isDoubleTy());
+      unsigned lane = floating++;
+      if (lane < 2)
+        fpLanes[lane] = &arg;
+      if (fpBypass(&arg, lane, &f.getEntryBlock().front()))
+        continue;
+      transferFP(lane, tmp, false, arg.getType()->isDoubleTy());
       home(&arg, tmp, true);
       continue;
     }

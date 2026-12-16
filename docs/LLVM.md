@@ -214,12 +214,38 @@ checks complete upstream programs and measures the costs of these choices.
 ## Lower scalar floating point and variadic calls
 
 The [standalone SQLite build](../benchmarks/meaning/README.md#r64-standalone-sqlite)
-passes a complete bitcode module to `llvm-object`. Scalar binary32 and
-binary64 values keep their bits in ordinary register or stack locations.
-The emitter transfers operands into temporary FP registers for arithmetic
-and uses the Linux FP argument and result registers at call boundaries.
-The transfer and arithmetic encodings in `tools/llvm_fp.h` are handwritten.
-The integer cover table does not select them.
+passes a complete bitcode module to `llvm-object`. The backend uses the
+Linux FP argument and result registers. It tracks the first two lanes
+inside a basic block and forgets their contents at calls and block
+boundaries. An immediate single consumer in the same lane can use the
+value without a copy through an integer register. Other values retain
+their normal register or stack location.
+
+### Derive binary FP forms
+
+`tools/llvm_fp_forms.py` binds the resolved add, subtract, multiply and
+divide meanings in `lib/llvm.fi`. It uses the same primitives at width 32
+for float. For each target it enumerates native register rules, binds the
+two scratch lanes and checks the candidate's executable meaning. The
+instruction names come from those rules. The ABI lane assignment,
+transfers, conversions and comparisons are still handwritten.
+
+Z3 checks the surrounding logic with an uninterpreted function for the
+shared arithmetic primitive. The function takes both operands and the
+rounding mode. NaN inputs yield NaN, and the check compares results after
+canonicalizing NaNs. It checks all paths for traps, control flow, memory,
+source preservation, rounding controls and RV64 single-precision boxing.
+The destination's upper lanes and exception status can change. This
+checks the mapping under the stated assumptions. It does not prove the
+IEEE primitive, the encoding or the hardware implementation.
+
+The generator also runs 121 operand pairs per form through the concrete
+VM, including signed zeros, subnormals, infinities and both kinds of NaN.
+Fiat assembles the accepted statements offline. `make llvmcheck` checks
+the generated header byte for byte. At compile time each selection reads
+one four-byte entry. See the [SQLite comparison](../benchmarks/meaning/README.md#r65-sqlite-comparison).
+
+### Floating-point and call limits
 
 The profile assumes the default FP environment, round-to-nearest-even,
 gradual underflow and unobserved exception flags. It covers add, subtract,
@@ -531,9 +557,17 @@ inputs only.
 Layout follows an unplaced successor within the loop, preferring
 single-predecessor blocks and then source order. The emitter inverts
 conditions for fallthrough, omits edge copies when the locations agree
-and moves remaining taken-edge copies out of line. x86-64 loop headers
-start on 16-byte boundaries. This is a static heuristic. The compiler
-does not consume profiles or recognize codec names.
+and moves remaining taken-edge copies out of line. The x86-64 emitter
+pads loop headers to 16 bytes before shortening branches. A final pass
+shrinks jumps whose signed byte displacements already fit. It adjusts
+labels, relocations and switch tables together. Shortening can move a
+header off its original alignment. The compiler does not consume profiles
+or recognize codec names.
+
+Callee saves use pushes and reverse-order pops on x86-64. AArch64 pairs
+adjacent registers when the stack displacement fits. AArch64 and RV64
+leaf functions can leave the link register untouched. Incoming stack
+arguments still use the full distance to the caller's stack pointer.
 
 ### Keep loop inputs in spare registers
 

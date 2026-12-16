@@ -3994,3 +3994,51 @@ CPU timer samples. In a separate paired test on another core, dense
 jump tables reduced median time from 51.43 to 21.64 ms per database
 over 11 alternating trials of 16 databases. Compare those two numbers
 within that run.
+
+## R65 SQLite comparison
+
+Save the R64 `build/llvm-object` as `build/llvm-r64` before rebuilding.
+Use the same LLVM toolchain and the R64 binary64 configuration above.
+The baseline option compares all three backends on the same input,
+checks both Fiat symbol tables and rotates the native execution order.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+taskset -c 2 python3 benchmarks/meaning/sqlite.py ../sqlite-autoconf-3460100 --standalone --baseline build/llvm-r64 --cross /usr
+```
+
+All nine executables returned the R63 hash and passed integrity checks.
+The comparison includes sqlite3_step and sqlite3VdbeExec on every target.
+Only x86-64 ran natively. Object sizes count text bytes.
+
+| Target | Definitions | R64 | R65 | Clang | FP transfers saved |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 1,480 | 1,775,718 | 1,621,843 | 917,832 | 260 |
+| AArch64 | 1,478 | 1,630,944 | 1,596,088 | 892,300 | 220 |
+| RV64 LP64D | 1,488 | 1,861,760 | 1,858,640 | 725,246 | 166 |
+
+The emitter counts reads that reused a lane and writes that skipped an
+integer home. Disassembling the objects confirmed the sum of those counts.
+On x86-64 the FP changes alone reduced text to 1,773,526 bytes. Compact
+register saves and zero tests brought it to 1,711,863 bytes. Shortening
+24,460 jumps accounted for the rest. The final object used 8.7% less
+text than R64 and 1.77× the text of Clang.
+
+Native medians over 24 trials of 24 databases each were 12.27 ms for
+R65, 12.81 ms for R64 and 8.60 ms for Clang. The median paired R65/R64
+ratio was 0.971 with an interquartile range of 0.947–1.002. The median
+paired R65/Clang ratio was 1.443. In a separate run, FP reuse alone
+took 13.49 ms against 13.17 ms for R64. These results give little evidence
+that eliminating FP transfers alone improves this workload.
+
+Backend times below include startup and object writing and exclude the
+C frontend and linker. The first three columns record one run with other
+checks sharing the host. The last two show medians from eight additional
+compiles per Fiat version on one core, alternating which went first.
+Each repeat produced byte-identical output for its version.
+
+| Target | R64 ms | R65 ms | Clang ms | R64 median ms | R65 median ms |
+|---|---:|---:|---:|---:|---:|
+| x86-64 | 1,104 | 1,420 | 14,227 | 714 | 697 |
+| AArch64 | 911 | 704 | 11,323 | 655 | 674 |
+| RV64 LP64D | 729 | 768 | 13,069 | 708 | 710 |

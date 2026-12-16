@@ -1839,6 +1839,19 @@ join:
   %result = phi i32 [10, %a], [30, %entry]
   ret i32 %result
 }
+declare double @clobber(double, double)
+define double @cross_call(double %x, double %y, i32 %n) {
+  %sum = fadd double %x, %y
+  %flag = icmp eq i32 %n, 0
+  br i1 %flag, label %early, label %late
+early:
+  ret double %sum
+late:
+  %tmp = call double @clobber(double %y, double %x)
+  %scaled = fmul double %sum, %y
+  %result = fsub double %scaled, %tmp
+  ret double %result
+}
 declare double @llvm.fabs.f64(double)
 define double @magnitude(double %x) {
   %d = call double @llvm.fabs.f64(double %x)
@@ -1861,6 +1874,8 @@ define float @calculate(float %x, float %y) {
 extern int dispatch(U);
 extern unsigned relations(double, double);
 extern double magnitude(double);
+extern double cross_call(double, double, int);
+double clobber(double x, double y) { return x / y; }
 extern float narrow(double);
 extern float calculate(float, float);
 typedef union { U bits; double d; } D;
@@ -1869,6 +1884,7 @@ int main(void) {
     for (U i=0; i<11; ++i)
         if (dispatch(9+i) != expected[i]) return 90;
     if (dispatch(~0UL) != 0) return 91;
+    if (cross_call(2., 3., 0) != 5. || cross_call(2., 3., 1) != 13.5) return 94;
     U inputs[] = {0, 1UL<<63, 1, (1UL<<63)+1, 0x7ff0000000000000UL,
                   0xfff0000000000000UL, 0xfff80000000000abUL, 0x7ff0000000000001UL};
     for (int i=0; i<8; i++) {
@@ -1885,7 +1901,12 @@ int main(void) {
 }
 """
     sp.run(["llvm-as", "-o", root / "fp.bc"], input="\n".join(ir), text=True, check=True)
-    sp.check_call(["build/llvm-object", "tools/llvm_covers.json", root / "fp.bc", root / "fp.o"])
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "fp.bc", root / "fp.o"],
+                 check=True, stderr=sp.PIPE, text=True).stderr
+    for counter in ("FP hits", "FP bypasses"):
+        assert re.search(r"[1-9]\d* " + counter, log), log
+    if "x86_64" in header:
+        assert re.search(r"[1-9]\d* short jumps", log), log
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
            input=driver, text=True, check=True)
     sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "fp.o",

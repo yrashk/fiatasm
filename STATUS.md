@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R65 scalar FP selection](docs/LLVM.md#derive-binary-fp-forms) (#150)
+derives 24 arithmetic forms from Fiat meanings. All three targets still
+emit every function in the binary64 SQLite build. The [paired comparison](benchmarks/meaning/README.md#r65-sqlite-comparison)
+measured 8.7% less x86-64 text and a median runtime ratio of 0.97
+against R64. Native runtime was 1.44× Clang's.
+
 [R64 standalone SQLite](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150)
 emits every SQLite function from a binary64 build of 3.46.1 on x86-64,
 AArch64 and RV64 LP64D. The same in-memory SQL workload passed on each.

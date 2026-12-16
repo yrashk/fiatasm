@@ -1008,6 +1008,11 @@ struct Emitter : Native {
         byte(lhs ? 0x39 : 0x3b);
         mem(reg, sp, disp);
         ++spillOps;
+      } else if (x && immediate && !n) {
+        // TEST clears CF and OF just as CMP against zero does.
+        rex(u, u, !word32);
+        byte(0x85);
+        mod(u, u);
       } else if (x && immediate) {
         rex(0, u, !word32);
         byte(isInt<8>(n) ? 0x83 : 0x81);
@@ -1335,6 +1340,8 @@ struct Emitter : Native {
   }
   void instruction(Instruction &i) {
     ++ops;
+    if (isa<CallBase>(i))
+      fpLanes[0] = fpLanes[1] = nullptr;
     auto v = [&](int k) { return i.getOperand(k); };
     if (auto *e = dyn_cast<ExtractValueInst>(&i)) {
       if (auto *c = dyn_cast<CallInst>(v(0)); c && c->isInlineAsm())
@@ -1369,10 +1376,10 @@ struct Emitter : Native {
         fold(&i) || (isa<GetElementPtrInst>(i) && streams.contains(&i)))
       return;
     int out = ret;
-    if (isa<FCmpInst, FPExtInst, FPTruncInst, SIToFPInst, FPToSIInst>(i) ||
-        (isa<BinaryOperator>(i) && fp(i.getType()))) {
+    if (fpOperation(i)) {
       broadcast = nullptr;
-      scalarFP(i);
+      if (scalarFP(i))
+        return;
     } else if (isa<BinaryOperator>(i)) {
       string op = i.getOpcodeName();
       bool signedDiv = op == "sdiv" || op == "srem";
@@ -1659,16 +1666,17 @@ struct Emitter : Native {
       else if (value && pairType(value->getType())) {
         lane(value, 0, ret);
         lane(value, 1, x ? 2 : ret + 1);
+      } else if (value && fp(value->getType())) {
+        if (value != fpLanes[0]) {
+          get(value, ret);
+          transferFP(0, ret, true, value->getType()->isDoubleTy());
+        } else
+          ++fpHits;
       } else if (value)
         get(value, ret,
             i.getFunction()->hasRetAttribute(Attribute::SExt) ||
                 (r && value->getType()->isIntegerTy(32)));
-      if (value && fp(value->getType()))
-        transferFP(0, ret, true, value->getType()->isDoubleTy());
-      if (!x)
-        stack(a ? 30 : 1, linkSlot);
       preserve(false);
-      offset(sp, sp, frame);
       if (x)
         byte(0xc3);
       else
@@ -2613,7 +2621,8 @@ struct Emitter : Native {
     sharedHomes += aliases.size();
     bytes += 8 * until.size();
     saveBase = bytes;
-    bytes += 8 * used;
+    if (!x)
+      bytes += 8 * used;
   }
   void home(V v, int reg, bool write = false) {
     int n = location(v);
@@ -2635,9 +2644,37 @@ struct Emitter : Native {
     else
       mov(reg, saved[-1 - n]);
   }
+  // frame is the full distance to the caller. On x86 pushes account for
+  // part of it. Keep outgoing arguments at offset zero on every target.
   void preserve(bool write) {
-    for (unsigned i = 0; i < used; i++)
-      stack(saved[i], saveBase + 8 * i, write);
+    if (x) {
+      int local = frame - 8 * used;
+      if (!write && local)
+        offset(sp, sp, local);
+      for (unsigned i = 0; i < used; ++i) {
+        int reg = saved[write ? i : used - i - 1];
+        rex(0, reg, false);
+        byte((write ? 0x50 : 0x58) + (reg & 7));
+      }
+      if (write && local)
+        offset(sp, sp, -local);
+      return;
+    }
+    if (write && frame)
+      offset(sp, sp, -frame);
+    for (unsigned i = 0; i < used; ++i) {
+      unsigned off = saveBase + 8 * i;
+      if (a && i + 1 < used && off <= 504) {
+        word((write ? 0xa9000000 : 0xa9400000) | ((off / 8) << 15) |
+             (saved[i + 1] << 10) | (sp << 5) | saved[i]);
+        ++i;
+      } else
+        stack(saved[i], off, write);
+    }
+    if (hasCalls)
+      stack(a ? 30 : 1, linkSlot, write);
+    if (!write && frame)
+      offset(sp, sp, frame);
   }
   unsigned reused = 0;
   SmallPtrSet<V, 16> combinedLoads, flagTests;
@@ -3132,6 +3169,7 @@ struct Emitter : Native {
   }
   bool usesFP = false;
   void function(Function &f) {
+    auto begin = layoutStart();
     require(!f.isVarArg() || f.arg_size() <= args.size(),
             "too many fixed arguments");
     require(!f.hasFnAttribute(Attribute::StrictFP), "unsupported strict FP");
@@ -3204,24 +3242,33 @@ struct Emitter : Native {
             bytes += alignTo(n->getFixedValue(), 8);
           }
         }
-    frame = alignTo(bytes + 8, 16) + (x ? 8 : 0);
-    linkSlot = frame - 8;
-    if (f.isVarArg()) {
-      vaBase = frame;
-      frame += r ? 64 : x ? 176 : 192;
+    if (x) {
+      if (f.isVarArg()) {
+        vaBase = alignTo(bytes, 16);
+        bytes = vaBase + 176;
+      }
+      bytes += 8 * used;
+      frame = bytes || hasCalls ? alignTo(bytes + 8, 16) - 8 : 0;
+    } else {
+      frame = alignTo(bytes + (hasCalls ? 8 : 0), 16);
+      linkSlot = frame - 8;
+      if (f.isVarArg()) {
+        vaBase = frame;
+        frame += r ? 64 : 192;
+      }
     }
     global(f, 16);
-    offset(sp, sp, -frame);
     preserve(true);
-    if (!x)
-      stack(a ? 30 : 1, linkSlot, true);
     if (f.isVarArg())
       saveVarArgs(f);
+    fpLanes[0] = fpLanes[1] = nullptr;
     incoming(f);
     auto order = layout(f);
     stubs.clear();
     for (unsigned j = 0; j < order.size(); ++j) {
       auto &bb = *order[j];
+      if (j)
+        fpLanes[0] = fpLanes[1] = nullptr;
       broadcast = nullptr;
       following = j + 1 < order.size() ? order[j + 1] : nullptr;
       if (x && !loops.info.empty() && loops.info.isLoopHeader(&bb)) {
@@ -3278,6 +3325,7 @@ struct Emitter : Native {
       bind(stub.id);
       edge(stub.from, stub.to);
     }
+    compact(begin);
     string s = symbol(&f);
     finish(s);
   }
@@ -3442,7 +3490,9 @@ int main(int argc, char **argv) try {
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
     e.emit(m);
-    log << argv[i] << ": " << e.ops << " IR instructions, " << e.recipes
+    log << argv[i] << ": " << e.ops << " IR instructions, " << e.fpHits
+        << " FP hits, " << e.fpBypasses << " FP bypasses, " << e.shortened
+        << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies

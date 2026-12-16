@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 import platform
 import re
-from statistics import median
+from statistics import median, quantiles
 import subprocess as sp
 import tempfile
 from time import perf_counter
@@ -84,6 +84,9 @@ def bench(opts, cpu, root):
     if opts.standalone:
         sources = {"fiat": "full", "full": "full"}
         links = {"standalone": ["fiat"], "unsplit": ["full"]}
+        if opts.baseline:
+            sources["baseline"] = "full"
+            links["baseline"] = ["baseline"]
     else:
         start = perf_counter()
         partition(root, cpu, opts.report)
@@ -92,11 +95,12 @@ def bench(opts, cpu, root):
         links = {"mixed": ["fiat", "other"], "split": ["part", "other"], "unsplit": ["full"]}
     for label, source in sources.items():
         src = root / (source + ".bc")
-        compiler = (["build/llvm-object", "tools/llvm_covers.json"] if label == "fiat"
-                    else [*cc, "-Xclang", "-disable-llvm-passes", "-c"])
         obj = root / (label + ".o")
-        args = [*compiler, src, obj] if label == "fiat" else [*compiler, src, "-o", obj]
-        elapsed = timed(args)
+        if label in ("fiat", "baseline"):
+            tool = opts.baseline if label == "baseline" else "build/llvm-object"
+            elapsed = timed([tool, "tools/llvm_covers.json", src, obj])
+        else:
+            elapsed = timed([*cc, "-Xclang", "-disable-llvm-passes", "-c", src, "-o", obj])
         sections = sp.check_output(["llvm-size", "--format=sysv", obj], text=True)
         size = sum(int(line.split()[1]) for line in sections.splitlines() if line.startswith(".text"))
         print(cpu, label, "backend ms", round(elapsed, 1), "text bytes", size, flush=True)
@@ -108,6 +112,8 @@ def bench(opts, cpu, root):
         actual = functions(root / "fiat.o")
         if not {"sqlite3_step", "sqlite3VdbeExec"} <= expected or expected != actual:
             raise ValueError(f"{cpu}: SQLite symbol mismatch {expected ^ actual}")
+        if opts.baseline and functions(root / "baseline.o") != expected:
+            raise ValueError(f"{cpu}: incomplete baseline")
         print(cpu, len(actual), "Fiat definitions, no fallback", flush=True)
     for label, files in links.items():
         exe = root / label
@@ -123,14 +129,23 @@ def bench(opts, cpu, root):
         labels = list(outputs)
         samples = {k: [] for k in labels}
         trials, repeats = (22, 24) if opts.standalone else (12, 12)
+        if opts.baseline:
+            trials = 24
         for i in range(trials):
-            for k in labels[i % 3:] + labels[:i % 3]:
+            offset = i % len(labels)
+            for k in labels[offset:] + labels[:offset]:
                 start = perf_counter()
                 out = sp.check_output([root / k, str(repeats)], timeout=90)
                 samples[k].append(1000 * (perf_counter() - start) / repeats)
                 if out != result * repeats:
                     raise ValueError(f"{k}: repeated SQL output mismatch")
         print(cpu, "median ms/database", {k: round(median(v), 3) for k, v in samples.items()}, flush=True)
+
+        if opts.baseline:
+            for ref in ("baseline", "unsplit"):
+                ratios = [a / b for a, b in zip(samples["standalone"], samples[ref])]
+                print(cpu, "standalone /", ref, "quartiles",
+                      [round(v, 4) for v in quantiles(ratios)], flush=True)
 
 
 if __name__ == "__main__":
@@ -141,7 +156,10 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--standalone", action="store_true", help="compile the entire binary64 module")
     mode.add_argument("--report", type=Path, help="write per-target function ownership tables")
+    parser.add_argument("--baseline", type=Path, help="also compare an older standalone llvm-object")
     args = parser.parse_args()
+    if args.baseline and not args.standalone:
+        parser.error("--baseline requires --standalone")
     for cpu in args.cpus:
         with tempfile.TemporaryDirectory() as tmp:
             bench(args, cpu, Path(tmp))
