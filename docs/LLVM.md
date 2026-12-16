@@ -448,6 +448,30 @@ Source order wins an exact tie. The object log reports changed windows
 and how many lowered the estimated peak. AArch64 and RV64 keep the
 original order because the resource assumptions are specific to x86-64.
 
+### Lower scalar LLVM intrinsics
+
+For 32- and 64-bit `cttz`, `ctlz`, `ctpop`, `abs` and `bswap`,
+`tools/llvm_strength.py` enumerates unary meanings with recipes on all
+three targets. It zero-extends the input lane to a GPR, groups the
+low result lanes by sample signature and asks Z3 whether any input
+distinguishes a candidate from the LLVM operation. Only an unsatisfiable
+query qualifies. The first matching key in sorted order names a meaning
+that the existing DAG emitter can lower on each target. Regeneration
+fails if any of the ten cases lacks a match. The generated dispatch
+performs no search at compile time.
+
+Counts return the lane width on zero and absolute value wraps at the
+signed minimum. These results also refine the variants permitting poison
+there. The proof covers the value function. Object execution tests check
+the surrounding register handling and target recipes.
+
+The emitter expands integer `fshl` and `fshr` before liveness analysis.
+For variable counts on 8-, 16-, 32- and 64-bit lanes, it reduces both
+shift amounts modulo the width. At a multiple of the width it selects
+the high input for a left funnel and the low input for a right funnel.
+LLVM prefetch hints can be omitted even for invalid addresses. They
+never authorize a speculative load.
+
 ### Learn instruction and register choices together
 
 Run `build/llvm-object --joint=learned tools/llvm_covers.json input.bc output.o`

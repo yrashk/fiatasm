@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Match scalar intrinsics against portable meanings](docs/LLVM.md#lower-scalar-llvm-intrinsics) (#150). Zstd exposed gaps in the direct emitter even though the instruction library already described the operations. Prove the lane equivalences when generating the backend. Keep whole-program CRC checks separate from module acceptance because an emitted object alone tells us little about ABI correctness.
+
 - 2026-12-15. [Compare forms and register ties as a pair](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150). A destructive addition depends on where the allocator puts both inputs. Train on the four allocated variants and check the selected bytes against the measured ones. Keep this policy optional because register reuse alone slightly beat the learned table on SQLite and the codec timings varied. Revisit with training data that includes surrounding live registers and memory operations.
 
 - 2026-12-15. [Keep the calibrated scheduler opt-in](docs/LLVM.md#calibrate-schedule-selection-offline) (#150). A mask trained on 992 paired native measurements rejected 78 schedules in validation. Of those, 60 ran faster than source order. The default retained a small overall advantage. Revisit when independent inputs show a consistent benefit and the training set covers more memory-heavy loops.

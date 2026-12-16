@@ -23,8 +23,30 @@ define i64 @narrow(i64 %x, i64 %y) {
   %r = select i1 %f, i64 %g, i64 %i
   ret i64 %r
 }
-declare i16 @llvm.fshl.i16(i16, i16, i16)
+declare void @llvm.prefetch.p0(ptr, i32 immarg, i32 immarg, i32 immarg)
+declare i16 @llvm.fshr.i16(i16, i16, i16)
+declare i64 @llvm.fshr.i64(i64, i64, i64)
 declare i32 @llvm.fshl.i32(i32, i32, i32)
+define i64 @dynamic_funnel(i64 %x, i64 %y, i64 %k) {
+  call void @llvm.prefetch.p0(ptr null, i32 0, i32 1, i32 1)
+  %a = trunc i64 %x to i16
+  %b = trunc i64 %y to i16
+  %n = trunc i64 %k to i16
+  %lo = call i16 @llvm.fshr.i16(i16 %a, i16 %b, i16 %n)
+  %c = trunc i64 %x to i32
+  %d = trunc i64 %y to i32
+  %m = trunc i64 %k to i32
+  %hi = call i32 @llvm.fshl.i32(i32 %c, i32 %d, i32 %m)
+  %s = zext i16 %lo to i64
+  %t = zext i32 %hi to i64
+  %u = shl i64 %t, 16
+  %v = or i64 %s, %u
+  %w = call i64 @llvm.fshr.i64(i64 %x, i64 %y, i64 %k)
+  %z = call i64 @llvm.fshr.i64(i64 %y, i64 %w, i64 64)
+  %out = xor i64 %v, %z
+  ret i64 %out
+}
+declare i16 @llvm.fshl.i16(i16, i16, i16)
 define i64 @funnel(i64 %x, i64 %y) {
   %a = trunc i64 %x to i16
   %b = trunc i64 %y to i16
@@ -93,6 +115,7 @@ typedef unsigned long U;
 #include "linux.h"
 extern U narrow(U,U);
 extern U funnel(U,U);
+extern U dynamic_funnel(U,U,U);
 extern U pair(U,U,U,U*,U);
 extern U probe(long,long,U*,U);
 int main(void) {
@@ -105,6 +128,10 @@ int main(void) {
     U k=i%64, a=x, b=y, buf[3]={0};
     long diff = (int)(a*0x80000000UL+b-129);
     if(narrow(a,b)!=(diff < -17 ? (U)diff : a*(-129UL)+0x80000000UL))return 96;
+    U lo = ((a<<16)|(b&65535))>>(i%16);
+    U hi = ((a<<32)|(unsigned)b)>>(32-i%32);
+    U wide = k ? (b>>k)|(a<<(64-k)) : b;
+    if(dynamic_funnel(a,b,i)!=(((lo&65535)|((U)(unsigned)hi<<16))^wide))return 109;
     U splice = (short)((a<<8)|((b>>8)&255));
     U rotate = (int)((b<<1)|((b>>31)&1));
     if(funnel(a,b)!=splice+rotate)return 95;
@@ -1024,6 +1051,44 @@ define i64 @joint(i64 %a, i64 %b) {
 }
 """
 DRIVER = DRIVER.replace("int main(void) {", "extern U joint(U,U);\nint main(void) {")
+# Exercise total and poison-permitted modes separately. The C oracle
+# operates on unsigned lanes, including the most negative signed input.
+unary_decls, unary_checks = [], []
+for bits, ty, suffix in [(32, "unsigned", ""), (64, "U", "ll")]:
+    lane = f"i{bits}"
+    for op, answer in [
+        ("cttz", f"v ? __builtin_ctz{suffix}(v) : {bits}"),
+        ("ctlz", f"v ? __builtin_clz{suffix}(v) : {bits}"),
+        ("ctpop", f"__builtin_popcount{suffix}(v)"),
+        ("abs", f"v >> {bits-1} ? -v : v"),
+        ("bswap", f"__builtin_bswap{bits}(v)"),
+    ]:
+        flag = op in ("cttz", "ctlz", "abs")
+        extra = ", i1 immarg" if flag else ""
+        IR += f"declare {lane} @llvm.{op}.{lane}({lane}{extra})\n"
+        for poison in range(1 + flag):
+            name = f"test_{op}_{bits}_{poison}"
+            arg = f", i1 {poison}" if flag else ""
+            IR += f"""
+define {lane} @{name}({lane} %v) {{
+  %out = call {lane} @llvm.{op}.{lane}({lane} %v{arg})
+  ret {lane} %out
+}}
+"""
+            unary_decls.append(f"extern {ty} {name}({ty});")
+            invalid = f"(({ty})1 << {bits-1})" if op == "abs" else "0"
+            guard = f"v != {invalid} && " if poison else ""
+            unary_checks.append(
+                f"{{ {ty} v=sample; if({guard}{name}(v)!=({ty})({answer})) return 108; }}"
+            )
+DRIVER = DRIVER.replace("int main(void) {", "\n".join(unary_decls) + "\nint main(void) {")
+unary_anchor = "U k=i%64, a=x, b=y, buf[3]={0};"
+assert DRIVER.count(unary_anchor) == 1
+DRIVER = DRIVER.replace(
+    unary_anchor,
+    unary_anchor + "\nU sample=i<64 ? (1UL<<i) : i==64 ? 0 : i==65 ? ~0UL : a;\n"
+    + "\n".join(unary_checks),
+)
 IR += FEEDBACK
 DRIVER = DRIVER.replace("int main(void) {", "extern U feedback(U,U,U,U);\nint main(void) {")
 DRIVER = DRIVER.replace(

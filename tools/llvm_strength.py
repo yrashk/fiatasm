@@ -704,6 +704,45 @@ def home_costs(expr):
     print(f"static constexpr unsigned stackCost = {store+load}, transferCost = {put+take};")
 
 
+def unary_intrinsics():
+    # LLVM total results are also valid refinements for the poison-on-zero
+    # count modes and poison-on-minimum abs. Compare only the result lane.
+    rows = subprocess.check_output(["build/fiatm", "synth", "--dag", "--list"], text=True)
+    portable = {key for key, arity, *sizes in map(str.split, rows.splitlines())
+                if arity == "1" and "0" not in sizes}
+    ops = sorted((op for arch in dag.ARCH for op in dag.library(arch, [], values=())
+                  if op.key in portable), key=lambda op: op.key)
+    print("static constexpr const char *unaryCover(unsigned id, unsigned bits) {")
+    for bits in (32, 64):
+        x = z3.Extract(bits - 1, 0, dag.X)
+        arg = z3.ZeroExt(64 - bits, x)
+        candidates = {}
+        for op in ops:
+            value = z3.Extract(bits - 1, 0, dag.apply(op.term, arg, dag.Y))
+            candidates.setdefault(dag.signature(value), []).append((op.key, value))
+        def count(indices):
+            n = z3.BitVecVal(bits, bits)
+            for k, i in reversed(list(enumerate(indices))):
+                n = z3.If(z3.Extract(i, i, x) == 1, k, n)
+            return n
+        targets = {
+            "cttz": count(range(bits)),
+            "ctlz": count(reversed(range(bits))),
+            "ctpop": sum(z3.ZeroExt(bits - 1, z3.Extract(i, i, x)) for i in range(bits)),
+            "abs": z3.If(x < 0, -x, x),
+            "bswap": z3.Concat(*[z3.Extract(i + 7, i, x) for i in range(0, bits, 8)]),
+        }
+        for name, target in targets.items():
+            for key, value in candidates.get(dag.signature(target), []):
+                if prove(value != target):
+                    print(f'  if (id == Intrinsic::{name} && bits == {bits}) return "{key}";')
+                    break
+            else:
+                raise ValueError((name, bits))
+    print("  return nullptr;")
+    print("}")
+
+
 def generate():
     expr = meanings()
     forms = list(address(expr))
@@ -722,6 +761,7 @@ def generate():
     resident_forms()
     local_forms()
     feedback_forms()
+    unary_intrinsics()
     loop_grammar()
     print("static constexpr IndexRule indexRules[] = {")
     for name, scale, disp in forms:

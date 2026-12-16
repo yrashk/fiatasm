@@ -1183,7 +1183,9 @@ struct Emitter : Native {
       auto is = [&](string stem) {
         return name.starts_with("llvm." + stem + ".");
       };
-      if (is("lifetime") || name == "llvm.assume")
+      // LLVM prefetch is a non-trapping hint with no observable result.
+      if (is("lifetime") || name == "llvm.assume" ||
+          c.getIntrinsicID() == Intrinsic::prefetch)
         return;
       if (is("memcpy") || is("memset") || is("memmove")) {
         require(cast<ConstantInt>(c.getArgOperand(3))->isZero(),
@@ -1195,12 +1197,8 @@ struct Emitter : Native {
         auto w = width(l->getType());
         bool sign = is("smin") || is("smax");
         get(l, args[0], sign);
-        if (is("cttz") && w == 64) {
-          recipe("rv64.ctz.reg.reg");
-          return;
-        }
-        if (is("bswap") && w == 32) {
-          recipe("x64.bswap.reg32");
+        if (auto *key = unaryCover(c.getIntrinsicID(), w)) {
+          recipe(key);
           return;
         }
         require(is("umin") || is("umax") || sign || is("usub.sat"),
@@ -2907,9 +2905,10 @@ struct Emitter : Native {
 
     // Expand before computing loop and live-range information. LLVM
     // reduces the count modulo the lane width. A zero count returns
-    // the high lane and must never create a shift by the full width.
+    // the primary lane and must never shift by the full width.
     for (auto &decl : m) {
-      if (decl.getIntrinsicID() != Intrinsic::fshl ||
+      bool right = decl.getIntrinsicID() == Intrinsic::fshr;
+      if ((!right && decl.getIntrinsicID() != Intrinsic::fshl) ||
           !decl.getReturnType()->isIntegerTy())
         continue;
       unsigned bits = decl.getReturnType()->getIntegerBitWidth();
@@ -2918,16 +2917,29 @@ struct Emitter : Native {
         if (!call || call->getCalledFunction() != &decl || bits > 64 ||
             call->hasOperandBundles())
           continue;
-        auto *count = dyn_cast<ConstantInt>(call->getArgOperand(2));
-        if (!count)
-          continue;
-        unsigned n = count->getZExtValue() % bits;
-        Value *result = call->getArgOperand(0);
-        if (n) {
-          IRBuilder<NoFolder> b(call);
-          auto *hi = b.CreateShl(result, n);
-          auto *lo = b.CreateLShr(call->getArgOperand(1), bits - n);
-          result = b.CreateOr(hi, lo);
+        IRBuilder<NoFolder> b(call);
+        Value *hi = call->getArgOperand(0), *lo = call->getArgOperand(1);
+        Value *primary = right ? lo : hi, *result = primary;
+        auto *amount = call->getArgOperand(2);
+        if (auto *count = dyn_cast<ConstantInt>(amount)) {
+          unsigned n = count->getZExtValue() % bits;
+          if (n) {
+            unsigned left = right ? bits - n : n;
+            auto *upper = b.CreateShl(hi, left);
+            auto *lower = b.CreateLShr(lo, bits - left);
+            result = b.CreateOr(upper, lower);
+          }
+        } else {
+          if (bits != 8 && bits != 16 && bits != 32 && bits != 64)
+            continue;
+          // Both complementary counts are reduced before either shift.
+          // At zero the two counts coincide, so ignore the other lane.
+          auto *n = b.CreateAnd(amount, bits - 1);
+          auto *other = b.CreateAnd(b.CreateNeg(n), bits - 1);
+          auto *upper = b.CreateShl(hi, right ? other : n);
+          auto *lower = b.CreateLShr(lo, right ? n : other);
+          auto *zero = b.CreateICmpEQ(n, ConstantInt::get(n->getType(), 0));
+          result = b.CreateSelect(zero, primary, b.CreateOr(upper, lower));
         }
         call->replaceAllUsesWith(result);
         call->eraseFromParent();

@@ -118,6 +118,19 @@ static constexpr unsigned feedbackCost(unsigned opcode, unsigned bits) {
   default: return 0;
   }
 }
+static constexpr const char *unaryCover(unsigned id, unsigned bits) {
+  if (id == Intrinsic::cttz && bits == 32) return "a64.ctz.wreg.wreg";
+  if (id == Intrinsic::ctlz && bits == 32) return "rv64.clzw.reg.reg";
+  if (id == Intrinsic::ctpop && bits == 32) return "a64.cnt.reg.reg";
+  if (id == Intrinsic::abs && bits == 32) return "a64.abs.wreg.wreg";
+  if (id == Intrinsic::bswap && bits == 32) return "a64.rev32.reg.reg";
+  if (id == Intrinsic::cttz && bits == 64) return "a64.ctz.reg.reg";
+  if (id == Intrinsic::ctlz && bits == 64) return "a64.clz.reg.reg";
+  if (id == Intrinsic::ctpop && bits == 64) return "a64.cnt.reg.reg";
+  if (id == Intrinsic::abs && bits == 64) return "a64.abs.reg.reg";
+  if (id == Intrinsic::bswap && bits == 64) return "a64.rev.reg.reg";
+  return nullptr;
+}
 enum class Repeat { Once, Parity, Count };
 struct SplitLaw { unsigned join, inverse; uint64_t unit; Repeat repeat; };
 static constexpr SplitLaw splitLaws[] = {

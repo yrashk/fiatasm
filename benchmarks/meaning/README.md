@@ -3397,3 +3397,99 @@ the following medians for 2,048 / 4,096 calls.
 The isolated expression gains did not carry over to codec round
 trips. The large variation across runs also limits conclusions
 about individual paths. The default stays unchanged.
+
+## R55 whole-program CoreMark
+
+The direct backend emitted all six objects, including `main` and the POSIX
+port. Both seed sets passed on all three targets. R54 already handled these
+inputs. All 18 Fiat objects matched R54 byte for byte after the intrinsic
+changes. This test adds a baseline for whole programs with calls across
+translation units.
+
+On Linux with Clang 23.1.8, LLD, llvm-size, static libc, cross GCC
+sysroots and QEMU user mode, run from the repository root.
+
+```sh
+make build/llvm-object
+git clone https://github.com/eembc/coremark.git ../coremark
+git -C ../coremark checkout 96a71e474305e2ba177bcc5427a46f5429582bc8
+python3 benchmarks/meaning/coremark.py ../coremark --cross /usr
+```
+
+Use `--cpus x86_64` for the native test alone on x86-64. The driver checks
+the upstream MD5 manifest, builds the unmodified sources with
+`USE_CLOCK=1`, `HAS_FLOAT=0` and runtime iteration counts, and links
+each executable with Clang and LLD. Fiat and the scalar control consume
+the same Clang -O2 bitcode with both vectorizers disabled. The scalar
+control disables repeated LLVM optimization passes. The other control
+uses Clang -O2 from C with its normal vectorization settings.
+
+| Target | Fiat batch ms | Fiat text bytes | Clang scalar text bytes | Clang -O2 text bytes |
+|---|---:|---:|---:|---:|
+| x86-64 | 21.86 | 23708 | 15261 | 16933 |
+| AArch64 | 20.65 | 18412 | 12076 | 13693 |
+| RV64 | 21.70 | 22644 | 10829 | 10822 |
+
+Times are medians of five fresh processes reading six bitcode files and
+writing six ELF objects. They exclude Clang frontend work and linking.
+The driver checks batch output against separate invocations. Its printed
+Clang times include six process launches, so don't infer a backend
+speedup from that comparison. Text is the sum of llvm-size's text
+column before linking.
+
+Each group used identical iteration counts across its three executables,
+calibrated until all three reported at least ten CPU seconds. The driver
+requires upstream validation and compares the seed, list, matrix, state
+and final CRCs. The first run used three concurrent target jobs.
+Times below are Linux process microseconds per iteration. Only x86-64 ran
+on native hardware. The QEMU runs check correctness and say little about
+target hardware speed. These are development measurements, not official
+CoreMark scores.
+
+| Runner | Seed | Iterations | Fiat | Clang scalar | Clang -O2 | Final CRC |
+|---|---|---:|---:|---:|---:|---|
+| x86-64 | 0 | 355882 | 55.557 | 43.474 | 47.343 | 600f |
+| x86-64 | 0x3415 | 318589 | 73.400 | 51.608 | 48.626 | 5710 |
+| QEMU AArch64 | 0 | 58832 | 449.009 | 223.830 | 249.602 | 1657 |
+| QEMU AArch64 | 0x3415 | 71192 | 606.962 | 250.608 | 193.220 | dcd0 |
+| QEMU RV64 | 0 | 91568 | 526.947 | 149.298 | 188.593 | 79dc |
+| QEMU RV64 | 0x3415 | 94269 | 599.081 | 219.321 | 149.525 | afd2 |
+
+A second native run without concurrent QEMU jobs validated both seeds.
+For seed 0, 300812 iterations gave 56.781, 42.467 and 47.338 microseconds
+per iteration in the same column order (CRC dfc8). For 0x3415, 317535
+iterations gave 59.213, 41.356 and 40.779 (CRC 62a8). Across both runs
+Fiat took 1.17–1.20 times Clang -O2 on seed 0 and 1.45–1.51 times on
+0x3415. Two runs are too few to attribute the variation to a cause.
+
+### Zstd module coverage
+
+Zstandard 1.5.7 still cannot link as a complete Fiat build. For each
+target, compile the 28 files below independently with the same Linux
+target and sysroot settings as CoreMark. Set `z` to the source root and
+`cpu` to x86_64, aarch64 or riscv64. In Bash, set `cross=()` for native
+or `cross=(--sysroot=/usr/$cpu-linux-gnu --gcc-toolchain=/usr)` for cross.
+
+```bash
+out=$(mktemp -d)
+for src in "$z"/lib/{common,compress,decompress}/*.c "$z"/examples/simple_{compression,decompression}.c; do
+    base="$out/$(basename "$src" .c)"
+    clang --target="$cpu-linux-gnu" "${cross[@]}" -O2 -static -fno-pic \
+        -fno-vectorize -fno-slp-vectorize -I"$z/lib" -DZSTD_DISABLE_ASM=1 \
+        -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DXXH_NAMESPACE=ZSTD_ \
+        -DDYNAMIC_BMI2=0 -DXXH_VECTOR=0 -emit-llvm -c "$src" -o "$base.bc" || exit 1
+    build/llvm-object tools/llvm_covers.json "$base.bc" "$base.o" || echo "Rejected $src"
+done
+```
+
+| Objects emitted | R54 | R55 |
+|---|---:|---:|
+| x86-64 | 10 | 17 |
+| AArch64 | 12 | 18 |
+| RV64 | 12 | 23 |
+
+The unary covers and prefetch handling added 23 objects. Funnel shifts
+added one more. Of the 26 remaining rejections, 11 first failed the scalar
+integer or flat pointer check, nine hit aggregate arguments or calls,
+three hit call contracts and three hit constant expressions. A successful
+object here has no execution check.

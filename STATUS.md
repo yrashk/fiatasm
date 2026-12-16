@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R55 whole-program CoreMark](benchmarks/meaning/README.md#r55-whole-program-coremark) (#150) validates both standard seed sets on x86-64, AArch64 and RV64 with all six translation units emitted by Fiat. [Scalar intrinsic support](docs/LLVM.md#lower-scalar-llvm-intrinsics) raises Zstd object coverage to 58 of 84 target-module pairs. Whole Zstd still fails.
+
 [R54 joint selection and allocation](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150) adds an opt-in x86-64 policy trained on 1,190 compiler-generated expressions. The [evaluation](benchmarks/meaning/README.md#r54-joint-selection-and-allocation) checks 635 held-out SQLite expressions and full codec modules.
 
 [R53 offline calibration](docs/LLVM.md#calibrate-schedule-selection-offline) (#150) adds an opt-in x86-64 schedule filter. The [held-out measurements](benchmarks/meaning/README.md#r53-offline-schedule-calibration) favored the default scheduler by 0.16% on generated loops.
