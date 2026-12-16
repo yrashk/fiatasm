@@ -37,8 +37,9 @@ def build(opts, cpu, root):
         cc += ["--sysroot=" + str(opts.cross / target), "--gcc-toolchain=" + str(opts.cross)]
     flags = ["-I" + str(z / "lib"), "-fno-vectorize", "-fno-slp-vectorize",
              "-DZSTD_DISABLE_ASM=1", "-DZSTD_LEGACY_SUPPORT=0", "-DZSTD_TRACE=0",
-             "-DXXH_NAMESPACE=ZSTD_", "-DDYNAMIC_BMI2=0", "-DXXH_VECTOR=0",
-             "-DZSTD_NO_INTRINSICS", "-DXXH_NO_INLINE_HINTS"]
+             "-DXXH_NAMESPACE=ZSTD_", "-DDYNAMIC_BMI2=0", "-DXXH_VECTOR=0"]
+    if not opts.simd:
+        flags.extend(["-DZSTD_NO_INTRINSICS", "-DXXH_NO_INLINE_HINTS"])
     sources = [p for d in ("common", "compress", "decompress")
                for p in sorted((z / "lib" / d).glob("*.c"))]
     sources += [z / "examples" / ("simple_" + k + ".c") for k in ("compression", "decompression")]
@@ -49,7 +50,13 @@ def build(opts, cpu, root):
         sp.run([*cc, *flags, "-emit-llvm", "-c", src, "-o", bc], check=True)
     reader = root / "reader.o"
     sp.run([*cc, *flags, "-c", "-xc", "-", "-o", reader], input=READER, text=True, check=True)
-    for label in ("fiat", "clang"):
+    row = root / "row.o"
+    if opts.simd:
+        sp.run([*cc, *flags, "-c", "benchmarks/meaning/zstd_row.c", "-o", row], check=True)
+    labels = ["fiat", "clang"]
+    if opts.simd and cpu == platform.machine():
+        labels.append("optimized")
+    for label in labels:
         objects = [root / (label + bc.stem + ".o") for bc in modules]
         if label == "fiat":
             batch = [item for pair in zip(modules, objects) for item in pair]
@@ -62,12 +69,40 @@ def build(opts, cpu, root):
                     raise RuntimeError(run.stderr)
                 times.append(time.perf_counter() - start)
             print(cpu, "28 objects ms", round(median(times) * 1000, 2), flush=True)
+        elif label == "optimized":
+            normal = [flag for flag in flags if not flag.startswith("-fno-")]
+            for src, obj in zip(sources[:-2], objects):
+                sp.run([*cc, *normal, "-c", src, "-o", obj], check=True)
         else:
             for bc, obj in zip(modules, objects):
                 sp.run([*cc, "-Xclang", "-disable-llvm-passes", "-c", bc, "-o", obj], check=True)
+        if opts.simd:
+            sp.run([*cc, "-fuse-ld=lld", *objects[:-2], row, "-o", root / (label + "row")],
+                   check=True)
+        if label == "optimized":
+            continue
         for main, name in zip([*objects[-2:], reader], ("compress", "decompress", "reader")):
             sp.run([*cc, "-fuse-ld=lld", *objects[:-2], main, "-o", root / (label + name)],
                    check=True)
+
+
+def rows(cpu, root):
+    native = cpu == platform.machine()
+    runner = [] if native else ["qemu-" + cpu]
+    labels = ["fiat", "clang"] + (["optimized"] if native else [])
+    frames = [sp.check_output([*runner, root / (k + "row")], timeout=60) for k in labels]
+    if not frames[0] or len(set(frames)) != 1:
+        raise ValueError(f"{cpu} row frame mismatch")
+    print(cpu, "16/32/64-byte row frames matched", flush=True)
+    if native:
+        samples = {k: [] for k in labels}
+        for trial in range(5):
+            for label in labels if trial % 2 == 0 else reversed(labels):
+                out = sp.check_output([root / (label + "row"), "32"], timeout=60)
+                samples[label].append(list(map(float, out.split())))
+        for i in range(3):
+            print(cpu, 16 << i, "byte rows us/roundtrip",
+                  {k: median(row[i] for row in samples[k]) for k in labels}, flush=True)
 
 
 def check(cpu, root):
@@ -98,6 +133,7 @@ def check(cpu, root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--simd", action="store_true", help="enable explicit SIMD and check row matching")
     parser.add_argument("--cross", type=Path)
     parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)
     opts = parser.parse_args()
@@ -105,3 +141,5 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             build(opts, cpu, Path(tmp))
             check(cpu, Path(tmp))
+            if opts.simd:
+                rows(cpu, Path(tmp))

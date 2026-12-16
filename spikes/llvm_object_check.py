@@ -1351,6 +1351,83 @@ def recurrence_cases(count):
     return "\n".join(ir) + "\n", "\n".join(driver) + "\n"
 
 
+def mask_ir(cpu, blocks):
+    """Independent fixtures for the SSE comparison and NEON interleaved loads."""
+    vec, half, small = "<16 x i8>", "<8 x i16>", "<8 x i8>"
+    lines = [f"define i64 @mask{blocks}(ptr %p, i8 %b) {{",
+             f"%one = insertelement {vec} poison, i8 %b, i64 0",
+             f"%s = shufflevector {vec} %one, {vec} poison, <16 x i32> zeroinitializer"]
+    decls = []
+    if blocks == 1:
+        lines.append(f"%x0 = load {vec}, ptr %p, align 1")
+    else:
+        ty = half if blocks == 2 else vec
+        group = "{ " + ", ".join([ty] * blocks) + " }"
+        op = "@llvm.aarch64.neon." + ("ld2.v8i16.p0" if blocks == 2 else "ld4.v16i8.p0")
+        decls.append(f"declare {group} {op}(ptr)")
+        lines.append(f"%load = call {group} {op}(ptr %p)")
+        for i in range(blocks):
+            lines.append(f"%r{i} = extractvalue {group} %load, {i}")
+            lines.append(f"%x{i} = bitcast {ty} %r{i} to {vec}")
+    for i in range(blocks):
+        lines.append(f"%eq{i} = icmp eq {vec} %s, %x{i}")
+        lines.append(f"%m{i} = sext <16 x i1> %eq{i} to {vec}")
+    if cpu == "x86_64":
+        lines.pop()
+        lines += ["%bits = bitcast <16 x i1> %eq0 to i16", "%out = zext i16 %bits to i64"]
+    else:
+        if blocks == 4:
+            op = "@llvm.aarch64.neon.vsri.v16i8"
+            decls.append(f"declare {vec} {op}({vec}, {vec}, i32)")
+            for j, (d, s, k) in enumerate([(1, 0, 1), (3, 2, 1), (5, 4, 2), (6, 6, 4)], 4):
+                lines.append(f"%m{j} = call {vec} {op}({vec} %m{d}, {vec} %m{s}, i32 {k})")
+        shifts = ", ".join(["i16 6" if blocks == 2 else "i16 4"] * 8)
+        for i in range(2 if blocks == 2 else 1):
+            lines += [f"%h{i} = bitcast {vec} %m{7 if blocks == 4 else i} to {half}",
+                      f"%q{i} = lshr {half} %h{i}, <{shifts}>",
+                      f"%t{i} = trunc {half} %q{i} to {small}"]
+        if blocks == 2:
+            op = "@llvm.aarch64.neon.vsli.v8i8"
+            decls.append(f"declare {small} {op}({small}, {small}, i32)")
+            lines.append(f"%t2 = call {small} {op}({small} %t0, {small} %t1, i32 4)")
+        lines.append(f"%out = bitcast {small} %t{2 if blocks == 2 else 0} to i64")
+    return "\n".join(decls + lines + ["ret i64 %out", "}", ""])
+
+
+def mask_check(cpu, cc, runner, root, header):
+    if cpu == "riscv64":
+        return
+    sizes = (1,) if cpu == "x86_64" else (1, 2, 4)
+    ir = header + "".join(mask_ir(cpu, n) for n in sizes)
+    bc = root / "mask.bc"
+    for i, test in enumerate([ir, ir.replace("icmp eq", "icmp ne"),
+                              ir.replace("load <16", "load volatile <16"),
+                              ir.replace("zeroinitializer", "poison")]):
+        sp.run(["llvm-as", "-o", bc], input=test, text=True, check=True)
+        obj = root / f"mask{i}.o"
+        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
+                        capture_output=True, text=True)
+        assert result.returncode == int(i != 0) and obj.exists() == (i == 0), result.stderr
+    driver = ['typedef unsigned long U;', '#include "linux.h"']
+    for n in sizes:
+        driver.append(f"extern U mask{n}(unsigned char *, unsigned char);")
+    driver += ["int main(void) {", "unsigned char buf[65], *p=buf+1;",
+               "for(int i=0;i<4096;++i) {", "unsigned char b=i;",
+               "for(int j=0;j<64;++j) p[j]=(i<64 ? j==i : random64()&1) ? b : b^1;"]
+    for n in sizes:
+        k = 1 if cpu == "x86_64" else 4 // n
+        driver += ["{ U expected=0;",
+                   f"for(int j=0;j<{16*n};++j) if(p[j]==b) expected|={2**k-1}UL<<(j*{k});",
+                   f"if(mask{n}(p,b)!=expected) return {90+n}; }}"]
+    driver.append("} return 0; }")
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "mask.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "mask.o", root / "mask0.o",
+                   "-o", root / "mask"])
+    sp.check_call([*runner, root / "mask"], timeout=30)
+    print(cpu, "4096 byte masks matched per width")
+
+
 COPY = """
 define void @slide(ptr %p, i32 %n) {
 entry:
@@ -1577,6 +1654,7 @@ def check(cpu, root):
     )
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
+    mask_check(cpu, cc, runner, root, header)
     for mode in ("forms", "ties", "both", "learned"):
         joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]
         log = sp.check_output(joint, env=env, stderr=sp.STDOUT, text=True)

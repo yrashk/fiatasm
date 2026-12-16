@@ -342,6 +342,7 @@ isa: build/fiat0 build/fiat build/fiatm
 llvmcheck: build/fiat0 build/fiat build/fiatm
 	python3 spikes/llvm_check.py
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_strength.py > "$$tmp"; cmp "$$tmp" tools/llvm_strength.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_masks.py > "$$tmp"; cmp "$$tmp" tools/llvm_masks.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_schedule.py > "$$tmp"; cmp "$$tmp" tools/llvm_schedule.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_joint.py > "$$tmp"; cmp "$$tmp" tools/llvm_joint.h
 aircheck: build/fiat0 $(HOST_FIAT)
@@ -499,7 +500,7 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
-build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
 .PHONY: llvm-object-check

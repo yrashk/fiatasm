@@ -206,13 +206,28 @@ void assembly(CallInst &c) {
 // Clang can turn struct copies into fixed-width vector loads and stores
 // even with both vectorizers disabled. Split only plain integer transfers.
 // Keep every load at its original program point, including across a phi.
-static void splitCopies(Function &f) {
+void splitCopies(Function &f) {
+  SmallVector<BitCastInst *> roots;
   SmallVector<Instruction *> work;
-  for (auto &bb : f)
-    for (auto &i : bb)
-      if (i.getType()->isVectorTy() ||
-          (isa<StoreInst>(i) && i.getOperand(0)->getType()->isVectorTy()))
-        work.push_back(&i);
+  auto collect = [&] {
+    for (auto &bb : f)
+      for (auto &i : bb) {
+        if (auto *b = dyn_cast<BitCastInst>(&i);
+            b && b->getType()->isIntegerTy() &&
+            b->getOperand(0)->getType()->isVectorTy())
+          roots.push_back(b);
+        if (i.getType()->isVectorTy() ||
+            (isa<StoreInst>(i) && i.getOperand(0)->getType()->isVectorTy()))
+          work.push_back(&i);
+      }
+  };
+  collect();
+  if (!roots.empty()) {
+    lowerMasks(f, roots);
+    roots.clear();
+    work.clear();
+    collect();
+  }
   if (work.empty())
     return;
   DenseMap<V, SmallVector<Value *>> lanes;

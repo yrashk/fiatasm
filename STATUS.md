@@ -102,7 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
-[R56 Zstandard](benchmarks/meaning/README.md#r56-zstandard) (#150) compiles the scalar library and both simple examples on x86-64, AArch64 and RV64. All 21 input and target combinations matched Clang and cross-decoded byte for byte. [Aggregate ABI support](docs/LLVM.md#pass-integer-aggregates-between-functions) covers a limited Linux subset. The original R55 flags still expose unsupported SIMD arithmetic on two targets.
+[R57 SIMD byte masks](docs/LLVM.md#lower-simd-byte-masks) (#150) raises Zstandard 1.5.7 coverage with the original R55 flags to 84 of 84 objects. [The benchmark](benchmarks/meaning/README.md#r57-simd-byte-masks) also forces 16-, 32- and 64-byte row matching and compares the compressed frames with Clang. General SIMD operations remain unsupported.
+
+[R56 Zstandard](benchmarks/meaning/README.md#r56-zstandard) (#150) compiles the scalar library and both simple examples on x86-64, AArch64 and RV64. All 21 input and target combinations matched Clang and cross-decoded byte for byte. [Aggregate ABI support](docs/LLVM.md#pass-integer-aggregates-between-functions) covers a limited Linux subset.
 
 [R55 whole-program CoreMark](benchmarks/meaning/README.md#r55-whole-program-coremark) (#150) validates both standard seed sets on x86-64, AArch64 and RV64 with all six translation units emitted by Fiat. [Scalar intrinsic support](docs/LLVM.md#lower-scalar-llvm-intrinsics) raises Zstd object coverage to 58 of 84 target-module pairs.
 

@@ -3540,3 +3540,69 @@ reader links against each set of library objects and sends every decoded
 byte to the driver for comparison with the original. This checks the
 tested paths and inputs. It does not establish runtime parity, formal
 equivalence or coverage of every public API.
+
+## R57 SIMD byte masks
+
+The [byte mask lowering](../../docs/LLVM.md#lower-simd-byte-masks) accepts
+the remaining two R55 Zstandard modules. All 84 original bitcode files
+now produce objects. The `--simd` run also rebuilds all 28 translation
+units per target without R56's two extra macros. Clang 23.1.8 still
+disables automatic loop and SLP vectorization for Fiat input. This
+preserves the library's explicit SSE2 and NEON expressions. RV64 uses
+the scalar implementation.
+
+Use the [R56 checkout and Linux tools](#r56-zstandard) plus LZ4 v1.10.0
+and zlib v1.3.1. For a native-only run on a machine where CPU 2 is
+available, run the last two commands in sequence.
+
+```sh
+python3 benchmarks/meaning/zstd.py ../zstd --simd --cross /usr
+taskset -c 2 python3 benchmarks/meaning/zstd.py ../zstd --simd --cpus x86_64
+taskset -c 2 python3 benchmarks/meaning/codec.py ../lz4 ../zlib --cpus x86_64
+```
+
+The simple examples still exercise level one. The additional Clang-built
+`zstd_row.c` driver forces the lazy strategy and row matcher with search
+logs 4, 5 and 6. It compresses 256 KiB of mostly repeating input. Each
+library must decode its output exactly and produce matching frames at
+all three widths. The direct mask fixtures in `spikes/llvm_object_check.py`
+also compare against a scalar loop, including single-match cases that
+distinguish each lane.
+
+### Results on the Linux workstation
+
+| Target | Objects | Fiat batch ms | File payloads | Row widths |
+|---|---:|---:|---:|---:|
+| Native x86-64 | 28/28 | 204.78 | 7/7 | 3/3 |
+| QEMU AArch64 | 28/28 | 380.65 | 7/7 | 3/3 |
+| QEMU RV64 | 28/28 | 252.81 | 7/7 | 3/3 |
+
+These are host compilation times from the three-target run. The
+median of five Fiat invocations includes reading bitcode and writing
+objects. It excludes C compilation, linking and execution. QEMU only
+runs the resulting programs.
+
+The native comparison below uses one logical CPU on an Intel Xeon
+Platinum 8573C. Each entry is the median of five samples in microseconds
+per compression and decompression round trip, including the comparison
+of restored bytes. Each sample follows one warmup and averages 32
+iterations for Zstandard and 64 for LZ4 and zlib. The latter two use
+the existing 64 KiB codec workload. Clang -O2 compiles the upstream C
+with normal vectorization. The additional Zstandard control uses the
+same bitcode as Fiat with repeated LLVM IR passes disabled.
+
+| Workload | Fiat µs | Clang same BC µs | Clang -O2 µs | Fiat / -O2 |
+|---|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 2784.500 | 1396.719 | 1139.844 | 2.443 |
+| Zstandard 32-byte rows | 2582.719 | 1313.125 | 1502.750 | 1.719 |
+| Zstandard 64-byte rows | 2751.938 | 1766.531 | 1557.281 | 1.767 |
+| LZ4 | 59.062 | — | 52.906 | 1.116 |
+| zlib | 1516.094 | — | 1255.062 | 1.208 |
+
+Timing varied on this shared machine. The unpinned run gave ratios
+of 3.60, 2.30 and 1.85 for the three Zstandard widths, 1.05 for LZ4
+and 1.06 for zlib. The pinned 14-module LZ4 and zlib batch took 102.5 ms
+in Fiat. Clang took 1660 ms with separate invocations on scalar bitcode.
+Those process counts differ. These results establish a runtime gap on
+the row workloads but do not isolate how much comes from the SIMD
+sequence, the allocation barrier or other code in the two libraries.

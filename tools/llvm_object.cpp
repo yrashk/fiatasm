@@ -8,6 +8,7 @@
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/ADT/SetVector.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Config/llvm-config.h>
@@ -1178,8 +1179,11 @@ struct Emitter : Native {
       word(0x9a800000 | (l << 16) | (cc << 12) | (b << 5) | d);
     }
   }
+#include "llvm_vector.h"
 #include "llvm_abi.h"
   void call(CallInst &c) {
+    if (auto n = maskCalls.lookup(&c))
+      return emitMask(c, n);
     auto *f = c.getCalledFunction();
     string name = f ? symbol(f) : "";
     require(c.getCallingConv() == CallingConv::C ||

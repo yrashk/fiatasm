@@ -210,6 +210,53 @@ opcodes, but the verifier cannot check every profile assumption for you.
 The [codec benchmark](../benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs)
 checks complete upstream programs and measures the costs of these choices.
 
+## Lower SIMD byte masks
+
+The Linux object backend accepts a limited class of fixed vector expressions
+whose result is a scalar mask. The x86-64 path uses SSE2 and the AArch64
+path uses NEON. RV64 still uses scalar code.
+
+For each output bit, `tools/llvm_vector.h` traces the selected lane back
+through casts, shifts, inserts and shuffles to a byte comparison against
+a broadcast scalar. It checks that every bit comes from the required
+address and the same comparison byte. On x86-64 each group of 16 bits
+describes one 16-byte load. A 32-bit result can combine two such loads.
+On AArch64 a 64-bit mask describes 16, 32 or 64 bytes with each predicate
+repeated four, two or one times respectively. The trace accounts for
+the order of bytes in LD2 halfwords and LD4 byte streams.
+
+The scalar must dominate the memory access. The emitter places the
+replacement at the load, preserving the original address and read extent.
+An independently used extracted byte gets a scalar read at that point.
+An internal call marker records the two inputs during allocation and
+reserves caller-save registers. The emitter writes the sequence inline.
+Volatile or atomic reads, unsupported permutations and other escaping
+intermediates fail compilation.
+
+### Generate and check mask recipes
+
+`tools/llvm_masks.py` scans register forms with attached meanings from
+the opt-in Intel SSE and Arm SIMD libraries. It filters by concrete
+execution, asks Z3 to disprove inequality on both halves of arbitrary
+128-bit inputs and probes Fiat for the selected comparison encoding.
+
+For NEON packing, the generator represents each bit of the comparison
+result by the input byte that produced it. It searches a bounded grammar
+of pairwise shift inserts, self inserts and narrowing shifts. Each step
+copies labels according to its bit semantics. Matching all 64 labels
+checks every assignment of the equality predicates within that model.
+The search minimizes instruction count in this grammar and can choose
+different shifts from those in the source IR. For instance, the 32-byte
+case uses two SHRN shifts by two and an SRI by four.
+
+The packing model and its encodings are specified separately in the
+generator. The Z3 comparison proof does not cover those encodings,
+the loads, the SSE2 broadcast and extraction sequence or the surrounding
+allocation. `make llvmcheck` regenerates the recipes. `make llvm-object-check`
+compares emitted code with a scalar oracle on unaligned inputs and checks
+that unsupported variants fail. The [Zstandard benchmark](../benchmarks/meaning/README.md#r57-simd-byte-masks)
+exercises the full library.
+
 ## Pass integer aggregates between functions
 
 The direct Linux object backend reads Clang's ABI attributes. For a leading
