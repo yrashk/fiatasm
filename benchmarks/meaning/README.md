@@ -3677,3 +3677,59 @@ pairs of 64 iterations. Median paired ratios were 0.944, 0.988 and
 same pinned CPU. The different runs disagree on the direction for
 two widths. The reductions in static stack references and broadcasts
 are reproducible. A consistent runtime win remains unconfirmed.
+
+## R59 prefetch inputs and register transfers
+
+Save the R58 executable as `build/llvm-object58`. Repeat the R58 commands
+with that path and add `--row-stats` to the native Zstandard command.
+This requires `llvm-objdump`. The counts cover the same three x86-64
+symbols as R58 and include padding up to the next symbol. Register
+MOVQ includes transfers to and from XMM registers. Stack references
+include local arrays.
+
+| Build | Instructions | Stack references | Register MOVQ | LEAQ |
+|---|---:|---:|---:|---:|
+| R58 | 1946 | 358 | 370 | 165 |
+| Remove private prefetch inputs only | 1843 | 350 | 355 | 116 |
+| R59 | 1811 | 350 | 328 | 116 |
+| Clang -O2 | 1199 | 126 | 42 | 59 |
+
+Clang issued 49 prefetch instructions. Both Fiat versions omitted the
+hints. R58 still computed their addresses. Removing private inputs
+closed 103 of the 747 instructions between R58 and Clang. Direct
+argument and select transfers closed another 32 including changes in
+padding. Register MOVQ and stack accesses still differ by 286 and
+224 respectively. These counts alone cannot predict execution time.
+
+### Native x86-64 results
+
+The repeat run on CPU 2 gave these median microseconds per round trip.
+The Zstandard comparison uses the optimized Clang build. The codec
+harness uses its ordinary Clang build.
+
+| Input | R58 | R59 | Clang | R59/R58 | R59/Clang |
+|---|---:|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 2520.95 | 2508.78 | 1258.81 | 0.995 | 1.993 |
+| Zstandard 32-byte rows | 2437.28 | 2318.09 | 1407.03 | 0.951 | 1.648 |
+| Zstandard 64-byte rows | 2378.30 | 2278.03 | 1718.16 | 0.958 | 1.326 |
+| LZ4 | 52.27 | 52.56 | 52.31 | 1.006 | 1.005 |
+| zlib | 1448.38 | 1458.50 | 1309.50 | 1.007 | 1.114 |
+
+Median batch emission took 329.85 ms for 28 Zstandard modules (R58
+344.64 ms) and 92.4 ms for 14 LZ4 and zlib modules (R58 91.9 ms).
+A separate 12-pair run alternating the two compilers on the same
+Zstandard bitcode gave a median R59/R58 time ratio of 0.969.
+
+Replacing only R58's row matcher object in the R58 diagnostic setup
+gave median paired ratios of 0.968, 0.964 and 0.987 over 20 alternating
+pairs of 64 iterations. R59 won 11, 12 and 10 pairs. The first codec
+run had LZ4 at 1.164 and zlib at 1.026 relative to R58. Over 40 more
+alternating pairs of 128 iterations, the median ratios were 1.036
+and 0.981. LZ4's middle half ranged from 0.907 to 1.197. The results
+leave a possible LZ4 regression and give little evidence of a reliable
+runtime gain across workloads.
+
+All 28 modules emitted on each target. The seven input frames and the
+three row widths matched Clang on native x86-64 and under QEMU on
+AArch64 and RV64. Each decoder recovered all seven input payloads
+from the other compiler's frames.

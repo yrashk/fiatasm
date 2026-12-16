@@ -1474,10 +1474,11 @@ struct Emitter : Native {
     } else if (isa<SelectInst>(i)) {
       unsigned yes = fresh(), end = fresh();
       condition(v(0), yes);
-      get(v(2), ret);
+      out = dest(&i, ret);
+      get(v(2), out);
       jump(end);
       bind(yes);
-      get(v(1), ret);
+      get(v(1), out);
       bind(end);
     } else if (isa<FreezeInst, TruncInst, SExtInst, ZExtInst, PtrToIntInst,
                    IntToPtrInst>(i) ||
@@ -2962,6 +2963,34 @@ struct Emitter : Native {
     string s = symbol(&f);
     finish(s);
   }
+  // Prefetch has no lowering. Drop its private address computation before
+  // planning folds and live ranges. A shared input becomes eligible only
+  // when we remove its last use, even across multiple hints.
+  static void discardPrefetch(Function &decl) {
+    SmallVector<Instruction *, 16> dead;
+    for (auto *user : decl.users())
+      if (auto *c = dyn_cast<CallInst>(user))
+        if (c->getCalledFunction() == &decl && !c->hasOperandBundles())
+          dead.push_back(c);
+    while (!dead.empty()) {
+      auto *i = dead.pop_back_val();
+      for (Use &u : i->operands()) {
+        auto *v = dyn_cast<Instruction>(u.get());
+        if (!v)
+          continue;
+        u.set(nullptr);
+        if (!v->use_empty())
+          continue;
+        auto *load = dyn_cast<LoadInst>(v);
+        if ((load && load->isSimple()) ||
+            isa<GetElementPtrInst, BinaryOperator, CastInst, ICmpInst,
+                SelectInst, FreezeInst>(v))
+          dead.push_back(v);
+      }
+      i->eraseFromParent();
+    }
+  }
+
   void emit(Module &m) {
     require(m.alias_empty() && m.ifunc_empty() &&
                 m.getModuleInlineAsm().empty(),
@@ -2981,6 +3010,10 @@ struct Emitter : Native {
     // reduces the count modulo the lane width. A zero count returns
     // the primary lane and must never shift by the full width.
     for (auto &decl : m) {
+      if (decl.getIntrinsicID() == Intrinsic::prefetch) {
+        discardPrefetch(decl);
+        continue;
+      }
       bool right = decl.getIntrinsicID() == Intrinsic::fshr;
       if ((!right && decl.getIntrinsicID() != Intrinsic::fshl) ||
           !decl.getReturnType()->isIntegerTy())

@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import platform
 import random
+import re
 from statistics import median
 import subprocess as sp
 import tempfile
@@ -87,12 +88,39 @@ def build(opts, cpu, root):
                    check=True)
 
 
-def rows(cpu, root, previous):
+def row_stats(binary):
+    """Count x86-64 instructions up to the next symbol, including padding."""
+    dump = sp.check_output(["llvm-objdump", "-d", "--no-show-raw-insn", binary], text=True)
+    names = {f"<ZSTD_RowFindBestMatch_noDict_4_{i}>:" for i in (4, 5, 6)}
+    found = set()
+    active = False
+    total = stack = moves = lea = 0
+    for line in dump.splitlines():
+        if line.endswith(">:"):
+            name = line.split()[-1]
+            active = name in names
+            if active:
+                found.add(name)
+        elif active and (m := re.match(r"\s*[0-9a-f]+:\s+(\S+)\s*(.*)", line)):
+            op, operands = m.groups()
+            total += 1
+            stack += "(%rsp" in operands
+            moves += op == "movq" and "(" not in operands and "$" not in operands
+            lea += op == "leaq"
+    if found != names:
+        raise ValueError(f"{binary} missing row symbols {sorted(names - found)}")
+    print(binary.name, "instructions", total, "stack refs", stack, "register movq", moves, "leaq", lea)
+
+
+def rows(cpu, root, previous, stats):
     native = cpu == platform.machine()
     runner = [] if native else ["qemu-" + cpu]
     labels = ["fiat", "clang"] + (["optimized"] if native else [])
     if previous:
         labels.insert(1, "previous")
+    if stats and cpu == "x86_64":
+        for label in labels:
+            row_stats(root / (label + "row"))
     frames = [sp.check_output([*runner, root / (k + "row")], timeout=60) for k in labels]
     if not frames[0] or len(set(frames)) != 1:
         raise ValueError(f"{cpu} row frame mismatch")
@@ -138,14 +166,15 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("--simd", action="store_true", help="enable explicit SIMD and check row matching")
     parser.add_argument("--previous", type=Path, help="check and time another llvm-object on the same row inputs")
+    parser.add_argument("--row-stats", action="store_true", help="count x86-64 row instructions with llvm-objdump")
     parser.add_argument("--cross", type=Path)
     parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)
     opts = parser.parse_args()
-    if opts.previous and not opts.simd:
-        parser.error("--previous requires --simd")
+    if (opts.previous or opts.row_stats) and not opts.simd:
+        parser.error("--previous and --row-stats require --simd")
     for cpu in opts.cpus:
         with tempfile.TemporaryDirectory() as tmp:
             build(opts, cpu, Path(tmp))
             check(cpu, Path(tmp))
             if opts.simd:
-                rows(cpu, Path(tmp), opts.previous)
+                rows(cpu, Path(tmp), opts.previous, opts.row_stats)

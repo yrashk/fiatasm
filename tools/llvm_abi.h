@@ -107,6 +107,11 @@ void incoming(Function &f) {
       mov(ret, args[k++]);
       stack(args[k++], highLane.lookup(&arg), true);
     } else {
+      // A full-width scalar already has the representation its home needs.
+      if (k < args.size() && width(arg.getType()) == 64) {
+        home(&arg, args[k++], true);
+        continue;
+      }
       if (k < args.size())
         mov(ret, args[k++]);
       else {

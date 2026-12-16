@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R59 prefetch cleanup](docs/LLVM.md#discard-private-prefetch-inputs) (#150) removes dead address chains and sends full-width arguments and select results directly to their assigned locations. The three x86-64 Zstandard row matchers [shrank from 1946 to 1811 instructions](benchmarks/meaning/README.md#r59-prefetch-inputs-and-register-transfers). Clang emits 1199.
+
 [R58 mask allocation](docs/LLVM.md#allocate-registers-across-byte-masks) (#150) keeps scalar values in registers across inline masks and non-emitting intrinsics. The [Zstandard profile](benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks) shows fewer stack references and 60 reused broadcasts across 105 x86-64 mask sites. Runtime improvements vary by row width.
 
 [R57 SIMD byte masks](docs/LLVM.md#lower-simd-byte-masks) (#150) raises Zstandard 1.5.7 coverage with the original R55 flags to 84 of 84 objects. [The benchmark](benchmarks/meaning/README.md#r57-simd-byte-masks) also forces 16-, 32- and 64-byte row matching and compares the compressed frames with Clang. General SIMD operations remain unsupported.

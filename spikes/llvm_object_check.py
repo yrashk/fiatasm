@@ -1508,6 +1508,35 @@ done:
 """
 
 
+def prefetch_check(header, root):
+    # Two hints share a private chain. The index also feeds the return.
+    prefix = """declare void @llvm.prefetch.p0(ptr, i32, i32, i32)
+define i64 @probe(ptr %base, i64 %x) {
+  %i = add i64 %x, 7
+"""
+    hints = """  %p = load ptr, ptr %base, align 8
+  %twice = add i64 %i, %i
+  %q = getelementptr i8, ptr %p, i64 %twice
+  %r = getelementptr i8, ptr %q, i64 64
+  call void @llvm.prefetch.p0(ptr %q, i32 0, i32 1, i32 1)
+  call void @llvm.prefetch.p0(ptr %r, i32 0, i32 1, i32 1)
+"""
+    objects = []
+    for j, body in enumerate(["", hints, hints.replace("load ptr", "load volatile ptr"),
+                              hints.replace("load ptr, ptr %base", "load atomic ptr, ptr %base monotonic")]):
+        bc, obj = root / "hint.bc", root / f"hint{j}.o"
+        ir = header + prefix + body + "  ret i64 %i\n}\n"
+        sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
+        result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
+                        capture_output=True, text=True)
+        if j < 2:
+            assert result.returncode == 0, result.stderr
+            objects.append(obj.read_bytes())
+        else:
+            assert result.returncode == 1 and not obj.exists(), result.stderr
+    assert objects[0] == objects[1], "dead prefetch computation survived"
+
+
 def transfer_check(header, root):
     bc = root / "transfer.bc"
     for i, ir in enumerate([
@@ -1597,6 +1626,7 @@ def check(cpu, root):
     # Use the same target data layout as Clang.
     meta = sp.check_output([*cc, "-S", "-emit-llvm", "-xc", "-", "-o", "-"], input="", text=True)
     header = "".join(s + "\n" for s in meta.splitlines() if s.startswith("target "))
+    prefetch_check(header, root)
     transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.
     sp.run(["llvm-as", "-o", root / "feedback.bc"], input=header + FEEDBACK, text=True, check=True)

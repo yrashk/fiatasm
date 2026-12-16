@@ -240,8 +240,8 @@ It reads the allocated pointer and byte registers directly and writes the
 scalar mask to its assigned destination. A spilled operand still uses
 a reserved scratch register. Ordinary ABI calls retain their clobbers.
 The allocator and emitter share a list of LLVM intrinsics that produce
-no code, including prefetch, assume and lifetime declarations. These
-instructions stay in the IR for memory analysis.
+no code. Assume and lifetime declarations stay in the IR for memory
+analysis.
 
 The generator inspects both halves of the comparison's symbolic output
 state. It rejects a candidate that changes registers outside its
@@ -259,6 +259,22 @@ boundary or a non-mask call that can emit code clears the recorded value.
 The `SIMD masks` and `reused broadcasts` diagnostics count static sites.
 The [R58 profile](../benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks)
 compares these counts and native runtime with R57.
+
+### Discard private prefetch inputs
+
+The object writer drops direct, unbundled `llvm.prefetch` calls before
+loop analysis. As each operand loses its last use, the writer can also
+discard a simple load, address calculation, binary operation, cast,
+integer comparison, select or freeze. The walk stops at any other
+producer. An ordered load still reaches the ordinary rejection path.
+A shared value survives as long as any remaining instruction reads it.
+
+A 64-bit scalar arriving in an argument register already has the required
+representation. The prologue moves it directly to its assigned location.
+Narrow arguments still go through extension. Each arm of a scalar select
+can write its result register directly. A spilled result still uses a
+temporary. The [R59 measurements](../benchmarks/meaning/README.md#r59-prefetch-inputs-and-register-transfers)
+separate these changes from prefetch cleanup.
 
 ### Generate and check mask recipes
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Discard private prefetch inputs](docs/LLVM.md#discard-private-prefetch-inputs) (#150). The backend already skipped the hint, but address calculations still consumed registers. Walk backward from omitted hints before allocation and stop at shared values and unrecognized effects. This removed 49 LEAs in three Zstandard matchers. Revisit when a target starts emitting prefetch instructions.
+
 - 2026-12-15. [Allocate across inline masks](docs/LLVM.md#allocate-registers-across-byte-masks) (#150). The register allocator treated internal markers and even omitted prefetch hints as external calls. Use the comparison meaning and the surrounding sequence's register effects to reserve vector scratch space. Cache the broadcast only within a block and clear it across other emitted calls. Keep lifetime markers visible to memory analysis. Revisit cross-block reuse when vector liveness can cover joins.
 
 - 2026-12-15. [Trace each result bit to a byte comparison](docs/LLVM.md#lower-simd-byte-masks) (#150). Clang packs equality predicates through shuffles on x86-64 and interleaved loads and shifts on AArch64. A bit map lets one check cover both layouts and reject permutations. Emit a register-local sequence at each original load, reserving scratch registers through the existing call barrier. Revisit that conservative reservation if profiling finds costly spills around masks.
