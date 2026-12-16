@@ -810,6 +810,45 @@ exit:
   ret i64 %out
 }
 """
+# Matching and mismatching streams can start at unrelated addresses.
+# The first mismatch exits before either pointer advances. The bound
+# exit needs the updated secondary pointer even when its copy coalesces.
+STREAMS = ""
+for name, step, stride in (
+    ("forwards", 1, 1), ("backwards", -1, -1), ("skewstream", 1, 2), ("middleexit", 1, 1)
+):
+    target, extra = "back", ""
+    if name == "middleexit":
+        target, extra = "mid", """mid:
+  %stop = icmp eq i8 %l, 127
+  br i1 %stop, label %miss, label %back
+"""
+    STREAMS += f"""
+define ptr @{name}(ptr %a, ptr %b, ptr %end) {{
+entry:
+  %empty = icmp eq ptr %a, %end
+  br i1 %empty, label %done, label %head
+head:
+  %x = phi ptr [%a,%entry], [%xn,%back]
+  %y = phi ptr [%b,%entry], [%yn,%back]
+  %l = load i8, ptr %x
+  %r = load i8, ptr %y
+  %eq = icmp eq i8 %l, %r
+  br i1 %eq, label %{target}, label %miss
+{extra}miss:
+  ret ptr %x
+back:
+  %xn = getelementptr i8, ptr %x, i64 {step}
+  %yn = getelementptr i8, ptr %y, i64 {stride}
+  %again = icmp ne ptr %xn, %end
+  br i1 %again, label %head, label %done
+done:
+  %out = phi ptr [%b,%entry], [%yn,%back]
+  ret ptr %out
+}}
+"""
+IR += STREAMS
+
 # Both output phis escape. An exposed intermediate and a loop with
 # too many live arguments must retain their original schedules.
 for name, op, lanes in [
@@ -1031,6 +1070,8 @@ DRIVER = DRIVER.replace(
     "int main(void) {",
     """
 typedef unsigned char B;
+extern B *middleexit(B*,B*,B*);
+extern B *forwards(B*,B*,B*), *backwards(B*,B*,B*), *skewstream(B*,B*,B*);
 extern U safe2(B*,B*),safe4(B*,B*),safe7(B*,B*),safe8(B*,B*);
 extern U bounded(B*,B*), writes(B*,B*), scanloop(B*,B*), scanptr(B*,B*);
 extern U localbuf(B*), proved(B*,B*), dynamic(B*,B*,U), shorter(B*,B*);
@@ -1046,6 +1087,25 @@ int main(void) {
 #endif
   if(invoke(protect,(long)(pages+65536),65536,0))return 30;
   B *p=pages, *q=pages+128;
+  for (int n=0;n<=32;n++) {
+    B *edge=pages+65536-n;
+    for (int j=0;j<=n;j++) {
+      for (int k=0;k<n;k++) edge[k]=q[k]=k+1;
+      if (j<n) q[j]^=1;
+      if (forwards(edge,q,edge+n)!=(j<n?edge+j:q+n) ||
+          forwards(q,edge,q+n)!=(j<n?q+j:edge+n) ||
+          forwards(edge,edge,edge+n)!=edge+n) return 102;
+      if (n && backwards(edge+n-1,q+n-1,edge-1)!=(j<n?edge+j:q-1)) return 103;
+      for (int k=0;k<n;k++) q[2*k]=k+1;
+      if (j<n) q[2*j]^=1;
+      if (skewstream(edge,q,edge+n)!=(j<n?edge+j:q+2*n)) return 104;
+    }
+    if (n) {
+      for (int k=0;k<n;k++) q[k]=edge[k];
+      edge[n-1]=q[n-1]=127;
+      if (middleexit(q,edge,q+n+1)!=q+n-1) return 105;
+    }
+  }
   for(int j=0;j<18;j++)p[j]=j+1;
   if(addresses(p+9)!=351)return 44;
   if(loads(p+0,p+1,p+2,p+3,p+4,p+5,p+6,p+7,p+8,p+9,p+10,p+11,p+12,p+13,p+14,p+15,p+16,p+17)!=341)return 45;
@@ -1168,6 +1228,13 @@ def check(cpu, root):
     # The mixed q/t graph in feedback fits the larger register files.
     blocks, skips = (7, 2) if cpu == "x86_64" else (8, 1)
     assert f" {blocks} coupled blocks, {skips} pressure skips," in sample.stderr, sample.stderr
+    sp.run(["llvm-as", "-o", root / "streams.bc"], input=header + STREAMS, text=True, check=True)
+    sample = sp.run(
+        ["build/llvm-object", "tools/llvm_covers.json", root / "streams.bc", root / "streams.o"],
+        stderr=sp.PIPE, text=True, check=True,
+    )
+    expected = 0 if cpu == "riscv64" else 3
+    assert f" {expected} shared streams," in sample.stderr, sample.stderr
     for legal, body in [(False, "define double @fp(double %x) { ret double %x }"), (True, IR)]:
         sp.run(["llvm-as", "-o", root / "probe.bc"], input=header + body, text=True, check=True)
         obj = root / ("probe.o" if legal else "bad.o")

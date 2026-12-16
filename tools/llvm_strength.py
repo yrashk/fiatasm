@@ -134,6 +134,23 @@ def residual():
     raise ValueError("no residual")
 
 
+def stream_forms(expr):
+    # Find a two-register representation preserved by one translation.
+    # The memory operand itself must decode the second pointer.
+    x, y = dag.X, dag.Y
+    step = z3.BitVec("advance", 64)
+    for encode in ALU:
+        delta = dag.apply(expr[encode], y, x)
+        for decode in ALU:
+            address = dag.apply(expr[decode], delta, x)
+            moved = dag.apply(expr[decode], delta, x + step)
+            if prove(z3.Or(address != y, moved != y + step, address != x + delta)):
+                print(f"static constexpr unsigned streamEncode = {ALU[encode]};")
+                print(f"static constexpr unsigned streamDecode = {ALU[decode]};")
+                return
+    raise ValueError("no synchronized address representation")
+
+
 def recurrence(expr):
     # Find a state update that commutes with the byte-address map.
     # Reduce polynomial candidates in the bitvector ring before bit-blasting.
@@ -672,6 +689,7 @@ def generate():
     home_costs(expr)
     scan_forms()
     loop_forms(expr)
+    stream_forms(expr)
     memory_forms(expr)
     resident_forms()
     local_forms()

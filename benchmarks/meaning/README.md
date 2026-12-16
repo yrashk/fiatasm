@@ -3001,3 +3001,92 @@ The following ratios measure the emulator only.
 |---|---:|---:|---:|
 | AArch64 | 1.402× | 1.216× | 1.814× |
 | RV64 | 0.928× | 2.113× | 5.047× |
+
+## R51 synchronized pointer advances
+
+Run the [R45 commands](#r45-scalar-code-generation-and-bzip2) with
+R50 (`92bf13d`) as `--previous build/llvm-object50`. The
+[stream analysis](../../docs/LLVM.md#share-synchronized-pointer-advances)
+found 32 pairs in LZ4 on each of x86-64 and AArch64. It found none
+in zlib or bzip2. RV64 keeps both pointers. AArch64 and RV64 also
+reuse registers for short pointer advances outside these pairs.
+
+### What changed in the scan
+
+Trace one round trip of the static x86-64 driver with
+`qemu-x86_64 -d exec,nochain`, filtering to the address range of
+`LZ4_compress_fast_extState` from `nm -S`. Map the executed blocks to
+`objdump -d` and take the interval from the destination of the most
+frequently taken backward branch through the branch itself.
+
+R50 loaded from `(%r9)` and advanced both registers by eight. R51
+loaded from `(%r9,%r8,1)` and advanced only `%r8`. The trace recorded
+11,696 comparisons and 8,156 advances in both builds. Estimated
+instructions in that interval fell from 67,712 to 59,556 (12%).
+Both had 19,852 branches and 8,156 stack accesses. This interval
+excludes entry and exit work. The x86-64 LZ4 text grew by 80 bytes.
+All eleven x86-64 zlib library objects were byte-identical to R50.
+
+`make llvm-object-check` also exercises lengths 0 through 32, every
+first mismatch, identical pointers, backward steps, unequal strides
+and a third block that stops on a sentinel. The sentinel sits just
+before a protected page so reading the next byte would fault.
+
+### Batch compilation and cross checks
+
+Median milliseconds for the 14 LZ4 and zlib modules from scalar
+bitcode to ELF, excluding the C frontend and linker. The repeat
+alternated the two backends for 11 trials. Bzip2 used seven modules.
+Clang ran once per module on the same bitcode with LLVM passes
+disabled. Its total includes 14 process starts.
+
+| Target | Standard R50 / R51 | Repeat R50 / R51 | Clang total | bzip2 R51 |
+|---|---:|---:|---:|---:|
+| x86-64 | 57.0 / 57.1 | 53.9 / 59.0 | 1,699 | 36.9 |
+| AArch64 | 54.8 / 58.1 | 50.1 / 59.1 | 1,768 | 45.2 |
+| RV64 | 62.7 / 60.6 | 62.1 / 71.3 | 1,853 | 38.8 |
+
+The repeat was slower on all targets. Both sets of R51 medians
+stayed below 100 ms. Combined LZ4 and zlib text fell by 1,572 bytes
+on AArch64 and 1,820 on RV64. Upstream examples, stream comparisons
+and round trips passed. Native bzip2 sample2 took 43,805 µs against
+Clang's 30,002 µs. These cross-target ratios measure QEMU only.
+
+| QEMU target | LZ4 / Clang | zlib level 6 / Clang | bzip2 / Clang |
+|---|---:|---:|---:|
+| AArch64 | 1.346× | 1.186× | 1.827× |
+| RV64 | 1.085× | 1.456× | 3.333× |
+
+### Native x86-64 timings
+
+Medians in µs on one pinned CPU. The first two rows use nine
+alternating runs of 256 round trips. The next two use 12 runs of
+2,048 trips with zlib level 0. Only the zlib compression level
+changed for this second driver. Adler-32 uses 11 runs of the
+[isolated driver](#rejected-schedule-for-adler-32).
+
+| Operation | R50 | R51 | Clang -O2 | R51 / Clang |
+|---|---:|---:|---:|---:|
+| LZ4 round trip | 56.527 | 50.477 | 44.047 | 1.146× |
+| zlib level 6 round trip | 1,341.543 | 1,351.648 | 1,217.516 | 1.110× |
+| LZ4 round trip, longer run | 52.802 | 51.665 | 42.979 | 1.202× |
+| zlib level 0 round trip | 78.916 | 79.980 | 99.648 | 0.803× |
+| Adler-32 | 16.951 | 17.001 | 29.251 | 0.581× |
+
+For individual phases run `codec.c` with `256 --phases` in all six
+orders twice. Repeat with `4096 --phases` and limit the timed loop
+in `main` to LZ4 (z = 0). Times are µs per operation.
+
+| Operation | R50 | R51 | Clang -O2 |
+|---|---:|---:|---:|
+| LZ4 compress | 40.008 | 36.857 | 33.496 |
+| LZ4 decompress | 14.652 | 13.355 | 11.258 |
+| zlib level 6 compress | 1,476.203 | 1,628.392 | 1,442.939 |
+| zlib decompress | 68.156 | 85.586 | 83.040 |
+| LZ4 compress, longer run | 36.560 | 37.131 | 32.205 |
+| LZ4 decompress, longer run | 10.205 | 10.559 | 8.897 |
+
+The direction reversed for both LZ4 phases in the longer run.
+Even the identical zlib objects produced widely different timings.
+The instruction saving is visible in the scan, but these measurements
+do not establish a repeatable native speedup.

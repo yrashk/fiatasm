@@ -127,7 +127,98 @@ struct Emitter : Native {
     unsigned id;
   };
   SmallVector<Stub, 16> stubs;
+  // Change only the physical representation. The original GEPs and
+  // phis still describe pointer provenance, exit values and liveness.
+  struct Stream {
+    BasicBlock *header, *latch;
+    int base, delta;
+    bool escapes;
+  };
+  DenseMap<V, Stream> streams;
+  unsigned sharedStreams = 0;
+
+  void planStreams() {
+    streams.clear();
+    if (r || loops.info.empty() || dl.getIndexSizeInBits(0) != 64)
+      return;
+    for (auto *loop : loops.info.getLoopsInPreorder()) {
+      auto *head = loop->getHeader(), *back = loop->getLoopLatch();
+      // A matched register must stay live through every intervening
+      // block. Coalesced phi/update pairs guarantee this on the backedge.
+      if (loop->getNumBlocks() > 6 || !loop->isInnermost() || !back ||
+          head == back || !loop->getLoopPredecessor() ||
+          head->getTerminator()->getNumSuccessors() > 2 ||
+          back->getTerminator()->getNumSuccessors() != 2)
+        continue;
+      struct Cursor {
+        PHINode *ptr;
+        GetElementPtrInst *next;
+        int reg;
+        uint64_t stride;
+      };
+      SmallVector<Cursor, 4> cursors;
+      for (auto &p : head->phis()) {
+        if (p.getNumIncomingValues() != 2)
+          continue;
+        auto *g = dyn_cast<GetElementPtrInst>(p.getIncomingValueForBlock(back));
+        int reg = dest(&p, -1);
+        APInt offset(64, 0);
+        if (reg < 0 || !g || g->getParent() != back ||
+            g->getPointerOperand() != &p ||
+            g->getPointerAddressSpace() || !g->hasAllConstantIndices() ||
+            !g->accumulateConstantOffset(dl, offset) || offset.isZero() ||
+            dest(g, -1) != reg)
+          continue;
+        cursors.push_back({&p, g, reg, offset.getZExtValue()});
+      }
+      for (auto [p, next, reg, step] : cursors) {
+        if (!p->hasNUses(2))
+          continue;
+        auto *l = dyn_cast<LoadInst>(*p->user_begin());
+        if (!l)
+          l = dyn_cast<LoadInst>(*std::next(p->user_begin()));
+        if (!l || l->getParent() != head || !l->isSimple() ||
+            (fold(l) && !combinedLoads.contains(l) && !cmpLoad(l)))
+          continue;
+        // No observer on the early exit. The normal exit may copy
+        // the updated pointer into one or more successor phis.
+        if (!llvm::all_of(next->uses(), [&](Use &use) {
+              auto *phi = dyn_cast<PHINode>(use.getUser());
+              return phi && (phi == p || !loop->contains(phi)) &&
+                     phi->getIncomingBlock(use) == back;
+            }))
+          continue;
+        auto *base = llvm::find_if(cursors, [&](const Cursor &c) {
+          return c.reg != reg && c.stride == step;
+        });
+        if (base == cursors.end())
+          continue;
+        Stream s{head, back, base->reg, reg, !next->hasOneUse()};
+        for (V key : {V(head), V(back), V(p), V(next)})
+          streams[key] = s;
+        ++sharedStreams;
+        break;
+      }
+    }
+  }
+  bool streamEdge(BasicBlock *from, BasicBlock *to, bool enter, bool emit) {
+    if (streams.empty())
+      return false;
+    auto it = streams.find(enter ? to : from);
+    if (it == streams.end())
+      return false;
+    auto &s = it->second;
+    if (enter ? (to != s.header || from == s.latch)
+              : (from != s.latch || to == s.header || !s.escapes))
+      return false;
+    if (emit)
+      require(alu(enter ? streamEncode : streamDecode, s.delta, s.delta, s.base),
+              "missing pointer stream form");
+    return true;
+  }
   bool copiesNeeded(BasicBlock *from, BasicBlock *to) {
+    if (streamEdge(from, to, true, false) || streamEdge(from, to, false, false))
+      return true;
     for (auto &p : to->phis()) {
       auto it = slot.find(p.getIncomingValueForBlock(from));
       if (it == slot.end() || it->second != location(&p))
@@ -180,9 +271,14 @@ struct Emitter : Native {
       }
     if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
       APInt off(64, 0);
-      return x && (plainScaled(*g) || (g->hasAllConstantIndices() &&
-                                       g->accumulateConstantOffset(dl, off) &&
-                                       off.isSignedIntN(32)));
+      if (x && plainScaled(*g))
+        return true;
+      // The short immediate forms on AArch64 and RV64 also read the
+      // old cursor before overwriting it. RV64 can coalesce the update
+      // even though it has no base-plus-index memory form.
+      return (x || isa<PHINode>(g->getPointerOperand())) &&
+             g->hasAllConstantIndices() && g->accumulateConstantOffset(dl, off) &&
+             off.isSignedIntN(x ? 32 : 12);
     }
     return isa<LoadInst, TruncInst, ZExtInst, SExtInst, PtrToIntInst,
                IntToPtrInst, FreezeInst>(i);
@@ -672,6 +768,9 @@ struct Emitter : Native {
     }
     int base = read(ptr, args[0]);
     int index = mode.index ? indexReg(mode.index, a ? tmp : ret) : -1;
+    if (!streams.empty())
+      if (auto it = streams.find(ptr); it != streams.end())
+        index = it->second.base;
     if (a && index >= 0) {
       unsigned size = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : 3;
       require(!mode.disp && (!mode.scale || unsigned(mode.scale) == size) &&
@@ -873,6 +972,7 @@ struct Emitter : Native {
       compare(invert ? CmpInst::ICMP_EQ : CmpInst::ICMP_NE, value, nullptr, id);
   }
   void edge(BasicBlock *from, BasicBlock *to, bool fall = false) {
+    streamEdge(from, to, false, true);
     // Parallel copy. A destination is safe as soon as no pending copy
     // reads its old value. Break cycles with the reserved temporary.
     struct Copy {
@@ -918,6 +1018,7 @@ struct Emitter : Native {
       *it = pending.back();
       pending.pop_back();
     }
+    streamEdge(from, to, true, true);
     // Fill after the preheader's parallel copy. All header phis write
     // registers, so they cannot overwrite this stack home.
     if (auto it = fill.find(from); it != fill.end())
@@ -1076,7 +1177,8 @@ struct Emitter : Native {
     auto v = [&](int k) { return i.getOperand(k); };
     unsigned w = i.getType()->isVoidTy() ? 0 : width(i.getType());
     auto *bb = i.getParent();
-    if (isa<PHINode>(i) || paired.contains(&i) || fold(&i))
+    if (isa<PHINode>(i) || paired.contains(&i) || fold(&i) ||
+        (isa<GetElementPtrInst>(i) && streams.contains(&i)))
       return;
     int out = ret;
     if (isa<BinaryOperator>(i)) {
@@ -2600,6 +2702,7 @@ struct Emitter : Native {
     }
 
     allocate(f, bytes, count);
+    planStreams();
     for (auto &bb : f)
       for (auto &i : bb)
         if (!i.getType()->isVoidTy()) {
@@ -2657,7 +2760,7 @@ struct Emitter : Native {
         for (auto p : it->second)
           slot[p.value] = -1 - p.regIndex;
       cached = resident.lookup(&bb);
-      if (!cached && dl.getIndexSizeInBits(0) == 64 &&
+      if (!cached && !streams.contains(&bb) && dl.getIndexSizeInBits(0) == 64 &&
           (&bb == &f.getEntryBlock() ||
            (loop && loop->isInnermost() && loop->getHeader() == &bb)))
         scan(&bb);
@@ -2784,7 +2887,8 @@ int main(int argc, char **argv) try {
         << " reductions, " << e.addresses << " simplified indices, " << e.copies
         << " inline copies, " << e.loops.hoists << " hoists, " << e.loops.recurs
         << " recurrences, " << e.loops.pairs << " feedback pairs, "
-        << e.loops.coupled << " coupled blocks, " << e.loops.congested
+        << e.sharedStreams << " shared streams, " << e.loops.coupled
+        << " coupled blocks, " << e.loops.congested
         << " pressure skips, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "

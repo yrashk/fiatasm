@@ -416,6 +416,42 @@ The [codec traces](../benchmarks/meaning/README.md#r46-loop-residency)
 show how to distinguish a shorter dependency chain from a drop in
 total instructions.
 
+### Share synchronized pointer advances
+
+Consider a scan that reads two pointers, exits on mismatch and advances
+both by the same number of bytes on a match. On x86-64 and AArch64
+one indexed load can address the second stream with the first pointer
+and a constant register. Only the first pointer needs an update.
+
+`tools/llvm_strength.py` searches pairs of binary operations from the
+LLVM meanings for an encoding D and a decoder A. For arbitrary 64-bit
+addresses x, y and byte step s, Z3 checks all three equalities modulo
+2^64 with d = D(y, x).
+
+- A(d, x) = y
+- A(d, x + s) = y + s
+- A(d, x) = x + d, the effective address of the indexed load
+
+The generated operations are subtraction and addition. The second
+equality establishes the step for any number of iterations. This proof
+covers address arithmetic. It does not prove the register allocator
+or justify reading a byte across an exit.
+
+After allocation, `planStreams` looks for one pair in each innermost
+loop of two to six blocks with one predecessor outside the loop and
+one latch. Each header phi must share a register with its constant
+address update in the latch. The two registers must differ. The second
+pointer may feed only its update and a simple header load that the
+emitter can index. The updated value can also feed exit phis on the
+latch edge.
+
+The emitter computes the difference after the entry copies, leaves
+both reads in place and restores the second address before any exit
+copies that need it. An earlier exit cannot observe the difference.
+The IR keeps its original pointers. Unequal strides and spills retain
+independent updates. RV64 can reuse the input register for a short
+immediate advance but lacks the indexed load used here.
+
 ### Combine interacting loop recurrences
 
 The compiler discovers a decomposition from the loop's actual SSA

@@ -32,6 +32,8 @@ static constexpr LatchPlan latchPlans[] = {
   {CmpInst::ICMP_NE, Instruction::Add, 0, 64},
   {CmpInst::ICMP_NE, Instruction::Sub, 1, 64},
 };
+static constexpr unsigned streamEncode = 1;
+static constexpr unsigned streamDecode = 0;
 static constexpr MemoryRule memoryRules[] = {
   {"add", 0, 0},
   {"add", 1, 0},
