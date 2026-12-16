@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Share the homes of forwarded dispatch state](docs/LLVM.md#share-dispatch-loop-state) (#150). SQLite and Clang both use a single main opcode jump. Duplicating Fiat's dispatch reduced simulated indirect misses but increased simulated instruction misses. Native results did not justify the extra code. Reconsider duplication if hardware profiles show a repeatable gain over shared homes alone.
+
 - 2026-12-16. [Reconcile spill registers on individual edges](docs/LLVM.md#split-spills-at-hot-joins) (#150). A common free register across every predecessor limited R70 to 35 carries on SQLite. Charge for each repair even on untrained paths. This kept 58 carries and reduced the number of edge loads from 104 to 76 in the R71 comparison. Revisit this policy if the extra branches cost more than the saved reads.
 
 - 2026-12-16. [Keep the stack home valid across hot joins](docs/LLVM.md#split-spills-at-hot-joins) (#150). Charge a fill on every incoming block, including cold paths. This avoids new edge stubs and leaves other exits unchanged. Revisit edge-specific fills if profiles show that missing common registers account for substantial reload traffic.

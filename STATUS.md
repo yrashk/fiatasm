@@ -102,6 +102,13 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R72 dispatch state sharing](docs/LLVM.md#share-dispatch-loop-state) (#150)
+eliminated repeated transfers of four unchanged fields in SQLite.
+The [opcode measurements](benchmarks/meaning/README.md#r72-sqlite-dispatch)
+show 6.8% fewer interpreter instructions and about 3% lower median
+paired runtime than R71. Native SQLite still took 1.38–1.39× profiled
+Clang's time.
+
 [R71 edge repairs](docs/LLVM.md#split-spills-at-hot-joins) (#150)
 allow each predecessor to supply its own register or reload on the
 incoming edge. [Profiled SQLite](benchmarks/meaning/README.md#r71-edge-repairs)

@@ -1341,6 +1341,27 @@ The compiler reports `join splits`, `join reloads`, `edge moves` and
 `edge loads`. Tests run both arms of a diamond with a call or a divide
 on one side.
 
+## Share dispatch loop state
+
+A large switch can carry several fields through one shared loop tail.
+For example, an opcode may change the program counter and leave every
+other field alone. If the header PHI lives on the stack and the latch
+PHI lives in a register, the unchanged field still takes a load on the
+way into the latch and a store on the way out.
+
+The allocator looks at hot profiled switch headers with at least eight
+cases. A latch PHI must forward the header value on at least one input,
+feed only that header PHI and have a movable register assignment. The
+latch must branch directly back to the header. If the old header value
+is live within the latch, the allocator keeps the two locations separate.
+
+Otherwise it extends the header's spill interval through the latch
+before coloring stack slots. Both PHIs then use the final stack offset.
+The parallel copy pass skips unchanged fields and still resolves cycles
+when several fields change together. The compiler reports the number
+of shared locations as `dispatch homes`. The object test runs a
+32-way switch with a call in every arm and a default exit.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -131,6 +131,7 @@ struct Emitter : Native {
   struct Repair { int src, dst, offset; };
   DenseMap<Arc, SmallVector<Repair, 2>> repairs;
   DenseMap<Arc, unsigned> edgeHeat;
+  unsigned dispatchHomes = 0;
   unsigned edgeLoads = 0, edgeMoves = 0;
   unsigned carried = 0, joins = 0, joinReloads = 0;
   DenseMap<V, int> early;
@@ -2619,6 +2620,36 @@ struct Emitter : Native {
         std::erase_if(spills, [&](auto *iv) { return slot.contains(iv->val); });
       localSpills += recovered;
     }
+    // A dispatch loop often forwards most of its state unchanged.
+    // If the loop header spilled, keep its single-use latch phi in
+    // the same home. Parallel copies then skip unchanged inputs.
+    SmallVector<std::pair<V, V>, 8> forwarded;
+    if (!heat.empty())
+      for (auto *iv : spills) {
+        auto *p = dyn_cast<PHINode>(iv->val);
+        if (!p || heat.lookup(p->getParent()) <= 1)
+          continue;
+        auto *sw = dyn_cast<SwitchInst>(p->getParent()->getTerminator());
+        if (!sw || sw->getNumCases() < 8)
+          continue;
+        auto *back = mate.lookup(p);
+        auto *q = back ? dyn_cast<PHINode>(back->val) : nullptr;
+        if (!q || back->pinned || !slot.contains(q) || !q->hasOneUse() ||
+            *q->user_begin() != p || q->getParent()->getSingleSuccessor() != p->getParent() ||
+            !llvm::is_contained(q->incoming_values(), p))
+          continue;
+        // The previous iteration must be dead after the incoming
+        // parallel copy. Reserve the home until the backedge.
+        int start = pos[q->getParent()];
+        int end = pos[q->getParent()->getTerminator()];
+        if (llvm::any_of(iv->live, [&](auto seg) {
+              return seg.start <= end && seg.end >= start;
+            }))
+          continue;
+        iv->live.push_back({start, end});
+        forwarded.push_back({q, p});
+        ++dispatchHomes;
+      }
     // Color spill slots separately, using conservative interval hulls.
     SmallVector<std::pair<int, Range *>> ordered;
     for (auto *iv : spills) {
@@ -2658,6 +2689,8 @@ struct Emitter : Native {
         n = offsets[(n - bytes) / 8];
       }
     }
+    for (auto [q, p] : forwarded)
+      slot[q] = location(p);
     // Split an invariant's stack live range at an innermost preheader.
     // Its original stack home remains canonical on every exit. Require a
     // free register through entry, all calls, fixed operands and backedges.
@@ -3878,7 +3911,7 @@ int main(int argc, char **argv) try {
         << e.clears << " clears, " << e.products << " short products, "
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
-        << e.joins << " join splits, " << e.joinReloads
+        << e.dispatchHomes << " dispatch homes, " << e.joins << " join splits, " << e.joinReloads
         << " join reloads, " << e.edgeMoves << " edge moves, "
         << e.edgeLoads << " edge loads, " << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps

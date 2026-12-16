@@ -4399,3 +4399,116 @@ All repeated objects matched their respective reference bytes. Ordinary
 objects also matched R70. The skewed branch weights from the R70 test
 exercised edge reloads on all three targets and a register move on
 x86-64. All six ordinary and skewed runs matched the SQL output.
+
+## R72 SQLite dispatch
+
+Use the R69 training procedure and save R71 from `bad9587` as the
+baseline. Both the profiled Fiat and Clang x86-64 binaries have one
+main 185-entry opcode table in sqlite3VdbeExec. Clang's four other
+indirect jumps use separate, smaller tables. Fiat loads a signed
+32-bit relative offset, adds the table base and jumps. Clang jumps
+through an absolute 64-bit table in this static build.
+
+Callgrind 3.24 counted 330,258 executions and 324,333 simulated
+mispredictions at the main jump in all three binaries. The simple
+predictor model cannot establish a hardware misprediction rate.
+These are exclusive interpreter counts from one database, including
+recursive invocations. We used `--dump-instr=yes --collect-jumps=yes`,
+cache and branch simulation and the R69 cache configuration.
+
+| Interpreter metric | R71 | R72 | Clang |
+|---|---:|---:|---:|
+| Symbol bytes including inline tables | 87,790 | 84,128 | 45,774 |
+| Instructions | 31,530,796 | 29,394,756 | 16,884,531 |
+| Data reads | 10,244,122 | 9,232,276 | 5,681,392 |
+| Data writes | 5,289,336 | 4,273,394 | 2,285,702 |
+| Simulated conditional misses | 43,882 | 54,087 | 35,518 |
+| Simulated L1 instruction misses | 34,625 | 3,861 | 9,793 |
+
+Four latch PHIs now share their corresponding header stack slots.
+In the common case the handler leaves the field alone. This avoids a
+load into a temporary register followed by a store back to the same
+slot. The whole module shrank from 1,511,939 to 1,508,275 text bytes.
+
+### Opcode paths
+
+For a static executable, get the symbol address and size from
+`nm -S`. Find the main indirect jump and table with
+`objdump -d --disassemble=sqlite3VdbeExec`. This example uses the
+addresses of the measured R72 executable. Use the actual addresses
+from each link. The final argument is 4 for the relative table and
+8 for Clang's absolute table.
+
+```sh
+c++ -O3 -std=c++17 benchmarks/meaning/sqlite_dispatch.cpp -o build/sqlite-dispatch
+valgrind --tool=lackey --trace-mem=yes --log-fd=2 ./standalone 1 2>&1 >sql.out |
+  build/sqlite-dispatch 287f30 148a0 288304 288306 4 | sort -rn
+```
+
+The columns are visits, opcode number, executed instructions and
+distinct instruction bytes. The filter attributes interpreter PCs
+between successive dispatches to the last selected opcode. Bytes
+include shared tails and can overlap between rows. Calls outside the
+symbol contribute no bytes. Re-entry before the next dispatch can
+include interpreter setup. Lackey and Callgrind ran separately.
+Lackey counted 330,299 table reads per executable. The interpreter
+touched 23,942 distinct instruction bytes in R71, 22,879 in R72 and
+13,139 in Clang.
+
+| Opcode | Visits | R71 bytes | R72 bytes | Clang bytes |
+|---|---:|---:|---:|---:|
+| Column | 43,445 | 1,504 | 1,474 | 824 |
+| AggStep1 | 34,587 | 397 | 347 | 246 |
+| Next | 26,496 | 336 | 313 | 206 |
+| Rowid | 23,132 | 286 | 256 | 178 |
+| MakeRecord | 13,058 | 1,439 | 1,394 | 870 |
+| Function | 12,329 | 468 | 423 | 232 |
+| Variable | 12,288 | 274 | 234 | 167 |
+| SorterNext | 8,207 | 629 | 606 | 388 |
+| SorterInsert | 8,207 | 208 | 178 | 102 |
+| SorterData | 8,207 | 382 | 352 | 218 |
+
+### Dispatch duplication experiment
+
+Two experimental builds duplicated short dispatch tails after sharing
+the four stack slots. The broad version copied 143 tails and the
+selective version copied 22, using a higher edge frequency threshold.
+The table uses whole-process Cachegrind counts. Each native comparison
+rotated the binaries over 45 trials of 12 databases per executable.
+
+| Variant | Indirect misses | L1 instruction misses | Paired time / shared slots alone (quartiles) |
+|---|---:|---:|---|
+| Shared slots | 364,184 | 33,594 | 1.000 |
+| Broad duplication | 212,196 | 220,522 | 1.018 (0.958–1.055) |
+| Selective duplication | 253,783 | 277,564 | 0.985 (0.958–1.035) |
+
+Only stack sharing shipped. Neither duplication trial gave a clear
+native benefit. Simulated instruction misses varied sharply with
+layout, even for small changes in text size.
+
+### Native and compile times
+
+We reused the same profiled bitcode and Clang executable. Each trial
+rotated the first executable on a pinned x86-64 CPU. Every batch of
+12 databases matched the reference output.
+
+| Trials | R71 ms/db | R72 ms/db | Clang ms/db | Paired R72/R71 (quartiles) | Paired R72/Clang |
+|---|---:|---:|---:|---|---:|
+| 45 | 9.692 | 9.356 | 6.755 | 0.971 (0.932–1.004) | 1.381 |
+| 60 | 9.465 | 9.105 | 6.506 | 0.964 (0.897–1.020) | 1.387 |
+
+Both paired medians improved, though the interquartile ranges include
+parity. Six alternating bitcode-to-object runs per compiler gave these
+medians in milliseconds. Training, C compilation and linking are separate.
+
+| Module | R71 | R72 |
+|---|---:|---:|
+| Profiled x86-64 | 715.2 | 680.5 |
+| Ordinary x86-64 | 644.5 | 637.7 |
+| Ordinary AArch64 | 620.2 | 589.5 |
+| Ordinary RV64 | 604.3 | 617.4 |
+
+Every repeated object matched its reference bytes. The ordinary
+objects also matched R71. All three targets passed the ordinary and
+skewed-profile SQL checks. The 32-arm regression in the object suite
+exercises shared dispatch slots on all three architectures.

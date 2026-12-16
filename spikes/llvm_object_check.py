@@ -1881,6 +1881,35 @@ def memory_check(cc, runner, header, root):
     driver += ["extern U split(U *, U), refill(U *, U);",
                "if (split(a,0)!=sum+9+sum || split(a,1)!=s+9+sum) return 6;",
                "if (refill(a,0)!=sum+9+sum+sum || refill(a,1)!=s+9+sum+sum) return 7;"]
+    # Carry more state than fits across a call. Every arm changes
+    # one field while forwarding all others through the latch.
+    ir += ["define i64 @dispatch(ptr %p, ptr %keys) {", "entry:"]
+    for j in range(32):
+        ir += [f"%a{j} = getelementptr i64, ptr %p, i64 {j}",
+               f"%in{j} = load volatile i64, ptr %a{j}"]
+    ir += ["br label %head", "head:",
+           "%pc = phi ptr [%keys, %entry], [%next, %back]"]
+    for j in range(32):
+        ir += [f"%h{j} = phi i64 [%in{j}, %entry], [%b{j}, %back]"]
+    ir += ["%key = load i8, ptr %pc", "switch i8 %key, label %done ["]
+    ir += [f"i8 {j}, label %op{j}" for j in range(32)]
+    ir += ["], !prof !2"]
+    for j in range(32):
+        ir += [f"op{j}:", "call void @barrier()",
+               f"%t{j} = add i64 %h{j}, {j+1}", "br label %back"]
+    ir += ["back:"]
+    for j in range(32):
+        ir += [f"%b{j} = phi i64 " + ", ".join(
+            f"[%{'t' if j == k else 'h'}{j}, %op{k}]" for k in range(32))]
+    ir += ["%next = getelementptr i8, ptr %pc, i64 1", "br label %head", "done:"]
+    total = "0"
+    for j in range(32):
+        ir += [f"%s{j} = add i64 {total}, %h{j}"]
+        total = f"%s{j}"
+    ir += [f"ret i64 {total}", "}", '!2 = !{!"branch_weights", i32 1' + ", i32 32"*32 + "}"]
+    driver += ["extern U dispatch(U *, unsigned char *); unsigned char keys[129];",
+               "for (int j=0; j<128; ++j) keys[j]=(j*17)%32;",
+               "keys[128]=255; if (dispatch(a,keys)!=sum+4*528) return 10;"]
     for n in (8, 16, 32, 64):
         for k, limit in enumerate((-128, 127, 128)):
             if n == 8 and k == 2:
@@ -1913,6 +1942,7 @@ def memory_check(cc, runner, header, root):
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
+    assert re.search(r"[1-9]\d* dispatch homes", log), log
     assert re.search(r"[1-9]\d* edge loads", log), log
     if "x86_64" in header:
         assert re.search(r"[1-9]\d* edge moves", log), log
