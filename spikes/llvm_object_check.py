@@ -1843,6 +1843,32 @@ def memory_check(cc, runner, header, root):
               "if (pair(a,0)!=s+9) return 3;",
               "for (int j=0; j<32; ++j) s=(s^a[j])+a[j];",
               "if (pair(a,1)!=s+9) return 1;"]
+    # Reuse the pressure case with one zero-weight incoming edge.
+    # Read the same spills on both arms and after the phi. Execute
+    # the untrained edge as well as the profiled one.
+    split = ir[2:-2].copy()
+    split[0] = split[0].replace("@pair(", "@split(")
+    branch = split.index("br i1 %take, label %xor, label %test")
+    split[branch] += ", !prof !1"
+    start = split.index("br label %add")
+    split[start:start] = [line for j in range(4)
+                          for line in (f"br label %s{j}", f"s{j}:")]
+    for j in range(32):
+        split.append(f"%end{j} = add i64 {total}, %v{j}")
+        total = f"%end{j}"
+    ir += split + [f"ret i64 {total}", "}", '!1 = !{!"branch_weights", i32 100, i32 0}']
+    # A call on one arm clobbers the common register. Repeated
+    # post-join reads can still share a single local fill.
+    split[0] = split[0].replace("@split(", "@refill(")
+    split.insert(split.index("br label %test"), "call void @barrier()")
+    for j in range(32):
+        split.append(f"%last{j} = add i64 {total}, %v{j}")
+        total = f"%last{j}"
+    ir += split + [f"ret i64 {total}", "}"]
+    driver += ["extern U split(U *, U), refill(U *, U);", "U sum=0;",
+               "for (int j=0; j<32; ++j) sum+=a[j];",
+               "if (split(a,0)!=sum+9+sum || split(a,1)!=s+9+sum) return 6;",
+               "if (refill(a,0)!=sum+9+sum+sum || refill(a,1)!=s+9+sum+sum) return 7;"]
     for n in (8, 16, 32, 64):
         for k, limit in enumerate((-128, 127, 128)):
             if n == 8 and k == 2:
@@ -1875,6 +1901,8 @@ def memory_check(cc, runner, header, root):
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
+    assert re.search(r"[1-9]\d* join splits", log), log
+    assert re.search(r"[1-9]\d* join reloads", log), log
     assert re.search(r"[1-9]\d* carried spills", log), log
     assert re.search(r"[1-9]\d* stack bypasses", log), log
     assert re.search(r"[1-9]\d* placed, [1-9]\d* deferred", log), log

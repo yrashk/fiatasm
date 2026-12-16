@@ -4318,3 +4318,40 @@ Some individual compiles exceeded one second.
 | x86-64 with profile | 879 | 933 | 907 | 958 |
 | AArch64 | 803 | 861 | 635 | 673 |
 | RV64 | 1,521 | 1,490 | 860 | 948 |
+
+## R70 Register residency at joins
+
+Repeat the R69 command with `--baseline build/llvm-r69` saved from
+`b203d89`. This run reused the R69 training bitcode, Clang executable
+and SQL driver. We rotated the starting executable on one pinned x86-64
+CPU over 45 trials of 12 databases each. Every output matched.
+
+| Profiled backend | Text bytes | Median ms per database |
+|---|---:|---:|
+| R69 | 1,511,891 | 9.035 |
+| R70 | 1,511,747 | 8.991 |
+| Clang | 929,195 | 6.252 |
+
+The median paired R70/R69 time ratio was 0.988 (interquartile range
+0.956–1.031). R70/Clang was 1.452 (1.393–1.503). The allocator found
+35 cross-join carries and 44 local fills. Cachegrind counted 26,743,753
+data reads for R69 and 26,655,731 for R70, a 0.33% reduction. The
+small change in native runtime fell within trial variation.
+
+We alternated compiler order for six runs per backend on each saved
+module. These medians include bitcode reading and object writing.
+They exclude the C frontend, training and linking.
+
+| SQLite module | R69 ms | R70 ms |
+|---|---:|---:|
+| x86-64 profiled | 671.1 | 666.0 |
+| x86-64 ordinary | 609.8 | 597.2 |
+| AArch64 ordinary | 586.1 | 588.6 |
+| RV64 ordinary | 600.2 | 594.7 |
+
+Every repeated object matched its backend's first output byte for byte.
+The ordinary objects also matched R69 across backends. For a separate
+correctness run we attached weights (0, 9999) to conditional branches
+without profiles. Those objects exercised both join strategies on each
+target and produced the same SQL output under native x86-64 and QEMU
+for AArch64 and RV64.

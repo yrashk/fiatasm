@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Keep the stack home valid across hot joins](docs/LLVM.md#split-spills-at-hot-joins) (#150). Charge a fill on every incoming block, including cold paths. This avoids new edge stubs and leaves other exits unchanged. Revisit edge-specific fills if profiles show that missing common registers account for substantial reload traffic.
+
 - 2026-12-16. [Require profile metadata for hot and cold placement](docs/LLVM.md#separate-hot-and-cold-blocks) (#150). Static frequency estimates alone slowed SQLite. Measured branch weights on separate SQL improved native runtime even after giving R68 the same profiled bitcode. Use the existing loop policy without profiles. Revisit the default if static estimates improve held-out workloads. Keep the training cost separate from emission time.
 
 - 2026-12-16. [Measure both directions of function replacement](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150). Keep both bodies linked, verify addresses and reverse their order. The interpreter led the seven swaps. Its footprint and sensitivity to simulated cache size justify testing hot and cold block placement before redesigning allocation. Revisit that priority if native placement experiments leave runtime unchanged or hardware counters show little frontend pressure.

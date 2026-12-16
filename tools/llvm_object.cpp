@@ -127,7 +127,7 @@ struct Emitter : Native {
   DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
   struct Window : Promotion { bool entry; };
   DenseMap<const BasicBlock *, SmallVector<Window, 2>> windows;
-  unsigned carried = 0;
+  unsigned carried = 0, joins = 0, joinReloads = 0;
   DenseMap<V, int> early;
   unsigned earlyWrites = 0;
   unsigned chains = 0, chainValues = 0;
@@ -2818,6 +2818,61 @@ struct Emitter : Native {
           if (!reads[bb]++)
             order.push_back(bb);
         }
+        // Compare a fill at the join with carrying a shared register
+        // from every predecessor. Charge the full predecessor frequency
+        // even when another successor takes most of its traffic.
+        if (!heat.empty()) {
+          SmallPtrSet<const BasicBlock *, 8> claimed;
+          auto hot = order;
+          std::stable_sort(hot.begin(), hot.end(), [&](auto *l, auto *r) {
+            return heat.lookup(l) > heat.lookup(r);
+          });
+          for (auto *bb : hot) {
+            int64_t count = heat.lookup(bb);
+            unsigned available = spare.lookup(bb);
+            if (count <= 1 || !reads.contains(bb) || !available ||
+                !bb->hasNPredecessorsOrMore(2))
+              continue;
+            // A real use in bb implies liveness through all predecessors
+            // except a defining block. The stack home stays canonical.
+            // Budget one ALU operation per block for lost memory folds.
+            int64_t reload = reloadCost[machine()];
+            int64_t local = count * ((reads.lookup(bb) - 1) * reload - aluCost);
+            int64_t carry = local + count * reload;
+            SmallVector<const BasicBlock *, 8> incoming;
+            unsigned mask = available;
+            for (auto *pre : predecessors(bb)) {
+              if (pre == bb || incoming.size() == 8 || claimed.contains(pre) ||
+                  (def && def->getParent() == pre) ||
+                  !(mask &= spare.lookup(pre))) {
+                mask = 0;
+                break;
+              }
+              if (llvm::is_contained(incoming, pre))
+                continue;
+              incoming.push_back(pre);
+              int64_t reuse = int64_t(reads.lookup(pre)) - 1;
+              carry += heat.lookup(pre) * (reuse * reload - aluCost);
+            }
+            bool across = mask && incoming.size() >= 2 && carry > 0 && carry > local;
+            if (!across) {
+              if (local <= 0)
+                continue;
+              mask = available;
+              incoming.clear();
+              ++joinReloads;
+            } else
+              ++joins;
+            int r = std::countr_zero(mask & ~preserved ? mask & ~preserved : mask);
+            incoming.push_back(bb);
+            for (auto *block : incoming) {
+              windows[block].push_back({{v, location(v), r}, !across || block != bb});
+              spare[block] &= ~(1u << r);
+              claimed.insert(block);
+              reads.erase(block);
+            }
+          }
+        }
         for (auto *bb : order) {
           auto *pre = bb->getSinglePredecessor();
           if (!pre || bb == pre || !reads.contains(pre) || !reads.contains(bb))
@@ -3748,7 +3803,8 @@ int main(int argc, char **argv) try {
         << e.clears << " clears, " << e.products << " short products, "
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
-        << e.carried << " carried spills, " << e.literalSpills
+        << e.joins << " join splits, " << e.joinReloads
+        << " join reloads, " << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
         << " coalesced, " << e.sharedHomes << " shared homes, "

@@ -1301,6 +1301,33 @@ checks cover the candidate forms. They do not verify the allocator or
 prove a whole compiled function equivalent. The report exposes the
 choices as `clears` and `short products`.
 
+## Split spills at hot joins
+
+In profiled functions the allocator visits each spilled scalar's uses
+in descending block frequency. For a hot join it compares three plans.
+It can keep reading the stack, fill a register once at the join or carry
+the same register from every predecessor. The last plan needs a free
+register throughout each block, including calls and parallel copies.
+Even an edge with a training count of zero must supply the value.
+
+For a block with frequency F and U eligible reads, a local fill scores
+`F * ((U - 1) * reloadCost - aluCost)`. The carry plan adds back the
+join's fill cost and adds each predecessor's local score. A predecessor
+with no reads pays for a reload on every visit, including visits that
+leave by another exit. One ALU operation per block estimates the cost of
+losing a memory fold. The cost inputs come from the existing Fiat
+meaning checks in `llvm_memory.py` and `llvm_strength.py`. The frequency
+model and choice of region are heuristics.
+
+A carry must beat both zero and the local score. The search stops
+at eight predecessor edges. It excludes self edges, defining blocks,
+overlapping windows for the same value and PHI definitions. An ordinary
+use at the join establishes that the value is live through each eligible
+predecessor. The original private stack slot remains valid on all exits.
+The compiler reports carries as `join splits` and local fills as
+`join reloads`. The execution tests exercise both paths through a
+diamond and a variant with a call on one arm.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

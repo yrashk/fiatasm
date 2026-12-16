@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R70 register residency at joins](docs/LLVM.md#split-spills-at-hot-joins) (#150)
+carried 35 spilled values through profiled SQLite joins and filled 44
+locally. The [native results](benchmarks/meaning/README.md#r70-register-residency-at-joins)
+show no clear runtime change from R69. SQLite still took 1.45× the time
+of equally profiled Clang on x86-64.
+
 [R69 profile-guided layout](docs/LLVM.md#separate-hot-and-cold-blocks) (#150)
 uses branch weights for trace placement and register allocation. The
 [SQLite benchmark](benchmarks/meaning/README.md#r69-profile-guided-block-layout)
