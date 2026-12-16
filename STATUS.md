@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R68 SQLite function swaps](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150)
+identified sqlite3VdbeExec as the largest of seven tested contributors.
+Replacing its body with Clang's reduced median paired time by 10.5–13.2%
+in the split build. The benchmark also checks two placements of the same
+body and optionally simulates instruction caches.
+
 [R67 dispatch allocation](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150)
 keeps SQLite's opcode and instruction counter in registers across dispatch.
 The [x86-64 trace](benchmarks/meaning/README.md#r67-sqlite-dispatch-profile)

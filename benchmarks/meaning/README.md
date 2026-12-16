@@ -4158,3 +4158,96 @@ a median of 1.034 with an interquartile range of 0.891–1.121. Against
 Clang the median was 1.419 (1.319–1.598). An earlier four-way rotation
 gave 0.979 against R66 and 0.970 for the version without direct indexing.
 The trace and code size reductions did not establish a native speedup.
+
+## R68 SQLite function swaps
+
+Use the R67 standalone binary64 build on Linux x86-64. The following
+command measures swaps and writes the raw timings. Drop `--cachegrind`
+or `--trace-dispatch` to run without Valgrind or QEMU respectively.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/sqlite.py ../sqlite-autoconf-3460100 \
+  --standalone --cpus x86_64 --swaps build/sqlite-swaps.csv --trace-dispatch --cachegrind
+```
+
+R67 samples identified seven functions before timing began. The harness
+normalizes internal fastcc calls and definitions to the C ABI, extracts
+each function and compiles it twice from the same bitcode. The remaining
+1,473 definitions come from one backend. Both versions of every selected
+function stay in the executable. LLD aliases select the version to run.
+The harness checks alias targets, checks that all other named text symbols
+keep their addresses and sizes within a group, and compares every SQL
+result against the unsplit Clang run.
+
+Each group has its own split control. For example, the Fiat control runs
+Fiat bodies for all seven functions. One swap runs a Clang body with the
+other six unchanged. The group swap runs all seven Clang bodies together.
+The reverse experiment starts from Clang. Changing link order puts either
+Fiat or Clang first in every pair. Two additional groups link the same
+interpreter object twice to test the effect of moving that body alone.
+
+The harness shuffles groups and cases with seed 68. Each of 18 trials
+runs ten fresh databases per executable. The table reports median ratios
+to the same trial's control. Values below one mean the replacement ran
+faster. Splitting changes layout and calling conventions, so these ratios
+apply to the split controls. They do not partition the unsplit gap into
+additive shares.
+
+| Replaced | Fiat bytes | Clang bytes | Fiat base, FC | Fiat base, CF | Clang base, FC | Clang base, CF |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3VdbeExec | 87,169 | 46,295 | 0.868 | 0.895 | 1.154 | 1.185 |
+| sqlite3BtreeIndexMoveto | 2,730 | 1,733 | 1.004 | 0.993 | 0.999 | 1.005 |
+| sqlite3BtreeTableMoveto | 1,085 | 714 | 0.973 | 0.986 | 1.008 | 1.028 |
+| checkTreePage | 3,646 | 2,421 | 0.983 | 0.969 | 1.020 | 1.045 |
+| sqlite3VdbeRecordCompareWithSkip | 5,341 | 2,937 | 0.969 | 0.965 | 1.030 | 1.004 |
+| sqlite3_str_vappendf | 27,110 | 12,615 | 0.980 | 0.952 | 1.024 | 1.043 |
+| sqlite3BtreeInsert | 6,564 | 3,974 | 0.994 | 0.980 | 1.006 | 1.016 |
+| all | 133,645 | 70,689 | 0.811 | 0.815 | 1.264 | 1.299 |
+
+FC places the Fiat body first and CF places Clang first. Moving a second
+copy of the same interpreter gave ratios of 0.986 for Fiat and
+0.994 for Clang. These controls test two placements per backend.
+They cannot rule out sensitivity to other alignments.
+
+### Instruction footprint
+
+The VM reported a 32 KiB eight-way L1 instruction cache. It denied
+user-mode performance counters, including cycles, branch misses and
+frontend stalls. Cachegrind 3.24 simulated the entire unsplit workload
+with 64-byte lines. The 48 KiB model uses 12 ways. The others use eight.
+
+| Simulated L1 instruction misses | Fiat | Clang |
+|---|---:|---:|
+| 32 KiB | 915,384 | 63,389 |
+| 48 KiB | 89,030 | 21,307 |
+| 64 KiB | 67,652 | 19,750 |
+
+At 32 KiB the simulated L1 data misses were almost equal, 147,105 for
+Fiat and 147,115 for Clang. Simulated branch mispredictions totaled
+644,210 and 590,474 respectively. Fiat executed 102.0 million guest
+instructions against Clang's 60.5 million. The simulator does not model
+the host's decoded instruction cache or out-of-order scheduling.
+
+In the separate QEMU trace, 95% of interpreter instruction starts fell in
+206 distinct 64-byte regions for Fiat and 143 for Clang. The trace visited
+540 and 373 regions respectively. These counts describe spatial
+concentration within the interpreter and exclude the functions it calls.
+
+With the rest of the code compiled by Fiat, switching just the interpreter
+to Clang reduced simulated instruction misses from 864,941 to 744,069 in
+one link order and from 997,857 to 570,630 in the other. Moving the same
+Fiat body changed the count from 848,417 to 930,645. Both placement and
+instruction selection affect this model. Native cycle attribution remains
+open.
+
+The host was shared and other measurements ran concurrently. The
+unsplit medians in the first harness run were 19.28 ms per database for
+Fiat and 11.82 for Clang. In an earlier rotation without the copy
+controls, swapping the interpreter into Fiat gave 0.926 and 0.911.
+The direction held across runs. The magnitude varied with host load.
+
+Separate x86-64 controls on the existing backend measured 1.285× Clang
+on LZ4 and 1.175× on zlib. Zstandard's 16, 32 and 64 byte rows took
+1.84×, 1.67× and 1.55× the scalar Clang times. All seven Zstandard
+frames matched and cross-decoded. These runs check the benchmark
+environment. R68 changes no production code generation.

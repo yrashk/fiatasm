@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Measure both directions of function replacement](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150). Keep both bodies linked, verify addresses and reverse their order. The interpreter led the seven swaps. Its footprint and sensitivity to simulated cache size justify testing hot and cold block placement before redesigning allocation. Revisit that priority if native placement experiments leave runtime unchanged or hardware counters show little frontend pressure.
+
 - 2026-12-16. [Give dispatch computations credit for switch fan-out](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150). SQLite's interpreter spilled its opcode before every dispatch. Reusing the last stack value removed the reload but left the store. Giving both the key and the counter priority cut estimated interpreter stack accesses from 11.98 million to 9.48 million. Excluding the key left 11.14 million. Revisit the priority if switches with uneven case frequencies displace hotter state.
 
 - 2026-12-16. [Keep the stack home across a block pair](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150). A second register copy can save repeated loads without changing joins. Taking every available pair shrank x86-64 SQLite text but slowed the first trial. Requiring an unconditional edge eliminated every candidate in SQLite. Discount the second block when the edge branches and revisit the estimate with dynamic edge counts.

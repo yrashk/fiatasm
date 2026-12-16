@@ -23,7 +23,7 @@ EXCLUSIONS = {
 }
 
 
-def partition(root, cpu, report):
+def normalize_abi(root):
     # llvm-extract externalizes internal symbols. Give internal fastcc
     # definitions and their call sites the same C ABI before separating
     # them. The unsplit control keeps the original calling conventions.
@@ -32,6 +32,11 @@ def partition(root, cpu, report):
     if "fastcc " in text:
         raise ValueError("unhandled fastcc in SQLite input")
     sp.run(["llvm-as", "-o", root / "base.bc"], input=text, text=True, check=True)
+    return text
+
+
+def partition(root, cpu, report):
+    text = normalize_abi(root)
     functions = {}
     for match in re.finditer(r"(?ms)^define [^\n]*?@([\w.$-]+)\([^\n]*\{\n.*?^}", text):
         functions[match[1]] = next(
@@ -76,7 +81,7 @@ def trace_dispatch(exe, expected):
                        if line.endswith(" sqlite3VdbeExec"))
     cmd = ["qemu-x86_64", "-d", "in_asm,exec,nochain", "-dfilter",
            f"0x{start}+0x{size}", exe, "1"]
-    blocks, visits = {}, Counter()
+    blocks, visits, starts = {}, Counter(), {}
     insn = re.compile(rb"0x([0-9a-f]+):\s+(?:[0-9a-f]{2} )+\s*([a-z]\w*)")
     with tempfile.TemporaryFile() as out, sp.Popen(cmd, stdout=out, stderr=sp.PIPE) as proc:
         block = None
@@ -88,7 +93,10 @@ def trace_dispatch(exe, expected):
             elif m := insn.match(line):
                 if block is None:
                     block = Counter()
-                    blocks[int(m[1], 16)] = block
+                    pc = int(m[1], 16)
+                    blocks[pc] = block
+                    starts[pc] = Counter()
+                starts[pc][int(m[1], 16) // 64] += 1
                 block["instructions"] += 1
                 if b"(%rsp" in line and not m[2].startswith((b"lea", b"nop")):
                     block["stack"] += 1
@@ -97,11 +105,39 @@ def trace_dispatch(exe, expected):
         out.seek(0)
         if proc.wait() or out.read() != expected or not visits:
             raise ValueError(f"{exe.name}: incomplete QEMU trace or SQL mismatch")
-    totals = Counter()
+    totals, lines = Counter(), Counter()
     for pc, count in visits.items():
+        for line, n in starts[pc].items():
+            lines[line] += count * n
         for key, n in blocks[pc].items():
             totals[key] += count * n
+    # Instruction starts measure spatial concentration, not hardware misses.
+    remaining = totals["instructions"] * 0.95
+    for i, (_, count) in enumerate(lines.most_common(), 1):
+        remaining -= count
+        if remaining <= 0:
+            totals["lines95"] = i
+            break
+    totals["lines"] = len(lines)
     print(exe.name, "sqlite3VdbeExec", dict(totals), flush=True)
+
+
+def cache_profile(exe, expected):
+    """Simulate one database at three instruction-cache capacities."""
+    for kib, ways in ((32, 8), (48, 12), (64, 8)):
+        path = exe.with_suffix(".cg")
+        cmd = ["valgrind", "--tool=cachegrind", "--cache-sim=yes", "--branch-sim=yes",
+               f"--I1={kib * 1024},{ways},64", "--D1=32768,8,64", "--LL=8388608,16,64",
+               f"--cachegrind-out-file={path}", exe, "1"]
+        if sp.check_output(cmd, timeout=180) != expected:
+            raise ValueError(f"{exe.name}: Cachegrind SQL mismatch")
+        lines = path.read_text().splitlines()
+        events = next(s.split()[1:] for s in lines if s.startswith("events:"))
+        summary = next(s.split()[1:] for s in lines if s.startswith("summary:"))
+        counts = dict(zip(events, map(int, summary), strict=True))
+        print(exe.name, "simulated I1 KiB", kib, "instructions", counts["Ir"],
+              "I1 misses", counts["I1mr"], "D1 misses", counts["D1mr"] + counts["D1mw"],
+              "branch misses", counts["Bcm"] + counts["Bim"], flush=True)
 
 
 def bench(opts, cpu, root):
@@ -160,6 +196,14 @@ def bench(opts, cpu, root):
             not result.startswith(b"4096|8390656|row-00001|row-04096\n")):
         raise ValueError(f"{cpu}: SQL output or integrity mismatch")
     print(cpu, "matched", hashlib.sha256(result).hexdigest(), flush=True)
+    if opts.cachegrind:
+        for label in links:
+            cache_profile(root / label, result)
+    if opts.swaps:
+        import sqlite_swap
+
+        normalize_abi(root)
+        sqlite_swap.run(root, opts.source, result, opts.swaps)
     if opts.trace_dispatch and cpu == "x86_64":
         for label in links:
             trace_dispatch(root / label, result)
@@ -197,7 +241,14 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", type=Path, help="also compare an older standalone llvm-object")
     parser.add_argument("--trace-dispatch", action="store_true",
                         help="count x86-64 SQLite interpreter instructions under QEMU")
+    parser.add_argument("--cachegrind", action="store_true",
+                        help="simulate instruction caches for native x86-64 executables")
+    parser.add_argument("--swaps", type=Path, metavar="CSV",
+                        help="measure native x86-64 function substitutions and save raw trials")
     args = parser.parse_args()
+    if (args.swaps or args.cachegrind) and (
+            not args.standalone or list(args.cpus) != ["x86_64"] or platform.machine() != "x86_64"):
+        parser.error("profiling requires --standalone --cpus x86_64 on x86-64")
     if args.baseline and not args.standalone:
         parser.error("--baseline requires --standalone")
     for cpu in args.cpus:
