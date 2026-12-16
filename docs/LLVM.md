@@ -814,6 +814,29 @@ case. It does not model indirect dependencies, ports or spills.
 The [Adler-32 measurements](../benchmarks/meaning/README.md#r48-loop-carried-arithmetic)
 show why that distinction matters.
 
+### Share scalar storage across casts
+
+The object writer stores narrow integers with all higher bits clear.
+A zero extension therefore needs no new register or stack slot. The
+same rule covers a flat pointer converted to a 64-bit integer and a
+scalar integer converted to a flat pointer without losing bits.
+Constants still use the materialization path. Narrowing a pointer
+or sign-extending a negative integer can change the stored bits.
+
+Before allocation, the writer follows each such cast to its users.
+All names contribute to the original value's live range. A phi reads
+on its incoming edge, so a call on that edge can force the value into
+a preserved register or a spill slot. Each name inherits the final
+location after spill placement. This keeps the original LLVM operands
+available to address and memory analysis. The `shared homes` diagnostic
+counts casts that share storage, including chains. It excludes casts
+already folded into addressing modes.
+
+A logical right shift preserves the zeroes above a narrow integer.
+The writer can omit a second extension after a variable logical right
+shift. See the [R60 measurements](../benchmarks/meaning/README.md#r60-shared-scalar-storage)
+for the effect on x86-64.
+
 ### Reuse registers inside loop blocks
 
 A destructive instruction can overwrite an input on its last read.
@@ -829,8 +852,11 @@ assumes dead flags. It proves the operand identities. The emitter handles
 physical register names, 32-bit writes and liveness. The pressure test
 in `spikes/llvm_object_check.py` checks the resulting code.
 
-After global allocation, the x86-64 emitter looks for a single live
-segment spanning at most 16 allocator positions within a loop block.
+In functions with loops, the x86-64 emitter looks for a single live
+segment spanning at most 16 allocator positions in one block. Binary
+operations qualify outside the loop too. Variable logical shifts can
+reuse their left input because the emitter copies the count to reserved
+RCX before writing the result.
 The input must die at the read and the register must stay available
 through the last use of the result. The pass preserves existing copy
 pairs, respects fixed register reservations and skips folded reads

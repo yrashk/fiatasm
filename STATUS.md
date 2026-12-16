@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R60 scalar storage](docs/LLVM.md#share-scalar-storage-across-casts) (#150) traces lossless casts through calls and phi edges. The [three x86-64 Zstandard matchers](benchmarks/meaning/README.md#r60-shared-scalar-storage) dropped from 1811 to 1722 instructions and from 350 to 329 stack references.
+
 [R59 prefetch cleanup](docs/LLVM.md#discard-private-prefetch-inputs) (#150) removes dead address chains and sends full-width arguments and select results directly to their assigned locations. The three x86-64 Zstandard row matchers [shrank from 1946 to 1811 instructions](benchmarks/meaning/README.md#r59-prefetch-inputs-and-register-transfers). Clang emits 1199.
 
 [R58 mask allocation](docs/LLVM.md#allocate-registers-across-byte-masks) (#150) keeps scalar values in registers across inline masks and non-emitting intrinsics. The [Zstandard profile](benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks) shows fewer stack references and 60 reused broadcasts across 105 x86-64 mask sites. Runtime improvements vary by row width.

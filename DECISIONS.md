@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Share scalar storage across casts](docs/LLVM.md#share-scalar-storage-across-casts) (#150). Narrow integer values already occupy zero-extended scalar locations. Trace uses through lossless casts before ranking live ranges so even overlapping names can share a register or stack slot. Leave LLVM types and pointer provenance intact. Revisit the rule if any target starts leaving high bits unspecified.
+
 - 2026-12-15. [Discard private prefetch inputs](docs/LLVM.md#discard-private-prefetch-inputs) (#150). The backend already skipped the hint, but address calculations still consumed registers. Walk backward from omitted hints before allocation and stop at shared values and unrecognized effects. This removed 49 LEAs in three Zstandard matchers. Revisit when a target starts emitting prefetch instructions.
 
 - 2026-12-15. [Allocate across inline masks](docs/LLVM.md#allocate-registers-across-byte-masks) (#150). The register allocator treated internal markers and even omitted prefetch hints as external calls. Use the comparison meaning and the surrounding sequence's register effects to reserve vector scratch space. Cache the broadcast only within a block and clear it across other emitted calls. Keep lifetime markers visible to memory analysis. Revisit cross-block reuse when vector liveness can cover joins.

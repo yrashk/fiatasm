@@ -378,6 +378,18 @@ struct Emitter : Native {
   int frame;
   DenseMap<V, V> remainder;
   SmallPtrSet<V, 16> paired;
+  DenseMap<V, V> aliases;
+  unsigned sharedHomes = 0;
+
+  // Scalar homes hold zero-extended bits. Keep LLVM types and provenance
+  // intact: this equivalence applies only to the emitted representation.
+  static bool sameBits(const Instruction &i) {
+    if (!isa<ZExtInst, PtrToIntInst, IntToPtrInst>(i) &&
+        StringRef(i.getOpcodeName()) != "ptrtoaddr")
+      return false;
+    auto *src = i.getOperand(0);
+    return !isa<Constant>(src) && width(src->getType()) <= width(i.getType());
+  }
   unsigned pairs = 0, reduced = 0, addresses = 0, copies = 0;
   struct Index {
     V source;
@@ -1283,8 +1295,8 @@ struct Emitter : Native {
     }
     unsigned w = i.getType()->isVoidTy() ? 0 : width(i.getType());
     auto *bb = i.getParent();
-    if (isa<PHINode>(i) || paired.contains(&i) || fold(&i) ||
-        (isa<GetElementPtrInst>(i) && streams.contains(&i)))
+    if (isa<PHINode>(i) || paired.contains(&i) || aliases.contains(&i) ||
+        fold(&i) || (isa<GetElementPtrInst>(i) && streams.contains(&i)))
       return;
     int out = ret;
     if (isa<BinaryOperator>(i)) {
@@ -1377,6 +1389,10 @@ struct Emitter : Native {
                                      l, b, bytes);
         require(len, "missing register shift");
         code.append(reinterpret_cast<char *>(bytes), len);
+        // Logical right shift cannot introduce high bits into an
+        // already zero-extended scalar, including for a zero count.
+        if (op == "lshr")
+          return home(&i, out, true);
       } else if (op == "udiv" || op == "urem") {
         // LLVM excludes division by zero. Both inputs are zero extended.
         bool rem = op == "urem";
@@ -1775,6 +1791,7 @@ struct Emitter : Native {
     SmallVector<std::pair<int, int>> fixed;
     remainder.clear();
     paired.clear();
+    aliases.clear();
     foldedOffsets.clear();
     ranges.reserve(count);
     pos.reserve(count + f.size());
@@ -1830,6 +1847,10 @@ struct Emitter : Native {
             fixed.push_back({point, 1});
         }
         if (!i.getType()->isVoidTy() && !fold(&i)) {
+          if (sameBits(i)) {
+            aliases[&i] = nullptr;
+            continue;
+          }
           if (lateWrite(i))
             point = next++;
           ranges.push_back({&i, {{point, point}}});
@@ -1885,13 +1906,23 @@ struct Emitter : Native {
         weight += 1u << (2 * std::min(depth[end], 3));
         visit(user->getParent(), end);
       };
-      for (auto &u : iv.val->uses()) {
-        auto *g = dyn_cast<GetElementPtrInst>(u.getUser());
-        if (g && foldedOffsets.contains(g) && !g->hasOneUse()) {
-          for (auto &access : g->uses())
-            consume(access);
-        } else
-          consume(u);
+      // Trace every spelling to its actual reads, including phi edges.
+      // A cast itself neither reads nor writes a machine location.
+      SmallVector<V, 4> names{iv.val};
+      while (!names.empty()) {
+        for (auto &u : names.pop_back_val()->uses()) {
+          if (auto it = aliases.find(u.getUser()); it != aliases.end()) {
+            it->second = iv.val;
+            names.push_back(it->first);
+            continue;
+          }
+          auto *g = dyn_cast<GetElementPtrInst>(u.getUser());
+          if (g && foldedOffsets.contains(g) && !g->hasOneUse()) {
+            for (auto &access : g->uses())
+              consume(access);
+          } else
+            consume(u);
+        }
       }
       while (!work.empty()) {
         auto *bb = work.pop_back_val();
@@ -1996,6 +2027,8 @@ struct Emitter : Native {
         pair = nullptr;
       unsigned affinity = 0, backedge = 0;
       auto prefer = [&](V v) {
+        if (V root = aliases.lookup(v))
+          v = root;
         auto it = slot.find(v);
         if (it != slot.end())
           affinity |= 1u << (-1 - it->second);
@@ -2049,7 +2082,8 @@ struct Emitter : Native {
       unsigned recovered = 0;
       for (auto &iv : ranges) {
         auto seg = iv.live.front();
-        if (iv.live.size() != 1 || !depth[seg.start] || seg.end - seg.start > 16)
+        if (iv.live.size() != 1 || seg.end - seg.start > 16 ||
+            (!depth[seg.start] && !isa<BinaryOperator>(iv.val)))
           continue;
         auto *i = cast<Instruction>(iv.val);
         int point = pos.lookup(i);
@@ -2096,6 +2130,13 @@ struct Emitter : Native {
           if ((isa<LoadInst>(l) && fold(cast<Instruction>(l))) ||
               (isa<LoadInst>(r) && fold(cast<Instruction>(r))))
             continue;
+          // A variable shift copies its count into reserved RCX before
+          // writing the left input. The value can stay in that input's
+          // register when it dies here. Never donate the count register.
+          if (op->isShift() && op->getOpcode() != Instruction::AShr) {
+            reuse(l);
+            continue;
+          }
           unsigned sides = localTies(op->getOpcode());
           if ((sides & 1) && reuse(l))
             continue;
@@ -2310,6 +2351,13 @@ struct Emitter : Native {
         }
       }
     }
+    // Resolve after coloring and vector spill placement. Loop reloads
+    // are optional caches and leave the original home intact.
+    for (auto [name, root] : aliases) {
+      require(root, "missing scalar representation");
+      slot[name] = location(root);
+    }
+    sharedHomes += aliases.size();
     bytes += 8 * until.size();
     saveBase = bytes;
     bytes += 8 * used;
@@ -3137,7 +3185,8 @@ int main(int argc, char **argv) try {
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
-        << " coalesced, " << e.decisions << " decisions, " << e.loops.latches
+        << " coalesced, " << e.sharedHomes << " shared homes, "
+        << e.decisions << " decisions, " << e.loops.latches
         << " latch tests, " << e.loops.sharedSteps << " shared steps, "
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs

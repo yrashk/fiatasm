@@ -9,7 +9,48 @@ import shutil
 import subprocess as sp
 import tempfile
 
-IR = """
+CAST_JOIN = """
+define i64 @cast_join(i64 %x, i64 %k) {
+entry:
+  %ptr = inttoptr i64 %x to ptr
+  %low = ptrtoint ptr %ptr to i8
+  %mid = zext i8 %low to i32
+  %wide = zext i32 %mid to i64
+  %bits = ptrtoint ptr %ptr to i64
+  %flag = trunc i64 %k to i1
+  br i1 %flag, label %left, label %right
+left:
+  %a = call i64 @barrier(i64 %k)
+  br label %join
+right:
+  %b = sub i64 %k, 1
+  br label %join
+join:
+  %seed = phi i64 [ %wide, %left ], [ %bits, %right ]
+  %extra = phi i64 [ %a, %left ], [ %b, %right ]
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %join ], [ %next, %loop ]
+  %acc = phi i64 [ %seed, %join ], [ %again, %loop ]
+  %sum = add i64 %acc, %extra
+  %tmp = inttoptr i64 %sum to ptr
+  %again = ptrtoint ptr %tmp to i64
+  %next = add i64 %i, 1
+  %test = icmp ult i64 %i, 2
+  br i1 %test, label %loop, label %exit
+exit:
+  %signed = sext i8 %low to i64
+  %shift = lshr i64 %again, %k
+  %count = trunc i64 %k to i32
+  %amount = and i32 %count, 31
+  %small = lshr i32 %mid, %amount
+  %zero = zext i32 %small to i64
+  %mix = xor i64 %shift, %signed
+  %r = add i64 %mix, %zero
+  ret i64 %r
+}
+"""
+IR = CAST_JOIN + """
 define i64 @narrow(i64 %x, i64 %y) {
   %a = trunc i64 %x to i32
   %b = trunc i64 %y to i32
@@ -113,6 +154,7 @@ exit:
 DRIVER = """
 typedef unsigned long U;
 #include "linux.h"
+extern U cast_join(U,U);
 extern U narrow(U,U);
 extern U funnel(U,U);
 extern U dynamic_funnel(U,U,U);
@@ -126,6 +168,10 @@ int main(void) {
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
     U k=i%64, a=x, b=y, buf[3]={0};
+    U seed = k&1 ? a&255 : a;
+    U cast_sum = seed + 3*(k&1 ? k+7 : k-1);
+    U mixed = (cast_sum>>k) ^ (U)(signed char)a;
+    if(cast_join(a,k)!=mixed+((a&255)>>(k&31)))return 110;
     long diff = (int)(a*0x80000000UL+b-129);
     if(narrow(a,b)!=(diff < -17 ? (U)diff : a*(-129UL)+0x80000000UL))return 96;
     U lo = ((a<<16)|(b&65535))>>(i%16);
@@ -1626,6 +1672,13 @@ def check(cpu, root):
     # Use the same target data layout as Clang.
     meta = sp.check_output([*cc, "-S", "-emit-llvm", "-xc", "-", "-o", "-"], input="", text=True)
     header = "".join(s + "\n" for s in meta.splitlines() if s.startswith("target "))
+    # Count only the three zero extensions and four full-width pointer
+    # conversions. Narrowing ptrtoint and sign extension must still run.
+    sp.run(["llvm-as", "-o", root / "cast.bc"], check=True, text=True,
+           input=header + CAST_JOIN + "declare i64 @barrier(i64)\n")
+    report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "cast.bc",
+                     root / "cast.o"], capture_output=True, text=True, check=True)
+    assert " 7 shared homes," in report.stderr, report.stderr
     prefetch_check(header, root)
     transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.

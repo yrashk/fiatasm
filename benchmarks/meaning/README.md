@@ -3733,3 +3733,54 @@ All 28 modules emitted on each target. The seven input frames and the
 three row widths matched Clang on native x86-64 and under QEMU on
 AArch64 and RV64. Each decoder recovered all seven input payloads
 from the other compiler's frames.
+
+## R60 shared scalar storage
+
+Repeat the R59 commands with `--previous build/llvm-object59`. The
+x86-64 `--row-stats` counts include alignment padding. The two
+intermediate builds isolate the changes in the same three matchers.
+
+| Build | Instructions | Stack references | Register MOVQ | MOVL between registers |
+|---|---:|---:|---:|---:|
+| R59 | 1811 | 350 | 328 | 64 |
+| Share cast storage | 1764 | 329 | 314 | 64 |
+| Also reuse dying binary operands and prefer cast sources | 1741 | 329 | 298 | 64 |
+| R60 | 1722 | 329 | 298 | 44 |
+| Clang -O2 | 1199 | 126 | 42 | 60 |
+
+The last change removed redundant extensions after logical right shifts.
+Across the entire `zstd_lazy.o` module, 2189 casts shared an existing
+location. Some of those casts already cost no instructions under R59.
+The three matchers closed 89 of the 612 instructions between R59 and
+Clang. They still contain 256 more register MOVQs and 203 more stack
+references than Clang.
+
+### Native x86-64 measurements
+
+Median microseconds per round trip on CPU 2, using the R59 harness
+and Clang settings.
+
+| Input | R59 | R60 | Clang | R60/R59 | R60/Clang |
+|---|---:|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 2172.44 | 2128.20 | 1163.34 | 0.980 | 1.829 |
+| Zstandard 32-byte rows | 2119.00 | 2213.55 | 1273.44 | 1.045 | 1.738 |
+| Zstandard 64-byte rows | 1993.50 | 2069.98 | 1526.92 | 1.038 | 1.356 |
+| LZ4 | 51.17 | 51.08 | 46.91 | 0.998 | 1.089 |
+| zlib | 1426.53 | 1298.83 | 1281.69 | 0.910 | 1.013 |
+
+LZ4 text shrank from 96,896 to 94,240 bytes and zlib from 102,828 to
+99,916. The Zstandard batch took 340.8 ms for 28 modules versus
+327.1 ms for R59. Alternating compilers on the same bitcode over
+12 pairs gave a median R60/R59 emission time ratio of 1.021. The
+14 LZ4 and zlib modules took 93.2 ms versus 92.1 ms.
+
+In a separate comparison, only `zstd_lazy.o` changed in the R58
+diagnostic setup. Over 20 alternating pairs of 64 iterations per width,
+median R60/R59 ratios were 0.937, 0.972 and 0.970. R60 won 16, 11
+and 12 pairs. The wider rows ran slower in the full library comparison
+above, so the smaller matchers do not establish a general speedup.
+
+All 84 Zstandard target-module combinations emitted. Native x86-64 and
+QEMU AArch64 and RV64 matched Clang on seven compressed frames and all
+three forced row widths. Both decoders recovered the seven payloads
+from each other's frames.
