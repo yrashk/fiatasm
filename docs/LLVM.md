@@ -1362,6 +1362,46 @@ when several fields change together. The compiler reports the number
 of shared locations as `dispatch homes`. The object test runs a
 32-way switch with a call in every arm and a default exit.
 
+## Fold memory operands and narrow results
+
+`tools/llvm_memory.py` searches the scalar meanings offline. The selector
+uses the resulting `llvm_memory.h` tables during allocation and emission.
+The search covers these cases.
+
+* For each x86-64 signed load width, compare candidate reads with sign
+  extension of the corresponding little-endian byte sequence. Require
+  exactly one load of the right width. Reading extra bytes can cross a
+  page boundary even when those bytes never affect the result. Choose
+  the lowest-cost matching instruction and probe its opcode with Fiat.
+  A simple load whose only user sign-extends to i64 keeps its original
+  read point. The cast shares the result, even across an intervening
+  store. The emitter also uses the signed form when reading the low
+  bytes of a private scalar spill.
+* For x86-64 memory predicates, bind immediate samples and check the
+  symbolic template over the encoded immediate width. Try the branch
+  meanings against equality and inequality of a masked read with zero.
+  The selector requires consecutive load, AND, comparison and branch
+  instructions with one use per intermediate. Ordered or shared reads
+  keep their original path. A 64-bit mask must fit a sign-extended
+  32-bit immediate. Undefined flags cannot justify the chosen branch.
+* For each of six LLVM integer operations, ask Z3 whether a bit that
+  is zero in both inputs can become one in the result. AND, OR and
+  XOR preserve all such bits. Scalar homes already contain zeroes above
+  their width, so results below 32 bits can skip the final extension
+  on all three targets.
+* For x86-64 address formation, compose two single-use 64-bit index
+  operations using the coefficient and offset pairs discovered by
+  `llvm_strength.py`. For example, a shift followed by an addition can
+  become the scale and displacement of one memory operand. Composition
+  stops at narrower arithmetic, where wrapping can change the address.
+  The normal encoding checks still decide whether the result fits.
+
+The proofs cover symbolic values at a representative base and
+displacement. The encoder, allocation and surrounding control flow
+remain subject to execution tests. The object report counts these
+choices as `signed loads`, `signed spills`, `memory masks`, `clean results`
+and `composed indices`.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

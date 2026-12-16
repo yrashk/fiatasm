@@ -489,10 +489,7 @@ struct Emitter : Native {
   DenseMap<V, Index> indices;
   // Only rewrite single-use i64 indices. Any narrower operation could
   // wrap before GEP extends it. Narrow homes already have zero high bits.
-  void planIndex(GetElementPtrInst &g) {
-    if (g.getNumIndices() != 1 || !g.getSourceElementType()->isSized())
-      return;
-    auto *i = dyn_cast<Instruction>(g.getOperand(1));
+  void planTerm(const Instruction *i) {
     if (!i || !i->hasOneUse() || !i->getType()->isIntegerTy(64))
       return;
     if (isa<ZExtInst>(i)) {
@@ -529,6 +526,27 @@ struct Emitter : Native {
         indices[i] = {i->getOperand(0), scale, field(rule.disp)};
         return;
       }
+  }
+  void planIndex(GetElementPtrInst &g) {
+    if (g.getNumIndices() != 1 || !g.getSourceElementType()->isSized())
+      return;
+    auto *outer = dyn_cast<Instruction>(g.getOperand(1));
+    planTerm(outer);
+    if (!x || !outer || !indices.contains(outer))
+      return;
+    // Compose two verified affine fields modulo 2^64. Never cross a
+    // narrower arithmetic operation that can wrap before extension.
+    auto a = indices.lookup(outer);
+    auto *inner = dyn_cast<Instruction>(a.source);
+    planTerm(inner);
+    if (inner && indices.contains(inner)) {
+      auto b = indices.lookup(inner);
+      if (a.scale * b.scale != 0) {
+        indices[outer] = {b.source, a.scale * b.scale, a.disp + a.scale * b.disp};
+        ++fusedIndices;
+      } else
+        indices.erase(inner);
+    }
   }
   // Rewrite a term of the byte offset using the proved coefficient pair.
   template <class Terms> void simplify(Terms &terms, APInt &off) {
@@ -650,6 +668,16 @@ struct Emitter : Native {
     }
     throw std::runtime_error("unsupported constant expression");
   }
+  unsigned signedLoads = 0, signedSpills = 0, cleanResults = 0, fusedIndices = 0;
+  void signedRead(unsigned width, int dst, int base, int disp, int index = -1,
+                  int scale = 0) {
+    auto op = signedReads[std::countr_zero(width / 8)];
+    rex(dst, base, true, false, std::max(0, index));
+    if (op > 255)
+      byte(op >> 8);
+    byte(op & 255);
+    mem(dst, base, disp, index, scale);
+  }
   void get(V v, int reg, bool sign = false) {
     auto w = width(v->getType());
     if (auto *i = dyn_cast<ConstantInt>(v))
@@ -672,6 +700,11 @@ struct Emitter : Native {
         int src = dest(v, -1);
         if (src >= 0)
           return signExtend(reg, src, w);
+        int n = location(v);
+        if (n >= 0 && n < vectorBase && !rebuild.contains(v)) {
+          ++signedSpills;
+          return signedRead(w, reg, sp, n);
+        }
       }
       home(v, reg);
       if (sign)
@@ -1009,9 +1042,44 @@ struct Emitter : Native {
     }
     return nullptr;
   }
+  unsigned maskBranches = 0;
+  // For a shared load, ordered access or intervening instruction keep
+  // the original read and the normal scalar predicate.
+  static const LoadInst *maskRead(const Instruction *i) {
+    if (!i || i->getOpcode() != Instruction::And || !i->hasOneUse())
+      return nullptr;
+    auto *l = dyn_cast<LoadInst>(i->getOperand(0));
+    auto *mask = dyn_cast<ConstantInt>(i->getOperand(1));
+    if (!l || !l->isSimple() || !l->hasOneUse() || l->getNextNode() != i ||
+        !mask || !mask->getValue().isSignedIntN(32))
+      return nullptr;
+    unsigned w = mask->getBitWidth();
+    if (w != 8 && w != 16 && w != 32 && w != 64)
+      return nullptr;
+    auto *cmp = dyn_cast<ICmpInst>(*i->user_begin());
+    if (!cmp || cmp != i->getNextNode() || !cmp->hasOneUse() || !cmp->isEquality() ||
+        cmp->getOperand(0) != i || !isa<ConstantInt>(cmp->getOperand(1)) ||
+        !cast<ConstantInt>(cmp->getOperand(1))->isZero())
+      return nullptr;
+    auto *next = cmp->getNextNode();
+    if (next != *cmp->user_begin() || StringRef(next->getOpcodeName()) != "br")
+      return nullptr;
+    return l;
+  }
+  static bool signedLoad(const LoadInst *l) {
+    if (!l || !l->isSimple() || !l->hasOneUse())
+      return false;
+    auto *user = dyn_cast<SExtInst>(*l->user_begin());
+    auto *t = l->getType();
+    return user && user->getType()->isIntegerTy(64) &&
+           (t->isIntegerTy(8) || t->isIntegerTy(16) || t->isIntegerTy(32));
+  }
   bool fold(const Instruction *i) {
     if (x && isa<LoadInst>(i))
-      return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i);
+      return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i) ||
+             maskRead(i->getNextNode()) == i;
+    if (x && i->getOpcode() == Instruction::And && maskRead(i))
+      return true;
     if (isa<TruncInst>(i))
       return directStore(i);
     if (isa<GetElementPtrInst>(i))
@@ -1206,6 +1274,21 @@ struct Emitter : Native {
     }
     if (auto *c = dyn_cast<ICmpInst>(value); c && fold(c)) {
       ++fused;
+      if (auto *l = x ? maskRead(c->getPrevNode()) : nullptr) {
+        auto *m = cast<ConstantInt>(c->getPrevNode()->getOperand(1));
+        unsigned bytes = m->getBitWidth() / 8;
+        auto rule = memoryMasks[std::countr_zero(bytes)];
+        auto [mode, base, index] = addressMode(l->getPointerOperand());
+        if (bytes == 2)
+          byte(0x66);
+        rex(rule.extension, base, bytes == 8, false, std::max(0, index));
+        byte(rule.opcode);
+        mem(rule.extension, base, mode.disp, index, mode.scale);
+        for (unsigned j = 0; j < std::min(bytes, 4u); ++j)
+          byte(m->getZExtValue() >> (8 * j));
+        ++maskBranches;
+        return jump(id, rule.cc[(c->getPredicate() == CmpInst::ICMP_NE) != invert]);
+      }
       if (flagTests.contains(c))
         return jump(
             id, ((c->getPredicate() == CmpInst::ICMP_EQ) != invert) ? 4 : 5);
@@ -1602,6 +1685,10 @@ struct Emitter : Native {
           alu(k, out, l, rhs, false, 0, w == 32);
         }
         ++patterns;
+        if (w < 32 && llvm::is_contained(zeroPreserving, op)) {
+          ++cleanResults;
+          return home(&i, out, true);
+        }
         if (x && w == 32)
           return home(&i, out, true);
       } else if ((op == "shl" || op == "ashr" || op == "lshr") &&
@@ -1755,7 +1842,14 @@ struct Emitter : Native {
     } else if (auto *l = dyn_cast<LoadInst>(&i)) {
       require(scalarAccess(*l, l->getType()), "unsupported ordered load");
       out = dest(&i, ret);
-      memory(false, w, out, v(0));
+      if (x && signedLoad(l)) {
+        // Keep the original read point even when the cast follows a
+        // store or a branch. Only the extended representation is live.
+        auto [mode, base, index] = addressMode(v(0));
+        signedRead(w, out, base, mode.disp, index, mode.scale);
+        ++signedLoads;
+      } else
+        memory(false, w, out, v(0));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
       require(scalarAccess(*s, v(0)->getType()), "unsupported ordered store");
       V data = v(0);
@@ -2139,7 +2233,8 @@ struct Emitter : Native {
           }
         }
         if (!i.getType()->isVoidTy() && !fold(&i)) {
-          if (sameBits(i)) {
+          if (sameBits(i) || (x && isa<SExtInst>(i) &&
+                              signedLoad(dyn_cast<LoadInst>(i.getOperand(0))))) {
             aliases[&i] = nullptr;
             continue;
           }
@@ -3911,7 +4006,10 @@ int main(int argc, char **argv) try {
         << e.clears << " clears, " << e.products << " short products, "
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
-        << e.dispatchHomes << " dispatch homes, " << e.joins << " join splits, " << e.joinReloads
+        << e.maskBranches << " memory masks, " << e.signedLoads
+        << " signed loads, " << e.signedSpills
+        << " signed spills, " << e.cleanResults << " clean results, "
+        << e.fusedIndices << " composed indices, " << e.dispatchHomes << " dispatch homes, " << e.joins << " join splits, " << e.joinReloads
         << " join reloads, " << e.edgeMoves << " edge moves, "
         << e.edgeLoads << " edge loads, " << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps

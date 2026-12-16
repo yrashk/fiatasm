@@ -1921,6 +1921,41 @@ def memory_check(cc, runner, header, root):
             driver += [f"extern int {name}(U *);",
                        f"for (long j=-128; j<={min(129, (1 << (n-1))-1)}; ++j) {{",
                        f"U t=j; if ({name}(&t)!=(j<={limit})) return 2; }}"]
+    # Exercise signed loads at their original read point, including a
+    # subsequent store to the same address before the extension.
+    for bits in (8, 16, 32):
+        ty = f"i{bits}"
+        ir += [f"define i64 @signed{bits}(ptr %p, i64 %idx) {{",
+               "%double = shl i64 %idx, 1", "%offset = add i64 %double, 3",
+               f"%at = getelementptr {ty}, ptr %p, i64 %offset",
+               f"%old = load {ty}, ptr %at", f"store {ty} 0, ptr %at",
+               f"%wide = sext {ty} %old to i64", "ret i64 %wide", "}"]
+        ctype = {8: "signed char", 16: "short", 32: "int"}[bits]
+        driver += [f"extern U signed{bits}({ctype} *, U);",
+                   f"{{ {ctype} vals[10]={{0}};",
+                   "for(int i=0;i<4;++i){",
+                   f"long v=i==0?-(1L<<{bits-1}):i==1?(1L<<{bits-1})-1:i-3;",
+                   "vals[2*i+3]=v;",
+                   f"if(signed{bits}(vals,i)!=(U)v || vals[2*i+3]) return 11;",
+                   "} }"]
+    for bits, mask in ((8, -128), (16, 257), (32, -2147483648), (64, -256)):
+        for ordered in ("", "volatile "):
+            name = f"mask{bits}" + ("v" if ordered else "")
+            pred = "ne" if bits <= 16 else "eq"
+            ir += [f"define i32 @{name}(ptr %p) {{",
+                   f"%v = load {ordered}i{bits}, ptr %p",
+                   f"%m = and i{bits} %v, {mask}", f"%c = icmp {pred} i{bits} %m, 0",
+                   "br i1 %c, label %yes, label %no", "yes: ret i32 1", "no: ret i32 0", "}"]
+            literal = mask % (1 << bits)
+            driver += [f"extern int {name}(U *);",
+                       "for(int i=0;i<64;++i){ U v=1UL<<i;",
+                       f"if({name}(&v)!=((v&{literal}UL){'!=' if pred=='ne' else '=='}0)) return 12; }}"]
+    # The narrow add must wrap before zero extension.
+    ir += ["define i64 @bits(ptr %a, ptr %b) {", "%x = load i16, ptr %a",
+           "%y = load i16, ptr %b", "%s = add i16 %x, %y", "%z = xor i16 %s, %x",
+           "%r = zext i16 %z to i64", "ret i64 %r", "}"]
+    driver += ["extern U bits(U *,U *); U u=65535,v=2;",
+               "if(bits(&u,&v)!=65534) return 13;"]
     # Execute every edge, including default and all zero-count cases.
     # The shared result needs distinct phi copies after reordering.
     factors = [-129, -128, -7, -1, 3, 7, 127, 128]
@@ -1942,6 +1977,10 @@ def memory_check(cc, runner, header, root):
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
+    assert re.search(r"[1-9]\d* clean results", log), log
+    if "x86_64" in header:
+        assert " 4 memory masks," in log and " 3 signed loads," in log, log
+        assert " 3 composed indices," in log, log
     assert re.search(r"[1-9]\d* dispatch homes", log), log
     assert re.search(r"[1-9]\d* edge loads", log), log
     if "x86_64" in header:

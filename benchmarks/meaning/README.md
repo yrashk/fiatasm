@@ -4512,3 +4512,77 @@ Every repeated object matched its reference bytes. The ordinary
 objects also matched R71. All three targets passed the ordinary and
 skewed-profile SQL checks. The 32-arm regression in the object suite
 exercises shared dispatch slots on all three architectures.
+
+## R73 Memory operands and narrow results
+
+Repeat the R69 training procedure using the compiler from `8ef4eb2`
+as the baseline. We reused the same SQLite 3.46.1 bitcode, SQL driver
+and profiled Clang executable as R72. All three backends compiled the
+whole binary64 module. Native measurements are for x86-64.
+
+The selector emitted 1,183 memory mask branches, 546 signed loads and
+420 signed spill reloads in the profiled module. It omitted 2,920
+redundant extensions and combined 13 index pairs. These are static
+counts. In particular the address rewrite had few opportunities.
+
+| Metric | R72 | R73 | Clang |
+|---|---:|---:|---:|
+| Module text bytes | 1,508,275 | 1,479,155 | 929,195 |
+| Interpreter instructions | 29,394,756 | 28,102,643 | 16,884,531 |
+| Interpreter data reads | 9,232,276 | 9,256,883 | 5,681,392 |
+| Interpreter data writes | 4,273,394 | 4,273,394 | 2,285,702 |
+| Simulated interpreter L1 instruction misses | 3,861 | 32,157 | 9,793 |
+
+The R72 Callgrind procedure counts only the interpreter, excluding
+callees. An intermediate build with signed reads, narrow results and
+composed indices executed 28,533,276 interpreter instructions. Folding
+memory masks removed another 430,633. Simulated misses increased even
+as the code shrank. The simulation does not measure hardware stalls.
+
+Lackey recorded 21,795 distinct interpreter instruction bytes, down
+from 22,879 in R72. Clang touched 13,139. Applying the R72 trace
+filter to the same ten opcode paths gave the following byte counts.
+Paths overlap in the shared dispatch code.
+
+| Opcode | R72 | R73 | Clang |
+|---|---:|---:|---:|
+| Column | 1,474 | 1,457 | 824 |
+| AggStep1 | 347 | 330 | 246 |
+| Next | 313 | 307 | 206 |
+| Rowid | 256 | 236 | 178 |
+| MakeRecord | 1,394 | 1,379 | 870 |
+| Function | 423 | 409 | 232 |
+| Variable | 234 | 206 | 167 |
+| SorterNext | 606 | 599 | 388 |
+| SorterInsert | 178 | 158 | 102 |
+| SorterData | 352 | 332 | 218 |
+
+We rotated the first executable on a pinned CPU and checked the output
+of every trial of 12 databases. The table reports medians and paired
+ratios. A separate run overlapping with Lackey slowed the executables
+to 11–18 ms per database and gave a paired R73/Clang ratio of 1.576.
+We excluded that run from the timing comparison.
+
+| Trials | R72 ms/db | R73 ms/db | Clang ms/db | Paired R73/R72 (quartiles) | Paired R73/Clang |
+|---|---:|---:|---:|---|---:|
+| 45 | 9.515 | 9.475 | 7.004 | 0.984 (0.950–1.052) | 1.374 |
+| 60 | 9.392 | 9.223 | 6.672 | 0.995 (0.927–1.078) | 1.401 |
+
+The paired interquartile ranges include parity. The reduction in
+instructions did not produce a clear runtime improvement.
+
+Six alternating runs of each backend produced the following median
+bitcode-to-object times in milliseconds with tracing stopped. They
+include file I/O and exclude training, the C frontend and linking.
+
+| SQLite module | R72 | R73 |
+|---|---:|---:|
+| Profiled x86-64 | 719.8 | 697.3 |
+| Ordinary x86-64 | 646.6 | 626.2 |
+| Ordinary AArch64 | 598.2 | 599.7 |
+| Ordinary RV64 | 627.3 | 628.3 |
+
+Each repeated build matched its backend's reference object byte for
+byte. All three targets matched the SQL reference with ordinary and
+skewed branch profiles. Narrow extension elimination applies to every
+target. The new memory forms and two-step index folds apply to x86-64.

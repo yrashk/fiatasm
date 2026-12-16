@@ -4,10 +4,26 @@ static constexpr unsigned reloadCost[] = {
     4, // ldr x0, [x1 + 8]
     4, // ld x10, [x2 + 8]
 };
+static constexpr unsigned short signedReads[] = {
+    0x0fbe, // movsx1 rax, [rsp + 8]
+    0x0fbf, // movsx2 rax, [rsp + 8]
+    0x63, // movsx4 rax, [rsp + 8]
+};
+static constexpr const char *zeroPreserving[] = {
+    "and",
+    "or",
+    "xor",
+};
 struct MemoryTest { unsigned char opcode, extension, cc[10]; };
 static constexpr MemoryTest memoryTestsByWidth[] = {
     {0x80, 7, {4, 5, 7, 3, 2, 6, 15, 13, 12, 14}},
     {0x83, 7, {4, 5, 7, 3, 2, 6, 15, 13, 12, 14}},
     {0x83, 7, {4, 5, 7, 3, 2, 6, 15, 13, 12, 14}},
     {0x83, 7, {4, 5, 7, 3, 2, 6, 15, 13, 12, 14}},
+};
+static constexpr MemoryTest memoryMasks[] = {
+    {0xf6, 0, {4, 5}},
+    {0xf7, 0, {4, 5}},
+    {0xf7, 0, {4, 5}},
+    {0xf7, 0, {4, 5}},
 };

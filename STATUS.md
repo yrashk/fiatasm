@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R73 memory operand selection](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150)
+reduced SQLite interpreter instructions by 4.4% and module text by
+1.9%. The [native trials](benchmarks/meaning/README.md#r73-memory-operands-and-narrow-results)
+show no clear speedup over R72. SQLite took 1.37–1.40× profiled
+Clang's time.
+
 [R72 dispatch state sharing](docs/LLVM.md#share-dispatch-loop-state) (#150)
 eliminated repeated transfers of four unchanged fields in SQLite.
 The [opcode measurements](benchmarks/meaning/README.md#r72-sqlite-dispatch)

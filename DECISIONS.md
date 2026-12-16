@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Preserve read width and placement when folding memory operands](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150). Value equality over a total byte array cannot exclude a fault on an extra byte. Check the read width separately. Emit a signed load at the original read and share its result with the cast. Delay a mask test only through an adjacent single-use chain.
+
 - 2026-12-16. [Share the homes of forwarded dispatch state](docs/LLVM.md#share-dispatch-loop-state) (#150). SQLite and Clang both use a single main opcode jump. Duplicating Fiat's dispatch reduced simulated indirect misses but increased simulated instruction misses. Native results did not justify the extra code. Reconsider duplication if hardware profiles show a repeatable gain over shared homes alone.
 
 - 2026-12-16. [Reconcile spill registers on individual edges](docs/LLVM.md#split-spills-at-hot-joins) (#150). A common free register across every predecessor limited R70 to 35 carries on SQLite. Charge for each repair even on untrained paths. This kept 58 carries and reduced the number of edge loads from 104 to 76 in the R71 comparison. Revisit this policy if the extra branches cost more than the saved reads.
