@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Allocate across inline masks](docs/LLVM.md#allocate-registers-across-byte-masks) (#150). The register allocator treated internal markers and even omitted prefetch hints as external calls. Use the comparison meaning and the surrounding sequence's register effects to reserve vector scratch space. Cache the broadcast only within a block and clear it across other emitted calls. Keep lifetime markers visible to memory analysis. Revisit cross-block reuse when vector liveness can cover joins.
+
 - 2026-12-15. [Trace each result bit to a byte comparison](docs/LLVM.md#lower-simd-byte-masks) (#150). Clang packs equality predicates through shuffles on x86-64 and interleaved loads and shifts on AArch64. A bit map lets one check cover both layouts and reject permutations. Emit a register-local sequence at each original load, reserving scratch registers through the existing call barrier. Revisit that conservative reservation if profiling finds costly spills around masks.
 
 - 2026-12-15. [Track stack arguments separately from integer registers](docs/LLVM.md#pass-integer-aggregates-between-functions) (#150). A SysV byval copy occupies outgoing stack space while later integers can still use registers. AArch64 passes the result buffer in x8 and keeps x0 available. Check both call directions against Clang because identical mistakes in the two Fiat endpoints can survive a round trip. Revisit the two-lane representation when supporting general aggregate operations.

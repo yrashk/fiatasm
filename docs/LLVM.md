@@ -228,10 +228,37 @@ the order of bytes in LD2 halfwords and LD4 byte streams.
 The scalar must dominate the memory access. The emitter places the
 replacement at the load, preserving the original address and read extent.
 An independently used extracted byte gets a scalar read at that point.
-An internal call marker records the two inputs during allocation and
-reserves caller-save registers. The emitter writes the sequence inline.
+An internal marker exposes the two inputs and the result to allocation.
+The emitter writes the sequence inline.
 Volatile or atomic reads, unsupported permutations and other escaping
 intermediates fail compilation.
+
+### Allocate registers across byte masks
+
+The allocator recognizes individual markers created by the mask pass.
+It reads the allocated pointer and byte registers directly and writes the
+scalar mask to its assigned destination. A spilled operand still uses
+a reserved scratch register. Ordinary ABI calls retain their clobbers.
+The allocator and emitter share a list of LLVM intrinsics that produce
+no code, including prefetch, assume and lifetime declarations. These
+instructions stay in the IR for memory analysis.
+
+The generator inspects both halves of the comparison's symbolic output
+state. It rejects a candidate that changes registers outside its
+destination, touches scalar state or changes memory. For SSE2 it combines
+that write set with the fixed load and broadcast destinations. XMM0 and
+XMM1 are therefore unavailable as spill locations in functions with
+masks. AArch64 checks the packed instruction destinations against V0–V3,
+leaving V4 intact. These checks rely on the emitter's instruction formats
+for the surrounding operations. Only the comparison itself has a Fiat
+value proof.
+
+Within one block, a later mask using the same SSA byte can read the
+broadcast left by a previous mask. Another byte replaces it. A block
+boundary or a non-mask call that can emit code clears the recorded value.
+The `SIMD masks` and `reused broadcasts` diagnostics count static sites.
+The [R58 profile](../benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks)
+compares these counts and native runtime with R57.
 
 ### Generate and check mask recipes
 

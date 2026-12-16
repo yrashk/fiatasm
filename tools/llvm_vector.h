@@ -165,8 +165,8 @@ void lowerMasks(Function &f, ArrayRef<BitCastInst *> roots) {
         maskFn = Function::Create(ty, Function::ExternalLinkage, "fiat.mask",
                                   f.getParent());
       }
-      // A private call identity makes both scalar inputs visible to allocation
-      // and reserves caller-save registers, including the XMM spill bank.
+      // Use an internal marker to expose both scalar inputs to allocation.
+      // Only the specific instructions recorded here bypass the ABI barrier.
       auto *call = b.CreateCall(maskFn, {src.pointer, t.needle});
       maskCalls[call] = src.blocks;
       Value *part = sink.CreateTruncOrBitCast(call, root->getType());
@@ -198,26 +198,56 @@ void lowerMasks(Function &f, ArrayRef<BitCastInst *> roots) {
   for (auto *i : t.consumed)
     i->eraseFromParent();
 }
-void emitMask(CallInst &c, unsigned n) {
-  get(c.getArgOperand(0), args[0]);
-  get(c.getArgOperand(1), args[1]);
+// The comparison preserves the broadcast source. Track that value only
+// within a straight-line region. Real calls can overwrite vector state.
+V broadcast = nullptr;
+unsigned maskCount = 0, reusedBroadcasts = 0;
+void emitMask(CallInst &c, unsigned n, int out) {
+  int base = read(c.getArgOperand(0), args[0]);
+  V needle = c.getArgOperand(1);
+  ++maskCount;
+  if (needle == broadcast)
+    ++reusedBroadcasts;
+  else {
+    int src = read(needle, args[1]);
+    if (x) {
+      byte(0x66);
+      rex(1, src, false);
+      byte(0x0f);
+      byte(0x6e);
+      mod(1, src); // movd xmm1, r32
+      for (int b : {0x66, 0x0f, 0x60, 0xc9, 0x66, 0x0f, 0x61, 0xc9,
+                    0x66, 0x0f, 0x70, 0xc9, 0})
+        byte(b);
+    } else
+      word(0x4e010c04 | (src << 5)); // dup v4.16b, wN
+    broadcast = needle;
+  }
   if (x) {
-    // Broadcast SIL with baseline SSE2, compare 16 bytes, collect sign bits.
-    for (unsigned b :
-         {0x66u, 0x0fu, 0x6eu, 0xceu, 0x66u, 0x0fu, 0x60u, 0xc9u,
-          0x66u, 0x0fu, 0x61u, 0xc9u, 0x66u, 0x0fu, 0x70u, 0xc9u,
-          0u,    0xf3u, 0x0fu, 0x6fu, 0x07u, 0x66u, 0x0fu, compareSSE,
-          0xc1u, 0x66u, 0x0fu, 0xd7u, 0xc0u})
-      byte(b);
+    byte(0xf3);
+    rex(0, base, false);
+    byte(0x0f);
+    byte(0x6f);
+    mem(0, base, 0); // movdqu xmm0, [base]
+    byte(0x66);
+    byte(0x0f);
+    byte(compareSSE);
+    mod(0, 1);
+    byte(0x66);
+    rex(out, 0, false);
+    byte(0x0f);
+    byte(0xd7);
+    mod(out, 0); // pmovmskb r32, xmm0
   } else {
-    word(0x4e010c24); // dup v4.16b, w1
-    word(n == 1 ? 0x3dc00000 : n == 2 ? 0x4c408400 : 0x4c400000);
+    word((n == 1 ? 0x3dc00000 : n == 2 ? 0x4c408400 : 0x4c400000) |
+         (base << 5));
     for (unsigned i = 0; i < n; ++i)
       word(compareNEON | (i << 5) | i);
     ArrayRef<unsigned> words = n == 1   ? ArrayRef<unsigned>(pack1)
                                : n == 2 ? ArrayRef<unsigned>(pack2)
                                         : ArrayRef<unsigned>(pack4);
-    for (unsigned op : words)
+    for (unsigned op : words.drop_back())
       word(op);
+    word(words.back() | out); // fmov xN, dM
   }
 }

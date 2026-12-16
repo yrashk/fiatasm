@@ -1102,6 +1102,20 @@ struct Emitter : Native {
     if (!fall)
       jump(label.at(to));
   }
+  // These declarations have no machine instruction or register effects.
+  // Keep them in the IR for lifetime and alias analysis.
+  static bool noEmission(const CallInst &c) {
+    switch (c.getIntrinsicID()) {
+    case Intrinsic::lifetime_start:
+    case Intrinsic::lifetime_end:
+    case Intrinsic::assume:
+    case Intrinsic::experimental_noalias_scope_decl:
+    case Intrinsic::prefetch:
+      return true;
+    default:
+      return false;
+    }
+  }
   // A short, nonvolatile memcpy has disjoint or identical ranges.
   // Cover the exact region with scalar accesses. Descending widths also
   // ensure every displacement fits the scaled AArch64 memory form.
@@ -1182,8 +1196,6 @@ struct Emitter : Native {
 #include "llvm_vector.h"
 #include "llvm_abi.h"
   void call(CallInst &c) {
-    if (auto n = maskCalls.lookup(&c))
-      return emitMask(c, n);
     auto *f = c.getCalledFunction();
     string name = f ? symbol(f) : "";
     require(c.getCallingConv() == CallingConv::C ||
@@ -1196,10 +1208,7 @@ struct Emitter : Native {
       auto is = [&](string stem) {
         return name.starts_with("llvm." + stem + ".");
       };
-      // LLVM prefetch is a non-trapping hint with no observable result.
-      if (is("lifetime") || name == "llvm.assume" ||
-          c.getIntrinsicID() == Intrinsic::experimental_noalias_scope_decl ||
-          c.getIntrinsicID() == Intrinsic::prefetch)
+      if (noEmission(c))
         return;
       if (is("memcpy") || is("memset") || is("memmove")) {
         require(cast<ConstantInt>(c.getArgOperand(3))->isZero(),
@@ -1500,6 +1509,13 @@ struct Emitter : Native {
     } else if (isa<AllocaInst>(i))
       offset(ret, sp, storage.at(&i));
     else if (auto *c = dyn_cast<CallInst>(&i)) {
+      if (auto n = maskCalls.lookup(c)) {
+        out = dest(c, ret);
+        emitMask(*c, n, out);
+        return home(c, out, true);
+      }
+      if (!noEmission(*c))
+        broadcast = nullptr;
       if (shortCopy(*c))
         return copyBytes(*c);
       if (registerIntrinsic(*c)) {
@@ -1753,7 +1769,7 @@ struct Emitter : Native {
     DenseMap<V, int> pos;
     int next = 1;
     std::vector<int> barriers{0};
-    bool leaf = true;
+    bool leaf = true, usesMasks = false;
     hasCalls = false;
     SmallVector<std::pair<int, int>> fixed;
     remainder.clear();
@@ -1787,7 +1803,12 @@ struct Emitter : Native {
         }
         auto *call = dyn_cast<CallInst>(&i);
         hasCalls |= isa<CallBase>(i);
-        bool barrier = call && !shortCopy(*call) && !registerIntrinsic(*call);
+        // Inline masks read allocated GPRs and define only their allocated
+        // result. Their vector temporaries are reserved separately below.
+        bool mask = call && maskCalls.contains(call);
+        usesMasks |= mask;
+        bool barrier = call && !mask && !noEmission(*call) &&
+                       !shortCopy(*call) && !registerIntrinsic(*call);
         // Unsigned saturating subtract expands into scalar GPR recipes.
         if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
           leaf = false;
@@ -2196,8 +2217,9 @@ struct Emitter : Native {
     // last spill slot, even when interval coloring reused a slot.
     rebuild.clear();
     vectorBase = bytes + 8 * until.size();
-    unsigned id = 0;
-    if (x && leaf && !spills.empty() && !loops.info.empty() &&
+    // XMM0 is the loaded row and XMM1 holds the broadcast across masks.
+    unsigned freeXmm = 0xffffu & ~(usesMasks ? maskXmmWrites : 0u);
+    if (x && leaf && freeXmm && !spills.empty() && !loops.info.empty() &&
         !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
         (!f.hasFnAttribute("target-features") ||
          !f.getFnAttribute("target-features")
@@ -2248,9 +2270,10 @@ struct Emitter : Native {
             continue;
           }
         }
-        slot[v] = vectorBase + id;
+        slot[v] = vectorBase + std::countr_zero(freeXmm);
+        freeXmm &= freeXmm - 1;
         ++vectorSpills;
-        if (++id == 16)
+        if (!freeXmm)
           break;
       }
     }
@@ -2880,6 +2903,7 @@ struct Emitter : Native {
     stubs.clear();
     for (unsigned j = 0; j < order.size(); ++j) {
       auto &bb = *order[j];
+      broadcast = nullptr;
       following = j + 1 < order.size() ? order[j + 1] : nullptr;
       if (x && !loops.info.empty() && loops.info.isLoopHeader(&bb)) {
         // Padding executes only on entry. Keep the backedge at the first
@@ -3085,6 +3109,7 @@ int main(int argc, char **argv) try {
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
+        << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.localReuses << " local ties, "

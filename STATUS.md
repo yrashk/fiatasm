@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R58 mask allocation](docs/LLVM.md#allocate-registers-across-byte-masks) (#150) keeps scalar values in registers across inline masks and non-emitting intrinsics. The [Zstandard profile](benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks) shows fewer stack references and 60 reused broadcasts across 105 x86-64 mask sites. Runtime improvements vary by row width.
+
 [R57 SIMD byte masks](docs/LLVM.md#lower-simd-byte-masks) (#150) raises Zstandard 1.5.7 coverage with the original R55 flags to 84 of 84 objects. [The benchmark](benchmarks/meaning/README.md#r57-simd-byte-masks) also forces 16-, 32- and 64-byte row matching and compares the compressed frames with Clang. General SIMD operations remain unsupported.
 
 [R56 Zstandard](benchmarks/meaning/README.md#r56-zstandard) (#150) compiles the scalar library and both simple examples on x86-64, AArch64 and RV64. All 21 input and target combinations matched Clang and cross-decoded byte for byte. [Aggregate ABI support](docs/LLVM.md#pass-integer-aggregates-between-functions) covers a limited Linux subset.

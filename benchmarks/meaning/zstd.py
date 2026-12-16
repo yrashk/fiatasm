@@ -53,22 +53,23 @@ def build(opts, cpu, root):
     row = root / "row.o"
     if opts.simd:
         sp.run([*cc, *flags, "-c", "benchmarks/meaning/zstd_row.c", "-o", row], check=True)
-    labels = ["fiat", "clang"]
+    labels = ["fiat", "clang"] + (["previous"] if opts.previous else [])
     if opts.simd and cpu == platform.machine():
         labels.append("optimized")
     for label in labels:
         objects = [root / (label + bc.stem + ".o") for bc in modules]
-        if label == "fiat":
+        if label in ("fiat", "previous"):
+            compiler = opts.previous if label == "previous" else "build/llvm-object"
             batch = [item for pair in zip(modules, objects) for item in pair]
             times = []
             for _ in range(5):
                 start = time.perf_counter()
-                run = sp.run(["build/llvm-object", "tools/llvm_covers.json", *batch],
+                run = sp.run([compiler, "tools/llvm_covers.json", *batch],
                              stderr=sp.PIPE, text=True)
                 if run.returncode:
                     raise RuntimeError(run.stderr)
                 times.append(time.perf_counter() - start)
-            print(cpu, "28 objects ms", round(median(times) * 1000, 2), flush=True)
+            print(cpu, label, "28 objects ms", round(median(times) * 1000, 2), flush=True)
         elif label == "optimized":
             normal = [flag for flag in flags if not flag.startswith("-fno-")]
             for src, obj in zip(sources[:-2], objects):
@@ -79,24 +80,26 @@ def build(opts, cpu, root):
         if opts.simd:
             sp.run([*cc, "-fuse-ld=lld", *objects[:-2], row, "-o", root / (label + "row")],
                    check=True)
-        if label == "optimized":
+        if label in ("optimized", "previous"):
             continue
         for main, name in zip([*objects[-2:], reader], ("compress", "decompress", "reader")):
             sp.run([*cc, "-fuse-ld=lld", *objects[:-2], main, "-o", root / (label + name)],
                    check=True)
 
 
-def rows(cpu, root):
+def rows(cpu, root, previous):
     native = cpu == platform.machine()
     runner = [] if native else ["qemu-" + cpu]
     labels = ["fiat", "clang"] + (["optimized"] if native else [])
+    if previous:
+        labels.insert(1, "previous")
     frames = [sp.check_output([*runner, root / (k + "row")], timeout=60) for k in labels]
     if not frames[0] or len(set(frames)) != 1:
         raise ValueError(f"{cpu} row frame mismatch")
     print(cpu, "16/32/64-byte row frames matched", flush=True)
     if native:
         samples = {k: [] for k in labels}
-        for trial in range(5):
+        for trial in range(10 if previous else 5):
             for label in labels if trial % 2 == 0 else reversed(labels):
                 out = sp.check_output([root / (label + "row"), "32"], timeout=60)
                 samples[label].append(list(map(float, out.split())))
@@ -134,12 +137,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--simd", action="store_true", help="enable explicit SIMD and check row matching")
+    parser.add_argument("--previous", type=Path, help="check and time another llvm-object on the same row inputs")
     parser.add_argument("--cross", type=Path)
     parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)
     opts = parser.parse_args()
+    if opts.previous and not opts.simd:
+        parser.error("--previous requires --simd")
     for cpu in opts.cpus:
         with tempfile.TemporaryDirectory() as tmp:
             build(opts, cpu, Path(tmp))
             check(cpu, Path(tmp))
             if opts.simd:
-                rows(cpu, Path(tmp))
+                rows(cpu, Path(tmp), opts.previous)

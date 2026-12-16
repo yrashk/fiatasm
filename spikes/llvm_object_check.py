@@ -1394,11 +1394,47 @@ def mask_ir(cpu, blocks):
     return "\n".join(decls + lines + ["ret i64 %out", "}", ""])
 
 
+def repeated_masks(cpu):
+    # Only the second mask can reuse the broadcast. A real call destroys it,
+    # a new needle replaces it, and a block boundary ends its lifetime.
+    body = mask_ir(cpu, 1).splitlines()[1:-2]
+    lines = ["declare void @smash()", "declare void @llvm.prefetch.p0(ptr, i32, i32, i32)",
+             "define i64 @repeated(ptr %base, i8 %a, i8 %other) {"]
+    for j, needle in enumerate(["%a", "%a", "%a", "%other", "%other"]):
+        if j == 1:
+            lines.append("call void @llvm.prefetch.p0(ptr %base, i32 0, i32 1, i32 1)")
+        if j == 2:
+            lines.append("call void @smash()")
+        if j == 4:
+            lines.extend(["br label %next", "next:"])
+        lines.append(f"%p{j} = getelementptr i8, ptr %base, i64 {j * 11}")
+        for line in body:
+            lines.append(re.sub(r"%\w+", lambda m: needle if m[0] == "%b" else m[0] + str(j), line))
+    for j in range(1, 5):
+        prev = "%out0" if j == 1 else f"%sum{j-1}"
+        lines.extend([f"%rot{j} = mul i64 {prev}, 13", f"%sum{j} = add i64 %rot{j}, %out{j}"])
+    return "\n".join(lines + ["ret i64 %sum4", "}", ""])
+
+
+def mask_pressure():
+    # Keep thirty loop-invariant arguments live across each mask. XMM0/1
+    # are scratch and every remaining XMM register should be usable.
+    body = "\n".join(mask_ir("x86_64", 1).splitlines()[1:-2])
+    body = body.replace("%x0", "%bytes")
+    return (bank_body.replace("@bank(", "@pressure_mask(ptr %p, ")
+            .replace("%low0 =", "%b = trunc i64 %i to i8\n" + body + "\n%low0 =")
+            .replace("[%v30,%loop]", "[%sum,%loop]")
+            .replace("%next =", "%sum = add i64 %v30, %out\n%next =")
+            .replace("ret i64 %v30", "ret i64 %sum"))
+
+
 def mask_check(cpu, cc, runner, root, header):
     if cpu == "riscv64":
         return
     sizes = (1,) if cpu == "x86_64" else (1, 2, 4)
-    ir = header + "".join(mask_ir(cpu, n) for n in sizes)
+    ir = header + "".join(mask_ir(cpu, n) for n in sizes) + repeated_masks(cpu)
+    if cpu == "x86_64":
+        ir += mask_pressure()
     bc = root / "mask.bc"
     for i, test in enumerate([ir, ir.replace("icmp eq", "icmp ne"),
                               ir.replace("load <16", "load volatile <16"),
@@ -1408,7 +1444,20 @@ def mask_check(cpu, cc, runner, root, header):
         result = sp.run(["build/llvm-object", "tools/llvm_covers.json", bc, obj],
                         capture_output=True, text=True)
         assert result.returncode == int(i != 0) and obj.exists() == (i == 0), result.stderr
-    driver = ['typedef unsigned long U;', '#include "linux.h"']
+        if not i:
+            count = 5 + len(sizes) + (cpu == "x86_64")
+            assert f" {count} SIMD masks, 1 reused broadcasts," in result.stderr, result.stderr
+            if cpu == "x86_64":
+                assert " 14 vector homes," in result.stderr, result.stderr
+    driver = ['typedef unsigned long U;', '#include "linux.h"',
+              'extern U repeated(unsigned char *, unsigned char, unsigned char);',
+              'void smash(void) {',
+              '#ifdef __x86_64__',
+              '__asm__ volatile("pxor %%xmm1, %%xmm1" ::: "xmm1");',
+              '#else',
+              '__asm__ volatile("movi v4.16b, #0" ::: "v4");',
+              '#endif',
+              '}']
     for n in sizes:
         driver.append(f"extern U mask{n}(unsigned char *, unsigned char);")
     driver += ["int main(void) {", "unsigned char buf[65], *p=buf+1;",
@@ -1419,6 +1468,16 @@ def mask_check(cpu, cc, runner, root, header):
         driver += ["{ U expected=0;",
                    f"for(int j=0;j<{16*n};++j) if(p[j]==b) expected|={2**k-1}UL<<(j*{k});",
                    f"if(mask{n}(p,b)!=expected) return {90+n}; }}"]
+    k = 1 if cpu == "x86_64" else 4
+    driver += ["U sum=0;", "for(int j=0;j<5;++j) { U mask=0;",
+               f"for(int t=0;t<16;++t) if(p[j*11+t]==(b^(j>=3))) mask|={2**k-1}UL<<(t*{k});",
+               "sum=sum*13+mask; }", "if(repeated(p,b,b^1)!=sum) return 96;"]
+    if cpu == "x86_64":
+        driver += [f"extern U pressure_mask(unsigned char *, {','.join(['U'] * 30)});",
+                   "if(i<32) { U result=0; for(unsigned j=0;j<32;++j) {",
+                   "for(unsigned t=0;t<16;++t) if(p[t]==j) result+=1UL<<t;",
+                   "for(unsigned t=0;t<30;++t) result+=(t<j); }",
+                   f"if(pressure_mask(p,{','.join(map(str,range(30)))})!=result) return 97; }}"]
     driver.append("} return 0; }")
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "mask.o"],
            input="\n".join(driver), text=True, check=True)

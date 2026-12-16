@@ -3606,3 +3606,74 @@ in Fiat. Clang took 1660 ms with separate invocations on scalar bitcode.
 Those process counts differ. These results establish a runtime gap on
 the row workloads but do not isolate how much comes from the SIMD
 sequence, the allocation barrier or other code in the two libraries.
+
+## R58 register allocation across byte masks
+
+Use the [R57 sources and build](#r57-simd-byte-masks). Save the R57
+executable as `build/llvm-object57` in the same directory as
+`libmeaning.so` before rebuilding. The comparison uses one bitcode
+input per translation unit for both Fiat versions.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/zstd.py ../zstd --simd --cpus x86_64 --previous build/llvm-object57
+taskset -c 2 python3 benchmarks/meaning/codec.py ../lz4 ../zlib --cpus x86_64 --previous build/llvm-object57
+python3 benchmarks/meaning/zstd.py ../zstd --simd --cross /usr --cpus aarch64 riscv64
+```
+
+### Where time went
+
+On x86-64 a separate diagnostic build sampled the interrupted instruction
+pointer with a 1 ms Linux ITIMER_PROF timer over 600 iterations per width.
+Mapping samples to disassembly put 839 of 1151 R57 samples in three
+`ZSTD_RowFindBestMatch_noDict_4_*` functions, compared with 455 of 576
+for Clang -O2. The samples locate hot functions. They cannot determine
+the cost of individual instructions.
+
+The table counts static instructions in those three functions. Stack
+references count disassembled instructions containing `(%rsp`, which
+includes local arrays and address calculations. Broadcasts count PSHUFD
+instructions. The intermediate build only removed register barriers on
+LLVM intrinsics that emit no code.
+
+| Build | Instructions | Stack references | Broadcasts | PMOVMSKB |
+|---|---:|---:|---:|---:|
+| R57 | 2107 | 534 | 7 | 7 |
+| Omitted hints and declarations | 1990 | 414 | 7 | 7 |
+| R58 | 1946 | 358 | 3 | 7 |
+| Clang -O2 | 1199 | 126 | 3 | 7 |
+
+Across all row functions in `zstd_lazy.o`, R58 reused 60 broadcasts
+at 105 SSE2 mask sites. All 84 original Zstandard bitcode inputs
+compiled. The seven file payloads and three forced row widths passed
+on all three targets. AArch64 and RV64 execution used QEMU.
+
+### Native timing
+
+Times are median microseconds per round trip on CPU 2 of a Xeon
+Platinum 8573C. The Zstandard comparison alternated build order over
+ten trials with 32 iterations per width. The existing LZ4 and zlib
+driver used five trials with 64 iterations each. Both check output
+before timing. The Clang column uses -O2 from C.
+
+| Input | R57 | R58 | Clang | R58 / R57 | R58 / Clang |
+|---|---:|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 2299.59 | 2365.16 | 1090.48 | 1.029 | 2.169 |
+| Zstandard 32-byte rows | 2269.72 | 2133.25 | 1195.97 | 0.940 | 1.784 |
+| Zstandard 64-byte rows | 2220.73 | 2136.77 | 1461.09 | 0.962 | 1.462 |
+| LZ4 | 57.50 | 55.02 | 51.98 | 0.957 | 1.058 |
+| zlib | 1482.69 | 1429.09 | 1188.80 | 0.964 | 1.202 |
+
+Pinned median batch emission for 28 Zstandard modules was 325.7 ms
+versus 296.6 ms for R57. The 14 LZ4 and zlib modules took 91.1 ms
+versus 86.6 ms. These times exclude C compilation and linking.
+
+To separate the row matcher from the rest of the library, a second
+experiment replaced only R57's `zstd_lazy.o`. A 12-trial rotation with
+96 iterations per width and all four builds in the disassembly table
+gave R58/R57 ratios of 1.064, 1.209 and 0.949 (ratios of medians).
+A tighter comparison alternated just the two Fiat binaries over 20
+pairs of 64 iterations. Median paired ratios were 0.944, 0.988 and
+0.975. R58 won 16, 12 and 12 pairs respectively. All runs used the
+same pinned CPU. The different runs disagree on the direction for
+two widths. The reductions in static stack references and broadcasts
+are reproducible. A consistent runtime win remains unconfirmed.
