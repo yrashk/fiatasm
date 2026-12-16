@@ -814,6 +814,38 @@ case. It does not model indirect dependencies, ports or spills.
 The [Adler-32 measurements](../benchmarks/meaning/README.md#r48-loop-carried-arithmetic)
 show why that distinction matters.
 
+### Reuse a result register across a chain
+
+Run `build/llvm-object --joint=chains tools/llvm_covers.json input.bc output.o`
+to try this x86-64 size optimization. The default allocator stays
+unchanged because smaller code slowed several workloads. AArch64 and
+RV64 ignore this option. It runs independently of the learned policy.
+
+A multiply by an immediate can write any free register. A following
+x86-64 shift overwrites its input. If an XOR consumes that shift,
+the allocator can sometimes place both earlier results in the XOR
+destination. Moving only the shift would move the copy to the multiply.
+
+In x86-64 functions with loops, the allocator works backwards from
+an assigned 32-bit or 64-bit result after local input reuse. It tries
+the operand sides allowed by the generated ties and the shift lowering.
+Each candidate stays within one block and spans at most six single-use
+producers and 24 allocator positions. The final register must be free
+throughout. The walk stops at fixed assignments and skips folded load
+operands. It changes no existing spill decision and retains old
+reservations. This can rule out a later reuse.
+
+When both sides qualify, the allocator prefers the larger sum of
+generated producer latencies, breaking ties in operand order. This
+heuristic estimates dependence along that chain. It cannot predict
+the full block's critical path. The emitter also loads a missing left
+operand directly into the destination when doing so preserves the
+right input. A shift can use the same shortcut.
+
+The `chains` and `chain values` counters report accepted paths and
+producer assignments. The [R62 measurements](../benchmarks/meaning/README.md#r62-destructive-chains)
+separate direct loads from chain allocation.
+
 ### Keep repeated shift counts in a fixed register
 
 For the x86-64 variable forms of SHL, SHR and SAR, `tools/llvm_strength.py`

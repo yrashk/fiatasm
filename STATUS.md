@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R62 destructive chains](docs/LLVM.md#reuse-a-result-register-across-a-chain) (#150) adds the opt-in `--joint=chains` mode. It assigns single-use producers to the final result register and loads missing operands directly there when safe. In the three [Zstandard matchers](benchmarks/meaning/README.md#r62-destructive-chains), register MOVQs fell from 299 to 236 with 276 stack references in both builds. Timings favor keeping the existing default.
+
 [R61 shift counts](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150) derives the x86-64 count register from shift meanings and allocates repeated counts there across compatible live ranges. The three [Zstandard matchers](benchmarks/meaning/README.md#r61-fixed-register-shift-counts) dropped from 1722 to 1673 instructions. Register MOVQs rose by one.
 
 [R60 scalar storage](docs/LLVM.md#share-scalar-storage-across-casts) (#150) traces lossless casts through calls and phi edges. The [three x86-64 Zstandard matchers](benchmarks/meaning/README.md#r60-shared-scalar-storage) dropped from 1811 to 1722 instructions and from 350 to 329 stack references.

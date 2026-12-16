@@ -121,6 +121,7 @@ struct Emitter : Native {
   DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
   DenseMap<V, int> early;
   unsigned earlyWrites = 0;
+  unsigned chains = 0, chainValues = 0;
   unsigned promoted = 0, localReuses = 0, localSpills = 0;
   BasicBlock *following = nullptr;
   Loop *loopFor(const BasicBlock *bb) {
@@ -263,13 +264,14 @@ struct Emitter : Native {
 
   // Offline variants vary the instruction and allocation independently.
   // The learned mode chooses both before constructing live intervals.
-  enum Joint { Default, Forms, Ties, Both, Learned };
+  enum Joint { Default, Forms, Ties, Both, Learned, Chains };
   Joint joint = Default;
+  bool chainMode() const { return x && joint == Chains; }
   DenseMap<V, unsigned> jointOps;
   unsigned jointRegions = 0, jointForms = 0, jointTies = 0;
 
   void planJoint(Function &f) {
-    if (!x || joint == Default)
+    if (!x || joint == Default || joint == Chains)
       return;
     jointOps.clear();
     SmallVector<Instruction *, 16> group;
@@ -1329,7 +1331,10 @@ struct Emitter : Native {
         out = dest(&i, ret);
         if (memoryOperand(i, w, out))
           return home(&i, out, true);
-        int l = read(v(0), args[0]);
+        // Load a missing left input straight into the destructive
+        // destination unless that would overwrite a live right input.
+        bool direct = chainMode() && k != leaOp && dest(v(1), -1) != out;
+        int l = read(v(0), direct ? out : args[0]);
         auto *literal = dyn_cast<ConstantInt>(v(1));
         uint64_t n = literal ? literal->getZExtValue() : 0;
         if (literal && x && w == 32)
@@ -1369,14 +1374,14 @@ struct Emitter : Native {
                  isa<ConstantInt>(v(1))) {
         out = dest(&i, ret);
         bool narrow = x && w == 32 && op != "ashr";
-        shift(out, read(v(0), args[0], op == "ashr"),
+        shift(out, read(v(0), chainMode() ? out : args[0], op == "ashr"),
               cast<ConstantInt>(v(1))->getZExtValue() & 63,
               op == "shl" ? 0 : op == "lshr" ? 1 : 2, narrow);
         if (narrow)
           return home(&i, out, true);
       } else if (i.isShift()) {
         out = dest(&i, ret);
-        int l = read(v(0), args[0], op == "ashr");
+        int l = read(v(0), chainMode() ? out : args[0], op == "ashr");
         int b = read(v(1), args[1]);
         if (x) {
           if (b == shiftCountReg)
@@ -1771,6 +1776,31 @@ struct Emitter : Native {
     }
     return delay;
   }
+  unsigned chainSides(const BinaryOperator *op) {
+    if (!op || !(op->getType()->isIntegerTy(32) ||
+                 op->getType()->isIntegerTy(64)))
+      return 0;
+    for (auto &u : op->operands())
+      if (auto *ld = dyn_cast<LoadInst>(u.get()); ld && fold(ld))
+        return 0;
+    if (op->isShift()) {
+      if (op->getOpcode() == Instruction::AShr)
+        return 0;
+      if (auto *n = dyn_cast<ConstantInt>(op->getOperand(1))) {
+        auto mask = op->getOpcode() == Instruction::Shl ? shlTies : lshrTies;
+        return n->getZExtValue() < 64 && (mask >> n->getZExtValue() & 1);
+      }
+      return 1;
+    }
+    // LEA and immediate IMUL already have independent destinations.
+    if (op->getOpcode() == Instruction::Add ||
+        (isa<ConstantInt>(op->getOperand(1)) &&
+         (op->getOpcode() == Instruction::Mul ||
+          op->getOpcode() == Instruction::Sub)))
+      return 0;
+    return localTies(op->getOpcode());
+  }
+
   // Walk backwards from each use to its definition. Phi operands are used
   // on incoming edges and all phi results start together at block entry.
   // Track live segments separately so a call or a loop in an unrelated
@@ -2189,6 +2219,97 @@ struct Emitter : Native {
             if (auto it = indices.find(idx); it != indices.end())
               idx = it->second.source;
             reuse(idx);
+          }
+        }
+      }
+      // Work backwards from an allocated result. Moving a producer
+      // alone can break its own input tie, so move the whole tied prefix
+      // or leave it alone. Keep the original occupancy as a conservative
+      // bound. Neither the sink nor any spill decision changes.
+      if (chainMode()) {
+        auto sourceHome = [&](V v) {
+          V root = aliases.lookup(v);
+          return slot.lookup(root ? root : v);
+        };
+        for (auto &iv : reverse(ranges)) {
+          auto *sink = dyn_cast<BinaryOperator>(iv.val);
+          int home = slot.lookup(iv.val);
+          unsigned legal = home < 0 ? chainSides(sink) : 0;
+          if (!legal)
+            continue;
+          if (sourceHome(sink->getOperand(0)) == home ||
+              sourceHome(sink->getOperand(1)) == home)
+            continue;
+          unsigned bit = 1u << (-1 - home);
+          SmallVector<Range *, 6> best, path;
+          unsigned score = 0;
+          for (unsigned first = 0; first < 2; ++first) {
+            unsigned side = first;
+            if (!(legal & (1u << side)))
+              continue;
+            path.clear();
+            unsigned cost = 0;
+            auto *user = sink;
+            while (path.size() < 6) {
+              auto *src = dyn_cast<Instruction>(user->getOperand(side));
+              if (!src || !src->hasOneUse() || src->getParent() != sink->getParent())
+                break;
+              auto *from = byValue.lookup(src);
+              int old = slot.lookup(src);
+              if (!from || old >= 0 || from->pinned || from->live.size() != 1)
+                break;
+              auto seg = from->live.front();
+              if (seg.end != pos.lookup(user) || pos.lookup(sink) - seg.start > 24)
+                break;
+              bool free = true;
+              for (int k = seg.start; k < seg.end; ++k)
+                if (occupied[k] & bit)
+                  free = false;
+              if (!free)
+                break;
+              auto *op = dyn_cast<BinaryOperator>(src);
+              if (!isa<LoadInst>(src) && (!op || !issueCost(op->getOpcode()).latency))
+                break;
+              path.push_back(from);
+              cost += op ? issueCost(op->getOpcode()).latency : loadCost;
+              unsigned tied = 0;
+              if (op)
+                for (unsigned j = 0; j < 2; ++j)
+                  if (sourceHome(op->getOperand(j)) == old)
+                    tied |= 1u << j;
+              // Immediate IMUL and LEA can change destination without
+              // adding a copy.
+              if (op) {
+                auto *lit = dyn_cast<ConstantInt>(op->getOperand(1));
+                if ((op->getOpcode() == Instruction::Add && !lit) ||
+                    (lit && (op->getOpcode() == Instruction::Mul ||
+                             op->getOpcode() == Instruction::Add) &&
+                     isInt<32>(lit->getSExtValue())))
+                  tied = 0;
+              }
+              if (!tied) {
+                if (cost > score) {
+                  score = cost;
+                  best = path;
+                }
+                break;
+              }
+              tied &= chainSides(op);
+              if (!tied)
+                break;
+              user = op;
+              side = std::countr_zero(tied);
+            }
+          }
+          if (best.empty())
+            continue;
+          ++chains;
+          chainValues += best.size();
+          for (auto *from : best) {
+            slot[from->val] = home;
+            auto seg = from->live.front();
+            for (int k = seg.start; k < seg.end; ++k)
+              occupied[k] |= bit;
           }
         }
       }
@@ -3163,6 +3284,8 @@ int main(int argc, char **argv) try {
       joint = Emitter::Ties;
     else if (option == "--joint=both")
       joint = Emitter::Both;
+    else if (option == "--joint=chains")
+      joint = Emitter::Chains;
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
@@ -3173,7 +3296,7 @@ int main(int argc, char **argv) try {
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned] "
+          "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -3234,7 +3357,9 @@ int main(int argc, char **argv) try {
         << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
-        << e.residentUses << " resident uses, " << e.localReuses << " local ties, "
+        << e.residentUses << " resident uses, " << e.chains << " chains, "
+        << e.chainValues << " chain values, " << e.localReuses
+        << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
         << e.jointForms << " joint forms, " << e.jointTies << " joint ties\n";

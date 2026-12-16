@@ -61,11 +61,12 @@ def build(opts, cpu, root):
         objects = [root / (label + bc.stem + ".o") for bc in modules]
         if label in ("fiat", "previous"):
             compiler = opts.previous if label == "previous" else "build/llvm-object"
+            options = ["--joint=chains"] if opts.chains and label == "fiat" else []
             batch = [item for pair in zip(modules, objects) for item in pair]
             times = []
             for _ in range(5):
                 start = time.perf_counter()
-                run = sp.run([compiler, "tools/llvm_covers.json", *batch],
+                run = sp.run([compiler, *options, "tools/llvm_covers.json", *batch],
                              stderr=sp.PIPE, text=True)
                 if run.returncode:
                     raise RuntimeError(run.stderr)
@@ -166,6 +167,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("--simd", action="store_true", help="enable explicit SIMD and check row matching")
     parser.add_argument("--previous", type=Path, help="check and time another llvm-object on the same row inputs")
+    parser.add_argument("--chains", action="store_true", help="use --joint=chains for the current backend")
     parser.add_argument("--row-stats", action="store_true", help="count x86-64 row instructions with llvm-objdump")
     parser.add_argument("--cross", type=Path)
     parser.add_argument("--cpus", choices=TARGETS, nargs="+", default=TARGETS)

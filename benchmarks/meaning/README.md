@@ -3830,3 +3830,67 @@ instruction count did not produce a consistent runtime improvement.
 All 84 Zstandard target-module combinations emitted. Native x86-64 and
 QEMU AArch64 and RV64 matched Clang on seven compressed frames and
 three row widths. Both decoders recovered the original seven payloads.
+
+## R62 destructive chains
+
+Save the R61 executable as `build/llvm-object61`. R62 below refers to
+the opt-in `--joint=chains` mode. The default keeps the R61 allocation.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/zstd.py ../zstd --simd --chains --row-stats --cpus x86_64 --previous build/llvm-object61
+taskset -c 2 python3 benchmarks/meaning/codec.py ../lz4 ../zlib --joint chains --cpus x86_64 --previous build/llvm-object61
+```
+
+The intermediate build
+keeps the new operand loads and omits the backwards allocation pass.
+
+| Build | Instructions | Stack references | Register MOVQ | LEAQ |
+|---|---:|---:|---:|---:|
+| R61 | 1673 | 276 | 299 | 116 |
+| Direct operand loads | 1636 | 276 | 257 | 116 |
+| R62 | 1609 | 276 | 236 | 116 |
+| Clang -O2 | 1199 | 126 | 42 | 59 |
+
+The three matchers assigned 26 producer results across 21 chains.
+Direct loads removed 42 register MOVQs. The chain pass removed 21
+more. The instruction counts include alignment padding. Across all of
+`zstd_lazy.o`, the allocator recorded 276 chains and 296 assignments.
+
+### Native x86-64 measurements
+
+The standard harness reported these median microseconds per round trip
+on CPU 2. The Zstandard comparison uses the optimized Clang build.
+Other local checks ran concurrently during parts of the first run.
+
+| Input | R61 | R62 | Clang | R62/R61 | R62/Clang |
+|---|---:|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 2718.81 | 3083.89 | 1345.73 | 1.134 | 2.292 |
+| Zstandard 32-byte rows | 2418.25 | 2640.64 | 1476.31 | 1.092 | 1.789 |
+| Zstandard 64-byte rows | 2490.53 | 2423.38 | 1802.89 | 0.973 | 1.344 |
+| LZ4 | 56.47 | 69.53 | 51.05 | 1.231 | 1.362 |
+| zlib | 1523.50 | 1593.11 | 1416.72 | 1.046 | 1.125 |
+
+The first Zstandard batch took 410.9 ms for 28 modules versus 359.0 ms
+for R61. The 14 codec modules took 101.3 ms versus 108.3 ms. The latter
+fell from 94,240 to 93,424 text bytes for LZ4 and from 99,893 to 99,368
+for zlib.
+
+To check sensitivity to run order, a second codec run rotated four
+binaries over 20 trials of 64 iterations. Median paired time ratios
+against R61 were 0.977 for LZ4 and 1.034 for zlib. R62 won 12 and
+7 pairs respectively. The direct-load build alone gave 0.916 and
+0.987. The first LZ4 slowdown did not reproduce. The zlib regression
+remains a concern.
+
+In the R58 setup with only `zstd_lazy.o` replaced, 20 alternating
+R62/R61 pairs gave median ratios of 0.880, 0.992 and 0.994 at 16, 32
+and 64 bytes. R62 won 16, 10 and 10 pairs. Rotating R61, the direct
+loads build, R62 and Clang over 20 trials of 32 iterations per width
+gave R62/R61 ratios of 1.032, 1.053 and 1.035. R62 won 7, 8 and 7
+pairs. The direction depends on the run. We kept the existing default.
+
+Two 12-pair runs alternating compilers on identical Zstandard bitcode
+gave median R62/R61 emission time ratios of 1.038 and 1.004. Native
+x86-64 and QEMU AArch64 and RV64 matched Clang on seven compressed
+frames and all three row widths. Both decoders recovered the original
+seven payloads.

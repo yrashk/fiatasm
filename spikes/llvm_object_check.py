@@ -93,7 +93,29 @@ join:
   ret i64 %r
 }
 """
-IR = CAST_JOIN + SHIFT_COUNTS + """
+# The multiply can change destination, but the destructive shift must
+# follow it to preserve the existing tie. Keep the loop result live.
+CHAIN = """
+define i64 @region(i64 %x, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %v = phi i64 [ %x, %entry ], [ %out, %loop ]
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %t0 = xor i64 %i, %x
+  %mask = xor i64 %t0, 19
+  %diff = sub i64 %mask, %t0
+  %product = mul i64 %diff, 9
+  %shifted = lshr i64 %product, 11
+  %out = xor i64 %v, %shifted
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %n
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i64 %out
+}
+"""
+IR = CAST_JOIN + SHIFT_COUNTS + CHAIN + """
 define i64 @narrow(i64 %x, i64 %y) {
   %a = trunc i64 %x to i32
   %b = trunc i64 %y to i32
@@ -197,6 +219,7 @@ exit:
 DRIVER = """
 typedef unsigned long U;
 #include "linux.h"
+extern U region(U,U);
 extern U counts(U,U), conflict(U,U), crosscall(U,U), arms(U,U);
 extern U cast_join(U,U);
 extern U narrow(U,U);
@@ -212,6 +235,12 @@ int main(void) {
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
     U k=i%64, a=x, b=y, buf[3]={0};
+    U acc = a;
+    for (U j=0;j<=k;j++) {
+      U bits = j^a;
+      acc ^= ((bits^19)-bits)*9 >> 11;
+    }
+    if(region(a,k+1)!=acc)return 115;
     U left = a<<k, right = a>>k;
     if(counts(a,k)!=(left^right)+(U)(x>>k)+(k<<k))return 111;
     if(conflict(a,k)!=((right<<(63-k))<<k))return 112;
@@ -1736,6 +1765,12 @@ def check(cpu, root):
                      root / "counts.o"], capture_output=True, text=True, check=True)
     expected = 6 if cpu == "x86_64" else 0
     assert f" {expected} resident shift counts," in report.stderr, report.stderr
+    sp.run(["llvm-as", "-o", root / "chain.bc"], check=True, text=True,
+           input=header + CHAIN)
+    report = sp.run(["build/llvm-object", "--joint=chains", "tools/llvm_covers.json", root / "chain.bc",
+                     root / "chain.o"], capture_output=True, text=True, check=True)
+    expected = " 1 chains, 2 chain values," if cpu == "x86_64" else " 0 chains, 0 chain values,"
+    assert expected in report.stderr, report.stderr
     prefetch_check(header, root)
     transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.
@@ -1854,15 +1889,15 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
     mask_check(cpu, cc, runner, root, header)
-    for mode in ("forms", "ties", "both", "learned"):
+    for mode in ("forms", "ties", "both", "learned", "chains"):
         joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]
         log = sp.check_output(joint, env=env, stderr=sp.STDOUT, text=True)
         if cpu != "x86_64":
             assert obj.read_bytes() == first
             continue
-        if mode != "ties":
+        if mode not in ("ties", "chains"):
             assert re.search(r"[1-9]\d* joint forms", log), log
-        if mode != "forms":
+        if mode not in ("forms", "chains"):
             assert re.search(r"[1-9]\d* joint ties", log), log
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
