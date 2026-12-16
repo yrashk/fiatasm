@@ -103,6 +103,7 @@ struct Reduction {
 };
 #include "llvm_strength.h"
 #include "llvm_memory.h"
+#include "llvm_flexible.h"
 
 const Reduction *reduction(const Instruction &i) {
   auto *literal = dyn_cast<ConstantInt>(i.getOperand(1));
@@ -136,6 +137,7 @@ struct Emitter : Native {
   DenseMap<Arc, unsigned> edgeHeat;
   unsigned dispatchHomes = 0;
   unsigned edgeLoads = 0, edgeMoves = 0;
+  unsigned exchanges = 0, weightedTies = 0;
   unsigned carried = 0, joins = 0, joinReloads = 0;
   DenseMap<V, int> early;
   unsigned earlyWrites = 0;
@@ -740,6 +742,82 @@ struct Emitter : Native {
       if (sign)
         extend(reg, w, true);
     }
+  }
+  unsigned flexibleDivs = 0, flexibleRems = 0;
+  const SignedPlan *signedPlan(const Instruction &i) const {
+    if (!x || (i.getOpcode() != Instruction::SDiv &&
+               i.getOpcode() != Instruction::SRem))
+      return nullptr;
+    auto *literal = dyn_cast<ConstantInt>(i.getOperand(1));
+    if (!literal || !literal->getType()->isIntegerTy() ||
+        literal->getBitWidth() > 64 || literal->isNegative())
+      return nullptr;
+    uint64_t d = literal->getZExtValue();
+    if (d < 2 || !std::has_single_bit(d))
+      return nullptr;
+    return &signedPlans[std::countr_zero(d)];
+  }
+  // A signed extension into the proven i64 domain preserves the quotient
+  // and remainder for every positive divisor. Keep the dividend intact
+  // until the final join. Neither the divider nor a call barrier is needed.
+  void signedProgram(Instruction &i, const SignedPlan &p) {
+    bool rem = i.getOpcode() == Instruction::SRem;
+    int input = read(i.getOperand(0), args[0], true);
+    int out = dest(&i, ret);
+    int q = rem ? args[1] : out;
+    require(input != q, "signed program input overlap");
+    shift(q, input, p.n, p.first);
+    if (p.h)
+      shift(q, q, p.h, p.second);
+    require(alu(p.op, q, q, input), "missing signed combine");
+    shift(q, q, p.tail, p.last);
+    if (rem) {
+      shift(q, q, p.scale, 0);
+      require(alu(p.join, out, input, q), "missing signed remainder");
+      ++flexibleRems;
+    } else
+      ++flexibleDivs;
+    extend(out, width(i.getType()));
+    home(&i, out, true);
+  }
+  unsigned nativeSigned = 0;
+  // Same sign/magnitude decomposition as graph() below. Only DIV itself
+  // requires RDX:RAX. The sign operations use generated destructive forms.
+  void signedDivide(Instruction &i) {
+    auto adjust = [&](int value, int mask) {
+      require(alu(signFirst, value, value, mask) &&
+              alu(signLast, value, value, mask), "missing sign form");
+    };
+    int sign = args[0], divisor = args[1];
+    get(i.getOperand(0), ret, true);
+    get(i.getOperand(1), divisor, true);
+    shift(sign, ret, signShift, signMode);
+    shift(2, divisor, signShift, signMode);
+    adjust(ret, sign);
+    adjust(divisor, 2);
+    V other = remainder.lookup(&i);
+    bool rem = i.getOpcode() == Instruction::SRem;
+    if (other)
+      mov(tmp, sign);
+    if (!rem)
+      require(alu(signJoin, sign, sign, 2), "missing sign join");
+    // On defined inputs the unsigned divisor is nonzero and the high
+    // half is zero. Even abs(INT_MIN) fits the unsigned low half.
+    imm(2, 0);
+    rex(0, divisor);
+    byte(0xf7);
+    mod(6, divisor);
+    auto finish = [&](V value, int reg, int mask) {
+      adjust(reg, mask);
+      extend(reg, width(i.getType()));
+      home(value, reg, true);
+    };
+    if (other) {
+      finish(other, 2, tmp);
+      ++pairs;
+    }
+    finish(&i, rem ? 2 : ret, sign);
+    ++nativeSigned;
   }
   // On LLVM-defined inputs signed division is unsigned division of
   // magnitudes followed by sign restoration. Use wrapping operations also
@@ -1373,6 +1451,26 @@ struct Emitter : Native {
       if (it == pending.end()) {
         // Remaining moves are disjoint cycles, each with one reader.
         auto &c = pending.back();
+        if (x && edgeExchange && c.location < 0 && location(c.src) < 0) {
+          auto other = std::find_if(pending.begin(), pending.end() - 1,
+                                    [&](const Copy &d) {
+            return d.location == location(c.src) && location(d.src) == c.location;
+          });
+          if (other != pending.end() - 1) {
+            int dst = saved[-1 - c.location], src = saved[-1 - other->location];
+            require(dst && src, "reserved accumulator on edge");
+            rex(src, dst);
+            byte(edgeExchange);
+            mod(src, dst);
+            ++exchanges;
+            --readers[c.location];
+            --readers[other->location];
+            pending.pop_back();
+            *other = pending.back();
+            pending.pop_back();
+            continue;
+          }
+        }
         home(c.src, x ? args[0] : tmp);
         --readers[location(c.src)];
         c.src = nullptr;
@@ -1664,6 +1762,11 @@ struct Emitter : Native {
     } else if (isa<BinaryOperator>(i)) {
       string op = i.getOpcodeName();
       bool signedDiv = op == "sdiv" || op == "srem";
+      if (x && signedDiv) {
+        if (auto *plan = signedPlan(i))
+          return signedProgram(i, *plan);
+        return signedDivide(i);
+      }
       const string &key = signedDiv ? op : covers.at(op);
       static constexpr StringLiteral keys[] = {
           "rv64.add.reg.reg.reg", "rv64.sub.reg.reg.reg",
@@ -2254,14 +2357,22 @@ struct Emitter : Native {
         pos[&i] = point;
         if (auto *g = dyn_cast<GetElementPtrInst>(&i))
           foldAddress(*g);
-        if (i.getOpcode() == Instruction::UDiv && (x || reduction(i)))
+        bool signedDiv = i.getOpcode() == Instruction::SDiv ||
+                         i.getOpcode() == Instruction::SRem;
+        bool nativeSignedDiv = x && signedDiv && !signedPlan(i);
+        if ((i.getOpcode() == Instruction::UDiv && (x || reduction(i))) ||
+            (nativeSignedDiv && i.getOpcode() == Instruction::SDiv))
           quotient = &i;
-        if (quotient && i.getOpcode() == Instruction::URem &&
+        if (quotient &&
+            ((i.getOpcode() == Instruction::URem && quotient->getOpcode() == Instruction::UDiv) ||
+             (i.getOpcode() == Instruction::SRem && quotient->getOpcode() == Instruction::SDiv)) &&
             quotient->getOperand(0) == i.getOperand(0) &&
             quotient->getOperand(1) == i.getOperand(1)) {
           // Reserve both result homes at the quotient, including unused
           // results.
           point = pos.lookup(quotient);
+          if (signedDiv)
+            fixed.push_back({point, tmp}); // Save the dividend sign for SRem.
           remainder[quotient] = &i;
           paired.insert(&i);
           quotient = nullptr;
@@ -2277,8 +2388,7 @@ struct Emitter : Native {
         // Unsigned saturating subtract expands into scalar GPR recipes.
         if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
           leaf = false;
-        if (barrier || i.getOpcode() == Instruction::SDiv ||
-            i.getOpcode() == Instruction::SRem)
+        if (barrier || (!x && signedDiv))
           barriers.push_back(point);
         if (x) {
           // Non-folded GEPs may need both scratch registers.
@@ -2287,7 +2397,7 @@ struct Emitter : Native {
             fixed.push_back({point, tmp});
             fixed.push_back({point, addr});
           }
-          if (i.getOpcode() == Instruction::UDiv ||
+          if (nativeSignedDiv || i.getOpcode() == Instruction::UDiv ||
               i.getOpcode() == Instruction::URem)
             fixed.push_back({point, 2});
           if (i.isShift() && !isa<ConstantInt>(i.getOperand(1))) {
@@ -2533,18 +2643,23 @@ struct Emitter : Native {
       } else
         pair = nullptr;
       unsigned affinity = 0, backedge = 0;
-      auto prefer = [&](V v) {
+      uint64_t gains[16] = {};
+      auto prefer = [&](V v, unsigned weight = 0) {
         if (V root = aliases.lookup(v))
           v = root;
         auto it = slot.find(v);
-        if (it != slot.end())
-          affinity |= 1u << (-1 - it->second);
+        if (it != slot.end()) {
+          unsigned r = -1 - it->second;
+          affinity |= 1u << r;
+          if (weight)
+            gains[r] += uint64_t(weight) * edgeMoveWork;
+        }
       };
       if (auto *p = dyn_cast<PHINode>(iv.val)) {
         auto *loop = loopFor(p->getParent());
         for (unsigned j = 0; j < p->getNumIncomingValues(); ++j) {
           V src = p->getIncomingValue(j);
-          prefer(src);
+          prefer(src, x ? edgeHeat.lookup({p->getIncomingBlock(j), p->getParent()}) : 0);
           if (loop && loop->getHeader() == p->getParent() &&
               loop->contains(p->getIncomingBlock(j)) && slot.contains(src))
             backedge |= 1u << (-1 - slot.lookup(src));
@@ -2557,13 +2672,31 @@ struct Emitter : Native {
             prefer(i->getOperand(1));
         }
       }
-      for (auto *user : iv.val->users())
-        if (isa<PHINode>(user))
-          prefer(user);
+      for (auto &use : iv.val->uses())
+        if (auto *p = dyn_cast<PHINode>(use.getUser()))
+          prefer(p, x ? edgeHeat.lookup({p->getIncomingBlock(use), p->getParent()}) : 0);
       if (available & backedge)
         available &= backedge;
       if (available & affinity)
         available &= affinity;
+      // Resolve competing join preferences only within legal colors.
+      if (x && (available & affinity) && !std::has_single_bit(available)) {
+        uint64_t best = 0;
+        unsigned winners = 0;
+        for (auto mask = available; mask; mask &= mask - 1) {
+          unsigned r = std::countr_zero(mask);
+          if (gains[r] > best) {
+            winners = 0;
+            best = gains[r];
+          }
+          if (gains[r] == best)
+            winners |= 1u << r;
+        }
+        if (winners != available) {
+          available = winners;
+          ++weightedTies;
+        }
+      }
       if (available & ~preserved)
         available &= ~preserved;
       unsigned reg = std::countr_zero(available);
@@ -4106,6 +4239,9 @@ int main(int argc, char **argv) try {
         << e.clears << " clears, " << e.products << " short products, "
         << e.scaledProducts << " scaled products, " << e.frameOperands
         << " frame operands, " << e.predicateHomes << " predicate homes, "
+        << e.flexibleDivs << " flexible divisions, " << e.flexibleRems
+        << " flexible remainders, "
+        << e.nativeSigned << " signed divides, " << e.exchanges << " edge exchanges, " << e.weightedTies << " weighted ties, "
         << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
         << e.maskBranches << " memory masks, " << e.signedLoads

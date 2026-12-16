@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Reserve only registers used by signed division](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges) (#150). The old inline recipe treated a divide like a call. Generated constant programs need no divider. General division still needs RDX:RAX. Keep the portable recipe on AArch64 and RV64 until their register constraints have equivalent tests.
+
 - 2026-12-16. [Forward address and predicate operands](docs/LLVM.md#forward-address-and-predicate-operands) (#150). A scaled address can use one extra LEA while saving several instructions. Count the whole lowering and check native time before ruling out such trades. Revisit frame rematerialization if repeated call arguments outweigh the saved loads and stores.
 
 - 2026-12-16. [Keep allocator substitutions in a separate benchmark](docs/LLVM.md#compare-register-assignments) (#150). Cutting spills increased copies at joins. Charging for those copies recovered most of the extra moves, but neither that change nor frequency ranking consistently improved SQLite runtime. Revisit the ranking if native trials show a repeatable gain within the compile budget.

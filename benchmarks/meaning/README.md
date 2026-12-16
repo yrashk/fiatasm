@@ -4693,3 +4693,53 @@ The three-target codec checks matched LZ4 and zlib output, seven Zstd
 frames per target and the 16/32/64-byte row cases. One native run
 measured LZ4 at 0.94× Clang time and zlib at 1.11×. The Zstd row cases
 took 1.30–1.68× Clang time. These are single-run checks.
+
+## R76 signed division and branch transfers
+
+Use the [R74 allocation study](#r74-sqlite-allocation-controls) on
+SQLite 3.46.1. Compare the instrumented control rows with R75 on the
+same trained x86-64 bitcode. Each control matched its production object
+byte for byte. The ten matched functions executed the following counts
+for one held-out database.
+
+| Metric | R75 | R76 |
+|---|---:|---:|
+| Signed quotient register copies | 593,572 | 25,196 |
+| Signed remainder register copies | 81,920 | 20,480 |
+| Branch register copies | 1,278,738 | 934,922 |
+| Deferred edge register copies | 101,894 | 96,113 |
+| All 64-bit register copies | 5,478,584 | 4,493,957 |
+| Instructions in ten functions | 50,513,395 | 49,181,775 |
+| Instructions in full trace | 91,501,775 | 90,134,586 |
+| SQLite object text bytes | 1,434,707 | 1,412,195 |
+
+The text sorter accounts for most of the quotient savings. It divides
+a signed 32-bit length by two. Enabling just the generated power-of-two
+programs cut 909,312 executed instructions across the ten functions.
+The branch row includes phi transfers. The trace counts one exchange as one instruction,
+even when it takes several micro-ops.
+
+The x86-64 test fixture executes quotient and remainder for 112
+width/divisor combinations, variable divisors of both signs and a
+two-register loop swap. SQLite normal and stress runs agreed across
+all targets. AArch64 and RV64 SQLite objects matched R75 byte for byte.
+
+LZ4 and zlib produced the same output on all three targets. Zstd
+matched seven frames per target, cross-decoded the payloads and passed
+the 16/32/64-byte row checks.
+
+In 45 rotating native trials of 12 databases each, median paired time
+was 0.993× R75 and 1.354× profiled Clang. In a second run of 55 trials
+with two more variants, the R76/R75 ratio was 0.999. Both interquartile
+ranges included 1. The copy savings yielded no clear native speedup.
+
+A separate experiment forwarded the last stack access as an unindexed
+address base. This removed another 92,508 branch copies. Across 81
+rotating trials the median time ratio with forwarding versus without
+was 1.011 (middle half 0.997–1.034). The simpler version stays in R76.
+
+After the validation jobs finished, nine alternating backend builds
+on one pinned CPU took a median 622 ms for R75 and 645 ms for R76.
+The earlier run with the discarded forwarding variant overlapped
+other builds and measured 1,004 ms and 1,061 ms respectively. These
+times exclude training, parsing C and linking.

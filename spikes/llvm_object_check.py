@@ -1805,6 +1805,65 @@ int main(void) {
 """
 
 
+def flexible_check(cc, header, root):
+    """All inferred divisors, negative operands and a register swap at a loop join."""
+    ir = [header, """define i64 @exchange(i64 %a, i64 %b, i64 %steps) {
+entry:
+  br label %head
+head:
+  %x = phi i64 [ %a, %entry ], [ %y, %back ]
+  %y = phi i64 [ %b, %entry ], [ %x, %back ]
+  %n = phi i64 [ %steps, %entry ], [ %next, %back ]
+  %done = icmp eq i64 %n, 0
+  br i1 %done, label %exit, label %back
+back:
+  %next = sub i64 %n, 1
+  br label %head
+exit:
+  %r = sub i64 %x, %y
+  ret i64 %r
+}"""]
+    driver = [TYPES, '#include "linux.h"', 'extern U exchange(U,U,U);',
+              'int main(void) {', 'for(U i=0;i<8;i++)',
+              'if(exchange(123,17,i)!=(i%2?-106UL:106UL))return 1;',
+              'long values[]={0,1,-1,2,-2,3,-3,127,-128,32767,-32768,',
+              '2147483647,-2147483648L,0x7fffffffffffffffL,(-0x7fffffffffffffffL-1)};']
+    for bits, ty in [(8, "signed char"), (16, "short"), (32, "int"), (64, "long")]:
+        t = f"i{bits}"
+        for op in ("sdiv", "srem"):
+            ir += [f"define {t} @{op}{bits}({t} %a, {t} %b) {{",
+                   f"%r = {op} {t} %a, %b", f"ret {t} %r", "}"]
+            driver.append(f"extern {ty} {op}{bits}({ty},{ty});")
+        for k in range(bits - 1):
+            name = f"flex{bits}_{k}"
+            d = str(1 << k) if k else "%b"
+            ir += [f"define void @{name}({t} %a, {t} %b, ptr %out) {{",
+                   f"%q = sdiv {t} %a, {d}", f"%r = srem {t} %a, {d}",
+                   f"store {t} %q, ptr %out", f"%p = getelementptr {t}, ptr %out, i64 1",
+                   f"store {t} %r, ptr %p", "ret void", "}"]
+            arg = f"{1 << k}L" if k else "values[j]"
+            driver += [f"extern void {name}({ty},{ty},{ty}*);",
+                       "for(U i=0;i<sizeof(values)/sizeof(long);++i)",
+                       "for(U j=0;j<" + ("1" if k else "15") + ";++j){",
+                       f"{ty} a=values[i], b={arg}, result[2];",
+                       f"if(!b || (b==-1 && (U)(long)a==(-1UL<<{bits-1})))continue;",
+                       f"{name}(a,b,result);",
+                       "if(result[0]!=a/b || result[1]!=a%b)return 2;",
+                       f"if(sdiv{bits}(a,b)!=a/b || srem{bits}(a,b)!=a%b)return 3;}}"]
+    driver += ["return 0;}"]
+    sp.run(["llvm-as", "-o", root / "flex.bc"], input="\n".join(ir), text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "flex.bc", root / "flex.o"],
+                 text=True, capture_output=True, check=True).stderr
+    for metric in ("112 flexible divisions", "112 flexible remainders", "12 signed divides",
+                   "4 paired divisions", "1 edge exchanges"):
+        assert f" {metric}," in log, log
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "flex.o",
+                   "-o", root / "flex"])
+    sp.check_call([root / "flex"], timeout=30)
+
+
 def memory_check(cc, runner, header, root):
     # A call forces private homes. One branch reuses the inputs.
     # The final comparisons must still read the original stack slots.
@@ -2310,6 +2369,8 @@ def check(cpu, root):
     )
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
+    if cpu == "x86_64":
+        flexible_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)

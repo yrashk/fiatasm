@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R76 register selection for signed division and branch edges](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges)
+(#150) cut 64-bit register copies by 18.0% across ten SQLite functions.
+The [trace and native trials](benchmarks/meaning/README.md#r76-signed-division-and-branch-transfers)
+show where the savings occurred. The x86-64 emitter uses generated
+plans for 62 signed divisors and shares general divides with remainders.
+
 [R75 operand forwarding](docs/LLVM.md#forward-address-and-predicate-operands) (#150)
 cut 1.34 million register copies in SQLite's ten hottest matched
 functions. [Native SQLite trials](benchmarks/meaning/README.md#r75-operand-forwarding)

@@ -1454,6 +1454,46 @@ supplies frame stability, use restrictions and liveness. The
 [allocation study](../benchmarks/meaning/README.md#r75-operand-forwarding)
 measures the choices without adding a trace to the production build.
 
+## Choose registers for signed division and branch edges
+
+Run `python3 tools/llvm_flexible.py > tools/llvm_flexible.h` to regenerate
+the x86-64 plans. `make llvmcheck` checks the table byte for byte.
+The emitter indexes it by divisor exponent and fills in registers.
+Search and Z3 run during regeneration.
+
+The generator checks immediate shifts and six binary register operations
+against `lib/x64.fi`. It searches one or two right shifts of a copy,
+a binary operation with the original dividend and a final right shift.
+It extends the quotient with a left shift and a binary operation for the
+remainder. Nine probes filter candidates. Z3 checks the full 64-bit
+results against the defined paths in `lib/llvm.fi`. Within this grammar
+the generator ranks candidates by summed latency, micro-ops and length
+using the native rules' `@cost` annotations.
+
+All positive powers of two from 2 through 2^62 have entries. For example,
+division by two uses a logical shift by 63, addition of the dividend and
+an arithmetic shift by one. This rounds negative odd inputs toward zero.
+Narrow inputs are sign extended before the computation and results
+return to zero-extended homes. The result must remain distinct from the
+dividend while the program still reads it.
+
+For other divisors Fiat keeps its existing unsigned magnitude decomposition.
+The generator finds two destructive operations that conditionally negate
+a value given a zero or all-ones mask. The emitter reserves RDX at DIV
+and uses the existing reserved result and input registers. It can keep
+unrelated caller-saved values live. A matching later remainder in the
+same block shares the divide and reserves one more temporary for the
+dividend sign. This reasoning applies to defined LLVM inputs. It gives
+no totalized result for zero divisors or signed overflow.
+
+At a join the allocator breaks ties among legal register assignments by
+the estimated work of copies avoided on incoming edges. For an isolated
+two-register cycle the generator searches rules that exchange both
+values while preserving memory, flags and other registers. It checks
+the register fields across non-accumulator pairs. A single exchange
+must fit the three moves' micro-op budget and lower the sum of latency
+and encoded bytes. Longer cycles and stack transfers keep the temporary.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
