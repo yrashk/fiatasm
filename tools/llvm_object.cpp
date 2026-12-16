@@ -379,7 +379,7 @@ struct Emitter : Native {
   DenseMap<V, V> remainder;
   SmallPtrSet<V, 16> paired;
   DenseMap<V, V> aliases;
-  unsigned sharedHomes = 0;
+  unsigned sharedHomes = 0, residentCounts = 0;
 
   // Scalar homes hold zero-extended bits. Keep LLVM types and provenance
   // intact: this equivalence applies only to the emitted representation.
@@ -1379,10 +1379,12 @@ struct Emitter : Native {
         int l = read(v(0), args[0], op == "ashr");
         int b = read(v(1), args[1]);
         if (x) {
-          mov(1, b);
+          if (b == shiftCountReg)
+            ++residentCounts;
+          mov(shiftCountReg, b);
           mov(out, l);
           l = out;
-          b = 1;
+          b = shiftCountReg;
         }
         unsigned char bytes[4];
         unsigned len = fm_shift_form(machine(), fp_dag_find(key.c_str()), out,
@@ -1781,6 +1783,7 @@ struct Emitter : Native {
       V val;
       SmallVector<Segment, 4> live;
       unsigned priority = 0;
+      bool pinned = false;
     };
     std::vector<Range> ranges;
     DenseMap<V, int> pos;
@@ -1789,6 +1792,7 @@ struct Emitter : Native {
     bool leaf = true, usesMasks = false;
     hasCalls = false;
     SmallVector<std::pair<int, int>> fixed;
+    SmallVector<std::pair<int, V>, 8> counts;
     remainder.clear();
     paired.clear();
     aliases.clear();
@@ -1843,8 +1847,10 @@ struct Emitter : Native {
           if (i.getOpcode() == Instruction::UDiv ||
               i.getOpcode() == Instruction::URem)
             fixed.push_back({point, 2});
-          if (i.isShift() && !isa<ConstantInt>(i.getOperand(1)))
-            fixed.push_back({point, 1});
+          if (i.isShift() && !isa<ConstantInt>(i.getOperand(1))) {
+            fixed.push_back({point, shiftCountReg});
+            counts.push_back({point, i.getOperand(1)});
+          }
         }
         if (!i.getType()->isVoidTy() && !fold(&i)) {
           if (sameBits(i)) {
@@ -1962,6 +1968,38 @@ struct Emitter : Native {
     for (auto [point, reg] : fixed)
       occupied[point] |=
           1u << (std::find(saved.begin(), saved.end(), reg) - saved.begin());
+    // Before ordinary coloring, let a repeated count own its fixed
+    // register. Only reservations for that same SSA value are compatible.
+    // A call, another count or an overlapping owner blocks the whole range.
+    if (counts.size() >= 2) {
+      auto reg = std::find(saved.begin(), saved.end(), shiftCountReg);
+      require(reg != saved.end() && reg - saved.begin() >= callee,
+              "expected caller-saved shift register");
+      unsigned index = reg - saved.begin(), bit = 1u << index;
+      std::vector<V> at(next);
+      DenseMap<V, unsigned> uses;
+      for (auto [point, value] : counts) {
+        V root = aliases.lookup(value);
+        at[point] = root ? root : value;
+        ++uses[at[point]];
+      }
+      for (auto *iv : ranking) {
+        if (uses.lookup(iv->val) < 2)
+          continue;
+        bool free = true;
+        for (auto seg : iv->live)
+          for (int k = seg.start; free && k <= seg.end; ++k)
+            if ((occupied[k] & bit) && at[k] != iv->val)
+              free = false;
+        if (!free)
+          continue;
+        iv->pinned = true;
+        slot[iv->val] = -1 - int(index);
+        for (auto seg : iv->live)
+          for (int k = seg.start; k <= seg.end; ++k)
+            occupied[k] |= bit;
+      }
+    }
     // Pair a header phi with its latch definition before a short-lived
     // temporary gets the only register usable on both sides of the edge.
     DenseMap<V, Range *> byValue;
@@ -2082,7 +2120,7 @@ struct Emitter : Native {
       unsigned recovered = 0;
       for (auto &iv : ranges) {
         auto seg = iv.live.front();
-        if (iv.live.size() != 1 || seg.end - seg.start > 16 ||
+        if (iv.pinned || iv.live.size() != 1 || seg.end - seg.start > 16 ||
             (!depth[seg.start] && !isa<BinaryOperator>(iv.val)))
           continue;
         auto *i = cast<Instruction>(iv.val);
@@ -2134,7 +2172,8 @@ struct Emitter : Native {
           // writing the left input. The value can stay in that input's
           // register when it dies here. Never donate the count register.
           if (op->isShift() && op->getOpcode() != Instruction::AShr) {
-            reuse(l);
+            if (dest(l, -1) != shiftCountReg)
+              reuse(l);
             continue;
           }
           unsigned sides = localTies(op->getOpcode());
@@ -3186,6 +3225,7 @@ int main(int argc, char **argv) try {
         << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
         << " coalesced, " << e.sharedHomes << " shared homes, "
+        << e.residentCounts << " resident shift counts, "
         << e.decisions << " decisions, " << e.loops.latches
         << " latch tests, " << e.loops.sharedSteps << " shared steps, "
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches

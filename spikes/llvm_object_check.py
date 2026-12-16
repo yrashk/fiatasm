@@ -50,7 +50,50 @@ exit:
   ret i64 %r
 }
 """
-IR = CAST_JOIN + """
+SHIFT_COUNTS = """
+define i64 @counts(i64 %x, i64 %n) {
+  %k = and i64 %n, 63
+  %a = shl i64 %x, %k
+  %b = lshr i64 %x, %k
+  %c = ashr i64 %x, %k
+  %d = shl i64 %k, %k
+  %ab = xor i64 %a, %b
+  %cd = add i64 %c, %d
+  %r = add i64 %ab, %cd
+  ret i64 %r
+}
+define i64 @conflict(i64 %x, i64 %n) {
+  %k = and i64 %n, 63
+  %other = xor i64 %k, 63
+  %a = lshr i64 %x, %k
+  %b = shl i64 %a, %other
+  %r = shl i64 %b, %k
+  ret i64 %r
+}
+define i64 @crosscall(i64 %x, i64 %n) {
+  %k = and i64 %n, 63
+  %a = shl i64 %x, %k
+  %safe = and i64 %a, 2147483647
+  %b = call i64 @barrier(i64 %safe)
+  %r = lshr i64 %b, %k
+  ret i64 %r
+}
+define i64 @arms(i64 %x, i64 %n) {
+  %k = and i64 %n, 63
+  %c = trunc i64 %x to i1
+  br i1 %c, label %yes, label %no
+yes:
+  %a = shl i64 %x, %k
+  br label %join
+no:
+  %b = lshr i64 %x, %k
+  br label %join
+join:
+  %r = phi i64 [ %a, %yes ], [ %b, %no ]
+  ret i64 %r
+}
+"""
+IR = CAST_JOIN + SHIFT_COUNTS + """
 define i64 @narrow(i64 %x, i64 %y) {
   %a = trunc i64 %x to i32
   %b = trunc i64 %y to i32
@@ -154,6 +197,7 @@ exit:
 DRIVER = """
 typedef unsigned long U;
 #include "linux.h"
+extern U counts(U,U), conflict(U,U), crosscall(U,U), arms(U,U);
 extern U cast_join(U,U);
 extern U narrow(U,U);
 extern U funnel(U,U);
@@ -168,6 +212,11 @@ int main(void) {
     if(!y || y==-1)y=3;
     U got=0, n=i%3;
     U k=i%64, a=x, b=y, buf[3]={0};
+    U left = a<<k, right = a>>k;
+    if(counts(a,k)!=(left^right)+(U)(x>>k)+(k<<k))return 111;
+    if(conflict(a,k)!=((right<<(63-k))<<k))return 112;
+    if(crosscall(a,k)!=(((left&2147483647)+7)>>k))return 113;
+    if(arms(a,k)!=(a&1 ? left : right))return 114;
     U seed = k&1 ? a&255 : a;
     U cast_sum = seed + 3*(k&1 ? k+7 : k-1);
     U mixed = (cast_sum>>k) ^ (U)(signed char)a;
@@ -1679,6 +1728,14 @@ def check(cpu, root):
     report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "cast.bc",
                      root / "cast.o"], capture_output=True, text=True, check=True)
     assert " 7 shared homes," in report.stderr, report.stderr
+    # Four shifts in counts and two across the diamond. Neither a
+    # competing count nor a call may be crossed in the other functions.
+    sp.run(["llvm-as", "-o", root / "counts.bc"], check=True, text=True,
+           input=header + SHIFT_COUNTS + "declare i64 @barrier(i64)\n")
+    report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "counts.bc",
+                     root / "counts.o"], capture_output=True, text=True, check=True)
+    expected = 6 if cpu == "x86_64" else 0
+    assert f" {expected} resident shift counts," in report.stderr, report.stderr
     prefetch_check(header, root)
     transfer_check(header, root)
     # Count just this fixture so unrelated allocation tests can change.

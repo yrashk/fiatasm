@@ -102,6 +102,8 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R61 shift counts](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150) derives the x86-64 count register from shift meanings and allocates repeated counts there across compatible live ranges. The three [Zstandard matchers](benchmarks/meaning/README.md#r61-fixed-register-shift-counts) dropped from 1722 to 1673 instructions. Register MOVQs rose by one.
+
 [R60 scalar storage](docs/LLVM.md#share-scalar-storage-across-casts) (#150) traces lossless casts through calls and phi edges. The [three x86-64 Zstandard matchers](benchmarks/meaning/README.md#r60-shared-scalar-storage) dropped from 1811 to 1722 instructions and from 350 to 329 stack references.
 
 [R59 prefetch cleanup](docs/LLVM.md#discard-private-prefetch-inputs) (#150) removes dead address chains and sends full-width arguments and select results directly to their assigned locations. The three x86-64 Zstandard row matchers [shrank from 1946 to 1811 instructions](benchmarks/meaning/README.md#r59-prefetch-inputs-and-register-transfers). Clang emits 1199.

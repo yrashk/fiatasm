@@ -589,6 +589,39 @@ def local_forms():
                 mask |= 1 << n
         print(f"static constexpr uint64_t {name}Ties = 0x{mask:x}ULL;")
 
+    # The implicit count is absent from the explicit register operands.
+    # Try every independent GPR against every defined LLVM input. The
+    # flags are dead, but the count must survive all paths, including zero.
+    common = set(range(16)) - {3}
+    for name, op in (("shl", "shl"), ("lshr", "shr"), ("ashr", "sar")):
+        valid, meaning = defined(llvm, name)
+        paths = []
+        for guard, state, pc, trap in run(native, f"{op} rbx, cl", size=3):
+            if trap or pc != 3 or state.undef_when or state.mem != "init_mem":
+                raise ValueError(f"unexpected shift effect: {op}")
+            for i in range(16):
+                if i != 3 and state.term(state.get("reg", i)) != f"init_r{i}":
+                    raise ValueError(f"{op} modifies r{i}")
+            cond = z3.parse_smt2_string(f"(assert {guard or 'true'})", decls=regs)[0]
+            dst = state.term(state.get("reg", 3))
+            value = z3.parse_smt2_string(f"(assert (= {dst} init_r3))", decls=regs)[0].arg(0)
+            paths.append((cond, value))
+        if not prove(z3.Not(z3.Or(*[cond for cond, _ in paths]))):
+            raise ValueError(f"incomplete shift paths: {op}")
+        matches = set()
+        for i in range(16):
+            if i == 3:
+                continue
+            count = regs[f"init_r{i}"]
+            expected = dag.apply(meaning, x, count)
+            bad = z3.Or(*[z3.And(cond, value != expected) for cond, value in paths])
+            if prove(z3.And(dag.apply(valid, x, count), bad)):
+                matches.add(i)
+        common &= matches
+    if len(common) != 1:
+        raise ValueError("no unique preserved shift register")
+    print(f"static constexpr int shiftCountReg = {common.pop()};")
+
 
 def resident_forms():
     # Can one reload serve arbitrarily many iterations? Match a consumer

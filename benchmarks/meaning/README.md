@@ -3784,3 +3784,49 @@ All 84 Zstandard target-module combinations emitted. Native x86-64 and
 QEMU AArch64 and RV64 matched Clang on seven compressed frames and all
 three forced row widths. Both decoders recovered the seven payloads
 from each other's frames.
+
+## R61 fixed register shift counts
+
+Repeat the R60 commands with `--previous build/llvm-object60` and
+`--row-stats` on the x86-64 Zstandard run. The three matchers use
+31 variable shifts. Six now read a count already in RCX. Across all
+of `zstd_lazy.o`, the emitter recorded 123 such sites.
+
+| Build | Instructions | Stack references | Register MOVQ | LEAQ |
+|---|---:|---:|---:|---:|
+| R60 | 1722 | 329 | 298 | 116 |
+| R61 | 1673 | 276 | 299 | 116 |
+| Clang -O2 | 1199 | 126 | 42 | 59 |
+
+The fixed assignment changed which registers were free for the other
+values. MOVQs into RCX fell from 75 to 69, including loads. Total
+register MOVQs rose by one. Stack references fell by 53. These counts
+include local arrays and the instruction totals include padding.
+
+### Native x86-64 measurements
+
+Median microseconds per round trip on CPU 2 with the same builds
+and inputs as R60.
+
+| Input | R60 | R61 | Clang | R61/R60 | R61/Clang |
+|---|---:|---:|---:|---:|---:|
+| Zstandard 16-byte rows | 1983.88 | 1876.98 | 1057.36 | 0.946 | 1.775 |
+| Zstandard 32-byte rows | 1841.88 | 1852.58 | 1139.47 | 1.006 | 1.626 |
+| Zstandard 64-byte rows | 1784.75 | 1866.58 | 1342.25 | 1.046 | 1.391 |
+| LZ4 | 53.50 | 54.19 | 45.44 | 1.013 | 1.193 |
+| zlib | 1257.92 | 1265.39 | 1129.80 | 1.006 | 1.120 |
+
+Batch emission for 28 Zstandard modules took 293.85 ms versus 300.40 ms
+for R60. Over 12 alternating pairs on identical bitcode, the median
+R61/R60 emission time ratio was 1.003. The 14 LZ4 and zlib modules
+took 86.0 ms versus 83.6 ms.
+
+Replacing only `zstd_lazy.o` in the R58 diagnostic setup gave median
+R61/R60 ratios of 0.932, 0.994 and 1.032 for 16, 32 and 64-byte rows
+over 20 alternating pairs of 64 iterations. R61 won 11, 10 and 6 pairs.
+Both comparisons show a slowdown for 64-byte rows. The smaller static
+instruction count did not produce a consistent runtime improvement.
+
+All 84 Zstandard target-module combinations emitted. Native x86-64 and
+QEMU AArch64 and RV64 matched Clang on seven compressed frames and
+three row widths. Both decoders recovered the original seven payloads.

@@ -814,6 +814,29 @@ case. It does not model indirect dependencies, ports or spills.
 The [Adler-32 measurements](../benchmarks/meaning/README.md#r48-loop-carried-arithmetic)
 show why that distinction matters.
 
+### Keep repeated shift counts in a fixed register
+
+For the x86-64 variable forms of SHL, SHR and SAR, `tools/llvm_strength.py`
+binds RBX as the destination and tries each remaining GPR as the count.
+It checks that the native paths cover all inputs and preserve memory and
+the other GPRs. On each defined LLVM input, Z3 must prove that the
+destination agrees with the corresponding 64-bit LLVM shift. Flags are
+dead. RCX is the only common match. The encoder independently requires
+CL. This proof covers the representative forms, not register allocation
+or the complete emitted program.
+
+The allocator groups counts by their shared scalar storage before
+assigning ordinary registers. It considers values with at least two
+static shift uses in priority order. A reservation for that value's own
+shift is compatible. A competing count, a call that clobbers RCX or an
+overlapping allocation rules out the whole live range. A count used as
+the shifted value too still needs a separate destination. The ordinary
+copy path remains available at every shift.
+
+The `resident shift counts` diagnostic counts emitted shift sites that
+already have the count in place. [R61 measurements](../benchmarks/meaning/README.md#r61-fixed-register-shift-counts)
+include the effects of reallocating other values.
+
 ### Share scalar storage across casts
 
 The object writer stores narrow integers with all higher bits clear.

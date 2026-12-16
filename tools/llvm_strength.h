@@ -93,6 +93,7 @@ static constexpr int selfIndex(unsigned opcode, uint64_t n) {
 }
 static constexpr uint64_t lshrTies = 0xffffffffffffffffULL;
 static constexpr uint64_t shlTies = 0xffffffffffffffffULL;
+static constexpr int shiftCountReg = 1;
 struct IssueCost { unsigned latency, uops; };
 static constexpr IssueCost issueCost(unsigned opcode) {
   switch (opcode) {

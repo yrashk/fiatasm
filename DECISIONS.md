@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-15. [Let a count occupy its own shift reservation](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150). Excluding every value from RCX forced a copy even when the shift preserved that value. The offline check identifies the common register. Reserve it for a repeated count only if its entire live range fits. Revisit splitting at competing counts if the extra copies at region boundaries pay for themselves.
+
 - 2026-12-15. [Share scalar storage across casts](docs/LLVM.md#share-scalar-storage-across-casts) (#150). Narrow integer values already occupy zero-extended scalar locations. Trace uses through lossless casts before ranking live ranges so even overlapping names can share a register or stack slot. Leave LLVM types and pointer provenance intact. Revisit the rule if any target starts leaving high bits unspecified.
 
 - 2026-12-15. [Discard private prefetch inputs](docs/LLVM.md#discard-private-prefetch-inputs) (#150). The backend already skipped the hint, but address calculations still consumed registers. Walk backward from omitted hints before allocation and stop at shared values and unrecognized effects. This removed 49 LEAs in three Zstandard matchers. Revisit when a target starts emitting prefetch instructions.
