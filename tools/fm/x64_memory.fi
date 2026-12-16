@@ -1,0 +1,91 @@
+; Scalar compare forms for offline LLVM selection. Include after lib/x64.fi.
+; Read exactly one integer. Preserve registers and memory. Only flags change.
+
+@from "Intel SDM vol 2A, CMP: 80 /7 ib"
+@says "Compare 8 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp1 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x40, 0x80, 7, b, o
+    emit 1, v
+end
+means
+    a = load(1, b + o)
+    c = zext(8, v)
+    r = zext(8, a - c)
+    zf = r == 0
+    sf = lshr(r, 7)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 7)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 16 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp2 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    emit 1, 0x66
+    x.rm 0x40, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(2, b + o)
+    c = zext(16, v)
+    r = zext(16, a - c)
+    zf = r == 0
+    sf = lshr(r, 15)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 15)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 32 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp4 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x40, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(4, b + o)
+    c = zext(32, v)
+    r = zext(32, a - c)
+    zf = r == 0
+    sf = lshr(r, 31)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 31)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 64 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp8 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x48, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(8, b + o)
+    c = zext(64, v)
+    r = zext(64, a - c)
+    zf = r == 0
+    sf = lshr(r, 63)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 63)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end

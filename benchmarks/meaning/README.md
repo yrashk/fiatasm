@@ -4042,3 +4042,46 @@ Each repeat produced byte-identical output for its version.
 | x86-64 | 1,104 | 1,420 | 14,227 | 714 | 697 |
 | AArch64 | 911 | 704 | 11,323 | 655 | 674 |
 | RV64 LP64D | 729 | 768 | 13,069 | 708 | 710 |
+
+## R66 SQLite memory operands
+
+Save the R65 compiler as `build/llvm-r65` and repeat the R65 command
+with `--baseline build/llvm-r65`. Both versions compile the same binary64
+bitcode as Clang. Text bytes exclude data. The last column counts values
+kept in a register across one edge, counting each accepted pair separately.
+
+| Target | R65 | R66 | Clang | Pairs |
+|---|---:|---:|---:|---:|
+| x86-64 | 1,621,843 | 1,585,555 | 917,832 | 477 |
+| AArch64 | 1,596,088 | 1,592,840 | 892,300 | 374 |
+| RV64 LP64D | 1,858,640 | 1,856,704 | 725,246 | 261 |
+
+On x86-64 the emitter compared 4,281 loads and 1,821 spill slots directly
+with byte literals. Enabling pointer comparisons alone gave 1,616,275
+bytes. Adding the immediate forms brought that to 1,591,075. Keeping
+every available pair gave 1,580,275 bytes but took 12.66 ms per database
+against 11.49 for R65 in an exploratory run. Requiring an unconditional
+edge found zero pairs. The shipped estimate discounts conditional reuse.
+
+The native x86-64 test rotated three executables over 24 trials of 24
+databases each. Median wall times were 13.12 ms for R66, 12.23 for R65
+and 8.49 for Clang. The median of paired R66/R65 ratios was 0.997
+(interquartile range 0.857–1.151). Against Clang it was 1.471
+(1.208–1.604). A separate rotation measuring child process CPU time
+gave paired medians of 1.031 and 1.510 respectively. Neither run
+establishes a runtime gain.
+
+Six alternating compiles per Fiat version on a single core produced
+byte-identical objects within each version. Times include startup and
+writing the object, excluding the frontend and link. The Clang column
+uses one run on the same bitcode. Other jobs shared the host.
+
+| Target | R65 median ms | R66 median ms | Clang ms |
+|---|---:|---:|---:|
+| x86-64 | 617 | 658 | 9,650 |
+| AArch64 | 593 | 598 | 11,468 |
+| RV64 LP64D | 700 | 757 | 10,148 |
+
+Fiat compiled all 1,480 x86-64, 1,478 AArch64 and 1,488 RV64 definitions.
+All nine executables passed the integrity check and matched the R63 hash.
+AArch64 and RV64 ran under QEMU for correctness only.

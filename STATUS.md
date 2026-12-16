@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R66 memory operands](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150)
+folds x86-64 comparisons against byte literals and keeps private spills
+in registers across pairs of blocks on all three targets. The
+[SQLite comparison](benchmarks/meaning/README.md#r66-sqlite-memory-operands)
+shows 2.2% less x86-64 text. Native runtime remained about 1.47× Clang's.
+
 [R65 scalar FP selection](docs/LLVM.md#derive-binary-fp-forms) (#150)
 derives 24 arithmetic forms from Fiat meanings. All three targets still
 emit every function in the binary64 SQLite build. The [paired comparison](benchmarks/meaning/README.md#r65-sqlite-comparison)

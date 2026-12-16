@@ -97,6 +97,7 @@ struct Reduction {
   unsigned shift;
 };
 #include "llvm_strength.h"
+#include "llvm_memory.h"
 
 const Reduction *reduction(const Instruction &i) {
   auto *literal = dyn_cast<ConstantInt>(i.getOperand(1));
@@ -122,6 +123,9 @@ struct Emitter : Native {
     int stackSlot, regIndex;
   };
   DenseMap<BasicBlock *, SmallVector<Promotion, 4>> reloads;
+  struct Window : Promotion { bool entry; };
+  DenseMap<const BasicBlock *, SmallVector<Window, 2>> windows;
+  unsigned carried = 0;
   DenseMap<V, int> early;
   unsigned earlyWrites = 0;
   unsigned chains = 0, chainValues = 0;
@@ -771,7 +775,7 @@ struct Emitter : Native {
     if (!l || !l->isSimple() || !l->hasOneUse())
       return false;
     Type *t = l->getType();
-    if (!t->isIntegerTy(8) && !t->isIntegerTy(16) && !t->isIntegerTy(32) &&
+    if (!t->isPointerTy() && !t->isIntegerTy(8) && !t->isIntegerTy(16) && !t->isIntegerTy(32) &&
         !t->isIntegerTy(64))
       return false;
     auto *c = dyn_cast<ICmpInst>(l->getNextNode());
@@ -862,7 +866,7 @@ struct Emitter : Native {
     return false;
   }
   unsigned memoryTests = 0;
-  void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
+  std::tuple<Address, int, int> addressMode(V ptr) {
     Address mode{};
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
       mode = it->second;
@@ -873,6 +877,10 @@ struct Emitter : Native {
     if (!streams.empty())
       if (auto it = streams.find(ptr); it != streams.end())
         index = it->second.base;
+    return {mode, base, index};
+  }
+  void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
+    auto [mode, base, index] = addressMode(ptr);
     if (a && index >= 0) {
       unsigned size = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : 3;
       require(!mode.disp && (!mode.scale || unsigned(mode.scale) == size) &&
@@ -942,6 +950,50 @@ struct Emitter : Native {
     return StringRef(cast<Instruction>(*i->user_begin())->getOpcodeName()) ==
            "br";
   }
+  unsigned literalLoads = 0, literalSpills = 0;
+  // LLVM compares the low w bits. The selected instruction reads exactly
+  // that many bits and sign extends its byte immediate to the same width.
+  bool memoryLiteral(unsigned pred, V value, V literal, const LoadInst *load,
+                     int target) {
+    auto *c = dyn_cast_or_null<ConstantInt>(literal);
+    if (!c && !isa_and_nonnull<ConstantPointerNull>(literal))
+      return false;
+    unsigned w = width(value->getType());
+    if ((w != 8 && w != 16 && w != 32 && w != 64) ||
+        (c && !c->getValue().isSignedIntN(8)))
+      return false;
+    int base = sp, index = -1;
+    Address mode{};
+    if (load) {
+      std::tie(mode, base, index) = addressMode(load->getPointerOperand());
+      ++literalLoads;
+      ++memoryTests;
+    } else {
+      auto it = slot.find(value);
+      if (it == slot.end() || it->second < 0 || it->second >= vectorBase ||
+          rebuild.contains(value))
+        return false;
+      mode.disp = it->second;
+      ++literalSpills;
+      ++spillOps;
+    }
+    auto rule = memoryTestsByWidth[std::countr_zero(w / 8)];
+    if (w == 16)
+      byte(0x66);
+    rex(rule.extension, base, w == 64, false, std::max(0, index));
+    byte(rule.opcode);
+    mem(rule.extension, base, mode.disp, index, mode.scale);
+    byte(c ? c->getSExtValue() : 0);
+    if (target >= 0)
+      jump(target, rule.cc[pred]);
+    else {
+      byte(15);
+      byte(0x90 | rule.cc[pred]);
+      byte(0xc0);
+      extend(ret, 8);
+    }
+    return true;
+  }
   // LLVM predicate order: eq,ne,ugt,uge,ult,ule,sgt,sge,slt,sle.
   void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1) {
     unsigned p = pred - CmpInst::ICMP_EQ;
@@ -949,6 +1001,8 @@ struct Emitter : Native {
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
+    if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel))
+      return;
     // Compare i32 in its own width, including signed predicates. The low
     // word of a little-endian spill is the same operand as a register.
     bool word32 = x && l->getType()->isIntegerTy(32);
@@ -2619,6 +2673,68 @@ struct Emitter : Native {
       slot[name] = location(root);
     }
     sharedHomes += aliases.size();
+    // Cache immutable spill homes over two blocks. A read in the first
+    // establishes dominance. The sole incoming edge carries the register
+    // into the second. Other successors still see the canonical spill.
+    windows.clear();
+    if (!spills.empty() && f.size() > 1) {
+      DenseMap<const BasicBlock *, unsigned> spare;
+      for (auto &bb : f) {
+        auto *loop = loopFor(&bb);
+        if (reloads.contains(&bb) || resident.contains(&bb) ||
+            fill.contains(&bb) ||
+            (loop && reloads.contains(loop->getLoopPreheader())))
+          continue;
+        unsigned mask = all & (~preserved | ((1u << used) - 1));
+        for (int k = pos[&bb]; mask && k <= pos[bb.getTerminator()]; ++k)
+          mask &= ~occupied[k];
+        if (mask)
+          spare[&bb] = mask;
+      }
+      for (auto *iv : spills) {
+        V v = iv->val;
+        if (v->hasOneUse() || isa<PHINode>(v) || rebuild.contains(v) ||
+            location(v) >= vectorBase || location(v) < 0 ||
+            !(v->getType()->isIntegerTy() || v->getType()->isPointerTy()))
+          continue;
+        auto *def = dyn_cast<Instruction>(v);
+        SmallVector<const BasicBlock *, 8> order;
+        SmallDenseMap<const BasicBlock *, unsigned, 8> reads;
+        for (auto *u : v->users()) {
+          auto *i = cast<Instruction>(u);
+          auto *bb = i->getParent();
+          if (isa<PHINode>(i) || (def && def->getParent() == bb) ||
+              !spare.lookup(bb) || (x && isa<ICmpInst>(i)))
+            continue;
+          if (!reads[bb]++)
+            order.push_back(bb);
+        }
+        for (auto *bb : order) {
+          auto *pre = bb->getSinglePredecessor();
+          if (!pre || bb == pre || !reads.contains(pre) || !reads.contains(bb))
+            continue;
+          // Estimate savings in half cycles. Discount a conditional
+          // successor. Budget one simple operation at entry and one
+          // per block for lost folding opportunities.
+          unsigned weight = pre->getSingleSuccessor() == bb ? 2 : 1;
+          unsigned reuse = 2 * (reads.lookup(pre) - 1) + weight * reads.lookup(bb);
+          if (reuse * reloadCost[machine()] <= 6 * aluCost)
+            continue;
+          unsigned mask = spare.lookup(pre) & spare.lookup(bb);
+          if (!mask)
+            continue;
+          // Prefer caller-saved registers. Do not buy a new save/restore
+          // pair for one avoided reload.
+          int r = std::countr_zero(mask & ~preserved ? mask & ~preserved : mask);
+          for (auto *block : {pre, bb}) {
+            windows[block].push_back({{v, location(v), r}, block == pre});
+            spare[block] &= ~(1u << r);
+            reads.erase(block);
+          }
+          ++carried;
+        }
+      }
+    }
     bytes += 8 * until.size();
     saveBase = bytes;
     if (!x)
@@ -2736,7 +2852,7 @@ struct Emitter : Native {
   ICmpInst *tailTest(BasicBlock *bb, V p, V q, unsigned aoff, unsigned boff,
                      ScanRule rule) {
     auto *loop = loopFor(bb);
-    if (reloads.contains(bb) || fill.contains(bb) || !loop ||
+    if (reloads.contains(bb) || fill.contains(bb) || windows.contains(bb) || !loop ||
         loop->getLoopLatch() != bb || rule.lanes + 1 != rule.bytes)
       return nullptr;
     auto *br = bb->getTerminator();
@@ -2786,7 +2902,7 @@ struct Emitter : Native {
       auto pred = cast<ICmpInst>(br->getOperand(0))->getPredicate();
       auto *out = br->getSuccessor(pred == CmpInst::ICMP_EQ);
       if (out->getSinglePredecessor() != bb || out->size() != 2 ||
-          reloads.contains(out) || fill.contains(out))
+          reloads.contains(out) || fill.contains(out) || windows.contains(out))
         return nullptr;
       auto *g = dyn_cast<GetElementPtrInst>(&out->front());
       auto *join = out->getSingleSuccessor();
@@ -3135,8 +3251,8 @@ struct Emitter : Native {
     for (; count < 8;) {
       Lane cur;
       auto *next = lane(bb, cur);
-      if (reloads.contains(bb) || fill.contains(bb) || !next || next == start ||
-          !next->phis().empty() || next->getSinglePredecessor() != bb)
+      if (reloads.contains(bb) || fill.contains(bb) || windows.contains(bb) ||
+          !next || next == start || !next->phis().empty() || next->getSinglePredecessor() != bb)
         break;
       if (count == 0)
         first = cur;
@@ -3287,6 +3403,13 @@ struct Emitter : Native {
           byte(0x90);
       }
       bind(label.at(&bb));
+      auto window = windows.find(&bb);
+      if (window != windows.end())
+        for (auto p : window->second) {
+          if (p.entry)
+            stack(saved[p.regIndex], p.stackSlot);
+          slot[p.value] = -1 - p.regIndex;
+        }
       auto *loop = loopFor(&bb);
       auto it = reloads.find(loop ? loop->getLoopPreheader() : nullptr);
       if (it != reloads.end())
@@ -3315,6 +3438,9 @@ struct Emitter : Native {
           instruction(i);
       }
       cached = nullptr;
+      if (window != windows.end())
+        for (auto p : window->second)
+          slot[p.value] = p.stackSlot;
       if (it != reloads.end())
         for (auto p : it->second)
           slot[p.value] = p.stackSlot;
@@ -3507,7 +3633,9 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
-        << " narrow stores, " << e.loadOps << " load ops, " << e.spillOps
+        << " narrow stores, " << e.literalLoads << " literal loads, "
+        << e.carried << " carried spills, " << e.literalSpills
+        << " literal spills, " << e.loadOps << " load ops, " << e.spillOps
         << " spill ops, " << e.promoted << " promotions, " << e.coalesced
         << " coalesced, " << e.sharedHomes << " shared homes, "
         << e.residentCounts << " resident shift counts, "

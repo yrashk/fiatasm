@@ -1198,6 +1198,44 @@ These proofs check the value and guard formulas within a fixed search
 grammar. The CFG matcher and machine code are execution-tested.
 See the [R42 codec results](../benchmarks/meaning/README.md#r42-wide-comparisons).
 
+### Fold memory comparisons and carry spills
+
+Run `python3 tools/llvm_memory.py > tools/llvm_memory.h` to regenerate
+the tables. `make llvmcheck` compares them with a fresh run.
+
+The x86-64 library supplies branch meanings. The private extension
+`tools/fm/x64_memory.fi` supplies four memory comparisons with a signed
+byte literal. The generator binds every possible literal and checks that
+one symbolic expression describes them all. For each width it tries the
+branch meanings against ten LLVM integer predicates. Z3 must rule out a
+different result for arbitrary bytes and base address at displacement
+eight. Fiat's encoder supplies the opcode and ModRM extension.
+
+The emitter can delay a simple load through an adjacent comparison to
+its sole branch user. It can also compare a private stack slot directly,
+including when the predicate produces a Boolean. Both paths use the low
+bytes of the original value. Register allocation, effective address
+encoding and the substitution of other displacements remain outside the
+solver check. The object tests execute signed boundaries and a literal
+that needs the old fallback.
+
+On all three targets the generator finds full-width reloads that preserve
+memory and the base register and reads their latency from `@cost`. The
+allocator looks for a spilled integer or pointer read in two blocks. The
+second block must have only the first as predecessor. Both must have the
+same register free throughout, including calls and fixed operands. The
+first reloads at entry. Other successors and deferred phi copies can still
+use the original stack home. Phi values, rebuilt addresses and vector
+homes stay out of this pass.
+
+The ranking counts first-block reads after the initial reload and gives
+half credit for reads behind a conditional edge. It reserves three simple
+operations for setup and possible lost folds. This is a heuristic. No
+branch profile or solver runs during compilation. The object report counts
+accepted pairs per value as `carried spills`. The x86-64 report also
+counts `literal loads` and `literal spills` within memory comparisons
+and spill operations respectively.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

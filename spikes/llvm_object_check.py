@@ -1805,6 +1805,68 @@ int main(void) {
 """
 
 
+def memory_check(cc, runner, header, root):
+    # A call forces private homes. One branch reuses the inputs.
+    # The final comparisons must still read the original stack slots.
+    ir = [header, "declare void @barrier()", "define i64 @pair(ptr %p, i64 %flag) {"]
+    for j in range(32):
+        ir += [f"%p{j} = getelementptr i64, ptr %p, i64 {j}",
+               f"%v{j} = load volatile i64, ptr %p{j}"]
+    ir += ["call void @barrier()"]
+    total = "0"
+    for op in ("add", "xor", "test"):
+        if op == "xor":
+            ir += ["%take = icmp ne i64 %flag, 0", "br i1 %take, label %xor, label %test",
+                   "xor:"]
+        elif op == "test":
+            ir += ["br label %test", "test:", "%join = phi i64 [%add31, %add], [%mix31, %xor]"]
+            total = "%join"
+        else:
+            ir += ["br label %add", "add:"]
+        for j in range(32):
+            value = f"%v{j}"
+            if op == "test":
+                ir += [f"%cmp{j} = icmp slt i64 {value}, -7",
+                       f"%bit{j} = zext i1 %cmp{j} to i64"]
+                value = f"%bit{j}"
+            out = f"%{op}{j}"
+            ir += [f"{out} = {'xor' if op == 'xor' else 'add'} i64 {total}, {value}"]
+            total = out
+            if op == "xor":
+                ir += [f"%mix{j} = add i64 {out}, {value}"]
+                total = f"%mix{j}"
+    ir += [f"ret i64 {total}", "}"]
+    driver = [TYPES, '#include "linux.h"', "void barrier(void) {}",
+              "extern U pair(U *, U);", "int main(void) { U a[32], s = 0;",
+              "for (int j=0; j<32; ++j) { a[j]=j-16; s+=a[j]; }",
+              "if (pair(a,0)!=s+9) return 3;",
+              "for (int j=0; j<32; ++j) s=(s^a[j])+a[j];",
+              "if (pair(a,1)!=s+9) return 1;"]
+    for n in (8, 16, 32, 64):
+        for k, limit in enumerate((-128, 127, 128)):
+            if n == 8 and k == 2:
+                continue
+            name = f"cmp{n}_{k}"
+            ir += [f"define i32 @{name}(ptr %p) {{", f"%v = load i{n}, ptr %p",
+                   f"%c = icmp sle i{n} %v, {limit}", "br i1 %c, label %yes, label %no",
+                   "yes: ret i32 1", "no: ret i32 0", "}"]
+            driver += [f"extern int {name}(U *);",
+                       f"for (long j=-128; j<={min(129, (1 << (n-1))-1)}; ++j) {{",
+                       f"U t=j; if ({name}(&t)!=(j<={limit})) return 2; }}"]
+    driver += ["return 0; }"]
+    sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
+                 check=True, stderr=sp.PIPE, text=True).stderr
+    assert re.search(r"[1-9]\d* carried spills", log), log
+    if "x86_64" in header:
+        assert " 8 literal loads," in log and re.search(r"[1-9]\d* literal spills", log), log
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "pair.o",
+                   "-o", root / "pair"])
+    sp.check_call([*runner, root / "pair"], timeout=30)
+
+
 def floating_check(cc, runner, header, root):
     # LLVM predicate numbers are four-bit masks for unordered, less,
     # greater and equal. Test every mask, including both NaN positions.
@@ -2080,6 +2142,7 @@ def check(cpu, root):
     )
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
+    memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
     for mode in ("forms", "ties", "both", "learned", "chains"):

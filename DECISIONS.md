@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Keep the stack home across a block pair](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150). A second register copy can save repeated loads without changing joins. Taking every available pair shrank x86-64 SQLite text but slowed the first trial. Requiring an unconditional edge eliminated every candidate in SQLite. Discount the second block when the edge branches and revisit the estimate with dynamic edge counts.
+
 - 2026-12-16. [Derive scalar arithmetic from bound meanings](docs/LLVM.md#derive-binary-fp-forms) (#150). Matching primitive names alone admitted a negated multiply. Check the entire wrapper symbolically, then run concrete edge cases. Keep the generated forms tied to two ABI lanes until a wider FP allocator needs more.
 - 2026-12-16. [Measure FP reuse separately from layout](benchmarks/meaning/README.md#r65-sqlite-comparison) (#150). Removing FP transfers alone saved 0.12% of x86-64 SQLite text. Compact callee saves and short branches accounted for most of the reduction. Revisit loop padding if branch shortening hurts hot loops.
 - 2026-12-16. [Emit a complete binary64 SQLite module](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150). SQLite's long-double literals still produced extended operations with only LONGDOUBLE_TYPE set to double. Use a binary64 frontend profile for both backends and keep the R63 mixed run for the default long-double ABI. Revisit this choice when the emitter supports x87 and binary128.
