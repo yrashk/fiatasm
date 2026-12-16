@@ -10,6 +10,8 @@
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SetVector.h>
 #include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/BlockFrequencyInfo.h>
+#include <llvm/Analysis/BranchProbabilityInfo.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/CFG.h>
@@ -239,9 +241,73 @@ struct Emitter : Native {
     }
     return false;
   }
+  DenseMap<const BasicBlock *, unsigned> heat;
+  unsigned placed = 0, deferred = 0;
+  SmallPtrSet<const BasicBlock *, 32> cold;
+  SmallVector<BasicBlock *, 32> traceLayout(Function &f) {
+    // Profile counts guide placement and allocation. Keep every original
+    // edge and phi copy, including paths absent from the training data.
+    // The loop optimizer skips functions without phis, but a profile
+    // can still describe a loop in such a function.
+    LoopInfo extra;
+    if (loops.info.empty()) {
+      DominatorTree dom(f);
+      extra.analyze(dom);
+    }
+    const auto &info = loops.info.empty() ? extra : loops.info;
+    BranchProbabilityInfo prob(f, info);
+    BlockFrequencyInfo freq(f, prob, info);
+    SmallVector<BasicBlock *, 32> heads, order;
+    uint64_t peak = 0;
+    for (auto &bb : f) {
+      heads.push_back(&bb);
+      peak = std::max(peak, freq.getBlockFreq(&bb).getFrequency());
+    }
+    auto count = [&](BasicBlock *bb) {
+      return freq.getBlockFreq(bb).getFrequency();
+    };
+    std::stable_sort(heads.begin() + 1, heads.end(),
+                     [&](auto *l, auto *r) { return count(l) > count(r); });
+    // Match the 1..64 range of the default loop-depth estimate.
+    for (auto *bb : heads) {
+      heat[bb] = 1 + count(bb) / (peak / 64 + 1);
+      if (bb != heads.front() && count(bb) < peak / 64)
+        cold.insert(bb);
+    }
+    SmallPtrSet<BasicBlock *, 32> seen;
+    for (auto *start : heads) {
+      for (auto *bb = start; bb && seen.insert(bb).second;) {
+        order.push_back(bb);
+        BasicBlock *best = nullptr;
+        uint32_t weight = 0;
+        auto *term = bb->getTerminator();
+        for (unsigned i = 0; i < term->getNumSuccessors(); ++i) {
+          auto *to = term->getSuccessor(i);
+          if (seen.contains(to) || cold.contains(to) != cold.contains(bb))
+            continue;
+          auto score = prob.getEdgeProbability(bb, i).getNumerator();
+          if (!best || score > weight ||
+              (score == weight && to == bb->getNextNode())) {
+            best = to;
+            weight = score;
+          }
+        }
+        bb = best;
+      }
+    }
+    placed += order.size();
+    deferred += cold.size();
+    return order;
+  }
   // Form traces without changing the CFG used for liveness. Stay inside a
   // loop, prefer a private successor, then preserve the original order.
   SmallVector<BasicBlock *, 32> layout(Function &f) {
+    cold.clear();
+    heat.clear();
+    if (f.size() >= 8 && llvm::any_of(f, [](BasicBlock &bb) {
+          return bb.getTerminator()->getMetadata(LLVMContext::MD_prof) != nullptr;
+        }))
+      return traceLayout(f);
     SmallVector<BasicBlock *, 32> order;
     SmallPtrSet<BasicBlock *, 32> seen;
     for (auto &start : f) {
@@ -1487,9 +1553,14 @@ struct Emitter : Native {
           ++jointForms;
         } else if (native && literal && k == imulOp && isInt<32>(int64_t(n))) {
           rex(out, l, w == 64);
-          byte(0x69);
+          bool small = isInt<8>(int64_t(n));
+          byte(small ? product8 : 0x69);
           mod(out, l);
-          word(n);
+          if (small) {
+            byte(n);
+            ++products;
+          } else
+            word(n);
         } else if (native && k == leaOp && !literal && out != l) {
           int index = read(v(1), args[1]);
           rex(out, l, w == 64, false, index);
@@ -2071,6 +2142,10 @@ struct Emitter : Native {
     for (auto [loop, v, cost] : inputs)
       if (v->getType()->isPointerTy())
         paths[v] = std::max(paths.lookup(v), cost);
+    auto frequency = [&](int point) {
+      return heat.empty() ? 1u << (2 * std::min(depth[point], 3))
+                          : heat.lookup(ownerBlock[point]);
+    };
     std::vector<V> owner(next);
     std::vector<unsigned> index(next);
     for (auto &iv : ranges) {
@@ -2100,7 +2175,7 @@ struct Emitter : Native {
         if (auto *p = dyn_cast<PHINode>(user))
           user = p->getIncomingBlock(u)->getTerminator();
         int end = pos.lookup(user);
-        weight += 1u << (2 * std::min(depth[end], 3));
+        weight += frequency(end);
         visit(user->getParent(), end);
       };
       // Trace every spelling to its actual reads, including phi edges.
@@ -2135,8 +2210,7 @@ struct Emitter : Native {
       // short temporaries that already have memory forms.
       if (auto *phi = dyn_cast<PHINode>(iv.val)) {
         for (auto *pred : phi->blocks())
-          weight +=
-              1u << (2 * std::min(depth[pos.lookup(pred->getTerminator())], 3));
+          weight += frequency(pos.lookup(pred->getTerminator()));
         // Charge at most eight positions to keep backedge copies
         // competitive with short temporaries in the loop body.
         span = std::min(span, 8u);
@@ -3379,6 +3453,7 @@ struct Emitter : Native {
       highLane[value] = bytes;
       bytes += 8;
     }
+    auto order = layout(f);
     allocate(f, bytes, count);
     planStreams();
     for (auto &bb : f)
@@ -3415,7 +3490,6 @@ struct Emitter : Native {
       saveVarArgs(f);
     fpLanes[0] = fpLanes[1] = nullptr;
     incoming(f);
-    auto order = layout(f);
     stubs.clear();
     for (unsigned j = 0; j < order.size(); ++j) {
       auto &bb = *order[j];
@@ -3423,7 +3497,8 @@ struct Emitter : Native {
         fpLanes[0] = fpLanes[1] = nullptr;
       broadcast = nullptr;
       following = j + 1 < order.size() ? order[j + 1] : nullptr;
-      if (x && !loops.info.empty() && loops.info.isLoopHeader(&bb)) {
+      if (x && !cold.contains(&bb) && !loops.info.empty() &&
+          loops.info.isLoopHeader(&bb)) {
         // Padding executes only on entry. Keep the backedge at the first
         // instruction of the loop.
         unsigned pad = (-code.size()) & 15;
@@ -3670,6 +3745,8 @@ int main(int argc, char **argv) try {
         << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "
+        << e.clears << " clears, " << e.products << " short products, "
+        << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
         << e.carried << " carried spills, " << e.literalSpills
         << " literal spills, " << e.loadOps << " load ops, " << e.spillOps

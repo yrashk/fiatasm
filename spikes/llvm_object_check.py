@@ -1854,13 +1854,32 @@ def memory_check(cc, runner, header, root):
             driver += [f"extern int {name}(U *);",
                        f"for (long j=-128; j<={min(129, (1 << (n-1))-1)}; ++j) {{",
                        f"U t=j; if ({name}(&t)!=(j<={limit})) return 2; }}"]
+    # Execute every edge, including default and all zero-count cases.
+    # The shared result needs distinct phi copies after reordering.
+    factors = [-129, -128, -7, -1, 3, 7, 127, 128]
+    ir += ["define i64 @weighted(i64 %key, i64 %x) {",
+           "switch i64 %key, label %miss ["]
+    ir += [f"i64 {i}, label %b{i}" for i in range(len(factors))]
+    ir += ["], !prof !0", "miss: ret i64 0"]
+    for i, factor in enumerate(factors):
+        ir += [f"b{i}: %t{i} = mul i64 %x, {factor}", "br label %join"]
+    ir += ["join: %r = phi i64 " + ", ".join(f"[%t{i}, %b{i}]" for i in range(8)),
+           "ret i64 %r", "}",
+           '!0 = !{!"branch_weights", i32 0, i32 0, i32 1, i32 0, i32 2, '
+           'i32 0, i32 10000, i32 0, i32 0}']
+    driver += ["extern U weighted(U,U);", "U x=0x87654321abcdef01UL;",
+               "U factors[]={" + ",".join(map(str, factors)) + "};",
+               "for (U i=0; i<8; ++i) if (weighted(i,x)!=x*factors[i]) return 4;",
+               "if (weighted(~0UL,x)) return 5;"]
     driver += ["return 0; }"]
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
                  check=True, stderr=sp.PIPE, text=True).stderr
     assert re.search(r"[1-9]\d* carried spills", log), log
     assert re.search(r"[1-9]\d* stack bypasses", log), log
+    assert re.search(r"[1-9]\d* placed, [1-9]\d* deferred", log), log
     if "x86_64" in header:
+        assert re.search(r"[1-9]\d* clears, [1-9]\d* short products", log), log
         assert " 8 literal loads," in log and re.search(r"[1-9]\d* literal spills", log), log
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
            input="\n".join(driver), text=True, check=True)

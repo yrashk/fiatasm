@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import os
 from pathlib import Path
 import platform
 import re
@@ -140,6 +141,25 @@ def cache_profile(exe, expected):
               "branch misses", counts["Bcm"] + counts["Bim"], flush=True)
 
 
+def train(root, source, cc, runtime):
+    """Attach LLVM edge counts before handing identical bitcode to all backends."""
+    start = perf_counter()
+    src, instrumented = root / "full.bc", root / "instrumented.bc"
+    obj, exe = root / "training.o", root / "training"
+    raw, profile = root / "training.profraw", root / "training.profdata"
+    sp.run(["opt", "-passes=pgo-instr-gen,instrprof", src, "-o", instrumented], check=True)
+    sp.run([*cc, "-Xclang", "-disable-llvm-passes", "-c", instrumented, "-o", obj], check=True)
+    sp.run([*cc, "-fuse-ld=lld", "-I" + str(source), "benchmarks/meaning/sqlite_train.c",
+            obj, "-Wl,-u,__llvm_profile_runtime", runtime, "-o", exe], check=True)
+    sp.run([exe], env={**os.environ, "LLVM_PROFILE_FILE": str(raw)}, check=True, timeout=90)
+    sp.run(["llvm-profdata", "merge", raw, "-o", profile], check=True)
+    weighted = root / "weighted.bc"
+    sp.run(["opt", "-passes=pgo-instr-use", "-pgo-test-profile-file=" + str(profile),
+            src, "-o", weighted], check=True)
+    weighted.replace(src)
+    print("offline training ms", round(1000 * (perf_counter() - start), 1), flush=True)
+
+
 def bench(opts, cpu, root):
     target = cpu + "-linux-gnu"
     native = cpu == platform.machine()
@@ -152,6 +172,8 @@ def bench(opts, cpu, root):
            "-fno-vectorize", "-fno-slp-vectorize", "-emit-llvm", "-c",
            opts.source / "sqlite3.c", "-o", root / "full.bc"])
     print(cpu, "frontend ms", round(frontend, 1), flush=True)
+    if opts.train:
+        train(root, opts.source, cc, opts.train)
     if opts.standalone:
         sources = {"fiat": "full", "full": "full"}
         links = {"standalone": ["fiat"], "unsplit": ["full"]}
@@ -241,12 +263,14 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", type=Path, help="also compare an older standalone llvm-object")
     parser.add_argument("--trace-dispatch", action="store_true",
                         help="count x86-64 SQLite interpreter instructions under QEMU")
+    parser.add_argument("--train", type=Path, metavar="PROFILE_RUNTIME",
+                        help="use LLVM edge counts from separate SQL and the given compiler-rt archive")
     parser.add_argument("--cachegrind", action="store_true",
                         help="simulate instruction caches for native x86-64 executables")
     parser.add_argument("--swaps", type=Path, metavar="CSV",
                         help="measure native x86-64 function substitutions and save raw trials")
     args = parser.parse_args()
-    if (args.swaps or args.cachegrind) and (
+    if (args.swaps or args.cachegrind or args.train) and (
             not args.standalone or list(args.cpus) != ["x86_64"] or platform.machine() != "x86_64"):
         parser.error("profiling requires --standalone --cpus x86_64 on x86-64")
     if args.baseline and not args.standalone:

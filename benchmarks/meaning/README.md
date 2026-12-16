@@ -4251,3 +4251,70 @@ on LZ4 and 1.175× on zlib. Zstandard's 16, 32 and 64 byte rows took
 1.84×, 1.67× and 1.55× the scalar Clang times. All seven Zstandard
 frames matched and cross-decoded. These runs check the benchmark
 environment. R68 changes no production code generation.
+
+## R69 Profile-guided block layout
+
+Save the R68 compiler as `build/llvm-r68`. Use matching LLVM 23 tools
+and the compiler-rt profiling archive. The native training driver uses
+a separate database, schema and SQL statements. It populates 2,000 rows
+with a recursive query and exercises a composite index, aggregation and
+deletion. The timed driver still uses the R63 workload.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+taskset -c 2 python3 benchmarks/meaning/sqlite.py ../sqlite-autoconf-3460100 \
+  --standalone --cpus x86_64 --baseline build/llvm-r68 \
+  --train "$(clang -print-file-name=libclang_rt.profile-x86_64.a)"
+```
+
+Without `--train` the benchmark retains the original bitcode. Training
+uses LLVM instrumentation and llvm-profdata, then applies the profile
+once before compiling the same module with all three backends. The
+profile-use pass also splits edges. It changed the input from 242,803
+to 246,425 IR instructions. The following comparison holds that input
+fixed. Times per database are native x86-64 medians over 24 trials of
+24 databases. Backend times are single observations. The C frontend
+took 17.38 seconds and offline training took another 13.77 seconds.
+
+| Profiled backend | Text bytes | Backend ms | Native ms per database |
+|---|---:|---:|---:|
+| R68 | 1,537,619 | 1,035 | 15.58 |
+| R69 | 1,511,891 | 727 | 13.73 |
+| Clang | 929,195 | 14,687 | 9.45 |
+
+The median paired R69/R68 ratio was 0.899 (interquartile range
+0.832–0.975). Against Clang it was 1.452 (1.374–1.562). A separate
+rotation with both profiled and unprofiled executables over 24 trials
+of 12 databases gave 0.849 against profiled R68 and 1.348 against
+profiled Clang. The host was shared. The 1.25× runtime goal remains
+open. Comparing profiled R69 to unprofiled Clang gave 1.200 in that
+rotation, which gives only Fiat the benefit of training.
+
+R69 placed 23,184 blocks by frequency and deferred 16,485 of them.
+It selected 19,922 short register clears and 99 byte-immediate products.
+The R68 Cachegrind configuration estimated 142,864 instruction-cache
+misses for R69, 1,066,798 for R68 and 50,378 for Clang on the profiled
+input. Simulated misses cannot establish the native cycle savings.
+Using static estimates everywhere in an earlier trial increased
+unprofiled runtime by about 3%. The final policy requires profile
+metadata before reordering. Without profiles the compact forms reduced
+x86-64 text from 1,533,219 to 1,471,827 bytes. Unprofiled R69/R68
+runtime was 1.031 (0.887–1.075), with no clear speedup.
+
+All 1,480 native definitions came from Fiat. Without profiles the
+AArch64 and RV64 objects matched R68 byte for byte. As a separate
+correctness test, assigning weights of 0 and 9,999 to the two edges of
+every conditional branch still produced the R63 SQL output and integrity
+result on all three ISAs. AArch64 and RV64 ran under QEMU.
+
+Two more rotations each compiled the same saved bitcode six times per
+version, alternating which went first. Each version reproduced its own
+objects byte for byte. Backend medians in milliseconds varied with load.
+Some individual compiles exceeded one second.
+
+| Bitcode | R68 first | R69 first | R68 second | R69 second |
+|---|---:|---:|---:|---:|
+| x86-64 | 839 | 789 | 698 | 673 |
+| x86-64 with profile | 879 | 933 | 907 | 958 |
+| AArch64 | 803 | 861 | 635 | 673 |
+| RV64 | 1,521 | 1,490 | 860 | 948 |

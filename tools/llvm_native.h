@@ -2,6 +2,7 @@
 #pragma once
 #include "fm/register_forms.h"
 #include "llvm_elf.h"
+#include "llvm_compact.h"
 struct Native : Object {
   int sp, ret, tmp, addr;
   std::vector<int> args, saved;
@@ -218,9 +219,19 @@ struct Native : Object {
     } else
       word(a ? 0xaa0003e0 | (s << 16) | d : 0x13 | (s << 15) | (d << 7));
   }
+  unsigned clears = 0, products = 0;
+  // Immediate materialization occurs before flag producers. No branch
+  // or conditional move consumes incoming arithmetic flags here.
   void imm(int d, int64_t n) {
     uint64_t v = n;
     if (x) {
+      if (!v) {
+        rex(d, d, false);
+        byte(clear32);
+        mod(d, d);
+        ++clears;
+        return;
+      }
       if (v > UINT32_MAX && isInt<32>(n)) {
         rex(0, d);
         byte(0xc7);

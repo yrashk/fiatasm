@@ -1265,6 +1265,42 @@ lowest available offsets. Each displacement that moves from 32 bits to
 eight saves three bytes. Values that share a slot move together. The
 allocator leaves space for outgoing call arguments unchanged.
 
+### Separate hot and cold blocks
+
+The LLVM object backend reads branch profiles from bitcode. A meaning
+describes what a branch does. How often it takes each edge depends on
+the inputs. In functions with at least eight blocks and terminator
+profile metadata, LLVM's branch probability and block frequency analyses
+estimate relative execution counts. The emitter keeps the entry first
+and starts each new trace at the hottest remaining block. It follows
+the most probable unplaced successor within the same temperature group.
+Ties favor source adjacency, then successor order.
+
+Non-entry blocks below one sixty-fourth of the peak frequency go last
+within the function. The x86-64 emitter skips loop alignment there.
+Counts also weight register uses and incoming phi copies on a scale
+from 1 to 64. Even a zero-count edge retains its code, live values and
+required copies. The object report counts all blocks handled by this
+pass as `placed` and the cold subset as `deferred`. Smaller functions
+and functions without branch profiles retain the loop-based policy.
+
+### Select compact arithmetic forms
+
+Run `python3 tools/llvm_compact.py > tools/llvm_compact.h` to regenerate
+the x86-64 choices. The generator searches Fiat register forms for a
+zero result and a product by a signed byte. Z3 checks the bound meanings
+on symbolic input, including all 256 byte literals for multiplication.
+The encoder checks register fields separately across register pairs.
+The emitter uses the low product for a 32-bit destination. A larger
+literal retains the existing fallback.
+
+Both replacements require dead arithmetic flags. For example,
+`sub eax, eax` clears the whole register and changes flags. The emitter
+materializes constants before the flag-producing comparison. These
+checks cover the candidate forms. They do not verify the allocator or
+prove a whole compiled function equivalent. The report exposes the
+choices as `clears` and `short products`.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

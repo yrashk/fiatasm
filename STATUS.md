@@ -102,6 +102,13 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R69 profile-guided layout](docs/LLVM.md#separate-hot-and-cold-blocks) (#150)
+uses branch weights for trace placement and register allocation. The
+[SQLite benchmark](benchmarks/meaning/README.md#r69-profile-guided-block-layout)
+measured 10–15% less native runtime than R68 using the same training
+profile. R69 still took 1.35–1.45× Clang's time. Without branch profiles,
+smaller x86-64 instructions reduced text by 4% with no clear speedup.
+
 [R68 SQLite function swaps](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150)
 identified sqlite3VdbeExec as the largest of seven tested contributors.
 Replacing its body with Clang's reduced median paired time by 10.5–13.2%
