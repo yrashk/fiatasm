@@ -4,6 +4,11 @@ static constexpr unsigned reloadCost[] = {
     4, // ldr x0, [x1 + 8]
     4, // ld x10, [x2 + 8]
 };
+struct NarrowGuard { unsigned imm; unsigned char opcode, ext, bytes, cc[4]; };
+static constexpr NarrowGuard narrowGuards[] = {
+  {127, 0x83, 7, 1, {6, 6, 7, 7}},
+  {32767, 0x81, 7, 4, {6, 6, 7, 7}},
+};
 static constexpr unsigned short signedReads[] = {
     0x0fbe, // movsx1 rax, [rsp + 8]
     0x0fbf, // movsx2 rax, [rsp + 8]

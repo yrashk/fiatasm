@@ -2055,6 +2055,26 @@ def memory_check(cc, runner, header, root):
                    "for (U k=0;k<32;++k) for(U n=0;n<16;++n){",
                    f"if(scale{stride}(a,n-4,k)!=(n-4)*{stride}+5+(k==7)+16*(k<n-4))return 91;",
                    "}"]
+    # Check all narrow bit patterns with unrelated high bits in the caller.
+    for bits in (8, 16):
+        for pred, bound, negative in (("sgt", -1, 0), ("sge", 0, 0),
+                                      ("slt", 0, 1), ("sle", -1, 1)):
+            name = f"sign{bits}{pred}"
+            ir += [f"define i64 @{name}(i64 %x) {{", f"%a = trunc i64 %x to i{bits}",
+                   f"%p = icmp {pred} i{bits} %a, {bound}",
+                   "%r = zext i1 %p to i64", "ret i64 %r", "}"]
+            driver += [f"extern U {name}(U);",
+                       f"for(U i=0;i<{1<<bits};++i)",
+                       f"if({name}(i|0xdeadbeef00000000UL)!=((i>>{bits-1})=={negative}))return 92;"]
+    for bits in (32, 64):
+        for op, symbol in (("and", "&"), ("or", "|"), ("xor", "^")):
+            for j, value in enumerate((-129, -128, -1, 64, 127, 128)):
+                name = f"logic{bits}{op}{j}"
+                ir += [f"define i{bits} @{name}(i{bits} %x) {{",
+                       f"%r = {op} i{bits} %x, {value}", f"ret i{bits} %r", "}"]
+                ty = "unsigned" if bits == 32 else "U"
+                driver += [f"extern {ty} {name}({ty});",
+                           f"if({name}(({ty})x)!=({ty})(x{symbol}({value})))return 93;"]
     driver += ["return 0; }"]
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
@@ -2062,6 +2082,7 @@ def memory_check(cc, runner, header, root):
     assert re.search(r"[1-9]\d* clean results", log), log
     if "x86_64" in header:
         assert " 4 memory masks," in log and " 3 signed loads," in log, log
+        assert " 8 narrow tests," in log and " 24 logical bytes," in log, log
         assert " 3 composed indices," in log, log
         for metric in ("scaled products", "frame operands", "predicate homes"):
             assert re.search(r"[1-9]\d* " + metric, log), log

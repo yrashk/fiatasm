@@ -4743,3 +4743,61 @@ on one pinned CPU took a median 622 ms for R75 and 645 ms for R76.
 The earlier run with the discarded forwarding variant overlapped
 other builds and measured 1,004 ms and 1,061 ms respectively. These
 times exclude training, parsing C and linking.
+
+## R77 local register dependencies
+
+Run the [R74 allocation study](#r74-sqlite-allocation-controls).
+It now prints the 20 most common local GPR pairs and triples for
+Fiat and Clang. For all rows, pass a linked executable, its Callgrind
+file and comma-separated function names to `sqlite_chains.py`.
+
+The script decodes executed PCs and follows the last full register
+writer within consecutive instructions with equal visit counts.
+It stops at branches, calls, returns and gaps. A partial write removes
+that register's producer. Each pattern counts once per consumer visit.
+A load here means a memory-to-register move, including an extending
+move. Arithmetic with a memory operand keeps its own mnemonic.
+These counts omit flags, memory dependencies and paths across blocks.
+They cannot tell us which dependency delayed retirement.
+
+The top ten change with code generation. For comparison with earlier
+rounds we held these ten SQLite 3.46.1 functions fixed on one held-out
+database with trained x86-64 bitcode.
+
+```sh
+names="sqlite3VdbeExec,vdbeSorterCompareInt,sqlite3BtreeIndexMoveto,vdbeSorterCompareText,sqlite3BtreeTableMoveto,sqlite3VdbeRecordCompareWithSkip,sqlite3_str_vappendf,sqlite3BtreeInsert,checkTreePage,vdbeSorterSort"
+python3 benchmarks/meaning/sqlite_chains.py "$EXE" "$CALLGRIND" "$names"
+```
+
+| Metric | R76 | R77 | Clang -O2 |
+|---|---:|---:|---:|
+| MOVSX → CMP | 155,436 | 4,801 | 0 |
+| LEA → load | 1,302,165 | 1,302,165 | 224 |
+| Load → LEA → load | 433,417 | 433,417 | 0 |
+| Instructions | 49,181,775 | 48,828,737 | 32,183,218 |
+| Distinct executed instruction bytes | 36,527 | 36,469 | 23,592 |
+| Distinct 64-byte lines touched | 751 | 759 | 507 |
+| Instruction bytes weighted by visits | 205,957,807 | 204,750,422 | 128,377,444 |
+
+Across the full run, instructions fell from 90,134,586 to 89,501,120.
+Object text shrank from 1,412,195 to 1,410,595 bytes. Callgrind's
+32 KiB, eight-way L1 instruction cache model counted 140,272 misses
+for R76, 193,089 for R77 and 50,252 for Clang. Code placement changed
+along with instruction size. Hardware counters were unavailable.
+The LEA counts warrant a separate experiment on address generation.
+Some LEAs have multiple consumers and folding one access may leave
+the address computation in place.
+
+Nine alternating compilations on one pinned CPU took a median 630.49 ms
+for R76 and 630.46 ms for R77. Each build reproduced its own object.
+The times cover bitcode to object and exclude training and linking.
+After other jobs finished, 45 rotating trials of 12 databases each took
+a median 8.251 ms per database for R76, 8.340 ms for R77 and 6.183 ms
+for Clang. Median paired ratios were 1.008 for R77/R76 (middle half
+0.970–1.035) and 1.372 for R77/Clang (1.322–1.404). We saw no clear
+native speedup.
+
+Disabling loop padding separately on R76 removed 628,480 instructions
+in the ten functions. Simulated misses rose to 210,889 across the
+full run. The median paired runtime ratio was 1.007 (0.985–1.030).
+We kept the original alignment policy.

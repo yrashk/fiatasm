@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Select narrow sign tests and logical immediates offline](docs/LLVM.md#shorten-register-dependencies-on-x86-64) (#150). The allocator already keeps narrow values zero extended. Compare those bits directly when the generated guard matches. Keep loop padding until removing it improves native time. The padding experiment saved over 600,000 instructions but increased simulated instruction misses.
+
 - 2026-12-16. [Reserve only registers used by signed division](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges) (#150). The old inline recipe treated a divide like a call. Generated constant programs need no divider. General division still needs RDX:RAX. Keep the portable recipe on AArch64 and RV64 until their register constraints have equivalent tests.
 
 - 2026-12-16. [Forward address and predicate operands](docs/LLVM.md#forward-address-and-predicate-operands) (#150). A scaled address can use one extra LEA while saving several instructions. Count the whole lowering and check native time before ruling out such trades. Revisit frame rematerialization if repeated call arguments outweigh the saved loads and stores.

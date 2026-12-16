@@ -1272,6 +1272,7 @@ struct Emitter : Native {
       predicateResult(rule.cc[pred], result);
     return true;
   }
+  unsigned narrowTests = 0, logicBytes = 0;
   // LLVM predicate order: eq,ne,ugt,uge,ult,ule,sgt,sge,slt,sle.
   void compare(CmpInst::Predicate pred, V l, V b, int targetLabel = -1,
                int result = 0) {
@@ -1282,6 +1283,29 @@ struct Emitter : Native {
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
     if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel, result))
       return;
+    // Scalar homes are zero extended. Probe the original narrow sign
+    // through the generated comparison without a dependent MOVSX.
+    if (x && p >= 6 && !lm && !rm &&
+        (l->getType()->isIntegerTy(8) || l->getType()->isIntegerTy(16))) {
+      auto *literal = dyn_cast_or_null<ConstantInt>(b);
+      int reg = dest(l, -1);
+      if (literal && reg >= 0 &&
+          ((p == 6 || p == 9) ? literal->isMinusOne() : literal->isZero())) {
+        auto rule = narrowGuards[l->getType()->isIntegerTy(16)];
+        rex(rule.ext, reg);
+        byte(rule.opcode);
+        mod(rule.ext, reg);
+        if (rule.bytes == 1)
+          byte(rule.imm);
+        else
+          word(rule.imm);
+        ++narrowTests;
+        int cc = rule.cc[p - 6];
+        if (targetLabel >= 0)
+          return jump(targetLabel, cc);
+        return predicateResult(cc, result);
+      }
+    }
     // Compare i32 in its own width, including signed predicates. The low
     // word of a little-endian spill is the same operand as a register.
     bool word32 = x && l->getType()->isIntegerTy(32);
@@ -1821,6 +1845,15 @@ struct Emitter : Native {
           rex(out, l, w == 64);
           byte(0x8d);
           mem(out, l, int32_t(k == negLeaOp ? -n : n));
+        } else if (native && literal && k >= 3 && isInt<8>(int64_t(n))) {
+          // Project the generated form to the low word for i32.
+          auto [opcode, ext] = logic8[k - 3];
+          mov(out, l);
+          rex(ext, out, w == 64);
+          byte(opcode);
+          mod(ext, out);
+          byte(n);
+          ++logicBytes;
         } else if (!literal || !alu(k, out, l, 0, true, n, w == 32)) {
           int rhs = read(v(1), args[1]);
           if (x && out == rhs && (localTies(i.getOpcode()) & 2))
@@ -4242,7 +4275,7 @@ int main(int argc, char **argv) try {
         << e.flexibleDivs << " flexible divisions, " << e.flexibleRems
         << " flexible remainders, "
         << e.nativeSigned << " signed divides, " << e.exchanges << " edge exchanges, " << e.weightedTies << " weighted ties, "
-        << e.placed << " placed, " << e.deferred << " deferred, "
+        << e.logicBytes << " logical bytes, " << e.narrowTests << " narrow tests, " << e.placed << " placed, " << e.deferred << " deferred, "
         << e.bypasses << " stack bypasses, "
         << e.maskBranches << " memory masks, " << e.signedLoads
         << " signed loads, " << e.signedSpills

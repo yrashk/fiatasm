@@ -144,9 +144,13 @@ def study(root, cc, source, expected):
 
     fiat = trace("standalone")
     clang = trace("unsplit")
-    baseline = profile(fiat)
-    matched = baseline.keys() & profile(clang).keys()
+    baseline, reference = profile(fiat), profile(clang)
+    matched = baseline.keys() & reference.keys()
     names = sorted(matched, key=lambda n: (-sum(baseline[n].values()), n))[:10]
+    from sqlite_chains import report as chains
+
+    for label, counts in (("standalone", baseline), ("unsplit", reference)):
+        chains(root / label, counts, list(text_segment(root / label)), names, limit=20)
     targets = ",".join(names)
     # Build the unmodified control first. Its object must match production
     # byte for byte before its private spill offsets can label the trace.

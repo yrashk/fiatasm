@@ -1494,6 +1494,28 @@ the register fields across non-accumulator pairs. A single exchange
 must fit the three moves' micro-op budget and lower the sum of latency
 and encoded bytes. Longer cycles and stack transfers keep the temporary.
 
+## Shorten register dependencies on x86-64
+
+`tools/llvm_memory.py` tries CMP and TEST at immediate and sign
+boundaries, then runs conditional jumps on the flags from each
+candidate. Z3 checks four predicates on a zero-extended i8 or i16
+register against the signed LLVM value. A candidate has to beat the
+combined `@cost` latency of MOVSX and CMP. The current meanings select
+an unsigned comparison with 127 or 32767. For example, a negative i8
+in a zero-extended register is above 127. Memory operands and spills
+keep their existing paths.
+
+`tools/llvm_compact.py` matches logical operations on a register and a
+literal. It checks all 256 signed-byte immediates against the 64-bit
+result with dead flags and probes the register fields separately.
+It ranks the immediate form against materializing a register constant
+and applying the register operation. The i32 emitter takes the low
+32 bits with a 32-bit write. Both searches run during regeneration.
+The backend reads two guard rows and three opcode pairs.
+
+The [SQLite measurements](../benchmarks/meaning/README.md#r77-local-register-dependencies)
+include executed bytes and simulated instruction cache misses.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
