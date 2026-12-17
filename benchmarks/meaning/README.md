@@ -5292,3 +5292,68 @@ we alternated 13 pairs of the same binary with and without
 Median compilation times during checks were 658 ms disabled and
 680 ms enabled. The quiet repeat gave 711 ms disabled and 697 ms
 enabled. Neither direction was consistent across the runs.
+
+## R86 final layout
+
+We froze the [layout selector](../../docs/LLVM.md#choose-machine-decompositions-during-final-layout),
+generator and models before evaluating applications. Discovery used
+Fiat meanings, costs and encoding probes. The search space, 16-byte
+alignment, dependency weights and fetch penalties were fixed by hand.
+No application traces or compiler examples entered the search. The
+generated header SHA-256 was
+`d3e8410b4be16753743aa32096e57f99456344de159947f93accb8a75f103d3b`.
+
+The search admitted six immediate multiply alternatives to copy plus
+shift. On a 96-function fixture we varied the shift and the number of
+intervening operations before its first use. An initial chain of XORs
+collapsed in the existing grammar, making all uses immediate. Replacing
+the intervening expressions with logical shifts exposed both dependency
+classes. LLVM 18 and 23 suites passed. The LLVM 23 disassembly had 96
+of 96 aligned backedges versus zero with the old emitter. It used 18
+direct forms. Object text fell from 10,361 to 9,597 bytes.
+
+In a temporary model we priced the nine-byte NOP and immediate multiply
+at 12 each. The generator decomposed a nine-byte gap into three and
+six bytes. All 18 direct selections survived because some three-byte
+reductions also saved a whole alignment window. Raising the multiply
+cost to 40 removed all 18. These tests used a separate build.
+
+Run `python3 benchmarks/meaning/unoptimized.py --layout /path/to/sqlite /path/to/zlib`
+using the R83.1 sources. The control is `--no-layout`. All twelve
+outputs matched Clang. A choice is an eligible site with distinct
+physical registers. Direct counts how often the shorter form won.
+
+| Library | Profile | Headers | Choices | Direct | Text off | Text on |
+|---|---|---:|---:|---:|---:|---:|
+| SQLite | O2 | 2,716 | 96 | 12 | 1,360,691 | 1,360,019 |
+| SQLite | O0 | 857 | 0 | 0 | 1,235,239 | 1,235,399 |
+| SQLite | promoted | 1,508 | 0 | 0 | 875,420 | 875,196 |
+| zlib | O2 | 138 | 8 | 0 | 82,638 | 82,609 |
+| zlib | O0 | 97 | 0 | 0 | 91,694 | 91,712 |
+| zlib | promoted | 140 | 0 | 0 | 63,458 | 63,556 |
+
+The pass runs only on x64. Standard and stress SQLite outputs matched
+on all three targets. All 84 Zstd modules compiled. The x64 subset
+had 1,372 aligned loops and 14 direct forms from 53 choices. Seven
+cross-decoded frames and all three row sizes matched. During other
+checks the 16, 32 and 64 byte row trials took 1,974, 1,890 and 2,007
+µs per roundtrip against 2,272, 2,256 and 2,482 on R85. Treat these
+shared-host measurements as exploratory.
+
+The trained SQLite build had 1,839 aligned loops and 14 compact
+sequences in 94 choices. It saved 272 text bytes but shortened 58
+fewer branches. We classified Callgrind PCs with Capstone, counting
+NOP and XCHG AX, AX. Dynamic padding fell from 868,675 to 526,817.
+In checkTreePage it fell from 202,091 to 85,751. Total dynamic
+instructions fell from 87,941,338 to 87,599,460. Only 20 of the
+341,878 fewer instructions came from outside the padding category.
+
+Over 45 rotating pinned trials of 12 databases, median paired
+runtime during other checks was 1.000× R85 and 1.350× trained Clang.
+The quiet repeat gave 0.993× R85 (interquartile range 0.963–1.033)
+and 1.351× Clang. The padding reduction did not establish a native
+speedup. In 13 alternating pinned pairs, compiling trained SQLite
+during checks took 720 ms disabled and 752 ms enabled. We verified
+that the disabled object matched R85 byte for byte.
+The quiet repeat took 645 ms disabled and 659 ms enabled, a 2.2%
+increase in the medians.

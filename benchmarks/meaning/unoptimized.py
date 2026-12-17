@@ -8,11 +8,14 @@ import re
 import subprocess as sp
 import tempfile
 
+LAYOUT = {"baseline": ["--no-layout"], "layout": []}
 MACHINE = {"baseline": ["--no-machine-plans"], "plans": []}
 MODES = {"off": ["--no-grammar"], "i64": ["--i64-grammar"], "widths": []}
 COUNTS = ("IR instructions", "grammar cuts", "grammar removals", "parameter cuts",
           "parameter removals", "parameter guards", "operand pairs", "cast cuts", "cast removals",
-          "machine plans", "two-step plans", "estimated savings")
+          "machine plans", "two-step plans", "estimated savings", "aligned loops",
+          "padding bytes", "padding instructions", "layout choices", "dependent choices",
+          "compact choices")
 CC = ["clang", "--target=x86_64-linux-gnu", "-static", "-fno-pic"]
 
 
@@ -93,9 +96,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sqlite", type=Path)
     parser.add_argument("zlib", type=Path)
-    parser.add_argument("--machine", action="store_true", help="isolate machine literal plans")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--layout", action="store_true", help="isolate layout selection")
+    group.add_argument("--machine", action="store_true", help="isolate machine literal plans")
     args = parser.parse_args()
-    modes = MACHINE if args.machine else MODES
+    modes = LAYOUT if args.layout else MACHINE if args.machine else MODES
     print("workload profile mode nested32 nested64", *[key.replace(" ", "_") for key in COUNTS], "text sha256")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

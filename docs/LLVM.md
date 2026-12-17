@@ -1983,6 +1983,67 @@ This is a local value proof under dead flags. The emitter still owns
 register allocation, placement and the legality of eliding copies.
 See the [measurements](../benchmarks/meaning/README.md#r85-machine-plans).
 
+## Choose machine decompositions during final layout
+
+R86 adds a late x64 pass over register shifts and hot loop headers.
+Run `python3 tools/llvm_layout.py > tools/llvm_layout.h` after building
+`build/fiat`. Use `--no-layout` for the R85 emitter, including its
+original padding before branch shortening.
+
+The offline search reads the three scalar i64 shift meanings in
+`lib/llvm.fi`. For counts 1 through 63 it considers the existing copy
+and shift against x64 register-register-immediate forms with signed
+byte literals. Two probes index the candidate results. Z3 must prove
+the source operation defined at that count and prove both machine
+results for arbitrary input bits. The direct form must be independent
+of the previous destination. The generator checks the four-byte
+encoder against Fiat for all 256 register bindings. With the current
+models, shifts left by one through six have a direct multiply
+alternative. Arithmetic flags must be dead. Tied registers retain their
+existing one-instruction shifts.
+
+For alignment, the generator considers operand-free fallthrough
+meanings with no register, flag or memory effects. Eight private Intel
+NOP forms in `tools/fm/x64_padding.fi` supplement the one-byte form.
+For each gap from zero through 15 bytes, dynamic programming minimizes
+total Fiat latency plus micro-ops, then instruction count and byte
+order. The private forms each have an estimated cost of one and one
+micro-op. They use Intel's recommended encodings and have no memory
+access despite their ModRM fields.
+
+### Layout algorithm
+
+The emitter reserves seven bytes for each competing shift sequence
+and 15 for each hot header. It shortens branches conservatively and
+remaps these sites. This order matters because shortening an earlier
+branch can move an already padded header off its boundary.
+
+A second dynamic program keeps one minimum score per number of bytes
+removed modulo 16. At each site it knows the actual start residue,
+including all fixed code between sites. A shift can keep seven bytes
+or use four. A header must end its padding on a 16-byte boundary.
+Each transition adds its byte count and the following costs.
+
+- A shift adds four per micro-op, four per instruction straddling
+  a 16-byte boundary, and the serial latency times a dependency weight.
+  The weight is six if a use occurs in the next two IR instructions,
+  a phi or another block. Otherwise it is two.
+- Padding adds four times its offline cost. This treats each gap as
+  executable on entry. Jumps and backedges target the aligned label.
+
+These weights, templates and 16-byte window are engineering choices.
+The dependency test is a proximity heuristic on SSA uses after register
+assignment. It does not simulate hardware scheduling. A shorter
+sequence can still win at a dependent site if it avoids enough padding.
+
+Backtracking fixes the choices. The emitter only shrinks reserved
+spans, so no previously fitting branch can overflow. It remaps labels,
+branch patch positions, relocation offsets and switch entries and
+bases before resolving displacements. Some near-limit branches could
+fit after this pass and remain long. Runtime work for selection is
+bounded by 16 states per site with no solver or assembler calls.
+See the [measurements](../benchmarks/meaning/README.md#r86-final-layout).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

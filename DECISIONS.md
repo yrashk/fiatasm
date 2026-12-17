@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Resolve alignment after branch shortening](docs/LLVM.md#choose-machine-decompositions-during-final-layout) (#150). Reserving the longest sequence and padding gap makes later edits shrink-only. It can leave some branches long. Revisit branch relaxation if the added footprint outweighs fewer executed padding instructions.
+
 - 2026-12-16. [Price register assignments separately](docs/LLVM.md#select-machine-plans-after-allocation) (#150). A fresh destination can make a slice read cheaper than a copy and mask. Keep the previous emitter as a control and record dynamic padding separately. The local score misses alignment effects in trained SQLite.
 
 - 2026-12-16. [Share a grammar across widths](docs/LLVM.md#project-the-grammar-across-integer-widths) (#150). Require every operator to commute with low-bit projection and prove guards separately at each width. Preserve the i64 control. A smaller IR grew promoted SQLite text by 16 bytes. Revisit cast pricing when the selector can compare normalization and register costs.

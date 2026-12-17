@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R86 final layout](docs/LLVM.md#choose-machine-decompositions-during-final-layout)
+(#150) weighs dependency latency, fetch boundaries and padding for
+x64 shift alternatives. The [layout checks](benchmarks/meaning/README.md#r86-final-layout)
+verify executed results and final loop targets after branch shortening.
+
 [R85 machine plans](docs/LLVM.md#select-machine-plans-after-allocation)
 (#150) derives 197 x64 literal choices for tied and distinct registers.
 The [application runs](benchmarks/meaning/README.md#r85-machine-plans)

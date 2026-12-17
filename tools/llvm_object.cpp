@@ -2535,8 +2535,18 @@ struct Emitter : Native {
           return home(&i, out, true);
         }
         bool narrow = x && w == 32 && op != "ashr";
-        shift(out, read(v(0), chainMode() ? out : args[0], op == "ashr"),
-              cast<ConstantInt>(v(1))->getZExtValue() & 63,
+        int src = read(v(0), chainMode() ? out : args[0], op == "ashr");
+        if (x && useLayout && w == 64 && count < 64 && src != out) {
+          if (auto plan = layoutChoice(i.getOpcode(), count); plan.opcode) {
+            auto *next = i.getNextNode();
+            bool critical = llvm::any_of(i.users(), [&](User *u) {
+              return u == next || (next && u == next->getNextNode()) ||
+                     isa<PHINode>(u) || cast<Instruction>(u)->getParent() != bb;
+            });
+            reserveShift(plan, out, src, critical);
+          }
+        }
+        shift(out, src, count & 63,
               op == "shl" ? 0 : op == "lshr" ? 1 : 2, narrow);
         if (narrow)
           return home(&i, out, true);
@@ -4681,19 +4691,23 @@ struct Emitter : Native {
       following = j + 1 < order.size() ? order[j + 1] : nullptr;
       if (x && !cold.contains(&bb) && !loops.info.empty() &&
           loops.info.isLoopHeader(&bb)) {
-        // Padding executes only on entry. Keep the backedge at the first
-        // instruction of the loop.
-        unsigned pad = (-code.size()) & 15;
-        while (pad >= 3) {
-          byte(0x0f);
-          byte(0x1f);
-          byte(0);
-          pad -= 3;
+        if (useLayout)
+          reserveLoop();
+        else {
+          // Padding executes only on entry. Keep the backedge at the first
+          // instruction of the loop.
+          unsigned pad = (-code.size()) & 15;
+          while (pad >= 3) {
+            byte(0x0f);
+            byte(0x1f);
+            byte(0);
+            pad -= 3;
+          }
+          if (pad == 2)
+            byte(0x66);
+          if (pad)
+            byte(0x90);
         }
-        if (pad == 2)
-          byte(0x66);
-        if (pad)
-          byte(0x90);
       }
       bind(label.at(&bb));
       auto window = windows.find(&bb);
@@ -4757,6 +4771,7 @@ struct Emitter : Native {
       edge(stub.from, stub.to);
     }
     compact(begin);
+    finishLayout(begin);
 #ifdef FIAT_PBQP_BENCH
     for (auto [label, name] : sites)
       errs() << "site " << f.getName() << " " << locations[label] - origin << " " << name << "\n";
@@ -4925,6 +4940,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noLayout = argc > 1 && StringRef(argv[1]) == "--no-layout";
   bool noMachine = argc > 1 && StringRef(argv[1]) == "--no-machine-plans";
   bool i64Only = argc > 1 && StringRef(argv[1]) == "--i64-grammar";
   bool noParameters = argc > 1 && StringRef(argv[1]) == "--no-parameters";
@@ -4947,12 +4963,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4984,6 +5000,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useLayout = !noLayout;
     e.useMachinePlans = !noMachine;
     e.useWidths = !i64Only;
     e.useGrammar = !noGrammar;
@@ -5010,6 +5027,9 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
+        << e.alignedLoops << " aligned loops, " << e.padBytes << " padding bytes, "
+        << e.padInsns << " padding instructions, " << e.choices << " layout choices, "
+        << e.criticalChoices << " dependent choices, " << e.directChoices << " compact choices, "
         << e.machineHits << " machine plans, " << e.machinePairs << " two-step plans, "
         << e.machineSaving << " estimated savings, "
         << e.castHits << " cast cuts, " << e.castRemoved << " cast removals, "

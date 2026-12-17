@@ -1864,6 +1864,70 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def layout_check(cc, header, root):
+    """Vary distance to first use and entry size around a hot backedge."""
+    ir, names = [header], []
+    for count in range(1, 7):
+        for gap in range(16):
+            name = f"plan{len(names)}"
+            names.append(name)
+            ir += [f"define i64 @{name}(i64 %x, i64 %y) {{", "entry:",
+                   "%skip = icmp eq i64 %y, 0",
+                   "br i1 %skip, label %exit, label %start", "start:",
+                   f"%s = shl i64 %x, {count}"]
+            v = "%y"
+            for j in range(gap):
+                ir.append(f"%t{j} = lshr i64 {v}, {j+1}")
+                v = f"%t{j}"
+            ir += [f"%initial = add i64 %s, {v}", "br label %loop", "loop:",
+                   "%i = phi i64 [0, %start], [%next, %loop]",
+                   "%p = phi i64 [%initial, %start], [%q, %loop]",
+                   "%q = xor i64 %p, %x", "%next = add i64 %i, 1",
+                   "%more = icmp ult i64 %next, 7",
+                   "br i1 %more, label %loop, label %exit", "exit:",
+                   "%r = phi i64 [%x, %entry], [%q, %loop]", "ret i64 %r", "}"]
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "layout.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "layout.bc",
+                  root / "machine.o"], text=True, capture_output=True, check=True).stderr
+    assert f" {len(names)} aligned loops," in log, log
+    hits, deps, short = map(int, re.search(
+        r"(\d+) layout choices, (\d+) dependent choices, (\d+) compact choices", log).groups())
+    assert 0 < short < hits and 0 < deps < hits, log
+    assembly = sp.check_output(["llvm-objdump", "-d", "--no-show-raw-insn", root / "machine.o"],
+                               text=True)
+    backedges = re.findall(r"\bjb\s+0x([0-9a-f]+)", assembly)
+    assert len(backedges) == len(names) and all(int(pc, 16) % 16 == 0 for pc in backedges)
+    check_literal_driver(cc, root, names, text)
+    print(f"x86_64 {len(names)} aligned loop functions matched Clang, {short}/{hits} compact")
+
+
+def check_literal_driver(cc, root, names, text):
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@plan", "@refplan"), text=True, check=True)
+    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+        U s=0;
+        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
+          for(U i=0;i<512;++i){
+            U x=i<64 ? 1UL<<i : s;
+            s=s*6364136223846793005UL+1;
+            U y=i<64 ? 0 : s;
+            if(f[k][0](x,y)!=f[k][1](x,y))return 1;
+          }
+        return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "machine.o",
+                   root / "oracle.o", "-o", root / "machine"])
+    sp.check_call([root / "machine"], timeout=30)
+
+
 def machine_check(cc, header, root):
     """Exercise each generated key with a dying and a live source."""
     table = Path("tools/llvm_machine.h").read_text()
@@ -1899,29 +1963,7 @@ def machine_check(cc, header, root):
             r"(\d+) machine plans, (\d+) two-step plans, (\d+) estimated savings", log).groups())))
     expected = len(re.findall(r"MachinePlan\{\d+,\d+,[1-9]", table))
     assert stats[0] == (0, 0, 0) and stats[1][0] == expected and min(stats[1]), stats
-    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
-           input=text.replace("@plan", "@refplan"), text=True, check=True)
-    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U);"]
-    driver += [f"extern Fn {n}, ref{n};" for n in names]
-    driver += ["static Fn *const f[][2] = {"]
-    driver += [f"{{{n}, ref{n}}}," for n in names]
-    driver += ["""};
-    int main(void) {
-        U s=0;
-        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
-          for(U i=0;i<512;++i){
-            U x=i<64 ? 1UL<<i : s;
-            s=s*6364136223846793005UL+1;
-            U y=i<64 ? 0 : s;
-            if(f[k][0](x,y)!=f[k][1](x,y))return 1;
-          }
-        return 0;
-    }"""]
-    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
-           input="\n".join(driver), text=True, check=True)
-    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "machine.o",
-                   root / "oracle.o", "-o", root / "machine"])
-    sp.check_call([root / "machine"], timeout=30)
+    check_literal_driver(cc, root, names, text)
     print(f"x86_64 {len(names)} literal functions matched Clang, {stats[1]}")
 
 
@@ -2970,6 +3012,7 @@ def check(cpu, root):
         predicate_check(cc, header, root)
         region_check(cc, header, root)
         grammar_check(cc, header, root)
+        layout_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)

@@ -3,6 +3,8 @@
 #include "fm/register_forms.h"
 #include "llvm_elf.h"
 #include "llvm_compact.h"
+#include "llvm_layout.h"
+#include <array>
 struct Native : Object {
   int sp, ret, tmp, addr;
   std::vector<int> args, saved;
@@ -105,11 +107,143 @@ struct Native : Object {
   LayoutStart layoutStart() const {
     return {locations.size(), fixes.size(), entries.size(), rels.size()};
   }
+  // Each site reserves its largest encoding before branch shortening.
+  // The final pass only removes bytes, preserving every short displacement.
+  struct LayoutSite {
+    size_t pos;
+    LayoutChoice choice; // zero opcode reserves a loop alignment gap
+    unsigned char rex, modrm, weight;
+    unsigned char previous[16], length[16];
+    unsigned char selected = 0;
+  };
+  SmallVector<LayoutSite, 16> sites;
+  bool useLayout = true;
+  unsigned alignedLoops = 0, padBytes = 0, padInsns = 0;
+  unsigned choices = 0, criticalChoices = 0, directChoices = 0;
+  void reserveLoop() {
+    sites.push_back({code.size(), {}, 0, 0, 0, {}, {}});
+    code.append(15, char(0x90));
+  }
+  void reserveShift(LayoutChoice plan, int d, int s, bool critical) {
+    unsigned char rex = 72 | (d >> 3) << 2 | (s >> 3);
+    unsigned char modrm = 192 | ((d & 7) << 3) | (s & 7);
+    sites.push_back({code.size(), plan, rex, modrm,
+                     static_cast<unsigned char>(critical ? 6 : 2), {}, {}});
+    ++choices;
+    criticalChoices += critical;
+  }
+  using Cuts = SmallVector<std::pair<size_t, size_t>, 32>;
+  void remapLayout(LayoutStart begin, const Cuts &cuts, bool afterBranches) {
+    auto remap = [&](size_t &pos) {
+      auto it = std::upper_bound(cuts.begin(), cuts.end(), pos,
+                                 [](size_t p, auto cut) { return p < cut.first; });
+      if (it != cuts.begin())
+        pos -= std::prev(it)->second;
+    };
+    for (size_t i = begin.label; i < locations.size(); ++i)
+      if (locations[i] != SIZE_MAX)
+        remap(locations[i]);
+    for (size_t i = begin.rel; i < rels.size(); ++i)
+      remap(rels[i].offset);
+    for (size_t i = begin.entry; i < entries.size(); ++i) {
+      remap(entries[i].pos);
+      remap(entries[i].base);
+    }
+    if (afterBranches) {
+      for (auto &site : sites)
+        remap(site.pos);
+    } else {
+      for (size_t i = begin.fix; i < fixes.size(); ++i)
+        remap(fixes[i].pos);
+    }
+  }
+  void finishLayout(LayoutStart begin) {
+    if (sites.empty())
+      return;
+    // State is the number of removed bytes modulo the fetch window.
+    // Intervening fixed-length instructions are included in site.pos.
+    constexpr uint64_t inf = UINT64_MAX;
+    std::array<uint64_t, 16> score;
+    score.fill(inf);
+    score[0] = 0;
+    for (auto &site : sites) {
+      std::array<uint64_t, 16> next;
+      next.fill(inf);
+      auto p = site.choice;
+      unsigned reserved = p.opcode ? 7 : 15;
+      for (unsigned r = 0; r < 16; ++r) {
+        if (score[r] == inf)
+          continue;
+        unsigned at = (site.pos - r) & 15;
+        auto add = [&](unsigned len, unsigned cost) {
+          unsigned dst = (r + reserved - len) & 15;
+          uint64_t value = score[r] + len + cost;
+          if (value < next[dst]) {
+            next[dst] = value;
+            site.previous[dst] = r;
+            site.length[dst] = len;
+          }
+        };
+        if (!p.opcode) {
+          unsigned pad = (-at) & 15;
+          add(pad, 4 * layoutPad[pad].cost);
+        } else {
+          // A boundary between the MOV and shift splits neither instruction.
+          unsigned split = at + 3 > 16 || ((at + 3) & 15) + 4 > 16;
+          add(7, site.weight * p.delay + 4 * (p.work + split));
+          add(4, site.weight * p.altDelay + 4 * (p.altWork + (at + 4 > 16)));
+        }
+      }
+      score = next;
+    }
+    unsigned state = std::min_element(score.begin(), score.end()) - score.begin();
+    for (auto &site : llvm::reverse(sites)) {
+      site.selected = site.length[state];
+      state = site.previous[state];
+    }
+    Cuts cuts;
+    size_t removed = 0, cursor = 0;
+    for (auto &site : sites) {
+      size_t pos = site.pos;
+      unsigned len = site.selected;
+      unsigned reserved = site.choice.opcode ? 7 : 15;
+      require(pos >= cursor && pos + reserved <= code.size(), "invalid layout site");
+      if (removed)
+        memmove(code.data() + cursor - removed, code.data() + cursor, pos - cursor);
+      char *out = code.data() + pos - removed;
+      if (!site.choice.opcode) {
+        require(((pos - removed + len) & 15) == 0, "unaligned loop");
+        memcpy(out, layoutPad[len].bytes, len);
+        ++alignedLoops;
+        padBytes += len;
+        padInsns += layoutPad[len].count;
+      } else if (len == 4) {
+        out[0] = site.rex;
+        out[1] = site.choice.opcode;
+        out[2] = site.modrm;
+        out[3] = site.choice.imm;
+        ++directChoices;
+      } else {
+        memmove(out, code.data() + pos, len);
+      }
+      cursor = pos + reserved;
+      if (len < reserved) {
+        removed += reserved - len;
+        cuts.emplace_back(cursor, removed);
+      }
+    }
+    if (removed) {
+      memmove(code.data() + cursor - removed, code.data() + cursor, code.size() - cursor);
+      code.resize(code.size() - removed);
+      remapLayout(begin, cuts, false);
+    }
+    sites.clear();
+  }
   unsigned shortened = 0;
   void compact(LayoutStart begin) {
     if (!x)
       return;
-    SmallVector<std::pair<size_t, size_t>, 32> cuts;
+    Cuts cuts;
     size_t removed = 0, cursor = 0;
     for (size_t j = begin.fix; j < fixes.size(); ++j) {
       auto &f = fixes[j];
@@ -137,21 +271,7 @@ struct Native : Object {
       return;
     memmove(code.data() + cursor - removed, code.data() + cursor, code.size() - cursor);
     code.resize(code.size() - removed);
-    auto remap = [&](size_t &pos) {
-      auto it = std::upper_bound(cuts.begin(), cuts.end(), pos,
-                                 [](size_t p, auto cut) { return p < cut.first; });
-      if (it != cuts.begin())
-        pos -= std::prev(it)->second;
-    };
-    for (size_t i = begin.label; i < locations.size(); ++i)
-      if (locations[i] != SIZE_MAX)
-        remap(locations[i]);
-    for (size_t i = begin.rel; i < rels.size(); ++i)
-      remap(rels[i].offset);
-    for (size_t i = begin.entry; i < entries.size(); ++i) {
-      remap(entries[i].pos);
-      remap(entries[i].base);
-    }
+    remapLayout(begin, cuts, true);
   }
   void resolve() {
     for (auto [pos, base, id] : entries) {
