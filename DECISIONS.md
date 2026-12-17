@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Check wider seeds and variable shifts offline](docs/LLVM.md#use-wider-seeds-and-variable-shifts) (#150). Prove signed progress for the shortest admitted shift and verify every longer encoding. The emitter needs one trailing-zero count per saved digit. Revisit greedy selection if shorter legal shifts improve the corpus.
+
 - 2026-12-17. [Prove a bounded constant expansion offline](docs/LLVM.md#construct-wide-constants) (#150). Check both reconstruction and the maximum number of digits before generating a fixed buffer. Admit a cheaper two-slot literal after checking its fields. Revisit fixed digit widths when wider seeds or variable shifts reduce code size.
 
 - 2026-12-17. [Check leaf immediate fields against their helpers](docs/LLVM.md#derive-leaf-immediate-ranges) (#150). Exhaustive replay scales poorly to signed 32-bit literals. Require agreement between the guard, field, unbound meaning and sampled bytes. Revisit the source recognizer when the model exposes structured encoding bodies.

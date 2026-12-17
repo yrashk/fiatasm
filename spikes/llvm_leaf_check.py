@@ -85,7 +85,9 @@ def wide_constants(root, asm):
             rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
             asm.append(f".balign 4\n.global {name}\n{name}:\n.byte " + ",".join(map(str, rv)))
             if not add:
-                assert len(rv) <= 12*4 and len(code) <= 3*8
+                assert len(rv) <= 9*4 and len(code) <= 3*8
+                if k == 1 << 63:
+                    assert len(rv) == 3*4  # signed seed, one variable shift, return
             for y in (0, MASK, rng.getrandbits(64)):
                 assert run_frame(code, 0, y)[0] == (k + add*y) & MASK
             checks.append(f"extern U {name}(U,U); if ({name}(0,x) != {k}UL + {int(add)}*x) return 98;")
@@ -277,6 +279,15 @@ def immediates(root):
     lib = dag.means.Lib("lib/rv64.fi")
     rule = copy(lib.find("addi x10, x11, 1")[0].rule)
     assert domain(rule, 4, "+") == 12
+    from llvm_leaf import upper_field
+    upper = copy(lib.find("lui x10, 4096")[0].rule)
+    assert upper_field(upper, 12, 4) == 0xfffff000
+    source = Path(upper.file).read_text()
+    upper.file = root / "bad_upper.fi"
+    for old, new in (("(imm & 4095)", "(imm & 8191)"), ("(imm >> 12) & 0xFFFFF", "(imm >> 13) & 0xFFFFF")):
+        upper.file.write_text(source.replace(old, new))
+        assert upper_field(upper, 12, 4) is None
+
     source = Path(rule.file).read_text()
     rule.file = root / "bad.fi"
     for old, new in (("fits(12, imm)", "fits(11, imm)"),

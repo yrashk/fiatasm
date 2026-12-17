@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R105 variable shifts and wider seeds](docs/LLVM.md#use-wider-seeds-and-variable-shifts)
+(#150) bounds generated RV64 constant returns at nine instructions.
+The [comparison](benchmarks/meaning/README.md#r105-variable-shifts-and-wider-seeds)
+covers 384 RV64 functions.
+
 [R104 wide constants](docs/LLVM.md#construct-wide-constants)
 (#150) constructs any i64 literal in a free register on eBPF and RV64.
 The [measurements](benchmarks/meaning/README.md#r104-wide-constants)

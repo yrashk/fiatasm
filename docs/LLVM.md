@@ -2998,6 +2998,39 @@ sequence's budget.
 See [R104 measurements](../benchmarks/meaning/README.md#r104-wide-constants)
 for the selected forms and the LLVM comparison.
 
+## Use wider seeds and variable shifts
+
+R105 (#150) lets the leaf generator stop a constant expansion early.
+It looks for an assignment that masks out the low digit and sign
+extends the remaining bits from the instruction width. It checks
+the alignment guard, helper call and packed field against the meaning.
+The producer must cost at most as much as the original literal.
+The generated code passes the aligned bits as an unsigned operand.
+
+For each input, peel a signed digit as in R104. Call the value
+before the right shift the residual. Z3 checks that combining this
+residual with the digit recovers the input. If the input fits the
+larger seed, the generator proves that the producer returns exactly
+the residual. The emitter can then finish with that producer and an
+optional combine.
+
+Otherwise the residual must be nonzero with at least one digit of
+low zeros. The emitter counts those zeros and shifts by that amount.
+Every discarded bit is zero, so the reverse left shift restores the
+residual. The generator checks every usable shift in every register
+and replays the inferred fields against Fiat. For each buffer position
+Z3 checks that even the minimum shift reduces the signed width enough
+to fit the next position. Extra arithmetic right shifts preserve that
+bound. A zero residual would give a shift of 64, which the proof
+excludes on this path.
+
+On RV64 the search selects `lui`, `slli` and `xori`. The 32-bit seed
+and three saved digits bound the sequence at eight instructions
+plus return. eBPF keeps its two-slot load. The grammar assumes a
+contiguous upper field and uses a greedy shift choice. It does not
+guarantee a shortest sequence. See the
+[R105 corpus and timings](../benchmarks/meaning/README.md#r105-variable-shifts-and-wider-seeds).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

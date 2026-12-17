@@ -6849,3 +6849,60 @@ per target cover 32 constants as returns and addends, plus a branch
 over a wide return. The project VM ran eBPF and QEMU ran RV64.
 All five ports agreed with the reference on 28 eBPF meanings,
 336 executions and 560 SMT checks.
+
+## R105 variable shifts and wider seeds
+
+R104 took 48 bytes to return `0x123456789abcdef0` on RV64IM.
+R105 takes 36 bytes, matching LLVM 23 with constant pools disabled.
+The [generator](../../docs/LLVM.md#use-wider-seeds-and-variable-shifts)
+found a 32-bit starting value and shifts of 14, 12 and 13 bits for
+this example. LLVM used addition. Fiat used XOR and different digits.
+
+The generator uses the ISA libraries and leaf ABI. The search grammar
+specifies a sign-extended upper field and a greedy trailing-zero
+shift. The library supplies the candidate forms, field width, guard,
+encodings and costs. Generation checked 132 seed bindings and all
+312 combinations of the six registers and shifts 12 through 63.
+Tests altered the guard and field shift separately. Both mutations
+prevented recognition.
+
+Save the R104 binaries before rebuilding, then run from the root
+with LLVM 23 tools, Python Z3 and QEMU on PATH.
+
+```sh
+make llvm-leaf-check
+python3 benchmarks/meaning/leaf_constants.py path/to/r104
+taskset -c 1 python3 benchmarks/meaning/leaf_compare.py path/to/r104
+```
+
+The corpus uses random seed 105, each single bit and offsets around
+signed powers of two. The counts include returns and exclude alignment
+between functions. All 384 new functions ran correctly under QEMU.
+The LLVM column uses `llc -O2` with the M extension and constant pools
+disabled so each function contains its own constant.
+
+| RV64IM group | Functions | R104 bytes | R105 bytes | LLVM bytes | Equal to LLVM | Larger |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 256 | 12,176 | 9,080 | 8,932 | 219 | 37 |
+| Single bit | 64 | 1,112 | 648 | 648 | 64 | 0 |
+| Signed edges | 64 | 1,320 | 840 | 816 | 58 | 6 |
+| Total | 384 | 14,608 | 10,568 | 10,396 | 341 | 43 |
+
+R105 cut 27.7% from R104. The remaining 172 bytes above LLVM
+amount to one extra instruction in each of 43 functions. No function
+beat LLVM on size.
+
+The R104 literal timing procedure gave 46 ns on RV64 and 34 ns
+on eBPF. The R101 conditional store still used 40 and 72 bytes
+respectively. Three trials of 11 alternating pairs gave the following
+medians. Each ratio is the median of the paired ratios.
+
+| Trial | eBPF ns, R104 → R105 | Ratio | RV64 ns, R104 → R105 | Ratio |
+|---|---:|---:|---:|---:|
+| 1 | 547 → 522 | 0.980 | 589 → 581 | 1.002 |
+| 2 | 539 → 531 | 1.039 | 576 → 570 | 0.990 |
+| 3 | 525 → 547 | 1.011 | 572 → 570 | 1.004 |
+
+These are verified-IR lowering times. Parsing, verification, offline
+discovery and application runtime are outside the measurement.
+The leaf execution suite passed on LLVM 18 and 23.

@@ -270,7 +270,7 @@ def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
                 raise ValueError(line)
             words.append(int.from_bytes(raw[line], "little"))
         print(arch, "recipe", pattern, k, sorted(direct)[index], op, score, file=sys.stderr)
-        return score, count, bits, index, op, words
+        return score, count, bits, index, op, words, pattern
     raise ValueError("no proved literal expansion")
 
 
@@ -322,8 +322,147 @@ def split_literal(lib, arch, pool, rules, regs, numbers, size, budget):
         return base
 
 
+def upper_field(rule, bits, size):
+    """Recognize an aligned, sign-extending literal and its packed field."""
+    caps = [p[1] for p in rule.pat if p[0] == "cap"]
+    if len(caps) != 2:
+        return
+    d, k = caps
+    width = size * 8
+    mask = (1 << width) - (1 << bits)
+    expr = ("call", "sext", [("k", width), ("bin", "&", ("v", k), ("k", mask))])
+    if rule.meaning.body != [("set", d, expr)]:
+        return
+    lines = [" ".join(s.split()) for s in Path(rule.file).read_text().splitlines()]
+    i = int(rule.where.rsplit(":", 1)[1])
+    check, guard, call, end = lines[i:i+4]
+    helper, arg = check.split()
+    if (end != "end" or arg != k or not any(
+            s.startswith("rule " + helper + " ") and ":" not in s and
+            len(s.split()) == 3 and lines[j+1] == "end" for j, s in enumerate(lines))):
+        return
+    if guard.split(', "')[0] != (f"assert (({k} & {(1<<bits)-1}) == 0) & "
+                                f"(fits({width}, {k}) | (({k} >> {width}) == 0))"):
+        return
+    name, operands = call.split(" ", 1)
+    opcode, dst, value = operands.split(", ")
+    if (dst, value) != (d, k) or not re.fullmatch(r"0x[0-9a-fA-F]+|[0-9]+", opcode):
+        return
+    j, = [j for j, s in enumerate(lines) if s.startswith("rule " + name + " ")]
+    op, rd, imm = lines[j].split(" ", 2)[2].split(", ")
+    field = lines[j+1].removeprefix("pack.start ")
+    p, = [p for p, s in enumerate(lines) if s == f"bitfield {field} :: t.u{width}"]
+    parts = [s.split() for s in lines[p+1:lines.index("bitfield.end", p)]]
+    if len(parts) != 3 or sum(int(s[-1]) for s in parts[:2]) != bits:
+        return
+    a, b, c = [s[1] for s in parts]
+    if (int(parts[2][-1]) == width-bits and lines[j+1:j+7] == [
+            f"pack.start {field}", f"pack.set {a}, {op}", f"pack.set {b}, {rd}",
+            f"pack.set {c}, ({imm} >> {bits}) & 0x{mask>>bits:X}", "pack.emit", "end"]):
+        return mask
+
+
+def adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
+             seed, pattern, bits, index, op):
+    """Extend a proved digit recipe with a larger seed and longer shifts."""
+    if not bits < size*8 < 64 or bits != width:
+        return False
+    x, y = dag.X, dag.Y
+    combine = targets[sorted(direct)[index]][1]
+    digit = z3.SignExt(64-bits, z3.Extract(bits-1, 0, x))
+    residual = {"^": x ^ digit, "-": x - digit, "+": x + digit}[op]
+    if not prove(z3.substitute(combine, (x, residual), (y, digit)) != x):
+        return False
+    # A longer arithmetic shift preserves any signed fit established
+    # by the minimum shift. Prove progress for every buffer position.
+    top = size*8
+    count = (64-top+bits-1)//bits
+    def fits(v, n):
+        return v == z3.SignExt(64-n, z3.Extract(n-1, 0, v))
+    # Outside the seed domain countr_zero must yield a legal shift.
+    bad = z3.Or(residual == 0, residual & ((1 << bits)-1) != 0)
+    if not prove(z3.And(z3.Not(fits(x, top)), bad)):
+        return False
+    for i in range(count):
+        n = 64-i*bits
+        if not prove(z3.And(fits(x, n), z3.Not(fits(residual >> bits, n-bits)))):
+            return False
+    candidates = []
+    for text, rule in rules.items():
+        if "{k}" not in text or "{s}" in text:
+            continue
+        mask = upper_field(rule, bits, size)
+        if mask:
+            price = cost(lib, text.format(d=regs[0], k=0))
+            if price <= seed:
+                candidates.append((price, text, mask))
+    if not candidates:
+        return False
+    _, text, mask = min(candidates)
+    # For a signed top-bit-width x the residual is exactly the aligned
+    # value supplied by the source meaning, including a negative digit.
+    high = z3.SignExt(64-top, z3.Extract(top-1, 0, residual & mask))
+    if not prove(z3.And(fits(x, top), high != residual)):
+        return False
+    probes = [0, mask] + [1 << i for i in range(bits, top)]
+    seeds = {(r, k): text.format(d=r, k=k) for r in regs for k in probes}
+    shifts = {(r, k): pattern.format(d=r, s=r, k=k) for r in regs for k in range(bits, 64)}
+    raw = encode(arch, [*seeds.values(), *shifts.values()])
+    if any(len(raw.get(line, b"")) != size for line in [*seeds.values(), *shifts.values()]):
+        return False
+    def word(line):
+        return int.from_bytes(raw[line], "little")
+    bases, rows = [], []
+    for r, n in zip(regs, numbers):
+        base = word(seeds[r, 0])
+        bases.append(base)
+        for k in probes:
+            line = seeds[r, k]
+            value = (k - (1 << top) if k >> (top-1) else k) % (1 << 64)
+            if (base & mask or word(line) != base | k or
+                    lib.bind(*lib.find(line)) != [("wreg", *reg(n), ("k", value))]):
+                raise ValueError(line)
+        other = next(j for j in numbers if j != n)
+        for k in range(bits, 64):
+            line = shifts[r, k]
+            if not prove(effect(lib, line, n, other, size, n) != x << k):
+                raise ValueError(line)
+            rows.append(((n, 0, 0, k), word(line)))
+    fixed, parts = fields(rows)
+    print(arch, text, len(seeds), "seed probes,", len(shifts), "shifts", file=sys.stderr)
+    print(f"""  constexpr uint64_t base[] = {{{', '.join(hex(b) for b in bases)}}};
+  uint64_t digits[{count}];
+  unsigned shifts[{count}], n = 0;
+  while (int64_t(x) < low || int64_t(x) > high) {{
+    uint64_t digit = int64_t(x << {64-bits}) >> {64-bits};
+    uint64_t rest = x {op} digit;
+    if (int64_t(x << {64-top}) >> {64-top} == int64_t(x)) {{
+      out.push_back(word(base[d] | (rest & {mask:#x}ULL)));
+      if (digit) out.push_back(direct[{index}].code(d, d, 0, digit));
+      break;
+    }}
+    unsigned shift = std::countr_zero(rest);
+    digits[n] = digit;
+    shifts[n++] = shift;
+    x = int64_t(rest) >> shift;
+  }}
+  if (int64_t(x) >= low && int64_t(x) <= high)
+    out.push_back(literal(d, 0, 0, x));
+  while (n) {{
+    uint64_t k = shifts[--n], w = {fixed:#x}ULL;""")
+    for axis, bias, shift, field in parts:
+        value = ("phys[d]", "0", "0", "k")[axis]
+        if bias:
+            value = f"({value} - 1)"
+        print(f"    w |= ({value} << {shift}) & {field:#x}ULL;")
+    print(f"""    out.push_back(word(w));
+    if (digits[n]) out.push_back(direct[{index}].code(d, d, 0, digits[n]));
+  }}""")
+    return True
+
+
 def materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, width, seed):
-    score, count, bits, index, op, words = recipe(
+    score, count, bits, index, op, words, pattern = recipe(
         lib, arch, pool, direct, targets, regs, numbers, size, width, seed)
     split = split_literal(lib, arch, pool, rules, regs, numbers, size, score)
     print("static void wide(std::vector<Word>& out, unsigned d, uint64_t x) {")
@@ -332,7 +471,8 @@ def materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, w
             values = ", ".join(hex(row[j]) + "ULL" for row in split)
             print(f"  constexpr uint64_t base{j}[] = {{{values}}};")
             print(f"  out.push_back(word(base{j}[d] | ((x >> {32*j}) << {size*8-32})));")
-    else:
+    elif not adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
+                      seed, pattern, bits, index, op):
         values = ", ".join(hex(w) + "ULL" for w in words)
         print(f"""  constexpr uint64_t step[] = {{{values}}};
   uint64_t digits[{count}];
