@@ -106,6 +106,11 @@ static constexpr unsigned guardKey(unsigned op, unsigned bits, unsigned pred, un
   return (op << 16) | (bits << 8) | (pred << 2) | mode;
 }
 #include "llvm_memory.h"
+struct RegionTables {
+  struct { unsigned char opcode, swap, copy; } forms[6];
+  unsigned char next[6][16][6][2], cc[6][16][4][10];
+};
+#include "llvm_regions.h"
 #include "llvm_flexible.h"
 
 const Reduction *reduction(const Instruction &i) {
@@ -1541,6 +1546,79 @@ struct Emitter : Native {
       }
     }
   }
+  unsigned regions = 0, regionSteps = 0, regionCopies = 0;
+  const ICmpInst *regionBranch = nullptr;
+  unsigned regionCC = 0;
+
+  // Allocation is complete. Keep z in its original home. Every skipped
+  // intermediate has exactly one use, the next node of the path.
+  ICmpInst *emitRegion(BinaryOperator &z) {
+    if (!z.getType()->isIntegerTy(64) || z.hasOneUse())
+      return nullptr;
+    int first = regionOp(z.getOpcode());
+    if (first < 0 || !regionTables.forms[first].opcode)
+      return nullptr;
+    V a = z.getOperand(0), b = z.getOperand(1);
+    if (a == b || isa<Constant, LoadInst>(a) || isa<Constant, LoadInst>(b))
+      return nullptr;
+    Instruction *last = &z;
+    unsigned state = 0, steps = 0;
+    while (auto *op = dyn_cast_or_null<BinaryOperator>(last->getNextNode())) {
+      int j = regionOp(op->getOpcode());
+      if (j < 0 || steps == 4 || !op->hasOneUse() || op->getOperand(0) != last)
+        return nullptr;
+      V arg = op->getOperand(1);
+      if (arg != a && arg != b)
+        return nullptr;
+      unsigned next = regionTables.next[first][state][j][arg == b];
+      if (!next)
+        return nullptr;
+      state = next - 1;
+      last = op;
+      ++steps;
+    }
+    auto *cmp = dyn_cast_or_null<ICmpInst>(last->getNextNode());
+    if (!cmp || cmp->getOperand(0) != last)
+      return nullptr;
+    V rhs = cmp->getOperand(1);
+    unsigned bound = rhs == a ? 1 : rhs == b ? 2 : rhs == &z ? 3 : 0;
+    if (!bound && (!isa<ConstantInt>(rhs) || !cast<ConstantInt>(rhs)->isZero()))
+      return nullptr;
+    unsigned cc = regionTables.cc[first][state][bound][cmp->getPredicate() - CmpInst::ICMP_EQ];
+    if (!cc || aliases.contains(&z) || fold(&z) || aliases.contains(cmp))
+      return nullptr;
+    bool branch = fold(cmp);
+    if (branch && (cmp->getNextNode() != z.getParent()->getTerminator() ||
+                   StringRef(cmp->getNextNode()->getOpcodeName()) != "br" ||
+                   reloads.contains(z.getParent())))
+      return nullptr;
+    int left = dest(a, -1), right = dest(b, -1), out = dest(&z, -1);
+    if (left < 0 || right < 0 || out < 0)
+      return nullptr;
+    auto form = regionTables.forms[first];
+    if (out == right && form.swap)
+      std::swap(left, right);
+    if (out == right || (out != left && !form.copy))
+      return nullptr;
+    regionCopies += out != left;
+    mov(out, left);
+    rex(right, out);
+    byte(form.opcode);
+    mod(right, out);
+    if (branch) {
+      regionBranch = cmp;
+      regionCC = cc - 1;
+    } else {
+      int reg = dest(cmp, ret);
+      predicateResult(cc - 1, reg);
+      home(cmp, reg, true);
+    }
+    ++regions;
+    regionSteps += steps;
+    ops += steps + 2;
+    return cmp;
+  }
+
   void condition(V value, unsigned id, bool invert = false) {
     if (auto *s = dyn_cast<SelectInst>(value)) {
       if (auto *plan = decision(s)) {
@@ -2248,7 +2326,11 @@ struct Emitter : Native {
         id = fresh();
         stubs.push_back({bb, yes, id});
       }
-      condition(b->getCondition(), id, invert);
+      if (regionBranch && b->getCondition() == regionBranch) {
+        jump(id, regionCC ^ invert);
+        regionBranch = nullptr;
+      } else
+        condition(b->getCondition(), id, invert);
       edge(bb, no, no == following);
     } else if (auto *s = dyn_cast<SwitchInst>(&i)) {
       if (denseSwitch(*s))
@@ -4198,7 +4280,13 @@ struct Emitter : Native {
           (&bb == &f.getEntryBlock() ||
            (loop && loop->isInnermost() && loop->getHeader() == &bb)))
         scan(&bb);
-      for (auto &i : bb) {
+      for (auto pos = bb.begin(); pos != bb.end(); ++pos) {
+        auto &i = *pos;
+        if (x && isa<BinaryOperator>(i))
+          if (auto *end = emitRegion(cast<BinaryOperator>(i))) {
+            pos = end->getIterator();
+            continue;
+          }
         if (i.isTerminator())
           if (auto q = reloads.find(&bb); q != reloads.end())
             for (auto p : q->second)
@@ -4419,6 +4507,8 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.regions << " regions, " << e.regionSteps << " region steps, "
+        << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
         << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores

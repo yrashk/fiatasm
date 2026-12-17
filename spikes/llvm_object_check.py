@@ -1864,6 +1864,105 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def region_check(cc, header, root):
+    """Reach each terminal at each feasible depth. Expose both live outputs."""
+    table = Path("tools/llvm_regions.h").read_text()
+    ops = {int(n): name.lower() for name, n in re.findall(
+        r"case Instruction::(\w+): return (\d+);", table)}
+    edges = {}
+    for row in re.findall(r"t.next\[(\d+)\]\[(\d+)\]\[(\d+)\]\[(\d+)\] = (\d+);", table):
+        first, state, op, arg, dest = map(int, row)
+        edges.setdefault((first, state), []).append((op, arg, dest - 1))
+    tests = re.findall(r"t.cc\[(\d+)\]\[(\d+)\]\[(\d+)\]\[CmpInst::ICMP_(\w+)", table)
+    assert len(tests) == table.count("t.cc[") and tests
+    ir = [header]
+    driver = [TYPES, '#include "linux.h"', "int main(void) {",
+              "static const U v[]={0,1,2,3,7,12345,~0UL,~1UL,1UL<<63,(1UL<<63)-1,",
+              "0xaaaaaaaaaaaaaaaaUL,0x5555555555555555UL,0xabcd1234fe56789UL};",
+              "U a,b;"]
+    count = 0
+    steps = 0
+    # Count all syntactic paths, but execute just one representative
+    # per reachable terminal, predicate and depth.
+    paths = {(i, 0): [] for i in ops}
+    ways = {key: 1 for key in paths}
+    counts = []
+    for depth in range(5):
+        if depth:
+            new, totals = {}, {}
+            for key, path in paths.items():
+                for op, arg, dest in edges.get(key, []):
+                    node = (key[0], dest)
+                    new.setdefault(node, path + [(op, arg)])
+                    totals[node] = totals.get(node, 0) + ways[key]
+            paths, ways = new, totals
+        counts.append(0)
+        for first, state, bound, pred in tests:
+            key = (int(first), int(state))
+            if key not in paths:
+                continue
+            path = paths[key]
+            counts[-1] += ways[key]
+            name = f"region{count}"
+            ir += [f"define i64 @{name}(i64 %x, i64 %y, ptr %p) {{",
+                   f"%z = {ops[int(first)]} i64 %x, %y"]
+            last = "%z"
+            for j, (op, arg) in enumerate(path):
+                ir.append(f"%w{j} = {ops[op]} i64 {last}, %{('x','y')[arg]}")
+                last = f"%w{j}"
+            rhs = ("0", "%x", "%y", "%z")[int(bound)]
+            ir.append(f"%c = icmp {pred.lower()} i64 {last}, {rhs}")
+            if count % 2:
+                ir += ["br i1 %c, label %yes, label %no",
+                       "yes: store i64 %z, ptr %p", "ret i64 1",
+                       "no: store i64 %z, ptr %p", "ret i64 0", "}"]
+            else:
+                ir += ["store i64 %z, ptr %p", "%r = zext i1 %c to i64", "ret i64 %r", "}"]
+            driver += [f"extern U {name}(U,U,U*), ref{name}(U,U,U*);",
+                       "for(U i=0;i<sizeof(v)/sizeof(U);++i)",
+                       "for(U j=0;j<sizeof(v)/sizeof(U);++j)",
+                       f"if({name}(v[i],v[j],&a)!=ref{name}(v[i],v[j],&b)||a!=b)return 1;"]
+            count += 1
+            steps += depth
+    # A second live result on the path, an unrelated intervening effect,
+    # or a fifth transition must force ordinary lowering.
+    for j in range(3):
+        name = f"escape{j}"
+        ir += [f"define i64 @{name}(i64 %x, i64 %y, ptr %p) {{",
+               "%z = and i64 %x, %y", "%w = xor i64 %z, %x"]
+        last = "%w"
+        if j == 1:
+            ir.append("store volatile i64 %z, ptr %p")
+        if j == 2:
+            for i in range(4):
+                ir.append(f"%e{i} = xor i64 {last}, %x")
+                last = f"%e{i}"
+        ir += [f"%c = icmp ult i64 {last}, %x", "%r = zext i1 %c to i64",
+               "store i64 %z, ptr %p"]
+        if j == 0:
+            ir += ["%extra = add i64 %w, %r", "ret i64 %extra"]
+        else:
+            ir.append("ret i64 %r")
+        ir.append("}")
+        driver += [f"extern U {name}(U,U,U*), ref{name}(U,U,U*);",
+                   f"if({name}(13,7,&a)!=ref{name}(13,7,&b)||a!=b)return 2;"]
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "regions.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "regions.bc",
+                  root / "regions.o"], text=True, capture_output=True, check=True).stderr
+    assert f" {count} regions, {steps} region steps," in log, log
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@region", "@refregion").replace("@escape", "@refescape"), text=True, check=True)
+    driver.append("return 0;}")
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "regions.o",
+                   root / "oracle.o", "-o", root / "regions"])
+    sp.check_call([root / "regions"], timeout=30)
+    assert all(counts), counts
+    print(f"x86_64 {count} two-output regions matched Clang, paths by depth {counts}")
+
+
 def predicate_check(cc, header, root):
     """Execute every selected cover against Clang's lowering of the same IR."""
     covers = Path("tools/llvm_memory.h").read_text()
@@ -2531,6 +2630,7 @@ def check(cpu, root):
     if cpu == "x86_64":
         flexible_check(cc, header, root)
         predicate_check(cc, header, root)
+        region_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)

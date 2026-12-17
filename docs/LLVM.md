@@ -1634,38 +1634,64 @@ and are excluded from the predicate search counts.
 
 ### Search larger graphs with two live outputs
 
-Run `python3 tools/llvm_regions.py` for a separate offline experiment.
-A row `A B arg pred bound opcode cc` means
+R80 uses the offline R79 experiment in the x86-64 emitter. Run
+`python3 tools/llvm_regions.py > /tmp/regions.h` to regenerate the table.
+`make llvmcheck` checks it against `tools/llvm_regions.h`. The generator
+reads Fiat meanings, costs and encoding probes. No application,
+benchmark profile or Clang output enters the search.
+
+We chose the following grammar. The two inputs are distinct i64 SSA
+values. The first operation produces z. A path of zero to four more
+operations feeds the integer comparison. The first result stays live.
 
 ```text
 z = A(x,y)
-w = B(z,arg)                arg in {x,y}
+w = z
+repeat 0..4 times
+    w = B(w,arg)             arg in {x,y}, B may vary by step
 p = icmp pred w,bound       bound in {0,x,y,z}
 return (z,p)
 ```
 
-The miner searches wrapping i64 graphs. It groups candidate conditions
-on 64 fixed input pairs and asks Z3 whether either live output can
-differ. A row requires UNSAT and a lower static cost for the producer
-than for the two operations and a comparison. The final flag consumer
-is common to both sides. Inputs are independent. Other flags are dead.
-The search skips unsupported primitives, conditions reading incoming
-flags, constant sample signatures and inconclusive proofs.
+The generator matches total LLVM binary meanings to register producers
+with the same result. It runs the machine instruction and conditional
+jumps symbolically, rejecting unmodeled effects, incoming flags and
+undefined conditions. It checks the opcode and operand fields across
+register pairs. It prices the producer with and without a copy against
+the first operation plus a comparison. That conservative threshold
+gives no credit for removing intervening operations.
 
-For example, `and xor x ult x and 5` means that after computing
-`z = x & y`, the unsigned test `(z ^ x) < x` can read the nonzero
-condition of that AND. The bits in z are a subset of the set bits in
-x. Clearing them decreases x exactly when z is nonzero. This is an
-explanation of the result after discovery.
+For each producer, 16 states represent z, zero, x, y and each of the
+six binary operations on z and either input. For each next operation,
+six sample pairs narrow the possible destination states. Z3 must prove
+that the operation on the current expression equals the destination
+for all inputs. An unknown result omits that edge. At each state, 64
+sample pairs narrow the possible predicates. A second proof checks
+that neither z nor the Boolean answer can differ. Complementary
+conditions must also agree under branch inversion. A swap requires
+proof for the value and every selected condition.
 
-These are research results only. The compiler would need to preserve
-the flags until use, account for a destructive destination and price
-any copies. The next extension is to index small connected graphs by
-their live outputs and compose them at shared values. Keep alternatives
-with different register requirements, latency and bytes. Prove the
-composed graph again before generating a matcher. For memory, also
-require equal access widths, ordering and fault behavior. Equal final
-bytes alone cannot justify reading past an object boundary.
+This gives a simple inductive proof. State zero represents z before
+any step. Each accepted edge preserves the meaning of w. The final
+test therefore applies to every path reaching its state. The proof
+assumes wrapping arithmetic on defined inputs and dead unrelated
+flags. It covers these local expressions only.
+
+For example, the search found that after computing `z = x & y`, the
+unsigned test `(z ^ x) < x` can read the nonzero condition of that
+AND. The bits in z are a subset of the set bits in x. Clearing them
+decreases x exactly when z is nonzero. This explanation came after
+discovery.
+
+The emitter walks the table after allocation. Both inputs and z must
+have register homes. It rejects a destructive overlap unless a proved
+swap resolves it. Every intermediate must have one use by the next
+instruction. The final consumer uses SETcc or an adjacent conditional
+branch with no intervening reloads. A failed guard leaves the original
+sequence intact. This pass cannot move effects, allocate more registers
+or discover graphs outside the chosen grammar.
+
+See the [path counts and application results](../benchmarks/meaning/README.md#r80-two-live-outputs).
 
 ## Regenerate and test
 

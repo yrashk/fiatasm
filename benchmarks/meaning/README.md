@@ -4902,3 +4902,50 @@ resource limit from 100,000 to 1,000,000 increased the number of
 accepted rows from 89 to 106. The latter comprised 12 ADD, 36 AND,
 28 OR, 22 SUB and eight XOR rows, including symmetric operands and
 complementary conditions. None contributed to the timings above.
+
+## R80 two live outputs
+
+The [offline search](../../docs/LLVM.md#search-larger-graphs-with-two-live-outputs)
+(#150) generated five producer forms, 353 transitions and 214 terminal
+entries. The table counts operation paths, including different input
+choices and complementary predicates. Many paths have the same meaning.
+
+| Source operations including comparison | Paths | Executed representatives |
+|---:|---:|---:|
+| 2 | 42 | 42 |
+| 3 | 106 | 86 |
+| 4 | 780 | 158 |
+| 5 | 4,294 | 176 |
+| 6 | 29,658 | 176 |
+
+`make llvm-object-check` counts paths by propagating multiplicities from
+the initial state. It runs one path per reachable terminal and length
+on 13 by 13 input pairs, alternating branches and Boolean results.
+All 638 matched Clang for both outputs under LLVM 18 and 23. Three
+negative controls exercise an escaping intermediate, a volatile store
+and an overlong path. Running the selection check against R79 failed
+as expected. With the controls included, x64 object text fell from
+41,175 bytes to 30,823 bytes. Clang -O2 used 12,914 bytes. Every
+selected region in this suite still copied an input.
+
+The trained SQLite 3.46.1 build used two direct pairs in sqlite3AtoF.
+Each replaced SUB, TEST and SETL with SUB and SETS. Alignment padding
+absorbed the saved bytes. Object text stayed at 1,392,707 bytes.
+Callgrind counted 87,976,314 instructions against 87,976,068 for R79.
+Nine alternating pinned builds reproduced their respective objects.
+Median bitcode-to-object times were 652.27 ms for R79 and 666.31 ms
+for R80.
+
+In 45 rotating pinned trials of 12 databases each, median native times
+were 8.536 ms for R79, 8.422 ms for R80 and 6.313 ms for trained Clang.
+Paired R80/R79 was 0.995 (middle half 0.964–1.014), with no clear
+speedup. R80/Clang was 1.319 (1.300–1.370). Normal and stress outputs
+matched across native x64 and emulated AArch64 and RV64.
+
+The 84 Zstd modules compiled across the three targets. On x64 we saw
+one direct pair in zstd_decompress and 12 in zstd_lazy. Seven frames
+and cross-decoded payloads matched. R80/R79 ratios of median native
+round-trip times were 1.004, 0.997 and 0.972 for 16, 32 and 64-byte
+rows in one run. Neither application exercised longer paths. The
+generated suite establishes coverage within the grammar, with little
+evidence of application benefit so far.

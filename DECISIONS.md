@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Compose proved transitions for two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs) (#150). Match after allocation so copy and register overlap checks use the actual homes. Paths with intervening arithmetic reduced the generated tests but had no hits on SQLite or Zstd. Measure how often other graph shapes occur before enlarging the table.
+
 - 2026-12-16. [Separate predicate discovery from workload evaluation](docs/LLVM.md#discover-predicate-covers-without-a-corpus) (#150). Generate cheaper rules from Fiat meanings and costs offline. Require a proof for each local predicate. Keep two-output results out of the emitter until it can check flag lifetimes and copy costs.
 
 - 2026-12-16. [Fold nearby field addresses as a group](docs/LLVM.md#fold-shared-field-addresses) (#150). Keeping the base and index live can cost more than keeping a single address. Limit the fold to four nearby accesses and reject the group if any use needs a materialized pointer. Revisit those bounds with evidence from higher-pressure blocks.

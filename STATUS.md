@@ -102,11 +102,17 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R80 two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs)
+(#150) selects x64 integer producers and predicates together. The
+[generated tests](benchmarks/meaning/README.md#r80-two-live-outputs)
+exercise paths through six operations. SQLite and Zstd matched only
+direct producer and comparison pairs.
+
 [R79 offline predicate discovery](docs/LLVM.md#discover-predicate-covers-without-a-corpus)
 (#150) derives 161 x64 cases from Fiat meanings and costs. In
 [SQLite](benchmarks/meaning/README.md#r79-offline-predicate-discovery)
 the combined changes saved 1.65% of executed instructions with no
-clear native speedup. Three-operation graphs remain offline.
+clear native speedup.
 
 [R78 shared field addresses](docs/LLVM.md#fold-shared-field-addresses)
 (#150) removed 246,514 local load → LEA → load dependencies in
