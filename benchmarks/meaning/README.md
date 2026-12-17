@@ -5945,3 +5945,77 @@ and 1.021 in the repeat. The latter CPU ratio was 1.017. R91 speed
 remains an open target, especially for RV64 Zstd. The limited savings
 and residual overhead suggest measuring the cost of rejected graphs
 and SSA reconstruction separately before broadening the search.
+
+## R94 direct representation selection
+
+The [emission protocol](../../docs/LLVM.md#select-representations-during-machine-emission)
+used no application input. Before evaluation the generated
+`llvm_emit_reps.h` and `llvm_mixed.h` hashes were
+`895bcb3c7fd90d06a4ac9136adf680d2541db413f269534418efe6aaf6bfc807`
+and `526327b1bbfbd69dbb06f1bf421572e85fe60565e875e4fc4b12f7638b0d8b32`.
+The solver found five AArch64 W forms. Rechecking RV64 recipes with
+arbitrary input high bits yielded 27 full-result proofs and 27
+low-result proofs. The latter require a separate consumer check.
+
+### Validation and controls
+
+The new counter test failed against R93. LLVM 18 and 23 ran the
+49-function suite on all three targets with 256 input pairs each,
+comparing returns and memory with Clang. It exercises both the new
+default and the disabled path, the two previous SSA planners, and the
+R91 control. The additional cases include competing store and shift
+observers and a loop where two stores see only the low byte of a
+value carried through a phi and XOR.
+
+The R93 control (`--ssa-reps`) reproduced all 87 saved application
+objects byte for byte. SQLite 3.46.1 ordinary and stress digests
+matched on all targets. Zstd 1.5.7 passed seven frames, cross-decoding
+and three row widths per target. Run `benchmarks/meaning/demand.py`
+with `--baseline build/llvm-r93` for the saved SSA compiler or
+`--emission` to disable only the new width choices. The latter
+control retains the R92 direct signed read path on AArch64.
+
+| Input | R93 bytes | Direct choices off | R94 bytes | vs R93 | W forms | Cleanups omitted | Shorter cleanups |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SQLite x86-64 | 1,359,267 | 1,359,955 | 1,356,723 | −0.19% | 0 | 856 | 0 |
+| SQLite AArch64 | 1,555,640 | 1,561,336 | 1,526,120 | −1.90% | 5,653 | 3,191 | 0 |
+| SQLite RV64 | 1,690,184 | 1,697,000 | 1,666,536 | −1.40% | 0 | 3,660 | 288 |
+| Zstd x86-64 | 857,249 | 857,313 | 856,122 | −0.13% | 0 | 322 | 0 |
+| Zstd AArch64 | 947,564 | 948,124 | 925,340 | −2.35% | 4,040 | 1,652 | 0 |
+| Zstd RV64 | 1,214,272 | 1,215,520 | 1,197,160 | −1.41% | 0 | 2,282 | 7 |
+
+Sizes are .text including padding. Counters describe static selection
+sites. The low-join counter counts phi visits on successful walks,
+which can revisit the same phi from different producers. It cannot
+be compared directly with R93's cyclic definition count.
+
+### Native execution
+
+On x86-64 SQLite, 21 alternating triples of ten workloads after
+warm-up gave median paired R94/R93 runtime 1.000 and R94/Clang
+1.286 with the other checks idle. An earlier run during concurrent
+checks gave 1.019 and 1.366. Clang used the same optimized bitcode
+with `-O2 -Xclang -disable-llvm-passes`. The measurements show no
+clear native runtime gain. AArch64 and RV64 used QEMU for correctness.
+
+### Compile time against R91
+
+Run `taskset -c 2 python3 benchmarks/meaning/demand.py build/times --pairs 9 --baseline build/llvm-r91 modules/*.bc`
+on each batch. After warm-up, alternate order across nine pairs with
+other compiler checks idle. Each invocation includes startup, bitcode
+parsing, verification and ELF output. Check object determinism outside
+the timer. Ratios are medians of paired ratios, which can differ
+from ratios of the two elapsed medians.
+
+| Input | R91 ms | R94 ms | Wall ratio | CPU ratio |
+|---|---:|---:|---:|---:|
+| SQLite x86-64 | 573.18 | 556.03 | 0.990 | 0.990 |
+| SQLite AArch64 | 562.90 | 559.64 | 1.001 | 1.001 |
+| SQLite RV64 | 562.60 | 576.87 | 1.017 | 1.017 |
+| Zstd x86-64 | 325.77 | 314.48 | 1.010 | 1.012 |
+| Zstd AArch64 | 264.76 | 261.58 | 1.006 | 1.012 |
+| Zstd RV64 | 253.56 | 252.71 | 0.996 | 0.984 |
+
+The geometric mean of the six wall ratios was 1.003, down from
+1.021 in R93's separate repeat. This is close to R91 speed in this
+environment. RV64 SQLite still took 1.7% longer in the paired comparison.

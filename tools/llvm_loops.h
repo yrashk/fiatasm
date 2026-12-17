@@ -31,12 +31,12 @@ struct LoopRewrites {
            a.offset - b.offset >= b.size;
   }
   void share(BasicBlock &bb, SmallVectorImpl<Cell> &known,
-             SmallVectorImpl<Instruction *> &observers) {
+             SmallVectorImpl<Instruction *> *observers) {
     for (auto &i : make_early_inc_range(bb)) {
       auto *load = dyn_cast<LoadInst>(&i);
       auto *store = dyn_cast<StoreInst>(&i);
-      if (store || isa<SExtInst, ZExtInst, ICmpInst, GetElementPtrInst>(i))
-        observers.push_back(&i);
+      if (observers && (store || isa<SExtInst, ZExtInst, ICmpInst, GetElementPtrInst>(i)))
+        observers->push_back(&i);
       if (!load && !store) {
         if (i.mayWriteToMemory() ||
             isa<CallBase, FenceInst, AtomicRMWInst, AtomicCmpXchgInst>(i))
@@ -671,7 +671,7 @@ struct LoopRewrites {
   }
 
   template <class Finish>
-  void optimize(Function &f, unsigned regs, bool pairSchedule, Finish finish) {
+  void optimize(Function &f, unsigned regs, bool pairSchedule, bool collect, Finish finish) {
     ++functionIndex;
     info.releaseMemory();
     bool hasPhi = false;
@@ -681,7 +681,7 @@ struct LoopRewrites {
       // Carry facts only down an unambiguous path in layout order.
       if (bb.getSinglePredecessor() != bb.getPrevNode())
         known.clear();
-      share(bb, known, observers);
+      share(bb, known, collect ? &observers : nullptr);
       hasPhi |= !bb.phis().empty();
     }
     finish(observers);

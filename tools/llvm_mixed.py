@@ -129,7 +129,7 @@ def search(forms, w, mode, shift):
         for price, name, action, param, bits, expr in sorted(
                 buckets.get(signature(goal, samples), ()), key=lambda x: x[:5]):
             if prove(z3.And(guard, expr != goal), limit=500000):
-                return name, bits, action, param
+                return name, bits, action, param, expr
     return match
 
 
@@ -172,9 +172,21 @@ def generate():
                     for sign in range(1 if pred else 2):
                         hit = match(project(value, w, sign))
                         if hit:
-                            op, bits, recipe, param = hit
+                            op, bits, recipe, param, result = hit
+                            # Recheck the chosen encoding without the zero-home
+                            # precondition. Preserve only literal constraints.
+                            loose = 0
+                            if not pred and not shift and mode < 3:
+                                bound = min(2046, (1 << (w-1))-1)
+                                domain = (True, z3.ULE(Y, bound), Y == 0)[mode]
+                                goal = project(value, w, sign)
+                                if prove(z3.And(domain, result != goal)):
+                                    loose = 2
+                                elif prove(z3.And(domain, project(result, w) != project(goal, w))):
+                                    loose = 1
+                            suffix = f", {loose}" if loose else ""
                             print(f"  t.entry[{j}][{i}][{sign}][{mode}] = "
-                                  f"{{0x{bits:x}, {param}, {recipe}}}; // {name} -> {op}")
+                                  f"{{0x{bits:x}, {param}, {recipe}{suffix}}}; // {name} -> {op}")
                             hits += 1
     reads = list(pure_reads(lib, "x12", "x10"))
     for i, w in enumerate(WIDTHS[:-1]):

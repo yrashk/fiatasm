@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R94 machine representation selection](docs/LLVM.md#select-representations-during-machine-emission)
+(#150) selects result width in the emitter by default. Use `--ssa-reps`
+for the R93 control. The [measurements](benchmarks/meaning/README.md#r94-direct-representation-selection)
+compare text against R93 and compilation against R91.
+
 [R93 two-input representations](docs/LLVM.md#prove-two-input-representations-across-loop-feedback)
 (#150) uses SMT transfer tables for narrow arithmetic and loop feedback.
 The [measurements](benchmarks/meaning/README.md#r93-two-input-representations)

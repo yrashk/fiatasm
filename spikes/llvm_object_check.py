@@ -1926,6 +1926,48 @@ def demand_check(cc, runner, header, root):
               %result = {extend} i{w} %v to i64
               ret i64 %result
             }}""")
+    # A value stored at its own width may still need all upper bits
+    # cleared at another use. Exercise the veto with a logical shift.
+    for w in (8, 16, 32):
+        for op in ("add", "sub", "mul", "and", "or", "xor"):
+            name = f"demandFan{w}{op}"
+            names.append(name)
+            ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+              %a = load i{w}, ptr %p, align 1
+              %q = getelementptr i8, ptr %p, i64 8
+              %b = load i{w}, ptr %q, align 1
+              %sum = add i{w} %a, %b
+              %u = {op} i{w} %sum, %b
+              %v = mul i{w} %u, %a
+              store i{w} %v, ptr %p, align 1
+              %hi = lshr i{w} %u, 1
+              %check = zext i{w} %hi to i64
+              %wide = zext i{w} %v to i64
+              %result = xor i64 %wide, %check
+              ret i64 %result
+            }}""")
+    # Neither observer reads high bits. Carry the low slice through
+    # both the phi and a logical operation on every iteration.
+    names.append("demandCycle")
+    ir.append("""define i64 @demandCycle(i64 %x, ptr %p) {
+    entry:
+      %a = load i8, ptr %p
+      %q = getelementptr i8, ptr %p, i64 8
+      %b = load i8, ptr %q
+      br label %loop
+    loop:
+      %v = phi i8 [%a, %entry], [%next, %loop]
+      %i = phi i64 [0, %entry], [%inc, %loop]
+      %mask = xor i8 %v, %b
+      %next = add i8 %mask, %a
+      store i8 %next, ptr %p
+      %inc = add i64 %i, 1
+      %more = icmp ult i64 %i, %x
+      br i1 %more, label %loop, label %exit
+    exit:
+      store i8 %next, ptr %q
+      ret i64 %inc
+    }""")
     text = "\n".join(ir)
     sp.run(["llvm-as", "-o", root/"demand.bc"], input=text, text=True, check=True)
     sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
@@ -1946,16 +1988,25 @@ def demand_check(cc, runner, header, root):
     }"""]
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
            input="\n".join(driver), text=True, check=True)
-    for flags in ([], ["--no-compat"], ["--no-demand"]):
+    for flags in ([], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
         counts = list(map(int, re.findall(r"(\d+) demand \w+", log)))
-        disabled = "--no-demand" in flags
+        machine = list(map(int, re.findall(r"(\d+) (?:word results|omitted extensions|short extensions|low joins|low transfers)", log)))
+        assert len(machine) == 5, log
+        if flags:
+            assert not any(machine), log
+        else:
+            assert machine[1] and machine[3] and machine[4] >= 2, log
+            assert bool(machine[0]) == ("aarch64" in header), log
+            assert bool(machine[2]) == ("riscv64" in header), log
+        disabled = flags not in (["--ssa-reps"], ["--no-compat"])
         assert len(counts) == 5 and (not any(counts) if disabled else counts[1:4] == [12]*3), log
         stats = list(map(int, re.findall(r"(\d+) compatible \w+", log)))
         widths = 2 if "x86_64" in header else 3
-        assert f" {0 if flags else 3*widths} feedback phis," in log, log
-        assert len(stats) == 5 and (not any(stats) if flags else
+        legacy = "--ssa-reps" in flags
+        assert f" {3*widths if legacy else 0} feedback phis," in log, log
+        assert len(stats) == 5 and (not any(stats) if not legacy else
                                     stats[2:] == [3*widths, widths, widths]), log
         sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
                        root/"demand.o", "-o", root/"test"])
@@ -3262,10 +3313,13 @@ def check(cpu, root):
                      root / "cast.o"], capture_output=True, text=True, check=True)
     # Lifting the count mask and logical shift replaces the one output
     # extension with two aliased inputs. Check both sides of the rewrite.
+    assert " 7 shared homes," in report.stderr and " 0 compatible graphs," in report.stderr
+    report = sp.run([report.args[0], "--ssa-reps", *report.args[1:]],
+                    capture_output=True, text=True, check=True)
     lifted = int(cpu == "aarch64")
     assert f" {lifted} compatible graphs," in report.stderr, report.stderr
     assert f" {7 + lifted} shared homes," in report.stderr, report.stderr
-    control = sp.run([report.args[0], "--no-compat", *report.args[1:]], capture_output=True,
+    control = sp.run([report.args[0], "--no-compat", *report.args[2:]], capture_output=True,
                      text=True, check=True)
     assert " 7 shared homes," in control.stderr, control.stderr
     # Four shifts in counts and two across the diamond. Neither a

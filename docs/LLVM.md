@@ -2294,7 +2294,7 @@ See the [R91 measurements](../benchmarks/meaning/README.md#r91-mixed-domains).
 
 ## Share signed representations across joins
 
-R92 runs in `llvm-object` on x86-64, AArch64 and RV64 before loop
+The optional R92 pass runs in `llvm-object` on x86-64, AArch64 and RV64 before loop
 planning and register allocation. Use `--no-demand` to restore the
 R91 path. Regenerate with
 `python3 tools/llvm_demand.py > tools/llvm_demand.h`.
@@ -2366,6 +2366,7 @@ See the [R92 measurements](../benchmarks/meaning/README.md#r92-shared-representa
 ## Prove two-input representations across loop feedback
 
 R93 adds an offline table and a bounded SSA planner for integer values.
+Select this planner with `--ssa-reps` since R94.
 Use `--no-compat` to keep the single-input pass and disable the new
 graph rewrites. `--no-demand` disables both. Regenerate with
 `python3 tools/llvm_compat.py > tools/llvm_compat.h`.
@@ -2423,6 +2424,71 @@ implementation responsibilities.
 The feedback counter counts a phi only when it is reachable from itself
 along selected data dependencies. It excludes joins without cycles.
 See the [R93 measurements](../benchmarks/meaning/README.md#r93-two-input-representations).
+
+## Select representations during machine emission
+
+R94 is the default in `llvm-object`. It chooses result width while
+writing allocated machine instructions. It skips the R92/R93 observer
+list, region cloning, phi reconstruction and representation casts.
+The direct path retains the R91 producer table and R92 single-use
+signed reads. Some joint signed choices remain specific to the SSA path.
+
+| Mode | Representation policy |
+|---|---|
+| default | Direct emission and single-use signed reads |
+| `--no-emission` | Single-use signed reads without R94 width selection |
+| `--ssa-reps` | R93 SSA planner including R92 signed demands |
+| `--no-compat` | R92 signed demands alone |
+| `--no-demand` | R91 control |
+
+### Offline evidence
+
+Run `python3 tools/llvm_emit_reps.py > tools/llvm_emit_reps.h` and
+`python3 tools/llvm_mixed.py > tools/llvm_mixed.h`. The generator
+takes no workload, trace or profile. It searches three-register Fiat
+meanings with a single assignment. For AArch64 it asks whether a
+W-register instruction produces the complete zero-extended low 32
+bits of the LLVM operation on two arbitrary X registers. Compare the
+annotated latency and micro-ops against the cheapest matching full
+register form plus extraction. Probe register fields at zero, high
+and tied register numbers. No matching W multiply was available.
+Use the selected word forms only on the register path, after giving
+the immediate encoder its usual opportunity.
+
+For each selected RV64 non-shift binary recipe, remove the high-bit
+preconditions on register inputs and retain the literal constraint.
+The extra table field records no proof (0), equality of the low bits
+(1), or equality of the entire register (2). A logical shift right
+cannot in general consume arbitrary upper bits. A missing proof
+therefore blocks the omission. When an exact projection is still
+needed, compare the existing unary immediate rule's conversion price
+to the cost of the two shifts in the ordinary RV cleanup.
+
+### Online decision
+
+Resolve the input cover names to integer operation indices once per
+module. During emission, ask whether an 8-, 16- or 32-bit binary or
+truncation result can keep arbitrary upper bits. Visit at most 12
+definitions and 24 use edges. Check every use, including uses in
+other blocks. Stores at the original width, smaller truncations and
+explicit sign extensions that read the low bits can end the walk.
+Follow phis and operations that can pass upper bits along. A visited
+definition has the same low-bit obligation on every incoming path.
+
+Require R93's low-input transfer for both operands independently.
+An ordinary arithmetic consumer that restores the result width is
+a boundary. If that cleanup is also omitted, the consumer must
+independently discharge the obligation at all of its uses. An RV
+mixed instruction needs its own transfer proof. A consumer with a
+constant mask may establish exact high bits. Reject unsupported
+operations, folded x86 consumers and budget exhaustion. High-bit
+observers such as zero extensions retain the ordinary cleanup.
+
+The solver establishes local identities under the width model.
+Correctness still depends on the encoding templates, use traversal
+and emitter implementing the checked operations. The cost comparison
+is local. It omits scheduling, cache effects and branch alignment.
+See the [R94 measurements](../benchmarks/meaning/README.md#r94-direct-representation-selection).
 
 ## Regenerate and test
 

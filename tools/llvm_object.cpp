@@ -120,9 +120,10 @@ struct OutputForms {
 struct MixRule {
   unsigned bits;
   int16_t param;
-  uint8_t recipe;
+  uint8_t recipe, loose = 0;
 };
 #include "llvm_mixed.h"
+#include "llvm_emit_reps.h"
 #include "llvm_demand.h"
 #include "llvm_compat.h"
 #include "llvm_parameters.h"
@@ -847,6 +848,11 @@ struct Emitter : Native {
   std::unordered_map<V, int> storage;
   std::unordered_map<V, unsigned> label;
   std::map<string, string> covers, cache;
+  struct BinaryCover {
+    const string *key = nullptr;
+    unsigned primitive = 6;
+  };
+  BinaryCover binary[Instruction::BinaryOpsEnd]{};
   int frame;
   DenseMap<V, V> remainder;
   SmallPtrSet<V, 16> paired;
@@ -1035,6 +1041,20 @@ struct Emitter : Native {
               "invalid binary cover");
       covers[kv.first.str()] = key->str();
     }
+    // Resolve the supplied semantic cover once per opcode and module.
+    for (unsigned op = Instruction::BinaryOpsBegin; op < Instruction::BinaryOpsEnd; ++op) {
+      auto it = covers.find(Instruction::getOpcodeName(op));
+      if (it == covers.end())
+        continue;
+      static constexpr StringLiteral keys[] = {
+          "rv64.add.reg.reg.reg", "rv64.sub.reg.reg.reg",
+          "rv64.mul.reg.reg.reg", "rv64.and.reg.reg.reg",
+          "rv64.or.reg.reg.reg",  "rv64.xor.reg.reg.reg"};
+      binary[op].key = &it->second;
+      for (unsigned k = 0; k < std::size(keys); ++k)
+        if (keys[k] == it->second)
+          binary[op].primitive = k;
+    }
   }
   Ref ref(const Constant *c) {
     if (auto *g = dyn_cast<GlobalValue>(c))
@@ -1080,6 +1100,79 @@ struct Emitter : Native {
              return isa<LoadInst, StoreInst, GetElementPtrInst, CallInst>(u);
            });
   }
+  bool useEmission = true, useSSA = false;
+  unsigned wordResults = 0, omittedExtensions = 0, shortExtensions = 0,
+           lowJoins = 0, lowTransfers = 0;
+
+  // A skipped cleanup grants only the low bits. Follow every use through
+  // copies and through operations which can pass upper bits onwards.
+  // A normalizing consumer is a boundary: if its own cleanup is omitted
+  // it independently establishes the same obligation at its output.
+  bool acceptsLow(const Instruction &root, unsigned j) {
+    const Instruction *work[12] = {&root};
+    unsigned size = 1, budget = 24, joins = 0;
+    for (unsigned k = 0; k < size; ++k) {
+      for (auto &edge : work[k]->uses()) {
+        if (!budget--)
+          return false;
+        auto *user = dyn_cast<Instruction>(edge.getUser());
+        if (!user)
+          return false;
+        if (isa<TruncInst>(user) ||
+            (isa<StoreInst>(user) && edge.getOperandNo() == 0))
+          continue;
+        if (isa<SExtInst>(user) && !aliases.contains(user))
+          continue;
+        if (!isa<PHINode>(user)) {
+          int op = mixedOp(user->getOpcode());
+          if (op < 0 || !(compat[j][op][0] & 1) || (x && fold(user)))
+            return false;
+          auto rule = r && useMixed ? mixedProducer(*user, mixedSign(user)) : MixRule{};
+          if (rule.bits) {
+            if (!rule.loose)
+              return false;
+            if (rule.loose == 2)
+              continue;
+          } else {
+            // Ordinary add/sub/mul restore the result width, while clean
+            // logic forms assume zero inputs and need a downstream proof.
+            if (!(compat[j][op][4] & 2))
+              continue;
+            if (isa<ConstantInt>(user->getOperand(1)) && (compat[j][op][1] & 2))
+              continue;
+          }
+        }
+        if (std::find(work, work + size, user) != work + size)
+          continue;
+        if (size == std::size(work))
+          return false;
+        joins += isa<PHINode>(user);
+        work[size++] = user;
+      }
+    }
+    lowJoins += joins;
+    lowTransfers += size - 1;
+    return true;
+  }
+
+  void finishWidth(Instruction &i, int out, unsigned w) {
+    if (useEmission && (w == 8 || w == 16 || w == 32)) {
+      unsigned j = std::countr_zero(w / 8);
+      if ((isa<BinaryOperator, TruncInst>(i)) && acceptsLow(i, j)) {
+        ++omittedExtensions;
+        return;
+      }
+      if (r && useMixed && demandCost[machine()][j].zero < rvCleanCost[j]) {
+        auto rule = mixedTable.entry[j][mixedCast][0][3];
+        if (rule.bits && rule.recipe == 5) {
+          ++shortExtensions;
+          return mixWord(rule, out, out, rule.param);
+        }
+      }
+    }
+    extend(out, w);
+  }
+
   bool useMixed = true;
   unsigned mixedALU = 0, mixedReads = 0, mixedTests = 0, mixedCasts = 0;
 
@@ -2597,21 +2690,16 @@ struct Emitter : Native {
       if (scalarFP(i))
         return;
     } else if (isa<BinaryOperator>(i)) {
-      string op = i.getOpcodeName();
+      StringRef op = i.getOpcodeName();
       bool signedDiv = op == "sdiv" || op == "srem";
       if (x && signedDiv) {
         if (auto *plan = signedPlan(i))
           return signedProgram(i, *plan);
         return signedDivide(i);
       }
-      const string &key = signedDiv ? op : covers.at(op);
-      static constexpr StringLiteral keys[] = {
-          "rv64.add.reg.reg.reg", "rv64.sub.reg.reg.reg",
-          "rv64.mul.reg.reg.reg", "rv64.and.reg.reg.reg",
-          "rv64.or.reg.reg.reg",  "rv64.xor.reg.reg.reg"};
-      unsigned k = 0;
-      while (k < 6 && keys[k] != key)
-        ++k;
+      const auto &cover = binary[i.getOpcode()];
+      unsigned k = cover.primitive;
+      require(signedDiv || cover.key, "missing binary cover");
       bool forms = !jointOps.empty() && (jointOps.lookup(&i) & Forms);
       if (forms) {
         if (auto *c = dyn_cast<ConstantInt>(v(1))) {
@@ -2685,6 +2773,12 @@ struct Emitter : Native {
           int rhs = read(v(1), args[1]);
           if (x && out == rhs && (localTies(i.getOpcode()) & 2))
             std::swap(l, rhs);
+          if (a && useEmission && w == 32 && wordResult[k]) {
+            word(wordResult[k] | unsigned(rhs) << 16 | unsigned(l) << 5 | out);
+            ++wordResults;
+            ++patterns;
+            return home(&i, out, true);
+          }
           alu(k, out, l, rhs, false, 0, w == 32);
         }
         ++patterns;
@@ -2738,7 +2832,7 @@ struct Emitter : Native {
           b = shiftCountReg;
         }
         unsigned char bytes[4];
-        unsigned len = fm_shift_form(machine(), fp_dag_find(key.c_str()), out,
+        unsigned len = fm_shift_form(machine(), fp_dag_find(cover.key->c_str()), out,
                                      l, b, bytes);
         require(len, "missing register shift");
         code.append(reinterpret_cast<char *>(bytes), len);
@@ -2778,7 +2872,7 @@ struct Emitter : Native {
       } else {
         get(v(0), args[0], signedDiv || op == "ashr");
         get(v(1), args[1], signedDiv);
-        recipe(key);
+        recipe(signedDiv ? op.str() : *cover.key);
       }
     } else if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
       if (rebuild.contains(g))
@@ -2999,7 +3093,7 @@ struct Emitter : Native {
     if (w) {
       if (!isa<ICmpInst, SelectInst, ZExtInst, FreezeInst>(i) &&
           !(isa<LoadInst>(i) && w >= 8))
-        extend(out, w);
+        finishWidth(i, out, w);
       home(&i, out, true);
     }
   }
@@ -5084,8 +5178,8 @@ struct Emitter : Native {
           internalRegions(f);
       }
     }
-    loops.optimize(f, saved.size(), x, [&](ArrayRef<Instruction *> observers) {
-      if (useDemand)
+    loops.optimize(f, saved.size(), x, useSSA, [&](ArrayRef<Instruction *> observers) {
+      if (useSSA)
         demandRegionsIn(observers);
     });
     combineComparisons(f);
@@ -5450,6 +5544,8 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool ssaReps = argc > 1 && StringRef(argv[1]) == "--ssa-reps";
+  bool noEmission = argc > 1 && StringRef(argv[1]) == "--no-emission";
   bool noCompat = argc > 1 && StringRef(argv[1]) == "--no-compat";
   bool noDemand = argc > 1 && StringRef(argv[1]) == "--no-demand";
   bool noMixed = argc > 1 && StringRef(argv[1]) == "--no-mixed";
@@ -5480,12 +5576,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5517,6 +5613,8 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useSSA = ssaReps || noCompat;
+    e.useEmission = !(e.useSSA || noEmission || noDemand);
     e.useCompat = !noCompat;
     e.useDemand = !noDemand;
     e.useMixed = !noMixed;
@@ -5562,6 +5660,9 @@ int main(int argc, char **argv) try {
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
         << e.regionalSavings << " regional savings, "
+        << e.wordResults << " word results, " << e.omittedExtensions << " omitted extensions, "
+        << e.shortExtensions << " short extensions, " << e.lowJoins << " low joins, "
+        << e.lowTransfers << " low transfers, "
         << e.feedbackPhis << " feedback phis, "
         << e.compatibleGraphs << " compatible graphs, " << e.compatiblePairs << " compatible pairs, "
         << e.compatibleJoins << " compatible joins, " << e.compatibleSigned << " compatible signed, "
