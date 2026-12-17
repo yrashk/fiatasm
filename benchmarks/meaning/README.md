@@ -6686,3 +6686,60 @@ and underaligned loads, out-of-range literals and a jump beyond the
 table. The earlier eBPF arithmetic and C checks still passed.
 All five ports agreed with the reference for the 26 eBPF meanings
 (312 executions and 520 SMT checks).
+
+## R102 register constraints and encoding fields
+
+R101 forced a destructive destination on both targets. R102 asks
+whether the old destination is an input and whether a result can
+use a dying register. It derives the answer from the candidate's
+bound meaning, then enumerates placements using the instruction and
+copy costs. The [generator](../../docs/LLVM.md#discover-register-constraints-and-encoding-fields)
+uses the same search on both libraries. The ABI, operand templates
+and bounds are unchanged. Application measurements supplied no rules.
+
+| Measurement | eBPF | RV64IM |
+|---|---:|---:|
+| Binary forms requiring the old destination | 9 of 9 | 0 of 9 |
+| Direct immediate forms requiring it | 6 of 6 | 0 of 4 |
+| Bindings checked against Fiat | 6,768 | 14,652 |
+| Encodings shared with R101 | 6,768 | 7,272 |
+| Generated header bytes, R101 → R102 | 177,593 → 7,608 | 145,055 → 8,657 |
+| Compiler executable bytes, R101 → R102 | 103,040 → 51,368 | 74,368 → 51,368 |
+
+The extra 7,380 RV64 bindings let the destination differ from the
+first input. We compared the compiled encoders with the R101 arrays
+on all 14,040 shared bindings. Every byte matched. The first attempt
+at fitting one shift per operand failed on RV64 branch displacements.
+Grouping bits by shift recovered the split field. The tests also
+reject a missing tuple and a grid with a single inconsistent word.
+
+A regression case gives RV64 six live inputs. The first subtraction
+must preserve its left input and can consume the right. R101 refused
+the function. R102 placed the result in the right register, emitted
+32 bytes and matched 1,024 executions under QEMU. The tests also
+exercise every input liveness mask across nine operations with 256
+inputs each, adding 9,216 results per ISA. LLVM 18 and 23 passed the
+expanded suite. These tests use the project VM for eBPF.
+
+### Compilation time
+
+Save the two R101 binaries from `4e40754` in a separate directory.
+Run `make llvm-leaf-check`, then
+`taskset -c 1 python3 benchmarks/meaning/leaf_compare.py path/to/r101`.
+Each trial alternates 11 pairs after warmup on the R101 C conditional
+store, using target-specific Clang 23 bitcode. Each sample measures
+100,000 iterations from verified IR through checked bytes. This
+excludes parsing, module verification and offline generation.
+
+| Trial | eBPF ns, R101 → R102 | Paired ratio | RV64 ns, R101 → R102 | Paired ratio |
+|---|---:|---:|---:|---:|
+| 1 | 596 → 570 | 0.974 | 616 → 566 | 0.919 |
+| 2 | 590 → 585 | 1.020 | 613 → 575 | 0.945 |
+| 3 | 596 → 572 | 0.934 | 618 → 563 | 0.921 |
+
+Each ratio is the median of paired times. The eBPF result varied
+around parity. RV64 lowered this example faster in all three trials.
+Output remained 72 and 40 bytes respectively. This measures compiler
+time on one leaf. It says nothing about application runtime. Offline
+generation still visits the full grid, including additional RV64
+destinations, so smaller generated code does not imply faster builds.

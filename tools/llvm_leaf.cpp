@@ -55,7 +55,7 @@ struct State {
         c->getSExtValue() < low || c->getSExtValue() > high)
       return false;
     unsigned dst = std::countr_zero(free);
-    out.push_back(literals[(c->getSExtValue() - low) * homes + dst]);
+    out.push_back(literal(dst, 0, 0, c->getSExtValue()));
     free &= ~(1u << dst);
     loc[v] = dst;
     return true;
@@ -63,7 +63,7 @@ struct State {
 
   void copy(unsigned dst, unsigned src) {
     if (dst != src)
-      out.push_back(lookup("copy")->code[dst * homes + src]);
+      out.push_back(lookup("copy")->code(dst, 0, src, 0));
   }
 
   void release(Value *v) {
@@ -83,7 +83,7 @@ struct State {
         if (!store->isSimple() || store->getAlign().value() < 8 ||
             !v->getType()->isIntegerTy(64) || !ensure(p) || !ensure(v))
           return false;
-        out.push_back(form->code[loc.lookup(p) * homes + loc.lookup(v)]);
+        out.push_back(form->code(loc.lookup(p), 0, loc.lookup(v), 0));
         --uses[p];
         --uses[v];
         release(p);
@@ -102,7 +102,7 @@ struct State {
         if (!free)
           return false;
         dst = std::countr_zero(free);
-        out.push_back(form->code[dst * homes + loc.lookup(p)]);
+        out.push_back(form->code(dst, 0, loc.lookup(p), 0));
       } else {
         if (!isa<BinaryOperator>(i))
           return false;
@@ -111,23 +111,39 @@ struct State {
           std::swap(a, b);
         if (!ensure(a))
           return false;
-        const Word *immediate = nullptr;
+        const Direct *immediate = nullptr;
         if (auto *k = dyn_cast<ConstantInt>(b); k && !loc.contains(b) &&
             k->getSExtValue() >= low && k->getSExtValue() <= high)
           for (auto &option : direct)
             if (StringRef(option.name) == form->name)
-              immediate = option.code + (k->getSExtValue() - low) * homes;
+              immediate = &option;
         if (!immediate && !ensure(b))
           return false;
         --uses[a];
         --uses[b];
-        if (!immediate && form->swap && uses.lookup(a) && !uses.lookup(b))
-          std::swap(a, b);
-        if (uses.lookup(a) && !free)
-          return false;
-        dst = uses.lookup(a) ? std::countr_zero(free) : loc.lookup(a);
-        copy(dst, loc.lookup(a));
-        out.push_back(immediate ? immediate[dst] : form->code[dst * homes + loc.lookup(b)]);
+        // The generator prices live-input preservation and discovers
+        // whether the result may overwrite either source or needs a copy.
+        unsigned live = unsigned(uses.lookup(a) != 0) |
+                        (unsigned(!immediate && uses.lookup(b) != 0) << 1);
+        unsigned plan = (immediate ? immediate->plan : form->plan)[live];
+        unsigned left = loc.lookup(a), right = immediate ? 0 : loc.lookup(b);
+        switch (plan & 3) {
+        case 0: dst = left; break;
+        case 1: dst = right; break;
+        default:
+          if (!free)
+            return false;
+          dst = std::countr_zero(free);
+        }
+        if (plan & 4)
+          std::swap(left, right);
+        if (plan & 8) {
+          copy(dst, left);
+          left = dst;
+        }
+        out.push_back(immediate
+                          ? immediate->code(dst, left, 0, cast<ConstantInt>(b)->getSExtValue())
+                          : form->code(dst, left, right, 0));
         release(a);
         if (!immediate)
           release(b);
@@ -234,8 +250,7 @@ bool lower(Function &fn, std::vector<Word> &out) {
     out.emplace_back();
     if (!state.arm(entry, *br->getSuccessor(1)) || out.size() - at > reach)
       return false;
-    unsigned pair = state.loc.lookup(a) * homes + state.loc.lookup(b);
-    out[at] = jump.code[pair * (reach - 1) + (out.size() - at - 2)];
+    out[at] = jump.code(state.loc.lookup(a), 0, state.loc.lookup(b), out.size() - at);
     return state.arm(entry, *br->getSuccessor(0));
   }
   return false;

@@ -2848,7 +2848,7 @@ clang -target riscv64-linux-gnu -march=rv64im -mabi=lp64 -O2 -emit-llvm \
 build/llvm-leaf-rv64 build/update.bc > build/update.bin
 ```
 
-The generator tries two-register operations and ties the destination
+The R101 generator tried two-register operations and tied the destination
 to the first input of three-register forms. A zero literal can expose
 a copy. Z3 checks register effects against LLVM on defined inputs.
 For direct arithmetic immediates the generator lifts the literal to
@@ -2883,6 +2883,48 @@ No kernel validation or ELF packaging is included.
 Use `--bench` before the bitcode path to time 100,000 iterations of
 lowering and byte comparison on already verified IR. See
 [the measurements](../benchmarks/meaning/README.md#r101-one-generator-for-ebpf-and-rv64).
+
+## Discover register constraints and encoding fields
+
+R102 (#150) replaces the R101 byte arrays with generated functions
+and a small register assignment table. It keeps the same leaf ABI,
+control-flow limits and literal bounds. The generator takes no program
+profile or benchmark input.
+
+For a candidate register operation, bind distinct registers and ask
+whether the result can be expressed using only the two independent
+inputs. A read of the old destination introduces a third symbol.
+Retry with the first input in the destination. The generator checks
+the resulting expression against the LLVM meaning on defined inputs
+and tests commutativity separately. A direct immediate uses the source
+register from the bound expression. Every admitted alias combination
+must pass the effect check. Forms with additional state changes or
+unaccounted inputs fail.
+
+The generator tries both input homes and a fresh home for each of
+four input liveness masks. A live register cannot hold the output.
+A destructive operation may need a copy into a free register, or a
+proved operand exchange may avoid it. The generator prices the
+operation and any copy from the library, then prefers a dying input
+on ties. At emission the compiler computes the liveness mask and
+indexes the plan. If the plan needs a fresh register and none is
+free, the compiler refuses the function.
+
+For each form, Fiat assembles the full supported operand grid offline.
+Vary one operand at a time, collect changed bits and group the bits
+by common shift. A field can use several slices. The fit tries zero
+bias and minus one, so a jump distance can count from the current or
+next instruction. Each output bit belongs to at most one operand.
+Replay the combined expression over every tuple. An incomplete grid,
+overlap, unsupported field or byte mismatch stops generation.
+
+The generated functions take physical register numbers from the
+supplied pool. Constant bits may reflect that particular pool. The
+checks cover the enumerated domains only. Changing the ABI or
+extending a range requires regenerating the tables. Register order,
+the zero register, return convention and candidate operand shapes
+remain inputs. No spill insertion or new CFG shapes are included.
+See [the R102 tests and timings](../benchmarks/meaning/README.md#r102-register-constraints-and-encoding-fields).
 
 ## Regenerate and test
 

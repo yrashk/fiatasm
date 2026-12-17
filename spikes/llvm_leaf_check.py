@@ -13,6 +13,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from property_vm import bpf_step, MASK
 
 
+def field_check():
+    """A split field and PC bias must survive. Missing or coupled rows must fail."""
+    from llvm_leaf import fields
+
+    rows = [((d, 0, 0, k), (d << 4) | ((k-1) & 3) | (((k-1) & 12) << 8))
+            for d in range(6) for k in range(2, 17)]
+    fixed, parts = fields(rows)
+    assert fixed == 0 and len(parts) == 3
+    for invalid in (rows[:-1], rows[:-1] + [(rows[-1][0], rows[-1][1] ^ 1)]):
+        try:
+            fields(invalid)
+        except ValueError:
+            continue
+        raise AssertionError("unverified encoding accepted")
+
+
 def execute(code, a, b):
     regs = [None, a, b, None, None, None]
     assert code[-8:] == bytes.fromhex("9500000000000000") and len(code) % 8 == 0
@@ -76,6 +92,37 @@ def paths(root):
         rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
         assert rv == sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
         asm.append(f".balign 4\n.global got{j}\ngot{j}:\n.byte " + ",".join(map(str, rv)))
+    # All six RV64 homes are live. Only the right operand dies at sub.
+    tight = """define i64 @ref_tight(i64 %a,i64 %b,i64 %c,i64 %d,i64 %e,i64 %f) {
+      %x = sub i64 %a, %b
+      %y = xor i64 %x, %a
+      %p = add i64 %y, %c
+      %q = add i64 %p, %d
+      %r = add i64 %q, %e
+      %z = add i64 %r, %f
+      ret i64 %z
+    }"""
+    sp.run(["llvm-as", "-o", root/"tight.bc"], input=tight, text=True, check=True)
+    rv = sp.check_output(["build/llvm-leaf-rv64", root/"tight.bc"])
+    asm.append(".balign 4\n.global tight\ntight:\n.byte " + ",".join(map(str, rv)))
+    # Force each combination of surviving inputs, including both-live
+    # subtract and multiply. Shift counts are bounded by the test driver.
+    arithmetic = []
+    for op in "add sub mul and or xor shl lshr ashr".split():
+        for live in range(4):
+            j = len(arithmetic)
+            lines = [f"define i64 @check{j}(i64 %x, i64 %y) {{", f"%z = {op} i64 %x, %y"]
+            last = "%z"
+            for bit, arg in enumerate(("x", "y")):
+                if live & (1 << bit):
+                    lines.append(f"%u{bit} = add i64 {last}, %{arg}")
+                    last = f"%u{bit}"
+            lines.append(f"ret i64 {last} }}")
+            ir = "\n".join(lines)
+            code = compile_leaf(root, ir)
+            rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+            asm.append(f".balign 4\n.global alu{j}\nalu{j}:\n.byte " + ",".join(map(str, rv)))
+            arithmetic.append((ir, code))
     # Clang emits a shared return phi for this conditional store.
     update = root/"update.bc"
     sp.run(["clang", "-O2", "-emit-llvm", "-c", "benchmarks/meaning/leaf.c", "-o", update],
@@ -90,9 +137,10 @@ def paths(root):
         assert run_frame(update_code, v, y) == expected
     print("C conditional store:", len(update_code), "eBPF bytes,", len(rv), "RV64 bytes")
     # Compare both the updated memory and return with Clang on each ISA.
+    refs = irs + [ir for ir, _ in arithmetic]
     so = root/"paths.so"
     sp.run(["clang", "-shared", "-O2", "-fPIC", "-xir", "-", "-o", so],
-           input="\n".join(irs), text=True, check=True)
+           input="\n".join(refs), text=True, check=True)
     host = ctypes.CDLL(str(so))
     rng = random.Random(101)
     u = ctypes.c_uint64
@@ -104,16 +152,32 @@ def paths(root):
             y = (x-16) & MASK if i % 4 == 0 else rng.getrandbits(64)
             cell = u(x)
             assert run_frame(code, x, y) == (ref(ctypes.byref(cell), y), cell.value)
+    for j, (_, code) in enumerate(arithmetic):
+        f = getattr(host, f"check{j}")
+        f.argtypes, f.restype = [u, u], u
+        for k in range(256):
+            x = rng.getrandbits(64)
+            y = k % 64 if j >= 24 else rng.getrandbits(64)
+            assert execute(code, x, y) == f(x, y)
     cc = ["clang", "--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64",
           "-O2", "-fno-pic", "-ffreestanding", "-fno-stack-protector"]
     driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U F(U*,U);"]
     driver += [f"extern F got{i}, ref{i};" for i in range(len(irs))]
-    driver += ["extern F update;"]
+    driver += ["extern F update;", "extern U tight(U,U,U,U,U,U);", "typedef U Alu(U,U);"]
+    driver += [f"extern Alu alu{i}, check{i};" for i in range(len(arithmetic))]
+    driver += ["static Alu *ops[][2] = {"] + [
+        f"{{alu{i}, check{i}}}," for i in range(len(arithmetic))] + ["};"]
     driver += ["static F *pairs[][2] = {"] + [f"{{got{i}, ref{i}}}," for i in range(len(irs))]
     driver += ["""};
     int main(void) {
+        for (U j=0; j<sizeof(ops)/sizeof(*ops); ++j)
+            for (U i=0; i<256; ++i) {
+                U x=random64(), y=j>=24 ? i%64 : random64();
+                if (ops[j][0](x,y)!=ops[j][1](x,y)) return 101+j;
+            }
         for (U i=0; i<1024; ++i) {
             U x=random64(), v=x, y=i%2 ? x : i;
+            if (tight(x,y,v,i,7,11)!=((x-y)^x)+v+i+18) return 99;
             U r=update(&v,y);
             if (r!=(x==y ? 31 : x+3) || v!=(x==y ? x : x*7)) return 100;
         }
@@ -126,7 +190,7 @@ def paths(root):
         return 0;
     }"""]
     objs = []
-    for lang, src in (("assembler", asm), ("ir", irs), ("c", driver)):
+    for lang, src in (("assembler", asm), ("ir", refs), ("c", driver)):
         obj = root/(lang+".o")
         sp.run([*cc, "-Ibenchmarks/meaning", "-x"+lang, "-c", "-", "-o", obj],
                input="\n".join(src)+"\n", text=True, check=True)
@@ -158,10 +222,12 @@ def paths(root):
         compile_leaf(root, f"define i64 @bad(ptr %p,i64 %y) {{ %r = {body} ret i64 %r }}", False)
         bad = sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True)
         assert bad.returncode and not bad.stdout
+    print("9216 liveness checks per target, 1024 saturated RV64 checks")
     print("8192 memory and branch checks each on eBPF and RV64")
 
 
 def main(root):
+    field_check()
     paths(root)
     rng = random.Random(100)
     ops = "add sub mul and or xor shl lshr ashr".split()

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R102 register constraints and encoding fields](docs/LLVM.md#discover-register-constraints-and-encoding-fields)
+(#150) derives operand ties, input reuse plans and masked encoders
+for eBPF and RV64. The [measurements](benchmarks/meaning/README.md#r102-register-constraints-and-encoding-fields)
+cover 21,420 operand bindings and a six-register RV64 regression.
+
 [R101 generated eBPF and RV64 leaves](docs/LLVM.md#generated-memory-and-branch-forms)
 (#150) adds small literals, aligned i64 memory operations and one
 conditional split. Both emitters use the same source. The

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Factor leaf encodings within checked bounds](docs/LLVM.md#discover-register-constraints-and-encoding-fields) (#150). Generate register placements from the bound dependencies and costs. Replace byte arrays only after replaying the learned fields over every supported tuple. A wider range needs fresh checks because unobserved register and displacement bits can be constant within one grid.
+
 - 2026-12-17. [Generate finite leaf tables](docs/LLVM.md#generated-memory-and-branch-forms) (#150). Enumerate literal and jump bindings so each encoding comes from Fiat. Supply the ABI and tie three-address destinations to an input. Revisit these limits when register pressure or table size warrants a more general allocator or encoder.
 
 - 2026-12-17. [Keep inductive transitions opt-in](docs/LLVM.md#carry-a-loop-result) (#150). The arithmetic proofs held, but no application objects changed and the generated suite grew. Revisit after accounting for setup and live state. Use [eBPF leaves](docs/LLVM.md#generate-a-register-only-leaf-backend) to test automatic target selection separately from whole-function ABI support.
