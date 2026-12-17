@@ -1864,6 +1864,66 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def grammar_check(cc, header, root):
+    """Build a witness DAG from every grammar edge, including shared children."""
+    table = Path("tools/llvm_grammar.h").read_text()
+    ops = [x.lower() for x in re.findall(r"\{Instruction::(\w+),", table)]
+    states = [tuple(map(int, r)) for r in re.findall(
+        r"\{(-?\d+), (\d+), (\d+), \d+, \d+, (\d+)ULL\}", table)]
+    edges = re.findall(r"t.next\[(\d+)\]\[(\d+)\]\[(\d+)\]", table)
+    assert len(edges) == table.count("t.next[") and states and edges
+    ir, names = [header], []
+    for row in edges:
+        op, l, r = map(int, row)
+        name = f"dag{len(names)}"
+        names.append(name)
+        ir.append(f"define i64 @{name}(i64 %x, i64 %y) {{")
+        mask = states[l][-1] | states[r][-1]
+        values = {0: "%x", 1: "%y"}
+        for i, (k, a, b, _) in enumerate(states):
+            if mask & (1 << i):
+                ir.append(f"%v{i} = {ops[k]} i64 {values[a]}, {values[b]}")
+                values[i] = f"%v{i}"
+        ir += [f"%out = {ops[op]} i64 {values[l]}, {values[r]}", "ret i64 %out", "}"]
+    # Keep a shared result live outside the cut and pass an arbitrary literal.
+    names.append("dagShared")
+    ir.append("""define i64 @dagShared(i64 %x, i64 %y) {
+        %a = xor i64 %x, 123456789
+        %b = sub i64 %y, %a
+        %c = add i64 %b, %a
+        %d = xor i64 %c, %a
+        ret i64 %d
+    }""")
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "grammar.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "grammar.bc",
+                  root / "grammar.o"], text=True, capture_output=True, check=True).stderr
+    hits = re.search(r"(\d+) grammar cuts, (\d+) grammar removals", log)
+    assert hits and int(hits[1]) > len(edges) // 4, log
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@dag", "@refdag"), text=True, check=True)
+    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+        static const U v[]={0,1,2,3,7,~0UL,~1UL,1UL<<63,(1UL<<63)-1,
+                            0xaaaaaaaaaaaaaaaaUL,0x5555555555555555UL,0xabcd1234fe56789UL};
+        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
+          for(U i=0;i<sizeof(v)/sizeof(U);++i)
+            for(U j=0;j<sizeof(v)/sizeof(U);++j)
+              if(f[k][0](v[i],v[j])!=f[k][1](v[i],v[j]))return 1;
+        return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "grammar.o",
+                   root / "oracle.o", "-o", root / "grammar"])
+    sp.check_call([root / "grammar"], timeout=30)
+    print(f"x86_64 {len(names)} grammar DAGs matched Clang, {hits[0]}")
+
+
 def region_check(cc, header, root):
     """Reach each terminal at each feasible depth. Expose both live outputs."""
     table = Path("tools/llvm_regions.h").read_text()
@@ -2631,6 +2691,7 @@ def check(cpu, root):
         flexible_check(cc, header, root)
         predicate_check(cc, header, root)
         region_check(cc, header, root)
+        grammar_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
@@ -2663,17 +2724,26 @@ def check(cpu, root):
     count = 320
     graphs, driver = recurrence_cases(count)
     sp.run(["llvm-as", "-o", root / "graphs.bc"], input=header + graphs, text=True, check=True)
-    result = sp.run(
-        ["build/llvm-object", "tools/llvm_covers.json", root / "graphs.bc", root / "graphs.o"],
-        stderr=sp.PIPE, text=True, check=True,
-    )
-    assert f" {count} coupled blocks," in result.stderr, result.stderr
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-c", "-xc", "-", "-o", root / "oracle.o"],
            input=driver, text=True, check=True)
-    sp.check_call(
-        ["ld.lld", "-static", "--no-relax", root / "oracle.o", root / "graphs.o", "-o", root / "test"]
-    )
-    sp.check_call([*runner, root / "test"], timeout=30)
+    # Simplifying a recurrence can disconnect its feedback graph. Keep
+    # the original coupling gate on the unchanged IR and execute both.
+    variants = [[], ["--no-grammar"]] if cpu == "x86_64" else [[]]
+    for options in variants:
+        result = sp.run(
+            ["build/llvm-object", *options, "tools/llvm_covers.json",
+             root / "graphs.bc", root / "graphs.o"],
+            stderr=sp.PIPE, text=True, check=True,
+        )
+        if options or cpu != "x86_64":
+            assert f" {count} coupled blocks," in result.stderr, result.stderr
+            assert " 0 grammar cuts," in result.stderr, result.stderr
+        else:
+            assert re.search(r" [1-9]\d* grammar cuts,", result.stderr), result.stderr
+        sp.check_call(
+            ["ld.lld", "-static", "--no-relax", root / "oracle.o", root / "graphs.o", "-o", root / "test"]
+        )
+        sp.check_call([*runner, root / "test"], timeout=30)
     print(cpu, count, "recurrence graphs matched Python")
 
 

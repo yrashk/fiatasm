@@ -4949,3 +4949,60 @@ round-trip times were 1.004, 0.997 and 0.972 for 16, 32 and 64-byte
 rows in one run. Neither application exercised longer paths. The
 generated suite establishes coverage within the grammar, with little
 evidence of application benefit so far.
+
+## R81 discovering the grammar
+
+The [generator and cut matcher](../../docs/LLVM.md#discover-a-decomposition-grammar)
+(#150) start with two variables. The inputs to discovery were the LLVM
+and x64 Fiat libraries, fixed probe pairs and resource bounds. The
+first tie-break favored alphabetically early operators. We changed it
+to favor simpler input states and froze the table before application
+evaluation. Its SHA-256 was
+`f639c05ff9acf77ee01968c6ed56824bc17bf5c5ddb0b20bd5e2e08e7ce7efe9`.
+A fresh process with PYTHONHASHSEED=17 reproduced the same bytes.
+
+Run `python3 spikes/llvm_grammar_check.py` after building the tools.
+The two experimental models change one annotation or one value
+expression. Their outputs never reach the emitter. Displaced states
+count distinct control recipes absent from the other 40-state grammar.
+
+| Temporary x64 model | Matched operations | Productions | Displaced states |
+|---|---:|---:|---:|
+| Unchanged | 6 | 1,379 | 0 |
+| Raise register ADD cost from 1 to 20 | 6 | 1,457 | 31 |
+| Replace the sum with XOR in its meaning | 5 | 1,191 | 31 |
+
+The price change kept ADD available. Changing its effect removed it
+from the matched operations. A preliminary experiment reused one
+filename in a single process. The model server kept the old meaning
+while the cost reader read the new file. We discarded those counts and
+ran each variant in a fresh process with its own path.
+
+The generated suite contains one witness for each production plus one
+shared value with a literal. LLVM 18 and 23 both passed all 1,380
+functions against Clang on 144 pairs each. The pass made 1,270 cuts
+and removed 2,731 IR operations. On LLVM 23 the x64 object used
+54,536 bytes of text versus 66,930 for R80 and 11,853 for Clang -O2.
+The suite is constructed from the grammar and cannot predict coverage
+on third-party programs.
+
+On the existing 320 synthetic recurrence graphs, the pass made 713
+cuts and removed 1,024 IR operations. The subsequent loop pass saw
+257 coupled blocks instead of 320. Both builds matched the Python
+oracle. The original 320-block check still runs with `--no-grammar`.
+Text fell from 49,369 to 48,905 bytes. Most of the local IR savings
+did not survive later optimization.
+
+SQLite and the 28 x64 Zstd modules selected zero cuts. The AArch64
+and RV64 builds bypass the pass. All 84 Zstd modules compiled, and
+standard and stress SQLite results matched on all three targets.
+Trained SQLite x64 objects and executables were byte-identical to R80.
+The median of 45 paired native ratios was 0.991× R80 and 1.335×
+trained Clang. Any R80/R81 timing difference here is measurement noise.
+
+Nine alternating pinned SQLite builds took a median 626.29 ms on R80
+and 654.95 ms on R81. To separate pass overhead from other changes
+in the compiler binary, we ran 13 more pairs using the same R81
+executable. Medians were 620.30 ms disabled and 616.76 ms enabled.
+Every output reproduced the same object. These runs do not resolve
+a consistent compile-time difference.

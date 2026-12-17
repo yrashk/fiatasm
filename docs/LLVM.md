@@ -1693,6 +1693,73 @@ or discover graphs outside the chosen grammar.
 
 See the [path counts and application results](../benchmarks/meaning/README.md#r80-two-live-outputs).
 
+## Discover a decomposition grammar
+
+R81 starts with two symbolic i64 inputs. It learns which expressions
+deserve a state, which pairs of states combine and how to reconstruct
+each result. An expression can use a result twice, combine two computed
+branches or stop at an earlier value. Unlike the R80 flag path, there
+is no distinguished first operation or required final comparison.
+
+Run the following commands from the repository root after building the
+meaning tools. The third command changes temporary copies of the model
+and can take about a minute.
+
+```sh
+python3 tools/llvm_grammar.py > /tmp/grammar.h
+cmp tools/llvm_grammar.h /tmp/grammar.h
+python3 spikes/llvm_grammar_check.py
+```
+
+### What the generator learns
+
+1. Read the total binary integer meanings in `lib/llvm.fi`. Match each
+   value effect to a register instruction in `lib/x64.fi` using Z3 and
+   take the cheapest matching `@cost`. Unsupported operations drop out.
+   Flags are dead in this search.
+2. Start with x and y. Whenever a state enters the grammar, try every
+   operator on all pairs involving that state, in both orders and
+   including the state itself. Rank these proposals by longest input
+   latency plus operator latency, then by total work. A bit mask of
+   dependencies charges a shared node just once. Ties prefer fewer
+   dependencies, then earlier inputs and stable operator and input IDs.
+3. Evaluate the proposed expression on six fixed input pairs. Only
+   states with the same answers need a solver query. To merge with
+   one, ask whether any pair of 64-bit inputs distinguishes the two.
+   Only UNSAT creates a transition to an existing state. A new state
+   denotes its defining expression by construction. An inconclusive
+   proof can waste a slot or lose a transition.
+4. Stop admitting new states at 40. Keep testing combinations of
+   existing states. Store the first representative of each class and
+   the proved transitions in `tools/llvm_grammar.h`. This is a bounded
+   search. Keeping one representative can miss a cheaper composition
+   when a different representative would share more work.
+
+### What the compiler decides
+
+Before loop analysis the x64 emitter considers cuts containing up to
+six operations from the same block. It tries at most 16 cuts per root
+in reverse instruction order. An instruction can join the cut only
+when every user is inside it. Values that still have outside users can
+serve as inputs. Either input can be a literal. The compiler tries both
+orders for two inputs and looks up the state of each operation.
+
+A replacement must have fewer operations, lower modeled work and no
+longer modeled critical path. The emitter chooses the largest work
+saving and emits each shared dependency once. It rejects additional
+uses of an input that might carry LLVM undef. It rebuilds wrapping
+operations without poison-generating flags and leaves adjacent
+comparison paths to the flag selector. Use `build/llvm-object
+--no-grammar` with the usual arguments for a control run.
+
+The two inputs, one result, i64 width, register-effect model, budgets
+and acceptance criteria are engineering choices. The solver establishes
+local bitvector identities. It does not prove LLVM's whole poison model,
+allocation or a speedup. Load results can be boundary values. Memory
+effects stay outside the grammar. No benchmark, profile or target
+compiler output enters discovery. See the
+[experiments and limits](../benchmarks/meaning/README.md#r81-discovering-the-grammar).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

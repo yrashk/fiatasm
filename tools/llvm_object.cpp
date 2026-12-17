@@ -111,6 +111,134 @@ struct RegionTables {
   unsigned char next[6][16][6][2], cc[6][16][4][10];
 };
 #include "llvm_regions.h"
+#include "llvm_grammar.h"
+
+// Each cut is a closed set of instructions in reverse dependency order.
+// Numbering the two boundary values locally lets constants and shared
+// subgraphs participate without a separate immediate or tree grammar.
+struct GrammarCut {
+  static constexpr unsigned limit = 6;
+  BinaryOperator *nodes[limit], *chosen[limit];
+  Value *inputs[2];
+  unsigned visits = 0, count = 0, result = 0, saving = 0;
+
+  void price(unsigned n, Value *x, Value *y) {
+    unsigned state[limit], arrival[limit], work = 0;
+    for (unsigned i = n; i--;) {
+      auto *node = nodes[i];
+      unsigned op = grammarOp(node->getOpcode());
+      unsigned args[2], start = 0;
+      for (unsigned k = 0; k < 2; ++k) {
+        auto *v = node->getOperand(k);
+        if (v == x || v == y)
+          args[k] = v != x;
+        else {
+          unsigned j = i + 1;
+          while (j < n && nodes[j] != v)
+            ++j;
+          if (j == n)
+            return;
+          args[k] = state[j];
+          start = std::max(start, arrival[j]);
+        }
+      }
+      unsigned edge = grammar.next[op][args[0]][args[1]];
+      if (!edge)
+        return;
+      state[i] = edge - 1;
+      arrival[i] = start + grammarOps[op].latency;
+      work += grammarOps[op].work;
+    }
+    auto s = grammarStates[state[0]];
+    unsigned size = std::popcount(s.mask);
+    if (size >= n || s.latency > arrival[0] || s.work >= work || work - s.work <= saving)
+      return;
+    // Duplicating an LLVM undef use can introduce independent choices.
+    // A shared result is emitted once. Count operand slots, not tree paths.
+    int uses[2] = {};
+    for (unsigned i = 0; i < n; ++i)
+      for (auto &u : nodes[i]->operands())
+        if (u == x || u == y)
+          ++uses[u != x];
+    for (uint64_t mask = s.mask; mask; mask &= mask - 1) {
+      auto part = grammarStates[std::countr_zero(mask)];
+      for (int arg : {part.left, part.right})
+        if (arg < 2 && --uses[arg] < 0)
+          return;
+    }
+    if (state[0] == 1 && !y)
+      return;
+    inputs[0] = x;
+    inputs[1] = y;
+    count = n;
+    result = state[0];
+    saving = work - s.work;
+    std::copy_n(nodes, n, chosen);
+  }
+
+  void explore(unsigned n) {
+    ++visits;
+    Value *front[limit + 1];
+    unsigned m = 0;
+    auto inside = [&](Value *v) {
+      return std::find(nodes, nodes + n, v) != nodes + n;
+    };
+    for (unsigned i = 0; i < n; ++i)
+      for (Value *v : nodes[i]->operands())
+        if (!inside(v) && std::find(front, front + m, v) == front + m)
+          front[m++] = v;
+    if (m <= 2) {
+      price(n, front[0], m == 2 ? front[1] : nullptr);
+      if (m == 2)
+        price(n, front[1], front[0]);
+    }
+    if (n == limit)
+      return;
+    for (unsigned i = 0; i < m && visits < 16; ++i) {
+      auto *child = dyn_cast<BinaryOperator>(front[i]);
+      if (!child || child->getParent() != nodes[0]->getParent() ||
+          grammarOp(child->getOpcode()) < 0 || !child->comesBefore(nodes[n - 1]) ||
+          !llvm::all_of(child->users(), inside))
+        continue;
+      nodes[n] = child;
+      explore(n + 1);
+    }
+  }
+
+  unsigned reduce(BinaryOperator &root) {
+    if (!root.getType()->isIntegerTy(64) || grammarOp(root.getOpcode()) < 0)
+      return 0;
+    // Give the two-output selector first refusal on adjacent flag paths.
+    Instruction *last = &root;
+    for (unsigned i = 0; i < limit; ++i) {
+      auto *next = last->getNextNode();
+      if (isa_and_nonnull<ICmpInst>(next))
+        return 0;
+      if (!isa_and_nonnull<BinaryOperator>(next) || next->getOperand(0) != last)
+        break;
+      last = next;
+    }
+    nodes[0] = &root;
+    explore(1);
+    if (!count)
+      return 0;
+    Value *values[std::size(grammarStates)];
+    values[0] = inputs[0];
+    values[1] = inputs[1];
+    IRBuilder<NoFolder> builder(&root);
+    for (uint64_t mask = grammarStates[result].mask; mask; mask &= mask - 1) {
+      unsigned i = std::countr_zero(mask);
+      auto part = grammarStates[i];
+      auto op = static_cast<Instruction::BinaryOps>(grammarOps[part.op].opcode);
+      values[i] = builder.CreateBinOp(op, values[part.left], values[part.right]);
+    }
+    root.replaceAllUsesWith(values[result]);
+    for (unsigned i = 0; i < count; ++i)
+      chosen[i]->eraseFromParent();
+    return count - std::popcount(grammarStates[result].mask);
+  }
+};
+
 #include "llvm_flexible.h"
 
 const Reduction *reduction(const Instruction &i) {
@@ -4359,6 +4487,8 @@ struct Emitter : Native {
     }
   }
 
+  bool useGrammar = true;
+  unsigned grammarHits = 0, grammarRemoved = 0;
   void emit(Module &m) {
     require(m.alias_empty() && m.ifunc_empty() &&
                 m.getModuleInlineAsm().empty(),
@@ -4424,6 +4554,14 @@ struct Emitter : Native {
       if (!f.isDeclaration()) {
         splitCopies(f);
         expandScalars(f);
+        if (x && useGrammar)
+          for (auto &bb : f)
+            for (auto &i : make_early_inc_range(bb))
+              if (auto *op = dyn_cast<BinaryOperator>(&i))
+                if (unsigned removed = GrammarCut().reduce(*op)) {
+                  ++grammarHits;
+                  grammarRemoved += removed;
+                }
       }
     infer(m);
     for (auto &f : m)
@@ -4433,6 +4571,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noGrammar = argc > 1 && StringRef(argv[1]) == "--no-grammar";
   bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
@@ -4451,12 +4590,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4487,6 +4626,7 @@ int main(int argc, char **argv) try {
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
     e.pageReads = pageReads;
+    e.useGrammar = !noGrammar;
     e.joint = joint;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
@@ -4507,6 +4647,7 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "

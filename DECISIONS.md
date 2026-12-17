@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Learn the expression grammar in cost order](docs/LLVM.md#discover-a-decomposition-grammar) (#150). An operator-first tie-break filled much of the state budget with additions. Prefer simpler inputs on ties. Keep model experiments in separate processes because the reader caches meanings by path. Check recurrence results with and without the pass since simplification changes which loops still have coupled values.
+
 - 2026-12-16. [Compose proved transitions for two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs) (#150). Match after allocation so copy and register overlap checks use the actual homes. Paths with intervening arithmetic reduced the generated tests but had no hits on SQLite or Zstd. Measure how often other graph shapes occur before enlarging the table.
 
 - 2026-12-16. [Separate predicate discovery from workload evaluation](docs/LLVM.md#discover-predicate-covers-without-a-corpus) (#150). Generate cheaper rules from Fiat meanings and costs offline. Require a proof for each local predicate. Keep two-output results out of the emitter until it can check flag lifetimes and copy costs.

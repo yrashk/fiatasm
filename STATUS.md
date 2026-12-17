@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R81 grammar discovery](docs/LLVM.md#discover-a-decomposition-grammar)
+(#150) learns 40 states and 1,379 productions from Fiat meanings
+and costs. The [generated checks](benchmarks/meaning/README.md#r81-discovering-the-grammar)
+show smaller code on synthetic graphs. The new pass found no cuts
+on the SQLite or Zstd builds tested.
+
 [R80 two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs)
 (#150) selects x64 integer producers and predicates together. The
 [generated tests](benchmarks/meaning/README.md#r80-two-live-outputs)
