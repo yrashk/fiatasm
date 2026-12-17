@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R98 joint block oracle](docs/LLVM.md#joint-block-oracle) (#150)
+compares 93 scalar blocks against R97, Clang and a greedy control.
+The [native results](benchmarks/meaning/README.md#r98-joint-block-oracle)
+fell short of the 10% threshold for production integration.
+
 [R97 shared parameter graphs](docs/LLVM.md#share-parameterized-results-across-consumers)
 (#150) pairs two i64 results with independent parameters on x86-64.
 Use `--no-observers` for the previous compiler behavior.

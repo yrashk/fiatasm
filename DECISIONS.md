@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Keep joint block search offline](docs/LLVM.md#joint-block-oracle) (#150). Three native trials missed the 10% threshold against R97. Revisit a production selector if testing blocks with multiple live outputs in their original control flow shows a repeatable gain at that scale.
+
 - 2026-12-17. [Compose parameter projections across consumers](docs/LLVM.md#share-parameterized-results-across-consumers) (#150). Prove each result with independent symbolic fields, then share identical register computations within a bounded window. Charge the union of disappearing producers. Revisit the common-base restriction when additional matches justify wider search.
 
 - 2026-12-17. [Enumerate address graph wiring](docs/LLVM.md#discover-address-graphs) (#150). Generate small connected graphs offline and prove their field equations. Require every use of a removed producer to be covered. Revisit independent parameter wires when distinct constants and observers can be handled within the emission budget.

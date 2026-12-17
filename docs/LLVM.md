@@ -2628,6 +2628,91 @@ The source and result grammars, window and field bounds are explicit.
 The operations, operand orders, field functions and profitable sharing
 decisions are discovered. See [R97 measurements](../benchmarks/meaning/README.md#r97-shared-parameter-graphs).
 
+## Joint block oracle
+
+R98 (#150) adds an offline x86-64 experiment. Nothing in the production
+compiler links this search or calls a solver. Run from the repository
+root on x86-64 Linux with LLVM 23, Clang, Z3 Python bindings and the
+usual Fiat build dependencies.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config block-oracle-check
+python3 benchmarks/meaning/replay_blocks.py --verify benchmarks/meaning/blocks-r98-*.csv
+taskset -c 2 python3 benchmarks/meaning/blocks.py build/sqlite98 sqlite.bc
+taskset -c 2 python3 benchmarks/meaning/blocks.py build/zstd98 zstd/*.bc
+```
+
+The first command builds the extractor and runs twelve generated
+cases. The second replays the selected programs and proof searches
+from the checked-in tables without application sources. The last
+two require optimized bitcode. Set the CPU number to an available
+physical core. Keep input file order stable. Each run writes the
+sample, common LLVM module, objects, disassembly, llvm-mca reports,
+timing samples and measured CSV in the selected directory.
+Use `--retime` with that directory to rerun just the native benchmark.
+
+### Block contract
+
+`benchmarks/meaning/blocks.cpp` visits each block once. PHIs and
+definitions outside the block supply live-ins. The entire non-PHI
+body must fit, with two through nine instructions, at most four
+incoming values and a single final observable result. A conditional
+branch exposes its decision, a return exposes its value, and an
+unconditional branch can expose a value passed on to another block.
+The wrapper returns the result zero-extended to 64 bits. It does not
+execute the successor or measure the original branch prediction.
+The extractor rejects extra outgoing values. The Python reader also
+rejects disconnected instructions.
+
+Supported values are i8, i32 and i64 integers, terminal predicates
+and default-address-space pointers. A block can contain one simple
+integer read at a fixed byte offset within ±1024 of a pointer input.
+Require those bytes readable. There are no stores, volatile or atomic
+accesses, calls, variable shifts, division or exception edges. Normalize
+constant GEP offsets using the module data layout. Strip arithmetic
+flags and inbounds restrictions for the common wrapping test module.
+The comparison is on this normalized contract. It cannot certify a
+transformation of the original function, including LLVM poison behavior.
+
+### Search and verification
+
+`tools/llvm_block_oracle.py` matches six total LLVM binary meanings
+against destructive x64 register effects and matches ten predicates
+against comparison and SETcc meanings. Other candidates use explicit
+encoding families, including LEA, extensions, constant shifts, literal
+forms and fixed-width memory comparisons. Fiat checks the selected
+instruction meanings and supplies their encodings. A supported family
+does not imply coverage of every legal x86-64 instruction.
+
+For each cover, schedule ready nodes and bind physical registers
+together. Retain shared values through their last use. Try commuted
+destructive operands where proved, narrow writes or low-bit results,
+separate or folded addresses, scaled LEA, and register or memory
+comparisons. For a repeated literal, try keeping the first repeated
+field live or materializing it at each use. The allocator can reuse a
+dying source, RAX or one representative free temporary among seven
+caller-saved registers. R11 serves as literal scratch. No stack spills,
+callee saves, general rematerialization or inter-block allocation.
+
+Rank by critical path plus total work, then work, length and lexical
+order. Each node starts at the latest input arrival and charges the
+sum of its recipe's Fiat latencies. Work sums annotated micro-ops.
+This model serializes instructions inside each recipe and ignores
+port pressure and false physical dependencies. Retain at most 32
+states per depth per cover and try the top eight completed plans.
+The greedy control uses the same registers and local forms with
+source order, one state and the original graph.
+
+Execute the selected Fiat meanings symbolically. Compare RAX,
+callee-saved registers, stack pointer, memory, read width and address,
+path coverage and absence of modeled traps before the common return.
+Flags and other caller-saved registers are dead. A QF_ABV query must
+return UNSAT within 3,000,000 resource units. This proves the modeled
+result of an accepted plan. It gives no lower bound on every possible
+implementation. All reported plans are best found. Native tests check
+the encoded bytes separately against both compilers and the greedy
+control. See [R98 measurements](../benchmarks/meaning/README.md#r98-joint-block-oracle).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

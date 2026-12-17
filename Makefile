@@ -529,3 +529,13 @@ build/llvm-allocation: tools/llvm_object.cpp benchmarks/meaning/sqlite_pbqp.h bu
 .PHONY: llvm-object-check
 llvm-object-check: build/llvm-object
 	python3 spikes/llvm_object_check.py
+
+# Offline x86-64 experiment. No production compiler target depends on it.
+build/oracle-blocks: benchmarks/meaning/blocks.cpp
+	mkdir -p build
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions -O2 $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core irreader) -o $@
+.PHONY: block-oracle-check
+block-oracle-check: build/fiat build/llvm-object build/oracle-blocks
+	python3 benchmarks/meaning/blocks.py build/block-test
+	python3 benchmarks/meaning/replay_blocks.py --verify build/block-test/measured.csv

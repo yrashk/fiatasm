@@ -6275,3 +6275,132 @@ CPU 1 gave 0.983 times R96 and 1.293 times Clang on the same optimized
 bitcode, median paired ratios across 21 alternating triples of ten
 workloads. The R96 and R97 executables were identical, so their
 difference is measurement noise.
+
+## R98 joint block oracle
+
+**Decision for #150. Keep the oracle offline.** The native threshold
+was an oracle/R97 elapsed ratio of 0.90 or less across held-out blocks
+in repeated trials. We measured 0.947, 0.956 and 0.953. The oracle
+also took about 3% longer than Clang. This measures an achievable
+improvement inside a restricted search. It leaves open how much more
+a broader search could find.
+
+### Freeze and inputs
+
+See the [block contract, search limits and commands](../../docs/LLVM.md#joint-block-oracle).
+Twelve generated cases passed symbolic and native comparisons before
+application sampling. Negative tests reject a wrong address, a wider
+read and incorrect arithmetic. The extractor also rejected a separate
+test with a volatile read. SHA-256 prefixes at freeze were
+`3e3c319ccfc4` (oracle), `cac00b4dded0` (extractor),
+`33b5c5eaa448` (protocol) and `743785989bd6` (driver).
+All four hashes held through evaluation. R97 commit `6899eb9` provided
+the unchanged Fiat compiler. LLVM 23.1.8 Clang used `-O2 -fno-pic`
+on exactly the same wrapper bitcode. Clang could run its middle end.
+
+The inputs were the existing x86-64 SQLite 3.46.1 standalone scalar
+module and 28 Zstd 1.5.7 modules in filename order. The SHA-256
+prefixes of SQLite and concatenated Zstd bitcode were `b31b5ad61a75`
+and `2246cab82e87`. The checked-in [SQLite](blocks-r98-sqlite.csv)
+and [Zstd](blocks-r98-zstd.csv) tables include every sampled body,
+its source module ordinal, function and zero-based block ordinal,
+the selected program, solver attempt, search effort, static metrics
+and three trials of nanoseconds per invocation. They suffice to
+replay the proofs without the original bitcode.
+
+### Coverage
+
+Stratify by presence of a read and by length (2–3 or 4–9 nodes).
+Within each stratum take the first twelve blocks in SHA-256 order
+over the fixed seed 98, source identity and normalized body. Keep
+duplicates, losses and ties. Zstd had only nine long arithmetic
+blocks. Counts below charge the first rejection, so a block with
+several unsupported features appears once.
+
+| Disposition | SQLite | Zstd |
+| --- | ---: | ---: |
+| All blocks | 45,790 | 15,565 |
+| Extra live outputs | 11,367 | 3,972 |
+| Unsupported type | 10,533 | 2,799 |
+| Unsupported read | 7,406 | 383 |
+| Boundary or disconnected instructions | 5,987 | 2,853 |
+| Unsupported opcode | 4,300 | 2,410 |
+| Address or memory restriction | 1,714 | 1,860 |
+| Unsupported exit | 519 | 317 |
+| Constant, input, operand or pointer predicate | 515 | 32 |
+| Domain or length | 313 | 435 |
+| Eligible short / long arithmetic | 658 / 33 | 181 / 9 |
+| Eligible short / long read | 2,135 / 310 | 219 / 95 |
+| Sampled and proved | 48 | 45 |
+
+The 3,640 eligible blocks represent 5.93% of 61,355. Sampling gives
+each chosen block equal weight. These ratios cannot predict application
+speedups. There were 70 distinct normalized bodies among 93 instances.
+Keeping the last observation for each distinct body gives ratios
+0.960, 0.962 and 0.963.
+
+### Search and machine quality
+
+The oracle expanded 12,567 alternatives (median 68, maximum 1,586)
+and pruned 862 states at the beam bound in six blocks. All 93 first
+choices and 93 greedy controls passed symbolic checks and replay.
+No global optimality claims follow, including for blocks with no beam
+pruning. Aggregate Fiat score fell from 1,222 greedy to 1,096 joint,
+with estimated work falling from 517 to 454. These scores apply only
+to the two enumerators. The table gives common metrics for all four
+implementations. Bytes and instructions include the return and exclude
+padding. The last column sums cycles per iteration from 100 repeats
+of each disassembled body without its return, using llvm-mca's
+Sapphire Rapids model. Repetition can introduce dependencies between
+iterations that the native call harness does not have.
+
+| Implementation | Bytes | Instructions | Modeled cycles |
+| --- | ---: | ---: | ---: |
+| Fiat R97 | 3,467 | 1,251 | 189.47 |
+| Clang O2 | 1,202 | 443 | 165.82 |
+| Greedy | 2,251 | 610 | 206.01 |
+| Joint | 1,984 | 547 | 197.58 |
+
+### Native measurements
+
+Intel Xeon Platinum 8573C, Linux CPU 2. Check 256 input vectors per
+block across all four implementations. Time 131,072 calls per batch
+with a rotating call order, four warm-ups and sixteen measured batches.
+Use each implementation's median time per block. Report the geometric
+mean of per-block ratios. The timed loop includes argument reads,
+indirect calls, return and accumulation with hot, fixed memory.
+The ABI wrappers can magnify prologue savings and dilute body savings.
+As a noise check, four renamed copies of each oracle object gave
+aggregate ratios between 0.989 and 1.013 across modes and trials.
+
+| Joint time divided by | Trial 1 | Trial 2 | Trial 3 |
+| --- | ---: | ---: | ---: |
+| R97, all | 0.947 | 0.956 | 0.953 |
+| R97, SQLite | 0.940 | 0.957 | 0.958 |
+| R97, Zstd | 0.955 | 0.954 | 0.947 |
+| R97, arithmetic | 0.928 | 0.929 | 0.924 |
+| R97, reads | 0.966 | 0.981 | 0.980 |
+| Greedy, all | 0.973 | 0.978 | 0.982 |
+| Clang, all | 1.033 | 1.032 | 1.032 |
+
+The oracle tied or lost to R97 on 31, 34 and 33 blocks respectively.
+The greedy control uses the same caller-saved pool, so the 1.9–2.7%
+increment over greedy is a better indication of the value of searching
+multiple plans than the full comparison against R97. It does not
+isolate allocation from scheduling or folding.
+
+### Production speed and R99
+
+The oracle is outside the production compiler. Repeating the R96
+nine-pair protocol against R91 gave wall ratios of 0.995 and 1.017
+(x86-64 SQLite and Zstd), 0.992 and 1.002 (AArch64), 0.972 and 0.985
+(RV64). The geometric means were 0.994 wall and 0.999 CPU.
+
+For R99, measure regions with several live outputs at their original
+control-flow boundaries. Extra outputs alone excluded 15,339 blocks.
+Keep physical register assignments fixed at entry and exit, and
+compare candidate substitutions in the calling program. This would
+test whether avoiding copies across joins pays off once wrapper
+saves, restores and synthetic calls are gone. The current experiment
+does not justify a production joint selector or show that R97 is at
+its optimization ceiling.
