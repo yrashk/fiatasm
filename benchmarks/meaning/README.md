@@ -5111,3 +5111,61 @@ pairs, median SQLite compilation took 670 ms with `--no-representations`
 and 708 ms enabled. An earlier series gave 623 and 702 ms. The observed
 compile-time regression merits follow-up. Disabled objects matched R82
 byte for byte.
+
+## R83.1 unoptimized bitcode
+
+Do earlier rules fire frequently before optimization? We held the R83
+backend and all generated tables fixed at `b1532d8`. The following
+command needs a matching Clang, llvm-dis, opt, LLD and llvm-object,
+plus GNU size and static x86-64 Linux libraries.
+
+```sh
+python3 benchmarks/meaning/unoptimized.py /path/to/sqlite /path/to/zlib
+```
+
+We used LLVM 23, the SQLite 3.46.1 amalgamation and the eleven zlib
+1.3.1 library sources from the codec benchmark. We compiled the drivers
+with Clang and excluded them from the counts. For each library we ran
+the same bitcode with both passes off, R81 alone and both on. In the
+last mode R82 runs before R81. We retained the R83 operand selector
+throughout. Raw `-O0` keeps `optnone`. The promoted variant disables
+that attribute and runs only `opt -passes=mem2reg`. The `-O2` control
+uses no profile. All three profiles disable both vectorizers.
+
+| Library | Profile | R81 cuts | R82 cuts | Text off | Text both | R83 pairs |
+|---|---|---:|---:|---:|---:|---:|
+| SQLite | O0 | 0 | 14 | 1,235,623 | 1,235,559 | 2,082 |
+| SQLite | promoted | 0 | 14 | 875,516 | 875,420 | 2,079 |
+| SQLite | O2 | 0 | 0 | 1,361,139 | 1,361,139 | 4,410 |
+| zlib | O0 | 0 | 6 | 92,238 | 92,206 | 242 |
+| zlib | promoted | 0 | 9 | 63,946 | 63,898 | 242 |
+| zlib | O2 | 0 | 0 | 83,136 | 83,136 | 287 |
+
+Each R82 cut removed one operation. None used a conditional guard.
+The 58 rules are alternatives, and the counts are static applications.
+Repeated applications of one rule count separately. R81 alone produced
+the same text sizes as the disabled control. R83 pair counts include
+comparisons that already had an efficient lowering.
+
+All 18 executable outputs matched the corresponding Clang O2 control
+byte for byte on the SQLite harness and upstream zlib example. The
+script compares stdout and checks exit status. This gives no runtime
+comparison or whole-program equivalence proof.
+
+As a diagnostic, the script reads the six operator names from the
+generated grammar and counts Clang SSA expressions whose direct child
+is another such operator of the same width. This textual census runs
+before Fiat lowering and ignores uses, guards, profitability and block
+boundaries. It assumes ordinary unquoted Clang SSA names.
+
+| Nested roots (i32 / i64) | Raw O0 | Promoted | O2 |
+|---|---:|---:|---:|
+| SQLite | 684 / 230 | 1,046 / 278 | 1,427 / 388 |
+| zlib | 100 / 76 | 156 / 174 | 180 / 216 |
+
+The heavy-use hypothesis failed. Stack promotion exposed more nested
+i64 expressions but added only three cuts. Even O2 has hundreds of
+nested i64 roots. Root count alone does not explain the absence of
+profitable matches. Both grammars currently exclude i32. A separate
+width experiment would need fresh proofs before measuring how many of
+those expressions can actually shrink.

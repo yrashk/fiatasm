@@ -1838,6 +1838,10 @@ shifts, division and floating point remain outside this grammar. Use
 `--no-grammar` disables both R81 and R82. See the
 [tests and results](../benchmarks/meaning/README.md#r82-parameter-relationships).
 
+The [unoptimized bitcode experiment](../benchmarks/meaning/README.md#r831-unoptimized-bitcode)
+compares raw Clang output, stack promotion alone and optimized bitcode
+while keeping the machine selector fixed.
+
 ## Discover machine operand representations
 
 R83 asks which physical inputs can feed a flag-producing instruction

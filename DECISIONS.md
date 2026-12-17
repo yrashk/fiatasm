@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Measure grammar use before optimization](benchmarks/meaning/README.md#r831-unoptimized-bitcode) (#150). Report raw O0, promotion only and O2 separately. Keep the rule tables fixed and compare executed results against Clang. Width counts describe available expressions and cannot predict which ones have a cheaper equivalent.
+
 - 2026-12-16. [Separate register contracts from logical widths](docs/LLVM.md#discover-machine-operand-representations) (#150). A wider register comparison can save a prefix when high bits are known. Require a separate proof for raw slices and exact access width for memory. Revisit the four input contracts when selection can expose additional known bits.
 
 - 2026-12-16. [Compose proved parameter rules](docs/LLVM.md#discover-parameter-relationships-across-a-graph) (#150). Keep one pending literal per subtree so a table over local operations handles a variable number of inputs. Require a universal implication for conditional rewrites. The sampled guard grid can miss identities. Extend it only with independent tests of the added coverage.

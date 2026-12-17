@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R83.1 unoptimized bitcode](benchmarks/meaning/README.md#r831-unoptimized-bitcode)
+(#150) measures the frozen R81 and R82 passes separately. Raw x64
+SQLite and zlib used 20 parameter cuts in total. Neither optimized
+library used either pass in this experiment.
+
 [R83 machine operands](docs/LLVM.md#discover-machine-operand-representations)
 (#150) derives 160 x64 comparison choices over registers, slices
 and memory. The [checks](benchmarks/meaning/README.md#r83-machine-operands)

@@ -1,0 +1,108 @@
+"""Measure frozen R81 and R82 on raw, promoted and optimized x64 bitcode."""
+
+import argparse
+from collections import Counter
+import hashlib
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+
+MODES = {"off": ["--no-grammar"], "R81": ["--no-parameters"], "both": []}
+COUNTS = ("IR instructions", "grammar cuts", "grammar removals", "parameter cuts",
+          "parameter removals", "parameter guards", "operand pairs")
+CC = ["clang", "--target=x86_64-linux-gnu", "-static", "-fno-pic"]
+
+
+def frontend(source, profile, flags, path):
+    options = ["-O2" if profile == "O2" else "-O0"]
+    if profile == "promoted":
+        options += ["-Xclang", "-disable-O0-optnone"]
+    sp.run([*CC, *options, *flags, "-fno-vectorize", "-fno-slp-vectorize",
+            "-emit-llvm", "-c", source, "-o", path], check=True)
+    if profile == "promoted":
+        sp.run(["opt", "-passes=mem2reg", path, "-o", path], check=True)
+
+
+def census(paths):
+    """Count scalar roots with a same-width grammar child before Fiat rewriting.
+
+    This is a shape count. Uses, costs and literal guards can still veto a cut.
+    Clang emits ordinary unquoted SSA names for these inputs.
+    """
+    table = Path("tools/llvm_grammar.h").read_text()
+    ops = "|".join(s.lower() for s in re.findall(r"case Instruction::(\w+):", table))
+    assert ops
+    pattern = re.compile(rf"^  (%[-\w.$]+) = (?:{ops}) (?:\w+ )*i(32|64) ([^,]+), ([^,]+)")
+    totals = Counter()
+    for path in paths:
+        text = sp.check_output(["llvm-dis", path, "-o", "-"], text=True)
+        for body in text.split("\ndefine ")[1:]:
+            nodes = {}
+            for line in body.split("\n}", 1)[0].splitlines():
+                if match := pattern.match(line):
+                    name, width, lhs, rhs = match.groups()
+                    nodes[name] = (width, lhs, rhs)
+            for width, lhs, rhs in nodes.values():
+                if any(arg in nodes and nodes[arg][0] == width for arg in (lhs, rhs)):
+                    totals[width] += 1
+    return totals["32"], totals["64"]
+
+
+def collect(paths, mode):
+    objects, counts = [], Counter()
+    for path in paths:
+        obj = path.with_suffix("." + mode + ".o")
+        log = sp.run(["build/llvm-object", *MODES[mode], "tools/llvm_covers.json", path, obj],
+                     text=True, capture_output=True, check=True).stderr
+        for key in COUNTS:
+            [value] = re.findall(r"(\d+) " + key + r"\b", log)
+            counts[key] += int(value)
+        objects.append(obj)
+    sizes = sp.check_output(["size", *objects], text=True).splitlines()[1:]
+    return objects, [counts[key] for key in COUNTS] + [sum(int(s.split()[0]) for s in sizes)]
+
+
+def execute(root, driver, objects):
+    exe = root / "check"
+    sp.run([*CC, "-O2", "-fuse-ld=lld", *driver, *objects, "-o", exe], check=True)
+    return sp.check_output([exe], timeout=90, cwd=root)
+
+
+def experiment(root, name, sources, flags, driver):
+    for profile in ("O2", "O0", "promoted"):
+        paths = []
+        for source in sources:
+            path = root / (source.stem + ".bc")
+            frontend(source, profile, flags, path)
+            paths.append(path)
+        widths = census(paths)
+        if profile == "O2":
+            expected = execute(root, driver, paths)
+        for mode in MODES:
+            objects, stats = collect(paths, mode)
+            data = execute(root, driver, objects)
+            if data != expected:
+                raise RuntimeError(f"{name} {profile} {mode} output differs from Clang")
+            print(name, profile, mode, *widths, *stats, hashlib.sha256(data).hexdigest(), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sqlite", type=Path)
+    parser.add_argument("zlib", type=Path)
+    args = parser.parse_args()
+    print("workload profile mode nested32 nested64", *[key.replace(" ", "_") for key in COUNTS], "text sha256")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        experiment(root, "SQLite", [args.sqlite / "sqlite3.c"],
+                   ["-Xclang", "-mlong-double-64", "-ffp-contract=off",
+                    "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION"],
+                   ["-I", args.sqlite, "benchmarks/meaning/sqlite.c"])
+        files = "adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil"
+        experiment(root, "zlib", [args.zlib / (name + ".c") for name in files.split()],
+                   ["-I", args.zlib], ["-I", args.zlib, "-DZ_SOLO", args.zlib / "test/example.c"])
+
+
+if __name__ == "__main__":
+    main()
