@@ -3031,6 +3031,49 @@ contiguous upper field and uses a greedy shift choice. It does not
 guarantee a shortest sequence. See the
 [R105 corpus and timings](../benchmarks/meaning/README.md#r105-variable-shifts-and-wider-seeds).
 
+## Infer inverse circuits from forward meanings
+
+R106 (#150) replaces the list of inverse operators in R104.
+The offline generator builds productions of the form
+`target = direct(prefix(parent), immediate)`. The prefix contains
+one or two fixed in-place operations. Their parameters range from
+0 through 63. The direct forms come from the existing meaning and
+cost checks. No benchmark or LLVM-generated machine code enters
+this search.
+
+The immediate has the signed width w established by the encoder.
+The parent gets the remaining 64 − w signed bits. The generator
+asks Z3 whether the prefix ignores the discarded input bits and
+whether two distinct legal parents can collide. It also checks
+that a direct operation with immediate zero preserves its input.
+This permits the emitter to omit that operation.
+
+For each surviving pair, solve for both inputs at output zero and
+each of the 64 single-bit outputs. For each input, the model at zero
+gives a constant. XORing each other model with that constant gives
+the output mask controlled by one bit. These masks describe a
+candidate bit-affine circuit. If the parent circuit fails, retry it
+after applying an available binary register operation to the target
+and the inferred immediate, trying both argument orders. This lets
+the circuit handle some carries.
+
+A candidate must reproduce every output and obey both input bounds.
+The generator checks the negation with Z3. Only UNSAT passes.
+It also proves a decreasing sequence of signed widths leading to a
+legal seed within the fixed buffer. A separate search tries to replace
+the inferred circuits with a field extraction and a cheaper register
+expression. These replacements require equivalence proofs. R105's
+variable-shift path still requires its own seed and progress checks.
+
+Search visits at most 4,096 prefixes. The ranking uses worst-case
+target cost and micro-ops, then the length of the generated host
+expressions. A cheaper prefix can replace an earlier one with the
+same simplified effect. The search still assumes one register, a
+signed partition, a bounded prefix and a final immediate. Circuits
+outside the available expression family can go undiscovered.
+
+See [R106 results](../benchmarks/meaning/README.md#r106-inverse-discovery).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

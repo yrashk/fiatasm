@@ -6906,3 +6906,64 @@ medians. Each ratio is the median of the paired ratios.
 These are verified-IR lowering times. Parsing, verification, offline
 discovery and application runtime are outside the measurement.
 The leaf execution suite passed on LLVM 18 and 23.
+
+## R106 inverse discovery
+
+R105 knew three inverse expressions and always extracted a signed
+low digit. R106 [solves for both inputs](../../docs/LLVM.md#infer-inverse-circuits-from-forward-meanings)
+from the forward effects. It fits circuits from 65 SMT models, checks
+all inputs symbolically and proves a bound on the number of iterations.
+The generator was frozen before measuring the R105 corpus. Its SHA-256
+was `17c602b8b7c34188fd0e1c797355d6594ea0c5dd01080605cc776ba36223bf86`.
+
+| Target | Prefixes visited | Pairs sent to inversion | Proved productions |
+|---|---:|---:|---:|
+| eBPF | 448 | 4 | 2 |
+| RV64 | 960 | 3 | 2 |
+
+Both libraries yielded a shift followed by XOR and a shift followed
+by addition. The initial bit-affine fit failed on carries. Applying
+the register subtraction meaning before the fitted circuit gave
+a valid predecessor for addition. At equal target cost the shorter
+host expression won. RV64 used XOR. On eBPF the two-slot literal
+still cost less than either expansion.
+
+### Checks beyond the two selected recipes
+
+- With only shifts by five and six available, the generator composed
+  two shifts by six. Adding an expensive shift by twelve exposed a
+  deduplication bug. Retaining the cheapest equivalent prefix fixed it.
+- Rotating the forward transfer by seven and 58 bits tested contiguous
+  and wrapped fields. The solver recovered both immediate mappings.
+- A transfer changed only at digit three agreed with all 65 probes.
+  The universal check rejected the fitted inverse.
+- In a separate restricted RV64 run, the only prefix atom was a shift
+  by six and the only ending was addition. The generator could use
+  register addition and subtraction in the inverse. Replacing the
+  generated wide routine with that result passed all 384 QEMU cases.
+  It used 20,860 bytes. This restriction tests the generic circuit
+  emitter and is absent from the normal build.
+
+Run `make llvm-leaf-check` for the inverse and execution tests. Save
+the R105 binaries and follow the [R105 comparison](#r105-variable-shifts-and-wider-seeds)
+with that directory as the baseline.
+
+### Results
+
+The LLVM 23 compiler executables matched the saved R105 binaries
+byte for byte on both targets. All 384 RV64 functions passed under
+QEMU. They still used 10,568 bytes against 10,396 for pool-free LLVM,
+with 341 ties and 43 larger functions. The execution suites passed
+with LLVM 18 and 23.
+
+| Conditional store trial | eBPF ns, R105 → R106 | Paired ratio | RV64 ns, R105 → R106 | Paired ratio |
+|---|---:|---:|---:|---:|
+| 1 | 518 → 520 | 1.018 | 586 → 557 | 0.960 |
+| 2 | 524 → 529 | 1.004 | 572 → 578 | 0.986 |
+| 3 | 552 → 535 | 0.963 | 564 → 566 | 1.007 |
+
+Each trial alternates 11 pairs after warmup. The R104 wide literal
+took 34 ns on eBPF and 46 ns on RV64. Timings cover verified IR
+through checked bytes. The identical binaries make this a measure
+of timing noise. Discovery runs offline. There was no application
+runtime measurement or code-size improvement this round.

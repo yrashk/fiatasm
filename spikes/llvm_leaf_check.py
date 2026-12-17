@@ -13,6 +13,49 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from property_vm import bpf_step, MASK
 
 
+def inverse_check():
+    """Require a new prefix, an unseen field location and proof beyond probes."""
+    import z3
+    from llvm_leaf import bounded, dag, effect, inverse, productions, prove, signed_field
+
+    lib = dag.means.Lib("lib/rv64.fi")
+    x, y = dag.X, dag.Y
+    # Withhold the single full-width step from the available library.
+    atoms = [((1, 1), k, effect(lib, f"slli x10, x10, {k}", 10, 11, 4, 10))
+             for k in (5, 6)]
+    combine = effect(lib, "xor x10, x10, x11", 10, 11, 4, 10)
+    endings = [((1, 1), 0, combine)]
+    assert not productions(atoms, endings, 12, (1, 1), [], budget=2)[0]
+    choices, _, _ = productions(atoms, endings, 12, (1, 1), [])
+    assert [c[0][1] for c in choices] == [(6, 6)]
+    # A single expensive step must lose to the cheaper two-step production.
+    atoms.append(((3, 3), 12, x << 12))
+    choices, _, _ = productions(atoms, endings, 12, (1, 1), [])
+    assert choices[0][0][1] == (6, 6)
+
+    # The initial affine fit fails on carry propagation. Let the
+    # generator use the two register meanings in either order.
+    plus = effect(lib, "add x10, x10, x11", 10, 11, 4, 10)
+    minus = effect(lib, "sub x10, x10, x11", 10, 11, 4, 10)
+    assert inverse(x << 12, plus, 12) is None
+    ops = [((1, 1), "+", plus), ((1, 1), "-", minus)]
+    parent, _, _, _ = inverse(x << 12, plus, 12, ops)
+    assert bounded(parent, 12, 5)
+    assert not bounded(parent, 12, 4)
+
+    # Move the immediate across the word boundary. The inverse has to
+    # recover a noncontiguous field, even with the same operand widths.
+    for offset in (7, 58):
+        _, _, digit, _ = inverse(z3.RotateLeft(x << 12, offset),
+                                 x ^ z3.RotateLeft(y, offset), 12)
+        assert prove(digit != signed_field(z3.RotateRight(x, offset), 12))
+    # This transfer agrees with XOR on every training preimage but
+    # fails on digit 3. A sample-only recognizer would accept it.
+    changed = z3.If(y == 3, y ^ 4, y)
+    assert inverse(x << 12, x ^ changed, 12) is None
+    print("inverse checks: composed prefix, cost ordering, rotated fields, false fit rejected")
+
+
 def field_check():
     """A split field and PC bias must survive. Missing or coupled rows must fail."""
     from llvm_leaf import fields
@@ -333,6 +376,7 @@ def immediates(root):
 
 def main(root):
     immediates(root)
+    inverse_check()
     field_check()
     paths(root)
     rng = random.Random(100)

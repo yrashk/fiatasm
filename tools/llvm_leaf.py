@@ -208,69 +208,214 @@ def fields(rows):
     return fixed, parts
 
 
-def reductions(x, bits):
-    """Small target-independent grammar for peeling a signed low field."""
-    digit = z3.SignExt(64-bits, z3.Extract(bits-1, 0, x))
-    for op, rest in (("^", x ^ digit), ("-", x - digit), ("+", x + digit)):
-        yield op, digit, rest >> bits
+def signed_field(v, bits):
+    return z3.SignExt(64-bits, z3.Extract(bits-1, 0, v))
+
+
+def learn_map(outputs):
+    """Fit a bit-affine circuit to zero and the 64 basis vectors.
+
+    A fit is only a conjecture. The caller has to prove the composition.
+    """
+    x = dag.X
+    terms = [z3.BitVecVal(outputs[0], 64)]
+    code = [hex(outputs[0]) + "ULL"]
+    for i, value in enumerate(outputs[1:]):
+        mask = value ^ outputs[0]
+        if mask:
+            terms.append(-z3.ZeroExt(63, z3.Extract(i, i, x)) & mask)
+            code.append(f"(-((x >> {i}) & 1ULL) & {mask:#x}ULL)")
+    expr = terms[0]
+    for t in terms[1:]:
+        expr = expr ^ t
+    return z3.simplify(expr), "(" + " ^ ".join(code) + ")"
+
+
+def inverse(unary, combine, width, operators=()):
+    """Solve the joint preimage for a fixed operation and a direct form."""
+    x, y = dag.X, dag.Y
+    forward = z3.substitute(combine, (x, unary))
+    solver = z3.SolverFor("QF_BV")
+    solver.set(rlimit=250000)
+    solver.add(x == signed_field(x, 64-width), y == signed_field(y, width))
+    samples = []
+    for value in [0] + [1 << i for i in range(64)]:
+        if solver.check(forward == value) != z3.sat:
+            return
+        m = solver.model()
+        samples.append(tuple(m.eval(v, model_completion=True).as_long() for v in (x, y)))
+    (parent, parent_code), (digit, digit_code) = map(learn_map, zip(*samples))
+    # The two compact inputs together have exactly 64 free bits. A
+    # right inverse proves surjectivity and hence uniqueness here.
+    def valid(q):
+        wrong = z3.Or(q != signed_field(q, 64-width),
+                      digit != signed_field(digit, width),
+                      z3.substitute(forward, (x, q), (y, digit)) != x)
+        return prove(wrong, limit=1000000)
+
+    if not valid(parent):
+        # Carries can invalidate a linear fit. Search a change of input
+        # using each available register operation, then retry the circuit.
+        for term, code in expressions(digit, operators):
+            candidate = z3.substitute(parent, (x, term))
+            if valid(candidate):
+                parent = candidate
+                parent_code = re.sub(r"\bx\b", f"({code})", parent_code)
+                break
+        else:
+            return
+    # Compact wiring only when it denotes the same function.
+    for start in range(65-width):
+        if prove(digit != signed_field(z3.LShR(x, start), width)):
+            digit = signed_field(z3.LShR(x, start), width)
+            digit_code = f"uint64_t(int64_t(x << {64-width-start}) >> {64-width})"
+            break
+    return parent, parent_code, digit, digit_code
+
+
+def expressions(digit, operators):
+    for price, token, expr in sorted(operators, key=lambda item: item[:2]):
+        for left, right, code in ((dag.X, digit, f"x {token} digit"),
+                                  (digit, dag.X, f"digit {token} x")):
+            result = z3.substitute(expr, (dag.X, left), (dag.Y, right))
+            yield result, code
+
+
+def compact_residual(unary, parent, digit, operators):
+    """Superoptimize the inferred circuit using available register meanings."""
+    residual = z3.simplify(z3.substitute(unary, (dag.X, parent)))
+    for result, code in expressions(digit, operators):
+        if prove(result != residual):
+            return result, code
+
+
+def bounded(parent, width, count):
+    """Infer a signed range chain, allowing intermediate carry bits."""
+    x = dag.X
+    n = 64
+    for _ in range(count):
+        for smaller in range(max(1, n-width), n):
+            if prove(z3.And(x == signed_field(x, n),
+                            parent != signed_field(parent, smaller))):
+                n = smaller
+                break
+        else:
+            return False
+        if n <= width:
+            return True
+    return False
+
+
+def productions(atoms, endings, width, seed, operators, budget=4096):
+    """Cost-order one- and two-operation prefixes, followed by a parameter.
+
+    An atom holds (cost, concrete binding, transfer). Endings hold
+    (cost, direct form index, transfer). Bound offline work by prefix count.
+    """
+    x, y = dag.X, dag.Y
+    count = (64-1)//width
+    choices = []
+    tested = visited = 0
+    best = None
+    minimum = min(price for price, _, _ in endings)
+    seen = {}
+    ordered = sorted(atoms, key=lambda a: a[:2])
+    for length in (1, 2):
+        for prefix in itertools.product(ordered, repeat=length):
+            price = tuple(map(sum, zip(*(atom[0] for atom in prefix))))
+            bound = tuple(a+count*(b+c) for a,b,c in zip(seed, price, minimum))
+            if best is not None and bound > best:
+                if all(atom[0] == ordered[0][0] for atom in prefix):
+                    break
+                continue
+            if visited >= budget:
+                break
+            visited += 1
+            unary = x
+            for _, _, term in prefix:
+                unary = z3.simplify(z3.substitute(term, (x, unary)))
+            if unary in seen and seen[unary] <= price:
+                continue
+            seen[unary] = price
+            if not prove(unary != z3.substitute(unary, (x, signed_field(x, 64-width)))):
+                continue
+            collision = z3.And(x != y, x == signed_field(x, 64-width),
+                               y == signed_field(y, 64-width),
+                               unary == z3.substitute(unary, (x, y)))
+            if not prove(collision):
+                continue
+            for cost_pair, index, combine in endings:
+                if not prove(z3.substitute(combine, (y, z3.BitVecVal(0, 64))) != x):
+                    continue
+                tested += 1
+                result = inverse(unary, combine, width, operators)
+                if not result:
+                    continue
+                parent, parent_code, digit, digit_code = result
+                if not bounded(parent, width, count):
+                    continue
+                compact = compact_residual(unary, parent, digit, operators)
+                score = tuple(a+count*(b+c) for a,b,c in zip(seed, price, cost_pair))
+                bindings = tuple(atom[1] for atom in prefix)
+                choices.append(((score, bindings, index), unary, parent_code,
+                                digit, digit_code, count, compact))
+                best = score if best is None else min(best, score)
+    # Equal target costs prefer the smaller host circuit.
+    return sorted(choices, key=lambda c: (c[0][0], len(c[2])+len(c[4]), c[0])), visited, tested
 
 
 def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
-    """Find a one-register expansion and prove the inverse for all i64s."""
-    x, y = dag.X, dag.Y
-    choices = []
+    """Infer lossless one-register productions from bound instruction effects."""
+    atoms = []
+    operators = []
+    # Host code printer for total wrapping IR primitives. No inverse pairs.
+    for pattern, stmt, rank, body in pool:
+        if "{k}" in pattern or len(body) != 1 or body[0][0] != "wreg":
+            continue
+        expr = body[0][-1]
+        if expr[0] != "bin" or expr[1] not in ("+", "-", "*", "^", "|", "&"):
+            continue
+        left = numbers[2] if "{a}" in pattern else numbers[0]
+        if expr[2:] != (("reg", *reg(left)), ("reg", *reg(numbers[1]))):
+            continue
+        operators.append((rank[0], expr[1], effect(lib, stmt, *numbers[:2], size, left)))
+
     for pattern, _, rank, body in pool:
         if ("{k}" not in pattern or "[" in pattern or len(body) != 1 or
                 body[0][0] != "wreg" or body[0][-1][0] != "bin"):
             continue
-        # Enumerate fixed in-place operations. The meaning on one
-        # identifies a possible bit position. Check the entire function.
-        for k in range(1, width+1):
+        # Search the six-bit parameter space. A producer must forget the
+        # discarded input bits and preserve every retained bit.
+        for k in range(64):
             line = pattern.format(d=regs[0], s=regs[0], k=k)
             try:
                 unary = effect(lib, line, numbers[0], numbers[1], size, numbers[0])
             except (ValueError, KeyError):
                 continue
-            one = z3.simplify(z3.substitute(unary, (x, z3.BitVecVal(1, 64))))
-            if not z3.is_bv_value(one):
-                continue
-            bits = one.as_long().bit_length()-1
-            if not 1 <= bits <= width or one.as_long() != 1 << bits:
-                continue
-            if not prove(unary != x << bits):
-                continue
-            for index, name in enumerate(sorted(direct)):
-                price = direct[name][0][0]
-                combine = targets[name][1]
-                if not prove(z3.substitute(combine, (y, z3.BitVecVal(0, 64))) != x):
-                    continue
-                for op, digit, rest in reductions(x, bits):
-                    expanded = z3.substitute(unary, (x, rest))
-                    if not prove(z3.substitute(combine, (x, expanded), (y, digit)) != x):
-                        continue
-                    count = (64-width+bits-1)//bits
-                    score = tuple(a+count*(b+c) for a,b,c in zip(seed, rank[0], price))
-                    choices.append((score, count, -bits, pattern, k, index, op))
-    for score, count, neg, pattern, k, index, op in sorted(choices):
-        bits = -neg
-        # A valid inverse alone need not terminate within the buffer.
-        rest = x
-        for _ in range(count):
-            rest = next(q for symbol, _, q in reductions(rest, bits) if symbol == op)
-        if not prove(rest != z3.SignExt(64-width, z3.Extract(width-1, 0, rest))):
+            atoms.append((rank[0], (pattern, k), unary))
+    endings = [(direct[name][0][0], i, targets[name][1])
+               for i, name in enumerate(sorted(direct))]
+    choices, visited, tested = productions(atoms, endings, width, seed, operators)
+    print(arch, visited, "prefixes,", len(choices), "proved productions from", tested, "pairs",
+          file=sys.stderr)
+    for key, unary, parent_code, digit, digit_code, count, compact in choices:
+        score, bindings, index = key
+        steps = [[pattern.format(d=r, s=r, k=k) for r in regs] for pattern, k in bindings]
+        raw = encode(arch, itertools.chain.from_iterable(steps))
+        if any(len(raw.get(line, b"")) != size for lines in steps for line in lines):
             continue
-        lines = [pattern.format(d=r, s=r, k=k) for r in regs]
-        raw = encode(arch, lines)
-        if any(len(raw.get(line, b"")) != size for line in lines):
-            continue
-        words = []
-        for n, line in zip(numbers, lines):
+        words = [[int.from_bytes(raw[line], "little") for line in lines] for lines in steps]
+        for n, lines in zip(numbers, zip(*steps)):
             other = next(i for i in numbers if i != n)
-            if not prove(effect(lib, line, n, other, size, n) != x << bits):
-                raise ValueError(line)
-            words.append(int.from_bytes(raw[line], "little"))
-        print(arch, "recipe", pattern, k, sorted(direct)[index], op, score, file=sys.stderr)
-        return score, count, bits, index, op, words, pattern
+            term = dag.X
+            for line in lines:
+                term = z3.substitute(effect(lib, line, n, other, size, n), (dag.X, term))
+            if not prove(term != unary):
+                raise ValueError(lines)
+        print(arch, "recipe", bindings, sorted(direct)[index],
+              compact[1] if compact else "circuit", score, file=sys.stderr)
+        pattern = bindings[0][0] if len(bindings) == 1 else None
+        return score, count, index, words, pattern, parent_code, digit, digit_code, compact
     raise ValueError("no proved literal expansion")
 
 
@@ -363,14 +508,14 @@ def upper_field(rule, bits, size):
 
 
 def adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
-             seed, pattern, bits, index, op):
+             seed, pattern, index, digit, digit_code, compact):
     """Extend a proved digit recipe with a larger seed and longer shifts."""
-    if not bits < size*8 < 64 or bits != width:
+    bits = width
+    if not pattern or not bits < size*8 < 64 or not compact:
         return False
     x, y = dag.X, dag.Y
     combine = targets[sorted(direct)[index]][1]
-    digit = z3.SignExt(64-bits, z3.Extract(bits-1, 0, x))
-    residual = {"^": x ^ digit, "-": x - digit, "+": x + digit}[op]
+    residual, code = compact
     if not prove(z3.substitute(combine, (x, residual), (y, digit)) != x):
         return False
     # A longer arithmetic shift preserves any signed fit established
@@ -434,8 +579,8 @@ def adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
   uint64_t digits[{count}];
   unsigned shifts[{count}], n = 0;
   while (int64_t(x) < low || int64_t(x) > high) {{
-    uint64_t digit = int64_t(x << {64-bits}) >> {64-bits};
-    uint64_t rest = x {op} digit;
+    uint64_t digit = {digit_code};
+    uint64_t rest = {code};
     if (int64_t(x << {64-top}) >> {64-top} == int64_t(x)) {{
       out.push_back(word(base[d] | (rest & {mask:#x}ULL)));
       if (digit) out.push_back(direct[{index}].code(d, d, 0, digit));
@@ -462,7 +607,7 @@ def adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
 
 
 def materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, width, seed):
-    score, count, bits, index, op, words, pattern = recipe(
+    score, count, index, words, pattern, parent_code, digit, digit_code, compact = recipe(
         lib, arch, pool, direct, targets, regs, numbers, size, width, seed)
     split = split_literal(lib, arch, pool, rules, regs, numbers, size, score)
     print("static void wide(std::vector<Word>& out, unsigned d, uint64_t x) {")
@@ -472,19 +617,19 @@ def materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, w
             print(f"  constexpr uint64_t base{j}[] = {{{values}}};")
             print(f"  out.push_back(word(base{j}[d] | ((x >> {32*j}) << {size*8-32})));")
     elif not adaptive(lib, arch, rules, direct, targets, regs, numbers, size, width,
-                      seed, pattern, bits, index, op):
-        values = ", ".join(hex(w) + "ULL" for w in words)
-        print(f"""  constexpr uint64_t step[] = {{{values}}};
+                      seed, pattern, index, digit, digit_code, compact):
+        values = ", ".join("{" + ", ".join(hex(w) + "ULL" for w in row) + "}" for row in words)
+        print(f"""  constexpr uint64_t steps[][homes] = {{{values}}};
   uint64_t digits[{count}];
   unsigned n = 0;
   do {{
-    uint64_t digit = int64_t(x << {64-bits}) >> {64-bits};
+    uint64_t digit = {digit_code};
     digits[n++] = digit;
-    x = int64_t(x {op} digit) >> {bits};
+    x = {parent_code};
   }} while (int64_t(x) < low || int64_t(x) > high);
   out.push_back(literal(d, 0, 0, x));
   while (n) {{
-    out.push_back(word(step[d]));
+    for (auto &step : steps) out.push_back(word(step[d]));
     if (auto digit = digits[--n])
       out.push_back(direct[{index}].code(d, d, 0, digit));
   }}""")

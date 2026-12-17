@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Infer inverse circuits offline](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings) (#150). Fit both operands from SMT preimages, then prove reconstruction and bounded progress. A mutation that matches every probe still fails the universal check. Revisit the circuit family for nonlinear immediate mappings.
+
 - 2026-12-17. [Check wider seeds and variable shifts offline](docs/LLVM.md#use-wider-seeds-and-variable-shifts) (#150). Prove signed progress for the shortest admitted shift and verify every longer encoding. The emitter needs one trailing-zero count per saved digit. Revisit greedy selection if shorter legal shifts improve the corpus.
 
 - 2026-12-17. [Prove a bounded constant expansion offline](docs/LLVM.md#construct-wide-constants) (#150). Check both reconstruction and the maximum number of digits before generating a fixed buffer. Admit a cheaper two-slot literal after checking its fields. Revisit fixed digit widths when wider seeds or variable shifts reduce code size.

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R106 inverse discovery](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings)
+(#150) derives immediate and predecessor circuits from SMT models.
+The [tests](benchmarks/meaning/README.md#r106-inverse-discovery)
+cover composed operations, carry propagation and rotated fields.
+
 [R105 variable shifts and wider seeds](docs/LLVM.md#use-wider-seeds-and-variable-shifts)
 (#150) bounds generated RV64 constant returns at nine instructions.
 The [comparison](benchmarks/meaning/README.md#r105-variable-shifts-and-wider-seeds)
