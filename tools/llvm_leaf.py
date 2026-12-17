@@ -1,6 +1,7 @@
 """Generate checked operand and encoding families for a supplied leaf ABI."""
 
 import argparse
+import heapq
 import itertools
 import re
 import sys
@@ -231,13 +232,16 @@ def learn_map(outputs):
     return z3.simplify(expr), "(" + " ^ ".join(code) + ")"
 
 
-def inverse(unary, combine, width, operators=()):
+def inverse(unary, combine, width, operators=(), layout=None):
     """Solve the joint preimage for a fixed operation and a direct form."""
     x, y = dag.X, dag.Y
     forward = z3.substitute(combine, (x, unary))
     solver = z3.SolverFor("QF_BV")
     solver.set(rlimit=250000)
-    solver.add(x == signed_field(x, 64-width), y == signed_field(y, width))
+    mask, ps, ds = layout or ((1 << (64-width))-1, True, True)
+    def domain(a, b):
+        return z3.And(a == represent(a, mask, ps), b == represent(b, (1 << width)-1, ds))
+    solver.add(domain(x, y))
     samples = []
     for value in [0] + [1 << i for i in range(64)]:
         if solver.check(forward == value) != z3.sat:
@@ -248,8 +252,7 @@ def inverse(unary, combine, width, operators=()):
     # The two compact inputs together have exactly 64 free bits. A
     # right inverse proves surjectivity and hence uniqueness here.
     def valid(q):
-        wrong = z3.Or(q != signed_field(q, 64-width),
-                      digit != signed_field(digit, width),
+        wrong = z3.Or(z3.Not(domain(q, digit)),
                       z3.substitute(forward, (x, q), (y, digit)) != x)
         return prove(wrong, limit=1000000)
 
@@ -266,9 +269,11 @@ def inverse(unary, combine, width, operators=()):
             return
     # Compact wiring only when it denotes the same function.
     for start in range(65-width):
-        if prove(digit != signed_field(z3.LShR(x, start), width)):
-            digit = signed_field(z3.LShR(x, start), width)
-            digit_code = f"uint64_t(int64_t(x << {64-width-start}) >> {64-width})"
+        view = represent(z3.LShR(x, start), (1 << width)-1, ds)
+        if prove(digit != view):
+            digit = view
+            digit_code = (f"uint64_t(int64_t(x << {64-width-start}) >> {64-width})" if ds
+                          else f"((x >> {start}) & {(1<<width)-1:#x}ULL)")
             break
     return parent, parent_code, digit, digit_code
 
@@ -289,79 +294,157 @@ def compact_residual(unary, parent, digit, operators):
             return result, code
 
 
-def bounded(parent, width, count):
-    """Infer a signed range chain, allowing intermediate carry bits."""
+def dependencies(expr):
+    """Propose a support mask from the simplified expression's free bits."""
+    bits = [z3.BitVec(f"dep{i}", 1) for i in range(64)]
+    source = z3.Concat(*reversed(bits))
+    ids = {v.get_id(): 1 << i for i, v in enumerate(bits)}
+    todo = [z3.simplify(z3.substitute(expr, (dag.X, source)))]
+    seen = set()
+    mask = 0
+    while todo:
+        node = todo.pop()
+        key = node.get_id()
+        if key not in seen:
+            seen.add(key)
+            mask |= ids.get(key, 0)
+            todo.extend(node.children())
+    return mask
+
+
+def represent(x, mask, sign):
+    """Copy live bits, filling unused positions with zero or the top live bit."""
+    if not sign:
+        return x & mask
+    if mask & (mask+1) == 0:
+        return signed_field(x, mask.bit_length())
+    top = mask.bit_length()-1
+    fill = -z3.ZeroExt(63, z3.Extract(top, top, x))
+    return (x & mask) | (fill & ~mask)
+
+
+def partitions(unary, mask, width):
+    """Prove which parent bits matter and enumerate legal immediate views."""
+    x, y = dag.X, dag.Y
+    bits = 64-mask.bit_count()
+    if not 0 < bits <= width:
+        return
+    if not prove(unary != z3.substitute(unary, (x, x & mask))):
+        return
+    collision = z3.And(x != y, x == x & mask, y == y & mask,
+                       unary == z3.substitute(unary, (x, y)))
+    if not prove(collision):
+        return
+    for digit_sign in (True, False) if bits < width else (True,):
+        for parent_sign in (True, False):
+            yield mask, parent_sign, digit_sign
+
+
+def range_chain(parent, seed_width, limit):
+    """Infer signed or zero-filled ranges at each reduction, ending at the seed."""
     x = dag.X
+    active = z3.BoolVal(True)
     n = 64
-    for _ in range(count):
-        for smaller in range(max(1, n-width), n):
-            if prove(z3.And(x == signed_field(x, n),
-                            parent != signed_field(parent, smaller))):
-                n = smaller
-                break
-        else:
-            return False
-        if n <= width:
-            return True
-    return False
+    for depth in range(1, limit+1):
+        views = []
+        for sign in (True, False):
+            lo, hi = 1, n
+            while lo < hi:
+                mid = (lo+hi)//2
+                fixed = represent(parent, (1 << mid)-1, sign)
+                if prove(z3.And(active, parent != fixed)):
+                    hi = mid
+                else:
+                    lo = mid+1
+            if hi < n:
+                views.append((hi, not sign))
+        if not views:
+            break
+        n, zero = min(views)
+        active = x == represent(x, (1 << n)-1, not zero)
+        if n + zero <= seed_width:
+            return depth
+
+
+def bounded(parent, width, count):
+    return range_chain(parent, width, count) is not None
 
 
 def productions(atoms, endings, width, seed, operators, budget=4096):
-    """Cost-order one- and two-operation prefixes, followed by a parameter.
+    """Lazily merge sorted extensions of each accepted prefix.
 
-    An atom holds (cost, concrete binding, transfer). Endings hold
-    (cost, direct form index, transfer). Bound offline work by prefix count.
+    An edge carries a bound instruction, a transfer expression and a cost.
+    Prefixes compete with terminal partitions on a single priority queue.
+    Only one sibling per prefix is queued at a time.
     """
     x, y = dag.X, dag.Y
-    count = (64-1)//width
-    choices = []
+    ordered = sorted(atoms, key=lambda a: a[:2])
+    minimum = min(price for price, _, _ in endings)
+    choices, queue, seen = [], [], set()
+    serial = itertools.count()
     tested = visited = 0
     best = None
-    minimum = min(price for price, _, _ in endings)
-    seen = {}
-    ordered = sorted(atoms, key=lambda a: a[:2])
-    for length in (1, 2):
-        for prefix in itertools.product(ordered, repeat=length):
-            price = tuple(map(sum, zip(*(atom[0] for atom in prefix))))
-            bound = tuple(a+count*(b+c) for a,b,c in zip(seed, price, minimum))
-            if best is not None and bound > best:
-                if all(atom[0] == ordered[0][0] for atom in prefix):
-                    break
-                continue
+
+    def estimate(price, ending, count):
+        return tuple(a+count*(b+c) for a,b,c in zip(seed, price, ending))
+
+    def extend(parent, bindings, price, i):
+        if i < len(ordered):
+            total = tuple(a+b for a,b in zip(price, ordered[i][0]))
+            bound = estimate(total, minimum, 63//width)
+            heapq.heappush(queue, (bound, 1, next(serial), (parent, bindings, price, i, total)))
+
+    extend(x, (), (0, 0), 0)
+    while queue:
+        bound, expand, _, item = heapq.heappop(queue)
+        if best is not None and bound > best:
+            break
+        if expand:
             if visited >= budget:
-                break
+                continue
             visited += 1
-            unary = x
-            for _, _, term in prefix:
-                unary = z3.simplify(z3.substitute(term, (x, unary)))
-            if unary in seen and seen[unary] <= price:
+            parent, path, price, i, total = item
+            extend(parent, path, price, i+1)
+            _, binding, term = ordered[i]
+            unary = z3.simplify(z3.substitute(term, (x, parent)))
+            if unary in seen:
                 continue
-            seen[unary] = price
-            if not prove(unary != z3.substitute(unary, (x, signed_field(x, 64-width)))):
+            seen.add(unary)
+            bindings = path + (binding,)
+            mask = dependencies(unary)
+            bits = 64-mask.bit_count()
+            # Later in-place operations cannot recover a discarded bit.
+            if bits > width:
                 continue
-            collision = z3.And(x != y, x == signed_field(x, 64-width),
-                               y == signed_field(y, 64-width),
-                               unary == z3.substitute(unary, (x, y)))
-            if not prove(collision):
-                continue
+            extend(unary, bindings, total, 0)
+            if bits:
+                lower = (64-width+bits-1)//bits
+                heapq.heappush(queue, (estimate(total, minimum, lower), 0, next(serial),
+                                       (unary, bindings, total, mask)))
+            continue
+
+        unary, bindings, price, mask = item
+        bits = 64-mask.bit_count()
+        for layout in partitions(unary, mask, width):
             for cost_pair, index, combine in endings:
                 if not prove(z3.substitute(combine, (y, z3.BitVecVal(0, 64))) != x):
                     continue
                 tested += 1
-                result = inverse(unary, combine, width, operators)
+                result = inverse(unary, combine, bits, operators, layout)
                 if not result:
                     continue
                 parent, parent_code, digit, digit_code = result
-                if not bounded(parent, width, count):
+                count = range_chain(parent, width, 64-width)
+                if count is None:
                     continue
                 compact = compact_residual(unary, parent, digit, operators)
-                score = tuple(a+count*(b+c) for a,b,c in zip(seed, price, cost_pair))
-                bindings = tuple(atom[1] for atom in prefix)
-                choices.append(((score, bindings, index), unary, parent_code,
-                                digit, digit_code, count, compact))
+                score = estimate(price, cost_pair, count)
+                key = score, bindings, index
+                choices.append((key, unary, parent_code, digit, digit_code, count, compact, layout))
                 best = score if best is None else min(best, score)
-    # Equal target costs prefer the smaller host circuit.
-    return sorted(choices, key=lambda c: (c[0][0], len(c[2])+len(c[4]), c[0])), visited, tested
+    # Prefer larger partitions and compact circuits on equal target cost.
+    return sorted(choices, key=lambda c: (c[0][0], c[-1][0].bit_count(),
+                                         len(c[2])+len(c[4]), c[0])), visited, tested
 
 
 def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
@@ -396,9 +479,14 @@ def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
     endings = [(direct[name][0][0], i, targets[name][1])
                for i, name in enumerate(sorted(direct))]
     choices, visited, tested = productions(atoms, endings, width, seed, operators)
+    for key, _, _, _, _, count, _, (mask, ps, ds) in choices:
+        score, bindings, index = key
+        print(arch, "proved", mask.bit_count(), "signed" if ps else "zero",
+              64-mask.bit_count(), "signed" if ds else "zero", sorted(direct)[index],
+              "depth", count, "cost", score, file=sys.stderr)
     print(arch, visited, "prefixes,", len(choices), "proved productions from", tested, "pairs",
           file=sys.stderr)
-    for key, unary, parent_code, digit, digit_code, count, compact in choices:
+    for key, unary, parent_code, digit, digit_code, count, compact, layout in choices:
         score, bindings, index = key
         steps = [[pattern.format(d=r, s=r, k=k) for r in regs] for pattern, k in bindings]
         raw = encode(arch, itertools.chain.from_iterable(steps))
@@ -414,7 +502,11 @@ def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
                 raise ValueError(lines)
         print(arch, "recipe", bindings, sorted(direct)[index],
               compact[1] if compact else "circuit", score, file=sys.stderr)
-        pattern = bindings[0][0] if len(bindings) == 1 else None
+        mask, ps, ds = layout
+        bits = 64-mask.bit_count()
+        print(arch, "parent", hex(mask), "signed" if ps else "zero",
+              "digit", bits, "signed" if ds else "zero", "depth", count, file=sys.stderr)
+        pattern = bindings[0][0] if len(bindings) == 1 and bits == width else None
         return score, count, index, words, pattern, parent_code, digit, digit_code, compact
     raise ValueError("no proved literal expansion")
 

@@ -6967,3 +6967,64 @@ took 34 ns on eBPF and 46 ns on RV64. Timings cover verified IR
 through checked bytes. The identical binaries make this a measure
 of timing noise. Discovery runs offline. There was no application
 runtime measurement or code-size improvement this round.
+
+## R107 operand partitions and prefix depth
+
+R106 always assigned the entire immediate width to one operand
+and the remaining low bits to a signed parent. R107 [infers the
+partition](../../docs/LLVM.md#discover-operand-partitions-and-prefix-depth)
+from each prefix's dependencies. The generator was frozen before
+running the restricted libraries and measuring the corpus.
+Its SHA-256 was
+`b5f05ec9d2b1f760d2704ee24da5590bb2a5168b77c787710cd730379aa686c7`.
+
+| Target | Prefixes visited | Layout and ending pairs tried | Proved R106 | Proved R107 |
+|---|---:|---:|---:|---:|
+| eBPF | 448 | 8 | 2 | 3 |
+| RV64 | 960 | 18 | 2 | 12 |
+
+These counts distinguish representations of the same instruction
+sequence. On RV64 three proofs used 52 parent bits and a signed
+12-bit digit. Nine used 53 parent bits and an 11-bit digit. A
+zero-filled digit made OR a valid ending. The full-width XOR
+construction still won the tie break. eBPF kept its two-slot load.
+
+### Restricted libraries
+
+In separate experiments we kept the RV64 literal, direct forms
+and register add, subtract and XOR meanings. We restricted prefix
+atoms to a single bound `slli` and regenerated the wide routine.
+The tests set no operand partition or prefix length. Both restricted
+emitters passed all 384 return values under QEMU.
+
+| Available shift | Prefix length | Parent | Digit | Ending | Maximum reductions | Corpus bytes |
+|---|---:|---|---|---|---:|---:|
+| 2 | 6 | signed 52 | signed 12 | XOR | 5 | 45,868 |
+| 3 | 3 | unsigned 55 | unsigned 9 | add | 6 | 33,724 |
+
+The restrictions exercise discovery and generic circuit emission.
+The unrestricted compiler uses neither restricted sequence.
+`make llvm-leaf-check` covers the variable depths, an interior
+hole in a synthetic parent's bit mask, and rejection when a prefix
+loses more bits than the available immediate can supply.
+
+### Normal build
+
+Both LLVM 23 compiler executables matched R106 byte for byte.
+The [R105 comparison](#r105-variable-shifts-and-wider-seeds)
+with the saved R106 binaries again gave 10,568 RV64 bytes against
+10,396 for pool-free LLVM. All 384 functions executed correctly,
+with 341 size ties and 43 larger functions. The standard execution
+and discovery checks passed with LLVM 18 and 23.
+
+| Conditional store trial | eBPF ns, R106 → R107 | Paired ratio | RV64 ns, R106 → R107 | Paired ratio |
+|---|---:|---:|---:|---:|
+| 1 | 522 → 537 | 1.043 | 566 → 563 | 0.993 |
+| 2 | 530 → 535 | 1.022 | 563 → 562 | 1.020 |
+| 3 | 539 → 528 | 0.963 | 560 → 565 | 1.005 |
+
+Each trial alternated 11 pairs after warmup. The R104 wide literal
+took 33 ns on eBPF and 46 ns on RV64. These measurements cover
+verified IR to checked bytes. The differences between identical
+executables reflect timing noise. The expanded search runs offline.
+This round showed no code-size gain and did not time applications.

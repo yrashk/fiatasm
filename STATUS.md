@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R107 operand partitions and prefix depth](docs/LLVM.md#discover-operand-partitions-and-prefix-depth)
+(#150) derives live bit masks, signed or unsigned ranges and variable
+prefix lengths. The [measurements](benchmarks/meaning/README.md#r107-operand-partitions-and-prefix-depth)
+include two restricted RV64 runs.
+
 [R106 inverse discovery](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings)
 (#150) derives immediate and predecessor circuits from SMT models.
 The [tests](benchmarks/meaning/README.md#r106-inverse-discovery)

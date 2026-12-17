@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Search partitions by semantic dependencies](docs/LLVM.md#discover-operand-partitions-and-prefix-depth) (#150). Treat the immediate guard as a capacity. Prove which parent bits survive each prefix and whether the inverse reaches a legal seed. Bound search by visited prefixes. Revisit if the single-register grammar misses cheaper multi-register constructions.
+
 - 2026-12-17. [Infer inverse circuits offline](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings) (#150). Fit both operands from SMT preimages, then prove reconstruction and bounded progress. A mutation that matches every probe still fails the universal check. Revisit the circuit family for nonlinear immediate mappings.
 
 - 2026-12-17. [Check wider seeds and variable shifts offline](docs/LLVM.md#use-wider-seeds-and-variable-shifts) (#150). Prove signed progress for the shortest admitted shift and verify every longer encoding. The emitter needs one trailing-zero count per saved digit. Revisit greedy selection if shorter legal shifts improve the corpus.

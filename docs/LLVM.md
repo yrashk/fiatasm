@@ -3074,6 +3074,43 @@ outside the available expression family can go undiscovered.
 
 See [R106 results](../benchmarks/meaning/README.md#r106-inverse-discovery).
 
+## Discover operand partitions and prefix depth
+
+R107 (#150) asks which bits of a parent value reach the result of
+an instruction sequence. The generator gives each input bit a
+distinct symbol, simplifies the bound expression and collects the
+symbols that remain. The resulting mask is a hypothesis. Z3 must
+prove both that clearing bits outside it leaves the result unchanged
+and that two different assignments inside it cannot collide.
+
+If the prefix preserves p independent bits, the recursive production
+needs another 64 − p bits to cover all outputs. The generator checks
+that this many bits fit the direct instruction's guard. It tries
+filling unused parent positions with zero or the highest live bit.
+A narrow immediate can also use either fill. At the full signed
+encoding width, only sign extension is legal. R106's inverse check
+still has to recover both operands for every target value.
+
+The generator now proves a sequence of ranges for the parent. At
+each reduction it tries signed and unsigned bounds, searching for
+the smallest width that Z3 can establish. Each step must decrease
+the width. The final range must fit the literal instruction. A
+zero-filled value may need one more bit to fit that signed field.
+The number of reductions sets the buffer size and worst-case cost.
+
+A priority queue merges prefix extensions with candidate partitions.
+It keeps one pending sibling per expanded prefix. The cost bound uses
+the cheapest ending and the minimum number of digits needed to cover
+the bits beyond the seed. Equal-cost choices prefer wider digits and
+then shorter host expressions. The 4,096-prefix budget limits work
+independently of sequence length. The emitter only sees the winner.
+
+The search still assumes one register and a final immediate operation.
+It can miss equivalent masks that simplification leaves hidden, useful
+representations outside the two fill choices and sequences that need
+a nondecreasing intermediate range. See the
+[R107 tests and measurements](../benchmarks/meaning/README.md#r107-operand-partitions-and-prefix-depth).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -25,13 +25,32 @@ def inverse_check():
              for k in (5, 6)]
     combine = effect(lib, "xor x10, x10, x11", 10, 11, 4, 10)
     endings = [((1, 1), 0, combine)]
-    assert not productions(atoms, endings, 12, (1, 1), [], budget=2)[0]
+    limited, visited, _ = productions(atoms, endings, 12, (1, 1), [], budget=2)
+    assert visited == 2 and all(len(c[0][1]) == 1 for c in limited)
     choices, _, _ = productions(atoms, endings, 12, (1, 1), [])
-    assert [c[0][1] for c in choices] == [(6, 6)]
+    assert choices[0][0][1] == (6, 6)
+    assert any(c[-1] == ((1 << 53)-1, False, False) for c in choices)
     # A single expensive step must lose to the cheaper two-step production.
     atoms.append(((3, 3), 12, x << 12))
     choices, _, _ = productions(atoms, endings, 12, (1, 1), [])
     assert choices[0][0][1] == (6, 6)
+
+    # A 12-bit legal field need not be filled, nor appear after a
+    # fixed number of instructions. Use only one available shift.
+    for k, length, bits, depth in [(2, 6, 12, 5), (3, 3, 9, 6), (8, 1, 8, 7)]:
+        term = effect(lib, f"slli x10, x10, {k}", 10, 11, 4, 10)
+        choices, _, _ = productions([((1, 1), k, term)], endings, 12, (1, 1), [])
+        best = choices[0]
+        assert best[0][1] == (k,)*length and best[5] == depth
+        assert best[-1][0].bit_count() == 64-bits
+
+    # This synthetic producer drops an interior bit. Requiring a low
+    # contiguous parent or a full 12-bit immediate would miss it.
+    hi = (1 << 57)-(1 << 11)
+    scattered = ((x & 1023) << 8) | ((x & hi) << 7)
+    choices, _, _ = productions([((1, 1), 0, scattered)], endings, 12, (1, 1), [])
+    assert choices[0][-1] == (hi | 1023, False, False)
+    assert not productions([((1, 1), 0, x << 13)], endings, 12, (1, 1), [])[0]
 
     # The initial affine fit fails on carry propagation. Let the
     # generator use the two register meanings in either order.
