@@ -129,6 +129,50 @@ def run_frame(code, x, y):
     raise AssertionError("missing exit")
 
 
+def regions(root, asm):
+    """Execute folded offsets and immediate pairs on both targets."""
+    checks = []
+    rng = random.Random(111)
+    for i, delta in enumerate((-2048, -8, 8, 2040)):
+        name = f"region{i}"
+        ir = f"""define i64 @{name}(ptr %p, i64 %y) {{
+          %a = getelementptr i64, ptr %p, i64 {delta//8}
+          %v = load i64, ptr %a, align 8
+          %b = getelementptr i8, ptr %p, i64 {delta}
+          %d = add i64 %v, 4294967296
+          %e = sub i64 %d, 4294967289
+          %s = xor i64 %e, %y
+          store i64 %s, ptr %b, align 8
+          ret i64 %s
+        }}"""
+        code = compile_leaf(root, ir)
+        rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+        assert len(code) <= 48 and len(rv) <= 24
+        asm.append(f".balign 4\n.global {name}\n{name}:\n.byte " + ",".join(map(str, rv)))
+        checks.append(f"extern U {name}(U*,U);")
+        for _ in range(32):
+            x, y = rng.getrandbits(64), rng.getrandbits(64)
+            want = ((x+7) ^ y) & MASK
+            regs = [0, 504-delta, y] + [0]*7 + [512]
+            mem = x
+            for j in range(0, len(code), 8):
+                mem = bpf_step(code[j:j+8], 0, 0, mem, registers=regs)["memory"]
+            assert regs[0] == mem == want
+            checks.append(f"a[256]={x}UL; if ({name}(a+{256-delta//8},{y}UL)!={want}UL "
+                          f"|| a[256]!={want}UL) return 1;")
+        if i == 0:
+            for bad in (ir.replace("load i64", "load volatile i64"),
+                        ir.replace("i64 -256", "i64 %y"),
+                        ir.replace("i64 -256", "i64 4096"),
+                        ir.replace("ptr %b, align", "ptr %a, align")):
+                compile_leaf(root, bad, valid=False)
+                assert sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True).returncode
+            compile_leaf(root, ir.replace("i64 -256", "i64 256"))
+            assert sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True).returncode
+    print("128 offset and immediate checks per target")
+    return "static int regions(void) { U a[513]; " + " ".join(checks) + " return 0; }"
+
+
 def shared_graphs(root, asm):
     """Keep arbitrary subsets of x, y, z and the shared result live."""
     rng = random.Random(108)
@@ -327,6 +371,7 @@ def paths(root):
     driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U F(U*,U);"]
     driver.append(wide_constants(root, asm))
     driver.append(shared_graphs(root, asm))
+    driver.append(regions(root, asm))
     driver += [f"extern F got{i}, ref{i};" for i in range(len(irs))]
     driver += ["extern F update;", "extern U tight(U,U,U,U,U,U);", "typedef U Alu(U,U);"]
     driver += [f"extern Alu alu{i}, check{i};" for i in range(len(arithmetic))]
@@ -336,6 +381,7 @@ def paths(root):
     driver += ["""};
     int main(void) {
         if (graphs()) return 96;
+        if (regions()) return 95;
         if (constants(0) || constants(~0UL) || constants(random64())) return 98;
         for (U j=0; j<sizeof(ops)/sizeof(*ops); ++j)
             for (U i=0; i<256; ++i) {

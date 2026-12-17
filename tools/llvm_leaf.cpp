@@ -2,6 +2,7 @@
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
@@ -46,6 +47,71 @@ const Form *instructionForm(const Instruction &i) {
 
 bool scalar(Type *t) {
   return t->isIntegerTy(64) || (t->isPointerTy() && !t->getPointerAddressSpace());
+}
+
+// Keep the base live until the only memory consumer. DataLayout computes
+// byte offsets, including structure padding and negative indices.
+bool address(GetElementPtrInst &gep, int64_t &offset) {
+  if (!gep.hasOneUse() || !gep.hasAllConstantIndices() || !scalar(gep.getType()))
+    return false;
+  auto *user = dyn_cast<Instruction>(*gep.user_begin());
+  if (!user || user->getParent() != gep.getParent())
+    return false;
+  auto *load = dyn_cast<LoadInst>(user);
+  auto *store = dyn_cast<StoreInst>(user);
+  if (!(load && load->isSimple() && load->getAlign().value() >= 8 &&
+        load->getType()->isIntegerTy(64)) &&
+      !(store && store->getPointerOperand() == &gep && store->isSimple() &&
+        store->getAlign().value() >= 8 && store->getValueOperand()->getType()->isIntegerTy(64)))
+    return false;
+  auto &layout = gep.getModule()->getDataLayout();
+  APInt bytes(64, 0);
+  if (layout.getIndexSizeInBits(0) != 64 || layout.getPointerSizeInBits(0) != 64 ||
+      !layout.isLittleEndian() || !gep.accumulateConstantOffset(layout, bytes))
+    return false;
+  offset = bytes.getSExtValue();
+  auto limit = offsets[store != nullptr].limit;
+  return offset >= -limit && offset < limit;
+}
+
+struct Immediate {
+  const Direct *encoding = nullptr;
+  uint64_t bits = 0;
+  ConstantInt *extra = nullptr;
+};
+
+Immediate parameter(Instruction &i, const Form *form, ConstantInt *k, bool pair) {
+  int id = form-forms, op = graphId[id];
+  if (op < 0)
+    return {};
+  auto fits = [](uint64_t v) {
+    int64_t s = std::bit_cast<int64_t>(v);
+    return low <= s && s <= high;
+  };
+  uint64_t value = k->getZExtValue();
+  auto *next = i.getNextNode();
+  if (pair && i.hasOneUse() && next && isa<BinaryOperator>(next) && *i.user_begin() == next) {
+    auto *other = instructionForm(*next);
+    unsigned flip = next->getOperand(0) != &i;
+    auto *j = dyn_cast<ConstantInt>(next->getOperand(1-flip));
+    if (j && other && (!flip || other->swap) && graphId[other-forms] >= 0) {
+      auto &rule = folds[foldIndex[op][1+graphId[other-forms]]];
+      if (rule.combine) {
+        uint64_t result = rule.combine(value, j->getZExtValue());
+        if (fits(result))
+          return {direct+rule.target, result, j};
+      }
+    }
+  }
+  if (directIndex[id] >= 0 && fits(value))
+    return {direct+directIndex[id], value};
+  auto &rule = folds[foldIndex[op][0]];
+  if (rule.combine) {
+    uint64_t result = rule.combine(value, 0);
+    if (fits(result))
+      return {direct+rule.target, result};
+  }
+  return {};
 }
 
 struct State {
@@ -278,15 +344,35 @@ struct State {
       }
       if (i.isTerminator() || &i == test)
         continue;
+      if (auto *gep = dyn_cast<GetElementPtrInst>(&i)) {
+        int64_t offset;
+        if (!address(*gep, offset))
+          return false;
+        // The base use transfers to the load or store. Indices are
+        // compile-time only, even if the same literal was used earlier.
+        for (Value *v : gep->indices()) {
+          --uses[v];
+          if (loc.contains(v))
+            release(v);
+        }
+        continue;
+      }
       auto *form = instructionForm(i);
+      auto *result = &i;
       if (!form)
         return false;
       if (auto *store = dyn_cast<StoreInst>(&i)) {
         auto *p = store->getPointerOperand(), *v = store->getValueOperand();
+        int64_t offset = 0;
+        if (auto *gep = dyn_cast<GetElementPtrInst>(p)) {
+          if (!address(*gep, offset))
+            return false;
+          p = gep->getPointerOperand();
+        }
         if (!store->isSimple() || store->getAlign().value() < 8 ||
             !v->getType()->isIntegerTy(64) || !ensure(p) || !ensure(v))
           return false;
-        out.push_back(form->code(loc.lookup(p), 0, loc.lookup(v), 0));
+        out.push_back(offsets[1].code(loc.lookup(p), 0, loc.lookup(v), offset));
         --uses[p];
         --uses[v];
         release(p);
@@ -298,6 +384,12 @@ struct State {
       unsigned dst;
       if (auto *load = dyn_cast<LoadInst>(&i)) {
         auto *p = load->getPointerOperand();
+        int64_t offset = 0;
+        if (auto *gep = dyn_cast<GetElementPtrInst>(p)) {
+          if (!address(*gep, offset))
+            return false;
+          p = gep->getPointerOperand();
+        }
         if (!load->isSimple() || load->getAlign().value() < 8 || !ensure(p))
           return false;
         --uses[p];
@@ -305,7 +397,7 @@ struct State {
         if (!free)
           return false;
         dst = std::countr_zero(free);
-        out.push_back(form->code(dst, 0, loc.lookup(p), 0));
+        out.push_back(offsets[0].code(dst, 0, loc.lookup(p), offset));
       } else {
         if (!isa<BinaryOperator>(i))
           return false;
@@ -316,12 +408,18 @@ struct State {
           std::swap(a, b);
         if (!ensure(a))
           return false;
-        const Direct *immediate = nullptr;
-        if (auto *k = dyn_cast<ConstantInt>(b); k && !loc.contains(b) &&
-            k->getSExtValue() >= low && k->getSExtValue() <= high)
-          for (auto &option : direct)
-            if (StringRef(option.name) == form->name)
-              immediate = &option;
+        Immediate binding;
+        if (auto *k = dyn_cast<ConstantInt>(b); k && !loc.contains(b))
+          binding = parameter(i, form, k, !pending);
+        auto *immediate = binding.encoding;
+        if (binding.extra) {
+          --uses[binding.extra];
+          if (loc.contains(binding.extra))
+            release(binding.extra);
+          --uses[&i];
+          result = i.getNextNode();
+          skip = 1;
+        }
         if (!immediate && !ensure(b))
           return false;
         --uses[a];
@@ -347,14 +445,14 @@ struct State {
           left = dst;
         }
         out.push_back(immediate
-                          ? immediate->code(dst, left, 0, cast<ConstantInt>(b)->getSExtValue())
+                          ? immediate->code(dst, left, 0, binding.bits)
                           : form->code(dst, left, right, 0));
         release(a);
         if (!immediate)
           release(b);
       }
-      if (uses.lookup(&i)) {
-        loc[&i] = dst;
+      if (uses.lookup(result)) {
+        loc[result] = dst;
         free &= ~(1u << dst);
       }
     }

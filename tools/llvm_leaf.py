@@ -123,8 +123,8 @@ def reg(n):
     return ("reg", n, 0, 64, "zext")
 
 
-def memory(dst, src, load):
-    addr = ("bin", "+", ("reg", *reg(src if load else dst)), ("k", 0))
+def memory(dst, src, load, offset=0):
+    addr = ("bin", "+", ("reg", *reg(src if load else dst)), ("k", offset % (1 << 64)))
     if load:
         return [("wreg", *reg(dst), ("call", "load", [("k", 8), addr]))]
     return [("store", ("k", 8), addr, ("reg", *reg(src)))]
@@ -975,6 +975,38 @@ def generate(arch, regs, ret, arg):
                     lines.append(line)
                     keys.append((dst, 0 if tied else left, 0, k))
         emit(lines, keys, width)
+        print("},")
+    print("};")
+    import llvm_leaf_regions
+    llvm_leaf_regions.regions(names, selected, targets, direct, dag.X, dag.Y)
+    print("constexpr struct Offset { int64_t limit; Encode code; } offsets[] = {")
+    for name in ("load", "store"):
+        fixed = selected[name][1]
+        pattern = fixed.replace("+ 0]", "+ {k}]")
+        rule = rules[fixed]
+        bits = llvm_leaf_regions.displacement(rule)
+        caps = [p[1] for p in rule.pat if p[0] == "cap"]
+        load = name == "load"
+        if load:
+            d, b, k = caps
+        else:
+            d, k, b = reversed(caps)
+        addr = ("bin", "+", ("v", b), ("v", k))
+        expected = (("set", d, ("call", "load", [("k", 8), addr])) if load else
+                    ("store", ("k", 8), addr, ("v", d)))
+        if rule.meaning.body != [expected]:
+            raise ValueError((rule.meaning.body, expected))
+        lines, keys = [], []
+        for off in samples(bits):
+            for dst, src in pairs:
+                line = pattern.format(d=dst, s=src, k=off)
+                di, si = lib.regs[dst][1], lib.regs[src][1]
+                if bound(line) != memory(di, si, load, off):
+                    raise ValueError((line, bound(line)))
+                lines.append(line)
+                keys.append((di, 0, si, off))
+        print(f"  {{{1 << (bits-1)},")
+        emit(lines, keys)
         print("},")
     print("};")
     materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, width, selected["literal"][0][0])

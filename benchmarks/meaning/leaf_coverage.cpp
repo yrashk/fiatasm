@@ -15,6 +15,8 @@ bool variableNode(Instruction *i) {
 int main(int argc, char **argv) {
   unsigned functions = 0, accepted = 0, roots = 0, variables = 0;
   unsigned pairs = 0, triples = 0, connected = 0, bounded = 0;
+  unsigned geps = 0, loads = 0, stores = 0, directHits = 0, remapped = 0;
+  unsigned folded = 0, regionFunctions = 0, nonzero = 0;
   unsigned graphs = 0, chains = 0, matched = 0;
   std::vector<Word> out;
   for (int i = 1; i < argc; ++i) {
@@ -35,15 +37,40 @@ int main(int argc, char **argv) {
       ++functions;
       out.clear();
       accepted += lower(fn, out);
+      unsigned regions = loads + stores + remapped + folded;
       unsigned before = graphs + chains;
       for (auto &bb : fn) {
         for (auto &p : bb) {
+          if (auto *gep = dyn_cast<GetElementPtrInst>(&p)) {
+            ++geps;
+            int64_t offset;
+            if (!isa<Constant>(gep->getPointerOperand()) && address(*gep, offset)) {
+              if (isa<LoadInst>(*gep->user_begin()))
+                ++loads;
+              else
+                ++stores;
+              nonzero += offset != 0;
+            }
+          }
           if (!p.getType()->isIntegerTy(64) || !isa<BinaryOperator>(p))
             continue;
           auto *form = instructionForm(p);
           if (!form || graphId[form-forms] < 0)
             continue;
           ++roots;
+          unsigned flip = form->swap && isa<ConstantInt>(p.getOperand(0));
+          if (auto *k = dyn_cast<ConstantInt>(p.getOperand(1-flip));
+              k && !isa<Constant>(p.getOperand(flip))) {
+            auto binding = parameter(p, form, k, true);
+            if (binding.extra)
+              ++folded;
+            else if (binding.encoding) {
+              if (directIndex[form-forms] < 0)
+                ++remapped;
+              else
+                ++directHits;
+            }
+          }
           if (isa<Constant>(p.getOperand(0)) || isa<Constant>(p.getOperand(1)))
             continue;
           ++variables;
@@ -96,9 +123,13 @@ int main(int argc, char **argv) {
           }
         }
       }
+      regionFunctions += regions != loads + stores + remapped + folded;
       matched += before != graphs + chains;
     }
   }
+  outs() << "GEP " << geps << " loads " << loads << " stores " << stores
+         << " nonzero " << nonzero << " direct " << directHits << " remapped " << remapped
+         << " pairs folded " << folded << " region functions " << regionFunctions << "\n";
   outs() << "functions " << functions << " accepted " << accepted
          << " roots " << roots << " variable " << variables
          << " pairs " << pairs << " triples " << triples << " connected " << connected

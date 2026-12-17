@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R111 constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses)
+(#150) adds immediate composition and constant displacements to the
+eBPF and RV64 leaf emitters. Three SQLite accessors now run on both
+targets. The [measurements](benchmarks/meaning/README.md#r111-constant-parameters-and-field-addresses)
+distinguish local matches from complete function coverage.
+
 [R110 sparse graphs and chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains)
 (#150) reduces the graph index and follows up to 32 adjacent operations.
 The [coverage census](benchmarks/meaning/README.md#r110-sparse-graphs-and-chains)

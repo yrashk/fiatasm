@@ -30,7 +30,11 @@ def connected(rng):
                     for a, b in [("x", "y"), (u, v), (w, t)]]
 
 
-def cases(mixed, chains):
+def operand(value):
+    return str(value) if isinstance(value, int) else "%"+value
+
+
+def cases(mixed, chains, immediates=False):
     rng = random.Random(108)
     shapes = list(itertools.product(OPS, OPS, OPS, range(3), range(2), range(2)))
     for i, (a, b, c, z, flip, reverse) in enumerate(rng.sample(shapes, 256)):
@@ -63,22 +67,30 @@ def cases(mixed, chains):
             if i % 2:
                 graph.append(("add", names[-1], rng.choice("xy")))
                 names.append("result")
+        if immediates:
+            a, b = list(itertools.product(OPS, repeat=2))[(i//2) % len(OPS)**2]
+            graph = [(a, "x", rng.randrange(-2048, 2048)),
+                     (b, "p", rng.randrange(-2048, 2048))]
+            names = ["p", "q"]
+            if i % 2:
+                graph.append(("add", "q", "x"))
+                names.append("result")
         lines = [f"define i64 @f{i}(i64 %x, i64 %y, i64 %z) {{"]
         for name, (op, left, right) in zip(names, graph):
-            lines.append(f"%{name} = {op} i64 %{left}, %{right}")
+            lines.append(f"%{name} = {op} i64 {operand(left)}, {operand(right)}")
         lines.append(f"ret i64 %{names[-1]} }}")
         tests = []
         for x, y, t in [(0, MASK, 1 << 63), (MASK, 1, 0)] + [
                 tuple(rng.getrandbits(64) for _ in range(3)) for _ in range(6)]:
             env = dict(x=x, y=y, z=t)
             for name, (op, left, right) in zip(names, graph):
-                env[name] = OPS[op](env[left], env[right]) & MASK
+                env[name] = OPS[op](env.get(left, left), env.get(right, right)) & MASK
             tests.append((x, y, t, env[names[-1]]))
         yield "\n".join(lines), tests
 
 
-def run(root, old, timing, mixed, chains):
-    corpus = list(cases(mixed, chains))
+def run(root, old, timing, mixed, chains, immediates):
+    corpus = list(cases(mixed, chains, immediates))
     asm = [".text"]
     driver = ["typedef unsigned long U;", '#include "linux.h"', "int main(void) {"]
     ir = "\n".join(src for src, _ in corpus)
@@ -122,7 +134,7 @@ def run(root, old, timing, mixed, chains):
             print(arch, "median ns", *map(median, zip(*times)),
                   "paired", round(median(v/u for u, v in times), 3),
                   "aggregate", round(sum(v for u, v in times)/sum(u for u, v in times), 3))
-        subset = "extra add" if chains else "gap" if mixed else "shared live"
+        subset = "live x" if immediates else "extra add" if chains else "gap" if mixed else "shared live"
         for label, group in (("all", rows), (subset, rows[1::2])):
             print(arch, label, "previous/current/LLVM bytes", *map(sum, zip(*group)),
                   "smaller/equal/larger vs previous",
@@ -145,9 +157,10 @@ if __name__ == "__main__":
     parser.add_argument("previous", type=Path)
     parser.add_argument("--time", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--immediates", action="store_true", help="sample signed constants across opcode pairs")
     mode.add_argument("--chains", action="store_true", help="sample two-input chains of depth 4 to 17")
     mode.add_argument("--mixed", action="store_true",
                         help="sample connected graphs with direct returns or one intervening operation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp), args.previous, args.time, args.mixed, args.chains)
+        run(Path(tmp), args.previous, args.time, args.mixed, args.chains, args.immediates)

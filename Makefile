@@ -521,7 +521,7 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
 # Optional scalar leaf experiment. ABI order is result, then argument registers.
-LEAF_DEPS = build/fiat build/fiatm lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_leaf_graph.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
+LEAF_DEPS = build/fiat build/fiatm lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_leaf_graph.py tools/llvm_leaf_regions.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
 build/llvm_leaf.h: $(LEAF_DEPS) lib/ebpf.fi lib/gen/ebpf-ext.fi
 	python3 tools/llvm_leaf.py ebpf exit r0 r1 r2 r3 r4 r5 > $@.tmp && mv $@.tmp $@
 build/llvm-leaf: tools/llvm_leaf.cpp build/llvm_leaf.h

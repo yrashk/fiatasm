@@ -7277,3 +7277,104 @@ an application speedup. Each matched 2,048 expected results per target
 under the eBPF VM and RV64 QEMU. The LLVM 18 and 23 checks each ran
 352 graph results per target, including a 34-operation chain across
 the scan bound.
+
+## R111 constant parameters and field addresses
+
+We froze the [generator and emitter](../../docs/LLVM.md#fuse-constant-parameters-and-field-addresses)
+before scanning the six R110 modules. The grammar contains general
+operand combinations. It takes no benchmark-derived constants or
+identity list. The address path explicitly targets constant GEPs
+feeding aligned i64 memory operations. LLVM computes the layout.
+Fiat supplies the memory meanings, cost-ranked zero-offset forms,
+displacement constraints and encoding fields.
+
+### Four independent inputs
+
+For each input of each of the six total binary operations, the
+generator found a fixed bit for the other operand such that varying
+the input over 0 and 1 produces both 0 and 1. Any read-once subtree
+can therefore supply either bit. To expose a chosen leaf, set each
+sibling subtree along its path to the required fixed bit. Changing
+that leaf then changes the root. All four leaves are essential in
+all five parenthesizations times six cubed operator choices, or
+1,080 ordered trees. Two connected binary instructions read at most
+three independent inputs. This rules out shortening these trees to
+two such instructions. It leaves equal-length scheduling, repeated
+inputs, and wider target forms open.
+
+### Real code
+
+We repeated the [R110 census](#r110-sparse-graphs-and-chains) on
+1,834 functions compiled by Clang 23 at -O2. Local tests assume
+register-resident inputs and can overlap. They measure opportunities
+inside unsupported functions as well.
+
+| Measure | eBPF | RV64 |
+|---|---:|---:|
+| GEP instructions examined | 50,120 | 50,120 |
+| Nonzero displacement loads | 513 | 472 |
+| Nonzero displacement stores | 357 | 294 |
+| Existing direct immediate matches | 3,597 | 3,177 |
+| Newly remapped single immediates | 0 | 10 |
+| Adjacent immediate pairs folded | 0 | 0 |
+| Functions with new regional matches | 351 | 326 |
+| Complete leaf functions accepted, R110 → R111 | 6 → 10 | 6 → 9 |
+
+The ten RV64 remaps occurred in LZ4. The generator discovered that a
+subtraction can use an immediate addition when the transformed value
+fits. All whole-function gains came from memory offsets.
+
+We extracted sqlite3_last_insert_rowid, sqlite3_changes64 and
+sqlite3_total_changes64 from sqlite3.bc. Their field displacements
+were 56, 120 and 128 bytes. Each compiled to one load and return,
+16 bytes on eBPF and 8 on RV64. ZSTD_nextSrcSizeToDecompress used
+29,920 bytes of displacement. The signed 16-bit eBPF form handled
+it and the signed 12-bit RV64 form rejected it. Native Clang supplied
+the expected results for 64 random field values per function.
+The eBPF VM rebased each selected word onto its one modeled memory
+cell. RV64 ran under QEMU. All 448 comparisons passed.
+We measured no application runtime.
+
+### Synthetic checks and timing
+
+The search retained eight immediate pairs on eBPF and six pairs
+plus one single-operation transform on RV64. A seeded sample of
+256 functions cycles over all 36 ordered operation pairs with signed
+12-bit constants. Half keep the original input live.
+
+| Target | R110 bytes | R111 bytes | LLVM 23 llc -O2 bytes | Smaller / equal / larger |
+|---|---:|---:|---:|---:|
+| eBPF | 9,216 | 8,752 | 8,736 | 58 / 198 / 0 |
+| RV64 | 4,824 | 4,328 | 3,720 | 107 / 149 / 0 |
+
+Each target matched 2,048 Python results. LLVM 18 and 23 also passed
+128 combined load, arithmetic and store checks per target, including
+the RV64 displacement boundaries and rejection tests.
+
+Median nanoseconds from verified IR to checked bytes follow. We used
+11 rounds after warmup with 100,000 iterations per run. The paired
+columns give median R111/R110 ratios with alternating order. The
+field load has no R110 timing because that compiler rejected it.
+
+| Case | eBPF ns | Paired | RV64 ns | Paired |
+|---|---:|---:|---:|---:|
+| Conditional store | 530 → 521 | 0.983 | 573 → 565 | 1.021 |
+| Two wide constants combining to a small immediate | 246 → 151 | 0.602 | 235 → 147 | 0.623 |
+| Load at byte offset 24 | 228 | — | 229 | — |
+
+The wide pair shrank from 64 to 24 bytes on eBPF and 32 to 8 on RV64.
+The synthetic timing gain does not imply the same pair survived
+Clang optimization in any application. A concurrent run of the
+conditional store control gave medians around 1.1 microseconds for
+both versions. Absolute timings depend on host load.
+
+To repeat, use the R110 modules and coverage build instructions above,
+rebuild the scanner with the new headers and save the 226b999 leaf
+binaries in OLD.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config llvm-leaf-check
+python3 benchmarks/meaning/leaf_accessors.py "$MODULES"
+python3 benchmarks/meaning/leaf_graphs.py "$OLD" --immediates
+taskset -c 1 python3 benchmarks/meaning/leaf_compare.py "$OLD" --regions
+```

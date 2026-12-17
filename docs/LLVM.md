@@ -3204,6 +3204,37 @@ The [R110 measurements](../benchmarks/meaning/README.md#r110-sparse-graphs-and-c
 include a separate scanner for optimized application bitcode. It measures
 potential local matches even in functions outside the leaf ABI.
 
+## Fuse constant parameters and field addresses
+
+The generator tries to express `g(f(x,k),j)` as one direct instruction
+`h(x,t(k,j))`. It builds t from the target's verified total binary
+operations, both operand orders, projections and a zero operand. It
+first proves that the unsigned C++ operator used to evaluate each
+candidate matches the source expression. Three probes filter the
+candidates. Z3 must then rule out a counterexample for all 64-bit x,
+k and j. The output must cost less than the two source forms.
+The same search can remap one operation that lacks a direct immediate
+form, saving the literal materialization.
+
+The emitter looks up a transform for consecutive instructions with one
+use of the intermediate. It computes the parameter with unsigned wrap,
+checks the signed field range, and uses the ordinary destination planner.
+A miss leaves the individual operations available.
+
+A separate path handles a single-use constant `getelementptr` and a
+simple aligned i64 load or store in the same block. LLVM DataLayout
+accounts for field padding, element sizes and negative indices.
+The leaf ABI requires little-endian memory, address space zero and
+64-bit pointers and indices. The generator checks unbound load and
+store meanings, recognizes signed displacement helpers and derives
+encoding slices from the register and offset grid. This includes split
+store fields. The base stays live until the memory instruction. No
+memory access moves. Dynamic, shared or out-of-range addresses fall
+outside the supported leaf subset.
+
+See the [application and synthetic checks](../benchmarks/meaning/README.md#r111-constant-parameters-and-field-addresses)
+for coverage and the four-input lower bound.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
