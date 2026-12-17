@@ -521,13 +521,20 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
 # Optional scalar leaf experiment. ABI order is result, then argument registers.
-build/llvm_leaf.h: build/fiat build/fiatm lib/ebpf.fi lib/gen/ebpf-ext.fi lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
+LEAF_DEPS = build/fiat build/fiatm lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
+build/llvm_leaf.h: $(LEAF_DEPS) lib/ebpf.fi lib/gen/ebpf-ext.fi
 	python3 tools/llvm_leaf.py ebpf exit r0 r1 r2 r3 r4 r5 > $@.tmp && mv $@.tmp $@
 build/llvm-leaf: tools/llvm_leaf.cpp build/llvm_leaf.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild $< \
 	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
+build/leaf-rv64/llvm_leaf.h: $(LEAF_DEPS) lib/rv64.fi lib/gen/rv64-ext.fi
+	mkdir -p $(@D)
+	python3 tools/llvm_leaf.py rv64 'jalr x0, x1, 0' x10 x11 x12 x13 x14 x15 --zero x0 --arg 0 > $@.tmp && mv $@.tmp $@
+build/llvm-leaf-rv64: tools/llvm_leaf.cpp build/leaf-rv64/llvm_leaf.h
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild/leaf-rv64 $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
 .PHONY: llvm-leaf-check
-llvm-leaf-check: build/llvm-leaf
+llvm-leaf-check: build/llvm-leaf build/llvm-leaf-rv64
 	python3 spikes/llvm_leaf_check.py
 
 build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_carry.h tools/llvm_schedule.h tools/llvm_joint.h

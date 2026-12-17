@@ -2819,14 +2819,70 @@ The C++ compiler consumes bitcode with LLVM's reader and verifier.
 It uses remaining use counts to reuse dead inputs. Emission needs
 neither an assembler nor a solver.
 
-The compiler accepts one single-block i64 function with register
-operands. It rejects constants, calls, branches, memory, unsupported
-operations and exhausted registers before writing any bytes. The
+The original R100 experiment accepted one single-block i64 function
+with register operands. R101 extends that subset below. The
 output is a raw instruction stream for the project VM. It has no ELF
 wrapper, kernel verifier contract or loader. The selector assumes a
 destructive two-register ISA with fixed-size instructions. The ABI,
 operand model, register allocator and exit convention are supplied.
 See [the eBPF results](../benchmarks/meaning/README.md#r100-fourth-target).
+
+## Generated memory and branch forms
+
+R101 (#150) builds two binaries from `tools/llvm_leaf.cpp`. The
+Makefile supplies the library, ordered register pool, first argument
+index and return statement. RV64 also supplies its zero register.
+The generator reads the instruction size from the encoded return.
+The eBPF pool is r0 through r5 with arguments starting at r1. RV64
+uses x10 through x15 and starts arguments at x10, also the result.
+
+Run from the root with LLVM tools on PATH, Python Z3 and a RISC-V
+Linux user emulator on non-RISC-V hosts.
+
+```sh
+make llvm-leaf-check
+clang -target bpfel -O2 -emit-llvm -c benchmarks/meaning/leaf.c -o build/filter.bc
+build/llvm-leaf build/filter.bc > build/filter.bin
+clang -target riscv64-linux-gnu -march=rv64im -mabi=lp64 -O2 -emit-llvm \
+  -c benchmarks/meaning/leaf.c -o build/update.bc
+build/llvm-leaf-rv64 build/update.bc > build/update.bin
+```
+
+The generator tries two-register operations and ties the destination
+to the first input of three-register forms. A zero literal can expose
+a copy. Z3 checks register effects against LLVM on defined inputs.
+For direct arithmetic immediates the generator lifts the literal to
+a symbolic input, proves the binary expression and checks every bound
+tree against that substitution. Only total operations compete for
+this shortcut. It compares the form's cost with materializing the
+literal and executing a register operation. Costs on eBPF count VM
+slots. RV64 uses its existing annotations.
+
+Loads and stores must match the exact bound eight-byte memory operation.
+For a conditional jump, the generator compares its taken condition with
+LLVM integer predicates in both operand orders. It checks every register
+pair and requires the same guard and a single PC write for every target.
+Fiat encodes each accepted binding offline. A branch skips the false
+arm and lands at the start of the true arm. The compiler copies live
+homes at the split, then allocates each arm independently. A terminal
+phi becomes the corresponding return value on each incoming edge.
+
+The input contract is one plain-ABI i64 function. Arguments are i64
+or ordinary address-space-zero pointers. Callers supply valid aligned
+memory. Supported memory operations are simple aligned i64 accesses
+through those pointers. The compiler preserves source order. It accepts
+straight-line code or one conditional split with returns, optionally
+through a shared final phi. Literals range from −16 through 31 and
+branch targets from 2 through 16 instruction slots ahead of the branch.
+These are table bounds. The compiler rejects unsupported bodies,
+excess register pressure, atomic or volatile accesses and out-of-table
+operands before emitting bytes. There are no calls, spills, loop
+backedges or arbitrary joins. The raw output needs a caller or VM.
+No kernel validation or ELF packaging is included.
+
+Use `--bench` before the bitcode path to time 100,000 iterations of
+lowering and byte comparison on already verified IR. See
+[the measurements](../benchmarks/meaning/README.md#r101-one-generator-for-ebpf-and-rv64).
 
 ## Regenerate and test
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Generate finite leaf tables](docs/LLVM.md#generated-memory-and-branch-forms) (#150). Enumerate literal and jump bindings so each encoding comes from Fiat. Supply the ABI and tie three-address destinations to an input. Revisit these limits when register pressure or table size warrants a more general allocator or encoder.
+
 - 2026-12-17. [Keep inductive transitions opt-in](docs/LLVM.md#carry-a-loop-result) (#150). The arithmetic proofs held, but no application objects changed and the generated suite grew. Revisit after accounting for setup and live state. Use [eBPF leaves](docs/LLVM.md#generate-a-register-only-leaf-backend) to test automatic target selection separately from whole-function ABI support.
 
 - 2026-12-17. [Keep connected loop recoloring opt-in](docs/LLVM.md#connected-loop-joins) (#150). Six of 808 accepted changes lowered estimated backedge work. Neither native workload showed a repeatable 10% gain. Revisit if a search that can also change loop computations shows enough end-to-end benefit to justify its compile time.

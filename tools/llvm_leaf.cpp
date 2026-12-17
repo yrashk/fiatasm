@@ -1,5 +1,7 @@
-// Compile one register-only i64 leaf. All target bytes come from the generated ABI table.
+// Compile one bounded i64 leaf. All target bytes come from the generated ABI table.
 #include "llvm/Bitcode/BitcodeReader.h"
+#include "llvm/Config/llvm-config.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
@@ -7,6 +9,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <array>
 #include <bit>
+#include <chrono>
 #include <vector>
 
 using namespace llvm;
@@ -14,77 +17,238 @@ namespace {
 #include "llvm_leaf.h"
 
 const Form *lookup(StringRef name) {
-  for (auto &f : forms)
-    if (name == f.name)
-      return &f;
+  static const auto names = [] {
+    std::array<StringRef, std::size(forms)> keys;
+    for (unsigned i = 0; i < keys.size(); ++i)
+      keys[i] = forms[i].name;
+    return keys;
+  }();
+  for (unsigned i = 0; i < names.size(); ++i)
+    if (name == names[i])
+      return forms + i;
   return nullptr;
 }
 
-bool lower(Function &fn, std::vector<Word> &out) {
-  if (fn.size() != 1 || fn.isVarArg() || fn.arg_size() >= homes ||
-      !fn.getReturnType()->isIntegerTy(64))
-    return false;
-  DenseMap<Value *, unsigned> uses, loc;
+bool scalar(Type *t) {
+  return t->isIntegerTy(64) || (t->isPointerTy() && !t->getPointerAddressSpace());
+}
+
+struct State {
+  SmallDenseMap<Value *, unsigned, 16> uses, loc;
   unsigned free = (1u << homes) - 1;
-  for (auto &i : fn.front())
-    for (auto &v : i.operands())
-      ++uses[v.get()];
-  for (auto &a : fn.args()) {
-    if (!a.getType()->isIntegerTy(64))
-      return false;
-    if (uses.lookup(&a)) {
-      loc[&a] = a.getArgNo() + 1;
-      free &= ~(1u << loc[&a]);
-    }
+  std::vector<Word> &out;
+
+  explicit State(std::vector<Word> &out) : out(out) {}
+
+  void count(BasicBlock &bb) {
+    for (auto &i : bb)
+      for (auto &v : i.operands())
+        if (!isa<BasicBlock>(v.get()))
+          ++uses[v.get()];
   }
-  auto copy = [&](unsigned dst, unsigned src) {
+
+  bool ensure(Value *v) {
+    if (loc.contains(v))
+      return true;
+    auto *c = dyn_cast<ConstantInt>(v);
+    if (!c || !c->getType()->isIntegerTy(64) || !free ||
+        c->getSExtValue() < low || c->getSExtValue() > high)
+      return false;
+    unsigned dst = std::countr_zero(free);
+    out.push_back(literals[(c->getSExtValue() - low) * homes + dst]);
+    free &= ~(1u << dst);
+    loc[v] = dst;
+    return true;
+  }
+
+  void copy(unsigned dst, unsigned src) {
     if (dst != src)
       out.push_back(lookup("copy")->code[dst * homes + src]);
-  };
-  for (auto &i : fn.front()) {
-    if (auto *ret = dyn_cast<ReturnInst>(&i)) {
-      auto *v = ret->getReturnValue();
-      if (!loc.contains(v))
+  }
+
+  void release(Value *v) {
+    if (!uses.lookup(v))
+      free |= 1u << loc.lookup(v);
+  }
+
+  bool body(BasicBlock &bb, ICmpInst *test = nullptr) {
+    for (auto &i : bb) {
+      if (i.isTerminator() || &i == test)
+        continue;
+      auto *form = lookup(i.getOpcodeName());
+      if (!form)
         return false;
-      copy(0, loc.lookup(v));
-      out.push_back(finish);
-      return true;
+      if (auto *store = dyn_cast<StoreInst>(&i)) {
+        auto *p = store->getPointerOperand(), *v = store->getValueOperand();
+        if (!store->isSimple() || store->getAlign().value() < 8 ||
+            !v->getType()->isIntegerTy(64) || !ensure(p) || !ensure(v))
+          return false;
+        out.push_back(form->code[loc.lookup(p) * homes + loc.lookup(v)]);
+        --uses[p];
+        --uses[v];
+        release(p);
+        release(v);
+        continue;
+      }
+      if (!i.getType()->isIntegerTy(64))
+        return false;
+      unsigned dst;
+      if (auto *load = dyn_cast<LoadInst>(&i)) {
+        auto *p = load->getPointerOperand();
+        if (!load->isSimple() || load->getAlign().value() < 8 || !ensure(p))
+          return false;
+        --uses[p];
+        release(p);
+        if (!free)
+          return false;
+        dst = std::countr_zero(free);
+        out.push_back(form->code[dst * homes + loc.lookup(p)]);
+      } else {
+        if (!isa<BinaryOperator>(i))
+          return false;
+        auto *a = i.getOperand(0), *b = i.getOperand(1);
+        if (form->swap && isa<ConstantInt>(a))
+          std::swap(a, b);
+        if (!ensure(a))
+          return false;
+        const Word *immediate = nullptr;
+        if (auto *k = dyn_cast<ConstantInt>(b); k && !loc.contains(b) &&
+            k->getSExtValue() >= low && k->getSExtValue() <= high)
+          for (auto &option : direct)
+            if (StringRef(option.name) == form->name)
+              immediate = option.code + (k->getSExtValue() - low) * homes;
+        if (!immediate && !ensure(b))
+          return false;
+        --uses[a];
+        --uses[b];
+        if (!immediate && form->swap && uses.lookup(a) && !uses.lookup(b))
+          std::swap(a, b);
+        if (uses.lookup(a) && !free)
+          return false;
+        dst = uses.lookup(a) ? std::countr_zero(free) : loc.lookup(a);
+        copy(dst, loc.lookup(a));
+        out.push_back(immediate ? immediate[dst] : form->code[dst * homes + loc.lookup(b)]);
+        release(a);
+        if (!immediate)
+          release(b);
+      }
+      if (uses.lookup(&i)) {
+        loc[&i] = dst;
+        free &= ~(1u << dst);
+      }
     }
-    auto *form = lookup(i.getOpcodeName());
-    if (!form || !isa<BinaryOperator>(i) || !i.getType()->isIntegerTy(64))
+    return true;
+  }
+
+  bool finishValue(Value *value) {
+    if (!ensure(value))
       return false;
-    auto *a = i.getOperand(0), *b = i.getOperand(1);
-    if (!loc.contains(a) || !loc.contains(b))
-      return false;
-    --uses[a];
-    --uses[b];
-    if (form->swap && uses.lookup(a) && !uses.lookup(b))
-      std::swap(a, b);
-    unsigned left = loc.lookup(a), right = loc.lookup(b);
-    if (uses.lookup(a) && !free)
-      return false;
-    unsigned dst = uses.lookup(a) ? std::countr_zero(free) : left;
-    copy(dst, left);
-    out.push_back(form->code[dst * homes + right]);
-    if (!uses.lookup(a))
-      free |= 1u << left;
-    if (!uses.lookup(b))
-      free |= 1u << right;
-    if (uses.lookup(&i)) {
-      loc[&i] = dst;
-      free &= ~(1u << dst);
+    copy(0, loc.lookup(value));
+    out.push_back(finish);
+    return true;
+  }
+
+  bool finishBlock(BasicBlock &bb) {
+    auto *ret = dyn_cast<ReturnInst>(bb.getTerminator());
+    return ret && finishValue(ret->getReturnValue());
+  }
+
+  bool arm(BasicBlock &entry, BasicBlock &bb) const {
+    // Both arms start with the same homes. Release values used only on
+    // the other path, including constants materialized for the comparison.
+    State child(out);
+    // A terminal phi becomes a return on each incoming edge. Never
+    // execute an operation from the other arm, including memory reads.
+    BasicBlock *join = nullptr;
+    if (isa<PHINode>(bb.front()))
+      join = &bb;
+    else if (auto *term = bb.getTerminator(); term->getNumSuccessors() == 1) {
+#if LLVM_VERSION_MAJOR >= 23
+      if (!isa<UncondBrInst>(term))
+#else
+      if (!isa<BranchInst>(term))
+#endif
+        return false;
+      join = term->getSuccessor(0);
     }
+    Value *value = nullptr;
+    if (join) {
+      auto *phi = dyn_cast<PHINode>(&join->front());
+      auto *ret = dyn_cast<ReturnInst>(join->getTerminator());
+      if (!phi || !ret || join->size() != 2 || ret->getReturnValue() != phi)
+        return false;
+      value = phi->getIncomingValueForBlock(join == &bb ? &entry : &bb);
+      ++child.uses[value];
+    }
+    if (join != &bb)
+      child.count(bb);
+    for (auto &home : loc)
+      if (child.uses.lookup(home.first)) {
+        child.loc[home.first] = home.second;
+        child.free &= ~(1u << home.second);
+      }
+    if (join != &bb && !child.body(bb))
+      return false;
+    return join ? child.finishValue(value) : child.finishBlock(bb);
+  }
+};
+
+bool lower(Function &fn, std::vector<Word> &out) {
+  if ((fn.size() != 1 && fn.size() != 3 && fn.size() != 4) || fn.isVarArg() ||
+      fn.arg_size() > homes - argBase || !fn.getReturnType()->isIntegerTy(64))
+    return false;
+  State state(out);
+  for (auto &bb : fn)
+    state.count(bb);
+  for (auto &a : fn.args()) {
+    if (!scalar(a.getType()))
+      return false;
+    if (state.uses.lookup(&a)) {
+      state.loc[&a] = a.getArgNo() + argBase;
+      state.free &= ~(1u << state.loc[&a]);
+    }
+  }
+  auto &entry = fn.front();
+  if (fn.size() == 1)
+    return state.body(entry) && state.finishBlock(entry);
+  auto *br = entry.getTerminator();
+#if LLVM_VERSION_MAJOR >= 23
+  if (!isa<CondBrInst>(br))
+#else
+  if (!isa<BranchInst>(br) || br->getNumSuccessors() != 2)
+#endif
+    return false;
+  if (br->getSuccessor(0) == br->getSuccessor(1))
+    return false;
+  auto *test = dyn_cast<ICmpInst>(br->getOperand(0));
+  if (!test || !test->hasOneUse() || test->getParent() != &entry ||
+      !test->getOperand(0)->getType()->isIntegerTy(64) || !state.body(entry, test))
+    return false;
+  auto *a = test->getOperand(0), *b = test->getOperand(1);
+  if (!state.ensure(a) || !state.ensure(b))
+    return false;
+  for (auto &jump : jumps) {
+    if (test->getPredicateName(test->getPredicate()) != jump.name)
+      continue;
+    auto at = out.size();
+    out.emplace_back();
+    if (!state.arm(entry, *br->getSuccessor(1)) || out.size() - at > reach)
+      return false;
+    unsigned pair = state.loc.lookup(a) * homes + state.loc.lookup(b);
+    out[at] = jump.code[pair * (reach - 1) + (out.size() - at - 2)];
+    return state.arm(entry, *br->getSuccessor(0));
   }
   return false;
 }
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc != 2) {
-    errs() << "usage: llvm-leaf input.bc > output.bin\n";
+  bool bench = argc == 3 && StringRef(argv[1]) == "--bench";
+  if (!bench && argc != 2) {
+    errs() << "usage: llvm-leaf [--bench] input.bc > output.bin\n";
     return 1;
   }
-  auto buf = MemoryBuffer::getFile(argv[1]);
+  auto buf = MemoryBuffer::getFile(argv[argc - 1]);
   if (!buf) {
     errs() << buf.getError().message() << "\n";
     return 1;
@@ -100,6 +264,22 @@ int main(int argc, char **argv) {
       !lower(*(*m)->begin(), out)) {
     errs() << "unsupported leaf or insufficient volatile registers\n";
     return 1;
+  }
+  if (bench) {
+    using namespace std::chrono;
+    constexpr unsigned iterations = 100000;
+    std::vector<Word> sample;
+    sample.reserve(out.size());
+    auto start = steady_clock::now();
+    for (unsigned i = 0; i < iterations; ++i) {
+      sample.clear();
+      if (!lower(*(*m)->begin(), sample) || sample != out) {
+        errs() << "inconsistent lowering\n";
+        return 1;
+      }
+    }
+    auto elapsed = duration_cast<nanoseconds>(steady_clock::now() - start);
+    errs() << elapsed.count() / iterations << " ns/leaf (verified IR to checked bytes)\n";
   }
   for (auto &word : out)
     outs().write(reinterpret_cast<const char *>(word.data()), word.size());

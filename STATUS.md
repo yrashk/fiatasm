@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R101 generated eBPF and RV64 leaves](docs/LLVM.md#generated-memory-and-branch-forms)
+(#150) adds small literals, aligned i64 memory operations and one
+conditional split. Both emitters use the same source. The
+[results](benchmarks/meaning/README.md#r101-one-generator-for-ebpf-and-rv64)
+include a C conditional store with a shared return.
+
 [R100 inductive transitions](docs/LLVM.md#carry-a-loop-result) (#150)
 proves 25 x64 loop rules. The [application runs](benchmarks/meaning/README.md#r100-inductive-loop-transitions)
 produced identical objects to R99. A separate [eBPF leaf compiler](docs/LLVM.md#generate-a-register-only-leaf-backend)

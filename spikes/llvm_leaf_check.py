@@ -3,6 +3,8 @@
 import ctypes
 from pathlib import Path
 import random
+import platform
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -36,7 +38,131 @@ def compile_leaf(root, ir, valid=True):
     return result.stdout
 
 
+def run_frame(code, x, y):
+    regs = [0, 504, y] + [0] * 7 + [512]
+    pc = 0
+    for _ in range(len(code)//8):
+        ins = code[8*pc:8*pc+8]
+        result = bpf_step(ins, 0, 0, x, registers=regs)
+        x = result["memory"]
+        if result["pc"] == MASK:
+            return regs[0], x
+        pc += result["pc"]
+    raise AssertionError("missing exit")
+
+
+def paths(root):
+    predicates = "eq ne slt sgt ult ugt ule uge".split()
+    modules, asm, irs = [], [], []
+    for j, pred in enumerate(predicates):
+        ir = f"""define i64 @ref{j}(ptr %p, i64 %y) {{
+          %v = load i64, ptr %p, align 8
+          %x = add i64 %v, -16
+          %test = icmp {pred} i64 %x, %y
+          br i1 %test, label %yes, label %no
+        yes:
+          %a = xor i64 %x, %y
+          store i64 %a, ptr %p, align 8
+          ret i64 31
+        no:
+          %b = sub i64 %y, %x
+          store i64 %b, ptr %p, align 8
+          %again = load i64, ptr %p, align 8
+          %z = mul i64 %again, 7
+          ret i64 %z
+        }}"""
+        irs.append(ir)
+        modules.append(compile_leaf(root, ir))
+        rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+        assert rv == sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+        asm.append(f".balign 4\n.global got{j}\ngot{j}:\n.byte " + ",".join(map(str, rv)))
+    # Clang emits a shared return phi for this conditional store.
+    update = root/"update.bc"
+    sp.run(["clang", "-O2", "-emit-llvm", "-c", "benchmarks/meaning/leaf.c", "-o", update],
+           check=True)
+    update_code = sp.check_output(["build/llvm-leaf", update])
+    rv = sp.check_output(["build/llvm-leaf-rv64", update])
+    asm.append(".balign 4\n.global update\nupdate:\n.byte " + ",".join(map(str, rv)))
+    for x in range(1024):
+        v = x * 0x123456789abcdef & MASK
+        y = v if x % 2 else x + 1
+        expected = (31, v) if v == y else ((v+3) & MASK, v*7 & MASK)
+        assert run_frame(update_code, v, y) == expected
+    print("C conditional store:", len(update_code), "eBPF bytes,", len(rv), "RV64 bytes")
+    # Compare both the updated memory and return with Clang on each ISA.
+    so = root/"paths.so"
+    sp.run(["clang", "-shared", "-O2", "-fPIC", "-xir", "-", "-o", so],
+           input="\n".join(irs), text=True, check=True)
+    host = ctypes.CDLL(str(so))
+    rng = random.Random(101)
+    u = ctypes.c_uint64
+    for j, code in enumerate(modules):
+        ref = getattr(host, f"ref{j}")
+        ref.argtypes, ref.restype = [ctypes.POINTER(u), u], u
+        for i in range(1024):
+            x = rng.getrandbits(64)
+            y = (x-16) & MASK if i % 4 == 0 else rng.getrandbits(64)
+            cell = u(x)
+            assert run_frame(code, x, y) == (ref(ctypes.byref(cell), y), cell.value)
+    cc = ["clang", "--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64",
+          "-O2", "-fno-pic", "-ffreestanding", "-fno-stack-protector"]
+    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U F(U*,U);"]
+    driver += [f"extern F got{i}, ref{i};" for i in range(len(irs))]
+    driver += ["extern F update;"]
+    driver += ["static F *pairs[][2] = {"] + [f"{{got{i}, ref{i}}}," for i in range(len(irs))]
+    driver += ["""};
+    int main(void) {
+        for (U i=0; i<1024; ++i) {
+            U x=random64(), v=x, y=i%2 ? x : i;
+            U r=update(&v,y);
+            if (r!=(x==y ? 31 : x+3) || v!=(x==y ? x : x*7)) return 100;
+        }
+        for (U j=0; j<sizeof(pairs)/sizeof(*pairs); ++j)
+            for (U i=0; i<1024; ++i) {
+                U a=random64(), b=a, y=i%4 ? random64() : a-16;
+                U v=pairs[j][0](&a,y), w=pairs[j][1](&b,y);
+                if (a!=b || v!=w) return j+1;
+            }
+        return 0;
+    }"""]
+    objs = []
+    for lang, src in (("assembler", asm), ("ir", irs), ("c", driver)):
+        obj = root/(lang+".o")
+        sp.run([*cc, "-Ibenchmarks/meaning", "-x"+lang, "-c", "-", "-o", obj],
+               input="\n".join(src)+"\n", text=True, check=True)
+        objs.append(obj)
+    sp.check_call(["ld.lld", "--no-relax", "-static", *objs, "-o", root/"run"])
+    runner = [] if platform.machine() == "riscv64" else [
+        shutil.which("qemu-riscv64") or "qemu-riscv64-static"]
+    sp.check_call([*runner, root/"run"], timeout=30)
+    # The branch target would exceed the finite encoding table.
+    stores = "store i64 %y, ptr %p, align 8\n" * 16
+    far = f"""define i64 @far(ptr %p, i64 %y) {{
+      %test = icmp eq i64 %y, 1
+      br i1 %test, label %yes, label %no
+    yes:
+      ret i64 2
+    no:
+      {stores}
+      ret i64 %y
+    }}"""
+    compile_leaf(root, far, False)
+    bad = sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True)
+    assert bad.returncode and not bad.stdout
+    # A direct arithmetic immediate replaces one literal load on each target.
+    code = compile_leaf(root, "define i64 @offset(i64 %x) { %r = add i64 %x, 7 ret i64 %r }")
+    assert len(code) == 24
+    assert len(sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])) == 8
+    for body in ("load volatile i64, ptr %p, align 8", "load i64, ptr %p, align 1",
+                 "add i64 %y, -17", "add i64 %y, 32"):
+        compile_leaf(root, f"define i64 @bad(ptr %p,i64 %y) {{ %r = {body} ret i64 %r }}", False)
+        bad = sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True)
+        assert bad.returncode and not bad.stdout
+    print("8192 memory and branch checks each on eBPF and RV64")
+
+
 def main(root):
+    paths(root)
     rng = random.Random(100)
     ops = "add sub mul and or xor shl lshr ashr".split()
     codes, source = [], []
@@ -65,7 +191,7 @@ def main(root):
             a = i % 64 if j >= 6 else rng.getrandbits(64)
             b = [0, MASK, 1 << 63][i] if i < 3 else rng.getrandbits(64)
             assert execute(code, a, b) == f(a, b)
-    for body in ("add i64 %a, 7", "udiv i64 %a, %b"):
+    for body in ("add i64 %a, 32", "udiv i64 %a, %b"):
         compile_leaf(root, f"define i64 @bad(i64 %a,i64 %b) {{ %r = {body} ret i64 %r }}", False)
     # Two still-live inputs need a copy when all six homes are occupied.
     compile_leaf(root, """define i64 @pressure(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {

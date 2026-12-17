@@ -6628,3 +6628,61 @@ llc -O2 -filetype=obj build/mix.bc -o build/mix.o
 wc -c build/mix.bin
 llvm-size build/mix.o
 ```
+
+## R101 one generator for eBPF and RV64
+
+Can the R100 selector learn control flow and memory, and can we
+retarget it without a second selection implementation? The same
+Python generator and C++ compiler produced both binaries. The target
+inputs are the libraries and the [ABI settings](../../docs/LLVM.md#generated-memory-and-branch-forms).
+The search has explicit operand templates, including a tied destination
+for three-address instructions. It uses no application-derived weights.
+The compiler still supplies liveness, path splitting and the shape of
+a terminal return. These results cover a subset of both ISAs.
+
+| Generated result | eBPF | RV64IM |
+|---|---:|---:|
+| Binary LLVM operations | 9 | 9 |
+| Direct arithmetic immediate forms | 6 | 4 |
+| Integer branch predicates | 8 | 10 |
+| Aligned load and store forms | 2 | 2 |
+| Return x + 7 with separate literal, bytes | 32 | 12 |
+| Return x + 7 with direct immediate, bytes | 24 | 8 |
+| Conditional store, bytes | 72 | 40 |
+| LLVM 23 conditional store, .text bytes | 72 | 36 |
+| Median ns per conditional store lowered | 611 | 620 |
+
+The R100 compiler refused the literal test. An intermediate version
+that always loaded literals supplied the separate-literal control.
+During generation an RV64 immediate shift failed for −16. Direct
+immediates now require a total source operation. Defined shifts still
+have their register implementation. The finite tables cover 48 literal
+values, 36 ordered register pairs and 15 forward branch distances.
+
+The C case in `benchmarks/meaning/leaf.c` reads a word and compares
+it with an argument. Equality leaves the word unchanged. The other
+path stores a product and returns a sum. Clang emitted a shared return
+phi, so limiting the experiment to two explicit return instructions
+would have missed this case. The sizes above use target-specific
+bitcode from the commands in the linked documentation. Compare the
+same inputs with `llc -O2 -filetype=obj` and `llvm-size -A`. Raw
+byte counts exclude object metadata. One function cannot establish
+general code quality.
+
+Timing used seven CPU-pinned invocations of `--bench` per target
+on the x86-64 host with Clang 23. Each repeated selection, allocation,
+emission and a byte identity check 100,000 times. Ranges were 597–643
+and 605–703 ns respectively. This excludes process startup, bitcode
+parsing, module verification, initial output allocation, file I/O
+and offline table generation. It measures compilation, not target
+execution time.
+
+LLVM 18 and 23 each passed `make llvm-leaf-check`'s test cases.
+Eight shared comparisons exercised 8,192 inputs per target against
+Clang, checking both the return and final memory. The C case added
+1,024 inputs per target. RV64 ran under QEMU. eBPF used the project
+VM and a bounded eight-byte frame. Refusal cases include volatile
+and underaligned loads, out-of-range literals and a jump beyond the
+table. The earlier eBPF arithmetic and C checks still passed.
+All five ports agreed with the reference for the 26 eBPF meanings
+(312 executions and 520 SMT checks).

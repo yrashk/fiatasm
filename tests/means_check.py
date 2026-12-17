@@ -39,7 +39,7 @@ SETS = {
     'lira-x64': (['lib/lira-x64.fi', 'lib/lira-means.fi'], True),
     'fixture': (['lib/lira-rv64.fi', 'tests/means/fixture.fi'], True),   # always in full, SMT on every state
 }
-SAMPLE = {'ebpf': 10, 'llvm': 20, 'rv64': 70, 'a64': 70, 'x64': 70, 'lira-rv64': 20, 'lira-a64': 20, 'lira-x64': 20}
+SAMPLE = {'ebpf': 26, 'llvm': 20, 'rv64': 70, 'a64': 70, 'x64': 70, 'lira-rv64': 20, 'lira-a64': 20, 'lira-x64': 20}
 
 EDGE = [0, 1, -1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 255, 256, 2047, 2048, -2048, -2049,
         4095, 4096, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x7FFFFFFFFFFFFFFF,
