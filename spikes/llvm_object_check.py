@@ -1864,6 +1864,86 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def mixed_check(cc, runner, header, root):
+    """Instantiate the typed table, including endpoint literals and escaping values."""
+    table = Path("tools/llvm_mixed.h").read_text()
+    rows = re.findall(r"t.entry\[(\d)\]\[\d+\]\[(\d)\]\[(\d)\].*?// ([\w.]+) ->", table)
+    assert len(rows) >= 100
+    ir, names = [header], []
+
+    def function(body):
+        name = f"mixed{len(names)}"
+        names.append(name)
+        ir.extend([f"define i64 @{name}(i64 %x, i64 %y, ptr %p) {{", *body, "ret i64 %z", "}"])
+
+    for j, sign, mode, op in rows:
+        w = 8 << int(j)
+        shift = op in ("shl", "lshr", "ashr")
+        limit = w-1 if shift else min(2046, (1 << (w-1))-1)
+        for n in ([1, limit] if mode == "1" else [0]):
+            t = f"i{w}"
+            body = []
+            a, b = "%x", "%y"
+            if w < 64:
+                body += [f"%a = trunc i64 %x to {t}", f"%b = trunc i64 %y to {t}"]
+                a, b = "%a", "%b"
+            if mode != "0":
+                b = str(n)
+            elif shift:
+                body.append(f"%count = and {t} {b}, {w-1}")
+                b = "%count"
+            if op != "cast":
+                body.append(f"%v = {op.replace('.', ' ')} {t} {a}, {b}")
+                a = "%v"
+            if op.startswith("icmp"):
+                t = "i1"
+            body.append(f"%z = {'sext' if int(sign) else 'zext'} {t} {a} to i64")
+            function(body)
+    for w in (8, 16, 32):
+        function(["%q = getelementptr i8, ptr %p, i64 -1",
+                  f"%v = load i{w}, ptr %q, align 1", "store i8 0, ptr %q",
+                  f"%z = sext i{w} %v to i64"])
+    function(["%i = trunc i64 %x to i32", "%q = getelementptr i8, ptr %p, i32 %i",
+              "%z = ptrtoint ptr %q to i64"])
+    function(["%a = trunc i64 %x to i32", "%b = add i32 %a, 2047",
+              "%c = sext i32 %b to i64", "%d = zext i32 %b to i64", "%z = xor i64 %c, %d"])
+    function(["%a = trunc i64 %x to i32", "%c = icmp slt i32 %a, 0",
+              "br i1 %c, label %neg, label %pos", "neg:", "ret i64 %y",
+              "pos:", "%z = add i64 %x, 1"])
+    function(["%a = trunc i64 %x to i32", "%b = add i32 %a, 1",
+              "%neg = icmp slt i32 %a, 0", "br i1 %neg, label %l, label %r",
+              "l:", "store i64 %y, ptr %p", "br label %r", "r:", "%z = sext i32 %b to i64"])
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root/"mixed.bc"], input=text, text=True, check=True)
+    sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
+           input=text.replace("@mixed", "@refmixed"), text=True, check=True)
+    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U Fn(U,U,U*);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"] + [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+      for(U i=0;i<sizeof(f)/sizeof(*f);++i)
+        for(U j=0;j<128;++j) {
+          U x=j<64 ? 1UL<<j : random64(), y=j<64 ? ~x : random64(), data[2]={x,y};
+          U a=f[i][0](x,y,data+1), lo=data[0], hi=data[1];
+          data[0]=x; data[1]=y;
+          if(a!=f[i][1](x,y,data+1) || lo!=data[0] || hi!=data[1])return 1;
+        }
+      return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
+    for flags in ([], ["--no-mixed"]):
+        log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"mixed.bc",
+                      root/"mixed.o"], check=True, text=True, capture_output=True).stderr
+        counts = list(map(int, re.findall(r"(\d+) mixed \w+", log)))
+        assert len(counts) == 4 and (not any(counts) if flags else all(counts)), log
+        sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
+                       root/"mixed.o", "-o", root/"test"])
+        sp.check_call([*runner, root/"test"], timeout=30)
+    print("RV64", len(names), "mixed regions")
+
+
 def partial_check(cc, runner, header, root):
     """Observe one result through a clobbering call and another at return."""
     table = Path("tools/llvm_regional.h").read_text()
@@ -3227,6 +3307,7 @@ def check(cpu, root):
         parameter_check(cc, header, root)
     if cpu == "riscv64":
         regional_check(cc, runner, header, root)
+        mixed_check(cc, runner, header, root)
         partial_check(cc, runner, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)

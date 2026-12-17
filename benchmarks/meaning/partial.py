@@ -9,8 +9,6 @@ from time import perf_counter_ns
 
 from regional import CC, corpus, disassemble, discover, mca
 
-MODES = {"previous": ["--no-partial"], "partial": []}
-
 
 def generate(root, seed):
     # Choose boundaries by position only, independent of the production table.
@@ -62,26 +60,30 @@ def generate(root, seed):
     return len(regions)
 
 
-def measure(root, src, trials):
-    samples = {k: [] for k in MODES}
+def measure(root, src, trials, modes):
+    samples = {k: [] for k in modes}
     for i in range(trials):
-        for mode in list(MODES)[::1 if i % 2 else -1]:
+        for mode in list(modes)[::1 if i % 2 else -1]:
             start = perf_counter_ns()
-            sp.run(["build/llvm-object", *MODES[mode], "tools/llvm_covers.json", src,
+            sp.run(["build/llvm-object", *modes[mode], "tools/llvm_covers.json", src,
                     root/"again.o"], stderr=sp.DEVNULL, check=True)
             samples[mode].append((perf_counter_ns()-start)/1e6)
             assert (root/"again.o").read_bytes() == (root/f"{mode}.o").read_bytes()
+    previous, current = samples.values()
     print(src.name, "ms", *(round(median(v), 3) for v in samples.values()),
-          "paired", round(median(a/b for a, b in zip(samples["partial"], samples["previous"])), 3))
+          "paired", round(median(a/b for a, b in zip(current, previous)), 3))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--mixed", action="store_true", help="compare typed covers with R90")
     parser.add_argument("--seed", type=int, default=91)
     parser.add_argument("--trials", type=int, default=0)
     parser.add_argument("--extra", type=Path, nargs="*", default=[])
     args = parser.parse_args()
+    current = "mixed" if args.mixed else "partial"
+    modes = {"previous": ["--no-" + current], current: []}
     root = args.root
     root.mkdir(parents=True, exist_ok=True)
     count = generate(root, args.seed)
@@ -90,13 +92,13 @@ def main():
                    opt, "-o", root/"llvm.o"])
     reference = None
     for src in [raw, opt, *args.extra]:
-        for mode, flags in MODES.items():
+        for mode, flags in modes.items():
             log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", src,
                           root/f"{mode}.o"], text=True, capture_output=True, check=True).stderr
             print(src.name, mode, *re.findall(
-                r"\d+ (?:regional cuts|regional savings|multi-output cuts|live outputs|shared results)", log))
+                r"\d+ (?:regional cuts|regional savings|multi-output cuts|live outputs|shared results|mixed \w+)", log))
         if src in (raw, opt):
-            for mode in (["llvm"] if reference is None else []) + list(MODES):
+            for mode in (["llvm"] if reference is None else []) + list(modes):
                 obj = root/f"{mode}.o"
                 sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", obj,
                                "-o", root/"test"])
@@ -113,7 +115,7 @@ def main():
                 print(mode, "instructions", sum(map(len, bodies.values())), "modeled cycles",
                       sum(mca(straight)), "over", len(straight), "straight-line bodies")
         if args.trials:
-            measure(root, src, args.trials)
+            measure(root, src, args.trials, modes)
 
 
 if __name__ == "__main__":

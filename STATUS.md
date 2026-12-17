@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R91 mixed domains](docs/LLVM.md#select-mixed-domain-rv64-regions)
+(#150) selects RV64 arithmetic, shifts, comparisons, casts and reads
+by demanded representation. The [measurements](benchmarks/meaning/README.md#r91-mixed-domains)
+include SQLite and Zstd object size and paired compilation times.
+
 [R90 partial DAGs](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs)
 (#150) uses proved RV64 transitions across nonadjacent i32 and i64
 operations with multiple escaping results. The [measurements](benchmarks/meaning/README.md#r90-partial-dags)

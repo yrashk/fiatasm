@@ -5729,3 +5729,57 @@ and 1.025 respectively. SQLite objects were identical. R89 seed 88
 batches of 8,192 functions over 12 pairs took 155.9 → 156.7 ms raw
 and 142.1 → 156.9 ms after O2 (paired ratios 1.003 and 1.037).
 Absolute times were about 19 microseconds per function with R90.
+
+## R91 mixed domains
+
+Discovery used only the bounded operation families, Fiat meanings,
+encoding probes and costs described in the [protocol](../../docs/LLVM.md#select-mixed-domain-rv64-regions).
+Before application evaluation the generated header had SHA-256
+`a3433712f7741aa19a5b076ce0f00f6ed33c477ec619e528b57a5b5521e03629`.
+No application-driven rule edits followed.
+
+The counter test failed against R90. LLVM 18 and 23 exercised 145
+functions with 128 input pairs each under QEMU, with and without the
+table, against separately compiled Clang references. These include
+literal endpoints, shifts, an intervening store, a shared narrow
+value, a branch and an extension across a join. Generating tests from
+the table measures coverage of the implementation.
+
+Run `python3 benchmarks/meaning/partial.py build/mixed --mixed --seed 91 --trials 15`
+with optional `--extra path/to/sqlite.bc`. Repeat for seed 92 (five
+pairs here). Each batch has 256 functions with three observable
+outputs. Counts include the entire emitted bodies. LLVM uses optimized
+bitcode. The time column is the median paired R91/R90 CLI ratio.
+
+| Seed and input | R90 instructions | R91 | LLVM | Compile ratio |
+|---|---:|---:|---:|---:|
+| 91 raw | 9,180 | 7,554 | 4,415 | 0.941 |
+| 91 O2 | 8,276 | 7,268 | 4,415 | 1.019 |
+| 92 raw | 9,255 | 7,629 | 4,342 | 1.029 |
+| 92 O2 | 8,254 | 7,226 | 4,342 | 1.024 |
+
+On seed 91 raw, llvm-mca modeled 928,568 → 766,668 cycles summed
+over 256 straight-line bodies at 100 iterations on SiFive U74.
+LLVM modeled 398,767. R91 still emits considerably more code.
+These are model estimates. QEMU checks correctness only.
+
+| RV64 input | R90 .text bytes | R91 .text bytes | ALU/trunc | Signed reads | Tests | Signed casts | Compile ratio |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SQLite | 1,817,616 | 1,697,000 | 5,050 | 543 | 860 | 11,583 | 0.988 |
+| Zstd 28 modules | 1,236,436 | 1,215,520 | 1,947 | 32 | 1,088 | 727 | 1.003 |
+
+The disabled SQLite object matched R90 byte for byte. Both ordinary
+and stress SQLite executions matched the reference digest. Zstd
+passed seven frames, cross-decoding and all three row widths.
+The four counters record selections, including ties.
+
+Each application used 15 alternating pairs pinned to one CPU with
+other checks running. SQLite CLI medians were 932.5 → 908.6 ms.
+For the Zstd bitcode batch pass all input/output pairs to one
+`llvm-object` invocation per mode after one warm-up pair. Medians
+were 324.8 → 287.0 ms. The median of paired ratios differs from
+the ratio of medians under load. A separate five-run Zstd build
+with `zstd.py --simd --cpus riscv64 --previous build/llvm-r90`
+went from 388.2 to 404.5 ms. These measurements support roughly
+flat compilation cost and a smaller footprint. Native RV64 runtime
+remains unmeasured.

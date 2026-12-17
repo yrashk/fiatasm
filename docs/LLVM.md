@@ -2230,6 +2230,68 @@ all outputs in accepted regions, and results explicitly reusing an
 earlier output. A multi-output region can simplify just one output
 while preserving the others. See the [R90 measurements](../benchmarks/meaning/README.md#r90-partial-dags).
 
+## Select mixed-domain RV64 regions
+
+R91 adds a typed grammar to the ordinary RV64 emitter after the
+partial-DAG pass. Run `python3 tools/llvm_mixed.py > tools/llvm_mixed.h`
+to regenerate it. Use `--no-mixed` to isolate the change. Earlier
+ablation switches leave this stage enabled.
+
+### Discovery protocol
+
+The offline generator takes no program, trace or frequency profile.
+It uses the existing RV64IM inventory, `lib/llvm.fi`, `lib/rv64.fi`,
+the Fiat encoder and the target's `@cost` annotations. The search
+space is supplied explicitly. Its variables are the source operation,
+width, operand class and required high bits. The generator discovers
+which instruction, operand order and immediate relationship satisfies
+each combination. It ranks matches by latency, then micro-ops, with
+stable lexical tie breaking. It does not infer a cost model.
+
+* Start with a register holding a zero-extended i8, i16, i32 or a full
+  i64. A truncation instead accepts arbitrary upper bits. Project the
+  LLVM meaning at the operand width and demand the entire 64-bit
+  result, including sign or zero extension. Extending both comparison
+  inputs by sign preserves both signed and unsigned order at equal
+  width. Restrict shift counts to the defined range.
+* Try both register orders, literal n, -n and n+1, and a bounded set
+  of constant fields for unary and zero cases. Non-shift literal
+  families cover 0 through min(2046, signed maximum). Reject an
+  unencodable field anywhere in the family. Check encoding examples
+  including endpoint fields, high registers and ties. For immediate
+  semantics check two bindings and symbolize the captured literal.
+* Bucket by concrete results. Accept only UNSAT for a guarded mismatch
+  in Z3. For a single simple read use byte arrays, require a single
+  read of the same width at base plus displacement, and prove the
+  sign-extended result at a representative displacement with arbitrary
+  base and memory. The address syntax check ensures changing the
+  displacement translates that same read.
+
+For example, the search found `srai` by 31 for a zero-extended i32
+compared signed-less-than zero. It found `addw` for i32 addition
+followed by i64 sign extension and `lw` for an equally demanded i32
+read. None of those target mnemonics is specified as the answer.
+
+### Composition and limits
+
+The online key selects one of 108 scalar productions or three reads.
+A missing entry falls back to ordinary emission. Canonical results can
+feed the next production directly. A signed producer needs a sole
+i64 sign-extension user. Alias the cast during allocation so the
+original home remains live across calls and joins. A second observer
+of the narrow value prevents this substitution. Keep the read at its
+original instruction even across an intervening store. An explicit
+signed register demand, including a signed i32 address index, can also
+consume a canonical home without changing it.
+
+The table covers local producer/consumer regions and their composition.
+It does not optimize arbitrary mixed DAGs jointly, move memory accesses,
+or cover FP, SIMD or other targets. SMT proves value equalities under
+the stated input contracts. The encoding probes, LLVM width projection,
+allocator, placement and alias handling remain trusted implementation
+boundaries. A table hit may replace an equally cheap sequence.
+See the [R91 measurements](../benchmarks/meaning/README.md#r91-mixed-domains).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

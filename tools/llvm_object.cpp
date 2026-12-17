@@ -117,6 +117,12 @@ struct OutputForms {
 #include "llvm_outputs.h"
 #include "llvm_grammar.h"
 #include "llvm_regional_match.h"
+struct MixRule {
+  unsigned bits;
+  int16_t param;
+  uint8_t recipe;
+};
+#include "llvm_mixed.h"
 #include "llvm_parameters.h"
 #include "llvm_machine.h"
 #include "llvm_representations.h"
@@ -1072,6 +1078,61 @@ struct Emitter : Native {
              return isa<LoadInst, StoreInst, GetElementPtrInst, CallInst>(u);
            });
   }
+  bool useMixed = true;
+  unsigned mixedALU = 0, mixedReads = 0, mixedTests = 0, mixedCasts = 0;
+
+  static int mixIndex(Type *t) {
+    return t->isIntegerTy(8) ? 0 : t->isIntegerTy(16) ? 1 :
+           t->isIntegerTy(32) ? 2 : t->isIntegerTy(64) ? 3 : -1;
+  }
+  static MixRule mixedLookup(int op, unsigned j, V rhs, bool sign, bool shift) {
+    auto &choices = mixedTable.entry[j][op][sign];
+    auto *c = dyn_cast<ConstantInt>(rhs);
+    if (!c)
+      return choices[0];
+    uint64_t n = c->getZExtValue();
+    if (!shift && !n && choices[2].bits)
+      return choices[2];
+    unsigned limit = shift ? (8u << j) - 1 : j ? 2046 : 127;
+    return n <= limit ? choices[1] : MixRule{};
+  }
+  static MixRule mixedProducer(const Instruction &i, bool sign) {
+    int j = mixIndex(i.getType());
+    if (j < 0 || j == 3)
+      return {};
+    if (isa<TruncInst>(i) && mixIndex(i.getOperand(0)->getType()) >= 0)
+      return mixedTable.entry[j][mixedCast][sign][3];
+    int op = mixedOp(i.getOpcode());
+    if (op < 0)
+      return {};
+    return mixedLookup(op, j, i.getOperand(1), sign, i.isShift());
+  }
+  // Only replace a canonical home when every use wants the signed value.
+  // The alias extends the producer's lifetime through the cast's uses.
+  static bool mixedSign(const Instruction *i) {
+    if (!i || !i->hasOneUse())
+      return false;
+    auto *user = dyn_cast<SExtInst>(*i->user_begin());
+    return user && user->getType()->isIntegerTy(64) &&
+           (signedLoad(dyn_cast<LoadInst>(i)) || mixedProducer(*i, true).bits);
+  }
+  void mixWord(MixRule rule, int out, int src, int field) {
+    word(rule.bits | unsigned(out) << 7 | unsigned(src) << 15 |
+         unsigned(field) << 20);
+  }
+  void emitMix(MixRule rule, int out, V lhs, V rhs) {
+    int src = read(lhs, args[0]), field = rule.param;
+    if (rule.recipe < 2) {
+      field = read(rhs, args[1]);
+      if (rule.recipe)
+        std::swap(src, field);
+    } else if (rule.recipe != 5) {
+      int n = cast<ConstantInt>(rhs)->getZExtValue();
+      field = rule.recipe == 2 ? n : rule.recipe == 3 ? -n : n + 1;
+    }
+    mixWord(rule, out, src, field);
+  }
+
   void get(V v, int reg, bool sign = false) {
     auto w = width(v->getType());
     if (x && isa<AllocaInst>(v) && !slot.contains(v))
@@ -1100,6 +1161,13 @@ struct Emitter : Native {
         if (n >= 0 && n < vectorBase && !rebuild.contains(v)) {
           ++signedSpills;
           return signedRead(w, reg, sp, n);
+        }
+      }
+      if (r && useMixed && sign && w == 32) {
+        auto rule = mixedTable.entry[2][mixedCast][1][3];
+        if (rule.bits) {
+          ++mixedCasts;
+          return mixWord(rule, reg, read(v, reg), rule.param);
         }
       }
       home(v, reg);
@@ -1823,6 +1891,21 @@ struct Emitter : Native {
                int result = 0) {
     unsigned p = pred - CmpInst::ICMP_EQ;
     require(p < 10, "invalid predicate");
+    if (r && useMixed && b) {
+      int j = mixIndex(l->getType());
+      if (j >= 0 && (targetLabel < 0 || (p >= 6 && j < 3))) {
+        auto rule = mixedLookup(mixedCmp + p, j, b, false, false);
+        if (rule.bits) {
+          emitMix(rule, ret, l, b);
+          ++mixedTests;
+          if (targetLabel >= 0) {
+            word(0x463 | (ret << 15));
+            jump(targetLabel);
+          }
+          return;
+        }
+      }
+    }
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
@@ -2489,6 +2572,15 @@ struct Emitter : Native {
         fold(&i) || (isa<GetElementPtrInst>(i) && streams.contains(&i)))
       return;
     int out = ret;
+    if (r && useMixed && isa<BinaryOperator, TruncInst>(i)) {
+      auto rule = mixedProducer(i, mixedSign(&i));
+      if (rule.bits) {
+        out = dest(&i, ret);
+        emitMix(rule, out, v(0), isa<TruncInst>(i) ? nullptr : v(1));
+        ++mixedALU;
+        return home(&i, out, true);
+      }
+    }
     if (fpOperation(i)) {
       broadcast = nullptr;
       if (scalarFP(i))
@@ -2791,6 +2883,12 @@ struct Emitter : Native {
         auto [mode, base, index] = addressMode(v(0));
         signedRead(w, out, base, mode.disp, index, mode.scale);
         ++signedLoads;
+      } else if (r && useMixed && signedLoad(l)) {
+        auto [mode, base, index] = addressMode(v(0));
+        require(index < 0 && isInt<12>(mode.disp), "invalid signed read");
+        word(mixedTable.load[mixIndex(l->getType())] | unsigned(out) << 7 |
+             unsigned(base) << 15 | unsigned(mode.disp) << 20);
+        ++mixedReads;
       } else
         memory(false, w, out, v(0));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
@@ -3189,7 +3287,9 @@ struct Emitter : Native {
           }
         }
         if (!i.getType()->isVoidTy() && !fold(&i)) {
-          if (sameBits(i) || (x && isa<SExtInst>(i) &&
+          if (sameBits(i) ||
+              (r && useMixed && isa<SExtInst>(i) &&
+               mixedSign(dyn_cast<Instruction>(i.getOperand(0)))) || (x && isa<SExtInst>(i) &&
                               signedLoad(dyn_cast<LoadInst>(i.getOperand(0))))) {
             aliases[&i] = nullptr;
             continue;
@@ -5145,6 +5245,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noMixed = argc > 1 && StringRef(argv[1]) == "--no-mixed";
   bool noPartial = argc > 1 && StringRef(argv[1]) == "--no-partial";
   bool noRegional = argc > 1 && StringRef(argv[1]) == "--no-regional";
   bool leafOnly = argc > 1 && StringRef(argv[1]) == "--leaf-only";
@@ -5172,12 +5273,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5209,6 +5310,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useMixed = !noMixed;
     e.usePartial = !noPartial;
     e.useRegional = !noRegional;
     e.regionalRewrite = !leafOnly;
@@ -5251,6 +5353,8 @@ int main(int argc, char **argv) try {
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
         << e.regionalSavings << " regional savings, "
+        << e.mixedALU << " mixed alu, " << e.mixedReads << " mixed reads, "
+        << e.mixedTests << " mixed tests, " << e.mixedCasts << " mixed casts, "
         << e.multiCuts << " multi-output cuts, " << e.partialOutputs << " live outputs, "
         << e.sharedResults << " shared results, "
         << e.outputBundles << " output bundles, " << e.outputTests << " output tests, "
