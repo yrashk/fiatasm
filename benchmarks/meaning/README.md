@@ -5427,3 +5427,122 @@ feasible. The application data provide no evidence of frequent use of
 the second predicate. A follow-up could derive flag-preserving gaps
 from intervening instruction meanings and reject crossings that change
 the allocated inputs or consume the flags.
+
+## R88 bounded regional oracle
+
+Can a short machine program replace a much larger computation, and
+how much does either backend leave on the table? The
+[offline search](../../docs/LLVM.md#bound-regional-synthesis-offline)
+uses no compiler output, training profile or application traces. The
+comparison invokes the compilers only after the oracle has chosen its
+programs. No changes to online compilation.
+
+Build `build/fiat`, `build/fiatm` and `build/llvm-object` as above.
+Use Python with Z3, Clang, LLVM utilities including llvm-mca, ld.lld and
+qemu-riscv64 on PATH. Run from the repository root.
+
+```sh
+python3 benchmarks/meaning/regional.py build/regional
+python3 benchmarks/meaning/regional.py build/regional-89 --seed 89
+llvm-dis build/regional/raw.bc -o -
+llvm-objdump -d --mattr=+m build/regional/oracle.o
+```
+
+### Frozen experiment
+
+Seed 88 generates 32 regions at each length. Each step uses its predecessor
+and a uniformly selected older value in random operand order. The first
+step uses both inputs. All operations are syntactically reachable.
+Repeated inputs and cancellations are allowed. This construction favors
+shared expressions with long chains and only two independent inputs.
+It is a synthetic headroom test. It cannot estimate application speed.
+
+The search discovers add, subtract, AND, OR and XOR at price one and
+multiply at price three. Source generation uses the five price-one
+matches. The first implementation proved candidates in depth-first order
+and kept querying after unknowns. Cost ordering, counterexample replay
+and an explicit inconclusive-query budget made the offline run practical.
+The final search code SHA-256 before the main comparison was
+`0094674370e45b12577eef927add4a5296123ba0900e2ac81ba8b987770361e4`.
+
+The enumerator visited 16, 272, 7,795 and 332,147 connected programs at
+prices one through four. This includes redundant programs and different
+topological orders. Candidate checks across all source nodes returned
+708 UNSAT, 21 SAT and 107 unknown with Z3 5.5.0. Unknown never admits a
+substitution. The unpruned two-step reference caught a deliberately
+overaggressive frontier check. Two runs produced identical oracle objects.
+The complete second run including both compilers, execution and modeling
+took 47 seconds on this machine.
+
+### Results
+
+[Per-region measurements](regional-r88.csv) use LLVM 23.1.8. Both
+backends received identical raw bitcode, then identical bitcode after
+`opt -O2`. LLVM code generation uses `llc -O2` in both cases. The
+RV64 integer code uses the LP64D ABI to link with Fiat. The harness
+compares all five outputs under QEMU on 512 pairs per region, including
+one-hot inputs and their complements. All 65,536 comparisons per backend
+matched. QEMU supplies correctness checks only.
+
+| IR nodes | Exact / 32 | Lower | Oracle | Fiat raw | LLVM raw | Fiat after O2 | LLVM after O2 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 30 | 85 | 87 | 256 | 113 | 194 | 93 |
+| 8 | 14 | 122 | 166 | 352 | 203 | 284 | 179 |
+| 12 | 10 | 133 | 241 | 480 | 310 | 338 | 229 |
+| 20 | 2 | 153 | 518 | 736 | 559 | 570 | 452 |
+| Total | 56 | 493 | 1,012 | 1,824 | 1,185 | 1,386 | 953 |
+
+All prices above are sums of body costs. The CSV also reports full cost
+through the last instruction before return, excluding post-return padding.
+Body cost removes stack-pointer adjustments and stack saves/restores.
+Core cost additionally excludes every zero-immediate ADDI, including
+zero materialization. It is a diagnostic discount, not executable code.
+The lower bound applies only to the oracle vocabulary. The oracle column
+is an attainable upper bound in that vocabulary.
+
+| Backend | Full | Body | Core | Oracle wins / ties / losses | Modeled faster / equal / slower on wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fiat raw | 3,360 | 1,824 | 1,440 | 128 / 0 / 0 | 128 / 0 / 0 |
+| LLVM raw | 1,185 | 1,185 | 1,183 | 53 / 52 / 23 | 48 / 3 / 2 |
+| Fiat after O2 | 2,922 | 1,386 | 988 | 117 / 2 / 9 | 103 / 9 / 5 |
+| LLVM after O2 | 953 | 953 | 946 | 17 / 70 / 41 | 15 / 2 / 0 |
+| Oracle | 1,012 | 1,012 | 1,010 | — | — |
+
+The oracle saves 27.0% against Fiat after O2. Discounting zero-immediate
+ADDI reverses the aggregate comparison. The oracle still beats that
+discounted Fiat score in 35 regions. On the 56 certified cases, total
+oracle cost is 138 versus 346 for Fiat and 171 for LLVM after O2. This
+subset is biased toward shorter and more reducible goals.
+
+Across all regions optimized LLVM beats the oracle by 59 cost units.
+Choosing the cheaper body independently could save 42 of LLVM's 953
+units (4.4%) or 394 of Fiat's 1,386 (28.4%). These are hindsight choices.
+They assume free switching and give no compile-time or runtime guarantee.
+
+For example, region 91 reduces 12 live IR operations to `xor x10, x10, x11`.
+The search proved price one optimal. Both optimized backends retained nine
+arithmetic instructions. The modeled cycles for 100 repetitions were 103
+for the oracle, 803 for LLVM and 1,103 for Fiat including copies.
+
+The cycle check runs each body separately through llvm-mca with the
+SiFive U74 model for 100 iterations. It includes physical register
+dependencies across repetitions and assigns zero to empty bodies.
+Model totals were 93,130 cycles for the oracle, 114,584 for optimized Fiat
+and 78,886 for optimized LLVM. Of the 17 wins against optimized LLVM, the
+model totals fell from 9,652 to 6,051 cycles. Five static wins against
+optimized Fiat regressed in the model. The model omits function frames,
+returns, callers and cache behavior. Native hardware timing remains open.
+
+### Replication
+
+[Seed 89](regional-r88-89.csv) used the same frozen search and 128 fresh
+regions. QEMU agreed again. The oracle certified 59 minima and cost
+1,100 versus 1,489 for Fiat and 1,052 for LLVM after O2. Of 15 static
+wins against optimized LLVM, 13 improved in the cycle model, one tied
+and one regressed. Choosing only cheaper bodies could save 57 units
+(5.4%) against optimized LLVM. No 20-node result was certified.
+
+The strongest follow-up is to generalize short proved substitutions over
+internal cuts of longer regions. Keep the original implementation available
+when a decomposition adds work. Separately investigate the leaf register
+copies, which account for much of Fiat's measured deficit here.

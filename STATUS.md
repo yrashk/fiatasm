@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R88 regional oracle](docs/LLVM.md#bound-regional-synthesis-offline)
+(#150) searches RV64 two-input DAGs through annotated price four.
+The [two-seed comparison](benchmarks/meaning/README.md#r88-bounded-regional-oracle)
+certified 115 of 256 minima within that grammar. Optimized LLVM retained
+the lower aggregate body cost on both seeds.
+
 [R87 joint outputs](docs/LLVM.md#select-a-register-result-and-several-predicates-together)
 (#150) derives 360 x64 predicate entries for 18 register forms.
 The [joint output checks](benchmarks/meaning/README.md#r87-joint-outputs)

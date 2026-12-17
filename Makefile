@@ -341,6 +341,7 @@ isa: build/fiat0 build/fiat build/fiatm
 .PHONY: llvmcheck
 llvmcheck: build/fiat0 build/fiat build/fiatm
 	python3 spikes/llvm_check.py
+	python3 spikes/llvm_oracle_check.py
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_strength.py > "$$tmp"; cmp "$$tmp" tools/llvm_strength.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_masks.py > "$$tmp"; cmp "$$tmp" tools/llvm_masks.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_memory.py > "$$tmp"; cmp "$$tmp" tools/llvm_memory.h

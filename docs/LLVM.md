@@ -2086,6 +2086,52 @@ block reload. Stop at the first miss. No flag liveness crosses a block.
 This reuses the backend's SETcc/Jcc correspondence and register allocator.
 The proof covers the selected value and conditions, not the entire emitter.
 
+## Bound regional synthesis offline
+
+R88 adds an offline oracle in `tools/llvm_oracle.py`. It has no path into
+the online emitter. The first target is RV64 with two i64 inputs in x10
+and x11, one live result in x10, caller-saved temporaries and no memory,
+control flow or traps. A register result may feed multiple consumers.
+
+The search grammar admits a flat 64-bit SMT addition, subtraction,
+bitwise AND, OR, XOR or multiplication of two register inputs. The
+primitive interpreter is fixed. Instruction spellings, costs, matches
+to total LLVM meanings and legal operand symmetries come from the
+libraries and proofs. Projection rejects other register effects.
+The grammar has no free zero input, shifts, internal moves, immediates
+or extensions. Identity on x10 costs zero. Returning x11 alone costs
+the annotated move. Every other root writes x10 directly. The objective
+is the sum of the first `@cost` components, including each shared node
+once. It is a serial work estimate.
+
+Enumerate topologically ordered programs by increasing total price.
+An unconsumed node must eventually feed the root. One more binary
+operation can reduce the number of unconsumed roots by at most one.
+Reject prefixes that cannot connect within the remaining budget and
+omit reversed operands only after proving symmetry. Any minimum program
+in this grammar can drop dead computations because prices are positive.
+Equivalent topological orders can still be visited separately.
+
+Six concrete pairs filter candidates against every source node. Z3
+refutations add goal-specific counterexamples. Only an unsatisfiable
+64-bit mismatch admits a replacement. The first unresolved price caps
+the reported lower bound. Stop attempting proofs for a goal after four
+unknowns at 500,000 solver resource units each. A more expensive search
+candidate cannot tighten that lower bound. The search shares no
+observational equivalence classes across programs.
+
+For longer regions keep the cheapest of the original subtree, composition
+of the two retained child plans and a proved whole-node replacement.
+This is greedy above the search budget. Substitution preserves equality
+by congruence. Recheck the actual allocated register operands, including
+aliases, against the symbolic operation and encode with Fiat probes.
+The physical register pool suffices for the generated regions.
+Matching lower and upper prices certify optimality only within this
+grammar. LLVM and Fiat can emit instructions outside it.
+
+See the [R88 comparison](../benchmarks/meaning/README.md#r88-bounded-regional-oracle)
+for the reproduction command and the limits of the cycle model.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
