@@ -5222,3 +5222,73 @@ computed literal explicitly. The final suite matched Clang and used
 180 cast cuts. Its LLVM 23 object text shrank from 87,655 to 85,868
 bytes. Standard and stress SQLite outputs agreed across all three ISAs.
 Only x64 runs this grammar.
+
+## R85 machine plans
+
+Can a cheaper implementation survive after the source optimizer has
+removed the obvious algebraic identities? We fixed the x64 instruction
+formats, two-step bound, cost objective and register contracts, then
+ran the [offline search](../../docs/LLVM.md#select-machine-plans-after-allocation)
+on Fiat models. Neither programs, profiles nor compiler output entered
+discovery. We froze the generator, table and emitter before application
+tests. The table SHA-256 was
+`71c68fbad52728a419b56b3bfbdd876a09ae91199cc5a15f3a7ba35566071642`.
+
+The search found 117 distinct (operation, width, literal) keys and
+197 choices with a strict cost decrease after accounting for register
+ties. As a sensitivity check, in a temporary copy of the library
+we changed only the immediate `shl d:reg, n` price from 1 to 12 and
+regenerated in a separate process. Just 27 keys survived. One alternative
+for multiplication by 2⁵⁶ read a zero-extended low byte and rotated
+left by 56. The modified table never entered the application runs.
+
+The LLVM 18 and 23 suites compared 234 functions against Clang with
+512 input pairs each. They exercised 197 selections including 96
+two-step sequences. On LLVM 23 the fixture text fell from 12,265 to
+11,621 bytes. This fixture intentionally enumerates the generated keys.
+
+Run the application comparison from the repository root with LLVM 23
+and the same sources and drivers as R83.1.
+
+```sh
+python3 benchmarks/meaning/unoptimized.py --machine /path/to/sqlite /path/to/zlib
+```
+
+The control uses `--no-machine-plans`. Every row had identical IR
+instruction and earlier pass counts across the pair. All 12 outputs
+matched the Clang control.
+
+| Library | Profile | Plans | Two steps | Estimated saving | Text off | Text on |
+|---|---|---:|---:|---:|---:|---:|
+| SQLite | O2 | 80 | 0 | 141 | 1,361,139 | 1,360,691 |
+| SQLite | O0 | 175 | 41 | 272 | 1,235,415 | 1,235,239 |
+| SQLite | promoted | 168 | 77 | 224 | 875,436 | 875,420 |
+| zlib | O2 | 68 | 0 | 113 | 83,136 | 82,638 |
+| zlib | O0 | 91 | 9 | 98 | 92,195 | 91,694 |
+| zlib | promoted | 88 | 8 | 99 | 63,866 | 63,458 |
+
+Estimated savings sum local latency-plus-micro-op score differences
+once per static site. They cannot predict elapsed cycles. All 84 Zstd
+modules compiled. The 28 x64 modules selected 420 plans, all single-step.
+Seven compressed frames and cross-decoded payloads matched, as did all
+three row sizes. The 16, 32 and 64 byte row trials took 2,022, 1,943
+and 1,944 µs per roundtrip versus 2,043, 1,893 and 1,859 for R84.
+
+The separate trained SQLite build saved 496 text bytes. Standard and
+stress outputs matched across all three targets. Only x64 uses the new
+pass. Callgrind counted 87,941,338 instructions versus 87,891,800 on
+R84. In `checkTreePage`, two copy-and-mask sites became zero-extending
+reads. Together they saved 8,356 dynamic instructions. Changed alignment
+added 77,428 executed NOPs in that function, for a net increase of
+69,072 instructions. This illustrates a cost outside the local model.
+
+We rotated R84, R85 and trained Clang over 45 pinned trials of 12
+databases. During regeneration the median paired native runtime was
+1.013× R84 and 1.365× Clang. After checks finished, the repeat gave
+0.986× R84 (interquartile range 0.930–1.017) and 1.314× Clang.
+The measurements do not establish a speedup. To compare compilation
+we alternated 13 pairs of the same binary with and without
+`--no-machine-plans`, checking object bytes against R84 and R85.
+Median compilation times during checks were 658 ms disabled and
+680 ms enabled. The quiet repeat gave 711 ms disabled and 697 ms
+enabled. Neither direction was consistent across the runs.

@@ -1929,6 +1929,60 @@ Use `--i64-grammar` to restore R83's widths and disable cast folding.
 cast folding and the expression grammar active. See the
 [width experiment](../benchmarks/meaning/README.md#r84-integer-widths).
 
+## Select machine plans after allocation
+
+R85 keeps the LLVM graph intact. For a scalar x64 binary operation
+with a literal on the right, the emitter knows the physical source
+and destination. The same expression can warrant different code
+depending on whether they coincide. Use `--no-machine-plans` for the
+previous lowering with every earlier pass still active.
+
+Regenerate with `python3 tools/llvm_machine.py > tools/llvm_machine.h`
+after building `build/fiat`. The offline search proceeds as follows.
+
+1. Read the total binary operations from `lib/llvm.fi` that have a
+   matching register effect in `lib/x64.fi`. Reuse the six proven
+   primitive spellings for concrete filtering.
+2. Inventory scalar register forms with one REX prefix, an optional
+   0F escape, ModRM and an optional C1 count from 1 through 63.
+   Symbolically execute their Fiat meanings. Reject memory, traps,
+   extra writes and results that depend on undefined values or hidden
+   inputs. Arithmetic flags may change. Check the encoder's register
+   fields against `build/fiat --probe` for every legal register binding
+   of each retained template.
+3. Enumerate the identity, single steps and bounded pairs. Start a
+   pair with a transfer, a constant self-operation or a counted
+   instruction. The second step reads the destination. Two count
+   operands must agree. A distinct output register needs a first
+   step independent of its old value.
+4. For each source operation F(x,k), find a probe x where Z3 proves
+   the result equals k or its negation for every k. Evaluate the
+   machine sequence there to recover the literal. Reject disagreements
+   on the remaining probes. Require Z3 to prove equality for every
+   input satisfying the home contract. An i32 home has zero high bits
+   on entry and must have zero high bits on exit. An i64 home is
+   unconstrained. Unknown proof results cannot authorize a plan.
+5. Compare latency plus micro-ops using Fiat `@cost`. Require a strict
+   decrease and no increase in modeled latency. Break ties by latency,
+   estimated bytes and spelling. The baseline models direct displacement
+   and multiply forms, otherwise the register operator plus any copy and
+   wide literal load. Copies and literal loads can overlap. The estimate
+   uses register prices for immediate logic and 64-bit costs for
+   corresponding word operations. It omits alignment, execution frequency
+   and scheduling context.
+
+The generated switch uses the operation, width, literal and register
+tie. A miss follows the existing path. For example, a fresh output for
+`x & 65535` can use a single zero-extending register read. A tied
+destination already has a one-instruction immediate alternative, so
+that case keeps its original code. A tied multiplication by −2³² can
+use a shift followed by negation. The same two steps would overwrite
+a live source in a different destination assignment.
+
+This is a local value proof under dead flags. The emitter still owns
+register allocation, placement and the legality of eliding copies.
+See the [measurements](../benchmarks/meaning/README.md#r85-machine-plans).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

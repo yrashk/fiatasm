@@ -1864,6 +1864,67 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def machine_check(cc, header, root):
+    """Exercise each generated key with a dying and a live source."""
+    table = Path("tools/llvm_machine.h").read_text()
+    ir, names = [header], []
+    for line in table.splitlines():
+        if match := re.search(r"case Instruction::(\w+) \* 64 \+ (\d+)", line):
+            op, w = match[1].lower(), int(match[2])
+        if not (match := re.search(r"case (\d+)ULL:", line)):
+            continue
+        for keep in (False, True):
+            name = f"plan{len(names)}"
+            names.append(name)
+            ir.append(f"define i64 @{name}(i64 %x, i64 %y) {{")
+            if w == 32:
+                ir.extend(["%l = trunc i64 %x to i32", "%r = trunc i64 %y to i32"])
+            args = "%l, %r" if w == 32 else "%x, %y"
+            ir.append(f"%a = xor i{w} {args}")
+            ir.append(f"%b = {op} i{w} %a, {match[1]}")
+            if keep:
+                ir.append(f"%c = add i{w} %a, %b")
+            value = "%c" if keep else "%b"
+            if w == 32:
+                ir.append(f"%z = zext i32 {value} to i64")
+                value = "%z"
+            ir.extend([f"ret i64 {value}", "}"])
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "machine.bc"], input=text, text=True, check=True)
+    stats = []
+    for options in (["--no-machine-plans"], []):
+        log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", root / "machine.bc",
+                      root / "machine.o"], text=True, capture_output=True, check=True).stderr
+        stats.append(tuple(map(int, re.search(
+            r"(\d+) machine plans, (\d+) two-step plans, (\d+) estimated savings", log).groups())))
+    expected = len(re.findall(r"MachinePlan\{\d+,\d+,[1-9]", table))
+    assert stats[0] == (0, 0, 0) and stats[1][0] == expected and min(stats[1]), stats
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@plan", "@refplan"), text=True, check=True)
+    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+        U s=0;
+        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
+          for(U i=0;i<512;++i){
+            U x=i<64 ? 1UL<<i : s;
+            s=s*6364136223846793005UL+1;
+            U y=i<64 ? 0 : s;
+            if(f[k][0](x,y)!=f[k][1](x,y))return 1;
+          }
+        return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "machine.o",
+                   root / "oracle.o", "-o", root / "machine"])
+    sp.check_call([root / "machine"], timeout=30)
+    print(f"x86_64 {len(names)} literal functions matched Clang, {stats[1]}")
+
+
 def representation_check(cc, header, root):
     """Differentially execute each predicate, including arbitrary upper bits."""
     names, ir = [], [header]
@@ -2590,7 +2651,13 @@ def memory_check(cc, runner, header, root):
         assert " 31 word shifts, 15 covered tests, 2 relative accesses," in log, log
         assert re.search(r"[1-9]\d* wide logicals", log), log
         assert " 5 field groups," in log, log
-        assert " 8 narrow tests," in log and " 24 logical bytes," in log, log
+        # Both AND -1 identities now avoid the immediate. Keep the
+        # original encoding count as an independent fallback check.
+        assert " 8 narrow tests," in log and " 22 logical bytes," in log, log
+        baseline = sp.run(["build/llvm-object", "--no-machine-plans", "tools/llvm_covers.json",
+                           root / "pair.bc", root / "pair-base.o"],
+                          check=True, stderr=sp.PIPE, text=True).stderr
+        assert " 24 logical bytes," in baseline, baseline
         assert " 3 composed indices," in log, log
         for metric in ("scaled products", "frame operands", "predicate homes"):
             assert re.search(r"[1-9]\d* " + metric, log), log
@@ -2903,6 +2970,7 @@ def check(cpu, root):
         predicate_check(cc, header, root)
         region_check(cc, header, root)
         grammar_check(cc, header, root)
+        machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)
     memory_check(cc, runner, header, root)

@@ -8,9 +8,11 @@ import re
 import subprocess as sp
 import tempfile
 
+MACHINE = {"baseline": ["--no-machine-plans"], "plans": []}
 MODES = {"off": ["--no-grammar"], "i64": ["--i64-grammar"], "widths": []}
 COUNTS = ("IR instructions", "grammar cuts", "grammar removals", "parameter cuts",
-          "parameter removals", "parameter guards", "operand pairs", "cast cuts", "cast removals")
+          "parameter removals", "parameter guards", "operand pairs", "cast cuts", "cast removals",
+          "machine plans", "two-step plans", "estimated savings")
 CC = ["clang", "--target=x86_64-linux-gnu", "-static", "-fno-pic"]
 
 
@@ -49,11 +51,11 @@ def census(paths):
     return totals["32"], totals["64"]
 
 
-def collect(paths, mode):
+def collect(paths, options):
     objects, counts = [], Counter()
     for path in paths:
-        obj = path.with_suffix("." + mode + ".o")
-        log = sp.run(["build/llvm-object", *MODES[mode], "tools/llvm_covers.json", path, obj],
+        obj = path.with_suffix(".o")
+        log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", path, obj],
                      text=True, capture_output=True, check=True).stderr
         for key in COUNTS:
             [value] = re.findall(r"(\d+) " + key + r"\b", log)
@@ -69,7 +71,7 @@ def execute(root, driver, objects):
     return sp.check_output([exe], timeout=90, cwd=root)
 
 
-def experiment(root, name, sources, flags, driver):
+def experiment(root, name, sources, flags, driver, modes):
     for profile in ("O2", "O0", "promoted"):
         paths = []
         for source in sources:
@@ -79,8 +81,8 @@ def experiment(root, name, sources, flags, driver):
         widths = census(paths)
         if profile == "O2":
             expected = execute(root, driver, paths)
-        for mode in MODES:
-            objects, stats = collect(paths, mode)
+        for mode, options in modes.items():
+            objects, stats = collect(paths, options)
             data = execute(root, driver, objects)
             if data != expected:
                 raise RuntimeError(f"{name} {profile} {mode} output differs from Clang")
@@ -91,17 +93,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sqlite", type=Path)
     parser.add_argument("zlib", type=Path)
+    parser.add_argument("--machine", action="store_true", help="isolate machine literal plans")
     args = parser.parse_args()
+    modes = MACHINE if args.machine else MODES
     print("workload profile mode nested32 nested64", *[key.replace(" ", "_") for key in COUNTS], "text sha256")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         experiment(root, "SQLite", [args.sqlite / "sqlite3.c"],
                    ["-Xclang", "-mlong-double-64", "-ffp-contract=off",
                     "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION"],
-                   ["-I", args.sqlite, "benchmarks/meaning/sqlite.c"])
+                   ["-I", args.sqlite, "benchmarks/meaning/sqlite.c"], modes)
         files = "adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil"
         experiment(root, "zlib", [args.zlib / (name + ".c") for name in files.split()],
-                   ["-I", args.zlib], ["-I", args.zlib, "-DZ_SOLO", args.zlib / "test/example.c"])
+                   ["-I", args.zlib], ["-I", args.zlib, "-DZ_SOLO", args.zlib / "test/example.c"], modes)
 
 
 if __name__ == "__main__":

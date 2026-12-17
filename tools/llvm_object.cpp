@@ -113,6 +113,7 @@ struct RegionTables {
 #include "llvm_regions.h"
 #include "llvm_grammar.h"
 #include "llvm_parameters.h"
+#include "llvm_machine.h"
 #include "llvm_representations.h"
 
 static bool grammarWidth(Type *t, bool narrow = true) {
@@ -2466,6 +2467,11 @@ struct Emitter : Native {
         // LEA writes a fresh result without first copying the input.
         // A 32-bit destination keeps exactly the low word of the sum.
         bool native = x && (w == 32 || w == 64);
+        if (native && literal && useMachinePlans &&
+            literalPlan(i.getOpcode(), w, literal->getZExtValue(), out, l)) {
+          ++patterns;
+          return home(&i, out, true);
+        }
         if (forms && k == leaOp && out != l && !literal &&
             dest(v(1), -1) == out && localTies(i.getOpcode()) == 3) {
           require(alu(k, out, out, l, false, 0, w == 32), "missing tied sum");
@@ -4786,6 +4792,34 @@ struct Emitter : Native {
     }
   }
 
+  bool useMachinePlans = true;
+  unsigned machineHits = 0, machinePairs = 0, machineSaving = 0;
+  // First step reads the allocated source. Subsequent steps can only
+  // consume the destination. Flags are dead at ordinary ALU sites.
+  bool literalPlan(unsigned op, unsigned w, uint64_t k, int dst, int src) {
+    auto plan = machinePlan(op, w, k, dst == src);
+    if (!plan.saving)
+      return false;
+    for (unsigned id : {plan.first, plan.second}) {
+      if (!id)
+        break;
+      auto s = machineSteps[id];
+      int reg = !s.kind ? s.field : s.kind == 2 ? src : dst;
+      int rm = s.kind == 1 ? src : dst;
+      rex(reg, rm, s.wide, true);
+      if (s.opcode > 255)
+        byte(s.opcode >> 8);
+      byte(s.opcode & 255);
+      mod(reg, rm);
+      if (s.count)
+        byte(s.count);
+      src = dst;
+    }
+    ++machineHits;
+    machinePairs += plan.second != 0;
+    machineSaving += plan.saving;
+    return true;
+  }
   bool useGrammar = true, useParameters = true, useWidths = true;
   unsigned castHits = 0, castRemoved = 0;
   unsigned parameterHits = 0, parameterRemoved = 0, parameterGuards = 0;
@@ -4891,6 +4925,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noMachine = argc > 1 && StringRef(argv[1]) == "--no-machine-plans";
   bool i64Only = argc > 1 && StringRef(argv[1]) == "--i64-grammar";
   bool noParameters = argc > 1 && StringRef(argv[1]) == "--no-parameters";
   bool noGrammar = argc > 1 && StringRef(argv[1]) == "--no-grammar";
@@ -4912,12 +4947,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4949,6 +4984,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useMachinePlans = !noMachine;
     e.useWidths = !i64Only;
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
@@ -4974,6 +5010,8 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
+        << e.machineHits << " machine plans, " << e.machinePairs << " two-step plans, "
+        << e.machineSaving << " estimated savings, "
         << e.castHits << " cast cuts, " << e.castRemoved << " cast removals, "
         << e.parameterHits << " parameter cuts, " << e.parameterRemoved
         << " parameter removals, " << e.parameterGuards << " parameter guards, "

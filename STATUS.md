@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R85 machine plans](docs/LLVM.md#select-machine-plans-after-allocation)
+(#150) derives 197 x64 literal choices for tied and distinct registers.
+The [application runs](benchmarks/meaning/README.md#r85-machine-plans)
+reduced optimized SQLite and zlib text with unchanged IR counts.
+
 [R84 integer widths](docs/LLVM.md#project-the-grammar-across-integer-widths)
 (#150) extends x64 selection to i8, i16 and i32 and folds private
 extensions. The [width experiment](benchmarks/meaning/README.md#r84-integer-widths)
