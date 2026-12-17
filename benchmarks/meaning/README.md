@@ -5357,3 +5357,73 @@ during checks took 720 ms disabled and 752 ms enabled. We verified
 that the disabled object matched R85 byte for byte.
 The quiet repeat took 645 ms disabled and 659 ms enabled, a 2.2%
 increase in the medians.
+
+## R87 joint outputs
+
+Question before application tests. Can a selector discover one instruction
+that implements a live integer result and several independently requested
+predicates, without a list of carry, sign or comparison idioms?
+
+Discovery used only the Fiat LLVM and x64 libraries, encoder and costs.
+The search space fixes two register inputs, a result, zero and adjacent
+integer comparisons. It leaves opcode, operand order and condition choice
+to the [joint output generator](../../docs/LLVM.md#select-a-register-result-and-several-predicates-together).
+The first encoding check rejected our assumption that the assembler
+omitted the neutral REX prefix for low i32 registers. We retained Fiat's
+exact encoding. We froze the generator, table and emitter before loading
+application inputs. The generated header SHA-256 was
+`8f02e4d9599d65e125a3786001f92c1cbeb53660d9f4067cbf5d03673fc5c5f8`.
+
+Both widths yielded add, subtract, AND, OR and XOR. Four operations also
+admitted reversed operands. The 18 forms have 360 proved predicate
+entries including reversed forms. For example, a sum can expose an
+unsigned comparison against an input and the sign of the result.
+A difference can expose comparisons between the original inputs.
+There is no special case for either relationship in the matcher.
+
+The old executable failed the new coverage assertion. LLVM 18 and 23
+each passed 216 generated x64 functions against Clang on 512 pairs per
+function. Each direct-order entry appears as the first predicate.
+The expanded test counted 540 consumed comparisons, 108 direct branches
+and 54 four-predicate bundles. Another 54 functions interrupt reuse with
+an unsupported literal then request an otherwise eligible predicate.
+Reversed entries have SMT and encoding checks. The test does not force
+all physical assignments.
+
+Run `python3 benchmarks/meaning/unoptimized.py --outputs SQLITE ZLIB`
+on the same sources as R86. Every enabled output digest matched its
+disabled control. Every application bundle consumed one predicate.
+
+| Input | Bundles | Direct branches | Text disabled | Text enabled |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite O2 | 18 | 15 | 1,360,019 | 1,359,955 |
+| SQLite O0 | 0 | 0 | 1,235,399 | 1,235,399 |
+| SQLite promoted | 6 | 6 | 875,196 | 875,196 |
+| zlib O2 | 7 | 7 | 82,609 | 82,577 |
+| zlib O0 | 0 | 0 | 91,712 | 91,712 |
+| zlib promoted | 1 | 1 | 63,556 | 63,556 |
+
+Six SQLite stress outputs agreed across the three targets. All 84 Zstd
+modules emitted. The x64 subset used 16 bundles and 12 direct branches.
+Seven native frames cross-decoded and all three row widths matched.
+During concurrent checks the 16/32/64-byte Zstd round trips took
+1966/1842/1854 microseconds versus 1920/1826/1752 on R86. All three
+point estimates were slower.
+
+Trained SQLite used 17 bundles with 14 branches. Its text shrank from
+1,391,203 to 1,391,155 bytes. Callgrind counted 87,599,460 to 87,550,046
+instructions, unchanged reads and writes, and 167,441 to 170,750 simulated
+L1 instruction misses. A smaller static footprint did not imply fewer
+simulated misses. The disabled object was byte-identical to R86.
+During concurrent checks 13 alternating pinned compile pairs gave
+954 ms disabled and 1017 ms enabled. The 45 rotating runtime trials of
+12 databases gave a median paired 0.988× R86 and 1.317× trained Clang.
+
+A repeat while the generators ran gave 795 ms disabled and 747 ms
+enabled, reversing the compile-time ordering. Paired runtime was
+0.975× R86 (interquartile range 0.915–1.019) and 1.366× trained Clang.
+Neither run establishes a speedup. Adjacent sharing is mechanically
+feasible. The application data provide no evidence of frequent use of
+the second predicate. A follow-up could derive flag-preserving gaps
+from intervening instruction meanings and reject crossings that change
+the allocated inputs or consume the flags.

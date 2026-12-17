@@ -2044,6 +2044,48 @@ fit after this pass and remain long. Runtime work for selection is
 bounded by 16 states per site with no solver or assembler calls.
 See the [measurements](../benchmarks/meaning/README.md#r86-final-layout).
 
+## Select a register result and several predicates together
+
+R87 extends the x64 object emitter. Run
+`python3 tools/llvm_outputs.py > tools/llvm_outputs.h` with the same
+dependencies as the region generator. Use `--no-outputs` for the R86
+control. The older path transducer still handles single dependent i64
+comparisons and paths through intermediate expressions.
+
+The generator takes total binary operations and ten comparison meanings
+from `lib/llvm.fi`. It executes register pairs and conditional branches
+from `lib/x64.fi` symbolically. Only straight-line, defined producers
+with one register destination, an unchanged source, no memory changes
+and no scalar writes outside flags qualify. Both condition polarities
+must agree under inversion. The encoder checks every register pair
+against the Fiat assembler, including the explicit REX prefix on i32.
+
+For each width, producer and input order, form the four nodes zero,
+left, right and result. Compare every ordered pair of distinct nodes.
+A 36-input signature filters impossible and apparently constant matches.
+Z3 must then find the disjunction of a wrong register result and a wrong
+predicate unsatisfiable. At i32 the register result must be zero extended
+even with arbitrary incoming high halves. Sign extending the low halves
+of both comparison inputs preserves signed and unsigned ordering.
+Unknown proofs yield no entry. Predicates proved for one producer and
+order can be combined by conjunction without enumerating subsets.
+
+The price is the lexicographic pair of latency and uops. Require strict
+improvement over the register operation plus one compare, charging
+a move when the destination is fresh. The baseline operation uses the
+existing i64 register cost model for both widths. Each additional
+comparison shares the producer. Materializing a bit still costs SETcc
+and MOVZX. No latency credit is assigned for eliminating later tests.
+
+After allocation, index by width, operation and whether the destination
+ties the right input. Require distinct resident inputs and a register
+result. Consume consecutive covered comparisons in program order.
+Only flag-preserving materializations and home stores may intervene.
+A final folded comparison can feed an adjacent branch when there is no
+block reload. Stop at the first miss. No flag liveness crosses a block.
+This reuses the backend's SETcc/Jcc correspondence and register allocator.
+The proof covers the selected value and conditions, not the entire emitter.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

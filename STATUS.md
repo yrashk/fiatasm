@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R87 joint outputs](docs/LLVM.md#select-a-register-result-and-several-predicates-together)
+(#150) derives 360 x64 predicate entries for 18 register forms.
+The [joint output checks](benchmarks/meaning/README.md#r87-joint-outputs)
+exercise up to four predicates sharing one live i32 or i64 result.
+
 [R86 final layout](docs/LLVM.md#choose-machine-decompositions-during-final-layout)
 (#150) weighs dependency latency, fetch boundaries and padding for
 x64 shift alternatives. The [layout checks](benchmarks/meaning/README.md#r86-final-layout)

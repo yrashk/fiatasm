@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Factor joint outputs by producer and input order](docs/LLVM.md#select-a-register-result-and-several-predicates-together) (#150). Independent predicate proofs compose when the same physical producer supplies unchanged flags. Stop at the first unsupported comparison. Revisit nonadjacent uses only with flag liveness and an explicit scheduling cost.
+
 - 2026-12-16. [Resolve alignment after branch shortening](docs/LLVM.md#choose-machine-decompositions-during-final-layout) (#150). Reserving the longest sequence and padding gap makes later edits shrink-only. It can leave some branches long. Revisit branch relaxation if the added footprint outweighs fewer executed padding instructions.
 
 - 2026-12-16. [Price register assignments separately](docs/LLVM.md#select-machine-plans-after-allocation) (#150). A fresh destination can make a slice read cheaper than a copy and mask. Keep the previous emitter as a control and record dynamic padding separately. The local score misses alignment effects in trained SQLite.

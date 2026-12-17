@@ -23,11 +23,11 @@ def signature(expr):
     return bits
 
 
-def producers(lib, branches):
+def producers(lib, branches, bank="reg", stamp=signature):
     heads = {r.head for r in lib.rules if r.meaning and
-             [p[2] for p in r.pat if p[0] == "cap"] == ["reg", "reg"]}
+             [p[2] for p in r.pat if p[0] == "cap"] == [bank, bank]}
     for head in sorted(heads):
-        stmt = head + " rax, rcx"
+        stmt = head + (" rax, rcx" if bank == "reg" else " eax, ecx")
         if not lib.find(stmt):
             continue
         body = lib.bind(*lib.find(stmt))
@@ -54,18 +54,19 @@ def producers(lib, branches):
         value = z3.parse_smt2_string(f"(assert (= {term} init_r0))", decls=decls)[0].arg(0)
         flags = defaultdict(list)
         for cc, expr in conditions(lib, branches, state, decls):
-            flags[signature(expr)].append((cc, expr))
+            flags[stamp(expr)].append((cc, expr))
         yield head, cost(lib, stmt), value, flags
 
 
-def byte_opcode(lib, head):
-    regs = [(r, d) for r, (bank, d) in lib.regs.items() if bank == "reg"]
+def byte_opcode(lib, head, kind="reg"):
+    regs = [(r, d) for r, (bank, d) in lib.regs.items() if bank == kind]
     probes = {f"{head} {d}, {s}": (i, j) for d, i in regs for s, j in regs}
     raw = encode("x64", probes)
-    opcode = raw[f"{head} rax, rcx"][1]
+    opcode = next(iter(raw.values()))[-2]
     for stmt, (i, j) in probes.items():
-        assert raw[stmt] == bytes([0x48 | (j >> 3) << 2 | (i >> 3), opcode,
-                                   0xc0 | (j & 7) << 3 | (i & 7)])
+        rex = (0x48 if kind == "reg" else 0x40) | (j >> 3) << 2 | (i >> 3)
+        assert raw[stmt] == bytes([rex, opcode,
+                                   0xc0 | (j & 7) << 3 | (i & 7)]), (stmt, raw[stmt], rex, opcode)
     return opcode
 
 
@@ -111,13 +112,17 @@ def machine(z, targets, comparisons, flags, value):
     return edges, tests
 
 
-def generate():
-    lib = means.Lib("lib/x64.fi")
+def branch_codes(lib):
     jumps = sorted({r.head + " 512" for r in lib.rules if r.meaning and len(r.pat) == 2
                     and r.pat[1][0] == "cap" and r.pat[1][2] is None
                     and "'pc'" in str(r.meaning.body)})
-    branches = {s: raw[1] & 15 for s, raw in encode("x64", jumps).items()
+    return {s: raw[1] & 15 for s, raw in encode("x64", jumps).items()
                 if len(raw) == 6 and raw[0] == 15 and raw[1] >> 4 == 8}
+
+
+def generate():
+    lib = means.Lib("lib/x64.fi")
+    branches = branch_codes(lib)
     targets, comparisons = binary_domains(lib)
     targets = dict(sorted(targets.items()))
     compare = cost(lib, "cmp rax, rcx")

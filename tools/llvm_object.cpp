@@ -111,6 +111,10 @@ struct RegionTables {
   unsigned char next[6][16][6][2], cc[6][16][4][10];
 };
 #include "llvm_regions.h"
+struct OutputForms {
+  struct { unsigned char opcode, copy, cc[4][4][10]; } forms[2][6][2];
+};
+#include "llvm_outputs.h"
 #include "llvm_grammar.h"
 #include "llvm_parameters.h"
 #include "llvm_machine.h"
@@ -1977,6 +1981,73 @@ struct Emitter : Native {
   unsigned regions = 0, regionSteps = 0, regionCopies = 0;
   const ICmpInst *regionBranch = nullptr;
   unsigned regionCC = 0;
+
+  bool useOutputs = true;
+  unsigned outputBundles = 0, outputTests = 0, outputBranches = 0;
+
+  // Consume a prefix of adjacent comparisons without moving any IR use
+  // across a definition. SETcc, MOVZX and home stores preserve EFLAGS.
+  ICmpInst *emitOutputs(BinaryOperator &z) {
+    auto *first = dyn_cast_or_null<ICmpInst>(z.getNextNode());
+    int op = regionOp(z.getOpcode());
+    bool wide = z.getType()->isIntegerTy(64);
+    if (!first || op < 0 || (!wide && !z.getType()->isIntegerTy(32)) ||
+        z.use_empty() || aliases.contains(&z) || paired.contains(&z) || fold(&z))
+      return nullptr;
+    // Leave single dependent i64 comparisons to the path transducer.
+    if (wide && first->getOperand(0) == &z &&
+        !isa_and_nonnull<ICmpInst>(first->getNextNode()))
+      return nullptr;
+    V a = z.getOperand(0), b = z.getOperand(1);
+    int left = dest(a, -1), right = dest(b, -1), out = dest(&z, -1);
+    if (left < 0 || right < 0 || out < 0 || out == ret || left == right ||
+        isa<LoadInst>(a) || isa<LoadInst>(b))
+      return nullptr;
+    bool flip = out == right;
+    if (flip)
+      std::swap(left, right);
+    auto &form = outputForms.forms[wide][op][flip];
+    if (!form.opcode || (out != left && !form.copy))
+      return nullptr;
+    auto node = [&](V v) {
+      if (auto *k = dyn_cast<ConstantInt>(v))
+        return k->isZero() ? 0 : -1;
+      return v == a ? 1 : v == b ? 2 : v == &z ? 3 : -1;
+    };
+    ICmpInst *last = nullptr;
+    for (auto *c = first; c; c = dyn_cast_or_null<ICmpInst>(c->getNextNode())) {
+      int i = node(c->getOperand(0)), j = node(c->getOperand(1));
+      if (i < 0 || j < 0 || aliases.contains(c) || paired.contains(c))
+        break;
+      unsigned code = form.cc[i][j][c->getPredicate() - CmpInst::ICMP_EQ];
+      bool branch = fold(c);
+      if (!code || (branch && (c->getNextNode() != z.getParent()->getTerminator() ||
+                               StringRef(c->getNextNode()->getOpcodeName()) != "br" ||
+                               reloads.contains(z.getParent()))))
+        break;
+      if (!last) {
+        mov(out, left);
+        rex(right, out, wide, true);
+        byte(form.opcode);
+        mod(right, out);
+        ++outputBundles;
+        ++ops;
+      }
+      last = c;
+      ++outputTests;
+      ++ops;
+      if (branch) {
+        regionBranch = c;
+        regionCC = code - 1;
+        ++outputBranches;
+        break;
+      }
+      int reg = dest(c, ret);
+      predicateResult(code - 1, reg);
+      home(c, reg, true);
+    }
+    return last;
+  }
 
   // Allocation is complete. Keep z in its original home. Every skipped
   // intermediate has exactly one use, the next node of the path.
@@ -4729,11 +4800,16 @@ struct Emitter : Native {
         scan(&bb);
       for (auto pos = bb.begin(); pos != bb.end(); ++pos) {
         auto &i = *pos;
-        if (x && isa<BinaryOperator>(i))
-          if (auto *end = emitRegion(cast<BinaryOperator>(i))) {
+        if (x && isa<BinaryOperator>(i)) {
+          auto &z = cast<BinaryOperator>(i);
+          auto *end = useOutputs ? emitOutputs(z) : nullptr;
+          if (!end)
+            end = emitRegion(z);
+          if (end) {
             pos = end->getIterator();
             continue;
           }
+        }
         if (i.isTerminator())
           if (auto q = reloads.find(&bb); q != reloads.end())
             for (auto p : q->second)
@@ -4940,6 +5016,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noOutputs = argc > 1 && StringRef(argv[1]) == "--no-outputs";
   bool noLayout = argc > 1 && StringRef(argv[1]) == "--no-layout";
   bool noMachine = argc > 1 && StringRef(argv[1]) == "--no-machine-plans";
   bool i64Only = argc > 1 && StringRef(argv[1]) == "--i64-grammar";
@@ -4963,12 +5040,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5000,6 +5077,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useOutputs = !noOutputs;
     e.useLayout = !noLayout;
     e.useMachinePlans = !noMachine;
     e.useWidths = !i64Only;
@@ -5036,6 +5114,8 @@ int main(int argc, char **argv) try {
         << e.parameterHits << " parameter cuts, " << e.parameterRemoved
         << " parameter removals, " << e.parameterGuards << " parameter guards, "
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
+        << e.outputBundles << " output bundles, " << e.outputTests << " output tests, "
+        << e.outputBranches << " output branches, "
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "

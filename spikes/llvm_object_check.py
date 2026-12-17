@@ -1864,6 +1864,57 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def output_check(cc, header, root):
+    """Observe the arithmetic result, a materialized bit and a second decision."""
+    ir, names = [header], []
+    for line in Path("tools/llvm_outputs.h").read_text().splitlines():
+        form = re.search(r"t.forms\[(\d)\]\[regionOp\(Instruction::(\w+)\)\]\[(\d)\]", line)
+        if form:
+            wide, op, flip = form.groups()
+        entry = re.search(r"f.cc\[(\d)\]\[(\d)\]\[CmpInst::ICMP_(\w+)", line)
+        if not entry or flip == "1":
+            continue
+        i, j, pred = entry.groups()
+        name = f"plan{len(names)}"
+        names.append(name)
+        ir += [f"define i64 @{name}(i64 %x, i64 %y) {{", "entry:"]
+        w, a, b = "i64", "%x", "%y"
+        if wide == "0":
+            ir += ["%a = trunc i64 %x to i32", "%b = trunc i64 %y to i32"]
+            w, a, b = "i32", "%a", "%b"
+        nodes = ["0", a, b, "%z"]
+        ir += [f"%z = {op.lower()} {w} {a}, {b}",
+               f"%p = icmp {pred.lower()} {w} {nodes[int(i)]}, {nodes[int(j)]}",
+               f"%q = icmp slt {w} %z, 0"]
+        if len(names) % 2:
+            ir += ["br i1 %q, label %yes, label %no", "yes:", "br label %end",
+                   "no:", "br label %end", "end:", "%v = phi i64 [17, %yes], [0, %no]"]
+        else:
+            # Half these runs must stop at the nonzero literal. A later
+            # eligible comparison must not read flags across the fallback.
+            bound = 7 if len(names) % 4 else 0
+            ir += [f"%c = icmp eq {w} %z, {bound}", f"%d = icmp ne {w} %z, 0",
+                   "%m = zext i1 %q to i64", "%n = zext i1 %c to i64",
+                   "%o = zext i1 %d to i64", "%h = shl i64 %n, 2",
+                   "%l = shl i64 %o, 3", "%g = add i64 %h, %l", "%v = add i64 %m, %g"]
+        if wide == "0":
+            ir.append("%r = zext i32 %z to i64")
+        value = "%z" if wide == "1" else "%r"
+        ir += ["%u = zext i1 %p to i64", "%t = shl i64 %u, 5",
+               f"%s = xor i64 {value}, %t", "%res = add i64 %s, %v", "ret i64 %res", "}"]
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "outputs.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "outputs.bc",
+                  root / "machine.o"], text=True, capture_output=True, check=True).stderr
+    assert "output bundles" in log, log
+    bundles, tests, branches = map(int, re.search(
+        r"(\d+) output bundles, (\d+) output tests, (\d+) output branches", log).groups())
+    assert bundles == len(names) and branches == bundles // 2, log
+    assert tests == 2 * bundles + 2 * (bundles // 4), log
+    check_literal_driver(cc, root, names, text)
+    print(f"x86_64 {len(names)} functions matched Clang, {bundles} bundles, {tests} tests, {branches} branches")
+
+
 def layout_check(cc, header, root):
     """Vary distance to first use and entry size around a hot backedge."""
     ir, names = [header], []
@@ -3012,6 +3063,7 @@ def check(cpu, root):
         predicate_check(cc, header, root)
         region_check(cc, header, root)
         grammar_check(cc, header, root)
+        output_check(cc, header, root)
         layout_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
