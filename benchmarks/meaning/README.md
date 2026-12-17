@@ -5546,3 +5546,99 @@ The strongest follow-up is to generalize short proved substitutions over
 internal cuts of longer regions. Keep the original implementation available
 when a decomposition adds work. Separately investigate the leaf register
 copies, which account for much of Fiat's measured deficit here.
+
+## R89 regional grammar
+
+Can a generated matcher recover 80% of R88's available savings with
+less than 10% added compile time? The [generator and matcher](../../docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar)
+use the instruction meanings and prices. Neither consumes the oracle's
+answers, measured compiler output or application data. Generation fixed
+73 states and 3,108 proved transitions before the first comparison.
+The table SHA-256 remained
+`d7ce0544765ac958237478b794131f15234122c1c9f8f2e368fc3f630d446577`.
+
+### Controls and correction
+
+R88's runner requests `--no-regional` to preserve its original objects.
+The new runner requires byte identity with those controls. It executes
+the oracle, control, allocation without rewrites (`--leaf-only`) and
+default emitter on both raw and optimized inputs. It consumes the same
+LLVM tools and QEMU as R88. For example, use an available isolated core
+in place of CPU 2 as needed.
+
+```sh
+python3 benchmarks/meaning/regional.py build/regions-90 --seed 90
+taskset -c 2 python3 benchmarks/meaning/regional_compare.py build/regions-90 build/grammar-90 --trials 12
+```
+
+A first implementation compared only local plan costs. On seeds 88 and
+89, ten raw and five optimized bodies grew against the leaf control.
+Duplicating a shared value could erase the saving. One five-operation
+case even reported 4,294,967,295 operations saved. A regression test
+reproduced the unsigned wrap. We added a root check and a retry with
+the original operations, then reran both seeds and tested fresh seed 90.
+No grammar entry or search parameter changed.
+
+### Cost and coverage
+
+Per-region data for [seed 88](regional-r89-88.csv),
+[seed 89](regional-r89-89.csv) and [seed 90](regional-r89-90.csv)
+use the R88 body metric. The leaf column includes allocation only.
+The R89 column includes allocation and rewriting. LLVM numbers come
+from the corresponding oracle run. O2 applies the same optimized input
+to both backends. The oracle always starts with the raw meaning.
+
+| Input | R88 | Leaf | R89 | Oracle | LLVM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 88 + 89 raw | 3,648 | 2,895 | 2,271 | 2,112 | 2,397 |
+| 88 + 89 O2 | 2,875 | 2,572 | 2,526 | 2,112 | 2,005 |
+| 90 raw | 1,824 | 1,440 | 1,138 | 1,049 | 1,178 |
+| 90 O2 | 1,439 | 1,277 | 1,254 | 1,049 | 1,009 |
+
+For each region, available savings equal the positive part of baseline
+minus oracle. Credit only positive savings up to that region's available
+amount. Sum credits and divide by summed availability. This prevents
+a win beyond the bounded oracle in one region from concealing a miss
+elsewhere. Report regressions separately. The final emitter increased
+no body costs against either control across these 384 regions.
+
+| Input | Both improvements vs R88 | Grammar alone vs leaf |
+| --- | ---: | ---: |
+| 88 + 89 raw | 1,295 / 1,536 (84.3%) | 542 / 783 (69.2%) |
+| 88 + 89 O2 | 294 / 798 (36.8%) | 38 / 542 (7.0%) |
+| 90 raw | 650 / 775 (83.9%) | 266 / 391 (68.0%) |
+| 90 O2 | 162 / 399 (40.6%) | 23 / 260 (8.8%) |
+
+The combined path cleared the raw-input target. Rewriting alone missed
+it. Seed 88 region 91 became a single XOR on both input profiles.
+The previous optimized body cost 12, including three copies. Across the
+first two seeds llvm-mca modeled 213,863 cycles for R89 raw versus
+339,968 for R88 and 210,865 for LLVM. The lower static cost against raw
+LLVM did not translate to fewer modeled cycles. These are U74 simulations,
+not hardware timing.
+
+### Compilation and execution
+
+Pinned timing uses 64 copies in a single 8,192-function bitcode module,
+12 rotating trials per mode and seed, and checks repeat object identity.
+The CLI timings include process startup, parsing, verification, allocation
+and ELF output. Other checks ran concurrently. Median paired R89/R88
+compile ratios were 0.852 and 0.818 on raw seeds 88 and 89, and 0.979
+and 0.992 after O2. Seed 90 used nine trials and gave 0.856 raw and
+1.051 after O2. R89 median times ranged from 22 to 39 microseconds
+per function in this environment. Absolute sub-microsecond compilation
+remains unestablished.
+
+LLVM 18 and 23 object suites exercised 3,108 transition-derived functions
+plus internal and escaping-use cases under QEMU with and without rewrites.
+The generated tests cover syntactic combinations. They do not assert
+that each edge fires after operand canonicalization. The R88 corpus
+runner compared 512 pairs per function in each mode.
+
+SQLite's two RV64 inputs matched the existing result digest. Neither
+they nor the 28 RV64 Zstd modules selected a region. Nine alternating
+pinned SQLite compile pairs produced identical objects and a median
+paired ratio of 0.955. The absence of application hits limits the result
+to synthetic regions. The next experiment should examine cuts through
+multiple live outputs and mixed operations, while retaining a separate
+allocation control.

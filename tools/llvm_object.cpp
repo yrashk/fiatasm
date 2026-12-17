@@ -116,6 +116,7 @@ struct OutputForms {
 };
 #include "llvm_outputs.h"
 #include "llvm_grammar.h"
+#include "llvm_regional_match.h"
 #include "llvm_parameters.h"
 #include "llvm_machine.h"
 #include "llvm_representations.h"
@@ -4643,6 +4644,91 @@ struct Emitter : Native {
     }
   }
   bool usesFP = false;
+  bool useRegional = true, regionalRewrite = true;
+  unsigned regionalLeaves = 0, regionalCuts = 0, regionalSavings = 0;
+
+  // Fast leaf allocation. All inputs stay live in ABI registers until
+  // the last operation. A failed allocation emits no partial function.
+  bool simpleRegion(Function &f, bool rewrite) {
+    if (f.size() != 1 || f.isVarArg() || f.arg_size() > 8 ||
+        !f.getReturnType()->isIntegerTy(64))
+      return false;
+    for (auto &arg : f.args())
+      if (!arg.getType()->isIntegerTy(64))
+        return false;
+    auto &bb = f.getEntryBlock();
+    auto *ret = dyn_cast<ReturnInst>(bb.getTerminator());
+    if (!ret || bb.size() < 3 || bb.size() > RVRegion::limit + 1)
+      return false;
+    RVRegion g;
+    for (auto &i : bb)
+      if (&i != ret && (!RVRegion::eligible(i) || !g.append(i, rewrite)))
+        return false;
+    if (ret->getReturnValue() != g.values[RVRegion::inputs + g.length - 1])
+      return false;
+    g.result = g.rows[RVRegion::inputs + g.length - 1].plan;
+    // Local improvements can duplicate work across shared users.
+    if (rewrite && std::popcount(g.nodes[g.result].mask) > int(g.length))
+      return simpleRegion(f, false);
+    unsigned reg[64], uses[64] = {};
+    for (unsigned i = 0; i < g.leaves; ++i)
+      reg[i] = 10 + cast<Argument>(g.values[i])->getArgNo();
+    uint64_t mask = g.nodes[g.result].mask;
+    for (uint64_t m = mask; m; m &= m - 1) {
+      auto &node = g.nodes[std::countr_zero(m)];
+      ++uses[node.a];
+      ++uses[node.b];
+    }
+    unsigned free = (7u << 5) | (15u << 28);
+    for (uint64_t m = mask; m; m &= m - 1) {
+      unsigned i = std::countr_zero(m);
+      auto &node = g.nodes[i];
+      for (unsigned v : {node.a, node.b})
+        if (!--uses[v] && v >= RVRegion::inputs)
+          free |= 1u << reg[v];
+      if (i != g.result && !free)
+        return rewrite && simpleRegion(f, false);
+      reg[i] = i == g.result ? 10 : std::countr_zero(free);
+      free &= ~(1u << reg[i]);
+    }
+    global(f, 16);
+    for (uint64_t m = mask; m; m &= m - 1) {
+      unsigned i = std::countr_zero(m);
+      auto &node = g.nodes[i];
+      word(regionalOps[node.op].bits | reg[i] << 7 | reg[node.a] << 15 | reg[node.b] << 20);
+    }
+    mov(10, reg[g.result]);
+    word(0x8067);
+    finish(symbol(&f));
+    ++regionalLeaves;
+    regionalSavings += g.saved();
+    ops += g.length + 1;
+    return true;
+  }
+
+  void internalRegions(Function &f) {
+    for (auto &bb : f)
+      for (auto it = bb.begin(); it != bb.end();) {
+        if (!RVRegion::eligible(*it)) {
+          ++it;
+          continue;
+        }
+        RVRegion g;
+        while (it != bb.end() && g.length < RVRegion::limit && RVRegion::eligible(*it)) {
+          auto &i = *it++;
+          if (!g.append(i, true))
+            break;
+        }
+        if (g.length < 2)
+          continue;
+        g.result = g.rows[RVRegion::inputs + g.length - 1].plan;
+        if (g.replace()) {
+          ++regionalCuts;
+          regionalSavings += g.saved();
+        }
+      }
+  }
+
   void function(Function &f) {
     stackEnd = SIZE_MAX;
     auto begin = layoutStart();
@@ -4653,6 +4739,12 @@ struct Emitter : Native {
     require((f.getCallingConv() == CallingConv::C ||
              (f.hasLocalLinkage() && f.getCallingConv() == CallingConv::Fast)),
             "unsupported function ABI");
+    if (r && useRegional) {
+      if (simpleRegion(f, regionalRewrite))
+        return;
+      if (regionalRewrite)
+        internalRegions(f);
+    }
     loops.optimize(f, saved.size(), x);
     combineComparisons(f);
     planJoint(f);
@@ -5016,6 +5108,8 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noRegional = argc > 1 && StringRef(argv[1]) == "--no-regional";
+  bool leafOnly = argc > 1 && StringRef(argv[1]) == "--leaf-only";
   bool noOutputs = argc > 1 && StringRef(argv[1]) == "--no-outputs";
   bool noLayout = argc > 1 && StringRef(argv[1]) == "--no-layout";
   bool noMachine = argc > 1 && StringRef(argv[1]) == "--no-machine-plans";
@@ -5040,12 +5134,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5077,6 +5171,8 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useRegional = !noRegional;
+    e.regionalRewrite = !leafOnly;
     e.useOutputs = !noOutputs;
     e.useLayout = !noLayout;
     e.useMachinePlans = !noMachine;
@@ -5114,6 +5210,8 @@ int main(int argc, char **argv) try {
         << e.parameterHits << " parameter cuts, " << e.parameterRemoved
         << " parameter removals, " << e.parameterGuards << " parameter guards, "
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
+        << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
+        << e.regionalSavings << " regional savings, "
         << e.outputBundles << " output bundles, " << e.outputTests << " output tests, "
         << e.outputBranches << " output branches, "
         << e.regions << " regions, " << e.regionSteps << " region steps, "

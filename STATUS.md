@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R89 regional grammar](docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar)
+(#150) generates 3,108 RV64 transitions and a leaf allocation path.
+The [three-seed comparison](benchmarks/meaning/README.md#r89-regional-grammar)
+separates allocation savings from rewriting. The measured SQLite and
+Zstd inputs had no matches.
+
 [R88 regional oracle](docs/LLVM.md#bound-regional-synthesis-offline)
 (#150) searches RV64 two-input DAGs through annotated price four.
 The [two-seed comparison](benchmarks/meaning/README.md#r88-bounded-regional-oracle)

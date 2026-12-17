@@ -36,7 +36,7 @@ def generate(root, regions, lines):
     for mode in ("raw", "opt"):
         bc = root/f"{mode}.bc"
         with open(root/f"{mode}.log", "w") as log:
-            sp.check_call(["build/llvm-object", "tools/llvm_covers.json", bc,
+            sp.check_call(["build/llvm-object", "--no-regional", "tools/llvm_covers.json", bc,
                            root/f"fiat_{mode}.o"], stderr=log)
         sp.check_call(["llc", "-O2", "-mattr=+m,+f,+d", "-target-abi=lp64d", "-filetype=obj",
                        bc, "-o", root/f"llvm_{mode}.o"])

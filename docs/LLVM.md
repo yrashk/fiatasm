@@ -2132,6 +2132,56 @@ grammar. LLVM and Fiat can emit instructions outside it.
 See the [R88 comparison](../benchmarks/meaning/README.md#r88-bounded-regional-oracle)
 for the reproduction command and the limits of the cycle model.
 
+## Generalize regional proofs into a rewrite grammar
+
+R89 adds an RV64 matcher to `llvm-object`. Regenerate with
+`python3 tools/llvm_regional.py > tools/llvm_regional.h`. The generator
+uses R88's projected register operations, annotated prices and total LLVM
+matches. It never reads input bitcode, oracle results or a profile.
+
+1. Treat two arbitrary i64 values as free parameters. Enumerate all
+   connected expressions through price two. Keep the first representative
+   of each class in price order. Concrete signatures find possible matches.
+   Only an UNSAT mismatch permits merging. Unknown can retain an extra
+   state or omit a transition.
+2. Compose every pair of representatives with each matched source
+   operation. Prove that the resulting expression equals a retained
+   representative for every pair of 64-bit inputs. Record its index or
+   255 for a miss. A result of price two or less can summarize a much
+   more expensive program. Repeated transitions have no fixed tree depth.
+3. Derive the RV register encodings from Fiat probes and check changing
+   fields and aliases. The online table has 73 states, 3,108 proved
+   transitions and 26,645 bytes of transition storage. It contains
+   add, subtract, AND, OR and XOR. Multiply costs three and falls outside
+   this grammar.
+
+During a forward scan each SSA value can carry six facts. A fact records
+a pair of earlier SSA values and the state that expresses the current
+value in terms of them. Try both immediate operands as a new boundary.
+Also try boundaries inherited from either child if both children can be
+expressed there. Treating arbitrary intermediate values as parameters
+lets one proof cover many surrounding computations. The cap can lose
+opportunities. No runtime solver or fingerprint participates.
+
+A region spans at most 24 consecutive eligible operations and eight
+inputs. A 64-bit mask counts the union of the operations required by
+each plan. A local rewrite must reduce this cost. Since local choices
+can duplicate shared work, compare the final root against the original
+region too. Inside a larger function require a strict reduction, closed
+intermediate uses and no increase in boundary uses. Preserve unrelated
+users and refuse constants. These are wrapping integer identities on
+defined inputs. The matcher never introduces overflow promises.
+
+For eligible single-block integer leaves, keep arguments in ABI homes
+and reuse seven caller-saved temporaries after their last uses. Write
+the final operation directly to x10. Retry the original plan on growth
+or allocation failure, then fall back to ordinary lowering. Keep the
+ordinary backend for other functions. The option `--leaf-only` isolates
+allocation and direct emission. `--no-regional` restores the R88 control.
+
+See [R89 results](../benchmarks/meaning/README.md#r89-regional-grammar)
+for separate measurements of rewriting and allocation.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

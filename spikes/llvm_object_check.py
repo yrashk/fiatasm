@@ -1864,6 +1864,88 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def regional_check(cc, runner, header, root):
+    """Expose every retained transition and exercise interior cuts and escapes."""
+    # An apparently cheap expression can duplicate a shared node. Reject
+    # growth at the complete root, including in the leaf fast path.
+    shared = header + """define i64 @shared(i64 %x, i64 %y) {
+      %a = or i64 %x, %y
+      %b = or i64 %a, %y
+      %c = add i64 %b, %a
+      %d = and i64 %c, %a
+      %e = xor i64 %b, %d
+      ret i64 %e
+    }"""
+    sp.run(["llvm-as", "-o", root/"shared.bc"], input=shared, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root/"shared.bc",
+                  root/"shared.o"], check=True, text=True, capture_output=True).stderr
+    assert " 1 regional leaves, 0 regional cuts, 0 regional savings," in log, log
+    size = sp.check_output(["llvm-size", root/"shared.o"], text=True)
+    assert int(size.splitlines()[-1].split()[0]) <= 24
+    table = Path("tools/llvm_regional.h").read_text()
+    ops = [s.lower() for s in re.findall(r"\{Instruction::(\w+), 0x", table)]
+    plans = [tuple(map(int, p)) for p in re.findall(r"\{(\d+), (\d+), (\d+)\}", table)]
+    rows = re.findall(r"^    \{([\d,]+)\},", table, re.M)
+    assert len(rows) == len(ops)*len(plans)
+    ir = [header]
+    names = []
+
+    def start():
+        names.append(f"case{len(names)}")
+        ir.append(f"define i64 @{names[-1]}(i64 %x, i64 %y, i64 %z) {{")
+
+    for j, row in enumerate(rows):
+        op, a = divmod(j, len(plans))
+        for b, target in enumerate(map(int, row.split(","))):
+            if target == 255:
+                continue
+            start()
+            values = {0: "%x", 1: "%y"}
+
+            def build(k):
+                if k not in values:
+                    code, l, r = plans[k]
+                    ir.append(f"%v{k} = {ops[code]} i64 {build(l)}, {build(r)}")
+                    values[k] = f"%v{k}"
+                return values[k]
+
+            ir += [f"%v = {ops[op]} i64 {build(a)}, {build(b)}",
+                   "%r = xor i64 %v, %z", "ret i64 %r", "}"]
+    assert len(names) > 3000
+    for escape in (False, True):
+        start()
+        ir += ["%a = add i64 %x, %y", "%b = sub i64 %a, %x", "%s = shl i64 %b, 3",
+               "%r = xor i64 %s, " + ("%a" if escape else "%z"), "ret i64 %r", "}"]
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root/"regional.bc"], input=text, text=True, check=True)
+    sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
+           input=text.replace("@case", "@refcase"), text=True, check=True)
+    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U Fn(U,U,U);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+      for(U i=0;i<sizeof(f)/sizeof(*f);++i)
+        for(U j=0;j<64;++j) {
+          U x=j<4 ? j : random64(), y=j<4 ? ~j : random64(), z=random64();
+          if(f[i][0](x,y,z)!=f[i][1](x,y,z))return 1;
+        }
+      return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
+    for flags in ([], ["--leaf-only"]):
+        log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"regional.bc",
+                      root/"regional.o"], check=True, text=True, capture_output=True).stderr
+        assert f" {len(names)-2} regional leaves," in log, log
+        assert f" {int(not flags)} regional cuts," in log, log
+        sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
+                       root/"regional.o", "-o", root/"test"])
+        sp.check_call([*runner, root/"test"], timeout=30)
+    print("RV64", len(names), "regional functions matched Clang in both modes")
+
+
 def output_check(cc, header, root):
     """Observe the arithmetic result, a materialized bit and a second decision."""
     ir, names = [header], []
@@ -3068,6 +3150,8 @@ def check(cpu, root):
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)
+    if cpu == "riscv64":
+        regional_check(cc, runner, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
