@@ -30,7 +30,7 @@ def connected(rng):
                     for a, b in [("x", "y"), (u, v), (w, t)]]
 
 
-def cases(mixed):
+def cases(mixed, chains):
     rng = random.Random(108)
     shapes = list(itertools.product(OPS, OPS, OPS, range(3), range(2), range(2)))
     for i, (a, b, c, z, flip, reverse) in enumerate(rng.sample(shapes, 256)):
@@ -52,6 +52,17 @@ def cases(mixed):
                 names.insert(2, "gap")
                 graph.append(("add", "gap", "r"))
                 names.append("result")
+        if chains:
+            names = [f"v{j}" for j in range(rng.randint(4, 16))]
+            graph = [(rng.choice(list(OPS)), "x", "y")]
+            for prev in names[:-1]:
+                pair = [prev, rng.choice("xy")]
+                if rng.getrandbits(1):
+                    pair.reverse()
+                graph.append((rng.choice(list(OPS)), *pair))
+            if i % 2:
+                graph.append(("add", names[-1], rng.choice("xy")))
+                names.append("result")
         lines = [f"define i64 @f{i}(i64 %x, i64 %y, i64 %z) {{"]
         for name, (op, left, right) in zip(names, graph):
             lines.append(f"%{name} = {op} i64 %{left}, %{right}")
@@ -66,8 +77,8 @@ def cases(mixed):
         yield "\n".join(lines), tests
 
 
-def run(root, old, timing, mixed):
-    corpus = list(cases(mixed))
+def run(root, old, timing, mixed, chains):
+    corpus = list(cases(mixed, chains))
     asm = [".text"]
     driver = ["typedef unsigned long U;", '#include "linux.h"', "int main(void) {"]
     ir = "\n".join(src for src, _ in corpus)
@@ -111,7 +122,8 @@ def run(root, old, timing, mixed):
             print(arch, "median ns", *map(median, zip(*times)),
                   "paired", round(median(v/u for u, v in times), 3),
                   "aggregate", round(sum(v for u, v in times)/sum(u for u, v in times), 3))
-        for label, group in (("all", rows), ("gap" if mixed else "shared live", rows[1::2])):
+        subset = "extra add" if chains else "gap" if mixed else "shared live"
+        for label, group in (("all", rows), (subset, rows[1::2])):
             print(arch, label, "previous/current/LLVM bytes", *map(sum, zip(*group)),
                   "smaller/equal/larger vs previous",
                   *(sum((v > u)-(v < u) == s for u, v, _ in group) for s in (-1, 0, 1)))
@@ -132,8 +144,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path)
     parser.add_argument("--time", action="store_true")
-    parser.add_argument("--mixed", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--chains", action="store_true", help="sample two-input chains of depth 4 to 17")
+    mode.add_argument("--mixed", action="store_true",
                         help="sample connected graphs with direct returns or one intervening operation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp), args.previous, args.time, args.mixed)
+        run(Path(tmp), args.previous, args.time, args.mixed, args.chains)

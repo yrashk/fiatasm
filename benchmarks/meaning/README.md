@@ -7157,3 +7157,123 @@ Each sample matched 2,048 Python results per target under the eBPF VM
 and RV64 QEMU. LLVM 18 and 23 passed the leaf checks including a case
 where r depends on the intervening instruction. These synthetic samples
 give no estimate of application runtime or match frequency.
+
+## R110 sparse graphs and chains
+
+We froze the generator and the emitter before scanning application
+bitcode. The [matcher](../../docs/LLVM.md#index-sparse-graphs-and-compose-chains)
+uses the verified scalar register operations and their costs. It has
+no application-specific rules. No solver runs during emission.
+
+| Index or executable | eBPF | RV64 |
+|---|---:|---:|
+| R109 graph cells | 12,960 | 12,960 |
+| Occupied cells | 3,015 | 3,042 |
+| R109 grid bytes | 25,920 | 25,920 |
+| R110 mask, offset and packed bytes | 8,190 | 8,244 |
+| Two-input states | 115 | 145 |
+| Admitted transitions | 546 | 693 |
+| R109 executable bytes | 101,840 | 118,224 |
+| R110 executable bytes | 94,104 | 110,488 |
+
+The generator checked all 12,960 lookups against the original layout
+on each target. It still builds that layout offline. Longer chains reuse
+a finite set of proven values. Their matcher needs no table indexed by
+chain length.
+
+### Reproduce the coverage census
+
+We used Clang 23 on Linux x86-64 with `-O2 -emit-llvm -c` on six
+translation units. The sources were LZ4 1.10.0 (lib/lz4.c), zlib 1.3.1
+(deflate.c and inflate.c), SQLite 3.46.1 (sqlite3.c) and Zstandard
+1.5.7 (lib/compress/zstd_compress.c and lib/decompress/zstd_decompress.c).
+Place the six bitcode files in MODULES. Save both R109 leaf executables
+from c4a53b4 in OLD. Use the same LLVM version throughout.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config llvm-leaf-check
+for dir in build build/leaf-rv64; do
+  clang++ $(llvm-config --cxxflags) -std=c++20 -O2 -I"$dir" \
+    benchmarks/meaning/leaf_coverage.cpp \
+    $(llvm-config --ldflags --libs --link-shared core bitreader) -o build/leaf-coverage
+  build/leaf-coverage "$MODULES"/*.bc
+done
+taskset -c 1 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --mixed --time
+taskset -c 2 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --chains --time
+```
+
+### Real functions
+
+Both targets gave the same counts. The scanner tried ordinary whole
+function lowering, then inspected overlapping regions independently.
+The regional scan assumes external variables start in registers and
+counts even earlier uses as live. It skips literal operands. These are
+local opportunities under those assumptions. No application runtime was measured.
+
+| Stage | Count |
+|---|---:|
+| Defined functions | 1,834 |
+| Whole functions accepted by the bounded leaf emitter | 6 |
+| i64 operations in the six supported graph opcodes | 6,628 |
+| Both operands variable | 2,428 |
+| Followed by another such operation | 202 |
+| Second node used once by a third, allowing one intervening operation | 42 |
+| First node also contributes | 41 |
+| Connected triples with at most three external inputs | 0 |
+| Graph or chain matches | 0 |
+
+Two positive controls (a four-step XOR chain and the intervening
+operation example from R109) gave one chain and two overlapping graph
+matches in total on each target. All 41 connected application triples
+used four external values. Increasing the scan depth alone cannot
+admit these roots. Before extending the search, check whether the
+target forms can actually combine four distinct values more cheaply.
+The 4,200 roots containing constants also warrant a separate test.
+
+### Synthetic checks
+
+The R109 mixed sample tests short matches. The chain sample draws
+four to sixteen operations uniformly from the six available operations
+with random input and operand order after the first node. Half append
+one extra addition. No sample is filtered for a successful match.
+
+| Sample | Target | R109 bytes | R110 bytes | LLVM 23 llc -O2 bytes | Smaller / equal / larger |
+|---|---|---:|---:|---:|---:|
+| Mixed | eBPF | 12,448 | 12,448 | 12,480 | 0 / 256 / 0 |
+| Mixed | RV64 | 5,272 | 5,272 | 4,816 | 0 / 256 / 0 |
+| Chains | eBPF | 24,136 | 23,632 | 26,912 | 26 / 230 / 0 |
+| Chains | RV64 | 10,536 | 10,072 | 9,472 | 48 / 207 / 1 |
+
+One RV64 function (f241) grew from 20 to 24 bytes. Both versions
+emitted OR, XOR, MUL and ADD. R109 put the sum in a0. R110 chose a1
+and needed an extra move to a0. The chain terminator checks the live
+inputs but lacks the three-node table's alternate return placements.
+
+The first implementation tried the chain matcher at every binary
+operation. On the mixed sample that added 8.9% on eBPF and 12.6%
+on RV64 in aggregate. We moved its entry check behind the existing
+three-node structural tests and required a fourth binary operation
+before looking up any chain state. The discovery tables stayed fixed.
+
+Each function ran one alternating pair of 100,000 lowerings from
+verified IR to checked bytes. The paired column is the median of
+per-function ratios. The aggregate divides total measured times.
+The shared VM ran concurrent checks, including contention on the
+chain benchmark core for part of the run. Absolute times varied
+substantially. The table gives the observed times without correcting
+for load. A separate 11-pair conditional store control gave medians
+of 703 → 647 ns on eBPF and 690 → 689 ns on RV64.
+
+| Sample | Target | R109 median ns | R110 median ns | Paired | Aggregate |
+|---|---|---:|---:|---:|---:|
+| Mixed | eBPF | 968.5 | 980.5 | 1.007 | 0.996 |
+| Mixed | RV64 | 1,151 | 1,213 | 1.036 | 1.037 |
+| Chains | eBPF | 2,248 | 2,516 | 1.163 | 1.143 |
+| Chains | RV64 | 1,002.5 | 1,052.5 | 1.132 | 1.105 |
+
+The chain sample cost more to lower on both targets. It saved 2.1%
+and 4.4% of emitted bytes respectively. Neither sample establishes
+an application speedup. Each matched 2,048 expected results per target
+under the eBPF VM and RV64 QEMU. The LLVM 18 and 23 checks each ran
+352 graph results per target, including a 34-operation chain across
+the scan bound.

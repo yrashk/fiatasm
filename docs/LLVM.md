@@ -3174,6 +3174,36 @@ first scratch to register zero in the ABI table when free, or use an
 input already there. It checks scratch capacity before switching plans.
 See the [R109 comparison](../benchmarks/meaning/README.md#r109-connected-register-graphs).
 
+## Index sparse graphs and compose chains
+
+For each opcode triple the generator writes a 64-bit mask of occupied
+shapes and a starting offset. A clear bit rejects a match. Counting set
+bits below the selected bit gives the offset within the packed rows.
+Generation checks every lookup against the full table before emitting
+the index. This reduces executable size. The offline search still
+enumerates every three-operation case.
+
+For longer chains, the generator gives each distinct two-input value
+reachable in at most two target instructions a state number. A transition
+combines that value with either original input in either operand order.
+It uses the same symbolic equality checks as the three-node search.
+Only results with a known state get a transition. Every admitted step
+therefore preserves the meaning of the prefix. The state count stays
+fixed as the chain grows.
+
+The emitter scans up to 32 adjacent operations. Each intermediate must
+have a single use in the next instruction. After at least four operations
+the terminal state and remaining input uses select a plan. Its cost must
+beat four times the cheapest source operation. As with ordinary graph
+plans, the emitter checks registers before writing any bytes. A missing
+transition ends the scan. A short prefix or unavailable plan leaves
+the ordinary graph and scalar selectors available. Chain plans can still
+need a final return move.
+
+The [R110 measurements](../benchmarks/meaning/README.md#r110-sparse-graphs-and-chains)
+include a separate scanner for optimized application bitcode. It measures
+potential local matches even in functions outside the leaf ABI.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

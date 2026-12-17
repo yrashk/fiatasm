@@ -90,15 +90,105 @@ struct State {
       free |= 1u << loc.lookup(v);
   }
 
+  bool emitPlan(Value **inputs, unsigned n, unsigned live, Instruction *r,
+                unsigned &id, unsigned *home, unsigned row = 0) {
+    unsigned avail = free;
+
+    for (unsigned i = 0; i < n; ++i) {
+      auto pos = loc.find(inputs[i]);
+      if (pos == loc.end())
+        return false;
+      home[i] = pos->second;
+    }
+    if (row && !live && r->hasOneUse() && isa<ReturnInst>(r->getNextNode()) &&
+        *r->user_begin() == r->getNextNode()) {
+      unsigned dest = 0;
+      while (dest < n && home[dest] != 0)
+        ++dest;
+      if (dest < n || (free & 1)) {
+        unsigned alt = graphRows[row][16+dest];
+        if (alt && graphPlans[alt].scratch <= unsigned(std::popcount(free)))
+          id = alt;
+      }
+    }
+    auto &plan = graphPlans[id];
+    for (unsigned i = 0; i < plan.scratch; ++i) {
+      if (!avail)
+        return false;
+      home[n+i] = std::countr_zero(avail);
+      avail &= avail-1;
+    }
+    for (unsigned i = 0; i < plan.count; ++i) {
+      auto s = plan.steps[i];
+      out.push_back(forms[s.form].code(home[s.dst], home[s.a], home[s.b], 0));
+    }
+    return true;
+  }
+
+  // Walk a single-use chain while its value has a proven representation.
+  // Only the last node may escape. Until commit all counts remain intact.
+  unsigned chain(Instruction &first, const Form *form) {
+    int op = graphId[form-forms];
+    if (op < 0 || !first.hasOneUse())
+      return 0;
+    Value *inputs[] = {first.getOperand(0), first.getOperand(1)};
+    if (inputs[0] == inputs[1])
+      return 0;
+    unsigned state = chainStart[op], depth = 1, consumed[] = {1, 1};
+    auto *last = &first;
+    while (depth < 32 && last->hasOneUse()) {
+      auto *next = last->getNextNode();
+      if (!next || next != *last->user_begin() || !isa<BinaryOperator>(next))
+        break;
+      unsigned flip = next->getOperand(0) != last;
+      auto *arg = next->getOperand(1-flip);
+      unsigned slot = arg != inputs[0];
+      if (arg != inputs[slot])
+        break;
+      auto *step = instructionForm(*next);
+      if (!step || (op = graphId[step-forms]) < 0)
+        break;
+      unsigned after = chainEdge[((state-1)*graphOps + op)*4 + slot*2 + flip];
+      if (!after)
+        break;
+      state = after;
+      ++consumed[slot];
+      ++depth;
+      last = next;
+    }
+    if (depth < 4)
+      return 0;
+    unsigned live = (uses.lookup(inputs[0]) > consumed[0]) |
+                    ((uses.lookup(inputs[1]) > consumed[1]) << 1);
+    unsigned id = chainEnd[(state-1)*4 + live], home[5];
+    if (!id || !emitPlan(inputs, 2, live, last, id, home))
+      return 0;
+    for (unsigned i = 0; i < 2; ++i) {
+      uses[inputs[i]] -= consumed[i];
+      release(inputs[i]);
+    }
+    if (uses.lookup(last)) {
+      unsigned dst = home[graphPlans[id].r];
+      loc[last] = dst;
+      free &= ~(1u << dst);
+    }
+    return depth-1;
+  }
+
   // Recover the ordered edges. The generator decides which connected
   // topologies have a cheaper implementation for this live set.
-  bool graph(Instruction &p, const Form *first, Instruction *&pending) {
+  bool graph(Instruction &p, const Form *first, Instruction *&pending, unsigned &skip) {
     auto *q = p.getNextNode();
     if (!q || !isa<BinaryOperator>(q) || !q->hasOneUse())
       return false;
     auto *next = q->getNextNode();
     if (!next || !isa<BinaryOperator>(next))
       return false;
+    // A chain needs a fourth binary operation and a direct q -> r edge.
+    // Share the short-graph checks before touching the transition table.
+    if (*q->user_begin() == next && isa<BinaryOperator>(next->getNextNode()) &&
+        (skip = chain(p, first)))
+      return true;
     auto *r = next;
     if (*q->user_begin() != r) {
       // Only cross one scalar operation. Its operands remain counted
@@ -136,9 +226,10 @@ struct State {
     if (index < 0)
       return false;
     unsigned key = (a*graphOps + b)*graphOps + c;
-    unsigned row = graphGrid[key*graphShapes + index];
-    if (!row)
+    uint64_t bit = uint64_t(1) << index;
+    if (!(graphMask[key] & bit))
       return false;
+    unsigned row = graphPacked[graphBase[key] + std::popcount(graphMask[key] & (bit-1))];
     unsigned n = inputs[2] ? 3 : 2;
     auto &up = uses.find(&p)->second;
     unsigned live = up > consumed[3] ? 8 : 0;
@@ -150,37 +241,10 @@ struct State {
     unsigned id = graphRows[row][live];
     if (!id)
       return false;
-    unsigned avail = free;
     unsigned home[5];
-
-    for (unsigned i = 0; i < n; ++i) {
-      auto pos = loc.find(inputs[i]);
-      if (pos == loc.end())
-        return false;
-      home[i] = pos->second;
-    }
-    if (!live && r->hasOneUse() && isa<ReturnInst>(r->getNextNode()) &&
-        *r->user_begin() == r->getNextNode()) {
-      unsigned dest = 0;
-      while (dest < n && home[dest] != 0)
-        ++dest;
-      if (dest < n || (free & 1)) {
-        unsigned alt = graphRows[row][16+dest];
-        if (alt && graphPlans[alt].scratch <= unsigned(std::popcount(free)))
-          id = alt;
-      }
-    }
+    if (!emitPlan(inputs, n, live, r, id, home, row))
+      return false;
     auto &plan = graphPlans[id];
-    for (unsigned i = 0; i < plan.scratch; ++i) {
-      if (!avail)
-        return false;
-      home[n+i] = std::countr_zero(avail);
-      avail &= avail-1;
-    }
-    for (unsigned i = 0; i < plan.count; ++i) {
-      auto s = plan.steps[i];
-      out.push_back(forms[s.form].code(home[s.dst], home[s.a], home[s.b], 0));
-    }
     for (unsigned i = 0; i < n; ++i)
       *counts[i] -= consumed[i];
     up -= consumed[3];
@@ -192,6 +256,7 @@ struct State {
       loc[&p] = home[plan.p];
       free &= ~(1u << home[plan.p]);
     }
+    skip = 1;
     pending = r;
     if (uses.lookup(r)) {
       loc[r] = home[plan.r];
@@ -202,10 +267,11 @@ struct State {
 
   bool body(BasicBlock &bb, ICmpInst *test = nullptr) {
     Instruction *pending = nullptr;
-    bool skip = false;
+    unsigned skip = 0;
     for (auto &i : bb) {
       if (skip || pending == &i) {
-        skip = false;
+        if (skip)
+          --skip;
         if (pending == &i)
           pending = nullptr;
         continue;
@@ -243,10 +309,8 @@ struct State {
       } else {
         if (!isa<BinaryOperator>(i))
           return false;
-        if (!pending && graph(i, form, pending)) {
-          skip = true;
+        if (!pending && graph(i, form, pending, skip))
           continue;
-        }
         auto *a = i.getOperand(0), *b = i.getOperand(1);
         if (form->swap && isa<ConstantInt>(a))
           std::swap(a, b);
@@ -398,6 +462,7 @@ bool lower(Function &fn, std::vector<Word> &out) {
 }
 } // namespace
 
+#ifndef FIAT_LEAF_LIBRARY
 int main(int argc, char **argv) {
   bool bench = argc == 3 && StringRef(argv[1]) == "--bench";
   if (!bench && argc != 2) {
@@ -440,3 +505,4 @@ int main(int argc, char **argv) {
   for (auto &word : out)
     outs().write(reinterpret_cast<const char *>(word.data()), word.size());
 }
+#endif

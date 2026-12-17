@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R110 sparse graphs and chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains)
+(#150) reduces the graph index and follows up to 32 adjacent operations.
+The [coverage census](benchmarks/meaning/README.md#r110-sparse-graphs-and-chains)
+separates whole functions accepted by the leaf emitter from local
+opportunities in larger functions.
+
 [R109 connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs)
 (#150) enumerates 60 ordered wirings, handles one intervening binary
 instruction and prices the return copy. The [comparison](benchmarks/meaning/README.md#r109-connected-register-graphs)

@@ -136,11 +136,49 @@ def generate(names, selected, targets, independent, x, y):
             grid.append(rows.setdefault(tuple(row), len(rows)))
 
     assert len(plans) < 65536 and len(rows) < 65536 and len(shapes) < 128
-    print("constexpr unsigned graphShapes =", len(shapes), ";")
+    # Rank the occupied edges within each opcode triple. Empty shapes
+    # have no payload. Check the compact lookup against every source row.
+    masks, offsets, packed = [], [], []
+    assert len(shapes) <= 64
+    for start in range(0, len(grid), len(shapes)):
+        block = grid[start:start+len(shapes)]
+        mask = sum(1 << i for i, row in enumerate(block) if row)
+        masks.append(mask)
+        offsets.append(len(packed))
+        packed.extend(filter(None, block))
+        for i, row in enumerate(block):
+            rank = (mask & ((1 << i)-1)).bit_count()
+            assert row == (packed[offsets[-1]+rank] if mask >> i & 1 else 0)
+    assert len(packed) < 65536
+
+    # Fold arbitrary-length chains through proven two-input values. A
+    # missing transition leaves the usual three-node matcher available.
+    table, _ = tables[2]
+    states = {value: i+1 for i, value in enumerate(sorted(
+        value for live, other, value in table if not live and other == -1))}
+    assert len(states) < 256
+    starts = [states[combine(op, 0, 1)] for op in ops]
+    edges = []
+    endings = []
+    floor = min(prices[op] for op in ops)
+    limit = tuple(4*k for k in floor)
+    for value in states:
+        for op, arg, flip in itertools.product(ops, range(2), range(2)):
+            out = combine(op, arg, value) if flip else combine(op, value, arg)
+            edges.append(states.get(out, 0))
+        for live in range(4):
+            rank = table.get((live, -1, value))
+            endings.append(intern(rank) if rank and rank[0] < limit else 0)
+    assert len(plans) < 65536
+    print("constexpr uint8_t chainStart[] = {" + ",".join(map(str, starts)) + "};")
+    print("constexpr uint8_t chainEdge[] = {" + ",".join(map(str, edges)) + "};")
+    print("constexpr uint16_t chainEnd[] = {" + ",".join(map(str, endings)) + "};")
+    print("constexpr uint64_t graphMask[] = {" + ",".join(f"{m}ULL" for m in masks) + "};")
+    print("constexpr uint16_t graphBase[] = {" + ",".join(map(str, offsets)) + "};")
     print("constexpr int8_t graphShape[] = {" + ",".join(map(str, index)) + "};")
     print("constexpr unsigned graphOps =", len(ops), ";")
     print("constexpr int graphId[] = {" + ",".join(str(op_ids.get(n, -1)) for n in names) + "};")
-    print("constexpr uint16_t graphGrid[] = {" + ",".join(map(str, grid)) + "};")
+    print("constexpr uint16_t graphPacked[] = {" + ",".join(map(str, packed)) + "};")
     print("constexpr uint16_t graphRows[][20] = {")
     for row in rows:
         print("  {" + ",".join(map(str, row)) + "},")
@@ -152,4 +190,4 @@ def generate(names, selected, targets, independent, x, y):
         data = ",".join("{" + ",".join(map(str, step)) + "}" for step in steps)
         print(f"  {{{scratch},{r},{p},{len(steps)},{{{data}}}}},")
     print("};")
-    return len(grid), count, shared, len(plans)-1, direct
+    return len(grid), count, shared, len(plans)-1, direct, len(packed), len(states), sum(map(bool, edges))

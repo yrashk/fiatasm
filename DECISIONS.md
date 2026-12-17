@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Index sparse graphs and compose chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains) (#150). Retain only occupied graph rows and compose longer chains through proven two-input values. Cap the scan at 32 instructions to bound repeated work on misses. Revisit the input and operation limits using the coverage census before increasing depth.
+
 - 2026-12-17. [Enumerate connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs) (#150). Generate the edge index from all connected three-node wirings within the leaf input bound. Retain an alternate destination when its cost beats the default plus a return copy. Revisit the dense opcode grid before extending the node bound.
 
 - 2026-12-17. [Select shared register graphs](docs/LLVM.md#select-shared-register-graphs) (#150). Search physical register states offline so a cheaper sequence must also preserve every live input and escaping result. Index plans by opcode, operand order and liveness. Revisit the fixed graph shape and the cost of final return moves before growing the tables.

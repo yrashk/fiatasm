@@ -133,7 +133,7 @@ def shared_graphs(root, asm):
     """Keep arbitrary subsets of x, y, z and the shared result live."""
     rng = random.Random(108)
     checks = []
-    for mask in range(19):
+    for mask in range(22):
         name = f"graph{mask}"
         ir = [f"define i64 @{name}(i64 %x,i64 %y,i64 %z) {{",
               "%p = add i64 %x,%y", "%q = xor i64 %p,%z", "%r = xor i64 %q,%p"]
@@ -142,7 +142,7 @@ def shared_graphs(root, asm):
             if mask & (1 << bit):
                 ir.append(f"%s{bit} = add i64 %{last},%{arg}")
                 last = f"s{bit}"
-        if mask >= 17:
+        if 17 <= mask <= 18:
             # Move the last consumer over a use of p. When the
             # intervening value feeds r, the matcher must decline.
             rhs = "x" if mask == 17 else "g"
@@ -150,8 +150,21 @@ def shared_graphs(root, asm):
                   "%g = add i64 %p,%z", f"%r = sub i64 %q,%{rhs}",
                   "%s = add i64 %r,%g"]
             last = "s"
+        if mask >= 19:
+            # Exercise a long reduction, a live input and the scan bound.
+            depth = (12, 16, 34)[mask-19]
+            ir = ir[:1]
+            last = "x"
+            for j in range(depth):
+                ir.append(f"%v{j} = xor i64 %y,%{last}")
+                last = f"v{j}"
+            if mask == 20:
+                ir.append(f"%s = sub i64 %x,%{last}")
+                last = "s"
         code = compile_leaf(root, "\n".join(ir + [f"ret i64 %{last} }}"]))
         rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+        if mask == 19:
+            assert len(code) == 16 and len(rv) == 4
         if mask == 17:
             assert len(code) <= 48 and len(rv) <= 20
         if mask == 8:
@@ -162,14 +175,16 @@ def shared_graphs(root, asm):
             x, y, z = [rng.getrandbits(64) for _ in range(3)]
             p = (x+y) & MASK
             want = (z + sum(v for i, v in enumerate((x,y,z,p,p^z)) if mask >> i & 1)) & MASK
-            if mask >= 17:
+            if mask >= 19:
+                want = 0 if mask == 20 else x
+            elif mask >= 17:
                 want = ((x ^ y) + z) & MASK if mask == 17 else x
             regs = [0, x, y, z] + [0]*7
             for j in range(0, len(code)-8, 8):
                 bpf_step(code[j:j+8], 0, 0, 0, registers=regs)
             assert regs[0] == want
             checks.append(f"if ({name}({x}UL,{y}UL,{z}UL) != {want}UL) return 1;")
-    print("304 shared graph checks per target")
+    print("352 shared graph checks per target")
     return "static int graphs(void) { " + " ".join(checks) + " return 0; }"
 
 
