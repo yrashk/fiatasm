@@ -2533,6 +2533,36 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Fold physical register chains
+
+R114 (#150) runs as the x86-64 ELF emitter writes instructions, after
+register allocation and before branch shortening. `tools/llvm_post.py`
+uses the meanings and costs in `lib/x64.fi`, `tools/fm/x64_memory.fi`
+and `tools/fm/x64_scalar.fi`. The input alphabet covers a full copy
+and the three sign and three zero extensions that Native emits.
+
+For each ordered pair, substitute the first result into the second
+meaning. The second instruction must overwrite the same physical
+destination. Search the alphabet for a replacement with fewer µops
+and no higher latency. Z3 must rule out a different result for every
+source value. The generator rejects changes to other registers, flags
+or memory. A missing proof leaves the original pair intact.
+
+The generator also searches single-read memory forms for private
+reloads followed by extensions. It checks their values against the
+original full read on an arbitrary byte array. The compiler owns all
+eight bytes of the slot. A narrower read here cannot cross a new page.
+The rule never narrows application memory. Forwarding an existing slot
+value through an independent register write or read requires the saved
+register and stack pointer to remain intact.
+
+The emitter keeps the last physical write and the last available slot
+in fixed space. An unknown byte ends the match. Binding a label or
+starting a function resets both facts. A replacement can supply the
+next register operation. No pass walks the finished machine code.
+The report counts `post pairs`, `post reloads` and `post copies`
+(removed reverse copies). See the [native trials](../benchmarks/meaning/README.md#r114-physical-register-chains).
+
 ## Allocate across scalar calls
 
 R113 (#150) divides direct x86-64 SysV calls with up to six integer

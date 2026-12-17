@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R114 physical register chains](docs/LLVM.md#fold-physical-register-chains)
+(#150) combines copies, extensions and private reloads in the x86-64
+emitter. [Native trials](benchmarks/meaning/README.md#r114-physical-register-chains)
+found a repeatable improvement on LZ4 and little change on SQLite,
+Zstandard or zlib.
+
 [R113 scalar calls and selects](docs/LLVM.md#allocate-across-scalar-calls)
 (#150) splits x86-64 call intervals and forwards flags into conditional
 moves. In [balanced native trials](benchmarks/meaning/README.md#r113-native-runtime)

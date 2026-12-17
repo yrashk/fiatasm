@@ -4,6 +4,7 @@
 #include "llvm_elf.h"
 #include "llvm_compact.h"
 #include "llvm_layout.h"
+#include "llvm_post.h"
 #include <array>
 struct Native : Object {
   int sp, ret, tmp, addr;
@@ -23,7 +24,7 @@ struct Native : Object {
   int stackOffset = 0, stackReg = 0;
   unsigned bypasses = 0;
   void bind(unsigned id) {
-    stackEnd = SIZE_MAX;
+    postEnd = stackEnd = SIZE_MAX;
     locations.at(id) = code.size();
   }
   void jump(unsigned id, int cc = -1) {
@@ -329,14 +330,66 @@ struct Native : Object {
     if (mode == 2)
       word(n);
   }
+  // Only the last typed register write or private reload can be replaced.
+  // An untracked byte, a new label or a function boundary ends the window.
+  size_t postEnd = SIZE_MAX, postStart = 0;
+  int postDst = 0, postSrc = 0, postOp = 0;
+  unsigned postPairs = 0, postLoads = 0, postCopies = 0;
+  void physical(int d, int s, int op) {
+    if (postEnd == code.size() && s == postDst) {
+      if (!op && !postOp && d == postSrc) {
+        ++postCopies; // The copy back would restore the unchanged source.
+        return;
+      }
+      if (d == s && postOp < 0 && postRead[op].opcode) {
+        auto plan = postRead[op];
+        code.resize(postStart);
+        postEnd = stackEnd = SIZE_MAX;
+        rex(d, sp, plan.wide);
+        if (plan.opcode > 255)
+          byte(plan.opcode >> 8);
+        byte(plan.opcode);
+        mem(d, sp, stackOffset);
+        ++postLoads;
+        return;
+      }
+      if (d == s && postOp >= 0 && postPair[postOp][op] >= 0) {
+        op = postPair[postOp][op];
+        s = postSrc;
+        code.resize(postStart);
+        stackEnd = SIZE_MAX;
+        ++postPairs;
+      }
+    }
+    bool keep = stackEnd == code.size() && d != stackReg && d != sp;
+    postStart = code.size();
+    postDst = d;
+    postSrc = s;
+    postOp = op;
+    if (op == 0 || op == 3) {
+      rex(s, d, op == 0);
+      byte(0x89);
+      mod(s, d);
+    } else {
+      rex(d, s, op >= 4, op == 1 && s >= 4);
+      if (op == 6)
+        byte(0x63);
+      else {
+        byte(15);
+        byte(op < 4 ? 0xb5 + op : 0xba + op);
+      }
+      mod(d, s);
+    }
+    postEnd = code.size();
+    if (keep)
+      stackEnd = postEnd;
+  }
   void mov(int d, int s) {
     if (d == s)
       return;
-    if (x) {
-      rex(s, d);
-      byte(0x89);
-      mod(s, d);
-    } else
+    if (x)
+      physical(d, s, 0);
+    else
       word(a ? 0xaa0003e0 | (s << 16) | d : 0x13 | (s << 15) | (d << 7));
   }
   unsigned clears = 0, products = 0;
@@ -419,6 +472,7 @@ struct Native : Object {
     unsigned i = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : w == 64 ? 3 : 4;
     require(i < 4, "unsupported memory width");
     if (x) {
+      bool keep = !store && stackEnd == code.size() && reg != stackReg && reg != sp;
       if (store && i == 1)
         byte(0x66);
       rex(reg, base, i == 3, store && !i && reg >= 4, std::max(0, index));
@@ -428,6 +482,8 @@ struct Native : Object {
       } else
         byte(store ? (i ? 0x89 : 0x88) : 0x8b);
       mem(reg, base, n, index, scale);
+      if (keep)
+        stackEnd = code.size();
     } else if (a)
       word(0x39000000 | (i << 30) | (store ? 0 : 0x400000) | ((n >> i) << 10) |
            (base << 5) | reg);
@@ -439,9 +495,8 @@ struct Native : Object {
            (unsigned(n) << 20));
   }
   void stack(int reg, int n, bool store = false) {
-    // The immediately preceding stack access leaves its value in a GPR.
-    // Every intervening instruction changes code.size(). A label can admit
-    // another path without emitting bytes, so bind invalidates the fact.
+    // Only known disjoint register writes and reads can carry the
+    // previous slot fact forward. bind invalidates it even at zero distance.
     if (!store && stackEnd == code.size() && stackOffset == n) {
       ++bypasses;
       return mov(reg, stackReg);
@@ -454,7 +509,14 @@ struct Native : Object {
       base = addr;
       n = 0;
     }
+    size_t start = code.size();
     access(store, 64, reg, base, n);
+    if (x && !store && reg != sp) {
+      postStart = start;
+      postEnd = code.size();
+      postDst = reg;
+      postOp = -1;
+    }
     stackReg = reg;
     stackEnd = reg == sp || (r && !reg) ? SIZE_MAX : code.size();
   }
@@ -476,14 +538,7 @@ struct Native : Object {
            (s << 15) | (d << 7));
   }
   void signExtend(int dst, int src, unsigned w) {
-    rex(dst, src, true);
-    if (w == 32)
-      byte(0x63);
-    else {
-      byte(15);
-      byte(0xbe + (w == 16));
-    }
-    mod(dst, src);
+    physical(dst, src, 4 + std::countr_zero(w / 8));
   }
   void extend(int reg, unsigned w, bool sign = false) {
     if (w == 64)
@@ -494,14 +549,7 @@ struct Native : Object {
     else if (x && (w == 32 || w == 16 || w == 8)) {
       if (sign)
         return signExtend(reg, reg, w);
-      rex(reg, reg, false, w == 8 && reg >= 4);
-      if (w == 32)
-        byte(0x89);
-      else {
-        byte(15);
-        byte(0xb6 + (w == 16));
-      }
-      mod(reg, reg);
+      physical(reg, reg, 1 + std::countr_zero(w / 8));
     } else {
       shift(reg, reg, 64 - w, 0);
       shift(reg, reg, 64 - w, sign ? 2 : 1);

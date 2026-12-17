@@ -3801,6 +3801,8 @@ def check(cpu, root):
             if cpu == "x86_64":
                 for kind in ("load ops", "spill ops", "promotions", "residues", "vector homes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
+                for kind in ("post pairs", "post reloads", "post copies"):
+                    assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 for kind in ("local ties", "local spill recoveries", "early writes"):
                     assert re.search(r"[1-9]\d* " + kind, result.stderr), result.stderr
                 assert " 1 resident splits, 1 resident uses" in result.stderr, result.stderr

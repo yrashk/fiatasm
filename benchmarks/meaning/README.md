@@ -7557,3 +7557,72 @@ taskset -c 2 python3 benchmarks/meaning/cfg_runtime.py "$OUT" "$SRC" \
 taskset -c 2 python3 benchmarks/meaning/codec.py "$SRC/lz4" "$SRC/zlib" \
   --cpus x86_64 --previous build/llvm-r112 --cycles 8
 ```
+
+## R114 Physical register chains
+
+R114 (#150) tests whether simplifying physical transfers after allocation
+can close the native gap. We froze the generated table and emitter
+before running the application comparisons. A later generator check
+proved the store-to-reload identity and regenerated the same bytes.
+
+The [emitter](../../docs/LLVM.md#fold-physical-register-chains) supplies
+the physical source, destination and operation class. We supplied
+seven encodable register operations and a one-write window. Z3 found
+single-operation replacements for 46 of 49 ordered pairs, including
+identity cases. Three pairs kept both writes. For instance, a sign
+extension from eight bits followed by a zero extension from 16 bits
+needs both operations in this alphabet. Five of six extensions after
+a private reload had single-read replacements. No target form in the
+search covered a zero-extending halfword reload.
+
+The proof covers the symbolic value and checks that flags and unrelated
+state stay intact. The register and address encoders, frame validity
+and window boundaries remain trusted. The physical emitter test checks
+12,544 combinations of register fields and operations, five stack
+displacements, labels and invalidation. The executable object suite
+requires all three rewrite counters to fire. LLVM 18 and 23 passed on
+x86-64, AArch64 and RV64. Only x86-64 enables this pass.
+
+### Native results
+
+We repeated the R113 protocol on an Intel Xeon Platinum 8573C. Each
+row reports medians of paired ratios on one pinned core. Each trial
+checks the output. SQLite and Zstandard use the same optimized bitcode
+for Clang 23 and Fiat. LZ4 and zlib compare scalar bitcode against
+Clang -O2 from source. We repeated the codec batch to check the LZ4
+result. Some trials shared the VM with validation work.
+
+| Workload | R113 / Clang | R114 / Clang | R114 / R113 | Wins |
+|---|---:|---:|---:|---:|
+| SQLite | 1.2646 | 1.2594 | 0.9938 | 39/72 |
+| Zstandard | 1.0291 | 0.9991 | 0.9909 | 40/72 |
+| LZ4 | 1.1063 | 1.0440 | 0.9544 | 34/48 |
+| LZ4 repeat | 1.0878 | 1.0606 | 0.9206 | 34/48 |
+| zlib | 1.1068 | 1.1094 | 0.9903 | 26/48 |
+| zlib repeat | 1.0802 | 1.1086 | 1.0057 | 22/48 |
+
+LZ4 took 4.6% and 7.9% less time than R113. These trials do not
+separate the effect of fewer transfers from changes in code alignment.
+SQLite's middle half spanned 0.960–1.033 against R113. Zstandard
+spanned 0.915–1.058. Neither shows a clear change. SQLite used
+1,652 register compositions, 78 reload folds and 74 reverse-copy
+removals. Stack bypasses rose from 806 to 1,148.
+
+| Text bytes | R113 | R114 | Difference |
+|---|---:|---:|---:|
+| SQLite | 1,309,277 | 1,302,333 | −6,944 |
+| Zstandard | 841,381 | 838,858 | −2,523 |
+| LZ4 | 82,974 | 82,670 | −304 |
+| zlib | 80,622 | 80,315 | −307 |
+
+Two sets of seven paired builds measured bitcode parsing through ELF
+output. R114/R113 wall time was 0.997 in both SQLite sets and 1.020
+and 0.975 for Zstandard. In the second set SQLite took 634.76 ms
+and Zstandard took 309.58 ms. The first 14-module codec batch took
+96.4 ms against 97.4 ms. Repeated objects matched byte for byte.
+The SQLite stress output also matched the previous reference.
+
+To reproduce, save 607ff6c as build/llvm-r113 and follow the R113
+commands with that baseline. Repeat codec.py once. Run
+`python3 tools/llvm_post.py | cmp - tools/llvm_post.h` with build/fiat
+available, then `make llvm-object-check` with the matching LLVM tools.

@@ -3344,9 +3344,7 @@ struct Emitter : Native {
           out = saved[-1 - home];
       if (x && isa<TruncInst>(i) && w == 32 && dest(v(0), -1) >= 0) {
         int src = dest(v(0), -1);
-        rex(src, out, false);
-        byte(0x89);
-        mod(src, out);
+        physical(out, src, 3);
         return home(&i, out, true);
       }
       get(v(0), out, isa<SExtInst>(i));
@@ -5759,7 +5757,7 @@ struct Emitter : Native {
   }
 
   void function(Function &f) {
-    stackEnd = SIZE_MAX;
+    postEnd = stackEnd = SIZE_MAX;
     auto begin = layoutStart();
     require(!f.isVarArg() || f.arg_size() <= args.size(),
             "too many fixed arguments");
@@ -5871,6 +5869,7 @@ struct Emitter : Native {
     auto mark = [&](const char *name) {
       if (traceSites) {
         unsigned label = fresh();
+        postEnd = SIZE_MAX;
         locations[label] = code.size();
         sites.emplace_back(label, name);
       }
@@ -6289,7 +6288,8 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
-        << e.flagSelects << " flag selects, " << e.splitCalls << " split calls, "
+        << e.postPairs << " post pairs, " << e.postLoads << " post reloads, "
+        << e.postCopies << " post copies, " << e.flagSelects << " flag selects, " << e.splitCalls << " split calls, "
         << e.alignedLoops << " aligned loops, " << e.padBytes << " padding bytes, "
         << e.padInsns << " padding instructions, " << e.choices << " layout choices, "
         << e.criticalChoices << " dependent choices, " << e.directChoices << " compact choices, "
