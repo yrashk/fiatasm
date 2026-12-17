@@ -142,6 +142,57 @@ def conditional(targets, unconditional):
                     break
 
 
+def widths(targets, guards):
+    """Certify quotient grammars and search for commuting cast operations."""
+    terms = [targets[name][0] for name in sorted(targets)]
+
+    def apply(op, a, b):
+        return z3.substitute(terms[op - 1], (X, a), (Y, b))
+
+    def low(w, v):
+        return z3.Extract(w - 1, 0, v)
+
+    def extend(w, v, signed=False):
+        return (z3.SignExt if signed else z3.ZeroExt)(w - v.size(), v)
+
+    def narrow(w, op, a, b):
+        return low(w, apply(op, extend(64, a), extend(64, b)))
+
+    # Projection commutes with every primitive, so it commutes with every
+    # grammar expression by induction, including synthesized literals.
+    masks = [0, 0]
+    for w in (8, 16, 32):
+        a, b = low(w, X), low(w, Y)
+        for op, term in enumerate(terms, 1):
+            if not prove(low(w, term) != narrow(w, op, a, b), limit=1000000):
+                raise ValueError(f"cannot project operation {op} to i{w}")
+
+        # A projected guard may hold for more inputs. Prove the implication
+        # directly at the new width instead of projecting the old premise.
+        k, l = z3.BitVecs("k l", w)
+        for (op, f), (test, match, outer, side) in guards:
+            guard = narrow(w, test, k, l) == (0, k, l, -1)[match]
+            arg = (k, l)[side]
+            result = narrow(w, outer, a, arg) if outer else arg
+            expr = narrow(w, op, narrow(w, f, a, k), l)
+            if not prove(z3.And(guard, result != expr), limit=1000000):
+                raise ValueError(f"cannot project guard {op}/{f} to i{w}")
+
+    # Retain a single mask per extension kind, intersected over all pairs.
+    # The new plan removes one extension and keeps the same costed operator.
+    for signed in (False, True):
+        for i in range(len(terms)):
+            def equivalent(w, wide):
+                a, b = low(w, X), low(w, Y)
+                old = narrow(wide, i + 1, extend(wide, a, signed), extend(wide, b, signed))
+                new = extend(wide, narrow(w, i + 1, a, b), signed)
+                return prove(old != new)
+            if all(equivalent(w, wide) for wide in (16, 32, 64)
+                   for w in (8, 16, 32) if w < wide):
+                masks[signed] |= 1 << i
+    print("static constexpr unsigned extensionOps[] = {%d, %d};" % tuple(masks))
+
+
 def generate():
     targets, _ = binary_domains(dag.means.Lib("lib/x64.fi"))
     n = len(targets) + 1
@@ -166,9 +217,11 @@ def generate():
         index = "".join(f"[{i}]" for i in key)
         print(f"  t.{family}{index} = {{{', '.join(map(str, recipe))}}};")
     chains = {key for family, key, _ in rules if family == "chain"}
-    for (op, f), rule in conditional(targets, chains):
+    guards = list(conditional(targets, chains))
+    for (op, f), rule in guards:
         print(f"  t.guard[{op}][{f}] = {{{', '.join(map(str, rule))}}};")
     print("  return t;\n}();")
+    widths(targets, guards)
 
 
 if __name__ == "__main__":

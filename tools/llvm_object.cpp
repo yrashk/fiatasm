@@ -115,6 +115,52 @@ struct RegionTables {
 #include "llvm_parameters.h"
 #include "llvm_representations.h"
 
+static bool grammarWidth(Type *t, bool narrow = true) {
+  return t->isIntegerTy(64) ||
+         (narrow && (t->isIntegerTy(8) || t->isIntegerTy(16) || t->isIntegerTy(32)));
+}
+
+// Move a pair of private extensions through an operator. With a matching
+// truncation, projection discards both upper halves, even for mixed signs.
+// Otherwise require the stronger full-width equality from the generator.
+static unsigned castCut(Instruction &root) {
+  auto *trunc = dyn_cast<TruncInst>(&root);
+  auto *op = dyn_cast<BinaryOperator>(trunc ? trunc->getOperand(0) : &root);
+  if (!op || !grammarWidth(op->getType()) || (trunc && !op->hasOneUse()))
+    return 0;
+  int id = grammarOp(op->getOpcode());
+  if (id < 0)
+    return 0;
+  auto input = [&](Value *v) -> CastInst * {
+    if (!isa<ZExtInst, SExtInst>(v) || !v->hasOneUse())
+      return nullptr;
+    return cast<CastInst>(v);
+  };
+  auto *l = input(op->getOperand(0));
+  auto *r = input(op->getOperand(1));
+  if (!l || !r || l->getSrcTy() != r->getSrcTy() || !grammarWidth(l->getSrcTy()))
+    return 0;
+  if (trunc) {
+    if (root.getType() != l->getSrcTy())
+      return 0;
+  } else if (l->getOpcode() != r->getOpcode() ||
+             !(extensionOps[isa<SExtInst>(l)] & (1u << id)) ||
+             (op->hasOneUse() && isa<TruncInst>(*op->user_begin()))) {
+    return 0;
+  }
+  IRBuilder<NoFolder> builder(&root);
+  Value *out = builder.CreateBinOp(op->getOpcode(), l->getOperand(0), r->getOperand(0));
+  if (!trunc)
+    out = builder.CreateCast(l->getOpcode(), out, root.getType());
+  root.replaceAllUsesWith(out);
+  if (trunc)
+    trunc->eraseFromParent();
+  op->eraseFromParent();
+  l->eraseFromParent();
+  r->eraseFromParent();
+  return trunc ? 3 : 1;
+}
+
 // A subtree represents outer(base, literal), with zero denoting no outer
 // operation. The plan contains only pure instructions with no escaping use.
 struct ParameterCut {
@@ -142,7 +188,7 @@ struct ParameterCut {
   static auto cost(unsigned op) { return grammarOps[op - 1]; }
   static ConstantInt *literal(unsigned op, ConstantInt *a, ConstantInt *b) {
     uint64_t bits = parameterBits(op, a->getZExtValue(), b->getZExtValue());
-    return ConstantInt::get(a->getContext(), APInt(64, bits));
+    return ConstantInt::get(a->getContext(), APInt(64, bits).zextOrTrunc(a->getBitWidth()));
   }
   static Value *emit(IRBuilder<NoFolder> &builder, unsigned op, Value *a, Value *b) {
     return builder.CreateBinOp(static_cast<Instruction::BinaryOps>(cost(op).opcode), a, b);
@@ -186,8 +232,9 @@ struct ParameterCut {
         auto g = parameters.guard[op][left.outer];
         if (!g.test)
           return reject();
-        uint64_t expected[] = {0, left.literal->getZExtValue(), k->getZExtValue(), UINT64_MAX};
-        if (parameterBits(g.test, expected[1], expected[2]) != expected[g.match])
+        uint64_t mask = UINT64_MAX >> (64 - k->getBitWidth());
+        uint64_t expected[] = {0, left.literal->getZExtValue(), k->getZExtValue(), mask};
+        if ((parameterBits(g.test, expected[1], expected[2]) & mask) != expected[g.match])
           return reject();
         ++guards;
         left.literal = g.side ? k : left.literal;
@@ -245,9 +292,9 @@ struct ParameterCut {
     return rule.outer ? 1 : 2;
   }
 
-  unsigned reduce(BinaryOperator &root) {
+  unsigned reduce(BinaryOperator &root, bool narrow) {
     unsigned op = id(&root);
-    if (!op || !root.getType()->isIntegerTy(64) ||
+    if (!op || !grammarWidth(root.getType(), narrow) ||
         (!id(root.getOperand(0)) && !id(root.getOperand(1))))
       return 0;
     if (unsigned saved = shared(root, op))
@@ -379,8 +426,8 @@ struct GrammarCut {
     }
   }
 
-  unsigned reduce(BinaryOperator &root) {
-    if (!root.getType()->isIntegerTy(64) || grammarOp(root.getOpcode()) < 0)
+  unsigned reduce(BinaryOperator &root, bool narrow) {
+    if (!grammarWidth(root.getType(), narrow) || grammarOp(root.getOpcode()) < 0)
       return 0;
     // Give the two-output selector first refusal on adjacent flag paths.
     Instruction *last = &root;
@@ -4739,7 +4786,8 @@ struct Emitter : Native {
     }
   }
 
-  bool useGrammar = true, useParameters = true;
+  bool useGrammar = true, useParameters = true, useWidths = true;
+  unsigned castHits = 0, castRemoved = 0;
   unsigned parameterHits = 0, parameterRemoved = 0, parameterGuards = 0;
   unsigned grammarHits = 0, grammarRemoved = 0;
   void emit(Module &m) {
@@ -4807,12 +4855,19 @@ struct Emitter : Native {
       if (!f.isDeclaration()) {
         splitCopies(f);
         expandScalars(f);
+        if (x && useWidths && useGrammar)
+          for (auto &bb : f)
+            for (auto &i : make_early_inc_range(bb))
+              if (unsigned saved = castCut(i)) {
+                ++castHits;
+                castRemoved += saved;
+              }
         if (x && useParameters)
           for (auto &bb : f)
             for (auto &i : make_early_inc_range(bb))
               if (auto *op = dyn_cast<BinaryOperator>(&i)) {
                 ParameterCut cut;
-                if (unsigned saved = cut.reduce(*op)) {
+                if (unsigned saved = cut.reduce(*op, useWidths)) {
                   ++parameterHits;
                   parameterRemoved += saved;
                   parameterGuards += cut.guards;
@@ -4822,7 +4877,7 @@ struct Emitter : Native {
           for (auto &bb : f)
             for (auto &i : make_early_inc_range(bb))
               if (auto *op = dyn_cast<BinaryOperator>(&i))
-                if (unsigned removed = GrammarCut().reduce(*op)) {
+                if (unsigned removed = GrammarCut().reduce(*op, useWidths)) {
                   ++grammarHits;
                   grammarRemoved += removed;
                 }
@@ -4836,6 +4891,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool i64Only = argc > 1 && StringRef(argv[1]) == "--i64-grammar";
   bool noParameters = argc > 1 && StringRef(argv[1]) == "--no-parameters";
   bool noGrammar = argc > 1 && StringRef(argv[1]) == "--no-grammar";
   bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
@@ -4856,12 +4912,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4893,6 +4949,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useWidths = !i64Only;
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
@@ -4917,6 +4974,7 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
+        << e.castHits << " cast cuts, " << e.castRemoved << " cast removals, "
         << e.parameterHits << " parameter cuts, " << e.parameterRemoved
         << " parameter removals, " << e.parameterGuards << " parameter guards, "
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "

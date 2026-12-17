@@ -2075,12 +2075,42 @@ def grammar_check(cc, header, root):
         %d = xor i64 %c, %a
         ret i64 %d
     }""")
+    # Exercise every width pair, including rejected full-width extensions,
+    # mixed signs and wrapping literals. Keep the driver ABI at i64.
+    for w in (8, 16, 32):
+        def narrow(body, bits):
+            name = f"dag{len(names)}"
+            names.append(name)
+            ir.extend([f"define i64 @{name}(i64 %x, i64 %y) {{",
+                       f"%a = trunc i64 %x to i{w}", f"%b = trunc i64 %y to i{w}", *body])
+            if bits == 64:
+                ir.append("ret i64 %out")
+            else:
+                ir.extend([f"%z = zext i{bits} %out to i64", "ret i64 %z"])
+            ir.append("}")
+
+        for op in ops:
+            for second in ops:
+                for k in (1, (1 << w) - 1, 1 << (w - 1)):
+                    narrow([f"%p = {op} i{w} %a, {k}", f"%out = {second} i{w} %p, 1"], w)
+            for wide in (16, 32, 64):
+                if wide <= w:
+                    continue
+                for left in ("zext", "sext"):
+                    for right in ("zext", "sext"):
+                        pair = [f"%l = {left} i{w} %a to i{wide}",
+                                f"%r = {right} i{w} %b to i{wide}"]
+                        narrow(pair + [f"%out = {op} i{wide} %l, %r"], wide)
+                        narrow(pair + [f"%t = {op} i{wide} %l, %r",
+                                       f"%out = trunc i{wide} %t to i{w}"], w)
+        narrow([f"%p = add i{w} %a, %b", f"%out = sub i{w} %p, %b"], w)
     text = "\n".join(ir)
     sp.run(["llvm-as", "-o", root / "grammar.bc"], input=text, text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "grammar.bc",
                   root / "grammar.o"], text=True, capture_output=True, check=True).stderr
     hits = re.search(r"(\d+) grammar cuts, (\d+) grammar removals", log)
     assert hits and int(hits[1]) > len(edges) // 4, log
+    assert " 180 cast cuts, 468 cast removals," in log, log
     sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
            input=text.replace("@dag", "@refdag"), text=True, check=True)
     driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U);"]

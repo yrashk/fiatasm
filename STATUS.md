@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R84 integer widths](docs/LLVM.md#project-the-grammar-across-integer-widths)
+(#150) extends x64 selection to i8, i16 and i32 and folds private
+extensions. The [width experiment](benchmarks/meaning/README.md#r84-integer-widths)
+found 97 cuts on raw SQLite and zlib and zero on their O2 builds.
+
 [R83.1 unoptimized bitcode](benchmarks/meaning/README.md#r831-unoptimized-bitcode)
 (#150) measures the frozen R81 and R82 passes separately. Raw x64
 SQLite and zlib used 20 parameter cuts in total. Neither optimized

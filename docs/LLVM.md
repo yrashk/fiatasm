@@ -1882,6 +1882,53 @@ liveness and address construction remain compiler obligations.
 Use `--no-representations` for the previous path. See the
 [measurement notes](../benchmarks/meaning/README.md#r83-machine-operands).
 
+## Project the grammar across integer widths
+
+R84 extends the x64 expression and literal passes to i8, i16 and i32.
+Run `python3 tools/llvm_parameters.py > tools/llvm_parameters.h` to
+regenerate the proofs and extension masks. No additional search runs
+during compilation.
+
+For each total operator F selected from the Fiat meanings, let P take
+the low w bits and Z restore a 64-bit word with zeros above bit w−1.
+The generator asks Z3 to refute
+
+```
+P(F(x,y)) = P(F(Z(P(x)), Z(P(y))))
+```
+
+for arbitrary 64-bit x and y. Once every operator passes, projection
+commutes with the entire expression by induction. Each unconditional
+i64 equality therefore holds on projected inputs. The compiler can
+share all states, transitions and parameter recipes across widths.
+It truncates computed literals and guard tests at the operation width.
+Projection can make a previously false guard true. Each guarded
+implication needs its own proof at each width. Missing proofs stop
+generation.
+
+There are two cast patterns. When the output truncates back to the
+input width, projection permits either input to be sign- or zero-extended
+independently. When the output stays wide, the search tests whether
+a single extension of the narrow result agrees with the operation on
+two equally extended inputs. It intersects successful operators over
+all six width pairs for each extension kind. An unknown result excludes
+the operator. The generated masks admit AND, OR and XOR for both kinds.
+The selector consumes private extensions and requires a private binary
+result when removing a truncation. It creates fresh unflagged operations.
+
+The search fixes the cast patterns and uses LLVM integer cast semantics.
+Fiat supplies the binary meanings and the original register costs. The
+costs rank same-width rewrites. The cast filter counts removed operations
+and assumes the same operator cost at each width. Normalization and
+register transfers can change actual machine cost. The proofs cover
+local values on defined inputs. They do not certify allocation, scheduling
+or all LLVM poison behavior.
+
+Use `--i64-grammar` to restore R83's widths and disable cast folding.
+`--no-grammar` disables all three passes. `--no-parameters` leaves
+cast folding and the expression grammar active. See the
+[width experiment](../benchmarks/meaning/README.md#r84-integer-widths).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -1,4 +1,4 @@
-"""Measure frozen R81 and R82 on raw, promoted and optimized x64 bitcode."""
+"""Measure the i64 baseline and width-polymorphic grammars on scalar x64 bitcode."""
 
 import argparse
 from collections import Counter
@@ -8,9 +8,9 @@ import re
 import subprocess as sp
 import tempfile
 
-MODES = {"off": ["--no-grammar"], "R81": ["--no-parameters"], "both": []}
+MODES = {"off": ["--no-grammar"], "i64": ["--i64-grammar"], "widths": []}
 COUNTS = ("IR instructions", "grammar cuts", "grammar removals", "parameter cuts",
-          "parameter removals", "parameter guards", "operand pairs")
+          "parameter removals", "parameter guards", "operand pairs", "cast cuts", "cast removals")
 CC = ["clang", "--target=x86_64-linux-gnu", "-static", "-fno-pic"]
 
 

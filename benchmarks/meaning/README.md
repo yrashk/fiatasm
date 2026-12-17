@@ -5169,3 +5169,56 @@ nested i64 roots. Root count alone does not explain the absence of
 profitable matches. Both grammars currently exclude i32. A separate
 width experiment would need fresh proofs before measuring how many of
 those expressions can actually shrink.
+
+## R84 integer widths
+
+We froze the [projection proofs and cast rules](../../docs/LLVM.md#project-the-grammar-across-integer-widths)
+before application testing. The generator takes only Fiat model inputs.
+The original binary operators and prices come from the i64 search.
+We supplied the width set, projection test and two cast patterns.
+The solver checked 18 operator projections and 24 conditional implications
+and selected the operators that can move across each extension. The
+generated parameter header SHA-256 was
+`4b3862562b50835ebcf68e6f0afbaf75a0b12fc3180e494a5642a56b27c2dfe5`.
+The original grammar header stayed unchanged.
+
+Run the R83.1 command again with this revision. For the original
+R81-only control use revision `1b58a01`. The current script runs
+`--no-grammar`, `--i64-grammar` and the default. The table compares
+the last two. Counts refer to static cuts. The parameter column
+shows i64-only and full-width counts in that order. The expression
+and cast columns show the full-width run.
+
+| Library | Profile | Expression | Parameter | Cast | Text i64 | Text all widths |
+|---|---|---:|---:|---:|---:|---:|
+| SQLite | O0 | 0 | 14 → 21 | 57 | 1,235,559 | 1,235,415 |
+| SQLite | promoted | 1 | 14 → 24 | 57 | 875,420 | 875,436 |
+| SQLite | O2 | 0 | 0 → 0 | 0 | 1,361,139 | 1,361,139 |
+| zlib | O0 | 0 | 6 → 16 | 3 | 92,206 | 92,195 |
+| zlib | promoted | 0 | 9 → 19 | 3 | 63,898 | 63,866 |
+| zlib | O2 | 0 | 0 → 0 | 0 | 83,136 | 83,136 |
+
+All 18 outputs matched Clang. The raw builds went from 20 to 97 cuts
+and saved 155 text bytes together. In promoted SQLite the pass removed
+134 additional IR operations but text grew by 16 bytes. A count of
+removed extensions cannot account for how the backend places values
+in registers or normalizes their high bits. No guard fired in these
+applications. The optimized inputs still offered no wins. All 84 Zstd
+modules compiled and none of the 28 x64 modules used a cut.
+
+Trained SQLite produced byte-identical objects and executables against
+R83. This leaves no native runtime improvement to measure. In 13
+alternating pinned compilation pairs during regeneration checks,
+medians were 706 ms with the i64 control and 692 ms with all widths.
+The ranges overlapped substantially.
+
+The LLVM 18 and 23 object suites passed, including 1,995 grammar
+functions. We also ran the LLVM 23 driver locally with each input
+ranging from 0 to 255, exhausting all i8 pairs. Directed tests include
+both extension signs, mixed signs, all six width pairs, and wraparound.
+A first attempt passed an overflowing unsigned value to LLVM's narrow
+APInt constructor. The assertion exposed the need to truncate the
+computed literal explicitly. The final suite matched Clang and used
+180 cast cuts. Its LLVM 23 object text shrank from 87,655 to 85,868
+bytes. Standard and stress SQLite outputs agreed across all three ISAs.
+Only x64 runs this grammar.

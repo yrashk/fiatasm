@@ -85,3 +85,4 @@ static constexpr auto parameters = [] {
   t.guard[4][6] = {2, 1, 4, 1};
   return t;
 }();
+static constexpr unsigned extensionOps[] = {42, 42};
