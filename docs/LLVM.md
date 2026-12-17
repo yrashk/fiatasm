@@ -2182,6 +2182,54 @@ allocation and direct emission. `--no-regional` restores the R88 control.
 See [R89 results](../benchmarks/meaning/README.md#r89-regional-grammar)
 for separate measurements of rewriting and allocation.
 
+## Rewrite partial DAGs with several live outputs
+
+R90 extends the RV64 path in `llvm-object`. Use `--no-partial` for
+R89's contiguous single-result control. The fast leaf allocator is
+unchanged. Regenerate with `python3 tools/llvm_regional.py`.
+
+For parameters x and y, suppose an earlier live output implements
+state S(x,y). For each proved transition producing T with S as an
+operand and x, y or S as the other operand, record the operation and
+ordered operand indices. Equal states allow direct forwarding. Both
+results are preserved by construction. The extra 73 by 73 byte table
+contains 71 forwarding entries and 249 one-operation witnesses.
+The generator requires unit price and checks that projecting each
+operation to 32 bits commutes with evaluation. By induction the
+identities transfer to i32. Costs use the RV64 register model even
+when narrow lowering needs extra normalization.
+
+The emitter scans each basic block separately at each width. Take up
+to 24 eligible nodes and eight boundary values at a time. A boundary
+can be any earlier matching-width SSA definition or an integer
+constant. An intervening comparison, load, store, call or other
+unsupported operation keeps its original position. It can use one
+result and produce an input for another. No memory equivalence is
+assumed. Arithmetic rewrites stay inside one block. Uses outside it,
+including loop feedback through phi nodes, count as live outputs.
+
+Count internal uses to identify escaping definitions. Visit them in
+source order. Compare the standalone plan with ways to reuse each
+earlier output on the same parameter pair. Charge only operations
+outside the union of plans already selected. Accept a region only
+when the complete union costs less than the original. The search is
+greedy and bounded by the fact and plan storage limits.
+
+Before changing IR, check that each result's new boundary dependencies
+are a subset of its original dependencies and that total boundary
+references do not increase. Reject direct forwarding of a boundary
+to a root with multiple uses. These guards limit poison propagation
+and duplication of undef choices. Materialize each operation once at
+the first escaping definition that needs it. Redirect users and erase
+the original arithmetic in reverse order. SMT proves the arithmetic
+identities. Correct scheduling and SSA updates remain obligations of
+the implementation.
+
+The counters distinguish accepted regions with multiple outputs,
+all outputs in accepted regions, and results explicitly reusing an
+earlier output. A multi-output region can simplify just one output
+while preserving the others. See the [R90 measurements](../benchmarks/meaning/README.md#r90-partial-dags).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -5642,3 +5642,90 @@ paired ratio of 0.955. The absence of application hits limits the result
 to synthetic regions. The next experiment should examine cuts through
 multiple live outputs and mixed operations, while retaining a separate
 allocation control.
+
+## R90 partial DAGs
+
+Question before evaluation. Can the same arithmetic proofs support a
+second live value across opaque instructions without pricing the first
+value twice? The [joint table](../../docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs)
+was derived from the Fiat libraries without reading program examples,
+compiler output or the earlier oracle's results. The R89 transition
+matrix stayed byte-identical. The complete generated header SHA-256
+was `21e12388c979add5e533b6edcb41b5977d0506eae401aba69497e47aac736eca`.
+The generator and emitter were frozen before application runs.
+
+### Reproduction
+
+Use the R88 toolchain. Pin to an available core for timings. Extra
+modules after `--extra` are compiled in both modes and timed. Their
+execution needs the corresponding program harness.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/partial.py build/partial91 --seed 91 --trials 15
+taskset -c 2 python3 benchmarks/meaning/partial.py build/partial92 --seed 92 --trials 15
+```
+
+The R89 runner now passes `--no-partial` for its grammar control.
+Control objects for both profiles and both seeds matched the pre-R90
+executable byte for byte. All comparisons below retain the leaf allocator.
+
+### Three outputs at arbitrary positions
+
+Generate 64 functions per length (5, 8, 12, 20), alternating i32 and i64.
+Choose operations and references with R88's random source generator.
+Expose the values after one third and two thirds of the computation
+through stores and return the last value. The first store overwrites the
+location holding the second input. No filtering by match or reducibility.
+QEMU compared all three outputs with LLVM on 128 pairs per function for
+raw and optimized bitcode. All 65,536 input triples of results matched in
+each mode. LLVM optimization introduced memset in some cases. The
+freestanding driver provides it.
+
+| Seed and input | R89 → R90 IR ops saved | Multi-output cuts | Explicit reuses | Instructions R89 → R90 | Modeled cycles R89 → R90 | Compile ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 91 raw | 41 → 162 | 69 | 9 | 9,506 → 9,180 | 961,168 → 928,568 | 1.026 |
+| 92 raw | 55 → 143 | 67 | 12 | 9,495 → 9,255 | 960,168 → 934,768 | 1.036 |
+| 91 O2 | 0 → 15 | 5 | 4 | 8,306 → 8,276 | 828,765 → 825,965 | 1.017 |
+| 92 O2 | 1 → 27 | 16 | 3 | 8,295 → 8,254 | 827,462 → 823,662 | 1.019 |
+
+The first column of counts measures the reductions credited by each
+regional pass against its input IR. Instruction counts include the
+function frame and exclude return and trailing padding. Optimized LLVM
+emitted 4,415 and 4,342 instructions respectively. R90 still emitted
+almost twice as many after O2. llvm-mca used the SiFive U74 model for
+100 iterations, excluding functions with calls or branches in their
+bodies. All 256 raw functions qualified per seed, and 255 and 254 after
+O2. These simulated cycles do not establish a hardware speedup.
+
+The raw instruction reduction was 3.0% and the O2 reduction was 0.4%.
+Only 21 of 136 raw multi-output regions explicitly reused an earlier
+result. Most wins came from being able to simplify part of a graph
+while keeping other live definitions intact.
+
+### Targeted and application checks
+
+The new counter assertion failed against R89. LLVM 18 and 23 ran 640
+functions constructed from the 320 table entries at both widths with
+a load and a clobbering call between observable results. R90 selected
+298 joint reductions and removed 400 IR operations. Text including
+alignment fell from 78,532 to 73,084 bytes. This is a coverage test,
+not an independent estimate of hit rate.
+
+On the existing 320 recurrence graphs, 119 regions saved 542 IR
+operations. Of those, 118 preserved multiple results and eight reused
+a prior output. Text fell from 85,988 to 85,460 bytes. The original
+coupling assertion failed because 293 feedback graphs remained coupled.
+The test still requires 320 in the R89 control and executes both against
+the independent Python oracle.
+
+Both RV64 SQLite runs matched the expected digest. Neither input nor
+the 28 Zstd modules selected any regional rewrite. No claim of a real
+application speedup follows from these results.
+
+Timings are the median of paired wall-time ratios for alternating CLI
+invocations including parsing, verification and ELF output. Other checks
+ran concurrently. The 15-pair recurrence and SQLite ratios were 1.005
+and 1.025 respectively. SQLite objects were identical. R89 seed 88
+batches of 8,192 functions over 12 pairs took 155.9 → 156.7 ms raw
+and 142.1 → 156.9 ms after O2 (paired ratios 1.003 and 1.037).
+Absolute times were about 19 microseconds per function with R90.

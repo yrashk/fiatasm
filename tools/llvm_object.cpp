@@ -4706,6 +4706,39 @@ struct Emitter : Native {
     return true;
   }
 
+  bool usePartial = true;
+  unsigned multiCuts = 0, sharedResults = 0, partialOutputs = 0;
+
+  void partialRegions(Function &f) {
+    for (auto &bb : f) {
+      for (unsigned width : {32u, 64u}) {
+        auto it = bb.begin();
+        while (it != bb.end()) {
+          RVPartial g;
+          while (it != bb.end() && g.length < RVRegion::limit) {
+            auto &i = *it;
+            if (i.getType()->isIntegerTy(width) && regionalOp(i.getOpcode()) >= 0 &&
+                !i.use_empty() && !g.append(i, true, true)) {
+              // Retry with fresh input slots, or skip an unsupported leaf.
+              if (g.length)
+                break;
+            }
+            ++it;
+          }
+          if (g.length < 2)
+            continue;
+          if (unsigned saved = g.replaceOutputs()) {
+            ++regionalCuts;
+            regionalSavings += saved;
+            multiCuts += g.live > 1;
+            partialOutputs += g.live;
+            sharedResults += g.reused;
+          }
+        }
+      }
+    }
+  }
+
   void internalRegions(Function &f) {
     for (auto &bb : f)
       for (auto it = bb.begin(); it != bb.end();) {
@@ -4742,8 +4775,12 @@ struct Emitter : Native {
     if (r && useRegional) {
       if (simpleRegion(f, regionalRewrite))
         return;
-      if (regionalRewrite)
-        internalRegions(f);
+      if (regionalRewrite) {
+        if (usePartial)
+          partialRegions(f);
+        else
+          internalRegions(f);
+      }
     }
     loops.optimize(f, saved.size(), x);
     combineComparisons(f);
@@ -5108,6 +5145,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noPartial = argc > 1 && StringRef(argv[1]) == "--no-partial";
   bool noRegional = argc > 1 && StringRef(argv[1]) == "--no-regional";
   bool leafOnly = argc > 1 && StringRef(argv[1]) == "--leaf-only";
   bool noOutputs = argc > 1 && StringRef(argv[1]) == "--no-outputs";
@@ -5134,12 +5172,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5171,6 +5209,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.usePartial = !noPartial;
     e.useRegional = !noRegional;
     e.regionalRewrite = !leafOnly;
     e.useOutputs = !noOutputs;
@@ -5212,6 +5251,8 @@ int main(int argc, char **argv) try {
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
         << e.regionalSavings << " regional savings, "
+        << e.multiCuts << " multi-output cuts, " << e.partialOutputs << " live outputs, "
+        << e.sharedResults << " shared results, "
         << e.outputBundles << " output bundles, " << e.outputTests << " output tests, "
         << e.outputBranches << " output branches, "
         << e.regions << " regions, " << e.regionSteps << " region steps, "

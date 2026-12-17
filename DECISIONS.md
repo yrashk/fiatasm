@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Charge the union of live results](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs) (#150). Keep opaque instructions in place and rebuild pure dependencies at the first live output that uses them. A prior live result can make a different decomposition cheaper. Retain the contiguous control because shorter arithmetic can also disconnect a feedback graph. Revisit output order if greedy selection leaves substantial measurable headroom.
+
 - 2026-12-16. [Close the regional grammar over pairs of parameters](docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar) (#150). Derive reusable transitions offline and keep the leaf allocator as a separate control. Local reductions duplicated shared work in the first implementation. Check the complete root before emission. Revisit the two-parameter bound when wider regions justify the online cost.
 
 - 2026-12-16. [Bound regional search by total instruction cost](docs/LLVM.md#bound-regional-synthesis-offline) (#150). Keep the oracle offline. Search connected two-input RV64 DAGs before exposing backend output. Report separate bounds when the budget or solver is exhausted. Repeated inconclusive matches made the uncapped experiment expensive. Revisit the proof budget if unresolved cheap candidates dominate the gap.

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R90 partial DAGs](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs)
+(#150) uses proved RV64 transitions across nonadjacent i32 and i64
+operations with multiple escaping results. The [measurements](benchmarks/meaning/README.md#r90-partial-dags)
+separate joint reuse from other simplifications in multi-output regions.
+
 [R89 regional grammar](docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar)
 (#150) generates 3,108 RV64 transitions and a leaf allocation path.
 The [three-seed comparison](benchmarks/meaning/README.md#r89-regional-grammar)

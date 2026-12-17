@@ -1864,6 +1864,81 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def partial_check(cc, runner, header, root):
+    """Observe one result through a clobbering call and another at return."""
+    table = Path("tools/llvm_regional.h").read_text()
+    ops = [s.lower() for s in re.findall(r"\{Instruction::(\w+), 0x", table)]
+    plans = [tuple(map(int, p)) for p in re.findall(r"\{(\d+), (\d+), (\d+)\}", table)]
+    rows = re.findall(r"^  \{([\d,]+)\},", table.split("regionalPair[]")[1], re.M)
+    assert len(rows) == len(plans)
+    ir = [header, "declare void @observe(ptr, i64)"]
+    names = []
+    for w in (32, 64):
+        for first, row in enumerate(rows):
+            for second, rule in enumerate(map(int, row.split(","))):
+                if not rule:
+                    continue
+                name = f"pair{len(names)}"
+                names.append(name)
+                ir += [f"define i64 @{name}(i64 %a, ptr %p) {{", "%b = load i64, ptr %p"]
+                if w == 32:
+                    ir += ["%x = trunc i64 %a to i32", "%y = trunc i64 %b to i32"]
+                for prefix, state in (("l", first), ("r", second)):
+                    values = {0: "%x", 1: "%y"} if w == 32 else {0: "%a", 1: "%b"}
+
+                    def build(k):
+                        if k not in values:
+                            code, l, r = plans[k]
+                            ir.append(f"%{prefix}{k} = {ops[code]} i{w} {build(l)}, {build(r)}")
+                            values[k] = f"%{prefix}{k}"
+                        return values[k]
+
+                    result = build(state)
+                    if w == 32:
+                        ir.append(f"%{prefix}z = zext i32 {result} to i64")
+                        result = f"%{prefix}z"
+                    if prefix == "l":
+                        ir.append(f"call void @observe(ptr %p, i64 {result})")
+                    else:
+                        ir += [f"ret i64 {result}", "}"]
+    assert len(names) > 500
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root/"pairs.bc"], input=text, text=True, check=True)
+    sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
+           input=text.replace("@pair", "@refpair"), text=True, check=True)
+    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U Fn(U,U*);",
+              "void observe(U *p, U x) { *p=x; }"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+      for(U i=0;i<sizeof(f)/sizeof(*f);++i)
+        for(U j=0;j<128;++j) {
+          U x=j<64 ? 1UL<<j : random64(), a=j<64 ? ~x : random64(), b=a;
+          U first=f[i][0](x,&a), second=f[i][1](x,&b);
+          if(first!=second || a!=b)return 1;
+        }
+      return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
+    for flags in ([], ["--no-partial"]):
+        log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"pairs.bc",
+                      root/"pairs.o"], check=True, text=True, capture_output=True).stderr
+        match = re.search(r"(\d+) multi-output cuts, (\d+) live outputs, (\d+) shared results", log)
+        assert match, log
+        count, live, shared = map(int, match.groups())
+        if flags:
+            assert count == live == shared == 0
+        else:
+            assert count > 0 and live == 2*count and shared == count, log
+            print("RV64", len(names), "pairs,", count, "joint reductions")
+        sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
+                       root/"pairs.o", "-o", root/"test"])
+        sp.check_call([*runner, root/"test"], timeout=30)
+
+
 def regional_check(cc, runner, header, root):
     """Expose every retained transition and exercise interior cuts and escapes."""
     # An apparently cheap expression can duplicate a shared node. Reject
@@ -3152,6 +3227,7 @@ def check(cpu, root):
         parameter_check(cc, header, root)
     if cpu == "riscv64":
         regional_check(cc, runner, header, root)
+        partial_check(cc, runner, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
@@ -3188,14 +3264,18 @@ def check(cpu, root):
            input=driver, text=True, check=True)
     # Simplifying a recurrence can disconnect its feedback graph. Keep
     # the original coupling gate on the unchanged IR and execute both.
-    variants = [[], ["--no-grammar"]] if cpu == "x86_64" else [[]]
+    variants = {"x86_64": [[], ["--no-grammar"]],
+                "riscv64": [[], ["--no-partial"]]}.get(cpu, [[]])
     for options in variants:
         result = sp.run(
             ["build/llvm-object", *options, "tools/llvm_covers.json",
              root / "graphs.bc", root / "graphs.o"],
             stderr=sp.PIPE, text=True, check=True,
         )
-        if options or cpu != "x86_64":
+        if cpu == "riscv64" and not options:
+            assert re.search(r" [1-9]\d* multi-output cuts,", result.stderr), result.stderr
+            assert re.search(r" [1-9]\d* shared results,", result.stderr), result.stderr
+        elif options or cpu != "x86_64":
             assert f" {count} coupled blocks," in result.stderr, result.stderr
             assert " 0 grammar cuts," in result.stderr, result.stderr
         else:

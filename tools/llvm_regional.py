@@ -66,25 +66,48 @@ def generate():
         print(f"  {{{index[head]}, {child(a)}, {child(b)}}},")
     print("};")
     print(f"static constexpr unsigned char regionalNext[][{n}][{n}] = {{")
+    # A second live result can consume the first one and either parameter.
+    # Keep executable witnesses only for proved transitions. Slots 0,1,2
+    # denote the parameters and the earlier live result, respectively.
+    pairs = [[0]*n for _ in states]
+    for i in range(2, n):
+        pairs[i][i] = 1
     edges = 0
     for name in ops:
         head, source = sources[name]
         f = forms[head]
+        assert f.price == 1
         print("  {")
-        for a, av, _ in states:
+        for l, (a, av, _) in enumerate(states):
             row = []
-            for b, bv, _ in states:
+            for r, (b, bv, _) in enumerate(states):
                 sig = tuple(f.execute(i, j) & MASK for i, j in zip(av, bv))
                 dest = 255
                 for i in buckets.get(sig, ()):
                     if check(dag.apply(source, a, b), states[i][0]) == z3.unsat:
                         dest = i
                         edges += 1
+                        live = max(l, r)
+                        if (live >= 2 and i >= 2 and (min(l, r) < 2 or l == r)
+                                and not pairs[live][i]):
+                            pairs[live][i] = 2 + 9*ops.index(name) + 3*min(l, 2) + min(r, 2)
                         break
                 row.append(dest)
             print("    {" + ",".join(map(str, row)) + "},")
         print("  },")
     print("};")
+    for _, source in sources.values():
+        # Low-bit projection transfers the entire grammar to i32 by induction.
+        def lo(v):
+            return z3.Extract(31, 0, v)
+        narrow = dag.apply(source, z3.ZeroExt(32, lo(X)), z3.ZeroExt(32, lo(Y)))
+        assert check(lo(source), lo(narrow)) == z3.unsat
+    print("// 0 misses, 1 forwards, remaining entries encode op and two base-3 slots.")
+    print(f"static constexpr unsigned char regionalPair[][{n}] = {{")
+    for row in pairs:
+        print("  {" + ",".join(map(str, row)) + "},")
+    print("};")
+    print(sum(bool(v) for row in pairs for v in row), "joint entries", file=sys.stderr)
     print(n, "states", edges, "proved transitions", file=sys.stderr)
 
 

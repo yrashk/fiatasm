@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 from regional import discover, execute, measure
 
-MODES = {"base": ["--no-regional"], "leaf": ["--leaf-only"], "grammar": []}
+MODES = {"base": ["--no-regional"], "leaf": ["--leaf-only"], "grammar": ["--no-partial"]}
 
 
 def compile_batch(src, dst, mode):
