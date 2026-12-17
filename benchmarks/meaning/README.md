@@ -4846,3 +4846,59 @@ The Zstd SIMD row check also varied across runs. For 16, 32 and 64
 byte rows, R78/R77 ratios of median round-trip times were 1.064,
 1.048 and 0.992 during validation. A separate run pinned to one CPU
 gave 0.997, 0.978 and 1.018. All frames matched in both runs.
+
+## R79 offline predicate discovery
+
+[Search inputs and proof limits](../../docs/LLVM.md#discover-predicate-covers-without-a-corpus)
+(#150). We used SQLite 3.46.1 to evaluate the generated selector. The
+search reads no SQLite files. Prior profiling and early experiments
+informed the choice of what to search.
+
+The first pass generated 54 register and 59 literal cases comparing
+a result with zero. A second search found 48 more comparing a result
+with an input. Counts include different widths and predicates. In a
+temporary copy of lib/x64.fi we raised only the costs of immediate
+TEST and both RIP-relative MOV forms to 20. With identical meanings,
+94 zero comparisons and all 48 shared-input cases survived. The two
+relative forms dropped out. This checks sensitivity to the cost
+annotations. Static costs cannot predict application throughput.
+
+| Trained x64 build | Callgrind instructions | Object text bytes |
+|---|---:|---:|
+| R78 | 89,448,619 | 1,410,611 |
+| R78 plus RIP-relative only | 89,309,025 | 1,400,371 |
+| R78 plus initial literal tests only | 88,639,397 | 1,406,211 |
+| Both changes | 88,499,840 | 1,396,019 |
+| Add word shifts | 88,289,294 | 1,395,971 |
+| Add logical immediates | 88,255,635 | 1,394,995 |
+| Extend to 11 restricted predicate cases | 88,241,440 | 1,394,803 |
+| Replace those cases with 113 synthesized cases | 87,976,068 | 1,392,707 |
+| Trained Clang -O2 | 57,820,466 | — |
+
+The optimizer selected 1,741 predicate covers, 3,313 relative accesses,
+711 wide logical immediates and nine word shifts. The additional 48
+cases left this object and executable byte-identical. All 161 cases
+ran in a separate generated suite of 279 functions against Clang on
+LLVM 18 and 23. Each function saw 19 by 19 argument pairs.
+
+Nine alternating pinned builds took a median 667.81 ms for R78 and
+665.81 ms for the 113-case selector. With other checks running, a
+repeat with all 161 cases took 955.40 and 966.02 ms respectively.
+After those checks finished, another nine pairs took 689.19 ms for
+R78 and 671.94 ms for the final selector. Each build reproduced its
+own object. Only compare within a run.
+
+In 45 rotating pinned trials of 12 databases each, medians were
+8.428 ms for R78, 8.456 ms for R79 and 6.406 ms for trained Clang.
+The median paired R79/R78 ratio was 1.005 (middle half 0.964–1.043).
+R79/Clang was 1.320 (1.272–1.366). The smaller program executed
+1.65% fewer instructions without a clear native speedup. Simulated
+L1 instruction misses ranged from 327,578 for RIP-relative alone to
+122,905 for the combined version, compared with 128,495 for R78.
+
+The separate [two-output search](../../docs/LLVM.md#search-larger-graphs-with-two-live-outputs)
+used no program input. Raising the final equivalence check's Z3
+resource limit from 100,000 to 1,000,000 increased the number of
+accepted rows from 89 to 106. The latter comprised 12 ADD, 36 AND,
+28 OR, 22 SUB and eight XOR rows, including symmetric operands and
+complementary conditions. None contributed to the timings above.

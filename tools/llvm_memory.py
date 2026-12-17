@@ -147,6 +147,181 @@ def predicates(lib, stmt, branches, bits):
     return size, "memoryMasks", [found[10], found[11]]
 
 
+def narrow_shifts(lib, src):
+    """Try one reg32 instruction in place of sign extension, shift and truncation."""
+    forms = sorted({r.head for r in lib.rules if r.meaning
+                    and [p[2] for p in r.pat if p[0] == "cap"] == ["reg32", None]})
+    rows = []
+    for n in range(1, 32):
+        # Compose the old recipe. Only the low word survives its final copy.
+        _, ext, _, _ = run(lib, "movsx rax, eax")[0]
+        _, wide, _, _ = run(lib, f"sar rax, {n}", ext)[0]
+        want = wide.term(wide.get("reg", 0))
+        choices = []
+        for name in forms:
+            stmt = f"{name} eax, {n}"
+            if not lib.find(stmt):
+                continue
+            ((guard, state, pc, trap),) = run(lib, stmt)
+            if (guard or trap or pc != 4 or state.undef_when or state.mem != "init_mem"
+                    or set(state.regs) != {("reg", 0)}
+                    or set(state.scalars) - {"cf", "of", "sf", "zf", "pf", "af"}):
+                continue
+            actual = state.term(state.get("reg", 0))
+            if "init_" in actual.replace("init_r0", "") or "undef_" in actual:
+                continue
+            bad = z3.parse_smt2_string(
+                f"(assert (distinct {actual} (bvand {want} #x00000000ffffffff)))",
+                decls={"init_r0": dag.X})[0]
+            if prove(bad):
+                choices.append((*cost(lib, stmt), name))
+        lat, _, name = min(choices)
+        assert lat < cost(lib, "movsx rax, eax")[0] + cost(lib, f"sar rax, {n}")[0]
+        rows.append((name, n))
+    regs = [(r, d) for r, (bank, d) in lib.regs.items() if bank == "reg32"]
+    probes = [f"0\t{name} {reg}, {n}\n" for name, n in rows for reg, _ in regs]
+    raw = subprocess.check_output(["build/fiat", "--probe", src], text=True,
+                                  input="".join(probes)).split("READY\n")[1].splitlines()
+    shapes = {}
+    for (_, n), (_, reg), line in zip(
+            (pair for pair in rows for _ in regs), regs * len(rows), raw, strict=True):
+        data = bytes.fromhex(line.split()[1])
+        prefix = b"\x41" if reg >= 8 else b""
+        tail = data[len(prefix):]
+        assert tail[1] & 0xc7 == 0xc0 | (reg & 7)
+        shape = tail[0], (tail[1] >> 3) & 7, len(tail) == 3
+        assert shapes.setdefault(n != 1, shape) == shape
+        assert data == prefix + tail[:2] + (bytes([n]) if shape[2] else b"")
+    print("struct ShiftForm { unsigned char opcode, ext, literal; };")
+    print("static constexpr ShiftForm wordShifts[] = {")
+    for opcode, ext, literal in shapes.values():
+        print(f"  {{0x{opcode:02x}, {ext}, {int(literal)}}},")
+    print("};")
+
+
+def scalar_forms(lib):
+    """Lift destructive and flags-only candidates, checking register fields separately."""
+    regs = [(r, d) for r, (bank, d) in lib.regs.items() if bank == "reg"]
+    samples = (-(1 << 31), -65536, -129, 128, 65536, (1 << 31) - 1)
+    for immediate in (True, False):
+        signature = ["reg", None if immediate else "reg"]
+        heads = {r.head for r in lib.rules if r.meaning
+                 and [p[2] for p in r.pat if p[0] == "cap"] == signature}
+        for head in sorted(heads):
+            form = head + " rax, {}"
+            operand = 97 if immediate else "rcx"
+            if not lib.find(form.format(operand)):
+                continue
+            body = lib.bind(*lib.find(form.format(operand)))
+            if any(a[0] not in ("wtmp", "wst", "wreg") for a in body):
+                continue
+            writes = any(a[0] == "wreg" for a in body)
+            if not immediate and writes:
+                continue
+            sample = form.format(65536 if immediate else "rcx")
+            raw = encode("x64", [sample]).get(sample, b"")
+            if immediate:
+                if len(raw) != 7 or raw[0] != 0x48 or raw[2] & 0xc7 != 0xc0:
+                    continue
+                second = lib.bind(*lib.find(form.format(98)))
+                if any(lib.bind(*lib.find(form.format(n))) != lift(body, second, 64, n)
+                       for n in samples):
+                    continue
+                body = lift(body, second, 64)
+                probes = {form.format(n).replace("rax", r):
+                          bytes([0x48 | (d >> 3), raw[1], raw[2] | (d & 7)]) +
+                          n.to_bytes(4, "little", signed=True)
+                          for r, d in regs for n in samples}
+            else:
+                if len(raw) != 3 or raw[0] != 0x48 or raw[2] != 0xc8:
+                    continue
+                probes = {f"{head} {dst}, {src}":
+                          bytes([0x48 | (s >> 3) << 2 | d >> 3, raw[1],
+                                 0xc0 | (s & 7) << 3 | (d & 7)])
+                          for dst, d in regs for src, s in regs}
+            if encode("x64", probes) != probes:
+                continue
+            state = means.Smt(lib, scalars={"literal": "((_ sign_extend 32) bits)"})
+            ((guard, st, pc, trap),) = state.run(body, 0, 4)
+            inputs = {("reg", 0): "init_r0"}
+            if not immediate:
+                inputs["reg", 1] = "init_r1"
+            if (guard or trap or pc != 4 or st.undef_when or st.mem != "init_mem"
+                    or set(st.regs) != set(inputs) or (not writes and st.regs != inputs)
+                    or set(st.scalars) - {"literal", "cf", "of", "sf", "zf", "pf", "af"}):
+                continue
+            yield immediate, writes, st, raw, cost(lib, sample)
+
+
+def scalar_covers(lib, branches):
+    from llvm_predicates import binary_domains, conditions, discover, shared_operands
+    targets, comparisons = binary_domains(lib)
+    bits = z3.BitVec("bits", 32)
+    literal = z3.SignExt(32, bits)
+    decls = {"init_r0": dag.X, "init_r1": dag.Y, "bits": bits}
+    candidates, values = {False: [], True: []}, {}
+    move = cost(lib, "mov rcx, 65536")
+    for immediate, writes, st, raw, score in scalar_forms(lib):
+        if writes:
+            term = st.term(st.get("reg", 0))
+            got = z3.parse_smt2_string(f"(assert (= {term} init_r0))", decls=decls)[0].arg(0)
+            for op, (target, combine) in targets.items():
+                if not prove(got != z3.substitute(target, (dag.Y, literal))):
+                    continue
+                if score < (move[0] + combine[0], move[1] + combine[1]):
+                    rank = score, raw[1], (raw[2] >> 3) & 7
+                    values[op] = min(rank, values.get(op, rank))
+            continue
+        for cc, expr in conditions(lib, branches, st, decls):
+            candidates[immediate].append(((score, cc, raw[1], (raw[2] >> 3) & 7), expr))
+    print("static constexpr unsigned char logic32[][2] = { // and, or, xor")
+    for op in ("and", "or", "xor"):
+        _, opcode, ext = values.get(op, (None, 0, 0))
+        print(f"  {{0x{opcode:02x}, {ext}}},")
+    print("};")
+    rows = discover(targets, comparisons, candidates, cost(lib, "test rax, rax"))
+    rows += shared_operands(targets, comparisons, candidates[False], cost(lib, "cmp rax, rcx"))
+    print("struct FlagCover { signed char factor, bias; unsigned char cc, opcode, ext; };")
+    print("static constexpr FlagCover selectFlag(unsigned key) {")
+    print("  switch (key) {")
+    for op, w, pred, imm, factor, bias, cc, opcode, ext in rows:
+        print(f"  case guardKey(Instruction::{op.capitalize()}, {w}, CmpInst::ICMP_{pred.upper()}, {imm}):"
+              f" return {{{factor}, {bias}, {cc}, 0x{opcode:02x}, {ext}}};")
+    print("  default: return {};\n  }\n}")
+
+
+def relative_forms(lib):
+    """Verify direct symbol reads and writes against a materialized base."""
+    print("static constexpr unsigned char relativeOps[] = {")
+    for store in (False, True):
+        form = "mov [rip + {}], rax" if store else "mov rax, [rip + {}]"
+        indirect = form.replace("rip", "rbx")
+        direct = form.format(97)
+        body = lift(*(lib.bind(*lib.find(form.format(n))) for n in (97, 98)), 64)
+        # Offset zero from the same symbolic pointer must have the same
+        # single access, width and destination as the relative form.
+        ptr = ("call", "zext", [("k", 64), ("st", "literal")])
+        expected = lib.bind(*lib.find(indirect.format(0)))
+        def substitute(node):
+            if node == ("bin", "+", lib.reg("rbx"), ("k", 0)):
+                return ptr
+            if isinstance(node, (list, tuple)):
+                return type(node)(substitute(part) for part in node)
+            return node
+        assert body == substitute(expected)
+        probes = {form.format(n).replace("rax", r): (d, n)
+                  for r, (bank, d) in lib.regs.items() if bank == "reg"
+                  for n in (0, 97, 65536)}
+        raw = encode("x64", probes)
+        opcode = raw[direct][1]
+        for stmt, (d, n) in probes.items():
+            assert raw[stmt] == bytes([0x48 | (d >> 3) << 2, opcode, 5 | (d & 7) << 3]) + (
+                n - 7).to_bytes(4, "little", signed=True)
+        baseline = cost(lib, "lea rbx, [rax + 8]")[0] + cost(lib, indirect.format(0))[0]
+        print(f"  {opcode if cost(lib, direct)[0] < baseline else 0}, // {direct}")
+    print("};")
+
+
 def field_modes(lib):
     """Match the effective address only. The emitter retains the access width."""
     disp, delta, base, index = z3.BitVecs("disp delta base index", 64)
@@ -233,12 +408,14 @@ def generate():
         latency, stmt = reload_cost(*params)
         print(f"    {latency}, // {stmt}")
     print("};")
-    paths = ["lib/x64.fi", "tools/fm/x64_memory.fi"]
+    paths = ["lib/x64.fi", "tools/fm/x64_memory.fi", "tools/fm/x64_scalar.fi"]
     lib = means.Lib(*paths)
     jumps = {r.head + " 512" for r in lib.rules if r.meaning and len(r.pat) == 2
              and r.pat[1][0] == "cap" and r.pat[1][2] is None and "'pc'" in str(r.meaning.body)}
     branches = {s: raw[1] & 15 for s, raw in encode("x64", sorted(jumps)).items()
                 if len(raw) == 6 and raw[0] == 15 and raw[1] >> 4 == 8}
+    scalar_covers(lib, branches)
+    relative_forms(lib)
     field_modes(lib)
     narrow_branches(lib, branches)
     stmts = []
@@ -252,6 +429,7 @@ def generate():
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "forms.fi"
         src.write_text("".join(f'include "{Path(p).resolve()}"\n' for p in paths))
+        narrow_shifts(lib, src)
         signed_reads(lib, src)
         narrow_results()
         probes = "".join(f"0\t{stmt.format(97)}\n" for stmt in stmts)

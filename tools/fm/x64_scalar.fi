@@ -1,0 +1,33 @@
+; Extra register candidates for offline selection after lib/x64.fi.
+; The binding is reg32 so writes zero the upper half of the GPR.
+
+@from "Intel SDM vol 2B, SAR: D1 /7 and C1 /7 ib"
+@says "Shift a signed 32-bit register right by a nonzero literal"
+@cost 1
+rule sar32 d:reg32, n
+    x.require_imm n
+    assert (n > 0) & (n < 32), "invalid 32-bit shift"
+    if d >= 8
+        emit 1, 0x41
+    end
+    if n == 1
+        emit 1, 0xD1, 0xF8|(d&7)
+    else
+        emit 1, 0xC1, 0xF8|(d&7), n
+    end
+end
+means
+    a = sext(32, d)
+    r = zext(32, a >> n)
+    cf = lshr(a, n - 1) & 1
+    if n == 1
+        of = 0
+    else
+        of = undefined
+    end
+    af = undefined
+    sf = lshr(r, 31)
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end

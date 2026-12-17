@@ -102,6 +102,9 @@ struct Reduction {
   unsigned shift;
 };
 #include "llvm_strength.h"
+static constexpr unsigned guardKey(unsigned op, unsigned bits, unsigned pred, unsigned mode) {
+  return (op << 16) | (bits << 8) | (pred << 2) | mode;
+}
 #include "llvm_memory.h"
 #include "llvm_flexible.h"
 
@@ -1169,7 +1172,22 @@ struct Emitter : Native {
         index = it->second.base;
     return {mode, base, index};
   }
+  unsigned relativeAccesses = 0;
   void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
+    // Only substitute addresses already materialized by a PC32 relocation.
+    // RIP cannot be combined with a SIB index.
+    if (x && w == 64 && !compareOpcode && relativeOps[store] &&
+        (isa<GlobalValue>(ptr) || (isa<GEPOperator>(ptr) && isa<Constant>(ptr)))) {
+      auto symbol = ref(cast<Constant>(ptr));
+      rex(reg, 0);
+      byte(relativeOps[store]);
+      byte(5 | ((reg & 7) << 3));
+      symbol.addend = uint64_t(symbol.addend) - 4;
+      relocate(R_X86_64_PC32, symbol);
+      word(0);
+      ++relativeAccesses;
+      return;
+    }
     auto [mode, base, index] = addressMode(ptr);
     if (a && index >= 0) {
       unsigned size = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : 3;
@@ -1249,13 +1267,48 @@ struct Emitter : Native {
     return user && user->getType()->isIntegerTy(64) &&
            (t->isIntegerTy(8) || t->isIntegerTy(16) || t->isIntegerTy(32));
   }
+  unsigned coveredTests = 0, wordShiftCount = 0, wideLogic = 0;
+  static uint64_t flagLiteral(const Instruction *i, const FlagCover &rule) {
+    auto *rhs = cast<ConstantInt>(i->getOperand(1));
+    uint64_t n = rhs->getBitWidth() == 32 ? uint64_t(rhs->getSExtValue())
+                                         : rhs->getZExtValue();
+    return n * uint64_t(rule.factor) + uint64_t(rule.bias);
+  }
+  FlagCover flagCover(const Instruction *i) {
+    if (!i || !isa<BinaryOperator>(i) || !i->getType()->isIntegerTy() || !i->hasOneUse())
+      return {};
+    auto *cmp = dyn_cast_or_null<ICmpInst>(i->getNextNode());
+    if (!cmp || cmp->getOperand(0) != i ||
+        flagTests.contains(cmp))
+      return {};
+    // Retain the existing single-read memory covers.
+    if (maskRead(i))
+      return {};
+    bool literal = isa<ConstantInt>(i->getOperand(1));
+    if (!literal && (isa<LoadInst, Constant>(i->getOperand(0)) ||
+                     isa<LoadInst, Constant>(i->getOperand(1))))
+      return {};
+    // Modes 0/1 compare against zero. Modes 2/3 reuse an original operand.
+    V rhs = cmp->getOperand(1);
+    unsigned mode = literal;
+    if (!isa<ConstantInt>(rhs) || !cast<ConstantInt>(rhs)->isZero()) {
+      if (literal || (rhs != i->getOperand(0) && rhs != i->getOperand(1)))
+        return {};
+      mode = rhs == i->getOperand(0) ? 2 : 3;
+    }
+    auto rule = selectFlag(guardKey(i->getOpcode(), width(i->getType()),
+                                    cmp->getPredicate(), mode));
+    if (rule.opcode && literal && !isInt<32>(int64_t(flagLiteral(i, rule))))
+      return {};
+    return rule;
+  }
   bool fold(const Instruction *i) {
     if (x && isa<AllocaInst>(i))
       return frameAddress(*cast<AllocaInst>(i));
     if (x && isa<LoadInst>(i))
       return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i) ||
              maskRead(i->getNextNode()) == i;
-    if (x && i->getOpcode() == Instruction::And && maskRead(i))
+    if (x && ((i->getOpcode() == Instruction::And && maskRead(i)) || flagCover(i).opcode))
       return true;
     if (isa<TruncInst>(i))
       return directStore(i);
@@ -1339,6 +1392,29 @@ struct Emitter : Native {
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
     if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel, result))
       return;
+    if (x && b) {
+      auto *op = dyn_cast<Instruction>(l);
+      if (auto rule = flagCover(op); rule.opcode) {
+        bool literal = isa<ConstantInt>(op->getOperand(1));
+        // For shared operands the two coefficients index the input registers.
+        bool shared = !isa<ConstantInt>(b);
+        V first = op->getOperand(shared ? rule.factor : 0);
+        V second = op->getOperand(shared ? rule.bias : 1);
+        int reg = read(first, args[0]);
+        int field = literal ? rule.ext : first == second ? reg : read(second, args[1]);
+        rex(field, reg);
+        byte(rule.opcode);
+        mod(field, reg);
+        if (literal)
+          word(flagLiteral(op, rule));
+        ++coveredTests;
+        auto *source = cast<ICmpInst>(op->getNextNode());
+        int cc = rule.cc ^ (pred != source->getPredicate());
+        if (targetLabel >= 0)
+          return jump(targetLabel, cc);
+        return predicateResult(cc, result);
+      }
+    }
     // Scalar homes are zero extended. Probe the original narrow sign
     // through the generated comparison without a dependent MOVSX.
     if (x && p >= 6 && !lm && !rm &&
@@ -1910,6 +1986,15 @@ struct Emitter : Native {
           mod(ext, out);
           byte(n);
           ++logicBytes;
+        } else if (native && literal && k >= 3 && isInt<32>(int64_t(n)) &&
+                   logic32[k - 3][0]) {
+          auto [opcode, ext] = logic32[k - 3];
+          mov(out, l);
+          rex(ext, out, w == 64);
+          byte(opcode);
+          mod(ext, out);
+          word(n);
+          ++wideLogic;
         } else if (!literal || !alu(k, out, l, 0, true, n, w == 32)) {
           int rhs = read(v(1), args[1]);
           if (x && out == rhs && (localTies(i.getOpcode()) & 2))
@@ -1926,6 +2011,18 @@ struct Emitter : Native {
       } else if ((op == "shl" || op == "ashr" || op == "lshr") &&
                  isa<ConstantInt>(v(1))) {
         out = dest(&i, ret);
+        uint64_t count = cast<ConstantInt>(v(1))->getZExtValue();
+        if (x && w == 32 && op == "ashr" && count && count < 32) {
+          auto rule = wordShifts[count != 1];
+          get(v(0), out);
+          rex(rule.ext, out, false);
+          byte(rule.opcode);
+          mod(rule.ext, out);
+          if (rule.literal)
+            byte(count);
+          ++wordShiftCount;
+          return home(&i, out, true);
+        }
         bool narrow = x && w == 32 && op != "ashr";
         shift(out, read(v(0), chainMode() ? out : args[0], op == "ashr"),
               cast<ConstantInt>(v(1))->getZExtValue() & 63,
@@ -4322,6 +4419,7 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
         << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "

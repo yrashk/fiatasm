@@ -1541,6 +1541,132 @@ each child to its memory consumer. This can extend their live ranges.
 
 See the [SQLite address breakdown](../benchmarks/meaning/README.md#r78-shared-field-addresses).
 
+## Discover predicate covers without a corpus
+
+A cover here replaces a binary instruction and a comparison with one
+instruction that produces flags. The consumer still needs a conditional
+jump or SETcc. Run `make llvmcheck` to regenerate the tables and compare
+them with the checked-in headers. To inspect one search after building
+the tools, run
+
+```sh
+python3 tools/llvm_memory.py > /tmp/memory.h
+cmp tools/llvm_memory.h /tmp/memory.h
+grep 'case guardKey' /tmp/memory.h
+```
+
+**What went into the search.** Earlier SQLite traces influenced our
+decision to investigate short producer and consumer chains. We also
+looked at SQLite IR during the initial manual experiments. SQLite is
+therefore a regression benchmark, not a blind holdout. The generator
+takes no application IR, traces, execution counts, Clang output or
+timings. A person chose the search grammar, cost comparison, encoder
+shapes, canonical register representation and resource limits. Neither
+a person nor a language model supplies a list of successful rewrites.
+
+1. `tools/llvm_predicates.py` reads total three-register meanings from
+   `lib/llvm.fi`. It matches the computed value against x86-64 register
+   meanings to price the existing lowering. This gives add, sub, mul,
+   and, or and xor and ten integer predicates. Division and shifts have
+   domain restrictions and stay outside this search.
+2. `tools/llvm_memory.py` enumerates register pairs and register plus
+   literal forms from the x64 library and private Fiat extensions.
+   It lifts a literal from bindings at 97 and 98 and checks other
+   bindings and register fields with assembler probes. Probe checks
+   sample the immediate domain. The symbolic proof assumes the lifted
+   model and the emitter's encoding contract.
+3. Run each flags-only candidate and conditional jump symbolically.
+   Reject traps, memory effects, changed registers, conditions that
+   depend on undefined flags and condition pairs that cannot be proved
+   complementary. The emitter can invert a branch for fallthrough.
+   Other flags are dead. Require a strictly cheaper lexicographic
+   `@cost` pair (latency, work) than the register operation followed
+   by a zero test or register comparison. This is a local estimate.
+4. For a zero comparison, Z3 chooses the instruction, condition code
+   and, for a literal K, an encoding of the form `a*K+b` modulo 2^64.
+   Both coefficients are signed two-bit values. K is zero extended
+   for i8/i16, sign extended for i32 and unchanged for i64. Ten fixed
+   input pairs seed the search. Minimize the unsigned bit patterns
+   of b and a, then the candidate index ordered by cost and encoding.
+   Ask a separate QF_BV solver for inputs where the selected condition
+   differs from the source predicate and the new immediate fits signed
+   32 bits. Feed each witness back to the chooser. Stop after 32 rounds
+   or on unknown. The chooser and verifier have resource limits of
+   1,000,000 and 200,000 respectively. Only UNSAT admits a cover.
+5. For a comparison against either input, try all four wirings of the
+   two register operands, including repeated registers. Group the
+   conditions by their answers on a six-by-six grid of boundary values.
+   Skip constant signatures and prove each surviving match over the
+   full width with a resource limit of 1,000,000. A missed match costs
+   coverage. A matching signature alone can never admit a rule.
+
+The generator emits `tools/llvm_memory.h`. Modes 0 and 1 test against
+zero with register and literal inputs. Modes 2 and 3 test against the
+first and second input. In those modes the two coefficient fields
+select input registers. The C++ emitter checks adjacency, single use
+of the binary result, operand shape and literal range. Existing memory
+folds take priority. Compilation uses a switch and no solver. The proof
+covers local predicates on zero-extended integer homes. It does not
+verify allocation, linking or the whole function.
+
+For example, Z3 found that `(x | K) == 0` on i8 or i16 can use
+`cmp x, -2*K` and JE. When K is nonzero the right side is negative
+and the zero-extended x cannot equal it. When K is zero this tests x
+directly. The second search found that unsigned `(x - y) > x` at
+the source width can test the borrow from comparing x with y. Neither
+identity appears in the generator.
+
+### Separate x86-64 extensions
+
+We specified the search for 32-bit arithmetic shifts separately. The
+generator checks each count from 1 through 31 against sign extension,
+64-bit shift and truncation, using the extra meaning in
+`tools/fm/x64_scalar.fi`. The scalar form search also checks logical
+immediates against materializing the constant in a register.
+
+For direct 64-bit symbol accesses the generator compares the Fiat
+memory effects at the same symbolic address and checks cost and bytes.
+The emitter preserves the PC32 relocation and subtracts four from the
+symbol addend for the trailing displacement. RIP-relative addressing
+cannot also take a scaled index. Indexed dispatch tables keep their
+original lowering. These extensions have their own hand-chosen shapes
+and are excluded from the predicate search counts.
+
+### Search larger graphs with two live outputs
+
+Run `python3 tools/llvm_regions.py` for a separate offline experiment.
+A row `A B arg pred bound opcode cc` means
+
+```text
+z = A(x,y)
+w = B(z,arg)                arg in {x,y}
+p = icmp pred w,bound       bound in {0,x,y,z}
+return (z,p)
+```
+
+The miner searches wrapping i64 graphs. It groups candidate conditions
+on 64 fixed input pairs and asks Z3 whether either live output can
+differ. A row requires UNSAT and a lower static cost for the producer
+than for the two operations and a comparison. The final flag consumer
+is common to both sides. Inputs are independent. Other flags are dead.
+The search skips unsupported primitives, conditions reading incoming
+flags, constant sample signatures and inconclusive proofs.
+
+For example, `and xor x ult x and 5` means that after computing
+`z = x & y`, the unsigned test `(z ^ x) < x` can read the nonzero
+condition of that AND. The bits in z are a subset of the set bits in
+x. Clearing them decreases x exactly when z is nonzero. This is an
+explanation of the result after discovery.
+
+These are research results only. The compiler would need to preserve
+the flags until use, account for a destructive destination and price
+any copies. The next extension is to index small connected graphs by
+their live outputs and compose them at shared values. Keep alternatives
+with different register requirements, latency and bytes. Prove the
+composed graph again before generating a matcher. For memory, also
+require equal access widths, ordering and fault behavior. Equal final
+bytes alone cannot justify reading past an object boundary.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

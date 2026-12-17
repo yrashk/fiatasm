@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R79 offline predicate discovery](docs/LLVM.md#discover-predicate-covers-without-a-corpus)
+(#150) derives 161 x64 cases from Fiat meanings and costs. In
+[SQLite](benchmarks/meaning/README.md#r79-offline-predicate-discovery)
+the combined changes saved 1.65% of executed instructions with no
+clear native speedup. Three-operation graphs remain offline.
+
 [R78 shared field addresses](docs/LLVM.md#fold-shared-field-addresses)
 (#150) removed 246,514 local load → LEA → load dependencies in
 [ten SQLite functions](benchmarks/meaning/README.md#r78-shared-field-addresses).

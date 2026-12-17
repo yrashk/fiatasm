@@ -1864,6 +1864,56 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def predicate_check(cc, header, root):
+    """Execute every selected cover against Clang's lowering of the same IR."""
+    covers = Path("tools/llvm_memory.h").read_text()
+    rows = re.findall(r"case guardKey\(Instruction::(\w+), (\d+), CmpInst::ICMP_(\w+), ([0-3])\)", covers)
+    assert rows and len(rows) == covers.count("case guardKey(")
+    ir = [header]
+    driver = [TYPES, '#include "linux.h"', "int main(void) {",
+              "static const U vals[]={0,1,2,3,5,127,128,255,256,32767,32768,65535,~0UL,~1UL,",
+              "2147483647,2147483648UL,1UL<<63,(1UL<<63)-1,0xaaaaaaaaaaaaaaaaUL};"]
+    count = 0
+    for op, width, pred, mode in rows:
+        t = "i" + width
+        for literal in ((0, 5, -1) if mode == "1" else (None,)):
+            name = f"case{count}"
+            rhs = "%y" if literal is None else str(literal)
+            ir.append(f"define i64 @{name}(i64 %a, i64 %b) {{")
+            x = "%a"
+            if width != "64":
+                ir += [f"%x = trunc i64 %a to {t}", f"%y = trunc i64 %b to {t}"]
+                x = "%x"
+            elif rhs == "%y":
+                rhs = "%b"
+            test = ("0", "0", x, rhs)[int(mode)]
+            ir += [f"%v = {op.lower()} {t} {x}, {rhs}",
+                   f"%c = icmp {pred.lower()} {t} %v, {test}"]
+            if count % 2:
+                ir += ["br i1 %c, label %yes, label %no", "yes: ret i64 1", "no: ret i64 0", "}"]
+            else:
+                ir += ["%r = zext i1 %c to i64", "ret i64 %r", "}"]
+            driver += [f"extern U {name}(U,U), ref{name}(U,U);",
+                       "for(U i=0;i<sizeof(vals)/sizeof(U);++i)",
+                       "for(U j=0;j<sizeof(vals)/sizeof(U);++j)",
+                       f"if({name}(vals[i],vals[j])!=ref{name}(vals[i],vals[j]))return 1;"]
+            count += 1
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "flags.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "flags.bc", root / "flags.o"],
+                 text=True, capture_output=True, check=True).stderr
+    assert f" {count} covered tests," in log, log
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@case", "@refcase"), text=True, check=True)
+    driver.append("return 0;}")
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "flags.o",
+                   root / "oracle.o", "-o", root / "flags"])
+    sp.check_call([root / "flags"], timeout=30)
+    print(f"x86_64 {len(rows)} predicate covers, {count} functions matched Clang")
+
+
 def memory_check(cc, runner, header, root):
     # A call forces private homes. One branch reuses the inputs.
     # The final comparisons must still read the original stack slots.
@@ -2111,6 +2161,54 @@ def memory_check(cc, runner, header, root):
                 ty = "unsigned" if bits == 32 else "U"
                 driver += [f"extern {ty} {name}({ty});",
                            f"if({name}(({ty})x)!=({ty})(x{symbol}({value})))return 93;"]
+    # Symbol plus nonzero addend. The two volatile accesses must use
+    # the same cell, not the first element or the end of the relocation.
+    cell = "getelementptr ([2 x i64], ptr @cells, i64 0, i64 1)"
+    ir += ["@cells = global [2 x i64] [i64 23, i64 91]",
+           "define i64 @updateCell(i64 %x) {", f"%old = load volatile i64, ptr {cell}",
+           f"store volatile i64 %x, ptr {cell}", "ret i64 %old", "}"]
+    driver += ["extern U updateCell(U), cells[2];",
+               "if(updateCell(x)!=91 || updateCell(32)!=x || cells[0]!=23 || cells[1]!=32)return 97;"]
+    # The add uses the inverse of its literal. Include out-of-range
+    # operands that must fall back and a negative i32 mask.
+    for j, (op, symbol, bits, imm) in enumerate((
+            ("add", "+", 64, 2147483648), ("sub", "-", 64, -129),
+            ("and", "&", 32, -2147483648), ("and", "&", 64, -1),
+            ("xor", "^", 64, 12345), ("add", "+", 64, -2147483648),
+            ("xor", "^", 64, 4294967296), ("or", "|", 64, 256))):
+        name = f"guard{j}"
+        ty = "unsigned" if bits == 32 else "U"
+        pred = "ne" if j % 2 else "eq"
+        ir += [f"define i64 @{name}(i{bits} %x) {{", f"%a = {op} i{bits} %x, {imm}",
+               f"%c = icmp {pred} i{bits} %a, 0"]
+        if j % 2:
+            ir += ["br i1 %c, label %yes, label %no", "yes: ret i64 1", "no: ret i64 0", "}"]
+        else:
+            ir += ["%r = zext i1 %c to i64", "ret i64 %r", "}"]
+        driver += [f"extern U {name}({ty});", "{",
+                   f"U tests[]={{0,1,x,~0UL,(U)({imm}LL),-(U)({imm}LL)}};",
+                   "for(int t=0;t<6;++t){ U n=tests[t];",
+                   f"if({name}(({ty})n)!=(({ty})(n{symbol}({imm}LL)){'!=' if j%2 else '=='}0))return 98;",
+                   "} }"]
+    # Check both register orders, aliased operands and both zero polarities.
+    for bits in (32, 64):
+        ty = "unsigned" if bits == 32 else "U"
+        for op, symbol in (("and", "&"), ("xor", "^"), ("sub", "-")):
+            name = f"regtest{bits}{op}"
+            ir += [f"define i64 @{name}(i{bits} %a, i{bits} %b) {{",
+                   f"%v = {op} i{bits} %a, %b", f"%c = icmp ne i{bits} %v, 0",
+                   "%r = zext i1 %c to i64", "ret i64 %r", "}"]
+            driver += [f"extern U {name}({ty},{ty});",
+                       "for(int j=0;j<64;++j){U b=1UL<<j;",
+                       "U values[]={b,~b,x,0}; for(int k=0;k<4;++k){U a=values[k];",
+                       f"if({name}(a,b)!=(({ty})(a{symbol}b)!=0))return 99;", "} }"]
+    for n in range(1, 32):
+        ir += [f"define i64 @shr{n}(i32 %a) {{", f"%v = ashr i32 %a, {n}",
+               "%r = zext i32 %v to i64", "ret i64 %r", "}"]
+        driver += [f"extern U shr{n}(unsigned);",
+                   "for(int j=0;j<32;++j){unsigned b=1U<<j;",
+                   f"if(shr{n}(b)!=(unsigned)((int)b>>{n}) ||",
+                   f"shr{n}(~b)!=(unsigned)((int)~b>>{n}))return 100;", "}"]
     driver += ["return 0; }"]
     sp.run(["llvm-as", "-o", root / "pair.bc"], input="\n".join(ir), text=True, check=True)
     log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "pair.bc", root / "pair.o"],
@@ -2118,6 +2216,9 @@ def memory_check(cc, runner, header, root):
     assert re.search(r"[1-9]\d* clean results", log), log
     if "x86_64" in header:
         assert " 4 memory masks," in log and " 3 signed loads," in log, log
+        # The four volatile masks above also use register flags.
+        assert " 31 word shifts, 15 covered tests, 2 relative accesses," in log, log
+        assert re.search(r"[1-9]\d* wide logicals", log), log
         assert " 5 field groups," in log, log
         assert " 8 narrow tests," in log and " 24 logical bytes," in log, log
         assert " 3 composed indices," in log, log
@@ -2429,6 +2530,7 @@ def check(cpu, root):
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
         flexible_check(cc, header, root)
+        predicate_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
