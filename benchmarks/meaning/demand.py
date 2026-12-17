@@ -64,6 +64,7 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
                             "word results", "omitted extensions", "short extensions",
                             "low joins", "low transfers", "fused fields", "fused flags",
                             "address graphs", "shared graphs", "graph producers",
+                            "stride plans", "field splits", "shared splits",
                             "observer pairs", "observer removals", "observer forks"):
                     totals[key] = sum(map(int, re.findall(rf"(\d+) {key}", log)))
             sizes = sp.check_output(["llvm-size", "-A", *objects[mode]], text=True)

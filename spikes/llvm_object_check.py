@@ -3111,6 +3111,63 @@ def predicate_check(cc, header, root):
     print(f"x86_64 {len(rows)} predicate covers, {count} functions matched Clang")
 
 
+def stride_check(cc, runner, header, root):
+    # Include every table slot, the first fallback beyond it, wrapping
+    # products and a signed narrow index. The reference uses unsigned C.
+    ir = [header]
+    driver = [TYPES, '#include "linux.h"', 'typedef U Fn(U,U);']
+    names = []
+    for n in range(1, 514):
+        name = f"stride{n}"
+        names.append(name)
+        driver.append(f"extern Fn {name};")
+        ir.append(f"""define i64 @{name}(ptr %p, i64 %i) {{
+            %q = getelementptr [{n} x i8], ptr %p, i64 %i
+            %v = ptrtoint ptr %q to i64
+            ret i64 %v
+        }}""")
+    ir.append("""define i8 @shared(ptr %p, i32 %i) {
+        %q = getelementptr [9 x i8], ptr %p, i32 %i, i64 7
+        %v = load i8, ptr %q
+        %w = add i8 %v, 1
+        store i8 %w, ptr %q
+        ret i8 %v
+    }
+    define i64 @escape(ptr %p, i64 %i, ptr %dst) {
+        %q = getelementptr [9 x i8], ptr %p, i64 %i, i64 7
+        store ptr %q, ptr %dst
+        %v = load i8, ptr %q
+        %t = zext i8 %v to i64
+        ret i64 %t
+    }""")
+    driver += ["static Fn *f[] = {" + ",".join(names) + "};",
+               """extern unsigned char shared(unsigned char *, int);
+               extern U escape(unsigned char *, U, unsigned char **);
+               int main(void) {
+                 for (U j=0; j<513; ++j)
+                   for (int i=0; i<32; ++i) {
+                     U p=random64(), k=random64();
+                     if (f[j](p,k)!=p+(j+1)*k) return 1;
+                   }
+                 unsigned char buf[128], *result;
+                 buf[30]=41;
+                 if (shared(buf+32,-1)!=41 || buf[30]!=42) return 2;
+                 if (escape(buf+32,~0UL,&result)!=42 || result!=buf+30) return 3;
+                 return 0;
+               }"""]
+    sp.run(["llvm-as", "-o", root/"stride.bc"], input="\n".join(ir), text=True, check=True)
+    report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root/"stride.bc",
+                     root/"stride.o"], check=True, capture_output=True, text=True)
+    assert re.search(r"[1-9]\d* stride plans", report.stderr), report.stderr
+    if "x86_64" not in header:
+        assert " 1 shared splits," in report.stderr, report.stderr
+    sp.run([*cc, "-O2", "-Ibenchmarks/meaning", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"stride.o",
+                   "-o", root/"test"])
+    sp.check_call([*runner, root/"test"], timeout=30)
+
+
 def memory_check(cc, runner, header, root):
     # A call forces private homes. One branch reuses the inputs.
     # The final comparisons must still read the original stack slots.
@@ -3758,6 +3815,7 @@ def check(cpu, root):
         mixed_check(cc, runner, header, root)
         partial_check(cc, runner, header, root)
     demand_check(cc, runner, header, root)
+    stride_check(cc, runner, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)

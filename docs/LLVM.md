@@ -2533,6 +2533,42 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Select indexed address plans
+
+R112 (#150) runs in the default whole-function `build/llvm-object`
+backend. It handles a single variable index, a constant stride and an
+optional constant field offset. The earlier direct indexed memory
+forms still get first choice.
+
+`tools/llvm_strides.py` searches bounded families of instructions already
+encodable by the backend. On x86-64 it pairs a short immediate product
+with a scaled LEA. On AArch64 it composes two shifted additions. On
+RV64 it tries a shift, addition or subtraction and final base addition.
+The generator reads their effects and costs from Fiat. It evaluates a
+candidate at base zero and index one to propose the stride. It then
+asks Z3 whether the result can differ from the LLVM Fiat multiply and
+add for any 64-bit base and index. Only a proof admits the candidate.
+
+The generator ranks plans by summed latency, then micro-ops. On x86-64
+a tie is useful when the product immediate shrinks from 32 to 8 bits.
+The other targets must beat the multiply and add even before charging
+for materializing the stride. The resulting table occupies 3,078 bytes
+for three targets and strides zero through 512. A zero entry selects
+the existing path. The emitter reserves its ordinary GEP scratch and
+reads both inputs before overwriting either one.
+
+On AArch64 and RV64 the backend may keep just the variable component
+in the GEP's allocated register or spill slot. Up to eight simple scalar
+accesses in the same block can use that register and encode the field
+offset separately. The generator checks load and store address slots
+and costs at representative offsets for each width. The emitter checks
+every displacement against the target encoding limits. A pointer
+escape, incompatible width or unsupported use keeps the complete
+address. No memory operation changes position.
+
+Run `make llvmcheck` to check regeneration. The [R112 experiments](../benchmarks/meaning/README.md#r112-indexed-addresses)
+cover all table positions and the first larger stride.
+
 ## Discover address graphs
 
 R96 (#150) searches for the producer wiring that can disappear into

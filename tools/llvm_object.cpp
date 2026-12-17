@@ -107,6 +107,7 @@ static constexpr unsigned guardKey(unsigned op, unsigned bits, unsigned pred, un
 }
 #include "llvm_memory.h"
 #include "llvm_address_graphs.h"
+#include "llvm_strides.h"
 struct RegionTables {
   struct { unsigned char opcode, swap, copy; } forms[6];
   unsigned char next[6][16][6][2], cc[6][16][4][10];
@@ -1706,6 +1707,58 @@ struct Emitter : Native {
     auto *base = cast<GetElementPtrInst>(ptr)->getPointerOperand();
     return mode.nested ? cast<GetElementPtrInst>(base)->getPointerOperand() : base;
   }
+  // Keep a shared variable component in the ordinary GEP home. Move
+  // only the constant field into each memory operand. No new live ranges.
+  DenseMap<V, int> fieldOffsets;
+  unsigned strideUses = 0, fieldSplits = 0, sharedSplits = 0;
+  bool splitField(GetElementPtrInst &g, int disp) {
+    if (g.use_empty() || g.hasNUsesOrMore(9) || (r && !isInt<12>(disp)))
+      return false;
+    for (auto &use : g.uses()) {
+      auto *i = dyn_cast<Instruction>(use.getUser());
+      if (!i || i->getParent() != g.getParent())
+        return false;
+      Type *t = nullptr;
+      if (auto *l = dyn_cast<LoadInst>(i); l && l->isSimple())
+        t = l->getType();
+      if (auto *s = dyn_cast<StoreInst>(i); s && s->isSimple() && use.getOperandNo() == 1)
+        t = s->getValueOperand()->getType();
+      if (!t || (!t->isIntegerTy() && !t->isPointerTy()))
+        return false;
+      unsigned bits = width(t);
+      if (bits != 8 && bits != 16 && bits != 32 && bits != 64)
+        return false;
+      unsigned size = bits / 8;
+      if (!(strideFields[machine()] & size))
+        return false;
+      if (a && (disp < 0 || unsigned(disp) % size || unsigned(disp) / size >= 4096))
+        return false;
+    }
+    fieldOffsets[&g] = disp;
+    ++fieldSplits;
+    sharedSplits += !g.hasOneUse();
+    return true;
+  }
+
+  // The generator proves each table entry with distinct symbolic base
+  // and index. Keep both intact until the final write, including aliases.
+  void strideAddress(int out, int base, int index, unsigned plan, int disp) {
+    unsigned first = plan & 255, last = plan >> 8;
+    ++strideUses;
+    if (x) {
+      immediateProduct(tmp, index, first, true);
+      rex(out, base, true, false, tmp);
+      byte(0x8d);
+      mem(out, base, disp, tmp, last);
+    } else if (a) {
+      word(0x8b000000 | (index << 16) | (first << 10) | (index << 5) | tmp);
+      word(0x8b000000 | (tmp << 16) | (last << 10) | (base << 5) | out);
+    } else {
+      shift(tmp, index, first, 0);
+      require(alu(last, tmp, tmp, index) && alu(0, out, base, tmp), "missing stride form");
+    }
+  }
+
   void foldAddress(GetElementPtrInst &g) {
     if (g.use_empty() || (x && foldedOffsets.contains(&g)))
       return;
@@ -1988,6 +2041,8 @@ struct Emitter : Native {
   }
   std::tuple<Address, int, int> addressMode(V ptr) {
     Address mode{};
+    if (!fieldOffsets.empty())
+      mode.disp = fieldOffsets.lookup(ptr);
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
       mode = it->second;
       ptr = foldedBase(ptr, mode);
@@ -3131,6 +3186,18 @@ struct Emitter : Native {
       simplify(terms, off);
       out = dest(&i, ret);
       int base = read(g->getPointerOperand(), args[0]);
+      if (terms.size() == 1 && off.isSignedIntN(32) &&
+          !g->getPointerAddressSpace() && dl.getIndexSizeInBits(0) == 64) {
+        auto &[idx, stride] = terms.front();
+        unsigned plan = stride.ule(strideLimit) ? stridePlans[machine()][stride.getZExtValue()] : 0;
+        if (!x && off != 0 && (plan || stride.isPowerOf2()) &&
+            splitField(*g, int(off.getSExtValue())))
+          off = 0;
+        if (plan && (x || off == 0)) {
+          strideAddress(out, base, indexReg(idx, args[1]), plan, int(off.getSExtValue()));
+          return home(&i, out, true);
+        }
+      }
       if (x && terms.size() == 1 && off.isSignedIntN(32) &&
           terms.front().second.isPowerOf2() && terms.front().second.ule(8)) {
         int index = indexReg(terms.front().first, args[1]);
@@ -3573,6 +3640,7 @@ struct Emitter : Native {
     paired.clear();
     aliases.clear();
     foldedOffsets.clear();
+    fieldOffsets.clear();
     ranges.reserve(count);
     pos.reserve(count + f.size());
     slot.reserve(count);
@@ -6162,7 +6230,8 @@ int main(int argc, char **argv) try {
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "
         << e.clears << " clears, " << e.products << " short products, "
-        << e.scaledProducts << " scaled products, " << e.frameOperands
+        << e.strideUses << " stride plans, " << e.fieldSplits << " field splits, "
+        << e.sharedSplits << " shared splits, " << e.scaledProducts << " scaled products, " << e.frameOperands
         << " frame operands, " << e.predicateHomes << " predicate homes, "
         << e.flexibleDivs << " flexible divisions, " << e.flexibleRems
         << " flexible remainders, "

@@ -7378,3 +7378,100 @@ python3 benchmarks/meaning/leaf_accessors.py "$MODULES"
 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --immediates
 taskset -c 1 python3 benchmarks/meaning/leaf_compare.py "$OLD" --regions
 ```
+
+## R112 indexed addresses
+
+The [whole-function emitter](../../docs/LLVM.md#select-indexed-address-plans)
+uses 126 x86-64, 36 AArch64 and 15 RV64 stride plans. We froze the
+generator, generated table and emitter before measuring applications.
+We supplied the instruction families and scratch-register budget.
+The generator determined the representable strides, parameters and
+cost winners from the meanings and prices. The SMT proofs cover
+address arithmetic. Encoding, placement and memory effects also need
+execution tests.
+
+### Coverage and size
+
+We compared the default R111 and R112 compilers on identical optimized
+bitcode for SQLite 3.46.1 and 28 Zstandard 1.5.7 modules. Text totals
+exclude alignment between objects. Counts measure static selections.
+
+| Target | Workload | Plans used | R111 text bytes | R112 text bytes | Change |
+|---|---|---:|---:|---:|---:|
+| x86-64 | SQLite | 0 | 1,356,131 | 1,356,131 | 0 |
+| x86-64 | Zstandard | 25 | 853,760 | 853,696 | −64 |
+| AArch64 | SQLite | 1,240 | 1,526,120 | 1,516,264 | −9,856 |
+| AArch64 | Zstandard | 22 | 925,340 | 925,156 | −184 |
+| RV64 | SQLite | 0 | 1,666,536 | 1,666,536 | 0 |
+| RV64 | Zstandard | 0 | 1,197,160 | 1,197,160 | 0 |
+
+The x86-64 SQLite object and all RV64 objects were byte-identical.
+The separate field-offset path had zero application matches. Its
+shared load and store case passed on both eligible targets in the
+focused test. We have no evidence of an application gain from that
+path.
+
+### Compile time and execution
+
+Each compile trial started a compiler process with all input modules
+for that target and workload. The harness alternated order for seven
+pairs after warmup, checked object determinism and measured wall time
+including bitcode parsing and object output. Ratios are medians of
+paired R112/R111 times.
+
+| Target | Workload | R111 ms | R112 ms | Paired |
+|---|---|---:|---:|---:|
+| x86-64 | SQLite | 589.74 | 596.40 | 1.003 |
+| x86-64 | Zstandard | 302.17 | 302.07 | 0.997 |
+| AArch64 | SQLite | 598.11 | 580.92 | 0.971 |
+| AArch64 | Zstandard | 274.32 | 276.60 | 1.032 |
+| RV64 | SQLite | 621.40 | 609.98 | 1.002 |
+| RV64 | Zstandard | 265.03 | 266.15 | 0.978 |
+
+Two native x86-64 trials each used 21 measured rounds with alternating
+order. The Clang 23 control compiled the same optimized bitcode with
+further LLVM IR passes disabled. SQLite ran ten repetitions per process.
+Zstandard compressed and decoded 1,572,840 bytes per round. The harness
+checks SQL output, compressed frames and decoded bytes.
+
+| Workload | Trial | R111 ms | R112 ms | Clang ms | Paired vs R111 | Paired vs Clang |
+|---|---:|---:|---:|---:|---:|---:|
+| SQLite | 1 | 157.702 | 155.190 | 109.908 | 1.005 | 1.429 |
+| SQLite | 2 | 97.341 | 94.062 | 72.448 | 0.978 | 1.303 |
+| Zstandard | 1 | 9.449 | 9.229 | 9.077 | 0.983 | 1.020 |
+| Zstandard | 2 | 8.878 | 9.357 | 8.938 | 1.033 | 1.045 |
+
+Host load varied considerably. Even the identical SQLite code gave
+different paired ratios. Neither workload shows a repeatable speedup.
+QEMU AArch64 and RV64 produced the same SQL output and compressed
+frame as native x86-64. We did not measure native runtime on those
+targets.
+
+### Reproduction
+
+Save the R111 binary from a15cd76 as build/llvm-r111 beside
+libmeaning.so. Under BC, supply one SQLite bitcode file per target
+and one directory per target containing the Zstandard bitcode batch
+including simple_compression and simple_decompression. SRC contains
+the SQLite and Zstandard source directories named sqlite and zstd.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+python3 tools/llvm_strides.py | cmp - tools/llvm_strides.h
+python3 spikes/llvm_object_check.py
+for cpu in x86_64 aarch64 riscv64; do
+  for app in sqlite zstd; do
+    files=("$BC/$cpu.bc")
+    if [ "$app" = zstd ]; then files=("$BC/z$cpu/"*.bc); fi
+    taskset -c 2 python3 benchmarks/meaning/demand.py "$OUT/control-$cpu-$app" \
+      "${files[@]}" --baseline build/llvm-r111 --pairs 7
+  done
+done
+taskset -c 1 python3 benchmarks/meaning/cfg_runtime.py "$OUT" "$SRC" \
+  "$BC/x86_64.bc" "$BC/zx86_64"
+```
+
+The object suite executes 513 strides with 32 random 64-bit base and
+index pairs each per target. It also checks a signed narrow index, a
+shared field used by a load and store, and an escaping pointer that
+must retain its full displacement.

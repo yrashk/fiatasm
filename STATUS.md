@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R112 indexed addresses](docs/LLVM.md#select-indexed-address-plans)
+(#150) uses generated stride tables in the whole-function ELF emitter.
+The [application comparison](benchmarks/meaning/README.md#r112-indexed-addresses)
+found 9,856 fewer AArch64 SQLite text bytes and no consistent native
+x86-64 runtime change.
+
 [R111 constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses)
 (#150) adds immediate composition and constant displacements to the
 eBPF and RV64 leaf emitters. Three SQLite accessors now run on both

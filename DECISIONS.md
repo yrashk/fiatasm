@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Select indexed address plans](docs/LLVM.md#select-indexed-address-plans) (#150). Prove fixed-stride register sequences offline. Split a constant field from a shared address only when every use can encode it at the original access width. Keep the allocator's existing home for the variable component. Revisit the limited instruction families if a broader grammar yields cheaper products without extra scratch registers.
+
 - 2026-12-17. [Fuse constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses) (#150). Use the source layout to compute byte offsets, check the target field before emission and keep the base register live until the memory access. Each of the current binary operations can transmit either input, so two such instructions cannot cover a four-input tree. Revisit the bound for targets with wider operations or a different cost objective.
 
 - 2026-12-17. [Index sparse graphs and compose chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains) (#150). Retain only occupied graph rows and compose longer chains through proven two-input values. Cap the scan at 32 instructions to bound repeated work on misses. Revisit the input and operation limits using the coverage census before increasing depth.
