@@ -7028,3 +7028,63 @@ took 33 ns on eBPF and 46 ns on RV64. These measurements cover
 verified IR to checked bytes. The differences between identical
 executables reflect timing noise. The expanded search runs offline.
 This round showed no code-size gain and did not time applications.
+
+## R108 shared register graphs
+
+Can the leaf emitter shorten a graph when an intermediate must survive?
+We fixed one three-node topology and let the generator discover the
+replacement, operand bindings and output registers from verified forms
+and costs. No benchmark or algebraic rewrite enters the search.
+The [selection algorithm](../../docs/LLVM.md#select-shared-register-graphs)
+covers six total operations on each target. Counting operand order and
+reuse gives 2,592 graphs and 27,648 graph and liveness combinations per
+target. These counts include equivalent expressions.
+
+| Target | Cheaper combinations | Of those, p survives | Distinct plans |
+|---|---:|---:|---:|
+| eBPF | 5,257 | 1,899 | 322 |
+| RV64 | 8,060 | 3,884 | 784 |
+
+Save both R107 binaries from d1cc9eb in a directory named by OLD. Use
+the same toolchain for both builds. We used Clang and LLVM 23 on Linux.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config llvm-leaf-check
+taskset -c 1 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --time
+taskset -c 1 python3 benchmarks/meaning/leaf_compare.py "$OLD"
+```
+
+After freezing the generator, we sampled 256 distinct graphs with seed
+108. Half have a later use of p. The table sums complete function bytes
+excluding alignment. LLVM used llc -O2 on the same IR. The last three
+columns compare R108 with R107.
+
+| Target and sample | R107 | R108 | LLVM | Smaller | Equal | Larger |
+|---|---:|---:|---:|---:|---:|---:|
+| eBPF all | 15,872 | 14,832 | 14,368 | 58 | 198 | 0 |
+| eBPF live p | 8,424 | 8,248 | 7,944 | 15 | 113 | 0 |
+| RV64 all | 6,984 | 6,332 | 5,548 | 95 | 161 | 0 |
+| RV64 live p | 3,736 | 3,544 | 3,072 | 35 | 93 | 0 |
+
+The eBPF VM and RV64 QEMU each matched 2,048 wrapping integer results
+from Python. The LLVM 18 and 23 leaf checks each include 272 additional
+executions per target across all live masks and the escaping q fallback.
+
+| Target | R107 median ns | R108 median ns | Median paired ratio | Ratio of sums |
+|---|---:|---:|---:|---:|
+| eBPF | 546.5 | 567.0 | 1.063 | 1.057 |
+| RV64 | 467.0 | 411.5 | 0.936 | 0.895 |
+
+Each function ran one pair of 100,000 lowerings with alternating order.
+Timing covers verified IR to checked bytes, excluding parsing, proof
+and process startup. The first matcher repeatedly searched form names
+and took 1.241× and 1.133× in aggregate. Indexing by opcode and reducing
+bookkeeping brought both medians below 600 ns. The eBPF slowdown remains.
+Three runs of the conditional store control gave paired ratios of
+0.948–1.021 on eBPF and 0.928–0.981 on RV64.
+
+The executables grew from 51,368 bytes each to 69,120 and 73,216 bytes.
+The sample measures one topology inside the search space. It says
+nothing about its frequency in applications or native runtime. A useful
+next test would vary graph topology and include return placement in
+the cost of each plan.

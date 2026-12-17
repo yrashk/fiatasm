@@ -129,6 +129,38 @@ def run_frame(code, x, y):
     raise AssertionError("missing exit")
 
 
+def shared_graphs(root, asm):
+    """Keep arbitrary subsets of x, y, z and the shared result live."""
+    rng = random.Random(108)
+    checks = []
+    for mask in range(17):
+        name = f"graph{mask}"
+        ir = [f"define i64 @{name}(i64 %x,i64 %y,i64 %z) {{",
+              "%p = add i64 %x,%y", "%q = xor i64 %p,%z", "%r = xor i64 %q,%p"]
+        last = "r"
+        for bit, arg in enumerate("xyzpq"):
+            if mask & (1 << bit):
+                ir.append(f"%s{bit} = add i64 %{last},%{arg}")
+                last = f"s{bit}"
+        code = compile_leaf(root, "\n".join(ir + [f"ret i64 %{last} }}"]))
+        rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+        if mask == 8:
+            assert len(code) <= 32 and len(rv) <= 16
+        asm.append(f".balign 4\n.global {name}\n{name}:\n.byte " + ",".join(map(str, rv)))
+        checks.append(f"extern U {name}(U,U,U);")
+        for _ in range(16):
+            x, y, z = [rng.getrandbits(64) for _ in range(3)]
+            p = (x+y) & MASK
+            want = (z + sum(v for i, v in enumerate((x,y,z,p,p^z)) if mask >> i & 1)) & MASK
+            regs = [0, x, y, z] + [0]*7
+            for j in range(0, len(code)-8, 8):
+                bpf_step(code[j:j+8], 0, 0, 0, registers=regs)
+            assert regs[0] == want
+            checks.append(f"if ({name}({x}UL,{y}UL,{z}UL) != {want}UL) return 1;")
+    print("272 shared graph checks per target")
+    return "static int graphs(void) { " + " ".join(checks) + " return 0; }"
+
+
 def wide_constants(root, asm):
     """Exercise literal returns and register consumers on both execution models."""
     rng = random.Random(104)
@@ -267,6 +299,7 @@ def paths(root):
           "-O2", "-fno-pic", "-ffreestanding", "-fno-stack-protector"]
     driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U F(U*,U);"]
     driver.append(wide_constants(root, asm))
+    driver.append(shared_graphs(root, asm))
     driver += [f"extern F got{i}, ref{i};" for i in range(len(irs))]
     driver += ["extern F update;", "extern U tight(U,U,U,U,U,U);", "typedef U Alu(U,U);"]
     driver += [f"extern Alu alu{i}, check{i};" for i in range(len(arithmetic))]
@@ -275,6 +308,7 @@ def paths(root):
     driver += ["static F *pairs[][2] = {"] + [f"{{got{i}, ref{i}}}," for i in range(len(irs))]
     driver += ["""};
     int main(void) {
+        if (graphs()) return 96;
         if (constants(0) || constants(~0UL) || constants(random64())) return 98;
         for (U j=0; j<sizeof(ops)/sizeof(*ops); ++j)
             for (U i=0; i<256; ++i) {

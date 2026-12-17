@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R108 shared register graphs](docs/LLVM.md#select-shared-register-graphs)
+(#150) selects up to two instructions for three adjacent scalar operations
+in the eBPF and RV64 leaf emitters. The [256-function comparison](benchmarks/meaning/README.md#r108-shared-register-graphs)
+records smaller code on both targets and a lowering slowdown on eBPF.
+
 [R107 operand partitions and prefix depth](docs/LLVM.md#discover-operand-partitions-and-prefix-depth)
 (#150) derives live bit masks, signed or unsigned ranges and variable
 prefix lengths. The [measurements](benchmarks/meaning/README.md#r107-operand-partitions-and-prefix-depth)

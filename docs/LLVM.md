@@ -3111,6 +3111,43 @@ representations outside the two fill choices and sequences that need
 a nondecreasing intermediate range. See the
 [R107 tests and measurements](../benchmarks/meaning/README.md#r107-operand-partitions-and-prefix-depth).
 
+## Select shared register graphs
+
+The leaf generator searches for cheaper implementations of three adjacent
+operations with a shared value (#150).
+
+```
+p = f(x, y)
+q = g(p, z)
+r = h(p, q)
+```
+
+Either operand order is legal for the last two nodes. The search treats
+each order separately. The third input can reuse x or y. The value p may
+have later users, while q must have just one use. For example, when
+p = x + y, q = p XOR z and r = q XOR p, the emitter can reuse z for r
+and keep p for a later addition.
+
+`tools/llvm_leaf_graph.py` takes the verified register forms and their
+costs from the leaf generator. It requires total operations, then explores
+zero to two steps including copies, with up to two scratch registers.
+A tied destination overwrites its first input. Each state records the
+symbolic value in every register. Five concrete probes group possible
+matches. Merging two different expressions requires Z3 to prove that
+they cannot differ on any input.
+
+A plan must leave each live input in place and give each live result a
+distinct register. Its summed cost must beat the three source forms even
+before charging the source for copies. The search breaks ties by length,
+scratch count, output placement and instruction order. It does not price
+the final ABI return move.
+
+At emission, LLVM opcode numbers index the forms for the linked LLVM
+version. Operand order, aliases and remaining uses select a plan. The
+emitter checks input homes and scratch availability before committing.
+A miss leaves the ordinary single-operation path available. No solver
+runs during lowering. See the [R108 measurements](../benchmarks/meaning/README.md#r108-shared-register-graphs).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -920,6 +920,10 @@ def generate(arch, regs, ret, arg):
         emit(lines, keys)
         print("},")
     print("};")
+    import llvm_leaf_graph
+    names = [n for n in sorted(selected) if n != "literal" and not n.startswith("icmp.")]
+    stats = llvm_leaf_graph.generate(names, selected, targets, independent, dag.X, dag.Y)
+    print(arch, "graphs, wins, shared wins, plans:", *stats, file=sys.stderr)
     # Lift the literal leaf to a fresh register, prove the whole binary
     # expression, then check every concrete substitution against that tree.
     print("constexpr struct Direct { const char *name; uint8_t plan[4]; Encode code; } direct[] = {")

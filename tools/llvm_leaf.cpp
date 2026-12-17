@@ -29,6 +29,21 @@ const Form *lookup(StringRef name) {
   return nullptr;
 }
 
+// Resolve the generated names once for the linked LLVM version.
+// Graph matching probes several instructions before committing a plan.
+const Form *instructionForm(const Instruction &i) {
+  static const auto byOpcode = [] {
+    std::array<const Form *, Instruction::OtherOpsEnd> table{};
+    for (unsigned op = Instruction::BinaryOpsBegin; op < Instruction::BinaryOpsEnd; ++op)
+      table[op] = lookup(Instruction::getOpcodeName(op));
+    table[Instruction::Load] = lookup("load");
+    table[Instruction::Store] = lookup("store");
+    return table;
+  }();
+  unsigned op = i.getOpcode();
+  return op < byOpcode.size() ? byOpcode[op] : nullptr;
+}
+
 bool scalar(Type *t) {
   return t->isIntegerTy(64) || (t->isPointerTy() && !t->getPointerAddressSpace());
 }
@@ -65,8 +80,9 @@ struct State {
   }
 
   void copy(unsigned dst, unsigned src) {
+    static const Form *move = lookup("copy");
     if (dst != src)
-      out.push_back(lookup("copy")->code(dst, 0, src, 0));
+      out.push_back(move->code(dst, 0, src, 0));
   }
 
   void release(Value *v) {
@@ -74,11 +90,94 @@ struct State {
       free |= 1u << loc.lookup(v);
   }
 
+  // Match p = f(x,y), q = g(p,z), r = h(p,q), allowing either
+  // operand order. The first result may also escape this region.
+  bool graph(Instruction &p, const Form *first) {
+    auto *q = p.getNextNode();
+    if (!q || !isa<BinaryOperator>(q))
+      return false;
+    auto *r = q->getNextNode();
+    if (!r || !isa<BinaryOperator>(r))
+      return false;
+    unsigned flipQ = q->getOperand(0) != &p;
+    unsigned flipR = r->getOperand(0) != &p;
+    if (q->getOperand(flipQ) != &p || r->getOperand(flipR) != &p ||
+        r->getOperand(1-flipR) != q || !q->hasOneUse())
+      return false;
+    auto *x = p.getOperand(0), *y = p.getOperand(1), *z = q->getOperand(1-flipQ);
+    if (x == y || z == &p)
+      return false;
+    auto *second = instructionForm(*q), *last = instructionForm(*r);
+    if (!second || !last)
+      return false;
+    int a = graphId[first-forms], b = graphId[second-forms], c = graphId[last-forms];
+    if (a < 0 || b < 0 || c < 0)
+      return false;
+    unsigned which = z == x ? 0 : z == y ? 1 : 2;
+    unsigned key = (a*graphOps + b)*graphOps + c;
+    unsigned row = graphGrid[key*12 + which*4 + flipQ*2 + flipR];
+    if (!row)
+      return false;
+    // count() recorded each operand, so these references remain valid
+    // until commit. No state changes on a miss or scratch shortage.
+    auto &ux = uses.find(x)->second;
+    auto &uy = uses.find(y)->second;
+    auto &uz = uses.find(z)->second;
+    auto &up = uses.find(&p)->second;
+    unsigned live = (ux > 1u + (which == 0)) | ((uy > 1u + (which == 1)) << 1) |
+                    ((which == 2 && uz > 1) << 2) | ((up > 2) << 3);
+    unsigned id = graphRows[row][live];
+    if (!id)
+      return false;
+    auto &plan = graphPlans[id];
+    unsigned avail = free, n = which == 2 ? 3 : 2;
+    unsigned home[5];
+    Value *inputs[] = {x, y, z};
+    for (unsigned i = 0; i < n; ++i) {
+      auto pos = loc.find(inputs[i]);
+      if (pos == loc.end())
+        return false;
+      home[i] = pos->second;
+    }
+    for (unsigned i = 0; i < plan.scratch; ++i) {
+      if (!avail)
+        return false;
+      home[n+i] = std::countr_zero(avail);
+      avail &= avail-1;
+    }
+    for (unsigned i = 0; i < plan.count; ++i) {
+      auto s = plan.steps[i];
+      out.push_back(forms[s.form].code(home[s.dst], home[s.a], home[s.b], 0));
+    }
+    --ux;
+    --uy;
+    --uz;
+    up -= 2;
+    --uses[q];
+    for (unsigned i = 0; i < n; ++i)
+      if (!(live & (1u << i)))
+        free |= 1u << home[i];
+    if (live & 8) {
+      loc[&p] = home[plan.p];
+      free &= ~(1u << home[plan.p]);
+    }
+    if (uses.lookup(r)) {
+      loc[r] = home[plan.r];
+      free &= ~(1u << home[plan.r]);
+    }
+    return true;
+  }
+
   bool body(BasicBlock &bb, ICmpInst *test = nullptr) {
+    unsigned skip = 0;
     for (auto &i : bb) {
+      if (skip) {
+        --skip;
+        continue;
+      }
       if (i.isTerminator() || &i == test)
         continue;
-      auto *form = lookup(i.getOpcodeName());
+      auto *form = instructionForm(i);
       if (!form)
         return false;
       if (auto *store = dyn_cast<StoreInst>(&i)) {
@@ -109,6 +208,10 @@ struct State {
       } else {
         if (!isa<BinaryOperator>(i))
           return false;
+        if (!i.hasOneUse() && graph(i, form)) {
+          skip = 2;
+          continue;
+        }
         auto *a = i.getOperand(0), *b = i.getOperand(1);
         if (form->swap && isa<ConstantInt>(a))
           std::swap(a, b);
