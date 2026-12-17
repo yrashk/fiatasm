@@ -30,10 +30,13 @@ struct LoopRewrites {
     return a.base == b.base && b.offset - a.offset >= a.size &&
            a.offset - b.offset >= b.size;
   }
-  void share(BasicBlock &bb, SmallVectorImpl<Cell> &known) {
+  void share(BasicBlock &bb, SmallVectorImpl<Cell> &known,
+             SmallVectorImpl<Instruction *> &observers) {
     for (auto &i : make_early_inc_range(bb)) {
       auto *load = dyn_cast<LoadInst>(&i);
       auto *store = dyn_cast<StoreInst>(&i);
+      if (store || isa<SExtInst, ZExtInst, ICmpInst, GetElementPtrInst>(i))
+        observers.push_back(&i);
       if (!load && !store) {
         if (i.mayWriteToMemory() ||
             isa<CallBase, FenceInst, AtomicRMWInst, AtomicCmpXchgInst>(i))
@@ -667,18 +670,21 @@ struct LoopRewrites {
     }
   }
 
-  void optimize(Function &f, unsigned regs, bool pairSchedule) {
+  template <class Finish>
+  void optimize(Function &f, unsigned regs, bool pairSchedule, Finish finish) {
     ++functionIndex;
     info.releaseMemory();
     bool hasPhi = false;
     SmallVector<Cell, 8> known;
+    SmallVector<Instruction *, 32> observers;
     for (auto &bb : f) {
       // Carry facts only down an unambiguous path in layout order.
       if (bb.getSinglePredecessor() != bb.getPrevNode())
         known.clear();
-      share(bb, known);
+      share(bb, known, observers);
       hasPhi |= !bb.phis().empty();
     }
+    finish(observers);
     if (!hasPhi)
       return;
     DominatorTree dt(f);

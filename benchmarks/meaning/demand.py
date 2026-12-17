@@ -1,4 +1,4 @@
-"""Compare R92 against the disabled pass on an existing bitcode batch."""
+"""Compare representation passes or saved compilers on an existing bitcode batch."""
 
 import argparse
 from pathlib import Path
@@ -14,7 +14,7 @@ def child_ms():
     return 1000 * (usage.ru_utime + usage.ru_stime)
 
 
-def measure(root, modules, pairs, previous):
+def measure(root, modules, pairs, previous, baseline, compat):
     root.mkdir(parents=True, exist_ok=True)
     samples = [[], []]
     cpu = [[], []]
@@ -23,8 +23,9 @@ def measure(root, modules, pairs, previous):
     for i in range(pairs + 1):
         for mode in (i % 2, 1 - i % 2):
             batch = [v for pair in zip(modules, objects[mode]) for v in pair]
-            flags = [] if mode else ["--no-demand"]
-            command = ["build/llvm-object", *flags, "tools/llvm_covers.json", *batch]
+            flags = [] if mode or baseline else ["--no-compat" if compat else "--no-demand"]
+            compiler = baseline if baseline and not mode else "build/llvm-object"
+            command = [compiler, *flags, "tools/llvm_covers.json", *batch]
             before = child_ms()
             start = perf_counter_ns()
             log = sp.run(command, capture_output=True, check=True, text=True).stderr
@@ -37,8 +38,13 @@ def measure(root, modules, pairs, previous):
                 continue
             reference[mode] = data
             counts = re.findall(r"(\d+) demand (\w+)", log)
-            assert len(counts) == 5 * len(modules)
+            if mode or not baseline:
+                assert len(counts) == 5 * len(modules)
             totals = {k: sum(int(n) for n, name in counts if name == k) for _, k in counts}
+            if mode:
+                totals.update({"compatible " + key: sum(map(int, re.findall(
+                    rf"(\d+) compatible {key}", log))) for key in ("graphs", "pairs", "joins", "signed", "low")})
+                totals["feedback"] = sum(map(int, re.findall(r"(\d+) feedback phis", log)))
             sizes = sp.check_output(["llvm-size", "-A", *objects[mode]], text=True)
             text = sum(int(n) for n in re.findall(r"^\.text\s+(\d+)", sizes, re.M))
             print(mode, "text", text, totals)
@@ -54,7 +60,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("modules", type=Path, nargs="+")
-    parser.add_argument("--previous", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--previous", type=Path)
+    group.add_argument("--baseline", type=Path, help="time a saved compiler directly")
+    group.add_argument("--compat", action="store_true", help="isolate two-input rewrites")
     parser.add_argument("--pairs", type=int, default=11)
     args = parser.parse_args()
-    measure(args.root, args.modules, args.pairs, args.previous)
+    measure(args.root, args.modules, args.pairs, args.previous, args.baseline, args.compat)

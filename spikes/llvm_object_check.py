@@ -1898,6 +1898,34 @@ def demand_check(cc, runner, header, root):
               %out = xor i64 %one, %two
               ret i64 %out
             }}""")
+    # A dirty backedge can feed wrapping arithmetic. An unsigned mask
+    # restores exact high bits. A right shift of a dirty input must fail.
+    for w in (8, 16, 32):
+        for mode, first, last in (("wrap", "add", "mul"), ("mask", "sub", "and"),
+                                  ("signed", "xor", "or"), ("reject", "add", "lshr")):
+            name = f"demandLoop{mode}{w}"
+            names.append(name)
+            rhs = "1" if mode == "reject" else "%b" if mode == "mask" else "%acc"
+            extend = "sext" if mode == "signed" else "zext"
+            ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+            entry:
+              %a = load i{w}, ptr %p, align 1
+              %q = getelementptr i8, ptr %p, i64 8
+              %b = load i{w}, ptr %q, align 1
+              %limit = and i64 %x, 31
+              br label %loop
+            loop:
+              %acc = phi i{w} [%a, %entry], [%v, %loop]
+              %i = phi i64 [0, %entry], [%next, %loop]
+              %u = {first} i{w} %acc, %b
+              %v = {last} i{w} %u, {rhs}
+              %next = add i64 %i, 1
+              %more = icmp ult i64 %i, %limit
+              br i1 %more, label %loop, label %exit
+            exit:
+              %result = {extend} i{w} %v to i64
+              ret i64 %result
+            }}""")
     text = "\n".join(ir)
     sp.run(["llvm-as", "-o", root/"demand.bc"], input=text, text=True, check=True)
     sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
@@ -1909,7 +1937,7 @@ def demand_check(cc, runner, header, root):
     int main(void) {
       for(U i=0;i<sizeof(f)/sizeof(*f);++i)
         for(U j=0;j<256;++j) {
-          U x=j<128 ? 1UL<<(j/2) : random64(), y=~x, data[2]={x,y};
+          U x=j<128 ? 1UL<<(j/2) : random64(), y=j<128 ? ~x : random64(), data[2]={x,y};
           U a=f[i][0](j,data), lo=data[0], hi=data[1];
           data[0]=x; data[1]=y;
           if(a!=f[i][1](j,data) || lo!=data[0] || hi!=data[1])return i+1;
@@ -1918,11 +1946,17 @@ def demand_check(cc, runner, header, root):
     }"""]
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
            input="\n".join(driver), text=True, check=True)
-    for flags in ([], ["--no-demand"]):
+    for flags in ([], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
         counts = list(map(int, re.findall(r"(\d+) demand \w+", log)))
-        assert len(counts) == 5 and (not any(counts) if flags else counts[1:4] == [12]*3), log
+        disabled = "--no-demand" in flags
+        assert len(counts) == 5 and (not any(counts) if disabled else counts[1:4] == [12]*3), log
+        stats = list(map(int, re.findall(r"(\d+) compatible \w+", log)))
+        widths = 2 if "x86_64" in header else 3
+        assert f" {0 if flags else 3*widths} feedback phis," in log, log
+        assert len(stats) == 5 and (not any(stats) if flags else
+                                    stats[2:] == [3*widths, widths, widths]), log
         sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
                        root/"demand.o", "-o", root/"test"])
         sp.check_call([*runner, root/"test"], timeout=30)
@@ -3226,7 +3260,14 @@ def check(cpu, root):
            input=header + CAST_JOIN + "declare i64 @barrier(i64)\n")
     report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "cast.bc",
                      root / "cast.o"], capture_output=True, text=True, check=True)
-    assert " 7 shared homes," in report.stderr, report.stderr
+    # Lifting the count mask and logical shift replaces the one output
+    # extension with two aliased inputs. Check both sides of the rewrite.
+    lifted = int(cpu == "aarch64")
+    assert f" {lifted} compatible graphs," in report.stderr, report.stderr
+    assert f" {7 + lifted} shared homes," in report.stderr, report.stderr
+    control = sp.run([report.args[0], "--no-compat", *report.args[1:]], capture_output=True,
+                     text=True, check=True)
+    assert " 7 shared homes," in control.stderr, control.stderr
     # Four shifts in counts and two across the diamond. Neither a
     # competing count nor a call may be crossed in the other functions.
     sp.run(["llvm-as", "-o", root / "counts.bc"], check=True, text=True,

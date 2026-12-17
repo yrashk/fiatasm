@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Prove representation invariants around feedback](docs/LLVM.md#prove-two-input-representations-across-loop-feedback) (#150). Permit arbitrary high bits only when all internal consumers tolerate them and the exit observes the required result. Collect observers during memory sharing. Revisit multiple exits once restoration costs can be charged per observer.
+
 - 2026-12-16. [Share signed homes at bounded joins](docs/LLVM.md#share-signed-representations-across-joins) (#150). Use SMT transfer permissions and charge canonical restorations before lifting a region. Preserve fused x86 memory predicates. Reconsider general variable inputs when the planner can account for additional dependencies and register pressure.
 
 - 2026-12-16. [Index RV64 productions by demanded high bits](docs/LLVM.md#select-mixed-domain-rv64-regions) (#150). Preserve canonical homes at shared boundaries and alias a sole sign extension to a proved producer. Revisit multiple competing representations when joint selection can account for conversion and live-range costs within the emission budget.

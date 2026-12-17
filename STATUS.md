@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R93 two-input representations](docs/LLVM.md#prove-two-input-representations-across-loop-feedback)
+(#150) uses SMT transfer tables for narrow arithmetic and loop feedback.
+The [measurements](benchmarks/meaning/README.md#r93-two-input-representations)
+compare compilation directly to R91 and isolate the new planner.
+
 [R92 shared representations](docs/LLVM.md#share-signed-representations-across-joins)
 (#150) propagates signed homes through proved consumers and bounded
 joins on x86-64, AArch64 and RV64. The [measurements](benchmarks/meaning/README.md#r92-shared-representations)

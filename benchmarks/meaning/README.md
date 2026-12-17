@@ -5861,3 +5861,87 @@ The extra scan and SSA work have a measurable cost. The next useful
 experiment is to collect candidate roots during an existing traversal
 and compare against this version on identical objects. Keep the
 disabled path for applications that prioritize compilation latency.
+
+## R93 two-input representations
+
+The [proof protocol](../../docs/LLVM.md#prove-two-input-representations-across-loop-feedback)
+takes no benchmark input. The frozen header SHA-256 was
+`4e4a12f1d56fff9c7832242fe2c0b8efe84c5cb2decb5e2ef38d00bfddb79524`.
+Of 243 combinations of operation, width and input representations,
+192 preserve at least the low bits. Of those, 27 establish a completely
+zero-extended result and 15 a sign-extended result. All three widths
+produced the same permissions. After freezing, we added feedback
+counting and deduplicated requests for the same R92 producer. The
+original and final compilers emitted identical objects for all 87
+application modules.
+
+### Differential checks
+
+R92 failed the new counter assertion. The LLVM 18 and 23 object suites
+now exercise 12 loop functions plus the previous 18 diamonds on each
+target, with 256 input pairs per function and separate Clang references.
+The three modes are default, `--no-compat` and `--no-demand`.
+The loops test wrapping arithmetic, an exact high half recovered by
+masking, signed inputs and an invalid transfer through a logical right
+shift. The latter must be rejected. x86-64 selected six cyclic phis
+and the other two targets selected nine each. A separate AArch64
+cast test now aliases two inputs instead of one output. The test
+requires eight shared homes with the pass and seven in the control.
+
+### Application coverage and code size
+
+Use `python3 benchmarks/meaning/demand.py build/compat --compat modules/*.bc`
+for each target and workload. The control keeps R92 selection and
+the new collection order. Its text totals match R92. Each Zstd
+batch contains 28 modules. Pairs count selected operations with
+two variable operands, which can reference the same definition.
+Feedback counts cyclic phis inside the selected graph. Counts are
+static and may include multiple phis in one loop.
+
+| Input | Control text | R93 text | Graphs | Pairs | Phis | Feedback | Low exits |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SQLite x86-64 | 1,359,731 | 1,359,267 | 24 | 30 | 60 | 28 | 20 |
+| SQLite AArch64 | 1,556,984 | 1,555,640 | 107 | 161 | 82 | 30 | 68 |
+| SQLite RV64 | 1,691,864 | 1,690,184 | 98 | 152 | 78 | 32 | 66 |
+| Zstd x86-64 | 857,297 | 857,249 | 3 | 3 | 0 | 0 | 3 |
+| Zstd AArch64 | 948,012 | 947,564 | 100 | 126 | 4 | 2 | 100 |
+| Zstd RV64 | 1,215,336 | 1,214,272 | 75 | 101 | 4 | 2 | 75 |
+
+None of the application graphs chose a signed exit. All six text
+reductions were below 0.1%. The increase in coverage mainly shows
+that normalization can be deferred. It does not establish a large
+machine-code opportunity.
+
+The SQLite ordinary and stress digests matched on all three targets.
+Zstd passed seven frames, cross-decoding and three row widths on each.
+Only x86-64 ran natively. For SQLite, 21 alternating triples after a
+warm-up with ten workloads per invocation yielded median paired
+runtime 1.014 times the disabled control and 1.322 times Clang on the
+same optimized bitcode. Other work ran concurrently. There is no
+clear native speedup.
+
+### Speed against R91
+
+Save the R91 compiler alongside its shared library. Run
+`taskset -c 2 python3 benchmarks/meaning/demand.py build/times --pairs 9 --baseline build/llvm-r91 modules/*.bc`.
+Each pair alternates the order of two fresh compiler processes after
+warm-up, checking object determinism outside the timer. The first
+run overlapped other checks. The repeat ran without other compiler
+checks. Times include bitcode parsing, module verification and ELF
+writing. The last three columns are median paired R93/R91 ratios.
+Absolute times are medians from the repeat.
+
+| Input | R91 ms | R93 ms | First wall | Repeat wall | Repeat CPU |
+|---|---:|---:|---:|---:|---:|
+| SQLite x86-64 | 678.78 | 641.57 | 0.958 | 0.934 | 0.934 |
+| SQLite AArch64 | 609.71 | 626.52 | 0.990 | 1.048 | 1.034 |
+| SQLite RV64 | 614.76 | 639.14 | 0.985 | 1.030 | 1.026 |
+| Zstd x86-64 | 306.26 | 312.92 | 1.011 | 1.009 | 1.004 |
+| Zstd AArch64 | 280.52 | 286.20 | 1.031 | 1.029 | 1.031 |
+| Zstd RV64 | 282.96 | 299.22 | 1.047 | 1.081 | 1.077 |
+
+The geometric mean of paired wall ratios was 1.003 in the first run
+and 1.021 in the repeat. The latter CPU ratio was 1.017. R91 speed
+remains an open target, especially for RV64 Zstd. The limited savings
+and residual overhead suggest measuring the cost of rejected graphs
+and SSA reconstruction separately before broadening the search.

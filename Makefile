@@ -350,6 +350,7 @@ llvmcheck: build/fiat0 build/fiat build/fiatm
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_regional.py > "$$tmp"; cmp "$$tmp" tools/llvm_regional.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_mixed.py > "$$tmp"; cmp "$$tmp" tools/llvm_mixed.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_demand.py > "$$tmp"; cmp "$$tmp" tools/llvm_demand.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_compat.py > "$$tmp"; cmp "$$tmp" tools/llvm_compat.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_parameters.py > "$$tmp"; cmp "$$tmp" tools/llvm_parameters.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_machine.py > "$$tmp"; cmp "$$tmp" tools/llvm_machine.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_layout.py > "$$tmp"; cmp "$$tmp" tools/llvm_layout.h
@@ -515,7 +516,7 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
-build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
 # Optional x86-64 allocation experiment. Only this binary links CodeGen.

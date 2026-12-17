@@ -124,6 +124,7 @@ struct MixRule {
 };
 #include "llvm_mixed.h"
 #include "llvm_demand.h"
+#include "llvm_compat.h"
 #include "llvm_parameters.h"
 #include "llvm_machine.h"
 #include "llvm_representations.h"
@@ -4958,21 +4959,53 @@ struct Emitter : Native {
     ++demandRegions;
   }
 
-  void demandRegionsIn(Function &f) {
-    // Keep handles for arithmetic roots that an earlier tree may consume.
-    SmallVector<WeakVH, 32> roots;
-    for (auto &bb : f)
-      for (auto &i : bb) {
-        if (!(isa<LoadInst, PHINode>(i) || (r && isa<BinaryOperator, TruncInst>(i))))
-          continue;
-        int j = mixIndex(i.getType());
-        if (j >= 0 && j < 3 && !i.use_empty() &&
-            !(i.hasOneUse() && isa<SExtInst>(*i.user_begin())))
-          roots.emplace_back(&i);
+#include "llvm_compat_match.h"
+
+  // Only observers credited by demandRegion can give a positive score.
+  // Walk backwards through constant transfers instead of keeping a weak
+  // handle for every narrow definition. Sharing may have forwarded loads,
+  // so inspect the current operands after that traversal.
+  void demandRegionsIn(ArrayRef<Instruction *> observers) {
+    SmallVector<WeakVH, 16> roots, exits;
+    SmallPtrSet<Instruction *, 16> queued;
+    for (auto *i : observers) {
+      auto *g = dyn_cast<GetElementPtrInst>(i);
+      if (g && g->getNumIndices() != 1)
+        continue;
+      auto *v = dyn_cast<Instruction>(i->getOperand(g ? 1 : 0));
+      if (!v)
+        continue;
+      int j = mixIndex(v->getType());
+      if (j < 0 || j >= 3)
+        continue;
+      if (useCompat && !(x && j == 2) &&
+          (isa<PHINode>(v) || mixedOp(v->getOpcode()) >= 0) &&
+          ((isa<StoreInst>(i) && cast<StoreInst>(i)->isSimple()) ||
+           (isa<ZExtInst, SExtInst>(i) && i->getType()->isIntegerTy(64))))
+        exits.emplace_back(i);
+      if (!useDemand || isa<StoreInst, ZExtInst>(i))
+        continue;
+      if (auto *cmp = dyn_cast<ICmpInst>(i);
+          cmp && (!cmp->isSigned() || (x && j == 2) || !isa<ConstantInt>(cmp->getOperand(1))))
+        continue;
+      for (unsigned depth = 0; v && depth < 16; ++depth) {
+        if ((isa<PHINode, LoadInst>(v) || (r && isa<TruncInst, BinaryOperator>(v))) &&
+            !(v->hasOneUse() && isa<SExtInst>(*v->user_begin())) &&
+            (isa<PHINode>(v) || demandSource(v)) && queued.insert(v).second)
+          roots.emplace_back(v);
+        int op = mixedOp(v->getOpcode());
+        if (op < 0 || !((demandMasks[j][0] | demandMasks[j][1]) & (1u << op)) ||
+            !isa<ConstantInt>(v->getOperand(1)))
+          break;
+        v = dyn_cast<Instruction>(v->getOperand(0));
       }
+    }
     for (Value *v : roots)
       if (v)
         demandRegion(cast<Instruction>(v), mixIndex(v->getType()));
+    for (Value *v : exits)
+      if (v)
+        compatibleRegion(cast<Instruction>(v));
   }
 
   bool usePartial = true;
@@ -5051,9 +5084,10 @@ struct Emitter : Native {
           internalRegions(f);
       }
     }
-    if (useDemand)
-      demandRegionsIn(f);
-    loops.optimize(f, saved.size(), x);
+    loops.optimize(f, saved.size(), x, [&](ArrayRef<Instruction *> observers) {
+      if (useDemand)
+        demandRegionsIn(observers);
+    });
     combineComparisons(f);
     planJoint(f);
     slot.clear();
@@ -5416,6 +5450,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noCompat = argc > 1 && StringRef(argv[1]) == "--no-compat";
   bool noDemand = argc > 1 && StringRef(argv[1]) == "--no-demand";
   bool noMixed = argc > 1 && StringRef(argv[1]) == "--no-mixed";
   bool noPartial = argc > 1 && StringRef(argv[1]) == "--no-partial";
@@ -5445,12 +5480,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5482,6 +5517,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useCompat = !noCompat;
     e.useDemand = !noDemand;
     e.useMixed = !noMixed;
     e.usePartial = !noPartial;
@@ -5526,6 +5562,10 @@ int main(int argc, char **argv) try {
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
         << e.regionalSavings << " regional savings, "
+        << e.feedbackPhis << " feedback phis, "
+        << e.compatibleGraphs << " compatible graphs, " << e.compatiblePairs << " compatible pairs, "
+        << e.compatibleJoins << " compatible joins, " << e.compatibleSigned << " compatible signed, "
+        << e.compatibleLow << " compatible low, "
         << e.demandRegions << " demand regions, " << e.demandJoins << " demand joins, "
         << e.demandSteps << " demand steps, " << e.demandRestores << " demand restores, "
         << e.demandLoads << " demand loads, "

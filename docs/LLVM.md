@@ -2363,6 +2363,67 @@ producer table remains RV64-specific.
 
 See the [R92 measurements](../benchmarks/meaning/README.md#r92-shared-representations).
 
+## Prove two-input representations across loop feedback
+
+R93 adds an offline table and a bounded SSA planner for integer values.
+Use `--no-compat` to keep the single-input pass and disable the new
+graph rewrites. `--no-demand` disables both. Regenerate with
+`python3 tools/llvm_compat.py > tools/llvm_compat.h`.
+
+### Independent input contracts
+
+For each of the nine R91 binary operations and each width 8, 16 and
+32, vary the two inputs independently. Each register may hold just
+the correct low bits (L), a zero extension (Z), or a sign extension
+(S). For L, quantify arbitrary upper bits. Build the narrow reference
+from the LLVM Fiat meaning with the same width projections as R91.
+Restrict shifts to defined counts and require definedness of the wide
+operation. For each candidate output contract, ask Z3 for a mismatch.
+Only UNSAT permits a transfer. A zero row entry stops propagation.
+
+For example, multiplication can consume two L inputs and produce L.
+AND with a Z input can recover Z even when the other input is L.
+Logical right shift of L can reveal unwanted high bits. These facts
+come from the solver. The representation vocabulary, operation set
+and bounds are supplied. Target costs use R92's Fiat-derived conversion
+prices and existing native producer covers.
+
+### Selection and induction
+
+Collect observers while scanning for shared memory accesses. After
+forwarding, walk back from signed demands to R92 producers, queuing
+each at most once. Weak handles cover deletion by earlier plans.
+For the new pass start at simple stores or extensions to i64. Grow
+backward through binary definitions and phis with at most four inputs,
+up to 16 definitions total. Require at least one two-variable operation,
+an external variable and no outside observer except the original sink.
+Keep x86 i32 on its existing native path.
+
+Choose S for a signed exit, otherwise Z. Normalize external inputs to
+that contract. Initially propose that all internal definitions also
+preserve it. Intersect guarantees at phis and look up both operands
+at other definitions. Weaken a failed exact guarantee to L if proved,
+otherwise reject. Iterate until stable. Each definition can weaken
+only once. A stable assignment establishes the invariant on initial
+edges and preserves it on backedges. A signed exit requires S. For a
+Z exit charge a final truncation when only L survives. A narrow store
+already observes only the low bits.
+
+Estimate the benefit from the normalizations removed, excluding existing
+clean producers and mixed covers. Charge signed boundary conversions
+unless a sole simple read can supply them. Only accept a positive score.
+The estimate ignores register pressure, dynamic frequency and potential
+changes in immediate encoding. Build wide definitions in the original
+blocks, wire their dependencies in a second pass and preserve phi edge
+identity. Widened arithmetic carries no new overflow promises. Keep
+memory operations in place. The proof covers local value transfers.
+Graph construction, target costs, allocation and encoding remain separate
+implementation responsibilities.
+
+The feedback counter counts a phi only when it is reachable from itself
+along selected data dependencies. It excludes joins without cycles.
+See the [R93 measurements](../benchmarks/meaning/README.md#r93-two-input-representations).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and
