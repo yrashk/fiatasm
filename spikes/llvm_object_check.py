@@ -1969,6 +1969,51 @@ def demand_check(cc, runner, header, root):
       ret i64 %inc
     }""")
     if "x86_64" in header:
+        # Two independent runtime inputs and up to four literals. Observe
+        # the first output before computing the second, including memory.
+        table = Path("tools/llvm_observers.h").read_text()
+        rules = re.findall(r"t.rule\[(\d+)\]\[(\d+)\]\[(\d+)\]", table)
+        assert len(rules) >= 70
+        ops = "add and mul or sub xor".split()
+        for j, row in enumerate(rules):
+            op, a, b = map(int, row)
+            name = f"demandObserver{j}"
+            names.append(name)
+            ir.append(f"define i64 @{name}(i64 %x, ptr %p) {{")
+            ir.append("%y = load i64, ptr %p")
+            for side, constants in enumerate(((7, 11), (-13, 29))):
+                args = []
+                for i, code in enumerate((a, b)):
+                    arg = ("%x", "%y")[i]
+                    if code:
+                        value = f"%part{side}_{i}"
+                        pair = [arg, str(constants[i])]
+                        if code > 6:
+                            pair.reverse()
+                        ir.append(f"{value} = {ops[(code-1)%6]} i64 {', '.join(pair)}")
+                        arg = value
+                    args.append(arg)
+                ir.append(f"%result{side} = {ops[op-1]} i64 {', '.join(args)}")
+                if not side:
+                    ir.append("store i64 %result0, ptr %p")
+            ir.append("ret i64 %result1\n}")
+        # Share one producer, keep it when it escapes, or reject the
+        # whole pair when preserving outside uses consumes the saving.
+        for j, extra in enumerate(("", "store i64 %a, ptr %p",
+                                   "store i64 %a, ptr %p\nstore i64 %b, ptr %p")):
+            name = f"demandFork{j}"
+            names.append(name)
+            ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+              %y = load i64, ptr %p
+              %a = add i64 %x, 11
+              %b = add i64 %y, 21
+              %r = add i64 %a, %b
+              store i64 %r, ptr %p
+              %c = sub i64 %y, 42
+              %s = add i64 %a, %c
+              {extra}
+              ret i64 %s
+            }}""")
         # Instantiate each generated wire graph. Keep a store between
         # definitions and consumers and exercise two different strides.
         rows = Path("tools/llvm_address_graphs.h").read_text().splitlines()
@@ -2075,7 +2120,7 @@ def demand_check(cc, runner, header, root):
     }"""]
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
            input="\n".join(driver), text=True, check=True)
-    for flags in ([], ["--no-grammar"], ["--no-graphs"], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
+    for flags in ([], ["--no-observers"], ["--no-grammar"], ["--no-graphs"], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
         counts = list(map(int, re.findall(r"(\d+) demand \w+", log)))
@@ -2086,7 +2131,11 @@ def demand_check(cc, runner, header, root):
         if "x86_64" in header and flags in (["--no-grammar"], ["--no-graphs"]):
             shared = len(graphs) if "--no-grammar" in flags else 0
             assert f" {shared + int(bool(shared))} address graphs, {shared} shared graphs," in log, log
-        if flags and flags not in (["--no-fusion"], ["--no-graphs"], ["--no-grammar"]):
+        if flags in ([], ["--no-observers"]):
+            enabled = "x86_64" in header and not flags
+            pairs = len(rules) + 2 if enabled else 0
+            assert f" {pairs} observer pairs," in log and f" {int(enabled)} observer forks," in log, log
+        if flags and flags not in (["--no-observers"], ["--no-fusion"], ["--no-graphs"], ["--no-grammar"]):
             assert not any(machine), log
         else:
             assert machine[1] and machine[3] and machine[4] >= 2, log

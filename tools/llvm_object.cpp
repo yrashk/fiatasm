@@ -128,6 +128,7 @@ struct MixRule {
 #include "llvm_demand.h"
 #include "llvm_compat.h"
 #include "llvm_parameters.h"
+#include "llvm_observers.h"
 #include "llvm_machine.h"
 #include "llvm_representations.h"
 
@@ -349,6 +350,101 @@ struct ParameterCut {
 };
 
 
+
+// Two observers may use different immediate fields or share a producer.
+// Each row proves one projection, so pairing requires identical base wires.
+struct Observer {
+  BinaryOperator *root;
+  Value *left, *right;
+  BinaryOperator *child[2];
+  ConstantInt *field;
+  unsigned base, tail;
+
+  static unsigned split(Value *&v, BinaryOperator *&child, ConstantInt *&k) {
+    unsigned id = ParameterCut::id(v);
+    if (!id)
+      return 0;
+    auto *op = cast<BinaryOperator>(v);
+    unsigned side = isa<ConstantInt>(op->getOperand(0)) ? 0 : 1;
+    k = dyn_cast<ConstantInt>(op->getOperand(side));
+    if (!k)
+      return 0;
+    child = op;
+    v = op->getOperand(1 - side);
+    return id + (side ? 0 : observerOps);
+  }
+
+  bool bind(BinaryOperator &op) {
+    unsigned id = ParameterCut::id(&op);
+    if (!id || !op.getType()->isIntegerTy(64) || op.use_empty() ||
+        isa<Constant>(op.getOperand(0)) || isa<Constant>(op.getOperand(1)))
+      return false;
+    root = &op;
+    left = op.getOperand(0);
+    right = op.getOperand(1);
+    ConstantInt *k = nullptr, *l = nullptr;
+    unsigned a = split(left, child[0], k), b = split(right, child[1], l);
+    auto rule = observerRules.rule[id][a][b];
+    if (!rule.base || left == right || isa<Constant>(left) || isa<Constant>(right))
+      return false;
+    for (auto *c : child)
+      if (c && c->getParent() != op.getParent())
+        return false;
+    base = rule.base;
+    if (base > observerOps) {
+      base -= observerOps;
+      std::swap(left, right);
+    }
+    tail = rule.tail;
+    if (rule.combine > observerOps)
+      field = ParameterCut::literal(rule.combine - observerOps, l, k);
+    else if (rule.combine)
+      field = ParameterCut::literal(rule.combine, k, l);
+    else
+      field = k ? k : l;
+    return field->getValue().isSignedIntN(32);
+  }
+
+  unsigned pairWith(Observer &first, unsigned &shared) {
+    if (base != first.base || left != first.left || right != first.right ||
+        field == first.field)
+      return 0;
+    // Price the union. A child with an outside use stays live and gives
+    // no credit. Never remove a value that is also a boundary input.
+    SmallVector<BinaryOperator *, 4> dead;
+    unsigned before = 0, common = 0;
+    for (Observer *view : {&first, this}) {
+      before += ParameterCut::cost(ParameterCut::id(view->root)).work;
+      for (auto *c : view->child) {
+        if (!c || c == left || c == right || llvm::is_contained(dead, c))
+          continue;
+        if (c->hasNUsesOrMore(3) || !llvm::all_of(c->users(), [&](User *u) {
+              return u == first.root || u == root;
+            }))
+          continue;
+        common += !c->hasOneUse();
+        dead.push_back(c);
+        before += ParameterCut::cost(ParameterCut::id(c)).work;
+      }
+    }
+    unsigned after = ParameterCut::cost(base).work + ParameterCut::cost(tail).work +
+                     ParameterCut::cost(first.tail).work;
+    if (dead.size() < 2 || after >= before)
+      return 0;
+    IRBuilder<NoFolder> builder(first.root);
+    Value *value = ParameterCut::emit(builder, base, left, right);
+    for (Observer *view : {&first, this}) {
+      builder.SetInsertPoint(view->root);
+      Value *out = ParameterCut::emit(builder, view->tail, value, view->field);
+      view->root->replaceAllUsesWith(out);
+      view->root->eraseFromParent();
+    }
+    for (auto *c : dead)
+      c->eraseFromParent();
+    shared += common;
+    return dead.size() - 1;
+  }
+};
 
 // Each cut is a closed set of instructions in reverse dependency order.
 // Numbering the two boundary values locally lets constants and shared
@@ -5595,6 +5691,32 @@ struct Emitter : Native {
     machineSaving += plan.saving;
     return true;
   }
+  bool useObservers = true;
+  unsigned observerPairs = 0, observerRemoved = 0, observerShared = 0;
+
+  void shareObservers(BasicBlock &bb) {
+    Observer window[8];
+    unsigned seen = 0;
+    for (auto &i : make_early_inc_range(bb)) {
+      auto *op = dyn_cast<BinaryOperator>(&i);
+      if (!op || !op->getType()->isIntegerTy(64) ||
+          (!isa<BinaryOperator>(op->getOperand(0)) && !isa<BinaryOperator>(op->getOperand(1))))
+        continue;
+      Observer current{};
+      if (!current.bind(*op))
+        continue;
+      unsigned saved = 0;
+      for (unsigned j = 0; j < std::min(seen, 8u) && !saved; ++j)
+        saved = current.pairWith(window[(seen - 1 - j) % 8], observerShared);
+      if (saved) {
+        ++observerPairs;
+        observerRemoved += saved;
+        seen = 0;
+      } else
+        window[seen++ % 8] = current;
+    }
+  }
+
   bool useGrammar = true, useParameters = true, useWidths = true;
   unsigned castHits = 0, castRemoved = 0;
   unsigned parameterHits = 0, parameterRemoved = 0, parameterGuards = 0;
@@ -5671,6 +5793,9 @@ struct Emitter : Native {
                 ++castHits;
                 castRemoved += saved;
               }
+        if (x && useObservers)
+          for (auto &bb : f)
+            shareObservers(bb);
         if (x && useParameters)
           for (auto &bb : f)
             for (auto &i : make_early_inc_range(bb))
@@ -5699,6 +5824,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
   bool noGraphs = argc > 1 && StringRef(argv[1]) == "--no-graphs";
   bool noFusion = argc > 1 && StringRef(argv[1]) == "--no-fusion";
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
@@ -5734,12 +5860,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5769,6 +5895,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.useObservers = !noObservers;
     e.useGraphs = !noGraphs;
     e.useFusion = !noFusion;
     e.pageReads = pageReads;
@@ -5839,7 +5966,8 @@ int main(int argc, char **argv) try {
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
-        << e.graphCount << " address graphs, " << e.graphShared << " shared graphs, "
+        << e.observerPairs << " observer pairs, " << e.observerRemoved << " observer removals, "
+        << e.observerShared << " observer forks, " << e.graphCount << " address graphs, " << e.graphShared << " shared graphs, "
         << e.graphNodes << " graph producers, " << e.fusedFields << " fused fields, " << e.fusedFlags << " fused flags, "
         << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores

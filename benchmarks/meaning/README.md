@@ -6182,3 +6182,96 @@ on the same optimized bitcode, using the R95 protocol of 21 alternating
 triples on CPU 1. No runtime improvement was established. A next
 experiment could admit two independent parameter wires and measure
 how many proofs still survive earlier simplifications.
+
+## R97 shared parameter graphs
+
+Question for #150. Can two live outputs share a computation even
+when their immediate values and their producer operations differ?
+See [proof and implementation boundaries](../../docs/LLVM.md#share-parameterized-results-across-consumers).
+
+### Discovery before application testing
+
+The generator reads the LLVM and x64 Fiat libraries. No application
+IR, profiles or compiler output enter discovery. Six matched total
+binary meanings supply the operation vocabulary and register costs.
+Each input can be bare or transformed by one of six operations with
+the literal on either side. Excluding two bare inputs gives 1,008
+source configurations. The result search considers 936 recipes before
+type, probe, latency and proof checks. It produced 75 projection rows,
+including 44 that combine two independently symbolic parameters.
+Four of the 75 reverse the literal operands. These are projection
+rules, not 75 distinct pairs or guaranteed wins.
+
+Frozen SHA-256 prefixes were `5b7a07cca6d7` for the generator,
+`3f0c5e822c5f` for the generated header and `738bfed870d3` for the
+emitter. Neither the rules nor the matcher changed during evaluation.
+
+### Differential tests
+
+The R96 compiler failed the new selection assertion. LLVM 18 and 23
+object checks passed. Each row was instantiated with two different
+sets of literals and a store between outputs. Three more functions
+exercise a shared input, an escaping input, and a rejection when the
+remaining work saving vanishes. Each function was checked on 256
+inputs against Clang. For example, `demandFork0` stores
+`(x + 11) + (y + 21)` and returns `(x + 11) + (y - 42)`.
+The emitted x86-64 code adds the memory value to x once, uses LEA
+with 32 for the store and reuses the sum with −31 for the return.
+
+The default demand module rewrote 77 pairs, removing 166 IR
+operations net. Its .text fell from 17,683 to 15,939 bytes (9.86%).
+This is a constructed coverage test, including earlier rounds' cases.
+
+### Held-out evaluation
+
+Run `python3 benchmarks/meaning/demand.py build/ablate --observers modules/*.bc`
+for the isolated comparison. Run
+`python3 benchmarks/meaning/unoptimized.py --observers SQLITE ZLIB`
+to compare x64 scalar profiles against Clang output.
+
+Optimized SQLite 3.46.1 and Zstd 1.5.7 (28 modules) had zero
+rewrites. SQLite and zlib also had zero at scalar O2, O0 and
+after promoting O0 stack values. All twelve scalar executions
+matched the Clang reference. Earlier optimization alone does not
+explain the absence of matches.
+
+To distinguish cost rejection from structural mismatch, a separate
+diagnostic build counted entries before and after `Observer::bind`,
+then compared each successful binding with all occupied window slots.
+It did not participate in timings or rule discovery.
+
+| x86-64 batch | Entered bind | Bound | Window pairs | Same ordered inputs |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite | 885 | 45 | 2 | 0 |
+| Zstd | 3,750 | 74 | 26 | 0 |
+
+No pair reached the joint cost test. A more promising search would
+allow a shared subset of the input wires and different private inputs.
+Whether that pays for the extra live range remains open.
+
+All 87 application objects matched R96 byte for byte across x86-64,
+AArch64 and RV64. Running both ablation settings again reproduced
+all 174 objects. SQLite regular and stress digests matched the
+reference. Zstd matched seven frames, cross-decoded payloads and
+16/32/64-byte row cases per ISA.
+
+### Compilation and runtime
+
+Nine alternating pairs after warm-up on CPU 2 with the R91 binary
+and the same end-to-end protocol as R96. Ratios are medians of paired
+ratios, which may differ from ratios of elapsed medians.
+
+| Batch | R91 ms | R97 ms | Wall ratio | CPU ratio |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 SQLite | 543.76 | 556.65 | 0.996 | 0.997 |
+| x86-64 Zstd | 274.55 | 272.37 | 0.987 | 0.975 |
+| AArch64 SQLite | 528.34 | 534.28 | 1.004 | 1.016 |
+| AArch64 Zstd | 259.52 | 256.41 | 0.994 | 0.996 |
+| RV64 SQLite | 560.61 | 575.36 | 1.005 | 1.002 |
+| RV64 Zstd | 251.06 | 253.33 | 1.011 | 1.022 |
+
+Geometric means were 0.999 wall and 1.001 CPU. Native SQLite on
+CPU 1 gave 0.983 times R96 and 1.293 times Clang on the same optimized
+bitcode, median paired ratios across 21 alternating triples of ten
+workloads. The R96 and R97 executables were identical, so their
+difference is measurement noise.

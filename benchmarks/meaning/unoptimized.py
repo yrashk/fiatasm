@@ -8,6 +8,7 @@ import re
 import subprocess as sp
 import tempfile
 
+OBSERVERS = {"baseline": ["--no-observers"], "observers": []}
 OUTPUTS = {"baseline": ["--no-outputs"], "outputs": []}
 LAYOUT = {"baseline": ["--no-layout"], "layout": []}
 MACHINE = {"baseline": ["--no-machine-plans"], "plans": []}
@@ -55,18 +56,18 @@ def census(paths):
     return totals["32"], totals["64"]
 
 
-def collect(paths, options):
+def collect(paths, options, keys=COUNTS):
     objects, counts = [], Counter()
     for path in paths:
         obj = path.with_suffix(".o")
         log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", path, obj],
                      text=True, capture_output=True, check=True).stderr
-        for key in COUNTS:
+        for key in keys:
             [value] = re.findall(r"(\d+) " + key + r"\b", log)
             counts[key] += int(value)
         objects.append(obj)
     sizes = sp.check_output(["size", *objects], text=True).splitlines()[1:]
-    return objects, [counts[key] for key in COUNTS] + [sum(int(s.split()[0]) for s in sizes)]
+    return objects, [counts[key] for key in keys] + [sum(int(s.split()[0]) for s in sizes)]
 
 
 def execute(root, driver, objects):
@@ -75,7 +76,7 @@ def execute(root, driver, objects):
     return sp.check_output([exe], timeout=90, cwd=root)
 
 
-def experiment(root, name, sources, flags, driver, modes):
+def experiment(root, name, sources, flags, driver, modes, keys=COUNTS):
     for profile in ("O2", "O0", "promoted"):
         paths = []
         for source in sources:
@@ -86,7 +87,7 @@ def experiment(root, name, sources, flags, driver, modes):
         if profile == "O2":
             expected = execute(root, driver, paths)
         for mode, options in modes.items():
-            objects, stats = collect(paths, options)
+            objects, stats = collect(paths, options, keys)
             data = execute(root, driver, objects)
             if data != expected:
                 raise RuntimeError(f"{name} {profile} {mode} output differs from Clang")
@@ -98,22 +99,26 @@ def main():
     parser.add_argument("sqlite", type=Path)
     parser.add_argument("zlib", type=Path)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--observers", action="store_true", help="isolate shared parameter graphs")
     group.add_argument("--outputs", action="store_true", help="isolate joint result and flags")
     group.add_argument("--layout", action="store_true", help="isolate layout selection")
     group.add_argument("--machine", action="store_true", help="isolate machine literal plans")
     args = parser.parse_args()
-    modes = (OUTPUTS if args.outputs else LAYOUT if args.layout else
+    modes = (OBSERVERS if args.observers else OUTPUTS if args.outputs else LAYOUT if args.layout else
              MACHINE if args.machine else MODES)
-    print("workload profile mode nested32 nested64", *[key.replace(" ", "_") for key in COUNTS], "text sha256")
+    keys = COUNTS
+    if args.observers:
+        keys += ("observer pairs", "observer removals", "observer forks")
+    print("workload profile mode nested32 nested64", *[key.replace(" ", "_") for key in keys], "text sha256")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         experiment(root, "SQLite", [args.sqlite / "sqlite3.c"],
                    ["-Xclang", "-mlong-double-64", "-ffp-contract=off",
                     "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION"],
-                   ["-I", args.sqlite, "benchmarks/meaning/sqlite.c"], modes)
+                   ["-I", args.sqlite, "benchmarks/meaning/sqlite.c"], modes, keys)
         files = "adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil"
         experiment(root, "zlib", [args.zlib / (name + ".c") for name in files.split()],
-                   ["-I", args.zlib], ["-I", args.zlib, "-DZ_SOLO", args.zlib / "test/example.c"], modes)
+                   ["-I", args.zlib], ["-I", args.zlib, "-DZ_SOLO", args.zlib / "test/example.c"], modes, keys)
 
 
 if __name__ == "__main__":

@@ -2577,6 +2577,57 @@ and target field family are explicit search bounds. This search
 does not discover new address encodings or arbitrary multi-input
 arithmetic. See [R96 measurements](../benchmarks/meaning/README.md#r96-discovered-address-graphs).
 
+## Share parameterized results across consumers
+
+R97 (#150) adds a bounded x86-64 search for two i64 results that
+can share one register computation. Use `--no-observers` to disable
+it. It runs before the private parameter and grammar cuts. The
+generator has no program, profile or benchmark input.
+
+`tools/llvm_observers.py` matches total binary operations from
+`lib/llvm.fi` to register effects and costs in `lib/x64.fi`. A source
+result combines two independent values. Either side can first combine
+its value with a literal, in either order. At least one side must
+supply a literal. The learned projection has the form
+
+```
+base = B(x, y)
+out  = T(base, C(k, l))
+```
+
+The search tries both base orders, every matched operation for the
+tail, and both orders for combining two parameters. With one literal
+the field is that literal. Five evaluations filter the candidates.
+A row requires an unsatisfiable counterexample query with both values
+and all applicable parameters symbolic. Rank by summed register
+latency and stable operation IDs. Reject a row if its dependency path
+is longer than the original. The emitter evaluates the parameter
+operation using the unsigned primitives checked by
+`tools/llvm_parameters.py`. No runtime multiplication or addition
+is emitted just to combine two compile-time literals.
+
+In each block, retain the last eight eligible results. Match the
+newest compatible pair first. Require identical ordered SSA inputs,
+identical proved base operation and two distinct signed-32-bit
+encodable fields. The two proofs may use independent literal bindings,
+so a pair can involve four distinct constants. Count work over the
+union of the old nodes. A producer used twice inside the pair saves
+its cost once. A producer with an outside use stays live and saves
+nothing. Require a strict reduction in work and instruction count.
+
+Insert the common computation at the first result and the tails at
+the original result positions. Both inputs already dominate that
+first position. Preserve loads, stores and other effects. Reset the
+window after each rewrite so an erased node cannot be matched again.
+Downstream allocation and encoding remain responsible for registers,
+spills and target immediates. The proofs cover the two modular value
+equations. The cost check uses register forms as estimates and cannot
+guarantee a speedup or smaller code.
+
+The source and result grammars, window and field bounds are explicit.
+The operations, operand orders, field functions and profitable sharing
+decisions are discovered. See [R97 measurements](../benchmarks/meaning/README.md#r97-shared-parameter-graphs).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

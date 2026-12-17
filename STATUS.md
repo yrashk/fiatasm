@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R97 shared parameter graphs](docs/LLVM.md#share-parameterized-results-across-consumers)
+(#150) pairs two i64 results with independent parameters on x86-64.
+Use `--no-observers` for the previous compiler behavior.
+See the [measurements](benchmarks/meaning/README.md#r97-shared-parameter-graphs).
+
 [R96 address graphs](docs/LLVM.md#discover-address-graphs)
 (#150) derives bounded producer wiring and tracks shared address uses
 on x86-64. Use `--no-graphs` for the R95 control. See the
