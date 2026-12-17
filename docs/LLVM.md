@@ -2831,7 +2831,7 @@ See [the eBPF results](../benchmarks/meaning/README.md#r100-fourth-target).
 
 R101 (#150) builds two binaries from `tools/llvm_leaf.cpp`. The
 Makefile supplies the library, ordered register pool, first argument
-index and return statement. RV64 also supplies its zero register.
+index and return statement. R101 and R102 also supplied the RV64 zero register.
 The generator reads the instruction size from the encoded return.
 The eBPF pool is r0 through r5 with arguments starting at r1. RV64
 uses x10 through x15 and starts arguments at x10, also the result.
@@ -2921,10 +2921,40 @@ overlap, unsupported field or byte mismatch stops generation.
 The generated functions take physical register numbers from the
 supplied pool. Constant bits may reflect that particular pool. The
 checks cover the enumerated domains only. Changing the ABI or
-extending a range requires regenerating the tables. Register order,
+extending a range requires regenerating the tables. R102 still takes register order,
 the zero register, return convention and candidate operand shapes
-remain inputs. No spill insertion or new CFG shapes are included.
+as inputs. No spill insertion or new CFG shapes are included.
 See [the R102 tests and timings](../benchmarks/meaning/README.md#r102-register-constraints-and-encoding-fields).
+
+## Derive leaf immediate ranges
+
+R103 (#150) removes the shared −16 through 31 cutoff. The eBPF
+emitter accepts signed 32-bit literals and RV64 accepts signed
+12-bit literals. Each direct arithmetic form must support the same
+range as its target's literal form.
+
+The generator renders punctuation and captures from the rule model.
+It assigns register roles in capture order and tries both zero and
+a variable for an untyped capture. If the library declares a zero
+register, it can replace the second register. This matters on RV64.
+The variable-length `li` rule has no fixed cost. The generator finds
+`addi` with a zero source and checks the identity in Z3.
+
+For the selected forms the generator follows an unchanged argument
+through a two-line wrapper to an encoding helper. It reads the signed
+`fits` guard and checks that the argument occupies the last bytes
+or the high field of a packed word. The meaning must use the argument
+directly or sign-extend it from the same width. At every register
+binding, Fiat supplies bytes for zero, individual bits, signed edges
+and combinations of bits. The inferred mask and shift must agree
+with the declared field. A mismatch stops generation.
+
+This check recognizes a restricted source layout. It does not prove
+arbitrary assembler implementations or enumerate all 2³² constants.
+Split immediate fields, alternative widths per operation and multiword
+materialization need separate checks. Branch reach, ABI inputs and
+the leaf control-flow limits stay unchanged. See the
+[R103 measurements](../benchmarks/meaning/README.md#r103-leaf-immediate-ranges).
 
 ## Regenerate and test
 

@@ -529,7 +529,7 @@ build/llvm-leaf: tools/llvm_leaf.cpp build/llvm_leaf.h
 	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
 build/leaf-rv64/llvm_leaf.h: $(LEAF_DEPS) lib/rv64.fi lib/gen/rv64-ext.fi
 	mkdir -p $(@D)
-	python3 tools/llvm_leaf.py rv64 'jalr x0, x1, 0' x10 x11 x12 x13 x14 x15 --zero x0 --arg 0 > $@.tmp && mv $@.tmp $@
+	python3 tools/llvm_leaf.py rv64 'jalr x0, x1, 0' x10 x11 x12 x13 x14 x15 --arg 0 > $@.tmp && mv $@.tmp $@
 build/llvm-leaf-rv64: tools/llvm_leaf.cpp build/leaf-rv64/llvm_leaf.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild/leaf-rv64 $< \
 	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Check leaf immediate fields against their helpers](docs/LLVM.md#derive-leaf-immediate-ranges) (#150). Exhaustive replay scales poorly to signed 32-bit literals. Require agreement between the guard, field, unbound meaning and sampled bytes. Revisit the source recognizer when the model exposes structured encoding bodies.
+
 - 2026-12-17. [Factor leaf encodings within checked bounds](docs/LLVM.md#discover-register-constraints-and-encoding-fields) (#150). Generate register placements from the bound dependencies and costs. Replace byte arrays only after replaying the learned fields over every supported tuple. A wider range needs fresh checks because unobserved register and displacement bits can be constant within one grid.
 
 - 2026-12-17. [Generate finite leaf tables](docs/LLVM.md#generated-memory-and-branch-forms) (#150). Enumerate literal and jump bindings so each encoding comes from Fiat. Supply the ABI and tie three-address destinations to an input. Revisit these limits when register pressure or table size warrants a more general allocator or encoder.

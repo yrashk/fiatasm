@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R103 leaf immediate ranges](docs/LLVM.md#derive-leaf-immediate-ranges)
+(#150) derives operand spellings, the zero register and signed immediate
+widths from the libraries. The [leaf tests](benchmarks/meaning/README.md#r103-leaf-immediate-ranges)
+cover all selected direct forms on eBPF and RV64.
+
 [R102 register constraints and encoding fields](docs/LLVM.md#discover-register-constraints-and-encoding-fields)
 (#150) derives operand ties, input reuse plans and masked encoders
 for eBPF and RV64. The [measurements](benchmarks/meaning/README.md#r102-register-constraints-and-encoding-fields)

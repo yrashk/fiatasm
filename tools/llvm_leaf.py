@@ -2,7 +2,9 @@
 
 import argparse
 import itertools
+import re
 import sys
+from pathlib import Path
 
 import z3
 
@@ -24,9 +26,96 @@ def effect(lib, stmt, dst, src, size, left):
     return dag.term(st.term(st.get("reg", dst)), (left, src) if left != src else (left,))
 
 
-# Every literal and branch distance is encoded offline. The online emitter
-# never extrapolates operand bits or assumes where an ISA puts its PC.
-LOW, HIGH, REACH = -16, 31, 16
+REACH = 16
+
+
+def templates(rule, zeros):
+    """Render the model's literal tokens. Assign register roles in capture order."""
+    caps = [p[2] for p in rule.pat if p[0] == "cap"]
+    n = caps.count("reg")
+    if not 1 <= n <= 3 or caps.count(None) > 1 or set(caps) - {"reg", None}:
+        return
+    if n == 3 and None in caps:
+        return
+    for value in (["{k}", "0"] if None in caps else [None]):
+        roles = iter(["{d}", "{a}", "{s}"] if n == 3 else ["{d}", "{s}"])
+        tokens = []
+        for item in rule.pat:
+            if item[0] == "cap":
+                tokens.append(next(roles) if item[2] else value)
+            elif item[0] == "lit" and item[1][0] in ("w", "o"):
+                tokens.append(item[1][1])
+            else:
+                return
+        text = " ".join(tokens).replace(" ,", ",").replace("[ ", "[").replace(" ]", "]")
+        yield text
+        if n == 2 and value == "{k}" and "[" not in text:
+            for zero in zeros:
+                yield text.replace("{s}", zero)
+
+
+def domain(rule, size, op=None):
+    """Recognize a signed parameter passed unchanged to a final field.
+
+    Accept only simple two-line wrappers with an unconditional helper call.
+    """
+    lines = [" ".join(s.split()) for s in Path(rule.file).read_text().splitlines()]
+    start = int(rule.where.rsplit(":", 1)[1])
+    caps = [p[1] for p in rule.pat if p[0] == "cap"]
+    k = caps[-1]
+    check, call, end = lines[start:start+3]
+    if end != "end":
+        raise ValueError(call)
+    # Only accept an empty untyped class check.
+    check_name, arg = check.split()
+    if arg != k or not any(s.startswith("rule " + check_name + " ") and len(s.split()) == 3
+                           and ":" not in s and lines[i+1] == "end" for i, s in enumerate(lines)):
+        raise ValueError(check)
+    name, args = call.split(" ", 1)
+    args = args.split(", ")
+    i, = [j for j, s in enumerate(lines) if s.startswith("rule " + name + " ")]
+    params = lines[i].split(" ", 2)[2].split(", ")
+    if (len(params) != len(args) or args[-1] != k or
+            any(v not in caps[:-1] and not re.fullmatch(r"0x[0-9A-Fa-f]+|[0-9]+", v)
+                for v in args[:-1])):
+        raise ValueError(call)
+    imm = params[-1]
+    body = lines[i+1:lines.index("end", i+1)]
+    guards = body[0].removeprefix("assert ").split(" & ")
+    width, = [int(m[1]) for g in guards if (m := re.fullmatch(r"fits\((\d+), " + imm + r"\)", g))]
+    if not 2 <= width <= min(32, size * 8):
+        raise ValueError(call)
+    # Other arguments are constant for each register tuple. Exclude
+    # control flow and any other use of the immediate.
+    raw = body[-1] == f"emit {width//8}, {imm}" and width % 8 == 0
+    prefix = body[1:-1] if raw else body[1:-2]
+    if (not body[0].startswith("assert ") or body[0].count(imm) != 1 or
+            any(imm in s or not s.startswith(("emit ", "pack.start ", "pack.set ", "pack.emit"))
+                for s in prefix)):
+        raise ValueError(call)
+    if not raw:
+        field = prefix[0].removeprefix("pack.start ")
+        bit = body[-2].split(",")[0].removeprefix("pack.set ")
+        j, = [j for j, s in enumerate(lines) if s.startswith("bitfield " + field + " ")]
+        bits = lines[j+1:lines.index("bitfield.end", j+1)]
+        mask = f"0x{(1 << width) - 1:X}"
+        if (bits[-1] != f"bits {bit} :: {width}" or
+                sum(int(s.split()[-1]) for s in bits) != size*8 or
+                body[-2:] != [f"pack.set {bit}, {imm} & {mask}", "pack.emit"]):
+            raise ValueError(call)
+    # The unbound meaning must be the same expression for every k.
+    rhs = ("v", k)
+    want = rule.meaning.body
+    for value in (rhs, ("call", "sext", [("k", width), rhs])):
+        expr = value if op is None else ("bin", op, ("v", caps[-2]), value)
+        if want == [("set", caps[0], expr)]:
+            return width
+    raise ValueError(rule.where)
+
+
+def samples(width):
+    sign = 1 << (width - 1)
+    return sorted({-sign, -sign+1, -1, 0, 1, sign-1, *(1 << i for i in range(width-1))})
 
 
 def reg(n):
@@ -119,7 +208,7 @@ def fields(rows):
     return fixed, parts
 
 
-def generate(arch, regs, ret, arg, zero):
+def generate(arch, regs, ret, arg):
     lib = dag.means.Lib(f"lib/{arch}.fi")
     source = dag.means.Lib("lib/llvm.fi")
     targets = {"copy": (z3.BoolVal(True), dag.Y)}
@@ -149,27 +238,21 @@ def generate(arch, regs, ret, arg, zero):
     def bound(stmt):
         return lib.bind(*lib.find(stmt))
 
+    indices = re.findall(r"^state reg\[\d+\] zero (\d+)$",
+                         Path(f"lib/{arch}.fi").read_text(), re.M)
+    zeros = [r for r, (cls, i) in lib.regs.items() if cls == "reg" and str(i) in indices]
+    if set(zeros).intersection(regs):
+        raise ValueError("zero register in writable ABI")
+    rules = {}
+
     def candidates():
         for rule in lib.rules:
             if not rule.meaning:
                 continue
-            shape = [p[2] for p in rule.pat if p[0] == "cap"]
-            if shape == ["reg", "reg"]:
-                args = ["{d}, {s}"]
-            elif shape == ["reg"] * 3:
-                args = ["{d}, {a}, {s}"]
-            elif shape == ["reg", None]:
-                args = ["{d}, {k}"]
-            elif shape == ["reg", None, "reg"]:
-                args = ["[{d} + 0], {s}"]
-            elif shape == ["reg", "reg", None]:
-                args = ["{d}, {s}, 0", "{d}, {s}, {k}", "{d}, [{s} + 0]"]
-                if zero:
-                    args.append("{d}, " + zero + ", {k}")
-            else:
-                continue
-            for operands in args:
-                pattern = rule.head + " " + operands
+            for pattern in templates(rule, zeros):
+                if "[" in pattern and "{k}" in pattern:
+                    continue
+                rules[pattern] = rule
                 stmt = pattern.format(d=regs[0], s=regs[1], a=regs[2], k=size*2)
                 match = lib.find(stmt)
                 if not match or match[0] != rule.meaning:
@@ -221,7 +304,7 @@ def generate(arch, regs, ret, arg, zero):
                             independent.add(pattern)
                 break
 
-    def emit(lines, keys):
+    def emit(lines, keys, width=None):
         nonlocal checked
         raw = encode(arch, lines)
         rows = []
@@ -230,6 +313,11 @@ def generate(arch, regs, ret, arg, zero):
                 raise ValueError(line)
             rows.append((key, int.from_bytes(raw[line], "little")))
         fixed, parts = fields(rows)
+        if width:
+            # The derived field must copy exactly the signed low bits.
+            mask = ((1 << width) - 1) << (8*size - width)
+            if [p for p in parts if p[0] == 3] != [(3, 0, 8*size-width, mask)]:
+                raise ValueError("parameter differs from declared final field")
         checked += len(rows)
         print("    [](unsigned d, unsigned a, unsigned b, uint64_t k) -> Word {")
         print(f"      uint64_t w = {fixed:#x}ULL;")
@@ -246,20 +334,37 @@ def generate(arch, regs, ret, arg, zero):
     print(f"constexpr unsigned homes = {len(regs)}, argBase = {arg};")
     print(f"using Word = std::array<uint8_t, {size}>;")
     print("constexpr Word finish = {" + ",".join(map(str, end)) + "};")
-    print(f"constexpr int low = {LOW}, high = {HIGH}, reach = {REACH};")
+    literal_rule = rules[selected["literal"][1]]
+    expr = literal_rule.meaning.body[0][-1]
+    op = None
+    if expr[0] == "bin":
+        # The second register was specialized to the declared zero.
+        # Prove this specialization is the identity for arbitrary k.
+        op = expr[1]
+        d, src = numbers[:2]
+        lifted = [("wreg", *reg(d), ("bin", op, ("k", 0), ("reg", *reg(src))))]
+        (path,) = dag.means.Smt(lib).run(lifted, 0, size)
+        guard, st, pc, trap = path
+        if (guard or trap or st.undef_when or pc != size or
+                not prove(dag.term(st.term(st.get("reg", d)), (src,)) != dag.X)):
+            raise ValueError("invalid zero specialization")
+    width = domain(literal_rule, size, op)
+    limit = 1 << (width-1)
+    print(f"constexpr int64_t low = {-limit}, high = {limit-1};")
+    print(f"constexpr int reach = {REACH};")
     print("constexpr uint64_t phys[] = {" + ",".join(map(str, numbers)) + "};")
     print("using Encode = Word (*)(unsigned, unsigned, unsigned, uint64_t);")
     print("constexpr Word word(uint64_t w) { Word bytes{}; for (auto &b : bytes) { b = w; w >>= 8; } return bytes; }")
     print("constexpr Encode literal =")
     lines, keys = [], []
-    for k in range(LOW, HIGH+1):
+    for k in samples(width):
         for d in regs:
             line = selected["literal"][1].format(d=d, k=k)
             if bound(line) != [("wreg", *reg(lib.regs[d][1]), ("k", k % (1 << 64)))]:
                 raise ValueError(line)
             lines.append(line)
             keys.append((lib.regs[d][1], 0, 0, k))
-    emit(lines, keys)
+    emit(lines, keys, width)
     print(";")
     print("constexpr struct Form { const char *name; bool swap; uint8_t plan[4]; Encode code; } forms[] = {")
     if not {"copy", "load", "store"} <= selected.keys():
@@ -330,10 +435,12 @@ def generate(arch, regs, ret, arg, zero):
             if name not in direct or rank < direct[name][0]:
                 direct[name] = rank, pattern, expr[1], left == d
     for name, (_, pattern, op, tied) in sorted(direct.items()):
+        if domain(rules[pattern], size, op) != width:
+            raise ValueError(pattern)
         plan = placements(tied, False, True, direct[name][0][0], move)
         print(f'  {{"{name}", {plan}, // {pattern}')
         lines, keys = [], []
-        for k in range(LOW, HIGH+1):
+        for k in samples(width):
             for d in regs:
                 for a in [d] if tied else regs:
                     line = pattern.format(d=d, s=a, k=k)
@@ -343,7 +450,7 @@ def generate(arch, regs, ret, arg, zero):
                         raise ValueError(line)
                     lines.append(line)
                     keys.append((dst, 0 if tied else left, 0, k))
-        emit(lines, keys)
+        emit(lines, keys, width)
         print("},")
     print("};")
     print("constexpr struct Jump { const char *name; Encode code; } jumps[] = {")
@@ -385,6 +492,5 @@ if __name__ == "__main__":
     parser.add_argument("ret")
     parser.add_argument("registers", nargs="+", help="volatile registers, result first")
     parser.add_argument("--arg", type=int, choices=(0, 1), default=1)
-    parser.add_argument("--zero")
     args = parser.parse_args()
-    generate(args.arch, args.registers, args.ret, args.arg, args.zero)
+    generate(args.arch, args.registers, args.ret, args.arg)

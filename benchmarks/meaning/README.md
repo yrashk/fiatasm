@@ -6743,3 +6743,47 @@ Output remained 72 and 40 bytes respectively. This measures compiler
 time on one leaf. It says nothing about application runtime. Offline
 generation still visits the full grid, including additional RV64
 destinations, so smaller generated code does not imply faster builds.
+
+## R103 leaf immediate ranges
+
+R102 tried 48 constants per form. R103 reads the [guard, meaning
+and field](../../docs/LLVM.md#derive-leaf-immediate-ranges) before
+running any workload. The ABI still supplies the register pool, result,
+argument order and return statement. No target-specific operand
+spelling or zero-register option remains in the generator invocation.
+
+| Measure | eBPF | RV64IM |
+|---|---:|---:|
+| Signed immediate width | 32 | 12 |
+| Values per literal or direct form | 4,294,967,296 | 4,096 |
+| Direct forms plus literal | 6 + 1 | 4 + 1 |
+| Total bindings replayed, including register and branch forms | 6,264 | 9,852 |
+| Complete leaves matching Fiat assembly | 49 | 35 |
+| Out-of-range leaves rejected without bytes | 14 | 10 |
+
+The generator uses bit probes and sign boundaries for immediate
+fields. It still tries every register tuple and supported branch
+distance. The generated encoder expressions and placement plans
+matched R102 exactly. Only the bounds declarations changed.
+The test mutates the helper guard, packed mask and forwarded
+argument separately. All three mutations stopped range discovery.
+The saved R102 eBPF compiler rejected the new minimum literal.
+
+Run `make llvm-leaf-check` with LLVM tools on PATH. Save both R102
+binaries in one directory before rebuilding. Run
+`taskset -c 1 python3 benchmarks/meaning/leaf_compare.py path/to/r102`
+three times. Each trial alternates 11 pairs after warmup. One sample
+lowers the C conditional store 100,000 times from verified IR to
+checked bytes. This excludes generation, parsing and verification.
+
+| Trial | eBPF ns, R102 → R103 | Paired ratio | RV64 ns, R102 → R103 | Paired ratio |
+|---|---:|---:|---:|---:|
+| 1 | 606 → 610 | 0.992 | 600 → 622 | 1.019 |
+| 2 | 588 → 578 | 0.988 | 600 → 601 | 0.970 |
+| 3 | 597 → 577 | 1.002 | 604 → 625 | 1.021 |
+
+The paired ratios are medians of individual R103/R102 pairs.
+Both targets stayed within 3% on this example and emitted the same
+72 and 40 bytes. Timings used LLVM 23. The execution and byte
+comparison suite passed with LLVM 18 and 23. We measured no
+application runtime in this round.

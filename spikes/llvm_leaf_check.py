@@ -218,7 +218,7 @@ def paths(root):
     assert len(code) == 24
     assert len(sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])) == 8
     for body in ("load volatile i64, ptr %p, align 8", "load i64, ptr %p, align 1",
-                 "add i64 %y, -17", "add i64 %y, 32"):
+                 "add i64 %y, -2147483649", "add i64 %y, 2147483648"):
         compile_leaf(root, f"define i64 @bad(ptr %p,i64 %y) {{ %r = {body} ret i64 %r }}", False)
         bad = sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True)
         assert bad.returncode and not bad.stdout
@@ -226,7 +226,61 @@ def paths(root):
     print("8192 memory and branch checks each on eBPF and RV64")
 
 
+def immediates(root):
+    """Compare complete leaves with independent Fiat assembly, including sign edges."""
+    from function_folds import encode
+
+    from copy import copy
+    from llvm_leaf import dag, domain
+
+    lib = dag.means.Lib("lib/rv64.fi")
+    rule = copy(lib.find("addi x10, x11, 1")[0].rule)
+    assert domain(rule, 4, "+") == 12
+    source = Path(rule.file).read_text()
+    rule.file = root / "bad.fi"
+    for old, new in (("fits(12, imm)", "fits(11, imm)"),
+                     ("imm & 0xFFF", "imm & 0x7FF"),
+                     ("rv.i 0, 0x13, d, s, v", "rv.i 0, 0x13, d, s, v + 1")):
+        rule.file.write_text(source.replace(old, new))
+        try:
+            domain(rule, 4, "+")
+        except ValueError:
+            continue
+        raise AssertionError(new)
+
+    bc = root / "imm.bc"
+    for arch, compiler, width in (("ebpf", "build/llvm-leaf", 32),
+                                  ("rv64", "build/llvm-leaf-rv64", 12)):
+        limit = 1 << (width-1)
+        cases = []
+        ops = ["literal", "add", "and", "or", "xor"]
+        if arch == "ebpf":
+            ops.extend(["sub", "mul"])
+        for k in (-limit-1, -limit, -limit+1, -limit//3, -17, 32, limit//3, limit-1, limit):
+            for op in ops:
+                body = f"ret i64 {k}" if op == "literal" else f"%r = {op} i64 %x, {k} ret i64 %r"
+                ir = f"define i64 @f(i64 %x) {{ {body} }}"
+                sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
+                result = sp.run([compiler, bc], capture_output=True)
+                if not -limit <= k < limit:
+                    assert result.returncode and not result.stdout
+                    continue
+                result.check_returncode()
+                if arch == "ebpf":
+                    lines = ([f"mov r0, {k}"] if op == "literal" else
+                             [f"{op} r1, {k}", "mov r0, r1"]) + ["exit"]
+                else:
+                    lines = [f"li x10, {k}" if op == "literal" else f"{op}i x10, x10, {k}",
+                             "jalr x0, x1, 0"]
+                cases.append((lines, result.stdout))
+        raw = encode(arch, [s for lines, _ in cases for s in lines])
+        for lines, code in cases:
+            assert code == b"".join(raw[s] for s in lines), (lines, code.hex())
+        print(arch, len(cases), "immediate leaves matched Fiat,", 2*len(ops), "overflow rejections")
+
+
 def main(root):
+    immediates(root)
     field_check()
     paths(root)
     rng = random.Random(100)
@@ -257,7 +311,7 @@ def main(root):
             a = i % 64 if j >= 6 else rng.getrandbits(64)
             b = [0, MASK, 1 << 63][i] if i < 3 else rng.getrandbits(64)
             assert execute(code, a, b) == f(a, b)
-    for body in ("add i64 %a, 32", "udiv i64 %a, %b"):
+    for body in ("add i64 %a, 2147483648", "udiv i64 %a, %b"):
         compile_leaf(root, f"define i64 @bad(i64 %a,i64 %b) {{ %r = {body} ret i64 %r }}", False)
     # Two still-live inputs need a copy when all six homes are occupied.
     compile_leaf(root, """define i64 @pressure(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
