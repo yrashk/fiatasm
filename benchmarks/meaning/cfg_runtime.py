@@ -1,6 +1,7 @@
 """Link and time R99 demand.py batches against Clang on identical x86-64 bitcode."""
 
 import argparse
+from itertools import permutations
 from pathlib import Path
 import random
 from statistics import median
@@ -38,11 +39,17 @@ def link(root, source, sqlite, zstd):
                            check=True)
 
 
-def measure(name, run):
+def measure(name, run, cycles=0):
     samples = {k: [] for k in ("0", "1", "clang")}
     expected = run("clang")
-    for i in range(22):
-        for label in list(samples)[::(-1)**i]:
+    # The historical alternating order always places the candidate second.
+    # For longer runs balance all positions and all adjacent pairs.
+    if cycles:
+        orders = [tuple(samples), *list(permutations(samples)) * cycles]
+    else:
+        orders = [list(samples)[::(-1)**i] for i in range(22)]
+    for i, order in enumerate(orders):
+        for label in order:
             start = perf_counter_ns()
             result = run(label)
             elapsed = (perf_counter_ns() - start) / 1e6
@@ -51,6 +58,14 @@ def measure(name, run):
             if i:
                 samples[label].append(elapsed)
     print(name, "ms", {k: round(median(v), 3) for k, v in samples.items()})
+    if cycles:
+        for a, b in (("0", "clang"), ("1", "clang"), ("1", "0")):
+            ratios = sorted(x/y for x, y in zip(samples[a], samples[b]))
+            q = len(ratios) // 4
+            print(a, "/", b, "paired median, quartiles, wins",
+                  round(median(ratios), 4), round(ratios[q], 4),
+                  round(ratios[-1-q], 4), sum(r < 1 for r in ratios), "/", len(ratios))
+        return
     for label in ("0", "clang"):
         ratios = sorted(a/b for a, b in zip(samples["1"], samples[label]))
         print("1 /", label, "median and middle 11", *(round(ratios[i], 4) for i in (10, 5, 15)))
@@ -61,7 +76,11 @@ if __name__ == "__main__":
     for arg in ("root", "source", "sqlite", "zstd"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--reuse", action="store_true")
+    parser.add_argument("--cycles", type=int, default=0,
+                        help="repeat all six run orders this many times")
     opts = parser.parse_args()
+    if opts.cycles < 0:
+        parser.error("--cycles must be nonnegative")
     root = opts.root.resolve()
     if not opts.reuse:
         link(root, opts.source, opts.sqlite, opts.zstd)
@@ -75,9 +94,9 @@ if __name__ == "__main__":
             raise ValueError("decoder mismatch")
         return data
 
-    measure("sqlite", lambda k: sp.check_output([root/(k + "sqlite"), "10"], timeout=30))
+    measure("sqlite", lambda k: sp.check_output([root/(k + "sqlite"), "10"], timeout=30), opts.cycles)
     with TemporaryDirectory(dir=root) as tmp:
         src = Path(tmp) / "input"
         src.write_bytes(raw)
         frame = Path(tmp) / "input.zst"
-        measure("zstd", roundtrip)
+        measure("zstd", roundtrip, opts.cycles)

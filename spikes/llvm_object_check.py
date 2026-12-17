@@ -3111,6 +3111,50 @@ def predicate_check(cc, header, root):
     print(f"x86_64 {len(rows)} predicate covers, {count} functions matched Clang")
 
 
+def sysv_check(cc, runner, header, root):
+    # Read later incoming registers first, then permute outgoing registers.
+    # The first argument stays live across the call. The helper is compiled
+    # independently so matching mistakes at two boundaries cannot cancel.
+    ir = [header, "declare i64 @mix6(i64,i64,i64,i64,i64,i64)"]
+    driver = [TYPES, '#include "linux.h"', """
+    U mix6(U a,U b,U c,U d,U e,U f) {
+        return a+3*b+5*c+7*d+11*e+13*f;
+    }
+    int main(void) {
+      for (U x=0; x<256; ++x) {
+        U a=random64(), b=random64(), c=random64(), d=random64(), e=random64();
+    """]
+    for i, (pred, op) in enumerate(zip("eq ne ugt uge ult ule sgt sge slt sle".split(),
+                                       ("==", "!=", ">", ">=", "<", "<=", ">", ">=", "<", "<="))):
+        names = "xedcba"
+        order = names[i % 6:] + names[:i % 6]
+        actual = ", ".join("i64 %" + n for n in order)
+        first, second = ("0", "%r") if i % 2 else ("%r", "0")
+        ir.append(f"""define i64 @perm{i}(i64 %a,i64 %b,i64 %c,i64 %d,i64 %e,i64 %x) {{
+          %r = call i64 @mix6({actual})
+          %v = trunc i64 %x to i8
+          %p = icmp {pred} i8 %v, -7
+          %s = select i1 %p, i64 {first}, i64 {second}
+          %out = xor i64 %s, %a
+          ret i64 %out
+        }}""")
+        cast = "signed char" if i >= 6 else "unsigned char"
+        driver.append(f"""extern U perm{i}(U,U,U,U,U,U);
+        U r{i}=mix6({','.join(order)});
+        if (perm{i}(a,b,c,d,e,x) !=
+            (a ^ ((({cast})x {op} ({cast})249) != {i % 2} ? r{i} : 0))) return {i+1};""")
+    driver.append("} return 0; }")
+    sp.run(["llvm-as", "-o", root/"sysv.bc"], input="\n".join(ir), text=True, check=True)
+    report = sp.run(["build/llvm-object", "tools/llvm_covers.json", root/"sysv.bc",
+                     root/"sysv.o"], check=True, capture_output=True, text=True)
+    assert " 10 flag selects, 10 split calls," in report.stderr, report.stderr
+    sp.run([*cc, "-O2", "-Ibenchmarks/meaning", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"sysv.o",
+                   "-o", root/"test"])
+    sp.check_call([*runner, root/"test"], timeout=30)
+
+
 def stride_check(cc, runner, header, root):
     # Include every table slot, the first fallback beyond it, wrapping
     # products and a signed narrow index. The reference uses unsigned C.
@@ -3799,6 +3843,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
+        sysv_check(cc, runner, header, root)
         carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
         flexible_check(cc, header, root)

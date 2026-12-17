@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Allocate across scalar calls](docs/LLVM.md#allocate-across-scalar-calls) (#150). Keep caller clobbers between argument reads and result writes. Forward comparison flags into adjacent selects. Retain the existing register ranking and layout after the broader alternatives increased vector spills or slowed SQLite. Revisit when longer native runs show a gain across workloads.
+
 - 2026-12-17. [Select indexed address plans](docs/LLVM.md#select-indexed-address-plans) (#150). Prove fixed-stride register sequences offline. Split a constant field from a shared address only when every use can encode it at the original access width. Keep the allocator's existing home for the variable component. Revisit the limited instruction families if a broader grammar yields cheaper products without extra scratch registers.
 
 - 2026-12-17. [Fuse constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses) (#150). Use the source layout to compute byte offsets, check the target field before emission and keep the base register live until the memory access. Each of the current binary operations can transmit either input, so two such instructions cannot cover a four-input tree. Revisit the bound for targets with wider operations or a different cost objective.

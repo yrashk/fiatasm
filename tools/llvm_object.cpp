@@ -2217,6 +2217,14 @@ struct Emitter : Native {
     auto *user = cast<Instruction>(*i->user_begin());
     if (auto *sel = dyn_cast<SelectInst>(i))
       return decision(sel) != nullptr;
+    // Delay only adjacent, single-use predicates. The select emits the
+    // comparison and consumes its flags before any other IR operation.
+    if (x && isa<ICmpInst>(i) && isa<SelectInst>(user) &&
+        user->getOperand(0) == i && i->getNextNode() == user &&
+        user->getType()->isIntegerTy() && !user->getType()->isIntegerTy(1)) {
+      auto safe = [](V v) { return isa<ConstantInt>(v) || !isa<Constant>(v); };
+      return safe(user->getOperand(1)) && safe(user->getOperand(2));
+    }
     if (isa<ICmpInst>(i) && isa<SelectInst>(user) && fold(user))
       return true;
     if (!isa<ICmpInst>(i))
@@ -2225,8 +2233,14 @@ struct Emitter : Native {
            "br";
   }
   unsigned literalLoads = 0, literalSpills = 0;
-  // SETcc writes only AL. Zero-extend straight into the allocated home.
+  unsigned flagSelects = 0, splitCalls = 0;
+  int selectCC = -1;
   void predicateResult(int cc, int result) {
+    if (result < 0) {
+      selectCC = cc;
+      return;
+    }
+    // SETcc writes only AL. Zero-extend straight into the allocated home.
     byte(15);
     byte(0x90 | cc);
     byte(0xc0);
@@ -2364,8 +2378,10 @@ struct Emitter : Native {
     }
     // Compare i32 in its own width, including signed predicates. The low
     // word of a little-endian spill is the same operand as a register.
+    bool narrow = x && l->getType()->isIntegerTy(8) &&
+                  isa_and_nonnull<ConstantInt>(b) && !lm && !rm;
     bool word32 = x && l->getType()->isIntegerTy(32);
-    bool signedRead = p >= 6 && !word32;
+    bool signedRead = p >= 6 && !word32 && !narrow;
     int disp = -1;
     bool lhs = false;
     if (x && !signedRead && !lm && !rm && b && !isa<Constant>(b)) {
@@ -2386,8 +2402,9 @@ struct Emitter : Native {
     int64_t n = lit ? (p >= 6 || word32 ? lit->getSExtValue()
                                         : lit->getZExtValue())
                     : 0;
-    bool immediate = lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
-                             (r && n == 0));
+    bool immediate = (x && isa_and_nonnull<ConstantPointerNull>(b)) ||
+                     (lit && ((x && isInt<32>(n)) || (a && n >= 0 && n < 4096) ||
+                              (r && n == 0)));
     int v = b && !immediate && !lm && !rm && (disp < 0 || lhs)
                 ? read(b, args[1], signedRead)
                 : 0;
@@ -2421,6 +2438,11 @@ struct Emitter : Native {
         byte(lhs ? 0x39 : 0x3b);
         mem(reg, sp, disp);
         ++spillOps;
+      } else if (narrow) {
+        rex(0, u, false, (u & 7) >= 4);
+        byte(0x80);
+        mod(7, u);
+        byte(n);
       } else if (x && immediate && !n) {
         // TEST clears CF and OF just as CMP against zero does.
         rex(u, u, !word32);
@@ -3267,6 +3289,44 @@ struct Emitter : Native {
         out = dest(&i, ret);
       compare(ci->getPredicate(), v(0), v(1), -1, out);
     } else if (isa<SelectInst>(i)) {
+      if (x) {
+        out = dest(&i, ret);
+        int yes = dest(v(1), -1), cc = 5; // NE for an independent i1.
+        if (auto *cmp = dyn_cast<ICmpInst>(v(0)); cmp && fold(cmp)) {
+          selectCC = -1;
+          compare(cmp->getPredicate(), cmp->getOperand(0), cmp->getOperand(1), -1, -1);
+          require(selectCC >= 0, "missing select condition");
+          cc = selectCC;
+          // Register copies, spill loads and integer MOVs preserve flags.
+          // imm(0) normally uses SUB, which would destroy the predicate.
+          auto materialize = [&](V value, int d) {
+            if (auto *c = dyn_cast<ConstantInt>(value); c && c->isZero()) {
+              rex(0, d, false);
+              byte(0xb8 + (d & 7));
+              word(0);
+            } else
+              get(value, d);
+          };
+          if (yes < 0) {
+            yes = args[1];
+            materialize(v(1), yes);
+          }
+          materialize(v(2), out);
+          ++flagSelects;
+        } else {
+          int pred = read(v(0), args[0]);
+          yes = read(v(1), args[1]);
+          get(v(2), out);
+          rex(pred, pred, false);
+          byte(0x85);
+          mod(pred, pred);
+        }
+        rex(out, yes);
+        byte(15);
+        byte(0x40 | cc);
+        mod(out, yes);
+        return home(&i, out, true);
+      }
       unsigned yes = fresh(), end = fresh();
       condition(v(0), yes);
       out = dest(&i, ret);
@@ -3686,7 +3746,23 @@ struct Emitter : Native {
         // Unsigned saturating subtract expands into scalar GPR recipes.
         if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
           leaf = false;
-        if (barrier || (!x && signedDiv))
+        // Scalar SysV calls read arguments in order. At the read point,
+        // reserve earlier argument destinations that could overwrite a
+        // later input. RDI and RSI are permanently outside the palette.
+        // Keep a separate full clobber point before writing the result.
+        bool split = x && barrier && call->getCalledFunction() &&
+                     !call->getCalledFunction()->isIntrinsic() &&
+                     call->arg_size() <= args.size();
+        for (unsigned j = 0; split && j < call->arg_size(); ++j) {
+          Type *t = call->getArgOperand(j)->getType();
+          split = (t->isIntegerTy() || t->isPointerTy()) && !call->getParamByValType(j);
+        }
+        if (split) {
+          ++splitCalls;
+          for (unsigned j = 2; j + 1 < call->arg_size(); ++j)
+            fixed.push_back({point, args[j]});
+          barriers.push_back(next++);
+        } else if (barrier || (!x && signedDiv))
           barriers.push_back(point);
         if (x) {
           // Non-folded GEPs may need both scratch registers.
@@ -3712,7 +3788,7 @@ struct Emitter : Native {
             aliases[&i] = nullptr;
             continue;
           }
-          if (lateWrite(i))
+          if (split || lateWrite(i))
             point = next++;
           ranges.push_back({&i, {{point, point}}});
         }
@@ -3917,11 +3993,34 @@ struct Emitter : Native {
       ranking.clear();
     }
 #endif
+    // Incoming scalar arguments can stay in caller-saved registers.
+    // Protect unread ABI sources below, even if coloring visits them
+    // in a different order from the prologue.
+    bool scalarEntry = x && !f.isVarArg() && f.arg_size() <= args.size() &&
+                       llvm::all_of(f.args(), [](auto &arg) {
+                         return !arg.hasByValAttr() && (arg.getType()->isIntegerTy() ||
+                                                       arg.getType()->isPointerTy());
+                       });
+    if (scalarEntry)
+      occupied[0] = 0;
     for (auto *range : ranking) {
       auto &iv = *range;
       if (slot.contains(iv.val))
         continue;
-      unsigned available = all;
+      unsigned available = all, entry = 0;
+      if (scalarEntry && isa<Argument>(iv.val)) {
+        unsigned k = cast<Argument>(iv.val)->getArgNo();
+        for (unsigned j = k; j < f.arg_size(); ++j) {
+          auto it = llvm::find(saved, args[j]);
+          if (it == saved.end())
+            continue;
+          unsigned bit = 1u << (it - saved.begin());
+          if (j == k)
+            entry = bit;
+          else
+            available &= ~bit;
+        }
+      }
       for (auto seg : iv.live) {
         for (int k = seg.start; k <= seg.end && available; k++)
           available &= ~occupied[k];
@@ -3987,6 +4086,8 @@ struct Emitter : Native {
           prefer(p, x ? edgeHeat.lookup({p->getIncomingBlock(use), p->getParent()}) : 0);
       if (available & backedge)
         available &= backedge;
+      if (available & entry)
+        available &= entry;
       if (available & affinity)
         available &= affinity;
       // Resolve competing join preferences only within legal colors.
@@ -4414,10 +4515,10 @@ struct Emitter : Native {
     // If the loop header spilled, keep its single-use latch phi in
     // the same home. Parallel copies then skip unchanged inputs.
     SmallVector<std::pair<V, V>, 8> forwarded;
-    if (!heat.empty())
+    if (!heat.empty() || x)
       for (auto *iv : spills) {
         auto *p = dyn_cast<PHINode>(iv->val);
-        if (!p || heat.lookup(p->getParent()) <= 1)
+        if (!p || (!heat.empty() && heat.lookup(p->getParent()) <= 1))
           continue;
         auto *sw = dyn_cast<SwitchInst>(p->getParent()->getTerminator());
         if (!sw || sw->getNumCases() < 8)
@@ -6188,6 +6289,7 @@ int main(int argc, char **argv) try {
         << " invariant loads, " << e.memoryTests << " memory compares, "
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
+        << e.flagSelects << " flag selects, " << e.splitCalls << " split calls, "
         << e.alignedLoops << " aligned loops, " << e.padBytes << " padding bytes, "
         << e.padInsns << " padding instructions, " << e.choices << " layout choices, "
         << e.criticalChoices << " dependent choices, " << e.directChoices << " compact choices, "

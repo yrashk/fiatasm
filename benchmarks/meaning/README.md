@@ -7475,3 +7475,85 @@ The object suite executes 513 strides with 32 random 64-bit base and
 index pairs each per target. It also checks a signed narrow index, a
 shared field used by a load and store, and an escaping pointer that
 must retain its full displacement.
+
+## R113 Native runtime
+
+SQLite still takes 26% longer than Clang on this workload. R113
+recovered about 3.5% of R112's elapsed time. The codec comparisons
+show little movement.
+
+We sampled native x86-64 execution with a profiling timer. The SQLite
+interpreter accounted for 182 of 742 samples on R112 and 137 of 575 on
+Clang. This coarse sample motivated work across functions. We used
+SQLite to screen alternatives, then checked the codecs. This round
+tests structural compiler changes. It adds no new SMT proofs.
+
+The [call and select changes](../../docs/LLVM.md#allocate-across-scalar-calls)
+apply across the module. SQLite used 8,616 split calls, 403 comparisons
+feeding flags directly to conditional moves and four shared dispatch
+homes. Null comparisons can use TEST and i8 literals can use byte CMP.
+No function name or training profile enters these decisions.
+
+Forcing trace layout without profile data took 1.056 times the
+baseline in a nine-trial screen. Giving every range the same length
+penalty cap as a loop phi raised vector spill placements from 16 to 22
+in the object suite. We dropped both changes. The first five LZ4 trials
+suggested a 17.9% slowdown. Separate compression and decompression
+tests and a longer run did not reproduce that magnitude.
+
+### Native x86-64 measurements
+
+Intel Xeon Platinum 8573C, shared VM, pinned core, Clang 23 -O2.
+Each cycle runs every permutation of the three executables once.
+Each column takes the median of within-trial ratios independently.
+Wins count trials where R113 took less time than R112.
+
+| Workload | R112 / Clang | R113 / Clang | R113 / R112 | Wins |
+|---|---:|---:|---:|---:|
+| SQLite 3.46.1 | 1.3091 | 1.2619 | 0.9648 | 51/72 |
+| Zstandard 1.5.7 | 1.0190 | 1.0081 | 1.0138 | 35/72 |
+| LZ4 | 1.1095 | 1.1265 | 1.0065 | 23/48 |
+| zlib | 1.0928 | 1.0829 | 0.9945 | 29/48 |
+
+SQLite and Zstandard use identical optimized bitcode for both
+backends. Timing includes process startup, ten fresh databases for
+SQLite, and file handling plus a compression and decompression round
+trip for Zstandard. The middle half of R113/R112 ratios spans
+0.934–1.007 for SQLite and 0.925–1.093 for Zstandard. LZ4 and zlib
+use the scalar Fiat input and regular Clang -O2 source build from
+codec.py. The driver times 64 round trips per trial. SQL output,
+compressed frames, round trips and upstream example outputs agreed.
+
+| Module | R112 text bytes | R113 text bytes | R112 ms | R113 ms | Paired time ratio |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 1,356,131 | 1,309,277 | 588.19 | 603.29 | 1.018 |
+| Zstandard, 28 modules | 853,696 | 841,381 | 299.24 | 301.02 | 1.012 |
+
+The seven paired builds include parsing bitcode and writing ELF.
+We repeated them after the object suites finished to avoid contention.
+The 14-module LZ4 and zlib batch took 96.5 ms against 100.2 ms for
+R112. Clang took 1,425 ms compiling those scalar modules individually.
+The two libraries shrank by 754 and 1,164 text bytes respectively.
+
+The object suite checks all ten integer predicates over all byte
+inputs, reversing or rotating six arguments and preserving one across
+a call to an independently compiled helper. It checks both placements
+of zero in the select. LLVM 18 and 23 passed on all three targets.
+Only x86-64 has native timing here.
+
+### Reproduce R113
+
+Use the R112 inputs and save the a206e24 compiler as build/llvm-r112.
+
+```sh
+for app in sqlite zstd; do
+  files=("$BC/x86_64.bc")
+  if [ "$app" = zstd ]; then files=("$BC/zx86_64/"*.bc); fi
+  taskset -c 2 python3 benchmarks/meaning/demand.py "$OUT/control-x86_64-$app" \
+    "${files[@]}" --baseline build/llvm-r112 --pairs 7
+done
+taskset -c 2 python3 benchmarks/meaning/cfg_runtime.py "$OUT" "$SRC" \
+  "$BC/x86_64.bc" "$BC/zx86_64" --cycles 12
+taskset -c 2 python3 benchmarks/meaning/codec.py "$SRC/lz4" "$SRC/zlib" \
+  --cpus x86_64 --previous build/llvm-r112 --cycles 8
+```

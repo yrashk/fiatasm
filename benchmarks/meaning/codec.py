@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from itertools import permutations
 from pathlib import Path
 import platform
 import shutil
@@ -135,12 +136,20 @@ def bench(cpu, root, opts):
     print(
         cpu, "clang scalar BC to object ms", round(1000 * (time.perf_counter() - start)), flush=True
     )
-    for trial in range(5):
-        for kind in (kinds if trial % 2 == 0 else reversed(kinds)):
+    orders = (list(permutations(kinds)) * opts.cycles if opts.cycles else
+              [kinds[::(-1)**trial] for trial in range(5)])
+    for order in orders:
+        for kind in order:
             times = run(*runner, binaries[kind], str(8 if runner else 64))
             samples[kind].append(list(map(float, times.split())))
     for i, name in enumerate(("lz4", "zlib")):
         clang, fiat = [median(row[i] for row in samples[k]) for k in ("clang", "fiat")]
+        if opts.cycles:
+            for a, b in [("fiat", "clang")] + ([("previous", "clang"), ("fiat", "previous")]
+                                              if opts.previous else []):
+                ratios = [x[i]/y[i] for x, y in zip(samples[a], samples[b])]
+                print(cpu, name, a, "/", b, "paired median", round(median(ratios), 4),
+                      "wins", sum(r < 1 for r in ratios), "/", len(ratios))
         if opts.previous:
             old = median(row[i] for row in samples["previous"])
             print(cpu, name, "previous us", old, "current / previous", round(fiat / old, 3))
@@ -172,7 +181,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--previous", type=Path, help="also compare a prior llvm-object executable")
     parser.add_argument("--cpus", nargs="+", default=["x86_64", "aarch64", "riscv64"])
+    parser.add_argument("--cycles", type=int, default=0,
+                        help="repeat all runtime orders this many times")
     opts = parser.parse_args()
+    if opts.cycles < 0:
+        parser.error("--cycles must be nonnegative")
     with tempfile.TemporaryDirectory() as d:
         for cpu in opts.cpus:
             bench(cpu, Path(d), opts)

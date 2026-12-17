@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R113 scalar calls and selects](docs/LLVM.md#allocate-across-scalar-calls)
+(#150) splits x86-64 call intervals and forwards flags into conditional
+moves. In [balanced native trials](benchmarks/meaning/README.md#r113-native-runtime)
+SQLite took 1.262 times Clang's time, down from 1.309. The three
+codecs showed no consistent improvement.
+
 [R112 indexed addresses](docs/LLVM.md#select-indexed-address-plans)
 (#150) uses generated stride tables in the whole-function ELF emitter.
 The [application comparison](benchmarks/meaning/README.md#r112-indexed-addresses)

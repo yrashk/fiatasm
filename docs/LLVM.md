@@ -2533,6 +2533,33 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Allocate across scalar calls
+
+R113 (#150) divides direct x86-64 SysV calls with up to six integer
+or pointer arguments into three positions in the live intervals.
+
+1. Read the arguments. Reserve any earlier destination that could
+   overwrite a later input. The allocator already excludes RDI and RSI.
+2. Block every caller-saved register. A value live across the call
+   still needs a preserved register or a spill.
+3. Assign the result. It can reuse a caller-saved register here.
+
+Indirect calls, intrinsics, by-value copies and floating arguments keep
+their previous constraints. At entry to a nonvariadic scalar function,
+protect unread arguments in ABI order even when allocation visits them
+in a different order. Prefer the incoming register when it is legal.
+
+The emitter reports `split calls` and `flag selects`. An adjacent
+single-use integer comparison can supply flags directly to CMOV.
+The arms must already be values or integer literals. A zero literal
+needs MOV here because clearing a register with SUB changes the flags.
+Other scalar selects can test the materialized predicate. Both paths
+read only SSA values and their private homes. No application load moves.
+
+Unprofiled x86-64 dispatch loops can also reuse the stack home of a
+header phi for its single-use latch phi when the old value dies before
+the copy. See the [native measurements](../benchmarks/meaning/README.md#r113-native-runtime).
+
 ## Select indexed address plans
 
 R112 (#150) runs in the default whole-function `build/llvm-object`
