@@ -363,6 +363,7 @@ llvmcheck: build/fiat0 build/fiat build/fiatm
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_flexible.py > "$$tmp"; cmp "$$tmp" tools/llvm_flexible.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_fp_forms.py > "$$tmp"; cmp "$$tmp" tools/llvm_fp_forms.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_schedule.py > "$$tmp"; cmp "$$tmp" tools/llvm_schedule.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_carry.py > "$$tmp"; cmp "$$tmp" tools/llvm_carry.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_joint.py > "$$tmp"; cmp "$$tmp" tools/llvm_joint.h
 aircheck: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) $(if $(AIR_LLVM_BIN),--llvm-bin "$(AIR_LLVM_BIN)")
@@ -519,7 +520,17 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
-build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
+# Optional scalar leaf experiment. ABI order is result, then argument registers.
+build/llvm_leaf.h: build/fiat build/fiatm lib/ebpf.fi lib/gen/ebpf-ext.fi lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
+	python3 tools/llvm_leaf.py ebpf exit r0 r1 r2 r3 r4 r5 > $@.tmp && mv $@.tmp $@
+build/llvm-leaf: tools/llvm_leaf.cpp build/llvm_leaf.h
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
+.PHONY: llvm-leaf-check
+llvm-leaf-check: build/llvm-leaf
+	python3 spikes/llvm_leaf_check.py
+
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_carry.h tools/llvm_schedule.h tools/llvm_joint.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
 # Optional x86-64 allocation experiment. Only this binary links CodeGen.
@@ -527,7 +538,7 @@ build/llvm-allocation: tools/llvm_object.cpp benchmarks/meaning/sqlite_pbqp.h bu
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include -DFIAT_PBQP_BENCH $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis native codegen) -o $@
 .PHONY: llvm-object-check
-llvm-object-check: build/llvm-object
+llvm-object-check: build/llvm-object llvm-leaf-check
 	python3 spikes/llvm_object_check.py
 
 # Offline x86-64 experiment. No production compiler target depends on it.

@@ -1,6 +1,7 @@
 // Scalar IR rewrites before allocation. No change to edges or block order.
 #pragma once
 #include "llvm_schedule.h"
+#include "llvm_carry.h"
 struct LoopRewrites {
   const DataLayout &dl;
   unsigned hoists = 0, recurs = 0, shared = 0, forwarded = 0,
@@ -132,6 +133,83 @@ struct LoopRewrites {
   }
   SmallVector<GetElementPtrInst *, 8> dead;
   unsigned latches = 0, sharedSteps = 0;
+  bool useCarry = false;
+  unsigned carries = 0, doubleCarries = 0, retained = 0;
+
+  // Replace an observed state with its own inductive transition. The
+  // second recurrence can remain observable in its original coordinates.
+  void carry(Loop &loop, BasicBlock *pre, BasicBlock *latch) {
+    auto *header = loop.getHeader();
+    auto step = [&](PHINode *p) -> BinaryOperator * {
+      if (p->getParent() != header || p->getNumIncomingValues() != 2)
+        return nullptr;
+      auto *op = dyn_cast<BinaryOperator>(p->getIncomingValueForBlock(latch));
+      if (!op || op->getOperand(0) != p || !loop.contains(op) ||
+          !loop.isLoopInvariant(op->getOperand(1)) ||
+          isa<UndefValue>(op->getOperand(1)) ||
+          isa<UndefValue>(p->getIncomingValueForBlock(pre)))
+        return nullptr;
+      return op;
+    };
+    for (auto &p : header->phis()) {
+      if (!p.getType()->isIntegerTy(64) || !p.hasNUses(2))
+        continue;
+      auto *dx = step(&p);
+      if (!dx || !dx->hasOneUse())
+        continue;
+      auto it = p.user_begin();
+      auto *view = dyn_cast<BinaryOperator>(*it == dx ? *++it : *it);
+      if (!view || view->getOperand(0) != &p || !loop.contains(view) ||
+          view->use_empty())
+        continue;
+      Value *y = view->getOperand(1);
+      if (isa<UndefValue>(y))
+        continue;
+      PHINode *q = nullptr;
+      BinaryOperator *dy = nullptr;
+      if (!loop.isLoopInvariant(y)) {
+        q = dyn_cast<PHINode>(y);
+        if (!q || q == &p || !(dy = step(q)))
+          continue;
+      }
+      for (auto law : carryLaws) {
+        if (law.first != dx->getOpcode() || law.observe != view->getOpcode() ||
+            law.second != (dy ? dy->getOpcode() : 0))
+          continue;
+        IRBuilder<> before(pre->getTerminator()), head(&header->front()),
+            back(latch->getTerminator());
+        auto op = [](unsigned code) { return static_cast<Instruction::BinaryOps>(code); };
+        auto *initial = before.CreateBinOp(op(law.observe), p.getIncomingValueForBlock(pre),
+                                          q ? q->getIncomingValueForBlock(pre) : y);
+        Value *delta = dx->getOperand(1);
+        if (law.prep)
+          delta = before.CreateBinOp(op(law.prep), delta, dy ? dy->getOperand(1) : y);
+        auto *state = head.CreatePHI(p.getType(), 2);
+        auto *next = back.CreateBinOp(op(law.update), law.flip ? delta : state,
+                                    law.flip ? state : delta);
+        state->addIncoming(initial, pre);
+        state->addIncoming(next, latch);
+        view->replaceAllUsesWith(state);
+        view->eraseFromParent();
+        auto remove = [&](PHINode *phi, BinaryOperator *update) {
+          phi->removeIncomingValue(latch, false);
+          update->eraseFromParent();
+          phi->eraseFromParent();
+        };
+        remove(&p, dx);
+        if (q) {
+          ++doubleCarries;
+          if (q->hasOneUse() && dy->hasOneUse())
+            remove(q, dy);
+          else
+            ++retained;
+        }
+        ++carries;
+        return; // One change per loop. The phi iterator is invalid now.
+      }
+    }
+  }
+
   // A taken backedge must imply the test in the generated induction
   // proof. Restrict the rewrite to a unique entry and unique latch.
   void adjustLatch(Loop &loop, BasicBlock *pre, BasicBlock *latch) {
@@ -695,6 +773,8 @@ struct LoopRewrites {
       if (!pre)
         continue;
       auto *latch = loop->getLoopLatch();
+      if (useCarry && latch && loop->isInnermost())
+        carry(*loop, pre, latch);
       bool clean = true;
       SmallVector<GetElementPtrInst *, 16> geps;
       for (auto *bb : loop->blocks())

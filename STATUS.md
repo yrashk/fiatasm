@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R100 inductive transitions](docs/LLVM.md#carry-a-loop-result) (#150)
+proves 25 x64 loop rules. The [application runs](benchmarks/meaning/README.md#r100-inductive-loop-transitions)
+produced identical objects to R99. A separate [eBPF leaf compiler](docs/LLVM.md#generate-a-register-only-leaf-backend)
+generates a selector from ten register meanings and the volatile ABI.
+Run `make llvm-leaf-check` for the bitcode and VM tests.
+
 [R99 connected loop joins](docs/LLVM.md#connected-loop-joins) (#150)
 adds an x86-64 experiment under `--cfg-regions`. It shrank SQLite
 and Zstd text by 0.22% and 0.16%. The [native results](benchmarks/meaning/README.md#r99-connected-loop-joins)

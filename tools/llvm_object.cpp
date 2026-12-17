@@ -6004,6 +6004,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
   bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
   bool noGraphs = argc > 1 && StringRef(argv[1]) == "--no-graphs";
@@ -6041,12 +6042,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -6076,6 +6077,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.loops.useCarry = carry && e.x;
     e.cfgRegions = cfg;
     e.useObservers = !noObservers;
     e.useGraphs = !noGraphs;
@@ -6148,6 +6150,8 @@ int main(int argc, char **argv) try {
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
+        << e.loops.carries << " carried views, " << e.loops.doubleCarries << " paired views, "
+        << e.loops.retained << " retained views, "
         << e.cfgTried << " cfg tried, " << e.cfgLoops << " cfg loops, "
         << e.cfgWins << " cfg wins, " << e.cfgBack << " cfg back, "
         << e.cfgCopies << " cfg copies, "

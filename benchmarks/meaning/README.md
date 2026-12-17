@@ -6521,3 +6521,110 @@ For speed comparisons, use separate output directories, point the two
 batch commands at each target's modules, switch to `--baseline build/llvm-r91 --pairs 9`
 and run once with `--cfg` and once without. The harness alternates
 the order, drops one warmup pair, and checks object determinism.
+
+## R100 inductive loop transitions
+
+R99 changed registers and left computations fixed. The [R100
+pass](../../docs/LLVM.md#carry-a-loop-result) tests whether a computed
+quantity can replace one or two loop states. The search space is a
+design choice. Neither application supplied a recurrence, instruction
+sequence, profile, literal or ranking. The generator starts from six
+total LLVM binary operations with x64 matches, including multiply.
+It enumerates wiring within the chosen grammar and retains one proved
+transition per matching source. Z3 accepted 25 rows, including 12 for
+two changing inputs. The base case uses the source expression directly.
+The proof checks the induction step over arbitrary 64-bit inputs.
+
+We froze the generator, table and compiler before the application run.
+The SHA-256 of `tools/llvm_carry.h` was
+`8821f50e59c043ae6cf7dece8c383f11972883a613adffa1c5126c4850d43310`.
+R99 rejected the new flag. On LLVM 18 and 23 the object tests ran 62
+generated functions on 256 inputs each, comparing two stored words and
+the return value against Clang. The matcher changed 37 loops. Twelve
+kept a second live state. Another 25 exposed an intermediate update
+and had to be refused.
+
+### Coverage and timing
+
+All 87 application objects matched R99 byte for byte. No loop in these
+SQLite and Zstd batches met all the guards. A timing difference between
+identical objects measures noise. The native harness nevertheless ran
+the linked programs and checked their complete outputs.
+
+Using R99's nine-pair compilation protocol with `--carry` and the R91
+compiler gave the following elapsed-time ratios. AArch64 and RV64 are
+controls. The geometric means were 0.991 wall and 0.995 CPU.
+
+| Target | SQLite | Zstd |
+|---|---:|---:|
+| x86-64 | 1.005 | 0.943 |
+| AArch64 | 0.977 | 0.976 |
+| RV64 | 1.022 | 1.026 |
+
+The synthetic driver calls all 62 functions 16,384 times each,
+including the refusals, and compares the final checksum. It includes
+short loops of one to sixteen iterations, function calls and setup.
+Object text grew from 5,222 to 5,784 bytes. Clang emitted 5,044 bytes.
+The cost filter omits setup and the allocator can introduce copies.
+
+Each trial reversed the order on successive rounds and took the
+median of 21 paired elapsed-time ratios after warmup. The first
+trial overlapped other checks. The last two ran after verification.
+
+| Synthetic trial | R100 / R99 | R100 / Clang 23 |
+|---|---:|---:|
+| 1 | 1.047 | 1.373 |
+| 2 | 1.035 | 1.379 |
+| 3 | 1.011 | 1.355 |
+
+In the application repeat after verification, R100 took 98.89 ms
+per ten SQLite workloads and 7.45 ms per Zstd round trip. Paired
+ratios against R99 were 0.991 and 1.006. Against Clang they were
+1.280 and 0.973. These use the same optimized bitcode with LLVM
+mid-end passes disabled during Clang emission. Neither workload
+met the 10% gain threshold. Keep the experiment opt-in.
+
+Run `taskset -c 1 python3 benchmarks/meaning/carry_runtime.py build/carry build/llvm-r99`
+with a saved compiler from `1c4efff`. For applications follow the
+[R99 protocol](#r99-connected-loop-joins) in a fresh directory,
+substituting `--carry` for `--cfg` and R99 for R98. Keep R91 as the
+compilation speed baseline.
+
+## R100 fourth target
+
+The [leaf compiler](../../docs/LLVM.md#generate-a-register-only-leaf-backend)
+had no eBPF selection table to start from. Fiat already had encodings
+and an independent VM. We supplied ten RFC 9669 register meanings
+with one-slot costs. The build supplies the volatile ABI and exit.
+The generator found nine LLVM operations and a copy by comparing
+symbolic effects. It bound each form to all 36 ordered register pairs.
+Every selected target had one candidate at its cost, so this tests
+semantic identification and emission. It cannot establish how well
+the ranking handles competing instructions.
+
+`make llvm-leaf-check` compared 9,216 VM results against native Clang
+and ran 1,024 more comparisons on C-generated bitcode. Both LLVM 18
+and 23 passed. Constants, division and an overfull live set exercised
+the refusal path. The five language ports agreed with the reference
+on all ten meanings (120 executions and 200 SMT checks).
+
+For the C function below, Fiat used five slots (40 bytes) and LLVM
+23 used six (48 bytes) from the same bitcode. Fiat copied one input
+to the result register and reused the other after its last read.
+One small function says little about larger programs. This test
+covers raw bytecode in the project VM, without a kernel or JIT.
+
+```c
+unsigned long long mix(unsigned long long x, unsigned long long y) {
+    return (x ^ y) * (x - y);
+}
+```
+
+```sh
+make llvm-leaf-check
+clang -target bpfel -O2 -emit-llvm -c mix.c -o build/mix.bc
+build/llvm-leaf build/mix.bc > build/mix.bin
+llc -O2 -filetype=obj build/mix.bc -o build/mix.o
+wc -c build/mix.bin
+llvm-size build/mix.o
+```

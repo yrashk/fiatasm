@@ -2135,6 +2135,54 @@ def demand_check(cc, runner, header, root):
         sp.check_call([*runner, root/"test"], timeout=30)
 
 
+def carry_check(cc, runner, header, root):
+    """Exercise every generated induction law, both exit states and an escaping step."""
+    ir, names = [header], []
+    paired = 0
+    rows = Path("tools/llvm_carry.h").read_text().splitlines()[5:-1]
+    for row in rows:
+        first, second, observe, *_ = row.strip(" {},").replace("Instruction::", "").lower().split(", ")
+        paired += second != "0"
+        for mode in ("collapse", "escape", "retain") if second != "0" else ("collapse", "escape"):
+            name = f"demandCarry{len(names)}"
+            names.append(name)
+            other = "%y" if second != "0" else "%hi"
+            q = "%y = phi i64 [ %hi, %entry ], [ %dy, %body ]" if second != "0" else ""
+            step = f"%dy = {second} i64 %y, %lo" if second != "0" else ""
+            output = {"escape": "%dx", "retain": "%y", "collapse": "%i"}[mode]
+            ir.append(f"""define i64 @{name}(i64 %a, ptr %p) {{
+            entry:
+              %q = getelementptr i64, ptr %p, i64 1
+              %lo = load i64, ptr %p
+              %hi = load i64, ptr %q
+              %count = and i64 %a, 15
+              br label %body
+            body:
+              %x = phi i64 [ %lo, %entry ], [ %dx, %body ]
+              {q}
+              %i = phi i64 [ %count, %entry ], [ %next, %body ]
+              %v = {observe} i64 %x, {other}
+              %dx = {first} i64 %x, %a
+              {step}
+              %next = sub i64 %i, 1
+              %done = icmp eq i64 %i, 0
+              br i1 %done, label %exit, label %body
+            exit:
+              store i64 %v, ptr %p
+              store i64 {output}, ptr %q
+              ret i64 %v
+            }}""")
+    assert paired and len(rows) > paired
+    build_demand_driver(cc, root, names, ir)
+    log = sp.run(["build/llvm-object", "--carry", "tools/llvm_covers.json", root/"demand.bc",
+                  root/"demand.o"], check=True, text=True, capture_output=True).stderr
+    assert list(map(int, re.findall(r"(\d+) \w+ views,", log))) == [
+        len(rows) + paired, 2 * paired, paired], log
+    sp.check_call(["ld.lld", "-static", root/"driver.o", root/"ref.o",
+                   root/"demand.o", "-o", root/"test"])
+    sp.check_call([*runner, root/"test"], timeout=30)
+
+
 def cfg_check(cc, runner, header, root):
     """Observe both stored outputs and the counter-dependent return after a diamond."""
     ir, names = [header], []
@@ -3694,6 +3742,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
+        carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
         flexible_check(cc, header, root)
         predicate_check(cc, header, root)

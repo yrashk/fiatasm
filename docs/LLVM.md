@@ -2749,6 +2749,85 @@ choices can change actual cost. The compiler checks live-range conflicts
 on commit. Differential execution tests the result, with no whole-region
 SMT equivalence claim. See the [native measurements](../benchmarks/meaning/README.md#r99-connected-loop-joins).
 
+## Carry a loop result
+
+R100 (#150) adds `build/llvm-object --carry` for x86-64. It changes
+the values carried between iterations before allocation. R99 changed
+only their register assignments. The two experiments run separately.
+
+Suppose a loop computes `x * b`, updates `x` by adding `a` and has
+no other use for `x`. Here `a` and `b` are invariant. The generated
+table lets the emitter initialize `z = x0 * b`, compute `a * b` once
+and replace the multiply and update with `z += a * b`. Another row
+carries the difference of two changing values. The second value can
+still feed other uses, including a branch or an exit.
+
+`tools/llvm_carry.py` gets total binary operations from LLVM meanings
+and prices equivalent register operations from x64 meanings and
+`@cost`. It enumerates two updates and an observer, allowing the second
+input to stay fixed. A candidate combines the invariant inputs at most
+once in the preheader and applies one binary operation on the latch.
+Five concrete probes discard mismatches. Z3 must refute the following
+64-bit formula for each surviving rule.
+
+```text
+z = observe(x, y)
+and update(z, prepare(a, b)) != observe(first(x, a), second(y, b))
+```
+
+For an invariant second input, use `b` on both sides in place of
+`y` and its update. Initialization uses the observer itself, so the
+relation holds on entry by construction. The step proof covers
+arbitrary iteration counts. It also covers uses of the unchanged
+second recurrence. The cost filter requires less steady-state work
+and no longer first recurrence latency. Setup, register pressure and
+actual trip counts can still erase the saving.
+
+The matcher requires a preheader, a single latch and an innermost loop.
+It rewrites at most one observer per loop. An escaping first update
+or a separate use of the first state blocks replacement. The emitter
+drops the second recurrence only when it has no remaining consumers.
+It preserves the CFG and memory operations. This proves the arithmetic
+transition within a bounded grammar. It does not verify the compiler
+or synthesize arbitrary control flow. [Measurements](../benchmarks/meaning/README.md#r100-inductive-loop-transitions)
+explain why the default skips it.
+
+## Generate a register-only leaf backend
+
+The fourth-target experiment uses eBPF. Build and run from the root
+with the same LLVM tools and Python dependencies as `llvmcheck`.
+
+```sh
+make llvm-leaf-check
+clang -target bpfel -O2 -emit-llvm -c mix.c -o mix.bc
+build/llvm-leaf mix.bc > mix.bin
+```
+
+The Makefile supplies the target library, the return instruction
+and the register order. In this ABI r0 holds the result and r1
+through r5 hold arguments. All six are volatile. The ten register
+meanings added to `lib/ebpf.fi` count one eight-byte slot each.
+That unit says nothing about a host JIT's latency.
+
+`tools/llvm_leaf.py` enumerates register forms, checks their effects
+and matches the result to LLVM meanings on defined inputs. For each
+selected operation it checks every ordered register pair, including
+aliases, and probes Fiat for the exact bytes. It chooses the cheapest
+matching form and proves when swapping the inputs preserves the result.
+The generated table includes the transfer used to preserve live inputs.
+The C++ compiler consumes bitcode with LLVM's reader and verifier.
+It uses remaining use counts to reuse dead inputs. Emission needs
+neither an assembler nor a solver.
+
+The compiler accepts one single-block i64 function with register
+operands. It rejects constants, calls, branches, memory, unsupported
+operations and exhausted registers before writing any bytes. The
+output is a raw instruction stream for the project VM. It has no ELF
+wrapper, kernel verifier contract or loader. The selector assumes a
+destructive two-register ISA with fixed-size instructions. The ABI,
+operand model, register allocator and exit convention are supplied.
+See [the eBPF results](../benchmarks/meaning/README.md#r100-fourth-target).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

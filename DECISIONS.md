@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Keep inductive transitions opt-in](docs/LLVM.md#carry-a-loop-result) (#150). The arithmetic proofs held, but no application objects changed and the generated suite grew. Revisit after accounting for setup and live state. Use [eBPF leaves](docs/LLVM.md#generate-a-register-only-leaf-backend) to test automatic target selection separately from whole-function ABI support.
+
 - 2026-12-17. [Keep connected loop recoloring opt-in](docs/LLVM.md#connected-loop-joins) (#150). Six of 808 accepted changes lowered estimated backedge work. Neither native workload showed a repeatable 10% gain. Revisit if a search that can also change loop computations shows enough end-to-end benefit to justify its compile time.
 
 - 2026-12-17. [Keep joint block search offline](docs/LLVM.md#joint-block-oracle) (#150). Three native trials missed the 10% threshold against R97. Revisit a production selector if testing blocks with multiple live outputs in their original control flow shows a repeatable gain at that scale.
