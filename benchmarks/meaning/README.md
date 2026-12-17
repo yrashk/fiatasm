@@ -5783,3 +5783,81 @@ with `zstd.py --simd --cpus riscv64 --previous build/llvm-r90`
 went from 388.2 to 404.5 ms. These measurements support roughly
 flat compilation cost and a smaller footprint. Native RV64 runtime
 remains unmeasured.
+
+## R92 shared representations
+
+The [transfer search](../../docs/LLVM.md#share-signed-representations-across-joins)
+read Fiat definitions and costs. Before application runs the generated
+header SHA-256 was
+`a1aeca8d4371e2feef95fd1ebe655b80cbfe932342cc451095d9983ea3daad6c`.
+It stayed unchanged. An existing x86 regression test caught a conflict
+with memory predicates during the first evaluation. Four of eight
+literal loads lost fusion. The initial x86 SQLite text grew by 336 bytes.
+We added a veto for the emitter's existing fused comparisons and reran
+the evaluation. The veto came from the compiler regression suite.
+No opcode, price or threshold was selected using application results.
+
+### Competing uses
+
+The new counter assertion failed on R91. LLVM 18 and 23 ran 18
+diamond functions on each target, with 256 input pairs, against
+independent Clang references in both modes. Check the return value
+and both memory words, including a store between a read and a join.
+Each target widened 12 joins and restored 12 narrow unsigned values.
+Addition and logical right shift stopped propagation through the join.
+RV64 independently selected one additional producer downstream.
+The object text totals for this targeted suite were unchanged at
+2,490 bytes on x86-64 and 3,672 on AArch64. RV64 fell from 3,816 to
+3,336. A successful transfer proof alone does not guarantee savings.
+
+### Application measurements
+
+Run `python3 benchmarks/meaning/demand.py build/demand --previous build/llvm-r91 modules/*.bc`
+once per target and workload with a saved R91 executable. The script
+alternates both modes after a warm-up pair and checks determinism.
+For all six batches the disabled objects matched the saved compiler
+byte for byte. Sizes are sums of ELF .text including padding.
+The last column counts direct AArch64 signed reads, including simple
+single-user loads outside the region planner.
+
+| Input | R91 bytes | R92 bytes | Regions | Joins | Lifted ALU | Restores | A64 reads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SQLite x86-64 | 1,359,955 | 1,359,731 | 88 | 0 | 2 | 1 | — |
+| SQLite AArch64 | 1,563,672 | 1,556,984 | 545 | 0 | 4 | 2 | 1,024 |
+| SQLite RV64 | 1,697,000 | 1,691,864 | 697 | 4 | 14 | 60 | — |
+| Zstd x86-64 | 857,313 | 857,297 | 3 | 0 | 0 | 3 | — |
+| Zstd AArch64 | 948,276 | 948,012 | 17 | 0 | 0 | 3 | 33 |
+| Zstd RV64 | 1,215,520 | 1,215,336 | 23 | 0 | 1 | 5 | — |
+
+SQLite 3.46.1 ordinary and stress runs matched the reference digest
+on all targets. Zstd 1.5.7 passed seven frame and cross-decode cases
+and the 16/32/64-byte row checks on each target. Only x86-64 ran
+natively. On SQLite, 21 alternating triples after warm-up with ten
+workloads per invocation gave median paired R92/R91 runtime 0.997
+and R92/Clang 1.306. Clang used the same optimized bitcode with
+`-O2 -Xclang -disable-llvm-passes`. Its text was 917,832 bytes.
+The small changes provide no clear native speedup. The four actual
+join selections across six batches limit the scope of this strategy.
+
+### Compilation cost
+
+The first 11 alternating pairs ran alongside compiler and application
+checks. The AArch64 SQLite ratio reached 1.125. A repeat with nine
+pairs also recorded process CPU time. Both runs pinned the CLI to
+one logical CPU. The table gives median elapsed milliseconds in the
+repeat and medians of paired ratios. Timings include parsing, input
+verification and ELF output.
+
+| Input | R91 ms | R92 ms | First wall ratio | Repeat wall ratio | Repeat CPU ratio |
+|---|---:|---:|---:|---:|---:|
+| SQLite x86-64 | 621.4 | 650.4 | 1.020 | 1.031 | 1.024 |
+| SQLite AArch64 | 594.2 | 614.0 | 1.125 | 1.040 | 1.040 |
+| SQLite RV64 | 622.2 | 658.6 | 1.016 | 1.058 | 1.058 |
+| Zstd x86-64 | 471.7 | 479.1 | 0.993 | 1.033 | 1.027 |
+| Zstd AArch64 | 292.6 | 295.8 | 0.987 | 1.039 | 1.030 |
+| Zstd RV64 | 277.2 | 278.0 | 0.990 | 1.018 | 1.027 |
+
+The extra scan and SSA work have a measurable cost. The next useful
+experiment is to collect candidate roots during an existing traversal
+and compare against this version on identical objects. Keep the
+disabled path for applications that prioritize compilation latency.

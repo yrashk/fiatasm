@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Share signed homes at bounded joins](docs/LLVM.md#share-signed-representations-across-joins) (#150). Use SMT transfer permissions and charge canonical restorations before lifting a region. Preserve fused x86 memory predicates. Reconsider general variable inputs when the planner can account for additional dependencies and register pressure.
+
 - 2026-12-16. [Index RV64 productions by demanded high bits](docs/LLVM.md#select-mixed-domain-rv64-regions) (#150). Preserve canonical homes at shared boundaries and alias a sole sign extension to a proved producer. Revisit multiple competing representations when joint selection can account for conversion and live-range costs within the emission budget.
 
 - 2026-12-16. [Charge the union of live results](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs) (#150). Keep opaque instructions in place and rebuild pure dependencies at the first live output that uses them. A prior live result can make a different decomposition cheaper. Retain the contiguous control because shorter arithmetic can also disconnect a feedback graph. Revisit output order if greedy selection leaves substantial measurable headroom.

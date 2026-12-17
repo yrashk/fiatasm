@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R92 shared representations](docs/LLVM.md#share-signed-representations-across-joins)
+(#150) propagates signed homes through proved consumers and bounded
+joins on x86-64, AArch64 and RV64. The [measurements](benchmarks/meaning/README.md#r92-shared-representations)
+separate shared regions, joins and AArch64 signed reads.
+
 [R91 mixed domains](docs/LLVM.md#select-mixed-domain-rv64-regions)
 (#150) selects RV64 arithmetic, shifts, comparisons, casts and reads
 by demanded representation. The [measurements](benchmarks/meaning/README.md#r91-mixed-domains)

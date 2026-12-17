@@ -1,0 +1,60 @@
+"""Compare R92 against the disabled pass on an existing bitcode batch."""
+
+import argparse
+from pathlib import Path
+import re
+import resource
+from statistics import median
+import subprocess as sp
+from time import perf_counter_ns
+
+
+def child_ms():
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return 1000 * (usage.ru_utime + usage.ru_stime)
+
+
+def measure(root, modules, pairs, previous):
+    root.mkdir(parents=True, exist_ok=True)
+    samples = [[], []]
+    cpu = [[], []]
+    objects = [[root/f"{mode}-{i}.o" for i in range(len(modules))] for mode in range(2)]
+    reference = [None, None]
+    for i in range(pairs + 1):
+        for mode in (i % 2, 1 - i % 2):
+            batch = [v for pair in zip(modules, objects[mode]) for v in pair]
+            flags = [] if mode else ["--no-demand"]
+            command = ["build/llvm-object", *flags, "tools/llvm_covers.json", *batch]
+            before = child_ms()
+            start = perf_counter_ns()
+            log = sp.run(command, capture_output=True, check=True, text=True).stderr
+            elapsed = (perf_counter_ns() - start) / 1e6
+            data = [obj.read_bytes() for obj in objects[mode]]
+            if i:
+                cpu[mode].append(child_ms() - before)
+                samples[mode].append(elapsed)
+                assert data == reference[mode]
+                continue
+            reference[mode] = data
+            counts = re.findall(r"(\d+) demand (\w+)", log)
+            assert len(counts) == 5 * len(modules)
+            totals = {k: sum(int(n) for n, name in counts if name == k) for _, k in counts}
+            sizes = sp.check_output(["llvm-size", "-A", *objects[mode]], text=True)
+            text = sum(int(n) for n in re.findall(r"^\.text\s+(\d+)", sizes, re.M))
+            print(mode, "text", text, totals)
+            if previous and not mode:
+                sp.run([previous, "tools/llvm_covers.json", *batch], check=True, capture_output=True)
+                assert data == [obj.read_bytes() for obj in objects[mode]]
+    for label, times in (("wall", samples), ("cpu", cpu)):
+        print(label, "ms", *(round(median(v), 2) for v in times),
+              "paired", round(median(y/x for x, y in zip(*times)), 3))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("modules", type=Path, nargs="+")
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--pairs", type=int, default=11)
+    args = parser.parse_args()
+    measure(args.root, args.modules, args.pairs, args.previous)

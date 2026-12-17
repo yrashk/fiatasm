@@ -2292,6 +2292,77 @@ allocator, placement and alias handling remain trusted implementation
 boundaries. A table hit may replace an equally cheap sequence.
 See the [R91 measurements](../benchmarks/meaning/README.md#r91-mixed-domains).
 
+## Share signed representations across joins
+
+R92 runs in `llvm-object` on x86-64, AArch64 and RV64 before loop
+planning and register allocation. Use `--no-demand` to restore the
+R91 path. Regenerate with
+`python3 tools/llvm_demand.py > tools/llvm_demand.h`.
+The offline search takes no application or trace input.
+
+### Derive transfer permissions
+
+For each width w in 8, 16 and 32, take two symbolic w-bit values X
+and Y. Let S and Z extend them to signed and unsigned 64-bit homes.
+For each operation from the R91 source vocabulary ask whether
+
+    op64(S(X), E(Y)) = S(op_w(X, Y))
+
+on all defined narrow inputs, trying E = S and E = Z in order.
+For comparisons the right side is the predicate bit. The generator
+uses the LLVM Fiat meanings with width projection, excludes undefined
+shift counts and also checks definedness on the widened side.
+Only UNSAT on the mismatch enables a bit in the generated table.
+
+Z3 admitted 42 width/operation combinations. AND, OR, XOR, arithmetic
+right shift and all ten predicates preserved the result at each width.
+In particular sign extension preserves unsigned order among values of
+the same width. Addition can overflow the narrow range and logical
+right shift can expose the new high bits. Neither transferred.
+
+Independently, enumerate pure single-read meanings, match byte-array
+results to the demanded sign extension at the original width, then
+rank by annotated latency and micro-ops. The emitter reuses the x86
+and RV signed reads. For AArch64, probe the scaled immediate layout
+at representative registers and displacement endpoints. Emit directly
+only at scaled offsets. An indexed read keeps its existing address
+calculation and explicitly extends the loaded register.
+
+### Bound online work
+
+Consider a simple read, an RV producer with a signed R91 cover, or a
+phi with up to eight incoming constants or single-use producers.
+The phi needs at least one producer. Grow at most 16 nodes, including
+the root, through proved operations with a constant right operand.
+The restriction gives each consumer one variable predecessor.
+Stop and decline the whole region on an unsupported use.
+
+Compare a canonical zero-extended home against one signed home.
+Credit avoided extensions at explicit signed casts, signed address
+indices and qualifying signed comparisons. Charge for each restoration
+at a zero-extended observer. For reads, add the difference between
+the target's existing reload latency estimate and the signed form.
+The conversion costs price the existing emitter sequences with
+`@cost`. Accept only positive estimated savings. Protect already
+fused x86 memory comparisons. This local heuristic ignores frequency,
+constant materialization, indexed fallback costs and spill changes.
+
+Keep each producer in place. Widen the phi on the original predecessor
+edges and emit lifted operators at the old definitions. Preserve low
+slices with truncations, including at stores. Reconstruct a canonical
+home at each explicit zero extension. Incoming constants are extended
+on their own edges. No read moves through a store or branch.
+
+SMT establishes the local transfer identities and sampled-address
+read identities. The width model, scaled field interpolation, SSA
+rewrite and allocation remain implementation obligations. The pass
+does not solve arbitrary loop-carried representation cycles or
+multiple interacting variable inputs. Only the shared transfer
+grammar and signed loads cover all three targets. R91's arithmetic
+producer table remains RV64-specific.
+
+See the [R92 measurements](../benchmarks/meaning/README.md#r92-shared-representations).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

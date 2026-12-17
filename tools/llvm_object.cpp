@@ -123,6 +123,7 @@ struct MixRule {
   uint8_t recipe;
 };
 #include "llvm_mixed.h"
+#include "llvm_demand.h"
 #include "llvm_parameters.h"
 #include "llvm_machine.h"
 #include "llvm_representations.h"
@@ -1677,7 +1678,7 @@ struct Emitter : Native {
     return {mode, base, index};
   }
   unsigned relativeAccesses = 0;
-  void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0) {
+  void memory(bool store, unsigned w, int reg, V ptr, int compareOpcode = 0, bool sign = false) {
     // Only substitute addresses already materialized by a PC32 relocation.
     // RIP cannot be combined with a SIB index.
     if (x && w == 64 && !compareOpcode && relativeOps[store] &&
@@ -1700,6 +1701,15 @@ struct Emitter : Native {
               "unsupported indexed access");
       word(0x38206800u | (size << 30) | (store ? 0 : 0x400000) | (index << 16) |
            (mode.scale ? 0x1000 : 0) | (base << 5) | reg);
+      if (sign)
+        extend(reg, w, true);
+    } else if (a && sign) {
+      unsigned j = std::countr_zero(w / 8);
+      require(mode.disp >= 0 && !(mode.disp & ((1 << j) - 1)) &&
+                  (mode.disp >> j) < 4096, "invalid scaled signed load");
+      word(demandCost[machine()][j].bits | unsigned(mode.disp >> j) << 10 |
+           unsigned(base) << 5 | reg);
+      ++demandLoads;
     } else if (compareOpcode) {
       if (w == 16)
         byte(0x66);
@@ -2890,7 +2900,7 @@ struct Emitter : Native {
              unsigned(base) << 15 | unsigned(mode.disp) << 20);
         ++mixedReads;
       } else
-        memory(false, w, out, v(0));
+        memory(false, w, out, v(0), 0, a && useDemand && signedLoad(l));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
       require(scalarAccess(*s, v(0)->getType()), "unsupported ordered store");
       V data = v(0);
@@ -3289,8 +3299,9 @@ struct Emitter : Native {
         if (!i.getType()->isVoidTy() && !fold(&i)) {
           if (sameBits(i) ||
               (r && useMixed && isa<SExtInst>(i) &&
-               mixedSign(dyn_cast<Instruction>(i.getOperand(0)))) || (x && isa<SExtInst>(i) &&
-                              signedLoad(dyn_cast<LoadInst>(i.getOperand(0))))) {
+               mixedSign(dyn_cast<Instruction>(i.getOperand(0)))) ||
+              ((x || (a && useDemand)) && isa<SExtInst>(i) &&
+               signedLoad(dyn_cast<LoadInst>(i.getOperand(0))))) {
             aliases[&i] = nullptr;
             continue;
           }
@@ -4806,6 +4817,164 @@ struct Emitter : Native {
     return true;
   }
 
+  bool useDemand = true;
+  unsigned demandRegions = 0, demandJoins = 0, demandSteps = 0,
+           demandRestores = 0, demandLoads = 0;
+
+  bool demandSource(Instruction *i) const {
+    // A fused memory predicate pays no separate extension cost.
+    if (auto *l = dyn_cast<LoadInst>(i))
+      return l->isSimple() && !(x && cmpLoad(l));
+    return r && useMixed && mixedProducer(*i, true).bits;
+  }
+
+  // Grow a tree of constant-operand consumers. Each edge has one variable
+  // input, so it cannot reconverge or introduce another poison dependency.
+  void demandRegion(Instruction *root, int j) {
+    auto price = demandCost[machine()][j];
+    auto *phi = dyn_cast<PHINode>(root);
+    int gain = 0;
+    auto source = [&](Instruction *i) {
+      if (!demandSource(i))
+        return false;
+      if (isa<LoadInst>(i))
+        gain += int(reloadCost[machine()]) - int(price.read);
+      return true;
+    };
+    if (phi) {
+      if (phi->getNumIncomingValues() > 8)
+        return;
+      bool producer = false;
+      for (Value *v : phi->incoming_values()) {
+        if (isa<ConstantInt>(v))
+          continue;
+        auto *i = dyn_cast<Instruction>(v);
+        if (!i || !i->hasOneUse() || !source(i))
+          return;
+        producer = true;
+      }
+      if (!producer)
+        return;
+    } else if (!source(root))
+      return;
+
+    struct Edge {
+      Instruction *user;
+      unsigned parent;
+      int literal;
+    };
+    SmallVector<Edge, 16> plan{{root, 0, -1}};
+    for (unsigned k = 0; k < plan.size(); ++k) {
+      auto *v = plan[k].user;
+      if (k && !isa<BinaryOperator>(v))
+        continue;
+      for (auto *u : v->users()) {
+        auto *i = dyn_cast<Instruction>(u);
+        if (!i || plan.size() >= 16)
+          return;
+        int literal = -1;
+        if (isa<SExtInst>(i) && i->getType()->isIntegerTy(64))
+          gain += price.sign;
+        else if (isa<ZExtInst>(i))
+          gain -= int(price.zero);
+        else if (auto *g = dyn_cast<GetElementPtrInst>(i)) {
+          if (g->getNumIndices() != 1 || !g->getType()->isPointerTy() ||
+              g->getPointerAddressSpace() || dl.getIndexSizeInBits(0) != 64)
+            return;
+          gain += price.sign;
+        } else if (auto *st = dyn_cast<StoreInst>(i)) {
+          if (!st->isSimple() || st->getValueOperand() != v)
+            return;
+        } else if (isa<TruncInst>(i)) {
+          // A narrower slice observes only the preserved low bits.
+        } else {
+          auto *cmp = dyn_cast<ICmpInst>(i);
+          int op = cmp ? int(mixedCmp + cmp->getPredicate() - CmpInst::ICMP_EQ)
+                       : mixedOp(i->getOpcode());
+          if (op < 0 || i->getOperand(0) != v || !isa<ConstantInt>(i->getOperand(1)))
+            return;
+          unsigned bit = 1u << op;
+          if (demandMasks[j][0] & bit)
+            literal = 0;
+          else if (demandMasks[j][1] & bit)
+            literal = 1;
+          else
+            return;
+          if (cmp && cmp->isSigned() && !(x && j == 2))
+            gain += price.sign;
+        }
+        plan.push_back({i, k, literal});
+      }
+    }
+    if (gain <= 0)
+      return;
+    auto *wide = Type::getInt64Ty(root->getContext());
+    auto lift = [&](Value *v) -> Value * {
+      if (auto *c = dyn_cast<ConstantInt>(v))
+        return ConstantInt::get(wide, c->getValue().sext(64));
+      IRBuilder<NoFolder> b(cast<Instruction>(v)->getNextNode());
+      return b.CreateSExt(v, wide);
+    };
+    SmallVector<Value *, 16> values(plan.size());
+    if (phi) {
+      IRBuilder<NoFolder> b(phi);
+      auto *next = b.CreatePHI(wide, phi->getNumIncomingValues());
+      for (unsigned n = 0; n < phi->getNumIncomingValues(); ++n)
+        next->addIncoming(lift(phi->getIncomingValue(n)), phi->getIncomingBlock(n));
+      values[0] = next;
+      ++demandJoins;
+    } else
+      values[0] = lift(root);
+    for (unsigned k = 1; k < plan.size(); ++k) {
+      auto [i, parent, literal] = plan[k];
+      auto *v = values[parent];
+      IRBuilder<NoFolder> b(i);
+      if (literal >= 0) {
+        auto n = cast<ConstantInt>(i->getOperand(1))->getValue();
+        auto *rhs = ConstantInt::get(wide, literal ? n.zext(64) : n.sext(64));
+        if (auto *cmp = dyn_cast<ICmpInst>(i)) {
+          cmp->setOperand(0, v);
+          cmp->setOperand(1, rhs);
+        } else {
+          values[k] = b.CreateBinOp(cast<BinaryOperator>(i)->getOpcode(), v, rhs);
+          ++demandSteps;
+        }
+      } else if (isa<SExtInst>(i))
+        i->replaceAllUsesWith(v);
+      else if (isa<GetElementPtrInst>(i))
+        i->setOperand(1, v);
+      else if (isa<TruncInst>(i))
+        i->setOperand(0, v);
+      else {
+        i->setOperand(0, b.CreateTrunc(v, root->getType()));
+        demandRestores += isa<ZExtInst>(i);
+      }
+    }
+    for (unsigned k = plan.size(); --k;)
+      if (isa<BinaryOperator, SExtInst>(plan[k].user))
+        plan[k].user->eraseFromParent();
+    if (phi)
+      phi->eraseFromParent();
+    ++demandRegions;
+  }
+
+  void demandRegionsIn(Function &f) {
+    // Keep handles for arithmetic roots that an earlier tree may consume.
+    SmallVector<WeakVH, 32> roots;
+    for (auto &bb : f)
+      for (auto &i : bb) {
+        if (!(isa<LoadInst, PHINode>(i) || (r && isa<BinaryOperator, TruncInst>(i))))
+          continue;
+        int j = mixIndex(i.getType());
+        if (j >= 0 && j < 3 && !i.use_empty() &&
+            !(i.hasOneUse() && isa<SExtInst>(*i.user_begin())))
+          roots.emplace_back(&i);
+      }
+    for (Value *v : roots)
+      if (v)
+        demandRegion(cast<Instruction>(v), mixIndex(v->getType()));
+  }
+
   bool usePartial = true;
   unsigned multiCuts = 0, sharedResults = 0, partialOutputs = 0;
 
@@ -4882,6 +5051,8 @@ struct Emitter : Native {
           internalRegions(f);
       }
     }
+    if (useDemand)
+      demandRegionsIn(f);
     loops.optimize(f, saved.size(), x);
     combineComparisons(f);
     planJoint(f);
@@ -5245,6 +5416,7 @@ struct Emitter : Native {
 };
 int main(int argc, char **argv) try {
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
+  bool noDemand = argc > 1 && StringRef(argv[1]) == "--no-demand";
   bool noMixed = argc > 1 && StringRef(argv[1]) == "--no-mixed";
   bool noPartial = argc > 1 && StringRef(argv[1]) == "--no-partial";
   bool noRegional = argc > 1 && StringRef(argv[1]) == "--no-regional";
@@ -5273,12 +5445,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5310,6 +5482,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
+    e.useDemand = !noDemand;
     e.useMixed = !noMixed;
     e.usePartial = !noPartial;
     e.useRegional = !noRegional;
@@ -5353,6 +5526,9 @@ int main(int argc, char **argv) try {
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regionalLeaves << " regional leaves, " << e.regionalCuts << " regional cuts, "
         << e.regionalSavings << " regional savings, "
+        << e.demandRegions << " demand regions, " << e.demandJoins << " demand joins, "
+        << e.demandSteps << " demand steps, " << e.demandRestores << " demand restores, "
+        << e.demandLoads << " demand loads, "
         << e.mixedALU << " mixed alu, " << e.mixedReads << " mixed reads, "
         << e.mixedTests << " mixed tests, " << e.mixedCasts << " mixed casts, "
         << e.multiCuts << " multi-output cuts, " << e.partialOutputs << " live outputs, "
