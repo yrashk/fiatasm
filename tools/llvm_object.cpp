@@ -460,6 +460,7 @@ struct Emitter : Native {
     int disp;
     V index = nullptr;
     int scale = 0;
+    bool nested = false;
   };
   DenseMap<V, Address> foldedOffsets;
   DenseMap<V, int> slot;
@@ -909,11 +910,58 @@ struct Emitter : Native {
     return !stride.isScalable() && stride.getFixedValue() <= 8 &&
            byteShifts[stride.getFixedValue()] >= 0;
   }
+  unsigned fieldGroups = 0;
+  // A scaled pointer and its constant-offset children can share the
+  // original base and index. Only delay the address, never the access.
+  void foldFields(GetElementPtrInst &g, Address root) {
+    if (!x || g.getPointerAddressSpace() || dl.getIndexSizeInBits(0) != 64 ||
+        !g.hasNUsesOrMore(2) || g.hasNUsesOrMore(5))
+      return;
+    SmallVector<std::pair<GetElementPtrInst *, int>, 4> fields;
+    SmallVector<Instruction *, 4> accesses;
+    for (auto &use : g.uses()) {
+      Use *edge = &use;
+      if (auto *child = dyn_cast<GetElementPtrInst>(edge->getUser())) {
+        APInt delta(64, 0);
+        if (edge->getOperandNo() || !child->hasOneUse() ||
+            !child->accumulateConstantOffset(dl, delta))
+          return;
+        delta += root.disp;
+        if (!delta.isSignedIntN(32))
+          return;
+        fields.emplace_back(child, int(delta.getSExtValue()));
+        edge = &*child->use_begin();
+      }
+      auto *access = dyn_cast<Instruction>(edge->getUser());
+      if (!access || !(isa<LoadInst>(access) ||
+                       (isa<StoreInst>(access) && edge->getOperandNo() == 1)))
+        return;
+      accesses.push_back(access);
+    }
+    if (fields.empty())
+      return;
+    unsigned left = accesses.size(), budget = 12;
+    for (auto *i = g.getNextNode(); i && budget--; i = i->getNextNode()) {
+      if (isa<CallBase>(i))
+        return;
+      if (llvm::is_contained(accesses, i) && !--left) {
+        foldedOffsets[&g] = root;
+        for (auto [field, disp] : fields)
+          foldedOffsets[field] = {disp, root.index, root.scale, true};
+        ++fieldGroups;
+        return;
+      }
+    }
+  }
+  V foldedBase(V ptr, Address mode) {
+    auto *base = cast<GetElementPtrInst>(ptr)->getPointerOperand();
+    return mode.nested ? cast<GetElementPtrInst>(base)->getPointerOperand() : base;
+  }
   void foldAddress(GetElementPtrInst &g) {
-    if (g.use_empty())
+    if (g.use_empty() || (x && foldedOffsets.contains(&g)))
       return;
     if ((x || a) && !g.hasAllConstantIndices() &&
-        (g.hasOneUse() || localPair(g))) {
+        (g.hasOneUse() || (x ? !g.hasNUsesOrMore(5) : localPair(g)))) {
 #if LLVM_VERSION_MAJOR >= 23
       SmallMapVector<Value *, APInt, 4> terms;
 #else
@@ -931,6 +979,11 @@ struct Emitter : Native {
       int shift = byteShifts[scale.getZExtValue()];
       if (shift < 0)
         return;
+      if (!g.hasOneUse() && !localPair(g)) {
+        if (fieldModes[shift])
+          foldFields(g, {int(off.getSExtValue()), idx, shift});
+        return;
+      }
       for (auto &use : g.uses()) {
         auto *u = use.getUser();
         Type *t = nullptr;
@@ -962,8 +1015,11 @@ struct Emitter : Native {
         if (auto *s = dyn_cast<StoreInst>(use.getUser());
             s && use.getOperandNo() == 1)
           t = s->getValueOperand()->getType();
-        if (!t)
+        if (!t) {
+          if (x && isa<GetElementPtrInst>(use.getUser()))
+            foldFields(g, {n});
           return;
+        }
         unsigned size = (width(t) + 7) / 8;
         if (a && (n < 0 || n % size || n / size >= 4096))
           return;
@@ -1050,7 +1106,7 @@ struct Emitter : Native {
       Address mode{};
       if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
         mode = it->second;
-        ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
+        ptr = foldedBase(ptr, mode);
       }
       auto *lhs = i.getOperand(1 - rule->side);
       if (combinedLoads.contains(lhs))
@@ -1104,7 +1160,7 @@ struct Emitter : Native {
     Address mode{};
     if (auto it = foldedOffsets.find(ptr); it != foldedOffsets.end()) {
       mode = it->second;
-      ptr = cast<GetElementPtrInst>(ptr)->getPointerOperand();
+      ptr = foldedBase(ptr, mode);
     }
     int base = addressBase(ptr, mode);
     int index = mode.index ? indexReg(mode.index, a ? tmp : ret) : -1;
@@ -4266,7 +4322,7 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
-        << e.sharedBases << " shared bases, " << e.loops.splitBases
+        << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "
         << e.clears << " clears, " << e.products << " short products, "

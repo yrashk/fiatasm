@@ -147,6 +147,38 @@ def predicates(lib, stmt, branches, bits):
     return size, "memoryMasks", [found[10], found[11]]
 
 
+def field_modes(lib):
+    """Match the effective address only. The emitter retains the access width."""
+    disp, delta, base, index = z3.BitVecs("disp delta base index", 64)
+    decls = {"init_r3": base, "init_r1": index, "disp": disp}
+    print("static constexpr bool fieldModes[] = {")
+    for scale in (1, 2, 4, 8):
+        addr = f"[rbx + rcx * {scale} + {{}}]"
+        forms = ("lea rax, " + addr, "mov rax, " + addr, "mov " + addr + ", rax")
+        lea, read, write = [lift(*(lib.bind(*lib.find(f.format(n))) for n in (97, 98)), 64)
+                            for f in forms]
+        # Require the exact same address in both memory directions.
+        (assign,) = lea
+        rhs = assign[-1]
+        if (read != [assign[:-1] + (("call", "load", [("k", 8), rhs]),)]
+                or write != [("store", ("k", 8), rhs, lib.reg("rax"))]):
+            raise ValueError(addr)
+        state = means.Smt(lib, scalars={"literal": "disp"})
+        ((guard, state, pc, trap),) = state.run(lea, 0, 4)
+        term = state.term(state.get("reg", 0))
+        got = z3.parse_smt2_string(f"(assert (= {term} disp))", decls=decls)[0].arg(0)
+        folded = z3.substitute(got, (disp, disp + delta))
+        valid = (not guard and not trap and pc == 4 and not state.undef_when and
+                 prove(folded != base + index * scale + disp + delta))
+        # A second indexed access must not undo the saved LEA. Compare
+        # even the worst case of four serial accesses of either kind.
+        lat, load, store = [cost(lib, f.format(97))[0] for f in forms]
+        extra = max(load - cost(lib, "mov rax, [rbx + 97]")[0],
+                    store - cost(lib, "mov [rbx + 97], rax")[0])
+        print(f"  {str(valid and 4 * max(extra, 0) < lat).lower()}, // scale {scale}")
+    print("};")
+
+
 def narrow_branches(lib, branches):
     """Compare a narrow signed predicate to a test on its zero-extended home."""
     print("struct NarrowGuard { unsigned imm; unsigned char opcode, ext, bytes, cc[4]; };")
@@ -207,6 +239,7 @@ def generate():
              and r.pat[1][0] == "cap" and r.pat[1][2] is None and "'pc'" in str(r.meaning.body)}
     branches = {s: raw[1] & 15 for s, raw in encode("x64", sorted(jumps)).items()
                 if len(raw) == 6 and raw[0] == 15 and raw[1] >> 4 == 8}
+    field_modes(lib)
     narrow_branches(lib, branches)
     stmts = []
     for rule in lib.rules:

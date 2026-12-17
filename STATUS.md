@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R78 shared field addresses](docs/LLVM.md#fold-shared-field-addresses)
+(#150) removed 246,514 local load → LEA → load dependencies in
+[ten SQLite functions](benchmarks/meaning/README.md#r78-shared-field-addresses).
+The profiler now separates indexed, displaced and RIP-relative addresses.
+
 [R77 x86-64 comparisons and logical immediates](docs/LLVM.md#shorten-register-dependencies-on-x86-64)
 (#150) cut local MOVSX to CMP dependencies from 155,436 to 4,801 in
 [ten SQLite functions](benchmarks/meaning/README.md#r77-local-register-dependencies).

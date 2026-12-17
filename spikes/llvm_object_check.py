@@ -2055,6 +2055,42 @@ def memory_check(cc, runner, header, root):
                    "for (U k=0;k<32;++k) for(U n=0;n<16;++n){",
                    f"if(scale{stride}(a,n-4,k)!=(n-4)*{stride}+5+(k==7)+16*(k<n-4))return 91;",
                    "}"]
+    # Shared address with a nested negative displacement, then a store
+    # through another field. Exercise both signs of the i32 index.
+    driver += ["unsigned char buf[256];"]
+    for scale in (1, 2, 4, 8):
+        name = f"fields{scale}"
+        ir += [f"define i64 @{name}(ptr %p, i32 %i) {{",
+               f"%q = getelementptr [{scale} x i8], ptr %p, i32 %i, i64 3",
+               "%a = load volatile i8, ptr %q",
+               "%l = getelementptr i8, ptr %q, i64 -5",
+               "%b = load i8, ptr %l",
+               "%h = getelementptr i8, ptr %q, i64 7",
+               "store volatile i8 %b, ptr %h",
+               "%x = zext i8 %a to i64", "%y = zext i8 %b to i64",
+               "%t = shl i64 %x, 8", "%r = or i64 %t, %y", "ret i64 %r", "}"]
+        driver += [f"extern U {name}(unsigned char *,int);",
+                   "for(int i=-10;i<=10;++i){",
+                   "for(int j=0;j<256;++j)buf[j]=j;",
+                   f"int k=131+i*{scale};",
+                   f"if({name}(buf+128,i)!=256*k+k-5 || buf[k+7]!=k-5)return 94;", "}"]
+    # Two offsets on the same base. The second use is a field of the first.
+    ir += ["define i64 @fixedFields(ptr %p) {",
+           "%q = getelementptr i8, ptr %p, i64 130",
+           "%a = load i8, ptr %q",
+           "%l = getelementptr i8, ptr %q, i64 -129",
+           "store i8 %a, ptr %l", "%v = zext i8 %a to i64", "ret i64 %v", "}"]
+    driver += ["extern U fixedFields(unsigned char *);",
+               "if(fixedFields(buf)!=130 || buf[1]!=130)return 96;"]
+    # A pointer escaping through a store must still have its own value.
+    ir += ["define i64 @escapeField(ptr %p, i64 %i, ptr %out) {",
+           "%q = getelementptr i8, ptr %p, i64 %i",
+           "%l = getelementptr i8, ptr %q, i64 1",
+           "%a = load i8, ptr %l", "store ptr %q, ptr %out",
+           "%v = zext i8 %a to i64", "ret i64 %v", "}"]
+    driver += ["extern U escapeField(unsigned char *,U,unsigned char **);",
+               "unsigned char *escaped;",
+               "if(escapeField(buf,6,&escaped)!=buf[7] || escaped!=buf+6)return 95;"]
     # Check all narrow bit patterns with unrelated high bits in the caller.
     for bits in (8, 16):
         for pred, bound, negative in (("sgt", -1, 0), ("sge", 0, 0),
@@ -2082,6 +2118,7 @@ def memory_check(cc, runner, header, root):
     assert re.search(r"[1-9]\d* clean results", log), log
     if "x86_64" in header:
         assert " 4 memory masks," in log and " 3 signed loads," in log, log
+        assert " 5 field groups," in log, log
         assert " 8 narrow tests," in log and " 24 logical bytes," in log, log
         assert " 3 composed indices," in log, log
         for metric in ("scaled products", "frame operands", "predicate homes"):

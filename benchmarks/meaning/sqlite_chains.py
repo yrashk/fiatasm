@@ -22,6 +22,7 @@ def report(exe, counts, segments, names, limit=None):
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     decoder.detail = True
     edges, paths = Counter(), Counter()
+    modes = Counter()
     lines = set()
     static = dynamic = visits = 0
     for name in names:
@@ -49,9 +50,24 @@ def report(exe, counts, segments, names, limit=None):
             reads, writes = ins.regs_access()
             inputs = {bank(ins.reg_name(r)) for r in reads}
             kind = ins.mnemonic
+            mode = None
+            if kind == "lea":
+                address = ins.operands[1].mem
+                mode = ("relative" if ins.reg_name(address.base) == "rip" else
+                        "indexed" if address.index else "displaced")
             if (kind.startswith("mov") and ins.operands[0].type == CS_OP_REG
                     and any(o.type == CS_OP_MEM for o in ins.operands)):
                 kind = "load"
+                # Check the actual address operands. A producer may also
+                # have fed another load, or a non-memory instruction.
+                regs = {bank(ins.reg_name(r)) for o in ins.operands if o.type == CS_OP_MEM
+                        for r in (o.mem.base, o.mem.index) if r}
+                sources = {writers[r] for r in regs if r in writers and writers[r][2]}
+                for label, selected in (("lea", sources),
+                                        ("load-lea", {s for s in sources if "load" in s[1]})):
+                    if selected:
+                        shapes = "+".join(sorted({s[2] for s in selected}))
+                        modes[label, shapes] += n
             if (kind in ("sub", "xor") and len(ins.operands) == 2
                     and all(op.type == CS_OP_REG for op in ins.operands)
                     and ins.operands[0].reg == ins.operands[1].reg):
@@ -59,20 +75,22 @@ def report(exe, counts, segments, names, limit=None):
             # Count each pattern once per consumer. A partial write breaks
             # the chain because we do not track dependencies per bit.
             parents = {writers[r] for r in inputs if r in writers}
-            kinds = frozenset(prev for prev, _ in parents)
+            kinds = frozenset(prev for prev, _, _ in parents)
             for prev in kinds:
                 edges[prev, kind] += n
-            for path in {(a, p, kind) for p, ancestors in parents for a in ancestors}:
+            for path in {(a, p, kind) for p, ancestors, _ in parents for a in ancestors}:
                 paths[path] += n
             for r in writes:
                 reg = ins.reg_name(r)
                 key = bank(reg)
                 if key and reg.startswith(("e", "r")) and not reg.endswith(("b", "w")):
-                    writers[key] = kind, kinds
+                    writers[key] = kind, kinds, mode
                 elif key:
                     writers.pop(key, None)
     print(exe, "instructions", visits, "bytes", static, "lines", len(lines),
           "executed bytes", dynamic)
+    for (label, shapes), count in sorted(modes.items()):
+        print(count, label, shapes, "address uses")
     for table in (edges, paths):
         ranked = sorted(table.items(), key=lambda item: (-item[1], item[0]))
         for pattern, count in ranked[:limit]:

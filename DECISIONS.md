@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Fold nearby field addresses as a group](docs/LLVM.md#fold-shared-field-addresses) (#150). Keeping the base and index live can cost more than keeping a single address. Limit the fold to four nearby accesses and reject the group if any use needs a materialized pointer. Revisit those bounds with evidence from higher-pressure blocks.
+
 - 2026-12-16. [Select narrow sign tests and logical immediates offline](docs/LLVM.md#shorten-register-dependencies-on-x86-64) (#150). The allocator already keeps narrow values zero extended. Compare those bits directly when the generated guard matches. Keep loop padding until removing it improves native time. The padding experiment saved over 600,000 instructions but increased simulated instruction misses.
 
 - 2026-12-16. [Reserve only registers used by signed division](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges) (#150). The old inline recipe treated a divide like a call. Generated constant programs need no divider. General division still needs RDX:RAX. Keep the portable recipe on AArch64 and RV64 until their register constraints have equivalent tests.

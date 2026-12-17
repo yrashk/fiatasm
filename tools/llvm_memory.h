@@ -4,6 +4,12 @@ static constexpr unsigned reloadCost[] = {
     4, // ldr x0, [x1 + 8]
     4, // ld x10, [x2 + 8]
 };
+static constexpr bool fieldModes[] = {
+  true, // scale 1
+  true, // scale 2
+  true, // scale 4
+  true, // scale 8
+};
 struct NarrowGuard { unsigned imm; unsigned char opcode, ext, bytes, cc[4]; };
 static constexpr NarrowGuard narrowGuards[] = {
   {127, 0x83, 7, 1, {6, 6, 7, 7}},

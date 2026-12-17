@@ -1516,6 +1516,31 @@ The backend reads two guard rows and three opcode pairs.
 The [SQLite measurements](../benchmarks/meaning/README.md#r77-local-register-dependencies)
 include executed bytes and simulated instruction cache misses.
 
+## Fold shared field addresses
+
+On x86-64, two nearby loads may use the same indexed pointer with
+different offsets. The emitter can put the original base and index in
+both memory operands. A B-tree lookup in SQLite, for example, reads
+two bytes from `base + index` and `base + index + 1`. Both loads keep
+their own width and position. Neither waits for a separate LEA result.
+
+`tools/llvm_memory.py` extracts the effective address from the x64 LEA,
+load and store meanings. It requires all three to agree. For each scale
+Z3 checks the address with a symbolic field offset modulo 2⁶⁴. The
+generator compares the LEA latency with the extra `@cost` of up to four
+indexed accesses. The four booleans in `fieldModes` gate indexed folds.
+The proof covers address arithmetic. Access width, ordering and register
+allocation remain the emitter's responsibility.
+
+The emitter considers two to four uses within the next twelve IR
+instructions in one block. It accepts direct accesses and one level of
+single-use constant-offset GEPs. Every combined displacement must fit
+a signed 32-bit field. A call, escaping pointer or ineligible use keeps
+the original address. Allocation follows the base and index through
+each child to its memory consumer. This can extend their live ranges.
+
+See the [SQLite address breakdown](../benchmarks/meaning/README.md#r78-shared-field-addresses).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -4801,3 +4801,48 @@ Disabling loop padding separately on R76 removed 628,480 instructions
 in the ten functions. Simulated misses rose to 210,889 across the
 full run. The median paired runtime ratio was 1.007 (0.985–1.030).
 We kept the original alignment policy.
+
+## R78 shared field addresses
+
+Use the [R77 command and fixed function list](#r77-local-register-dependencies).
+For each memory-to-register move the profiler checks which registers
+supply its base and index. If a local LEA wrote one, the report labels
+the LEA by its own address operands. A load can consume two LEAs, and
+several loads can use a single LEA. Each row counts consumer visits.
+
+| LEA feeding a load | R77 | R78 | Clang -O2 |
+|---|---:|---:|---:|
+| RIP-relative | 546,655 | 546,655 | 0 |
+| Base and index | 517,558 | 271,044 | 0 |
+| Base and displacement | 237,952 | 237,952 | 224 |
+| Total | 1,302,165 | 1,055,651 | 224 |
+| Of these, load → LEA → load | 433,417 | 186,903 | 0 |
+
+The switch table in `sqlite3VdbeExec` alone accounts for 330,299
+RIP-relative uses. A different pattern in `sqlite3BtreeTableMoveto`
+shows why the number of edges overstates the number of removable LEAs.
+One LEA supplied two successive byte reads, each executed 62,826 times.
+R78 folds that index directly into both loads. The two reads can issue
+independently once their inputs arrive. The trace does not measure
+issue times or stalled cycles.
+
+The trained SQLite 3.46.1 object used 15 indexed groups and three
+constant groups. The indexed groups account for the entire change in
+these ten functions. The full run executed 89,448,619 instructions,
+down from 89,501,120. Text grew by 16 bytes to 1,410,611 bytes.
+Callgrind's simulated L1 instruction misses fell from 193,089 to
+128,495. With just the indexed groups the same model counted 155,360
+misses, so layout matters even with nearly identical instruction counts.
+
+Nine alternating bitcode-to-object builds on one pinned CPU took a
+median 652.41 ms for R77 and 652.05 ms for R78. Each reproduced its
+own object byte for byte. In 45 rotating native trials of 12 databases
+each, median time per database was 8.645 ms for R77, 8.632 ms for R78
+and 6.327 ms for Clang. The median paired R78/R77 ratio was 0.997
+(middle half 0.931–1.051) and R78/Clang was 1.362 (1.284–1.445).
+The reduction in local dependencies yielded no clear SQLite speedup.
+
+The Zstd SIMD row check also varied across runs. For 16, 32 and 64
+byte rows, R78/R77 ratios of median round-trip times were 1.064,
+1.048 and 0.992 during validation. A separate run pinned to one CPU
+gave 0.997, 0.978 and 1.018. All frames matched in both runs.
