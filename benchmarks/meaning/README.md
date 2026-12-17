@@ -6404,3 +6404,120 @@ test whether avoiding copies across joins pays off once wrapper
 saves, restores and synthetic calls are gone. The current experiment
 does not justify a production joint selector or show that R97 is at
 its optimization ceiling.
+
+## R99 connected loop joins
+
+### Question and controls
+
+Can changing the register assignment of several connected phi results
+together save 10% of native program time while staying within 5% of
+R91 compilation time? R98 timed isolated blocks. R99 changes their
+surrounding joins in place, leaving instruction selection fixed. The
+[search](../../docs/LLVM.md#connected-loop-joins) uses the x64 transfer
+work from Fiat meanings and costs. No application, profile or Clang
+output supplied candidates or search parameters.
+
+Single-latch diamonds alone produced no improvements during development.
+Adding two-latch loops exposed a problem with the eight-value limit.
+Preheader definitions could take all remaining positions before a
+latch update got a chance. Admitting loop members first gave 188
+searches, 160 involving feedback, and two cheaper backedges. The tests
+compare both stored words and the return against Clang over 128
+functions and 256 inputs per function, with the pass off and on.
+The LLVM 18 and 23 object suites passed. R98 rejects the new flag.
+The shared test driver needed a scope fix during validation.
+The compiler source stayed frozen before and throughout application
+evaluation (SHA-256 `3f46790dceafa978000b03e77adf5ea1c2283ecdd20c3dab271fe9c8208bf435`).
+
+### Native x86-64
+
+| Workload | Searches | Touch feedback | Accepted | Lower backedge work | Fewer unequal pairs | R98 → R99 text bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| SQLite 3.46.1 | 1,561 | 1,297 | 489 | 4 | 880 | 1,356,131 → 1,353,155 |
+| Zstandard 1.5.7 | 1,715 | 1,332 | 319 | 2 | 430 | 853,760 → 852,410 |
+
+Counts are local decisions. Joins can overlap. The backedge column
+counts accepted changes that strictly reduced estimated feedback work.
+Counting register-only `movq` in the actual objects with
+`llvm-objdump -d --no-show-raw-insn` gave 51,662 → 51,081 for SQLite
+and 46,182 → 45,827 for Zstd. The corresponding `xchgq` counts fell
+from 219 to 107 and 160 to 143. These are static counts.
+
+We statically linked the same optimized bitcode with three backends.
+Clang 23 used `-O2 -Xclang -disable-llvm-passes` to avoid rerunning the
+mid-end. Each trial took 21 paired samples after warmup, reversing
+execution order each round on CPU 1. SQLite runs ten fresh database
+workloads per process and compares all output. Zstd compresses 24
+copies of a seeded 65,535-byte string and decodes the frame through
+a reader linked to the same library. Every frame and decoded byte
+must match. Timings include processes, file and pipe traffic. The
+Zstd results describe this one round trip and can hide codec changes.
+
+| Trial | SQLite vs R98 | SQLite vs Clang | Zstd vs R98 | Zstd vs Clang |
+|---|---:|---:|---:|---:|
+| Initial | 1.004 | 1.272 | 0.970 | 0.997 |
+| Repeat 1 | 1.013 | 1.399 | 1.017 | 1.014 |
+| Repeat 2 | 1.013 | 1.295 | 0.997 | 0.986 |
+
+Each entry is the median paired elapsed-time ratio with R99 enabled
+in the numerator. Repeat 2's R98, R99 and Clang medians were
+90.29, 88.72 and 68.52 ms per ten SQLite workloads and 6.88, 6.86
+and 6.90 ms per Zstd round trip. VM contention varied between runs,
+including concurrent verification. The median of ratios can differ
+from the ratio of medians.
+
+After verification finished, a fourth trial gave paired ratios of
+0.982 and 1.294 for SQLite, 1.018 and 1.012 for Zstd (R98 and
+Clang respectively). Medians in milliseconds were 89.12, 87.17,
+67.47 and 6.81, 6.91, 6.83 in the same backend order as above.
+
+### Compilation
+
+Median paired wall time relative to R91, nine pairs per batch on CPU 2.
+
+| Target | Default SQLite | Default Zstd | Enabled SQLite | Enabled Zstd |
+|---|---:|---:|---:|---:|
+| x86-64 | 0.995 | 0.994 | 1.065 | 1.067 |
+| AArch64 | 0.950 | 0.982 | 0.999 | 1.033 |
+| RV64 | 0.973 | 0.982 | 1.000 | 0.956 |
+
+The six-batch geometric means were 0.979 wall and 0.980 CPU by
+default, 1.019 wall and 1.017 CPU enabled. The latter aggregate
+includes four batches where the search does nothing. Default objects
+matched R98 byte for byte across all 87 modules. The two non-x86
+targets also matched with the flag. Variation on those controls
+illustrates the noise in small differences.
+
+Repeating the enabled x86-64 batches after verification gave 1.012
+and 1.046 (SQLite 574.65 ms, Zstd 295.74 ms). The initial measurements
+missed the 5% budget on both. Neither workload met the 10% native
+speedup gate. Keep the pass opt-in. The small number of cheaper
+backedges suggests measuring a different question next. How much
+of the executed loop dependence chain can change if the search can
+replace computations inside the loop as well as assign registers?
+
+### Reproduce
+
+Use saved compilers from `7610404` (R98) and `3cdbb6e` (R91), the
+same SQLite bitcode as R97, and the 28 scalar Zstd modules from
+`zstd.py`. Set `src` to the directory containing `sqlite/sqlite3.h`
+and `zstd/lib`. Use a fresh output directory. Keep the Zstd modules
+in filename order because the linker indexes the resulting objects by
+position. Use the same Clang 23 environment for each run.
+
+```sh
+export LC_ALL=C
+out=build/r99
+taskset -c 2 python3 benchmarks/meaning/demand.py "$out/control-x86_64-sqlite" \
+  "$sqlite_bc" --baseline build/llvm-r98 --cfg --pairs 1
+taskset -c 2 python3 benchmarks/meaning/demand.py "$out/control-x86_64-zstd" \
+  "$zstd_bc"/*.bc --baseline build/llvm-r98 --cfg --pairs 1
+taskset -c 1 python3 benchmarks/meaning/cfg_runtime.py \
+  "$out" "$src" "$sqlite_bc" "$zstd_bc"
+```
+
+Add `--reuse` to the last command for another trial without relinking.
+For speed comparisons, use separate output directories, point the two
+batch commands at each target's modules, switch to `--baseline build/llvm-r91 --pairs 9`
+and run once with `--cfg` and once without. The harness alternates
+the order, drops one warmup pair, and checks object determinism.

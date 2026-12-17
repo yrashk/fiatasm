@@ -2100,26 +2100,7 @@ def demand_check(cc, runner, header, root):
             no:
               ret i64 0
             }}""")
-    text = "\n".join(ir)
-    sp.run(["llvm-as", "-o", root/"demand.bc"], input=text, text=True, check=True)
-    sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
-           input=text.replace("@demand", "@refdemand"), text=True, check=True)
-    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U Fn(U,U*);"]
-    driver += [f"extern Fn {n}, ref{n};" for n in names]
-    driver += ["static Fn *const f[][2] = {"] + [f"{{{n}, ref{n}}}," for n in names]
-    driver += ["""};
-    int main(void) {
-      for(U i=0;i<sizeof(f)/sizeof(*f);++i)
-        for(U j=0;j<256;++j) {
-          U x=j<128 ? 1UL<<(j/2) : random64(), y=j<128 ? ~x : random64(), data[2]={x,y};
-          U a=f[i][0](j,data), lo=data[0], hi=data[1];
-          data[0]=x; data[1]=y;
-          if(a!=f[i][1](j,data) || lo!=data[0] || hi!=data[1])return i+1;
-        }
-      return 0;
-    }"""]
-    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
-           input="\n".join(driver), text=True, check=True)
+    build_demand_driver(cc, root, names, ir)
     for flags in ([], ["--no-observers"], ["--no-grammar"], ["--no-graphs"], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
@@ -2152,6 +2133,123 @@ def demand_check(cc, runner, header, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root/"driver.o", root/"ref.o",
                        root/"demand.o", "-o", root/"test"])
         sp.check_call([*runner, root/"test"], timeout=30)
+
+
+def cfg_check(cc, runner, header, root):
+    """Observe both stored outputs and the counter-dependent return after a diamond."""
+    ir, names = [header], []
+    for j in range(64):
+        name = f"demandCfg{j}"
+        names.append(name)
+        u, v = ("%b", "%a") if j & 1 else ("%a", "%b")
+        m, n = ("%d", "%c") if j & 2 else ("%c", "%d")
+        ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+        entry:
+          %q = getelementptr i64, ptr %p, i64 1
+          %lo = load i64, ptr %p
+          %hi = load i64, ptr %q
+          %count = and i64 %x, 15
+          br label %loop
+        loop:
+          %a = phi i64 [ {"%lo" if j & 16 else "%hi"}, %entry ], [ %w, %join ]
+          %b = phi i64 [ %hi, %entry ], [ {"%extra" if j & 4 else n}, %join ]
+          %i = phi i64 [ %count, %entry ], [ %next, %join ]
+          %t = and i64 %a, {1 << (j // 4)}
+          %cond = icmp eq i64 %t, 0
+          br i1 %cond, label %left, label %right
+        left:
+          %l = add i64 %a, %b
+          %r = xor i64 %b, %i
+          br label %join
+        right:
+          %s = sub i64 {u}, %i
+          %z = xor i64 {v}, %x
+          br label %join
+        join:
+          %c = phi i64 [ {"%l" if j & 32 else "%a"}, %left ], [ {"%s" if j & 4 else v}, %right ]
+          %d = phi i64 [ {"%r" if j & 16 else "%b"}, %left ], [ {"%z" if j & 8 else u}, %right ]
+          %w = add i64 {m}, %i
+          %extra = xor i64 {n}, %w
+          %next = sub i64 %i, 1
+          %stop = icmp eq i64 %i, 0
+          br i1 %stop, label %exit, label %loop
+        exit:
+          store i64 %c, ptr %p
+          store i64 %d, ptr %q
+          %ret = xor i64 %c, %d
+          ret i64 %ret
+        }}""")
+        name = f"demandMulti{j}"
+        names.append(name)
+        pick = random.Random(j).choice
+        left = ("%l", "%r", "%ll", "%a", "%b", "%c")
+        right = ("%s", "%z", "%rr", "%a", "%b", "%c")
+        ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+        entry:
+          %q = getelementptr i64, ptr %p, i64 1
+          %lo = load i64, ptr %p
+          %hi = load i64, ptr %q
+          %seed = add i64 %hi, %lo
+          %count = and i64 %x, 15
+          br label %loop
+        loop:
+          %a = phi i64 [ %lo, %entry ], [ {pick(left)}, %left ], [ {pick(right)}, %right ]
+          %b = phi i64 [ %hi, %entry ], [ {pick(left)}, %left ], [ {pick(right)}, %right ]
+          %c = phi i64 [ %seed, %entry ], [ {pick(left)}, %left ], [ {pick(right)}, %right ]
+          %i = phi i64 [ %count, %entry ], [ %next, %left ], [ %next, %right ]
+          %next = sub i64 %i, 1
+          %stop = icmp eq i64 %i, 0
+          br i1 %stop, label %exit, label %body
+        body:
+          %cond = icmp ult i64 %a, %b
+          br i1 %cond, label %left, label %right
+        left:
+          %l = add i64 %a, %b
+          %r = xor i64 %b, %c
+          %ll = sub i64 %c, %i
+          br label %loop
+        right:
+          %s = sub i64 {u}, %i
+          %z = xor i64 {v}, %c
+          %rr = add i64 %c, %x
+          br label %loop
+        exit:
+          store i64 %a, ptr %p
+          store i64 %b, ptr %q
+          ret i64 %c
+        }}""")
+    build_demand_driver(cc, root, names, ir)
+    for flags in ([], ["--cfg-regions"]):
+        log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
+                      root/"demand.o"], check=True, text=True, capture_output=True).stderr
+        counts = list(map(int, re.findall(r"(\d+) cfg \w+", log)))
+        assert len(counts) == 5 and (all(counts) if flags else not any(counts)), log
+        sp.check_call(["ld.lld", "-static", root/"driver.o", root/"ref.o",
+                       root/"demand.o", "-o", root/"test"])
+        sp.check_call([*runner, root/"test"], timeout=30)
+
+
+def build_demand_driver(cc, root, names, ir):
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root/"demand.bc"], input=text, text=True, check=True)
+    sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
+           input=text.replace("@demand", "@refdemand"), text=True, check=True)
+    driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U Fn(U,U*);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"] + [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+      for(U i=0;i<sizeof(f)/sizeof(*f);++i)
+        for(U j=0;j<256;++j) {
+          U x=j<128 ? 1UL<<(j/2) : random64(), y=j<128 ? ~x : random64(), data[2]={x,y};
+          U a=f[i][0](j,data), lo=data[0], hi=data[1];
+          data[0]=x; data[1]=y;
+          if(a!=f[i][1](j,data) || lo!=data[0] || hi!=data[1])return i+1;
+        }
+      return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
+           input="\n".join(driver), text=True, check=True)
 
 
 def mixed_check(cc, runner, header, root):
@@ -3596,6 +3694,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
+        cfg_check(cc, runner, header, root)
         flexible_check(cc, header, root)
         predicate_check(cc, header, root)
         region_check(cc, header, root)

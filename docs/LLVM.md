@@ -2713,6 +2713,42 @@ implementation. All reported plans are best found. Native tests check
 the encoded bytes separately against both compilers and the greedy
 control. See [R98 measurements](../benchmarks/meaning/README.md#r98-joint-block-oracle).
 
+## Connected loop joins
+
+R99 (#150) tests register assignments in the original x86-64 function.
+Pass `--cfg-regions` to `build/llvm-object` before the covers file.
+The default allocator skips this pass. AArch64 and RV64 serve as controls.
+
+After global coloring, index register-to-register phi transfers by
+both endpoints. For each join inside a natural loop, start with at least
+two resident phi results. Add their definitions in immediate predecessors,
+giving loop members priority over preheader inputs. A header can have
+several latches. A join inside the loop can also feed a header. Include
+transfers to other joins when scoring an assignment.
+
+Search at most eight live ranges, 512 live points summed across ranges,
+64 incident transfer endpoints and 512 search steps per join. Each step
+tries one register for one range, original first. Try the registers
+already in the group and those of immediate transfer neighbors. Keep
+other ranges, spills, call barriers and pinned registers fixed. Test
+interference over every live segment, including uses beyond the join.
+A selected range changes home everywhere it occurs. The emitter still
+resolves parallel copies. No instruction moves across a branch.
+
+For unequal registers charge `edgeMoveWork * (1 + edge weight)`.
+`tools/llvm_flexible.py` finds register transfers from x64 meanings and
+takes their cost from the ISA. The weight comes from the existing branch
+frequency estimate or the source loop depth. Accept a strict decrease
+only if neither total unequal pairs nor weighted backedge work increases.
+The search uses no training data or application profiles.
+
+This tests one part of regional synthesis. It leaves instruction forms
+and spill decisions alone. It estimates independent transfers before
+local recoloring, so exchanges, copy cycles and downstream register
+choices can change actual cost. The compiler checks live-range conflicts
+on commit. Differential execution tests the result, with no whole-region
+SMT equivalence claim. See the [native measurements](../benchmarks/meaning/README.md#r99-connected-loop-joins).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

@@ -591,6 +591,8 @@ const Reduction *reduction(const Instruction &i) {
 #include "llvm_loops.h"
 #include "llvm_joint.h"
 struct Emitter : Native {
+  bool cfgRegions = false;
+  unsigned cfgTried = 0, cfgLoops = 0, cfgWins = 0, cfgBack = 0, cfgCopies = 0;
   const DataLayout &dl;
   LoopRewrites loops{dl};
   struct Promotion {
@@ -3954,6 +3956,184 @@ struct Emitter : Native {
       if (reg < callee)
         used = std::max(used, reg + 1);
     }
+    // Jointly recolor a join's live outputs and their predecessor definitions.
+    // Index both ends so a value feeding another join pays that boundary too.
+    if (cfgRegions && x && !loops.info.empty()) {
+      struct Transfer {
+        Range *src, *dst;
+        uint64_t work;
+        bool feedback;
+      };
+      DenseMap<Range *, SmallVector<Transfer, 2>> incident;
+      auto resident = [&](V v) -> Range * {
+        if (V root = aliases.lookup(v))
+          v = root;
+        return slot.contains(v) && slot.lookup(v) < 0 ? byValue.lookup(v) : nullptr;
+      };
+      for (auto &bb : f) {
+        auto *loop = loopFor(&bb);
+        for (auto &phi : bb.phis()) {
+          auto *dst = resident(&phi);
+          if (!dst)
+            continue;
+          for (unsigned i = 0; i < phi.getNumIncomingValues(); ++i) {
+            auto *src = resident(phi.getIncomingValue(i));
+            if (!src || src == dst)
+              continue;
+            auto *from = phi.getIncomingBlock(i);
+            unsigned weight = heat.empty() ? frequency(pos.lookup(from->getTerminator()))
+                                           : edgeHeat.lookup({from, &bb});
+            Transfer t{src, dst, (1ULL + weight) * edgeMoveWork,
+                       loop && loop->getHeader() == &bb && loop->contains(from)};
+            incident[src].push_back(t);
+            incident[dst].push_back(t);
+          }
+        }
+      }
+      constexpr unsigned limit = 8;
+      std::vector<unsigned> owners(next);
+      for (auto &bb : f) {
+        if (!loopFor(&bb))
+          continue;
+        SmallVector<Range *, limit> bank;
+        auto add = [&](Range *r) {
+          if (r && !r->pinned && incident.count(r) && bank.size() < limit &&
+              !llvm::is_contained(bank, r))
+            bank.push_back(r);
+        };
+        for (auto &phi : bb.phis())
+          add(resident(&phi));
+        if (bank.size() < 2)
+          continue;
+        // Admit feedback definitions before preheader inputs.
+        auto *loop = loopFor(&bb);
+        for (bool inside : {true, false})
+          for (auto &phi : bb.phis()) {
+            if (!llvm::is_contained(bank, resident(&phi)))
+              continue;
+            for (unsigned j = 0; j < phi.getNumIncomingValues(); ++j)
+              if (auto *def = dyn_cast<Instruction>(phi.getIncomingValue(j)))
+                if (def->getParent() == phi.getIncomingBlock(j) &&
+                    loop->contains(def) == inside)
+                  add(resident(def));
+          }
+        unsigned points = 0, degree = 0;
+        for (auto *r : bank) {
+          degree += incident[r].size();
+          for (auto s : r->live)
+            points += s.end - s.start + 1;
+        }
+        if (points > 512 || degree > 64)
+          continue;
+        const unsigned n = bank.size();
+        auto color = [&](Range *r) { return unsigned(-1 - slot.lookup(r->val)); };
+        auto id = [&](Range *r) {
+          auto it = llvm::find(bank, r);
+          return it == bank.end() ? n + color(r) : unsigned(it - bank.begin());
+        };
+        struct Link {
+          unsigned a, b;
+          uint64_t work;
+          bool feedback;
+        };
+        SmallVector<Link, 16> links;
+        unsigned current[limit + 32], best[limit], choices[limit] = {};
+        unsigned conflicts[limit] = {};
+        bool feedback = false;
+        for (unsigned i = 0; i < n; ++i) {
+          auto *r = bank[i];
+          best[i] = current[i] = color(r);
+          choices[i] = 1u << current[i];
+          for (auto t : incident[r]) {
+            auto a = id(t.src), b = id(t.dst);
+            choices[i] |= 1u << color(r == t.src ? t.dst : t.src);
+            if (a == i || a >= n) {
+              links.push_back({a, b, t.work, t.feedback});
+              feedback |= t.feedback;
+            }
+          }
+        }
+        // A temporary permutation may free the only common register
+        // for a producer and a consumer with different neighbors.
+        unsigned palette = 0;
+        for (unsigned i = 0; i < n; ++i)
+          palette |= 1u << current[i];
+        for (unsigned i = 0; i < n; ++i)
+          choices[i] |= palette;
+        for (unsigned i = 0; i < saved.size(); ++i)
+          current[n + i] = i;
+        struct Score {
+          uint64_t work = 0, back = 0;
+          unsigned copies = 0;
+        };
+        auto score = [&] {
+          Score s;
+          for (auto l : links)
+            if (current[l.a] != current[l.b]) {
+              s.work += l.work;
+              s.back += l.feedback ? l.work : 0;
+              ++s.copies;
+            }
+          return s;
+        };
+        Score initial = score(), winner = initial;
+        if (!initial.copies)
+          continue;
+        ++cfgTried;
+        cfgLoops += feedback;
+        // Remove just these owners. Call barriers, fixed uses and every
+        // external live range remain in the masks throughout the search.
+        for (unsigned i = 0; i < n; ++i)
+          for (auto s : bank[i]->live)
+            for (int k = s.start; k <= s.end; ++k) {
+              owners[k] |= 1u << i;
+              occupied[k] &= ~(1u << current[i]);
+            }
+        for (unsigned i = 0; i < n; ++i)
+          for (auto s : bank[i]->live)
+            for (int k = s.start; k <= s.end; ++k) {
+              choices[i] &= ~occupied[k];
+              conflicts[i] |= owners[k];
+            }
+        unsigned visits = 0;
+        auto search = [&](auto &self, unsigned i) -> void {
+          if (i == n) {
+            auto s = score();
+            if (s.work < winner.work && s.back <= initial.back &&
+                s.copies <= initial.copies) {
+              winner = s;
+              std::copy_n(current, n, best);
+            }
+            return;
+          }
+          unsigned mask = choices[i];
+          for (unsigned j = 0; j < i; ++j)
+            if (conflicts[i] & (1u << j))
+              mask &= ~(1u << current[j]);
+          while (mask && visits < 512) {
+            ++visits;
+            unsigned preferred = mask & (1u << color(bank[i]));
+            current[i] = std::countr_zero(preferred ? preferred : mask);
+            mask &= ~(1u << current[i]);
+            self(self, i + 1);
+          }
+        };
+        search(search, 0);
+        cfgWins += winner.work < initial.work;
+        cfgBack += winner.back < initial.back;
+        cfgCopies += initial.copies - winner.copies;
+        for (unsigned i = 0; i < n; ++i) {
+          slot[bank[i]->val] = -1 - int(best[i]);
+          for (auto s : bank[i]->live)
+            for (int k = s.start; k <= s.end; ++k) {
+              unsigned bit = 1u << best[i];
+              require(!(occupied[k] & bit), "conflicting CFG assignment");
+              occupied[k] |= bit;
+              owners[k] = 0;
+            }
+        }
+      }
+    }
     early.clear();
     // Local recoloring after the global ranking. Reuse the register of
     // an input whose final read is the first instruction of this region.
@@ -5824,6 +6004,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
   bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
   bool noGraphs = argc > 1 && StringRef(argv[1]) == "--no-graphs";
   bool noFusion = argc > 1 && StringRef(argv[1]) == "--no-fusion";
@@ -5860,12 +6041,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5895,6 +6076,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.cfgRegions = cfg;
     e.useObservers = !noObservers;
     e.useGraphs = !noGraphs;
     e.useFusion = !noFusion;
@@ -5966,6 +6148,9 @@ int main(int argc, char **argv) try {
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
+        << e.cfgTried << " cfg tried, " << e.cfgLoops << " cfg loops, "
+        << e.cfgWins << " cfg wins, " << e.cfgBack << " cfg back, "
+        << e.cfgCopies << " cfg copies, "
         << e.observerPairs << " observer pairs, " << e.observerRemoved << " observer removals, "
         << e.observerShared << " observer forks, " << e.graphCount << " address graphs, " << e.graphShared << " shared graphs, "
         << e.graphNodes << " graph producers, " << e.fusedFields << " fused fields, " << e.fusedFlags << " fused flags, "
