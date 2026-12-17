@@ -2533,6 +2533,50 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Discover address graphs
+
+R96 (#150) searches for the producer wiring that can disappear into
+an x86-64 effective address. `--no-graphs` restores R95. The search
+domain is one i64 value, one arbitrary i64 literal and up to three
+binary operations. The destination is a base, scaled index and signed
+displacement. Within those bounds, no chain, fork or join template
+is supplied.
+
+1. `tools/llvm_address_graphs.py` reads six total binary operations
+   from `lib/llvm.fi`. It numbers the two inputs and enumerates pairs
+   of distinct earlier wires for each successive operation. The first
+   pair is ordered value then literal. An intermediate can feed several
+   successors. Keep a graph only when every node reaches the result.
+2. Evaluate the meanings on seven input pairs. Prune duplicate sample
+   vectors within a graph. The origin and two unit probes infer a bias,
+   index scale and literal coefficient. Require zero bias, a scale in
+   1, 2, 4, 8 and a coefficient in the range −8 through 8. Probe pruning
+   can miss solutions. Every accepted row also requires an unsatisfiable
+   64-bit counterexample query with both inputs symbolic.
+3. Check the scaled LEA cost against the scale-one form from
+   `lib/x64.fi`. At emission, check the actual stride against the
+   existing `byteShifts` and `fieldModes` tables. These require the
+   indexed address proof and a conservative load/store cost bound.
+   The price test is local. It cannot predict alignment, register
+   pressure or the time of an entire function.
+4. Bind rows backwards, largest first. Check wire identity and exact
+   internal use counts. Require one to four same-block GEP consumers,
+   each with a single index in the default 64-bit address space. Every
+   combined scale must fit and every displacement must round trip
+   through a signed 32-bit field. Reserve single-node matches for
+   shared results. Commit all disappearing nodes together.
+5. The allocator follows uses of the original leaf to the consuming
+   addresses, including delayed memory operands. Pure producers may
+   be nonadjacent. The pass never moves a memory operation. Existing
+   memory selection determines whether to emit a LEA or consume its
+   fields directly.
+
+The generator proves the modular value equation. Differential tests
+cover graph binding, allocation and encoding. The source operations
+and target field family are explicit search bounds. This search
+does not discover new address encodings or arbitrary multi-input
+arithmetic. See [R96 measurements](../benchmarks/meaning/README.md#r96-discovered-address-graphs).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

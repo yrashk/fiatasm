@@ -6098,3 +6098,87 @@ ratios). During concurrent checks the ratios were 0.991 and 1.514.
 There is no clear runtime improvement. The open question is whether
 more general producer-consumer graphs can avoid temporary registers
 without adding another pass or moving reads across effects.
+
+## R96 discovered address graphs
+
+Question for #150. Can the search find the producer wiring itself,
+including reconvergent expressions, and share a result between
+nonadjacent address consumers? See [discovery and limits](../../docs/LLVM.md#discover-address-graphs).
+
+### Independent discovery
+
+The generator consumed Fiat meanings and costs without application
+inputs. The bounds were one variable, one literal, six binary operations,
+three producer slots and an indexed x86-64 address. Before application
+runs the SHA-256 prefixes were `91cec99e1af6` for the generator,
+`451f29b83e40` for the table and `482a9b1ec4fb` for the emitter.
+Rechecking the hashes and regenerating the table reproduced the freeze.
+
+Counting connected candidates after duplicate-vector pruning gave
+4,490 graphs. Of those, 66 passed the seven probes and 64 survived
+universal bitvector verification and the price check. Two rows used
+one producer, seven used two and 55 used three. Rows include operand
+orders and alternative numberings of independent nodes.
+
+* One discovered graph adds `x & k` to `x | k`. Its final address
+  uses scale one and displacement k. Neither child alone has that form.
+* Two rejected rows put the same inputs to the last XOR in opposite
+  orders. The probes predicted `x - k` for `x ^ (x - (x ^ k))`.
+  At x = 2 and k = 1 the graph returns −3 and the prediction gives 1.
+  This is why probe agreement never authorizes a rewrite.
+
+### Controlled checks
+
+The R95 executable failed the new selection assertion. The LLVM 18 and
+23 object suites passed. The generated x86-64 tests compare against
+Clang on 256 cases per function. They use two GEP strides, an intervening
+store, a real byte read and rejection cases for escape and displacement
+overflow. With the earlier grammar off, 65 matches covered 184 producer
+nodes including all 64 table instances. The default compiler saw 45
+matches covering 82 producers after earlier transformations. These
+counts overlap with prior capabilities. On the complete demand test
+module, enabling graphs reduced .text from 12,419 to 12,163 bytes.
+
+### Application evaluation
+
+Run `python3 benchmarks/meaning/demand.py build/ablate --graphs modules/*.bc`.
+Disabling graphs reproduced R95 object bytes. Recompilation reproduced
+all 174 objects across the two settings and three architectures.
+
+| x86-64 batch | R95 bytes | R96 bytes | Shared matches | Producer nodes |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite 3.46.1 | 1,356,131 | 1,356,131 | 2 | 2 |
+| Zstd 1.5.7, 28 modules | 853,799 | 853,760 | 11 | 11 |
+
+All 13 application matches used one producer with multiple consumers.
+The deeper graphs contributed no measured application savings. The
+39 bytes saved in Zstd are small. AArch64 and RV64 were controls.
+SQLite regular and stress digests matched the reference. Zstd matched
+seven frames, cross-decoded payloads and all three row widths per ISA.
+
+### Speed
+
+Same paired protocol as R95, nine alternating pairs after warm-up on
+CPU 2 against the saved R91 compiler. Elapsed medians include startup,
+parsing, verification and object output. Ratios are medians of paired
+ratios. Determinism checks ran outside the timer.
+
+| Batch | R91 ms | R96 ms | Wall ratio | CPU ratio |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 SQLite | 633.46 | 629.18 | 0.995 | 0.995 |
+| x86-64 Zstd | 313.78 | 336.72 | 1.059 | 1.057 |
+| AArch64 SQLite | 620.62 | 609.96 | 0.997 | 1.004 |
+| AArch64 Zstd | 293.85 | 293.70 | 0.978 | 0.982 |
+| RV64 SQLite | 674.56 | 658.14 | 0.987 | 0.992 |
+| RV64 Zstd | 282.35 | 279.75 | 0.980 | 0.975 |
+
+The geometric means were 0.999 wall and 1.000 CPU. The x86-64 Zstd
+outlier prompted an eleven-pair repeat. Enabling graphs against
+`--no-graphs` gave 0.991 wall and 0.997 CPU. Repeating against R91
+gave 1.011 wall and 0.997 CPU. The initial slowdown did not reproduce.
+
+Native x86-64 SQLite took 1.009 times R95 and 1.295 times Clang
+on the same optimized bitcode, using the R95 protocol of 21 alternating
+triples on CPU 1. No runtime improvement was established. A next
+experiment could admit two independent parameter wires and measure
+how many proofs still survive earlier simplifications.

@@ -1969,6 +1969,53 @@ def demand_check(cc, runner, header, root):
       ret i64 %inc
     }""")
     if "x86_64" in header:
+        # Instantiate each generated wire graph. Keep a store between
+        # definitions and consumers and exercise two different strides.
+        rows = Path("tools/llvm_address_graphs.h").read_text().splitlines()
+        graphs = [re.findall(r"Instruction::(\w+),(\d),(\d)", row)
+                  for row in rows if row.startswith("  {")]
+        assert len(graphs) >= 60
+        for j, steps in enumerate(graphs):
+            name = f"demandGraph{j}"
+            names.append(name)
+            ir.append(f"define i64 @{name}(i64 %x, ptr %p) {{")
+            ir.append("%data = load i64, ptr %p")
+            wires = ["%data", "-17" if j % 2 else "123"]
+            for op, a, b in steps:
+                value = f"%v{len(wires)}"
+                ir.append(f"{value} = {op.lower()} i64 {wires[int(a)]}, {wires[int(b)]}")
+                wires.append(value)
+            ir.append(f"""store i64 %x, ptr %p
+              %a = getelementptr i8, ptr %p, i64 {wires[-1]}
+              %ra = ptrtoint ptr %a to i64
+              %b = getelementptr i16, ptr %p, i64 {wires[-1]}
+              %rb = ptrtoint ptr %b to i64
+              %out = xor i64 %ra, %rb
+              ret i64 %out
+            }}""")
+        names.append("demandGraphLoad")
+        ir.append("""define i64 @demandGraphLoad(i64 %x, ptr %p) {
+          %i = and i64 %x, 7
+          %l = and i64 %i, 3
+          %r = or i64 %i, 3
+          %idx = add i64 %l, %r
+          %a = getelementptr i8, ptr %p, i64 %idx
+          %v = load i8, ptr %a
+          %out = zext i8 %v to i64
+          ret i64 %out
+        }""")
+        for j, (literal, escape) in enumerate([(3, "%l"), (4294967296, "%x")]):
+            name = f"demandGraphReject{j}"
+            names.append(name)
+            ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+              %l = and i64 %x, {literal}
+              %r = or i64 %x, {literal}
+              %idx = add i64 %l, %r
+              %a = getelementptr i8, ptr %p, i64 %idx
+              %v = ptrtoint ptr %a to i64
+              %out = xor i64 %v, {escape}
+              ret i64 %out
+            }}""")
         # R95. Compose two GEPs with a read, extension and flag consumer.
         for w in (8, 16, 32):
             for ext in ("sext", "zext"):
@@ -2028,7 +2075,7 @@ def demand_check(cc, runner, header, root):
     }"""]
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
            input="\n".join(driver), text=True, check=True)
-    for flags in ([], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
+    for flags in ([], ["--no-grammar"], ["--no-graphs"], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
         counts = list(map(int, re.findall(r"(\d+) demand \w+", log)))
@@ -2036,7 +2083,10 @@ def demand_check(cc, runner, header, root):
         assert len(machine) == 5, log
         fused = 60 if "x86_64" in header and "--no-fusion" not in flags else 0
         assert f" {fused} fused fields, {fused} fused flags," in log, log
-        if flags and "--no-fusion" not in flags:
+        if "x86_64" in header and flags in (["--no-grammar"], ["--no-graphs"]):
+            shared = len(graphs) if "--no-grammar" in flags else 0
+            assert f" {shared + int(bool(shared))} address graphs, {shared} shared graphs," in log, log
+        if flags and flags not in (["--no-fusion"], ["--no-graphs"], ["--no-grammar"]):
             assert not any(machine), log
         else:
             assert machine[1] and machine[3] and machine[4] >= 2, log

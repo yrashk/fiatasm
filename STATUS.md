@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R96 address graphs](docs/LLVM.md#discover-address-graphs)
+(#150) derives bounded producer wiring and tracks shared address uses
+on x86-64. Use `--no-graphs` for the R95 control. See the
+[measurements](benchmarks/meaning/README.md#r96-discovered-address-graphs).
+
 [R95 x86-64 fusion](docs/LLVM.md#fuse-addresses-and-memory-predicates)
 (#150) folds nested addresses and selects memory predicates through
 extensions. Use `--no-fusion` to isolate both changes. The

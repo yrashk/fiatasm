@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Enumerate address graph wiring](docs/LLVM.md#discover-address-graphs) (#150). Generate small connected graphs offline and prove their field equations. Require every use of a removed producer to be covered. Revisit independent parameter wires when distinct constants and observers can be handled within the emission budget.
+
 - 2026-12-17. [Compose address and predicate proofs](docs/LLVM.md#fuse-addresses-and-memory-predicates) (#150). Keep the load at its original observation point and check exact literal reconstruction before allocating away the extension. Revisit nonadjacent consumers only with a memory dependence check and measured benefit.
 
 - 2026-12-17. [Choose representations in the emitter](docs/LLVM.md#select-representations-during-machine-emission) (#150). Check bounded low-bit obligations on allocated producers. Reuse the offline proofs and costs, and retain the previous SSA passes as explicit controls. Revisit joint planning if accounting for multiple observers improves measured runtime.

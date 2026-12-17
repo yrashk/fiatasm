@@ -106,6 +106,7 @@ static constexpr unsigned guardKey(unsigned op, unsigned bits, unsigned pred, un
   return (op << 16) | (bits << 8) | (pred << 2) | mode;
 }
 #include "llvm_memory.h"
+#include "llvm_address_graphs.h"
 struct RegionTables {
   struct { unsigned char opcode, swap, copy; } forms[6];
   unsigned char next[6][16][6][2], cc[6][16][4][10];
@@ -872,6 +873,7 @@ struct Emitter : Native {
   struct Index {
     V source;
     uint64_t scale, disp;
+    V graph = nullptr;
   };
   DenseMap<V, Index> indices;
   // Only rewrite single-use i64 indices. Any narrower operation could
@@ -914,10 +916,89 @@ struct Emitter : Native {
         return;
       }
   }
+  bool useGraphs = true, hasGraphs = false;
+  unsigned graphCount = 0, graphShared = 0, graphNodes = 0;
+
+  // Bind wires backwards. Repeated wires must denote the same SSA value.
+  // The graph can cross unrelated instructions because only total integer
+  // operations disappear. Memory consumers stay at their original sites.
+  bool graphIndex(const Instruction *root) {
+    if (!root || !isa<BinaryOperator>(root) || !root->getType()->isIntegerTy(64))
+      return false;
+    if (indices.contains(root))
+      return true;
+    bool fanout = !root->hasOneUse();
+    if (!fanout && !isa<BinaryOperator>(root->getOperand(0)) &&
+        !isa<BinaryOperator>(root->getOperand(1)))
+      return false;
+    if (root->hasNUsesOrMore(5))
+      return false;
+    for (auto &rule : addressGraphs) {
+      if (rule.steps[rule.count - 1].op != root->getOpcode() ||
+          (rule.count == 1 && !fanout))
+        continue;
+      V wires[5] = {};
+      wires[1 + rule.count] = root;
+      bool valid = true, shared = fanout;
+      unsigned refs[5] = {};
+      for (int j = rule.count - 1; j >= 0 && valid; --j) {
+        auto step = rule.steps[j];
+        auto *op = dyn_cast_or_null<BinaryOperator>(wires[j + 2]);
+        if (!op || op->getOpcode() != step.op || op->getParent() != root->getParent()) {
+          valid = false;
+          break;
+        }
+        unsigned side = 0;
+        for (unsigned id : {step.left, step.right}) {
+          auto v = op->getOperand(side++);
+          if (wires[id] && wires[id] != v)
+            valid = false;
+          wires[id] = v;
+          ++refs[id];
+        }
+      }
+      if (!valid || isa<Constant>(wires[0]) || !isa<ConstantInt>(wires[1]))
+        continue;
+      // Exact internal use counts exclude escaping results. Do not bind
+      // two different producer slots to the same instruction.
+      for (unsigned j = 2; j <= rule.count; ++j) {
+        valid &= wires[j]->hasNUses(refs[j]) && !indices.contains(wires[j]);
+        shared |= refs[j] > 1;
+        for (unsigned k = 0; k < j; ++k)
+          valid &= wires[j] != wires[k];
+      }
+      if (!valid)
+        continue;
+      uint64_t disp = cast<ConstantInt>(wires[1])->getZExtValue() * uint64_t(rule.factor);
+      for (auto *user : root->users()) {
+        auto *g = dyn_cast<GetElementPtrInst>(user);
+        if (!g || g->getNumIndices() != 1 || g->getPointerAddressSpace() ||
+            g->getParent() != root->getParent() || !g->getSourceElementType()->isSized())
+          return false;
+        auto size = dl.getTypeAllocSize(g->getSourceElementType());
+        if (size.isScalable() || !size.getFixedValue() || size.getFixedValue() > 8)
+          return false;
+        uint64_t stride = size.getFixedValue(), scale = stride * rule.scale;
+        if (scale > 8 || byteShifts[scale] < 0 || !fieldModes[byteShifts[scale]] ||
+            !isInt<32>(int64_t(stride * disp)))
+          return false;
+      }
+      for (unsigned j = 2; j <= rule.count + 1u; ++j)
+        indices[wires[j]] = {wires[0], rule.scale, disp, root};
+      hasGraphs = true;
+      ++graphCount;
+      graphShared += shared;
+      graphNodes += rule.count;
+      return true;
+    }
+    return false;
+  }
   void planIndex(GetElementPtrInst &g) {
     if (g.getNumIndices() != 1 || !g.getSourceElementType()->isSized())
       return;
     auto *outer = dyn_cast<Instruction>(g.getOperand(1));
+    if (x && useGraphs && dl.getIndexSizeInBits(0) == 64 && graphIndex(outer))
+      return;
     planTerm(outer);
     if (!x || !outer || !indices.contains(outer))
       return;
@@ -3534,6 +3615,15 @@ struct Emitter : Native {
             names.push_back(it->first);
             continue;
           }
+          // The graph may reconverge or supply several independent GEPs.
+          // Charge every address to the leaf at its actual point of use.
+          if (hasGraphs && isa<BinaryOperator>(u.getUser())) {
+            if (V root = indices.lookup(u.getUser()).graph) {
+              for (auto &end : root->uses())
+                consume(end);
+              continue;
+            }
+          }
           auto *g = dyn_cast<GetElementPtrInst>(u.getUser());
           if (g && foldedOffsets.contains(g) && !g->hasOneUse()) {
             for (auto &access : g->uses())
@@ -5258,6 +5348,7 @@ struct Emitter : Native {
       usesFP |= fp(arg.getType());
     unsigned count = f.arg_size();
     indices.clear();
+    hasGraphs = false;
     SmallVector<V, 4> pairValues;
     for (auto &bb : f) {
       label[&bb] = fresh();
@@ -5608,6 +5699,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noGraphs = argc > 1 && StringRef(argv[1]) == "--no-graphs";
   bool noFusion = argc > 1 && StringRef(argv[1]) == "--no-fusion";
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
   bool ssaReps = argc > 1 && StringRef(argv[1]) == "--ssa-reps";
@@ -5642,12 +5734,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5677,6 +5769,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.useGraphs = !noGraphs;
     e.useFusion = !noFusion;
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
@@ -5746,7 +5839,8 @@ int main(int argc, char **argv) try {
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
-        << e.fusedFields << " fused fields, " << e.fusedFlags << " fused flags, "
+        << e.graphCount << " address graphs, " << e.graphShared << " shared graphs, "
+        << e.graphNodes << " graph producers, " << e.fusedFields << " fused fields, " << e.fusedFlags << " fused flags, "
         << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "

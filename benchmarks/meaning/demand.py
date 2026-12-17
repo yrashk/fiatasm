@@ -14,7 +14,7 @@ def child_ms():
     return 1000 * (usage.ru_utime + usage.ru_stime)
 
 
-def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False):
+def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False, graphs=False):
     root.mkdir(parents=True, exist_ok=True)
     samples = [[], []]
     cpu = [[], []]
@@ -26,6 +26,8 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
             flags = []
             if compat:
                 flags = ["--ssa-reps" if mode else "--no-compat"]
+            elif graphs and not mode:
+                flags = ["--no-graphs"]
             elif fusion and not mode:
                 flags = ["--no-fusion"]
             elif not mode and not baseline:
@@ -52,7 +54,8 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
                     rf"(\d+) compatible {key}", log))) for key in ("graphs", "pairs", "joins", "signed", "low")})
                 totals["feedback"] = sum(map(int, re.findall(r"(\d+) feedback phis", log)))
                 for key in ("word results", "omitted extensions", "short extensions",
-                            "low joins", "low transfers", "fused fields", "fused flags"):
+                            "low joins", "low transfers", "fused fields", "fused flags",
+                            "address graphs", "shared graphs", "graph producers"):
                     totals[key] = sum(map(int, re.findall(rf"(\d+) {key}", log)))
             sizes = sp.check_output(["llvm-size", "-A", *objects[mode]], text=True)
             text = sum(int(n) for n in re.findall(r"^\.text\s+(\d+)", sizes, re.M))
@@ -74,7 +77,9 @@ if __name__ == "__main__":
     group.add_argument("--baseline", type=Path, help="time a saved compiler directly")
     group.add_argument("--compat", action="store_true", help="isolate two-input rewrites")
     group.add_argument("--emission", action="store_true", help="isolate machine representation selection")
+    group.add_argument("--graphs", action="store_true", help="isolate address graphs")
     group.add_argument("--fusion", action="store_true", help="isolate producer-consumer fusion")
     parser.add_argument("--pairs", type=int, default=11)
     args = parser.parse_args()
-    measure(args.root, args.modules, args.pairs, args.previous, args.baseline, args.compat, args.emission, args.fusion)
+    measure(args.root, args.modules, args.pairs, args.previous, args.baseline, args.compat, args.emission,
+            args.fusion, args.graphs)
