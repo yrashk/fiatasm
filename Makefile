@@ -346,6 +346,7 @@ llvmcheck: build/fiat0 build/fiat build/fiatm
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_memory.py > "$$tmp"; cmp "$$tmp" tools/llvm_memory.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_regions.py > "$$tmp"; cmp "$$tmp" tools/llvm_regions.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_grammar.py > "$$tmp"; cmp "$$tmp" tools/llvm_grammar.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_parameters.py > "$$tmp"; cmp "$$tmp" tools/llvm_parameters.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_compact.py > "$$tmp"; cmp "$$tmp" tools/llvm_compact.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_flexible.py > "$$tmp"; cmp "$$tmp" tools/llvm_flexible.h
 	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_fp_forms.py > "$$tmp"; cmp "$$tmp" tools/llvm_fp_forms.h
@@ -506,7 +507,7 @@ build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 
 # Optional whole-module compiler. Keep LLVM out of the bootstrap.
 LLVM_CONFIG ?= llvm-config
-build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
+build/llvm-object: tools/llvm_object.cpp build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_parameters.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_schedule.h tools/llvm_joint.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
 # Optional x86-64 allocation experiment. Only this binary links CodeGen.

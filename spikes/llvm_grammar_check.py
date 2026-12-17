@@ -10,6 +10,7 @@ import tempfile
 def observe(path):
     sys.path.insert(0, str(Path("tools").resolve()))
     from llvm_grammar import binary_domains, dag, learn
+    from llvm_parameters import conditional, discover
 
     targets, _ = binary_domains(dag.means.Lib(path))
     states, edges = learn(targets)
@@ -18,7 +19,10 @@ def observe(path):
     for state in states[2:]:
         a, b = descriptions[state.left], descriptions[state.right]
         descriptions.append(f"{ops[state.op]}({a},{b})")
-    print(json.dumps([ops, descriptions, len(edges)]))
+    rules = list(discover(targets))
+    chains = {key for family, key, _ in rules if family == "chain"}
+    guards = list(conditional(targets, chains))
+    print(json.dumps([ops, descriptions, len(edges), rules, guards]))
 
 
 def check():
@@ -38,19 +42,21 @@ def check():
             # The model server caches by path. Isolate solver state too.
             path = Path(tmp) / f"{name}.fi"
             path.write_text(text)
-            ops, descriptions, edges = json.loads(subprocess.check_output(
+            ops, descriptions, edges, rules, guards = json.loads(subprocess.check_output(
                 [sys.executable, __file__, str(path)], text=True))
             if name == "control":
                 baseline, symbols = set(descriptions), ops
                 assert "add" in ops
+                original = rules, guards
             else:
                 assert set(descriptions) != baseline
                 if name == "price":
-                    assert ops == symbols
+                    assert ops == symbols and (rules, guards) != original
                 else:
                     assert "add" not in ops
             print(name, len(ops), "symbols,", edges, "productions,",
-                  len(baseline.difference(descriptions)), "control states displaced", flush=True)
+                  len(baseline.difference(descriptions)), "control states displaced,",
+                  len(rules), "parameter rules,", len(guards), "guards", flush=True)
 
 
 if __name__ == "__main__":

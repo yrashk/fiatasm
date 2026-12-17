@@ -112,6 +112,179 @@ struct RegionTables {
 };
 #include "llvm_regions.h"
 #include "llvm_grammar.h"
+#include "llvm_parameters.h"
+
+// A subtree represents outer(base, literal), with zero denoting no outer
+// operation. The plan contains only pure instructions with no escaping use.
+struct ParameterCut {
+  static constexpr unsigned limit = 6;
+  struct Part {
+    int base;
+    unsigned outer = 0;
+    ConstantInt *literal = nullptr;
+    unsigned latency = 0;
+    unsigned arrival = 0;
+  };
+  struct Step {
+    unsigned op;
+    int left, right;
+  };
+  Step plan[limit];
+  Value *leaves[limit + 1];
+  BinaryOperator *old[limit];
+  unsigned steps = 0, inputs = 0, count = 0, work = 0, guards = 0;
+
+  static unsigned id(Value *v) {
+    auto *op = dyn_cast<BinaryOperator>(v);
+    return op ? grammarOp(op->getOpcode()) + 1 : 0;
+  }
+  static auto cost(unsigned op) { return grammarOps[op - 1]; }
+  static ConstantInt *literal(unsigned op, ConstantInt *a, ConstantInt *b) {
+    uint64_t bits = parameterBits(op, a->getZExtValue(), b->getZExtValue());
+    return ConstantInt::get(a->getContext(), APInt(64, bits));
+  }
+  static Value *emit(IRBuilder<NoFolder> &builder, unsigned op, Value *a, Value *b) {
+    return builder.CreateBinOp(static_cast<Instruction::BinaryOps>(cost(op).opcode), a, b);
+  }
+
+  Part leaf(Value *v) {
+    leaves[inputs++] = v;
+    return {-int(inputs)};
+  }
+
+  Part collect(Value *v, BinaryOperator &root) {
+    unsigned op = id(v);
+    if (!op || count == limit)
+      return leaf(v);
+    auto *node = cast<BinaryOperator>(v);
+    if (node != &root && (!node->hasOneUse() || node->getParent() != root.getParent()))
+      return leaf(v);
+    // Roll back a failed subtree and use its original value as a boundary.
+    auto savedCount = count, savedSteps = steps, savedInputs = inputs;
+    auto savedWork = work, savedGuards = guards;
+    auto reject = [&] {
+      count = savedCount;
+      steps = savedSteps;
+      inputs = savedInputs;
+      work = savedWork;
+      guards = savedGuards;
+      return leaf(v);
+    };
+    old[count++] = node;
+    work += cost(op).work;
+    auto left = collect(node->getOperand(0), root);
+    if (auto *k = dyn_cast<ConstantInt>(node->getOperand(1))) {
+      if (!left.outer) {
+        // Keep the base opaque unless it already carries a literal.
+        left.outer = op;
+        left.literal = k;
+      } else if (auto rule = parameters.chain[op][left.outer]; rule.outer) {
+        left.literal = literal(rule.combine, left.literal, k);
+        left.outer = rule.outer;
+      } else {
+        auto g = parameters.guard[op][left.outer];
+        if (!g.test)
+          return reject();
+        uint64_t expected[] = {0, left.literal->getZExtValue(), k->getZExtValue(), UINT64_MAX};
+        if (parameterBits(g.test, expected[1], expected[2]) != expected[g.match])
+          return reject();
+        ++guards;
+        left.literal = g.side ? k : left.literal;
+        left.outer = g.outer;
+        if (!g.outer) {
+          // An absorbing literal removes the complete private subtree.
+          steps = savedSteps;
+          inputs = savedInputs;
+          return leaf(left.literal);
+        }
+      }
+      left.arrival += cost(op).latency;
+      return left;
+    }
+    auto right = collect(node->getOperand(1), root);
+    if (!left.outer && !right.outer)
+      return reject();
+    bool both = left.outer && right.outer;
+    auto rule = both ? parameters.pair[op][left.outer][right.outer]
+                     : parameters.carry[op][left.outer + right.outer][!left.outer];
+    if (!rule.base)
+      return reject();
+    auto *k = both ? literal(rule.combine, left.literal, right.literal)
+                   : left.outer ? left.literal : right.literal;
+    unsigned latency = std::max(left.latency, right.latency) + cost(rule.base).latency;
+    plan[steps] = {rule.base, left.base, right.base};
+    return {int(steps++), rule.outer, k, latency,
+            std::max(left.arrival, right.arrival) + cost(op).latency};
+  }
+
+  // The common right operand can also be a runtime value. Keep each
+  // occurrence when it has outside users by declining the cut.
+  unsigned shared(BinaryOperator &root, unsigned op) {
+    auto *l = dyn_cast<BinaryOperator>(root.getOperand(0));
+    auto *r = dyn_cast<BinaryOperator>(root.getOperand(1));
+    if (!l || !r || l->getOperand(1) != r->getOperand(1) ||
+        !l->hasOneUse() || !r->hasOneUse() ||
+        l->getParent() != root.getParent() || r->getParent() != root.getParent())
+      return 0;
+    auto rule = parameters.shared[op][id(l)][id(r)];
+    if (!rule.base)
+      return 0;
+    unsigned before = std::max(cost(id(l)).latency, cost(id(r)).latency) + cost(op).latency;
+    unsigned after = cost(rule.base).latency + (rule.outer ? cost(rule.outer).latency : 0);
+    if (after > before)
+      return 0;
+    IRBuilder<NoFolder> builder(&root);
+    Value *out = emit(builder, rule.base, l->getOperand(0), r->getOperand(0));
+    if (rule.outer)
+      out = emit(builder, rule.outer, out, l->getOperand(1));
+    root.replaceAllUsesWith(out);
+    root.eraseFromParent();
+    l->eraseFromParent();
+    r->eraseFromParent();
+    return rule.outer ? 1 : 2;
+  }
+
+  unsigned reduce(BinaryOperator &root) {
+    unsigned op = id(&root);
+    if (!op || !root.getType()->isIntegerTy(64) ||
+        (!id(root.getOperand(0)) && !id(root.getOperand(1))))
+      return 0;
+    if (unsigned saved = shared(root, op))
+      return saved;
+    Part part = collect(&root, root);
+    unsigned size = steps + bool(part.outer);
+    if (size >= count || part.latency + (part.outer ? cost(part.outer).latency : 0) > part.arrival)
+      return 0;
+    unsigned price = part.outer ? cost(part.outer).work : 0;
+    for (unsigned i = 0; i < steps; ++i)
+      price += cost(plan[i].op).work;
+    if (price >= work)
+      return 0;
+    // Avoid introducing an extra materialization for a wide immediate.
+    if (part.outer && !part.literal->getValue().isSignedIntN(32)) {
+      bool wide = false;
+      for (unsigned i = 0; i < count; ++i)
+        if (auto *k = dyn_cast<ConstantInt>(old[i]->getOperand(1)))
+          wide |= !k->getValue().isSignedIntN(32);
+      if (!wide)
+        return 0;
+    }
+    IRBuilder<NoFolder> builder(&root);
+    Value *values[limit];
+    auto get = [&](int n) { return n < 0 ? leaves[-n - 1] : values[n]; };
+    for (unsigned i = 0; i < steps; ++i)
+      values[i] = emit(builder, plan[i].op, get(plan[i].left), get(plan[i].right));
+    Value *out = get(part.base);
+    if (part.outer)
+      out = emit(builder, part.outer, out, part.literal);
+    root.replaceAllUsesWith(out);
+    for (unsigned i = 0; i < count; ++i)
+      old[i]->eraseFromParent();
+    return count - size;
+  }
+};
+
+
 
 // Each cut is a closed set of instructions in reverse dependency order.
 // Numbering the two boundary values locally lets constants and shared
@@ -4487,7 +4660,8 @@ struct Emitter : Native {
     }
   }
 
-  bool useGrammar = true;
+  bool useGrammar = true, useParameters = true;
+  unsigned parameterHits = 0, parameterRemoved = 0, parameterGuards = 0;
   unsigned grammarHits = 0, grammarRemoved = 0;
   void emit(Module &m) {
     require(m.alias_empty() && m.ifunc_empty() &&
@@ -4554,6 +4728,17 @@ struct Emitter : Native {
       if (!f.isDeclaration()) {
         splitCopies(f);
         expandScalars(f);
+        if (x && useParameters)
+          for (auto &bb : f)
+            for (auto &i : make_early_inc_range(bb))
+              if (auto *op = dyn_cast<BinaryOperator>(&i)) {
+                ParameterCut cut;
+                if (unsigned saved = cut.reduce(*op)) {
+                  ++parameterHits;
+                  parameterRemoved += saved;
+                  parameterGuards += cut.guards;
+                }
+              }
         if (x && useGrammar)
           for (auto &bb : f)
             for (auto &i : make_early_inc_range(bb))
@@ -4571,6 +4756,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noParameters = argc > 1 && StringRef(argv[1]) == "--no-parameters";
   bool noGrammar = argc > 1 && StringRef(argv[1]) == "--no-grammar";
   bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
@@ -4590,12 +4776,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4627,6 +4813,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.pageReads = pageReads;
     e.useGrammar = !noGrammar;
+    e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
@@ -4647,6 +4834,8 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.parameterHits << " parameter cuts, " << e.parameterRemoved
+        << " parameter removals, " << e.parameterGuards << " parameter guards, "
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "

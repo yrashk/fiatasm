@@ -1864,6 +1864,115 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def parameter_check(cc, header, root):
+    """Exercise every rule, both sides of every guard and longer compositions."""
+    import operator
+    table = Path("tools/llvm_parameters.h").read_text()
+    ops = [""] + [s.lower() for s in re.findall(r"== Instruction::(\w+)", table)]
+    evaluate = dict(add=operator.add, sub=operator.sub, mul=operator.mul,
+                    xor=operator.xor, **{"and": operator.and_, "or": operator.or_})
+    mask = (1 << 64) - 1
+    names, ir = [], [header]
+    hits = guards = 0
+
+    def case(body, accepted=True):
+        nonlocal hits
+        name = f"parameter{len(names)}"
+        names.append(name)
+        hits += accepted
+        ir.append(f"define i64 @{name}(i64 %x,i64 %y,i64 %z,i64 %u,i64 %v) {{")
+        ir.extend(body)
+        ir.append("ret i64 %out\n}")
+
+    rows = re.findall(r"t\.(\w+)((?:\[\d+\])+) = \{([0-9, ]+)\};", table)
+    assert rows and len(rows) == table.count("  t.")
+    for family, key, fields in rows:
+        op, f, *extra = map(int, re.findall(r"\d+", key))
+        recipe = list(map(int, fields.split(",")))
+        if family == "guard":
+            test, match, _, _ = recipe
+            grid = [1, 2, 3, 5, 8, 15, mask - 1, mask - 2, 1 << 63, 1 << 62]
+            for want in (False, True):
+                k, l = next((a, b) for a in grid for b in grid if a != b and
+                            (evaluate[ops[test]](a, b) & mask == (0, a, b, mask)[match]) == want)
+                case([f"%t = {ops[f]} i64 %x, {k}", f"%out = {ops[op]} i64 %t, {l}"], want)
+                guards += want
+        elif family == "chain":
+            for k, l in [(13, 7), (mask - 3, 1 << 63)]:
+                case([f"%t = {ops[f]} i64 %x, {k}", f"%out = {ops[op]} i64 %t, {l}"])
+        elif family == "carry":
+            args = "%x, %t" if extra[0] else "%t, %y"
+            var = "%y" if extra[0] else "%x"
+            case([f"%t = {ops[f]} i64 {var}, 13", f"%s = {ops[op]} i64 {args}",
+                  f"%out = {ops[recipe[1]]} i64 %s, 7"])
+        else:
+            assert family in ("pair", "shared")
+            k, l = ("%z", "%z") if family == "shared" else ("13", "7")
+            case([f"%a = {ops[f]} i64 %x, {k}", f"%b = {ops[extra[0]]} i64 %y, {l}",
+                  f"%out = {ops[op]} i64 %a, %b"])
+    case(["%a = add i64 %x, 13", "%b = add i64 %a, %y", "%c = add i64 %b, %z",
+          "%d = add i64 %c, %u", "%e = add i64 %d, %v", "%out = add i64 %e, 7"])
+    case(["%a = add i64 %x, 2147483647", "%out = add i64 %a, 1"], False)
+    case(["%a = xor i64 %x, 13", "%b = xor i64 %a, 7", "%out = add i64 %a, %b"], False)
+    def compile_cases():
+        text = "\n".join(ir)
+        sp.run(["llvm-as", "-o", root / "parameters.bc"], input=text, text=True, check=True)
+        log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "parameters.bc",
+                      root / "parameters.o"], text=True, capture_output=True, check=True).stderr
+        return text, log
+
+    _, log = compile_cases()
+    assert f" {hits} parameter cuts," in log and f" {guards} parameter guards," in log, log
+    directed = len(names)
+
+    # Stress mixed operator paths, repeated operands and escaping values.
+    rand = random.Random(82)
+    for _ in range(1024):
+        values = ["%x", "%y", "%z", "%u", "%v"]
+        body = []
+        key = rand.choice(ops[1:])
+        count = rand.randrange(3, 13)
+        for i in range(count):
+            op = rand.choice(ops[1:]) if rand.randrange(4) == 0 else key
+            a = values[-1] if rand.randrange(4) else rand.choice(values)
+            b = (rand.choice(values) if rand.randrange(2) else
+                 str(rand.choice([rand.randrange(1 << 64), rand.randrange(65536), -1, 0, 1])))
+            name = "%out" if i == count - 1 else f"%r{i}"
+            body.append(f"{name} = {op} i64 {a}, {b}")
+            values.append(name)
+        case(body, False)
+    text, log = compile_cases()
+    stats = re.search(r"\d+ parameter cuts, \d+ parameter removals, \d+ parameter guards", log)
+    assert stats, log
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@parameter", "@refparameter"), text=True, check=True)
+    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U,U,U,U);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+        U s=0;
+        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
+          for(U i=0;i<512;++i){
+            U a=i<2 ? 0-i : s;
+            U b=(s=s*6364136223846793005UL+1);
+            U c=(s=s*6364136223846793005UL+1);
+            U d=(s=s*6364136223846793005UL+1);
+            U e=(s=s*6364136223846793005UL+1);
+            if(f[k][0](a,b,c,d,e)!=f[k][1](a,b,c,d,e))return 1;
+            s=s*6364136223846793005UL+1;
+          }
+        return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "parameters.o",
+                   root / "oracle.o", "-o", root / "parameters"])
+    sp.check_call([root / "parameters"], timeout=30)
+    print(f"x86_64 {directed} directed and {len(names) - directed} random functions matched Clang, {stats[0]}")
+
+
 def grammar_check(cc, header, root):
     """Build a witness DAG from every grammar edge, including shared children."""
     table = Path("tools/llvm_grammar.h").read_text()
@@ -2692,6 +2801,7 @@ def check(cpu, root):
         predicate_check(cc, header, root)
         region_check(cc, header, root)
         grammar_check(cc, header, root)
+        parameter_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)

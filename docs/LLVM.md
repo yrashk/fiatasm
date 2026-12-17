@@ -1760,6 +1760,84 @@ effects stay outside the grammar. No benchmark, profile or target
 compiler output enters discovery. See the
 [experiments and limits](../benchmarks/meaning/README.md#r81-discovering-the-grammar).
 
+## Discover parameter relationships across a graph
+
+R82 lets the x64 selector carry one literal through a subtree and
+combine it with another literal when the subtrees meet. A rule can
+also factor a common runtime operand. The generator reads the total
+binary i64 meanings in `lib/llvm.fi`, matches register effects and
+prices in `lib/x64.fi`, and writes a C++ table. No program IR,
+profiles or timings enter the search.
+
+```sh
+python3 tools/llvm_parameters.py > /tmp/parameters.h
+cmp tools/llvm_parameters.h /tmp/parameters.h
+python3 spikes/llvm_grammar_check.py
+```
+
+### Search space and proof
+
+We chose the following ways to connect operations. The generator
+chooses the operators, the expression for the combined literal, and
+the condition under which a replacement works. In the table x and y
+are arbitrary values, K and L are symbolic 64-bit literals, and v can
+be a runtime value. The letters F, G, H, B, C and T range over matched
+operations. An output may omit an operation when the proof allows it.
+
+| Input expression | Candidate replacement | Family |
+|---|---|---|
+| H(F(x,K),L) | C(x,T(K,L)) | chain |
+| H(F(x,K),y) or H(x,F(y,K)) | C(B(x,y),K) | carry |
+| H(F(x,K),G(y,L)) | C(B(x,y),T(K,L)) | pair |
+| H(F(x,v),G(y,v)) | C(B(x,y),v) or B(x,y) | shared |
+
+Five fixed probes filter candidates. Prefer the lowest sum of register
+latencies, breaking ties by work and then by operation IDs. Computing
+T at compile time adds no target instruction. Moving a literal can
+preserve cost if the whole expression later shrinks. For each rule
+Z3 must find the inequality between source and candidate UNSAT.
+
+For chains with no unconditional match the generator tries guards
+of the form `T(K,L) == q`, with q drawn from zero, K, L and all ones.
+It groups guards by their answers on a fixed grid of 20 values and
+keeps those with at least six matching ordered pairs of distinct
+values. It tries broader sample coverage first. The result can be
+either literal or a binary operation on x and one literal. Z3 checks
+`guard AND (source != result)` over all x, K and L. The grid only
+limits coverage. A solver limit of 300,000 or an inconclusive result
+can leave a rule out. The generator also proves which unsigned C++
+primitive implements each literal operation.
+
+For example, the search found that `(x + K) * L` reduces to `x * L`
+when the low 64 bits of `K * L` are zero. K = 2 and L = 2^63 satisfy
+this guard. Changing K to 3 invalidates it. The generator has no
+special case for this identity.
+
+### Combining proofs at compile time
+
+The matcher represents a subtree by its remaining expression and
+an optional outer operation with a literal. Each table lookup preserves
+that meaning for arbitrary values of the children. This lets a single
+rule apply at different depths. For instance, four successive lookups
+can move K across four other inputs before combining it with L.
+One test uses five independent register inputs and two literals.
+
+The compiler visits up to six binary operations per attempt in a
+single block. It treats an interior node with an outside use as a
+boundary. The shared-operand rule requires the same right operand on
+both branches. The matcher keeps a plan until it knows the replacement
+removes operations and satisfies the cost checks. It checks critical
+path latency separately from the offline cost sum. A new wide literal
+cannot replace only signed 32-bit literals in the parameter plan.
+The estimates omit register pressure and exact encoded size.
+
+The proof covers wrapping values on defined inputs. The matcher emits
+fresh operations without poison-generating flags. Memory effects,
+shifts, division and floating point remain outside this grammar. Use
+`--no-parameters` to isolate R82 in `build/llvm-object`. The existing
+`--no-grammar` disables both R81 and R82. See the
+[tests and results](../benchmarks/meaning/README.md#r82-parameter-relationships).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

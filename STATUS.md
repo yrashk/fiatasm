@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R82 parameter discovery](docs/LLVM.md#discover-parameter-relationships-across-a-graph)
+(#150) adds 50 unconditional rules and eight guarded chains. The
+[directed and random tests](benchmarks/meaning/README.md#r82-parameter-relationships)
+matched Clang under LLVM 18 and 23. SQLite and Zstd had no matches.
+
 [R81 grammar discovery](docs/LLVM.md#discover-a-decomposition-grammar)
 (#150) learns 40 states and 1,379 productions from Fiat meanings
 and costs. The [generated checks](benchmarks/meaning/README.md#r81-discovering-the-grammar)

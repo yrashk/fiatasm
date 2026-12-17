@@ -5006,3 +5006,55 @@ in the compiler binary, we ran 13 more pairs using the same R81
 executable. Medians were 620.30 ms disabled and 616.76 ms enabled.
 Every output reproduced the same object. These runs do not resolve
 a consistent compile-time difference.
+
+## R82 parameter relationships
+
+The [parameter generator](../../docs/LLVM.md#discover-parameter-relationships-across-a-graph)
+(#150) used no application files, frequency data or Clang results.
+We chose the local graph shapes, guard language, fixed probes and
+six-operation budget. The generator selected operators, literal
+expressions and guards. We froze the matcher and generated table
+before the application runs. The header SHA-256 was
+`dd91327708b6e7547203649fb2875837635c143ff9baca1421c0d52fcbf16fd7`.
+
+The unchanged model produced eight chain rules, 16 ways to move a
+literal, 12 ways to join two parameterized branches and 14 rules for
+a shared operand. Eight more chain rules require a literal guard.
+`python3 spikes/llvm_grammar_check.py` runs each model in a separate
+process. The modified libraries are temporary and never emit code.
+
+| x64 model | Unconditional rules | Guarded rules |
+|---|---:|---:|
+| Unchanged | 50 | 8 |
+| Register ADD cost raised from 1 to 20 | 49 | 8 |
+| Register ADD effect changed to XOR | 28 | 6 |
+
+The directed test includes both sides of every guard, a seven-input
+expression, a wide-literal rejection and an escaping intermediate.
+It checks 67 cuts and eight accepted guards in 77 functions. Disabling
+the pass tripped that check as expected. With 1,024 additional seeded
+graphs, the pass made 995 cuts, removed 1,007 operations and accepted
+39 guards. All 1,101 functions matched Clang on 512 argument tuples
+each with LLVM 18 and 23.
+
+| x64 text bytes, LLVM 23 | R82 disabled | R82 enabled | Clang -O2 |
+|---|---:|---:|---:|
+| Directed cases | 4,421 | 3,845 | 1,055 |
+| Directed plus random | 95,030 | 88,678 | 20,264 |
+
+The 13.0% and 6.7% reductions apply to those suites. The random test
+deliberately repeats operators. Clang can eliminate dead computations
+outside the scope of this local matcher.
+
+SQLite and the 28 x64 Zstd modules selected zero parameter cuts. All 84
+Zstd modules compiled. AArch64 and RV64 bypass this pass. Standard and
+stress SQLite results matched on all three architectures. The trained
+SQLite x64 object and executable matched R81 byte for byte. In 45
+rotating trials of 12 databases, median paired native time was 1.007×
+R81 and 1.329× trained Clang. The R81 difference is timing noise.
+
+For compilation we used the same executable with and without
+`--no-parameters`. In 13 alternating pinned pairs during another check,
+medians were 639.65 ms disabled and 679.33 ms enabled. After the check
+finished a repeat gave 632.69 ms disabled and 617.86 ms enabled. The
+two runs do not establish a consistent change in compile time.
