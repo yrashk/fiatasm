@@ -2490,6 +2490,49 @@ and emitter implementing the checked operations. The cost comparison
 is local. It omits scheduling, cache effects and branch alignment.
 See the [R94 measurements](../benchmarks/meaning/README.md#r94-direct-representation-selection).
 
+## Fuse addresses and memory predicates
+
+R95 (#150) extends x86-64 machine selection in two independent places.
+Use `--no-fusion` to disable both while retaining R94. Neither choice
+rewrites the source module. There is no online solver or profile input.
+
+* A scaled GEP with one constant-offset GEP child can supply the base,
+  index, scale and displacement directly to the final memory operand.
+  Reuse the `fieldModes` proofs in `tools/llvm_memory.py`. They check
+  effective address equality for symbolic base, index and offsets using
+  the bound Fiat LEA, read and write expressions. Indexed access cost
+  must pass the existing conservative four-access test. Require the
+  combined displacement to fit signed 32 bits, 64-bit default addressing,
+  and a local memory consumer within twelve instructions without a call.
+  Allocation follows the deferred uses through both pointers.
+* For a simple integer load, extension, literal comparison and flag
+  consumer, compose the existing memory-to-branch proofs with a new
+  operand search. The memory proof checks one read of the original
+  width, unchanged registers and memory, and a defined branch condition.
+  For each input width (8, 16, 32), each embedding (zero or sign), and
+  each of ten integer predicates, try all ten proved memory relations.
+  Ask Z3 for a counterexample over arbitrary data and an arbitrary
+  encoded byte, for every wider result width through 64 among 16, 32
+  and 64. Keep only equivalent choices cheaper than the separate
+  reference load and register comparison under lexicographic
+  `@cost` latency and micro-op count. This reference is a proxy,
+  using the full-register read and charging no extension.
+
+For example, `icmp slt (zext i8 %v to i64), 128` becomes a byte comparison
+with encoded byte 0x80 and an unsigned condition. On a 16-bit load the
+same byte decodes to 0xff80. Zero extension would yield 65408, so that
+match fails. The emitter checks the exact literal round trip before
+deferring either definition. Require adjacent single-use load and
+extension. Emit the comparison at its original position for a boolean
+result or at an immediately following branch, accounting for inversion.
+Reject deferred select consumers. The flags die after Jcc or SETcc.
+
+The grammar boundaries and online legality checks are explicit C++.
+The solver discovers the condition mappings within those boundaries.
+The proofs cover value relations and the modeled address expressions.
+Encoding, liveness, and the composition of the emitter paths also rely
+on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

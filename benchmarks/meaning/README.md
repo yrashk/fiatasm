@@ -6019,3 +6019,82 @@ from ratios of the two elapsed medians.
 The geometric mean of the six wall ratios was 1.003, down from
 1.021 in R93's separate repeat. This is close to R91 speed in this
 environment. RV64 SQLite still took 1.7% longer in the paired comparison.
+
+## R95 address and predicate fusion
+
+Question for #150. Can a memory access absorb an address producer
+and a downstream flag calculation at R91 compilation speed?
+See [selection and proof boundaries](../../docs/LLVM.md#fuse-addresses-and-memory-predicates).
+
+### Discovery and freeze
+
+The offline search reads the x86-64 Fiat library and memory and scalar
+supplements. It does not read application bitcode, profiles or Clang
+output. We supplied the adjacent extension and comparison grammar,
+reused the proved indexed field modes, and searched the full
+predicate cross-product for each embedding. All 60 table entries
+passed. The table is 60 bytes. Results for all three source widths
+agreed. A signed relation after zero extension selected unsigned
+flags. Both senses of the branch and the boolean consumer can use
+the same condition with the emitter's usual inversion.
+
+Before application runs, SHA-256 prefixes were `c83a09c060c5`
+(generator), `e4bafe87f3a3` (header) and `a88af6405e0c` (emitter).
+No application tuning followed. In `demand_check` the R94 binary
+failed the new selection assertion. R95 matched Clang for 60
+compositions and four refusals across 256 input pairs per function.
+The refusals cover extension mismatch, immediate range and a store
+between predicate and branch. Both LLVM 18 and 23 object suites passed.
+
+For `demandFlags8zext8`, disassembly of the selected region gave
+
+| R94 | R95 |
+| --- | --- |
+| `leaq (%rbp,%r8), %r8` | |
+| `movzbl 1(%r8), %r8d` | |
+| `cmpq $128, %r8` | `cmpb $-128, 1(%rbp,%rbx)` |
+| `setl %al` | `setb %al` |
+
+### Application checks
+
+Use `python3 benchmarks/meaning/demand.py build/ablate --fusion modules/*.bc`.
+Each disabled object matched the saved R94 compiler byte for byte.
+Recompiling with both modes reproduced all 174 objects across three
+targets. Sizes sum ELF .text including padding.
+
+| x86-64 input | R94 bytes | R95 bytes | Nested fields | Extended predicates |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite 3.46.1 | 1,356,723 | 1,356,131 | 156 | 0 |
+| Zstd 1.5.7, 28 modules | 856,122 | 853,799 | 543 | 0 |
+
+The extra address coverage saved 592 and 2,323 bytes respectively.
+The flag search demonstrates composability on generated tests only.
+AArch64 and RV64 serve as unchanged controls. SQLite regular and stress
+outputs matched the reference on all three targets.
+Zstd matched seven frames, cross-decoded payloads and 16/32/64-byte
+rows per target. Only x86-64 ran natively.
+
+### Speed
+
+Repeat the R94 timing protocol with the saved R91 compiler. Times
+include startup through object output. Medians of nine alternating
+pairs after warm-up on CPU 2, other checks idle. Paired ratios use
+individual runs and can differ from the ratio of elapsed medians.
+
+| Batch | R91 ms | R95 ms | Wall ratio | CPU ratio |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 SQLite | 647.55 | 660.91 | 0.985 | 0.988 |
+| x86-64 Zstd | 305.80 | 306.35 | 1.008 | 1.006 |
+| AArch64 SQLite | 610.62 | 613.13 | 0.981 | 0.993 |
+| AArch64 Zstd | 291.57 | 282.00 | 0.986 | 0.985 |
+| RV64 SQLite | 640.64 | 665.17 | 1.010 | 1.015 |
+| RV64 Zstd | 281.71 | 279.15 | 0.997 | 0.991 |
+
+Geometric mean paired ratios were 0.994 wall and 0.996 CPU.
+Compilation remains close to R91. Native SQLite on CPU 1 gave
+1.003 times R94 and 1.293 times Clang on the same optimized bitcode
+(21 alternating triples of ten workloads after warm-up, median paired
+ratios). During concurrent checks the ratios were 0.991 and 1.514.
+There is no clear runtime improvement. The open question is whether
+more general producer-consumer graphs can avoid temporary registers
+without adding another pass or moving reads across effects.

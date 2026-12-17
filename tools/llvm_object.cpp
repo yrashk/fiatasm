@@ -1436,12 +1436,53 @@ struct Emitter : Native {
     return !stride.isScalable() && stride.getFixedValue() <= 8 &&
            byteShifts[stride.getFixedValue()] >= 0;
   }
+  // The same test controls both deferred definitions and their only read.
+  // A select can defer its comparison to another block. Never move a
+  // memory access that far, even if the address itself is available.
+  bool useFusion = true;
+  unsigned fusedFields = 0, fusedFlags = 0;
+  struct ExtendedTest {
+    const LoadInst *load = nullptr;
+    int cc = 0;
+    int8_t field = 0;
+  };
+  ExtendedTest extendedTest(const Instruction *ext) const {
+    if (!ext || !isa<ZExtInst, SExtInst>(ext) || !ext->hasOneUse())
+      return {};
+    auto *l = dyn_cast<LoadInst>(ext->getOperand(0));
+    if (!l || !l->isSimple() || !l->hasOneUse() || l->getNextNode() != ext)
+      return {};
+    auto *c = dyn_cast_or_null<ICmpInst>(ext->getNextNode());
+    if (!c || c->getOperand(0) != ext)
+      return {};
+    auto *k = dyn_cast<ConstantInt>(c->getOperand(1));
+    auto *t = l->getType();
+    if (!k || !(t->isIntegerTy(8) || t->isIntegerTy(16) || t->isIntegerTy(32)) ||
+        !(k->getBitWidth() == 16 || k->getBitWidth() == 32 || k->getBitWidth() == 64))
+      return {};
+    if (c->hasOneUse()) {
+      auto *u = cast<Instruction>(*c->user_begin());
+      if (isa<SelectInst>(u) ||
+          (StringRef(u->getOpcodeName()) == "br" && c->getNextNode() != u))
+        return {};
+    }
+    unsigned w = width(t);
+    bool sign = isa<SExtInst>(ext);
+    auto narrow = k->getValue().trunc(w);
+    if (!narrow.isSignedIntN(8) ||
+        (sign ? narrow.sext(k->getBitWidth()) : narrow.zext(k->getBitWidth())) != k->getValue())
+      return {};
+    int cc = extendedTests[std::countr_zero(w / 8)][sign][c->getPredicate() - CmpInst::ICMP_EQ];
+    if (cc == 255)
+      return {};
+    return {l, cc, int8_t(narrow.getSExtValue())};
+  }
   unsigned fieldGroups = 0;
   // A scaled pointer and its constant-offset children can share the
   // original base and index. Only delay the address, never the access.
   void foldFields(GetElementPtrInst &g, Address root) {
     if (!x || g.getPointerAddressSpace() || dl.getIndexSizeInBits(0) != 64 ||
-        !g.hasNUsesOrMore(2) || g.hasNUsesOrMore(5))
+        g.hasNUsesOrMore(5))
       return;
     SmallVector<std::pair<GetElementPtrInst *, int>, 4> fields;
     SmallVector<Instruction *, 4> accesses;
@@ -1474,7 +1515,10 @@ struct Emitter : Native {
         foldedOffsets[&g] = root;
         for (auto [field, disp] : fields)
           foldedOffsets[field] = {disp, root.index, root.scale, true};
-        ++fieldGroups;
+        if (g.hasOneUse())
+          ++fusedFields;
+        else
+          ++fieldGroups;
         return;
       }
     }
@@ -1505,6 +1549,11 @@ struct Emitter : Native {
       int shift = byteShifts[scale.getZExtValue()];
       if (shift < 0)
         return;
+      if (x && useFusion && g.hasOneUse() && fieldModes[shift] &&
+          isa<GetElementPtrInst>(*g.user_begin())) {
+        foldFields(g, {int(off.getSExtValue()), idx, shift});
+        return;
+      }
       if (!g.hasOneUse() && !localPair(g)) {
         if (fieldModes[shift])
           foldFields(g, {int(off.getSExtValue()), idx, shift});
@@ -1915,7 +1964,10 @@ struct Emitter : Native {
       return frameAddress(*cast<AllocaInst>(i));
     if (x && isa<LoadInst>(i))
       return combinedLoads.contains(i) || cmpLoad(i) || loadRule(i) ||
+             (useFusion && extendedTest(i->getNextNode()).load == i) ||
              maskRead(i->getNextNode()) == i;
+    if (x && useFusion && isa<SExtInst, ZExtInst>(i) && extendedTest(i).load)
+      return true;
     if (x && ((i->getOpcode() == Instruction::And && maskRead(i)) || flagCover(i).opcode))
       return true;
     if (isa<TruncInst>(i))
@@ -1953,9 +2005,9 @@ struct Emitter : Native {
   // LLVM compares the low w bits. The selected instruction reads exactly
   // that many bits and sign extends its byte immediate to the same width.
   bool memoryLiteral(unsigned pred, V value, V literal, const LoadInst *load,
-                     int target, int result) {
+                     int target, int result, int overrideCC = -1, int8_t field = 0) {
     auto *c = dyn_cast_or_null<ConstantInt>(literal);
-    if (!c && !isa_and_nonnull<ConstantPointerNull>(literal))
+    if (overrideCC < 0 && !c && !isa_and_nonnull<ConstantPointerNull>(literal))
       return false;
     unsigned w = width(value->getType());
     if ((w != 8 && w != 16 && w != 32 && w != 64) ||
@@ -1982,11 +2034,12 @@ struct Emitter : Native {
     rex(rule.extension, base, w == 64, false, std::max(0, index));
     byte(rule.opcode);
     mem(rule.extension, base, mode.disp, index, mode.scale);
-    byte(c ? c->getSExtValue() : 0);
+    byte(overrideCC >= 0 ? field : c ? c->getSExtValue() : 0);
+    int cc = overrideCC >= 0 ? overrideCC : rule.cc[pred];
     if (target >= 0)
-      jump(target, rule.cc[pred]);
+      jump(target, cc);
     else
-      predicateResult(rule.cc[pred], result);
+      predicateResult(cc, result);
     return true;
   }
   unsigned narrowTests = 0, logicBytes = 0;
@@ -2013,6 +2066,18 @@ struct Emitter : Native {
     auto *left = dyn_cast<LoadInst>(l);
     auto *right = dyn_cast_or_null<LoadInst>(b);
     bool lm = x && left && cmpLoad(left), rm = x && right && cmpLoad(right);
+    if (x && useFusion && b && isa<ConstantInt>(b)) {
+      if (auto *ext = dyn_cast<Instruction>(l)) {
+        if (auto t = extendedTest(ext); t.load) {
+          auto *cmp = cast<ICmpInst>(ext->getNextNode());
+          int cc = t.cc ^ (pred != cmp->getPredicate());
+          require(memoryLiteral(p, t.load, nullptr, t.load, targetLabel, result, cc, t.field),
+                  "missing extended comparison");
+          ++fusedFlags;
+          return;
+        }
+      }
+    }
     if (x && memoryLiteral(p, l, b, lm ? left : nullptr, targetLabel, result))
       return;
     if (x && b) {
@@ -5543,6 +5608,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noFusion = argc > 1 && StringRef(argv[1]) == "--no-fusion";
   bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
   bool ssaReps = argc > 1 && StringRef(argv[1]) == "--ssa-reps";
   bool noEmission = argc > 1 && StringRef(argv[1]) == "--no-emission";
@@ -5576,12 +5642,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -5611,6 +5677,7 @@ int main(int argc, char **argv) try {
     if (verifyModule(m, &log))
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
+    e.useFusion = !noFusion;
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
     e.useSSA = ssaReps || noCompat;
@@ -5679,6 +5746,7 @@ int main(int argc, char **argv) try {
         << e.regions << " regions, " << e.regionSteps << " region steps, "
         << e.regionCopies << " region copies, "
         << e.wideLogic << " wide logicals, " << e.wordShiftCount << " word shifts, " << e.coveredTests << " covered tests, " << e.relativeAccesses << " relative accesses, "
+        << e.fusedFields << " fused fields, " << e.fusedFlags << " fused flags, "
         << e.fieldGroups << " field groups, " << e.sharedBases << " shared bases, " << e.loops.splitBases
         << " split bases, " << e.indexed << " indexed, " << e.narrowStores
         << " narrow stores, " << e.literalLoads << " literal loads, "

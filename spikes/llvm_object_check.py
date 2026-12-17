@@ -1968,6 +1968,46 @@ def demand_check(cc, runner, header, root):
       store i8 %next, ptr %q
       ret i64 %inc
     }""")
+    if "x86_64" in header:
+        # R95. Compose two GEPs with a read, extension and flag consumer.
+        for w in (8, 16, 32):
+            for ext in ("sext", "zext"):
+                for j, pred in enumerate("eq ne ugt uge ult ule sgt sge slt sle".split()):
+                    name = f"demandFlags{w}{ext}{j}"
+                    names.append(name)
+                    k = -128 if ext == "sext" else (1 << w) - 128
+                    end = """br i1 %test, label %yes, label %no
+                    yes:
+                      ret i64 17
+                    no:
+                      ret i64 9""" if j % 2 else """%r = zext i1 %test to i64
+                      ret i64 %r"""
+                    ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+                      %idx = and i64 %x, 1
+                      %base = getelementptr i{w}, ptr %p, i64 %idx
+                      %field = getelementptr i8, ptr %base, i64 1
+                      %v = load i{w}, ptr %field, align 1
+                      %wide = {ext} i{w} %v to i64
+                      %test = icmp {pred} i64 %wide, {k}
+                      {end}
+                    }}""")
+        for j, (literal, gap) in enumerate([
+            (65536, ""), (-1, ""), (128, ""),
+            (7, "store i16 0, ptr %p, align 1"),
+        ]):
+            name = f"demandReject{j}"
+            names.append(name)
+            ir.append(f"""define i64 @{name}(i64 %x, ptr %p) {{
+              %v = load i16, ptr %p, align 1
+              %wide = zext i16 %v to i64
+              %test = icmp slt i64 %wide, {literal}
+              {gap}
+              br i1 %test, label %yes, label %no
+            yes:
+              ret i64 1
+            no:
+              ret i64 0
+            }}""")
     text = "\n".join(ir)
     sp.run(["llvm-as", "-o", root/"demand.bc"], input=text, text=True, check=True)
     sp.run([*cc, "-O1", "-xir", "-c", "-", "-o", root/"ref.o"],
@@ -1988,13 +2028,15 @@ def demand_check(cc, runner, header, root):
     }"""]
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"driver.o"],
            input="\n".join(driver), text=True, check=True)
-    for flags in ([], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
+    for flags in ([], ["--no-fusion"], ["--no-emission"], ["--ssa-reps"], ["--no-compat"], ["--no-demand"]):
         log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", root/"demand.bc",
                       root/"demand.o"], check=True, text=True, capture_output=True).stderr
         counts = list(map(int, re.findall(r"(\d+) demand \w+", log)))
         machine = list(map(int, re.findall(r"(\d+) (?:word results|omitted extensions|short extensions|low joins|low transfers)", log)))
         assert len(machine) == 5, log
-        if flags:
+        fused = 60 if "x86_64" in header and "--no-fusion" not in flags else 0
+        assert f" {fused} fused fields, {fused} fused flags," in log, log
+        if flags and "--no-fusion" not in flags:
             assert not any(machine), log
         else:
             assert machine[1] and machine[3] and machine[4] >= 2, log

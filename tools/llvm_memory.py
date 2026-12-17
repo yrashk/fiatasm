@@ -110,6 +110,41 @@ def lift(a, b, width, value=None):
     return type(a)(lift(x, y, width, value) for x, y in zip(a, b, strict=True))
 
 
+def comparisons(left, right):
+    return [left == right, left != right, z3.UGT(left, right), z3.UGE(left, right),
+            z3.ULT(left, right), z3.ULE(left, right), left > right, left >= right,
+            left < right, left <= right]
+
+
+def extended_tests(lib, tests):
+    """Compose the proven memory flag relations with two operand embeddings.
+
+    Both the data and the encoded byte are universal. Reject a literal at
+    emission unless decoding and embedding the byte reconstructs it exactly.
+    """
+    separate = [cost(lib, s) for s in ("mov rax, [rbx + 97]", "cmp rax, 97")]
+    print("static constexpr unsigned char extendedTests[3][2][10] = {")
+    for size in (1, 2, 4):
+        width = size * 8
+        x = z3.BitVec("data", width)
+        y = z3.SignExt(width - 8, z3.BitVec("field", 8))
+        actual = comparisons(x, y)
+        print("  {")
+        for extend in (z3.ZeroExt, z3.SignExt):
+            choices = []
+            for p in range(10):
+                targets = [comparisons(extend(w-width, x), extend(w-width, y))[p]
+                           for w in (16, 32, 64) if w > width]
+                matches = [(cost(lib, stmt), cc[q]) for stmt, cc in tests[size]
+                           for q, cond in enumerate(actual)
+                           if prove(z3.Or(*[cond != t for t in targets]))]
+                rank, code = min(matches, default=((999, 999), 255))
+                choices.append(code if rank < tuple(map(sum, zip(*separate))) else 255)
+            print("    {" + ", ".join(map(str, choices)) + "},")
+        print("  },")
+    print("};")
+
+
 def predicates(lib, stmt, branches, bits):
     a, b = [lib.bind(*lib.find(stmt.format(n))) for n in (97, 98)]
     (size,) = read_sizes(a)
@@ -126,9 +161,7 @@ def predicates(lib, stmt, branches, bits):
     assert set(st.scalars) <= {"literal", "zf", "cf", "sf", "of", "af", "pf"}
     left, right = load(size), z3.SignExt(width - bits, imm)
     # ICmp predicate order, including signed and unsigned comparisons.
-    expected = [left == right, left != right, z3.UGT(left, right), z3.UGE(left, right),
-                z3.ULT(left, right), z3.ULE(left, right), left > right, left >= right,
-                left < right, left <= right]
+    expected = comparisons(left, right)
     expected.extend([(left & right) == 0, (left & right) != 0])
     decls = {"init_mem": MEM, "init_r4": BASE, "lit": imm}
     found = {}
@@ -435,6 +468,7 @@ def generate():
         probes = "".join(f"0\t{stmt.format(97)}\n" for stmt in stmts)
         lines = subprocess.check_output(["build/fiat", "--probe", src], text=True,
                                         input=probes).split("READY\n")[1].splitlines()
+    tests = {n: [] for n in (1, 2, 4)}
     rows = {}
     for stmt, line in zip(stmts, lines, strict=True):
         raw = bytes.fromhex(line.split()[1])
@@ -446,8 +480,12 @@ def generate():
         assert raw[:start] == (bytes([0x66]) if n == 2 else b"") + bytes([0x48 if n == 8 else 0x40])
         assert sib == 36 and disp == 8 and mod & 0xc7 == 0x44
         assert len(literal) == (min(n, 4) if family == "memoryMasks" else 1)
+        if family == "memoryTestsByWidth" and n in tests:
+            assert not tests[n]  # one encoding per width in memoryTestsByWidth
+            tests[n].append((stmt.format(97), cc))
         codes = ", ".join(map(str, cc))
         rows[family, n] = f"    {{0x{op:02x}, {(mod >> 3) & 7}, {{{codes}}}}},"
+    extended_tests(lib, tests)
     print("struct MemoryTest { unsigned char opcode, extension, cc[10]; };")
     for family in ("memoryTestsByWidth", "memoryMasks"):
         print(f"static constexpr MemoryTest {family}[] = {{")

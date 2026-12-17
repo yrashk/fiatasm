@@ -206,6 +206,20 @@ static constexpr const char *zeroPreserving[] = {
     "or",
     "xor",
 };
+static constexpr unsigned char extendedTests[3][2][10] = {
+  {
+    {4, 5, 7, 3, 2, 6, 7, 3, 2, 6},
+    {4, 5, 7, 3, 2, 6, 15, 13, 12, 14},
+  },
+  {
+    {4, 5, 7, 3, 2, 6, 7, 3, 2, 6},
+    {4, 5, 7, 3, 2, 6, 15, 13, 12, 14},
+  },
+  {
+    {4, 5, 7, 3, 2, 6, 7, 3, 2, 6},
+    {4, 5, 7, 3, 2, 6, 15, 13, 12, 14},
+  },
+};
 struct MemoryTest { unsigned char opcode, extension, cc[10]; };
 static constexpr MemoryTest memoryTestsByWidth[] = {
     {0x80, 7, {4, 5, 7, 3, 2, 6, 15, 13, 12, 14}},

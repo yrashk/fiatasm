@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R95 x86-64 fusion](docs/LLVM.md#fuse-addresses-and-memory-predicates)
+(#150) folds nested addresses and selects memory predicates through
+extensions. Use `--no-fusion` to isolate both changes. The
+[measurements](benchmarks/meaning/README.md#r95-address-and-predicate-fusion)
+separate synthetic coverage from application use.
+
 [R94 machine representation selection](docs/LLVM.md#select-representations-during-machine-emission)
 (#150) selects result width in the emitter by default. Use `--ssa-reps`
 for the R93 control. The [measurements](benchmarks/meaning/README.md#r94-direct-representation-selection)
