@@ -1838,6 +1838,46 @@ shifts, division and floating point remain outside this grammar. Use
 `--no-grammar` disables both R81 and R82. See the
 [tests and results](../benchmarks/meaning/README.md#r82-parameter-relationships).
 
+## Discover machine operand representations
+
+R83 asks which physical inputs can feed a flag-producing instruction
+and still answer a source predicate. Run
+`python3 tools/llvm_representations.py > tools/llvm_representations.h`
+after building `build/fiat`. The generator reads LLVM predicates from
+`lib/llvm.fi`, flag producers and branches from `lib/x64.fi` and six
+private comparison forms from `tools/fm/x64_operands.fi`. Their costs
+assume one cycle for a register comparison and five for a memory
+comparison. The latter includes the read.
+
+The search fixes four input contracts and learns the legal instruction
+width, opcode and condition under each. These contracts cover two
+zero-extended homes, two low slices with unconstrained upper bits,
+and either operand in memory with the other in a raw register.
+A stack slot uses the same low bytes as a little-endian memory operand.
+The search rejects register writes and requires a single exact-width
+read for memory forms. It checks the emitter's ModRM convention on all
+register pairs with displacement 8 for memory. This check covers
+representative addressing forms. The existing address emitter still
+handles arbitrary displacement and index encoding.
+
+Sampled signs and equalities only prune. Z3 must prove that the machine
+condition agrees with the LLVM predicate on sign-extended inputs and
+that the inverse edge complements it. Sign extension preserves both
+signed and unsigned order between equal-width inputs. Memory proofs
+use a symbolic byte array. Rank valid candidates by latency, micro-ops,
+the extra 16-bit prefix, width and encoding. All 160 cells must have
+a proof for generation to succeed. For example, the unsigned 16-bit
+comparison can drop its prefix by comparing 32 bits in canonical homes.
+That choice fails for arbitrary upper bits.
+
+At emission the table serves nonconstant pairs. A single-use truncation
+or simple load immediately before its comparison can disappear. The
+extra folds exclude selects and branches separated from the comparison. The proof covers
+the value and flags under these contracts. Instruction scheduling,
+liveness and address construction remain compiler obligations.
+Use `--no-representations` for the previous path. See the
+[measurement notes](../benchmarks/meaning/README.md#r83-machine-operands).
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

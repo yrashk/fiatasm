@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-16. [Separate register contracts from logical widths](docs/LLVM.md#discover-machine-operand-representations) (#150). A wider register comparison can save a prefix when high bits are known. Require a separate proof for raw slices and exact access width for memory. Revisit the four input contracts when selection can expose additional known bits.
+
 - 2026-12-16. [Compose proved parameter rules](docs/LLVM.md#discover-parameter-relationships-across-a-graph) (#150). Keep one pending literal per subtree so a table over local operations handles a variable number of inputs. Require a universal implication for conditional rewrites. The sampled guard grid can miss identities. Extend it only with independent tests of the added coverage.
 
 - 2026-12-16. [Learn the expression grammar in cost order](docs/LLVM.md#discover-a-decomposition-grammar) (#150). An operator-first tie-break filled much of the state budget with additions. Prefer simpler inputs on ties. Keep model experiments in separate processes because the reader caches meanings by path. Check recurrence results with and without the pass since simplification changes which loops still have coupled values.

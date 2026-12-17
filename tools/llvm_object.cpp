@@ -113,6 +113,7 @@ struct RegionTables {
 #include "llvm_regions.h"
 #include "llvm_grammar.h"
 #include "llvm_parameters.h"
+#include "llvm_representations.h"
 
 // A subtree represents outer(base, literal), with zero denoting no outer
 // operation. The plan contains only pure instructions with no escaping use.
@@ -1358,7 +1359,81 @@ struct Emitter : Native {
   }
   // Delay only an adjacent simple load, compare and branch. No other
   // memory operation or path can intervene before the memory comparison.
-  static bool cmpLoad(const Instruction *i) {
+  bool useRepresentations = true;
+  unsigned represented = 0, sliced = 0, directReads = 0;
+  static bool operandPair(V l, V b) {
+    auto *t = l->getType();
+    return b && !isa<Constant>(l) && !isa<Constant>(b) &&
+           (t->isIntegerTy(8) || t->isIntegerTy(16) ||
+            t->isIntegerTy(32) || t->isIntegerTy(64));
+  }
+  // A branch or select may defer its predicate beyond intervening side effects.
+  bool adjacentOperand(const Instruction *i) const {
+    if (!x || !useRepresentations || !i->hasOneUse())
+      return false;
+    auto *c = dyn_cast_or_null<ICmpInst>(i->getNextNode());
+    if (!c || *i->user_begin() != c || !operandPair(c->getOperand(0), c->getOperand(1)))
+      return false;
+    if (!c->hasOneUse())
+      return true;
+    auto *user = *c->user_begin();
+    return !isa<SelectInst>(user) &&
+           (StringRef(cast<Instruction>(user)->getOpcodeName()) != "br" ||
+            c->getNextNode() == user);
+  }
+  void operandCompare(unsigned p, V l, V b, const LoadInst *load, int target,
+                      int result) {
+    unsigned j = std::countr_zero(width(l->getType()) / 8u);
+    unsigned mode = 0;
+    auto unwrap = [&](V v) -> V {
+      if (auto *t = dyn_cast<TruncInst>(v); t && adjacentOperand(t)) {
+        ++sliced;
+        mode = 1;
+        return t->getOperand(0);
+      }
+      return v;
+    };
+    l = unwrap(l);
+    b = unwrap(b);
+    auto spilled = [&](V v) {
+      auto it = slot.find(v);
+      return it != slot.end() && it->second >= 0 && it->second < vectorBase &&
+             !rebuild.contains(v);
+    };
+    if (load)
+      mode = load == b ? 2 : 3;
+    else if (spilled(b) || spilled(l))
+      mode = spilled(b) ? 2 : 3;
+    auto rule = operands[mode][j][p];
+    if (mode >= 2) {
+      int reg = read(mode == 2 ? l : b, args[1]);
+      if (load) {
+        memory(false, rule.bytes * 8, reg, load->getPointerOperand(),
+               rule.opcode);
+        ++directReads;
+      } else {
+        if (rule.bytes == 2)
+          byte(0x66);
+        rex(reg, sp, rule.bytes == 8, rule.bytes == 1 && reg >= 4);
+        byte(rule.opcode);
+        mem(reg, sp, location(mode == 2 ? b : l));
+        ++spillOps;
+      }
+    } else {
+      int dst = read(l, args[0]);
+      int src = read(b, args[1]);
+      if (rule.bytes == 2)
+        byte(0x66);
+      rex(src, dst, rule.bytes == 8, rule.bytes == 1 && (dst >= 4 || src >= 4));
+      byte(rule.opcode);
+      mod(src, dst);
+    }
+    ++represented;
+    if (target >= 0)
+      return jump(target, rule.cc);
+    predicateResult(rule.cc, result);
+  }
+  bool cmpLoad(const Instruction *i) const {
     auto *l = dyn_cast<LoadInst>(i);
     if (!l || !l->isSimple() || !l->hasOneUse())
       return false;
@@ -1366,6 +1441,8 @@ struct Emitter : Native {
     if (!t->isPointerTy() && !t->isIntegerTy(8) && !t->isIntegerTy(16) && !t->isIntegerTy(32) &&
         !t->isIntegerTy(64))
       return false;
+    if (adjacentOperand(i))
+      return true;
     auto *c = dyn_cast<ICmpInst>(l->getNextNode());
     return c && *l->user_begin() == c && c->hasOneUse() &&
            c->getNextNode() == *c->user_begin() &&
@@ -1506,7 +1583,7 @@ struct Emitter : Native {
       if (w == 16)
         byte(0x66);
       rex(reg, base, w == 64, w == 8 && reg >= 4, std::max(0, index));
-      byte(compareOpcode + (w != 8));
+      byte(compareOpcode);
       mem(reg, base, mode.disp, index, mode.scale);
       ++memoryTests;
     } else
@@ -1617,7 +1694,7 @@ struct Emitter : Native {
     if (x && ((i->getOpcode() == Instruction::And && maskRead(i)) || flagCover(i).opcode))
       return true;
     if (isa<TruncInst>(i))
-      return directStore(i);
+      return directStore(i) || adjacentOperand(i);
     if (isa<GetElementPtrInst>(i))
       return foldedOffsets.contains(i);
     if (isa<BinaryOperator, ZExtInst>(i))
@@ -1721,6 +1798,8 @@ struct Emitter : Native {
         return predicateResult(cc, result);
       }
     }
+    if (x && useRepresentations && operandPair(l, b))
+      return operandCompare(p, l, b, lm ? left : rm ? right : nullptr, targetLabel, result);
     // Scalar homes are zero extended. Probe the original narrow sign
     // through the generated comparison without a dependent MOVSX.
     if (x && p >= 6 && !lm && !rm &&
@@ -1796,7 +1875,7 @@ struct Emitter : Native {
         auto *load = lm ? left : right;
         int reg = read(lm ? b : l, args[1]);
         memory(false, width(load->getType()), reg, load->getPointerOperand(),
-               lm ? 0x38 : 0x3a);
+               (lm ? 0x38 : 0x3a) + (width(load->getType()) != 8));
       } else if (disp >= 0) {
         int reg = lhs ? v : u;
         rex(reg, sp, !word32);
@@ -4756,6 +4835,7 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool noOperands = argc > 1 && StringRef(argv[1]) == "--no-representations";
   bool noParameters = argc > 1 && StringRef(argv[1]) == "--no-parameters";
   bool noGrammar = argc > 1 && StringRef(argv[1]) == "--no-grammar";
   bool pageReads = argc > 1 && StringRef(argv[1]) == "--page-reads";
@@ -4776,12 +4856,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -4812,6 +4892,7 @@ int main(int argc, char **argv) try {
       throw std::runtime_error("invalid module " + report);
     Emitter e(m, *table);
     e.pageReads = pageReads;
+    e.useRepresentations = !noOperands;
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
@@ -4834,6 +4915,8 @@ int main(int argc, char **argv) try {
         << " declined schedules, " << e.loops.shared << " shared loads, "
         << e.loops.forwarded << " forwarded, " << e.loops.invariantReads
         << " invariant loads, " << e.memoryTests << " memory compares, "
+        << e.represented << " operand pairs, " << e.sliced << " low slices, "
+        << e.directReads << " operand loads, "
         << e.parameterHits << " parameter cuts, " << e.parameterRemoved
         << " parameter removals, " << e.parameterGuards << " parameter guards, "
         << e.grammarHits << " grammar cuts, " << e.grammarRemoved << " grammar removals, "

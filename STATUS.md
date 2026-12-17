@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R83 machine operands](docs/LLVM.md#discover-machine-operand-representations)
+(#150) derives 160 x64 comparison choices over registers, slices
+and memory. The [checks](benchmarks/meaning/README.md#r83-machine-operands)
+cover signed and unsigned predicates at four widths.
+
 [R82 parameter discovery](docs/LLVM.md#discover-parameter-relationships-across-a-graph)
 (#150) adds 50 unconditional rules and eight guarded chains. The
 [directed and random tests](benchmarks/meaning/README.md#r82-parameter-relationships)

@@ -53,18 +53,21 @@ def binary_domains(lib):
     return {k: (v, costs[k]) for k, v in values.items() if k in costs}, comparisons
 
 
-def conditions(lib, branches, state, decls):
+def conditions(lib, branches, state, decls, logic="QF_BV"):
     """Validate both polarities because layout can invert a branch."""
     by_cc = {}
     for jump, cc in branches.items():
         paths = run(lib, jump, state.copy())
         if [p[2] for p in paths] != [512, 4] or "undef_" in paths[0][0]:
             continue
-        if "init_" in paths[0][0].replace("init_r0", "").replace("init_r1", ""):
+        term = paths[0][0]
+        for symbol in decls:
+            term = term.replace(symbol, "")
+        if "init_" in term:
             continue
         by_cc[cc] = z3.parse_smt2_string(f"(assert {paths[0][0]})", decls=decls)[0]
     for cc, cond in sorted(by_cc.items()):
-        if cc ^ 1 in by_cc and prove(cond == by_cc[cc ^ 1]):
+        if cc ^ 1 in by_cc and prove(cond == by_cc[cc ^ 1], logic):
             yield cc, cond
 
 

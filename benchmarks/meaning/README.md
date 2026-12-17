@@ -5058,3 +5058,56 @@ For compilation we used the same executable with and without
 medians were 639.65 ms disabled and 679.33 ms enabled. After the check
 finished a repeat gave 632.69 ms disabled and 617.86 ms enabled. The
 two runs do not establish a consistent change in compile time.
+
+## R83 machine operands
+
+We fixed the four input contracts and the encoder conventions before
+running application tests. The generator reads Fiat models and invokes
+the assembler and Z3. It sees no execution traces, application IR or
+Clang code. The scope is x64 scalar comparisons. The decision to search
+flag producers and the register and memory contracts are human inputs.
+The legal widths, condition codes and operand orientations come from
+the [proof search](../../docs/LLVM.md#discover-machine-operand-representations).
+The two new register forms and four memory forms model instructions
+missing from the original search space. Their costs are estimates.
+
+The oracle in `spikes/llvm_object_check.py` runs 191 functions on 512
+input pairs each. It includes nonadjacent loads and a branch separated
+from its comparison by a store to the same pointer. During review we
+found that checking only adjacency of load and comparison could defer
+the read across that store. We tightened eligibility and reran the
+tests with the same generated table. The change excluded 12 load
+folds in trained SQLite.
+
+| Trained SQLite x64 | R82 | R83 |
+|---|---:|---:|
+| Object text bytes | 1,392,707 | 1,391,971 |
+| Callgrind instructions | 87,976,813 | 87,892,852 |
+| Data reads | 25,030,154 | 25,030,258 |
+
+The selector used the table 4,410 times, including 44 direct slices
+and 1,854 memory reads. These counts include opportunities the previous
+emitter already handled. The difference in total instructions is 0.095%.
+
+To test cost sensitivity, change only the first `@cost 1` in a temporary
+copy of `tools/fm/x64_operands.fi` to `@cost 9` and regenerate in a new
+process. Six zero-extended i8 entries switched to 32-bit comparisons.
+The signed and raw entries retained the byte instruction. The production
+header SHA-256 stayed
+`a3ecfd0cf44200a90381dd5c86d17c597e8f36a8a9794685a1c5033afb3821b0`.
+
+LLVM 18 and 23 object checks passed. Standard and stress SQLite outputs
+matched on all three targets. All 84 Zstd modules compiled. The 28 x64
+modules used 3,171 table entries, including 69 slices and 959 loads.
+Seven Zstd frames and cross-decoded outputs matched, along with all
+three row sizes. Row timings varied in both directions.
+
+We repeated native measurements after the other checks finished because
+one timing run overlapped another process on the same core. Over 45
+rotating trials of 12 databases the median paired runtime was 1.004×
+R82 (interquartile range 0.956–1.065) and 1.355× trained Clang.
+There is no clear runtime win. Across 13 alternating pinned compiler
+pairs, median SQLite compilation took 670 ms with `--no-representations`
+and 708 ms enabled. An earlier series gave 623 and 702 ms. The observed
+compile-time regression merits follow-up. Disabled objects matched R82
+byte for byte.

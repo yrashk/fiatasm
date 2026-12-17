@@ -1864,6 +1864,78 @@ exit:
     sp.check_call([root / "flex"], timeout=30)
 
 
+def representation_check(cc, header, root):
+    """Differentially execute each predicate, including arbitrary upper bits."""
+    names, ir = [], [header]
+    for w in (8, 16, 32, 64):
+        for pred in "eq ne ugt uge ult ule sgt sge slt sle".split():
+            for mode in ("canonical", "slice", "left", "right", "nonadjacent"):
+                if mode == "slice" and w == 64:
+                    continue
+                name = f"operand{len(names)}"
+                names.append(name)
+                ir.append(f"define i64 @{name}(i64 %x,i64 %y,ptr %p) {{")
+                a, b = "%x", "%y"
+                if w < 64:
+                    ir.append(f"%a = trunc i64 %x to i{w}")
+                    a = "%a"
+                    if mode in ("canonical", "slice"):
+                        ir.append(f"%b = trunc i64 %y to i{w}")
+                        b = "%b"
+                if mode == "canonical":
+                    ir.append("%gap = add i64 %x, 1")
+                elif mode != "slice":
+                    ir.append(f"%m = load i{w}, ptr %p, align 1")
+                    if mode == "nonadjacent":
+                        ir.append("%gap = add i64 %x, 1")
+                    b = "%m"
+                    if mode == "left":
+                        a, b = b, a
+                ir.extend([f"%c = icmp {pred} i{w} {a}, {b}",
+                           "%r = zext i1 %c to i64", "ret i64 %r", "}"])
+    names.append("operandDelayed")
+    ir.append("""define i64 @operandDelayed(i64 %x,i64 %y,ptr %p) {
+        %m = load i64, ptr %p
+        %c = icmp eq i64 %m, %x
+        store i64 %x, ptr %p
+        br i1 %c, label %yes, label %no
+    yes:
+        ret i64 1
+    no:
+        ret i64 0
+    }""")
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root / "operand.bc"], input=text, text=True, check=True)
+    log = sp.run(["build/llvm-object", "tools/llvm_covers.json", root / "operand.bc",
+                  root / "operand.o"], text=True, capture_output=True, check=True).stderr
+    assert " 30 low slices," in log and " 80 operand loads," in log, log
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
+           input=text.replace("@operand", "@refoperand"), text=True, check=True)
+    driver = [TYPES, '#include "linux.h"', "typedef U Fn(U,U,U*);"]
+    driver += [f"extern Fn {n}, ref{n};" for n in names]
+    driver += ["static Fn *const f[][2] = {"]
+    driver += [f"{{{n}, ref{n}}}," for n in names]
+    driver += ["""};
+    int main(void) {
+        U s=0;
+        for(U k=0;k<sizeof(f)/sizeof(*f);++k)
+          for(U i=0;i<512;++i){
+            U a=s;
+            s=s*6364136223846793005UL+1;
+            U b=i%3 ? s : a^(1UL<<(i%64));
+            U u=b, v=b;
+            if(f[k][0](a,b,&u)!=f[k][1](a,b,&v) || u!=v)return 1;
+          }
+        return 0;
+    }"""]
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O1", "-xc", "-c", "-", "-o", root / "ref.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root / "ref.o", root / "operand.o",
+                   root / "oracle.o", "-o", root / "operand"])
+    sp.check_call([root / "operand"], timeout=30)
+    print(f"x86_64 {len(names)} operand functions matched Clang")
+
+
 def parameter_check(cc, header, root):
     """Exercise every rule, both sides of every guard and longer compositions."""
     import operator
@@ -2801,6 +2873,7 @@ def check(cpu, root):
         predicate_check(cc, header, root)
         region_check(cc, header, root)
         grammar_check(cc, header, root)
+        representation_check(cc, header, root)
         parameter_check(cc, header, root)
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
