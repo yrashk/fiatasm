@@ -7088,3 +7088,72 @@ The sample measures one topology inside the search space. It says
 nothing about its frequency in applications or native runtime. A useful
 next test would vary graph topology and include return placement in
 the cost of each plan.
+
+## R109 connected register graphs
+
+R108 fixed the edges between three operations. R109 enumerated 60
+[connected wirings](../../docs/LLVM.md#enumerate-connected-register-graphs)
+and six choices per node. This gave 12,960 ordered graphs per target.
+The generator read verified register forms, their meanings and costs.
+We froze it and the emitter before sampling any new functions.
+
+| Target | Cheaper live sets across graphs | Of those, p survives | Distinct plans | Alternate return entries |
+|---|---:|---:|---:|---:|
+| eBPF | 20,340 | 6,176 | 703 | 2,552 |
+| RV64 | 30,716 | 14,480 | 1,980 | 6,059 |
+
+The counts include equivalent graphs and multiple bindings of the same
+identity. Each alternate entry prices a specific ABI home against
+the default plan plus a copy. All solver work runs during generation.
+
+Save both R108 executables from d5628f8 in OLD. Build with the same
+toolchain and run the mixed sample and original R108 control.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config llvm-leaf-check
+taskset -c 1 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --mixed --time
+taskset -c 1 python3 benchmarks/meaning/leaf_graphs.py "$OLD" --time
+```
+
+The mixed sample draws edges independently of the generator and
+rejects disconnected graphs. Of 256 functions, 128 return r directly
+and 128 insert one binary instruction before r and add its result to r.
+We used LLVM 23 llc -O2 on the same IR. Totals exclude alignment.
+
+| Sample | Target | R108 bytes | R109 bytes | LLVM bytes | Smaller / equal / larger vs R108 |
+|---|---|---:|---:|---:|---:|
+| Mixed | eBPF | 13,304 | 12,448 | 12,480 | 48 / 208 / 0 |
+| Intervening instruction subset | eBPF | 8,088 | 7,632 | 7,568 | 25 / 103 / 0 |
+| Mixed | RV64 | 5,688 | 5,272 | 4,816 | 54 / 202 / 0 |
+| Intervening instruction subset | RV64 | 3,416 | 3,204 | 2,924 | 30 / 98 / 0 |
+
+Disabling just the alternate return lookup increased the mixed totals
+to 12,480 and 5,296 bytes. Four eBPF and six RV64 functions saved one
+instruction each. All ten came from the longer subset, where an earlier
+operation can change the input homes of a later match. No benchmark
+data went back into discovery.
+
+For timing we alternated the order of the two compilers by function,
+with 100,000 iterations per compiler. We measured verified IR to
+checked bytes. The paired column gives the median of per-function
+ratios. The aggregate column divides the sums of the measured times.
+
+| Sample | Target | R108 ns median | R109 ns median | Paired | Aggregate |
+|---|---|---:|---:|---:|---:|
+| Mixed | eBPF | 481.5 | 495 | 1.026 | 0.995 |
+| Mixed | RV64 | 451.5 | 491.5 | 1.079 | 1.061 |
+| R108 control | eBPF | 516 | 497.5 | 0.981 | 0.982 |
+| R108 control | RV64 | 470 | 486.5 | 1.040 | 1.024 |
+
+On the original sample, eBPF shrank from 14,832 to 14,472 bytes
+(20 functions) and RV64 from 6,332 to 6,292 (six functions). None grew.
+The RV64 slowdown appeared in both samples. The compiler executables
+grew from 69,120 to 101,840 bytes on eBPF and 73,216 to 118,224 on RV64.
+The dense opcode grid alone uses two bytes per graph. Moving to four
+nodes would multiply that cost by the opcode count and the extra wiring
+choices. Measure a sparse index before increasing depth.
+
+Each sample matched 2,048 Python results per target under the eBPF VM
+and RV64 QEMU. LLVM 18 and 23 passed the leaf checks including a case
+where r depends on the intervening instruction. These synthetic samples
+give no estimate of application runtime or match frequency.

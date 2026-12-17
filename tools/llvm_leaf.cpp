@@ -90,55 +90,87 @@ struct State {
       free |= 1u << loc.lookup(v);
   }
 
-  // Match p = f(x,y), q = g(p,z), r = h(p,q), allowing either
-  // operand order. The first result may also escape this region.
-  bool graph(Instruction &p, const Form *first) {
+  // Recover the ordered edges. The generator decides which connected
+  // topologies have a cheaper implementation for this live set.
+  bool graph(Instruction &p, const Form *first, Instruction *&pending) {
     auto *q = p.getNextNode();
-    if (!q || !isa<BinaryOperator>(q))
+    if (!q || !isa<BinaryOperator>(q) || !q->hasOneUse())
       return false;
-    auto *r = q->getNextNode();
-    if (!r || !isa<BinaryOperator>(r))
+    auto *next = q->getNextNode();
+    if (!next || !isa<BinaryOperator>(next))
       return false;
-    unsigned flipQ = q->getOperand(0) != &p;
-    unsigned flipR = r->getOperand(0) != &p;
-    if (q->getOperand(flipQ) != &p || r->getOperand(flipR) != &p ||
-        r->getOperand(1-flipR) != q || !q->hasOneUse())
-      return false;
-    auto *x = p.getOperand(0), *y = p.getOperand(1), *z = q->getOperand(1-flipQ);
-    if (x == y || z == &p)
-      return false;
+    auto *r = next;
+    if (*q->user_begin() != r) {
+      // Only cross one scalar operation. Its operands remain counted
+      // until it runs. An edge from it to r cannot have a home yet.
+      r = next->getNextNode();
+      if (!r || *q->user_begin() != r || !isa<BinaryOperator>(r))
+        return false;
+    }
     auto *second = instructionForm(*q), *last = instructionForm(*r);
     if (!second || !last)
       return false;
     int a = graphId[first-forms], b = graphId[second-forms], c = graphId[last-forms];
     if (a < 0 || b < 0 || c < 0)
       return false;
-    unsigned which = z == x ? 0 : z == y ? 1 : 2;
+    auto *x = p.getOperand(0), *y = p.getOperand(1);
+    if (x == y)
+      return false;
+    Value *inputs[] = {x, y, nullptr};
+    unsigned consumed[] = {1, 1, 0, 0, 0};
+    unsigned shape = 0;
+    for (auto *node : {q, r}) {
+      for (unsigned i = 0; i < 2; ++i) {
+        auto *v = node->getOperand(i);
+        unsigned slot = v == x ? 0 : v == y ? 1 : v == &p ? 3 : v == q ? 4 : 2;
+        if (slot == 2) {
+          if (inputs[2] && inputs[2] != v)
+            return false;
+          inputs[2] = v;
+        }
+        ++consumed[slot];
+        shape = shape * (node == q ? 4 : 5) + slot;
+      }
+    }
+    int index = graphShape[shape];
+    if (index < 0)
+      return false;
     unsigned key = (a*graphOps + b)*graphOps + c;
-    unsigned row = graphGrid[key*12 + which*4 + flipQ*2 + flipR];
+    unsigned row = graphGrid[key*graphShapes + index];
     if (!row)
       return false;
-    // count() recorded each operand, so these references remain valid
-    // until commit. No state changes on a miss or scratch shortage.
-    auto &ux = uses.find(x)->second;
-    auto &uy = uses.find(y)->second;
-    auto &uz = uses.find(z)->second;
+    unsigned n = inputs[2] ? 3 : 2;
     auto &up = uses.find(&p)->second;
-    unsigned live = (ux > 1u + (which == 0)) | ((uy > 1u + (which == 1)) << 1) |
-                    ((which == 2 && uz > 1) << 2) | ((up > 2) << 3);
+    unsigned live = up > consumed[3] ? 8 : 0;
+    unsigned *counts[3];
+    for (unsigned i = 0; i < n; ++i) {
+      counts[i] = &uses.find(inputs[i])->second;
+      live |= (*counts[i] > consumed[i]) << i;
+    }
     unsigned id = graphRows[row][live];
     if (!id)
       return false;
-    auto &plan = graphPlans[id];
-    unsigned avail = free, n = which == 2 ? 3 : 2;
+    unsigned avail = free;
     unsigned home[5];
-    Value *inputs[] = {x, y, z};
+
     for (unsigned i = 0; i < n; ++i) {
       auto pos = loc.find(inputs[i]);
       if (pos == loc.end())
         return false;
       home[i] = pos->second;
     }
+    if (!live && r->hasOneUse() && isa<ReturnInst>(r->getNextNode()) &&
+        *r->user_begin() == r->getNextNode()) {
+      unsigned dest = 0;
+      while (dest < n && home[dest] != 0)
+        ++dest;
+      if (dest < n || (free & 1)) {
+        unsigned alt = graphRows[row][16+dest];
+        if (alt && graphPlans[alt].scratch <= unsigned(std::popcount(free)))
+          id = alt;
+      }
+    }
+    auto &plan = graphPlans[id];
     for (unsigned i = 0; i < plan.scratch; ++i) {
       if (!avail)
         return false;
@@ -149,10 +181,9 @@ struct State {
       auto s = plan.steps[i];
       out.push_back(forms[s.form].code(home[s.dst], home[s.a], home[s.b], 0));
     }
-    --ux;
-    --uy;
-    --uz;
-    up -= 2;
+    for (unsigned i = 0; i < n; ++i)
+      *counts[i] -= consumed[i];
+    up -= consumed[3];
     --uses[q];
     for (unsigned i = 0; i < n; ++i)
       if (!(live & (1u << i)))
@@ -161,6 +192,7 @@ struct State {
       loc[&p] = home[plan.p];
       free &= ~(1u << home[plan.p]);
     }
+    pending = r;
     if (uses.lookup(r)) {
       loc[r] = home[plan.r];
       free &= ~(1u << home[plan.r]);
@@ -169,10 +201,13 @@ struct State {
   }
 
   bool body(BasicBlock &bb, ICmpInst *test = nullptr) {
-    unsigned skip = 0;
+    Instruction *pending = nullptr;
+    bool skip = false;
     for (auto &i : bb) {
-      if (skip) {
-        --skip;
+      if (skip || pending == &i) {
+        skip = false;
+        if (pending == &i)
+          pending = nullptr;
         continue;
       }
       if (i.isTerminator() || &i == test)
@@ -208,8 +243,8 @@ struct State {
       } else {
         if (!isa<BinaryOperator>(i))
           return false;
-        if (!i.hasOneUse() && graph(i, form)) {
-          skip = 2;
+        if (!pending && graph(i, form, pending)) {
+          skip = true;
           continue;
         }
         auto *a = i.getOperand(0), *b = i.getOperand(1);

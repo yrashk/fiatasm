@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R109 connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs)
+(#150) enumerates 60 ordered wirings, handles one intervening binary
+instruction and prices the return copy. The [comparison](benchmarks/meaning/README.md#r109-connected-register-graphs)
+includes a run with alternate return destinations disabled.
+
 [R108 shared register graphs](docs/LLVM.md#select-shared-register-graphs)
 (#150) selects up to two instructions for three adjacent scalar operations
 in the eBPF and RV64 leaf emitters. The [256-function comparison](benchmarks/meaning/README.md#r108-shared-register-graphs)

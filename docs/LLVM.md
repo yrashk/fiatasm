@@ -3139,7 +3139,7 @@ they cannot differ on any input.
 A plan must leave each live input in place and give each live result a
 distinct register. Its summed cost must beat the three source forms even
 before charging the source for copies. The search breaks ties by length,
-scratch count, output placement and instruction order. It does not price
+scratch count, output placement and instruction order. R108 omitted
 the final ABI return move.
 
 At emission, LLVM opcode numbers index the forms for the linked LLVM
@@ -3147,6 +3147,32 @@ version. Operand order, aliases and remaining uses select a plan. The
 emitter checks input homes and scratch availability before committing.
 A miss leaves the ordinary single-operation path available. No solver
 runs during lowering. See the [R108 measurements](../benchmarks/meaning/README.md#r108-shared-register-graphs).
+
+## Enumerate connected register graphs
+
+R109 extends the shared graph search above (#150). The generator fixes
+the first node p to consume distinct inputs x and y. It draws two
+different operands for q from x, y, z and p, then two for r from those
+values and q. Every retained graph connects both earlier nodes to r,
+directly or through q. This gives 60 ordered wirings including chains,
+two independent producers and shared results. The topology bounds come
+from the search. Equivalence and price come from the verified forms.
+
+The emitter encodes the four operand positions as an integer and looks
+up the generated shape index. It counts actual uses along the edges
+before testing which inputs and intermediate values must survive. As
+before, q must have a single use. The consumer r may follow q directly
+or after one binary instruction. In the latter case, the emitter computes
+r early and marks it to skip later. The intervening operation still
+runs with its operands live. If r needs its result, the required input
+has no register yet and the match fails.
+
+For a direct return with no other live graph values, the generator also
+prices the default plan plus the final copy. It records any cheaper
+alternative for each possible return home. The emitter can bind the
+first scratch to register zero in the ABI table when free, or use an
+input already there. It checks scratch capacity before switching plans.
+See the [R109 comparison](../benchmarks/meaning/README.md#r109-connected-register-graphs).
 
 ## Regenerate and test
 

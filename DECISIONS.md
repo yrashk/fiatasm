@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Enumerate connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs) (#150). Generate the edge index from all connected three-node wirings within the leaf input bound. Retain an alternate destination when its cost beats the default plus a return copy. Revisit the dense opcode grid before extending the node bound.
+
 - 2026-12-17. [Select shared register graphs](docs/LLVM.md#select-shared-register-graphs) (#150). Search physical register states offline so a cheaper sequence must also preserve every live input and escaping result. Index plans by opcode, operand order and liveness. Revisit the fixed graph shape and the cost of final return moves before growing the tables.
 
 - 2026-12-17. [Search partitions by semantic dependencies](docs/LLVM.md#discover-operand-partitions-and-prefix-depth) (#150). Treat the immediate guard as a capacity. Prove which parent bits survive each prefix and whether the inverse reaches a legal seed. Bound search by visited prefixes. Revisit if the single-register grammar misses cheaper multi-register constructions.
