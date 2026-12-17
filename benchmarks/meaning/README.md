@@ -6787,3 +6787,65 @@ Both targets stayed within 3% on this example and emitted the same
 72 and 40 bytes. Timings used LLVM 23. The execution and byte
 comparison suite passed with LLVM 18 and 23. We measured no
 application runtime in this round.
+
+## R104 wide constants
+
+R103 rejected both targets on a return of `0x123456789abcdef0`.
+R104 searches a [bounded inverse grammar](../../docs/LLVM.md#construct-wide-constants)
+using only the libraries, costs and leaf ABI. No benchmark constants
+enter the search. The grammar supplies signed low fields, three
+possible inverse operators and arithmetic right shifts. It also
+recognizes a two-slot literal split into low and high halves.
+The generator chooses the forms and parameters.
+
+- eBPF found a shift by 32 followed by addition. The worst case costs
+  three slots including the initial move. The generator selected
+  `lddw` at two slots after checking 402 bindings against Fiat.
+- RV64 found a shift by 12 followed by XOR. A negative low digit
+  flips high bits, so the inverse XORs the sign-extended digit out
+  before shifting. Five reductions suffice. The worst case takes
+  one seed and five pairs, with no scratch register.
+
+The following measurements include the return instruction. Timings
+are medians of 11 pinned invocations of `--bench`, each lowering the
+same verified function 100,000 times and checking the bytes.
+
+| Return of 0x123456789abcdef0 | R104 bytes | LLVM 23 bytes without pool | R104 ns |
+|---|---:|---:|---:|
+| eBPF | 24 | 24 | 36 |
+| RV64IM | 48 | 36 | 49 |
+
+The eBPF bytes matched exactly. LLVM used a wider initial field
+and three different shift counts on RV64. With constant pools enabled
+it used 12 bytes of text plus a separate 8-byte literal and relocations.
+The leaf compiler emits a self-contained sequence.
+
+```sh
+echo 'define i64 @f(){ret i64 1311768467463790320}' | llvm-as -o wide.bc
+taskset -c 1 build/llvm-leaf --bench wide.bc > bpf.bin
+taskset -c 1 build/llvm-leaf-rv64 --bench wide.bc > rv.bin
+llc -O2 -mtriple=bpfel -filetype=obj wide.bc -o bpf.o
+llc -O2 -mtriple=riscv64 -mattr=+m -riscv-disable-using-constant-pool-for-large-ints -filetype=obj wide.bc -o rv.o
+llvm-objdump -d bpf.o rv.o
+```
+
+For the R101 conditional store, save the R103 binaries and run
+`taskset -c 1 python3 benchmarks/meaning/leaf_compare.py path/to/r103`.
+Each trial alternates 11 pairs after warmup. Ratios are medians of
+paired times.
+
+| Trial | eBPF ns, R103 → R104 | Ratio | RV64 ns, R103 → R104 | Ratio |
+|---|---:|---:|---:|---:|
+| 1 | 575 → 561 | 0.981 | 593 → 604 | 1.009 |
+| 2 | 563 → 541 | 0.966 | 597 → 620 | 1.025 |
+| 3 | 565 → 546 | 0.955 | 574 → 603 | 1.039 |
+
+The conditional store stayed at 72 and 40 bytes. RV64 took 0.9–3.9%
+longer in these trials. Neither timing includes parsing or module
+verification. We did not measure application runtime.
+
+`make llvm-leaf-check` passed with LLVM 18 and 23. The 65 new leaves
+per target cover 32 constants as returns and addends, plus a branch
+over a wide return. The project VM ran eBPF and QEMU ran RV64.
+All five ports agreed with the reference on 28 eBPF meanings,
+336 executions and 560 SMT checks.

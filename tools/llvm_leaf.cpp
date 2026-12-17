@@ -51,11 +51,14 @@ struct State {
     if (loc.contains(v))
       return true;
     auto *c = dyn_cast<ConstantInt>(v);
-    if (!c || !c->getType()->isIntegerTy(64) || !free ||
-        c->getSExtValue() < low || c->getSExtValue() > high)
+    if (!c || !c->getType()->isIntegerTy(64) || !free)
       return false;
     unsigned dst = std::countr_zero(free);
-    out.push_back(literal(dst, 0, 0, c->getSExtValue()));
+    int64_t k = c->getSExtValue();
+    if (k >= low && k <= high)
+      out.push_back(literal(dst, 0, 0, k));
+    else
+      wide(out, dst, k);
     free &= ~(1u << dst);
     loc[v] = dst;
     return true;

@@ -2956,6 +2956,48 @@ materialization need separate checks. Branch reach, ABI inputs and
 the leaf control-flow limits stay unchanged. See the
 [R103 measurements](../benchmarks/meaning/README.md#r103-leaf-immediate-ranges).
 
+## Construct wide constants
+
+R104 (#150) extends the generated leaf compilers to any i64 literal.
+A direct immediate still has to pass the R103 guard. A larger value
+needs a free register. The compiler constructs it there and uses the
+register form. Branch layout counts each emitted slot, including the
+second slot of a wide load.
+
+The generator searches a bounded grammar. It tries fixed operands
+from 1 through the signed field width on in-place operations. If
+input one yields a power of two, its bit position suggests a shift
+width. Z3 checks the operation on arbitrary register contents and
+the generator checks the winning form in each register.
+
+For a width b, take d as the sign-extended low b bits of x. Try
+arithmetic right shift by b after XOR, subtraction or addition of d.
+Pair each proposed remainder q with the available direct forms.
+Require the following for every 64-bit input.
+
+- Combining the shifted q with d reconstructs x.
+- Combining with zero leaves the register unchanged.
+- After at most `ceil((64 - literal_width) / b)` steps, the remainder
+  fits the signed literal field.
+
+Only an unsatisfiable counterexample query passes. Rank candidates
+by worst-case cost and micro-ops with a deterministic tie break.
+The generated routine saves digits in a fixed array and emits them
+in reverse order, skipping zero combines. These grammar choices are
+shared across targets. The search cannot discover an arbitrary
+inverse or guarantee the shortest sequence.
+
+A second recognizer accepts a literal assignment whose raw encoding
+ends each of two slots with one half of the input. The generator
+checks the source slices and compares bytes against Fiat for each
+register, individual bits and sign boundaries. This is a structural
+encoding check. The SMT proofs cover the arithmetic recurrence.
+The compiler uses the two-slot form when its cost fits the selected
+sequence's budget.
+
+See [R104 measurements](../benchmarks/meaning/README.md#r104-wide-constants)
+for the selected forms and the LLVM comparison.
+
 ## Regenerate and test
 
 LLVM 23.1.8 supplies Instruction.def, LLVMBitCodes.h, InstrTypes.h and

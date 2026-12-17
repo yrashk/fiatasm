@@ -208,6 +208,149 @@ def fields(rows):
     return fixed, parts
 
 
+def reductions(x, bits):
+    """Small target-independent grammar for peeling a signed low field."""
+    digit = z3.SignExt(64-bits, z3.Extract(bits-1, 0, x))
+    for op, rest in (("^", x ^ digit), ("-", x - digit), ("+", x + digit)):
+        yield op, digit, rest >> bits
+
+
+def recipe(lib, arch, pool, direct, targets, regs, numbers, size, width, seed):
+    """Find a one-register expansion and prove the inverse for all i64s."""
+    x, y = dag.X, dag.Y
+    choices = []
+    for pattern, _, rank, body in pool:
+        if ("{k}" not in pattern or "[" in pattern or len(body) != 1 or
+                body[0][0] != "wreg" or body[0][-1][0] != "bin"):
+            continue
+        # Enumerate fixed in-place operations. The meaning on one
+        # identifies a possible bit position. Check the entire function.
+        for k in range(1, width+1):
+            line = pattern.format(d=regs[0], s=regs[0], k=k)
+            try:
+                unary = effect(lib, line, numbers[0], numbers[1], size, numbers[0])
+            except (ValueError, KeyError):
+                continue
+            one = z3.simplify(z3.substitute(unary, (x, z3.BitVecVal(1, 64))))
+            if not z3.is_bv_value(one):
+                continue
+            bits = one.as_long().bit_length()-1
+            if not 1 <= bits <= width or one.as_long() != 1 << bits:
+                continue
+            if not prove(unary != x << bits):
+                continue
+            for index, name in enumerate(sorted(direct)):
+                price = direct[name][0][0]
+                combine = targets[name][1]
+                if not prove(z3.substitute(combine, (y, z3.BitVecVal(0, 64))) != x):
+                    continue
+                for op, digit, rest in reductions(x, bits):
+                    expanded = z3.substitute(unary, (x, rest))
+                    if not prove(z3.substitute(combine, (x, expanded), (y, digit)) != x):
+                        continue
+                    count = (64-width+bits-1)//bits
+                    score = tuple(a+count*(b+c) for a,b,c in zip(seed, rank[0], price))
+                    choices.append((score, count, -bits, pattern, k, index, op))
+    for score, count, neg, pattern, k, index, op in sorted(choices):
+        bits = -neg
+        # A valid inverse alone need not terminate within the buffer.
+        rest = x
+        for _ in range(count):
+            rest = next(q for symbol, _, q in reductions(rest, bits) if symbol == op)
+        if not prove(rest != z3.SignExt(64-width, z3.Extract(width-1, 0, rest))):
+            continue
+        lines = [pattern.format(d=r, s=r, k=k) for r in regs]
+        raw = encode(arch, lines)
+        if any(len(raw.get(line, b"")) != size for line in lines):
+            continue
+        words = []
+        for n, line in zip(numbers, lines):
+            other = next(i for i in numbers if i != n)
+            if not prove(effect(lib, line, n, other, size, n) != x << bits):
+                raise ValueError(line)
+            words.append(int.from_bytes(raw[line], "little"))
+        print(arch, "recipe", pattern, k, sorted(direct)[index], op, score, file=sys.stderr)
+        return score, count, bits, index, op, words
+    raise ValueError("no proved literal expansion")
+
+
+def split_literal(lib, arch, pool, rules, regs, numbers, size, budget):
+    """Recognize two raw slots ending in complementary half fields."""
+    for pattern, _, rank, _ in sorted(pool, key=lambda row: row[2]):
+        if rank[0] > budget or "{k}" not in pattern or "{s}" in pattern:
+            continue
+        rule = rules[pattern]
+        caps = [p[1] for p in rule.pat if p[0] == "cap"]
+        if len(caps) != 2:
+            continue
+        d, k = caps
+        if rule.meaning.body != [("set", d, ("v", k))]:
+            continue
+        lines = Path(rule.file).read_text().splitlines()
+        start = int(rule.where.rsplit(":", 1)[1])
+        body = [line.strip() for line in lines[start:lines.index("end", start)]]
+        if (len(body) < 4 or body[0].split()[1:] != [k] or
+                not any(s.startswith("rule " + body[0].split()[0] + " ") and
+                        len(s.split()) == 3 and ":" not in s and lines[i+1] == "end"
+                        for i, s in enumerate(lines))):
+            continue
+        fields = [s for s in body[1:] if re.search(r"\b" + k + r"\b", s)]
+        if fields != [f"emit 4, {k} & 0xFFFFFFFF", f"emit 4, ({k} >> 32) & 0xFFFFFFFF"]:
+            continue
+        if any(not s.startswith("emit ") for s in body[1:]):
+            continue
+        values = [0, -1, -(1 << 63), (1 << 63)-1] + [1 << i for i in range(63)]
+        cases = {(d, v): pattern.format(d=d, k=v) for d in regs for v in values}
+        raw = encode(arch, cases.values())
+        base = []
+        for d, n in zip(regs, numbers):
+            prefix = raw[cases[d, 0]]
+            if len(prefix) != 2*size:
+                raise ValueError(pattern)
+            base.append([int.from_bytes(prefix[i:i+size], "little") for i in (0, size)])
+            for v in values:
+                line = cases[d, v]
+                if lib.bind(*lib.find(line)) != [("wreg", *reg(n), ("k", v % (1 << 64)))]:
+                    raise ValueError(line)
+                expect = bytearray(prefix)
+                for j in (0, 1):
+                    end = (j+1)*size
+                    expect[end-4:end] = ((v >> (32*j)) & 0xffffffff).to_bytes(4, "little")
+                if raw[line] != expect:
+                    raise ValueError(line)
+        print(arch, "split", pattern, rank[0], len(cases), "checks", file=sys.stderr)
+        return base
+
+
+def materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, width, seed):
+    score, count, bits, index, op, words = recipe(
+        lib, arch, pool, direct, targets, regs, numbers, size, width, seed)
+    split = split_literal(lib, arch, pool, rules, regs, numbers, size, score)
+    print("static void wide(std::vector<Word>& out, unsigned d, uint64_t x) {")
+    if split:
+        for j in (0, 1):
+            values = ", ".join(hex(row[j]) + "ULL" for row in split)
+            print(f"  constexpr uint64_t base{j}[] = {{{values}}};")
+            print(f"  out.push_back(word(base{j}[d] | ((x >> {32*j}) << {size*8-32})));")
+    else:
+        values = ", ".join(hex(w) + "ULL" for w in words)
+        print(f"""  constexpr uint64_t step[] = {{{values}}};
+  uint64_t digits[{count}];
+  unsigned n = 0;
+  do {{
+    uint64_t digit = int64_t(x << {64-bits}) >> {64-bits};
+    digits[n++] = digit;
+    x = int64_t(x {op} digit) >> {bits};
+  }} while (int64_t(x) < low || int64_t(x) > high);
+  out.push_back(literal(d, 0, 0, x));
+  while (n) {{
+    out.push_back(word(step[d]));
+    if (auto digit = digits[--n])
+      out.push_back(direct[{index}].code(d, d, 0, digit));
+  }}""")
+    print("}")
+
+
 def generate(arch, regs, ret, arg):
     lib = dag.means.Lib(f"lib/{arch}.fi")
     source = dag.means.Lib("lib/llvm.fi")
@@ -453,6 +596,7 @@ def generate(arch, regs, ret, arg):
         emit(lines, keys, width)
         print("},")
     print("};")
+    materializer(lib, arch, pool, rules, direct, targets, regs, numbers, size, width, selected["literal"][0][0])
     print("constexpr struct Jump { const char *name; Encode code; } jumps[] = {")
     for name, (_, pattern, flip) in sorted(selected.items()):
         if not name.startswith("icmp."):

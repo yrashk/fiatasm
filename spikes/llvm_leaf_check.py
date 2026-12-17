@@ -58,13 +58,53 @@ def run_frame(code, x, y):
     regs = [0, 504, y] + [0] * 7 + [512]
     pc = 0
     for _ in range(len(code)//8):
-        ins = code[8*pc:8*pc+8]
+        ins = code[8*pc:8*pc+16]
         result = bpf_step(ins, 0, 0, x, registers=regs)
         x = result["memory"]
         if result["pc"] == MASK:
             return regs[0], x
         pc += result["pc"]
     raise AssertionError("missing exit")
+
+
+def wide_constants(root, asm):
+    """Exercise literal returns and register consumers on both execution models."""
+    rng = random.Random(104)
+    values = [0x123456789abcdef0, 1 << 63, (1 << 63)-1, 0xcccccccccccccccd,
+              0x8008008008008008, 0xffff000000000001]
+    for bits in (12, 32):
+        limit = 1 << (bits-1)
+        values.extend([limit, limit-1, -limit & MASK, (-limit-1) & MASK])
+    values.extend(rng.getrandbits(64) for _ in range(18))
+    checks = []
+    for j, k in enumerate(values):
+        for add in (False, True):
+            name = f"wide{j}_{int(add)}"
+            body = f"%r = add i64 %y, {k} ret i64 %r" if add else f"ret i64 {k}"
+            code = compile_leaf(root, f"define i64 @{name}(i64 %x, i64 %y) {{ {body} }}")
+            rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+            asm.append(f".balign 4\n.global {name}\n{name}:\n.byte " + ",".join(map(str, rv)))
+            if not add:
+                assert len(rv) <= 12*4 and len(code) <= 3*8
+            for y in (0, MASK, rng.getrandbits(64)):
+                assert run_frame(code, 0, y)[0] == (k + add*y) & MASK
+            checks.append(f"extern U {name}(U,U); if ({name}(0,x) != {k}UL + {int(add)}*x) return 98;")
+    # A branch over a wide return must count every emitted slot.
+    branch = compile_leaf(root, """define i64 @widearm(i64 %x, i64 %y) {
+        %c = icmp eq i64 %y, 0
+        br i1 %c, label %yes, label %no
+      yes:
+        ret i64 7
+      no:
+        ret i64 1311768467463790320
+    }""")
+    assert run_frame(branch, 0, 0)[0] == 7
+    assert run_frame(branch, 0, 1)[0] == values[0]
+    rv = sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])
+    asm.append(".balign 4\n.global widearm\nwidearm:\n.byte " + ",".join(map(str, rv)))
+    checks.append("extern U widearm(U,U); if (widearm(0,x) != (x ? 0x123456789abcdef0UL : 7)) return 97;")
+    print(len(checks), "constant leaves per target")
+    return "static int constants(U x) { " + " ".join(checks) + " return 0; }"
 
 
 def paths(root):
@@ -162,6 +202,7 @@ def paths(root):
     cc = ["clang", "--target=riscv64-linux-gnu", "-march=rv64im", "-mabi=lp64",
           "-O2", "-fno-pic", "-ffreestanding", "-fno-stack-protector"]
     driver = ['typedef unsigned long U;', '#include "linux.h"', "typedef U F(U*,U);"]
+    driver.append(wide_constants(root, asm))
     driver += [f"extern F got{i}, ref{i};" for i in range(len(irs))]
     driver += ["extern F update;", "extern U tight(U,U,U,U,U,U);", "typedef U Alu(U,U);"]
     driver += [f"extern Alu alu{i}, check{i};" for i in range(len(arithmetic))]
@@ -170,6 +211,7 @@ def paths(root):
     driver += ["static F *pairs[][2] = {"] + [f"{{got{i}, ref{i}}}," for i in range(len(irs))]
     driver += ["""};
     int main(void) {
+        if (constants(0) || constants(~0UL) || constants(random64())) return 98;
         for (U j=0; j<sizeof(ops)/sizeof(*ops); ++j)
             for (U i=0; i<256; ++i) {
                 U x=random64(), y=j>=24 ? i%64 : random64();
@@ -217,8 +259,7 @@ def paths(root):
     code = compile_leaf(root, "define i64 @offset(i64 %x) { %r = add i64 %x, 7 ret i64 %r }")
     assert len(code) == 24
     assert len(sp.check_output(["build/llvm-leaf-rv64", root/"leaf.bc"])) == 8
-    for body in ("load volatile i64, ptr %p, align 8", "load i64, ptr %p, align 1",
-                 "add i64 %y, -2147483649", "add i64 %y, 2147483648"):
+    for body in ("load volatile i64, ptr %p, align 8", "load i64, ptr %p, align 1"):
         compile_leaf(root, f"define i64 @bad(ptr %p,i64 %y) {{ %r = {body} ret i64 %r }}", False)
         bad = sp.run(["build/llvm-leaf-rv64", root/"leaf.bc"], capture_output=True)
         assert bad.returncode and not bad.stdout
@@ -262,10 +303,10 @@ def immediates(root):
                 ir = f"define i64 @f(i64 %x) {{ {body} }}"
                 sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
                 result = sp.run([compiler, bc], capture_output=True)
-                if not -limit <= k < limit:
-                    assert result.returncode and not result.stdout
-                    continue
                 result.check_returncode()
+                if not -limit <= k < limit:
+                    assert len(result.stdout) > (16 if arch == "ebpf" else 8)
+                    continue
                 if arch == "ebpf":
                     lines = ([f"mov r0, {k}"] if op == "literal" else
                              [f"{op} r1, {k}", "mov r0, r1"]) + ["exit"]
@@ -276,7 +317,7 @@ def immediates(root):
         raw = encode(arch, [s for lines, _ in cases for s in lines])
         for lines, code in cases:
             assert code == b"".join(raw[s] for s in lines), (lines, code.hex())
-        print(arch, len(cases), "immediate leaves matched Fiat,", 2*len(ops), "overflow rejections")
+        print(arch, len(cases), "immediate leaves matched Fiat,", 2*len(ops), "wide fallbacks")
 
 
 def main(root):
@@ -311,7 +352,7 @@ def main(root):
             a = i % 64 if j >= 6 else rng.getrandbits(64)
             b = [0, MASK, 1 << 63][i] if i < 3 else rng.getrandbits(64)
             assert execute(code, a, b) == f(a, b)
-    for body in ("add i64 %a, 2147483648", "udiv i64 %a, %b"):
+    for body in ("udiv i64 %a, %b",):
         compile_leaf(root, f"define i64 @bad(i64 %a,i64 %b) {{ %r = {body} ret i64 %r }}", False)
     # Two still-live inputs need a copy when all six homes are occupied.
     compile_leaf(root, """define i64 @pressure(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {

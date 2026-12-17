@@ -302,10 +302,12 @@ means d = d & s
 @given a0, b0, mem
 @when lsh r0, 7
 @ensure result("lsh_imm", 64)
+@cost 1
 rule lsh d:reg, v
     bpf.require_imm v
     bpf.insn 0x67, d, 0, 0, v
 end
+means d = d << (v & 63)
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 reg: 0x6F)"
 @property fields_lsh_reg bytes
 @given rd:u8, rs:u8
@@ -655,6 +657,7 @@ rule mov32 d:reg, s:reg => bpf.insn 0xBC, d, s, 0, 0
 @given a0, b0, mem
 @when lddw r0, 0x76543210fedcba98
 @ensure result("lddw", 64)
+@cost 2
 rule lddw d:reg, v
     bpf.require_imm v
     emit 1, 0x18, d
@@ -664,6 +667,7 @@ rule lddw d:reg, v
     emit 2, 0
     emit 4, (v >> 32) & 0xFFFFFFFF
 end
+means d = v
 
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXB: 0x71)"
 @property fields_ldxb bytes

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R104 wide constants](docs/LLVM.md#construct-wide-constants)
+(#150) constructs any i64 literal in a free register on eBPF and RV64.
+The [measurements](benchmarks/meaning/README.md#r104-wide-constants)
+compare code size and verified-IR lowering time.
+
 [R103 leaf immediate ranges](docs/LLVM.md#derive-leaf-immediate-ranges)
 (#150) derives operand spellings, the zero register and signed immediate
 widths from the libraries. The [leaf tests](benchmarks/meaning/README.md#r103-leaf-immediate-ranges)

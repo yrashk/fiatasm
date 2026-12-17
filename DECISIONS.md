@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Prove a bounded constant expansion offline](docs/LLVM.md#construct-wide-constants) (#150). Check both reconstruction and the maximum number of digits before generating a fixed buffer. Admit a cheaper two-slot literal after checking its fields. Revisit fixed digit widths when wider seeds or variable shifts reduce code size.
+
 - 2026-12-17. [Check leaf immediate fields against their helpers](docs/LLVM.md#derive-leaf-immediate-ranges) (#150). Exhaustive replay scales poorly to signed 32-bit literals. Require agreement between the guard, field, unbound meaning and sampled bytes. Revisit the source recognizer when the model exposes structured encoding bodies.
 
 - 2026-12-17. [Factor leaf encodings within checked bounds](docs/LLVM.md#discover-register-constraints-and-encoding-fields) (#150). Generate register placements from the bound dependencies and costs. Replace byte arrays only after replaying the learned fields over every supported tuple. A wider range needs fresh checks because unobserved register and displacement bits can be constant within one grid.
