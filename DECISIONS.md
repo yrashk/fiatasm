@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Control function placement](benchmarks/meaning/README.md#r124-function-placement-controls) (#150). A 16-byte move changed LZ4 timing with the same instruction bodies. Compare multiple layouts before enabling R123. Revisit when the gain holds across placements and repeated runs.
+
 - 2026-12-17. [Delay frame setup on early returns](docs/LLVM.md#delay-frame-setup-on-early-returns) (#150). Entry transfers and frame guards cut executed instructions, but the combined SQLite build ran slower in repeated tests. Keep the default. Reconsider after testing broader save placement and measuring native runtime.
 
 - 2026-12-17. [Swap SQLite call graph groups at fixed addresses](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps) (#150). The remainder gap spans multiple groups. Test shared sources of register traffic before specializing any one group. Revisit if a held-out workload shows a concentrated runtime cost.

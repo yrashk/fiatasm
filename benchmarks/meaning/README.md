@@ -8435,3 +8435,119 @@ directions, shared return phis, and a call on the framed path.
 A store before the test and a load used again after the test both
 produced default object bytes in wrap mode. Forcing all modes
 through entry alone failed the activity checks.
+
+## R124 Function placement controls
+
+Does changing function addresses explain why R123 sometimes ran slower
+after deleting instructions? Placement alone moved LZ4 time by several
+percent. SQLite showed no consistent gain from matching addresses.
+Keep `--joint=abi` opt-in. The experiment changes no production defaults.
+
+### Paired builds
+
+We used LLVM 23 and pinned the drivers to one Xeon Platinum 8573C
+logical CPU on a shared host. The two ordinary SQLite objects matched
+R123 byte for byte. Changing from default to abi moved 1,477 of 1,480
+SQLite entries and 48 of 53 LZ4 entries in the linked programs.
+
+For each function, placement.py reserves the larger body size rounded
+up to 16 bytes. Both builds use the same slots. Four builds per mode
+shift the whole module by 0, 16, 32 or 48 bytes. The script checks the
+linked addresses, each function's raw object bytes against its own
+natural build before relocation, and driver output. Relocation fields
+can differ after linking. Matching entries still allows changes inside
+a function and in other parts of the binary.
+
+Each cell gives the median paired abi/default runtime in two runs
+(32 and 48 pairs). Lower is faster. Each round shuffles layouts and
+randomizes which binary goes first. The next round reverses the order.
+SQLite measures elapsed time for three databases including startup.
+LZ4 measures process CPU time for 256 round trips of the 64 KiB codec
+input. Its driver uses the system static zlib for validation only.
+That changes the link from R123's full codec comparison.
+
+| Placement | SQLite | LZ4 |
+|---|---|---|
+| Natural | 1.012 / 1.011 | 0.986 / 1.015 |
+| +0 | 1.012 / 0.976 | 0.991 / 1.015 |
+| +16 | 1.007 / 1.017 | 1.038 / 1.010 |
+| +32 | 1.002 / 0.972 | 0.978 / 1.006 |
+| +48 | 0.995 / 1.007 | 1.018 / 1.048 |
+
+All SQLite interquartile ranges included 1. At +0 Callgrind counted
+78,079,772 → 77,391,225 instructions in SQLite symbols. Executed jump
+instructions straddling a 32-byte boundary fell from 936,594 to 880,807.
+The interpreter alone had 25,190,934 instructions and 299,027 such
+jumps in both builds. A boundary count measures placement. It cannot
+tell us how often the frontend stalled.
+
+### Moving one function
+
+Over 64 timed LZ4 round trips plus warmup, the three LZ4 functions
+executed 28,641,990 → 28,641,600 instructions. The compressor
+LZ4_compress_fast_extState accounted for 19.12 million. Its body
+shrank from 8,102 to 8,086 bytes. With entries fixed at +0 the
+busiest loop moved from 0x2304f0 to 0x2304e0. Both heads executed
+380,120 times. The six instructions through the backedge were identical
+after normalizing targets. llvm-mca with `-mcpu=sapphirerapids
+-iterations=100` estimated 130 cycles and 700 uops for either sequence.
+This models the repeated instruction dependencies and omits fetch
+alignment and branch prediction.
+
+We moved just that abi function forward 16 bytes into its spare space.
+This restored the loop address while keeping all 52 other LZ4 entries
+fixed. We compared against the original abi placement with identical
+pre-link bodies. Two runs of 80 pairs per phase gave these results.
+
+| Phase | Shifted / original abi | Shifted wins |
+|---|---|---|
+| +0 | 1.009 / 0.990 | 35 / 47 |
+| +16 | 0.985 / 0.968 | 50 / 58 |
+| +32 | 0.992 / 1.011 | 44 / 38 |
+| +48 | 0.971 / 0.965 | 57 / 61 |
+
+At +48 the middle halves were 0.932–1.017 and 0.938–1.000.
+The effect depends on starting placement. Moving the compressor also
+moves its other blocks and changes call displacements. These timings
+cannot isolate a particular loop, cache or predictor. Next compare
+changes across layouts and reserve a fixed window around a single
+loop before attributing a gain to its instruction schedule.
+
+### Reproduction
+
+Use the unprofiled full.bc from sqlite.py (SQLite 3.46.1). Set
+SQLITE and LZ4 to the SQLite amalgamation and LZ4 source directories.
+Use a fresh directory for each control sweep. Keep the same compiler,
+driver and linker for the shifted run. The script prints every sample.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object build/llvm-placement
+clang -O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c "$LZ4/lib/lz4.c" -o lz4.bc
+p=benchmarks/meaning/placement.py
+for seed in 124 125; do
+  pairs=16
+  if [ "$seed" = 125 ]; then pairs=24; fi
+  d=build/placement-$seed
+  taskset -c 2 python3 "$p" sqlite "$d" full.bc "$SQLITE" --seed "$seed" --pairs "$pairs"
+  taskset -c 2 python3 "$p" lz4 "$d" lz4.bc "$LZ4/lib" --seed "$seed" --pairs "$pairs"
+  taskset -c 2 python3 "$p" lz4 "$d-shift" lz4.bc "$LZ4/lib" --seed "$seed" --pairs 40 \
+    --control "$d" --match-end LZ4_compress_fast_extState
+done
+for kind in sqlite lz4; do
+  set -- 1
+  if [ "$kind" = lz4 ]; then set -- 64 --lz4-only; fi
+  for m in 0 1; do
+    b=$d/$kind-0-$m
+    valgrind --tool=callgrind --dump-instr=yes --compress-pos=no --compress-strings=no \
+      --callgrind-out-file="$b.call" "$b" "$@"
+  done
+  python3 "$p" "$kind" "$d" --report
+done
+```
+
+The optional report uses Python Capstone. It prints the ten busiest
+functions with executed instructions, jumps crossing 32 bytes, one
+most visited PC and its count. To repeat the scheduling check, take
+the first six instructions at the reported compressor PC with objdump
+in AT&T syntax, strip addresses, replace both branch targets with a
+local label at the end and pipe the result to llvm-mca.

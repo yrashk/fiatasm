@@ -11,7 +11,7 @@ from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_OP_REG, CS_OP_MEM
 from capstone.x86_const import X86_REG_RSP
 
 
-def profile(path):
+def profile(path, required="sqlite3VdbeExec"):
     counts = defaultdict(Counter)
     skip = False
     with path.open() as stream:
@@ -25,7 +25,7 @@ def profile(path):
                 if not skip and len(fields) > 2 and int(fields[2]):
                     counts[name][int(fields[0], 16)] += int(fields[2])
                 skip = False
-    if not counts.get("sqlite3VdbeExec"):
+    if not counts.get(required):
         raise ValueError("need uncompressed Callgrind instruction positions and names")
     return counts
 

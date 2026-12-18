@@ -1,6 +1,9 @@
 // Scalar BC to relocatable ELF. LLVM reads and verifies the module. Fiat
 // selects integer recipes. Native writes register forms and ELF relocations.
 #include "fiat/dag.h"
+#ifdef FIAT_PLACEMENT_BENCH
+#include <cstdio>
+#endif
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -3498,6 +3501,16 @@ struct Emitter : Native {
     string s = symbol(&g);
     require(g.hasLocalLinkage() || g.hasExternalLinkage(),
             "unsupported linkage " + s);
+#ifdef FIAT_PLACEMENT_BENCH
+    // One module per process. The benchmark supplies offsets in emission order.
+    if (isa<Function>(g)) {
+      size_t offset;
+      require(std::scanf("%zu", &offset) == 1 && offset >= code.size() &&
+                  offset <= 0x7fffffff && offset % align == 0,
+              "invalid placement for " + s);
+      code.resize(offset, char(0xcc));
+    }
+#endif
     define(s, g.hasLocalLinkage(), isa<Function>(g), align);
   }
   void data(const Constant *c) {

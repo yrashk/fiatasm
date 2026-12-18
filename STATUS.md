@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R124 placement controls](benchmarks/meaning/README.md#r124-function-placement-controls)
+(#150) match linked function addresses across x86-64 builds. Moving
+one LZ4 function affected runtime. SQLite showed no reliable gain.
+The ordinary compiler excludes the placement hook.
+
 [R123 argument homes and early returns](docs/LLVM.md#delay-frame-setup-on-early-returns)
 (#150) adds three x86-64 controls and the combined `--joint=abi`.
 [SQLite measurements](benchmarks/meaning/README.md#r123-argument-homes-and-early-returns)

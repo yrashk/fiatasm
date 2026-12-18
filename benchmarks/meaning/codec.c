@@ -1,5 +1,5 @@
-// The driver is linked once per compiler. Neither codec comes from a system
-// library.
+// codec.py links both libraries from each compiler. The placement experiment
+// links a fixed zlib and times only LZ4.
 #include "lz4.h"
 #include "zlib.h"
 #include <stdint.h>
@@ -100,6 +100,8 @@ int main(int argc, char **argv) {
       for (int i = 0; i < repeats; i++)
         roundtrip(z, N, 0);
       printf("%.3f\n", 1e6 * (clock() - start) / CLOCKS_PER_SEC / repeats);
+      if (argc == 3 && !strcmp(argv[2], "--lz4-only"))
+        break;
     }
   return ferror(stdout);
 }

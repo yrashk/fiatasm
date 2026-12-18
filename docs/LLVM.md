@@ -2533,6 +2533,15 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Compare function placement
+
+The [R124 experiment](../benchmarks/meaning/README.md#r124-function-placement-controls)
+uses a separate `build/llvm-placement` executable. For one module per
+process it reads one aligned decimal text offset per function from
+standard input in emission order. It rejects missing, overlapping and
+misaligned offsets. The ordinary `build/llvm-object` omits this code.
+Use placement.py to generate offsets and check linked addresses.
+
 ## Delay frame setup on early returns
 
 R123 (#150) adds four opt-in modes to the x86-64 ELF emitter.
