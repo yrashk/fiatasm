@@ -8670,3 +8670,125 @@ p=benchmarks/meaning/paired_loops.py
 taskset -c 2 python3 "$p" "$d/scan" "$d/scan.bc"
 taskset -c 2 python3 "$p" "$d/out" "$d/all.bc" "$LZ4/lib" "$ZLIB" "$z/lib"
 ```
+
+## R126 Fixed integer vectors
+
+Can we select packed integer operations from the ISA models and keep
+scalar compilation fast? Yes for small load/compute/store expressions.
+The direct arithmetic patterns did **not** fire in the three codec
+libraries. The compiler can now execute their vectorized bitcode through
+scalar expansion and the existing byte-mask path.
+
+### Discovery and validation
+
+The [selector](../../docs/LLVM.md#select-fixed-integer-vectors) matches
+19 operation families at four element widths. We chose the LLVM
+expression shapes, input/output registers and memory wrappers. The
+miner chose the register instructions using symbolic equality and
+cost. It found 31 SSE2, 40 AVX2 and 71 NEON operation/width entries.
+These counts include one machine instruction covering several widths.
+
+The SSE and NEON forms use executable meanings. AVX2 uses the
+`@prove words` models from x64-ext. The costs for 43 SSE and 121 NEON
+rules came from LLVM 23.1.8 scheduling models. Regenerating the two
+ISA files from XED and Arm XML reproduced the annotated files exactly.
+
+The test runs 84 functions per target across the lane widths and adds
+a two-copy overlap case. It exercises both enabled and disabled
+selection, unaligned pointers, partial overlap, exact aliasing and
+disjoint buffers. Each function runs on 64 inputs. Every output byte
+matched Clang, including the surrounding buffer. We ran x86-64
+natively and AArch64 under QEMU. The separate broadcast and reduction
+cases exercise scalar expansion. Changing the expected SSE2 coverage
+from 31 to 30 failed the activity check.
+
+### Placement controls
+
+The kernel adds two unaligned 4 KiB arrays of bytes, wrapping at 256.
+Each process checks the output after 10,000 calls. We ran all six
+orders of scalar Fiat, packed Fiat and Clang twice per placement.
+We matched scalar and packed function entries and checked each
+pre-link body against its natural build. Clang used one fixed layout.
+The host was a shared Xeon Platinum 8573C with the test pinned to
+one logical CPU.
+
+| Form | +0 | +16 | +32 | +48 | Packed ns per call | Clang ns per call |
+|---|---:|---:|---:|---:|---:|---:|
+| SSE2 | 14.58× | 13.52× | 14.17× | 13.43× | 204–224 | 116–124 |
+| AVX2 | 26.38× | 25.11× | 24.97× | 27.36× | 117–125 | 114–121 |
+
+The speedups compare against Fiat expanding the same vector IR one
+lane at a time. R125 rejected this operation. These figures say
+nothing about discovering loops in scalar input. Clang can also
+unroll the loop when compiling the IR.
+
+### Vectorization-enabled codecs
+
+We used LLVM 23.1.8 with vectorization enabled on all 38 translation
+units of LZ4 1.10.0, zlib 1.3.1 and Zstandard 1.5.7 from R125.
+All emitted independently without a Clang fallback. Compressed
+streams matched Clang and round trips reproduced every input.
+At natural placement the default backend took 1.264×, 1.127× and
+1.700× Clang time respectively (24 alternating pairs, separately
+compiled objects). The workload used R125's 64 KiB input and repeat
+counts. The default retained the existing 105 byte masks. Larger
+graphs, constants, splats and intermediates with multiple consumers
+limit direct matches.
+
+On the combined module the default and `--no-packed` objects were
+identical. The optional `--packed-copies` selected 1,029 transfers,
+changing 66 of 641 functions. Function bodies fell from 1,180,622
+to 1,094,210 bytes. Median paired time ratios versus `--no-packed`
+across 24 pairs per placement follow. Values above 1 mean slower.
+
+| Codec | Natural | +0 | +16 | +32 | +48 |
+|---|---:|---:|---:|---:|---:|
+| LZ4 | 1.006 | 1.142 | 0.966 | 1.151 | 0.999 |
+| zlib | 1.011 | 1.017 | 0.980 | 1.029 | 1.002 |
+| Zstd | 0.999 | 1.002 | 1.017 | 1.030 | 0.988 |
+
+Keep grouped copies opt-in. Two LZ4 placements lost more than 14%.
+For the linked module, median bitcode-to-object time over all six
+compiler orders was 443 ms with scalar expansion, 408 ms with
+packed copies and 5,750 ms with Clang's backend (13.0× and 14.1×).
+These timings exclude parsing C, llvm-link, linking ELF and discovery.
+
+For the scalar regression check we alternated ten pairs of R125
+and R126 on R125's scalar codec bitcode and R120's unprofiled
+SQLite bitcode. Both objects matched R125 byte for byte. The
+median paired compile-time ratios were 1.046 and 0.972. These
+are measurements on one shared machine.
+
+### Reproduction
+
+Use the R125 sources, including the same 26 Zstd translation units.
+Keep the LLVM tools and QEMU on PATH. Set CROSS to the cross toolchain
+prefix containing aarch64-linux-gnu. Skip --avx on CPUs without AVX2.
+
+```bash
+make build/fiat build/llvm-object build/llvm-placement CXX=clang++ LLVM_CONFIG=llvm-config
+python3 spikes/llvm_simd_check.py --avx --arm --cross "$CROSS"
+taskset -c 2 python3 benchmarks/meaning/simd.py
+d=$(mktemp -d)
+mkdir "$d/bc"
+for f in "$LZ4/lib/lz4.c" "$ZLIB"/{adler32,compress,crc32,deflate,infback,inffast,inflate,inftrees,trees,uncompr,zutil}.c "$z"/lib/{common,compress,decompress}/*.c; do
+  base="$d/bc/$(basename "$f" .c)"
+  clang -O2 -fno-pic -static -I"$z/lib" -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 \
+    -DZSTD_TRACE=0 -DXXH_NAMESPACE=ZSTD_ -DDYNAMIC_BMI2=0 -DXXH_VECTOR=0 \
+    -emit-llvm -c "$f" -o "$base.bc"
+  build/llvm-object tools/llvm_covers.json "$base.bc" "$base.o"
+done
+link=(clang -O2 -static -fuse-ld=lld -DPAIR_CODECS -I"$LZ4/lib" -I"$ZLIB" -I"$z/lib" benchmarks/meaning/codec.c)
+"${link[@]}" "$d"/bc/*.o -o "$d/fiat"
+"${link[@]}" "$d"/bc/*.bc -o "$d/clang"
+"$d/fiat" > "$d/out"
+"$d/clang" > "$d/ref"
+cmp "$d/out" "$d/ref"
+llvm-link "$d"/bc/*.bc -o "$d/all.bc"
+taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/outdir" "$d/all.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --packed --seed 126
+```
+
+For separate-object timing alternate `"$d/fiat" 1` and `"$d/clang" 1`
+on the same CPU, reversing the order every other pair. Each prints
+three CPU times in microseconds per round trip, in table order.

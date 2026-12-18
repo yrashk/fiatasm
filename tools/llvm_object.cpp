@@ -2875,6 +2875,7 @@ struct Emitter : Native {
 #include "llvm_abi.h"
 #include "llvm_fp.h"
 #include "llvm_vector.h"
+#include "llvm_packed.h"
   void call(CallInst &c) {
     auto *f = c.getCalledFunction();
     string name = f ? symbol(f) : "";
@@ -3410,6 +3411,8 @@ struct Emitter : Native {
         out = dest(&i, ret);
       offset(out, sp, storage.at(&i));
     } else if (auto *c = dyn_cast<CallInst>(&i)) {
+      if (auto it = packedCalls.find(c); it != packedCalls.end())
+        return emitPacked(*c, it->second);
       if (auto n = maskCalls.lookup(c)) {
         out = dest(c, ret);
         emitMask(*c, n, out);
@@ -3829,7 +3832,8 @@ struct Emitter : Native {
     DenseMap<V, int> pos;
     int next = 1;
     std::vector<int> barriers{0};
-    bool leaf = true, usesMasks = false;
+    bool leaf = true;
+    unsigned vectorScratch = 0;
     hasCalls = false;
     SmallVector<std::pair<int, int>> fixed;
     SmallVector<std::pair<int, V>, 8> counts;
@@ -3876,9 +3880,13 @@ struct Emitter : Native {
         hasCalls |= isa<CallBase>(i);
         // Inline masks read allocated GPRs and define only their allocated
         // result. Their vector temporaries are reserved separately below.
+        bool packed = call && packedCalls.contains(call);
         bool mask = call && maskCalls.contains(call);
-        usesMasks |= mask;
-        bool barrier = call && !mask && !noEmission(*call) &&
+        if (packed)
+          vectorScratch |= 6;
+        if (mask)
+          vectorScratch |= maskXmmWrites;
+        bool barrier = call && !mask && !packed && !noEmission(*call) &&
                        !shortCopy(*call) && !registerIntrinsic(*call);
         // Unsigned saturating subtract expands into scalar GPR recipes.
         if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
@@ -4925,7 +4933,7 @@ struct Emitter : Native {
     rebuild.clear();
     vectorBase = bytes + 8 * until.size();
     // XMM0 is the loaded row and XMM1 holds the broadcast across masks.
-    unsigned freeXmm = usesFP ? 0 : 0xffffu & ~(usesMasks ? maskXmmWrites : 0u);
+    unsigned freeXmm = usesFP ? 0 : 0xffffu & ~vectorScratch;
     if (x && leaf && freeXmm && !spills.empty() && !loops.info.empty() &&
         !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
         (!f.hasFnAttribute("target-features") ||
@@ -6538,6 +6546,8 @@ struct Emitter : Native {
 int main(int argc, char **argv) try {
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
+  bool packedCopies = argc > 1 && StringRef(argv[1]) == "--packed-copies";
+  bool noPacked = argc > 1 && StringRef(argv[1]) == "--no-packed";
   bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
   bool noGraphs = argc > 1 && StringRef(argv[1]) == "--no-graphs";
   bool noFusion = argc > 1 && StringRef(argv[1]) == "--no-fusion";
@@ -6595,7 +6605,7 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
@@ -6632,6 +6642,8 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.loops.useCarry = carry && e.x;
     e.cfgRegions = cfg;
+    e.usePacked = !noPacked;
+    e.usePackedCopies = packedCopies;
     e.useObservers = !noObservers;
     e.useGraphs = !noGraphs;
     e.useFusion = !noFusion;
@@ -6753,7 +6765,7 @@ int main(int argc, char **argv) try {
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
-        << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "

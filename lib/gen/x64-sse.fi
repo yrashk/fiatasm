@@ -776,6 +776,7 @@ rule rcpps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x53, o0, o1
 @given a0, a1, b0, b1
 @when andps xmm1, xmm2
 @ensure lanes("and", 64)
+@cost 1
 rule andps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x54, o0, o1
 means
     a = o0
@@ -801,6 +802,7 @@ end
 @given a0, a1, b0, b1
 @when andnps xmm1, xmm2
 @ensure lanes("andn", 64)
+@cost 1
 rule andnps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x55, o0, o1
 means
     a = o0
@@ -826,6 +828,7 @@ end
 @given a0, a1, b0, b1
 @when orps xmm1, xmm2
 @ensure lanes("orr", 64)
+@cost 1
 rule orps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x56, o0, o1
 means
     a = o0
@@ -851,6 +854,7 @@ end
 @given a0, a1, b0, b1
 @when xorps xmm1, xmm2
 @ensure lanes("eor", 64)
+@cost 1
 rule xorps o0:xmm, o1:xmm => x.sse 1, 0, 0, 0x57, o0, o1
 means
     a = o0
@@ -920,6 +924,7 @@ rule sqrtpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x51, o0, o1
 @given a0, a1, b0, b1
 @when andnpd xmm1, xmm2
 @ensure lanes("andn", 64)
+@cost 1
 rule andnpd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x55, o0, o1
 means
     a = o0
@@ -985,6 +990,7 @@ rule packsswb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x63, o0, o1
 @given a0, a1, b0, b1
 @when pcmpgtb xmm1, xmm2
 @ensure lanes("cmgt", 8)
+@cost 1
 rule pcmpgtb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x64, o0, o1
 means
     lo = 0
@@ -1054,6 +1060,7 @@ end
 @given a0, a1, b0, b1
 @when pcmpgtw xmm1, xmm2
 @ensure lanes("cmgt", 16)
+@cost 1
 rule pcmpgtw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x65, o0, o1
 means
     lo = 0
@@ -1099,6 +1106,7 @@ end
 @given a0, a1, b0, b1
 @when pcmpgtd xmm1, xmm2
 @ensure lanes("cmgt", 32)
+@cost 1
 rule pcmpgtd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x66, o0, o1
 means
     lo = 0
@@ -1142,6 +1150,7 @@ rule packuswb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x67, o0, o1
 @given a0, a1, b0, b1
 @when pcmpeqb xmm1, xmm2
 @ensure lanes("cmeq", 8)
+@cost 1
 rule pcmpeqb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x74, o0, o1
 means
     lo = 0
@@ -1211,6 +1220,7 @@ end
 @given a0, a1, b0, b1
 @when pcmpeqw xmm1, xmm2
 @ensure lanes("cmeq", 16)
+@cost 1
 rule pcmpeqw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x75, o0, o1
 means
     lo = 0
@@ -1256,6 +1266,7 @@ end
 @given a0, a1, b0, b1
 @when pcmpeqd xmm1, xmm2
 @ensure lanes("cmeq", 32)
+@cost 1
 rule pcmpeqd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0x76, o0, o1
 means
     lo = 0
@@ -1329,6 +1340,7 @@ rule psrlq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD3, o0, o1
 @given a0, a1, b0, b1
 @when paddq xmm1, xmm2
 @ensure lanes("add", 64)
+@cost 1
 rule paddq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD4, o0, o1
 means
     t = (o0 & 0x7fffffffffffffff) + (o1 & 0x7fffffffffffffff)
@@ -1352,6 +1364,7 @@ end
 @given a0, a1, b0, b1
 @when pmullw xmm1, xmm2
 @ensure lanes("mul", 16)
+@cost 5
 rule pmullw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD5, o0, o1
 means
     lo = 0
@@ -1417,6 +1430,7 @@ rule addsubps o0:xmm, o1:xmm => x.sse 1, 0, 3, 0xD0, o0, o1
 @given a0, a1, b0, b1
 @when pavgb xmm1, xmm2
 @ensure lanes("urhadd", 8)
+@cost 1
 rule pavgb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE0, o0, o1
 means
     lo = 0
@@ -1506,6 +1520,7 @@ rule psrad o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE2, o0, o1
 @given a0, a1, b0, b1
 @when pavgw xmm1, xmm2
 @ensure lanes("urhadd", 16)
+@cost 1
 rule pavgw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE3, o0, o1
 means
     lo = 0
@@ -1551,6 +1566,7 @@ end
 @given a0, a1, b0, b1
 @when pmulhuw xmm1, xmm2
 @ensure lanes("umulh", 16)
+@cost 5
 rule pmulhuw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE4, o0, o1
 means
     lo = 0
@@ -1596,6 +1612,7 @@ end
 @given a0, a1, b0, b1
 @when pmulhw xmm1, xmm2
 @ensure lanes("smulh", 16)
+@cost 5
 rule pmulhw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE5, o0, o1
 means
     lo = 0
@@ -2221,6 +2238,7 @@ rule psubusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD9, o0, o1
 @given a0, a1, b0, b1
 @when pminub xmm1, xmm2
 @ensure lanes("umin", 8)
+@cost 1
 rule pminub o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDA, o0, o1
 means
     lo = 0
@@ -2306,6 +2324,7 @@ end
 @given a0, a1, b0, b1
 @when pand xmm1, xmm2
 @ensure lanes("and", 64)
+@cost 1
 rule pand o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDB, o0, o1
 means
     a = o0
@@ -2359,6 +2378,7 @@ rule paddusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDD, o0, o1
 @given a0, a1, b0, b1
 @when pmaxub xmm1, xmm2
 @ensure lanes("umax", 8)
+@cost 1
 rule pmaxub o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDE, o0, o1
 means
     lo = 0
@@ -2444,6 +2464,7 @@ end
 @given a0, a1, b0, b1
 @when pandn xmm1, xmm2
 @ensure lanes("andn", 64)
+@cost 1
 rule pandn o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDF, o0, o1
 means
     a = o0
@@ -2497,6 +2518,7 @@ rule psubsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE9, o0, o1
 @given a0, a1, b0, b1
 @when pminsw xmm1, xmm2
 @ensure lanes("smin", 16)
+@cost 1
 rule pminsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEA, o0, o1
 means
     lo = 0
@@ -2550,6 +2572,7 @@ end
 @given a0, a1, b0, b1
 @when por xmm1, xmm2
 @ensure lanes("orr", 64)
+@cost 1
 rule por o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEB, o0, o1
 means
     a = o0
@@ -2603,6 +2626,7 @@ rule paddsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xED, o0, o1
 @given a0, a1, b0, b1
 @when pmaxsw xmm1, xmm2
 @ensure lanes("smax", 16)
+@cost 1
 rule pmaxsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEE, o0, o1
 means
     lo = 0
@@ -2656,6 +2680,7 @@ end
 @given a0, a1, b0, b1
 @when pxor xmm1, xmm2
 @ensure lanes("eor", 64)
+@cost 1
 rule pxor o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEF, o0, o1
 means
     a = o0
@@ -2681,6 +2706,7 @@ end
 @given a0, a1, b0, b1
 @when psubb xmm1, xmm2
 @ensure lanes("sub", 8)
+@cost 1
 rule psubb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF8, o0, o1
 means
     t = (o0 | 0x8080808080808080) - (o1 & 0x7f7f7f7f7f7f7f7f)
@@ -2704,6 +2730,7 @@ end
 @given a0, a1, b0, b1
 @when psubw xmm1, xmm2
 @ensure lanes("sub", 16)
+@cost 1
 rule psubw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xF9, o0, o1
 means
     t = (o0 | 0x8000800080008000) - (o1 & 0x7fff7fff7fff7fff)
@@ -2727,6 +2754,7 @@ end
 @given a0, a1, b0, b1
 @when psubd xmm1, xmm2
 @ensure lanes("sub", 32)
+@cost 1
 rule psubd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFA, o0, o1
 means
     t = (o0 | 0x8000000080000000) - (o1 & 0x7fffffff7fffffff)
@@ -2750,6 +2778,7 @@ end
 @given a0, a1, b0, b1
 @when psubq xmm1, xmm2
 @ensure lanes("sub", 64)
+@cost 1
 rule psubq o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFB, o0, o1
 means
     t = (o0 | 0x8000000000000000) - (o1 & 0x7fffffffffffffff)
@@ -2773,6 +2802,7 @@ end
 @given a0, a1, b0, b1
 @when paddb xmm1, xmm2
 @ensure lanes("add", 8)
+@cost 1
 rule paddb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFC, o0, o1
 means
     t = (o0 & 0x7f7f7f7f7f7f7f7f) + (o1 & 0x7f7f7f7f7f7f7f7f)
@@ -2796,6 +2826,7 @@ end
 @given a0, a1, b0, b1
 @when paddw xmm1, xmm2
 @ensure lanes("add", 16)
+@cost 1
 rule paddw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFD, o0, o1
 means
     t = (o0 & 0x7fff7fff7fff7fff) + (o1 & 0x7fff7fff7fff7fff)
@@ -2819,6 +2850,7 @@ end
 @given a0, a1, b0, b1
 @when paddd xmm1, xmm2
 @ensure lanes("add", 32)
+@cost 1
 rule paddd o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xFE, o0, o1
 means
     t = (o0 & 0x7fffffff7fffffff) + (o1 & 0x7fffffff7fffffff)
@@ -3004,6 +3036,7 @@ rule pabsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x1E, o0, o1
 @given a0, a1, b0, b1
 @when pcmpgtq xmm1, xmm2
 @ensure lanes("cmgt", 64)
+@cost 3
 rule pcmpgtq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x37, o0, o1
 means
     lo = 0
@@ -3051,6 +3084,7 @@ rule blendvps o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x14, o0, o1
 @given a0, a1, b0, b1
 @when pcmpeqq xmm1, xmm2
 @ensure lanes("cmeq", 64)
+@cost 1
 rule pcmpeqq o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x29, o0, o1
 means
     lo = 0
@@ -3118,6 +3152,7 @@ rule phminposuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x41, o0, o1
 @given a0, a1, b0, b1
 @when pmaxsb xmm1, xmm2
 @ensure lanes("smax", 8)
+@cost 1
 rule pmaxsb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3C, o0, o1
 means
     lo = 0
@@ -3203,6 +3238,7 @@ end
 @given a0, a1, b0, b1
 @when pmaxsd xmm1, xmm2
 @ensure lanes("smax", 32)
+@cost 1
 rule pmaxsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3D, o0, o1
 means
     lo = 0
@@ -3240,6 +3276,7 @@ end
 @given a0, a1, b0, b1
 @when pmaxud xmm1, xmm2
 @ensure lanes("umax", 32)
+@cost 1
 rule pmaxud o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3F, o0, o1
 means
     lo = 0
@@ -3277,6 +3314,7 @@ end
 @given a0, a1, b0, b1
 @when pmaxuw xmm1, xmm2
 @ensure lanes("umax", 16)
+@cost 1
 rule pmaxuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3E, o0, o1
 means
     lo = 0
@@ -3330,6 +3368,7 @@ end
 @given a0, a1, b0, b1
 @when pminsb xmm1, xmm2
 @ensure lanes("smin", 8)
+@cost 1
 rule pminsb o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x38, o0, o1
 means
     lo = 0
@@ -3415,6 +3454,7 @@ end
 @given a0, a1, b0, b1
 @when pminsd xmm1, xmm2
 @ensure lanes("smin", 32)
+@cost 1
 rule pminsd o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x39, o0, o1
 means
     lo = 0
@@ -3452,6 +3492,7 @@ end
 @given a0, a1, b0, b1
 @when pminud xmm1, xmm2
 @ensure lanes("umin", 32)
+@cost 1
 rule pminud o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3B, o0, o1
 means
     lo = 0
@@ -3489,6 +3530,7 @@ end
 @given a0, a1, b0, b1
 @when pminuw xmm1, xmm2
 @ensure lanes("umin", 16)
+@cost 1
 rule pminuw o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x3A, o0, o1
 means
     lo = 0
@@ -3542,6 +3584,7 @@ end
 @given a0, a1, b0, b1
 @when pmulld xmm1, xmm2
 @ensure lanes("mul", 32)
+@cost 10 uops=2
 rule pmulld o0:xmm, o1:xmm => x.sse 2, 0, 1, 0x40, o0, o1
 means
     lo = 0

@@ -284,6 +284,74 @@ The [SQLite benchmark](../benchmarks/meaning/README.md#r63-mixed-sqlite)
 exercises these access rules in a single-threaded build. Its output checks
 do not establish concurrent correctness.
 
+## Select fixed integer vectors
+
+R126 accepts a private pair of plain loads, one operation and a plain
+store in the same block. Integer lanes may be 8, 16, 32 or 64 bits.
+The default targets are SSE2 and NEON at 128 bits. A 256-bit x86
+operation requires an explicit `+avx2` function feature. The caller
+must run the object on compatible hardware. No runtime dispatch is
+inserted. The emitter checks disabled features and declines strict
+alignment and `noimplicitfloat` functions for these packed forms.
+
+The selector recognizes modular arithmetic, bitwise operations,
+sign-extended comparison masks, min/max intrinsics and compare/select
+pairs, plus zip, unzip and transpose permutations. The available subset
+depends on the target and lane width. Both inputs must be private to
+the operation. The emitter sinks the two reads through a bounded list
+of pure instructions and performs both before the write. It allows
+unaligned and overlapping buffers in ordinary address-space-zero memory.
+
+The register allocator sees three integer pointers. Registers 1 and 2
+of the SIMD bank hold the inputs and register 1 holds the result.
+The emitter reserves both against x86 spill allocation and invalidates
+the byte-mask broadcast. Memory transfers and AVX upper-lane cleanup
+use the backend's encoding code. The packed arithmetic instruction
+comes from the generated table.
+
+`--no-packed` disables the new selector. `--packed-copies` additionally
+tries single and paired vector copies. The latter is experimental.
+Neither option disables the existing SIMD byte masks.
+
+When no form matches, the backend expands supported operations into
+scalar lanes. These include simple transfers, phis, integer arithmetic,
+comparisons, selects, integer casts, constant shuffles and broadcasts,
+fixed inserts and extracts, and add, and, or, xor and unsigned maximum
+reductions. Scalar expansion keeps loads at their original positions.
+The limit is 32 lanes. Scalable vectors, vector calling conventions,
+arbitrary intrinsics, masked memory operations and ordered vector
+accesses remain outside this profile. Unsupported cases fail compilation.
+
+### Refresh SIMD costs and proofs
+
+`tools/simd_costs.tsv` records scheduling estimates for the generated
+SSE and NEON rules with `@prove lanes`. The source is LLVM 23.1.8's
+Skylake and Neoverse N1 models. The refresh script assembles the
+fixture with Fiat, disassembles its bytes with llvm-mc and asks
+llvm-mca for latency and micro-ops. These are model estimates. Other
+cores can differ. The ISA generator consumes the snapshot offline.
+An absent cost excludes a candidate. AVX2 uses the existing x64-ext
+annotations. From the repository root with the LLVM tools on PATH:
+
+```sh
+make build/fiat
+python3 tools/simd_costs.py > build/simd_costs.tsv
+diff -u tools/simd_costs.tsv build/simd_costs.tsv
+python3 tools/llvm_simd.py > build/llvm_simd.h
+cmp tools/llvm_simd.h build/llvm_simd.h
+```
+
+Review changes to the snapshot before replacing it. Regenerate the
+x64 and a64 libraries with tools/gen_isa_rules.py after changing costs.
+For direct forms the miner interprets the SSE and NEON two-half
+meanings. AVX2 uses the generated rule's `@prove words` transfer and
+lane width. Signatures filter candidates. Z3 checks equality on all
+input bits. The table retains the lowest latency, then fewest micro-ops,
+then lexicographically first statement among proved candidates.
+The proof covers the register operation. Allocation, addressing,
+instruction bytes and feature selection rely on differential tests.
+See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
+
 ## Lower SIMD byte masks
 
 The Linux object backend accepts a limited class of fixed vector expressions
@@ -398,7 +466,8 @@ Clang may generate fixed vector transfers for struct copies even with
 loop and SLP vectorization off. The backend splits simple loads, phis
 and stores of up to 32 integer or flat pointer lanes, keeping reads at
 the original load site so overlapping copies preserve the original
-bytes. Arithmetic, volatile accesses and unknown vector uses fail.
+bytes. See [fixed integer vectors](#select-fixed-integer-vectors) for
+packed operations, scalar expansion and limits.
 
 The emitter accepts a small set of inline assembly templates with exact
 constraints. These cover empty barriers, a tied integer identity and

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Select private SIMD expressions](benchmarks/meaning/README.md#r126-fixed-integer-vectors) (#150). Enable the proved register forms. Keep grouped transfers experimental after two LZ4 placements lost over 14%. Revisit when selection can keep shared vector values in registers and win across layouts.
+
 - 2026-12-17. [Keep paired iterations experimental](benchmarks/meaning/README.md#r125-paired-iterations-across-placements) (#150). A 47% natural scan gain fell below 3% at three offsets. No codec saved 5% across layouts. Reconsider if a transformation reduces work across placements on real inputs.
 
 - 2026-12-17. [Control function placement](benchmarks/meaning/README.md#r124-function-placement-controls) (#150). A 16-byte move changed LZ4 timing with the same instruction bodies. Compare multiple layouts before enabling R123. Revisit when the gain holds across placements and repeated runs.

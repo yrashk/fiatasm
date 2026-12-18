@@ -11,22 +11,23 @@ import time
 from placement import bodies, plan, run, symbols
 
 
-def compile_one(bc, obj, mode, offsets=None):
+def compile_one(bc, obj, mode, offsets=None, packed=False):
     env = os.environ.copy()
     for key in ("FIAT_NATURAL", "FIAT_PAIR"):
         env.pop(key, None)
     if offsets is None:
         env["FIAT_NATURAL"] = "1"
-    if mode:
+    if mode and not packed:
         env["FIAT_PAIR"] = "1"
     data = "".join(f"{x}\n" for x in (offsets or {}).values())
-    tool = "build/llvm-placement" if mode or offsets else "build/llvm-object"
+    tool = "build/llvm-placement" if (mode and not packed) or offsets else "build/llvm-object"
     start = time.perf_counter()
-    run(tool, "tools/llvm_covers.json", bc, obj, input=data.encode(), env=env)
+    extra = (["--packed-copies"] if mode else ["--no-packed"]) if packed else []
+    run(tool, *extra, "tools/llvm_covers.json", bc, obj, input=data.encode(), env=env)
     return 1000 * (time.perf_counter() - start)
 
 
-def reference(root, bc, names):
+def reference(root, bc, names, packed=False):
     """Natural placement. Balance all six orders including the Clang control."""
     exes = [root / name for name in ("pair-natural-0", "pair-natural-1", "clang")]
     samples = [[], [], []]
@@ -36,7 +37,7 @@ def reference(root, bc, names):
     for i, name in enumerate(names):
         ratios = [median(a[i] / b[i] for a, b in zip(rows, samples[2]))
                   for rows in samples[:2]]
-        print(name, "default/clang, paired/clang", *ratios)
+        print(name, "scalar/clang, packed/clang" if packed else "default/clang, paired/clang", *ratios)
     if names == ("scan",):
         return
     times = [[], [], []]
@@ -48,12 +49,12 @@ def reference(root, bc, names):
                 run("clang", "-O2", "-Xclang", "-disable-llvm-passes", "-c", bc, "-o", obj)
                 elapsed = 1000 * (time.perf_counter() - start)
             else:
-                elapsed = compile_one(bc, obj, m)
+                elapsed = compile_one(bc, obj, m, packed=packed)
             times[m].append(elapsed)
-    print("default, paired, Clang ms", *map(median, times))
+    print("scalar, packed, Clang ms" if packed else "default, paired, Clang ms", *map(median, times))
 
 
-def sweep(root, bc, include, pairs, seed):
+def sweep(root, bc, include, pairs, seed, packed=False):
     link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS",
             *["-I" + str(path) for path in include], "benchmarks/meaning/codec.c"]
     if not include:
@@ -71,7 +72,7 @@ def sweep(root, bc, include, pairs, seed):
         for mode in range(2):
             exe = root / f"pair-{phase}-{mode}"
             obj = exe.with_suffix(".o")
-            compile_one(bc, obj, mode, offsets)
+            compile_one(bc, obj, mode, offsets, packed)
             table = symbols(obj)
             body = bodies(obj, table)
             if not table or (tables and list(table) != list(tables[0])):
@@ -98,8 +99,8 @@ def sweep(root, bc, include, pairs, seed):
     times = [[], []]
     for i in range(8):
         for mode in (i % 2, 1 - i % 2):
-            times[mode].append(compile_one(bc, root / "time.o", mode))
-    print("default, paired ms", *map(median, times))
+            times[mode].append(compile_one(bc, root / "time.o", mode, packed=packed))
+    print("scalar, packed ms" if packed else "default, paired ms", *map(median, times))
     rng = random.Random(seed)
     samples = {key: [] for key in binaries}
     phases = ["natural", 0, 16, 32, 48]
@@ -124,7 +125,7 @@ def sweep(root, bc, include, pairs, seed):
             print(f"{p} {name} {unit} {median(a):.2f} {median(b):.2f} "
                   f"ratio {mid:.4f} IQR {lo:.4f} {hi:.4f}")
 
-    reference(root, bc, names)
+    reference(root, bc, names, packed)
 
 
 if __name__ == "__main__":
@@ -134,8 +135,11 @@ if __name__ == "__main__":
     parser.add_argument("include", type=Path, nargs="*", help="codec header directories, omit for scan")
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--seed", type=int, default=125)
+    parser.add_argument("--packed", action="store_true", help="compare --no-packed with --packed-copies")
     args = parser.parse_args()
+    if args.packed and not args.include:
+        parser.error("--packed needs codec bitcode and headers")
     if args.pairs < 1:
         parser.error("need at least one pair")
     args.root.mkdir(exist_ok=True, parents=True)
-    sweep(args.root, args.bc, args.include, args.pairs, args.seed)
+    sweep(args.root, args.bc, args.include, args.pairs, args.seed, args.packed)

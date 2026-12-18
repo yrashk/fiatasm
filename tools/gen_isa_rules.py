@@ -24,6 +24,7 @@ Invariants enforced by generated files:
 import argparse
 import functools
 import gen_runtime_properties
+import simd_costs
 import csv
 import io
 import json
@@ -6604,6 +6605,7 @@ def main():
             text, mnems, rules, tests = generate_a64(args.cache_dir, online=args.online)
             stext, smnems, srules, stests = generate_a64_simd(args.cache_dir, online=args.online)
             spath = os.path.join(GEN_DIR, 'a64-simd.fi')
+            stext = simd_costs.annotate(stext, 'a64')
             with open(spath, 'w', encoding='utf-8') as f:
                 f.write(stext)
             print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
@@ -6615,6 +6617,7 @@ def main():
             print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')
             stext, smnems, srules, stests = generate_x64_sse(args.cache_dir, online=args.online)
             spath = os.path.join(GEN_DIR, 'x64-sse.fi')
+            stext = simd_costs.annotate(stext, 'x64')
             with open(spath, 'w', encoding='utf-8') as f:
                 f.write(stext)
             print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')

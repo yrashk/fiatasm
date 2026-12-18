@@ -102,6 +102,13 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R126 fixed integer vectors](docs/LLVM.md#select-fixed-integer-vectors)
+(#150) adds 142 packed operation and width matches, scalar expansion
+and 164 modeled SSE and NEON costs. All 38 vectorized codec modules
+compiled. The [measurements](benchmarks/meaning/README.md#r126-fixed-integer-vectors)
+show no direct arithmetic matches in those codecs. Packed copies
+remain opt-in.
+
 [R125 paired iterations](benchmarks/meaning/README.md#r125-paired-iterations-across-placements)
 (#150) finds 16 conditional exits from x64 meanings and costs. The
 scan speedup depended on placement. Pairing stays in the benchmark.

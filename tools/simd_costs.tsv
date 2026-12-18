@@ -1,0 +1,165 @@
+# Debian LLVM version 23.1.8 skylake / neoverse-n1. Target, rule, latency, uops.
+x64	rule andps o0:xmm, o1:xmm	1	1
+x64	rule andnps o0:xmm, o1:xmm	1	1
+x64	rule orps o0:xmm, o1:xmm	1	1
+x64	rule xorps o0:xmm, o1:xmm	1	1
+x64	rule andnpd o0:xmm, o1:xmm	1	1
+x64	rule pcmpgtb o0:xmm, o1:xmm	1	1
+x64	rule pcmpgtw o0:xmm, o1:xmm	1	1
+x64	rule pcmpgtd o0:xmm, o1:xmm	1	1
+x64	rule pcmpeqb o0:xmm, o1:xmm	1	1
+x64	rule pcmpeqw o0:xmm, o1:xmm	1	1
+x64	rule pcmpeqd o0:xmm, o1:xmm	1	1
+x64	rule paddq o0:xmm, o1:xmm	1	1
+x64	rule pmullw o0:xmm, o1:xmm	5	1
+x64	rule pavgb o0:xmm, o1:xmm	1	1
+x64	rule pavgw o0:xmm, o1:xmm	1	1
+x64	rule pmulhuw o0:xmm, o1:xmm	5	1
+x64	rule pmulhw o0:xmm, o1:xmm	5	1
+x64	rule pminub o0:xmm, o1:xmm	1	1
+x64	rule pand o0:xmm, o1:xmm	1	1
+x64	rule pmaxub o0:xmm, o1:xmm	1	1
+x64	rule pandn o0:xmm, o1:xmm	1	1
+x64	rule pminsw o0:xmm, o1:xmm	1	1
+x64	rule por o0:xmm, o1:xmm	1	1
+x64	rule pmaxsw o0:xmm, o1:xmm	1	1
+x64	rule pxor o0:xmm, o1:xmm	1	1
+x64	rule psubb o0:xmm, o1:xmm	1	1
+x64	rule psubw o0:xmm, o1:xmm	1	1
+x64	rule psubd o0:xmm, o1:xmm	1	1
+x64	rule psubq o0:xmm, o1:xmm	1	1
+x64	rule paddb o0:xmm, o1:xmm	1	1
+x64	rule paddw o0:xmm, o1:xmm	1	1
+x64	rule paddd o0:xmm, o1:xmm	1	1
+x64	rule pcmpgtq o0:xmm, o1:xmm	3	1
+x64	rule pcmpeqq o0:xmm, o1:xmm	1	1
+x64	rule pmaxsb o0:xmm, o1:xmm	1	1
+x64	rule pmaxsd o0:xmm, o1:xmm	1	1
+x64	rule pmaxud o0:xmm, o1:xmm	1	1
+x64	rule pmaxuw o0:xmm, o1:xmm	1	1
+x64	rule pminsb o0:xmm, o1:xmm	1	1
+x64	rule pminsd o0:xmm, o1:xmm	1	1
+x64	rule pminud o0:xmm, o1:xmm	1	1
+x64	rule pminuw o0:xmm, o1:xmm	1	1
+x64	rule pmulld o0:xmm, o1:xmm	10	2
+a64	rule add o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule add o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule add o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule add o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule addp o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule addp o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule addp o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule addp o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule and o0:v8b, o1:v8b, o2:v8b	2	1
+a64	rule and o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule bic o0:v8b, o1:v8b, o2:v8b	2	1
+a64	rule bic o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmeq o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmeq o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmeq o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmeq o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule cmge o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmge o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmge o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmge o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule cmgt o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmgt o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmgt o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmgt o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule cmhi o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmhi o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmhi o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmhi o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule cmhs o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmhs o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmhs o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmhs o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule cmtst o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule cmtst o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule cmtst o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule cmtst o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule eor o0:v8b, o1:v8b, o2:v8b	2	1
+a64	rule eor o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule mul o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule mul o0:v8h, o1:v8h, o2:v8h	5	2
+a64	rule mul o0:v4s, o1:v4s, o2:v4s	5	2
+a64	rule orn o0:v8b, o1:v8b, o2:v8b	2	1
+a64	rule orn o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule orr o0:v8b, o1:v8b, o2:v8b	2	1
+a64	rule orr o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule sabd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule sabd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule sabd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule shadd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule shadd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule shadd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule shsub o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule shsub o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule shsub o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule smax o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule smax o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule smax o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule smaxp o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule smaxp o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule smaxp o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule smin o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule smin o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule smin o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule sminp o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule sminp o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule sminp o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule srhadd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule srhadd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule srhadd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule sub o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule sub o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule sub o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule sub o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule trn1 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule trn1 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule trn1 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule trn1 o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule trn2 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule trn2 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule trn2 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule trn2 o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule uabd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uabd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uabd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uhadd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uhadd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uhadd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uhsub o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uhsub o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uhsub o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule umax o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule umax o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule umax o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule umaxp o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule umaxp o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule umaxp o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule umin o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule umin o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule umin o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uminp o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uminp o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uminp o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule urhadd o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule urhadd o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule urhadd o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uzp1 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uzp1 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uzp1 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uzp1 o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule uzp2 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule uzp2 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule uzp2 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule uzp2 o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule zip1 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule zip1 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule zip1 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule zip1 o0:v2d, o1:v2d, o2:v2d	2	1
+a64	rule zip2 o0:v16b, o1:v16b, o2:v16b	2	1
+a64	rule zip2 o0:v8h, o1:v8h, o2:v8h	2	1
+a64	rule zip2 o0:v4s, o1:v4s, o2:v4s	2	1
+a64	rule zip2 o0:v2d, o1:v2d, o2:v2d	2	1

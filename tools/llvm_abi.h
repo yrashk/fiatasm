@@ -340,9 +340,7 @@ void assembly(CallInst &c) {
   throw std::runtime_error("unsupported inline asm " + op.str());
 }
 
-// Clang can turn struct copies into fixed-width vector loads and stores
-// even with both vectorizers disabled. Split only plain integer transfers.
-// Keep every load at its original program point, including across a phi.
+// Lower masks first, then packed stores. Scalar lanes preserve load points.
 void splitCopies(Function &f) {
   SmallVector<BitCastInst *> roots;
   SmallVector<Instruction *> work;
@@ -351,8 +349,17 @@ void splitCopies(Function &f) {
       for (auto &i : bb) {
         if (auto *b = dyn_cast<BitCastInst>(&i);
             b && b->getType()->isIntegerTy() &&
-            b->getOperand(0)->getType()->isVectorTy())
-          roots.push_back(b);
+            b->getOperand(0)->getType()->isVectorTy()) {
+          auto *cmp = dyn_cast<ICmpInst>(b->getOperand(0));
+          if ((a && b->getType()->isIntegerTy(64) &&
+               b->getOperand(0)->getType()->getScalarType()->isIntegerTy(8)) ||
+              (x && cmp &&
+               (b->getType()->isIntegerTy(16) || b->getType()->isIntegerTy(32)) &&
+               cmp->getOperand(0)->getType()->getScalarType()->isIntegerTy(8) &&
+               (isa<ShuffleVectorInst>(cmp->getOperand(0)) ||
+                isa<ShuffleVectorInst>(cmp->getOperand(1)))))
+            roots.push_back(b);
+        }
         if (i.getType()->isVectorTy() ||
             (isa<StoreInst>(i) && i.getOperand(0)->getType()->isVectorTy()))
           work.push_back(&i);
@@ -367,57 +374,199 @@ void splitCopies(Function &f) {
   }
   if (work.empty())
     return;
+  auto features = f.getFnAttribute("target-features");
+  StringRef flags = features.isValid() ? features.getValueAsString() : StringRef();
+  if (usePacked && (a || x) && !f.hasFnAttribute(Attribute::NoImplicitFloat) &&
+      !flags.contains(x ? "-sse2" : "-neon") && !flags.contains("+strict-align")) {
+    SmallVector<StoreInst *> stores;
+    for (auto *i : work)
+      if (auto *s = dyn_cast<StoreInst>(i))
+        stores.push_back(s);
+    bool changed = false;
+    bool avx = x && flags.contains("+avx2") && !flags.contains("-avx2");
+    for (unsigned k = 0; k < stores.size(); ++k) {
+      if (unsigned copied = usePackedCopies ? packCopies(*stores[k], avx) : 0) {
+        changed = true;
+        k += copied - 1;
+      } else
+        changed |= packStore(*stores[k], avx);
+    }
+    if (changed) {
+      work.clear();
+      collect();
+      if (work.empty())
+        return;
+    }
+  }
+
+  // Resolve operands recursively because block order need not be dominance
+  // order. Create phi results first and connect their backedges afterwards.
   DenseMap<V, SmallVector<Value *>> lanes;
+  auto laneAt = [&](auto &self, Value *v, unsigned j, unsigned depth) -> Value * {
+    auto *t = dyn_cast<FixedVectorType>(v->getType());
+    require(t && t->getNumElements() <= 32 && j < t->getNumElements() && depth < 256,
+            "unsupported vector shape");
+    auto *elem = t->getElementType();
+    unsigned size = width(elem);
+    require((elem->isIntegerTy() || elem->isPointerTy()) &&
+                (size == 1 || size == 8 || size == 16 || size == 32 || size == 64),
+            "unsupported vector element");
+    if (auto *c = dyn_cast<Constant>(v)) {
+      auto *part = c->getAggregateElement(j);
+      require(part, "unsupported vector constant");
+      return part;
+    }
+    auto *i = dyn_cast<Instruction>(v);
+    require(i, "unsupported vector ABI");
+    auto &parts = lanes[i];
+    if (parts.empty())
+      parts.resize(t->getNumElements());
+    if (parts[j])
+      return parts[j];
+    IRBuilder<NoFolder> b(i);
+    auto input = [&](unsigned k) { return self(self, i->getOperand(k), j, depth + 1); };
+    Value *result = nullptr;
+    if (auto *l = dyn_cast<LoadInst>(i); l && l->isSimple() && size >= 8) {
+      auto *p = b.CreateConstGEP1_64(elem, l->getPointerOperand(), j);
+      result = b.CreateAlignedLoad(elem, p, Align(1));
+    } else if (auto *phi = dyn_cast<PHINode>(i))
+      result = b.CreatePHI(elem, phi->getNumIncomingValues());
+    else if (auto *bin = dyn_cast<BinaryOperator>(i)) {
+      auto op = bin->getOpcode();
+      require(op == Instruction::Add || op == Instruction::Sub || op == Instruction::Mul ||
+                  op == Instruction::And || op == Instruction::Or || op == Instruction::Xor ||
+                  op == Instruction::Shl || op == Instruction::LShr || op == Instruction::AShr,
+              "unsupported vector binary operation");
+      auto *left = input(0);
+      result = b.CreateBinOp(op, left, input(1));
+    } else if (auto *cmp = dyn_cast<ICmpInst>(i)) {
+      auto *left = input(0);
+      result = b.CreateICmp(cmp->getPredicate(), left, input(1));
+    } else if (auto *sel = dyn_cast<SelectInst>(i)) {
+      auto *cond = sel->getCondition()->getType()->isVectorTy() ? input(0) : sel->getCondition();
+      auto *yes = input(1);
+      result = b.CreateSelect(cond, yes, input(2));
+    } else if (isa<SExtInst, ZExtInst, TruncInst>(i))
+      result = b.CreateCast(cast<CastInst>(i)->getOpcode(), input(0), elem);
+    else if (isa<FreezeInst>(i))
+      result = b.CreateFreeze(input(0));
+    else if (auto *g = dyn_cast<GetElementPtrInst>(i)) {
+      auto get = [&](unsigned k) {
+        return i->getOperand(k)->getType()->isVectorTy() ? input(k) : i->getOperand(k);
+      };
+      auto *base = get(0);
+      SmallVector<Value *> indices;
+      for (unsigned k = 1; k < i->getNumOperands(); ++k)
+        indices.push_back(get(k));
+      result = b.CreateGEP(g->getSourceElementType(), base, indices);
+    } else if (auto *sh = dyn_cast<ShuffleVectorInst>(i)) {
+      unsigned n = cast<FixedVectorType>(sh->getOperand(0)->getType())->getNumElements();
+      int k = sh->getMaskValue(j);
+      result = k < 0 ? PoisonValue::get(elem)
+                     : self(self, sh->getOperand(k / n), k % n, depth + 1);
+    } else if (auto *ins = dyn_cast<InsertElementInst>(i)) {
+      auto *k = dyn_cast<ConstantInt>(ins->getOperand(2));
+      require(k && k->getValue().ult(t->getNumElements()), "unsupported vector insertion");
+      result = k->equalsInt(j) ? ins->getOperand(1) : input(0);
+    } else if (auto *c = dyn_cast<CallInst>(i)) {
+      auto id = c->getIntrinsicID();
+      if (id == Intrinsic::abs) {
+        auto *arg = input(0);
+        return lanes[i][j] = b.CreateSelect(b.CreateICmpSLT(arg, ConstantInt::get(elem, 0)),
+                                            b.CreateNeg(arg), arg);
+      }
+      if (id == Intrinsic::usub_sat) {
+        auto *left = input(0);
+        auto *right = input(1);
+        return lanes[i][j] = b.CreateSelect(b.CreateICmpULT(left, right),
+                                            ConstantInt::get(elem, 0), b.CreateSub(left, right));
+      }
+      require(id == Intrinsic::smin || id == Intrinsic::smax ||
+                  id == Intrinsic::umin || id == Intrinsic::umax,
+              "unsupported vector intrinsic");
+      auto *left = input(0);
+      auto *right = input(1);
+      auto pred = id == Intrinsic::smin ? CmpInst::ICMP_SLT
+                  : id == Intrinsic::smax ? CmpInst::ICMP_SGT
+                  : id == Intrinsic::umin ? CmpInst::ICMP_ULT : CmpInst::ICMP_UGT;
+      result = b.CreateSelect(b.CreateICmp(pred, left, right), left, right);
+    }
+    require(result, "unsupported vector operation");
+    // Recursive insertions may have moved the DenseMap.
+    return lanes[i][j] = result;
+  };
+  SmallPtrSet<Instruction *, 32> remove;
   for (auto *i : work) {
+    remove.insert(i);
     if (isa<StoreInst>(i))
       continue;
     auto *t = dyn_cast<FixedVectorType>(i->getType());
-    require(t && t->getNumElements() <= 32 &&
-                (t->getElementType()->isIntegerTy() ||
-                 t->getElementType()->isPointerTy()),
-            "unsupported vector type");
-    auto *elem = t->getElementType();
-    unsigned size = width(elem);
-    require(size == 8 || size == 16 || size == 32 || size == 64,
-            "unsupported vector element");
-    IRBuilder<NoFolder> b(i);
-    auto &parts = lanes[i];
-    for (unsigned j = 0; j < t->getNumElements(); ++j) {
-      if (auto *l = dyn_cast<LoadInst>(i); l && l->isSimple()) {
-        auto *p = b.CreateConstGEP1_64(elem, l->getPointerOperand(), j);
-        parts.push_back(b.CreateAlignedLoad(elem, p, Align(1)));
-      } else if (auto *phi = dyn_cast<PHINode>(i))
-        parts.push_back(b.CreatePHI(elem, phi->getNumIncomingValues()));
-      else
-        throw std::runtime_error("unsupported vector operation");
-    }
+    require(t, "unsupported scalable vector");
+    for (unsigned j = 0; j < t->getNumElements(); ++j)
+      laneAt(laneAt, i, j, 0);
   }
   for (auto *i : work) {
     if (auto *s = dyn_cast<StoreInst>(i)) {
-      auto it = lanes.find(s->getValueOperand());
-      require(s->isSimple() && it != lanes.end(), "unsupported vector store");
+      auto *v = s->getValueOperand();
+      auto *t = dyn_cast<FixedVectorType>(v->getType());
+      require(s->isSimple() && t && width(t->getElementType()) >= 8,
+              "unsupported vector store");
       IRBuilder<NoFolder> b(i);
-      unsigned j = 0;
-      for (auto *v : it->second) {
-        auto *p =
-            b.CreateConstGEP1_64(v->getType(), s->getPointerOperand(), j++);
-        b.CreateAlignedStore(v, p, Align(1));
+      for (unsigned j = 0; j < t->getNumElements(); ++j) {
+        auto *part = laneAt(laneAt, v, j, 0);
+        auto *p = b.CreateConstGEP1_64(part->getType(), s->getPointerOperand(), j);
+        b.CreateAlignedStore(part, p, Align(1));
       }
     } else if (auto *phi = dyn_cast<PHINode>(i)) {
       auto &parts = lanes[i];
-      for (unsigned k = 0; k < phi->getNumIncomingValues(); ++k) {
-        auto it = lanes.find(phi->getIncomingValue(k));
-        require(it != lanes.end(), "unsupported vector phi");
+      for (unsigned k = 0; k < phi->getNumIncomingValues(); ++k)
         for (unsigned j = 0; j < parts.size(); ++j)
-          cast<PHINode>(parts[j])->addIncoming(it->second[j],
+          cast<PHINode>(parts[j])->addIncoming(laneAt(laneAt, phi->getIncomingValue(k), j, 0),
                                                phi->getIncomingBlock(k));
-      }
     }
-    for (auto *u : i->users())
-      require(isa<StoreInst, PHINode>(u), "unsupported vector use");
+    for (auto *u : i->users()) {
+      auto *use = dyn_cast<Instruction>(u);
+      require(use, "unsupported vector use");
+      if (remove.contains(use))
+        continue;
+      auto &parts = lanes[i];
+      Value *out = nullptr;
+      if (auto *e = dyn_cast<ExtractElementInst>(use)) {
+        auto *index = dyn_cast<ConstantInt>(e->getIndexOperand());
+        require(index && index->getValue().ult(parts.size()), "unsupported vector extraction");
+        out = parts[index->getZExtValue()];
+      } else if (auto *bc = dyn_cast<BitCastInst>(use)) {
+        auto *ty = bc->getType();
+        require(ty->isIntegerTy() && width(ty) <= 64 && parts.front()->getType()->isIntegerTy(),
+                "unsupported mask cast");
+        IRBuilder<NoFolder> b(bc);
+        out = ConstantInt::get(ty, 0);
+        for (unsigned k = 0; k < parts.size(); ++k)
+          out = b.CreateOr(out, b.CreateShl(b.CreateZExtOrTrunc(parts[k], ty),
+                                            k * width(parts[k]->getType())));
+      } else if (auto *c = dyn_cast<CallInst>(use)) {
+        auto id = c->getIntrinsicID();
+        auto op = id == Intrinsic::vector_reduce_add ? Instruction::Add
+                  : id == Intrinsic::vector_reduce_and ? Instruction::And
+                  : id == Intrinsic::vector_reduce_or ? Instruction::Or
+                  : Instruction::Xor;
+        require(op != Instruction::Xor || id == Intrinsic::vector_reduce_xor ||
+                    id == Intrinsic::vector_reduce_umax,
+                "unsupported vector reduction");
+        IRBuilder<NoFolder> b(c);
+        out = parts.front();
+        for (auto *part : ArrayRef<Value *>(parts).drop_front())
+          out = id == Intrinsic::vector_reduce_umax
+                    ? b.CreateSelect(b.CreateICmpUGT(out, part), out, part)
+                    : b.CreateBinOp(op, out, part);
+      }
+      require(out, "unsupported vector use");
+      use->replaceAllUsesWith(out);
+      remove.insert(use);
+    }
   }
-  for (auto *i : work)
+  for (auto *i : remove)
     i->dropAllReferences();
-  for (auto *i : work)
+  for (auto *i : remove)
     i->eraseFromParent();
 }
