@@ -2533,6 +2533,44 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Delay frame setup on early returns
+
+R123 (#150) adds four opt-in modes to the x86-64 ELF emitter.
+The [measurements](../benchmarks/meaning/README.md#r123-argument-homes-and-early-returns)
+compare them on unmodified SQLite bitcode.
+
+* `--joint=bind` reserves the incoming RDX, RCX, R8 or R9 for a
+  scalar argument whose entire live range fits within the first 24
+  allocator steps in the entry block. Calls, fixed uses and earlier
+  reservations can veto the binding. RDI and RSI remain available
+  for scratch operands during ordinary emission.
+* `--joint=entry` writes the zero extension of an 8-, 16- or 32-bit
+  register argument directly to its assigned register and skips
+  unused scalar register inputs. Spilled arguments still use the
+  ordinary transfer.
+* `--joint=wrap` delays the whole frame until after an entry guard.
+  The fast path uses incoming registers. The framed edge runs the
+  original prologue and parallel copies. A shared return remains
+  available to framed predecessors.
+* `--joint=abi` combines the three options. Other targets keep their
+  usual allocation and emission.
+
+The guard must occupy the whole entry block. It compares an argument
+or a single-use simple load from an argument plus constant displacement
+against a signed byte literal or null. Use the generated memory
+comparison table for width, opcode, extension and branch polarity.
+The return edge can return void, a constant integer, null or an
+argument, including through an exit phi. Reject other computations,
+escaping loads, variadics, stack parameters, by-value aggregates and
+hidden result pointers. This handles a single early exit. It does
+not place individual register saves in arbitrary successor blocks.
+
+`reserved inputs` counts bindings before ordinary ranking. `direct
+arguments` and `unused arguments` count transfers changed or skipped.
+`guarded frames` counts eligible functions and `guarded saves` sums
+the number of registers saved on their framed paths. These static
+counts do not predict the number of early returns.
+
 ## Compare groups of functions
 
 The [R122 call graph experiment](../benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps)

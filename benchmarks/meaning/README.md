@@ -8341,3 +8341,97 @@ In `fc-f2`, `fc` is the object order and `f2` changes group 2 to Clang
 on a Fiat background. The four columns before `pooled` are the two
 backgrounds (Fiat, Clang) in each layout (fc, cf). The final two
 columns are the pooled quartiles.
+## R123 Argument homes and early returns
+
+R122 found that ten functions accounted for half the excess 64-bit
+register copies and pushes and pops in SQLite's non-interpreter code.
+Can we reduce these costs using the ABI and the existing generated
+instruction forms? The [x86-64 options](../../docs/LLVM.md#delay-frame-setup-on-early-returns)
+use no function names or application profiles.
+
+### Unsplit SQLite 3.46.1
+
+Use the R120 untrained module, with the original calling conventions.
+The following counts cover one database. The first column of numbers
+covers the whole process. The other columns cover the 1,480 SQLite
+definitions, including the interpreter, using the R122 classifier.
+
+| Mode | Instructions | 64-bit copies | Push/pop | Direct stack accesses |
+|---|---:|---:|---:|---:|
+| Default | 84,802,929 | 9,270,324 | 6,238,568 | 10,540,764 |
+| bind | 84,774,142 | 9,241,521 | 6,238,568 | 10,540,764 |
+| entry | 84,373,802 | 8,857,780 | 6,238,568 | 10,540,764 |
+| wrap | 84,568,364 | 9,248,936 | 6,067,880 | 10,540,727 |
+| abi | 84,114,415 | 8,807,610 | 6,067,880 | 10,540,727 |
+
+The combined mode removed 688,514 process instructions (0.81%).
+It reserved 94 incoming registers, wrote 623 narrow arguments directly
+to their homes and skipped 170 unused arguments. It moved 111 guards
+ahead of 390 static callee saves. These are compile-time counts.
+
+One function explains 170,224 of the 170,688 avoided pushes and pops.
+In getCellInfo the generated 16-bit memory comparison reads offset 70
+from RDI. The nonzero edge returns before saving RBX, RBP, R12 and
+R13. The other edge saves them and builds the original frame. This
+cut getCellInfo from 1,565,587 to 1,331,529 executed instructions.
+The guard cannot handle sqlite3GetVarint's first load. Its byte
+remains live on both paths and its exit stores a decoded value.
+
+| Module | Default text | Combined text | Default ms | Combined ms | Paired compile ratio |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 1,302,333 | 1,299,709 | 598.82 | 617.59 | 1.025 |
+| Zstandard | 838,858 | 838,367 | 311.75 | 309.32 | 0.996 |
+
+These are 11 paired batch builds after the other compiler jobs finished.
+Earlier seven-pair runs under load gave ratios of 0.958 and 1.001.
+All repeated builds matched the timed objects. Zstandard had 36
+eligible guards and 154 static saves behind them.
+
+### Native elapsed time
+
+Pinned to CPU 2 on a shared Xeon Platinum 8573C. Ratios are medians
+of paired elapsed times. Lower is better. SQLite and Zstandard used
+all six orders of the three builds, 72 pairs under load and 96 after
+the checks finished. Codec runs used 48 pairs each. Use Clang 23
+-O2 on the same bitcode for SQLite and Zstandard. The codec comparison
+uses scalar bitcode for Fiat and the ordinary Clang source build.
+
+| Workload | Combined/default | Repeat | Combined/Clang | Repeat |
+|---|---:|---:|---:|---:|
+| SQLite | 1.011 | 1.031 | 1.293 | 1.256 |
+| Zstandard | 0.999 | 1.002 | 0.993 | 1.008 |
+| LZ4 | 1.026 | 1.044 | 1.076 | 1.118 |
+| zlib | 0.993 | 0.995 | 1.098 | 1.086 |
+
+LZ4 text fell from 82,670 to 82,446 bytes and zlib from 80,315 to
+80,082. The 14-module batch took 97.4 → 126.2 ms under load and
+94.6 → 93.5 ms on repeat. Clang took 1,705 ms on repeat for the
+same scalar bitcode.
+
+A separate SQLite comparison ran all 120 orders of the five Fiat
+builds, five databases per process. Median ratios to default were
+1.017 for bind, 0.994 for entry, 1.012 for wrap and 1.026 for abi.
+The middle half included parity in each comparison. The combined
+mode lost 77 of 120 pairs. Keep all four modes opt-in.
+
+### Reproduction
+
+Follow the R120 commands with b0086af saved as build/llvm-r122.
+Use demand.py with `--abi abi`, then cfg_runtime.py with `--cycles 12`
+and `--reuse --cycles 16`. For the controls pass `--abi bind`,
+`--abi entry` or `--abi wrap`. Link each SQLite object with the
+same driver. For the five-way comparison, warm up in default, bind,
+entry, wrap, abi order. Iterate over itertools.permutations of that
+list, checking the output of every run against default. For instruction
+counts, run the R122 Callgrind command with one database per build.
+Apply sqlite_groups.py's diagnose classifier to the names from the
+full module including the interpreter. Use codec.py with `--joint abi
+--previous build/llvm-r122 --cycles 8 --cpus x86_64`.
+
+On LLVM 18 and 23 the object check compares 80 generated functions
+with Clang on 64 inputs each per mode. It covers all ten integer
+predicates, four widths, argument and memory tests, both branch
+directions, shared return phis, and a call on the framed path.
+A store before the test and a load used again after the test both
+produced default object bytes in wrap mode. Forcing all modes
+through entry alone failed the activity checks.

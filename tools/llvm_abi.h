@@ -98,6 +98,99 @@ int outgoing(CallInst &c, bool emit) {
     imm(ret, floating);
   return bytes;
 }
+// A guard can run in the caller's register assignment. Match the entire
+// entry block so moving the test before the frame cannot skip effects or
+// leave any unmaterialized value live on the framed edge.
+bool entryHomes = false, wrapEntry = false, bindInputs = false;
+unsigned reservedInputs = 0;
+unsigned entryWrites = 0, entrySkips = 0, wrapped = 0, skippedSaves = 0;
+
+BasicBlock *guardBeforeFrame(Function &f) {
+  auto &bb = f.getEntryBlock();
+  auto *br = bb.getTerminator();
+  if (!frame || f.isVarArg() || f.arg_size() > args.size() ||
+      StringRef(br->getOpcodeName()) != "br" || br->getNumSuccessors() != 2 ||
+      br->getSuccessor(0) == br->getSuccessor(1))
+    return nullptr;
+  for (auto &arg : f.args())
+    if (arg.hasByValAttr() || arg.hasStructRetAttr() ||
+        !(arg.getType()->isIntegerTy() || arg.getType()->isPointerTy()))
+      return nullptr;
+  auto *cmp = dyn_cast<ICmpInst>(br->getOperand(0));
+  if (!cmp || !cmp->hasOneUse() || cmp != br->getPrevNode())
+    return nullptr;
+  auto *lhs = cmp->getOperand(0);
+  auto *rhs = cmp->getOperand(1);
+  auto *literal = dyn_cast<ConstantInt>(rhs);
+  if (literal ? !literal->getValue().isSignedIntN(8) : !isa<ConstantPointerNull>(rhs))
+    return nullptr;
+  unsigned w = width(lhs->getType());
+  if (w != 8 && w != 16 && w != 32 && w != 64)
+    return nullptr;
+  Instruction *first = cmp;
+  auto *load = dyn_cast<LoadInst>(lhs);
+  int disp = 0;
+  if (load) {
+    if (load->getPointerAddressSpace() || !load->isSimple() || !load->hasOneUse() || load != cmp->getPrevNode())
+      return nullptr;
+    first = load;
+    lhs = load->getPointerOperand();
+    if (auto *g = dyn_cast<GetElementPtrInst>(lhs)) {
+      APInt off(64, 0);
+      if (!g->hasOneUse() || g != load->getPrevNode() ||
+          dl.getIndexSizeInBits(g->getPointerAddressSpace()) != 64 ||
+          !g->accumulateConstantOffset(dl, off) || !off.isSignedIntN(32))
+        return nullptr;
+      first = g;
+      lhs = g->getPointerOperand();
+      disp = off.getSExtValue();
+    }
+  }
+  auto *arg = dyn_cast<Argument>(lhs);
+  if (!arg || first != &bb.front())
+    return nullptr;
+  for (unsigned side : {0u, 1u}) {
+    auto *exit = br->getSuccessor(side);
+    auto *end = dyn_cast<ReturnInst>(exit->getTerminator());
+    if (!end || &*exit->getFirstNonPHIIt() != end)
+      continue;
+    Value *v = end->getReturnValue();
+    if (auto *phi = dyn_cast_or_null<PHINode>(v); phi && phi->getParent() == exit)
+      v = phi->getIncomingValueForBlock(&bb);
+    if (v && !isa<Argument, ConstantInt, ConstantPointerNull>(v))
+      continue;
+    // The generated r/m comparison reads exactly the source width.
+    // Neither edge needs a copy of the condition or the load.
+    int base = args[arg->getArgNo()];
+    auto rule = memoryTestsByWidth[std::countr_zero(w / 8)];
+    if (w == 16)
+      byte(0x66);
+    rex(rule.extension, base, w == 64, !load && w == 8 && base >= 4);
+    byte(rule.opcode);
+    if (load)
+      mem(rule.extension, base, disp);
+    else
+      mod(rule.extension, base);
+    byte(literal ? literal->getSExtValue() : 0);
+    unsigned slow = fresh();
+    jump(slow, rule.cc[cmp->getPredicate() - CmpInst::ICMP_EQ] ^ (side == 0));
+    if (v) {
+      bool sign = f.hasRetAttribute(Attribute::SExt);
+      if (auto *a = dyn_cast<Argument>(v)) {
+        mov(ret, args[a->getArgNo()]);
+        extend(ret, width(v->getType()), sign);
+      } else
+        get(v, ret, sign);
+    }
+    byte(0xc3);
+    bind(slow);
+    ++wrapped;
+    skippedSaves += used;
+    return br->getSuccessor(1 - side);
+  }
+  return nullptr;
+}
+
 void incoming(Function &f) {
   int off = frame + (x ? 8 : 0);
   unsigned k = 0, floating = 0;
@@ -130,6 +223,22 @@ void incoming(Function &f) {
       mov(ret, args[k++]);
       stack(args[k++], highLane.lookup(&arg), true);
     } else {
+      // Bind the zero extension directly to its allocated register.
+      // The entry interference mask protects later incoming arguments.
+      if (entryHomes && k < args.size()) {
+        if (arg.use_empty()) {
+          ++k;
+          ++entrySkips;
+          continue;
+        }
+        unsigned w = width(arg.getType());
+        int out = dest(&arg, -1);
+        if (out >= 0 && (w == 8 || w == 16 || w == 32)) {
+          physical(out, args[k++], 1 + std::countr_zero(w / 8));
+          ++entryWrites;
+          continue;
+        }
+      }
       // A full-width scalar already has the representation its home needs.
       if (k < args.size() && width(arg.getType()) == 64) {
         home(&arg, args[k++], true);

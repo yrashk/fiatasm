@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Delay frame setup on early returns](docs/LLVM.md#delay-frame-setup-on-early-returns) (#150). Entry transfers and frame guards cut executed instructions, but the combined SQLite build ran slower in repeated tests. Keep the default. Reconsider after testing broader save placement and measuring native runtime.
+
 - 2026-12-17. [Swap SQLite call graph groups at fixed addresses](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps) (#150). The remainder gap spans multiple groups. Test shared sources of register traffic before specializing any one group. Revisit if a held-out workload shows a concentrated runtime cost.
 
 - 2026-12-17. [Measure the remaining interpreter choices](benchmarks/meaning/README.md#r121-executed-interpreter-regions) (#150). Even hindsight closed only 4.32% of the instruction gap to Clang among the 17 modes. Skip an online selector for these choices. Reconsider if new implementations remove substantially more executed work and improve native runtime.

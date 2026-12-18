@@ -3111,6 +3111,93 @@ def predicate_check(cc, header, root):
     print(f"x86_64 {len(rows)} predicate covers, {count} functions matched Clang")
 
 
+def entry_check(cc, runner, header, root):
+    # The driver supplies arbitrary high bits for narrow parameters.
+    # The slow edge calls out and needs both its frame and live inputs.
+    ir = [header, "declare i64 @callee(i64)"]
+    driver = [TYPES, '#include "linux.h"', """
+    U callee(U v) { return v * 31 + 7; }
+    int main(void) {
+      for (U j=0; j<64; ++j) {
+        U a=random64(), b=random64(), c=random64(), d=random64(), e=random64();
+        U x = j < 4 ? j-2 : random64();
+        U data[2] = {a,x};
+    """]
+    for i in range(80):
+        w = (8, 16, 32, 64)[i // 20]
+        pred = "eq ne ugt uge ult ule sgt sge slt sle".split()[i % 10]
+        yes, no = ("out", "slow") if i % 2 else ("slow", "out")
+        test = "%x"
+        pre = ""
+        if i % 20 >= 10:
+            test = "%val"
+            pre = f"""%ptr = getelementptr i8, ptr %p, i64 8
+              %val = load i{w}, ptr %ptr, align 1"""
+        ir.append(f"""define i64 @gate{i}(ptr %p,i8 %a,i16 %b,i32 %c,i64 %d,i{w} %x) {{
+            entry:
+              {pre}
+              %cmp = icmp {pred} i{w} {test}, 1
+              br i1 %cmp, label %{yes}, label %{no}
+            slow:
+              %aa = zext i8 %a to i64
+              %bb = zext i16 %b to i64
+              %cc = zext i32 %c to i64
+              %call = call i64 @callee(i64 %aa)
+              %sum = add i64 %bb,%cc
+              %mix = xor i64 %sum,%call
+              %v = add i64 %mix,%d
+              br label %out
+            out:
+              %r = phi i64 [ %d, %entry ], [ %v, %slow ]
+              ret i64 %r
+        }}""")
+        driver.append(f"""extern U gate{i}(U*,U,U,U,U,U), ref{i}(U*,U,U,U,U,U);
+            if (gate{i}(data,a,b,c,d,x) != ref{i}(data,a,b,c,d,x)) return {i+1};""")
+    driver.append("} return 0; }")
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", root/"gate.bc"], input=text, text=True, check=True)
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root/"gate-ref.o"],
+           input=text.replace("@gate", "@ref"), text=True, check=True)
+    sp.run([*cc, "-O2", "-Ibenchmarks/meaning", "-xc", "-c", "-", "-o", root/"gate-main.o"],
+           input="\n".join(driver), text=True, check=True)
+    for mode in ("bind", "entry", "wrap", "abi"):
+        report = sp.check_output(["build/llvm-object", "--joint=" + mode, "tools/llvm_covers.json",
+                                  root/"gate.bc", root/"gate.o"], stderr=sp.STDOUT, text=True)
+        assert int(re.search(r"(\d+) guarded frames", report)[1]) == (80 if mode in ("abi", "wrap") else 0)
+        assert bool(re.search(r"[1-9]\d* direct arguments", report)) == (mode in ("abi", "entry"))
+        assert bool(re.search(r"[1-9]\d* reserved inputs", report)) == (mode in ("abi", "bind"))
+        sp.check_call(["ld.lld", "-static", root/"gate-main.o", root/"gate-ref.o",
+                       root/"gate.o", "-o", root/"gate"])
+        sp.check_call([*runner, root/"gate"], timeout=30)
+    # Guard hoisting must reject observable memory effects and a value
+    # still needed by the framed path. Compare to the ordinary object.
+    blocked = header + """
+    declare i64 @callee(i64)
+    define i64 @blocked(ptr %p, i64 %v) {
+    entry:
+      %x = load i64, ptr %p, align 1
+      %test = icmp eq i64 %x, 0
+      br i1 %test, label %exit, label %call
+    call:
+      %r = call i64 @callee(i64 %x)
+      br label %exit
+    exit:
+      %y = phi i64 [ %v, %entry ], [ %r, %call ]
+      ret i64 %y
+    }
+    """
+    store = blocked.replace("%test =", "store i64 %v, ptr %p, align 1\n      %test =")
+    for rejected in (blocked, store.replace("@callee(i64 %x)", "@callee(i64 %v)")):
+        sp.run(["llvm-as", "-o", root/"gate.bc"], input=rejected, text=True, check=True)
+        files = ["tools/llvm_covers.json", root/"gate.bc", root/"gate.o"]
+        sp.check_output(["build/llvm-object", *files], stderr=sp.STDOUT)
+        original = (root/"gate.o").read_bytes()
+        log = sp.check_output(["build/llvm-object", "--joint=wrap", *files],
+                              stderr=sp.STDOUT, text=True)
+        assert " 0 guarded frames," in log and (root/"gate.o").read_bytes() == original
+    print("5120 entry checks per mode matched Clang")
+
+
 def sysv_check(cc, runner, header, root):
     # Read later incoming registers first, then permute outgoing registers.
     # The first argument stays live across the call. The helper is compiled
@@ -4052,6 +4139,7 @@ def check(cpu, root):
         loop_plan_check(cc, runner, header, root)
         loop_plan_check(cc, runner, header, root, paths=True)
         priced_check(cc, runner, header, root)
+        entry_check(cc, runner, header, root)
         sysv_check(cc, runner, header, root)
         carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
@@ -4089,11 +4177,12 @@ def check(cpu, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
         sp.check_call([*runner, root / "test"], timeout=30)
-    for option in ("--block-values", "--timed-values", "--joint=paths", "--joint=priced"):
+    for option in ("--block-values", "--timed-values", "--joint=paths", "--joint=priced", "--joint=abi"):
         values = ["build/llvm-object", option, *cmd[1:]]
         log = sp.check_output(values, env=env, stderr=sp.STDOUT, text=True)
         if cpu == "x86_64":
-            for kind in (("path windows",) if option.startswith("--joint=") else
+            for kind in (("direct arguments",) if option == "--joint=abi" else
+                         ("path windows",) if option.startswith("--joint=") else
                          ("value skips", "value slots", "value addresses")):
                 assert re.search(r"[1-9]\d* " + kind, log), log
             sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",

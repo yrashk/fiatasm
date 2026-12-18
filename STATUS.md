@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R123 argument homes and early returns](docs/LLVM.md#delay-frame-setup-on-early-returns)
+(#150) adds three x86-64 controls and the combined `--joint=abi`.
+[SQLite measurements](benchmarks/meaning/README.md#r123-argument-homes-and-early-returns)
+showed fewer instructions and no native speedup. The modes remain opt-in.
+
 [R122 SQLite group swaps](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps)
 (#150) compares all 1,479 remaining functions in eight groups. The
 largest instruction excess was in a group containing index lookup

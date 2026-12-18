@@ -4053,6 +4053,27 @@ struct Emitter : Native {
                        });
     if (scalarEntry)
       occupied[0] = 0;
+    // Reserve incoming caller-saved homes for short entry intervals
+    // before temporaries can take them. RDI and RSI remain scratch.
+    if (scalarEntry && bindInputs && !ranking.empty()) {
+      for (unsigned j = 2; j < f.arg_size(); ++j) {
+        auto &iv = ranges[j];
+        if (iv.live.size() != 1 || iv.live.front().end > 24 ||
+            iv.val->use_empty() || slot.contains(iv.val))
+          continue;
+        unsigned reg = llvm::find(saved, args[j]) - saved.begin();
+        if (reg >= saved.size())
+          continue;
+        unsigned bit = 1u << reg;
+        auto end = occupied.begin() + iv.live.front().end + 1;
+        if (std::any_of(occupied.begin(), end, [bit](unsigned mask) { return mask & bit; }))
+          continue;
+        for (auto it = occupied.begin(); it != end; ++it)
+          *it |= bit;
+        slot[iv.val] = -1 - int(reg);
+        ++reservedInputs;
+      }
+    }
     for (auto *range : ranking) {
       auto &iv = *range;
       if (slot.contains(iv.val))
@@ -6088,6 +6109,7 @@ struct Emitter : Native {
     };
     mark("entry");
 #endif
+    auto *framed = wrapEntry ? guardBeforeFrame(f) : nullptr;
     preserve(true);
     if (f.isVarArg())
       saveVarArgs(f);
@@ -6138,7 +6160,10 @@ struct Emitter : Native {
           (&bb == &f.getEntryBlock() ||
            (loop && loop->isInnermost() && loop->getHeader() == &bb)))
         scan(&bb);
-      for (auto pos = bb.begin(); pos != bb.end(); ++pos) {
+      bool bypass = framed && &bb == &f.getEntryBlock();
+      if (bypass)
+        edge(&bb, framed, following == framed);
+      for (auto pos = bypass ? bb.end() : bb.begin(); pos != bb.end(); ++pos) {
         auto &i = *pos;
         if (x && isa<BinaryOperator>(i)) {
           auto &z = cast<BinaryOperator>(i);
@@ -6432,6 +6457,10 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  bool abi = argc > 1 && StringRef(argv[1]) == "--joint=abi";
+  bool bindInputs = abi || (argc > 1 && StringRef(argv[1]) == "--joint=bind");
+  bool entryHomes = abi || (argc > 1 && StringRef(argv[1]) == "--joint=entry");
+  bool wrapEntry = abi || (argc > 1 && StringRef(argv[1]) == "--joint=wrap");
   bool hotRanges = argc > 1 && StringRef(argv[1]) == "--joint=hot-ranges";
   bool pricedRanges = argc > 1 && StringRef(argv[1]) == "--joint=priced-ranges";
   bool budgetPaths = argc > 1 && StringRef(argv[1]) == "--joint=budget";
@@ -6461,14 +6490,14 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills] "
+          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -6520,6 +6549,9 @@ int main(int argc, char **argv) try {
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
+    e.bindInputs = e.x && bindInputs;
+    e.entryHomes = e.x && entryHomes;
+    e.wrapEntry = e.x && wrapEntry;
     e.pricePaths = pricePaths && e.x;
     e.budgetPaths = budgetPaths && e.x;
     e.localPaths = localPaths;
@@ -6624,6 +6656,8 @@ int main(int argc, char **argv) try {
         << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
+        << e.reservedInputs << " reserved inputs, " << e.entryWrites << " direct arguments, " << e.entrySkips << " unused arguments, "
+        << e.wrapped << " guarded frames, " << e.skippedSaves << " guarded saves, "
         << e.hotTrials << " hot trials, " << e.hotRescues << " hot rescues, "
         << e.hotMoves << " hot moves, " << e.priced << " priced functions, " << e.accepted << " accepted functions, "
         << e.spillVeto << " spill vetoes, " << e.budgetSkips << " budget skips, "
