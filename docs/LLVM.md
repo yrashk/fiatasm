@@ -2533,6 +2533,43 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Check loop plans against allocation
+
+R119 (#150) adds two x86-64 experiments to `build/llvm-object`.
+Both use the [R118 planner](#plan-across-multi-block-loop-edges)
+and leave the default unchanged. See the [measurements](../benchmarks/meaning/README.md#r119-allocation-replay).
+
+* `--joint=priced` compares the proposed windows of a function as a
+  group against its ordinary order and register assignments.
+* `--joint=budget` limits replay to functions of up to 512 IR
+  instructions. The module allowance is one eighth of its instruction
+  count before per-function lowering, with a floor of 64. In module
+  order, charge each function once at its post-rewrite size if it
+  produces a proposal. This bounds input size, not elapsed time.
+
+The emitter records both instruction orders and runs the allocator
+through local spill recovery on the proposed order. It then restores
+the original order and clears the proposed ties and homes. Both runs
+use the actual live intervals, call constraints, fixed registers and
+interference masks. A rejected proposal continues in the ordinary
+allocator. A winner runs allocation once more to commit its assignments.
+
+For each spilled value, charge reads at the use and writes at the
+definition. Phi writes use incoming edges. Each cost has weight one
+plus the allocator's frequency estimate. The score also charges
+register transfers at joins, untied binary operations and extra
+address latency for an untied add. Costs come from the generated
+Fiat tables. Reject increases in weighted spill cost, spilled value
+count or the callee-save register prefix. Otherwise require a strict
+decrease in total estimated cost.
+
+The comparison precedes stack-slot numbering, promotion, reload
+folding and final layout. It does not guarantee fewer dynamic accesses.
+`priced functions` counts comparisons, `spill vetoes` counts rejections
+by the three limits and `accepted functions` counts committed winners.
+`path plans` still counts proposals. Use `--joint=priced-ranges` for
+block ranges of committed plans in the unrestricted experiment.
+
 ## Plan across multi-block loop edges
 
 `build/llvm-object --joint=paths` enables R118 (#150) on x86-64.

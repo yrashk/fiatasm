@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R119 allocation replay](docs/LLVM.md#check-loop-plans-against-allocation)
+(#150) adds `--joint=priced` and `--joint=budget` on x86-64.
+The [native comparison](benchmarks/meaning/README.md#r119-allocation-replay)
+recovered R118's excess stack traffic in ten SQLite functions with
+full replay. Both experiments remain opt-in.
+
 [R118 multi-block loop planning](docs/LLVM.md#plan-across-multi-block-loop-edges)
 (#150) is available with `--joint=paths` on x86-64. The
 [SQLite trial](benchmarks/meaning/README.md#r118-multi-block-loops)

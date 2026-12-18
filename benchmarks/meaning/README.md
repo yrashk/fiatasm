@@ -7917,3 +7917,88 @@ loads and stores on potentially aliasing pointers. Clang and Fiat
 agreed on the return value and memory for all 4,096 cases. Replacing
 the pass with the local control failed the edge activity check.
 Reporting ranges preserved object bytes.
+
+## R119 Allocation replay
+
+Can we keep the R118 copy savings without adding stack traffic?
+Freeze the [allocation comparison](../../docs/LLVM.md#check-loop-plans-against-allocation)
+before measuring applications. Neither mode consults execution traces.
+Both evaluate the R118 windows together per x86-64 function using
+Fiat costs and the allocator's actual interference and assignments.
+The budget mode also limits the amount of IR eligible for replay.
+
+| Input | Mode | Compared | Accepted | Spill vetoes | Text bytes (default → selected) |
+|---|---|---:|---:|---:|---:|
+| SQLite | priced | 178 | 41 | 13 | 1,302,333 → 1,301,725 |
+| SQLite | budget | 116 | 29 | 4 | 1,302,333 → 1,301,901 |
+| Zstandard | priced | 137 | 89 | 20 | 838,858 → 836,849 |
+| Zstandard | budget | 36 | 21 | 4 | 838,858 → 838,602 |
+
+Other rejections failed to lower estimated cost. Budget skipped 89
+SQLite and 120 Zstandard functions. Predicted spill traffic precedes
+stack-slot placement, promotion and folded reloads.
+
+SQLite Callgrind counts for one process. Instructions cover the process.
+Stack accesses (including non-spills) and 64-bit register copies cover
+the same ten functions as R77.
+
+| Build | Instructions | Stack accesses | Copies |
+|---|---:|---:|---:|
+| Default | 84,802,929 | 9,568,676 | 4,440,354 |
+| R118 paths | 84,665,273 | 9,870,534 | 4,164,871 |
+| Priced | 84,622,801 | 9,560,379 | 4,271,721 |
+| Budget | 84,713,189 | 9,568,676 | 4,358,317 |
+| Clang | 60,425,223 | 4,589,857 | 1,591,080 |
+
+Priced avoided 310,155 stack accesses versus paths at the expense
+of 106,850 copies. Against default it removed 168,633 copies and
+8,297 stack accesses, reducing total instructions by 0.21%.
+Only 47 of 156 selected blocks ran, accounting for 3,394,117
+instructions (4.01% of execution, down from 10.69% with paths).
+
+Native x86-64 on a shared Xeon Platinum 8573C, pinned to one CPU.
+Median paired elapsed ratios, lower is better. Each SQLite and
+Zstandard run used all six orders twelve times. Commas separate
+independent runs. The codecs used eight cycles each. Use the R118
+input protocol with Clang 23 -O2, including scalar bitcode for the
+Fiat codec builds and ordinary source builds for Clang.
+
+| Input | Priced/default | Priced/Clang | Budget/default | Budget/Clang |
+|---|---:|---:|---:|---:|
+| SQLite | 1.004, 0.989 | 1.371, 1.243 | 0.977, 1.002 | 1.327, 1.269 |
+| Zstandard | 1.003, 0.989 | 0.987, 1.014 | 1.034, 1.018 | 1.093, 1.025 |
+| LZ4 | 0.988 | 1.039 | 1.002 | 1.066 |
+| zlib | 1.003 | 1.093 | 1.007 | 1.108 |
+
+Directly against paths, priced won 47/72 SQLite pairs with median
+0.9895 and middle half 0.9706–1.0069. Neither mode showed a
+repeatable runtime advantage over default. Both stay opt-in.
+
+Compilation wall time in ms, median per build and median paired ratio.
+
+| Input | Mode | Pairs | Default | Replay | Ratio |
+|---|---|---:|---:|---:|---:|
+| SQLite | priced | 7 | 577.32 | 680.06 | 1.176 |
+| Zstandard | priced | 7 | 290.67 | 397.70 | 1.395 |
+| SQLite | budget | 9 | 564.33 | 609.36 | 1.066 |
+| Zstandard | budget | 9 | 279.87 | 288.83 | 1.043 |
+
+An earlier seven-pair budget run gave 1.063 and 0.924 respectively
+under variable host load. The 14 codec modules took 103.8 → 144.7 ms
+with priced and 98.2 → 101.8 ms with budget. Replaying whole functions
+is expensive for the small fraction of execution affected. A next
+experiment could recompute interference only for changed live intervals.
+
+To reproduce, follow R118 with 04ecd15 as the previous build. Use
+demand.py with `--priced` or `--budget`, codec.py with `--joint priced`
+or `--joint budget`, and `--joint=priced-ranges` for coverage. Use
+`--joint=paths` as the direct control in cfg_runtime.py. The final
+build reproduced the timed SQLite and Zstandard object bytes in both
+modes.
+
+The object check generates 96 two-block loops with 4–25 live values
+and overlapping candidate windows. Both modes matched Clang for
+trip counts 0–31 (3,072 comparisons per mode). In unrestricted replay
+93 functions won. Separately extracting the three rejected functions
+gave byte-identical objects to default. Substituting paths for priced
+failed the activity check.

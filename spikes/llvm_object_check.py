@@ -3787,6 +3787,73 @@ latch:
     print("4096 joint", "path" if paths else "loop", "checks matched Clang")
 
 
+def priced_check(cc, runner, header, root):
+    # Fan out, then consume every intermediate. The longest cases cross
+    # scheduling windows and keep more values live than fit in GPRs.
+    rng = random.Random(119)
+    text = header
+    driver = ['typedef unsigned long U;', '#include "linux.h"']
+    calls = []
+    for j in range(96):
+        text += f"""
+define i64 @test{j}(i64 %x,i64 %y,i64 %n) {{
+entry:
+  br label %loop
+loop:
+  %a = phi i64 [%x,%entry],[%sum,%body]
+  %i = phi i64 [0,%entry],[%next,%body]
+  %cond = icmp ult i64 %i,%n
+  br i1 %cond, label %body, label %end
+body:
+"""
+        pool = ['%a', '%i', '%x', '%y']
+        for k in range(4 + j % 22):
+            a, b = rng.sample(pool, 2)
+            pool.append(f'%v{k}')
+            text += f'  %v{k} = {rng.choice(("xor","mul","add","sub","or"))} i64 {a}, {b}\n'
+        a = pool[-1]
+        for k, b in enumerate(pool[4:-1]):
+            text += f'  %w{k} = {rng.choice(("xor","mul","add","or"))} i64 {a}, {b}\n'
+            a = f'%w{k}'
+        text += f"""  %sum = xor i64 {a}, %a
+  %next = add i64 %i,1
+  br label %loop
+end:
+  ret i64 %a
+}}
+"""
+        driver.append(f"extern U test{j}(U,U,U), ref{j}(U,U,U);")
+        calls.append(f"if (test{j}(x,y,n) != ref{j}(x,y,n)) return {j+1};")
+    driver.append("int main(void) { for (U n=0; n<32; ++n) { U x=random64(), y=random64();")
+    driver.extend(calls)
+    driver.append("} return 0; }")
+    sp.run(["llvm-as", "-o", root/"price.bc"], input=text, text=True, check=True)
+    cmd = ["build/llvm-object", "--joint=priced", "tools/llvm_covers.json",
+           root/"price.bc", root/"price.o"]
+    log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    for key in ("accepted functions", "spill vetoes"):
+        assert re.search(r"[1-9]\d* " + key, log), log
+    obj = (root/"price.o").read_bytes()
+    cmd[1] = "--joint=priced-ranges"
+    sp.check_output(cmd, stderr=sp.STDOUT)
+    assert (root/"price.o").read_bytes() == obj
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root/"price-ref.o"],
+           input=text.replace("@test", "@ref"), text=True, check=True)
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"price-main.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"price-main.o",
+                   root/"price-ref.o", root/"price.o", "-o", root/"price"])
+    sp.check_call([*runner, root/"price"], timeout=30)
+    cmd[1] = "--joint=budget"
+    log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    assert re.search(r"[1-9]\d* budget skips", log), log
+    assert re.search(r"[1-9]\d* accepted functions", log), log
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"price-main.o",
+                   root/"price-ref.o", root/"price.o", "-o", root/"price"])
+    sp.check_call([*runner, root/"price"], timeout=30)
+    print("3072 allocation replay checks matched Clang")
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -3951,6 +4018,7 @@ def check(cpu, root):
     if cpu == "x86_64":
         loop_plan_check(cc, runner, header, root)
         loop_plan_check(cc, runner, header, root, paths=True)
+        priced_check(cc, runner, header, root)
         sysv_check(cc, runner, header, root)
         carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
@@ -3988,11 +4056,11 @@ def check(cpu, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
         sp.check_call([*runner, root / "test"], timeout=30)
-    for option in ("--block-values", "--timed-values", "--joint=paths"):
+    for option in ("--block-values", "--timed-values", "--joint=paths", "--joint=priced"):
         values = ["build/llvm-object", option, *cmd[1:]]
         log = sp.check_output(values, env=env, stderr=sp.STDOUT, text=True)
         if cpu == "x86_64":
-            for kind in (("path windows",) if option == "--joint=paths" else
+            for kind in (("path windows",) if option.startswith("--joint=") else
                          ("value skips", "value slots", "value addresses")):
                 assert re.search(r"[1-9]\d* " + kind, log), log
             sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",

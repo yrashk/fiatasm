@@ -6,7 +6,31 @@ DenseMap<V, unsigned> loopColors;
 struct Demand {
   unsigned tail = 0, local = 0, home = 0;
 };
-bool localPaths = false;
+bool localPaths = false, pricePaths = false;
+struct Permutation {
+  Instruction *original, *planned, *stop;
+};
+SmallVector<Permutation, 16> permutations;
+void replayOrder(bool planned) {
+  if (planned) {
+    for (auto &step : permutations)
+      step.planned->moveBefore(*step.stop->getParent(), step.stop->getIterator());
+    return;
+  }
+  // Restore adjacent windows from right to left. The first instruction
+  // of the next window can itself be this window's stopping point.
+  for (size_t end = permutations.size(); end;) {
+    auto *stop = permutations[end - 1].stop;
+    size_t first = end - 1;
+    while (first && permutations[first - 1].stop == stop)
+      --first;
+    for (size_t k = first; k < end; ++k) {
+      auto &step = permutations[k];
+      step.original->moveBefore(*stop->getParent(), stop->getIterator());
+    }
+    end = first;
+  }
+}
 DenseMap<V, Demand> downstream;
 unsigned pathBlocks = 0, pathWins = 0, pathEdges = 0;
 unsigned loopTrials = 0, loopWins = 0, loopOrders = 0, loopHomes = 0;
@@ -266,14 +290,20 @@ void planBody(Instruction &first, Instruction &stop, bool self) {
   }
   if (moved) {
     ++loopOrders;
-    for (unsigned k = phis; k < n; ++k)
-      nodes[best.order[k]].op->moveBefore(*bb, branch->getIterator());
+    for (unsigned k = phis; k < n; ++k) {
+      auto *op = nodes[best.order[k]].op;
+      if (pricePaths)
+        permutations.push_back({nodes[k].op, op, branch});
+      else
+        op->moveBefore(*bb, branch->getIterator());
+    }
   }
 }
 
 // Walk each block once per sweep, including in nested loop forests.
 // Only hints cross an edge. Never change control flow or memory order.
 void planPaths(Function &f) {
+  permutations.clear();
   downstream.clear();
   if (loops.info.empty())
     return;

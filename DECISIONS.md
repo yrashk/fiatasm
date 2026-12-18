@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Compare actual allocations before committing loop plans](docs/LLVM.md#check-loop-plans-against-allocation) (#150). Full replay cut stack traffic relative to R118 but repeated allocation cost up to 40% more in the initial builds. Keep full and bounded replay opt-in. Revisit if local interference checks can preserve the benefit without replaying whole functions.
+
 - 2026-12-17. [Propagate costs and register preferences across loop edges](docs/LLVM.md#plan-across-multi-block-loop-edges) (#150). Keep R118 opt-in. Coverage increased but the ten profiled SQLite functions traded fewer register copies for more stack accesses. Revisit when the planner can account for interference outside each window.
 
 - 2026-12-17. [Plan complete single-block loops](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together) (#150). Keep the six-plan search opt-in. SQLite slowed in both native trials. Only 20 selected loops executed. Measure coverage of multi-block regions before expanding the search budget.

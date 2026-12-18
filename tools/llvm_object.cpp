@@ -844,8 +844,23 @@ struct Emitter : Native {
     jointOps.clear();
     if (joint == Whole || joint == Paths) {
       loopColors.clear();
-      if (joint == Paths)
-        return planPaths(f);
+      if (joint == Paths) {
+        if (!budgetPaths)
+          return planPaths(f);
+        // Bound both the exploratory walk and the expensive allocation
+        // replay. Charge only functions with a concrete proposal.
+        if (loops.info.empty())
+          return;
+        uint64_t size = f.getInstructionCount();
+        if (size > replayLeft || size > 512) {
+          ++budgetSkips;
+          return;
+        }
+        planPaths(f);
+        if (!loopColors.empty())
+          replayLeft -= size;
+        return;
+      }
       for (auto *loop : loops.info.getLoopsInPreorder())
         planLoop(*loop);
       return;
@@ -3689,7 +3704,19 @@ struct Emitter : Native {
   // on incoming edges and all phi results start together at block entry.
   // Track live segments separately so a call or a loop in an unrelated
   // block cannot force a spill. Endpoints interfere, including all phis.
-  void allocate(Function &f, int &bytes, unsigned count) {
+  struct AllocationPrice {
+    uint64_t memory = 0, copies = 0;
+    unsigned spills = 0, saves = 0;
+    bool winner = false;
+  };
+  unsigned priced = 0, accepted = 0, spillVeto = 0, budgetSkips = 0;
+  bool budgetPaths = false;
+  uint64_t replayLeft = 0;
+  // A trial stops before stack slot numbering and later promotions.
+  // Run the candidate first. A losing trial can finish the ordinary
+  // allocation in place without another trip through the allocator.
+  void allocate(Function &f, int &bytes, unsigned count,
+                AllocationPrice *trial = nullptr, bool baseline = false) {
     struct Segment {
       int start, end;
     };
@@ -3826,6 +3853,7 @@ struct Emitter : Native {
       return heat.empty() ? 1u << (2 * std::min(depth[point], 3))
                           : heat.lookup(ownerBlock[point]);
     };
+    std::vector<uint64_t> memoryCost(trial ? ranges.size() : 0);
     std::vector<V> owner(next);
     std::vector<unsigned> index(next);
     for (auto &iv : ranges) {
@@ -3856,6 +3884,8 @@ struct Emitter : Native {
           user = p->getIncomingBlock(u)->getTerminator();
         int end = pos.lookup(user);
         weight += frequency(end);
+        if (trial)
+          memoryCost[&iv - ranges.data()] += (1ULL + frequency(end)) * loadCost;
         visit(user->getParent(), end);
       };
       // Trace every spelling to its actual reads, including phi edges.
@@ -3889,6 +3919,14 @@ struct Emitter : Native {
         auto *bb = work.pop_back_val();
         for (auto *pred : predecessors(bb))
           visit(pred, pos.lookup(pred->getTerminator()));
+      }
+      if (trial) {
+        constexpr unsigned store = stackCost - loadCost;
+        if (auto *phi = dyn_cast<PHINode>(iv.val)) {
+          for (auto *pred : phi->blocks())
+            memoryCost[&iv - ranges.data()] += (1ULL + frequency(pos.lookup(pred->getTerminator()))) * store;
+        } else
+          memoryCost[&iv - ranges.data()] += (1ULL + frequency(iv.live.front().start)) * store;
       }
       unsigned span = 0;
       for (auto seg : iv.live)
@@ -4528,6 +4566,52 @@ struct Emitter : Native {
       if (recovered)
         std::erase_if(spills, [&](auto *iv) { return slot.contains(iv->val); });
       localSpills += recovered;
+    }
+    if (trial) {
+      AllocationPrice cost{0, 0, unsigned(spills.size()), used};
+      for (auto *iv : spills)
+        cost.memory += memoryCost[iv - ranges.data()];
+      // Count moves between distinct assigned registers, including
+      // the parallel copies on incoming edges. Spills are priced above.
+      auto reg = [&](V v) {
+        if (auto *root = aliases.lookup(v))
+          v = root;
+        return slot.lookup(v);
+      };
+      for (auto &iv : ranges) {
+        int dst = reg(iv.val);
+        if (dst >= 0)
+          continue;
+        if (auto *phi = dyn_cast<PHINode>(iv.val)) {
+          for (unsigned j = 0; j < phi->getNumIncomingValues(); ++j) {
+            int from = reg(phi->getIncomingValue(j));
+            if (from < 0 && from != dst)
+              cost.copies += (1ULL + frequency(pos.lookup(
+                  phi->getIncomingBlock(j)->getTerminator()))) * edgeMoveWork;
+          }
+        } else if (auto *op = dyn_cast<BinaryOperator>(iv.val)) {
+          unsigned sides = localTies(op->getOpcode());
+          if (!sides || isa<Constant>(op->getOperand(1)))
+            continue;
+          int lhs = reg(op->getOperand(0)), rhs = reg(op->getOperand(1));
+          if (lhs >= 0 || rhs >= 0 || lhs == dst || ((sides & 2) && rhs == dst))
+            continue;
+          unsigned extra = op->getOpcode() == Instruction::Add
+                               ? addressCost - aluCost : edgeMoveWork;
+          cost.copies += (1ULL + frequency(pos.lookup(op))) * extra;
+        }
+      }
+      if (!baseline) {
+        *trial = cost;
+        return;
+      }
+      if (trial->memory > cost.memory || trial->spills > cost.spills ||
+          trial->saves > cost.saves)
+        ++spillVeto;
+      else if (trial->memory + trial->copies < cost.memory + cost.copies) {
+        trial->winner = true;
+        return;
+      }
     }
     // A dispatch loop often forwards most of its state unchanged.
     // If the loop header spilled, keep its single-use latch phi in
@@ -5776,6 +5860,34 @@ struct Emitter : Native {
       }
   }
 
+  void priceAllocation(Function &f, int &bytes, unsigned count) {
+    ++priced;
+    AllocationPrice trial;
+    auto stats = std::tie(addresses, splitCalls, jointTies, weightedTies, loopHomes,
+                          coalesced, localReuses, earlyWrites, localSpills, fusedFields,
+                          fieldGroups, fieldSplits, sharedSplits, strideUses, indexed, sharedBases);
+    auto savedStats = std::apply([](auto... xs) { return std::tuple{xs...}; }, stats);
+    replayOrder(true);
+    allocate(f, bytes, count, &trial);
+    replayOrder(false);
+    stats = savedStats;
+    slot.clear();
+    auto flags = std::move(jointOps);
+    auto colors = std::move(loopColors);
+    jointOps.clear();
+    loopColors.clear();
+    allocate(f, bytes, count, &trial, true);
+    if (!trial.winner)
+      return;
+    ++accepted;
+    stats = savedStats;
+    slot.clear();
+    jointOps = std::move(flags);
+    loopColors = std::move(colors);
+    replayOrder(true);
+    allocate(f, bytes, count);
+  }
+
   void function(Function &f) {
     values.end = postEnd = stackEnd = SIZE_MAX;
     auto begin = layoutStart();
@@ -5851,7 +5963,10 @@ struct Emitter : Native {
       bytes += 8;
     }
     auto order = layout(f);
-    allocate(f, bytes, count);
+    if (pricePaths && !loopColors.empty())
+      priceAllocation(f, bytes, count);
+    else
+      allocate(f, bytes, count);
     planStreams();
     for (auto &bb : f)
       for (auto &i : bb)
@@ -6203,6 +6318,12 @@ struct Emitter : Native {
                 }
       }
     infer(m);
+    if (budgetPaths) {
+      uint64_t size = 0;
+      for (auto &f : m)
+        size += f.getInstructionCount();
+      replayLeft = std::max<uint64_t>(64, size / 8);
+    }
     for (auto &f : m)
       if (!f.isDeclaration())
         function(f);
@@ -6236,13 +6357,16 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  bool pricedRanges = argc > 1 && StringRef(argv[1]) == "--joint=priced-ranges";
+  bool budgetPaths = argc > 1 && StringRef(argv[1]) == "--joint=budget";
+  bool pricePaths = budgetPaths || pricedRanges || (argc > 1 && StringRef(argv[1]) == "--joint=priced");
   bool localPaths = argc > 1 && StringRef(argv[1]) == "--joint=local-paths";
   bool pathRanges = argc > 1 && StringRef(argv[1]) == "--joint=path-ranges";
   bool loopRanges = argc > 1 && StringRef(argv[1]) == "--joint=loop-ranges";
   Emitter::Joint joint = Emitter::Default;
   if (argc > 1) {
     StringRef option(argv[1]);
-    if (option == "--joint=paths" || pathRanges || localPaths)
+    if (option == "--joint=paths" || pathRanges || localPaths || pricePaths)
       joint = Emitter::Paths;
     else if (option == "--joint=loops" || loopRanges)
       joint = Emitter::Whole;
@@ -6264,7 +6388,7 @@ int main(int argc, char **argv) try {
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths] "
+          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -6316,8 +6440,10 @@ int main(int argc, char **argv) try {
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
+    e.pricePaths = pricePaths && e.x;
+    e.budgetPaths = budgetPaths && e.x;
     e.localPaths = localPaths;
-    e.loopReport = (loopRanges || pathRanges) && e.x ? &log : nullptr;
+    e.loopReport = (loopRanges || pathRanges || pricedRanges) && e.x ? &log : nullptr;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
@@ -6418,6 +6544,8 @@ int main(int argc, char **argv) try {
         << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
+        << e.priced << " priced functions, " << e.accepted << " accepted functions, "
+        << e.spillVeto << " spill vetoes, " << e.budgetSkips << " budget skips, "
         << e.pathBlocks << " path windows, " << e.pathWins << " path plans, "
         << e.pathEdges << " path edges, "
         << e.loopTrials << " whole loops, " << e.loopWins << " loop plans, "
