@@ -3879,6 +3879,16 @@ def check(cpu, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
         sp.check_call([*runner, root / "test"], timeout=30)
+    values = ["build/llvm-object", "--block-values", *cmd[1:]]
+    log = sp.check_output(values, env=env, stderr=sp.STDOUT, text=True)
+    if cpu == "x86_64":
+        for kind in ("value skips", "value slots", "value addresses"):
+            assert re.search(r"[1-9]\d* " + kind, log), log
+        sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
+                       obj, "-o", root / "test"])
+        sp.check_call([*runner, root / "test"], timeout=30)
+    else:
+        assert obj.read_bytes() == first
     extra = ["build/llvm-object", "--page-reads", *cmd[1:]]
     report = sp.check_output(extra, env=env, stderr=sp.STDOUT, text=True)
     assert " 18 wide, 9 guarded, 8 scan latches" in report, report

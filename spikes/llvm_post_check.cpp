@@ -18,7 +18,7 @@ static void require(bool ok, const char *why) {
 
 static Native machine() {
   Native n{};
-  n.x = true;
+  n.blockValues = n.x = true;
   n.sp = 4;
   return n;
 }
@@ -71,4 +71,60 @@ int main() {
   n.byte(0x90);
   n.stack(8, 8);
   require(n.bypasses == 1, "stale reload after register, label, store or opaque byte");
+
+  // A second physical name can retain the only copy of a spilled value.
+  auto block = machine();
+  block.stack(1, 8, true);
+  block.mov(2, 1);
+  block.imm(1, 123);
+  block.stack(3, 16, true);
+  block.stack(7, 8);
+  require(block.valueSlots == 1 && block.postSrc == 2, "lost surviving alias");
+  block.imm(2, 321);
+  block.imm(7, 456);
+  block.stack(6, 8);
+  require(block.valueSlots == 1, "reused overwritten alias");
+  block.stack(3, 136, true); // Same table index as 8.
+  block.stack(6, 8);
+  require(block.valueSlots == 1, "slot collision");
+  block.stack(1, 9, true);
+  block.stack(6, 8);
+  require(block.valueSlots == 1, "overlapping unaligned write");
+
+  for (int barrier = 0; barrier < 5; ++barrier) {
+    auto b = machine();
+    b.stack(1, 8, true);
+    b.stack(2, 16, true);
+    if (barrier == 0)
+      b.bind(b.fresh());
+    if (barrier == 1)
+      b.access(true, 8, 2, 1);
+    if (barrier == 2)
+      b.byte(0x90);
+    if (barrier == 3)
+      b.offset(b.sp, b.sp, -8);
+    if (barrier == 4)
+      b.indirect();
+    b.stack(3, 8);
+    require(!b.valueSlots, "spill crossed a barrier");
+  }
+
+  auto a = machine();
+  a.offset(9, 1, -24);
+  a.imm(8, 42);
+  a.offset(6, 9, 32);
+  a.offset(7, 1, 8);
+  require(a.valueAddresses == 1 && a.postSrc == 6, "different address paths");
+  a.imm(1, 0);
+  a.offset(7, 1, 8);
+  require(a.valueAddresses == 1, "overwritten address base");
+  a.access(false, 8, 8, 1);
+  a.imm(2, 17);
+  a.extend(8, 16);
+  require(a.valueSkips == 1, "lost known high bits");
+  a.signExtend(3, 8, 16);
+  require(a.valueCopies == 1, "missing equivalent copy");
+  auto before = a.code.size();
+  a.signExtend(8, 8, 8);
+  require(a.code.size() > before, "ignored possible negative byte");
 }

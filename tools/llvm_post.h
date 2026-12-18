@@ -8,6 +8,16 @@ static constexpr signed char postPair[][7] = {
     {5, 1, 2, -1, 4, 5, 5}, // movsx rax, cx
     {6, 1, 2, 3, 4, 5, 6}, // movsx rax, ecx
 };
+static constexpr unsigned char postIdentity[] = {
+    0x01,
+    0x6f,
+    0x4d,
+    0x09,
+    0x71,
+    0x61,
+    0x41,
+};
+static constexpr bool postAddress = true;
 struct PostRead { unsigned short opcode; bool wide; };
 static constexpr PostRead postRead[] = {
     {0x8b, 1}, // mov rax, [rsp + 8]

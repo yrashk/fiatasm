@@ -6,7 +6,7 @@ import tempfile
 
 import z3
 
-from llvm_memory import BASE, MEM, cost, load, means, prove, pure_reads, run
+from llvm_memory import BASE, MEM, cost, lift, load, means, prove, pure_reads, run
 
 # Physical events produced by the x86 emitter. Keep the source and old
 # destination independent so each result also holds when they alias.
@@ -46,6 +46,40 @@ def check_forwarding(lib, copy, full):
         raise ValueError("cannot forward private slot")
 
 
+def value_rules(lib, ops):
+    # Project a value twice. The second projection may be a copy if the
+    # first has already fixed all the relevant high bits.
+    # Native records the corresponding register view on narrow loads
+    # and 32-bit ALU writes. Check the contract at every width.
+    for j, width in enumerate((8, 16, 32), 1):
+        bits = z3.Extract(width - 1, 0, X)
+        if not prove(ops[j][0] != z3.ZeroExt(64 - width, bits)):
+            raise ValueError(FORMS[j])
+    print("static constexpr unsigned char postIdentity[] = {")
+    for first, _ in ops:
+        mask = sum(1 << j for j, (op, rank) in enumerate(ops)
+                   if ops[0][1] <= rank and prove(z3.substitute(op, (X, first)) != first))
+        print(f"    0x{mask:02x},")
+    print("};")
+
+    # Lift the displacement before testing whether a base+offset expression
+    # is independent of its destination, flags and memory.
+    stmt = "lea rax, [rcx + {}]"
+    body = lift(*(lib.bind(*lib.find(stmt.format(n))) for n in (97, 98)), 64)
+    st = means.Smt(lib, scalars={"literal": "disp"})
+    (guard, st, pc, trap), = st.run(body, 0, 4)
+    disp = z3.BitVec("disp", 64)
+    term = st.term(st.get("reg", 0))
+    expr = z3.parse_smt2_string(f"(assert (= {term} disp))",
+                                decls={"init_r1": X, "disp": disp})[0].arg(0)
+    valid = (not guard and not trap and pc == 4 and not st.undef_when
+             and st.mem == "init_mem" and st.scalars == {"literal": "disp"}
+             and set(st.regs) == {("reg", 0), ("reg", 1)} and st.regs["reg", 1] == "init_r1"
+             and ops[0][1] < cost(lib, stmt.format(97))
+             and prove(expr != X + disp))
+    print(f"static constexpr bool postAddress = {str(valid).lower()};")
+
+
 def generate():
     paths = ["lib/x64.fi", "tools/fm/x64_memory.fi", "tools/fm/x64_scalar.fi"]
     lib = means.Lib(*paths)
@@ -61,6 +95,8 @@ def generate():
             row.append(choose(target, tuple(map(sum, zip(a, b))), ops, "QF_BV"))
         print("    {" + ", ".join(map(str, row)) + "}, // " + name)
     print("};")
+
+    value_rules(lib, ops)
 
     # Every byte of the original private slot is readable. Only permit a
     # single read contained in it. BASE is arbitrary, including wraparound.

@@ -2533,6 +2533,36 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Reuse physical values within blocks
+
+`build/llvm-object --block-values` enables R115 (#150) on x86-64.
+The default keeps the adjacent folds from R114. [Native trials](../benchmarks/meaning/README.md#r115-block-value-numbering)
+found that broader reuse helped SQLite and slowed LZ4 despite reducing
+text size in both.
+
+The emitter assigns a number to each register value after allocation.
+A number combines a fresh origin, one of seven register views and a
+wrapping displacement. Copies preserve the number. An extension can
+reuse a view when the generated table proves that the value already
+has the requested high bits. A base plus a constant offset can reuse a
+register holding the same address, even if the two computations reached
+it through different offsets. The lookup checks at most 16 registers.
+
+The private spill cache holds 16 aligned eight-byte slots. A lookup
+must match the full offset and find a register with the same number.
+A collision evicts the old slot. An unaligned stack write or arbitrary
+store clears every slot. Application loads still execute. The emitter
+tracks typed writes through intervening copies, immediates, scalar
+loads, simple ALU forms and constant shifts. A new label, function,
+stack pointer change or unrecognized byte sequence ends the interval.
+This can split one basic block into several intervals.
+
+The report counts four actions. `value skips` omit redundant writes,
+`value copies` replace extensions with copies, `value slots` forward
+private reloads and `value addresses` reuse computed addresses.
+`tools/llvm_post.py` regenerates the rules offline. No solver runs
+while compiling an object.
+
 ## Fold physical register chains
 
 R114 (#150) runs as the x86-64 ELF emitter writes instructions, after

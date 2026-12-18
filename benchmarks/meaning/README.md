@@ -7626,3 +7626,57 @@ To reproduce, save 607ff6c as build/llvm-r113 and follow the R113
 commands with that baseline. Repeat codec.py once. Run
 `python3 tools/llvm_post.py | cmp - tools/llvm_post.h` with build/fiat
 available, then `make llvm-object-check` with the matching LLVM tools.
+
+## R115 Block value numbering
+
+Can a physical value survive enough intervening instructions to avoid
+repeating work? We froze the rules and emitter before measuring the
+applications. The [x86-64 pass](../../docs/LLVM.md#reuse-physical-values-within-blocks)
+uses the R114 composition table, new identity masks and a symbolic
+base-plus-displacement check. The generator uses Fiat meanings and
+costs to check when a copy can replace a computation. The online pass
+compares value numbers, including the current contents of private
+spill slots. SMT checks the individual relations. Correct invalidation
+and encoding still depend on the emitter.
+
+SQLite reused 532 reloads and 241 addresses, skipped 26 writes and
+replaced two extensions with copies. Zstandard reused 729 reloads
+and 48 addresses and skipped 95 writes. Fewer bytes did not consistently
+predict faster execution.
+
+| Native x86-64 | R114 text bytes | Enabled text bytes | R114 / Clang | Enabled / Clang | Enabled / R114 |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 1,302,333 | 1,299,997 | 1.2659 | 1.2296 | 0.9591 |
+| Zstandard | 838,858 | 835,609 | 1.0419 | 1.0083 | 0.9973 |
+| LZ4 | 82,670 | 82,030 | 1.0655 | 1.1238 | 1.0652 |
+| zlib | 80,315 | 80,218 | 1.0850 | 1.0842 | 1.0061 |
+
+Each time ratio is a separate paired median from the first balanced
+run on a shared Xeon Platinum 8573C with Clang 23 -O2. We repeated all
+six orders 12 times for SQLite and Zstandard using the same optimized
+bitcode, and eight times for LZ4 and zlib using scalar bitcode against
+regular Clang source builds. SQLite won 52 of 72 pairs and 48 of 72
+in the repeat (0.9740). Zstandard's repeat was 0.9673 with a wide
+interquartile range of 0.8204 to 1.3225. LZ4 repeated at 1.0874 and
+1.0684, zlib at 1.0054 and 1.0034.
+
+Keep the pass opt-in. An exploratory LZ4 driver tested all eight
+combinations of register, address and slot reuse. Linking that driver
+separately reversed the full-pass ranking. We need matched layouts
+and dependency measurements before attributing the regression to any
+one family.
+
+Nine paired default and enabled builds took 606.09 and 607.97 ms for
+SQLite and 298.71 and 299.34 ms for Zstandard (median wall times from
+bitcode to object). The last 14-module codec batch took 92.0 ms on
+R114 and 95.4 ms enabled against 1,403 ms for Clang on scalar bitcode.
+Default objects matched R114 byte for byte across the four workloads.
+The physical tests cover aliasing, eviction, intervening writes and
+label boundaries. A local randomized check also matched 32,768 register
+observations with tracking reset between events.
+
+To reproduce, follow R113 with a1ef689 saved as build/llvm-r114.
+Replace the demand.py baseline option with `--block-values` and use
+`--pairs 9`. Keep cfg_runtime.py unchanged. Run codec.py three times
+with `--previous build/llvm-r114 --block-values`. Regenerate the table
+and run the object checks as in R114.

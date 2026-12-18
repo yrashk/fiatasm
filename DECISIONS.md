@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Reuse physical values within blocks](docs/LLVM.md#reuse-physical-values-within-blocks) (#150). Keep the pass opt-in. Two runs favored SQLite and penalized LZ4. Isolating rewrite families in a differently linked driver did not reproduce the same ranking. Reconsider the default after testing matched layouts and dependency lengths across workloads.
+
 - 2026-12-17. [Fold physical register chains](docs/LLVM.md#fold-physical-register-chains) (#150). Retain typed events during emission so a generated rule can replace the last write without decoding bytes. Keep all flags live, preserve application reads and stop at labels. LZ4 improved in two runs. Revisit longer windows once they can track intervening writes and preserve relocation offsets within the compile budget.
 
 - 2026-12-17. [Allocate across scalar calls](docs/LLVM.md#allocate-across-scalar-calls) (#150). Keep caller clobbers between argument reads and result writes. Forward comparison flags into adjacent selects. Retain the existing register ranking and layout after the broader alternatives increased vector spills or slowed SQLite. Revisit when longer native runs show a gain across workloads.

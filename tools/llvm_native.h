@@ -24,7 +24,7 @@ struct Native : Object {
   int stackOffset = 0, stackReg = 0;
   unsigned bypasses = 0;
   void bind(unsigned id) {
-    postEnd = stackEnd = SIZE_MAX;
+    values.end = postEnd = stackEnd = SIZE_MAX;
     locations.at(id) = code.size();
   }
   void jump(unsigned id, int cc = -1) {
@@ -335,7 +335,81 @@ struct Native : Object {
   size_t postEnd = SIZE_MAX, postStart = 0;
   int postDst = 0, postSrc = 0, postOp = 0;
   unsigned postPairs = 0, postLoads = 0, postCopies = 0;
+  // An origin names an arbitrary 64-bit value. The low three bits select
+  // a proven register view. Apply the displacement after the view.
+  bool blockValues = false;
+  struct Number {
+    uint64_t origin, delta;
+    bool operator==(const Number &) const = default;
+  };
+  struct Values {
+    size_t end = SIZE_MAX;
+    uint64_t next = 0;
+    unsigned live = 0, valid = 0;
+    Number regs[16]{}, slots[16]{};
+    int offsets[16]{};
+
+    void enter(size_t at) {
+      if (end != at) {
+        live = valid = 0;
+        next = 0;
+        end = at;
+      }
+    }
+    Number unknown(unsigned view = 0) { return {((++next) << 3) | view, 0}; }
+    void set(int d, Number v) {
+      regs[d] = v;
+      live |= 1u << d;
+    }
+    Number read(int s) {
+      if (!(live & (1u << s)))
+        set(s, unknown());
+      return regs[s];
+    }
+    int find(Number v, int d) const {
+      if ((live & (1u << d)) && regs[d] == v)
+        return d;
+      for (unsigned bits = live; bits; bits &= bits - 1) {
+        int r = std::countr_zero(bits);
+        if (regs[r] == v)
+          return r;
+      }
+      return -1;
+    }
+    Number apply(Number v, int op) {
+      if (!op)
+        return v;
+      if (v.delta)
+        return unknown(op);
+      int composed = postPair[v.origin & 7][op];
+      return composed < 0 ? unknown(op) : Number{(v.origin & ~7ULL) | unsigned(composed), 0};
+    }
+  } values;
+  unsigned valueSkips = 0, valueCopies = 0, valueSlots = 0, valueAddresses = 0;
+
   void physical(int d, int s, int op) {
+    if (!blockValues)
+      return rawPhysical(d, s, op);
+    values.enter(code.size());
+    auto src = values.read(s);
+    auto result = values.apply(src, op);
+    // Keep the adjacent contraction first. It can remove the original
+    // write as well, whereas value reuse can only remove the second.
+    if (postEnd != code.size() || postDst != s) {
+      if ((values.live & (1u << d)) && values.regs[d] == result) {
+        ++valueSkips;
+        return;
+      }
+      if (op && !src.delta && (postIdentity[src.origin & 7] & (1u << op))) {
+        op = 0;
+        ++valueCopies;
+      }
+    }
+    rawPhysical(d, s, op);
+    values.set(d, result);
+    values.end = d == sp ? SIZE_MAX : code.size();
+  }
+  void rawPhysical(int d, int s, int op) {
     if (postEnd == code.size() && s == postDst) {
       if (!op && !postOp && d == postSrc) {
         ++postCopies; // The copy back would restore the unchanged source.
@@ -396,6 +470,15 @@ struct Native : Object {
   // Immediate materialization occurs before flag producers. No branch
   // or conditional move consumes incoming arithmetic flags here.
   void imm(int d, int64_t n) {
+    if (x && blockValues) {
+      values.enter(code.size());
+      values.set(d, values.unknown());
+      rawImm(d, n);
+      values.end = d == sp ? SIZE_MAX : code.size();
+    } else
+      rawImm(d, n);
+  }
+  void rawImm(int d, int64_t n) {
     uint64_t v = n;
     if (x) {
       if (!v) {
@@ -443,6 +526,11 @@ struct Native : Object {
     if (x) {
       require(literal || d != rhs || lhs == d, "destructive operand overlap");
       mov(d, lhs);
+      if (blockValues) {
+        values.enter(code.size());
+        values.set(d, values.unknown(narrow ? 3 : 0));
+        values.end = d == sp ? SIZE_MAX : code.size() + len;
+      }
       if (narrow)
         bytes[0] &= ~8; // 32-bit writes clear the high half.
     }
@@ -451,9 +539,26 @@ struct Native : Object {
   }
   void offset(int d, int base, int n) {
     if (x) {
+      if (!blockValues) {
+        rex(d, base);
+        byte(0x8d);
+        return mem(d, base, n);
+      }
+      values.enter(code.size());
+      auto v = values.read(base);
+      v.delta += uint64_t(n);
+      if (postAddress && d != sp) {
+        int s = values.find(v, d);
+        if (s >= 0) {
+          ++valueAddresses;
+          return mov(d, s);
+        }
+      }
       rex(d, base);
       byte(0x8d);
       mem(d, base, n);
+      values.set(d, postAddress ? v : values.unknown());
+      values.end = d == sp ? SIZE_MAX : code.size();
     } else if (a && n > -4096 && n < 4096)
       word((n < 0 ? 0xd1000000 : 0x91000000) | (std::abs(n) << 10) |
            (base << 5) | d);
@@ -469,6 +574,19 @@ struct Native : Object {
   }
   void access(bool store, unsigned w, int reg, int base, int n = 0,
               int index = -1, int scale = 0) {
+    if (x && blockValues) {
+      values.enter(code.size());
+      if (store)
+        values.valid = 0; // An arbitrary store could alias a slot.
+      else
+        values.set(reg, values.unknown(w <= 8 ? 1 : w == 16 ? 2 : w == 32 ? 3 : 0));
+    }
+    rawAccess(store, w, reg, base, n, index, scale);
+    if (x && blockValues)
+      values.end = !store && reg == sp ? SIZE_MAX : code.size();
+  }
+  void rawAccess(bool store, unsigned w, int reg, int base, int n,
+                 int index = -1, int scale = 0) {
     unsigned i = w <= 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : w == 64 ? 3 : 4;
     require(i < 4, "unsupported memory width");
     if (x) {
@@ -501,6 +619,30 @@ struct Native : Object {
       ++bypasses;
       return mov(reg, stackReg);
     }
+    if (x && blockValues) {
+      values.enter(code.size());
+      // Cache only aligned full slots. Check the complete offset on
+      // every hit and forget all slots on a potentially overlapping write.
+      unsigned k = (unsigned(n) >> 3) & 15;
+      bool hit = (values.valid & (1u << k)) && values.offsets[k] == n;
+      if (!store && hit) {
+        int s = values.find(values.slots[k], reg);
+        if (s >= 0) {
+          ++valueSlots;
+          return mov(reg, s);
+        }
+      }
+      if (store && (n & 7))
+        values.valid = 0;
+      Number v = store ? values.read(reg) : hit ? values.slots[k] : values.unknown();
+      if (!(n & 7)) {
+        values.valid |= 1u << k;
+        values.offsets[k] = n;
+        values.slots[k] = v;
+      }
+      if (!store)
+        values.set(reg, v);
+    }
     stackOffset = n;
     int base = sp;
     if (!x && n >= (a ? 32768 : 2048)) {
@@ -510,7 +652,9 @@ struct Native : Object {
       n = 0;
     }
     size_t start = code.size();
-    access(store, 64, reg, base, n);
+    rawAccess(store, 64, reg, base, n);
+    if (x && blockValues)
+      values.end = reg == sp ? SIZE_MAX : code.size();
     if (x && !store && reg != sp) {
       postStart = start;
       postEnd = code.size();
@@ -526,10 +670,16 @@ struct Native : Object {
       return mov(d, s);
     if (x) {
       mov(d, s);
+      if (blockValues) {
+        values.enter(code.size());
+        values.set(d, values.unknown());
+      }
       rex(0, d, !narrow);
       byte(0xc1);
       mod(mode == 2 ? 7 : 4 + mode, d);
       byte(n);
+      if (blockValues)
+        values.end = d == sp ? SIZE_MAX : code.size();
     } else if (a)
       word((mode == 2 ? 0x93400000 : 0xd3400000) | ((mode ? n : 64 - n) << 16) |
            ((mode ? 63 : 63 - n) << 10) | (s << 5) | d);

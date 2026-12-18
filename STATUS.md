@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R115 block value numbering](docs/LLVM.md#reuse-physical-values-within-blocks)
+(#150) is available with `--block-values` on x86-64. We kept it
+opt-in because [native trials](benchmarks/meaning/README.md#r115-block-value-numbering)
+showed opposite effects on SQLite and LZ4.
+
 [R114 physical register chains](docs/LLVM.md#fold-physical-register-chains)
 (#150) combines copies, extensions and private reloads in the x86-64
 emitter. [Native trials](benchmarks/meaning/README.md#r114-physical-register-chains)
