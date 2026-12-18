@@ -24,6 +24,41 @@ static Native machine() {
 }
 
 int main() {
+  // Recover the same expression through a live sibling with a signed offset.
+  auto t = machine();
+  t.timedValues = true;
+  t.offset(8, 1, 40);
+  t.stack(8, 8, true);
+  t.offset(9, 1, 48);
+  t.imm(1, 0);
+  t.imm(8, 0);
+  auto pos = t.code.size();
+  t.stack(10, 8);
+  auto expected = machine();
+  expected.offset(10, 9, -8);
+  require(t.rebuiltLoads == 1 && t.code.substr(pos) == expected.code, "missing shorter path");
+  t.bind(t.fresh());
+  t.stack(10, 8);
+  require(t.rebuiltLoads == 1, "stale base after label");
+
+  auto u = machine();
+  u.timedValues = true;
+  u.physical(2, 1, 1);
+  u.stack(2, 16, true);
+  u.imm(2, 0);
+  u.stack(7, 16);
+  require(u.rebuiltLoads == 1 && u.postSrc == 1 && u.postOp == 1, "rebuild byte view");
+
+  // A late alias is more expensive than a fresh LEA from the origin.
+  auto path = machine();
+  path.timedValues = true;
+  path.offset(2, 1, 8);
+  path.offset(3, 2, 8);
+  path.offset(6, 1, 16);
+  require(path.declined == 1 && path.valueAddresses == 0, "late address reused");
+  path.offset(7, 2, 8);
+  require(path.earlier == 1 && path.postSrc == 6, "missed earlier alias");
+
   for (int d = 0; d < 16; ++d)
     for (int s = 0; s < 16; ++s)
       for (int a = 0; a < 7; ++a)

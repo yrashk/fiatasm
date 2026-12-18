@@ -104,6 +104,13 @@ def generate():
              if 0 < n <= 8]
     full = next(r for r in reads if r[2] == "mov rax, [rsp + 8]")
     check_forwarding(lib, ops[0], full)
+    # Only compare paths with a common origin. Keep the uop budget of
+    # the private read when reconstructing it from a surviving alias.
+    plans = [rank for _, rank in ops] + [cost(lib, "lea rax, [rcx + 97]")]
+    print("static constexpr unsigned postLatency[] = {" +
+          ", ".join(str(lat) for lat, _ in plans + [full[1]]) + "};")
+    print("static constexpr unsigned postReloadMask = " +
+          hex(sum(1 << i for i, (_, uops) in enumerate(plans) if uops <= full[1][1])) + ";")
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "post.fi"
         src.write_text("".join(f'include "{Path(p).resolve()}"\n' for p in paths))

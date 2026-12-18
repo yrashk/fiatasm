@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R116 dependency paths](docs/LLVM.md#compare-dependency-paths-after-allocation)
+(#150) adds `--timed-values` on x86-64. It reconstructs private
+reloads from surviving register expressions. The
+[measurements](benchmarks/meaning/README.md#r116-dependency-paths)
+showed little change over R115.
+
 [R115 block value numbering](docs/LLVM.md#reuse-physical-values-within-blocks)
 (#150) is available with `--block-values` on x86-64. We kept it
 opt-in because [native trials](benchmarks/meaning/README.md#r115-block-value-numbering)

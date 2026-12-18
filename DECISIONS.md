@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Compare paths from the same physical origin](docs/LLVM.md#compare-dependency-paths-after-allocation) (#150). Keep the experiment opt-in. Few reloads could be rebuilt. LZ4 emitted identical code to R115 and a fixed-layout comparison gave mixed results. Revisit if a wider region exposes more competing paths.
+
 - 2026-12-17. [Reuse physical values within blocks](docs/LLVM.md#reuse-physical-values-within-blocks) (#150). Keep the pass opt-in. Two runs favored SQLite and penalized LZ4. Isolating rewrite families in a differently linked driver did not reproduce the same ranking. Reconsider the default after testing matched layouts and dependency lengths across workloads.
 
 - 2026-12-17. [Fold physical register chains](docs/LLVM.md#fold-physical-register-chains) (#150). Retain typed events during emission so a generated rule can replace the last write without decoding bytes. Keep all flags live, preserve application reads and stop at labels. LZ4 improved in two runs. Revisit longer windows once they can track intervening writes and preserve relocation offsets within the compile budget.

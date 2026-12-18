@@ -18,6 +18,8 @@ static constexpr unsigned char postIdentity[] = {
     0x41,
 };
 static constexpr bool postAddress = true;
+static constexpr unsigned postLatency[] = {0, 1, 1, 1, 1, 1, 1, 1, 5};
+static constexpr unsigned postReloadMask = 0xff;
 struct PostRead { unsigned short opcode; bool wide; };
 static constexpr PostRead postRead[] = {
     {0x8b, 1}, // mov rax, [rsp + 8]

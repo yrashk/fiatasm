@@ -338,9 +338,14 @@ struct Native : Object {
   // An origin names an arbitrary 64-bit value. The low three bits select
   // a proven register view. Apply the displacement after the view.
   bool blockValues = false;
+  bool timedValues = false;
+  unsigned rebuiltLoads = 0, earlier = 0, declined = 0;
   struct Number {
     uint64_t origin, delta;
-    bool operator==(const Number &) const = default;
+    unsigned ready = 0; // Distance from this origin, never a global clock.
+    bool operator==(const Number &v) const {
+      return origin == v.origin && delta == v.delta;
+    }
   };
   struct Values {
     size_t end = SIZE_MAX;
@@ -387,6 +392,62 @@ struct Native : Object {
   } values;
   unsigned valueSkips = 0, valueCopies = 0, valueSlots = 0, valueAddresses = 0;
 
+  // Find the earliest equivalent name, keeping the destination on ties.
+  int available(Number v, int d) {
+    int s = values.find(v, d);
+    if (!timedValues || s < 0)
+      return s;
+    int best = s;
+    for (unsigned bits = values.live; bits; bits &= bits - 1) {
+      int r = std::countr_zero(bits);
+      if (values.regs[r] == v && values.regs[r].ready < values.regs[best].ready)
+        best = r;
+    }
+    if (values.regs[best].ready + (best == d ? 0 : postLatency[0]) > v.ready) {
+      ++declined;
+      return -1;
+    }
+    earlier += best != s;
+    return best;
+  }
+
+  // Try all surviving views of the slot's origin. A single cheaper
+  // operation may recover the value even if its last copy was killed.
+  bool rebuild(int d, Number v) {
+    int src = -1, op = -1, disp = 0;
+    unsigned limit = v.ready;
+    for (unsigned bits = values.live; bits; bits &= bits - 1) {
+      int r = std::countr_zero(bits);
+      auto base = values.regs[r];
+      if ((base.origin >> 3) != (v.origin >> 3))
+        continue;
+      auto consider = [&](int k, int n) {
+        unsigned ready = base.ready + postLatency[k];
+        if ((postReloadMask & (1u << k)) && ready < limit) {
+          limit = ready;
+          src = r;
+          op = k;
+          disp = n;
+        }
+      };
+      int64_t diff = int64_t(v.delta - base.delta);
+      if (postAddress && base.origin == v.origin && isInt<32>(diff))
+        consider(7, int(diff));
+      if (!base.delta && !v.delta)
+        for (int k = 1; k < 7; ++k)
+          if (postPair[base.origin & 7][k] == int(v.origin & 7))
+            consider(k, 0);
+    }
+    if (src < 0)
+      return false;
+    ++rebuiltLoads;
+    if (op == 7)
+      offset(d, src, disp);
+    else
+      physical(d, src, op);
+    return true;
+  }
+
   void physical(int d, int s, int op) {
     if (!blockValues)
       return rawPhysical(d, s, op);
@@ -396,7 +457,8 @@ struct Native : Object {
     // Keep the adjacent contraction first. It can remove the original
     // write as well, whereas value reuse can only remove the second.
     if (postEnd != code.size() || postDst != s) {
-      if ((values.live & (1u << d)) && values.regs[d] == result) {
+      if ((values.live & (1u << d)) && values.regs[d] == result &&
+          (!timedValues || values.regs[d].ready <= src.ready + postLatency[op])) {
         ++valueSkips;
         return;
       }
@@ -405,6 +467,8 @@ struct Native : Object {
         ++valueCopies;
       }
     }
+    if (timedValues && (src.origin >> 3) == (result.origin >> 3))
+      result.ready = src.ready + postLatency[op];
     rawPhysical(d, s, op);
     values.set(d, result);
     values.end = d == sp ? SIZE_MAX : code.size();
@@ -547,8 +611,10 @@ struct Native : Object {
       values.enter(code.size());
       auto v = values.read(base);
       v.delta += uint64_t(n);
+      if (timedValues)
+        v.ready += postLatency[7];
       if (postAddress && d != sp) {
-        int s = values.find(v, d);
+        int s = available(v, d);
         if (s >= 0) {
           ++valueAddresses;
           return mov(d, s);
@@ -625,17 +691,21 @@ struct Native : Object {
       // every hit and forget all slots on a potentially overlapping write.
       unsigned k = (unsigned(n) >> 3) & 15;
       bool hit = (values.valid & (1u << k)) && values.offsets[k] == n;
+      Number v = store ? values.read(reg) : hit ? values.slots[k] : values.unknown();
       if (!store && hit) {
-        int s = values.find(values.slots[k], reg);
+        if (timedValues)
+          v.ready += postLatency[8];
+        int s = available(v, reg);
         if (s >= 0) {
           ++valueSlots;
           return mov(reg, s);
         }
+        if (timedValues && reg != sp && rebuild(reg, v))
+          return;
       }
       if (store && (n & 7))
         values.valid = 0;
-      Number v = store ? values.read(reg) : hit ? values.slots[k] : values.unknown();
-      if (!(n & 7)) {
+      if (!(n & 7) && (store || !hit)) {
         values.valid |= 1u << k;
         values.offsets[k] = n;
         values.slots[k] = v;

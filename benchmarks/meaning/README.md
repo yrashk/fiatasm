@@ -7680,3 +7680,67 @@ Replace the demand.py baseline option with `--block-values` and use
 `--pairs 9`. Keep cfg_runtime.py unchanged. Run codec.py three times
 with `--previous build/llvm-r114 --block-values`. Regenerate the table
 and run the object checks as in R114.
+
+## R116 Dependency paths
+
+R116 (#150) asks whether a surviving physical expression can beat a
+reload or an existing copy. We fixed the [selection rule](../../docs/LLVM.md#compare-dependency-paths-after-allocation)
+before running applications. The generated x86 table assigns zero
+cycles to a register copy, one to each extension and base-offset LEA,
+and five to a full private reload. R116 uses the R114 composition
+proofs and R115 address relation. It compares only paths that share a
+value origin. Timing estimates do not determine semantic equivalence.
+
+| Native x86-64 | Rebuilt reloads | Text bytes | Default / Clang | Timed / Clang | Timed / default |
+|---|---:|---:|---:|---:|---:|
+| SQLite | 13 | 1,299,981 | 1.2623 | 1.2101 | 0.9724 |
+| Zstandard | 17 | 835,705 | 1.0188 | 1.0264 | 0.9989 |
+| LZ4 | 0 | 82,030 | 1.0204 | 1.0841 | 1.0657 |
+| zlib | 0 | 80,218 | 1.1270 | 1.1510 | 1.0199 |
+
+The repeat codec run recorded zero reconstructions across all 14
+modules. LZ4 took 1.0399 times default and zlib took 1.0124.
+Each ratio is a separate paired
+median using the R115 setup and R114 default. SQLite won 57/72 pairs
+against default. A separate run compared directly with R115. SQLite
+won 34/72 (1.0017, middle half 0.9785–1.0288) and Zstandard won
+39/72 (0.9849, 0.9346–1.0667). No lookup chose an earlier alias or
+declined a late one in either large application. The new choices
+appeared in synthetic tests. LZ4 and deflate.c produced byte-identical
+objects to R115. Keep the pass opt-in.
+
+Seven paired builds took 664.93 and 646.45 ms for SQLite and 329.83
+and 318.96 ms for Zstandard (default and timed medians). The first
+14-module codec batch took 147.6 and 150.1 ms against 2,409 ms for
+Clang on scalar bitcode. The host was shared. A short two-pair check
+during other builds put SQLite at 1.175 times default. Nine more pairs
+sharing a core with the codec build gave wall ratios of 0.993 and
+0.996 and CPU time ratios of 1.000 and 0.991. Repeated builds
+matched byte for byte.
+
+### Keeping LZ4 offsets fixed
+
+A local emitter experiment reserved the original load length at every
+forwarded slot. One variant emitted the stack load and the other a
+64-bit register move plus a single NOP filling the remaining bytes.
+Both recorded the same register fact and ended the adjacent fold at
+the same offset. Symbol addresses matched and disassembly differed
+only at the 108 sites. The LZ4-only codec.c driver passed the same
+output check for both binaries.
+
+We alternated order for 50 pairs of 600 round trips each, twice.
+Move plus padding divided by reload took 0.9949 and 1.0353 (paired
+medians, 27 and 18 wins). Padding changes decode work and some moves
+were self-copies. The experiment cannot attribute the compact build's
+slowdown to forwarding or alignment alone.
+
+### Reproduction
+
+Use the R115 commands with `--timed-values` in place of
+`--block-values` and seven build pairs. For the direct comparison
+use the R115 enabled binaries as the 0 group and run cfg_runtime.py
+with `--reuse --cycles 12`. Regenerate llvm_post.h as in R114.
+The local random differential test repeated R115 with tracking
+explicitly enabled (1,029 slot reuses), then enabled R116 (1,030
+reuses and 43 reconstructions). Both matched all 32,768 observations.
+Disabling reconstruction caused the physical test to fail.

@@ -2533,6 +2533,31 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Compare dependency paths after allocation
+
+On x86-64, `build/llvm-object --timed-values` enables R115 value
+tracking and R116 path selection (#150). The default remains R114.
+See the [native measurements](../benchmarks/meaning/README.md#r116-dependency-paths).
+
+The emitter starts each new value at distance zero. A copy, extension
+or address calculation adds its latency to the distance of its source.
+Only paths from the same origin compete. An intervening opaque write
+ends tracking. The estimate ignores scheduling and can overcount steps
+that the adjacent instruction combiner removes.
+
+When several registers hold the same expression, the emitter prefers
+the earliest one and keeps the destination on ties. A later result can
+lose to recomputing the address or reloading a private slot. If no
+usable copy survives, the emitter searches up to 16 registers for
+another view of the slot's origin. It tries a signed 32-bit displacement
+or a register transformation from the generated composition table.
+Reconstruction must beat the estimated reload latency and stay within
+its micro-op budget. The generator takes both costs from Fiat offline.
+
+The report counts changed register choices as `earlier names`, rejected
+aliases as `late names` and reconstructed reloads as `rebuilt loads`.
+The first two counters cover address and slot lookups.
+
 ## Reuse physical values within blocks
 
 `build/llvm-object --block-values` enables R115 (#150) on x86-64.

@@ -6187,6 +6187,7 @@ int main(int argc, char **argv) try {
   bool noRegional = argc > 1 && StringRef(argv[1]) == "--no-regional";
   bool leafOnly = argc > 1 && StringRef(argv[1]) == "--leaf-only";
   bool noOutputs = argc > 1 && StringRef(argv[1]) == "--no-outputs";
+  bool timedValues = argc > 1 && StringRef(argv[1]) == "--timed-values";
   bool blockValues = argc > 1 && StringRef(argv[1]) == "--block-values";
   bool noLayout = argc > 1 && StringRef(argv[1]) == "--no-layout";
   bool noMachine = argc > 1 && StringRef(argv[1]) == "--no-machine-plans";
@@ -6211,12 +6212,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains] "
           "tools/llvm_covers.json input.bc "
@@ -6262,7 +6263,8 @@ int main(int argc, char **argv) try {
     e.useRegional = !noRegional;
     e.regionalRewrite = !leafOnly;
     e.useOutputs = !noOutputs;
-    e.blockValues = blockValues;
+    e.blockValues = blockValues || timedValues;
+    e.timedValues = timedValues;
     e.useLayout = !noLayout;
     e.useMachinePlans = !noMachine;
     e.useWidths = !i64Only;
@@ -6291,6 +6293,8 @@ int main(int argc, char **argv) try {
         << e.represented << " operand pairs, " << e.sliced << " low slices, "
         << e.directReads << " operand loads, "
         << e.valueSkips << " value skips, " << e.valueCopies << " value copies, "
+        << e.rebuiltLoads << " rebuilt loads, " << e.earlier << " earlier names, "
+        << e.declined << " late names, "
         << e.valueSlots << " value slots, " << e.valueAddresses << " value addresses, "
         << e.postPairs << " post pairs, " << e.postLoads << " post reloads, "
         << e.postCopies << " post copies, " << e.flagSelects << " flag selects, " << e.splitCalls << " split calls, "

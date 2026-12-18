@@ -14,7 +14,7 @@ def child_ms():
     return 1000 * (usage.ru_utime + usage.ru_stime)
 
 
-def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False, graphs=False, observers=False, cfg=False, carry=False, block_values=False):
+def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False, graphs=False, observers=False, cfg=False, carry=False, block_values=False, timed_values=False):
     root.mkdir(parents=True, exist_ok=True)
     samples = [[], []]
     cpu = [[], []]
@@ -24,7 +24,9 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
         for mode in (i % 2, 1 - i % 2):
             batch = [v for pair in zip(modules, objects[mode]) for v in pair]
             flags = []
-            if block_values:
+            if timed_values:
+                flags = ["--timed-values"] if mode else []
+            elif block_values:
                 flags = ["--block-values"] if mode else []
             elif carry:
                 flags = ["--carry"] if mode else []
@@ -66,7 +68,7 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
                             "word results", "omitted extensions", "short extensions",
                             "low joins", "low transfers", "fused fields", "fused flags",
                             "address graphs", "shared graphs", "graph producers",
-                            "value skips", "value copies", "value slots", "value addresses",
+                            "value skips", "value copies", "value slots", "value addresses", "rebuilt loads", "earlier names", "late names",
                             "stride plans", "field splits", "shared splits",
                             "observer pairs", "observer removals", "observer forks"):
                     totals[key] = sum(map(int, re.findall(rf"(\d+) {key}", log)))
@@ -94,12 +96,13 @@ if __name__ == "__main__":
     group.add_argument("--graphs", action="store_true", help="isolate address graphs")
     group.add_argument("--fusion", action="store_true", help="isolate producer-consumer fusion")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--timed-values", action="store_true")
     mode.add_argument("--block-values", action="store_true")
     mode.add_argument("--carry", action="store_true", help="enable inductive transitions")
     mode.add_argument("--cfg", action="store_true", help="enable connected region search on the new compiler")
     parser.add_argument("--pairs", type=int, default=11)
     args = parser.parse_args()
-    if (args.cfg or args.carry or args.block_values) and any((args.previous, args.compat, args.emission, args.fusion, args.graphs, args.observers)):
-        parser.error("--cfg, --carry and --block-values can only be combined with --baseline or the default compiler")
+    if (args.cfg or args.carry or args.block_values or args.timed_values) and any((args.previous, args.compat, args.emission, args.fusion, args.graphs, args.observers)):
+        parser.error("--cfg, --carry, --block-values and --timed-values can only be combined with --baseline or the default compiler")
     measure(args.root, args.modules, args.pairs, args.previous, args.baseline, args.compat, args.emission,
-            args.fusion, args.graphs, args.observers, args.cfg, args.carry, args.block_values)
+            args.fusion, args.graphs, args.observers, args.cfg, args.carry, args.block_values, args.timed_values)
