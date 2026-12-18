@@ -1,8 +1,10 @@
 // Included inside Emitter. Only calls created here bypass the normal call ABI.
 #include "llvm_simd.h"
+#include "llvm_simd_regions.h"
 struct PackedPlan {
   const PackedCode *form;
   bool wide;
+  const SubRegion *region = nullptr;
 };
 DenseMap<V, PackedPlan> packedCalls;
 Function *packedFn = nullptr;
@@ -83,6 +85,106 @@ unsigned packCopies(StoreInst &s, bool avx) {
     return 2;
   }
   return 1;
+}
+
+bool useRegions = false;
+unsigned regionCount = 0;
+Function *regionFn[2] = {};
+
+// Match a closed region. Allow a shared broadcast, but no extra users of
+// loaded lanes or computed outputs. All reads still precede both writes.
+unsigned packRegion(StoreInst &s) {
+  auto *ty = dyn_cast<FixedVectorType>(s.getValueOperand()->getType());
+  if (!ty || (ty->getNumElements() != 8 && ty->getNumElements() != 4) ||
+      !ty->getElementType()->isIntegerTy(128 / ty->getNumElements()))
+    return 0;
+  struct Item {
+    StoreInst *store;
+    TruncInst *trunc;
+    CallInst *sub;
+    ZExtInst *ext;
+    LoadInst *load;
+  } items[2]{};
+  unsigned count = 0;
+  auto match = [&](StoreInst *store) {
+    if (!store || !store->isSimple() || store->getPointerAddressSpace() ||
+        store->getValueOperand()->getType() != ty)
+      return false;
+    auto *root = store->getValueOperand();
+    auto *trunc = dyn_cast<TruncInst>(root);
+    auto *sub = dyn_cast<CallInst>(trunc ? trunc->getOperand(0) : root);
+    if (!sub || sub->getIntrinsicID() != Intrinsic::usub_sat || sub->hasOperandBundles() ||
+        !sub->hasOneUse() || sub->getParent() != s.getParent() ||
+        !sub->getType()->getScalarType()->isIntegerTy(32))
+      return false;
+    auto *ext = dyn_cast<ZExtInst>(sub->getArgOperand(0));
+    if (bool(ext) != bool(trunc) ||
+        (ext && (!ext->hasOneUse() || !trunc->hasOneUse() || ext->getParent() != s.getParent())))
+      return false;
+    auto *load = dyn_cast<LoadInst>(ext ? ext->getOperand(0) : sub->getArgOperand(0));
+    if (!load || load->getType() != ty || !load->hasOneUse() || !load->isSimple() ||
+        load->getPointerAddressSpace() || load->getParent() != s.getParent() ||
+        (count && sub->getArgOperand(1) != items[0].sub->getArgOperand(1)))
+      return false;
+    items[count++] = {store, trunc, sub, ext, load};
+    return true;
+  };
+  if (!match(&s))
+    return 0;
+  auto *sh = dyn_cast<ShuffleVectorInst>(items[0].sub->getArgOperand(1));
+  if (!sh || !llvm::all_of(sh->getShuffleMask(), [](int i) { return i == 0; }))
+    return 0;
+  auto *ins = dyn_cast<InsertElementInst>(sh->getOperand(0));
+  auto *index = ins ? dyn_cast<ConstantInt>(ins->getOperand(2)) : nullptr;
+  if (!index || !index->isZero())
+    return 0;
+  match(dyn_cast<StoreInst>(s.getNextNode()));
+  auto *first = items[0].load;
+  if (count == 2 && items[1].load->comesBefore(first))
+    first = items[1].load;
+  unsigned budget = 16;
+  for (auto *i = first->getNextNode(); i != &s; i = i->getNextNode()) {
+    bool allowed = isa<GetElementPtrInst>(i);
+    for (unsigned j = 0; j < count; ++j) {
+      auto &v = items[j];
+      allowed |= i == v.load || i == v.ext || i == v.sub || i == v.trunc;
+    }
+    if (!budget-- || !allowed)
+      return 0;
+  }
+  IRBuilder<NoFolder> b(&s);
+  Value *scalar = ins->getOperand(1);
+  bool narrow = ty->getNumElements() == 8;
+  if (narrow && clampSub) {
+    IRBuilder<NoFolder> prep(ins);
+    auto *limit = prep.getInt32(65535);
+    scalar = prep.CreateSelect(prep.CreateICmpULT(scalar, limit), scalar, limit);
+  }
+  SmallVector<Value *, 5> operands;
+  for (unsigned j = 0; j < count; ++j)
+    operands.push_back(items[j].load->getPointerOperand());
+  for (unsigned j = 0; j < count; ++j)
+    operands.push_back(items[j].store->getPointerOperand());
+  operands.push_back(scalar);
+  auto &fn = regionFn[count - 1];
+  if (!fn) {
+    SmallVector<Type *, 5> types(count * 2, b.getPtrTy());
+    types.push_back(b.getInt32Ty());
+    fn = Function::Create(FunctionType::get(b.getVoidTy(), types, false),
+                          Function::ExternalLinkage, "fiat.packed.sub", s.getModule());
+  }
+  packedCalls[b.CreateCall(fn, operands)] = {nullptr, false, &subRegions[!narrow][count - 1]};
+  for (unsigned j = 0; j < count; ++j) {
+    auto &v = items[j];
+    v.store->eraseFromParent();
+    if (v.trunc)
+      v.trunc->eraseFromParent();
+    v.sub->eraseFromParent();
+    if (v.ext)
+      v.ext->eraseFromParent();
+    v.load->eraseFromParent();
+  }
+  return count;
 }
 
 bool packStore(StoreInst &s, bool avx) {
@@ -187,7 +289,7 @@ void emitPacked(CallInst &c, PackedPlan plan) {
   auto transfer = [&](int arg, int reg, bool store) {
     int base = read(c.getArgOperand(arg), args[0]);
     if (x) {
-      // Unaligned MOVDQU / VMOVDQU. The compiler reserves registers 1 and 2.
+      // Unaligned MOVDQU / VMOVDQU. Scratch registers come from the plan.
       if (plan.wide) {
         byte(0xc4);
         byte(base < 8 ? 0xe1 : 0xc1);
@@ -203,7 +305,34 @@ void emitPacked(CallInst &c, PackedPlan plan) {
       word((store ? 0x3d800000 : 0x3dc00000) | (base << 5) | reg);
   };
   transfer(0, 1, false);
-  if (plan.form) {
+  if (auto *r = plan.region) {
+    ++regionCount;
+    bool pair = c.arg_size() == 5;
+    if (pair)
+      transfer(1, 4, false);
+    bool narrow = r == &subRegions[0][pair];
+    auto splat = [&](int d, int src) {
+      byte(0x66);
+      rex(d, src, false);
+      byte(0x0f);
+      byte(0x6e); // movd
+      mod(d, src);
+      if (narrow) {
+        code.append("\x66\x0f\x61", 3); // punpcklwd
+        mod(d, d);
+      }
+      code.append("\x66\x0f\x70", 3); // pshufd
+      mod(d, d);
+      byte(0);
+    };
+    splat(2, read(c.getArgOperand(c.arg_size() - 1), args[0]));
+    imm(args[0], r->bias);
+    splat(3, args[0]);
+    code.append(reinterpret_cast<const char *>(r->data), r->size);
+    transfer(pair ? 2 : 1, r->first, true);
+    if (pair)
+      transfer(3, r->second, true);
+  } else if (plan.form) {
     ++packedCount;
     transfer(1, 2, false);
     code.append(reinterpret_cast<const char *>(plan.form->data), plan.form->size);

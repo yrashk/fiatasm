@@ -14,7 +14,11 @@ enum { codecs = 2 };
 #include <string.h>
 #include <time.h>
 
+#ifdef SLIDE_WINDOW
+enum { N = 262144 };
+#else
 enum { N = 65536 };
+#endif
 static unsigned char input[N], compressed[2 * N], restored[N];
 
 static void roundtrip(int z, int n, int record) {
@@ -106,7 +110,7 @@ int main(int argc, char **argv) {
   if (repeats)
     for (int z = 0; z < codecs; z++) {
 #ifdef PAIR_CODECS
-      repeats = z == 1 ? 12 : 256;
+      repeats = (z == 1 ? 12 : 256) / (N / 65536);
 #endif
       roundtrip(z, N, 0);
       if (argc == 3 && !strcmp(argv[2], "--phases")) {

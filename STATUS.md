@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R127 SSE2 regions](docs/LLVM.md#select-sse2-subtraction-regions)
+(#150) allocates shared vector expressions offline. Six regions
+matched in LZ4 and zlib. The [placement runs](benchmarks/meaning/README.md#r127-sse2-subtraction-regions)
+show faster zlib round trips on 256 KiB inputs. The
+option remains experimental.
+
 [R126 fixed integer vectors](docs/LLVM.md#select-fixed-integer-vectors)
 (#150) adds 142 packed operation and width matches, scalar expansion
 and 164 modeled SSE and NEON costs. All 38 vectorized codec modules

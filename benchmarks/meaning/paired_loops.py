@@ -23,6 +23,8 @@ def compile_one(bc, obj, mode, offsets=None, packed=False):
     tool = "build/llvm-placement" if (mode and not packed) or offsets else "build/llvm-object"
     start = time.perf_counter()
     extra = (["--packed-copies"] if mode else ["--no-packed"]) if packed else []
+    if packed == "regions":
+        extra = ["--simd-regions"] if mode else []
     run(tool, *extra, "tools/llvm_covers.json", bc, obj, input=data.encode(), env=env)
     return 1000 * (time.perf_counter() - start)
 
@@ -37,7 +39,7 @@ def reference(root, bc, names, packed=False):
     for i, name in enumerate(names):
         ratios = [median(a[i] / b[i] for a, b in zip(rows, samples[2]))
                   for rows in samples[:2]]
-        print(name, "scalar/clang, packed/clang" if packed else "default/clang, paired/clang", *ratios)
+        print(name, "control/clang, packed/clang" if packed else "default/clang, paired/clang", *ratios)
     if names == ("scan",):
         return
     times = [[], [], []]
@@ -51,12 +53,14 @@ def reference(root, bc, names, packed=False):
             else:
                 elapsed = compile_one(bc, obj, m, packed=packed)
             times[m].append(elapsed)
-    print("scalar, packed, Clang ms" if packed else "default, paired, Clang ms", *map(median, times))
+    print("control, packed, Clang ms" if packed else "default, paired, Clang ms", *map(median, times))
 
 
 def sweep(root, bc, include, pairs, seed, packed=False):
     link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS",
             *["-I" + str(path) for path in include], "benchmarks/meaning/codec.c"]
+    if packed == "regions":
+        link.insert(1, "-DSLIDE_WINDOW")
     if not include:
         link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DSCAN_DRIVER",
                 "benchmarks/meaning/paired_scan.c"]
@@ -100,7 +104,7 @@ def sweep(root, bc, include, pairs, seed, packed=False):
     for i in range(8):
         for mode in (i % 2, 1 - i % 2):
             times[mode].append(compile_one(bc, root / "time.o", mode, packed=packed))
-    print("scalar, packed ms" if packed else "default, paired ms", *map(median, times))
+    print("control, packed ms" if packed else "default, paired ms", *map(median, times))
     rng = random.Random(seed)
     samples = {key: [] for key in binaries}
     phases = ["natural", 0, 16, 32, 48]
@@ -135,10 +139,14 @@ if __name__ == "__main__":
     parser.add_argument("include", type=Path, nargs="*", help="codec header directories, omit for scan")
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--seed", type=int, default=125)
-    parser.add_argument("--packed", action="store_true", help="compare --no-packed with --packed-copies")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--regions", action="store_true", help="compare SIMD regions on 256 KiB")
+    modes.add_argument("--packed", action="store_true", help="compare --no-packed with --packed-copies")
     args = parser.parse_args()
+    if args.regions:
+        args.packed = "regions"
     if args.packed and not args.include:
-        parser.error("--packed needs codec bitcode and headers")
+        parser.error("SIMD comparison needs codec bitcode and headers")
     if args.pairs < 1:
         parser.error("need at least one pair")
     args.root.mkdir(exist_ok=True, parents=True)

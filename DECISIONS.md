@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Keep SSE2 subtraction regions opt-in](benchmarks/meaning/README.md#r127-sse2-subtraction-regions) (#150). zlib improved at every placement, but the smallest median gain was 4.5%. Reconsider after testing direct saturating forms with executable meanings and costs against the same 5% gate.
+
 - 2026-12-17. [Select private SIMD expressions](benchmarks/meaning/README.md#r126-fixed-integer-vectors) (#150). Enable the proved register forms. Keep grouped transfers experimental after two LZ4 placements lost over 14%. Revisit when selection can keep shared vector values in registers and win across layouts.
 
 - 2026-12-17. [Keep paired iterations experimental](benchmarks/meaning/README.md#r125-paired-iterations-across-placements) (#150). A 47% natural scan gain fell below 3% at three offsets. No codec saved 5% across layouts. Reconsider if a transformation reduces work across placements on real inputs.

@@ -3882,8 +3882,10 @@ struct Emitter : Native {
         // result. Their vector temporaries are reserved separately below.
         bool packed = call && packedCalls.contains(call);
         bool mask = call && maskCalls.contains(call);
-        if (packed)
-          vectorScratch |= 6;
+        if (packed) {
+          auto *region = packedCalls.find(call)->second.region;
+          vectorScratch |= region ? region->mask : 6;
+        }
         if (mask)
           vectorScratch |= maskXmmWrites;
         bool barrier = call && !mask && !packed && !noEmission(*call) &&
@@ -6546,6 +6548,7 @@ struct Emitter : Native {
 int main(int argc, char **argv) try {
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
+  bool regions = argc > 1 && StringRef(argv[1]) == "--simd-regions";
   bool packedCopies = argc > 1 && StringRef(argv[1]) == "--packed-copies";
   bool noPacked = argc > 1 && StringRef(argv[1]) == "--no-packed";
   bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
@@ -6605,7 +6608,7 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
@@ -6642,6 +6645,7 @@ int main(int argc, char **argv) try {
     Emitter e(m, *table);
     e.loops.useCarry = carry && e.x;
     e.cfgRegions = cfg;
+    e.useRegions = regions;
     e.usePacked = !noPacked;
     e.usePackedCopies = packedCopies;
     e.useObservers = !noObservers;
@@ -6765,7 +6769,7 @@ int main(int argc, char **argv) try {
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
-        << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "

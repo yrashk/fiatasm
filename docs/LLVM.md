@@ -352,6 +352,25 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Select SSE2 subtraction regions
+
+Use `build/llvm-object --simd-regions tools/llvm_covers.json in.bc out.o`
+to try unsigned saturating subtraction on x86-64. The right input
+must broadcast lane zero of an inserted i32. Each left input comes
+from a private 128-bit load. The result goes to a plain store. The
+selector accepts four i32 lanes or eight i16 lanes widened to i32
+and truncated after subtraction. Two adjacent stores can share a
+broadcast. Both loads finish before either store, even if buffers
+overlap. An intervening write blocks the match.
+
+Regenerate the plans with `python3 tools/llvm_simd_regions.py > build/regions.h`
+after building `build/fiat`. Compare the result with
+`tools/llvm_simd_regions.h`. The generator checks the allocated
+register expressions and scalar projection with Z3. The native
+test in `make llvm-object-check` covers the surrounding loads,
+broadcasts, stores and fallback. See the
+[R127 measurements](../benchmarks/meaning/README.md#r127-sse2-subtraction-regions).
+
 ## Lower SIMD byte masks
 
 The Linux object backend accepts a limited class of fixed vector expressions

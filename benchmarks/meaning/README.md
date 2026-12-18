@@ -8792,3 +8792,103 @@ taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/outdir" "$d/all.bc" 
 For separate-object timing alternate `"$d/fiat" 1` and `"$d/clang" 1`
 on the same CPU, reversing the order every other pair. Each prints
 three CPU times in microseconds per round trip, in table order.
+
+## R127 SSE2 subtraction regions
+
+On the same vectorized bitcode as R126, zlib round trips took
+4.5–7.5% less time at the four controlled placements over two runs.
+The smallest reduction missed R125's 5% gate. Use `--simd-regions`
+to try the pass. It stays off by default.
+
+### What was supplied and what was discovered
+
+We chose unsigned saturating subtraction after inspecting the
+remaining scalar expansions in LZ4 and zlib. We supplied a search
+shape, two lane widths, a small constant set and the load, broadcast
+and store adapters. This is a workload-guided experiment.
+
+`tools/llvm_simd_regions.py` reads R126's SSE2 meanings and costs.
+Z3 identifies wrapping arithmetic, bitwise operations and comparisons.
+The search can transform both inputs with a common constant, build
+two expressions in either operand order and combine them. It tests
+49 input pairs per width. Eight candidate expressions survived at
+each width. The winning plans add the high bit to both operands,
+compare the results as signed lanes, subtract them and mask the
+difference. The generated `psubusw` rule has a test property but
+lacks the executable meaning and cost required for admission.
+
+The allocator shares identical subexpressions and counts remaining
+uses. It overwrites a dead first operand and copies a live one to the
+first free XMM register. It pins both results through the last read.
+Ranking minimizes micro-ops, dependency depth, then registers. The
+copy charge of one cycle and one micro-op comes from
+`echo 'movdqa %xmm1,%xmm2' | llvm-mca -mcpu=skylake -instruction-info`
+on LLVM 23.1.8. The single output costs six micro-ops and uses three
+registers. Two outputs share the transformed scalar and need eleven
+micro-ops and five registers. These counts exclude setup and transfers.
+Allocation is local to the region. The function allocator reserves
+the resulting scratch mask.
+
+Z3 checks all 128 bits of each output after allocation, with register
+copies modeled as exact transfers. A separate proof checks narrowing
+after wide subtraction. Truncating the scalar first fails, for example
+when subtracting 65536 from 1. Clamping it to 65535 first works.
+The solver runs offline. Fiat assembles the register sequences once.
+The adapter and encoded bytes rely on differential tests. All 1,280
+cases matched Clang and the scalar path with LLVM 18 and 23, including
+overlap, unaligned buffers and an intervening write. Changing a
+generated AND to OR in a test object made the comparison fail.
+
+### Whole-codec results
+
+Run R126's linked 38-module experiment with 256 KiB inputs to exercise
+zlib window slides. The LZ4 single-buffer test does not force streaming
+renormalization. Four single regions in zlib and two paired regions
+in LZ4 changed five of 641 function bodies. Combined body bytes fell
+from 1,180,622 to 1,178,649. Zstd had no matches. All streams matched
+Clang and decoded correctly across three patterns and 14 lengths.
+
+Each cell gives the median paired time ratio with regions enabled
+relative to the same build with regions disabled. We ran 24 pairs
+per placement on one pinned x86-64 CPU. Both builds had identical
+function entry addresses at each controlled offset.
+
+| Seed | Codec | Natural | 0 | 16 | 32 | 48 |
+|---|---|---:|---:|---:|---:|---:|
+| 127 | LZ4 | 1.031 | 0.998 | 0.992 | 0.991 | 1.007 |
+| 127 | zlib | 0.944 | 0.945 | 0.925 | 0.952 | 0.953 |
+| 127 | Zstd | 0.975 | 0.996 | 1.019 | 1.008 | 0.997 |
+| 1127 | LZ4 | 0.989 | 0.999 | 1.012 | 1.011 | 0.989 |
+| 1127 | zlib | 0.942 | 0.929 | 0.941 | 0.955 | 0.942 |
+| 1127 | Zstd | 0.970 | 0.999 | 1.002 | 1.022 | 1.011 |
+
+Natural placement against Clang on identical optimized bitcode,
+with further LLVM IR passes disabled, gave these paired ratios.
+Each run balances the six execution orders four times.
+
+| Codec | Control | Regions | Repeat control | Repeat regions |
+|---|---:|---:|---:|---:|
+| LZ4 | 1.073 | 1.061 | 1.088 | 1.108 |
+| zlib | 1.098 | 1.037 | 1.135 | 1.078 |
+| Zstd | 1.750 | 1.730 | 1.719 | 1.706 |
+
+The repeat's final six-order compilation comparison measured 406 ms
+control, 412 ms with regions and 5,332 ms Clang. That is 1.6% overhead
+and 12.9× faster than Clang, short of 15×. The first run's final
+compile comparison overlapped the repeat's setup and was discarded.
+Compilation excludes offline search, frontend and linking.
+
+We also alternated ten builds per input against the saved R126 binary
+on a Xeon Platinum 8573C. Median paired compile-time ratios with
+regions enabled were 1.009 on the vectorized codecs, 1.022 on R125's
+scalar codecs and 1.013 on SQLite. Both scalar objects matched R126
+byte for byte. These measurements cover bitcode to object.
+
+To reproduce, follow R126 through llvm-link and run
+
+```sh
+for seed in 127 1127; do
+  taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/r$seed" "$d/all.bc" \
+    "$LZ4/lib" "$ZLIB" "$z/lib" --regions --seed "$seed"
+done
+```
