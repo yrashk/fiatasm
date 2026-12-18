@@ -8992,3 +8992,110 @@ taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/default" "$d/all.bc"
 taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/previous" "$d/all.bc" \
   "$LZ4/lib" "$ZLIB" "$z/lib" --region-baseline "$old" --seed 1128
 ```
+
+## R129 Executed vector coverage
+
+**The main Zstd win came from scalar code.** On the R128 workload,
+x86-64 leading-zero scans cut Zstd round-trip time by 14–19% across
+four controlled placements. Vector grouping alone changed the same
+medians by less than 2%. We enabled the scan and left grouping opt-in.
+
+### What actually ran
+
+We linked a driver for one 256 KiB Zstd round trip and collected
+QEMU user-mode translation block dispatches with chaining disabled.
+We counted guest instructions by block frequency and joined their
+addresses to objdump output for functions defined in the codec
+object. This excludes the driver and libc. QEMU provided counts.
+All timings below came from native execution.
+
+| Build | Guest instructions | Instructions naming a vector register | ZSTD_buildSequencesStatistics | ZSTD_splitBlock |
+|---|---:|---:|---:|---:|
+| Clang | 4,742,754 | 123,132 | 197,546 | 80,930 |
+| R128 | 9,364,306 | 9,855 | 2,089,637 | 317,735 |
+| Vector grouping | 9,202,078 | 123,901 | 2,089,637 | 224,615 |
+| Scan only | 7,236,077 | 10,060 | 296,208 | 317,735 |
+| Both | 7,073,849 | 124,106 | 296,208 | 224,615 |
+
+Counting XMM, YMM and ZMM operands includes transfers and spills.
+R128's 9,855 references were MOVQ instructions in ZSTD_encodeSequences.
+The vector option enabled the existing copy pass at 1,029 static
+sites and found two new paired arithmetic regions. In
+ZSTD_decompressSequences it executed 78,966 MOVDQU instructions.
+In ZSTD_splitBlock it executed 11,520 MOVDQU and 3,840 PADDD,
+matching Clang's counts there. HIST_count_parallel_wksp still ran
+347,078 instructions with no vector registers. Clang used 138,061
+instructions including 8,880 vector-register instructions there.
+The experiment bundles copies with grouping, so its timing cannot
+isolate the two new groups. It also leaves a large scalar deficit
+in ZSTD_encodeSequences and ZSTD_decompressSequences.
+
+### Discovery and proof boundaries
+
+We supplied six binary operation classes and three shapes after
+inspecting the IR. These are a pair of independent operations, two
+outputs sharing their right operand and a chain with one stored
+result. The generator searches executable SSE2 meanings and both
+operand orders. It rejects destructive writes to live sources and
+ranks choices by modeled micro-ops and dependency depth from
+`@cost`. Z3 checks the primitive and replays both writes on symbolic
+registers, checking each live output. Twenty-one operation and width
+matches yield 63 schedules. Memory order, instruction encoding and
+matching rely on separate tests. The differential suite includes
+intervening writes, unaligned addresses and overlapping outputs.
+
+The trace led us to three scalar ctlz sites in the statistics loop.
+The existing total lowering expanded each into a long shift and
+compare sequence. For LLVM's zero-poison variant we supplied the
+BSR/XOR shape. The generator solves the immediate on a probe and
+proves the composition from x64.fi over every nonzero input at each
+width. Both operations may clobber flags. Zero may leave BSR's
+destination undefined, so the total operation keeps its old cover.
+The combined module has 259 eligible sites.
+
+### Native results
+
+One Xeon Platinum 8573C core, R126's linked 38-module bitcode,
+R128's 256 KiB input and 24 trials per placement. The harness
+randomizes the order and reverses each trial in the next. All
+controlled builds had identical function entry addresses and
+unchanged bodies within each mode before relocation. Every build
+matched Clang's streams and passed decompression for three input
+patterns at 14 lengths. Only the mostly periodic input was timed.
+
+| Zstd time / R128 | Natural | 0 | 16 | 32 | 48 |
+|---|---:|---:|---:|---:|---:|
+| Vector grouping | 0.997 | 1.009 | 1.018 | 1.002 | 1.005 |
+| Scan only | 0.812 | 0.812 | 0.816 | 0.860 | 0.818 |
+| Both | 0.820 | 0.805 | 0.784 | 0.814 | 0.786 |
+
+Natural placement includes a Clang control built from the same
+optimized bitcode with additional IR passes disabled. Each column
+reports its own median of paired ratios.
+
+| Build | LZ4 / Clang | zlib / Clang | Zstd / Clang | Body bytes | Compile ms |
+|---|---:|---:|---:|---:|---:|
+| R128 | 1.078 | 1.144 | 1.641 | 1,180,622 | 462.4 |
+| Vector grouping | 1.057 | 1.082 | 1.661 | 1,093,759 | 445.6 |
+| Scan only | 1.148 | 1.089 | 1.389 | 998,432 | 463.7 |
+| Both | 1.106 | 1.157 | 1.323 | 911,652 | 449.8 |
+
+The scan-only LZ4 comparison regressed 3.3% in the natural paired
+comparison to R128. Its controlled ratios ranged from 0.985 to
+1.040. Vector grouping alone lost 11.1% on LZ4 at offset zero and
+15.6% on zlib at offset 16. These data cover one workload on a
+shared machine. Some tracing ran on another core. Compilation uses
+eight rotating orders for the Fiat median, excluding offline search,
+frontend and link time. A single Clang compilation took 6,527 ms.
+
+### Reproduction
+
+Follow R126 through llvm-link. The four modes in order are
+`--no-scan`, `--vector-only`, default and `--vector-blocks`. The
+first mode reproduced the saved R128 object byte for byte.
+
+```sh
+taskset -c 2 python3 -u benchmarks/meaning/vector_blocks.py "$d/r129" "$d/all.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --seed 129
+python3 benchmarks/meaning/vector_trace.py "$d/r129" "$LZ4/lib" "$ZLIB" "$z/lib"
+```

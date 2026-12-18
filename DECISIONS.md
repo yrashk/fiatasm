@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-18. [Enable nonzero x86-64 scans](benchmarks/meaning/README.md#r129-executed-vector-coverage) (#150). Zstd improved at every placement. Keep vector grouping experimental. It nearly matched Clang's count of executed vector-register instructions but did little for runtime alone. Revisit after isolating arithmetic from copies and measuring additional inputs.
+
 - 2026-12-17. [Rank direct and synthesized saturation together](benchmarks/meaning/README.md#r128-saturating-arithmetic) (#150). Enable the proved SSE2 forms for private two-load operations. Keep region matching opt-in. Controlled zlib gains over scalar expansion held across placements, but a natural repeat saved 4.5%. Test another input distribution before changing the default. NEON saturation needs a model for FPSR.QC.
 
 - 2026-12-17. [Keep SSE2 subtraction regions opt-in](benchmarks/meaning/README.md#r127-sse2-subtraction-regions) (#150). zlib improved at every placement, but the smallest median gain was 4.5%. Reconsider after testing direct saturating forms with executable meanings and costs against the same 5% gate.

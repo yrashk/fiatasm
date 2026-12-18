@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R129 executed vector coverage](benchmarks/meaning/README.md#r129-executed-vector-coverage)
+(#150) adds 63 SSE2 schedules and x86-64 leading-zero scans. The
+default scan path reduced Zstd round-trip time by 14–19% across
+controlled placements. [Vector grouping](docs/LLVM.md#select-x86-64-vector-blocks-and-bit-scans)
+remains opt-in.
+
 [R128 saturating arithmetic](benchmarks/meaning/README.md#r128-saturating-arithmetic)
 (#150) adds eight SSE2 lane meanings and modeled costs. The direct
 selector covers 150 operation and width matches across SSE2, AVX2

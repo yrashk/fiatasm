@@ -4177,11 +4177,12 @@ def check(cpu, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
         sp.check_call([*runner, root / "test"], timeout=30)
-    for option in ("--block-values", "--timed-values", "--joint=paths", "--joint=priced", "--joint=abi"):
+    for option in ("--vector-blocks", "--block-values", "--timed-values", "--joint=paths", "--joint=priced", "--joint=abi"):
         values = ["build/llvm-object", option, *cmd[1:]]
         log = sp.check_output(values, env=env, stderr=sp.STDOUT, text=True)
         if cpu == "x86_64":
-            for kind in (("direct arguments",) if option == "--joint=abi" else
+            for kind in (("scans",) if option == "--vector-blocks" else
+                         ("direct arguments",) if option == "--joint=abi" else
                          ("path windows",) if option.startswith("--joint=") else
                          ("value skips", "value slots", "value addresses")):
                 assert re.search(r"[1-9]\d* " + kind, log), log

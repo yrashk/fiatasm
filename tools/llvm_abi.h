@@ -385,7 +385,10 @@ void splitCopies(Function &f) {
     bool changed = false;
     bool avx = x && flags.contains("+avx2") && !flags.contains("-avx2");
     for (unsigned k = 0; k < stores.size(); ++k) {
-      if (unsigned grouped = x && useRegions ? packRegion(*stores[k]) : 0) {
+      if (unsigned grouped = x && useBlocks ? packBlock(*stores[k]) : 0) {
+        changed = true;
+        k += grouped - 1;
+      } else if (unsigned grouped = x && useRegions ? packRegion(*stores[k]) : 0) {
         changed = true;
         k += grouped - 1;
       } else if (unsigned copied = usePackedCopies ? packCopies(*stores[k], avx) : 0) {

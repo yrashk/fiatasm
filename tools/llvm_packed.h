@@ -1,10 +1,12 @@
 // Included inside Emitter. Only calls created here bypass the normal call ABI.
 #include "llvm_simd.h"
 #include "llvm_simd_regions.h"
+#include "llvm_simd_blocks.h"
 struct PackedPlan {
   const PackedCode *form;
   bool wide;
   const SubRegion *region = nullptr;
+  const BlockCode *block = nullptr;
 };
 DenseMap<V, PackedPlan> packedCalls;
 Function *packedFn = nullptr;
@@ -187,6 +189,92 @@ unsigned packRegion(StoreInst &s) {
   return count;
 }
 
+bool useBlocks = false, useScan = true;
+unsigned blockCount = 0, scanCount = 0;
+Function *blockFn[3] = {};
+
+// Match two independent stores, a common right input or a private chain.
+// Require the whole read interval to be free of intervening effects.
+unsigned packBlock(StoreInst &s) {
+  auto *ty = dyn_cast<FixedVectorType>(s.getValueOperand()->getType());
+  if (!ty || !ty->getElementType()->isIntegerTy() || !s.isSimple() ||
+      s.getPointerAddressSpace())
+    return 0;
+  unsigned w = ty->getScalarSizeInBits();
+  if ((w != 8 && w != 16 && w != 32 && w != 64) || ty->getNumElements() != 128 / w)
+    return 0;
+  auto *one = dyn_cast<BinaryOperator>(s.getValueOperand());
+  if (!one || !one->hasOneUse() || one->getParent() != s.getParent())
+    return 0;
+  unsigned op;
+  switch (one->getOpcode()) {
+  case Instruction::Add: op = Vecadd; break;
+  case Instruction::Sub: op = Vecsub; break;
+  case Instruction::Mul: op = Vecmul; break;
+  case Instruction::And: op = Vecand; break;
+  case Instruction::Or: op = Vecorr; break;
+  case Instruction::Xor: op = Veceor; break;
+  default: return 0;
+  }
+  auto *next = dyn_cast<StoreInst>(s.getNextNode());
+  auto *inner = dyn_cast<BinaryOperator>(one->getOperand(0));
+  if (!inner && (!next || !next->isSimple() || next->getPointerAddressSpace()))
+    return 0;
+  auto *two = inner ? one : dyn_cast<BinaryOperator>(next->getValueOperand());
+  if (inner)
+    one = inner;
+  if (!two || !two->hasOneUse() || !one->hasOneUse() || two->getType() != ty ||
+      one->getOpcode() != two->getOpcode() || one->getParent() != s.getParent() ||
+      two->getParent() != s.getParent())
+    return 0;
+  bool shared = !inner && one->getOperand(1) == two->getOperand(1);
+  unsigned shape = inner ? 2 : shared;
+  auto &plan = blockCode[op][std::countr_zero(w) - 3][shape];
+  if (!plan.size)
+    return 0;
+  SmallVector<Value *, 4> inputs{one->getOperand(0), one->getOperand(1)};
+  if (!inner)
+    inputs.push_back(two->getOperand(0));
+  if (!shared)
+    inputs.push_back(two->getOperand(1));
+  SmallVector<Value *, 6> args;
+  Instruction *start = &s;
+  for (auto *v : inputs) {
+    auto *load = dyn_cast<LoadInst>(v);
+    if (!load || !load->isSimple() || load->getPointerAddressSpace() ||
+        load->getParent() != s.getParent() || !load->comesBefore(&s) ||
+        !load->hasNUses(shared && v == inputs[1] ? 2 : 1))
+      return 0;
+    if (load->comesBefore(start))
+      start = load;
+    args.push_back(load->getPointerOperand());
+  }
+  unsigned budget = 16;
+  for (auto *i = start; i != &s; i = i->getNextNode())
+    if (!budget-- || (i != one && i != two && !isa<GetElementPtrInst>(i) &&
+                      !llvm::is_contained(inputs, i)))
+      return 0;
+  args.push_back(s.getPointerOperand());
+  if (!inner)
+    args.push_back(next->getPointerOperand());
+  IRBuilder<NoFolder> b(&s);
+  auto &fn = blockFn[shape];
+  if (!fn) {
+    SmallVector<Type *, 6> types(args.size(), b.getPtrTy());
+    fn = Function::Create(FunctionType::get(b.getVoidTy(), types, false),
+                          Function::ExternalLinkage, "fiat.packed.block", s.getModule());
+  }
+  packedCalls[b.CreateCall(fn, args)] = {nullptr, false, nullptr, &plan};
+  s.eraseFromParent();
+  if (!inner)
+    next->eraseFromParent();
+  two->eraseFromParent();
+  one->eraseFromParent();
+  for (auto *v : inputs)
+    cast<LoadInst>(v)->eraseFromParent();
+  return inner ? 1 : 2;
+}
+
 bool packStore(StoreInst &s, bool avx) {
   auto *root = dyn_cast<Instruction>(s.getValueOperand());
   auto *ty = dyn_cast<FixedVectorType>(s.getValueOperand()->getType());
@@ -311,7 +399,16 @@ void emitPacked(CallInst &c, PackedPlan plan) {
       word((store ? 0x3d800000 : 0x3dc00000) | (base << 5) | reg);
   };
   transfer(0, 1, false);
-  if (auto *r = plan.region) {
+  if (auto *p = plan.block) {
+    ++blockCount;
+    unsigned n = c.arg_size() == 6 ? 4 : 3;
+    for (unsigned i = 1; i < n; ++i)
+      transfer(i, i + 1, false);
+    code.append(reinterpret_cast<const char *>(p->bytes), p->size);
+    transfer(n, p->first, true);
+    if (c.arg_size() > 4)
+      transfer(n + 1, p->second, true);
+  } else if (auto *r = plan.region) {
     ++regionCount;
     bool pair = c.arg_size() == 5;
     if (pair)

@@ -357,6 +357,33 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Select x86-64 vector blocks and bit scans
+
+The default x86-64 path lowers `llvm.ctlz.i32` and `llvm.ctlz.i64`
+with an immediate true zero-poison argument to BSR and XOR. For
+i32, it clears the upper half before the 64-bit scan. Total counts,
+other widths and other targets keep their previous lowering.
+`--no-scan` disables the optimization.
+
+`--vector-blocks` additionally tries SSE2 blocks and the experimental
+packed copies. `--vector-only` tries both vector changes with the scan
+disabled. Use one switch at a time. These modes leave R127's saturating
+subtraction regions off.
+
+A block contains two applications of the same integer operation to
+128-bit vectors. It can store two independent results, reuse the same
+right input or feed the first result to the left input of the second.
+Inputs must be private plain loads in the same block. Only address
+calculations and matched operations may separate the first load from
+the first store. Two output stores must be adjacent. The emitter
+loads all inputs before writing either output and preserves store
+order even if buffers overlap.
+
+Run `python3 tools/llvm_simd_blocks.py > build/blocks.h` and compare
+with `tools/llvm_simd_blocks.h` to check the offline search. The
+[R129 experiment](../benchmarks/meaning/README.md#r129-executed-vector-coverage)
+measures the scan and vector options separately.
+
 ## Select SSE2 subtraction regions
 
 Use `build/llvm-object --simd-regions tools/llvm_covers.json in.bc out.o`

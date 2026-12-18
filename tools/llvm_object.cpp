@@ -2829,6 +2829,11 @@ struct Emitter : Native {
     case Intrinsic::smin:
     case Intrinsic::smax:
       return true;
+    case Intrinsic::ctlz:
+      return x && useScan && !c.hasOperandBundles() &&
+             (c.getType()->isIntegerTy(32) || c.getType()->isIntegerTy(64)) &&
+             isa<ConstantInt>(c.getArgOperand(1)) &&
+             cast<ConstantInt>(c.getArgOperand(1))->isOne();
     case Intrinsic::cttz:
       return c.getType()->isIntegerTy(64) &&
              cast<ConstantInt>(c.getArgOperand(1))->isOne();
@@ -2840,6 +2845,23 @@ struct Emitter : Native {
     unsigned id = c.getIntrinsicID();
     bool sign = id == Intrinsic::smin || id == Intrinsic::smax;
     int l = read(c.getArgOperand(0), args[0], sign);
+    if (id == Intrinsic::ctlz) {
+      ++scanCount;
+      bool wide = c.getType()->isIntegerTy(64);
+      if (!wide) {
+        physical(d, l, 3); // clear the high half before the 64-bit scan
+        l = d;
+      }
+      rex(d, l);
+      byte(15);
+      byte(0xbd);
+      mod(d, l);
+      rex(6, d);
+      byte(0x83);
+      mod(6, d);
+      byte(scanXor[wide]);
+      return;
+    }
     if (id == Intrinsic::cttz) {
       // is_zero_poison permits the nonzero path of the CTZ cover.
       if (x) {
@@ -3883,8 +3905,9 @@ struct Emitter : Native {
         bool packed = call && packedCalls.contains(call);
         bool mask = call && maskCalls.contains(call);
         if (packed) {
-          auto *region = packedCalls.find(call)->second.region;
-          vectorScratch |= region ? region->mask : 6;
+          auto &plan = packedCalls.find(call)->second;
+          vectorScratch |= plan.block ? (call->arg_size() == 6 ? 30 : 14)
+                                     : plan.region ? plan.region->mask : 6;
         }
         if (mask)
           vectorScratch |= maskXmmWrites;
@@ -6548,6 +6571,9 @@ struct Emitter : Native {
 int main(int argc, char **argv) try {
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
+  bool blocks = argc > 1 && StringRef(argv[1]) == "--vector-blocks";
+  bool noScan = argc > 1 && StringRef(argv[1]) == "--no-scan";
+  bool vectorOnly = argc > 1 && StringRef(argv[1]) == "--vector-only";
   bool regions = argc > 1 && StringRef(argv[1]) == "--simd-regions";
   bool packedCopies = argc > 1 && StringRef(argv[1]) == "--packed-copies";
   bool noPacked = argc > 1 && StringRef(argv[1]) == "--no-packed";
@@ -6608,12 +6634,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (blocks || noScan || vectorOnly || regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6647,7 +6673,9 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
-    e.usePackedCopies = packedCopies;
+    e.useBlocks = e.x && (blocks || vectorOnly);
+    e.useScan = !noScan && !vectorOnly;
+    e.usePackedCopies = packedCopies || e.useBlocks;
     e.useObservers = !noObservers;
     e.useGraphs = !noGraphs;
     e.useFusion = !noFusion;
@@ -6769,7 +6797,7 @@ int main(int argc, char **argv) try {
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
-        << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "
