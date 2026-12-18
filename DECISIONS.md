@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Repair short intervals in place](docs/LLVM.md#repair-short-loop-intervals) (#150). Reusing interference masks avoided whole-function replay. Changed blocks covered under 1% of SQLite execution, even with a training profile. Keep the default until a broader pass shows a repeatable native gain.
+
 - 2026-12-17. [Compare actual allocations before committing loop plans](docs/LLVM.md#check-loop-plans-against-allocation) (#150). Full replay cut stack traffic relative to R118 but repeated allocation cost up to 40% more in the initial builds. Keep full and bounded replay opt-in. Revisit if local interference checks can preserve the benefit without replaying whole functions.
 
 - 2026-12-17. [Propagate costs and register preferences across loop edges](docs/LLVM.md#plan-across-multi-block-loop-edges) (#150). Keep R118 opt-in. Coverage increased but the ten profiled SQLite functions traded fewer register copies for more stack accesses. Revisit when the planner can account for interference outside each window.

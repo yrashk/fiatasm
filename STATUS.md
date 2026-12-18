@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R120 incremental allocation](docs/LLVM.md#repair-short-loop-intervals)
+(#150) adds x86-64 `--joint=hot` and a spill-only control.
+[SQLite traces](benchmarks/meaning/README.md#r120-incremental-loop-allocation)
+showed fewer register copies but unchanged stack traffic in ten
+functions. Both options remain experimental.
+
 [R119 allocation replay](docs/LLVM.md#check-loop-plans-against-allocation)
 (#150) adds `--joint=priced` and `--joint=budget` on x86-64.
 The [native comparison](benchmarks/meaning/README.md#r119-allocation-replay)

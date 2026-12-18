@@ -14,7 +14,7 @@ def child_ms():
     return 1000 * (usage.ru_utime + usage.ru_stime)
 
 
-def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False, graphs=False, observers=False, cfg=False, carry=False, block_values=False, timed_values=False, joint_loops=False, joint_paths=False, priced=False, budget=False):
+def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=False, graphs=False, observers=False, cfg=False, carry=False, block_values=False, timed_values=False, joint_loops=False, joint_paths=False, priced=False, budget=False, hot=False):
     root.mkdir(parents=True, exist_ok=True)
     samples = [[], []]
     cpu = [[], []]
@@ -24,7 +24,9 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
         for mode in (i % 2, 1 - i % 2):
             batch = [v for pair in zip(modules, objects[mode]) for v in pair]
             flags = []
-            if budget:
+            if hot:
+                flags = ["--joint=hot"] if mode else []
+            elif budget:
                 flags = ["--joint=budget"] if mode else []
             elif priced:
                 flags = ["--joint=priced"] if mode else []
@@ -76,6 +78,7 @@ def measure(root, modules, pairs, previous, baseline, compat, emission, fusion=F
                             "word results", "omitted extensions", "short extensions",
                             "low joins", "low transfers", "fused fields", "fused flags",
                             "address graphs", "shared graphs", "graph producers",
+                            "hot trials", "hot moves", "hot rescues", "chains", "chain values",
                             "priced functions", "accepted functions", "spill vetoes", "budget skips",
                             "path windows", "path plans", "path edges",
                             "whole loops", "loop plans", "loop orders", "loop homes", "joint ties", "joint forms",
@@ -107,6 +110,7 @@ if __name__ == "__main__":
     group.add_argument("--graphs", action="store_true", help="isolate address graphs")
     group.add_argument("--fusion", action="store_true", help="isolate producer-consumer fusion")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hot", action="store_true")
     mode.add_argument("--budget", action="store_true")
     mode.add_argument("--priced", action="store_true")
     mode.add_argument("--joint-paths", action="store_true")
@@ -117,7 +121,7 @@ if __name__ == "__main__":
     mode.add_argument("--cfg", action="store_true", help="enable connected region search on the new compiler")
     parser.add_argument("--pairs", type=int, default=11)
     args = parser.parse_args()
-    if (args.cfg or args.carry or args.block_values or args.timed_values or args.joint_loops or args.joint_paths or args.priced or args.budget) and any((args.previous, args.compat, args.emission, args.fusion, args.graphs, args.observers)):
-        parser.error("--cfg, --carry, --block-values, --timed-values, --joint-loops, --joint-paths, --priced and --budget can only be combined with --baseline or the default compiler")
+    if (args.cfg or args.carry or args.block_values or args.timed_values or args.joint_loops or args.joint_paths or args.priced or args.budget or args.hot) and any((args.previous, args.compat, args.emission, args.fusion, args.graphs, args.observers)):
+        parser.error("--cfg, --carry, --block-values, --timed-values, --joint-loops, --joint-paths, --priced, --budget and --hot can only be combined with --baseline or the default compiler")
     measure(args.root, args.modules, args.pairs, args.previous, args.baseline, args.compat, args.emission,
-            args.fusion, args.graphs, args.observers, args.cfg, args.carry, args.block_values, args.timed_values, args.joint_loops, args.joint_paths, args.priced, args.budget)
+            args.fusion, args.graphs, args.observers, args.cfg, args.carry, args.block_values, args.timed_values, args.joint_loops, args.joint_paths, args.priced, args.budget, args.hot)

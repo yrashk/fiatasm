@@ -830,7 +830,7 @@ struct Emitter : Native {
 
   // Offline variants vary the instruction and allocation independently.
   // The learned mode chooses both before constructing live intervals.
-  enum Joint { Default, Forms, Ties, Both, Learned, Chains, Whole, Paths };
+  enum Joint { Default, Forms, Ties, Both, Learned, Chains, Whole, Paths, Hot, HotSpills };
   Joint joint = Default;
   raw_ostream *loopReport = nullptr;
   bool chainMode() const { return x && joint == Chains; }
@@ -839,7 +839,7 @@ struct Emitter : Native {
 
 #include "llvm_loop_plan.h"
   void planJoint(Function &f) {
-    if (!x || joint == Default || joint == Chains)
+    if (!x || joint == Default || joint == Chains || joint == Hot || joint == HotSpills)
       return;
     jointOps.clear();
     if (joint == Whole || joint == Paths) {
@@ -3709,6 +3709,7 @@ struct Emitter : Native {
     unsigned spills = 0, saves = 0;
     bool winner = false;
   };
+  unsigned hotTrials = 0, hotRescues = 0, hotMoves = 0;
   unsigned priced = 0, accepted = 0, spillVeto = 0, budgetSkips = 0;
   bool budgetPaths = false;
   uint64_t replayLeft = 0;
@@ -4365,6 +4366,74 @@ struct Emitter : Native {
     // Keep old reservations conservative. Never cross a block boundary.
     if (x && !loops.info.empty()) {
       unsigned recovered = 0;
+      auto hot = [&](int point) {
+        return depth[point] && (heat.empty() || frequency(point) >= 4);
+      };
+      // Before local reuse, every non-pinned assignment owns its bits
+      // exclusively. Move one short neighbor to admit a spilled interval.
+      // After reuse an endpoint may have two owners, so never clear it there.
+      if ((joint == Hot || joint == HotSpills) && !spills.empty()) {
+        std::vector<Range *> starts;
+        const unsigned palette = (all & ~preserved) | ((1u << used) - 1);
+        constexpr int span = 24;
+        for (auto *iv : spills) {
+          auto seg = iv->live.front();
+          if (iv->live.size() != 1 || seg.end - seg.start > span ||
+              !hot(seg.start) || !isa<Instruction>(iv->val))
+            continue;
+          ++hotTrials;
+          unsigned free = palette;
+          for (int k = seg.start; k <= seg.end; ++k)
+            free &= ~occupied[k];
+          if (!free) {
+            if (starts.empty()) {
+              starts.resize(next);
+              for (auto &q : ranges)
+                if (!q.pinned && q.live.size() == 1 &&
+                    q.live.front().end - q.live.front().start <= span &&
+                    isa<Instruction>(q.val) && !isa<PHINode>(q.val) &&
+                    !mate.count(q.val))
+                  starts[q.live.front().start] = &q;
+            }
+            // The displaced value can lose ties at its definition and
+            // users. Charge all of them before trading for a stack round trip.
+            for (int j = std::max(0, seg.start - span); j <= seg.end; ++j) {
+              auto *q = starts[j];
+              if (!q || q->live.front().end < seg.start || !slot.contains(q->val))
+                continue;
+              int end = q->live.front().end;
+              if (q->val->hasNUsesOrMore((stackCost - 1) / edgeMoveWork))
+                continue;
+              unsigned bit = 1u << (-1 - slot.lookup(q->val));
+              unsigned choices = palette;
+              for (int k = j; k <= end && choices; ++k)
+                choices &= ~occupied[k];
+              for (int k = seg.start; k <= seg.end && choices; ++k)
+                if ((k < j || k > end) && (occupied[k] & bit))
+                  choices = 0;
+              if (!choices)
+                continue;
+              int reg = std::countr_zero(choices);
+              for (int k = j; k <= end; ++k)
+                occupied[k] = (occupied[k] & ~bit) | (1u << reg);
+              slot[q->val] = -1 - reg;
+              free = bit;
+              ++hotMoves;
+              break;
+            }
+          }
+          if (!free)
+            continue;
+          int reg = std::countr_zero(free);
+          for (int k = seg.start; k <= seg.end; ++k)
+            occupied[k] |= 1u << reg;
+          slot[iv->val] = -1 - reg;
+          ++recovered;
+          ++hotRescues;
+          if (loopReport)
+            loopColors[iv->val] = reg;
+        }
+      }
       for (auto &iv : ranges) {
         auto seg = iv.live.front();
         if (iv.pinned || iv.live.size() != 1 || seg.end - seg.start > 16 ||
@@ -4443,12 +4512,14 @@ struct Emitter : Native {
       // alone can break its own input tie, so move the whole tied prefix
       // or leave it alone. Keep the original occupancy as a conservative
       // bound. Neither the sink nor any spill decision changes.
-      if (chainMode()) {
+      if (chainMode() || joint == Hot) {
         auto sourceHome = [&](V v) {
           V root = aliases.lookup(v);
           return slot.lookup(root ? root : v);
         };
         for (auto &iv : reverse(ranges)) {
+          if (joint == Hot && !hot(iv.live.front().start))
+            continue;
           auto *sink = dyn_cast<BinaryOperator>(iv.val);
           int home = slot.lookup(iv.val);
           unsigned legal = home < 0 ? chainSides(sink) : 0;
@@ -4520,6 +4591,8 @@ struct Emitter : Native {
           }
           if (best.empty())
             continue;
+          if (joint == Hot && loopReport)
+            loopColors[sink] = 0;
           ++chains;
           chainValues += best.size();
           for (auto *from : best) {
@@ -5889,6 +5962,8 @@ struct Emitter : Native {
   }
 
   void function(Function &f) {
+    if (joint == Hot && loopReport)
+      loopColors.clear();
     values.end = postEnd = stackEnd = SIZE_MAX;
     auto begin = layoutStart();
     require(!f.isVarArg() || f.arg_size() <= args.size(),
@@ -6357,6 +6432,7 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  bool hotRanges = argc > 1 && StringRef(argv[1]) == "--joint=hot-ranges";
   bool pricedRanges = argc > 1 && StringRef(argv[1]) == "--joint=priced-ranges";
   bool budgetPaths = argc > 1 && StringRef(argv[1]) == "--joint=budget";
   bool pricePaths = budgetPaths || pricedRanges || (argc > 1 && StringRef(argv[1]) == "--joint=priced");
@@ -6366,7 +6442,11 @@ int main(int argc, char **argv) try {
   Emitter::Joint joint = Emitter::Default;
   if (argc > 1) {
     StringRef option(argv[1]);
-    if (option == "--joint=paths" || pathRanges || localPaths || pricePaths)
+    if (option == "--joint=hot-spills")
+      joint = Emitter::HotSpills;
+    else if (option == "--joint=hot" || hotRanges)
+      joint = Emitter::Hot;
+    else if (option == "--joint=paths" || pathRanges || localPaths || pricePaths)
       joint = Emitter::Paths;
     else if (option == "--joint=loops" || loopRanges)
       joint = Emitter::Whole;
@@ -6388,7 +6468,7 @@ int main(int argc, char **argv) try {
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget] "
+          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -6443,7 +6523,7 @@ int main(int argc, char **argv) try {
     e.pricePaths = pricePaths && e.x;
     e.budgetPaths = budgetPaths && e.x;
     e.localPaths = localPaths;
-    e.loopReport = (loopRanges || pathRanges || pricedRanges) && e.x ? &log : nullptr;
+    e.loopReport = (loopRanges || pathRanges || pricedRanges || hotRanges) && e.x ? &log : nullptr;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
@@ -6544,7 +6624,8 @@ int main(int argc, char **argv) try {
         << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
-        << e.priced << " priced functions, " << e.accepted << " accepted functions, "
+        << e.hotTrials << " hot trials, " << e.hotRescues << " hot rescues, "
+        << e.hotMoves << " hot moves, " << e.priced << " priced functions, " << e.accepted << " accepted functions, "
         << e.spillVeto << " spill vetoes, " << e.budgetSkips << " budget skips, "
         << e.pathBlocks << " path windows, " << e.pathWins << " path plans, "
         << e.pathEdges << " path edges, "

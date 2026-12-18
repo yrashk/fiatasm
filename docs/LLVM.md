@@ -2533,6 +2533,41 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Repair short loop intervals
+
+R120 (#150) adds three x86-64 options to `build/llvm-object`.
+`--joint=hot-spills` tries to place short spills after global coloring.
+`--joint=hot` also runs the backward operand-chain pass in eligible
+blocks. `--joint=hot-ranges` reports those blocks with a successful
+repair or chain in the same format as `--joint=priced-ranges`.
+
+Use the existing loop forest. When trace layout supplies block
+frequencies, require a score of at least four on the allocator's
+1–64 scale. Otherwise consider every loop block. The input profile
+guides eligibility only. A missing profile requires no training step.
+
+Consider a spilled instruction with a single live segment spanning
+at most 24 allocator steps. Check the occupancy masks over the whole
+segment. If no register is free, try moving one nearby short interval.
+Skip pinned ranges, arguments, phis and paired ranges. Charge one
+register transfer at the displaced definition and one per direct use.
+Require the sum to cost less than a stack round trip using the generated
+Fiat costs. This estimates lost ties. A later folded load or promotion
+can erase the predicted saving.
+
+The new register must be free throughout the neighbor's lifetime.
+Its old register must be free everywhere else the spill needs it.
+Keep the same callee-save prefix. Update only the affected intervals,
+before local reuse allows two owners at a read/write boundary. The
+backward pass then tries to move a single-use producer chain into
+its consumer's register, subject to the existing operand constraints.
+Neither pass changes the schedule or reruns the allocator.
+
+`hot trials` counts eligible spills, `hot moves` counts displaced
+neighbors, and `hot rescues` counts new register assignments before
+ordinary recovery. The [measurements](../benchmarks/meaning/README.md#r120-incremental-loop-allocation)
+compare executed traffic with these static counts.
+
 ## Check loop plans against allocation
 
 R119 (#150) adds two x86-64 experiments to `build/llvm-object`.

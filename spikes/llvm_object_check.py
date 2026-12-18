@@ -3852,6 +3852,39 @@ end:
                    root/"price-ref.o", root/"price.o", "-o", root/"price"])
     sp.check_call([*runner, root/"price"], timeout=30)
     print("3072 allocation replay checks matched Clang")
+    cmd[1] = "--joint=hot"
+    log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    for key in ("hot moves", "hot rescues", "chains"):
+        assert re.search(r"[1-9]\d* " + key, log), log
+    assert " 0 priced functions," in log
+    obj = (root/"price.o").read_bytes()
+    cmd[1] = "--joint=hot-ranges"
+    sp.check_output(cmd, stderr=sp.STDOUT)
+    assert (root/"price.o").read_bytes() == obj
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"price-main.o",
+                   root/"price-ref.o", root/"price.o", "-o", root/"price"])
+    sp.check_call([*runner, root/"price"], timeout=30)
+    print("3072 hot allocation checks matched Clang")
+
+    # Keep the same pressure but put the loop on a cold profile edge.
+    cold = text.replace("entry:\n  br label %loop", """entry:
+  %rare = icmp eq i64 %x, 0
+  br i1 %rare, label %loop, label %a1, !prof !0
+a1:
+  br label %a2
+a2:
+  br label %a3
+a3:
+  br label %a4
+a4:
+  ret i64 %y""")
+    cold += '\n!0 = !{!"branch_weights", i32 1, i32 1000000}\n'
+    sp.run(["llvm-as", "-o", root/"price.bc"], input=cold, text=True, check=True)
+    log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    assert " 0 hot trials," in log and " 0 chains," in log, log
+    obj = (root/"price.o").read_bytes()
+    sp.check_output(cmd[:1] + cmd[2:], stderr=sp.STDOUT)
+    assert (root/"price.o").read_bytes() == obj
 
 
 def check(cpu, root):

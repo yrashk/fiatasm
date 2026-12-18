@@ -8002,3 +8002,82 @@ trip counts 0–31 (3,072 comparisons per mode). In unrestricted replay
 93 functions won. Separately extracting the three rejected functions
 gave byte-identical objects to default. Substituting paths for priced
 failed the activity check.
+
+## R120 Incremental loop allocation
+
+R119 could run allocation three times per function. Can we get the
+benefit at the point where the allocator already knows which registers
+are free? The [incremental pass](../../docs/LLVM.md#repair-short-loop-intervals)
+moves at most one neighbor per spill, then tries backward operand ties
+on the same set of eligible blocks. It does no scheduling. The eligibility
+rule and cost comparison use no application names or trace data.
+
+| Bitcode | Short spills tried | Placed | Chains | Text bytes (default → hot) |
+|---|---:|---:|---:|---:|
+| SQLite | 489 | 9 | 159 | 1,302,333 → 1,301,677 |
+| SQLite with R69 training | 200 | 2 | 93 | 1,333,981 → 1,333,597 |
+| Zstandard | 499 | 43 | 237 | 838,858 → 837,881 |
+
+Each placement displaced one neighbor. Ordinary local reuse and
+promotion still follow. The placement count therefore overstates what
+we can infer about final spills.
+
+| SQLite build | Process instructions | Stack accesses | 64-bit copies |
+|---|---:|---:|---:|
+| Default | 84,802,929 | 9,568,676 | 4,440,354 |
+| Hot spills only | 84,798,394 | 9,568,676 | 4,440,354 |
+| Hot | 84,773,545 | 9,568,676 | 4,403,216 |
+| Trained default | 83,430,085 | 9,020,906 | 4,411,518 |
+| Trained hot | 83,402,753 | 9,020,906 | 4,389,400 |
+
+Stack and copy counts cover the ten R77 functions. Only 27 of 129
+selected blocks ran, accounting for 512,603 instructions (0.605%).
+With profile metadata, 12 of 69 ran (305,646 instructions, 0.366%).
+These are whole blocks containing a change. R119 priced reached 4.01%
+with a different set of transformations. The incremental pass removed
+37,138 register copies in the unprofiled sample, yet saved just 29,384
+instructions across the process. The spill-only control accounted for
+4,535 of those and made no difference to the ten functions' stack traffic.
+
+Native x86-64 on a shared Xeon Platinum 8573C. R119 protocol, pinned
+to one CPU, six permutations per cycle, 12 cycles for SQLite and
+Zstandard and eight for the codecs. Each entry gives median paired
+elapsed time ratios. Commas separate runs.
+
+| Workload | Hot/default | Hot/Clang 23 -O2 |
+|---|---:|---:|
+| SQLite | 1.006, 0.989 | 1.313, 1.291 |
+| SQLite with R69 training | 1.011 | 1.267 |
+| Zstandard | 1.005, 0.957 | 1.000, 0.993 |
+| LZ4 | 0.983 | 1.062 |
+| zlib | 1.013 | 1.096 |
+
+The middle half of paired ratios straddled parity on both SQLite
+and Zstandard runs. LZ4 text size stayed at 82,670 bytes and zlib
+fell from 80,315 to 80,251. No repeatable native win.
+
+With other builds stopped, 11 compile pairs gave 579.84 → 602.81 ms
+for SQLite (paired ratio 1.057) and 292.65 → 289.31 ms for Zstandard
+(1.003). Earlier seven- and nine-pair runs under varying load gave
+1.016 and 0.990 for SQLite, 0.995 and 0.943 for Zstandard. Trained
+SQLite took 653.18 → 657.06 ms (1.010, seven pairs). The 14-module
+codec batch took 107.1 → 132.7 ms versus 1,472 ms for Clang on
+scalar bitcode in a single series. Keep the default. The first
+question for a broader transformation is how many executed instructions
+it could remove in the interpreter. Unselected multi-block loop blocks
+in sqlite3VdbeExec alone still executed 23,224,253 instructions.
+
+Reproduce with the R119 commands, saving 477be0c as the previous
+compiler. Use demand.py with `--hot`, codec.py with `--joint hot`,
+and `--joint=hot-ranges` for loop_coverage.py. For the ablation
+replace `--joint=hot` with `--joint=hot-spills`. For trained SQLite
+substitute [R69 profile bitcode](#r69-profile-guided-block-layout)
+for all three builds and run the SQLite part of cfg_runtime.py.
+The training and timed databases differ. Repeated builds matched
+the timed SQLite and Zstandard objects byte for byte.
+
+On LLVM 18 and 23, the 96 pressure loops matched Clang for all
+3,072 inputs. Range reporting preserved the object. The same loops
+behind a cold branch produced zero trials, zero chains and default
+object bytes. Substituting the older chain pass failed the activity
+check.
