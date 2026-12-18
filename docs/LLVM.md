@@ -2533,6 +2533,16 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Compare groups of functions
+
+The [R122 call graph experiment](../benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps)
+takes the R121 directory after `--cross`. It groups functions by call
+frequency, links Fiat and Clang copies together, and verifies that
+symbol addresses stay fixed when a group changes compiler. Use
+`--traffic` to repeat with functions ranked by executed register
+copies and pushes and pops. This changes whole functions. It cannot
+isolate the cost of an individual instruction.
+
 ## Compare executed interpreter regions
 
 The [R121 oracle](../benchmarks/meaning/README.md#r121-executed-interpreter-regions)

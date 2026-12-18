@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Swap SQLite call graph groups at fixed addresses](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps) (#150). The remainder gap spans multiple groups. Test shared sources of register traffic before specializing any one group. Revisit if a held-out workload shows a concentrated runtime cost.
+
 - 2026-12-17. [Measure the remaining interpreter choices](benchmarks/meaning/README.md#r121-executed-interpreter-regions) (#150). Even hindsight closed only 4.32% of the instruction gap to Clang among the 17 modes. Skip an online selector for these choices. Reconsider if new implementations remove substantially more executed work and improve native runtime.
 
 - 2026-12-17. [Repair short intervals in place](docs/LLVM.md#repair-short-loop-intervals) (#150). Reusing interference masks avoided whole-function replay. Changed blocks covered under 1% of SQLite execution, even with a training profile. Keep the default until a broader pass shows a repeatable native gain.

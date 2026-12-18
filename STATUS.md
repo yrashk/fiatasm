@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R122 SQLite group swaps](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps)
+(#150) compares all 1,479 remaining functions in eight groups. The
+largest instruction excess was in a group containing index lookup
+and integer record comparison. The timings showed no single dominant
+group. This is an offline diagnostic.
+
 [R121 executed interpreter regions](benchmarks/meaning/README.md#r121-executed-interpreter-regions)
 (#150) compares 17 Fiat modes on SQLite. Picking the cheapest one
 for every dispatch visit could remove 1.17% of interpreter instructions

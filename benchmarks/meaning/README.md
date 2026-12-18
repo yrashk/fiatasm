@@ -8206,3 +8206,138 @@ PC histogram. The automated build reproduced all 18 executables byte
 for byte. The fixture exercises both dispatch styles, checks the legacy
 R72 output, and rejects reordered events with identical totals. Letting
 Clang participate in the per-visit minimum failed the fixture.
+
+## R122 SQLite call graph swaps
+
+Where does the runtime gap outside `sqlite3VdbeExec` come from?
+[sqlite_groups.py](sqlite_groups.py) uses the R121 untrained SQLite
+3.46.1 bitcode. The interpreter, global data and driver stay fixed.
+No production compiler path reads a profile or runs this tool.
+
+### Partition and controls
+
+Collect Callgrind instruction counts for one database with the Fiat
+interpreter. Use the R121 split before any group extraction. Weight
+each remaining function by its own Fiat instructions, excluding callees.
+For each unordered pair, count dynamic calls in either direction.
+Break ties by the number of direct call sites in the IR, then by name.
+Ignore edges to the interpreter, to external functions and to self.
+
+Merge the strongest edges first, limiting component weight to the
+larger of the heaviest function and one eighth of total work. Pack
+components in decreasing weight order into the lightest group. This
+last step can exceed the merge limit. Groups can contain unrelated
+functions. All 1,479 definitions participate, including cold functions.
+The grouping uses no Clang timings.
+
+Extract each group with llvm-extract and compile it with both Fiat
+and Clang 23 -O2 with the LLVM middle end disabled. Give the two
+sets of definitions distinct names. Link both copies into every
+executable. Select each public binding with LLD's `--defsym`. Within
+a group, references to its own definitions follow the renamed copy.
+Check every binding and the remaining text symbol addresses against
+the control. Reverse the two object positions in each group for a
+second layout. Each layout has two controls and 16 single-group swaps.
+
+Run on CPU 2 of a shared Xeon Platinum 8573C. Each process runs five
+databases. Check the SQL output on every invocation. Shuffle all
+36 labels together, then run the reverse order. The first measurement
+uses 24 such pairs, the repeat 16 with a new seed. Pair elapsed times
+within each round. Divide Fiat time by Clang time for the group being
+tested, holding the other groups fixed. Pool the two layouts and both
+directions (all other groups Fiat or all Clang). The ratios share
+controls and cannot be added. Extraction changes linkage and both
+bodies occupy space, so compare within a layout. R121's split-program
+ratios have a different baseline.
+
+| Group | Example functions | Definitions | Excess instructions | First | Repeat |
+|---|---|---:|---:|---:|---:|
+| 0 | sqlite3_str_vappendf, sqlite3VdbeSorterWrite | 211 | 2,120,591 | 1.030 | 1.004 |
+| 1 | sqlite3BtreeTableMoveto, sqlite3GetVarint | 47 | 2,168,548 | 1.012 | 1.016 |
+| 2 | checkTreePage, btreeParseCellPtr, getCellInfo | 44 | 2,478,815 | 1.027 | 1.024 |
+| 3 | sqlite3VdbeRecordCompareWithSkip, vdbeSorterCompareText | 12 | 2,297,131 | 1.025 | 1.008 |
+| 4 | sqlite3BtreeInsert, freeSpace, balance | 79 | 1,543,232 | 1.023 | 1.018 |
+| 5 | vdbeSorterCompareInt, vdbeSorterSort | 201 | 2,104,440 | 1.010 | 1.009 |
+| 6 | sumStep, substrFunc, sqlite3VdbeMemSetStr | 829 | 1,818,776 | 1.029 | 1.017 |
+| 7 | sqlite3BtreeIndexMoveto, vdbeRecordCompareInt | 56 | 3,082,320 | 1.021 | 1.032 |
+| Entire remainder | | 1,479 | 17,613,853 | 1.167 | 1.156 |
+
+Every single group's middle half included parity on both runs. Group
+7 had the largest instruction excess. No group reliably dominated
+native time. Both runs produced identical partitions, instruction
+counts and 36 byte-identical executables.
+
+### A cross-group test
+
+The excess counts come from the two R121 calibration binaries with
+the same Fiat interpreter. In the remainder, Fiat executed 52,888,872
+instructions and Clang 35,275,019. The R77 classifier found 6,051,265
+extra 64-bit register copies, 3,053,267 extra LEAs and 2,543,812 extra
+direct stack accesses. Counting push and pop separately found a
+further 2,625,271 instructions of those two kinds above Clang.
+
+Rank functions by excess 64-bit register copies plus push/pop count.
+The smallest prefix covering half the net difference contains ten
+functions (4,433,819 of 8,676,536). In decreasing order they are
+vdbeRecordCompareInt, getCellInfo, sqlite3GetVarint, vdbeSorterCompareInt,
+btreeParseCellPtr, sqlite3BtreeTableMoveto, vdbeCompareMemString,
+vdbeSorterCompareText, sqlite3_str_vappendf and sqlite3BtreeIndexMoveto.
+
+Rebuild with just this group and its complement, using 32 pairs of
+orders per run. With two groups, swapping either side from opposite
+backgrounds produces the same choice of bodies twice. Time each label
+separately. Treat this as an exploratory test on the same workload.
+
+| Group changed | First | Repeat | Repeat middle half |
+|---|---:|---:|---:|
+| Ten functions | 1.050 | 1.045 | 1.014–1.085 |
+| Other 1,469 functions | 1.100 | 1.106 | 1.071–1.142 |
+| Entire remainder | 1.151 | 1.160 | 1.119–1.196 |
+
+The ten functions show a repeatable effect. Replacing whole bodies
+also changes their branches, addressing and instruction scheduling.
+The table cannot attribute that effect to register traffic alone.
+
+Two examples suggest a testable next step. In the calibration trace,
+getCellInfo saved four registers on each of 53,783 entries, even
+though 21,278 took the early exit. Clang tested the condition before
+saving any. sqlite3GetVarint saved three registers on 62,845 entries.
+Its push/pop excess was 377,070. The two functions and
+vdbeRecordCompareInt together account for 1,135,408 excess pushes
+and pops. All three had zero difference in direct stack accesses as
+classified by R77. Test whether preserving incoming ABI registers
+and deferring callee saves until the first clobber can recover some
+of this cost. Measure the effect across the whole workload.
+
+### Reproduction
+
+Use the R121 directory after `--cross`, with GNU binutils, matching
+LLVM tools, LLD, Valgrind and Python Capstone. To prepare just the
+binaries from scratch without tracing the interpreter, run the
+following from the repository root with the R121 input paths.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+PYTHONPATH=benchmarks/meaning python3 - "$SQLITE_BC" "$SQLITE_SRC" <<'PY'
+import sys
+from pathlib import Path
+from sqlite_oracle import build, cross
+base = Path("build/r121")
+build(base, Path(sys.argv[1]), Path(sys.argv[2]))
+cross(base, 1)
+PY
+python3 benchmarks/meaning/sqlite_groups_check.py
+taskset -c 2 python3 benchmarks/meaning/sqlite_groups.py build/r122 \
+  --base build/r121 --traffic
+taskset -c 2 python3 benchmarks/meaning/sqlite_groups.py build/repeat \
+  --base build/r121 --traffic --rounds 16 --seed 224
+python3 benchmarks/meaning/sqlite_groups.py build/r122 --report --traffic
+```
+
+`groups.tsv` lists group, function and calibration weight.
+`counts.tsv` gives executed counts and Fiat minus Clang differences.
+`times.tsv` and `cohort/times.tsv` contain round, label and nanoseconds.
+In `fc-f2`, `fc` is the object order and `f2` changes group 2 to Clang
+on a Fiat background. The four columns before `pooled` are the two
+backgrounds (Fiat, Clang) in each layout (fc, cf). The final two
+columns are the pooled quartiles.
