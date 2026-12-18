@@ -102,6 +102,10 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R125 paired iterations](benchmarks/meaning/README.md#r125-paired-iterations-across-placements)
+(#150) finds 16 conditional exits from x64 meanings and costs. The
+scan speedup depended on placement. Pairing stays in the benchmark.
+
 [R124 placement controls](benchmarks/meaning/README.md#r124-function-placement-controls)
 (#150) match linked function addresses across x86-64 builds. Moving
 one LZ4 function affected runtime. SQLite showed no reliable gain.

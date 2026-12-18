@@ -8551,3 +8551,122 @@ most visited PC and its count. To repeat the scheduling check, take
 the first six instructions at the reported compressor PC with objdump
 in AT&T syntax, strip addresses, replace both branch targets with a
 local label at the end and pipe the result to llvm-mca.
+
+## R125 Paired iterations across placements
+
+**Leave pairing off.** A scan took 47% less time at its natural
+address. At three of four controlled placements it saved less than
+3%. None of the codecs cleared the 5% runtime gate across placements.
+
+### What the solver found
+
+We chose a structural experiment. Duplicate a short iteration, keep
+the side exit in each copy and replace the first conditional backedge
+with a forward exit. This removes about half the taken backedges on
+long runs. The CPU still executes both condition tests per iteration.
+
+tools/llvm_backedges.py probes short and near branches in lib/x64.fi,
+reads their costs and symbolically executes their meanings. For each
+of 16 backedge conditions it finds an exit at equal or lower cost.
+Z3 ruled out equal decisions for the original and replacement over
+all assignments of the five relevant flag bits. Both forms preserve
+the flags, registers and memory. The solver discovered the branch
+mapping. We supplied the two-iteration shape and the size limit.
+
+A first-iteration side exit still leaves at the same instruction.
+Otherwise the inverted branch falls through exactly when the original
+repeats. The copy starts with that same machine state and executes the
+same accesses in order. Its backedge returns to the original header.
+Odd trip counts need no speculative read. This argument assumes the
+emitter duplicates the right bytes and repairs the edges correctly.
+We tested those steps separately. The SMT check covers the branch
+mapping alone.
+
+The x86-64 experiment accepts contiguous one- or two-block loops up
+to 32 bytes before shortening with at most one conditional side exit.
+It skips calls, relocations, tables and unresolved layout choices in
+the body. Pair before the exit's parallel copy. Our initial attempt
+after the copy missed the scan entirely. The earlier R124 placement
+hook also changed some Zstd bodies while building a padded module.
+The harness rejected it. We now assign slots after resolving local
+branches and tables, then move text symbols and relocation sites.
+Every controlled build passed both the function byte comparison
+before relocation and the linked entry address check.
+
+### Measurements
+
+LLVM 23.1.8 on a shared Xeon Platinum 8573C, pinned to one logical
+CPU. Median paired time ratios below 1 favor pairing. Each cell uses
+24 pairs in shuffled order with every second round reversed.
+
+| Workload | Natural | +0 | +16 | +32 | +48 |
+|---|---:|---:|---:|---:|---:|
+| Equal 512-word scan | 0.527 | 0.535 | 0.971 | 0.995 | 0.976 |
+| LZ4 1.10.0 | 1.132 | 1.070 | 0.958 | 1.045 | 0.975 |
+| zlib 1.3.1 | 0.993 | 1.014 | 1.014 | 1.014 | 1.014 |
+| Zstandard 1.5.7 | 1.011 | 1.026 | 1.018 | 1.008 | 0.989 |
+
+The scan's natural and +0 entries coincide. Default took 386 ns at
+the natural address and 209–212 ns at the three shifted entries.
+Paired took 203–210 ns across all five builds. A single natural
+comparison would have greatly overstated the gain. The test checks
+every length from 0 to 512 and every first mismatch plus equality.
+The left buffer ends at a protected page. Flipping the first forward
+exit back to its original condition caused a fault in this test.
+
+We linked 38 scalar bitcode modules into one module before either
+backend ran. Pairing changed 122 of 641 functions at 294 sites.
+Function bodies grew from 994,726 to 1,001,572 bytes (+0.69%).
+Every variant matched Clang's compressed streams for three input
+patterns at 14 lengths per codec and decoded them correctly. Timing
+uses 64 KiB of mostly periodic data, 256 round trips each for LZ4
+and Zstd and 12 for zlib. This measures whole codec calls on one
+input distribution. It cannot establish the speed of each inner loop.
+
+In a second comparison we ran all six orders of default, paired and
+Clang four times at natural addresses. Median paired ratios to Clang
+were 1.785 / 0.937 for scan, 1.149 / 1.255 for LZ4, 1.103 / 1.064
+for zlib and 1.687 / 1.736 for Zstd. Clang compiled identical scalar
+bitcode with LLVM optimization passes disabled. These numbers exclude
+the C frontend and link time.
+
+A repeat gave 1.122 / 1.292 for LZ4, 1.060 / 1.083 for zlib and
+1.704 / 1.718 for Zstd. The small zlib gain changed sign.
+
+Eight alternating builds of the combined module took 354.9 ms default
+and 353.7 ms paired at the median. A six-order comparison overlapped
+local checks (524 / 438 / 5,309 ms for default, paired and Clang).
+Repeating after those checks gave 349 / 344 / 4,802 ms. Pairing stayed
+within the 5% overhead budget. Its 14.0× advantage missed the 15×
+target on this linked module. Stop here. The experiment gives no
+reason to enable generic pairing or to build a larger schedule search.
+
+### Reproduction
+
+Use Linux x86-64, Python Z3 and the LLVM 23 tools on PATH. Set LZ4,
+ZLIB and z to the source roots. Use a fresh directory. R55's Zstd
+flags include intrinsics. Omit its example mains. llvm-link may warn
+about the vendor field in the Linux x86-64 triples.
+
+```bash
+make build/fiat build/llvm-object build/llvm-placement CXX=clang++ LLVM_CONFIG=llvm-config
+python3 tools/llvm_backedges.py | cmp - benchmarks/meaning/backedges.h
+d=$(mktemp -d)
+mkdir "$d/bc"
+flags=(-O2 -fno-vectorize -fno-slp-vectorize -emit-llvm -c)
+for src in "$LZ4/lib/lz4.c" "$ZLIB"/{adler32,compress,crc32,deflate,infback,inffast,inflate,inftrees,trees,uncompr,zutil}.c; do
+  clang "${flags[@]}" "$src" -o "$d/bc/$(basename "$src" .c).bc"
+done
+for src in "$z"/lib/{common,compress,decompress}/*.c; do
+  clang --target=x86_64-linux-gnu "${flags[@]}" -static -fno-pic -I"$z/lib" \
+    -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 \
+    -DXXH_NAMESPACE=ZSTD_ -DDYNAMIC_BMI2=0 -DXXH_VECTOR=0 \
+    "$src" -o "$d/bc/$(basename "$src" .c).bc"
+done
+LC_ALL=C
+llvm-link "$d"/bc/*.bc -o "$d/all.bc"
+clang "${flags[@]}" -fno-unroll-loops benchmarks/meaning/paired_scan.c -o "$d/scan.bc"
+p=benchmarks/meaning/paired_loops.py
+taskset -c 2 python3 "$p" "$d/scan" "$d/scan.bc"
+taskset -c 2 python3 "$p" "$d/out" "$d/all.bc" "$LZ4/lib" "$ZLIB" "$z/lib"
+```

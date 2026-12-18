@@ -3,6 +3,7 @@
 #include "fiat/dag.h"
 #ifdef FIAT_PLACEMENT_BENCH
 #include <cstdio>
+#include "../benchmarks/meaning/backedges.h"
 #endif
 #include <atomic>
 #include <bit>
@@ -3449,6 +3450,10 @@ struct Emitter : Native {
         regionBranch = nullptr;
       } else
         condition(b->getCondition(), id, invert);
+#ifdef FIAT_PLACEMENT_BENCH
+      if (pairEnabled && id == label.at(yes))
+        pairLatch(loopFor(bb), *bb, previousBlock);
+#endif
       edge(bb, no, no == following);
     } else if (auto *s = dyn_cast<SwitchInst>(&i)) {
       if (denseSwitch(*s))
@@ -3497,20 +3502,100 @@ struct Emitter : Native {
       home(&i, out, true);
     }
   }
+#ifdef FIAT_PLACEMENT_BENCH
+  // Apply the slots after resolving intra-function branches and tables.
+  // External references remain symbolic until link time.
+  void placeResolved() {
+    std::map<size_t, Elf64_Sym *> functions;
+    for (auto &[name, sym] : symbols)
+      if (sym.st_shndx == Text)
+        require(ELF64_ST_TYPE(sym.st_info) == STT_FUNC &&
+                    functions.emplace(sym.st_value, &sym).second,
+                "ambiguous text symbol");
+    string placed;
+    for (auto [start, sym] : functions) {
+      size_t offset;
+      require(std::scanf("%zu", &offset) == 1 && offset >= placed.size() &&
+                  offset <= 0x7fffffff && offset % 16 == 0,
+              "invalid function placement");
+      placed.resize(offset, char(0xcc));
+      placed.append(code, start, sym->st_size);
+      sym->st_value = offset;
+    }
+    for (auto &rel : rels)
+      if (rel.section == Text) {
+        auto it = functions.upper_bound(rel.offset);
+        require(it != functions.begin(), "missing relocation owner");
+        auto [start, sym] = *--it;
+        require(rel.offset - start < sym->st_size, "relocation in padding");
+        rel.offset = sym->st_value + (rel.offset - start);
+      }
+    code.swap(placed);
+  }
+
+  const bool pairEnabled = std::getenv("FIAT_PAIR") != nullptr;
+  BasicBlock *previousBlock = nullptr;
+
+  // Duplicate only a contiguous trace ending at a conditional backedge.
+  // Keep every early exit and all loads/stores in their original order.
+  void pairLatch(Loop *loop, BasicBlock &bb, BasicBlock *previous) {
+    if (!x || !loop || fixes.empty())
+      return;
+    auto *header = loop->getHeader();
+    if ((header != &bb && header != previous) ||
+        loop->getNumBlocks() != (header == &bb ? 1u : 2u))
+      return;
+    const size_t start = locations[label.at(header)], end = code.size();
+    const Fix last = fixes.back();
+    if (last.id != label.at(header) || last.pos + 4 != end ||
+        start >= end || end - start > 32 || end - start < 6 ||
+        (!sites.empty() && sites.back().pos >= start) ||
+        (!entries.empty() && entries.back().pos >= start))
+      return;
+    unsigned op = uint8_t(code[last.pos - 1]);
+    if ((op >> 4) != 8 || uint8_t(code[last.pos - 2]) != 15)
+      return;
+    for (auto *block : loop->blocks())
+#if LLVM_VERSION_MAJOR >= 23
+      if (!isa<CondBrInst, UncondBrInst>(block->getTerminator()) ||
+#else
+      if (!isa<BranchInst>(block->getTerminator()) ||
+#endif
+          llvm::any_of(*block, [](auto &i) { return isa<CallBase>(i); }))
+        return;
+    for (auto it = rels.rbegin(); it != rels.rend(); ++it)
+      if (it->section == Text) {
+        if (it->offset >= start)
+          return;
+        break;
+      }
+    size_t first = fixes.size() - 1;
+    while (first && fixes[first - 1].pos > start) {
+      const auto &edge = fixes[--first];
+      // Only one conditional side exit to a label outside the trace.
+      if (fixes.size() - first > 2 || uint8_t(code[edge.pos - 1]) == 0xe9 ||
+          (locations[edge.id] >= start && locations[edge.id] < end))
+        return;
+    }
+    const unsigned done = fresh();
+    const size_t count = fixes.size();
+    code.append(code, start, end - start);
+    for (size_t i = first; i < count; ++i) {
+      auto copy = fixes[i];
+      copy.pos += end - start;
+      fixes.push_back(copy);
+    }
+    fixes[count - 1].id = done;
+    code[last.pos - 1] = char(0x80 + forwardExit[op & 15]);
+    bind(done);
+    if (std::getenv("FIAT_PAIR_LOG"))
+      errs() << "paired " << start << " " << end - start << "\n";
+  }
+#endif
   void global(const GlobalValue &g, int align) {
     string s = symbol(&g);
     require(g.hasLocalLinkage() || g.hasExternalLinkage(),
             "unsupported linkage " + s);
-#ifdef FIAT_PLACEMENT_BENCH
-    // One module per process. The benchmark supplies offsets in emission order.
-    if (isa<Function>(g)) {
-      size_t offset;
-      require(std::scanf("%zu", &offset) == 1 && offset >= code.size() &&
-                  offset <= 0x7fffffff && offset % align == 0,
-              "invalid placement for " + s);
-      code.resize(offset, char(0xcc));
-    }
-#endif
     define(s, g.hasLocalLinkage(), isa<Function>(g), align);
   }
   void data(const Constant *c) {
@@ -6131,6 +6216,9 @@ struct Emitter : Native {
     stubs.clear();
     for (unsigned j = 0; j < order.size(); ++j) {
       auto &bb = *order[j];
+#ifdef FIAT_PLACEMENT_BENCH
+      previousBlock = j ? order[j - 1] : nullptr;
+#endif
       if (j)
         fpLanes[0] = fpLanes[1] = nullptr;
       broadcast = nullptr;
@@ -6441,6 +6529,10 @@ struct Emitter : Native {
       if (!f.isDeclaration())
         function(f);
     resolve();
+#ifdef FIAT_PLACEMENT_BENCH
+    if (!std::getenv("FIAT_NATURAL"))
+      placeResolved();
+#endif
   }
 };
 int main(int argc, char **argv) try {

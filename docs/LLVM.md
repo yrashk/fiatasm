@@ -2533,6 +2533,15 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Pair short loop iterations
+
+[R125](../benchmarks/meaning/README.md#r125-paired-iterations-across-placements)
+adds an experiment to `build/llvm-placement` only. Set `FIAT_PAIR=1`
+to duplicate eligible iterations and `FIAT_PAIR_LOG=1` to list their
+offsets and sizes before shortening. Set `FIAT_NATURAL=1` to skip
+the placement manifest. The benchmark checks branch inverses offline
+and compares the emitted programs with Clang.
+
 ## Compare function placement
 
 The [R124 experiment](../benchmarks/meaning/README.md#r124-function-placement-controls)
