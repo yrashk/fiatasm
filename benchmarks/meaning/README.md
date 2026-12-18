@@ -8081,3 +8081,128 @@ On LLVM 18 and 23, the 96 pressure loops matched Clang for all
 behind a cold branch produced zero trials, zero chains and default
 object bytes. Substituting the older chain pass failed the activity
 check.
+
+## R121 Executed interpreter regions
+
+How much can existing Fiat choices save if selection knows which
+SQLite opcode runs next? Freeze the 17 Fiat modes in
+[sqlite_oracle.py](sqlite_oracle.py) before tracing. Several modes
+emit identical objects. Include default in every minimum. Keep Clang
+outside the search.
+
+Use optimized SQLite 3.46.1 bitcode from the untrained R120 run.
+Normalize internal calling conventions as in R68 and extract
+`sqlite3VdbeExec`. Link each body with the same Fiat remainder and
+driver. Clang 23 compiles the same IR with its middle-end passes
+disabled. This split changes calling conventions and code placement.
+Compare split builds to each other.
+
+Trace a fresh database. Count instructions inside the interpreter
+from just after a dispatch jump through the next dispatch jump.
+Stop charging the last opcode at the next function entry. This
+includes shared tails and excludes callees. It assumes this driver's
+single thread and no recursive interpreter invocation. All 18 builds
+returned the same SQL output and selected the same 330,299 opcodes
+in order. We saw 82 distinct opcodes and 253 previous/current pairs.
+The previous opcode is the last observed one, even across calls.
+
+| Choice | Interpreter instructions | Saved vs. default |
+|---|---:|---:|
+| Default | 25,255,014 | 0 |
+| Best whole function (`--cfg-regions`) | 25,039,562 | 215,452 |
+| One mode per opcode | 24,960,025 | 294,989 |
+| One per previous/current pair | 24,960,023 | 294,991 |
+| Cheapest mode per individual visit | 24,960,018 | 294,996 |
+| Clang body | 18,425,464 | 6,829,550 |
+
+Only the whole functions are runnable. For the three hypothetical
+rows keep the 405,818 default instructions outside dispatch, sum costs
+within each group, then choose its cheapest Fiat mode. Assume free
+transitions between incompatible register assignments and layouts.
+Even perfect hindsight saves only 1.17% of default execution inside
+the interpreter, or 4.32% of its instruction gap to Clang. This
+limits what selecting among these measured alternatives can achieve.
+New transformations could do better.
+
+| Opcode | Visits | Default | Best Fiat | Clang |
+|---|---:|---:|---:|---:|
+| Column (94) | 43,445 | 8,594,603 | 8,461,773 | 5,660,864 |
+| MakeRecord (97) | 13,058 | 3,210,764 | 3,136,448 | 2,357,701 |
+| AggStep1 (163) | 34,587 | 1,697,472 | 1,697,472 | 1,239,651 |
+| Next (39) | 26,496 | 1,457,180 | 1,430,694 | 1,059,750 |
+
+Column accounts for 2,800,909 excess instructions even with its best
+Fiat body. The R77 classifier gives these counts for its dispatch
+intervals, including shared code.
+
+| Column metric | Default | CFG regions | Clang |
+|---|---:|---:|---:|
+| Direct stack accesses | 2,877,847 | 2,877,847 | 941,523 |
+| LEA | 789,249 | 789,249 | 166,186 |
+| 64-bit register copies | 594,446 | 448,147 | 243,909 |
+
+Direct stack accesses include non-spill data. Instruction counts alone
+cannot say how many cycles a change will save.
+
+### Native runtime
+
+On a shared Xeon Platinum 8573C, run ten databases per process.
+Check every output. The three-way comparison runs all six orders per
+cycle. The first 72 pairs were unpinned. Two more runs pinned to CPU 2
+used 120 and 72 pairs. CFG regions/default median ratios were 0.993,
+0.994 and 0.976. The middle half straddled parity in each run.
+Default/Clang-body ratios were 1.012, 1.026 and 1.032 with Fiat
+compiling the rest. These comparisons do not measure all-Clang SQLite.
+
+For the four-way comparison, rebuild the remainder once with Clang.
+Keep the driver fixed. Run all 24 orders four times on CPU 2. The
+first run overlapped other work on the VM. Repeat after tracing ends.
+Each cell gives a paired elapsed-time ratio. The denominator changes
+only the indicated part, except in the last row.
+
+| Fiat / Clang | First | Repeat | Repeat middle half |
+|---|---:|---:|---:|
+| Interpreter, Fiat remainder | 1.079 | 1.015 | 0.989–1.040 |
+| Interpreter, Clang remainder | 1.122 | 1.072 | 1.042–1.098 |
+| Remainder, Fiat interpreter | 1.225 | 1.175 | 1.134–1.208 |
+| Remainder, Clang interpreter | 1.282 | 1.227 | 1.197–1.265 |
+| Both parts | 1.376 | 1.260 | 1.220–1.290 |
+
+Switching the remainder had the larger effect in both runs. These
+ratios include layout changes and interactions between the two
+parts. They cannot be added to assign percentages of the gap. The
+next useful experiment is to partition the remainder into groups of
+related functions, swap each group and retime before selecting a new
+optimization target.
+
+### Reproduction
+
+Use LLVM 23, GNU binutils, Valgrind 3.24, a static x86-64 C runtime,
+and Capstone for `--inspect`. Run from the repository root. Set
+`SQLITE_BC` to the optimized untrained bitcode and `SQLITE_SRC` to
+the directory with sqlite3.h.
+
+```sh
+make CXX=clang++ LLVM_CONFIG=llvm-config build/llvm-object
+python3 benchmarks/meaning/sqlite_oracle_check.py
+python3 benchmarks/meaning/sqlite_oracle.py build/r121 \
+  --build "$SQLITE_BC" --source "$SQLITE_SRC" --trace --inspect 94
+taskset -c 2 python3 benchmarks/meaning/sqlite_oracle.py build/r121 \
+  --cycles 12 --cross 4
+```
+
+The portable driver streams Lackey through sqlite_dispatch.cpp.
+Each trace can take several minutes. Keep the resulting files together
+with their executables. Each event row gives the opcode and executed
+instruction count. The companion .pcs file records opcode, absolute
+instruction address and visit count. The reader rejects missing events,
+inconsistent totals and any difference in opcode order.
+
+For the sweep we used a temporary local Valgrind instruction counter
+to avoid streaming all memory traffic. We cross-checked against the
+portable filter on default and Clang for opcode order and per-opcode
+counts, on CFG regions for every event, and on default for Column's
+PC histogram. The automated build reproduced all 18 executables byte
+for byte. The fixture exercises both dispatch styles, checks the legacy
+R72 output, and rejects reordered events with identical totals. Letting
+Clang participate in the per-visit minimum failed the fixture.

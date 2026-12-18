@@ -2533,6 +2533,17 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Compare executed interpreter regions
+
+The [R121 oracle](../benchmarks/meaning/README.md#r121-executed-interpreter-regions)
+builds SQLite with 17 Fiat configurations and one Clang control.
+It checks dispatch order, reports the cheapest measured implementation
+of each opcode and times the best whole function by instruction count.
+Use `--inspect 94` for Column's instruction mix and `--cross 4` to
+vary the compiler for the rest of SQLite independently. The per-opcode
+minima ignore register transfers across boundaries. Only whole
+functions are linked and timed.
+
 ## Repair short loop intervals
 
 R120 (#150) adds three x86-64 options to `build/llvm-object`.

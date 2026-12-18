@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R121 executed interpreter regions](benchmarks/meaning/README.md#r121-executed-interpreter-regions)
+(#150) compares 17 Fiat modes on SQLite. Picking the cheapest one
+for every dispatch visit could remove 1.17% of interpreter instructions
+with free transitions. This offline experiment leaves emission unchanged.
+
 [R120 incremental allocation](docs/LLVM.md#repair-short-loop-intervals)
 (#150) adds x86-64 `--joint=hot` and a spill-only control.
 [SQLite traces](benchmarks/meaning/README.md#r120-incremental-loop-allocation)
