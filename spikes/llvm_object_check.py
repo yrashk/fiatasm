@@ -3683,6 +3683,75 @@ def aggregate_check(cc, runner, root):
         sp.check_call([*runner, root / "abi"], timeout=30)
 
 
+def loop_plan_check(cc, runner, header, root):
+    # Two carried values and potentially aliasing pointers. Check both
+    # the return value and all externally visible writes against Clang.
+    rng = random.Random(117)
+    ir = [header]
+    driver = ['typedef unsigned long U;', '#include "linux.h"']
+    calls = []
+    for j in range(64):
+        ops = [rng.choice(("add", "sub", "mul", "xor", "or")) for _ in range(6)]
+        ir.append(f"""
+define i64 @lp{j}(i64 %x, i64 %y, ptr %p, ptr %q, i64 %n) {{
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %a = phi i64 [%x, %entry], [%u, %loop]
+  %b = phi i64 [%y, %entry], [%v, %loop]
+  %old = load i64, ptr %p
+  %t = {ops[0]} i64 %a, %i
+  %r = {ops[1]} i64 %b, %old
+  %z = lshr i64 %r, {1 + j % 63}
+  %mix = {ops[2]} i64 %t, %z
+  store i64 %mix, ptr %q
+  %new = load i64, ptr %p
+  %s = {ops[3]} i64 %new, %a
+  %u = {ops[4]} i64 %mix, %b
+  %v = {ops[5]} i64 %s, %u
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %n
+  br i1 %more, label %loop, label %exit
+exit:
+  %result = xor i64 %u, %v
+  ret i64 %result
+}}
+""")
+        for prefix in ("lp", "ref"):
+            driver.append(f"extern U {prefix}{j}(U,U,U*,U*,U);")
+        calls.append(f"""
+    a[0] = b[0] = x;
+    a[1] = b[1] = y;
+    if (lp{j}(x,y,a,a+k,n) != ref{j}(x,y,b,b+k,n) ||
+        a[0] != b[0] || a[1] != b[1]) return {j+1};""")
+    driver.append("""int main(void) {
+  for (U i = 0; i < 64; ++i) {
+    U x = random64(), y = random64(), k = i % 2, n = 1 + i / 2, a[2], b[2];""")
+    driver.extend(calls)
+    driver.append("  } return 0; }")
+    text = "".join(ir)
+    sp.run(["llvm-as", "-o", root/"lp.bc"], input=text, text=True, check=True)
+    cmd = ["build/llvm-object", "--joint=loops", "tools/llvm_covers.json",
+           root/"lp.bc", root/"lp.o"]
+    log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    for key in ("loop plans", "loop orders", "joint ties"):
+        assert re.search(r"[1-9]\d* " + key, log), log
+    obj = (root/"lp.o").read_bytes()
+    cmd[1] = "--joint=loop-ranges"
+    ranges = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+    assert (root/"lp.o").read_bytes() == obj
+    assert re.search(r"^BLOCK lp\d+ \d+ \d+ 1 1$", ranges, re.M)
+    sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root/"lp-ref.o"],
+           input=text.replace("@lp", "@ref"), text=True, check=True)
+    sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"lp-main.o"],
+           input="\n".join(driver), text=True, check=True)
+    sp.check_call(["ld.lld", "-static", "--no-relax", root/"lp-main.o", root/"lp-ref.o",
+                   root/"lp.o", "-o", root/"lp"])
+    sp.check_call([*runner, root/"lp"], timeout=30)
+    print("4096 joint loop checks matched Clang")
+
+
 def check(cpu, root):
     triple = cpu + "-unknown-linux-gnu"
     cc = ["clang", "--target=" + triple, "-ffreestanding", "-fno-stack-protector", "-fno-pic"]
@@ -3845,6 +3914,7 @@ def check(cpu, root):
     sp.check_call([*runner, root / "test"], timeout=30)
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
+        loop_plan_check(cc, runner, header, root)
         sysv_check(cc, runner, header, root)
         carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
@@ -3866,13 +3936,16 @@ def check(cpu, root):
     memory_check(cc, runner, header, root)
     floating_check(cc, runner, header, root)
     mask_check(cpu, cc, runner, root, header)
-    for mode in ("forms", "ties", "both", "learned", "chains"):
+    for mode in ("forms", "ties", "both", "learned", "chains", "loops"):
         joint = ["build/llvm-object", "--joint=" + mode, *cmd[1:]]
         log = sp.check_output(joint, env=env, stderr=sp.STDOUT, text=True)
         if cpu != "x86_64":
             assert obj.read_bytes() == first
             continue
-        if mode not in ("ties", "chains"):
+        if mode == "loops":
+            for key in ("whole loops", "loop plans", "loop homes", "loop orders", "joint forms"):
+                assert re.search(r"[1-9]\d* " + key, log), log
+        elif mode not in ("ties", "chains"):
             assert re.search(r"[1-9]\d* joint forms", log), log
         if mode not in ("forms", "chains"):
             assert re.search(r"[1-9]\d* joint ties", log), log

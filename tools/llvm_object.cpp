@@ -830,16 +830,24 @@ struct Emitter : Native {
 
   // Offline variants vary the instruction and allocation independently.
   // The learned mode chooses both before constructing live intervals.
-  enum Joint { Default, Forms, Ties, Both, Learned, Chains };
+  enum Joint { Default, Forms, Ties, Both, Learned, Chains, Whole };
   Joint joint = Default;
+  raw_ostream *loopReport = nullptr;
   bool chainMode() const { return x && joint == Chains; }
   DenseMap<V, unsigned> jointOps;
   unsigned jointRegions = 0, jointForms = 0, jointTies = 0;
 
+#include "llvm_loop_plan.h"
   void planJoint(Function &f) {
     if (!x || joint == Default || joint == Chains)
       return;
     jointOps.clear();
+    if (joint == Whole) {
+      loopColors.clear();
+      for (auto *loop : loops.info.getLoopsInPreorder())
+        planLoop(*loop);
+      return;
+    }
     SmallVector<Instruction *, 16> group;
     auto flush = [&] {
       if (group.size() >= 2) {
@@ -881,6 +889,9 @@ struct Emitter : Native {
   bool jointTie(const Instruction &i) const {
     if (jointOps.empty() || !(jointOps.lookup(&i) & Ties))
       return false;
+    return canJointTie(i);
+  }
+  bool canJointTie(const Instruction &i) const {
     if (auto *n = dyn_cast<ConstantInt>(i.getOperand(1))) {
       uint64_t mask = i.getOpcode() == Instruction::Shl ? shlTies
                       : i.getOpcode() == Instruction::LShr ? lshrTies : 0;
@@ -4108,6 +4119,13 @@ struct Emitter : Native {
       }
       if (available & ~preserved)
         available &= ~preserved;
+      if (joint == Whole && !loopColors.empty()) {
+        auto it = loopColors.find(iv.val);
+        if (it != loopColors.end() && (available & (1u << it->second))) {
+          available = 1u << it->second;
+          ++loopHomes;
+        }
+      }
       unsigned reg = std::countr_zero(available);
       for (auto seg : iv.live)
         for (int k = seg.start; k <= seg.end; k++)
@@ -5862,6 +5880,8 @@ struct Emitter : Native {
       }
     }
     global(f, 16);
+    size_t functionStart = code.size();
+    SmallVector<unsigned, 0> blockEnds;
 #ifdef FIAT_PBQP_BENCH
     const bool traceSites = allocation_bench::traced(f);
     size_t origin = code.size();
@@ -5957,6 +5977,11 @@ struct Emitter : Native {
         } else
           instruction(i);
       }
+      if (loopReport) {
+        // A position marker, never a jump target or a folding barrier.
+        blockEnds.push_back(fresh());
+        locations[blockEnds.back()] = code.size();
+      }
       cached = nullptr;
       if (window != windows.end())
         for (auto p : window->second)
@@ -5976,6 +6001,17 @@ struct Emitter : Native {
     }
     compact(begin);
     finishLayout(begin);
+    if (loopReport)
+      for (unsigned j = 0; j < order.size(); ++j) {
+        auto *bb = order[j];
+        if (auto *l = loopFor(bb)) {
+          bool planned = llvm::any_of(*bb, [&](auto &i) { return loopColors.contains(&i); });
+          *loopReport << "BLOCK " << symbol(&f) << " "
+                      << locations[label.at(bb)] - functionStart << " "
+                      << locations[blockEnds[j]] - functionStart << " "
+                      << l->getNumBlocks() << " " << unsigned(planned) << "\n";
+        }
+      }
 #ifdef FIAT_PBQP_BENCH
     for (auto [label, name] : sites)
       errs() << "site " << f.getName() << " " << locations[label] - origin << " " << name << "\n";
@@ -6198,10 +6234,13 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  bool loopRanges = argc > 1 && StringRef(argv[1]) == "--joint=loop-ranges";
   Emitter::Joint joint = Emitter::Default;
   if (argc > 1) {
     StringRef option(argv[1]);
-    if (option == "--joint=forms")
+    if (option == "--joint=loops" || loopRanges)
+      joint = Emitter::Whole;
+    else if (option == "--joint=forms")
       joint = Emitter::Forms;
     else if (option == "--joint=ties")
       joint = Emitter::Ties;
@@ -6219,7 +6258,7 @@ int main(int argc, char **argv) try {
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned|chains] "
+          "--joint=forms|ties|both|learned|chains|loops|loop-ranges] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -6271,6 +6310,7 @@ int main(int argc, char **argv) try {
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
+    e.loopReport = loopRanges && e.x ? &log : nullptr;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
@@ -6371,6 +6411,8 @@ int main(int argc, char **argv) try {
         << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
+        << e.loopTrials << " whole loops, " << e.loopWins << " loop plans, "
+        << e.loopOrders << " loop orders, " << e.loopHomes << " loop homes, "
         << e.jointForms << " joint forms, " << e.jointTies << " joint ties\n";
     return {std::move(static_cast<Object &>(e)), std::move(report)};
   };

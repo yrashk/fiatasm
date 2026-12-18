@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R117 whole-loop planning](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together)
+(#150) is available with `--joint=loops` for bounded x86-64
+single-block loops. [Native measurements](benchmarks/meaning/README.md#r117-whole-loop-plans)
+found that selected blocks accounted for 0.388% of SQLite instructions.
+
 [R116 dependency paths](docs/LLVM.md#compare-dependency-paths-after-allocation)
 (#150) adds `--timed-values` on x86-64. It reconstructs private
 reloads from surviving register expressions. The

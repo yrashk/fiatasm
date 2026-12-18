@@ -7744,3 +7744,93 @@ The local random differential test repeated R115 with tracking
 explicitly enabled (1,029 slot reuses), then enabled R116 (1,030
 reuses and 43 reconstructions). Both matched all 32,768 observations.
 Disabling reconstruction caused the physical test to fail.
+
+## R117 Whole-loop plans
+
+Can joint planning before allocation recover opportunities lost in
+R116? We froze the [six alternatives](../../docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together)
+before measuring any application. Each scores a complete scalar
+single-block loop on x86-64. Fiat meanings supply operand legality
+and Fiat costs supply latency and work. Dispatch width, the 32-node
+limit and the greedy orderings are engineering choices. Neither
+training nor profile feedback enters the compiler.
+
+| Application | Eligible | Accepted | Reordered | Preferred homes | Extra ties | Alternative forms |
+|---|---:|---:|---:|---:|---:|---:|
+| SQLite | 509 | 190 | 117 | 774 | 83 | 5 |
+| Zstandard | 413 | 334 | 298 | 1,034 | 95 | 17 |
+
+The last column counts the emitter's explicit alternative forms.
+An accepted estimate need not change the final code. Existing
+affinities and interference take precedence over local assignments.
+
+### Native trials
+
+Same Xeon Platinum 8573C and R115 balanced protocol. We used the
+R116 default as control and Clang 23 -O2 as reference. Each column
+reports paired median time ratios for two runs, in order. SQLite
+and Zstandard used the same optimized bitcode for all three builds.
+LZ4 and zlib used scalar bitcode against regular Clang source builds.
+
+| Application | R117 / default | R117 / Clang | Default / Clang | Text bytes, default to R117 |
+|---|---:|---:|---:|---:|
+| SQLite | 1.0182, 1.0307 | 1.3648, 1.2675 | 1.3192, 1.2466 | 1,302,333 to 1,302,621 |
+| Zstandard | 0.9928, 0.9668 | 1.0167, 0.9696 | 0.9834, 0.9968 | 838,858 to 838,857 |
+| LZ4 | 0.9905, 1.0543 | 1.0753, 1.0959 | 1.0456, 1.0309 | 82,670 to 82,510 |
+| zlib | 0.9673, 0.9951 | 1.1242, 1.0959 | 1.1529, 1.1012 | 80,315 to 80,165 |
+
+SQLite won 33 and 29 of 72 pairs against default. Zstandard won
+38 and 45. The host was shared, with concurrent test builds during
+some runs. Keep the pass opt-in. SQLite slowed twice and a repeatable
+speedup across applications remains unproven.
+
+The last seven paired builds took 723.64 and 716.77 ms for SQLite,
+360.47 and 340.34 ms for Zstandard (default and R117 wall medians
+from bitcode to object). Across three sets of 7, 9 and 7 pairs,
+median paired ratios were 0.913, 0.993 and 1.008 for SQLite and
+0.932, 0.943 and 0.910 for Zstandard. The second 14-module codec
+batch took 104.4 and 108.4 ms against 1,628 ms for Clang on scalar
+bitcode. Repeated builds and range reporting reproduced the timed
+SQLite object byte for byte.
+
+### What ran
+
+One SQLite database under Callgrind executed 84,802,929 instructions
+with default code, 84,783,276 with R117 and 60,425,223 with Clang.
+R117 removed 19,653 instructions (0.023%). We matched instruction
+positions to the emitted ranges of the innermost natural loops.
+
+| R117 block group | Static blocks | Executed blocks | Instructions | Share of process |
+|---|---:|---:|---:|---:|
+| Selected single-block loops | 190 | 20 | 329,070 | 0.388% |
+| Other single-block loops | 523 | 68 | 543,266 | 0.641% |
+| Multi-block loops | 16,674 | 2,944 | 37,182,087 | 43.855% |
+
+The multi-block count includes 23,510,670 instructions in
+`sqlite3VdbeExec`. These are instruction shares, not cycle shares.
+They point to a coverage limit. The next experiment should measure
+how many of those instructions fall in short paths through joins
+and side exits before expanding the number of schedules per region.
+
+### Reproduction
+
+Follow R113 with 1a813eb saved as build/llvm-r116. For demand.py
+replace the baseline option with `--joint-loops`. For codec.py use
+`--previous build/llvm-r116 --joint loops`. Keep the balanced
+cfg_runtime.py command. To check coverage on the linked SQLite build
+run the following commands from the repository root.
+
+```sh
+build/llvm-object --joint=loop-ranges tools/llvm_covers.json "$BC/x86_64.bc" \
+  "$OUT/ranges.o" 2>"$OUT/ranges.log"
+cmp "$OUT/ranges.o" "$OUT/control-x86_64-sqlite/1-0.o"
+valgrind --tool=callgrind --dump-instr=yes --compress-pos=no \
+  --compress-strings=no --collect-jumps=yes --callgrind-out-file="$OUT/1.call" \
+  "$OUT/1sqlite" 1
+python3 benchmarks/meaning/loop_coverage.py "$OUT/1sqlite" "$OUT/1.call" "$OUT/ranges.log"
+```
+
+The object suite compares 64 generated loops with Clang over 64
+inputs each, including aliased and distinct pointers, two interacting
+carried values and a store between reads. Both return values and
+memory must agree. Disabling the planner tripped the activity check.

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-17. [Plan complete single-block loops](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together) (#150). Keep the six-plan search opt-in. SQLite slowed in both native trials. Only 20 selected loops executed. Measure coverage of multi-block regions before expanding the search budget.
+
 - 2026-12-17. [Compare paths from the same physical origin](docs/LLVM.md#compare-dependency-paths-after-allocation) (#150). Keep the experiment opt-in. Few reloads could be rebuilt. LZ4 emitted identical code to R115 and a fixed-layout comparison gave mixed results. Revisit if a wider region exposes more competing paths.
 
 - 2026-12-17. [Reuse physical values within blocks](docs/LLVM.md#reuse-physical-values-within-blocks) (#150). Keep the pass opt-in. Two runs favored SQLite and penalized LZ4. Isolating rewrite families in a differently linked driver did not reproduce the same ranking. Reconsider the default after testing matched layouts and dependency lengths across workloads.

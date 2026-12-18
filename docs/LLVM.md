@@ -2533,6 +2533,46 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Plan instruction forms, registers and loop order together
+
+`build/llvm-object --joint=loops` enables R117 (#150) on x86-64.
+The [native trials](../benchmarks/meaning/README.md#r117-whole-loop-plans)
+found little overlap between the selected loops and executed SQLite code.
+
+After the ordinary window scheduler and before interval construction,
+the emitter examines natural loops whose header is also the only block
+and latch. It accepts up to 32 instructions including phis and excluding
+the conditional branch. Scalar integer operations, simple memory
+accesses, address arithmetic, comparisons and casts need a timing model.
+A call, volatile access or unsupported instruction excludes the loop.
+The search uses loop structure as a proxy for frequency. It consumes
+no application profile.
+
+The planner compares the current order, a longest-path-first order and
+an order that prefers freeing registers. Each runs with and without
+extra operand ties. All six plans keep SSA dependencies, memory order
+and a final latch compare in place. Generated Fiat tables supply legal
+source ties, instruction costs and the work of a copy. A dying input
+can donate its register to a destructive operation. For example, an
+add can overwrite either input instead of using an indexed LEA.
+
+Each trial assigns local register numbers, prefers matching a backedge
+to its phi, and estimates completion over two trips with four-wide
+dispatch. Plans rank by completion plus a peak spill penalty, then
+estimated work and peak register demand. Equal scores keep the earlier
+plan. The model omits live-ins from outside the block and some costs
+of folding and spills. The global allocator checks local preferences
+against interference, fixed registers, ABI constraints and existing
+affinities. A different final assignment can change the emitted form.
+
+`whole loops` counts trials of complete loop bodies, `loop plans`
+counts accepted alternatives, `loop orders` counts reordered bodies,
+and `loop homes` counts legal preferred registers selected. Use
+`--joint=loop-ranges` on a single module for the same code with extra
+stderr records. Each `BLOCK` record gives a symbol, half-open byte
+offsets after branch relaxation, innermost loop block count and a
+selection bit. Deferred edge stubs lie outside the block ranges.
+
 ## Compare dependency paths after allocation
 
 On x86-64, `build/llvm-object --timed-values` enables R115 value
