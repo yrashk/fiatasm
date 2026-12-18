@@ -478,6 +478,19 @@ void splitCopies(Function &f) {
         return lanes[i][j] = b.CreateSelect(b.CreateICmpSLT(arg, ConstantInt::get(elem, 0)),
                                             b.CreateNeg(arg), arg);
       }
+      if ((id == Intrinsic::sadd_sat || id == Intrinsic::ssub_sat || id == Intrinsic::uadd_sat) &&
+          (size == 8 || size == 16)) {
+        bool sign = id != Intrinsic::uadd_sat;
+        auto *left = b.CreateIntCast(input(0), b.getInt32Ty(), sign);
+        auto *right = b.CreateIntCast(input(1), b.getInt32Ty(), sign);
+        auto *val = id == Intrinsic::ssub_sat ? b.CreateSub(left, right) : b.CreateAdd(left, right);
+        int low = sign ? -(1 << (size - 1)) : 0;
+        auto *lo = b.getInt32(low);
+        auto *hi = b.getInt32(low + (1 << size) - 1);
+        val = b.CreateSelect(b.CreateICmpSLT(val, lo), lo, val);
+        val = b.CreateSelect(b.CreateICmpSGT(val, hi), hi, val);
+        return lanes[i][j] = b.CreateTrunc(val, elem);
+      }
       if (id == Intrinsic::usub_sat) {
         auto *left = input(0);
         auto *right = input(1);

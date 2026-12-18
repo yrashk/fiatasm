@@ -210,7 +210,13 @@ bool packStore(StoreInst &s, bool avx) {
     op = shuffleOp(*cast<ShuffleVectorInst>(root), n);
     break;
   case Instruction::Call:
+    if (cast<CallInst>(root)->hasOperandBundles())
+      return false;
     switch (cast<CallInst>(root)->getIntrinsicID()) {
+    case Intrinsic::uadd_sat: op = Vecuqadd; break;
+    case Intrinsic::usub_sat: op = Vecuqsub; break;
+    case Intrinsic::sadd_sat: op = Vecsqadd; break;
+    case Intrinsic::ssub_sat: op = Vecsqsub; break;
     case Intrinsic::smin: op = Vecsmin; break;
     case Intrinsic::smax: op = Vecsmax; break;
     case Intrinsic::umin: op = Vecumin; break;
@@ -326,8 +332,10 @@ void emitPacked(CallInst &c, PackedPlan plan) {
       byte(0);
     };
     splat(2, read(c.getArgOperand(c.arg_size() - 1), args[0]));
-    imm(args[0], r->bias);
-    splat(3, args[0]);
+    if (r->setup) {
+      imm(args[0], r->bias);
+      splat(3, args[0]);
+    }
     code.append(reinterpret_cast<const char *>(r->data), r->size);
     transfer(pair ? 2 : 1, r->first, true);
     if (pair)

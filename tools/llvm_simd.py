@@ -13,7 +13,7 @@ from function_folds import run
 from property_check import lane_reference, parse_term
 from property_words import transfer
 
-OPS = "add sub mul and orr eor cmeq cmgt cmhi smin smax umin umax zip1 zip2 uzp1 uzp2 trn1 trn2".split()
+OPS = "add sub mul and orr eor cmeq cmgt cmhi smin smax umin umax zip1 zip2 uzp1 uzp2 trn1 trn2 uqadd uqsub sqadd sqsub".split()
 WIDTHS = (8, 16, 32, 64)
 
 

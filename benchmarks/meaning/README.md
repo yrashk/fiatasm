@@ -8892,3 +8892,103 @@ for seed in 127 1127; do
     "$LZ4/lib" "$ZLIB" "$z/lib" --regions --seed "$seed"
 done
 ```
+
+## R128 Saturating arithmetic
+
+Can a direct instruction displace a synthesized sequence through
+its meaning and cost alone? We added signed and unsigned saturating
+addition and subtraction for 8- and 16-bit SSE2 lanes. The generator
+uses the existing lane properties to build executable meanings.
+Fiat and llvm-mc supplied the instruction fixtures for llvm-mca.
+LLVM 23.1.8's Skylake model reports one cycle and one micro-op for
+all eight forms. These are scheduling estimates. NEON's sticky QC
+flag falls outside the pure two-register contract.
+
+The direct selector now has 39 SSE2 matches. In the region search,
+each direct candidate must also match the target on symbolic inputs.
+The 16-bit search admitted nine candidates. The 32-bit search still
+had eight. The allocator reserves only the registers the winner uses.
+
+| Outputs | R127 arithmetic | R128 arithmetic | XMM registers |
+|---|---:|---:|---:|
+| One 16-bit vector | 6 instructions | 1 | 3 → 2 |
+| Two 16-bit vectors | 11 instructions | 2 | 5 → 3 |
+
+The new plans also omit the constant broadcast. As a control, we
+changed the cost of the direct winner to 20 cycles and 20 micro-ops
+in memory and reranked the same trees. Both switched back to R127's
+plans. The 32-bit cases retained their synthesized sequences at
+the original costs.
+
+Z3 proved all eight new lane meanings against a widened arithmetic
+reference. Each passed 64 execution cases and detected all five
+observable mutations. We tested direct selection and scalar fallback
+with LLVM 18 and 23 on SSE2, AVX2 and NEON, including unaligned
+and overlapping buffers. The region test also matched all 1,280 cases.
+The native measurements below use x86-64 only.
+
+### Codec comparison
+
+We used R127's linked module and 256 KiB round trips on a Xeon
+Platinum 8573C. Six regions matched. The first comparison enables
+regions against R128's default scalar expansion for these operations.
+The second enables regions on both R127 and R128 to isolate the
+direct replacement. It changed three of 641 functions, shrinking
+combined body bytes from 1,178,649 to 1,178,457. All compressed
+streams matched Clang and decoded correctly. Each placement uses
+24 pairs with reversed execution order and identical function
+entry addresses between the two Fiat builds.
+
+Median ratios below divide R128 time with regions by the control
+in the first column. Lower is faster.
+
+| Control | Codec | Natural | 0 | 16 | 32 | 48 |
+|---|---|---:|---:|---:|---:|---:|
+| Default | LZ4 | 0.995 | 1.003 | 1.003 | 0.979 | 0.995 |
+| Default | zlib | 0.944 | 0.906 | 0.910 | 0.900 | 0.948 |
+| Default | Zstd | 1.021 | 0.994 | 1.002 | 0.993 | 1.012 |
+| R127 regions | LZ4 | 1.013 | 1.032 | 0.968 | 0.986 | 1.006 |
+| R127 regions | zlib | 1.010 | 0.982 | 0.985 | 0.979 | 0.973 |
+| R127 regions | Zstd | 1.026 | 0.981 | 1.014 | 1.010 | 0.975 |
+
+Repeating the first comparison on the same executables with seed
+2128 gave zlib ratios of 0.955 natural and 0.930, 0.904, 0.930 and
+0.913 at the four offsets. All controlled placements cleared 5%
+against scalar expansion twice. Natural placement fell short on
+the repeat. Keep the region transform opt-in pending a second input
+distribution. Plain two-load saturation uses the default selector.
+
+Replacing the synthesized arithmetic saved 1.5–2.7% in the controlled
+zlib medians. All four interquartile ranges included 1.0 and natural
+placement lost 1%. Most of the improvement over scalar code already
+came from R127. The experiment gives no evidence of a general speedup
+for LZ4 or Zstd.
+
+With natural placement we balanced all six execution orders of both
+Fiat builds and Clang four times. Clang compiled the same optimized
+bitcode with additional IR passes disabled. The table reports median
+paired ratios to Clang within each comparison.
+
+| Comparison | LZ4 | zlib | Zstd |
+|---|---:|---:|---:|
+| Default | 1.097 | 1.159 | 1.763 |
+| Regions in the same run | 1.096 | 1.061 | 1.751 |
+| R127 regions | 1.104 | 1.025 | 1.700 |
+| R128 regions in the same run | 1.086 | 1.026 | 1.714 |
+
+Bitcode-to-object medians for default, regions and Clang were 430,
+429 and 5,533 ms. In the second run R127, R128 and Clang took 444,
+459 and 6,578 ms. Both runs stayed within 5% compile overhead and
+below the 15× compile speed target. Other checks ran on a separate
+CPU during part of the experiment.
+
+To reproduce, save the R127 build directory with its shared library
+as `$old`. Follow R126 through llvm-link, then run these commands
+from R128.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/default" "$d/all.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --regions --seed 128
+taskset -c 2 python3 benchmarks/meaning/paired_loops.py "$d/previous" "$d/all.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --region-baseline "$old" --seed 1128
+```

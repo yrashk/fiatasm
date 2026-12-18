@@ -23,7 +23,11 @@ def compile_one(bc, obj, mode, offsets=None, packed=False):
     tool = "build/llvm-placement" if (mode and not packed) or offsets else "build/llvm-object"
     start = time.perf_counter()
     extra = (["--packed-copies"] if mode else ["--no-packed"]) if packed else []
-    if packed == "regions":
+    if isinstance(packed, Path):
+        if not mode:
+            tool = packed / Path(tool).name
+        extra = ["--simd-regions"]
+    elif packed == "regions":
         extra = ["--simd-regions"] if mode else []
     run(tool, *extra, "tools/llvm_covers.json", bc, obj, input=data.encode(), env=env)
     return 1000 * (time.perf_counter() - start)
@@ -59,7 +63,7 @@ def reference(root, bc, names, packed=False):
 def sweep(root, bc, include, pairs, seed, packed=False):
     link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS",
             *["-I" + str(path) for path in include], "benchmarks/meaning/codec.c"]
-    if packed == "regions":
+    if packed == "regions" or isinstance(packed, Path):
         link.insert(1, "-DSLIDE_WINDOW")
     if not include:
         link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DSCAN_DRIVER",
@@ -140,9 +144,13 @@ if __name__ == "__main__":
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("--seed", type=int, default=125)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--region-baseline", type=Path,
+                       help="compare --simd-regions with llvm-object and llvm-placement in this directory")
     modes.add_argument("--regions", action="store_true", help="compare SIMD regions on 256 KiB")
     modes.add_argument("--packed", action="store_true", help="compare --no-packed with --packed-copies")
     args = parser.parse_args()
+    if args.region_baseline:
+        args.packed = args.region_baseline
     if args.regions:
         args.packed = "regions"
     if args.packed and not args.include:

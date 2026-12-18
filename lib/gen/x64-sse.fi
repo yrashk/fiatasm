@@ -2206,10 +2206,114 @@ rule hsubps o0:xmm, o1:xmm => x.sse 1, 0, 3, 0x7D, o0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_psubusb_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when psubusb xmm1, xmm2
 @ensure lanes("uqsub", 8)
+@cost 1
 rule psubusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD8, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = lshr(o0, 0) & 0xff
+    b = lshr(o1, 0) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 0)
+    a = lshr(o0, 8) & 0xff
+    b = lshr(o1, 8) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 8)
+    a = lshr(o0, 16) & 0xff
+    b = lshr(o1, 16) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 16)
+    a = lshr(o0, 24) & 0xff
+    b = lshr(o1, 24) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 24)
+    a = lshr(o0, 32) & 0xff
+    b = lshr(o1, 32) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 32)
+    a = lshr(o0, 40) & 0xff
+    b = lshr(o1, 40) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 40)
+    a = lshr(o0, 48) & 0xff
+    b = lshr(o1, 48) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 48)
+    a = lshr(o0, 56) & 0xff
+    b = lshr(o1, 56) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 56)
+    a = lshr(xmmh[idx(o0)], 0) & 0xff
+    b = lshr(xmmh[idx(o1)], 0) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 0)
+    a = lshr(xmmh[idx(o0)], 8) & 0xff
+    b = lshr(xmmh[idx(o1)], 8) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 8)
+    a = lshr(xmmh[idx(o0)], 16) & 0xff
+    b = lshr(xmmh[idx(o1)], 16) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 16)
+    a = lshr(xmmh[idx(o0)], 24) & 0xff
+    b = lshr(xmmh[idx(o1)], 24) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 24)
+    a = lshr(xmmh[idx(o0)], 32) & 0xff
+    b = lshr(xmmh[idx(o1)], 32) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 32)
+    a = lshr(xmmh[idx(o0)], 40) & 0xff
+    b = lshr(xmmh[idx(o1)], 40) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 40)
+    a = lshr(xmmh[idx(o0)], 48) & 0xff
+    b = lshr(xmmh[idx(o1)], 48) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 48)
+    a = lshr(xmmh[idx(o0)], 56) & 0xff
+    b = lshr(xmmh[idx(o1)], 56) & 0xff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 56)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PSUBUSW, Intel XED SSE2)"
 @property llvm_psubusw_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2220,10 +2324,66 @@ rule psubusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD8, o0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_psubusw_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when psubusw xmm1, xmm2
 @ensure lanes("uqsub", 16)
+@cost 1
 rule psubusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xD9, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = lshr(o0, 0) & 0xffff
+    b = lshr(o1, 0) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 0)
+    a = lshr(o0, 16) & 0xffff
+    b = lshr(o1, 16) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 16)
+    a = lshr(o0, 32) & 0xffff
+    b = lshr(o1, 32) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 32)
+    a = lshr(o0, 48) & 0xffff
+    b = lshr(o1, 48) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 48)
+    a = lshr(xmmh[idx(o0)], 0) & 0xffff
+    b = lshr(xmmh[idx(o1)], 0) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 0)
+    a = lshr(xmmh[idx(o0)], 16) & 0xffff
+    b = lshr(xmmh[idx(o1)], 16) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 16)
+    a = lshr(xmmh[idx(o0)], 32) & 0xffff
+    b = lshr(xmmh[idx(o1)], 32) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 32)
+    a = lshr(xmmh[idx(o0)], 48) & 0xffff
+    b = lshr(xmmh[idx(o1)], 48) & 0xffff
+    t = a - b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 48)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PMINUB, Intel XED SSE2)"
 @property llvm_pminub_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2346,10 +2506,114 @@ end
 @ensure size == reference_size
 @ensure little == reference
 @property run_paddusb_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when paddusb xmm1, xmm2
 @ensure lanes("uqadd", 8)
+@cost 1
 rule paddusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDC, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = lshr(o0, 0) & 0xff
+    b = lshr(o1, 0) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 0)
+    a = lshr(o0, 8) & 0xff
+    b = lshr(o1, 8) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 8)
+    a = lshr(o0, 16) & 0xff
+    b = lshr(o1, 16) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 16)
+    a = lshr(o0, 24) & 0xff
+    b = lshr(o1, 24) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 24)
+    a = lshr(o0, 32) & 0xff
+    b = lshr(o1, 32) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 32)
+    a = lshr(o0, 40) & 0xff
+    b = lshr(o1, 40) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 40)
+    a = lshr(o0, 48) & 0xff
+    b = lshr(o1, 48) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 48)
+    a = lshr(o0, 56) & 0xff
+    b = lshr(o1, 56) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 56)
+    a = lshr(xmmh[idx(o0)], 0) & 0xff
+    b = lshr(xmmh[idx(o1)], 0) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 0)
+    a = lshr(xmmh[idx(o0)], 8) & 0xff
+    b = lshr(xmmh[idx(o1)], 8) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 8)
+    a = lshr(xmmh[idx(o0)], 16) & 0xff
+    b = lshr(xmmh[idx(o1)], 16) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 16)
+    a = lshr(xmmh[idx(o0)], 24) & 0xff
+    b = lshr(xmmh[idx(o1)], 24) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 24)
+    a = lshr(xmmh[idx(o0)], 32) & 0xff
+    b = lshr(xmmh[idx(o1)], 32) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 32)
+    a = lshr(xmmh[idx(o0)], 40) & 0xff
+    b = lshr(xmmh[idx(o1)], 40) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 40)
+    a = lshr(xmmh[idx(o0)], 48) & 0xff
+    b = lshr(xmmh[idx(o1)], 48) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 48)
+    a = lshr(xmmh[idx(o0)], 56) & 0xff
+    b = lshr(xmmh[idx(o1)], 56) & 0xff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 255)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 255)) & 0xff) << 56)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PADDUSW, Intel XED SSE2)"
 @property llvm_paddusw_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2360,10 +2624,66 @@ rule paddusb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDC, o0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_paddusw_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when paddusw xmm1, xmm2
 @ensure lanes("uqadd", 16)
+@cost 1
 rule paddusw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xDD, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = lshr(o0, 0) & 0xffff
+    b = lshr(o1, 0) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 0)
+    a = lshr(o0, 16) & 0xffff
+    b = lshr(o1, 16) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 16)
+    a = lshr(o0, 32) & 0xffff
+    b = lshr(o1, 32) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 32)
+    a = lshr(o0, 48) & 0xffff
+    b = lshr(o1, 48) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    lo = lo | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 48)
+    a = lshr(xmmh[idx(o0)], 0) & 0xffff
+    b = lshr(xmmh[idx(o1)], 0) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 0)
+    a = lshr(xmmh[idx(o0)], 16) & 0xffff
+    b = lshr(xmmh[idx(o1)], 16) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 16)
+    a = lshr(xmmh[idx(o0)], 32) & 0xffff
+    b = lshr(xmmh[idx(o1)], 32) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 32)
+    a = lshr(xmmh[idx(o0)], 48) & 0xffff
+    b = lshr(xmmh[idx(o1)], 48) & 0xffff
+    t = a + b
+    below = 0 - (t < 0)
+    above = 0 - (t > 65535)
+    hi = hi | ((((t & ~(below | above)) | (below & 0) | (above & 65535)) & 0xffff) << 48)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PMAXUB, Intel XED SSE2)"
 @property llvm_pmaxub_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2486,10 +2806,114 @@ end
 @ensure size == reference_size
 @ensure little == reference
 @property run_psubsb_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when psubsb xmm1, xmm2
 @ensure lanes("sqsub", 8)
+@cost 1
 rule psubsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE8, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o0, 0))
+    b = sext(8, lshr(o1, 0))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 0)
+    a = sext(8, lshr(o0, 8))
+    b = sext(8, lshr(o1, 8))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 8)
+    a = sext(8, lshr(o0, 16))
+    b = sext(8, lshr(o1, 16))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 16)
+    a = sext(8, lshr(o0, 24))
+    b = sext(8, lshr(o1, 24))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 24)
+    a = sext(8, lshr(o0, 32))
+    b = sext(8, lshr(o1, 32))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 32)
+    a = sext(8, lshr(o0, 40))
+    b = sext(8, lshr(o1, 40))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 40)
+    a = sext(8, lshr(o0, 48))
+    b = sext(8, lshr(o1, 48))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 48)
+    a = sext(8, lshr(o0, 56))
+    b = sext(8, lshr(o1, 56))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 56)
+    a = sext(8, lshr(xmmh[idx(o0)], 0))
+    b = sext(8, lshr(xmmh[idx(o1)], 0))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 0)
+    a = sext(8, lshr(xmmh[idx(o0)], 8))
+    b = sext(8, lshr(xmmh[idx(o1)], 8))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 8)
+    a = sext(8, lshr(xmmh[idx(o0)], 16))
+    b = sext(8, lshr(xmmh[idx(o1)], 16))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 16)
+    a = sext(8, lshr(xmmh[idx(o0)], 24))
+    b = sext(8, lshr(xmmh[idx(o1)], 24))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 24)
+    a = sext(8, lshr(xmmh[idx(o0)], 32))
+    b = sext(8, lshr(xmmh[idx(o1)], 32))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 32)
+    a = sext(8, lshr(xmmh[idx(o0)], 40))
+    b = sext(8, lshr(xmmh[idx(o1)], 40))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 40)
+    a = sext(8, lshr(xmmh[idx(o0)], 48))
+    b = sext(8, lshr(xmmh[idx(o1)], 48))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 48)
+    a = sext(8, lshr(xmmh[idx(o0)], 56))
+    b = sext(8, lshr(xmmh[idx(o1)], 56))
+    t = a - b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 56)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PSUBSW, Intel XED SSE2)"
 @property llvm_psubsw_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2500,10 +2924,66 @@ rule psubsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE8, o0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_psubsw_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when psubsw xmm1, xmm2
 @ensure lanes("sqsub", 16)
+@cost 1
 rule psubsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xE9, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o0, 0))
+    b = sext(16, lshr(o1, 0))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 0)
+    a = sext(16, lshr(o0, 16))
+    b = sext(16, lshr(o1, 16))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 16)
+    a = sext(16, lshr(o0, 32))
+    b = sext(16, lshr(o1, 32))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 32)
+    a = sext(16, lshr(o0, 48))
+    b = sext(16, lshr(o1, 48))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 48)
+    a = sext(16, lshr(xmmh[idx(o0)], 0))
+    b = sext(16, lshr(xmmh[idx(o1)], 0))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 0)
+    a = sext(16, lshr(xmmh[idx(o0)], 16))
+    b = sext(16, lshr(xmmh[idx(o1)], 16))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 16)
+    a = sext(16, lshr(xmmh[idx(o0)], 32))
+    b = sext(16, lshr(xmmh[idx(o1)], 32))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 32)
+    a = sext(16, lshr(xmmh[idx(o0)], 48))
+    b = sext(16, lshr(xmmh[idx(o1)], 48))
+    t = a - b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 48)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PMINSW, Intel XED SSE2)"
 @property llvm_pminsw_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2594,10 +3074,114 @@ end
 @ensure size == reference_size
 @ensure little == reference
 @property run_paddsb_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when paddsb xmm1, xmm2
 @ensure lanes("sqadd", 8)
+@cost 1
 rule paddsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEC, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = sext(8, lshr(o0, 0))
+    b = sext(8, lshr(o1, 0))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 0)
+    a = sext(8, lshr(o0, 8))
+    b = sext(8, lshr(o1, 8))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 8)
+    a = sext(8, lshr(o0, 16))
+    b = sext(8, lshr(o1, 16))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 16)
+    a = sext(8, lshr(o0, 24))
+    b = sext(8, lshr(o1, 24))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 24)
+    a = sext(8, lshr(o0, 32))
+    b = sext(8, lshr(o1, 32))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 32)
+    a = sext(8, lshr(o0, 40))
+    b = sext(8, lshr(o1, 40))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 40)
+    a = sext(8, lshr(o0, 48))
+    b = sext(8, lshr(o1, 48))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 48)
+    a = sext(8, lshr(o0, 56))
+    b = sext(8, lshr(o1, 56))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    lo = lo | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 56)
+    a = sext(8, lshr(xmmh[idx(o0)], 0))
+    b = sext(8, lshr(xmmh[idx(o1)], 0))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 0)
+    a = sext(8, lshr(xmmh[idx(o0)], 8))
+    b = sext(8, lshr(xmmh[idx(o1)], 8))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 8)
+    a = sext(8, lshr(xmmh[idx(o0)], 16))
+    b = sext(8, lshr(xmmh[idx(o1)], 16))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 16)
+    a = sext(8, lshr(xmmh[idx(o0)], 24))
+    b = sext(8, lshr(xmmh[idx(o1)], 24))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 24)
+    a = sext(8, lshr(xmmh[idx(o0)], 32))
+    b = sext(8, lshr(xmmh[idx(o1)], 32))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 32)
+    a = sext(8, lshr(xmmh[idx(o0)], 40))
+    b = sext(8, lshr(xmmh[idx(o1)], 40))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 40)
+    a = sext(8, lshr(xmmh[idx(o0)], 48))
+    b = sext(8, lshr(xmmh[idx(o1)], 48))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 48)
+    a = sext(8, lshr(xmmh[idx(o0)], 56))
+    b = sext(8, lshr(xmmh[idx(o1)], 56))
+    t = a + b
+    below = 0 - (t < -128)
+    above = 0 - (t > 127)
+    hi = hi | ((((t & ~(below | above)) | (below & -128) | (above & 127)) & 0xff) << 56)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PADDSW, Intel XED SSE2)"
 @property llvm_paddsw_xmm_xmm bytes
 @given n0:u8, n1:u8
@@ -2608,10 +3192,66 @@ rule paddsb o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xEC, o0, o1
 @ensure size == reference_size
 @ensure little == reference
 @property run_paddsw_128 sse
+@prove lanes
 @given a0, a1, b0, b1
 @when paddsw xmm1, xmm2
 @ensure lanes("sqadd", 16)
+@cost 1
 rule paddsw o0:xmm, o1:xmm => x.sse 1, 0, 1, 0xED, o0, o1
+means
+    lo = 0
+    hi = 0
+    a = sext(16, lshr(o0, 0))
+    b = sext(16, lshr(o1, 0))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 0)
+    a = sext(16, lshr(o0, 16))
+    b = sext(16, lshr(o1, 16))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 16)
+    a = sext(16, lshr(o0, 32))
+    b = sext(16, lshr(o1, 32))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 32)
+    a = sext(16, lshr(o0, 48))
+    b = sext(16, lshr(o1, 48))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    lo = lo | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 48)
+    a = sext(16, lshr(xmmh[idx(o0)], 0))
+    b = sext(16, lshr(xmmh[idx(o1)], 0))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 0)
+    a = sext(16, lshr(xmmh[idx(o0)], 16))
+    b = sext(16, lshr(xmmh[idx(o1)], 16))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 16)
+    a = sext(16, lshr(xmmh[idx(o0)], 32))
+    b = sext(16, lshr(xmmh[idx(o1)], 32))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 32)
+    a = sext(16, lshr(xmmh[idx(o0)], 48))
+    b = sext(16, lshr(xmmh[idx(o1)], 48))
+    t = a + b
+    below = 0 - (t < -32768)
+    above = 0 - (t > 32767)
+    hi = hi | ((((t & ~(below | above)) | (below & -32768) | (above & 32767)) & 0xffff) << 48)
+    o0 = lo
+    xmmh[idx(o0)] = hi
+end
 @from "Intel SDM Vol 2A–2B (PMAXSW, Intel XED SSE2)"
 @property llvm_pmaxsw_xmm_xmm bytes
 @given n0:u8, n1:u8

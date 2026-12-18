@@ -294,6 +294,11 @@ must run the object on compatible hardware. No runtime dispatch is
 inserted. The emitter checks disabled features and declines strict
 alignment and `noimplicitfloat` functions for these packed forms.
 
+SSE2 also covers `llvm.{uadd,usub,sadd,ssub}.sat` on 8- and 16-bit
+lanes. The scalar fallback supports these widths on all three targets.
+NEON saturation affects FPSR.QC, so it needs an additional state
+contract before it can enter this table.
+
 The selector recognizes modular arithmetic, bitwise operations,
 sign-extended comparison masks, min/max intrinsics and compare/select
 pairs, plus zip, unzip and transpose permutations. The available subset
@@ -362,6 +367,11 @@ selector accepts four i32 lanes or eight i16 lanes widened to i32
 and truncated after subtraction. Two adjacent stores can share a
 broadcast. Both loads finish before either store, even if buffers
 overlap. An intervening write blocks the match.
+
+Direct register forms compete with synthesized expressions. The
+16-bit winner uses one instruction per output and skips the bias
+broadcast. The 32-bit plan still needs a bias and a signed comparison.
+See the [R128 measurements](../benchmarks/meaning/README.md#r128-saturating-arithmetic).
 
 Regenerate the plans with `python3 tools/llvm_simd_regions.py > build/regions.h`
 after building `build/fiat`. Compare the result with

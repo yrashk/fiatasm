@@ -102,6 +102,13 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R128 saturating arithmetic](benchmarks/meaning/README.md#r128-saturating-arithmetic)
+(#150) adds eight SSE2 lane meanings and modeled costs. The direct
+selector covers 150 operation and width matches across SSE2, AVX2
+and NEON. With `--simd-regions`, the 16-bit subtraction plan now
+uses one instruction per output. The 32-bit plan retains R127's
+synthesized arithmetic.
+
 [R127 SSE2 regions](docs/LLVM.md#select-sse2-subtraction-regions)
 (#150) allocates shared vector expressions offline. Six regions
 matched in LZ4 and zlib. The [placement runs](benchmarks/meaning/README.md#r127-sse2-subtraction-regions)

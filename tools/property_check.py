@@ -639,6 +639,14 @@ def lane_reference(op, width, lhs, rhs):
         op = op[:-1]
 
     def lane(a,b):
+        if op in ('sqadd','sqsub','uqadd','uqsub'):
+            signed = op.startswith('s')
+            extend = z3.SignExt if signed else z3.ZeroExt
+            x,y = extend(2,a),extend(2,b)
+            v = x+y if op.endswith('add') else x-y
+            lo = -(1 << (w-1)) if signed else 0
+            hi = lo + (1 << w)-1
+            return z3.Extract(w-1,0,z3.If(v < lo,lo,z3.If(v > hi,hi,v)))
         if op in ('shadd','uhadd','shsub','uhsub','urhadd','srhadd'):
             extend = z3.SignExt if op.startswith('s') else z3.ZeroExt
             x,y = extend(1,a),extend(1,b)

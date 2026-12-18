@@ -15,6 +15,10 @@ def kernel(op, w, bits, name):
   %x = load {t}, ptr %a, align 1
   %y = load {t}, ptr %b, align 1
 """
+    if op.endswith("sat"):
+        fn = f"llvm.{op[:4]}.sat.v{n}i{w}"
+        return (f"declare {t} @{fn}({t}, {t})\n" + body +
+                f"  %v = call {t} @{fn}({t} %x, {t} %y)\n  store {t} %v, ptr %d, align 1\n  ret void\n}}")
     if op[:3] in ("zip", "uzp", "trn"):
         j = int(op[-1]) - 1
         masks = {"zip": [i//2 + (i%2)*n + j*(n//2) for i in range(n)],
@@ -44,6 +48,7 @@ def check(cpu, feature, bits, root, cross):
     target = cpu + "-unknown-linux-gnu"
     ops = "add sub mul and or xor eq sgt ugt smin smax umin umax zip1 zip2 trn1 trn2 uzp1 uzp2 broadcast reduce"
     cases = [(op, w) for op in ops.split() for w in (8, 16, 32, 64)]
+    cases.extend((op, w) for op in ("uaddsat", "usubsat", "saddsat", "ssubsat") for w in (8, 16))
     names = [f"test_{op}_{w}" for op, w in cases]
     text = f'target triple = "{target}"\n' + "\n".join(
         kernel(op, w, bits, name) for (op, w), name in zip(cases, names))
@@ -100,7 +105,7 @@ int main(void) {
                 raise ValueError("unexpected copy coverage")
             hits = int(re.search(r"(\d+) packed stores", log)[1])
             print(cpu, attrs, hits, "packed of", len(cases), "copies", copies, flush=True)
-            if hits != ({"sse2": 31, "avx2": 40, "neon": 71}[feature[1:]] if mode == "packed" else 0):
+            if hits != ({"sse2": 39, "avx2": 40, "neon": 71}[feature[1:]] if mode == "packed" else 0):
                 raise ValueError("unexpected SIMD coverage")
         sp.run([*cc, root / "driver.c", obj, "-o", exe], check=True)
         actual = sp.check_output([*runner, exe])
