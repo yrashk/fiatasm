@@ -2533,6 +2533,38 @@ The proofs cover value relations and the modeled address expressions.
 Encoding, liveness, and the composition of the emitter paths also rely
 on differential testing. See the [R95 measurements](../benchmarks/meaning/README.md#r95-address-and-predicate-fusion).
 
+## Plan across multi-block loop edges
+
+`build/llvm-object --joint=paths` enables R118 (#150) on x86-64.
+It targets blocks whose innermost natural loop has multiple blocks.
+Use `--joint=loops` separately for R117 single-block planning. The
+[measurements](../benchmarks/meaning/README.md#r118-multi-block-loops)
+explain why both remain opt-in.
+
+Two reverse sweeps propagate an estimate of downstream latency along
+SSA operands, including backedges. Competing users contribute their
+maximum, capped at 64 cycles. Phi nodes request a common register
+for their incoming values. The first request wins a conflict. Only
+preferences and cost estimates cross edges within the same loop.
+
+Inside each block, unsupported operations and the 32-node limit split
+the instruction stream into windows. Each window compares up to six
+[R117 plans](#plan-instruction-forms-registers-and-loop-order-together).
+A path plan scores one trip through the window, adding downstream
+latency at boundary values and charging for missed phi preferences.
+A value used on a side exit stays live. The scheduler keeps memory
+order and never moves an instruction across a branch. The global
+allocator still checks legal colors. It can override local preferences.
+
+`path windows` counts eligible windows, `path plans` counts accepted
+alternatives and `path edges` counts producers receiving a phi
+preference. The last count includes preferences that do not survive
+allocation. `--joint=local-paths` disables both cross-block signals.
+`--joint=path-ranges` emits the same code as `--joint=paths` and adds
+R117 block ranges. A selected block contains at least one accepted
+window with a register preference. Coverage includes the whole block,
+including instructions outside the window.
+
 ## Plan instruction forms, registers and loop order together
 
 `build/llvm-object --joint=loops` enables R117 (#150) on x86-64.

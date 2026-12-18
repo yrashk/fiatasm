@@ -3683,10 +3683,10 @@ def aggregate_check(cc, runner, root):
         sp.check_call([*runner, root / "abi"], timeout=30)
 
 
-def loop_plan_check(cc, runner, header, root):
+def loop_plan_check(cc, runner, header, root, paths=False):
     # Two carried values and potentially aliasing pointers. Check both
     # the return value and all externally visible writes against Clang.
-    rng = random.Random(117)
+    rng = random.Random(118 if paths else 117)
     ir = [header]
     driver = ['typedef unsigned long U;', '#include "linux.h"']
     calls = []
@@ -3718,6 +3718,31 @@ exit:
   ret i64 %result
 }}
 """)
+        if paths:
+            # A diamond with a side exit, a memory dependence through
+            # the join, and two header feedback values from the latch.
+            ir[-1] = ir[-1].replace(", %loop]", ", %latch]").replace(
+                "  store i64 %mix, ptr %q", """
+  %early = icmp eq i64 %mix, 0
+  br i1 %early, label %break, label %fork
+break:
+  ret i64 %a
+fork:
+  %left = icmp ult i64 %a, %b
+  br i1 %left, label %yes, label %no
+yes:
+  %one = add i64 %r, %mix
+  %two = xor i64 %one, %z
+  store i64 %two, ptr %q
+  br label %latch
+no:
+  %three = xor i64 %r, %t
+  %four = add i64 %three, %mix
+  store i64 %four, ptr %q
+  br label %latch
+latch:
+  %chosen = phi i64 [%two, %yes], [%four, %no]""").replace(
+                "i64 %mix, %b", "i64 %chosen, %b")
         for prefix in ("lp", "ref"):
             driver.append(f"extern U {prefix}{j}(U,U,U*,U*,U);")
         calls.append(f"""
@@ -3734,14 +3759,24 @@ exit:
     sp.run(["llvm-as", "-o", root/"lp.bc"], input=text, text=True, check=True)
     cmd = ["build/llvm-object", "--joint=loops", "tools/llvm_covers.json",
            root/"lp.bc", root/"lp.o"]
+    if paths:
+        cmd[1] = "--joint=paths"
     log = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
-    for key in ("loop plans", "loop orders", "joint ties"):
+    keys = ("path plans", "path edges") if paths else ("loop plans",)
+    for key in (*keys, "loop orders", "joint ties"):
         assert re.search(r"[1-9]\d* " + key, log), log
     obj = (root/"lp.o").read_bytes()
-    cmd[1] = "--joint=loop-ranges"
+    cmd[1] = "--joint=path-ranges" if paths else "--joint=loop-ranges"
     ranges = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
     assert (root/"lp.o").read_bytes() == obj
-    assert re.search(r"^BLOCK lp\d+ \d+ \d+ 1 1$", ranges, re.M)
+    size = 5 if paths else 1
+    if paths:
+        cmd[1] = "--joint=local-paths"
+        local = sp.check_output(cmd, stderr=sp.STDOUT, text=True)
+        assert " 0 path edges," in local
+        assert (root/"lp.o").read_bytes() != obj
+        (root/"lp.o").write_bytes(obj)
+    assert re.search(rf"^BLOCK lp\d+ \d+ \d+ {size} 1$", ranges, re.M)
     sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root/"lp-ref.o"],
            input=text.replace("@lp", "@ref"), text=True, check=True)
     sp.run([*cc, "-Ibenchmarks/meaning", "-O2", "-xc", "-c", "-", "-o", root/"lp-main.o"],
@@ -3749,7 +3784,7 @@ exit:
     sp.check_call(["ld.lld", "-static", "--no-relax", root/"lp-main.o", root/"lp-ref.o",
                    root/"lp.o", "-o", root/"lp"])
     sp.check_call([*runner, root/"lp"], timeout=30)
-    print("4096 joint loop checks matched Clang")
+    print("4096 joint", "path" if paths else "loop", "checks matched Clang")
 
 
 def check(cpu, root):
@@ -3915,6 +3950,7 @@ def check(cpu, root):
     aggregate_check(cc, runner, root)
     if cpu == "x86_64":
         loop_plan_check(cc, runner, header, root)
+        loop_plan_check(cc, runner, header, root, paths=True)
         sysv_check(cc, runner, header, root)
         carry_check(cc, runner, header, root)
         cfg_check(cc, runner, header, root)
@@ -3952,11 +3988,12 @@ def check(cpu, root):
         sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                        obj, "-o", root / "test"])
         sp.check_call([*runner, root / "test"], timeout=30)
-    for option in ("--block-values", "--timed-values"):
+    for option in ("--block-values", "--timed-values", "--joint=paths"):
         values = ["build/llvm-object", option, *cmd[1:]]
         log = sp.check_output(values, env=env, stderr=sp.STDOUT, text=True)
         if cpu == "x86_64":
-            for kind in ("value skips", "value slots", "value addresses"):
+            for kind in (("path windows",) if option == "--joint=paths" else
+                         ("value skips", "value slots", "value addresses")):
                 assert re.search(r"[1-9]\d* " + kind, log), log
             sp.check_call(["ld.lld", "-static", "--no-relax", root / "main.o",
                            obj, "-o", root / "test"])

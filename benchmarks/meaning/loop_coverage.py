@@ -23,7 +23,7 @@ def report(executable, callgrind, ranges):
             kind = "selected" if int(chosen) else "single" if int(size) == 1 else "multi"
             blocks[name].append((int(start), int(stop), kind))
     if not blocks:
-        raise ValueError("need --joint=loop-ranges output")
+        raise ValueError("need --joint=loop-ranges or --joint=path-ranges output")
     visits, executed, static, multi = Counter(), Counter(), Counter(), Counter()
     for name, rows in blocks.items():
         if len(symbols[name]) != 1:

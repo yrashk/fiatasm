@@ -7834,3 +7834,86 @@ The object suite compares 64 generated loops with Clang over 64
 inputs each, including aliased and distinct pointers, two interacting
 carried values and a store between reads. Both return values and
 memory must agree. Disabling the planner tripped the activity check.
+
+## R118 Multi-block loops
+
+R117 reached 0.388% of SQLite's executed instructions. We kept the
+same Fiat instruction costs and operand constraints and extended
+the [planner](../../docs/LLVM.md#plan-across-multi-block-loop-edges)
+to blocks in multi-block loops. The policy was fixed before running
+the applications. Two backward sweeps pass latency estimates and
+preferred registers through joins and backedges. Instructions stay
+in their original blocks. The local control runs the same search
+with both signals disabled.
+
+| Application | Windows | Accepted | Reordered | Phi preferences | Homes honored | Extra ties | Alternative forms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SQLite | 12,653 | 643 | 399 | 6,325 | 2,091 | 659 | 29 |
+| Zstandard | 6,816 | 1,134 | 708 | 5,826 | 1,947 | 486 | 71 |
+
+### Reach and actual work
+
+One database under Callgrind reached 185 of 620 selected blocks.
+Their 9,053,432 instructions accounted for 10.693% of the process
+total. Other multi-block loop bodies accounted for 32.983%. As in
+R117, coverage counts every executed instruction in a selected block.
+It overstates the share that changed.
+
+| SQLite variant | Process instructions | 64-bit register copies in ten functions | Stack accesses in ten functions |
+|---|---:|---:|---:|
+| Default | 84,802,929 | 4,440,354 | 9,568,676 |
+| Local control | 84,747,351 | 4,286,379 | 9,777,205 |
+| Across edges | 84,665,249 | 4,164,871 | 9,870,534 |
+| Clang 23 -O2 | 60,425,223 | 1,591,080 | 4,589,857 |
+
+R118 removed 137,680 executed instructions (0.162%) against default.
+Passing information across edges removed 82,102 of those relative
+to local planning. It also added 93,329 stack accesses in the R77
+function set. Stack accesses include non-spill traffic. In a separate
+72-pair comparison against the local control, the median runtime
+ratio was 1.0159 (middle half 0.9764–1.0483, 29 wins). The local
+model sees a dying source but lacks the full set of live registers
+that the allocator must protect. Measure actual interference and
+spill changes before increasing the search width.
+
+### Native runtime and compilation
+
+We used R117's Xeon Platinum 8573C protocol with its default backend
+as the control. Each cell gives two separately measured paired medians.
+The first run overlapped other builds. SQLite and Zstandard ran
+72 pairs each per run on the same optimized bitcode. The codecs ran
+48 pairs each using scalar bitcode against normal Clang source builds.
+
+| Application | R118 / default | R118 / Clang 23 -O2 | Default / Clang | Text bytes, default to R118 |
+|---|---:|---:|---:|---:|
+| SQLite | 1.0100, 1.0100 | 1.3899, 1.2663 | 1.3734, 1.2522 | 1,302,333 to 1,302,221 |
+| Zstandard | 1.0060, 0.9829 | 0.9833, 1.0176 | 0.9724, 1.0136 | 838,858 to 837,399 |
+| LZ4 | 1.1065, 1.0708 | 1.1128, 1.1100 | 1.0464, 1.0472 | 82,670 to 82,414 |
+| zlib | 1.0056, 1.0143 | 1.1077, 1.0803 | 1.0968, 1.0759 | 80,315 to 80,210 |
+
+The first seven build pairs had median bitcode-to-object time ratios
+of 1.081 for SQLite and 1.072 for Zstandard. We then skipped redundant
+trials when dependencies forced the order or no input could donate a
+register. Objects matched the original search byte for byte for SQLite,
+all 28 Zstandard modules, LZ4 and deflate.c. In nine final pairs,
+SQLite took 634.00 and 640.49 ms (paired ratio 1.063), Zstandard
+341.76 and 357.32 ms (1.054). The final codec batch took 96.6 and
+100.7 ms against Clang's 1,482 ms for 14 scalar bitcode modules.
+Keep R118 opt-in. Higher coverage did not consistently improve runtime.
+
+### Reproduction and checks
+
+Use the R117 commands with 79a4f12 as the saved compiler,
+`--joint-paths` in demand.py, `--joint paths` in codec.py and
+`--joint=path-ranges` for coverage. Repeat the SQLite build with
+`--joint=local-paths` for the local control. Link with the same driver
+and compare the two executables in the 0 and 1 positions of
+cfg_runtime.py with `--reuse --cycles 12`. Use sqlite_allocation.py
+and the R77 ten-function list on each uncompressed Callgrind trace.
+
+The x86-64 differential test generates 64 five-block natural loops
+with a diamond, a side exit, two carried values plus a counter, and
+loads and stores on potentially aliasing pointers. Clang and Fiat
+agreed on the return value and memory for all 4,096 cases. Replacing
+the pass with the local control failed the edge activity check.
+Reporting ranges preserved object bytes.

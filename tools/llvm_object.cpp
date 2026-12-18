@@ -830,7 +830,7 @@ struct Emitter : Native {
 
   // Offline variants vary the instruction and allocation independently.
   // The learned mode chooses both before constructing live intervals.
-  enum Joint { Default, Forms, Ties, Both, Learned, Chains, Whole };
+  enum Joint { Default, Forms, Ties, Both, Learned, Chains, Whole, Paths };
   Joint joint = Default;
   raw_ostream *loopReport = nullptr;
   bool chainMode() const { return x && joint == Chains; }
@@ -842,8 +842,10 @@ struct Emitter : Native {
     if (!x || joint == Default || joint == Chains)
       return;
     jointOps.clear();
-    if (joint == Whole) {
+    if (joint == Whole || joint == Paths) {
       loopColors.clear();
+      if (joint == Paths)
+        return planPaths(f);
       for (auto *loop : loops.info.getLoopsInPreorder())
         planLoop(*loop);
       return;
@@ -4119,7 +4121,7 @@ struct Emitter : Native {
       }
       if (available & ~preserved)
         available &= ~preserved;
-      if (joint == Whole && !loopColors.empty()) {
+      if ((joint == Whole || joint == Paths) && !loopColors.empty()) {
         auto it = loopColors.find(iv.val);
         if (it != loopColors.end() && (available & (1u << it->second))) {
           available = 1u << it->second;
@@ -6234,11 +6236,15 @@ int main(int argc, char **argv) try {
   bool source = argc > 1 && StringRef(argv[1]) == "--schedule-source";
   bool candidates = argc > 1 && StringRef(argv[1]) == "--schedule-candidates";
   bool learned = argc > 1 && StringRef(argv[1]) == "--schedule-learned";
+  bool localPaths = argc > 1 && StringRef(argv[1]) == "--joint=local-paths";
+  bool pathRanges = argc > 1 && StringRef(argv[1]) == "--joint=path-ranges";
   bool loopRanges = argc > 1 && StringRef(argv[1]) == "--joint=loop-ranges";
   Emitter::Joint joint = Emitter::Default;
   if (argc > 1) {
     StringRef option(argv[1]);
-    if (option == "--joint=loops" || loopRanges)
+    if (option == "--joint=paths" || pathRanges || localPaths)
+      joint = Emitter::Paths;
+    else if (option == "--joint=loops" || loopRanges)
       joint = Emitter::Whole;
     else if (option == "--joint=forms")
       joint = Emitter::Forms;
@@ -6258,7 +6264,7 @@ int main(int argc, char **argv) try {
   require(argc >= 4 && argc % 2 == 0,
           "usage: llvm-object [--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
-          "--joint=forms|ties|both|learned|chains|loops|loop-ranges] "
+          "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths] "
           "tools/llvm_covers.json input.bc "
           "output.o "
           "[input.bc output.o ...]");
@@ -6310,7 +6316,8 @@ int main(int argc, char **argv) try {
     e.useGrammar = !noGrammar;
     e.useParameters = !noGrammar && !noParameters;
     e.joint = joint;
-    e.loopReport = loopRanges && e.x ? &log : nullptr;
+    e.localPaths = localPaths;
+    e.loopReport = (loopRanges || pathRanges) && e.x ? &log : nullptr;
     e.loops.sourceOrder = source;
     e.loops.learned = learned;
     e.loops.scheduleLog = candidates ? &log : nullptr;
@@ -6411,6 +6418,8 @@ int main(int argc, char **argv) try {
         << " local ties, "
         << e.localSpills << " local spill recoveries, " << e.earlyWrites
         << " early writes, " << e.jointRegions << " joint regions, "
+        << e.pathBlocks << " path windows, " << e.pathWins << " path plans, "
+        << e.pathEdges << " path edges, "
         << e.loopTrials << " whole loops, " << e.loopWins << " loop plans, "
         << e.loopOrders << " loop orders, " << e.loopHomes << " loop homes, "
         << e.jointForms << " joint forms, " << e.jointTies << " joint ties\n";

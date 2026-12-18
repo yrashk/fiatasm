@@ -178,7 +178,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--timed-values", action="store_true")
     mode.add_argument("--block-values", action="store_true")
-    mode.add_argument("--joint", choices=["forms", "ties", "both", "learned", "chains", "loops"])
+    mode.add_argument("--joint", choices=["forms", "ties", "both", "learned", "chains", "loops", "paths", "local-paths"])
     mode.add_argument("--schedule-learned", action="store_true", help="use calibrated x86 scheduling")
     mode.add_argument(
         "--page-reads",

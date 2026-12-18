@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R118 multi-block loop planning](docs/LLVM.md#plan-across-multi-block-loop-edges)
+(#150) is available with `--joint=paths` on x86-64. The
+[SQLite trial](benchmarks/meaning/README.md#r118-multi-block-loops)
+reached 10.693% of executed instructions by block, with more stack
+accesses in the ten profiled functions.
+
 [R117 whole-loop planning](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together)
 (#150) is available with `--joint=loops` for bounded x86-64
 single-block loops. [Native measurements](benchmarks/meaning/README.md#r117-whole-loop-plans)
