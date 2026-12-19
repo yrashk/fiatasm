@@ -9099,3 +9099,117 @@ taskset -c 2 python3 -u benchmarks/meaning/vector_blocks.py "$d/r129" "$d/all.bc
   "$LZ4/lib" "$ZLIB" "$z/lib" --seed 129
 python3 benchmarks/meaning/vector_trace.py "$d/r129" "$LZ4/lib" "$ZLIB" "$z/lib"
 ```
+
+## R130 Bitstream regions
+
+R129's trace pointed to bit extraction in ZSTD_encodeSequences
+and ZSTD_decompressSequences. The original linked bitcode targets
+baseline x86-64. We made a separate copy with BMI2 enabled for both
+compilers. The default build of that module matched R129 byte for
+byte. The experimental selector also reproduced R129's baseline
+object when BMI2 was absent.
+
+### Discovery and safety
+
+We supplied the target expressions, the mask and table matchers and
+the shared-input scheduling policy. The offline search in
+`tools/llvm_bitstream.py` enumerates three-register BMI2 meanings in
+lib/gen/x64-ext.fi. It ranks forms by latency, micro-ops and name.
+Z3 proves the result of each shift for every source and masked count.
+It checks low-field extraction for counts below the lane width, then
+checks reconstruction from the low field and unconsumed suffix.
+The chosen SHLX, SHRX, SARX and BZHI forms each have a modeled cost
+of one cycle and one micro-op at both widths. The backend treats
+flags as clobbered. Fiat supplies the encoding base. The generator
+checks the VEX and ModR/M register mapping on 81 assignments per
+form including aliases. Search and SMT stay outside compilation.
+
+A load can stand for a mask only when its index selects a complete
+entry of a private immutable array on defined executions. The matcher
+checks every entry, element size, stride, a single inbounds index,
+plain memory access and private uses. The tests include a wrong entry,
+writable storage and a GEP lacking the inbounds guarantee. Rewriting
+the IR, preserving memory behavior, allocation and encoding depend
+on these guards and differential tests. The SMT checks cover the
+register expressions.
+
+The module selected 2,201 variable shifts and 47 low fields, including
+eight table reads. Raising the allocation priority of shared inputs
+and outputs gave all twelve operations in six pairs register homes
+at their definitions. It also increased stack references. The second
+policy schedules five complementary field and suffix pairs together
+at the first use. Both operations are pure and depend on identical
+inputs. All ten operations had register homes with ordinary allocation.
+
+### One Zstd round trip
+
+QEMU translation block counts for one 256 KiB input, restricted to
+functions in the linked module. The stack column counts instructions
+with an explicit RSP-based address, including address arithmetic.
+It cannot distinguish spill traffic from local variables.
+
+| Mode | Instructions | CL shifts | BZHI | Stack | Encode | Decompress |
+|---|---:|---:|---:|---:|---:|---:|
+| Clang | 4,561,608 | 0 | 29,567 | 1,023,109 | 1,024,912 | 1,479,349 |
+| R129 | 7,236,085 | 222,972 | 0 | 2,112,252 | 1,813,262 | 2,357,253 |
+| Shifts | 6,898,733 | 60 | 0 | 2,139,884 | 1,626,033 | 2,258,314 |
+| Fields | 6,701,625 | 60 | 59,118 | 2,110,331 | 1,517,664 | 2,169,575 |
+| Priority | 6,711,476 | 60 | 59,118 | 2,149,735 | 1,527,515 | 2,169,575 |
+| Paired | 6,652,368 | 60 | 59,118 | 2,070,927 | 1,468,407 | 2,169,575 |
+
+Encode and Decompress refer to ZSTD_encodeSequences and
+ZSTD_decompressSequences. Clang kept the encoding mask table.
+Fiat replaced those reads with 29,559 executed BZHI instructions.
+In the decoder the paired pass still executed 926,477 stack
+references against 522,077 for Clang.
+
+### Native timing
+
+On a Xeon Platinum 8573C we ran the R129 placement experiment twice
+with different orders. Each run checks all function bodies and linked
+entry addresses, matches compressed streams against Clang and decodes
+them. Each placement has 24 trials on the 256 KiB mostly periodic
+input. Below are median within-trial ratios for Zstd relative to
+the R129 control. Other checks ran on separate cores.
+
+| Seed | Mode | Natural | 0 | 16 | 32 | 48 | Compile ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 130 | R129 | 1 | 1 | 1 | 1 | 1 | 361 |
+| 130 | Shifts | 0.968 | 0.972 | 0.975 | 0.989 | 0.976 | 367 |
+| 130 | Fields | 0.953 | 0.965 | 0.969 | 0.958 | 0.962 | 373 |
+| 130 | Priority | 0.957 | 0.961 | 0.963 | 0.954 | 0.962 | 367 |
+| 1130 | R129 | 1 | 1 | 1 | 1 | 1 | 386 |
+| 1130 | Fields | 0.923 | 0.948 | 0.948 | 0.952 | 0.948 | 374 |
+| 1130 | Priority | 0.938 | 0.956 | 0.964 | 0.978 | 0.956 | 376 |
+| 1130 | Paired | 0.926 | 0.942 | 0.966 | 0.955 | 0.948 | 380 |
+
+The paired mode missed the 5% gate at offsets 16 and 32. It reduced
+dynamic work but did not consistently beat fields alone. Keep the
+pass experimental. The next question is why the decoder needs so many
+more stack accesses than Clang once both use similar shift forms.
+
+At natural placement in the second run, ratios to Clang went from
+1.522 to 1.410 for Zstd, 1.092 to 1.116 for LZ4 and 1.069 to 1.066
+for zlib. The LZ4 controlled ratios to R129 ranged from 0.987 to
+1.010. Body bytes across 641 functions fell from 998,443 to 985,734.
+Eight rotating builds gave the Fiat compile medians above. Clang
+took 5,118 and 5,038 ms in single compilations from the same bitcode
+with further IR passes disabled. The second comparison gave 13.3×,
+below the 15× target. This excludes offline discovery and linking.
+
+### Reproduction
+
+Use a BMI2-capable x86-64 host. Follow R126 through llvm-link. This
+fixture has no previous BMI2 feature declarations. Only add the
+feature to this benchmark copy.
+
+```sh
+llvm-dis "$d/all.bc" -o - | sed 's/"target-features"="/&+bmi2,/' | llvm-as -o "$d/bmi.bc"
+taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/stages" "$d/bmi.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --bitstream --seed 130
+taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/alloc" "$d/bmi.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --allocation --seed 1130
+for run in stages alloc; do
+  python3 benchmarks/meaning/vector_trace.py "$d/$run" "$LZ4/lib" "$ZLIB" "$z/lib" --bitstream
+done
+```

@@ -927,6 +927,8 @@ struct Emitter : Native {
   // These forms read all sources before writing the destination. Give
   // them a separate write position so a dying input can donate its home.
   bool lateWrite(const Instruction &i) {
+    if (bitMode && bitCalls.contains(&i))
+      return true;
     if (jointTie(i))
       return true;
     if (x && i.isShift() && i.getOpcode() != Instruction::AShr &&
@@ -2820,7 +2822,10 @@ struct Emitter : Native {
       off += size;
     }
   }
+#include "llvm_bitstream_match.h"
   bool registerIntrinsic(CallInst &c) const {
+    if (bitMode && bitCalls.contains(&c))
+      return true;
     if (r)
       return false;
     switch (c.getIntrinsicID()) {
@@ -2843,6 +2848,9 @@ struct Emitter : Native {
   }
   void emitIntrinsic(CallInst &c, int d) {
     unsigned id = c.getIntrinsicID();
+    if (bitMode)
+      if (auto it = bitCalls.find(&c); it != bitCalls.end())
+        return emitBits(c, it->second, d);
     bool sign = id == Intrinsic::smin || id == Intrinsic::smax;
     int l = read(c.getArgOperand(0), args[0], sign);
     if (id == Intrinsic::ctlz) {
@@ -3899,7 +3907,7 @@ struct Emitter : Native {
           quotient = nullptr;
         }
         auto *call = dyn_cast<CallInst>(&i);
-        hasCalls |= isa<CallBase>(i);
+        hasCalls |= isa<CallBase>(i) && !(bitMode && bitCalls.contains(&i));
         // Inline masks read allocated GPRs and define only their allocated
         // result. Their vector temporaries are reserved separately below.
         bool packed = call && packedCalls.contains(call);
@@ -4083,6 +4091,8 @@ struct Emitter : Native {
         span = 0;
 #endif
       iv.priority = weight * 1024 / (3 + span);
+      if (!bitPriority.empty())
+        iv.priority *= 1 + bitPriority.lookup(iv.val);
       // Every iteration executes the dispatch before just one of its
       // cases. Give header computations credit for that fan-out. Phis
       // already receive credit for their incoming edges above.
@@ -6140,6 +6150,8 @@ struct Emitter : Native {
         demandRegionsIn(observers);
     });
     combineComparisons(f);
+    if (bitMode)
+      bitRegions(f);
     planJoint(f);
     slot.clear();
     storage.clear();
@@ -6571,6 +6583,9 @@ struct Emitter : Native {
 int main(int argc, char **argv) try {
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
+  StringRef bitOption = argc > 1 ? argv[1] : "";
+  unsigned bits = bitOption == "--bit-shifts" ? 1 : bitOption == "--bit-fields" ? 2 :
+                  bitOption == "--bit-priority" ? 3 : bitOption == "--bitstream" ? 4 : 0;
   bool blocks = argc > 1 && StringRef(argv[1]) == "--vector-blocks";
   bool noScan = argc > 1 && StringRef(argv[1]) == "--no-scan";
   bool vectorOnly = argc > 1 && StringRef(argv[1]) == "--vector-only";
@@ -6634,12 +6649,12 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (blocks || noScan || vectorOnly || regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (bits || blocks || noScan || vectorOnly || regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6673,6 +6688,7 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
+    e.bitMode = e.x ? bits : 0;
     e.useBlocks = e.x && (blocks || vectorOnly);
     e.useScan = !noScan && !vectorOnly;
     e.usePackedCopies = packedCopies || e.useBlocks;
@@ -6797,6 +6813,8 @@ int main(int argc, char **argv) try {
         << e.wide << " wide, " << e.guarded << " guarded, " << e.scanLatches
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
+        << e.bitShifts << " bit shifts, " << e.bitMasks << " bit fields, "
+        << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
         << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "

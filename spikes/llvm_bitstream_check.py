@@ -1,0 +1,108 @@
+"""Exercise the x86 feature gate, both outputs, high count bits and table guards."""
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+
+
+def module(features):
+    masks = ", ".join(f"i32 {(1<<i)-1}" for i in range(32))
+    bad = masks.replace("i32 127,", "i32 126,")
+    text = f'''target triple = "x86_64-pc-linux-gnu"
+@table = internal constant [32 x i32] [{masks}]
+@bad = internal constant [32 x i32] [{bad}]
+@writable = internal global [32 x i32] [{masks}]
+'''
+    for w in (32, 64):
+        text += f'''define void @split{w}(i{w} %v, i{w} %k, ptr %out) #0 {{
+  %n = and i{w} %k, {w-1}
+  %s = shl i{w} -1, %n
+  %m = xor i{w} %s, -1
+  %low = and i{w} %v, %m
+  %tail = lshr i{w} %v, %n
+  %left = shl i{w} %v, %n
+  %sign = ashr i{w} %v, %n
+  %p = getelementptr i{w}, ptr %out, i64 1
+  %q = getelementptr i{w}, ptr %out, i64 2
+  %r = getelementptr i{w}, ptr %out, i64 3
+  store i{w} %low, ptr %out
+  store i{w} %tail, ptr %p
+  store i{w} %left, ptr %q
+  store i{w} %sign, ptr %r
+  ret void
+}}
+'''
+    for name in ("table", "bad", "writable", "unbounded"):
+        attr = "" if name == "unbounded" else "inbounds "
+        base = "table" if name == "unbounded" else name
+        text += f'''define i64 @read_{name}(i64 %v, i64 %k) #0 {{
+  %p = getelementptr {attr}[4 x i8], ptr @{base}, i64 %k
+  %m = load i32, ptr %p
+  %wide = zext i32 %m to i64
+  %lo = and i64 %v, %wide
+  %rest = lshr i64 %v, %k
+  %sum = add i64 %rest, %lo
+  ret i64 %sum
+}}
+'''
+    return text + f'attributes #0 = {{ "target-features"="{features}" }}\n'
+
+
+DRIVER = """
+#include <stdio.h>
+#include <stdint.h>
+typedef uint64_t U;
+extern void split32(unsigned,unsigned,unsigned*);
+extern void split64(U,U,U*);
+extern U read_table(U,U), read_bad(U,U), read_writable(U,U), read_unbounded(U,U);
+int main(void) {
+  U v = 1;
+  for (unsigned i=0; i<4096; ++i) {
+    v = v*6364136223846793005ULL+1;
+    U x = i<64 ? 0 : i<128 ? ~0ULL : v;
+    U k = (v & ~63ULL) | (i & 63);
+    unsigned a[4];
+    U b[4], n = k & 31;
+    split32(x,k,a);
+    split64(x,k,b);
+    U c[] = {read_table(x,n), read_bad(x,n), read_writable(x,n), read_unbounded(x,n)};
+    fwrite(a,1,sizeof a,stdout);
+    fwrite(b,1,sizeof b,stdout);
+    fwrite(c,1,sizeof c,stdout);
+  }
+}
+"""
+
+
+def check(root):
+    source, bc, obj, exe = (root/s for s in ("test.c", "test.bc", "test.o", "test"))
+    source.write_text(DRIVER)
+    expected = None
+    for features in ("-bmi2", "+bmi2"):
+        sp.run(["llvm-as", "-o", bc], input=module(features), text=True, check=True)
+        for mode in ("clang", "default", "bit-shifts", "bit-fields", "bit-priority", "bitstream"):
+            if mode == "clang":
+                sp.run(["clang", "-O2", "-c", bc, "-o", obj], check=True)
+            else:
+                flags = [] if mode == "default" else ["--"+mode]
+                log = sp.check_output(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
+                                      stderr=sp.STDOUT, text=True)
+                enabled = features == "+bmi2" and bool(flags)
+                fields = enabled and mode != "bit-shifts"
+                hits = [int(re.search(r"(\d+) bit "+key, log)[1])
+                        for key in ("shifts", "fields", "tables", "pairs")]
+                if (bool(hits[0]) != enabled or hits[1:3] != ([3,1] if fields else [0,0]) or
+                        bool(hits[3]) != (fields and mode in ("bitstream", "bit-priority"))):
+                    raise ValueError(hits)
+            sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
+            data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe])
+            if expected is None:
+                expected = data
+            if data != expected or len(data) != 4096*80:
+                raise ValueError((features, mode))
+    print("4096 bitstream inputs matched Clang in all modes with and without BMI2")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        check(Path(tmp))

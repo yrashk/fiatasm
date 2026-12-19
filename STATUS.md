@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R130 bitstream regions](benchmarks/meaning/README.md#r130-bitstream-regions)
+(#150) selects eight x86-64 BMI2 forms offline. The
+[opt-in pass](docs/LLVM.md#select-bmi2-bitstream-operations)
+reduced native Zstd time by 3.4–5.8% across placements. Baseline
+x86-64 codec output matched R129 byte for byte.
+
 [R129 executed vector coverage](benchmarks/meaning/README.md#r129-executed-vector-coverage)
 (#150) adds 63 SSE2 schedules and x86-64 leading-zero scans. The
 default scan path reduced Zstd round-trip time by 14–19% across

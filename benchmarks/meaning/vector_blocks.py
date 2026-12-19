@@ -10,7 +10,10 @@ from placement import bodies, plan, run, symbols
 FLAGS = [["--no-scan"], ["--vector-only"], [], ["--vector-blocks"]]
 
 
-def measure(root, bc, include, seed):
+def measure(root, bc, include, seed, bitstream=False, allocation=False):
+    modes = [[], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"]] if bitstream else FLAGS
+    if allocation:
+        modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
     root.mkdir(exist_ok=True, parents=True)
     link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS", "-DSLIDE_WINDOW",
             *["-I"+str(path) for path in include], "benchmarks/meaning/codec.c"]
@@ -22,14 +25,14 @@ def measure(root, bc, include, seed):
     expected = run(ref)
     tables, original, bins = [], {}, {}
     phases = ["natural", 0, 16, 32, 48]
-    times = [[] for _ in FLAGS]
+    times = [[] for _ in modes]
     env = os.environ.copy()
     for var in ("FIAT_NATURAL", "FIAT_PAIR"):
         env.pop(var, None)
     for phase in phases:
         offsets = None if phase == "natural" else plan(tables, phase)
         data = "".join(f"{x}\n" for x in (offsets or {}).values()).encode()
-        for m, flags in enumerate(FLAGS):
+        for m, flags in enumerate(modes):
             exe = root/f"run-{phase}-{m}"
             obj = exe.with_suffix(".o")
             tool = "build/llvm-placement" if offsets else "build/llvm-object"
@@ -78,7 +81,7 @@ def measure(root, bc, include, seed):
         for m in range(4):
             j = (i+m) % 4
             start = time.perf_counter()
-            run("build/llvm-object", *FLAGS[j], "tools/llvm_covers.json", bc, root/"time.o", env=env)
+            run("build/llvm-object", *modes[j], "tools/llvm_covers.json", bc, root/"time.o", env=env)
             times[j].append(1000*(time.perf_counter()-start))
     print("ms", *map(median, times))
 
@@ -89,5 +92,9 @@ if __name__ == "__main__":
     parser.add_argument("bc", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
     parser.add_argument("--seed", type=int, default=129)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--allocation", action="store_true", help="compare BMI2 field allocation policies")
+    modes.add_argument("--bitstream", action="store_true",
+                        help="compare BMI2 shift, low-field and register allocation stages")
     args = parser.parse_args()
-    measure(args.root, args.bc, args.include, args.seed)
+    measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation)

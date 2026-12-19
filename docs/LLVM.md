@@ -357,6 +357,31 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Select BMI2 bitstream operations
+
+Use `build/llvm-object --bitstream tools/llvm_covers.json in.bc out.o`
+to try the x86-64 bitstream selector. The function must explicitly
+list `+bmi2` in `target-features`. An absent feature or any `-bmi2`
+keeps the ordinary lowering. The caller must supply compatible
+hardware. The emitter does no runtime dispatch.
+
+The pass recognizes variable shifts of i32 and i64, removes redundant
+count masks and extracts low fields from shift-based masks or private
+constant tables. It schedules a low field and logical right shift
+together when they share both inputs in one basic block. The register
+allocator may reuse a dying source after its final read. The log counts
+static operations. A bit home means a marked output and its two inputs
+have register assignments at that operation.
+
+For comparisons, `--bit-shifts` enables shifts alone, `--bit-fields`
+adds field extraction and `--bit-priority` raises the allocation
+priority of operations sharing input pairs instead of grouping them.
+Each option selects a complete mode. See the
+[R130 results](../benchmarks/meaning/README.md#r130-bitstream-regions).
+Regenerate the offline plans after building Fiat with
+`python3 tools/llvm_bitstream.py > build/bitstream.h` and compare
+against `tools/llvm_bitstream.h`.
+
 ## Select x86-64 vector blocks and bit scans
 
 The default x86-64 path lowers `llvm.ctlz.i32` and `llvm.ctlz.i64`

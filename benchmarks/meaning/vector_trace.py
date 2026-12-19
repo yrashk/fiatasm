@@ -21,7 +21,7 @@ int main(void) {
 """
 
 
-def report(binary, obj, trace):
+def report(binary, obj, trace, bitstream=False):
     # Fixed static ELF, no self-modifying code. Match disassembly by address,
     # excluding QEMU continuation lines for instructions longer than 8 bytes.
     blocks, times = {}, Counter()
@@ -50,19 +50,36 @@ def report(binary, obj, trace):
             n = counts[int(m[1], 16)]
             if n:
                 funcs[name] += n
-                if re.search(r"%[xyz]mm\d+", line):
+                if bitstream:
+                    op = m[2]
+                    if op in ("shrx", "shlx", "sarx", "bzhi", "bextr"):
+                        ins[name][op] += n
+                    if op in ("shr", "shl", "sar") and "%cl," in line:
+                        ins[name]["shift-cl"] += n
+                    if "(%rsp" in line:
+                        ins[name]["stack"] += n
+                    if op.startswith("mov") and "%rcx" in line:
+                        ins[name]["move-rcx"] += n
+                elif re.search(r"%[xyz]mm\d+", line):
                     vec[name] += n
                     ins[name][m[2]] += n
-    print(obj.name, sum(funcs.values()), "instructions,", sum(vec.values()), "vector register references")
+    if bitstream:
+        print(obj.name, sum(funcs.values()), "instructions", dict(sum(ins.values(), Counter())))
+    else:
+        print(obj.name, sum(funcs.values()), "instructions,", sum(vec.values()), "vector register references")
     for k, n in funcs.most_common():
         if vec[k] or n >= 100000:
-            print(k, n, vec[k], dict(ins[k]))
+            if bitstream:
+                print(k, n, dict(ins[k]))
+            else:
+                print(k, n, vec[k], dict(ins[k]))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
+    parser.add_argument("--bitstream", action="store_true", help="report variable shifts, RCX moves and stack references")
     args = parser.parse_args()
     driver = args.root/"one.c"
     driver.write_text(DRIVER)
@@ -77,4 +94,4 @@ if __name__ == "__main__":
             expected = data
         elif data != expected:
             raise ValueError(f"stream mismatch for {name}")
-        report(exe, obj, log)
+        report(exe, obj, log, args.bitstream)
